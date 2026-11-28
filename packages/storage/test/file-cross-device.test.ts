@@ -63,6 +63,25 @@ const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes)
 
 describe("FileStorage on a root that is its own mount point", () => {
   test.skipIf(process.platform === "win32")(
+    "a stream is read once even when staging crosses devices",
+    async () => {
+      const { dir, storage } = await storageOnItsOwnMount()
+      const encoder = new TextEncoder()
+      const input = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode("first"))
+          controller.enqueue(encoder.encode("second"))
+          controller.close()
+        },
+      })
+      await storage.putStream("doc.txt", input, { contentType: "text/custom" })
+      expect((await storage.head("doc.txt"))?.contentType).toBe("text/custom")
+      expect(await real.readFile(join(dir, "doc.txt"), "utf8")).toBe("firstsecond")
+      expect(await real.readdir(dir)).toEqual(["doc.txt"])
+    },
+  )
+
+  test.skipIf(process.platform === "win32")(
     "a put is staged beside the object and renamed over it, leaving no staged file",
     async () => {
       const { dir, storage } = await storageOnItsOwnMount()

@@ -317,8 +317,8 @@
       "label": "UI frameworks + runtimes, from one app"
     },
     {
-      "value": "60",
-      "label": "typed packages, all optional"
+      "value": "68",
+      "label": "packages, all optional"
     }
   ],
   "ssrTables": [

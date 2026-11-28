@@ -19,7 +19,7 @@
     "accept": ["Nifra - API & typed client"],
     "within": 3
   },
-  { "query": "sse stream", "kind": "docs", "accept": ["Nifra - Streaming"], "within": 3 },
+  { "query": "sse stream", "kind": "docs", "accept": ["Nifra - Streaming and SSE"], "within": 3 },
   {
     "query": "middleware order",
     "kind": "docs",

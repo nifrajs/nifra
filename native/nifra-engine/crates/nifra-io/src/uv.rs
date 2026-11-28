@@ -94,6 +94,7 @@ pub trait UvCallbacks {
     /// Deliver request-abort notifications queued during `expire_requests` after releasing the
     /// transport `RefCell` borrow.
     fn flush_aborted(&mut self) {}
+    fn on_read_end(&mut self, _conn_id: u32) {}
     fn on_writable(&mut self, conn_id: u32);
     fn on_disconnect(&mut self, conn_id: u32);
 }
@@ -300,6 +301,17 @@ impl UvServer {
             ServerBackend::Epoll(ep) => ep.alpn_protocol(conn_id),
             #[cfg(target_os = "linux")]
             ServerBackend::Uring(ur) => ur.alpn_protocol(conn_id),
+        }
+    }
+
+    /// Return the DER-encoded client certificate chain (leaf first) if mTLS presented one.
+    pub fn peer_certs_der(&self, conn_id: u32) -> Option<Vec<Vec<u8>>> {
+        match &self.backend {
+            ServerBackend::Uv(state) => UvPollState::peer_certs_der(state, conn_id),
+            #[cfg(target_os = "linux")]
+            ServerBackend::Epoll(ep) => ep.peer_certs_der(conn_id),
+            #[cfg(target_os = "linux")]
+            ServerBackend::Uring(ur) => ur.peer_certs_der(conn_id),
         }
     }
 
@@ -707,6 +719,14 @@ impl UvPollState {
             .conns
             .get(conn_id)
             .and_then(|c| c.core.alpn_protocol())
+    }
+
+    fn peer_certs_der(state: &Rc<RefCell<Self>>, conn_id: u32) -> Option<Vec<Vec<u8>>> {
+        state
+            .borrow()
+            .conns
+            .get(conn_id)
+            .and_then(|c| c.core.peer_certs_der())
     }
 
     fn write_to_conn(
@@ -1464,6 +1484,10 @@ unsafe extern "C" fn on_check_event(handle: *mut c_void) {
             if state_rc.borrow().conns.get(id).is_some() {
                 handler.on_writable(id);
             }
+        }
+        let read_ended: Vec<_> = state_rc.borrow().read_ended.iter().copied().collect();
+        for id in read_ended {
+            handler.on_read_end(id);
         }
         let mut st = state_rc.borrow_mut();
         if !st.closed {

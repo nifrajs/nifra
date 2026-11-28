@@ -102,6 +102,23 @@ describe("mountFetch", () => {
     expect(seen).toEqual(["/legacy/users"])
   })
 
+  test("keeps a live trailer getter through a stripped mount and supports a decoration override", async () => {
+    const child = server().post("/read", async (c) => {
+      const body = await c.req.text()
+      return { body, trailers: c.trailers }
+    })
+    const app = server()
+      .mountFetch("/sub", (request) => child.fetch(request), { stripPrefix: true })
+      .decorate("trailers", { "x-local": "decorated" })
+      .get("/local", (c) => c.trailers)
+    const request = new Request("http://test/sub/read", { method: "POST", body: "bytes" })
+    Object.defineProperty(request, "trailers", { get: () => ({ "x-source": "node" }) })
+    const mounted = await app.fetch(request)
+    expect(await mounted.json()).toEqual({ body: "bytes", trailers: { "x-source": "node" } })
+    const decorated = await app.fetch(new Request("http://test/local"))
+    expect(await decorated.json()).toEqual({ "x-local": "decorated" })
+  })
+
   test("typed routes win over a mount, and the longest mount prefix wins", async () => {
     const app = server()
       .mountFetch("/api/*", () => new Response("api"))

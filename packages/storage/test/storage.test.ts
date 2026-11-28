@@ -31,6 +31,7 @@ import {
   type StoragePresignedUrl,
   type StoragePresignOperation,
   type StoragePresignOptions,
+  type StreamableStorageAdapter,
   toBytes,
 } from "../src/index.ts"
 import { racePuts } from "./race-puts.ts"
@@ -43,15 +44,38 @@ class FakeR2 implements R2BucketLike {
     { body: Uint8Array; ct?: string; meta?: Record<string, string> }
   >()
 
-  put(
+  async put(
     key: string,
-    value: ArrayBuffer | ArrayBufferView,
+    value: ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array>,
     options?: { httpMetadata?: { contentType?: string }; customMetadata?: Record<string, string> },
   ): Promise<unknown> {
-    const body =
-      value instanceof ArrayBuffer
-        ? new Uint8Array(value)
-        : new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+    let body: Uint8Array
+    if (value instanceof ReadableStream) {
+      const reader = value.getReader()
+      const chunks: Uint8Array[] = []
+      let total = 0
+      try {
+        for (;;) {
+          const { done, value: chunk } = await reader.read()
+          if (done) break
+          chunks.push(chunk)
+          total += chunk.byteLength
+        }
+      } finally {
+        reader.releaseLock()
+      }
+      body = new Uint8Array(total)
+      let offset = 0
+      for (const chunk of chunks) {
+        body.set(chunk, offset)
+        offset += chunk.byteLength
+      }
+    } else {
+      body =
+        value instanceof ArrayBuffer
+          ? new Uint8Array(value)
+          : new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+    }
     const ct = options?.httpMetadata?.contentType
     const meta = options?.customMetadata
     this.m.set(key, {
@@ -59,15 +83,28 @@ class FakeR2 implements R2BucketLike {
       ...(ct !== undefined ? { ct } : {}),
       ...(meta !== undefined ? { meta } : {}),
     })
-    return Promise.resolve(undefined)
+    return undefined
   }
 
-  get(key: string): Promise<(R2ObjectLike & { arrayBuffer(): Promise<ArrayBuffer> }) | null> {
+  get(key: string): Promise<
+    | (R2ObjectLike & {
+        readonly body?: ReadableStream<Uint8Array>
+        arrayBuffer(): Promise<ArrayBuffer>
+      })
+    | null
+  > {
     const e = this.m.get(key)
     if (e === undefined) return Promise.resolve(null)
+    const snapshot = e.body.slice()
     return Promise.resolve({
-      size: e.body.byteLength,
-      arrayBuffer: () => Promise.resolve(e.body.slice().buffer),
+      size: snapshot.byteLength,
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          if (snapshot.byteLength > 0) controller.enqueue(snapshot)
+          controller.close()
+        },
+      }),
+      arrayBuffer: () => Promise.resolve(snapshot.buffer),
       ...(e.ct !== undefined ? { httpMetadata: { contentType: e.ct } } : {}),
       ...(e.meta !== undefined ? { customMetadata: e.meta } : {}),
     })
@@ -75,7 +112,15 @@ class FakeR2 implements R2BucketLike {
 
   head(key: string): Promise<R2ObjectLike | null> {
     const e = this.m.get(key)
-    return Promise.resolve(e === undefined ? null : { size: e.body.byteLength })
+    if (e === undefined) return Promise.resolve(null)
+    const metadata: {
+      size: number
+      httpMetadata?: { contentType: string }
+      customMetadata?: Record<string, string>
+    } = { size: e.body.byteLength }
+    if (e.ct !== undefined) metadata.httpMetadata = { contentType: e.ct }
+    if (e.meta !== undefined) metadata.customMetadata = e.meta
+    return Promise.resolve(metadata)
   }
 
   delete(key: string): Promise<void> {
@@ -101,6 +146,79 @@ class FakeR2 implements R2BucketLike {
     )
   }
 }
+
+test("R2Storage uploads unknown-length streams in bounded parts and aborts failed uploads", async () => {
+  const partSizes: number[] = []
+  let completed = false
+  let aborted = false
+  class MultipartR2 extends FakeR2 {
+    override put(...args: Parameters<FakeR2["put"]>): Promise<unknown> {
+      if (args[0] === "unavailable") return Promise.reject(new TypeError("provider unavailable"))
+      if (args[1] instanceof ReadableStream) {
+        return Promise.reject(new TypeError("Provided readable stream must have a known length"))
+      }
+      return super.put(...args)
+    }
+
+    async createMultipartUpload(key: string) {
+      return {
+        async uploadPart(partNumber: number, value: ArrayBufferView) {
+          if (key === "failed" && partNumber === 2) throw new Error("upload failed")
+          partSizes.push(value.byteLength)
+          return { partNumber, etag: `part-${partNumber}` }
+        },
+        async complete() {
+          completed = true
+        },
+        async abort() {
+          aborted = true
+        },
+      }
+    }
+  }
+  const makeStream = () =>
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(5 * 1024 * 1024 - 1))
+        controller.enqueue(new Uint8Array(9))
+        controller.close()
+      },
+    })
+  const storage = new R2Storage(new MultipartR2())
+  await storage.putStream("small", new Blob(["ok"]).stream())
+  expect(new TextDecoder().decode(present(await storage.get("small")).body)).toBe("ok")
+  expect(partSizes).toEqual([])
+  await expect(storage.putStream("unavailable", makeStream())).rejects.toThrow(
+    "provider unavailable",
+  )
+  await storage.putStream("file", makeStream())
+  expect(partSizes).toEqual([5 * 1024 * 1024, 8])
+  expect(completed).toBe(true)
+  await expect(storage.putStream("failed", makeStream())).rejects.toThrow("upload failed")
+  expect(aborted).toBe(true)
+})
+
+test("R2Storage caps buffered getStream fallbacks before and after reading", async () => {
+  let reads = 0
+  class LegacyR2 extends FakeR2 {
+    override async get(key: string) {
+      return {
+        size: key === "known" ? 8 : 2,
+        async arrayBuffer() {
+          reads++
+          return key === "small" ? new TextEncoder().encode("ok").buffer : new ArrayBuffer(8)
+        },
+      }
+    }
+  }
+  const storage = new R2Storage(new LegacyR2(), { maxReadBytes: 4 })
+  await expect(storage.getStream("known")).rejects.toThrow(RangeError)
+  expect(reads).toBe(0)
+  await expect(storage.getStream("understated")).rejects.toThrow(RangeError)
+  expect(reads).toBe(1)
+  const small = present(await storage.getStream("small"))
+  expect(await new Response(small.body).text()).toBe("ok")
+})
 
 test("R2Storage bounds buffered reads before consuming oversized objects", async () => {
   let buffered = false
@@ -177,7 +295,7 @@ function present<T>(value: T | null): T {
   return value
 }
 
-const adapters: Array<[string, () => Promise<StorageAdapter>]> = [
+const adapters: Array<[string, () => Promise<StreamableStorageAdapter>]> = [
   ["MemoryStorage", () => Promise.resolve(new MemoryStorage())],
   ["FileStorage", () => freshFileStorage()],
   ["R2Storage(fake)", () => Promise.resolve(new R2Storage(new FakeR2()))],
@@ -232,6 +350,34 @@ for (const [name, make] of adapters) {
     test("rejects unsafe keys (traversal)", async () => {
       const s = await make()
       await expect(s.put("../escape", "x")).rejects.toThrow()
+    })
+
+    test("head, putStream, and getStream round-trip bytes and metadata", async () => {
+      const s = await make()
+      expect(await s.head("missing")).toBeNull()
+      expect(await s.getStream("missing")).toBeNull()
+      const chunks = [new TextEncoder().encode("hello "), new TextEncoder().encode("stream")]
+      const input = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const chunk of chunks) controller.enqueue(chunk)
+          controller.close()
+        },
+      })
+      await s.putStream("streamed/data.txt", input, {
+        contentType: "text/plain",
+        metadata: { mode: "stream" },
+      })
+      const meta = present(await s.head("streamed/data.txt"))
+      expect(meta.size).toBe(12)
+      expect(meta.contentType).toBe("text/plain")
+      expect(meta.metadata).toEqual({ mode: "stream" })
+
+      const streamed = present(await s.getStream("streamed/data.txt"))
+      expect(streamed.size).toBe(12)
+      expect(streamed.contentType).toBe("text/plain")
+      expect(streamed.metadata).toEqual({ mode: "stream" })
+      const text = await new Response(streamed.body).text()
+      expect(text).toBe("hello stream")
     })
   })
 }
@@ -709,6 +855,20 @@ describe("conformance - optional capabilities", () => {
       expect((error as StorageAdapterConformanceError).check).toBe("presign")
     }
   })
+})
+
+test("FileStorage can replace an object after its streaming reader is cancelled", async () => {
+  const storage = await freshFileStorage()
+  await storage.put("doc", new Uint8Array(256 * 1024))
+  const reader = present(await storage.getStream("doc")).body.getReader()
+  const first = await reader.read()
+  expect(first.done).toBe(false)
+  expect(first.value?.byteLength).toBe(64 * 1024)
+  await reader.cancel()
+  reader.releaseLock()
+
+  await storage.put("doc", "replacement")
+  expect(decode(present(await storage.get("doc")).body)).toBe("replacement")
 })
 
 describe("FileStorage writes", () => {

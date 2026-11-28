@@ -453,6 +453,14 @@ impl EpollServer {
             .and_then(|c| c.alpn_protocol())
     }
 
+    pub fn peer_certs_der(&self, conn_id: u32) -> Option<Vec<Vec<u8>>> {
+        self.state
+            .borrow()
+            .conns
+            .get(conn_id)
+            .and_then(|c| c.peer_certs_der())
+    }
+
     pub fn write_to_conn(
         &self,
         conn_id: u32,
@@ -1202,6 +1210,10 @@ unsafe fn drain_turn_and_side_effects(state_rc: &Rc<RefCell<EpollState>>) {
         }
         if run_turn {
             cb.on_turn_end();
+            let read_ended = state_rc.borrow().read_ended.clone();
+            for id in read_ended {
+                cb.on_read_end(id);
+            }
         }
         for id in disconnect_ids {
             cb.on_disconnect(id);

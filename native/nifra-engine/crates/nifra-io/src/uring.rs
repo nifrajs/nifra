@@ -538,6 +538,14 @@ impl UringServer {
             .and_then(|c| c.core.alpn_protocol())
     }
 
+    pub fn peer_certs_der(&self, conn_id: u32) -> Option<Vec<Vec<u8>>> {
+        self.state
+            .borrow()
+            .conns
+            .get(conn_id)
+            .and_then(|c| c.core.peer_certs_der())
+    }
+
     pub fn write_to_conn(
         &self,
         conn_id: u32,
@@ -1351,6 +1359,10 @@ fn flush_turn_end(state_rc: &Rc<RefCell<UringState>>) {
     }
     if turn_dirty {
         handler.on_turn_end();
+        let read_ended = state_rc.borrow().read_ended.clone();
+        for id in read_ended {
+            handler.on_read_end(id);
+        }
     }
     for conn_id in writable {
         if state_rc.borrow().conns.get(conn_id).is_some() {

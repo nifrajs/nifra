@@ -1,6 +1,6 @@
 # @nifrajs/node-engine
 
-**Experimental, private, not for release.** Serve a nifra app from Node on Nifra's own Rust engine (`native/nifra-engine`): a native HTTP/1.1, HTTP/2 and WebSocket server with in-process TLS, polled by Node's libuv loop and reached through a N-API addon (`nifra-napi`).
+**Experimental.** Serve a nifra app from Node on Nifra's own Rust engine (`native/nifra-engine`): a native HTTP/1.1, HTTP/2 and WebSocket server with in-process TLS, polled by Node's libuv loop and reached through a N-API addon (`nifra-napi`).
 
 It is a sibling of `@nifrajs/node` and `@nifrajs/node-uws`. The engine hands requests over in batches through shared buffers, with the head and body complete, so requests reach the app through the node-direct lane with no `http.Server` underneath and no Web `Request` unless a route asks for one.
 
@@ -18,7 +18,7 @@ Requires Node 22 or newer and the built addon (`win32`, `darwin`, and `linux`, w
 
 Build `nifra-napi` with Cargo from `native/nifra-engine` (or stage prebuilt `.node` binaries via `bun run scripts/stage-native-addon.ts`); `serve()` loads from `NIFRA_RUST_ENGINE_PATH`, installed platform packages (`@nifrajs/node-engine-<platform>-<arch>[-gnu|-musl]`), local `packages/node-engine/prebuilds/`, or `native/nifra-engine/target/{release,debug}`. The loader opens the shared library in place.
 
-Run the integration tests from the repository root. On macOS:
+Run the TypeScript integration tests from the repository root on Node 22.18 or newer. On macOS:
 
 ```sh
 cargo build --release --manifest-path native/nifra-engine/Cargo.toml -p nifra-napi
@@ -256,3 +256,7 @@ ROOT="$PWD" MORO_DIR="$PWD/packages/node-engine/bench/moro" NIFRA_RUST_ENGINE_PA
 ```
 
 Numbers that are reported come from the `Engine compare` workflow (manual dispatch), not from a developer machine. Configuration is environment: `ROUNDS`, `DURATION`, `TARGETS`, `WORKLOADS`, `OUT`.
+
+## For AI agents
+
+See the [package contract card](https://github.com/nifrajs/nifra/blob/main/packages/node-engine/LLM.md) and the [full Nifra corpus](https://github.com/nifrajs/nifra/blob/main/llms-full.txt).
