@@ -1129,7 +1129,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **IsolatedExtensionSnapshot** _(interface)_ - `interface IsolatedExtensionSnapshot`
 - **IsolatedExtensionTool** _(interface)_ - `interface IsolatedExtensionTool`
 - **IsolatedExtensionWorker** _(class)_ - `class IsolatedExtensionWorker`
-  Optional process-backed extension runner. A worker crash rejects callers instead of taking down the host. A configured sandbox profile also applies an OS-level boundary.
+  Optional process-backed extension runner. A worker crash rejects callers instead of taking down the host. Built-in container and macOS Seatbelt profiles apply an OS-level boundary. With a custom profile, the caller supplies the boundary through its wrap callback.
 - **IsolatedExtensionWorkerOptions** _(interface)_ - `interface IsolatedExtensionWorkerOptions`
 - **LocalProcessDeploymentAdapter** _(class)_ - `class LocalProcessDeploymentAdapter`
 - **MacOsSeatbeltSandboxProfile** _(interface)_ - `interface MacOsSeatbeltSandboxProfile`

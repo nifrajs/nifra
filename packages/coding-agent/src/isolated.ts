@@ -57,7 +57,8 @@ interface PendingCall {
 
 /**
  * Optional process-backed extension runner. A worker crash rejects callers instead of taking down
- * the host. A configured sandbox profile also applies an OS-level boundary.
+ * the host. Built-in container and macOS Seatbelt profiles apply an OS-level boundary.
+ * With a custom profile, the caller supplies the boundary through its wrap callback.
  */
 export class IsolatedExtensionWorker {
   private readonly options: Required<
