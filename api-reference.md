@@ -4264,6 +4264,7 @@ _No named exports (side-effect entrypoint)._
 
 - **CapabilityDescriptor** _(interface)_ - `interface CapabilityDescriptor`
 - **IsolationClass** _(type)_ - `type IsolationClass = "inherit" | "process" | "sandbox"`
+  Isolation the host must provide to invoke the capability.
 - **McpDescriptorOptions** _(interface)_ - `interface McpDescriptorOptions`
 - **mcpToolDescriptor** _(function)_ - `mcpToolDescriptor: <Input, Output>(tool: ToolContract<Input, Output>, options?: McpDescriptorOptions) => Promise<CapabilityDescriptor>`
   Project one MCP-facing tool contract into a `mcp-tool` capability descriptor. The digest is taken over the tool's own input schema, so it matches the core tool descriptor for the same contract.
