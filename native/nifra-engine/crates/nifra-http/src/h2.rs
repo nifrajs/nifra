@@ -1631,17 +1631,6 @@ impl H2Conn {
         let headers: Vec<_> = headers
             .iter()
             .map(|&(name, value)| (name.to_ascii_lowercase(), value))
-            .filter(|(name, _)| {
-                !matches!(
-                    name.as_str(),
-                    "connection"
-                        | "keep-alive"
-                        | "transfer-encoding"
-                        | "upgrade"
-                        | "proxy-connection"
-                        | "content-length"
-                )
-            })
             .collect();
         if headers
             .iter()
@@ -1655,6 +1644,17 @@ impl H2Conn {
         self.encoder
             .field(":status", digits.format(status).as_bytes(), &mut block);
         for (name, value) in headers {
+            if matches!(
+                name.as_str(),
+                "connection"
+                    | "keep-alive"
+                    | "transfer-encoding"
+                    | "upgrade"
+                    | "proxy-connection"
+                    | "content-length"
+            ) {
+                continue;
+            }
             self.encoder.field(&name, value.as_bytes(), &mut block);
         }
         write_header_frames(

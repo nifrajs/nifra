@@ -153,6 +153,7 @@ test("R2Storage uploads unknown-length streams in bounded parts and aborts faile
   let aborted = false
   class MultipartR2 extends FakeR2 {
     override put(...args: Parameters<FakeR2["put"]>): Promise<unknown> {
+      if (args[0] === "unavailable") return Promise.reject(new TypeError("provider unavailable"))
       if (args[1] instanceof ReadableStream) {
         return Promise.reject(new TypeError("Provided readable stream must have a known length"))
       }
@@ -184,6 +185,12 @@ test("R2Storage uploads unknown-length streams in bounded parts and aborts faile
       },
     })
   const storage = new R2Storage(new MultipartR2())
+  await storage.putStream("small", new Blob(["ok"]).stream())
+  expect(new TextDecoder().decode(present(await storage.get("small")).body)).toBe("ok")
+  expect(partSizes).toEqual([])
+  await expect(storage.putStream("unavailable", makeStream())).rejects.toThrow(
+    "provider unavailable",
+  )
   await storage.putStream("file", makeStream())
   expect(partSizes).toEqual([5 * 1024 * 1024, 8])
   expect(completed).toBe(true)
@@ -196,10 +203,10 @@ test("R2Storage caps buffered getStream fallbacks before and after reading", asy
   class LegacyR2 extends FakeR2 {
     override async get(key: string) {
       return {
-        size: key === "known" ? 8 : 1,
+        size: key === "known" ? 8 : 2,
         async arrayBuffer() {
           reads++
-          return new ArrayBuffer(8)
+          return key === "small" ? new TextEncoder().encode("ok").buffer : new ArrayBuffer(8)
         },
       }
     }
@@ -209,6 +216,8 @@ test("R2Storage caps buffered getStream fallbacks before and after reading", asy
   expect(reads).toBe(0)
   await expect(storage.getStream("understated")).rejects.toThrow(RangeError)
   expect(reads).toBe(1)
+  const small = present(await storage.getStream("small"))
+  expect(await new Response(small.body).text()).toBe("ok")
 })
 
 test("R2Storage bounds buffered reads before consuming oversized objects", async () => {
