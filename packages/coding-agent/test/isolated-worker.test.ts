@@ -60,6 +60,27 @@ describe("isolated extension worker options", () => {
 })
 
 describe("isolated extension worker registration", () => {
+  test("rejects startup when Seatbelt profile construction fails", async () => {
+    const modulePath = await moduleFile("invalid-seatbelt.ts", tools)
+    await withWorker(
+      { modulePath, sandbox: { kind: "macos-seatbelt", allowReadPaths: ["relative"] } },
+      async (worker) => {
+        await expect(worker.start()).rejects.toThrow("allowReadPaths entry must be absolute")
+        await expect(worker.start()).rejects.toThrow("allowReadPaths entry must be absolute")
+      },
+    )
+  })
+
+  test("stops a worker that never becomes ready", async () => {
+    const modulePath = await moduleFile(
+      "not-ready.ts",
+      "export default () => new Promise(() => {})",
+    )
+    await withWorker({ modulePath, startTimeoutMs: 200 }, async (worker) => {
+      await expect(worker.start()).rejects.toThrow("worker was not ready within 200ms")
+    })
+  })
+
   test("a sandbox wrapper can invoke tools over the worker pipes", async () => {
     const modulePath = await moduleFile("stdio.ts", tools)
     await withWorker(
