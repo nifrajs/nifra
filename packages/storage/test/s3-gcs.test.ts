@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import type { StorageFetch } from "../src/http-storage.ts"
 import {
   assertStorageAdapterConformance,
   GcsStorage,
@@ -31,13 +32,13 @@ function escapeXml(value: string): string {
 
 /** In-memory S3-compatible HTTP fake for testing SigV4, streaming, paging, copy/move, and presign. */
 function createFakeS3Fetch(bucket: string): {
-  readonly fetch: typeof fetch
+  readonly fetch: StorageFetch
   readonly requests: { method: string; url: string; headers: Headers }[]
 } {
   const store = new Map<string, StoredBlob>()
   const requests: { method: string; url: string; headers: Headers }[] = []
 
-  const fakeFetch = (async (
+  const fakeFetch: StorageFetch = async (
     input: string | URL | Request,
     init?: RequestInit,
   ): Promise<Response> => {
@@ -131,16 +132,16 @@ function createFakeS3Fetch(bucket: string): {
     }
 
     return new Response("Method Not Allowed", { status: 405 })
-  }) as typeof fetch
+  }
 
   return { fetch: fakeFetch, requests }
 }
 
 /** In-memory GCS JSON API v1 HTTP fake. */
-function createFakeGcsFetch(bucket: string): typeof fetch {
+function createFakeGcsFetch(bucket: string): StorageFetch {
   const store = new Map<string, StoredBlob>()
 
-  return (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+  return async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(
       typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
     )
@@ -170,11 +171,11 @@ function createFakeGcsFetch(bucket: string): typeof fetch {
       const all = [...store.keys()].filter((k) => k.startsWith(prefix)).sort()
       const start = pageToken === null ? 0 : Number(pageToken)
       const slice = all.slice(start, start + maxResults)
-      const next = start + maxResults < all.length ? String(start + maxResults) : undefined
-      return Response.json({
+      const page: { items: { name: string }[]; nextPageToken?: string } = {
         items: slice.map((name) => ({ name })),
-        ...(next !== undefined ? { nextPageToken: next } : {}),
-      })
+      }
+      if (start + maxResults < all.length) page.nextPageToken = String(start + maxResults)
+      return Response.json(page)
     }
 
     const copyMatch = new RegExp(
@@ -197,6 +198,7 @@ function createFakeGcsFetch(bucket: string): typeof fetch {
       if (method === "PATCH") {
         const existing = store.get(key)
         if (existing === undefined) return new Response("Not Found", { status: 404 })
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Only the adapter's own PutOptions metadata is serialized into PATCH fixtures.
         const body = (await new Response(init?.body).json()) as {
           metadata?: Record<string, string>
         }
@@ -211,27 +213,21 @@ function createFakeGcsFetch(bucket: string): typeof fetch {
         const existing = store.get(key)
         if (existing === undefined) return new Response("Not Found", { status: 404 })
         if (url.searchParams.get("alt") === "media") {
-          return new Response(existing.body.slice(), {
-            status: 200,
-            headers: {
-              "content-length": String(existing.body.byteLength),
-              ...(existing.contentType !== undefined
-                ? { "content-type": existing.contentType }
-                : {}),
-            },
-          })
+          const headers = new Headers({ "content-length": String(existing.body.byteLength) })
+          if (existing.contentType !== undefined) headers.set("content-type", existing.contentType)
+          return new Response(existing.body.slice(), { headers })
         }
         return Response.json({
           name: key,
           size: String(existing.body.byteLength),
-          ...(existing.contentType !== undefined ? { contentType: existing.contentType } : {}),
-          ...(existing.metadata !== undefined ? { metadata: existing.metadata } : {}),
+          contentType: existing.contentType,
+          metadata: existing.metadata,
         })
       }
     }
 
     return new Response("Not Found", { status: 404 })
-  }) as typeof fetch
+  }
 }
 
 describe("S3Storage", () => {
@@ -243,7 +239,7 @@ describe("S3Storage", () => {
       accessKeyId: string
       secretAccessKey: string
       endpoint: string
-      fetch: typeof fetch
+      fetch: StorageFetch
       now: () => Date
       maxReadBytes?: number
     } = {
@@ -306,30 +302,51 @@ describe("S3Storage", () => {
     await expect(storage.head("../escape")).rejects.toBeInstanceOf(StorageKeyError)
   })
 
+  test("signs session credentials and reserved characters on virtual-hosted endpoints", async () => {
+    const storage = new S3Storage({
+      bucket: "test-bucket",
+      region: "us-east-1",
+      accessKeyId: "test-s3-user",
+      secretAccessKey: "test-s3-signing-key",
+      sessionToken: "session+/=",
+      fetch: async (url, init) => {
+        expect(String(url)).toContain("test-bucket.s3.us-east-1.amazonaws.com")
+        expect(new Headers(init?.headers).get("x-amz-security-token")).toBe("session+/=")
+        return new Response(null, { status: 204 })
+      },
+    })
+    const key = "docs/we're ready.txt"
+    const signed = new URL((await storage.presign(key, "get")).url)
+    expect(signed.pathname).toBe("/docs/we%27re%20ready.txt")
+    expect(signed.searchParams.get("X-Amz-Security-Token")).toBe("session+/=")
+    await expect(storage.presign(key, "get", { expiresInSeconds: 0 })).rejects.toThrow(RangeError)
+    expect(await storage.get(key)).toMatchObject({ size: 0, body: new Uint8Array() })
+    expect(await new Response((await storage.getStream(key))?.body).text()).toBe("")
+  })
+
   test("sends sized multipart chunks and aborts if completion returns an error document", async () => {
     const partBytes = 5 * 1024 * 1024
     const calls: string[] = []
     const sizes: number[] = []
     const contents: string[] = []
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: This fixture implements the fetch call signature used by S3Storage.
-    const fetchParts = (async (url: string, init: RequestInit) => {
-      const query = new URL(url).searchParams
-      const method = init.method ?? "GET"
+    const fetchParts: StorageFetch = async (input, init) => {
+      const query = new URL(input instanceof Request ? input.url : input).searchParams
+      const method = init?.method ?? "GET"
       calls.push(method)
       if (query.has("uploads")) return new Response("<UploadId>test&amp;id</UploadId>")
       expect(query.get("uploadId")).toBe("test&id")
       if (method === "PUT") {
-        const body = await readBody(init.body)
+        const body = await readBody(init?.body)
         sizes.push(body.byteLength)
         expect(body[0]).toBe(7)
         return new Response(null, { headers: { etag: `"part-${query.get("partNumber")}"` } })
       }
       if (method === "POST") {
-        contents.push(DECODER.decode(await readBody(init.body)))
+        contents.push(DECODER.decode(await readBody(init?.body)))
         return new Response("<Error><Code>InternalError</Code></Error>")
       }
       return new Response(null, { status: 204 })
-    }) as typeof fetch
+    }
     const storage = new S3Storage({
       bucket: "test-bucket",
       region: "us-east-1",
@@ -357,7 +374,7 @@ describe("GcsStorage", () => {
       bucket: string
       accessToken: () => Promise<string>
       endpoint: string
-      fetch: typeof fetch
+      fetch: StorageFetch
       maxReadBytes?: number
     } = {
       bucket: "gcs-bucket",
@@ -401,4 +418,61 @@ describe("GcsStorage", () => {
     await expect(storage.get("files/too-big.txt")).rejects.toThrow(RangeError)
     await expect(storage.head("../escape")).rejects.toBeInstanceOf(StorageKeyError)
   })
+
+  test("bounds media bytes even when the metadata understates the size", async () => {
+    let canceled = false
+    const storage = new GcsStorage({
+      bucket: "test-bucket",
+      accessToken: "test-gcs-token",
+      endpoint: "https://gcs.local.test///",
+      maxReadBytes: 2,
+      fetch: async (url, init) => {
+        expect(new Headers(init?.headers).get("authorization")).toBe("Bearer test-gcs-token")
+        if (!String(url).endsWith("?alt=media")) return Response.json({ size: "1" })
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(ENCODER.encode("oversized"))
+            },
+            cancel() {
+              canceled = true
+            },
+          }),
+        )
+      },
+    })
+    await expect(storage.get("test/key")).rejects.toThrow(RangeError)
+    expect(canceled).toBe(true)
+  })
+})
+
+test("cloud storage surfaces provider errors for each operation", async () => {
+  const fetch: StorageFetch = async (url) => {
+    const path = String(url)
+    if (path.includes("gcs.local.test") && path.endsWith("/media-key"))
+      return Response.json({ size: "0" })
+    return new Response(null, { status: 503 })
+  }
+  const gcs = new GcsStorage({
+    bucket: "test-bucket",
+    accessToken: "test-gcs-token",
+    endpoint: "https://gcs.local.test",
+    fetch,
+  })
+  const s3 = new S3Storage({
+    bucket: "test-bucket",
+    region: "us-east-1",
+    accessKeyId: "test-s3-user",
+    secretAccessKey: "test-s3-signing-key",
+    fetch,
+  })
+  for (const storage of [gcs, s3]) {
+    await expect(storage.put("key", "data")).rejects.toThrow("HTTP 503")
+    await expect(storage.head("key")).rejects.toThrow("HTTP 503")
+    await expect(storage.get("media-key")).rejects.toThrow("HTTP 503")
+    await expect(storage.getStream("media-key")).rejects.toThrow("HTTP 503")
+    await expect(storage.delete("key")).rejects.toThrow("HTTP 503")
+    await expect(storage.list()).rejects.toThrow("HTTP 503")
+    await expect(storage.move("key", "destination")).rejects.toThrow("HTTP 503")
+  }
 })

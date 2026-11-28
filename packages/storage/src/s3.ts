@@ -3,6 +3,14 @@
  * Works across Bun, Node, Deno, Cloudflare Workers, and Vercel Edge with AWS S3, Cloudflare R2 (S3
  * endpoint), MinIO, Tigris, and other S3-compatible stores.
  */
+import {
+  checkDeletion,
+  listAll,
+  readObject,
+  type StorageFetch,
+  streamObject,
+  trimTrailingSlashes,
+} from "./http-storage.ts"
 import { assertSafeKey } from "./key.ts"
 import {
   type ListOptions,
@@ -36,7 +44,7 @@ export interface S3StorageOptions {
   /** Maximum bytes buffered by `get()`. Default 16 MiB. */
   readonly maxReadBytes?: number
   /** Injectable fetch implementation (defaults to global `fetch`). */
-  readonly fetch?: typeof fetch
+  readonly fetch?: StorageFetch
   /** Injectable clock for deterministic SigV4 signing in tests. */
   readonly now?: () => Date
 }
@@ -55,6 +63,7 @@ function toHex(bytes: Uint8Array): string {
   return out
 }
 
+// biome-ignore lint/plugin/noHelperCopy: @nifrajs/storage has no runtime dependencies.
 async function sha256Hex(data: Uint8Array | string): Promise<string> {
   const bytes = typeof data === "string" ? ENCODER.encode(data) : new Uint8Array(data)
   const digest = await crypto.subtle.digest("SHA-256", bytes)
@@ -121,13 +130,19 @@ function decodeXmlEntities(text: string): string {
 
 function parseListXml(xml: string): StorageListPage {
   const keys: string[] = []
-  const keyPattern = /<Contents>[\s\S]*?<Key>([\s\S]*?)<\/Key>[\s\S]*?<\/Contents>/g
-  for (const match of xml.matchAll(keyPattern)) {
-    const raw = match[1]
-    if (raw !== undefined) keys.push(decodeXmlEntities(raw))
+  let offset = 0
+  for (;;) {
+    const start = xml.indexOf("<Contents>", offset)
+    if (start === -1) break
+    const end = xml.indexOf("</Contents>", start + "<Contents>".length)
+    if (end === -1) break
+    const contents = xml.slice(start, end)
+    const key = /<Key>([^<]*)<\/Key>/.exec(contents)?.[1]
+    if (key !== undefined) keys.push(decodeXmlEntities(key))
+    offset = end + "</Contents>".length
   }
   const truncated = /<IsTruncated>\s*true\s*<\/IsTruncated>/i.test(xml)
-  const tokenMatch = /<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/.exec(xml)
+  const tokenMatch = /<NextContinuationToken>([^<]*)<\/NextContinuationToken>/.exec(xml)
   const page: { keys: readonly string[]; cursor?: string } = { keys }
   if (truncated && tokenMatch?.[1] !== undefined) {
     page.cursor = decodeXmlEntities(tokenMatch[1])
@@ -157,36 +172,6 @@ function extractMetadata(headers: Headers): StorageObjectMetadata {
   if (contentType !== null && contentType !== "") result.contentType = contentType
   if (hasMeta) result.metadata = metadata
   return result
-}
-
-async function readBoundedStream(
-  stream: ReadableStream<Uint8Array>,
-  maxBytes: number,
-): Promise<Uint8Array> {
-  const reader = stream.getReader()
-  const chunks: Uint8Array[] = []
-  let total = 0
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      total += value.byteLength
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => {})
-        throw new RangeError("S3Storage object exceeds maxReadBytes")
-      }
-      chunks.push(value)
-    }
-  } finally {
-    reader.releaseLock()
-  }
-  const merged = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    merged.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return merged
 }
 
 async function* uploadParts(stream: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
@@ -237,7 +222,7 @@ export class S3Storage
   private readonly endpoint: URL
   private readonly forcePathStyle: boolean
   private readonly maxReadBytes: number
-  private readonly fetchImpl: typeof fetch
+  private readonly fetchImpl: StorageFetch
   private readonly now: () => Date
 
   constructor(options: S3StorageOptions) {
@@ -275,7 +260,7 @@ export class S3Storage
     readonly canonicalUri: string
     readonly canonicalQueryString: string
   } {
-    const basePath = this.endpoint.pathname.replace(/\/+$/, "")
+    const basePath = trimTrailingSlashes(this.endpoint.pathname)
     const bucketPart = this.forcePathStyle ? `/${encodeRfc3986(this.bucket)}` : ""
     const keyPart = key !== undefined ? `/${encodeKeyPath(key)}` : "/"
     const canonicalUri = `${basePath}${bucketPart}${keyPart}`.replace(/\/{2,}/g, "/")
@@ -447,26 +432,7 @@ export class S3Storage
       throw new Error(`S3Storage get(${key}) failed with HTTP ${response.status}`)
     }
     const meta = extractMetadata(response.headers)
-    if (meta.size > this.maxReadBytes) {
-      await response.body?.cancel().catch(() => {})
-      throw new RangeError("S3Storage object exceeds maxReadBytes")
-    }
-    const body =
-      response.body !== null
-        ? await readBoundedStream(response.body, this.maxReadBytes)
-        : new Uint8Array(await response.arrayBuffer())
-    if (body.byteLength > this.maxReadBytes) {
-      throw new RangeError("S3Storage object exceeds maxReadBytes")
-    }
-    const result: {
-      body: Uint8Array
-      size: number
-      contentType?: string
-      metadata?: Readonly<Record<string, string>>
-    } = { body, size: body.byteLength }
-    if (meta.contentType !== undefined) result.contentType = meta.contentType
-    if (meta.metadata !== undefined) result.metadata = meta.metadata
-    return result
+    return readObject(response, meta, this.maxReadBytes, "S3Storage")
   }
 
   async head(key: string): Promise<StorageObjectMetadata | null> {
@@ -487,36 +453,13 @@ export class S3Storage
       throw new Error(`S3Storage getStream(${key}) failed with HTTP ${response.status}`)
     }
     const meta = extractMetadata(response.headers)
-    let body: ReadableStream<Uint8Array>
-    if (response.body !== null) {
-      body = response.body
-    } else {
-      const bytes = new Uint8Array(await response.arrayBuffer())
-      body = new ReadableStream<Uint8Array>({
-        start(controller) {
-          if (bytes.byteLength > 0) controller.enqueue(bytes)
-          controller.close()
-        },
-      })
-    }
-    const result: {
-      body: ReadableStream<Uint8Array>
-      size: number
-      contentType?: string
-      metadata?: Readonly<Record<string, string>>
-    } = { body, size: meta.size }
-    if (meta.contentType !== undefined) result.contentType = meta.contentType
-    if (meta.metadata !== undefined) result.metadata = meta.metadata
-    return result
+    return streamObject(response, meta)
   }
 
   async delete(key: string): Promise<void> {
     assertSafeKey(key)
     const response = await this.signedFetch("DELETE", key)
-    if (response.status === 404) return
-    if (!response.ok) {
-      throw new Error(`S3Storage delete(${key}) failed with HTTP ${response.status}`)
-    }
+    checkDeletion(response, key, "S3Storage")
   }
 
   async exists(key: string): Promise<boolean> {
@@ -524,18 +467,7 @@ export class S3Storage
   }
 
   async list(options: ListOptions = {}): Promise<string[]> {
-    const keys: string[] = []
-    let cursor: string | undefined
-    do {
-      const pageOpts: { prefix?: string; limit?: number; cursor?: string } = {}
-      if (options.prefix !== undefined) pageOpts.prefix = options.prefix
-      if (options.limit !== undefined) pageOpts.limit = options.limit - keys.length
-      if (cursor !== undefined) pageOpts.cursor = cursor
-      const page = await this.listPage(pageOpts)
-      keys.push(...page.keys)
-      cursor = page.cursor
-    } while (cursor !== undefined && (options.limit === undefined || keys.length < options.limit))
-    return keys
+    return listAll(this, options)
   }
 
   async listPage(options: StorageListPageOptions = {}): Promise<StorageListPage> {

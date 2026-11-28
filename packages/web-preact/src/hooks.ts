@@ -3,10 +3,16 @@
  * `preact/hooks` so the client router, query cache, keep-alive, and fetcher runtime do not pull in
  * `preact/compat` or its global `options` vnode hooks.
  */
-import { Component, type FunctionComponent, h, type RenderableProps } from "preact"
+import {
+  Component,
+  type ComponentClass,
+  type FunctionComponent,
+  h,
+  type RenderableProps,
+} from "preact"
 import { useEffect, useState } from "preact/hooks"
 
-function shallowEqual(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+function shallowEqual<P extends object>(a: Readonly<P>, b: Readonly<P>): boolean {
   for (const key in a) {
     if (key !== "__source" && !(key in b)) return false
   }
@@ -20,27 +26,16 @@ function shallowEqual(a: Record<string, unknown>, b: Record<string, unknown>): b
 export function memo<P extends object>(
   component: FunctionComponent<P>,
   compare?: (prev: Readonly<P>, next: Readonly<P>) => boolean,
-): FunctionComponent<P> {
-  function shouldUpdate(this: Component<P>, nextProps: Readonly<P>): boolean {
-    if (compare !== undefined) return !compare(this.props, nextProps)
-    return !shallowEqual(
-      this.props as Record<string, unknown>,
-      nextProps as Record<string, unknown>,
-    )
-  }
-
-  class MemoWrapper extends Component<P> {
+): ComponentClass<P> {
+  return class MemoWrapper extends Component<P> {
     override shouldComponentUpdate(nextProps: Readonly<P>): boolean {
-      return shouldUpdate.call(this, nextProps)
+      return !(compare ?? shallowEqual)(this.props, nextProps)
     }
 
     override render(props: RenderableProps<P>) {
       return h(component, props)
     }
   }
-
-  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Preact renders class components through FunctionComponent-typed wrappers identically.
-  return MemoWrapper as unknown as FunctionComponent<P>
 }
 
 /** Native `useSyncExternalStore` on `preact/hooks` without importing `preact/compat`. */

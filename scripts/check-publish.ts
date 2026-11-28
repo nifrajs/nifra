@@ -8,11 +8,7 @@
  */
 import { $, Glob } from "bun"
 import { exportTargets, shipsTarget } from "./export-targets.ts"
-import {
-  PUBLIC_PACKAGE_SPECS,
-  type PublishedPackage,
-  publishedPackages,
-} from "./public-package-manifest.ts"
+import { PUBLIC_PACKAGE_SPECS, publishedPackages } from "./public-package-manifest.ts"
 
 const published = publishedPackages()
 const declaredPublicDirs = new Set(PUBLIC_PACKAGE_SPECS.map((spec) => `packages/${spec.dir}`))
@@ -67,17 +63,13 @@ await $`bun run build`
 // `release:build` runs `gen:llms` after the build, so every published tarball carries a corpus
 // regenerated from that exact build (see 1.3.0, which shipped a stale corpus before that step existed).
 
-for (const pkg of publicPackages.filter(
-  (item): item is PublishedPackage => item.publishValidation === "library",
-)) {
-  console.log(`\n=== ${pkg.name} ===`)
+for (const pkg of publicPackages) {
+  console.log(`\n=== ${pkg.name} (publint) ===`)
   // publint --level warning: suggestions are advisory, warnings/errors fail.
   const publint = await $`bunx publint --level warning packages/${pkg.dir}`.nothrow()
-  const attw =
-    await $`bunx --bun @arethetypeswrong/cli --pack packages/${pkg.dir} --profile esm-only`.nothrow()
-  if (publint.exitCode !== 0 || attw.exitCode !== 0) {
+  if (publint.exitCode !== 0) {
     failures += 1
-    console.error(`✗ ${pkg.name}: publint=${publint.exitCode} attw=${attw.exitCode}`)
+    console.error(`✗ ${pkg.name}: publint=${publint.exitCode}`)
   }
 }
 
@@ -147,17 +139,6 @@ if (provenanceGaps === 0) {
   console.log("✓ every published package carries the repository field npm provenance requires")
 }
 
-for (const pkg of publicPackages.filter(
-  (item): item is PublishedPackage => item.publishValidation === "publint-only",
-)) {
-  console.log(`\n=== ${pkg.name} (publint only) ===`)
-  const publint = await $`bunx publint --level warning packages/${pkg.dir}`.nothrow()
-  if (publint.exitCode !== 0) {
-    failures += 1
-    console.error(`✗ ${pkg.name}: publint=${publint.exitCode}`)
-  }
-}
-
 // ── Packed-manifest gate: source package.json pins internal deps with `workspace:*` (correct for local
 // dev); the publish tool MUST rewrite that to a concrete version before it hits npm. A raw publish that
 // skipped the rewrite shipped `"@nifrajs/schema": "workspace:*"` in alpha.1/alpha.2 → 10 packages (incl.
@@ -167,6 +148,11 @@ for (const pkg of publicPackages.filter(
 // dependency block - the single invariant that, had it run, would have caught the break at publish time.
 console.log("\n=== packed-manifest workspace: gate ===")
 const ALL_DIRS = [...PUBLIC_PACKAGE_DIRS]
+const typeCheckedDirs = new Set(
+  publicPackages
+    .filter((pkg) => pkg.publishValidation === "library")
+    .map((pkg) => `packages/${pkg.dir}`),
+)
 for (const dir of ALL_DIRS) {
   const tmp = (await $`mktemp -d`.text()).trim()
   const packed = await $`bun pm pack --destination ${tmp}`.cwd(dir).nothrow().quiet()
@@ -179,6 +165,15 @@ for (const dir of ALL_DIRS) {
     console.error(`✗ ${dir}: bun pm pack failed (exit ${packed.exitCode})`)
     await $`rm -rf ${tmp}`.nothrow().quiet()
     continue
+  }
+  if (typeCheckedDirs.has(dir)) {
+    console.log(`\n=== ${dir} (type resolution) ===`)
+    const attw =
+      await $`bunx --bun @arethetypeswrong/cli ${tmp}/${tgz} --profile esm-only`.nothrow()
+    if (attw.exitCode !== 0) {
+      failures += 1
+      console.error(`✗ ${dir}: attw=${attw.exitCode}`)
+    }
   }
   const manifest = JSON.parse(await $`tar -xzOf ${tmp}/${tgz} package/package.json`.text()) as {
     name: string
