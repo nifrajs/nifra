@@ -25,7 +25,7 @@ export interface ContainerSandboxProfile {
   readonly cpuLimit?: string
   /** Process count cap passed to `--pids-limit`. Default `64`. */
   readonly pidsLimit?: number
-  /** Extra environment variable names allowed into the container. */
+  /** Extra worker environment names. Launcher configuration and loader variables are reserved. */
   readonly allowEnv?: readonly string[]
 }
 
@@ -41,7 +41,7 @@ export interface MacOsSeatbeltSandboxProfile {
 
 export interface CustomSandboxProfile {
   readonly kind: "custom"
-  /** Wrap the worker command while preserving its stdin and stdout pipes. */
+  /** Forward the full worker argv, including its transport flag, and preserve stdin and stdout. */
   readonly wrap: (context: {
     readonly argv: readonly string[]
     readonly cwd: string
@@ -64,6 +64,8 @@ const VALID_IMAGE = /^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}$/
 const VALID_MEM = /^[0-9]+[bBkKmMgG]?$/
 const VALID_CPU = /^[0-9]+(?:\.[0-9]+)?$/
 const VALID_ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+const LAUNCHER_ENV_NAME =
+  /^(?:(?:DOCKER|PODMAN|CONTAINER|CONTAINERS|XDG|LD|DYLD)_|(?:BASH_ENV|ENV|SSH_AUTH_SOCK)$)/i
 
 function escapeSbplString(value: string): string {
   return value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')
@@ -169,11 +171,11 @@ export function buildSandboxedSpawn(
     throw new TypeError(`sandbox: invalid container image name: ${profile.image}`)
   }
   const memory = profile.memoryLimit ?? "256m"
-  if (!VALID_MEM.test(memory)) {
+  if (!VALID_MEM.test(memory) || !/[1-9]/.test(memory)) {
     throw new TypeError(`sandbox: invalid memoryLimit: ${memory}`)
   }
   const cpus = profile.cpuLimit ?? "1"
-  if (!VALID_CPU.test(cpus)) {
+  if (!VALID_CPU.test(cpus) || !/[1-9]/.test(cpus)) {
     throw new TypeError(`sandbox: invalid cpuLimit: ${cpus}`)
   }
   const pidsLimit = profile.pidsLimit ?? 64
@@ -205,6 +207,11 @@ export function buildSandboxedSpawn(
     for (const name of profile.allowEnv) {
       if (!VALID_ENV_NAME.test(name)) {
         throw new TypeError(`sandbox: invalid environment variable name: ${name}`)
+      }
+      if (LAUNCHER_ENV_NAME.test(name)) {
+        throw new TypeError(
+          `sandbox: environment variable is reserved for the container launcher: ${name}`,
+        )
       }
       allowEnv.add(name)
     }

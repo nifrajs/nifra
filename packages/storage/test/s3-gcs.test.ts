@@ -531,6 +531,27 @@ describe("GcsStorage", () => {
     expect(await storage.get("key")).toBeNull()
     expect(await storage.getStream("key")).toBeNull()
   })
+
+  test("cancels discarded upload, copy, and error response bodies", async () => {
+    let canceled = 0
+    const storage = new GcsStorage({
+      bucket: "test-bucket",
+      accessToken: "test-gcs-token",
+      fetch: async (_url, init) =>
+        new Response(
+          new ReadableStream({
+            cancel() {
+              canceled++
+            },
+          }),
+          { status: init?.method === "POST" ? 200 : 503 },
+        ),
+    })
+    await storage.put("source", "bytes")
+    await storage.copy("source", "destination")
+    await expect(storage.head("source")).rejects.toThrow("HTTP 503")
+    expect(canceled).toBe(3)
+  })
 })
 
 test("cloud storage surfaces provider errors for each operation", async () => {

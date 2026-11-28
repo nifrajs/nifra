@@ -70,6 +70,10 @@ function multipartBody(
   )
 }
 
+async function discardBody(response: Response): Promise<void> {
+  await Promise.allSettled([response.body?.cancel()])
+}
+
 function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
@@ -178,6 +182,7 @@ export class GcsStorage
     }
     if (payload instanceof ReadableStream) init.duplex = "half"
     const response = await this.authedFetch(url, init)
+    await discardBody(response)
     if (!response.ok) {
       throw new Error(`GcsStorage put(${key}) failed with HTTP ${response.status}`)
     }
@@ -192,8 +197,9 @@ export class GcsStorage
   ): Promise<{ readonly metadata: StorageObjectMetadata; readonly generation: string } | null> {
     assertSafeKey(key)
     const response = await this.authedFetch(this.objectUrl(key))
-    if (response.status === 404) return null
     if (!response.ok) {
+      await discardBody(response)
+      if (response.status === 404) return null
       throw new Error(`GcsStorage head(${key}) failed with HTTP ${response.status}`)
     }
     const json: unknown = await response.json()
@@ -219,8 +225,9 @@ export class GcsStorage
     const response = await this.authedFetch(
       this.objectUrl(key, `?alt=media&generation=${version.generation}`),
     )
-    if (response.status === 404) return null
     if (!response.ok) {
+      await discardBody(response)
+      if (response.status === 404) return null
       throw new Error(`GcsStorage get(${key}) failed with HTTP ${response.status}`)
     }
     return readObject(response, version.metadata, this.maxReadBytes, "GcsStorage")
@@ -232,8 +239,9 @@ export class GcsStorage
     const response = await this.authedFetch(
       this.objectUrl(key, `?alt=media&generation=${version.generation}`),
     )
-    if (response.status === 404) return null
     if (!response.ok) {
+      await discardBody(response)
+      if (response.status === 404) return null
       throw new Error(`GcsStorage getStream(${key}) failed with HTTP ${response.status}`)
     }
     return streamObject(response, version.metadata)
@@ -242,6 +250,7 @@ export class GcsStorage
   async delete(key: string): Promise<void> {
     assertSafeKey(key)
     const response = await this.authedFetch(this.objectUrl(key), { method: "DELETE" })
+    await discardBody(response)
     checkDeletion(response, key, "GcsStorage")
   }
 
@@ -260,6 +269,7 @@ export class GcsStorage
     const url = `${this.origin}/storage/v1/b/${encodeObjectComponent(this.bucket)}/o${qs ? `?${qs}` : ""}`
     const response = await this.authedFetch(url)
     if (!response.ok) {
+      await discardBody(response)
       throw new Error(`GcsStorage listPage() failed with HTTP ${response.status}`)
     }
     const json: unknown = await response.json()
@@ -280,6 +290,7 @@ export class GcsStorage
     assertSafeKey(destinationKey)
     const url = `${this.origin}/storage/v1/b/${encodeObjectComponent(this.bucket)}/o/${encodeObjectComponent(sourceKey)}/copyTo/b/${encodeObjectComponent(this.bucket)}/o/${encodeObjectComponent(destinationKey)}`
     const response = await this.authedFetch(url, { method: "POST" })
+    await discardBody(response)
     if (!response.ok) {
       throw new Error(
         `GcsStorage copy(${sourceKey} -> ${destinationKey}) failed with HTTP ${response.status}`,

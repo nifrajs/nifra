@@ -149,8 +149,8 @@ export class IsolatedExtensionWorker {
         stderr: "pipe",
       })
     } catch (error) {
-      this.cleanupScratch()
       this.fail(error)
+      this.tryCleanupScratch()
       return this.ready
     }
     const output = this.readOutput()
@@ -160,7 +160,7 @@ export class IsolatedExtensionWorker {
     // fails the start only once that output is read.
     void Promise.all([this.process.exited, output]).then(([status]) => {
       if (!this.closed) this.fail(new Error(`isolated extension worker exited with code ${status}`))
-      this.cleanupScratch()
+      this.tryCleanupScratch()
     })
     const deadline = setTimeout(() => {
       this.fail(
@@ -208,21 +208,25 @@ export class IsolatedExtensionWorker {
   }
 
   async close(): Promise<void> {
-    if (this.closed) return
-    this.closed = true
-    if (!this.started) return
-    this.fail(new Error("isolated extension worker closed"))
-    this.process?.kill()
+    if (!this.closed) {
+      this.closed = true
+      if (!this.started) return
+      this.fail(new Error("isolated extension worker closed"))
+      this.process?.kill()
+    }
     await this.process?.exited
     this.cleanupScratch()
   }
 
   private cleanupScratch(): void {
     if (this.scratchDir === undefined) return
-    const path = this.scratchDir
+    rmSync(this.scratchDir, { recursive: true, force: true })
     this.scratchDir = undefined
+  }
+
+  private tryCleanupScratch(): void {
     try {
-      rmSync(path, { recursive: true, force: true })
+      this.cleanupScratch()
     } catch (error) {
       this.fail(error)
     }
@@ -333,6 +337,11 @@ export class IsolatedExtensionWorker {
   private handle(message: WorkerMessage): void {
     if (message.type === "ready") {
       const port = message.port
+      if (this.options.sandbox !== undefined && port !== undefined) {
+        this.fail(new Error("isolated extension: expected stdin readiness from sandboxed worker"))
+        this.process?.kill()
+        return
+      }
       if (this.options.sandbox === undefined && !isValidPort(port)) {
         this.fail(new Error("isolated extension: worker control endpoint is invalid"))
         this.process?.kill()

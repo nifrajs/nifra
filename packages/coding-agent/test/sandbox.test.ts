@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test"
+import { join, resolve } from "node:path"
 import { buildSandboxedSpawn, buildSeatbeltProfile } from "../src/sandbox.ts"
 
 describe("buildSandboxedSpawn", () => {
+  const cwd = resolve("/repo")
+  const workerDir = resolve("/app")
+  const modulePath = join(cwd, ".nifra", "extensions", "ext.ts")
   const base = {
-    argv: ["/usr/local/bin/bun", "/app/worker.ts", "/repo/.nifra/extensions/ext.ts", "/repo"],
-    cwd: "/repo",
-    modulePath: "/repo/.nifra/extensions/ext.ts",
+    argv: [resolve("/usr/local/bin/bun"), join(workerDir, "worker.ts"), modulePath, cwd],
+    cwd,
+    modulePath,
     env: {
       PATH: "/usr/bin:/bin",
       AWS_SECRET_ACCESS_KEY: "must-not-leak",
@@ -26,8 +30,8 @@ describe("buildSandboxedSpawn", () => {
     expect(spec.command).toContain("--memory=256m")
     expect(spec.command).toContain("--cpus=1")
     expect(spec.command).toContain("--pids-limit=64")
-    expect(spec.command).toContain("type=bind,source=/repo,target=/workspace,readonly")
-    expect(spec.command).toContain("type=bind,source=/app,target=/nifra-worker,readonly")
+    expect(spec.command).toContain(`type=bind,source=${cwd},target=/workspace,readonly`)
+    expect(spec.command).toContain(`type=bind,source=${workerDir},target=/nifra-worker,readonly`)
     expect(spec.command.slice(-4)).toEqual([
       "/nifra-worker/worker.ts",
       "/workspace/.nifra/extensions/ext.ts",
@@ -59,7 +63,11 @@ describe("buildSandboxedSpawn", () => {
     expect(spec.command).toContain("--memory=512m")
     expect(spec.command).toContain("--cpus=0.5")
     expect(spec.command).toContain("--pids-limit=32")
-    expect(spec.command).toContain("type=bind,source=/repo,target=/workspace")
+    expect(spec.command).toContain(`type=bind,source=${cwd},target=/workspace`)
+    const envFlag = spec.command.indexOf("PATH")
+    expect(envFlag).toBeGreaterThan(0)
+    expect(spec.command[envFlag - 1]).toBe("-e")
+    expect(envFlag).toBeLessThan(spec.command.indexOf("oven/bun:1.3-alpine"))
     expect(spec.env.PATH).toBe("/usr/bin:/bin")
   })
 
@@ -79,13 +87,31 @@ describe("buildSandboxedSpawn", () => {
         base,
       ),
     ).toThrow("invalid environment variable")
+    for (const memoryLimit of ["0", "0m", "00G"]) {
+      expect(() =>
+        buildSandboxedSpawn({ kind: "container", image: "oven/bun:1.3", memoryLimit }, base),
+      ).toThrow("invalid memoryLimit")
+    }
+    for (const cpuLimit of ["0", "0.0", "00.00"]) {
+      expect(() =>
+        buildSandboxedSpawn({ kind: "container", image: "oven/bun:1.3", cpuLimit }, base),
+      ).toThrow("invalid cpuLimit")
+    }
+    expect(() =>
+      buildSandboxedSpawn(
+        { kind: "container", image: "oven/bun:1.3", allowEnv: ["DOCKER_CONTEXT"] },
+        base,
+      ),
+    ).toThrow("reserved for the container launcher")
   })
 
   test("builds macOS seatbelt sandbox-exec invocation denying network and workspace writes by default", () => {
-    const profile = buildSeatbeltProfile({ kind: "macos-seatbelt" }, "/repo")
+    const profile = buildSeatbeltProfile({ kind: "macos-seatbelt" }, cwd)
+    const scratchDir = resolve("/private/tmp/nifra-test-worker")
+    const extraPath = resolve("/opt/homebrew")
     expect(profile).toContain("(deny default)")
-    expect(profile).toContain('(allow file-read* (subpath "/repo"))')
-    expect(profile).toContain('(deny file-write* (subpath "/repo"))')
+    expect(profile).toContain(`(allow file-read* (subpath ${JSON.stringify(cwd)}))`)
+    expect(profile).toContain(`(deny file-write* (subpath ${JSON.stringify(cwd)}))`)
     expect(profile).not.toContain("(allow network*)")
     expect(profile).not.toContain('(subpath "/private/tmp")')
     expect(profile).not.toContain('(subpath "/tmp")')
@@ -95,19 +121,19 @@ describe("buildSandboxedSpawn", () => {
         kind: "macos-seatbelt",
         allowWorkspaceWrite: true,
         allowNetwork: true,
-        allowReadPaths: ["/opt/homebrew"],
+        allowReadPaths: [extraPath],
       },
-      { ...base, scratchDir: "/private/tmp/nifra-test-worker" },
+      { ...base, scratchDir },
     )
     expect(spec.command[0]).toBe("sandbox-exec")
     expect(spec.command[1]).toBe("-p")
-    expect(spec.command[2]).toContain('(allow file-write* (subpath "/repo"))')
+    expect(spec.command[2]).toContain(`(allow file-write* (subpath ${JSON.stringify(cwd)}))`)
     expect(spec.command[2]).toContain("(allow network*)")
-    expect(spec.command[2]).toContain('(allow file-read* (subpath "/opt/homebrew"))')
+    expect(spec.command[2]).toContain(`(allow file-read* (subpath ${JSON.stringify(extraPath)}))`)
     expect(spec.command[2]).toContain(
-      '(allow file-read* file-write* (subpath "/private/tmp/nifra-test-worker"))',
+      `(allow file-read* file-write* (subpath ${JSON.stringify(scratchDir)}))`,
     )
-    expect(spec.env.TMPDIR).toBe("/private/tmp/nifra-test-worker")
+    expect(spec.env.TMPDIR).toBe(scratchDir)
     expect(spec.command.at(-1)).toBe("--stdio")
   })
 

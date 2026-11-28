@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test"
+import * as fs from "node:fs"
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -76,9 +77,50 @@ describe("isolated extension worker registration", () => {
       "not-ready.ts",
       "export default () => new Promise(() => {})",
     )
-    await withWorker({ modulePath, startTimeoutMs: 200 }, async (worker) => {
-      await expect(worker.start()).rejects.toThrow("worker was not ready within 200ms")
+    const spawn = spyOn(Bun, "spawn")
+    try {
+      await withWorker({ modulePath, startTimeoutMs: 200 }, async (worker) => {
+        await expect(worker.start()).rejects.toThrow("worker was not ready within 200ms")
+        const result = spawn.mock.results[0]
+        if (result?.type !== "return") throw new Error("expected worker subprocess")
+        const timedOut = Symbol("child still running")
+        expect(
+          await Promise.race([result.value.exited, Bun.sleep(1000).then(() => timedOut)]),
+        ).not.toBe(timedOut)
+      })
+    } finally {
+      spawn.mockRestore()
+    }
+  })
+
+  test("reports scratch removal failure on close and retries after it clears", async () => {
+    const modulePath = await moduleFile("scratch-cleanup.ts", tools)
+    const worker = new IsolatedExtensionWorker({
+      cwd: root,
+      modulePath,
+      sandbox: { kind: "macos-seatbelt", allowReadPaths: ["relative"] },
     })
+    const remove = spyOn(fs, "rmSync").mockImplementation(() => {
+      throw new Error("scratch removal failed")
+    })
+    try {
+      await expect(worker.start()).rejects.toThrow("allowReadPaths entry must be absolute")
+      await expect(worker.close()).rejects.toThrow("scratch removal failed")
+      expect(remove).toHaveBeenCalledTimes(2)
+    } finally {
+      remove.mockRestore()
+      await worker.close()
+    }
+  })
+
+  test("rejects HTTP readiness from a wrapper that drops the stdin flag", async () => {
+    const modulePath = await moduleFile("wrong-transport.ts", tools)
+    await withWorker(
+      { modulePath, sandbox: { kind: "custom", wrap: ({ argv }) => argv.slice(0, -1) } },
+      async (worker) => {
+        await expect(worker.start()).rejects.toThrow("expected stdin readiness")
+      },
+    )
   })
 
   test("a sandbox wrapper can invoke tools over the worker pipes", async () => {
