@@ -38,6 +38,10 @@ const RULES: readonly Rule[] = [
       "packages/cli/src/release-verification.ts": { count: 1, reason: "a mkdtemp fixture root" },
       "packages/cli/src/openapi-types.ts": { count: 1, reason: "a mkdtemp scratch directory" },
       "packages/cli/src/output-schemas.ts": { count: 1, reason: "a mkdtemp scratch directory" },
+      "packages/coding-agent/src/isolated.ts": {
+        count: 1,
+        reason: "the private scratch directory created with mkdtemp for this worker",
+      },
       "packages/web/src/build-vite.ts": {
         count: 2,
         reason: "a mkdtemp entry directory, and .vite inside the outDir buildTargetWith checked",

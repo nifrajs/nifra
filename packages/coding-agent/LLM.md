@@ -20,7 +20,7 @@ Standalone, extensible Nifra coding-agent host and CLI.
 - **assertAdmitted** _(function)_ - `assertAdmitted: (policy: HostPolicy, descriptor: CapabilityDescriptor) => void` · from `@nifrajs/coding-agent/orchestration`
 - **assertEvidenceSize** _(function)_ - `assertEvidenceSize: (evidence: RunEvidence) => void` · from `@nifrajs/coding-agent/orchestration`
 - **buildSandboxedSpawn** _(function)_ - `buildSandboxedSpawn: (profile: ExtensionSandboxProfile, input: { readonly argv: readonly string[]; readonly cwd: string; readonly modulePat…` · from `@nifrajs/coding-agent`
-- **buildSeatbeltProfile** _(function)_ - `buildSeatbeltProfile: (options: MacOsSeatbeltSandboxProfile, cwd: string) => string` · from `@nifrajs/coding-agent`
+- **buildSeatbeltProfile** _(function)_ - `buildSeatbeltProfile: (options: MacOsSeatbeltSandboxProfile, cwd: string, scratchDir?: string) => string` · from `@nifrajs/coding-agent`
 - **canonicalJson** _(function)_ - `canonicalJson: (value: unknown) => string` · from `@nifrajs/coding-agent/orchestration`
 - **compileRunPlan** _(function)_ - `compileRunPlan: (source: RunPlan | unknown, options: CompileOptions) => WorkflowStep` · from `@nifrajs/coding-agent/orchestration`
 - **compileRunPlanLayers** _(function)_ - `compileRunPlanLayers: (source: RunPlan | unknown, options: CompileOptions) => readonly WorkflowStep[]` · from `@nifrajs/coding-agent/orchestration`

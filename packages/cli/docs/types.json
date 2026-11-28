@@ -7042,7 +7042,7 @@
     "name": "GcsStorage",
     "kind": "class",
     "package": "@nifrajs/storage",
-    "signature": "export declare class GcsStorage implements StreamableStorageAdapter, PagedStorageAdapter, MovableStorageAdapter {\n    private readonly bucket;\n    private readonly accessToken;\n    private readonly origin;\n    private readonly maxReadBytes;\n    private readonly fetchImpl;\n    constructor(options: GcsStorageOptions);\n    private token;\n    private objectUrl;\n    private authedFetch;\n    private patchMetadata;\n    put(key: string, data: StorageData, options?: PutOptions): Promise<void>;\n    putStream(key: string, stream: ReadableStream<Uint8Array>, options?: PutOptions): Promise<void>;\n    private upload;\n    head(key: string): Promise<StorageObjectMetadata | null>;\n    exists(key: string): Promise<boolean>;\n    get(key: string): Promise<StorageObject | null>;\n    getStream(key: string): Promise<StorageStreamObject | null>;\n    delete(key: string): Promise<void>;\n    list(options?: ListOptions): Promise<string[]>;\n    listPage(options?: StorageListPageOptions): Promise<StorageListPage>;\n    copy(sourceKey: string, destinationKey: string): Promise<void>;\n    move(sourceKey: string, destinationKey: string): Promise<void>;\n}"
+    "signature": "export declare class GcsStorage implements StreamableStorageAdapter, PagedStorageAdapter, MovableStorageAdapter {\n    private readonly bucket;\n    private readonly accessToken;\n    private readonly origin;\n    private readonly maxReadBytes;\n    private readonly fetchImpl;\n    constructor(options: GcsStorageOptions);\n    private token;\n    private objectUrl;\n    private authedFetch;\n    put(key: string, data: StorageData, options?: PutOptions): Promise<void>;\n    putStream(key: string, stream: ReadableStream<Uint8Array>, options?: PutOptions): Promise<void>;\n    private upload;\n    head(key: string): Promise<StorageObjectMetadata | null>;\n    private objectVersion;\n    exists(key: string): Promise<boolean>;\n    get(key: string): Promise<StorageObject | null>;\n    getStream(key: string): Promise<StorageStreamObject | null>;\n    delete(key: string): Promise<void>;\n    list(options?: ListOptions): Promise<string[]>;\n    listPage(options?: StorageListPageOptions): Promise<StorageListPage>;\n    copy(sourceKey: string, destinationKey: string): Promise<void>;\n    move(sourceKey: string, destinationKey: string): Promise<void>;\n}"
   },
   {
     "name": "GcsStorageOptions",
@@ -8405,7 +8405,7 @@
     "name": "IsolatedExtensionWorker",
     "kind": "class",
     "package": "@nifrajs/coding-agent",
-    "signature": "export declare class IsolatedExtensionWorker {\n    private readonly options;\n    private process;\n    private readonly pending;\n    private readonly tools;\n    private readonly commands;\n    private readonly events;\n    private buffer;\n    private readonly token;\n    private port;\n    private started;\n    private closed;\n    private readyResolve;\n    private readyReject;\n    private readonly ready;\n    constructor(options: IsolatedExtensionWorkerOptions);\n    start(): Promise<IsolatedExtensionSnapshot>;\n    get snapshot(): IsolatedExtensionSnapshot;\n    invokeTool(name: string, input: unknown): Promise<unknown>;\n    close(): Promise<void>;\n    private sendInvoke;\n    private readOutput;\n    private readErrors;\n    private consume;\n    private handle;\n    private fail;\n}",
+    "signature": "export declare class IsolatedExtensionWorker {\n    private readonly options;\n    private process;\n    private scratchDir;\n    private queuedInputBytes;\n    private readonly pending;\n    private readonly tools;\n    private readonly commands;\n    private readonly events;\n    private buffer;\n    private readonly token;\n    private port;\n    private started;\n    private closed;\n    private readyResolve;\n    private readyReject;\n    private readonly ready;\n    constructor(options: IsolatedExtensionWorkerOptions);\n    start(): Promise<IsolatedExtensionSnapshot>;\n    get snapshot(): IsolatedExtensionSnapshot;\n    invokeTool(name: string, input: unknown): Promise<unknown>;\n    close(): Promise<void>;\n    private cleanupScratch;\n    private sendInvoke;\n    private readOutput;\n    private readErrors;\n    private consume;\n    private handle;\n    private fail;\n}",
     "doc": "/**\n * Optional process-backed extension runner. A worker crash rejects callers instead of taking down\n * the host. A configured sandbox profile also applies an OS-level boundary.\n */"
   },
   {
@@ -19446,14 +19446,14 @@
     "name": "buildSandboxedSpawn",
     "kind": "function",
     "package": "@nifrajs/coding-agent",
-    "signature": "export declare function buildSandboxedSpawn(profile: ExtensionSandboxProfile, input: {\n    readonly argv: readonly string[];\n    readonly cwd: string;\n    readonly modulePath: string;\n    readonly env: Readonly<Record<string, string>>;\n}): SandboxedSpawnSpec;",
+    "signature": "export declare function buildSandboxedSpawn(profile: ExtensionSandboxProfile, input: {\n    readonly argv: readonly string[];\n    readonly cwd: string;\n    readonly modulePath: string;\n    readonly env: Readonly<Record<string, string>>;\n    readonly scratchDir?: string | undefined;\n}): SandboxedSpawnSpec;",
     "doc": "/** Build the hardened command vector and filtered environment for a sandboxed extension worker. */"
   },
   {
     "name": "buildSeatbeltProfile",
     "kind": "function",
     "package": "@nifrajs/coding-agent",
-    "signature": "export declare function buildSeatbeltProfile(options: MacOsSeatbeltSandboxProfile, cwd: string): string;",
+    "signature": "export declare function buildSeatbeltProfile(options: MacOsSeatbeltSandboxProfile, cwd: string, scratchDir?: string): string;",
     "doc": "/** Generate a restrictive macOS Seatbelt (SBPL) profile for running an extension worker. */"
   },
   {

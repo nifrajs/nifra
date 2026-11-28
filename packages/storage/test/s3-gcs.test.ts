@@ -159,6 +159,24 @@ function createFakeGcsFetch(bucket: string): StorageFetch {
       const entry: StoredBlob = { body }
       const ct = headers.get("content-type")
       if (ct !== null) entry.contentType = ct
+      if (url.searchParams.get("uploadType") === "multipart") {
+        const boundary = ct?.split("boundary=")[1]
+        const bytes = Buffer.from(body)
+        const metadataStart = bytes.indexOf("\r\n\r\n") + 4
+        const nextPart = bytes.indexOf(`\r\n--${boundary}\r\n`, metadataStart)
+        const mediaStart = bytes.indexOf("\r\n\r\n", nextPart) + 4
+        const mediaEnd = bytes.lastIndexOf(`\r\n--${boundary}--\r\n`)
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: This fixture decodes the adapter's own JSON multipart metadata.
+        const fields = JSON.parse(bytes.subarray(metadataStart, nextPart).toString()) as {
+          name: string
+          contentType: string
+          metadata: Record<string, string>
+        }
+        expect(fields.name).toBe(name)
+        entry.contentType = fields.contentType
+        entry.metadata = fields.metadata
+        entry.body = bytes.subarray(mediaStart, mediaEnd)
+      }
       store.set(name, entry)
       return Response.json({ name, size: String(body.byteLength) }, { status: 200 })
     }
@@ -195,16 +213,6 @@ function createFakeGcsFetch(bucket: string): StorageFetch {
 
     if (url.pathname.startsWith(`${objectsPrefix}/`)) {
       const key = decodeURIComponent(url.pathname.slice(`${objectsPrefix}/`.length))
-      if (method === "PATCH") {
-        const existing = store.get(key)
-        if (existing === undefined) return new Response("Not Found", { status: 404 })
-        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Only the adapter's own PutOptions metadata is serialized into PATCH fixtures.
-        const body = (await new Response(init?.body).json()) as {
-          metadata?: Record<string, string>
-        }
-        if (body.metadata !== undefined) existing.metadata = body.metadata
-        return Response.json({ name: key }, { status: 200 })
-      }
       if (method === "DELETE") {
         store.delete(key)
         return new Response(null, { status: 204 })
@@ -219,6 +227,7 @@ function createFakeGcsFetch(bucket: string): StorageFetch {
         }
         return Response.json({
           name: key,
+          generation: "12",
           size: String(existing.body.byteLength),
           contentType: existing.contentType,
           metadata: existing.metadata,
@@ -322,6 +331,51 @@ describe("S3Storage", () => {
     await expect(storage.presign(key, "get", { expiresInSeconds: 0 })).rejects.toThrow(RangeError)
     expect(await storage.get(key)).toMatchObject({ size: 0, body: new Uint8Array() })
     expect(await new Response((await storage.getStream(key))?.body).text()).toBe("")
+  })
+
+  test("keeps the source when CopyObject returns an embedded error", async () => {
+    const methods: string[] = []
+    const storage = new S3Storage({
+      bucket: "test-bucket",
+      region: "us-east-1",
+      accessKeyId: "test-s3-user",
+      secretAccessKey: "test-s3-signing-key",
+      fetch: async (_url, init) => {
+        methods.push(init?.method ?? "GET")
+        if (init?.method === "HEAD")
+          return new Response(null, { headers: { "content-length": "4" } })
+        return new Response("<Error><Code>InternalError</Code></Error>")
+      },
+    })
+    await expect(storage.move("source", "destination")).rejects.toThrow("copy(")
+    expect(methods).toEqual(["HEAD", "PUT"])
+  })
+
+  test("streams copies of objects above the single-request copy limit", async () => {
+    const methods: string[] = []
+    const storage = new S3Storage({
+      bucket: "test-bucket",
+      region: "us-east-1",
+      accessKeyId: "test-s3-user",
+      secretAccessKey: "test-s3-signing-key",
+      fetch: async (_url, init) => {
+        const method = init?.method ?? "GET"
+        methods.push(method)
+        if (method === "HEAD") {
+          return new Response(null, { headers: { "content-length": String(5 * 1024 ** 3 + 1) } })
+        }
+        if (method === "GET") {
+          return new Response("fixture bytes", { headers: { "x-amz-meta-owner": "smoke" } })
+        }
+        const headers = new Headers(init?.headers)
+        expect(headers.has("x-amz-copy-source")).toBe(false)
+        expect(headers.get("x-amz-meta-owner")).toBe("smoke")
+        expect(DECODER.decode(await readBody(init?.body))).toBe("fixture bytes")
+        return new Response(null, { status: 204 })
+      },
+    })
+    await storage.copy("source", "destination")
+    expect(methods).toEqual(["HEAD", "GET", "PUT"])
   })
 
   test("sends sized multipart chunks and aborts if completion returns an error document", async () => {
@@ -428,7 +482,9 @@ describe("GcsStorage", () => {
       maxReadBytes: 2,
       fetch: async (url, init) => {
         expect(new Headers(init?.headers).get("authorization")).toBe("Bearer test-gcs-token")
-        if (!String(url).endsWith("?alt=media")) return Response.json({ size: "1" })
+        const params = new URL(String(url)).searchParams
+        if (params.get("alt") !== "media") return Response.json({ size: "1", generation: "19" })
+        expect(params.get("generation")).toBe("19")
         return new Response(
           new ReadableStream({
             start(controller) {
@@ -444,13 +500,44 @@ describe("GcsStorage", () => {
     await expect(storage.get("test/key")).rejects.toThrow(RangeError)
     expect(canceled).toBe(true)
   })
+
+  test("saves metadata with buffered bytes and preserves an object on a same-key move", async () => {
+    const storage = makeGcs()
+    await storage.put("files/a", "bytes", {
+      contentType: "text/plain",
+      metadata: { owner: "alice" },
+    })
+    await storage.move("files/a", "files/a")
+    expect(await storage.get("files/a")).toMatchObject({
+      body: ENCODER.encode("bytes"),
+      contentType: "text/plain",
+      metadata: { owner: "alice" },
+    })
+  })
+
+  test("returns missing when the requested generation disappears during a read", async () => {
+    const storage = new GcsStorage({
+      bucket: "test-bucket",
+      accessToken: "test-gcs-token",
+      endpoint: "https://gcs.local.test",
+      fetch: async (url) => {
+        const params = new URL(String(url)).searchParams
+        if (params.get("alt") !== "media")
+          return Response.json({ size: "5", generation: "9007199254740993" })
+        expect(params.get("generation")).toBe("9007199254740993")
+        return new Response(null, { status: 404 })
+      },
+    })
+    expect(await storage.get("key")).toBeNull()
+    expect(await storage.getStream("key")).toBeNull()
+  })
 })
 
 test("cloud storage surfaces provider errors for each operation", async () => {
   const fetch: StorageFetch = async (url) => {
     const path = String(url)
     if (path.includes("gcs.local.test") && path.endsWith("/media-key"))
-      return Response.json({ size: "0" })
+      return Response.json({ size: "0", generation: "3" })
     return new Response(null, { status: 503 })
   }
   const gcs = new GcsStorage({

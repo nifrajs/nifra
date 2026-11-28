@@ -1,5 +1,6 @@
-import { realpathSync } from "node:fs"
-import { isAbsolute, relative, resolve, sep } from "node:path"
+import { mkdtempSync, realpathSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { childProcessEnv } from "@nifrajs/agent-protocol"
 import { readBoundedText } from "./process.ts"
@@ -64,6 +65,8 @@ export class IsolatedExtensionWorker {
   > &
     IsolatedExtensionWorkerOptions
   private process: Bun.Subprocess | undefined
+  private scratchDir: string | undefined
+  private queuedInputBytes = 0
   private readonly pending = new Map<string, PendingCall>()
   private readonly tools = new Map<string, IsolatedExtensionTool>()
   private readonly commands = new Set<string>()
@@ -113,6 +116,9 @@ export class IsolatedExtensionWorker {
         fileURLToPath(new URL("./isolated-worker.ts", import.meta.url)),
       )
       const modulePath = realpathSync(this.options.modulePath)
+      if (sandbox?.kind === "macos-seatbelt") {
+        this.scratchDir = mkdtempSync(join(realpathSync(tmpdir()), "nifra-extension-"))
+      }
       const argv = [realpathSync(process.execPath), workerPath, modulePath, cwd]
       const env = childProcessEnv({
         env: process.env,
@@ -127,7 +133,13 @@ export class IsolatedExtensionWorker {
       const spec =
         sandbox === undefined
           ? { command: argv, env }
-          : buildSandboxedSpawn(sandbox, { argv, cwd, modulePath, env })
+          : buildSandboxedSpawn(sandbox, {
+              argv,
+              cwd,
+              modulePath,
+              env,
+              scratchDir: this.scratchDir,
+            })
       // The sandbox can disable networking altogether; its commands travel over stdin instead.
       this.process = Bun.spawn([...spec.command], {
         cwd,
@@ -137,6 +149,7 @@ export class IsolatedExtensionWorker {
         stderr: "pipe",
       })
     } catch (error) {
+      this.cleanupScratch()
       this.fail(error)
       return this.ready
     }
@@ -147,6 +160,7 @@ export class IsolatedExtensionWorker {
     // fails the start only once that output is read.
     void Promise.all([this.process.exited, output]).then(([status]) => {
       if (!this.closed) this.fail(new Error(`isolated extension worker exited with code ${status}`))
+      this.cleanupScratch()
     })
     const deadline = setTimeout(() => {
       this.fail(
@@ -200,6 +214,18 @@ export class IsolatedExtensionWorker {
     this.fail(new Error("isolated extension worker closed"))
     this.process?.kill()
     await this.process?.exited
+    this.cleanupScratch()
+  }
+
+  private cleanupScratch(): void {
+    if (this.scratchDir === undefined) return
+    const path = this.scratchDir
+    this.scratchDir = undefined
+    try {
+      rmSync(path, { recursive: true, force: true })
+    } catch (error) {
+      this.fail(error)
+    }
   }
 
   private async sendInvoke(
@@ -209,14 +235,24 @@ export class IsolatedExtensionWorker {
     signal: AbortSignal,
   ): Promise<void> {
     const text = JSON.stringify({ type: "invoke", id, name, input })
-    if (Buffer.byteLength(text, "utf8") > this.options.maxMessageBytes)
+    const bytes = Buffer.byteLength(text, "utf8")
+    if (bytes > this.options.maxMessageBytes)
       throw new RangeError("isolated extension: message is too large")
     if (this.options.sandbox !== undefined) {
       const inputPipe = this.process?.stdin
       if (inputPipe === undefined || typeof inputPipe === "number")
         throw new Error("isolated extension: worker input pipe unavailable")
-      inputPipe.write(`${text}\n`)
-      await inputPipe.flush()
+      signal.throwIfAborted()
+      const frameBytes = bytes + 1
+      if (this.queuedInputBytes + frameBytes > 2 * (this.options.maxMessageBytes + 1))
+        throw new Error("isolated extension: worker input queue is full")
+      this.queuedInputBytes += frameBytes
+      try {
+        await inputPipe.write(`${text}\n`)
+        await inputPipe.flush()
+      } finally {
+        this.queuedInputBytes -= frameBytes
+      }
       return
     }
     const port = this.port

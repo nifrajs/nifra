@@ -70,7 +70,11 @@ function escapeSbplString(value: string): string {
 }
 
 /** Generate a restrictive macOS Seatbelt (SBPL) profile for running an extension worker. */
-export function buildSeatbeltProfile(options: MacOsSeatbeltSandboxProfile, cwd: string): string {
+export function buildSeatbeltProfile(
+  options: MacOsSeatbeltSandboxProfile,
+  cwd: string,
+  scratchDir?: string,
+): string {
   if (!isAbsolute(cwd)) {
     throw new TypeError("sandbox: cwd must be an absolute path")
   }
@@ -83,11 +87,16 @@ export function buildSeatbeltProfile(options: MacOsSeatbeltSandboxProfile, cwd: 
     "(allow mach-lookup)",
     // dyld opens the root directory while locating the system shared cache.
     '(allow file-read-data (literal "/"))',
-    '(allow file-read* (subpath "/usr/lib") (subpath "/System/Library") (subpath "/dev") (subpath "/private/tmp") (subpath "/tmp"))',
+    '(allow file-read* (subpath "/usr/lib") (subpath "/System/Library") (subpath "/dev"))',
     '(allow file-read* (subpath "/System/Cryptexes/OS/System/Library") (subpath "/System/Volumes/Preboot/Cryptexes/OS/System/Library"))',
     `(allow file-read* (subpath "${escapeSbplString(resolve(cwd))}"))`,
-    '(allow file-write* (subpath "/private/tmp") (subpath "/tmp") (literal "/dev/null"))',
+    '(allow file-write* (literal "/dev/null"))',
   ]
+  if (scratchDir !== undefined) {
+    if (!isAbsolute(scratchDir)) throw new TypeError("sandbox: scratchDir must be an absolute path")
+    const scratch = escapeSbplString(resolve(scratchDir))
+    rules.push(`(allow file-read* file-write* (subpath "${scratch}"))`)
+  }
   if (options.allowReadPaths !== undefined) {
     for (const p of options.allowReadPaths) {
       if (!isAbsolute(p))
@@ -114,6 +123,7 @@ export function buildSandboxedSpawn(
     readonly cwd: string
     readonly modulePath: string
     readonly env: Readonly<Record<string, string>>
+    readonly scratchDir?: string | undefined
   },
 ): SandboxedSpawnSpec {
   if (!isAbsolute(input.cwd)) throw new TypeError("sandbox: cwd must be absolute")
@@ -139,10 +149,15 @@ export function buildSandboxedSpawn(
         ],
       },
       input.cwd,
+      input.scratchDir,
     )
     return {
       command: Object.freeze(["sandbox-exec", "-p", sbpl, ...input.argv, "--stdio"]),
-      env: Object.freeze({ ...input.env }),
+      env: Object.freeze(
+        input.scratchDir === undefined
+          ? { ...input.env }
+          : { ...input.env, TMPDIR: input.scratchDir },
+      ),
     }
   }
 

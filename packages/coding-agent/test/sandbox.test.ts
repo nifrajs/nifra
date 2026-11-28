@@ -87,6 +87,8 @@ describe("buildSandboxedSpawn", () => {
     expect(profile).toContain('(allow file-read* (subpath "/repo"))')
     expect(profile).toContain('(deny file-write* (subpath "/repo"))')
     expect(profile).not.toContain("(allow network*)")
+    expect(profile).not.toContain('(subpath "/private/tmp")')
+    expect(profile).not.toContain('(subpath "/tmp")')
 
     const spec = buildSandboxedSpawn(
       {
@@ -95,13 +97,17 @@ describe("buildSandboxedSpawn", () => {
         allowNetwork: true,
         allowReadPaths: ["/opt/homebrew"],
       },
-      base,
+      { ...base, scratchDir: "/private/tmp/nifra-test-worker" },
     )
     expect(spec.command[0]).toBe("sandbox-exec")
     expect(spec.command[1]).toBe("-p")
     expect(spec.command[2]).toContain('(allow file-write* (subpath "/repo"))')
     expect(spec.command[2]).toContain("(allow network*)")
     expect(spec.command[2]).toContain('(allow file-read* (subpath "/opt/homebrew"))')
+    expect(spec.command[2]).toContain(
+      '(allow file-read* file-write* (subpath "/private/tmp/nifra-test-worker"))',
+    )
+    expect(spec.env.TMPDIR).toBe("/private/tmp/nifra-test-worker")
     expect(spec.command.at(-1)).toBe("--stdio")
   })
 

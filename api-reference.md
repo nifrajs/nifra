@@ -1217,9 +1217,9 @@ Every public export of every package and documented subpath - name, kind, signat
 - **approvalRequestFromEvent** _(function)_ - `approvalRequestFromEvent: (event: AgentApprovalRequiredEvent, timeoutMs?: ApprovalTimeout) => ApprovalRequest`
   Project a backend approval event into a request. Pass the broker's timeout (`ApprovalManager.timeoutMs`) so `expiresAt` matches when it will actually be denied; the default is the broker's default of 5 minutes.
 - **approvalResolvedEvent** _(function)_ - `approvalResolvedEvent: (sessionId: string, seq: number, decision: ApprovalDecision, turnId?: string) => AgentApprovalResolvedEvent`
-- **buildSandboxedSpawn** _(function)_ - `buildSandboxedSpawn: (profile: ExtensionSandboxProfile, input: { readonly argv: readonly string[]; readonly cwd: string; readonly modulePath: string; readonly env: Readonly<Record<string, string>>; }) => SandboxedSpawnS…`
+- **buildSandboxedSpawn** _(function)_ - `buildSandboxedSpawn: (profile: ExtensionSandboxProfile, input: { readonly argv: readonly string[]; readonly cwd: string; readonly modulePath: string; readonly env: Readonly<Record<string, string>>; readonly scratchDir?:…`
   Build the hardened command vector and filtered environment for a sandboxed extension worker.
-- **buildSeatbeltProfile** _(function)_ - `buildSeatbeltProfile: (options: MacOsSeatbeltSandboxProfile, cwd: string) => string`
+- **buildSeatbeltProfile** _(function)_ - `buildSeatbeltProfile: (options: MacOsSeatbeltSandboxProfile, cwd: string, scratchDir?: string) => string`
   Generate a restrictive macOS Seatbelt (SBPL) profile for running an extension worker.
 - **createCapabilityManifest** _(function)_ - `createCapabilityManifest: (requested: readonly AgentCapability[], trusted?: readonly AgentCapability[], reason?: string) => AgentCapabilityManifest`
 - **createCiDeploymentAdapter** _(function)_ - `createCiDeploymentAdapter: () => CiDeploymentAdapter`

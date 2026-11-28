@@ -54,6 +54,7 @@ const S3_PAGE = 1000
 const UNSIGNED_PAYLOAD = "UNSIGNED-PAYLOAD"
 const S3_PART_BYTES = 5 * 1024 * 1024
 const S3_MAX_PARTS = 10_000
+const S3_COPY_LIMIT = 5 * 1024 ** 3
 
 function toHex(bytes: Uint8Array): string {
   let out = ""
@@ -487,11 +488,18 @@ export class S3Storage
   async copy(sourceKey: string, destinationKey: string): Promise<void> {
     assertSafeKey(sourceKey)
     assertSafeKey(destinationKey)
+    const metadata = await this.head(sourceKey)
+    if (metadata !== null && metadata.size > S3_COPY_LIMIT) {
+      const object = await this.getStream(sourceKey)
+      if (object === null) throw new Error(`S3Storage copy(${sourceKey}) failed with HTTP 404`)
+      await this.putStream(destinationKey, object.body, object)
+      return
+    }
     const copySource = `/${encodeRfc3986(this.bucket)}/${encodeKeyPath(sourceKey)}`
     const response = await this.signedFetch("PUT", destinationKey, {
       headers: { "x-amz-copy-source": copySource },
     })
-    if (!response.ok) {
+    if (!response.ok || !/<CopyObjectResult[\s/>]/.test(await response.text())) {
       throw new Error(
         `S3Storage copy(${sourceKey} -> ${destinationKey}) failed with HTTP ${response.status}`,
       )
@@ -499,6 +507,8 @@ export class S3Storage
   }
 
   async move(sourceKey: string, destinationKey: string): Promise<void> {
+    assertSafeKey(sourceKey)
+    if (sourceKey === destinationKey) return
     await this.copy(sourceKey, destinationKey)
     await this.delete(sourceKey)
   }

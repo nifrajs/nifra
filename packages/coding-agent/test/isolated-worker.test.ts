@@ -73,6 +73,25 @@ describe("isolated extension worker registration", () => {
     )
   })
 
+  test("bounds outstanding writes when concurrent tool inputs fill the pipe", async () => {
+    const modulePath = await moduleFile("queued-input.ts", tools)
+    await withWorker(
+      { modulePath, sandbox: { kind: "custom", wrap: ({ argv }) => argv } },
+      async (worker) => {
+        await worker.start()
+        const input = "a".repeat(192 * 1024)
+        const first = worker.invokeTool("echo", input)
+        const second = worker.invokeTool("echo", input)
+        const third = worker.invokeTool("echo", input)
+        await expect(third).rejects.toThrow("worker input queue is full")
+        expect(await Promise.all([first, second])).toEqual([input, input])
+        expect(await worker.invokeTool("echo", "after the queue drains")).toBe(
+          "after the queue drains",
+        )
+      },
+    )
+  })
+
   test("records commands and events next to tools", async () => {
     await withWorker({ modulePath: await moduleFile("register.ts", tools) }, async (worker) => {
       const snapshot = await worker.start()

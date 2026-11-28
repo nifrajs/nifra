@@ -40,6 +40,35 @@ export interface GcsStorageOptions {
 }
 
 const GCS_PAGE = 1000
+const ENCODER = new TextEncoder()
+
+function multipartBody(
+  body: ArrayBuffer | ReadableStream<Uint8Array>,
+  boundary: string,
+  key: string,
+  contentType: string,
+  fields: NonNullable<PutOptions["metadata"]>,
+): Blob | ReadableStream<Uint8Array> {
+  const metadata = JSON.stringify({ name: key, contentType, metadata: fields })
+  const prefix = ENCODER.encode(
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: ${contentType}\r\n\r\n`,
+  )
+  const suffix = ENCODER.encode(`\r\n--${boundary}--\r\n`)
+  if (body instanceof ArrayBuffer) return new Blob([prefix, body, suffix])
+  return body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      start(controller) {
+        controller.enqueue(prefix)
+      },
+      transform(chunk, controller) {
+        controller.enqueue(chunk)
+      },
+      flush(controller) {
+        controller.enqueue(suffix)
+      },
+    }),
+  )
+}
 
 function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -109,18 +138,6 @@ export class GcsStorage
     return this.fetchImpl(url, { ...init, headers })
   }
 
-  private async patchMetadata(key: string, options: PutOptions): Promise<void> {
-    if (options.metadata === undefined) return
-    const response = await this.authedFetch(this.objectUrl(key), {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ metadata: options.metadata }),
-    })
-    if (!response.ok) {
-      throw new Error(`GcsStorage metadata patch(${key}) failed with HTTP ${response.status}`)
-    }
-  }
-
   async put(key: string, data: StorageData, options: PutOptions = {}): Promise<void> {
     return this.upload(key, toBytes(data).slice().buffer, options)
   }
@@ -139,22 +156,40 @@ export class GcsStorage
     options: PutOptions,
   ): Promise<void> {
     assertSafeKey(key)
-    const query = new URLSearchParams({ uploadType: "media", name: key })
+    const headers = new Headers({
+      "content-type": options.contentType ?? "application/octet-stream",
+    })
+    const query = new URLSearchParams({ name: key })
+    let payload: ArrayBuffer | Blob | ReadableStream<Uint8Array> = body
+    if (options.metadata === undefined) {
+      query.set("uploadType", "media")
+    } else {
+      const boundary = crypto.randomUUID()
+      query.set("uploadType", "multipart")
+      const contentType = headers.get("content-type") ?? "application/octet-stream"
+      payload = multipartBody(body, boundary, key, contentType, options.metadata)
+      headers.set("content-type", `multipart/related; boundary=${boundary}`)
+    }
     const url = `${this.origin}/upload/storage/v1/b/${encodeObjectComponent(this.bucket)}/o?${query}`
     const init: RequestInit & { duplex?: "half" } = {
       method: "POST",
-      headers: { "content-type": options.contentType ?? "application/octet-stream" },
-      body,
+      headers,
+      body: payload,
     }
-    if (body instanceof ReadableStream) init.duplex = "half"
+    if (payload instanceof ReadableStream) init.duplex = "half"
     const response = await this.authedFetch(url, init)
     if (!response.ok) {
       throw new Error(`GcsStorage put(${key}) failed with HTTP ${response.status}`)
     }
-    await this.patchMetadata(key, options)
   }
 
   async head(key: string): Promise<StorageObjectMetadata | null> {
+    return (await this.objectVersion(key))?.metadata ?? null
+  }
+
+  private async objectVersion(
+    key: string,
+  ): Promise<{ readonly metadata: StorageObjectMetadata; readonly generation: string } | null> {
     assertSafeKey(key)
     const response = await this.authedFetch(this.objectUrl(key))
     if (response.status === 404) return null
@@ -162,8 +197,13 @@ export class GcsStorage
       throw new Error(`GcsStorage head(${key}) failed with HTTP ${response.status}`)
     }
     const json: unknown = await response.json()
-    if (!isJsonObject(json)) throw new Error(`GcsStorage head(${key}) returned invalid metadata`)
-    return parseMetadata(json)
+    if (
+      !isJsonObject(json) ||
+      typeof json.generation !== "string" ||
+      !/^\d+$/.test(json.generation)
+    )
+      throw new Error(`GcsStorage head(${key}) returned invalid metadata`)
+    return { metadata: parseMetadata(json), generation: json.generation }
   }
 
   async exists(key: string): Promise<boolean> {
@@ -171,30 +211,32 @@ export class GcsStorage
   }
 
   async get(key: string): Promise<StorageObject | null> {
-    assertSafeKey(key)
-    const meta = await this.head(key)
-    if (meta === null) return null
-    if (meta.size > this.maxReadBytes) {
+    const version = await this.objectVersion(key)
+    if (version === null) return null
+    if (version.metadata.size > this.maxReadBytes) {
       throw new RangeError("GcsStorage object exceeds maxReadBytes")
     }
-    const response = await this.authedFetch(this.objectUrl(key, "?alt=media"))
+    const response = await this.authedFetch(
+      this.objectUrl(key, `?alt=media&generation=${version.generation}`),
+    )
     if (response.status === 404) return null
     if (!response.ok) {
       throw new Error(`GcsStorage get(${key}) failed with HTTP ${response.status}`)
     }
-    return readObject(response, meta, this.maxReadBytes, "GcsStorage")
+    return readObject(response, version.metadata, this.maxReadBytes, "GcsStorage")
   }
 
   async getStream(key: string): Promise<StorageStreamObject | null> {
-    assertSafeKey(key)
-    const meta = await this.head(key)
-    if (meta === null) return null
-    const response = await this.authedFetch(this.objectUrl(key, "?alt=media"))
+    const version = await this.objectVersion(key)
+    if (version === null) return null
+    const response = await this.authedFetch(
+      this.objectUrl(key, `?alt=media&generation=${version.generation}`),
+    )
     if (response.status === 404) return null
     if (!response.ok) {
       throw new Error(`GcsStorage getStream(${key}) failed with HTTP ${response.status}`)
     }
-    return streamObject(response, meta)
+    return streamObject(response, version.metadata)
   }
 
   async delete(key: string): Promise<void> {
@@ -246,6 +288,8 @@ export class GcsStorage
   }
 
   async move(sourceKey: string, destinationKey: string): Promise<void> {
+    assertSafeKey(sourceKey)
+    if (sourceKey === destinationKey) return
     await this.copy(sourceKey, destinationKey)
     await this.delete(sourceKey)
   }
