@@ -857,6 +857,20 @@ describe("conformance - optional capabilities", () => {
   })
 })
 
+test("FileStorage can replace an object after its streaming reader is cancelled", async () => {
+  const storage = await freshFileStorage()
+  await storage.put("doc", new Uint8Array(256 * 1024))
+  const reader = present(await storage.getStream("doc")).body.getReader()
+  const first = await reader.read()
+  expect(first.done).toBe(false)
+  expect(first.value?.byteLength).toBe(64 * 1024)
+  await reader.cancel()
+  reader.releaseLock()
+
+  await storage.put("doc", "replacement")
+  expect(decode(present(await storage.get("doc")).body)).toBe("replacement")
+})
+
 describe("FileStorage writes", () => {
   test("a put replaces the object whole, or preserves it when Windows locks replacement", async () => {
     const dir = await mkdtemp(join(tmpdir(), "nifra-storage-"))
