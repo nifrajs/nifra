@@ -1089,10 +1089,12 @@ Every public export of every package and documented subpath - name, kind, signat
 - **CodingAgentRpcServerHandle** _(interface)_ - `interface CodingAgentRpcServerHandle`
 - **CodingAgentRpcServerOptions** _(interface)_ - `interface CodingAgentRpcServerOptions`
 - **CompactionReport** _(interface)_ - `interface CompactionReport`
+- **ContainerSandboxProfile** _(interface)_ - `interface ContainerSandboxProfile`
 - **ContextRecord** _(interface)_ - `interface ContextRecord`
 - **ContextWindow** _(class)_ - `class ContextWindow`
   In-memory prompt window with automatic, deterministic compaction and a hard size ceiling. Pinned and authoritative records survive compaction, newest first, within half of `maxTokens`; older ones are folded into the summary like any other record. The session store keeps every one of them.
 - **ContextWindowOptions** _(interface)_ - `interface ContextWindowOptions`
+- **CustomSandboxProfile** _(interface)_ - `interface CustomSandboxProfile`
 - **DEPLOYMENT_REFERENCE_PROFILES** _(const)_ - `DEPLOYMENT_REFERENCE_PROFILES: Readonly<{ localProcess: DeploymentCapabilityReport; ci: DeploymentCapabilityReport; replay: DeploymentCapabilityReport; }>`
 - **ExtensionCommand** _(type)_ - `type ExtensionCommand = ( args: string, context: ExtensionContext, ) => unknown | PromiseLike<unknown>`
 - **ExtensionContext** _(interface)_ - `interface ExtensionContext`
@@ -1105,6 +1107,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **ExtensionHostOptions** _(interface)_ - `interface ExtensionHostOptions`
 - **ExtensionProvider** _(interface)_ - `interface ExtensionProvider`
 - **ExtensionReloadResult** _(interface)_ - `interface ExtensionReloadResult`
+- **ExtensionSandboxProfile** _(type)_ - `type ExtensionSandboxProfile = | ContainerSandboxProfile | MacOsSeatbeltSandboxProfile | CustomSandboxProfile`
 - **ExtensionSubagent** _(interface)_ - `interface ExtensionSubagent`
 - **ExtensionTool** _(interface)_ - `interface ExtensionTool`
 - **FileSessionStore** _(class)_ - `class FileSessionStore`
@@ -1126,9 +1129,10 @@ Every public export of every package and documented subpath - name, kind, signat
 - **IsolatedExtensionSnapshot** _(interface)_ - `interface IsolatedExtensionSnapshot`
 - **IsolatedExtensionTool** _(interface)_ - `interface IsolatedExtensionTool`
 - **IsolatedExtensionWorker** _(class)_ - `class IsolatedExtensionWorker`
-  Optional process-backed extension runner. A worker crash rejects callers instead of taking down the host. It is intentionally not advertised as a hostile-code sandbox: use an OS sandbox and a capability decision before loading code you do not trust.
+  Optional process-backed extension runner. A worker crash rejects callers instead of taking down the host. A configured sandbox profile also applies an OS-level boundary.
 - **IsolatedExtensionWorkerOptions** _(interface)_ - `interface IsolatedExtensionWorkerOptions`
 - **LocalProcessDeploymentAdapter** _(class)_ - `class LocalProcessDeploymentAdapter`
+- **MacOsSeatbeltSandboxProfile** _(interface)_ - `interface MacOsSeatbeltSandboxProfile`
 - **MigrateLegacySessionOptions** _(interface)_ - `interface MigrateLegacySessionOptions`
 - **NIFRA_AGENT_INSTRUCTIONS** _(const)_ - `NIFRA_AGENT_INSTRUCTIONS: string`
   Short, provider-neutral instructions injected into Pi only when the optional agent is used.
@@ -1172,6 +1176,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **ReviewOptions** _(interface)_ - `interface ReviewOptions`
 - **SESSION_EVIDENCE_VERSION** _(const)_ - `SESSION_EVIDENCE_VERSION: 1`
   Version of the evidence-only legacy session file format.
+- **SandboxedSpawnSpec** _(interface)_ - `interface SandboxedSpawnSpec`
 - **SelfHealingController** _(class)_ - `class SelfHealingController`
   Staged repair loop for extensions, tools, and workflows. It never activates an unverified change.
 - **SessionEvidenceRecord** _(interface)_ - `interface SessionEvidenceRecord`
@@ -1212,6 +1217,10 @@ Every public export of every package and documented subpath - name, kind, signat
 - **approvalRequestFromEvent** _(function)_ - `approvalRequestFromEvent: (event: AgentApprovalRequiredEvent, timeoutMs?: ApprovalTimeout) => ApprovalRequest`
   Project a backend approval event into a request. Pass the broker's timeout (`ApprovalManager.timeoutMs`) so `expiresAt` matches when it will actually be denied; the default is the broker's default of 5 minutes.
 - **approvalResolvedEvent** _(function)_ - `approvalResolvedEvent: (sessionId: string, seq: number, decision: ApprovalDecision, turnId?: string) => AgentApprovalResolvedEvent`
+- **buildSandboxedSpawn** _(function)_ - `buildSandboxedSpawn: (profile: ExtensionSandboxProfile, input: { readonly argv: readonly string[]; readonly cwd: string; readonly modulePath: string; readonly env: Readonly<Record<string, string>>; }) => SandboxedSpawnS…`
+  Build the hardened command vector and filtered environment for a sandboxed extension worker.
+- **buildSeatbeltProfile** _(function)_ - `buildSeatbeltProfile: (options: MacOsSeatbeltSandboxProfile, cwd: string) => string`
+  Generate a restrictive macOS Seatbelt (SBPL) profile for running an extension worker.
 - **createCapabilityManifest** _(function)_ - `createCapabilityManifest: (requested: readonly AgentCapability[], trusted?: readonly AgentCapability[], reason?: string) => AgentCapabilityManifest`
 - **createCiDeploymentAdapter** _(function)_ - `createCiDeploymentAdapter: () => CiDeploymentAdapter`
 - **createLocalProcessDeploymentAdapter** _(function)_ - `createLocalProcessDeploymentAdapter: () => LocalProcessDeploymentAdapter`
@@ -5128,6 +5137,8 @@ _No named exports (side-effect entrypoint)._
 - **CapabilityBeacon** _(type)_ - `type CapabilityBeacon = (context: object, capability: string) => void`
   `useCapability` from `@nifrajs/core/capabilities`, taken as a parameter rather than imported so this package keeps its zero dependencies.
 - **FileStorage** _(class)_ - `class FileStorage`
+- **GcsStorage** _(class)_ - `class GcsStorage`
+- **GcsStorageOptions** _(interface)_ - `interface GcsStorageOptions`
 - **ListOptions** _(interface)_ - `interface ListOptions`
 - **MemoryStorage** _(class)_ - `class MemoryStorage`
 - **MovableStorageAdapter** _(interface)_ - `interface MovableStorageAdapter`
@@ -5142,6 +5153,8 @@ _No named exports (side-effect entrypoint)._
 - **R2ObjectLike** _(interface)_ - `interface R2ObjectLike`
   The slice of R2's object metadata this adapter reads.
 - **R2Storage** _(class)_ - `class R2Storage`
+- **S3Storage** _(class)_ - `class S3Storage`
+- **S3StorageOptions** _(interface)_ - `interface S3StorageOptions`
 - **StorageAdapter** _(interface)_ - `interface StorageAdapter`
   A blob store keyed by string. Keys are POSIX-ish paths (`avatars/u1.png`); every adapter rejects unsafe keys (absolute, `..` traversal, NUL, backslash) so a key valid in one adapter is valid in all. All methods are async.
 - **StorageAdapterConformanceError** _(class)_ - `class StorageAdapterConformanceError`

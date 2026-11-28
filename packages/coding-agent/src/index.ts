@@ -116,6 +116,15 @@ export {
   type CodingAgentRpcServerOptions,
 } from "./rpc.ts"
 export {
+  buildSandboxedSpawn,
+  buildSeatbeltProfile,
+  type ContainerSandboxProfile,
+  type CustomSandboxProfile,
+  type ExtensionSandboxProfile,
+  type MacOsSeatbeltSandboxProfile,
+  type SandboxedSpawnSpec,
+} from "./sandbox.ts"
+export {
   type MigrateLegacySessionOptions,
   migrateLegacySession,
   parseSessionEvidenceRecord,

@@ -1,6 +1,6 @@
 import type { RenderProps } from "@nifrajs/web"
 import type { ComponentChildren, FunctionComponent } from "preact"
-import { memo } from "preact/compat"
+import { memo } from "./hooks.ts"
 
 /** What a layout in a route's chain renders with. */
 export type LayoutProps = {

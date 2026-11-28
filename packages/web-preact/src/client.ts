@@ -16,10 +16,10 @@ import {
   hydrate as preactHydrate,
   type VNode,
 } from "preact"
-import { useSyncExternalStore } from "preact/compat"
 import { useContext } from "preact/hooks"
 import { compose, withRouteContext } from "./compose.ts"
 import { setMountedRouter } from "./fetcher.ts"
+import { useSyncExternalStore } from "./hooks.ts"
 import { type LayoutProps, memoLayout, memoPage } from "./memo-chain.ts"
 
 // The `_error` boundary chain element - defined in its own (DOM-free) module, re-exported here so

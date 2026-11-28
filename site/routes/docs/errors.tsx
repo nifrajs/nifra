@@ -349,11 +349,16 @@ export default function Errors() {
       <FixPrompts code="NIFRA_STORAGE_KEY" />
 
       <h3 id="storage-read-limit">NIFRA_STORAGE_READ_LIMIT</h3>
-      <p>An R2 object is larger than maxReadBytes (or reports invalid size metadata), so R2Storage refuses to buffer it. The key itself was valid.</p>
+      <p>An object exceeds the adapter's <code>maxReadBytes</code> setting, or R2 reported invalid size metadata.</p>
       <p>
-        <strong>Fix:</strong> Raise maxReadBytes on the R2Storage if objects of that size are expected; otherwise find why the object is larger than the limit.
+        Use <code>getStream</code> for large objects, or raise <code>maxReadBytes</code> if buffering objects of that size is intentional.
       </p>
       <FixPrompts code="NIFRA_STORAGE_READ_LIMIT" />
+
+      <h3 id="storage-provider">NIFRA_STORAGE_PROVIDER</h3>
+      <p>An S3 or Google Cloud Storage request failed or returned an invalid upload response.</p>
+      <p>Check the HTTP status and operation in the message. Verify the bucket, endpoint, credentials and provider permissions for that operation.</p>
+      <FixPrompts code="NIFRA_STORAGE_PROVIDER" />
 
       <h3 id="openapi-import">NIFRA_OPENAPI_IMPORT</h3>
       <p>The OpenAPI document cannot be imported: it is malformed, uses a version outside 3.0.x, 3.1.x and 3.2.x, exceeds an import limit, or holds a construct Nifra cannot represent (a parameter $ref, an unsupported path template).</p>

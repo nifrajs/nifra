@@ -28,10 +28,10 @@ import {
   hydrate as preactHydrate,
   type VNode,
 } from "preact"
-import { memo, useSyncExternalStore } from "preact/compat"
 import { useContext, useLayoutEffect, useMemo, useRef } from "preact/hooks"
 import { withRouteContext } from "./compose.ts"
 import { setMountedRouter } from "./fetcher.ts"
+import { memo, useSyncExternalStore } from "./hooks.ts"
 import { type LayoutProps, memoLayout, memoPage } from "./memo-chain.ts"
 import {
   type PageCallbacks,

@@ -351,11 +351,19 @@ Docs: https://nifra.dev/docs/errors#storage-key
 
 ### NIFRA_STORAGE_READ_LIMIT
 
-**Cause:** An R2 object is larger than maxReadBytes (or reports invalid size metadata), so R2Storage refuses to buffer it. The key itself was valid.
+**Cause:** An object exceeds the adapter's maxReadBytes setting, or R2 reported invalid size metadata.
 
-**Fix:** Raise maxReadBytes on the R2Storage if objects of that size are expected; otherwise find why the object is larger than the limit.
+**Fix:** Use getStream for large objects, or raise maxReadBytes if buffering objects of that size is intentional.
 
 Docs: https://nifra.dev/docs/errors#storage-read-limit
+
+### NIFRA_STORAGE_PROVIDER
+
+**Cause:** An S3 or Google Cloud Storage request failed or returned an invalid upload response.
+
+**Fix:** Check the HTTP status and operation in the message. Verify the bucket, endpoint, credentials and provider permissions for that operation.
+
+Docs: https://nifra.dev/docs/errors#storage-provider
 
 ### NIFRA_OPENAPI_IMPORT
 

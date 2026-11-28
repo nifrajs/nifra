@@ -19,6 +19,8 @@ Standalone, extensible Nifra coding-agent host and CLI.
 - **approvalResolvedEvent** _(function)_ - `approvalResolvedEvent: (sessionId: string, seq: number, decision: ApprovalDecision, turnId?: string) => AgentApprovalResolvedEvent` · from `@nifrajs/coding-agent`
 - **assertAdmitted** _(function)_ - `assertAdmitted: (policy: HostPolicy, descriptor: CapabilityDescriptor) => void` · from `@nifrajs/coding-agent/orchestration`
 - **assertEvidenceSize** _(function)_ - `assertEvidenceSize: (evidence: RunEvidence) => void` · from `@nifrajs/coding-agent/orchestration`
+- **buildSandboxedSpawn** _(function)_ - `buildSandboxedSpawn: (profile: ExtensionSandboxProfile, input: { readonly argv: readonly string[]; readonly cwd: string; readonly modulePat…` · from `@nifrajs/coding-agent`
+- **buildSeatbeltProfile** _(function)_ - `buildSeatbeltProfile: (options: MacOsSeatbeltSandboxProfile, cwd: string) => string` · from `@nifrajs/coding-agent`
 - **canonicalJson** _(function)_ - `canonicalJson: (value: unknown) => string` · from `@nifrajs/coding-agent/orchestration`
 - **compileRunPlan** _(function)_ - `compileRunPlan: (source: RunPlan | unknown, options: CompileOptions) => WorkflowStep` · from `@nifrajs/coding-agent/orchestration`
 - **compileRunPlanLayers** _(function)_ - `compileRunPlanLayers: (source: RunPlan | unknown, options: CompileOptions) => readonly WorkflowStep[]` · from `@nifrajs/coding-agent/orchestration`
@@ -26,10 +28,8 @@ Standalone, extensible Nifra coding-agent host and CLI.
 - **createCiDeploymentAdapter** _(function)_ - `createCiDeploymentAdapter: () => CiDeploymentAdapter` · from `@nifrajs/coding-agent`
 - **createDurableJobsStore** _(function)_ - `createDurableJobsStore: (options?: DurableJobsStoreOptions) => RunDispatchStore & { readonly jobs: JobStore; deadLetters(): readonly RunDis…` · from `@nifrajs/coding-agent/orchestration`
 - **createLocalProcessDeploymentAdapter** _(function)_ - `createLocalProcessDeploymentAdapter: () => LocalProcessDeploymentAdapter` · from `@nifrajs/coding-agent`
-- **createMemoryRunDispatchStore** _(function)_ - `createMemoryRunDispatchStore: (options?: { readonly now?: () => number; }) => RunDispatchStore & { readonly jobs: JobStore; deadLetters(): …` · from `@nifrajs/coding-agent/orchestration`
-- **createNativeGatewayModelPort** _(function)_ - `createNativeGatewayModelPort: (options: NativeGatewayModelPortOptions) => NativeModelPort` · from `@nifrajs/coding-agent`
 
-_…and 245 more - see [`api-reference.md`](../../api-reference.md#nifrajscodingagent) for the complete list._
+_…and 252 more - see [`api-reference.md`](../../api-reference.md#nifrajscodingagent) for the complete list._
 
 ## Footguns
 

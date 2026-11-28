@@ -60,6 +60,19 @@ describe("isolated extension worker options", () => {
 })
 
 describe("isolated extension worker registration", () => {
+  test("a sandbox wrapper can invoke tools over the worker pipes", async () => {
+    const modulePath = await moduleFile("stdio.ts", tools)
+    await withWorker(
+      { modulePath, sandbox: { kind: "custom", wrap: ({ argv }) => argv } },
+      async (worker) => {
+        const inputs = ["first", "second", "a".repeat(128 * 1024)]
+        expect(await Promise.all(inputs.map((input) => worker.invokeTool("echo", input)))).toEqual(
+          inputs,
+        )
+      },
+    )
+  })
+
   test("records commands and events next to tools", async () => {
     await withWorker({ modulePath: await moduleFile("register.ts", tools) }, async (worker) => {
       const snapshot = await worker.start()

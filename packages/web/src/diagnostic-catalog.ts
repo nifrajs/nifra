@@ -526,11 +526,23 @@ export const DIAGNOSTIC_CATALOG: readonly CatalogEntry[] = [
   },
   {
     code: "NIFRA_STORAGE_READ_LIMIT",
-    match: (_n, m) => /^R2Storage object exceeds maxReadBytes/.test(m),
+    match: (_n, m) => /^(?:R2|S3|Gcs)Storage object exceeds maxReadBytes/.test(m),
     cause:
-      "An R2 object is larger than maxReadBytes (or reports invalid size metadata), so R2Storage refuses to buffer it. The key itself was valid.",
-    fix: "Raise maxReadBytes on the R2Storage if objects of that size are expected; otherwise find why the object is larger than the limit.",
+      "An object exceeds the adapter's maxReadBytes setting, or R2 reported invalid size metadata.",
+    fix: "Use getStream for large objects, or raise maxReadBytes if buffering objects of that size is intentional.",
     docsAnchor: "errors#storage-read-limit",
+  },
+  {
+    code: "NIFRA_STORAGE_PROVIDER",
+    match: (_n, m, fromNifra) =>
+      nifraOwned(
+        m,
+        fromNifra,
+        /^(?:S3|Gcs)Storage (?:put(?:Stream)?\(|get(?:Stream)?\(|listPage\(|head\(|delete\(|copy\(|metadata patch\(|multipart |upload part )/,
+      ),
+    cause: "An S3 or Google Cloud Storage request failed or returned an invalid upload response.",
+    fix: "Check the HTTP status and operation in the message. Verify the bucket, endpoint, credentials and provider permissions for that operation.",
+    docsAnchor: "errors#storage-provider",
   },
   {
     code: "NIFRA_OPENAPI_IMPORT",

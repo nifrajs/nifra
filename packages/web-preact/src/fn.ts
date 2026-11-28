@@ -11,7 +11,8 @@
 import type { ServerFnReference } from "@nifrajs/web/fn"
 import { createServerFnStore, type ServerFnState } from "@nifrajs/web/fn-state"
 import { clientServerFn } from "@nifrajs/web/internal/client-server-fn"
-import { useMemo, useRef, useSyncExternalStore } from "preact/compat"
+import { useMemo, useRef } from "preact/hooks"
+import { useSyncExternalStore } from "./hooks.ts"
 
 /** A server function's state plus the call itself. */
 export interface ServerFnHandle<Input, Output> extends ServerFnState<Output> {
