@@ -94,6 +94,7 @@ pub trait UvCallbacks {
     /// Deliver request-abort notifications queued during `expire_requests` after releasing the
     /// transport `RefCell` borrow.
     fn flush_aborted(&mut self) {}
+    fn on_read_end(&mut self, _conn_id: u32) {}
     fn on_writable(&mut self, conn_id: u32);
     fn on_disconnect(&mut self, conn_id: u32);
 }
@@ -1483,6 +1484,10 @@ unsafe extern "C" fn on_check_event(handle: *mut c_void) {
             if state_rc.borrow().conns.get(id).is_some() {
                 handler.on_writable(id);
             }
+        }
+        let read_ended: Vec<_> = state_rc.borrow().read_ended.iter().copied().collect();
+        for id in read_ended {
+            handler.on_read_end(id);
         }
         let mut st = state_rc.borrow_mut();
         if !st.closed {

@@ -1371,7 +1371,9 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<NodeSer
     const servers = new Map<number | undefined, Promise<WsServer | undefined>>()
     server.on("upgrade", (nodeReq, socket, head) => {
       serveScope.runInAsyncScope(() => {
-        void handleUpgrade(
+        void new AsyncResource("nifra.node.websocket-upgrade").runInAsyncScope(
+          handleUpgrade,
+          undefined,
           app,
           answering,
           adopt,
@@ -1381,7 +1383,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<NodeSer
           nodeReq,
           socket,
           head,
-          (maxPayloadBytes) => {
+          (maxPayloadBytes: number | undefined) => {
             let wss = servers.get(maxPayloadBytes)
             if (wss === undefined) {
               wss = loadWsServer(maxPayloadBytes)
@@ -2067,7 +2069,24 @@ function toWebRequest(
   const url = `${protocol}://${host}${req.url ?? "/"}`
   const method = req.method ?? "GET"
   const signal = res === undefined ? undefined : disconnectSignal(res)
-  return makeWebRequest(req, method, url, headerRecordFromNode(req.headers), undefined, signal)
+  const request = makeWebRequest(
+    req,
+    method,
+    url,
+    headerRecordFromNode(req.headers),
+    undefined,
+    signal,
+  )
+  Object.defineProperty(request, "trailers", { get: () => nodeRequestTrailers(req) })
+  return request
+}
+
+function nodeRequestTrailers(req: IncomingMessage): Readonly<Record<string, string>> {
+  const out: Record<string, string> = Object.create(null)
+  for (const [name, value] of Object.entries(req.trailers)) {
+    if (value !== undefined) out[name] = Array.isArray(value) ? value.join(", ") : value
+  }
+  return out
 }
 
 function toNodeRequestSource(
@@ -2192,11 +2211,7 @@ abstract class NodeSourceBase {
   }
 
   get trailers(): Readonly<Record<string, string>> {
-    const out: Record<string, string> = Object.create(null)
-    for (const [k, v] of Object.entries(this.nodeReq.trailers)) {
-      if (typeof v === "string") out[k.toLowerCase()] = v
-    }
-    return out
+    return nodeRequestTrailers(this.nodeReq)
   }
 
   // Read straight off Node's request (comma-joining multi-values to match `Headers.get`) so the

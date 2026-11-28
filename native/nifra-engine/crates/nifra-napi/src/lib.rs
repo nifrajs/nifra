@@ -349,7 +349,7 @@ unsafe fn call_js_connect_data(
     tunnel_id: u32,
     chunk: &[u8],
 ) {
-    if cb_ref.is_null() || chunk.is_empty() {
+    if cb_ref.is_null() {
         return;
     }
     let mut scope = std::ptr::null_mut();
@@ -361,13 +361,18 @@ unsafe fn call_js_connect_data(
     let mut arg0 = std::ptr::null_mut();
     let mut arg1 = std::ptr::null_mut();
     let mut ptr = std::ptr::null_mut();
-    if sys::napi_create_buffer_copy(
-        raw_env,
-        chunk.len(),
-        chunk.as_ptr().cast(),
-        &mut ptr,
-        &mut arg1,
-    ) == sys::Status::napi_ok
+    let buffer_status = if chunk.is_empty() {
+        sys::napi_create_buffer(raw_env, 0, &mut ptr, &mut arg1)
+    } else {
+        sys::napi_create_buffer_copy(
+            raw_env,
+            chunk.len(),
+            chunk.as_ptr().cast(),
+            &mut ptr,
+            &mut arg1,
+        )
+    };
+    if buffer_status == sys::Status::napi_ok
         && sys::napi_get_reference_value(raw_env, cb_ref, &mut cb) == sys::Status::napi_ok
         && sys::napi_get_undefined(raw_env, &mut undef) == sys::Status::napi_ok
         && sys::napi_create_uint32(raw_env, tunnel_id, &mut arg0) == sys::Status::napi_ok
@@ -382,6 +387,7 @@ unsafe fn call_js_connect_data(
 pub struct ConnectAcceptResult {
     pub tunnel_id: u32,
     pub head: Buffer,
+    pub peer_ended: bool,
 }
 
 #[napi(object)]
@@ -709,6 +715,7 @@ struct PendingCold {
     trailers: Option<Vec<(String, String)>>,
     query: Option<Box<str>>,
     body: Option<Vec<u8>>,
+    connect_peer_ended: bool,
 }
 
 struct PendingReq {
@@ -865,8 +872,13 @@ struct H1StreamBody {
     decoder: H1BodyDecoder,
 }
 
+#[derive(Default)]
 struct ConnectTunnel {
     id: u32,
+    peer_ended: bool,
+    local_ended: bool,
+    waiting_window: bool,
+    waiting_socket: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -918,6 +930,14 @@ impl ConnMetaSlot {
         self.continue_checked = false;
     }
 
+    fn take_tunnel_ids(&mut self) -> Vec<u32> {
+        let mut tunnels: Vec<_> = self.h2_tunnels.drain().map(|(_, t)| t.id).collect();
+        if let Some(tunnel) = self.h1_tunnel.take() {
+            tunnels.push(tunnel.id);
+        }
+        tunnels
+    }
+
     /// An open WebSocket that has not sent its Close.
     fn ws_sendable(&self) -> bool {
         self.ws.as_ref().is_some_and(|ws| !ws.conn.close_sent())
@@ -964,6 +984,7 @@ struct ConnMetaTable {
     slots: Vec<ConnMetaSlot>,
     // A driver can reuse a connection slot before delivering its old disconnect callback.
     retired_pending: HashMap<u32, u32>,
+    retired_tunnels: HashMap<u32, Vec<u32>>,
 }
 
 impl ConnMetaTable {
@@ -971,6 +992,7 @@ impl ConnMetaTable {
         Self {
             slots: Vec::with_capacity(cap),
             retired_pending: HashMap::new(),
+            retired_tunnels: HashMap::new(),
         }
     }
 
@@ -984,6 +1006,10 @@ impl ConnMetaTable {
         if slot.gen_id != conn_id {
             if slot.pending_head != 0 {
                 self.retired_pending.insert(slot.gen_id, slot.pending_head);
+            }
+            if slot.h1_tunnel.is_some() || !slot.h2_tunnels.is_empty() {
+                self.retired_tunnels
+                    .insert(slot.gen_id, slot.take_tunnel_ids());
             }
             slot.clear_for(conn_id);
         }
@@ -1031,7 +1057,11 @@ impl ConnMetaTable {
             return (None, Vec::new(), Vec::new());
         };
         if slot.gen_id != conn_id {
-            return (None, Vec::new(), Vec::new());
+            return (
+                None,
+                Vec::new(),
+                self.retired_tunnels.remove(&conn_id).unwrap_or_default(),
+            );
         }
         slot.gen_id = 0;
         slot.pending_head = 0;
@@ -1044,16 +1074,14 @@ impl ConnMetaTable {
         slot.h1_connect_head.clear();
         slot.h2 = None;
         let h2_ws: Vec<(u32, Box<WsConnState>)> = slot.h2_ws.drain().map(|(_, v)| v).collect();
-        let mut tunnels: Vec<u32> = slot.h2_tunnels.drain().map(|(_, t)| t.id).collect();
-        if let Some(t) = slot.h1_tunnel.take() {
-            tunnels.push(t.id);
-        }
+        let tunnels = slot.take_tunnel_ids();
         (slot.ws.take(), h2_ws, tunnels)
     }
 
     fn clear_all(&mut self) {
         self.slots.clear();
         self.retired_pending.clear();
+        self.retired_tunnels.clear();
     }
 }
 
@@ -1854,6 +1882,14 @@ fn handle_h1_stream_body_error(
     )
 }
 
+fn notify_tunnel_eof(shared: &Rc<RefCell<UvHttpShared>>, tunnel_id: u32) {
+    let (env, data_ref) = {
+        let st = shared.borrow();
+        (st.raw_env, st.on_connect_data_ref)
+    };
+    unsafe { call_js_connect_data(env, data_ref, tunnel_id, &[]) };
+}
+
 struct HttpUvCallbacks {
     shared: Rc<RefCell<UvHttpShared>>,
 }
@@ -1955,10 +1991,10 @@ impl HttpUvCallbacks {
             let max_head = st.limits.max_body_size.max(64 * 1024);
             if let Some(slot) = st.conn_meta.get_mut(conn_id) {
                 let avail = max_head.saturating_sub(slot.h1_connect_head.len());
-                let take = read_buf.len().min(avail);
-                if take > 0 {
-                    slot.h1_connect_head.extend_from_slice(&read_buf[..take]);
+                if read_buf.len() > avail {
+                    return ConnAction::CloseNow;
                 }
+                slot.h1_connect_head.extend_from_slice(read_buf);
             }
             return ConnAction::Continue {
                 consumed: read_buf.len(),
@@ -2148,63 +2184,74 @@ impl HttpUvCallbacks {
                             continue;
                         }
 
-                        // Active HTTP/2 CONNECT tunnel DATA delivery.
-                        enum H2ConnectAction {
-                            Data(u32, sys::napi_env, sys::napi_ref, bool, sys::napi_ref),
-                            PendingHead,
-                            NotTunnel,
-                        }
-                        let connect_action = {
+                        // The peer's END_STREAM closes only its sending direction.
+                        let tunnel_data = {
                             let mut st = self.shared.borrow_mut();
-                            let raw_env = st.raw_env;
-                            let data_ref = st.on_connect_data_ref;
-                            let end_ref = st.on_connect_end_ref;
-                            if let Some(slot) = st.conn_meta.get_mut(conn_id) {
-                                if let Some(tunnel) = slot.h2_tunnels.get(&stream_id) {
-                                    let tid = tunnel.id;
-                                    if end_stream {
-                                        slot.h2_tunnels.remove(&stream_id);
-                                        st.tunnel_map.remove(&tid);
-                                    }
-                                    H2ConnectAction::Data(tid, raw_env, data_ref, end_stream, end_ref)
-                                } else {
-                                    let head_cap = st.limits.max_body_size.max(64 * 1024);
-                                    let pending_head = st.conn_meta.pending_head(conn_id);
-                                    let pending_id = st
-                                        .pending
-                                        .iter_connection(pending_head)
-                                        .find(|(_, p)| p.is_connect() && p.h2_stream_id() == Some(stream_id))
-                                        .map(|(id, _)| id);
-                                    if let Some(req_id) = pending_id {
-                                        if let Some(pending) = st.pending.get_mut(req_id) {
-                                            if !data.is_empty() {
-                                                let cold = pending.cold.get_or_insert_with(Default::default);
-                                                let buf = cold.body.get_or_insert_with(Vec::new);
-                                                let take = data.len().min(head_cap.saturating_sub(buf.len()));
-                                                buf.extend_from_slice(&data[..take]);
-                                            }
-                                        }
-                                        H2ConnectAction::PendingHead
-                                    } else {
-                                        H2ConnectAction::NotTunnel
-                                    }
+                            let active = st.conn_meta.get_mut(conn_id).and_then(|slot| {
+                                let tunnel = slot.h2_tunnels.get_mut(&stream_id)?;
+                                tunnel.peer_ended |= end_stream;
+                                let (id, ended) =
+                                    (tunnel.id, tunnel.peer_ended && tunnel.local_ended);
+                                if ended {
+                                    slot.h2_tunnels.remove(&stream_id);
                                 }
+                                Some((id, ended))
+                            });
+                            if let Some((id, ended)) = active {
+                                if ended {
+                                    st.tunnel_map.remove(&id);
+                                }
+                                Some((id, st.raw_env, st.on_connect_data_ref))
                             } else {
-                                H2ConnectAction::NotTunnel
+                                let pending_head = st.conn_meta.pending_head(conn_id);
+                                let request = st
+                                    .pending
+                                    .iter_connection(pending_head)
+                                    .find(|(_, p)| {
+                                        p.is_connect() && p.h2_stream_id() == Some(stream_id)
+                                    })
+                                    .map(|(id, _)| id);
+                                if let Some(id) = request {
+                                    let cap = st.limits.max_body_size.max(64 * 1024);
+                                    if let Some(request) = st.pending.get_mut(id) {
+                                        let cold =
+                                            request.cold.get_or_insert_with(Default::default);
+                                        cold.connect_peer_ended |= end_stream;
+                                        let body = cold.body.get_or_insert_with(Vec::new);
+                                        if data.len() > cap.saturating_sub(body.len()) {
+                                            if let Some(h2) = st
+                                                .conn_meta
+                                                .get_mut(conn_id)
+                                                .and_then(|slot| slot.h2.as_mut())
+                                            {
+                                                h2.reset_stream(stream_id, 0xb, write_buf);
+                                            }
+                                            if st.batch_req_ids.contains(&id) {
+                                                st.reset_in_batch.push((id, conn_id, stream_id));
+                                            } else {
+                                                st.remove_pending(id);
+                                                drop(st);
+                                                notify_each(&self.shared, vec![id], |st| {
+                                                    st.on_aborted_ref
+                                                });
+                                            }
+                                        } else {
+                                            body.extend_from_slice(&data);
+                                        }
+                                    }
+                                    continue;
+                                }
+                                None
                             }
                         };
-                        match connect_action {
-                            H2ConnectAction::Data(tid, raw_env, data_ref, ended, end_ref) => {
-                                if !data.is_empty() {
-                                    unsafe { call_js_connect_data(raw_env, data_ref, tid, &data) };
-                                }
-                                if ended && !end_ref.is_null() {
-                                    unsafe { call_js_u32(raw_env, end_ref, tid) };
-                                }
-                                continue;
+                        if let Some((id, env, data_ref)) = tunnel_data {
+                            if !data.is_empty() {
+                                unsafe { call_js_connect_data(env, data_ref, id, &data) };
                             }
-                            H2ConnectAction::PendingHead => continue,
-                            H2ConnectAction::NotTunnel => {}
+                            if end_stream {
+                                notify_tunnel_eof(&self.shared, id);
+                            }
+                            continue;
                         }
 
                         // Regular HTTP/2 streaming request body chunk.
@@ -2303,7 +2350,7 @@ impl HttpUvCallbacks {
             // Streams whose response backlog drained after a WINDOW_UPDATE may write again.
             for stream_id in feed.writable {
                 let (ids, drain_ws, drain_tunnel) = {
-                    let st = self.shared.borrow();
+                    let mut st = self.shared.borrow_mut();
                     let ids: Vec<u32> = st
                         .pending
                         .iter()
@@ -2321,19 +2368,20 @@ impl HttpUvCallbacks {
                         .map(|(socket_id, _)| (*socket_id, st.raw_env, st.on_ws_drain_ref));
                     let drain_tunnel = st
                         .conn_meta
-                        .get(conn_id)
-                        .and_then(|s| s.h2_tunnels.get(&stream_id))
-                        .map(|t| (t.id, st.raw_env, st.on_connect_drain_ref));
+                        .get_mut(conn_id)
+                        .and_then(|slot| slot.h2_tunnels.get_mut(&stream_id))
+                        .and_then(|tunnel| {
+                            let was_waiting = std::mem::take(&mut tunnel.waiting_window);
+                            (was_waiting && !tunnel.waiting_socket).then_some(tunnel.id)
+                        });
                     (ids, drain_ws, drain_tunnel)
                 };
                 notify_each(&self.shared, ids, |st| st.on_writable_ref);
                 if let Some((socket_id, raw_env, drain_ref)) = drain_ws {
                     unsafe { call_js_ws_drain(raw_env, drain_ref, socket_id) };
                 }
-                if let Some((tunnel_id, raw_env, drain_ref)) = drain_tunnel {
-                    if !drain_ref.is_null() {
-                        unsafe { call_js_u32(raw_env, drain_ref, tunnel_id) };
-                    }
+                if let Some(id) = drain_tunnel {
+                    notify_each(&self.shared, vec![id], |st| st.on_connect_drain_ref);
                 }
             }
             return if feed.close_after_write {
@@ -2502,6 +2550,7 @@ impl HttpUvCallbacks {
                             trailers: saved_trailers,
                             query: saved_query,
                             body: saved_body,
+                            connect_peer_ended: false,
                         }))
                     } else {
                         None
@@ -2523,7 +2572,8 @@ impl HttpUvCallbacks {
                         len: req_head.len() as u32,
                     };
                     let is_h1_connect = req.method == "CONNECT";
-                    let mut pending = PendingReq::new(conn_id, req.keep_alive, raw_head, cold);
+                    let mut pending =
+                        PendingReq::new(conn_id, req.keep_alive && !is_h1_connect, raw_head, cold);
                     if req.http10 {
                         pending.flags |= PENDING_HTTP10;
                     }
@@ -2558,9 +2608,11 @@ impl HttpUvCallbacks {
                         slot.h1_connect_req_id = req_id;
                         if consumed < read_buf.len() {
                             let avail = max_head.saturating_sub(slot.h1_connect_head.len());
-                            let take = (read_buf.len() - consumed).min(avail);
+                            if read_buf.len() - consumed > avail {
+                                return ConnAction::CloseNow;
+                            }
                             slot.h1_connect_head
-                                .extend_from_slice(&read_buf[consumed..consumed + take]);
+                                .extend_from_slice(&read_buf[consumed..]);
                             consumed = read_buf.len();
                         }
                         break;
@@ -2923,9 +2975,27 @@ impl UvCallbacks for HttpUvCallbacks {
             .collect()
     }
 
+    fn on_read_end(&mut self, conn_id: u32) {
+        let tunnel_id = self
+            .shared
+            .borrow_mut()
+            .conn_meta
+            .get_mut(conn_id)
+            .and_then(|slot| {
+                let tunnel = slot.h1_tunnel.as_mut()?;
+                if std::mem::replace(&mut tunnel.peer_ended, true) {
+                    return None;
+                }
+                Some(tunnel.id)
+            });
+        if let Some(id) = tunnel_id {
+            notify_tunnel_eof(&self.shared, id);
+        }
+    }
+
     fn on_writable(&mut self, conn_id: u32) {
-        let (mut req_ids, ws_drain, h1_tunnel_drain) = {
-            let st = self.shared.borrow();
+        let (mut req_ids, ws_drain, tunnel_drains) = {
+            let mut st = self.shared.borrow_mut();
             let req_ids: Vec<u32> = if st.on_writable_ref.is_null() {
                 Vec::new()
             } else {
@@ -2942,24 +3012,26 @@ impl UvCallbacks for HttpUvCallbacks {
             } else {
                 None
             };
-            let h1_tunnel_drain = if !st.on_connect_drain_ref.is_null() {
-                st.conn_meta
-                    .get(conn_id)
-                    .and_then(|s| s.h1_tunnel.as_ref())
-                    .map(|t| (t.id, st.raw_env, st.on_connect_drain_ref))
-            } else {
-                None
-            };
-            (req_ids, ws_drain, h1_tunnel_drain)
+            let mut tunnel_drains = Vec::new();
+            if let Some(slot) = st.conn_meta.get_mut(conn_id) {
+                if let Some(tunnel) = slot.h1_tunnel.as_ref() {
+                    tunnel_drains.push(tunnel.id);
+                }
+                for tunnel in slot.h2_tunnels.values_mut() {
+                    let waiting = std::mem::take(&mut tunnel.waiting_socket);
+                    if waiting && !tunnel.waiting_window {
+                        tunnel_drains.push(tunnel.id);
+                    }
+                }
+            }
+            (req_ids, ws_drain, tunnel_drains)
         };
         req_ids.sort_unstable();
         notify_each(&self.shared, req_ids, |st| st.on_writable_ref);
         if let Some((raw_env, drain_ref)) = ws_drain {
             unsafe { call_js_ws_drain(raw_env, drain_ref, conn_id) };
         }
-        if let Some((tunnel_id, raw_env, drain_ref)) = h1_tunnel_drain {
-            unsafe { call_js_u32(raw_env, drain_ref, tunnel_id) };
-        }
+        notify_each(&self.shared, tunnel_drains, |st| st.on_connect_drain_ref);
     }
 
     fn on_disconnect(&mut self, conn_id: u32) {
@@ -3209,13 +3281,9 @@ fn pack_h2_into_shared(st: &mut UvHttpShared, conn_id: u32, req: H2Request) -> b
         trailers: (!req.trailers.is_empty()).then_some(req.trailers),
         query: (req.is_ws_upgrade && !req.query.is_empty()).then(|| Box::<str>::from(req.query)),
         body: (!inline_body && !req.streaming_body && !req.is_ws_upgrade).then_some(req.body),
+        connect_peer_ended: false,
     });
-    let mut pending = PendingReq::new(
-        conn_id,
-        true,
-        HeadStorage::Empty,
-        Some(cold),
-    );
+    let mut pending = PendingReq::new(conn_id, true, HeadStorage::Empty, Some(cold));
     if req.is_connect_tunnel {
         pending.flags |= PENDING_CONNECT;
     }
@@ -3830,6 +3898,29 @@ impl UvHttpServer {
         Ok(())
     }
 
+    /// Take the bytes already received after the CONNECT head without accepting the tunnel.
+    #[napi(catch_unwind)]
+    pub fn take_connect_head(&self, req_id: u32) -> Buffer {
+        let mut st = self.shared.borrow_mut();
+        let Some(pending) = st.pending.get_mut(req_id).filter(|req| req.is_connect()) else {
+            return Buffer::from(Vec::new());
+        };
+        let head = if pending.h2_stream_id().is_some() {
+            pending
+                .cold
+                .as_mut()
+                .and_then(|cold| cold.body.take())
+                .unwrap_or_default()
+        } else {
+            let conn_id = pending.conn_id;
+            st.conn_meta
+                .get_mut(conn_id)
+                .map(|slot| std::mem::take(&mut slot.h1_connect_head))
+                .unwrap_or_default()
+        };
+        Buffer::from(head)
+    }
+
     /// Accept a pending HTTP/1.1 or HTTP/2 `CONNECT` request as a bidirectional byte tunnel.
     #[napi(catch_unwind)]
     pub fn accept_connect(
@@ -3866,78 +3957,74 @@ impl UvHttpServer {
                 return None;
             }
         }
+        let mut frame = std::mem::take(&mut st.scratch_frame);
+        frame.clear();
+        let written = with_flat_header_pairs(&hdr_vec, |pairs| match h2_stream_id {
+            Some(stream_id) => st
+                .conn_meta
+                .get_mut(conn_id)
+                .and_then(|slot| slot.h2.as_mut())
+                .is_some_and(|h2| h2.write_connect_response(stream_id, code, pairs, &mut frame)),
+            None => nifra_http::write_connect_response_head(&mut frame, code, pairs),
+        });
+        let accepted =
+            written && self.server.write_to_conn(conn_id, &frame, false) != WriteResult::Closed;
+        st.scratch_frame = frame;
+        if !accepted {
+            return None;
+        }
+
+        let h1_head = if h2_stream_id.is_none() {
+            st.conn_meta
+                .get_mut(conn_id)
+                .map(|slot| std::mem::take(&mut slot.h1_connect_head))
+        } else {
+            None
+        };
         let mut pending = st.remove_pending(req_id)?;
         st.tunnel_seq = st.tunnel_seq.wrapping_add(1).max(1);
         let tunnel_id = st.tunnel_seq;
-        if let Some(stream_id) = h2_stream_id {
+        let slot = st.conn_meta.get_mut(conn_id)?;
+        let (head, peer_ended, loc) = if let Some(stream_id) = h2_stream_id {
             let head = pending
                 .cold
                 .as_mut()
-                .and_then(|c| c.body.take())
+                .and_then(|cold| cold.body.take())
                 .unwrap_or_default();
-            let mut frame = std::mem::take(&mut st.scratch_frame);
-            frame.clear();
-            let written = {
-                let Some(slot) = st.conn_meta.get_mut(conn_id) else {
-                    st.scratch_frame = frame;
-                    return None;
-                };
-                let Some(h2) = slot.h2.as_deref_mut() else {
-                    st.scratch_frame = frame;
-                    return None;
-                };
-                with_flat_header_pairs(&hdr_vec, |pairs| {
-                    h2.write_connect_response(stream_id, code, pairs, &mut frame)
-                })
-            };
-            if !written
-                || self.server.write_to_conn(conn_id, &frame, false) == WriteResult::Closed
-            {
-                st.scratch_frame = frame;
-                return None;
-            }
-            st.scratch_frame = frame;
-            if let Some(slot) = st.conn_meta.get_mut(conn_id) {
-                slot.h2_tunnels
-                    .insert(stream_id, ConnectTunnel { id: tunnel_id });
-            }
-            st.tunnel_map
-                .insert(tunnel_id, TunnelLoc::H2 { conn_id, stream_id });
-            return Some(ConnectAcceptResult {
-                tunnel_id,
-                head: Buffer::from(head),
-            });
-        }
-
-        let head = if let Some(slot) = st.conn_meta.get_mut(conn_id) {
+            let peer_ended = pending
+                .cold
+                .as_ref()
+                .is_some_and(|cold| cold.connect_peer_ended);
+            slot.h2_tunnels.insert(
+                stream_id,
+                ConnectTunnel {
+                    id: tunnel_id,
+                    peer_ended,
+                    ..Default::default()
+                },
+            );
+            (head, peer_ended, TunnelLoc::H2 { conn_id, stream_id })
+        } else {
+            let peer_ended = self.server.has_read_ended(conn_id);
             slot.h1_head = 0;
             slot.h1_overflow = None;
-            slot.h1_connect_pending = false;
-            slot.h1_connect_req_id = 0;
-            slot.h1_tunnel = Some(ConnectTunnel { id: tunnel_id });
-            std::mem::take(&mut slot.h1_connect_head)
-        } else {
-            return None;
+            slot.h1_tunnel = Some(ConnectTunnel {
+                id: tunnel_id,
+                peer_ended,
+                ..Default::default()
+            });
+            self.server.set_read_paused(conn_id, false);
+            (
+                h1_head.unwrap_or_default(),
+                peer_ended,
+                TunnelLoc::H1 { conn_id },
+            )
         };
-        self.server.set_read_paused(conn_id, false);
-        let mut frame = std::mem::take(&mut st.scratch_frame);
-        frame.clear();
-        let valid = with_flat_header_pairs(&hdr_vec, |pairs| {
-            nifra_http::write_connect_response_head(&mut frame, code, pairs)
-        });
-        let ok = valid
-            && self.server.write_to_conn(conn_id, &frame, false) != WriteResult::Closed;
-        st.scratch_frame = frame;
-        if !ok {
-            if let Some(slot) = st.conn_meta.get_mut(conn_id) {
-                slot.h1_tunnel = None;
-            }
-            return None;
-        }
-        st.tunnel_map.insert(tunnel_id, TunnelLoc::H1 { conn_id });
+        st.tunnel_map.insert(tunnel_id, loc);
         Some(ConnectAcceptResult {
             tunnel_id,
             head: Buffer::from(head),
+            peer_ended,
         })
     }
 
@@ -3957,16 +4044,16 @@ impl UvHttpServer {
             TunnelLoc::H2 { conn_id, stream_id } => {
                 let mut frame = std::mem::take(&mut st.scratch_frame);
                 frame.clear();
-                let Some(h2) = st
-                    .conn_meta
-                    .get_mut(conn_id)
-                    .and_then(|s| s.h2.as_deref_mut())
-                else {
+                let Some((h2, tunnel)) = st.conn_meta.get_mut(conn_id).and_then(|slot| {
+                    Some((slot.h2.as_mut()?, slot.h2_tunnels.get_mut(&stream_id)?))
+                }) else {
                     st.scratch_frame = frame;
                     return -1;
                 };
                 let room = h2.write_stream_data(stream_id, &chunk, false, &mut frame);
                 let res = self.server.write_to_conn(conn_id, &frame, false);
+                tunnel.waiting_window = !room;
+                tunnel.waiting_socket = res == WriteResult::Backpressured;
                 st.scratch_frame = frame;
                 match res {
                     WriteResult::Closed => -1,
@@ -3986,25 +4073,30 @@ impl UvHttpServer {
         };
         match loc {
             TunnelLoc::H1 { conn_id } => {
-                st.tunnel_map.remove(&tunnel_id);
-                if let Some(slot) = st.conn_meta.get_mut(conn_id) {
-                    slot.h1_tunnel = None;
-                }
                 self.server.write_to_conn(conn_id, &[], true) != WriteResult::Closed
             }
             TunnelLoc::H2 { conn_id, stream_id } => {
                 let mut frame = std::mem::take(&mut st.scratch_frame);
                 frame.clear();
-                if let Some(h2) = st
-                    .conn_meta
-                    .get_mut(conn_id)
-                    .and_then(|s| s.h2.as_deref_mut())
-                {
-                    h2.write_stream_data(stream_id, &[], true, &mut frame);
-                    let _ = self.server.write_to_conn(conn_id, &frame, false);
+                let mut retire = false;
+                if let Some(slot) = st.conn_meta.get_mut(conn_id) {
+                    if let Some(tunnel) = slot.h2_tunnels.get_mut(&stream_id) {
+                        tunnel.local_ended = true;
+                        retire = tunnel.peer_ended;
+                    }
+                    if let Some(h2) = slot.h2.as_mut() {
+                        h2.write_stream_data(stream_id, &[], true, &mut frame);
+                    }
+                    if retire {
+                        slot.h2_tunnels.remove(&stream_id);
+                    }
                 }
+                if retire {
+                    st.tunnel_map.remove(&tunnel_id);
+                }
+                let result = self.server.write_to_conn(conn_id, &frame, false);
                 st.scratch_frame = frame;
-                true
+                result != WriteResult::Closed
             }
         }
     }

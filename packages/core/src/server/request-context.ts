@@ -386,6 +386,15 @@ export class RequestContext implements RawContext {
     return this.source.trailers ?? EMPTY_TRAILERS
   }
 
+  set trailers(value: Readonly<Record<string, string>>) {
+    Object.defineProperty(this, "trailers", {
+      configurable: true,
+      enumerable: true,
+      writable: true,
+      value,
+    })
+  }
+
   /**
    * Return a JSON body. Prefer this (and {@link text}) over a hand-rolled `return new Response(...)`:
    * on Node these helpers hand the adapter a status, a header record, and the bytes directly, so the

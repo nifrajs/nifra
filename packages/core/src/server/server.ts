@@ -4887,6 +4887,9 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
         const childRequest = selected.stripPrefix
           ? (reused ?? stripMountPrefix(request, selected.path))
           : request
+        if ("trailers" in source && !("trailers" in childRequest)) {
+          Object.defineProperty(childRequest, "trailers", { get: () => source.trailers })
+        }
         // HTTP authentication may have marked the original since the WebSocket pass.
         if (reused !== undefined && isAuthenticatedRequest(request)) {
           markAuthenticatedRequest(reused)

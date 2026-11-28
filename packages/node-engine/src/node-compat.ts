@@ -20,8 +20,10 @@ export function hasHttpDiagnosticsSubscribers(): boolean {
   )
 }
 
+type RequestHead = Pick<Request, "headers" | "method" | "url">
+
 function createIncomingMessage(
-  request: Request,
+  request: RequestHead,
   url: URL,
   socket: CompatSocket,
   control: EngineRequestControl | undefined,
@@ -41,7 +43,7 @@ function createIncomingMessage(
  * `http.server.response.finish` diagnostics channels for auto-instrumentation agents when subscribed.
  */
 export function beginHttpDiagnostics(
-  request: Request,
+  request: RequestHead,
   control: EngineRequestControl | undefined,
   server: object,
 ): HttpDiagnosticsHandle {
@@ -50,8 +52,6 @@ export function beginHttpDiagnostics(
     control?.clientIp ?? "127.0.0.1",
     parsedUrl.protocol === "https:",
     control,
-    () => {},
-    () => {},
   )
   const req = createIncomingMessage(request, parsedUrl, socket, control)
   const rawHeaders: string[] = []
@@ -116,11 +116,57 @@ export interface NodeMiddlewareContextLike {
   readonly set?: {
     status?: number
     readonly headers: Record<string, string>
+    /** @internal Raw Set-Cookie values consumed by the core response writer. */
+    _cookies?: string[]
   }
 }
 
 const HEAD_END = Buffer.from("\r\n\r\n")
 const BODYLESS_STATUSES = new Set([204, 205, 304])
+
+interface CompatOutput {
+  head(status: number, statusText: string, headers: Headers): void
+  body(bytes: Buffer, callback: (error?: Error | null) => void): void
+  end(): void
+}
+
+// Node emits size lines, payload and separators in separate writes or in one merged write.
+class ChunkedOutput {
+  private remaining = 0
+  private separator = 0
+  private sizeLine = ""
+  private ended = false
+
+  read(bytes: Buffer): Buffer {
+    const pieces: Buffer[] = []
+    let offset = 0
+    while (offset < bytes.byteLength && !this.ended) {
+      if (this.remaining > 0) {
+        const length = Math.min(this.remaining, bytes.byteLength - offset)
+        pieces.push(bytes.subarray(offset, offset + length))
+        this.remaining -= length
+        offset += length
+        if (this.remaining === 0) this.separator = 2
+      } else if (this.separator > 0) {
+        const length = Math.min(this.separator, bytes.byteLength - offset)
+        this.separator -= length
+        offset += length
+      } else {
+        const newline = bytes.indexOf(10, offset)
+        if (newline === -1) {
+          this.sizeLine += bytes.toString("ascii", offset)
+          break
+        }
+        this.sizeLine += bytes.toString("ascii", offset, newline)
+        this.remaining = Number.parseInt(this.sizeLine, 16)
+        this.sizeLine = ""
+        offset = newline + 1
+        if (this.remaining === 0) this.ended = true
+      }
+    }
+    return pieces.length === 1 ? (pieces[0] ?? Buffer.alloc(0)) : Buffer.concat(pieces)
+  }
+}
 
 /**
  * Minimal `net.Socket` / `tls.TLSSocket`-compatible Duplex stream used to back Node's
@@ -133,27 +179,23 @@ export class CompatSocket extends Duplex {
   readonly encrypted: boolean
   readonly authorized: boolean
   private readonly control: EngineRequestControl | undefined
-  private readonly onBodyBytes: (chunk: Buffer) => void
-  private readonly onStreamEnd: () => void
-  private headStripped = false
-  private headBuffer: Buffer = Buffer.alloc(0)
+  private readonly output: CompatOutput | undefined
+  private headBuffer: Buffer | undefined = Buffer.alloc(0)
+  private chunked: ChunkedOutput | undefined
 
   constructor(
     remoteAddress: string,
     encrypted: boolean,
     control: EngineRequestControl | undefined,
-    onBodyBytes: (chunk: Buffer) => void,
-    onStreamEnd: () => void,
+    output?: CompatOutput,
   ) {
     super()
     this.remoteAddress = remoteAddress
     this.remoteFamily = remoteAddress.includes(":") ? "IPv6" : "IPv4"
     this.encrypted = encrypted
     this.control = control
-    this.authorized =
-      control?.getPeerCertificate?.() !== null && control?.getPeerCertificate?.() !== undefined
-    this.onBodyBytes = onBodyBytes
-    this.onStreamEnd = onStreamEnd
+    this.authorized = control?.getPeerCertificate?.() != null
+    this.output = output
   }
 
   getPeerCertificate(detailed = false): PeerCertificateInfo | NonNullable<unknown> {
@@ -167,32 +209,66 @@ export class CompatSocket extends Duplex {
     encoding: BufferEncoding,
     callback: (error?: Error | null) => void,
   ): void {
-    const buf = Buffer.isBuffer(chunk)
-      ? chunk
-      : typeof chunk === "string"
-        ? Buffer.from(chunk, encoding)
-        : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)
-    if (!this.headStripped) {
-      this.headBuffer =
-        this.headBuffer.byteLength === 0 ? buf : Buffer.concat([this.headBuffer, buf])
-      const endIdx = this.headBuffer.indexOf(HEAD_END)
-      if (endIdx === -1) {
-        callback()
-        return
+    try {
+      let bytes = Buffer.isBuffer(chunk)
+        ? chunk
+        : typeof chunk === "string"
+          ? Buffer.from(chunk, encoding)
+          : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+      while (this.headBuffer !== undefined) {
+        const head =
+          this.headBuffer.byteLength > 0 ? Buffer.concat([this.headBuffer, bytes]) : bytes
+        const end = head.indexOf(HEAD_END)
+        if (end < 0) {
+          this.headBuffer = head
+          callback()
+          return
+        }
+        bytes = head.subarray(end + HEAD_END.byteLength)
+        const [statusLine = "", ...fields] = head.toString("latin1", 0, end).split("\r\n")
+        const [, statusCode = "", statusText = ""] =
+          /^HTTP\/1\.[01] (\d{3})(?: (.*))?$/.exec(statusLine) ?? []
+        const status = Number(statusCode)
+        if (status < 100) {
+          callback(new Error("Invalid Node response status"))
+          return
+        }
+        const headers = new Headers()
+        for (const field of fields) {
+          const colon = field.indexOf(":")
+          headers.append(field.slice(0, colon), field.slice(colon + 1).trim())
+        }
+        if (status < 200 && status !== 101) {
+          this.control?.writeInformational?.(status, Object.fromEntries(headers))
+          this.headBuffer = Buffer.alloc(0)
+          if (bytes.byteLength === 0) break
+          continue
+        }
+        this.headBuffer = undefined
+        if (
+          headers.get("transfer-encoding")?.toLowerCase().split(",").at(-1)?.trim() === "chunked"
+        ) {
+          this.chunked = new ChunkedOutput()
+        }
+        for (const name of ["connection", "keep-alive", "transfer-encoding", "trailer"]) {
+          headers.delete(name)
+        }
+        this.output?.head(status, statusText, headers)
       }
-      this.headStripped = true
-      const remainder = this.headBuffer.subarray(endIdx + 4)
-      this.headBuffer = Buffer.alloc(0)
-      if (remainder.byteLength > 0) this.onBodyBytes(remainder)
-      callback()
-      return
+      if (this.headBuffer === undefined && this.output !== undefined && bytes.byteLength > 0) {
+        this.output.body(this.chunked?.read(bytes) ?? bytes, callback)
+      } else {
+        callback()
+      }
+    } catch (error) {
+      callback(
+        error instanceof Error ? error : new Error("Node response write failed", { cause: error }),
+      )
     }
-    if (buf.byteLength > 0) this.onBodyBytes(buf)
-    callback()
   }
 
   override _final(callback: (error?: Error | null) => void): void {
-    this.onStreamEnd()
+    this.output?.end()
     callback()
   }
 
@@ -274,73 +350,64 @@ export function createNodeCompat(request: Request): NodeCompatPair {
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the tag is optional, so an untagged Request yields undefined
   const control = (request as SourcedWebRequest)[SOURCE]
   const parsedUrl = new URL(request.url)
-  const bufferedChunks: Buffer[] = []
-  let streamController: ReadableStreamDefaultController<Uint8Array<ArrayBuffer>> | undefined
-  let responseResolved = false
-  let streamEnded = false
-  let resolveResponse!: (res: Response) => void
-  const responsePromise = new Promise<Response>((resolve) => {
-    resolveResponse = resolve
-  })
-
-  const buildResponse = (body: ConstructorParameters<typeof Response>[0]): Response => {
-    const status = res.statusCode || 200
-    const headers = buildHeadersFromOutgoing(res.getHeaders())
-    if (request.method === "HEAD" || BODYLESS_STATUSES.has(status)) {
-      return new Response(null, { status, statusText: res.statusMessage, headers })
-    }
-    return new Response(body, { status, statusText: res.statusMessage, headers })
+  let controller: ReadableStreamDefaultController<Uint8Array<ArrayBuffer>> | undefined
+  let resumeWrite: ((error?: Error | null) => void) | undefined
+  let committedHeaders: Headers | undefined
+  const response = Promise.withResolvers<Response>()
+  const unwindWrite = (error?: Error): void => {
+    const callback = resumeWrite
+    resumeWrite = undefined
+    callback?.(error)
   }
-
-  const startStreamingIfNeeded = (): void => {
-    if (responseResolved) return
-    responseResolved = true
-    const stream = new ReadableStream<Uint8Array<ArrayBuffer>>({
-      start(controller) {
-        streamController = controller
-        for (const chunk of bufferedChunks) {
-          if (chunk.byteLength > 0) controller.enqueue(Uint8Array.from(chunk))
-        }
-        bufferedChunks.length = 0
-        if (streamEnded) controller.close()
-      },
-    })
-    resolveResponse(buildResponse(stream))
-  }
-
   const socket = new CompatSocket(
     control?.clientIp ?? "127.0.0.1",
     parsedUrl.protocol === "https:",
     control,
-    (chunk) => {
-      if (streamController !== undefined) {
-        streamController.enqueue(Uint8Array.from(chunk))
-      } else {
-        bufferedChunks.push(Buffer.from(chunk))
-      }
-      if (!responseResolved && res.headersSent && !res.writableEnded) {
-        startStreamingIfNeeded()
-      }
-    },
-    () => {
-      streamEnded = true
-      if (streamController !== undefined) {
-        streamController.close()
-        return
-      }
-      if (!responseResolved) {
-        responseResolved = true
+    {
+      head(status, statusText, headers) {
         const body =
-          bufferedChunks.length === 0
+          request.method === "HEAD" || BODYLESS_STATUSES.has(status)
             ? null
-            : bufferedChunks.length === 1
-              ? Uint8Array.from(bufferedChunks[0] ?? [])
-              : Uint8Array.from(Buffer.concat(bufferedChunks))
-        bufferedChunks.length = 0
-        resolveResponse(buildResponse(body))
-      }
+            : new ReadableStream<Uint8Array<ArrayBuffer>>({
+                start(stream) {
+                  controller = stream
+                },
+                pull() {
+                  unwindWrite()
+                },
+                cancel() {
+                  controller = undefined
+                  socket.destroy()
+                  unwindWrite(new Error("Response body cancelled"))
+                },
+              })
+        const result = new Response(body, { status, statusText, headers })
+        committedHeaders = headers
+        response.resolve(result)
+      },
+      body(bytes, callback) {
+        if (controller === undefined || bytes.byteLength === 0) {
+          callback()
+          return
+        }
+        controller.enqueue(Uint8Array.from(bytes))
+        if ((controller.desiredSize ?? 0) > 0) callback()
+        else resumeWrite = callback
+      },
+      end() {
+        controller?.close()
+        controller = undefined
+      },
     },
   )
+  const onSocketFailure = (error: Error): void => {
+    if (committedHeaders === undefined) response.reject(error)
+    controller?.error(error)
+    controller = undefined
+    unwindWrite(error)
+  }
+  socket.on("error", onSocketFailure)
+  socket.once("close", () => onSocketFailure(new Error("Node response socket closed")))
 
   const req = createIncomingMessage(request, parsedUrl, socket, control)
   const rawHeaders: string[] = []
@@ -374,57 +441,64 @@ export function createNodeCompat(request: Request): NodeCompatPair {
     })
   }
 
-  let pumpStarted = false
-  const startPump = (): void => {
-    if (pumpStarted) return
-    pumpStarted = true
-    const webBody = request.body
-    if (webBody === null) {
-      req.complete = true
-      req.push(null)
-      return
-    }
-    const reader = webBody.getReader()
-    const pump = async (): Promise<void> => {
-      try {
-        for (;;) {
-          const next = await reader.read()
-          if (next.done) break
-          if (next.value.byteLength > 0) {
-            req.push(Buffer.from(next.value.buffer, next.value.byteOffset, next.value.byteLength))
-          }
-        }
+  let reader:
+    | Pick<ReadableStreamDefaultReader<Uint8Array<ArrayBuffer>>, "read" | "cancel" | "releaseLock">
+    | undefined
+  let pumping = false
+  const releaseReader = (cancel: boolean): void => {
+    const current = reader
+    reader = undefined
+    if (current === undefined) return
+    if (cancel) void current.cancel().catch(() => undefined)
+    current.releaseLock()
+  }
+  const pump = async (): Promise<void> => {
+    if (pumping || req.complete || req.destroyed) return
+    pumping = true
+    try {
+      reader ??= request.body?.getReader()
+      while (reader !== undefined && !req.destroyed) {
+        const next = await reader.read()
+        if (next.done) break
+        const { buffer, byteOffset, byteLength } = next.value
+        if (byteLength > 0 && !req.push(Buffer.from(buffer, byteOffset, byteLength))) return
+      }
+      releaseReader(false)
+      if (!req.destroyed) {
         req.complete = true
         req.push(null)
-      } catch (err) {
-        req.destroy(err instanceof Error ? err : new Error("Request body error"))
       }
+    } catch (error) {
+      req.destroy(
+        error instanceof Error ? error : new Error("Request body error", { cause: error }),
+      )
+    } finally {
+      pumping = false
     }
-    void pump()
   }
 
   req._read = () => {
-    startPump()
+    void pump()
   }
-  if (request.body === null) {
-    req.complete = true
-    req.push(null)
-  }
+  req.on("error", (error: Error) => socket.destroy(error))
 
-  request.signal.addEventListener(
-    "abort",
-    () => {
-      req.destroyed = true
-      req.emit("aborted")
-      req.emit("close")
-    },
-    { once: true },
-  )
+  const abort = (): void => {
+    if (!req.complete) req.destroy(new Error("Request aborted"))
+    socket.destroy(new Error("Request aborted"))
+  }
+  const cleanup = (): void => {
+    request.signal.removeEventListener("abort", abort)
+    releaseReader(true)
+  }
+  socket.once("close", cleanup)
+  request.signal.addEventListener("abort", abort, { once: true })
+  if (request.signal.aborted) abort()
 
   const res = new ServerResponse(req)
   res.useChunkedEncodingByDefault = false
   res.assignSocket(req.socket)
   res.on("finish", () => {
+    cleanup()
     if (!socket.writableEnded) socket.end()
   })
 
@@ -451,8 +525,11 @@ export function createNodeCompat(request: Request): NodeCompatPair {
     req,
     res,
     socket,
-    response: responsePromise,
-    headersForResponse: () => buildHeadersFromOutgoing(res.getHeaders()),
+    response: response.promise,
+    headersForResponse: () =>
+      committedHeaders === undefined
+        ? buildHeadersFromOutgoing(res.getHeaders())
+        : new Headers(committedHeaders),
   }
 }
 
@@ -468,10 +545,9 @@ export function fromNodeHandler(
     try {
       handler(pair.req, pair.res)
     } catch (err) {
-      if (!pair.res.writableEnded) {
-        pair.res.destroy(err instanceof Error ? err : new Error(String(err)))
-      }
-      return Promise.reject(err)
+      pair.socket.destroy(
+        err instanceof Error ? err : new Error("Node handler failed", { cause: err }),
+      )
     }
     return pair.response
   }
@@ -506,23 +582,33 @@ export function fromNodeMiddleware(
           const outHeaders = pair.res.getHeaders()
           for (const [k, v] of Object.entries(outHeaders)) {
             if (v !== undefined) {
-              context.set.headers[k.toLowerCase()] = Array.isArray(v) ? v.join(", ") : String(v)
+              if (k.toLowerCase() === "set-cookie") {
+                context.set._cookies ??= []
+                context.set._cookies.push(...(Array.isArray(v) ? v.map(String) : [String(v)]))
+              } else {
+                context.set.headers[k.toLowerCase()] = Array.isArray(v) ? v.join(", ") : String(v)
+              }
             }
           }
         }
         resolve(undefined)
       }
 
-      void pair.response.then((resp) => {
-        if (!settled) cleanup(resp)
-      })
+      const fail = (error: unknown): void => {
+        if (settled) return
+        settled = true
+        reject(error)
+      }
+      void pair.response.then(cleanup, fail)
 
       let idx = 0
       const step = (err?: unknown): void => {
         if (settled || pair.res.writableEnded) return
         if (err !== undefined) {
-          settled = true
-          reject(err instanceof Error ? err : new Error(String(err)))
+          const error =
+            err instanceof Error ? err : new Error("Node middleware failed", { cause: err })
+          fail(error)
+          pair.socket.destroy(error)
           return
         }
         const mw = middlewares[idx++]
@@ -533,8 +619,12 @@ export function fromNodeMiddleware(
         try {
           mw(pair.req, pair.res, step)
         } catch (caught) {
-          settled = true
-          reject(caught instanceof Error ? caught : new Error(String(caught)))
+          const error =
+            caught instanceof Error
+              ? caught
+              : new Error("Node middleware failed", { cause: caught })
+          fail(error)
+          pair.socket.destroy(error)
         }
       }
 

@@ -7,8 +7,16 @@ import { performance } from "node:perf_hooks"
 import { server } from "../../core/dist/index.js"
 import { serve } from "../dist/index.js"
 
-const CONCURRENCY = Number(process.env.CONCURRENCY ?? 16)
-const TOTAL_REQUESTS = Number(process.env.REQUESTS ?? 4000)
+function positiveCount(name, defaultValue) {
+  const value = Number(process.env[name] ?? defaultValue)
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new RangeError(`${name} must be a positive safe integer`)
+  }
+  return value
+}
+
+const CONCURRENCY = positiveCount("CONCURRENCY", 16)
+const TOTAL_REQUESTS = positiveCount("REQUESTS", 4000)
 
 async function benchH2Engine() {
   const als = new AsyncLocalStorage()

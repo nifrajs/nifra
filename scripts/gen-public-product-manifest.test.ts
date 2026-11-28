@@ -31,7 +31,7 @@ function fixture(stated: number): string {
 }
 
 const TILE = (value: number): string =>
-  `{\n  "proof": [\n    {\n      "value": "${value}",\n      "label": "typed packages, all optional"\n    }\n  ]\n}\n`
+  `{\n  "proof": [\n    {\n      "value": "${value}",\n      "label": "packages, all optional"\n    }\n  ]\n}\n`
 
 test("a stale site package tile fails the check and the generator repairs it", () => {
   const error = spyOn(console, "error").mockImplementation(() => {})

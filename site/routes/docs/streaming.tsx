@@ -4,7 +4,7 @@ import { href } from "@nifrajs/web-react/router"
 
 export const meta = docsMeta(
   "/docs/streaming",
-  "Nifra - Streaming",
+  "Nifra - Streaming and SSE",
   "Streaming SSR, Suspense, and defer() in Nifra - on every runtime including the edge.",
 )
 

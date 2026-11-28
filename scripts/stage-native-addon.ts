@@ -30,6 +30,9 @@ function detectLibc(): string {
 
 const targetTriple = argValue("--target")
 const explicitTag = argValue("--tag")
+if (targetTriple !== undefined && explicitTag === undefined) {
+  throw new Error("--target requires --tag to select the matching platform package")
+}
 const library =
   explicitTag?.startsWith("win32") ||
   targetTriple?.includes("windows") ||

@@ -291,10 +291,84 @@ test("nifra routes read HTTP/1.1 chunked and HTTP/2 request trailers via c.trail
   }
 })
 
+test("a mounted app reads streamed trailers and diagnostics leave the body intact", async () => {
+  const mounted = server().post("/body", async (c) => {
+    const bytes = await c.boundedBody()
+    return { body: new TextDecoder().decode(bytes), trailer: c.trailers["x-verified"] }
+  })
+  const app = server()
+    .mountFetch("/sub", (request) => mounted.fetch(request), { stripPrefix: true })
+    .decorate("trailers", { "x-local": "override" })
+    .get("/local", (c) => c.trailers)
+  const onStart = () => {}
+  diagnosticsChannel.subscribe("http.server.request.start", onStart)
+  const srv = await serve(app, { port: 0, engine: { streamRequestBodies: true } })
+  try {
+    const body = await new Promise<string>((resolve, reject) => {
+      const req = http.request(
+        {
+          host: "127.0.0.1",
+          port: srv.port,
+          method: "POST",
+          path: "/sub/body",
+          headers: { trailer: "x-verified" },
+        },
+        (res) => {
+          const chunks: Buffer[] = []
+          res.on("data", (chunk) => chunks.push(chunk))
+          res.on("error", reject)
+          res.on("end", () => resolve(Buffer.concat(chunks).toString()))
+        },
+      )
+      req.on("error", reject)
+      req.write("one")
+      req.addTrailers({ "x-verified": "yes" })
+      req.end("two")
+    })
+    assert.deepEqual(JSON.parse(body), { body: "onetwo", trailer: "yes" })
+    const local = await fetch(`http://127.0.0.1:${srv.port}/local`)
+    assert.deepEqual(await local.json(), { "x-local": "override" })
+  } finally {
+    diagnosticsChannel.unsubscribe("http.server.request.start", onStart)
+    await srv.stop({ drainMs: 0 })
+  }
+})
+
+test("a cloned raw-method request and its original read separate body branches", async () => {
+  const srv = await serve(
+    {
+      async fetch(request) {
+        const clone = request.clone()
+        const [original, copy] = await Promise.all([request.text(), clone.text()])
+        assert.equal(request.bodyUsed, true)
+        await assert.rejects(request.text(), TypeError)
+        return Response.json({ original, copy })
+      },
+    },
+    { port: 0, http2: true },
+  )
+  const h2 = http2.connect(`http://127.0.0.1:${srv.port}`)
+  try {
+    const body = await new Promise<string>((resolve, reject) => {
+      const stream = h2.request({ ":method": "TRACK", ":path": "/clone" }, { endStream: false })
+      const chunks: Buffer[] = []
+      stream.on("data", (chunk) => chunks.push(chunk))
+      stream.on("error", reject)
+      stream.on("end", () => resolve(Buffer.concat(chunks).toString()))
+      stream.end("payload")
+    })
+    assert.deepEqual(JSON.parse(body), { original: "payload", copy: "payload" })
+  } finally {
+    h2.destroy()
+    await srv.stop({ drainMs: 0 })
+  }
+})
+
 test("103 Early Hints and 1xx informational responses work over HTTP/1.1 and HTTP/2", async () => {
   const srv = await serve(
     {
       fetch(req) {
+        assert.equal(writeInformational(req, 103, { "invalid(name": "no" }), false)
         const ok103 = writeEarlyHints(req, {
           link: ["</app.css>; rel=preload", "</app.js>; rel=preload"],
         })
@@ -473,6 +547,142 @@ test("CONNECT tunnels work over HTTP/1.1 and HTTP/2 and can reject with Response
   }
 })
 
+test("CONNECT delivers early bytes once and keeps writing after the peer's EOF", async () => {
+  const srv = await serve(
+    { fetch: () => new Response(null, { status: 404 }) },
+    {
+      port: 0,
+      http2: true,
+      onConnect(req, socket, head) {
+        if (new URL(req.url).hostname === "eager.example") {
+          socket.end("done")
+          return
+        }
+        const chunks = [head]
+        socket.on("data", (chunk: Buffer) => chunks.push(chunk))
+        socket.on("end", () => socket.end(Buffer.concat([Buffer.from("echo:"), ...chunks])))
+        socket.resume()
+      },
+    },
+  )
+  const h2 = http2.connect(`http://127.0.0.1:${srv.port}`)
+  try {
+    const h1 = await new Promise<string>((resolve, reject) => {
+      const sock = netConnect({ host: "127.0.0.1", port: srv.port, allowHalfOpen: true }, () => {
+        sock.end("CONNECT echo.example:443 HTTP/1.1\r\nHost: echo.example:443\r\n\r\nearly")
+      })
+      const chunks: Buffer[] = []
+      sock.on("data", (chunk) => chunks.push(chunk))
+      sock.on("end", () => resolve(Buffer.concat(chunks).toString()))
+      sock.on("error", reject)
+    })
+    assert.match(h1, /^HTTP\/1\.1 200/)
+    assert.equal(h1.split("\r\n\r\n")[1], "echo:early")
+
+    const request = (host: string) =>
+      new Promise<string>((resolve, reject) => {
+        const stream = h2.request({ ":method": "CONNECT", ":authority": host }, { endStream: true })
+        const chunks: Buffer[] = []
+        stream.on("response", (headers) => assert.equal(headers[":status"], 200))
+        stream.on("data", (chunk) => chunks.push(chunk))
+        stream.on("end", () => resolve(Buffer.concat(chunks).toString()))
+        stream.on("error", reject)
+      })
+    assert.equal(await request("echo.example:443"), "echo:")
+    assert.equal(await request("eager.example:443"), "done")
+  } finally {
+    h2.destroy()
+    await srv.stop({ drainMs: 0 })
+  }
+})
+
+test("a normal CONNECT handler cannot return a success response without a tunnel", async () => {
+  const srv = await serve({ fetch: () => new Response("success") }, { port: 0 })
+  try {
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      const req = http.request({
+        host: "127.0.0.1",
+        port: srv.port,
+        method: "CONNECT",
+        path: "echo.example:443",
+      })
+      req.on("connect", (res, socket) => {
+        socket.destroy()
+        resolve(res.statusCode)
+      })
+      req.on("error", reject)
+      req.end()
+    })
+    assert.equal(status, 500)
+  } finally {
+    await srv.stop()
+  }
+})
+
+test("Node bridge commits writeHead and flushHeaders, and exposes bytes without transfer framing", async () => {
+  const finish = Promise.withResolvers<void>()
+  const handler = fromNodeHandler((_req, res) => {
+    res.writeContinue()
+    res.writeProcessing()
+    res.writeHead(202, { "x-commit": "yes", "transfer-encoding": "chunked" })
+    res.flushHeaders()
+    void finish.promise.then(() => {
+      res.write("first:")
+      res.end("second")
+    })
+  })
+  const response = await handler(new Request("http://localhost/"))
+  assert.equal(response.status, 202)
+  assert.equal(response.headers.get("x-commit"), "yes")
+  assert.equal(response.headers.get("transfer-encoding"), null)
+  finish.resolve()
+  assert.equal(await response.text(), "first:second")
+})
+
+test("Node bridge pauses request-body reads until the Node consumer resumes", async () => {
+  const total = 8
+  const chunk = new Uint8Array(64 * 1024)
+  let pulled = 0
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      pulled++
+      controller.enqueue(chunk)
+      if (pulled === total) controller.close()
+    },
+  })
+  const handler = fromNodeHandler((req, res) => {
+    req.read(0)
+    setImmediate(() => {
+      assert.ok(pulled < total)
+      let received = 0
+      req.on("data", (value: Buffer) => {
+        received += value.byteLength
+      })
+      req.on("end", () => res.end(String(received)))
+    })
+  })
+  const init = { method: "POST", body, duplex: "half" } as const
+  const response = await handler(new Request("http://localhost/", init))
+  assert.equal(await response.text(), String(total * chunk.byteLength))
+})
+
+test("Node bridge rejects early socket errors and releases a blocked write on cancellation", async () => {
+  const failed = fromNodeHandler((_req, res) => res.destroy(new Error("broken")))
+  await assert.rejects(failed(new Request("http://localhost/")), /broken/)
+
+  const closed = Promise.withResolvers<void>()
+  const wrote = Promise.withResolvers<Error | null | undefined>()
+  const blocked = fromNodeHandler((_req, res) => {
+    res.on("close", () => closed.resolve())
+    res.write(Buffer.alloc(64 * 1024), (error) => wrote.resolve(error))
+  })
+  const response = await blocked(new Request("http://localhost/"))
+  assert.ok(response.body)
+  await response.body.cancel()
+  await closed.promise
+  assert.ok(await wrote.promise)
+})
+
 test("node:http bridge runs Express-style handlers/middlewares and publishes diagnostics_channel events", async () => {
   const events: Array<{ channel: string; status: number }> = []
   const onStart = () => events.push({ channel: "start", status: 0 })
@@ -489,6 +699,7 @@ test("node:http bridge runs Express-style handlers/middlewares and publishes dia
       assert.ok(req instanceof IncomingMessage)
       assert.ok(res instanceof ServerResponse)
       res.setHeader("x-mw", "ran")
+      res.setHeader("set-cookie", ["first=1; Path=/", "second=2; Path=/"])
       if (req.url === "/deny") {
         res.statusCode = 403
         res.end("denied")
@@ -506,6 +717,7 @@ test("node:http bridge runs Express-style handlers/middlewares and publishes dia
       const okRes = await fetch(`http://127.0.0.1:${srv.port}/ok`)
       assert.equal(okRes.status, 200)
       assert.equal(okRes.headers.get("x-mw"), "ran")
+      assert.deepEqual(okRes.headers.getSetCookie(), ["first=1; Path=/", "second=2; Path=/"])
       assert.deepEqual(await okRes.json(), { via: "nifra" })
 
       const denyRes = await fetch(`http://127.0.0.1:${srv.port}/deny`)

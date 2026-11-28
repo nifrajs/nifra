@@ -851,9 +851,9 @@ describe("multipartBody on every body lane", () => {
 
 describe("multipartBody KMP and empty-part edge cases", () => {
   test("handles multi-character self-overlapping boundary past linear fallback", async () => {
-    const boundary = "abababx"
+    const boundary = "----------------x"
     const parts: Part[] = [
-      { name: "pad", filename: "pad.bin", value: "ab".repeat(2_000) },
+      { name: "pad", filename: "pad.bin", value: "-".repeat(4_000) },
       { name: "ok", value: "yes" },
     ]
     const response = await echo({ maxFields: 1, maxFiles: 1 }).fetch(

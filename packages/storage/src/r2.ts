@@ -26,12 +26,28 @@ export interface R2ObjectLike {
   readonly customMetadata?: Record<string, string>
 }
 
+interface R2PutOptions {
+  httpMetadata?: { contentType?: string }
+  customMetadata?: Record<string, string>
+}
+
+interface R2UploadedPart {
+  readonly partNumber: number
+  readonly etag: string
+}
+
+interface R2MultipartUpload {
+  uploadPart(number: number, data: ArrayBufferView): Promise<R2UploadedPart>
+  complete(parts: R2UploadedPart[]): Promise<unknown>
+  abort(): Promise<void>
+}
+
 /** The slice of the R2 bucket binding this adapter calls. `env.<BUCKET>` satisfies it. */
 export interface R2BucketLike {
   put(
     key: string,
     value: ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array>,
-    options?: { httpMetadata?: { contentType?: string }; customMetadata?: Record<string, string> },
+    options?: R2PutOptions,
   ): Promise<unknown>
   get(key: string): Promise<
     | (R2ObjectLike & {
@@ -40,6 +56,7 @@ export interface R2BucketLike {
       })
     | null
   >
+  createMultipartUpload?(key: string, options?: R2PutOptions): Promise<R2MultipartUpload>
   head(key: string): Promise<R2ObjectLike | null>
   delete(key: string): Promise<void>
   list(options?: {
@@ -51,6 +68,8 @@ export interface R2BucketLike {
 
 /** The most keys one R2 `list()` call returns; the rest arrive behind its cursor. */
 const R2_PAGE = 1000
+const R2_PART_BYTES = 5 * 1024 * 1024
+const R2_MAX_PARTS = 10_000
 
 export class R2Storage implements StreamableStorageAdapter, PagedStorageAdapter {
   private readonly maxReadBytes: number
@@ -65,14 +84,8 @@ export class R2Storage implements StreamableStorageAdapter, PagedStorageAdapter 
     }
   }
 
-  private putOptions(options: PutOptions): {
-    httpMetadata?: { contentType?: string }
-    customMetadata?: Record<string, string>
-  } {
-    const put: {
-      httpMetadata?: { contentType?: string }
-      customMetadata?: Record<string, string>
-    } = {}
+  private putOptions(options: PutOptions): R2PutOptions {
+    const put: R2PutOptions = {}
     if (options.contentType !== undefined) put.httpMetadata = { contentType: options.contentType }
     if (options.metadata !== undefined) put.customMetadata = { ...options.metadata }
     return put
@@ -90,7 +103,66 @@ export class R2Storage implements StreamableStorageAdapter, PagedStorageAdapter 
     options: PutOptions = {},
   ): Promise<void> {
     assertSafeKey(key)
-    await this.bucket.put(key, stream, this.putOptions(options))
+    const put = this.putOptions(options)
+    const beginMultipart = this.bucket.createMultipartUpload?.bind(this.bucket)
+    try {
+      await this.bucket.put(key, stream, put)
+    } catch (error) {
+      // R2 rejects unknown-length streams before locking or reading them.
+      if (
+        beginMultipart === undefined ||
+        stream.locked ||
+        !(error instanceof TypeError) ||
+        !error.message.includes("readable stream must have a known length")
+      ) {
+        throw error
+      }
+      await this.putMultipart(key, stream, put, beginMultipart)
+    }
+  }
+
+  private async putMultipart(
+    key: string,
+    stream: ReadableStream<Uint8Array>,
+    options: R2PutOptions,
+    beginMultipart: NonNullable<R2BucketLike["createMultipartUpload"]>,
+  ): Promise<void> {
+    const reader = stream.getReader()
+    const buffer = new Uint8Array(R2_PART_BYTES)
+    const parts: R2UploadedPart[] = []
+    let upload: R2MultipartUpload | undefined
+    let used = 0
+    const flush = async (): Promise<void> => {
+      if (parts.length === R2_MAX_PARTS)
+        throw new RangeError("R2Storage exceeds multipart part limit")
+      upload ??= await beginMultipart(key, options)
+      parts.push(await upload.uploadPart(parts.length + 1, buffer.subarray(0, used)))
+      used = 0
+    }
+    try {
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        for (let offset = 0; offset < value.byteLength; ) {
+          const length = Math.min(buffer.byteLength - used, value.byteLength - offset)
+          buffer.set(value.subarray(offset, offset + length), used)
+          used += length
+          offset += length
+          if (used === buffer.byteLength) await flush()
+        }
+      }
+      if (upload === undefined) {
+        await this.bucket.put(key, buffer.subarray(0, used), options)
+        return
+      }
+      if (used > 0) await flush()
+      await upload.complete(parts)
+    } catch (error) {
+      await Promise.allSettled([reader.cancel(error), upload?.abort()])
+      throw error
+    } finally {
+      reader.releaseLock()
+    }
   }
 
   private objectMetadata(object: R2ObjectLike): StorageObjectMetadata {
@@ -111,6 +183,19 @@ export class R2Storage implements StreamableStorageAdapter, PagedStorageAdapter 
     assertSafeKey(key)
     const object = await this.bucket.get(key)
     if (object === null) return null
+    const body = await this.readBuffered(object)
+    return {
+      body,
+      ...this.objectMetadata(object),
+    }
+  }
+
+  private async readBuffered(
+    object: R2ObjectLike & {
+      body?: ReadableStream<Uint8Array>
+      arrayBuffer(): Promise<ArrayBuffer>
+    },
+  ): Promise<Uint8Array<ArrayBuffer>> {
     if (!Number.isSafeInteger(object.size) || object.size < 0 || object.size > this.maxReadBytes) {
       await object.body?.cancel().catch(() => {
         // Preserve the size error if the platform already closed the body.
@@ -121,10 +206,7 @@ export class R2Storage implements StreamableStorageAdapter, PagedStorageAdapter 
     if (body.byteLength > this.maxReadBytes) {
       throw new RangeError("R2Storage object exceeds maxReadBytes")
     }
-    return {
-      body,
-      ...this.objectMetadata(object),
-    }
+    return body
   }
 
   async head(key: string): Promise<StorageObjectMetadata | null> {
@@ -142,7 +224,7 @@ export class R2Storage implements StreamableStorageAdapter, PagedStorageAdapter 
     if (object.body !== undefined) {
       body = object.body
     } else {
-      const bytes = new Uint8Array(await object.arrayBuffer())
+      const bytes = await this.readBuffered(object)
       body = new ReadableStream<Uint8Array>({
         start(controller) {
           if (bytes.byteLength > 0) controller.enqueue(bytes)

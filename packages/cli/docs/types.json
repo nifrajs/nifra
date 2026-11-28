@@ -11040,7 +11040,7 @@
     "name": "NodeMiddlewareContextLike",
     "kind": "interface",
     "package": "@nifrajs/node-engine",
-    "signature": "export interface NodeMiddlewareContextLike {\n    readonly req: Request;\n    readonly set?: {\n        status?: number;\n        readonly headers: Record<string, string>;\n    };\n}"
+    "signature": "export interface NodeMiddlewareContextLike {\n    readonly req: Request;\n    readonly set?: {\n        status?: number;\n        readonly headers: Record<string, string>;\n        /** @internal Raw Set-Cookie values consumed by the core response writer. */\n        _cookies?: string[];\n    };\n}"
   },
   {
     "name": "NodeNativeProxyRequest",
@@ -12763,7 +12763,7 @@
     "name": "R2BucketLike",
     "kind": "interface",
     "package": "@nifrajs/storage",
-    "signature": "export interface R2BucketLike {\n    put(key: string, value: ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array>, options?: {\n        httpMetadata?: {\n            contentType?: string;\n        };\n        customMetadata?: Record<string, string>;\n    }): Promise<unknown>;\n    get(key: string): Promise<(R2ObjectLike & {\n        readonly body?: ReadableStream<Uint8Array>;\n        arrayBuffer(): Promise<ArrayBuffer>;\n    }) | null>;\n    head(key: string): Promise<R2ObjectLike | null>;\n    delete(key: string): Promise<void>;\n    list(options?: {\n        prefix?: string;\n        limit?: number;\n        cursor?: string;\n    }): Promise<{\n        objects: ReadonlyArray<{\n            key: string;\n        }>;\n        truncated?: boolean;\n        cursor?: string;\n    }>;\n}",
+    "signature": "export interface R2BucketLike {\n    put(key: string, value: ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array>, options?: R2PutOptions): Promise<unknown>;\n    get(key: string): Promise<(R2ObjectLike & {\n        readonly body?: ReadableStream<Uint8Array>;\n        arrayBuffer(): Promise<ArrayBuffer>;\n    }) | null>;\n    createMultipartUpload?(key: string, options?: R2PutOptions): Promise<R2MultipartUpload>;\n    head(key: string): Promise<R2ObjectLike | null>;\n    delete(key: string): Promise<void>;\n    list(options?: {\n        prefix?: string;\n        limit?: number;\n        cursor?: string;\n    }): Promise<{\n        objects: ReadonlyArray<{\n            key: string;\n        }>;\n        truncated?: boolean;\n        cursor?: string;\n    }>;\n}",
     "doc": "/** The slice of the R2 bucket binding this adapter calls. `env.<BUCKET>` satisfies it. */"
   },
   {
@@ -12777,7 +12777,7 @@
     "name": "R2Storage",
     "kind": "class",
     "package": "@nifrajs/storage",
-    "signature": "export declare class R2Storage implements StreamableStorageAdapter, PagedStorageAdapter {\n    private readonly bucket;\n    private readonly maxReadBytes;\n    constructor(bucket: R2BucketLike, options?: {\n        readonly maxReadBytes?: number;\n    });\n    private putOptions;\n    put(key: string, data: StorageData, options?: PutOptions): Promise<void>;\n    putStream(key: string, stream: ReadableStream<Uint8Array>, options?: PutOptions): Promise<void>;\n    private objectMetadata;\n    /** Read up to `maxReadBytes` (16 MiB by default). An oversized object throws a RangeError. */\n    get(key: string): Promise<StorageObject | null>;\n    head(key: string): Promise<StorageObjectMetadata | null>;\n    getStream(key: string): Promise<StorageStreamObject | null>;\n    delete(key: string): Promise<void>;\n    exists(key: string): Promise<boolean>;\n    /** Every key (up to `limit`), following R2's cursor past the 1000 keys one call returns. */\n    list(options?: ListOptions): Promise<string[]>;\n    /** One page of at most 1000 keys, and the cursor for the next while there are more. */\n    listPage(options?: StorageListPageOptions): Promise<StorageListPage>;\n}"
+    "signature": "export declare class R2Storage implements StreamableStorageAdapter, PagedStorageAdapter {\n    private readonly bucket;\n    private readonly maxReadBytes;\n    constructor(bucket: R2BucketLike, options?: {\n        readonly maxReadBytes?: number;\n    });\n    private putOptions;\n    put(key: string, data: StorageData, options?: PutOptions): Promise<void>;\n    putStream(key: string, stream: ReadableStream<Uint8Array>, options?: PutOptions): Promise<void>;\n    private putMultipart;\n    private objectMetadata;\n    /** Read up to `maxReadBytes` (16 MiB by default). An oversized object throws a RangeError. */\n    get(key: string): Promise<StorageObject | null>;\n    private readBuffered;\n    head(key: string): Promise<StorageObjectMetadata | null>;\n    getStream(key: string): Promise<StorageStreamObject | null>;\n    delete(key: string): Promise<void>;\n    exists(key: string): Promise<boolean>;\n    /** Every key (up to `limit`), following R2's cursor past the 1000 keys one call returns. */\n    list(options?: ListOptions): Promise<string[]>;\n    /** One page of at most 1000 keys, and the cursor for the next while there are more. */\n    listPage(options?: StorageListPageOptions): Promise<StorageListPage>;\n}"
   },
   {
     "name": "REDACTED_CELL",

@@ -87,6 +87,38 @@ const identityOf = async (handle: FileHandle): Promise<FileIdentity> => {
   return { dev: String(dev), ino: String(ino) }
 }
 
+function fileStream(handle: FileHandle): ReadableStream<Uint8Array> {
+  let offset = 0
+  let closed = false
+  const closeHandle = async (): Promise<void> => {
+    if (closed) return
+    closed = true
+    await handle.close()
+  }
+  const chunkSize = 64 * 1024
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const buffer = new Uint8Array(chunkSize)
+        const { bytesRead } = await handle.read(buffer, 0, chunkSize, offset)
+        if (bytesRead === 0) {
+          await closeHandle()
+          controller.close()
+          return
+        }
+        offset += bytesRead
+        controller.enqueue(bytesRead === chunkSize ? buffer : buffer.subarray(0, bytesRead))
+      } catch (error) {
+        await closeHandle()
+        controller.error(error)
+      }
+    },
+    async cancel() {
+      await closeHandle()
+    },
+  })
+}
+
 /** A put replaces the file atomically. Refuse growth of the opened inode without buffering it. */
 async function readSnapshot(
   handle: FileHandle,
@@ -482,8 +514,12 @@ export class FileStorage implements StreamableStorageAdapter {
       // A root that is its own mount point takes no rename from beside it, so the write is staged next
       // to the object and is still one rename. Windows has no name to stage it under: a backslash
       // separates paths there.
-      if (errorCode(error) !== "EXDEV" || process.platform === "win32") throw error
-      if (data instanceof ReadableStream) throw error
+      if (
+        errorCode(error) !== "EXDEV" ||
+        data instanceof ReadableStream ||
+        process.platform === "win32"
+      )
+        throw error
       return await this.stageAndRename(base, path, key, data, dirname(path))
     }
   }
@@ -499,7 +535,31 @@ export class FileStorage implements StreamableStorageAdapter {
     try {
       await this.assertNoSymlinkPath(base, path, key)
       const baseBefore = await lstat(base)
-      await renameOver(staged.path, path)
+      try {
+        await renameOver(staged.path, path)
+      } catch (error) {
+        if (
+          errorCode(error) !== "EXDEV" ||
+          !(data instanceof ReadableStream) ||
+          stagingDir !== this.stagingRoot ||
+          process.platform === "win32"
+        ) {
+          throw error
+        }
+        // The caller's stream is consumed. Replay the private staged file onto the target mount.
+        const opened = await this.openObject(stagingDir, staged.path, key)
+        if (opened === null) throw this.symlinkError(key)
+        if (String(opened.info.dev) !== staged.dev || String(opened.info.ino) !== staged.ino) {
+          await opened.handle.close()
+          throw this.symlinkError(key)
+        }
+        const copy = fileStream(opened.handle)
+        try {
+          return await this.stageAndRename(base, path, key, copy, dirname(path))
+        } finally {
+          await copy.cancel()
+        }
+      }
       const [current, baseAfter, resolvedBase, resolvedPath] = await Promise.all([
         lstat(path),
         lstat(base),
@@ -547,7 +607,7 @@ export class FileStorage implements StreamableStorageAdapter {
           for (;;) {
             const { done, value } = await reader.read()
             if (done) break
-            if (value.byteLength > 0) await handle.write(value)
+            if (value.byteLength > 0) await handle.writeFile(value)
           }
         } finally {
           reader.releaseLock()
@@ -734,37 +794,8 @@ export class FileStorage implements StreamableStorageAdapter {
       await handle.close()
       throw error
     }
-    let offset = 0
-    let closed = false
-    const closeHandle = async (): Promise<void> => {
-      if (closed) return
-      closed = true
-      await handle.close()
-    }
-    const chunkSize = 64 * 1024
-    const body = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        try {
-          const buffer = new Uint8Array(chunkSize)
-          const { bytesRead } = await handle.read(buffer, 0, chunkSize, offset)
-          if (bytesRead === 0) {
-            await closeHandle()
-            controller.close()
-            return
-          }
-          offset += bytesRead
-          controller.enqueue(bytesRead === chunkSize ? buffer : buffer.subarray(0, bytesRead))
-        } catch (error) {
-          await closeHandle()
-          controller.error(error)
-        }
-      },
-      async cancel() {
-        await closeHandle()
-      },
-    })
     return {
-      body,
+      body: fileStream(handle),
       size: Number(info.size),
       ...resolved,
     }

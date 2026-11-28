@@ -147,6 +147,70 @@ class FakeR2 implements R2BucketLike {
   }
 }
 
+test("R2Storage uploads unknown-length streams in bounded parts and aborts failed uploads", async () => {
+  const partSizes: number[] = []
+  let completed = false
+  let aborted = false
+  class MultipartR2 extends FakeR2 {
+    override put(...args: Parameters<FakeR2["put"]>): Promise<unknown> {
+      if (args[1] instanceof ReadableStream) {
+        return Promise.reject(new TypeError("Provided readable stream must have a known length"))
+      }
+      return super.put(...args)
+    }
+
+    async createMultipartUpload(key: string) {
+      return {
+        async uploadPart(partNumber: number, value: ArrayBufferView) {
+          if (key === "failed" && partNumber === 2) throw new Error("upload failed")
+          partSizes.push(value.byteLength)
+          return { partNumber, etag: `part-${partNumber}` }
+        },
+        async complete() {
+          completed = true
+        },
+        async abort() {
+          aborted = true
+        },
+      }
+    }
+  }
+  const makeStream = () =>
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(5 * 1024 * 1024 - 1))
+        controller.enqueue(new Uint8Array(9))
+        controller.close()
+      },
+    })
+  const storage = new R2Storage(new MultipartR2())
+  await storage.putStream("file", makeStream())
+  expect(partSizes).toEqual([5 * 1024 * 1024, 8])
+  expect(completed).toBe(true)
+  await expect(storage.putStream("failed", makeStream())).rejects.toThrow("upload failed")
+  expect(aborted).toBe(true)
+})
+
+test("R2Storage caps buffered getStream fallbacks before and after reading", async () => {
+  let reads = 0
+  class LegacyR2 extends FakeR2 {
+    override async get(key: string) {
+      return {
+        size: key === "known" ? 8 : 1,
+        async arrayBuffer() {
+          reads++
+          return new ArrayBuffer(8)
+        },
+      }
+    }
+  }
+  const storage = new R2Storage(new LegacyR2(), { maxReadBytes: 4 })
+  await expect(storage.getStream("known")).rejects.toThrow(RangeError)
+  expect(reads).toBe(0)
+  await expect(storage.getStream("understated")).rejects.toThrow(RangeError)
+  expect(reads).toBe(1)
+})
+
 test("R2Storage bounds buffered reads before consuming oversized objects", async () => {
   let buffered = false
   let cancelled = false

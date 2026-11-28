@@ -213,10 +213,15 @@ jobs:
         run: rustup target add "${{ matrix.triple }}"
 
       - name: Build native addon
-        run: >-
-          RUSTFLAGS="--remap-path-prefix=$PWD=nifra --remap-path-prefix=$HOME=builder"
-          cargo build --release --locked --manifest-path native/nifra-engine/Cargo.toml
-          --target "${{ matrix.triple }}" -p nifra-napi
+        env:
+          NATIVE_TARGET: ${{ matrix.triple }}
+        run: |
+          export RUSTFLAGS="--remap-path-prefix=$PWD=nifra --remap-path-prefix=$HOME=builder"
+          if [[ "$NATIVE_TARGET" == *-musl ]]; then
+            RUSTFLAGS="$RUSTFLAGS -C target-feature=-crt-static"
+          fi
+          cargo build --release --locked --manifest-path native/nifra-engine/Cargo.toml \
+            --target "$NATIVE_TARGET" -p nifra-napi
 
       - name: Stage native addon into platform package
         run: bun run scripts/stage-native-addon.ts --package --target "${{ matrix.triple }}" --tag "${{ matrix.tag }}"

@@ -136,7 +136,10 @@ test("release verification runs one job per plan group, and one check passes onl
     expect.stringContaining("-${{ matrix.group }}"),
   )
   expect(workflow).toHaveProperty(["jobs", "release-verification", "name"], "release-verification")
-  expect(workflow).toHaveProperty(["jobs", "release-verification", "needs"], "verify-release-pr")
+  expect(workflow).toHaveProperty(
+    ["jobs", "release-verification", "needs"],
+    ["verify-release-pr", "build-native"],
+  )
   expect(workflow).toHaveProperty(
     ["jobs", "release-verification", "if"],
     expect.stringContaining("!cancelled()"),
@@ -202,7 +205,7 @@ test("npm publishes through trusted publishing, and only a proven release holds 
   const jobs = workflowJobs("release.yml")
   const { publish } = jobs
   const registry = jobs["publish-mcp-registry"]
-  expect(publish?.needs).toEqual(["prove-release", "build-release"])
+  expect(publish?.needs).toEqual(["prove-release", "build-release", "build-native"])
   expect(publish?.if).toBe("needs.prove-release.outputs.is_release == 'true'")
   expect(publish?.environment).toBe("npm-publish")
   expect(publish?.permissions).toEqual({ contents: "read", "id-token": "write" })

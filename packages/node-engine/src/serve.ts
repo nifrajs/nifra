@@ -218,11 +218,12 @@ interface RustUvServer {
     onEnd?: ((tunnelId: number) => void) | null,
     onDrain?: ((tunnelId: number) => void) | null,
   ): void
+  takeConnectHead(reqId: number): Buffer
   acceptConnect(
     reqId: number,
     status?: number | null,
     flatHeaders?: string[] | null,
-  ): { readonly tunnelId: number; readonly head: Buffer } | null
+  ): { readonly tunnelId: number; readonly head: Buffer; readonly peerEnded: boolean } | null
   tunnelWrite(tunnelId: number, chunk: Buffer): number
   tunnelEnd(tunnelId: number): boolean
   tunnelDestroy(tunnelId: number): boolean
@@ -912,7 +913,6 @@ function terminateReqBodyStream(state: ReqBodyStreamState, err: Error): void {
 type SourcedRequest = Request & { [SOURCE]?: RustBatchSource }
 
 const FORBIDDEN_FETCH_METHODS = new Set(["CONNECT", "TRACE", "TRACK"])
-const EMPTY_UINT8 = new Uint8Array(0)
 
 /**
  * Node's Fetch `new Request(url, { method })` throws on `TRACE`/`CONNECT`/`TRACK` per the Fetch
@@ -940,10 +940,10 @@ const RawMethodRequest = /* @__PURE__ */ (() => {
     declare readonly textStream: Request["textStream"]
     private bodyConsumed = false
     private bodyValue: Request["body"]
-    private readonly readerSource: RustBatchSource
+    private readonly source: RustBatchSource
 
     constructor(source: RustBatchSource, signal: AbortSignal, body: Request["body"]) {
-      this.readerSource = source
+      this.source = source
       this.method = source.method
       this.url = source.url
       this.headers = source.headers
@@ -959,51 +959,42 @@ const RawMethodRequest = /* @__PURE__ */ (() => {
       return this.bodyConsumed || (this.bodyValue?.locked ?? false)
     }
 
-    private consume(): void {
-      if (this.bodyConsumed) throw new TypeError("Body already used")
+    private consume(): Response {
+      if (this.bodyUsed) throw new TypeError("Body already used")
       this.bodyConsumed = true
+      return new Response(this.bodyValue, { headers: this.headers })
     }
 
-    arrayBuffer(): Promise<ArrayBuffer> {
-      this.consume()
-      return this.readerSource.arrayBuffer()
+    async arrayBuffer(): Promise<ArrayBuffer> {
+      return this.consume().arrayBuffer()
     }
 
-    bytes(): Promise<Uint8Array<ArrayBuffer>> {
-      this.consume()
-      return this.readerSource.bytes()
+    async bytes(): Promise<Uint8Array<ArrayBuffer>> {
+      return new Uint8Array(await this.arrayBuffer())
     }
 
-    text(): Promise<string> {
-      this.consume()
-      return this.readerSource
-        .bytes()
-        .then((b) => Buffer.from(b.buffer, b.byteOffset, b.byteLength).toString("utf8"))
+    async text(): Promise<string> {
+      return this.consume().text()
     }
 
-    json(): Promise<unknown> {
-      this.consume()
-      return this.readerSource.json()
+    async json(): Promise<unknown> {
+      return this.consume().json()
     }
 
-    blob(): Promise<Blob> {
-      this.consume()
-      const type = this.headers.get("content-type") ?? ""
-      return this.readerSource.bytes().then((b) => new Blob([Uint8Array.from(b)], { type }))
+    async blob(): Promise<Blob> {
+      return this.consume().blob()
     }
 
-    formData(): ReturnType<Request["formData"]> {
-      this.consume()
-      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: undici FormData type in global vs undici-types overlaps identically at runtime
-      return new Response(this.bodyValue ?? EMPTY_UINT8, {
-        headers: this.headers,
-      }).formData() as ReturnType<Request["formData"]>
+    async formData(): Promise<Awaited<ReturnType<Request["formData"]>>> {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Bun's and Node's web FormData have the same runtime API.
+      return this.consume().formData() as ReturnType<Request["formData"]>
     }
 
     clone(): Request {
       if (this.bodyUsed) throw new TypeError("Request body is already used")
-      const nextBody = this.bodyValue === null ? null : this.bodyValue.tee()[1]
-      return new RawMethodRequest(this.readerSource, this.signal, nextBody)
+      const [original, copy] = this.bodyValue?.tee() ?? [null, null]
+      this.bodyValue = original
+      return new RawMethodRequest(this.source, this.signal, copy)
     }
   }
   Object.setPrototypeOf(RawMethodRequest.prototype, NativeRequest.prototype)
@@ -1752,6 +1743,9 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     addon = loadRustAddon()
   } catch (err) {
     if (options.fallback === true) {
+      if (options.onConnect !== undefined) {
+        throw new Error("@nifrajs/node-engine: onConnect requires the native engine")
+      }
       return serveWithNodeFallback(app, options)
     }
     throw err
@@ -2186,20 +2180,21 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
 
     ensureAccepted(): boolean {
       if (this.accepted) return this.tunnelId !== undefined
-      this.accepted = true
-      if (closed || this.source.aborted || this.source.settled) return false
+      if (closed || this.source.aborted || this.source.settled || this.source.headWritten)
+        return false
       const res = uvServer.acceptConnect(this.source.requestId)
-      inflight.delete(this.source.requestId)
-      this.source.settled = true
-      this.source.headWritten = true
-      this.source.release()
       if (res === null) return false
+      this.accepted = true
+      this.source.headWritten = true
+      this.source.responseStatus = 200
+      finish(this.source)
       this.tunnelId = res.tunnelId
       connectTunnels.set(res.tunnelId, this)
       if (res.head.byteLength > 0 && !this.push(res.head)) {
         this.paused = true
         uvServer.tunnelPause(res.tunnelId)
       }
+      if (res.peerEnded) this.push(null)
       return true
     }
 
@@ -2235,8 +2230,13 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     }
 
     override _final(callback: (error?: Error | null) => void): void {
-      if (this.tunnelId !== undefined) {
-        uvServer.tunnelEnd(this.tunnelId)
+      if (
+        !this.ensureAccepted() ||
+        this.tunnelId === undefined ||
+        !uvServer.tunnelEnd(this.tunnelId)
+      ) {
+        callback(new Error("CONNECT tunnel closed"))
+        return
       }
       callback()
     }
@@ -2247,7 +2247,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       if (cb !== undefined) cb(err ?? new Error("CONNECT tunnel destroyed"))
       if (this.tunnelId !== undefined) {
         connectTunnels.delete(this.tunnelId)
-        uvServer.tunnelDestroy(this.tunnelId)
+        if (!this.writableFinished || !this.readableEnded) uvServer.tunnelDestroy(this.tunnelId)
         this.tunnelId = undefined
       } else if (!this.source.settled && !this.source.aborted) {
         fail(this.source, err ?? new Error("CONNECT tunnel destroyed"))
@@ -2257,6 +2257,10 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
 
     onEngineData(chunk: Buffer): void {
       if (this.destroyed) return
+      if (chunk.byteLength === 0) {
+        this.push(null)
+        return
+      }
       if (!this.push(chunk)) {
         this.paused = true
         if (this.tunnelId !== undefined) uvServer.tunnelPause(this.tunnelId)
@@ -2266,11 +2270,12 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     onEngineEnd(): void {
       if (this.tunnelId !== undefined) {
         connectTunnels.delete(this.tunnelId)
+        this.tunnelId = undefined
       }
       const cb = this.drainCallback
       this.drainCallback = undefined
       if (cb !== undefined) cb(new Error("CONNECT tunnel closed"))
-      this.push(null)
+      if (!this.readableEnded) this.push(null)
     }
 
     onEngineDrain(): void {
@@ -2286,6 +2291,14 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
   ): void => {
     const scope = source.asyncScope ?? serveScope
     const socket = new ConnectTunnelSocket(source, scope)
+    socket.on("error", (error: Error) => report?.(error))
+    const onError = (error: unknown): void => {
+      if (!socket.accepted) fail(source, error)
+      else
+        socket.destroy(
+          error instanceof Error ? error : new Error("CONNECT handler failed", { cause: error }),
+        )
+    }
     const settle = (settled: Response | undefined): void => {
       if (settled instanceof Response) {
         if (!socket.accepted && !source.settled && !source.aborted) {
@@ -2300,18 +2313,11 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       }
     }
     try {
-      const out = handler(source.request, socket, Buffer.alloc(0))
-      if (out instanceof Promise) {
-        out.then(settle, (err: unknown) => {
-          if (!socket.accepted && !source.settled && !source.aborted) fail(source, err)
-          else socket.destroy(err instanceof Error ? err : undefined)
-        })
-      } else {
-        settle(out)
-      }
-    } catch (err) {
-      if (!socket.accepted && !source.settled && !source.aborted) fail(source, err)
-      else socket.destroy(err instanceof Error ? err : undefined)
+      const out = handler(source.request, socket, uvServer.takeConnectHead(source.requestId))
+      if (out instanceof Promise) void out.then(settle).catch(onError)
+      else settle(out)
+    } catch (error) {
+      onError(error)
     }
   }
 
@@ -2454,6 +2460,14 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
   ): void => {
     // Runs from promise continuations too, where a throw would be an unhandled rejection.
     try {
+      if (source.method === "CONNECT") {
+        const status = outcome.kind === "response" ? outcome.response.status : outcome.status
+        if (status >= 200 && status < 300) {
+          if (outcome.kind === "response")
+            void outcome.response.body?.cancel().catch(() => undefined)
+          throw new Error("A successful CONNECT response requires an accepted tunnel")
+        }
+      }
       if (!source.aborted && !source.settled && queueOutcome(source.requestId, outcome, isHead)) {
         source.responseStatus =
           outcome.kind === "response" ? outcome.response.status : outcome.status
@@ -2578,7 +2592,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     )
     source.asyncScope = currentRequestScope
     if (hasHttpDiagnosticsSubscribers()) {
-      source.diag = beginHttpDiagnostics(source.request, source, serverHandleRef)
+      source.diag = beginHttpDiagnostics(source, source, serverHandleRef)
     }
 
     if (staticResolver !== undefined && (methodIdx === 0 || methodIdx === 5)) {
@@ -2630,6 +2644,11 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       return
     }
 
+    if (method === "CONNECT") {
+      inflight.set(reqId, source)
+      dispatchHttp(source, false)
+      return
+    }
     try {
       const outcome = outcomeOf(source)
 
@@ -2642,9 +2661,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       } else if (queueOutcome(reqId, outcome, isHead)) {
         source.responseStatus =
           outcome.kind === "response" ? outcome.response.status : outcome.status
-        source.diag?.finish(source.responseStatus)
-        source.settled = true
-        source.release()
+        finish(source)
       } else {
         inflight.set(reqId, source)
         writeComplexOutcome(source, outcome, isHead, defaultOutcomeContentType(outcome, isHead))
@@ -3207,7 +3224,9 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     } finally {
       uvServer.close()
       for (const reqId of inflight.keys()) abortRequest(reqId)
-      for (const socketId of wsSockets.keys()) finishSocket(socketId, 1006, "")
+      for (const [socketId, entry] of wsSockets) {
+        runInWsEventScope(entry, () => finishSocket(socketId, 1006, ""))
+      }
       for (const tunnel of [...connectTunnels.values()]) tunnel.destroy()
     }
     await lifecycle("stopped")

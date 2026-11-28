@@ -1359,6 +1359,10 @@ fn flush_turn_end(state_rc: &Rc<RefCell<UringState>>) {
     }
     if turn_dirty {
         handler.on_turn_end();
+        let read_ended = state_rc.borrow().read_ended.clone();
+        for id in read_ended {
+            handler.on_read_end(id);
+        }
     }
     for conn_id in writable {
         if state_rc.borrow().conns.get(conn_id).is_some() {

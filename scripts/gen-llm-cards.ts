@@ -472,8 +472,17 @@ function readmeIssues(pkgs: readonly Pkg[]): string[] {
 
     const readme = readFileSync(path, "utf8")
     const missing: string[] = []
-    if (!readme.includes("](./LLM.md)")) missing.push("./LLM.md")
-    if (!readme.includes("](../../llms-full.txt)")) missing.push("../../llms-full.txt")
+    const repoDocs = "https://github.com/nifrajs/nifra/blob/main/"
+    const cardPath = pkg.dir.slice(ROOT.length + 1)
+    if (!readme.includes("](./LLM.md)") && !readme.includes(`](${repoDocs}${cardPath}/LLM.md)`)) {
+      missing.push("./LLM.md")
+    }
+    if (
+      !readme.includes("](../../llms-full.txt)") &&
+      !readme.includes(`](${repoDocs}llms-full.txt)`)
+    ) {
+      missing.push("../../llms-full.txt")
+    }
     if (missing.length > 0) {
       issues.push(`${pkg.name}: README.md does not link ${missing.join(" and ")}`)
     }

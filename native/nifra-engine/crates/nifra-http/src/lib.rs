@@ -54,7 +54,10 @@ pub fn is_authority_target(target: &str) -> bool {
     let Some((host, port)) = target.rsplit_once(':') else {
         return false;
     };
-    if host.is_empty() || port.is_empty() || port.len() > 5 || !port.bytes().all(|b| b.is_ascii_digit())
+    if host.is_empty()
+        || port.is_empty()
+        || port.len() > 5
+        || !port.bytes().all(|b| b.is_ascii_digit())
     {
         return false;
     }
@@ -62,7 +65,9 @@ pub fn is_authority_target(target: &str) -> bool {
         return false;
     }
     if host.starts_with('[') {
-        host.len() >= 3 && host.ends_with(']')
+        host.strip_prefix('[')
+            .and_then(|host| host.strip_suffix(']'))
+            .is_some_and(|host| host.parse::<std::net::Ipv6Addr>().is_ok())
     } else {
         !host.contains(':') && !host.contains('[') && !host.contains(']')
     }
@@ -1408,6 +1413,10 @@ pub fn write_block_response(out: &mut Vec<u8>, status: u16, block: &[u8], body: 
     out.extend_from_slice(body);
 }
 
+fn valid_response_field(name: &str, value: &str) -> bool {
+    is_valid_header_name(name) && !value.bytes().any(|b| matches!(b, b'\r' | b'\n' | 0))
+}
+
 /// Write an HTTP/1.1 `1xx` informational response (`100..=199`, excluding `101 Switching Protocols`).
 /// Returns `false` if `status` is invalid or any header contains CR/LF/NUL or is empty.
 pub fn write_informational_response(
@@ -1418,14 +1427,11 @@ pub fn write_informational_response(
     if !(100..=199).contains(&status) || status == 101 {
         return false;
     }
-    for &(k, v) in headers {
-        if k.is_empty()
-            || k.bytes()
-                .any(|b| b <= 0x20 || b >= 0x7f || matches!(b, b':' | b'(' | b')' | b'<' | b'>' | b'@' | b',' | b';' | b'\\' | b'"' | b'/' | b'[' | b']' | b'?' | b'=' | b'{' | b'}'))
-            || v.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0)
-        {
-            return false;
-        }
+    if headers
+        .iter()
+        .any(|&(name, value)| !valid_response_field(name, value))
+    {
+        return false;
     }
     let mut num = itoa::Buffer::new();
     out.extend_from_slice(b"HTTP/1.1 ");
@@ -1455,7 +1461,11 @@ pub fn write_connect_response_head(
     status: u16,
     headers: &[(&str, &str)],
 ) -> bool {
-    if !(200..=299).contains(&status) {
+    if !(200..=299).contains(&status)
+        || headers
+            .iter()
+            .any(|&(name, value)| !valid_response_field(name, value))
+    {
         return false;
     }
     let mut num = itoa::Buffer::new();
@@ -1469,11 +1479,8 @@ pub fn write_connect_response_head(
     });
     out.extend_from_slice(b"\r\n");
     for &(k, v) in headers {
-        if k.is_empty()
-            || k.bytes().any(|b| b <= 0x20 || b >= 0x7f || b == b':')
-            || v.bytes().any(|b| matches!(b, b'\r' | b'\n' | 0))
-        {
-            return false;
+        if k.eq_ignore_ascii_case("content-length") || k.eq_ignore_ascii_case("transfer-encoding") {
+            continue;
         }
         out.extend_from_slice(k.as_bytes());
         out.extend_from_slice(b": ");

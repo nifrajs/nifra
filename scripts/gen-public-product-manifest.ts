@@ -7,7 +7,7 @@ import { publishedPackageCount } from "./public-package-manifest.ts"
 const ROOT = resolve(import.meta.dir, "..")
 const PACKAGE_HEADING = /^(## Batteries \()\d+( packages, all typed, all optional\))$/m
 const BENCHMARKS = "site/shared/data/benchmarks.json"
-const PACKAGE_TILE = /("value": ")\d+(",\s*"label": "typed packages, all optional")/
+const PACKAGE_TILE = /("value": ")\d+(",\s*"label": "packages, all optional")/
 
 export function renderPublicProductReadme(source: string, count: number): string {
   if (!PACKAGE_HEADING.test(source)) {

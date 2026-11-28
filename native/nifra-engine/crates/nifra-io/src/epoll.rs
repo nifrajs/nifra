@@ -1210,6 +1210,10 @@ unsafe fn drain_turn_and_side_effects(state_rc: &Rc<RefCell<EpollState>>) {
         }
         if run_turn {
             cb.on_turn_end();
+            let read_ended = state_rc.borrow().read_ended.clone();
+            for id in read_ended {
+                cb.on_read_end(id);
+            }
         }
         for id in disconnect_ids {
             cb.on_disconnect(id);

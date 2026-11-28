@@ -65,6 +65,9 @@ impl UvCallbacks for Contained {
     fn flush_aborted(&mut self) {
         contain((), || self.0.flush_aborted());
     }
+    fn on_read_end(&mut self, conn_id: u32) {
+        contain((), || self.0.on_read_end(conn_id));
+    }
     fn on_writable(&mut self, conn_id: u32) {
         contain((), || self.0.on_writable(conn_id));
     }

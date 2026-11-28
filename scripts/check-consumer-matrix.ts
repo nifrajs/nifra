@@ -191,6 +191,13 @@ const TARGETS: readonly Target[] = [
     tsconfig: { types: ["node"] },
   },
   {
+    name: "@nifrajs/node-engine",
+    entries: ["@nifrajs/node-engine", "@nifrajs/node-engine/cluster"],
+    consumerDependencies: { "@types/node": "^25.0.0", ws: "^8.21.0" },
+    typeProbe: "type RouterSearchProbe = Parameters<typeof entry0.serve>[1]",
+    tsconfig: { types: ["node"] },
+  },
+  {
     name: "@nifrajs/edge",
     entries: ["@nifrajs/edge"],
     typeProbe: "type RouterSearchProbe = Parameters<typeof entry0.server>[0]",
@@ -251,6 +258,13 @@ const SKIPS: Readonly<Record<string, string>> = Object.freeze({
   "@nifrajs/middleware": "middleware package; covered by package and contract tests",
   "@nifrajs/mock": "test-only mock adapter; covered by package tests",
   nifra: "unscoped convenience re-export; publication gate covers its manifest",
+  "@nifrajs/node-engine-darwin-arm64": "platform addon only; no TypeScript API",
+  "@nifrajs/node-engine-darwin-x64": "platform addon only; no TypeScript API",
+  "@nifrajs/node-engine-linux-arm64-gnu": "platform addon only; no TypeScript API",
+  "@nifrajs/node-engine-linux-arm64-musl": "platform addon only; no TypeScript API",
+  "@nifrajs/node-engine-linux-x64-gnu": "platform addon only; no TypeScript API",
+  "@nifrajs/node-engine-linux-x64-musl": "platform addon only; no TypeScript API",
+  "@nifrajs/node-engine-win32-x64": "platform addon only; no TypeScript API",
   "@nifrajs/node-uws":
     "loads the uWebSockets.js native addon, which is installed from GitHub rather than npm; covered by test:node",
   "@nifrajs/otel": "OpenTelemetry integration package; covered by package tests",

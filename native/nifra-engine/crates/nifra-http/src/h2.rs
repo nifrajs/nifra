@@ -1050,13 +1050,9 @@ impl H2Conn {
                         .saturating_add(self.cfg.oversize_window);
                     let buffered: usize =
                         self.active_streams.values().map(|st| st.body.len()).sum();
-                    if self
-                        .active_streams
-                        .get(&stream_id)
-                        .is_some_and(|st| {
-                            !st.streaming && !st.is_ws_connect && !st.is_connect_tunnel
-                        })
-                        && buffered.saturating_add(data.len()) > hard_cap.max(CONN_BODY_LIMIT)
+                    if self.active_streams.get(&stream_id).is_some_and(|st| {
+                        !st.streaming && !st.is_ws_connect && !st.is_connect_tunnel
+                    }) && buffered.saturating_add(data.len()) > hard_cap.max(CONN_BODY_LIMIT)
                     {
                         self.fault(stream_id, ERR_ENHANCE_YOUR_CALM, write_buf);
                         if !end_stream {
@@ -1131,7 +1127,11 @@ impl H2Conn {
                                     let exp = !st.is_ws_connect
                                         && !st.is_connect_tunnel
                                         && self.request_expired(st.started);
-                                    (short, exp, st.streaming || st.is_ws_connect || st.is_connect_tunnel)
+                                    (
+                                        short,
+                                        exp,
+                                        st.streaming || st.is_ws_connect || st.is_connect_tunnel,
+                                    )
                                 },
                             )
                         } else {
@@ -1556,7 +1556,13 @@ impl H2Conn {
                 trailers: Vec::new(),
                 body: Vec::new(),
             }));
-            if !end_stream {
+            if end_stream {
+                res.events.push(H2Event::StreamData {
+                    stream_id,
+                    data: Vec::new(),
+                    end_stream: true,
+                });
+            } else {
                 self.active_streams.insert(stream_id, st);
             }
         } else {
@@ -1622,28 +1628,34 @@ impl H2Conn {
         if !self.open_response_streams.contains_key(&stream_id) {
             return false;
         }
+        let headers: Vec<_> = headers
+            .iter()
+            .map(|&(name, value)| (name.to_ascii_lowercase(), value))
+            .filter(|(name, _)| {
+                !matches!(
+                    name.as_str(),
+                    "connection"
+                        | "keep-alive"
+                        | "transfer-encoding"
+                        | "upgrade"
+                        | "proxy-connection"
+                        | "content-length"
+                )
+            })
+            .collect();
+        if headers
+            .iter()
+            .any(|(name, value)| invalid_field(name, value))
+        {
+            return false;
+        }
         let mut block = Vec::with_capacity(64);
         self.encoder.begin(&mut block);
         let mut digits = itoa::Buffer::new();
         self.encoder
             .field(":status", digits.format(status).as_bytes(), &mut block);
-        for &(k, v) in headers {
-            let lower = k.to_ascii_lowercase();
-            if matches!(
-                lower.as_str(),
-                "connection"
-                    | "keep-alive"
-                    | "transfer-encoding"
-                    | "upgrade"
-                    | "proxy-connection"
-                    | "content-length"
-            ) {
-                continue;
-            }
-            if invalid_field(&lower, v) {
-                return false;
-            }
-            self.encoder.field(&lower, v.as_bytes(), &mut block);
+        for (name, value) in headers {
+            self.encoder.field(&name, value.as_bytes(), &mut block);
         }
         write_header_frames(
             stream_id,
