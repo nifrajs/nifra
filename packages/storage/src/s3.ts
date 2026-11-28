@@ -5,13 +5,13 @@
  */
 import {
   checkDeletion,
-  listAll,
   readObject,
   type StorageFetch,
   streamObject,
   trimTrailingSlashes,
 } from "./http-storage.ts"
 import { assertSafeKey } from "./key.ts"
+import { listAll } from "./pagination.ts"
 import {
   type ListOptions,
   type MovableStorageAdapter,

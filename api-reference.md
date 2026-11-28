@@ -4264,7 +4264,6 @@ _No named exports (side-effect entrypoint)._
 
 - **CapabilityDescriptor** _(interface)_ - `interface CapabilityDescriptor`
 - **IsolationClass** _(type)_ - `type IsolationClass = "inherit" | "process" | "sandbox"`
-  Isolation the host must provide to invoke the capability.
 - **McpDescriptorOptions** _(interface)_ - `interface McpDescriptorOptions`
 - **mcpToolDescriptor** _(function)_ - `mcpToolDescriptor: <Input, Output>(tool: ToolContract<Input, Output>, options?: McpDescriptorOptions) => Promise<CapabilityDescriptor>`
   Project one MCP-facing tool contract into a `mcp-tool` capability descriptor. The digest is taken over the tool's own input schema, so it matches the core tool descriptor for the same contract.
@@ -8020,10 +8019,13 @@ _No named exports (side-effect entrypoint)._
   Hand-written types for `I18nProvider.svelte` (consumers resolve these via the `./i18n` re-export).
 - **Rich** _(const)_ - `Rich: Component<RichProps, {}, string>`
 - **RichChunks** _(type)_ - `type RichChunks<R> = readonly (string | R)[]`
+  A tag's content, or a whole rich message: text, and whatever the tag handlers returned, in order. Adjacent text is merged.
 - **RichProps** _(interface)_ - `interface RichProps`
   Hand-written types for `Rich.svelte` (consumers resolve these via the `./i18n` re-export).
 - **RichTags** _(type)_ - `type RichTags<R> = Readonly<Record<string, (chunks: RichChunks<R>) => R>>`
-- **rich** _(function)_ - `rich: <R, M extends object = import("./format.ts").MessageTree>(formatter: Formatter<M>, key: MessageKey<M>, tags: RichTags<R>, vars?: Readonly<Record<string, unknown>>) => (string | R)[]`
+  Handlers by tag name. Only own properties count, so `<constructor>` is never `Object.prototype`'s.
+- **rich** _(function)_ - `rich: <R, M extends object = import("./format.js").MessageTree>(formatter: Formatter<M>, key: MessageKey<M>, tags: RichTags<R>, vars?: Readonly<Record<string, unknown>>) => (string | R)[]`
+  The message at `key` as rich chunks: text, and what `tags` returned for each tag in it. Resolution, `fallback` catalogs, `onMissing` and number formatting are the formatter's, as for `t()`; a key no catalog has returns `[key]`.
 - **useLocale** _(function)_ - `useLocale: () => () => string`
   The page's locale key (`ur`, the URL segment) as an accessor, in an app that registers its locale routing (`i18n` in `backend/framework.ts`): from the request on the server, from the URL after each navigation. Without one, the nearest `<I18nProvider>`'s locale; with neither, calling it throws. Call…
 - **useT** _(function)_ - `useT: () => Formatter`
