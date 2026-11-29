@@ -721,6 +721,8 @@ pub fn parse_http1_resume<'a>(
         let name = h.name;
         // `httparse` already rejects all control bytes except HTAB via `HEADER_VALUE_MAP`.
         // A field that frames or routes the request must be text; any other may be any bytes.
+        // Only spaces and tabs surround a value (RFC 9110 section 5.6.3); `str::trim` would also
+        // drop Unicode spaces a proxy ahead may keep.
         let text = std::str::from_utf8(h.value);
         let strict = || text.map_err(|_| ParseError::Malformed);
         let val = text.unwrap_or("");
@@ -732,14 +734,17 @@ pub fn parse_http1_resume<'a>(
                 host = Some(strict()?.trim_matches([' ', '\t']));
             }
             7 if name.eq_ignore_ascii_case("upgrade") => {
-                if val.trim().eq_ignore_ascii_case("websocket") {
+                if val
+                    .trim_matches([' ', '\t'])
+                    .eq_ignore_ascii_case("websocket")
+                {
                     is_ws_upgrade = true;
                 }
             }
             10 if name.eq_ignore_ascii_case("connection") => {
                 // A token list across every `Connection` field: `close` wins over `keep-alive`.
                 for token in val.split(',') {
-                    let token = token.trim();
+                    let token = token.trim_matches([' ', '\t']);
                     close_seen |= token.eq_ignore_ascii_case("close");
                     keep_alive_seen |= token.eq_ignore_ascii_case("keep-alive");
                 }
@@ -764,7 +769,7 @@ pub fn parse_http1_resume<'a>(
                     return Err(ParseError::DuplicateTransferEncoding);
                 }
                 has_te = true;
-                if strict()?.trim().eq_ignore_ascii_case("chunked") {
+                if trim_ows(h.value).eq_ignore_ascii_case(b"chunked") {
                     is_chunked = true;
                 } else {
                     return Err(ParseError::Malformed);
@@ -782,7 +787,9 @@ pub fn parse_http1_resume<'a>(
         return Err(ParseError::ContentLengthWithTransferEncoding);
     }
 
-    let keep_alive = !close_seen && (keep_alive_seen || default_keep_alive);
+    // HTTP/1.0 has no transfer codings, so its framing is suspect and the connection ends with this
+    // request (RFC 9112 section 6.1).
+    let keep_alive = !close_seen && !(http10 && has_te) && (keep_alive_seen || default_keep_alive);
     let host_valid = host.is_some_and(is_valid_host);
 
     if method == "CONNECT" {
@@ -1812,6 +1819,28 @@ mod tests {
             parse_http1(&huge_hdr, small_hdr).unwrap_err(),
             ParseError::HeadersTooLarge
         );
+    }
+
+    #[test]
+    fn framing_values_are_trimmed_of_spaces_and_tabs_only() {
+        let parse = |head: &str| {
+            let wire = format!("{head}\r\n\r\n0\r\n\r\n");
+            match parse_http1(wire.as_bytes(), ParseLimits::default()) {
+                Ok(ParseStatus::Complete(req)) => Ok(req.keep_alive),
+                Ok(_) => panic!("incomplete"),
+                Err(error) => Err(error),
+            }
+        };
+        let chunked = "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding:";
+        assert_eq!(parse(&format!("{chunked} \tchunked\t ")), Ok(true));
+        for value in ["\u{a0}chunked", "chunked\u{a0}", "\u{85}chunked"] {
+            let refused = parse(&format!("{chunked} {value}"));
+            assert_eq!(refused, Err(ParseError::Malformed), "{value:?}");
+        }
+        let close = format!("{chunked} chunked\r\nConnection: \u{a0}close");
+        assert_eq!(parse(&close), Ok(true));
+        let old = "POST / HTTP/1.0\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked";
+        assert_eq!(parse(old), Ok(false));
     }
 
     #[test]

@@ -870,6 +870,8 @@ struct H1StreamBody {
     req_id: u32,
     token: u64,
     decoder: H1BodyDecoder,
+    /// The request ends its connection: nothing after its body is another request.
+    last: bool,
     /// When the head was dispatched: the request deadline for a body still arriving.
     started: std::time::Instant,
 }
@@ -1733,8 +1735,10 @@ fn deliver_h1_body_stream(
                 Vec::new()
             };
             if done {
+                let last = stream.last;
                 if let Some(slot) = st.conn_meta.get_mut(conn_id) {
                     slot.h1_body_stream = None;
+                    slot.refuse_input |= last;
                 }
                 if !done_trailers.is_empty() {
                     if let Some(pending) = st
@@ -2427,6 +2431,11 @@ impl HttpUvCallbacks {
                         return ConnAction::Continue { consumed };
                     }
                     st = self.shared.borrow_mut();
+                    if st.conn_meta.get(conn_id).is_some_and(|s| s.refuse_input) {
+                        return ConnAction::Continue {
+                            consumed: read_buf.len(),
+                        };
+                    }
                 }
                 Err(_) => {
                     return handle_h1_stream_body_error(
@@ -2718,6 +2727,7 @@ impl HttpUvCallbacks {
                         req_id,
                         token: stream_token,
                         decoder,
+                        last: !keep_alive,
                         started: std::time::Instant::now(),
                     });
                     drop(st);

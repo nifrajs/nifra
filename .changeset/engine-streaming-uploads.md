@@ -11,3 +11,7 @@ Fix `engine.streamRequestBodies` and HTTP/2 memory limits.
   with `FLOW_CONTROL_ERROR`.
 - WebSocket replies queued behind a closed HTTP/2 window stop at `maxSendBuffer`, and the stream is
   reset.
+- Nothing sent after a request that ends its connection reaches a handler, including after a
+  streamed body.
+- An HTTP/1.0 request with `Transfer-Encoding` ends its connection, and header values that frame a
+  request are trimmed of spaces and tabs only.
