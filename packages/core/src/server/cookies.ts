@@ -141,7 +141,7 @@ export function hasDuplicateCookie(header: string | null | undefined, targetName
     if (eq > start && eq < stop) {
       let nameEnd = eq
       while (nameEnd > start && header.charCodeAt(nameEnd - 1) === 32) nameEnd--
-      if (header.slice(start, nameEnd) === targetName) {
+      if (nameEnd - start === targetName.length && header.startsWith(targetName, start)) {
         if (found) return true
         found = true
       }

@@ -31,7 +31,8 @@ const PROJECT_SOURCE = "the project's own source, read by the CLI"
 const BOUNDED: Readonly<Record<string, Entry>> = {
   "packages/cli/src/assure-hydration.ts": { count: 1, reason: "a route pattern the app declares" },
   "packages/cli/src/capabilities-tool.ts": { count: 1, reason: PROJECT_SOURCE },
-  "packages/cli/src/check-scan.ts": { count: 2, reason: PROJECT_SOURCE },
+  "packages/cli/src/check-scan-sql.ts": { count: 1, reason: PROJECT_SOURCE },
+  "packages/cli/src/check-scan.ts": { count: 1, reason: PROJECT_SOURCE },
   "packages/cli/src/docs-search.ts": { count: 1, reason: "one line of the bundled docs" },
   "packages/cli/src/doctor.ts": { count: 1, reason: PROJECT_SOURCE },
   "packages/cli/src/env-file.ts": { count: 1, reason: "one line of the project's own .env file" },
@@ -39,10 +40,11 @@ const BOUNDED: Readonly<Record<string, Entry>> = {
     count: 1,
     reason: "one line of tsc's output for the project",
   },
-  "packages/cli/src/migrate-layout.ts": {
-    count: 2,
-    reason: "the project's own source, and one segment of a glob from its config",
+  "packages/cli/src/migrate-layout-config.ts": {
+    count: 1,
+    reason: "one segment of a glob from the project's config",
   },
+  "packages/cli/src/migrate-layout.ts": { count: 1, reason: PROJECT_SOURCE },
   "packages/cli/src/pipeline-report.ts": { count: 5, reason: PROJECT_SOURCE },
   "packages/cli/src/port.ts": { count: 2, reason: "the source of the app being ported" },
   "packages/cli/src/rules/data-guard.ts": {
@@ -111,7 +113,9 @@ const BUILT: Readonly<Record<string, Entry>> = {
     count: 4,
     reason: "the CLI's package name and version pattern, constants",
   },
-  "packages/cli/src/migrate-layout.ts": { count: 11, reason: PROJECT_NAMES },
+  "packages/cli/src/migrate-layout-config.ts": { count: 1, reason: PROJECT_NAMES },
+  "packages/cli/src/migrate-layout-split.ts": { count: 2, reason: PROJECT_NAMES },
+  "packages/cli/src/migrate-layout.ts": { count: 8, reason: PROJECT_NAMES },
   "packages/cli/src/output-schemas.ts": { count: 2, reason: PROJECT_NAMES },
   "packages/cli/src/pipeline-report.ts": { count: 2, reason: PROJECT_NAMES },
   "packages/cli/src/port.ts": { count: 1, reason: PROJECT_NAMES },

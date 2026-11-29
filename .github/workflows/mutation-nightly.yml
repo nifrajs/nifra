@@ -41,6 +41,7 @@ jobs:
   plan:
     name: Check mutation records and plan shards
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:

@@ -2406,7 +2406,7 @@
     "name": "BuildServerViteOptions",
     "kind": "interface",
     "package": "@nifrajs/web",
-    "signature": "export interface BuildServerViteOptions {\n    readonly routesDir: string;\n    readonly serverEntry: string;\n    readonly outDir: string;\n    readonly clientEntry: string;\n    readonly styles?: readonly string[] | undefined;\n    readonly routeStyles?: Readonly<Record<string, readonly string[]>> | undefined;\n    readonly copyChunks?: Readonly<Record<string, string>> | undefined;\n    /** Every file the build emitted, by request path - baked as `buildAssets` (see `buildServer`). */\n    readonly buildAssets?: readonly string[] | undefined;\n    /** How framework-owned stylesheet links should activate before hydration (default `\"blocking\"`). */\n    readonly cssLoading?: CssLoadingMode;\n    readonly resolve?: (file: string) => string;\n    readonly manifestFile?: string;\n    readonly vitePlugins?: readonly unknown[];\n    readonly conditions?: readonly string[];\n    readonly define?: Readonly<Record<string, string>>;\n    readonly minify?: boolean;\n    /** The runtime the worker targets - mirrors `buildServer`. `browser` = the edge (workerd/edge-light). */\n    readonly target?: \"browser\" | \"node\" | \"bun\";\n    /** Vite project root (default: the parent of `routesDir`). */\n    readonly root?: string;\n    /** Modules the build generated besides the entry and manifest (a target's adapter import). */\n    readonly generatedFiles?: readonly string[];\n    /** The public-env prefix browser code may read (default `\"PUBLIC_\"`). */\n    readonly publicEnvPrefix?: string;\n    /** Node built-ins the runtime provides besides what `target` implies - mirrors `buildServer`. */\n    readonly providedBuiltins?: readonly string[];\n}",
+    "signature": "export interface BuildServerViteOptions extends Pick<BuildServerOptions, \"routesDir\" | \"serverEntry\" | \"outDir\" | \"styles\" | \"routeStyles\" | \"copyChunks\" | \"buildAssets\" | \"cssLoading\" | \"resolve\" | \"manifestFile\" | \"minify\" | \"generatedFiles\" | \"publicEnvPrefix\" | \"providedBuiltins\"> {\n    /** The content-hashed client entry URL baked into the generated server manifest. */\n    readonly clientEntry: string;\n    readonly vitePlugins?: readonly unknown[];\n    readonly conditions?: readonly string[];\n    readonly define?: Readonly<Record<string, string>>;\n    /** The runtime the worker targets. `browser` selects the edge resolution conditions. */\n    readonly target?: \"browser\" | \"node\" | \"bun\";\n    /** Vite project root (default: the parent of `routesDir`). */\n    readonly root?: string;\n}",
     "doc": "/** Options for {@link buildServerVite} - the same surface as `buildServer` minus Bun-plugin specifics. */"
   },
   {
@@ -6799,7 +6799,7 @@
     "name": "FileEvidenceStore",
     "kind": "class",
     "package": "@nifrajs/coding-agent",
-    "signature": "export declare class FileEvidenceStore implements EvidenceStore {\n    private readonly accumulator;\n    private readonly path;\n    constructor(options: FileEvidenceStoreOptions);\n    append(record: RunEvidence): Promise<void>;\n    get count(): number;\n    live(): readonly RunEvidence[];\n    counters(): EvidenceCounters;\n    completedNodeIds(): readonly string[];\n    artifacts(): readonly ArtifactRef[];\n    digest(): Promise<string>;\n}",
+    "signature": "export declare class FileEvidenceStore extends MemoryEvidenceStore {\n    private readonly path;\n    constructor(options: FileEvidenceStoreOptions);\n    append(record: RunEvidence): Promise<void>;\n}",
     "doc": "/**\n * A bounded store that also appends each parsed record as one canonical-JSON line to a file, in\n * deterministic append order. The record is normalized (and so a forbidden-content record is\n * rejected) BEFORE the line is written, so the file never receives a payload. The append uses the\n * `a` flag, so each record is one O_APPEND write.\n */"
   },
   {
@@ -9970,7 +9970,7 @@
     "name": "MemoryEvidenceStore",
     "kind": "class",
     "package": "@nifrajs/coding-agent",
-    "signature": "export declare class MemoryEvidenceStore implements EvidenceStore {\n    private readonly accumulator;\n    constructor(options?: MemoryEvidenceStoreOptions);\n    append(record: RunEvidence): Promise<void>;\n    get count(): number;\n    live(): readonly RunEvidence[];\n    counters(): EvidenceCounters;\n    completedNodeIds(): readonly string[];\n    artifacts(): readonly ArtifactRef[];\n    digest(): Promise<string>;\n}",
+    "signature": "export declare class MemoryEvidenceStore implements EvidenceStore {\n    protected readonly accumulator: EvidenceAccumulator;\n    constructor(options?: MemoryEvidenceStoreOptions);\n    append(record: RunEvidence): Promise<void>;\n    get count(): number;\n    live(): readonly RunEvidence[];\n    counters(): EvidenceCounters;\n    completedNodeIds(): readonly string[];\n    artifacts(): readonly ArtifactRef[];\n    digest(): Promise<string>;\n}",
     "doc": "/** A fully in-memory bounded store. Keeps a window plus aggregates; never the whole stream. */"
   },
   {

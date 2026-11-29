@@ -1281,12 +1281,6 @@
       "from": "<"
     },
     {
-      "op": "binary <=-><",
-      "fn": "reconcileSagasPage",
-      "code": "record.updatedAt <= options.staleBefore",
-      "from": "<="
-    },
-    {
       "op": "binary ===->!==",
       "fn": "compensateOwned",
       "code": "ambiguous.state === \"compensating\" ? ambiguous.compensationEffectId : ambiguous.effectId,",
@@ -1303,12 +1297,6 @@
       "op": "binary ===->!==",
       "fn": "createSagaEngine",
       "code": "...(observer === undefined ? {} : { observers: [observer] }),",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "defineSaga",
-      "code": "...(definition.retry === undefined ? {} : { retry: Object.freeze({ ...definition.retry }) }),",
       "from": "==="
     },
     {
@@ -1642,12 +1630,6 @@
       "fn": "createSagaEngine",
       "code": "...(observer === undefined ? {} : { observers: [observer] }),",
       "from": "observer === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "defineSaga",
-      "code": "...(definition.retry === undefined ? {} : { retry: Object.freeze({ ...definition.retry }) }),",
-      "from": "definition.retry === undefined"
     },
     {
       "op": "condition->true",

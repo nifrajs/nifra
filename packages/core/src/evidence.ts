@@ -137,16 +137,16 @@ export interface ProjectEvidenceCompositionPart {
   readonly pathPrefix?: string
 }
 
+type Mutable<T> = { -readonly [K in keyof T]: T[K] }
+
 function schemaPart(value: SchemaReflection | undefined): ProjectEvidenceSchemaPart | undefined {
   if (value === undefined) return undefined
-  return Object.freeze({
-    ...(value.jsonSchema !== undefined ? { jsonSchema: value.jsonSchema } : {}),
-    ...(value.fields !== undefined ? { fields: Object.freeze([...value.fields]) } : {}),
-    ...(value.mediaTypes !== undefined
-      ? { mediaTypes: Object.freeze([...value.mediaTypes].sort()) }
-      : {}),
-    ...(value.coerces === true ? { coerces: true as const } : {}),
-  })
+  const out: Mutable<ProjectEvidenceSchemaPart> = {}
+  if (value.jsonSchema !== undefined) out.jsonSchema = value.jsonSchema
+  if (value.fields !== undefined) out.fields = Object.freeze([...value.fields])
+  if (value.mediaTypes !== undefined) out.mediaTypes = Object.freeze([...value.mediaTypes].sort())
+  if (value.coerces === true) out.coerces = true
+  return Object.freeze(out)
 }
 
 function schemaOf(route: ReflectedRoute): ProjectEvidenceSchema | undefined {
@@ -158,15 +158,13 @@ function schemaOf(route: ReflectedRoute): ProjectEvidenceSchema | undefined {
     const part = schemaPart(value)
     if (part !== undefined) errors[status] = part
   }
-  const schema: ProjectEvidenceSchema = {
-    ...(source.validationOrder !== undefined ? { validationOrder: source.validationOrder } : {}),
-    ...(source.bodyLimit !== undefined ? { bodyLimit: source.bodyLimit } : {}),
-    ...(source.bodyLimitReason !== undefined ? { bodyLimitReason: source.bodyLimitReason } : {}),
-    ...mapSchemaParts(source, schemaPart),
-    ...(Object.keys(errors).length > 0 ? { errors: Object.freeze(errors) } : {}),
-    ...(sse !== undefined ? { sse } : {}),
-    ...(source.validationErrorHook === true ? { validationErrorHook: true as const } : {}),
-  }
+  const schema: Mutable<ProjectEvidenceSchema> = { ...mapSchemaParts(source, schemaPart) }
+  if (source.validationOrder !== undefined) schema.validationOrder = source.validationOrder
+  if (source.bodyLimit !== undefined) schema.bodyLimit = source.bodyLimit
+  if (source.bodyLimitReason !== undefined) schema.bodyLimitReason = source.bodyLimitReason
+  if (Object.keys(errors).length > 0) schema.errors = Object.freeze(errors)
+  if (sse !== undefined) schema.sse = sse
+  if (source.validationErrorHook === true) schema.validationErrorHook = true
   return Object.freeze(schema)
 }
 
@@ -227,22 +225,20 @@ function evidenceRouteOf(
   locations: readonly ProjectEvidenceSourceLocation[] | undefined,
 ): ProjectEvidenceRoute {
   const schema = schemaOf(route)
-  return Object.freeze({
+  const out: Mutable<ProjectEvidenceRoute> = {
     method: route.method.toUpperCase(),
     path: route.path,
-    ...(schema !== undefined ? { schema } : {}),
-    ...(route.responseContract === undefined ? {} : { responseContract: route.responseContract }),
-    ...(route.assurance !== undefined ? { assurance: assuranceEvidenceOf(route.assurance) } : {}),
-    ...(route.capabilities !== undefined
-      ? { capabilities: Object.freeze([...route.capabilities].sort()) }
-      : {}),
-    ...(route.family === true ? { family: true } : {}),
-    ...(route.classification !== undefined ? { classification: route.classification } : {}),
-    ...(route.tool !== undefined ? { tool: route.tool } : {}),
-    ...(locations !== undefined && locations.length > 0
-      ? { source: Object.freeze([...locations]) }
-      : {}),
-  })
+  }
+  if (schema !== undefined) out.schema = schema
+  if (route.responseContract !== undefined) out.responseContract = route.responseContract
+  if (route.assurance !== undefined) out.assurance = assuranceEvidenceOf(route.assurance)
+  if (route.capabilities !== undefined)
+    out.capabilities = Object.freeze([...route.capabilities].sort())
+  if (route.family === true) out.family = true
+  if (route.classification !== undefined) out.classification = route.classification
+  if (route.tool !== undefined) out.tool = route.tool
+  if (locations !== undefined && locations.length > 0) out.source = Object.freeze([...locations])
+  return Object.freeze(out)
 }
 
 function assuranceOf(report: AssuranceReport | undefined): ProjectEvidenceAssurance | undefined {
@@ -250,16 +246,17 @@ function assuranceOf(report: AssuranceReport | undefined): ProjectEvidenceAssura
   return Object.freeze({
     ok: report.ok,
     routes: sortByRoute(
-      report.routes.map((route) =>
-        Object.freeze({
+      report.routes.map((route) => {
+        const entry: Mutable<ProjectEvidenceAssurance["routes"][number]> = {
           method: route.method,
           path: route.path,
-          ...(route.rule !== undefined ? { rule: route.rule } : {}),
           evidence: assuranceEvidenceOf(route.evidence),
           missing: Object.freeze([...route.missing].sort()),
           forbidden: Object.freeze([...route.forbidden].sort()),
-        }),
-      ),
+        }
+        if (route.rule !== undefined) entry.rule = route.rule
+        return Object.freeze(entry)
+      }),
     ),
     findings: sortByFinding(report.findings),
   })
@@ -272,17 +269,18 @@ function capabilitiesOf(
   return Object.freeze({
     ok: report.ok,
     routes: sortByRoute(
-      report.routes.map((route) =>
-        Object.freeze({
+      report.routes.map((route) => {
+        const entry: Mutable<ProjectEvidenceCapabilities["routes"][number]> = {
           method: route.method,
           path: route.path,
           declared: Object.freeze([...route.declared].sort()),
           evidence: capabilityEvidenceOf(route.evidence),
           unproven: Object.freeze([...route.unproven].sort()),
           covered: route.covered,
-          ...(route.classification !== undefined ? { classification: route.classification } : {}),
-        }),
-      ),
+        }
+        if (route.classification !== undefined) entry.classification = route.classification
+        return Object.freeze(entry)
+      }),
     ),
     findings: sortByFinding(report.findings),
   })
@@ -364,13 +362,14 @@ function remapEvidenceSnapshot(
             ),
           ),
         })
-  return Object.freeze({
+  const out: Mutable<ProjectEvidenceSnapshot> = {
     version: 1,
     routes: Object.freeze(routes),
-    ...(mounts === undefined ? {} : { mounts: Object.freeze(mounts) }),
-    ...(assurance === undefined ? {} : { assurance }),
-    ...(capabilities === undefined ? {} : { capabilities }),
-  })
+  }
+  if (mounts !== undefined) out.mounts = Object.freeze(mounts)
+  if (assurance !== undefined) out.assurance = assurance
+  if (capabilities !== undefined) out.capabilities = capabilities
+  return Object.freeze(out)
 }
 
 function routeKeyForEvidence(method: string, path: string): string {
@@ -444,27 +443,28 @@ export function composeProjectEvidence(
   if (capabilities !== undefined)
     validateComposedReportRoutes(capabilities, routeKeys, "capabilities")
 
-  return Object.freeze({
+  const out: Mutable<ProjectEvidenceSnapshot> = {
     version: 1,
     routes: sortByRoute(routes),
     ...mountsPart(mounts),
-    ...(assurance === undefined ? {} : { assurance }),
-    ...(capabilities === undefined ? {} : { capabilities }),
-  })
+  }
+  if (assurance !== undefined) out.assurance = assurance
+  if (capabilities !== undefined) out.capabilities = capabilities
+  return Object.freeze(out)
 }
 
 function schemaPartToReflection(
   value: ProjectEvidenceSchemaPart | undefined,
 ): SchemaReflection | undefined {
-  return value === undefined
-    ? undefined
-    : {
-        standard: undefined,
-        jsonSchema: value.jsonSchema,
-        fields: value.fields,
-        ...(value.mediaTypes !== undefined ? { mediaTypes: value.mediaTypes } : {}),
-        ...(value.coerces === true ? { coerces: true as const } : {}),
-      }
+  if (value === undefined) return undefined
+  const out: Mutable<SchemaReflection> = {
+    standard: undefined,
+    jsonSchema: value.jsonSchema,
+    fields: value.fields,
+  }
+  if (value.mediaTypes !== undefined) out.mediaTypes = value.mediaTypes
+  if (value.coerces === true) out.coerces = true
+  return out
 }
 
 function schemaFromEvidence(schema: ProjectEvidenceSchema | undefined): ReflectedRoute["schema"] {
@@ -476,15 +476,16 @@ function schemaFromEvidence(schema: ProjectEvidenceSchema | undefined): Reflecte
     ]),
   )
   const sse = schemaPartToReflection(schema.sse)
-  return {
-    ...(schema.validationOrder !== undefined ? { validationOrder: schema.validationOrder } : {}),
-    ...(schema.bodyLimit !== undefined ? { bodyLimit: schema.bodyLimit } : {}),
-    ...(schema.bodyLimitReason !== undefined ? { bodyLimitReason: schema.bodyLimitReason } : {}),
+  const out: Mutable<NonNullable<ReflectedRoute["schema"]>> = {
     ...mapSchemaParts(schema, schemaPartToReflection),
-    ...(Object.keys(errors).length > 0 ? { errors } : {}),
-    ...(sse !== undefined ? { sse } : {}),
-    ...(schema.validationErrorHook === true ? { validationErrorHook: true as const } : {}),
   }
+  if (schema.validationOrder !== undefined) out.validationOrder = schema.validationOrder
+  if (schema.bodyLimit !== undefined) out.bodyLimit = schema.bodyLimit
+  if (schema.bodyLimitReason !== undefined) out.bodyLimitReason = schema.bodyLimitReason
+  if (Object.keys(errors).length > 0) out.errors = errors
+  if (sse !== undefined) out.sse = sse
+  if (schema.validationErrorHook === true) out.validationErrorHook = true
+  return out
 }
 
 /**
@@ -498,17 +499,18 @@ export function reflectedRoutesFromEvidence(
   if (evidence.version !== 1) throw new Error("project evidence: unsupported snapshot version")
   return evidence.routes.map((route) => {
     const schema = schemaFromEvidence(route.schema)
-    return {
+    const out: Mutable<ReflectedRoute> = {
       method: route.method,
       path: route.path,
-      ...(schema !== undefined ? { schema } : {}),
-      ...(route.responseContract === undefined ? {} : { responseContract: route.responseContract }),
-      ...(route.assurance !== undefined ? { assurance: route.assurance } : {}),
-      ...(route.capabilities !== undefined ? { capabilities: route.capabilities } : {}),
-      ...(route.family === true ? { family: true } : {}),
-      ...(route.classification !== undefined ? { classification: route.classification } : {}),
-      ...(route.tool !== undefined ? { tool: route.tool } : {}),
     }
+    if (schema !== undefined) out.schema = schema
+    if (route.responseContract !== undefined) out.responseContract = route.responseContract
+    if (route.assurance !== undefined) out.assurance = route.assurance
+    if (route.capabilities !== undefined) out.capabilities = route.capabilities
+    if (route.family === true) out.family = true
+    if (route.classification !== undefined) out.classification = route.classification
+    if (route.tool !== undefined) out.tool = route.tool
+    return out
   })
 }
 
@@ -528,13 +530,14 @@ export function snapshotProjectEvidence(
       evidenceRouteOf(route, locations?.get(keyOf(route.method, route.path))),
     ),
   )
-  return Object.freeze({
+  const out: Mutable<ProjectEvidenceSnapshot> = {
     version: 1,
     routes,
     ...mountsPart(options.mounts ?? reflectMounts(source)),
-    ...(assurance !== undefined ? { assurance } : {}),
-    ...(capabilities !== undefined ? { capabilities } : {}),
-  })
+  }
+  if (assurance !== undefined) out.assurance = assurance
+  if (capabilities !== undefined) out.capabilities = capabilities
+  return Object.freeze(out)
 }
 
 /** The snapshot's `mounts` field, sorted, and absent when empty so a mount-free app's snapshot (and its

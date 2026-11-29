@@ -405,9 +405,9 @@ const remember = <V>(map: Map<string, V>, key: string, value: V, max: number): v
 
 interface CachedFormatters {
   /** Formatters without options, by locale. */
-  readonly plain: Map<string, Formatter<MessageTree>>
+  readonly plain: Map<string, unknown>
   /** Formatters with options, by an unambiguous key of locale and options. */
-  readonly configured: Map<string, Formatter<MessageTree>>
+  readonly configured: Map<string, unknown>
 }
 
 /**
@@ -511,15 +511,16 @@ export function createFormatter<M extends object = RegisteredMessages>(
   }
   const map = configured === undefined ? cached.plain : cached.configured
   const key = configured ?? locale
-  const hit = map.get(key)
-  if (hit !== undefined) return hit as unknown as Formatter<M>
-  const formatter = buildFormatter(
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: cached formatter was built from the same catalog M
+  const hit = map.get(key) as Formatter<M> | undefined
+  if (hit !== undefined) return hit
+  const formatter = buildFormatter<M>(
     locale,
     messages,
     configured === undefined ? undefined : catalogOptions,
   )
   remember(map, key, formatter, MAX_FORMATTERS)
-  return formatter as unknown as Formatter<M>
+  return formatter
 }
 
 // Formatters for one-off messages, which have no catalog of their own: one per locale, shared.
@@ -551,11 +552,11 @@ export function formatMessage(
   return evaluate(ast, vars, internals.runtime, undefined)
 }
 
-function buildFormatter(
+function buildFormatter<M extends object = MessageTree>(
   locale: string,
   messages: object,
   options: FormatterOptions<MessageTree> | undefined,
-): Formatter<MessageTree> {
+): Formatter<M> {
   const cardinal = new Intl.PluralRules(locale) // validates the locale up front
   const { onMissing, timeZone, numberingSystem } = options ?? {}
   const catalogs: object[] = [messages]
@@ -689,5 +690,6 @@ function buildFormatter(
     },
     runtime: rt,
   })
-  return formatter
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: formatter resolves keys from messages matching M
+  return formatter as Formatter<M>
 }
