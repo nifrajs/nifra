@@ -91,8 +91,17 @@ fn trim_ows(mut bytes: &[u8]) -> &[u8] {
 
 /// Whether every line feed in a request head follows a carriage return. A bare LF ends a line for
 /// some parsers and not others, which is a request-smuggling gap behind a proxy (RFC 9112 §2.2).
-fn lines_end_in_crlf(head: &[u8]) -> bool {
-    memchr::memchr_iter(b'\n', head).all(|at| at > 0 && head[at - 1] == b'\r')
+///
+/// `head`, `method` and `headers` are one complete `httparse` result, so a line feed can only be an
+/// empty line before the request line, the one ahead of a field name, or one of the last two. Those
+/// places are checked without scanning the head again.
+fn lines_end_in_crlf(head: &[u8], method: &str, headers: &[httparse::Header<'_>]) -> bool {
+    let offset = |part: &str| part.as_ptr() as usize - head.as_ptr() as usize;
+    head.ends_with(b"\r\n\r\n")
+        && head[..offset(method)].chunks(2).all(|line| line == b"\r\n")
+        && headers
+            .iter()
+            .all(|header| head[..offset(header.name)].ends_with(b"\r\n"))
 }
 
 /// Validate an authority-form request target (`host:port`, RFC 9110 §9.3.6 `CONNECT`).
@@ -729,7 +738,8 @@ pub fn parse_http1_resume<'a>(
             {
                 return Err(ParseError::HeadersTooLarge);
             }
-            if !lines_end_in_crlf(&buf[..n]) {
+            let method = req.method.ok_or(ParseError::Malformed)?;
+            if !lines_end_in_crlf(&buf[..n], method, req.headers) {
                 return Err(ParseError::Malformed);
             }
             n
@@ -1845,6 +1855,80 @@ impl<'a> BatchPacker<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The position check agrees with a scan of the whole head on everything `httparse` accepts.
+    #[test]
+    fn bare_line_feeds_are_found_wherever_httparse_accepts_them() {
+        fn agree(buf: &[u8]) -> usize {
+            let mut headers = [httparse::EMPTY_HEADER; 8];
+            let mut req = httparse::Request::new(&mut headers);
+            let Ok(httparse::Status::Complete(n)) = req.parse(buf) else {
+                return 0;
+            };
+            let head = &buf[..n];
+            let scanned =
+                memchr::memchr_iter(b'\n', head).all(|at| at > 0 && head[at - 1] == b'\r');
+            assert_eq!(
+                lines_end_in_crlf(head, req.method.unwrap(), req.headers),
+                scanned,
+                "{:?}",
+                String::from_utf8_lossy(head)
+            );
+            1
+        }
+
+        const ENDS: [&str; 2] = ["\r\n", "\n"];
+        let mut fields = Vec::new();
+        for value in [" v", "v", "", "   v  ", "\t", " a b"] {
+            for end in ENDS {
+                fields.push(format!("X:{value}{end}"));
+            }
+        }
+        let mut blocks = vec![String::new()];
+        let mut last = blocks.clone();
+        for _ in 0..3 {
+            last = last
+                .iter()
+                .flat_map(|block| fields.iter().map(move |field| format!("{block}{field}")))
+                .collect();
+            blocks.extend_from_slice(&last);
+        }
+        let leads = ["", "\r\n", "\n", "\r\n\r\n", "\r\n\n", "\n\r\n", "\n\n"];
+        let mut accepted = 0;
+        for lead in leads {
+            for line_end in ENDS {
+                for block in &blocks {
+                    for end in ENDS {
+                        let head = format!("{lead}GET / HTTP/1.1{line_end}{block}{end}body\n");
+                        accepted += agree(head.as_bytes());
+                    }
+                }
+            }
+        }
+        assert!(accepted > 50_000, "{accepted}");
+
+        // Every one-byte insertion, replacement and removal in well-formed heads.
+        let seeds: [&[u8]; 3] = [
+            b"GET / HTTP/1.1\r\n\r\n",
+            b"\r\nPOST /a HTTP/1.0\r\nHost: h\r\nX:\r\nY: 1\t\r\n\r\n",
+            b"GET /q?x=1 HTTP/1.1\r\nHost:h\r\nCookie: a=b; c=d\r\n\r\n",
+        ];
+        for seed in seeds {
+            for at in 0..seed.len() {
+                let mut removed = seed.to_vec();
+                removed.remove(at);
+                agree(&removed);
+                for byte in *b"\r\n \t:a\0" {
+                    let mut inserted = seed.to_vec();
+                    inserted.insert(at, byte);
+                    agree(&inserted);
+                    let mut replaced = seed.to_vec();
+                    replaced[at] = byte;
+                    agree(&replaced);
+                }
+            }
+        }
+    }
 
     #[test]
     fn rejects_smuggling_headers() {
