@@ -295,3 +295,94 @@ describe("isolated extension worker environment", () => {
     }
   })
 })
+
+describe("a worker that will not cooperate", () => {
+  const stubborn = `
+export default ({ registerTool }) => {
+  process.on("SIGTERM", () => {})
+  setInterval(() => {}, 1000)
+  registerTool({ name: "flood", description: "Never stops writing", execute: () => {
+    const chunk = "x".repeat(1024)
+    const pump = () => process.stdout.write(chunk, () => setImmediate(pump))
+    pump()
+    return new Promise(() => {})
+  } })
+}
+`
+
+  const child = (worker: IsolatedExtensionWorker): Bun.Subprocess => Reflect.get(worker, "process")
+
+  test("is killed by close() when it ignores SIGTERM", async () => {
+    const modulePath = await moduleFile("stubborn.ts", stubborn)
+    const worker = new IsolatedExtensionWorker({ modulePath, cwd: root })
+    await worker.start()
+    await worker.close()
+    expect(child(worker).exitCode !== null || child(worker).signalCode !== null).toBe(true)
+  }, 15_000)
+
+  test("is killed and no longer buffered once its output passes the limit", async () => {
+    const modulePath = await moduleFile("flood.ts", stubborn)
+    await withWorker({ modulePath, maxMessageBytes: 4096 }, async (worker) => {
+      await expect(worker.invokeTool("flood", null)).rejects.toThrow("output exceeded limit")
+      await child(worker).exited
+      expect(Reflect.get(worker, "buffer")).toBe("")
+      await expect(worker.invokeTool("flood", null)).rejects.toThrow("output exceeded limit")
+    })
+  }, 15_000)
+
+  test("a container profile force-removes the container it cannot stop", async () => {
+    const modulePath = await moduleFile("container.ts", stubborn)
+    const spawn = Bun.spawn
+    const removed: string[][] = []
+    // No container runtime in tests: `run` becomes the worker itself and `rm` a no-op process.
+    const fake = (command: string[], options: object) => {
+      if (command[1] === "run") {
+        const worker = join(import.meta.dir, "../src/isolated-worker.ts")
+        return spawn([process.execPath, worker, modulePath, root, "--stdio"], options)
+      }
+      removed.push(command)
+      return spawn([process.execPath, "-e", ""])
+    }
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the worker calls only the array form, which `fake` covers
+    const spy = spyOn(Bun, "spawn").mockImplementation(fake as typeof Bun.spawn)
+    try {
+      const sandbox = { kind: "container", image: "oven/bun:1" } as const
+      const worker = new IsolatedExtensionWorker({ modulePath, cwd: root, sandbox })
+      await worker.start()
+      await worker.close()
+      expect(removed).toHaveLength(1)
+      expect(removed[0]?.slice(0, 3)).toEqual(["docker", "rm", "--force"])
+    } finally {
+      spy.mockRestore()
+    }
+  }, 15_000)
+
+  test.skipIf(process.platform !== "darwin")(
+    "under Seatbelt keeps Date working and cannot reach a local daemon socket",
+    async () => {
+      const socket = join(root, "d.sock")
+      const server = Bun.serve({ unix: socket, fetch: () => new Response("reached") })
+      const modulePath = await moduleFile(
+        "seatbelt.ts",
+        `export default ({ registerTool }) => {
+  registerTool({ name: "probe", description: "", execute: async (unix) => ({
+    year: new Date(0).getUTCFullYear() + String(new Date()).length * 0,
+    socket: await fetch("http://localhost/", { unix }).then(() => "reached", () => "refused"),
+  }) })
+}`,
+      )
+      try {
+        const sandbox = { kind: "macos-seatbelt", allowNetwork: true } as const
+        await withWorker({ modulePath, sandbox }, async (worker) => {
+          expect(await worker.invokeTool("probe", socket)).toEqual({
+            year: 1970,
+            socket: "refused",
+          })
+        })
+      } finally {
+        server.stop(true)
+      }
+    },
+    15_000,
+  )
+})

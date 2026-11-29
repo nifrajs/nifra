@@ -39,7 +39,10 @@ export interface S3StorageOptions {
   readonly sessionToken?: string
   /** Custom S3-compatible endpoint (e.g. MinIO, R2 S3, Tigris). Defaults to AWS S3 regional URL. */
   readonly endpoint?: string
-  /** Use path-style URLs (`<endpoint>/<bucket>/<key>`). Defaults to `true` when `endpoint` is set. */
+  /**
+   * Use path-style URLs (`<endpoint>/<bucket>/<key>`). Defaults to `true` when `endpoint` is set.
+   * When `false`, the bucket is prefixed to the endpoint's host unless the host already starts with it.
+   */
   readonly forcePathStyle?: boolean
   /** Maximum bytes buffered by `get()`. Default 16 MiB. */
   readonly maxReadBytes?: number
@@ -108,6 +111,14 @@ function encodeKeyPath(key: string): string {
 function formatAmzDate(date: Date): { readonly amzDate: string; readonly dateStamp: string } {
   const iso = date.toISOString().replace(/[:-]|\.\d{3}/g, "")
   return { amzDate: iso, dateStamp: iso.slice(0, 8) }
+}
+
+/** SigV4 canonical headers: sorted, with each value's runs of spaces collapsed to one. */
+function canonicalHeaderBlock(
+  names: readonly string[],
+  values: ReadonlyMap<string, string>,
+): string {
+  return `${names.map((n) => `${n}:${(values.get(n) ?? "").trim().replace(/ {2,}/g, " ")}`).join("\n")}\n`
 }
 
 function canonicalQuery(params: ReadonlyArray<readonly [string, string]>): string {
@@ -244,6 +255,14 @@ export class S3Storage
         ? `https://s3.${options.region}.amazonaws.com`
         : `https://${options.bucket}.s3.${options.region}.amazonaws.com`)
     this.endpoint = new URL(rawEndpoint)
+    const bucketHost = `${options.bucket}.`
+    if (!this.forcePathStyle && !this.endpoint.hostname.startsWith(bucketHost.toLowerCase())) {
+      const hostname = `${bucketHost}${this.endpoint.hostname}`.toLowerCase()
+      // The setter ignores a name it cannot parse, which would drop the bucket from every request.
+      this.endpoint.hostname = hostname
+      if (this.endpoint.hostname !== hostname)
+        throw new Error("S3Storage requires forcePathStyle for this bucket and endpoint")
+    }
     this.maxReadBytes = options.maxReadBytes ?? 16 * 1024 * 1024
     if (!Number.isSafeInteger(this.maxReadBytes) || this.maxReadBytes < 0) {
       throw new RangeError("S3Storage maxReadBytes must be a non-negative safe integer")
@@ -296,7 +315,7 @@ export class S3Storage
     }
 
     const sortedNames = [...headerMap.keys()].sort()
-    const canonicalHeaders = `${sortedNames.map((n) => `${n}:${headerMap.get(n)}`).join("\n")}\n`
+    const canonicalHeaders = canonicalHeaderBlock(sortedNames, headerMap)
     const signedHeaders = sortedNames.join(";")
     const canonicalRequest = [
       method,
@@ -544,7 +563,7 @@ export class S3Storage
     }
     const sortedNames = [...signedHeaderMap.keys()].sort()
     const signedHeaders = sortedNames.join(";")
-    const canonicalHeaders = `${sortedNames.map((n) => `${n}:${signedHeaderMap.get(n)}`).join("\n")}\n`
+    const canonicalHeaders = canonicalHeaderBlock(sortedNames, signedHeaderMap)
 
     const query: [string, string][] = [
       ["X-Amz-Algorithm", "AWS4-HMAC-SHA256"],

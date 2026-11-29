@@ -58,6 +58,8 @@ export type ExtensionSandboxProfile =
 export interface SandboxedSpawnSpec {
   readonly command: readonly string[]
   readonly env: Readonly<Record<string, string>>
+  /** Force-removes what killing `command` can leave running. Set for container profiles. */
+  readonly stop?: readonly string[]
 }
 
 const VALID_IMAGE = /^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}$/
@@ -86,7 +88,9 @@ export function buildSeatbeltProfile(
     "(allow process-exec)",
     "(allow process-fork)",
     "(allow sysctl-read)",
-    "(allow mach-lookup)",
+    // No mach-lookup: it reaches the pasteboard and other services that run outside the profile.
+    // The runtime aborts on its first Date or Intl call without the ICU data.
+    '(allow file-read* (subpath "/usr/share/icu"))',
     // dyld opens the root directory while locating the system shared cache.
     '(allow file-read-data (literal "/"))',
     '(allow file-read* (subpath "/usr/lib") (subpath "/System/Library") (subpath "/dev"))',
@@ -112,7 +116,14 @@ export function buildSeatbeltProfile(
     rules.push(`(deny file-write* (subpath "${escapeSbplString(resolve(cwd))}"))`)
   }
   if (options.allowNetwork === true) {
-    rules.push("(allow network*)")
+    // IP only: a blanket network rule also opens local daemon sockets such as docker.sock.
+    rules.push(
+      "(allow network-outbound (remote ip))",
+      "(allow network-bind network-inbound (local ip))",
+      // Name resolution goes through the mDNSResponder socket, reached through /var.
+      '(allow network-outbound (literal "/private/var/run/mDNSResponder"))',
+      '(allow file-read-metadata (literal "/var") (literal "/private/var/run/mDNSResponder"))',
+    )
   }
   return `${rules.join("\n")}\n`
 }
@@ -217,10 +228,12 @@ export function buildSandboxedSpawn(
     }
   }
 
+  const name = `nifra-extension-${crypto.randomUUID()}`
   const command: string[] = [
     runtime,
     "run",
     "--rm",
+    `--name=${name}`,
     "--interactive",
     "--init",
     `--network=${network}`,
@@ -259,7 +272,11 @@ export function buildSandboxedSpawn(
     "/workspace",
     "--stdio",
   )
-  return { command: Object.freeze(command), env: Object.freeze(runtimeEnv) }
+  return {
+    command: Object.freeze(command),
+    env: Object.freeze(runtimeEnv),
+    stop: Object.freeze([runtime, "rm", "--force", name]),
+  }
 }
 
 function bindMount(source: string, target: string, readOnly: boolean): string {

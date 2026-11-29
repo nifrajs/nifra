@@ -515,21 +515,42 @@ describe("GcsStorage", () => {
     })
   })
 
-  test("returns missing when the requested generation disappears during a read", async () => {
-    const storage = new GcsStorage({
+  /** Metadata answers in turn (`null` is a 404); media exists only for `live`. */
+  function racingGcs(generations: readonly (string | null)[], live: string): GcsStorage {
+    let reads = 0
+    return new GcsStorage({
       bucket: "test-bucket",
       accessToken: "test-gcs-token",
       endpoint: "https://gcs.local.test",
       fetch: async (url) => {
         const params = new URL(String(url)).searchParams
-        if (params.get("alt") !== "media")
-          return Response.json({ size: "5", generation: "9007199254740993" })
-        expect(params.get("generation")).toBe("9007199254740993")
-        return new Response(null, { status: 404 })
+        if (params.get("alt") !== "media") {
+          const generation = generations[Math.min(reads++, generations.length - 1)] ?? null
+          if (generation === null) return new Response(null, { status: 404 })
+          return Response.json({ size: "5", generation })
+        }
+        return params.get("generation") === live
+          ? new Response("fresh")
+          : new Response(null, { status: 404 })
       },
     })
-    expect(await storage.get("key")).toBeNull()
-    expect(await storage.getStream("key")).toBeNull()
+  }
+
+  test("reads the new generation when an overwrite retires the one it described", async () => {
+    const buffered = await racingGcs(["1", "9007199254740993"], "9007199254740993").get("key")
+    expect(buffered?.body).toEqual(ENCODER.encode("fresh"))
+    const streamed = await racingGcs(["1", "2"], "2").getStream("key")
+    expect(await new Response(streamed?.body).text()).toBe("fresh")
+  })
+
+  test("returns missing only when the object is deleted during a read", async () => {
+    expect(await racingGcs(["1", null], "none").get("key")).toBeNull()
+    expect(await racingGcs(["1", null], "none").getStream("key")).toBeNull()
+  })
+
+  test("fails rather than reporting missing when every generation is retired", async () => {
+    await expect(racingGcs(["1"], "none").get("key")).rejects.toThrow("HTTP 404")
+    await expect(racingGcs(["1"], "none").getStream("key")).rejects.toThrow("HTTP 404")
   })
 
   test("cancels discarded upload, copy, and error response bodies", async () => {
@@ -583,4 +604,43 @@ test("cloud storage surfaces provider errors for each operation", async () => {
     await expect(storage.list()).rejects.toThrow("HTTP 503")
     await expect(storage.move("key", "destination")).rejects.toThrow("HTTP 503")
   }
+})
+
+function recordingS3(options: { endpoint?: string; forcePathStyle?: boolean; bucket?: string }) {
+  const seen: { url: string; authorization: string }[] = []
+  const storage = new S3Storage({
+    region: "us-east-1",
+    accessKeyId: "test-s3-user",
+    secretAccessKey: "test-s3-signing-key",
+    now: () => new Date("2026-01-01T00:00:00Z"),
+    fetch: async (url, init) => {
+      const authorization = new Headers(init?.headers).get("authorization") ?? ""
+      seen.push({ url: String(url), authorization })
+      return new Response(null)
+    },
+    ...options,
+    bucket: options.bucket ?? "test-bucket",
+  })
+  return { storage, seen }
+}
+
+test("S3 signs header values with runs of spaces collapsed, as the server canonicalizes them", async () => {
+  const { storage, seen } = recordingS3({})
+  await storage.put("key", "data", { metadata: { note: "a b" } })
+  await storage.put("key", "data", { metadata: { note: "a    b" } })
+  expect(seen[1]?.authorization).toBe(seen[0]?.authorization ?? "")
+  const single = await storage.presign("key", "put", { contentType: "text/plain; a=b" })
+  const double = await storage.presign("key", "put", { contentType: "text/plain;  a=b" })
+  expect(double.url).toBe(single.url)
+})
+
+test("S3 virtual-host addressing keeps the bucket on a custom endpoint", async () => {
+  for (const endpoint of ["https://s3.example.test", "https://test-bucket.s3.example.test"]) {
+    const { storage, seen } = recordingS3({ endpoint, forcePathStyle: false })
+    await storage.head("key")
+    expect(seen[0]?.url).toBe("https://test-bucket.s3.example.test/key")
+  }
+  expect(() => recordingS3({ endpoint: "http://127.0.0.1:9000", forcePathStyle: false })).toThrow(
+    "forcePathStyle",
+  )
 })

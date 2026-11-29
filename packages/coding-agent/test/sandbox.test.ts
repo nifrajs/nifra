@@ -43,6 +43,15 @@ describe("buildSandboxedSpawn", () => {
     expect(spec.env.AWS_SECRET_ACCESS_KEY).toBeUndefined()
   })
 
+  test("names each container and says how to force-remove it", () => {
+    const profile = { kind: "container", runtime: "podman", image: "oven/bun:1" } as const
+    const first = buildSandboxedSpawn(profile, base)
+    const name = first.command.find((arg) => arg.startsWith("--name="))?.slice("--name=".length)
+    expect(name).toStartWith("nifra-extension-")
+    expect(first.stop).toEqual(["podman", "rm", "--force", name ?? ""])
+    expect(buildSandboxedSpawn(profile, base).stop).not.toEqual(first.stop)
+  })
+
   test("supports podman, custom resource limits, rw mount, and allowEnv", () => {
     const spec = buildSandboxedSpawn(
       {
@@ -112,7 +121,8 @@ describe("buildSandboxedSpawn", () => {
     expect(profile).toContain("(deny default)")
     expect(profile).toContain(`(allow file-read* (subpath ${JSON.stringify(cwd)}))`)
     expect(profile).toContain(`(deny file-write* (subpath ${JSON.stringify(cwd)}))`)
-    expect(profile).not.toContain("(allow network*)")
+    expect(profile).not.toContain("(allow network")
+    expect(profile).not.toContain("mach-lookup")
     expect(profile).not.toContain('(subpath "/private/tmp")')
     expect(profile).not.toContain('(subpath "/tmp")')
 
@@ -128,7 +138,10 @@ describe("buildSandboxedSpawn", () => {
     expect(spec.command[0]).toBe("sandbox-exec")
     expect(spec.command[1]).toBe("-p")
     expect(spec.command[2]).toContain(`(allow file-write* (subpath ${JSON.stringify(cwd)}))`)
-    expect(spec.command[2]).toContain("(allow network*)")
+    expect(spec.command[2]).toContain("(allow network-outbound (remote ip))")
+    // A blanket rule would also open local daemon sockets.
+    expect(spec.command[2]).not.toContain("(allow network*)")
+    expect(spec.command[2]).not.toContain("mach-lookup")
     expect(spec.command[2]).toContain(`(allow file-read* (subpath ${JSON.stringify(extraPath)}))`)
     expect(spec.command[2]).toContain(
       `(allow file-read* file-write* (subpath ${JSON.stringify(scratchDir)}))`,

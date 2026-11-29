@@ -55,6 +55,9 @@ interface PendingCall {
   readonly abort: AbortController
 }
 
+/** How long `close()` lets a worker answer SIGTERM before killing it. */
+const CLOSE_GRACE_MS = 2_000
+
 /**
  * Optional process-backed extension runner. A worker crash rejects callers instead of taking down
  * the host. Built-in container and macOS Seatbelt profiles apply an OS-level boundary.
@@ -68,6 +71,9 @@ export class IsolatedExtensionWorker {
   private process: Bun.Subprocess | undefined
   private scratchDir: string | undefined
   private queuedInputBytes = 0
+  private stopCommand: (() => Promise<unknown>) | undefined
+  private stopping: Promise<unknown> | undefined
+  private failure: { readonly error: unknown } | undefined
   private readonly pending = new Map<string, PendingCall>()
   private readonly tools = new Map<string, IsolatedExtensionTool>()
   private readonly commands = new Set<string>()
@@ -141,6 +147,16 @@ export class IsolatedExtensionWorker {
               env,
               scratchDir: this.scratchDir,
             })
+      const stop = "stop" in spec ? spec.stop : undefined
+      if (stop !== undefined)
+        this.stopCommand = () =>
+          Bun.spawn([...stop], {
+            cwd,
+            env: spec.env,
+            stdin: "ignore",
+            stdout: "ignore",
+            stderr: "ignore",
+          }).exited
       // The sandbox can disable networking altogether; its commands travel over stdin instead.
       this.process = Bun.spawn([...spec.command], {
         cwd,
@@ -164,12 +180,11 @@ export class IsolatedExtensionWorker {
       this.tryCleanupScratch()
     })
     const deadline = setTimeout(() => {
-      this.fail(
+      this.abort(
         new Error(
           `isolated extension: worker was not ready within ${this.options.startTimeoutMs}ms`,
         ),
       )
-      this.process?.kill()
     }, this.options.startTimeoutMs)
     const settled = () => clearTimeout(deadline)
     void this.ready.then(settled, settled)
@@ -186,6 +201,7 @@ export class IsolatedExtensionWorker {
 
   async invokeTool(name: string, input: unknown): Promise<unknown> {
     await this.start()
+    if (this.failure !== undefined) throw this.failure.error
     if (!this.tools.has(name)) throw new Error(`isolated extension: unknown tool ${name}`)
     const id = crypto.randomUUID().replaceAll("-", "")
     const abort = new AbortController()
@@ -215,8 +231,29 @@ export class IsolatedExtensionWorker {
       this.fail(new Error("isolated extension worker closed"))
       this.process?.kill()
     }
-    await this.process?.exited
+    // An extension can ignore SIGTERM, so the wait is bounded.
+    const force = setTimeout(() => this.forceKill(), CLOSE_GRACE_MS)
+    try {
+      await this.process?.exited
+    } finally {
+      clearTimeout(force)
+    }
+    await this.stopping
     this.cleanupScratch()
+  }
+
+  /** End a worker that broke the protocol: nothing more it writes is read. */
+  private abort(error: unknown): void {
+    this.failure ??= { error }
+    this.buffer = ""
+    this.fail(error)
+    this.forceKill()
+  }
+
+  private forceKill(): void {
+    // A runtime that cannot be spawned leaves only the client process to kill.
+    this.stopping ??= this.stopCommand?.().catch(() => {})
+    this.process?.kill("SIGKILL")
   }
 
   private cleanupScratch(): void {
@@ -297,10 +334,14 @@ export class IsolatedExtensionWorker {
         const { done, value } = await reader.read()
         if (done) break
         if (value !== undefined) this.consume(decoder.decode(value, { stream: true }))
+        if (this.failure !== undefined) {
+          await reader.cancel()
+          break
+        }
       }
       this.consume(decoder.decode())
     } catch (error) {
-      this.fail(error)
+      this.abort(error)
     } finally {
       reader.releaseLock()
     }
@@ -313,9 +354,10 @@ export class IsolatedExtensionWorker {
   }
 
   private consume(text: string): void {
+    if (this.failure !== undefined) return
     this.buffer += text
     if (Buffer.byteLength(this.buffer, "utf8") > this.options.maxMessageBytes * 2) {
-      this.fail(new Error("isolated extension: worker output exceeded limit"))
+      this.abort(new Error("isolated extension: worker output exceeded limit"))
       return
     }
     for (;;) {
@@ -328,7 +370,7 @@ export class IsolatedExtensionWorker {
       try {
         message = JSON.parse(line) as WorkerMessage
       } catch {
-        this.fail(new Error("isolated extension: worker emitted invalid JSON"))
+        this.abort(new Error("isolated extension: worker emitted invalid JSON"))
         return
       }
       this.handle(message)
@@ -339,13 +381,11 @@ export class IsolatedExtensionWorker {
     if (message.type === "ready") {
       const port = message.port
       if (this.options.sandbox !== undefined && port !== undefined) {
-        this.fail(new Error("isolated extension: expected stdin readiness from sandboxed worker"))
-        this.process?.kill()
+        this.abort(new Error("isolated extension: expected stdin readiness from sandboxed worker"))
         return
       }
       if (this.options.sandbox === undefined && !isValidPort(port)) {
-        this.fail(new Error("isolated extension: worker control endpoint is invalid"))
-        this.process?.kill()
+        this.abort(new Error("isolated extension: worker control endpoint is invalid"))
         return
       }
       this.port = port
@@ -359,8 +399,7 @@ export class IsolatedExtensionWorker {
         (capability) => !(this.options.trustedCapabilities ?? []).includes(capability),
       )
       if (denied !== undefined) {
-        this.fail(new Error(`isolated extension: untrusted capability ${denied}`))
-        this.process?.kill()
+        this.abort(new Error(`isolated extension: untrusted capability ${denied}`))
         return
       }
       if (typeof message.name === "string")
@@ -375,7 +414,7 @@ export class IsolatedExtensionWorker {
       return
     }
     if (message.type === "fatal") {
-      this.fail(workerError(message))
+      this.abort(workerError(message))
       return
     }
     if (message.type === "command" && typeof message.name === "string")

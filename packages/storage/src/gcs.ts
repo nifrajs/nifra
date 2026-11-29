@@ -40,6 +40,7 @@ export interface GcsStorageOptions {
 }
 
 const GCS_PAGE = 1000
+const DOWNLOAD_ATTEMPTS = 3
 const ENCODER = new TextEncoder()
 
 function multipartBody(
@@ -217,34 +218,46 @@ export class GcsStorage
   }
 
   async get(key: string): Promise<StorageObject | null> {
-    const version = await this.objectVersion(key)
-    if (version === null) return null
-    if (version.metadata.size > this.maxReadBytes) {
-      throw new RangeError("GcsStorage object exceeds maxReadBytes")
-    }
-    const response = await this.authedFetch(
-      this.objectUrl(key, `?alt=media&generation=${version.generation}`),
-    )
-    if (!response.ok) {
-      await discardBody(response)
-      if (response.status === 404) return null
-      throw new Error(`GcsStorage get(${key}) failed with HTTP ${response.status}`)
-    }
-    return readObject(response, version.metadata, this.maxReadBytes, "GcsStorage")
+    const found = await this.download("get", key, (metadata) => {
+      if (metadata.size > this.maxReadBytes) {
+        throw new RangeError("GcsStorage object exceeds maxReadBytes")
+      }
+    })
+    if (found === null) return null
+    return readObject(found.response, found.metadata, this.maxReadBytes, "GcsStorage")
   }
 
   async getStream(key: string): Promise<StorageStreamObject | null> {
-    const version = await this.objectVersion(key)
-    if (version === null) return null
-    const response = await this.authedFetch(
-      this.objectUrl(key, `?alt=media&generation=${version.generation}`),
-    )
-    if (!response.ok) {
+    const found = await this.download("getStream", key)
+    return found === null ? null : streamObject(found.response, found.metadata)
+  }
+
+  /**
+   * Read one generation's metadata and bytes. An overwrite between the two retires that generation,
+   * so a 404 re-reads the metadata: only a missing object there means the key is gone.
+   */
+  private async download(
+    operation: "get" | "getStream",
+    key: string,
+    check?: (metadata: StorageObjectMetadata) => void,
+  ): Promise<{ readonly response: Response; readonly metadata: StorageObjectMetadata } | null> {
+    for (let attempt = 1; ; attempt++) {
+      const version = await this.objectVersion(key)
+      if (version === null) return null
+      check?.(version.metadata)
+      const response = await this.authedFetch(
+        this.objectUrl(key, `?alt=media&generation=${version.generation}`),
+      )
+      if (response.ok) return { response, metadata: version.metadata }
       await discardBody(response)
-      if (response.status === 404) return null
-      throw new Error(`GcsStorage getStream(${key}) failed with HTTP ${response.status}`)
+      if (response.status !== 404 || attempt === DOWNLOAD_ATTEMPTS) {
+        // One literal per operation: the diagnostic catalog matches on the message's prefix.
+        const failed = `(${key}) failed with HTTP ${response.status}`
+        throw new Error(
+          operation === "get" ? `GcsStorage get${failed}` : `GcsStorage getStream${failed}`,
+        )
+      }
     }
-    return streamObject(response, version.metadata)
   }
 
   async delete(key: string): Promise<void> {
