@@ -20,10 +20,63 @@ const REPARSE_LIMIT: usize = 4096;
 
 /// Header bytes as latin-1, one char per byte, which is how Node, Bun and Deno read them.
 pub(crate) fn latin1(bytes: &[u8]) -> String {
+    latin1_text(bytes).into_owned()
+}
+
+/// Latin-1 `bytes` as text, borrowed when ASCII.
+#[inline]
+pub fn latin1_text(bytes: &[u8]) -> Cow<'_, str> {
     match std::str::from_utf8(bytes) {
-        Ok(text) if text.is_ascii() => text.to_owned(),
-        _ => bytes.iter().map(|&b| char::from(b)).collect(),
+        Ok(text) if text.is_ascii() => Cow::Borrowed(text),
+        _ => Cow::Owned(bytes.iter().map(|&b| char::from(b)).collect()),
     }
+}
+
+/// [`latin1_text`] decoding into `scratch`, which a caller keeps to allocate only while it grows.
+#[inline]
+pub fn latin1_text_into<'a>(bytes: &'a [u8], scratch: &'a mut String) -> &'a str {
+    match std::str::from_utf8(bytes) {
+        Ok(text) if text.is_ascii() => text,
+        _ => {
+            scratch.clear();
+            scratch.reserve(bytes.len() * 2);
+            scratch.extend(bytes.iter().map(|&b| char::from(b)));
+            scratch
+        }
+    }
+}
+
+/// Field text goes on the wire as latin-1, as request fields are read. `?` stands in for a wider
+/// character, so none can turn into CR or LF.
+fn latin1_byte(c: char) -> u8 {
+    u8::try_from(c).unwrap_or(b'?')
+}
+
+/// Append `text` to `out` as latin-1.
+#[inline]
+pub fn push_latin1(out: &mut Vec<u8>, text: &str) {
+    if text.is_ascii() {
+        out.extend_from_slice(text.as_bytes());
+    } else {
+        out.reserve(text.len());
+        out.extend(text.chars().map(latin1_byte));
+    }
+}
+
+/// Call `f` with `text` as latin-1, for a writer that takes a slice. `f` must not call this again.
+#[inline]
+pub(crate) fn with_latin1<R>(text: &str, f: impl FnOnce(&[u8]) -> R) -> R {
+    thread_local! {
+        static WIRE: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    if text.is_ascii() {
+        return f(text.as_bytes());
+    }
+    WIRE.with_borrow_mut(|wire| {
+        wire.clear();
+        push_latin1(wire, text);
+        f(wire)
+    })
 }
 
 fn trim_ows(mut bytes: &[u8]) -> &[u8] {
@@ -721,6 +774,8 @@ pub fn parse_http1_resume<'a>(
         let name = h.name;
         // `httparse` already rejects all control bytes except HTAB via `HEADER_VALUE_MAP`.
         // A field that frames or routes the request must be text; any other may be any bytes.
+        // Only spaces and tabs surround a value (RFC 9110 section 5.6.3); `str::trim` would also
+        // drop Unicode spaces a proxy ahead may keep.
         let text = std::str::from_utf8(h.value);
         let strict = || text.map_err(|_| ParseError::Malformed);
         let val = text.unwrap_or("");
@@ -732,14 +787,17 @@ pub fn parse_http1_resume<'a>(
                 host = Some(strict()?.trim_matches([' ', '\t']));
             }
             7 if name.eq_ignore_ascii_case("upgrade") => {
-                if val.trim().eq_ignore_ascii_case("websocket") {
+                if val
+                    .trim_matches([' ', '\t'])
+                    .eq_ignore_ascii_case("websocket")
+                {
                     is_ws_upgrade = true;
                 }
             }
             10 if name.eq_ignore_ascii_case("connection") => {
                 // A token list across every `Connection` field: `close` wins over `keep-alive`.
                 for token in val.split(',') {
-                    let token = token.trim();
+                    let token = token.trim_matches([' ', '\t']);
                     close_seen |= token.eq_ignore_ascii_case("close");
                     keep_alive_seen |= token.eq_ignore_ascii_case("keep-alive");
                 }
@@ -764,7 +822,7 @@ pub fn parse_http1_resume<'a>(
                     return Err(ParseError::DuplicateTransferEncoding);
                 }
                 has_te = true;
-                if strict()?.trim().eq_ignore_ascii_case("chunked") {
+                if trim_ows(h.value).eq_ignore_ascii_case(b"chunked") {
                     is_chunked = true;
                 } else {
                     return Err(ParseError::Malformed);
@@ -782,7 +840,9 @@ pub fn parse_http1_resume<'a>(
         return Err(ParseError::ContentLengthWithTransferEncoding);
     }
 
-    let keep_alive = !close_seen && (keep_alive_seen || default_keep_alive);
+    // HTTP/1.0 has no transfer codings, so its framing is suspect and the connection ends with this
+    // request (RFC 9112 section 6.1).
+    let keep_alive = !close_seen && !(http10 && has_te) && (keep_alive_seen || default_keep_alive);
     let host_valid = host.is_some_and(is_valid_host);
 
     if method == "CONNECT" {
@@ -1372,7 +1432,7 @@ pub fn write_buffered_response(
         }
         out.extend_from_slice(k.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(v.as_bytes());
+        push_latin1(out, v);
         out.extend_from_slice(b"\r\n");
     }
 
@@ -1414,7 +1474,11 @@ pub fn write_block_response(out: &mut Vec<u8>, status: u16, block: &[u8], body: 
 }
 
 fn valid_response_field(name: &str, value: &str) -> bool {
-    is_valid_header_name(name) && !value.bytes().any(|b| matches!(b, b'\r' | b'\n' | 0))
+    // A UTF-8 lead byte of 0xC4 or more starts a character past U+00FF.
+    is_valid_header_name(name)
+        && !value
+            .bytes()
+            .any(|b| matches!(b, b'\r' | b'\n' | 0 | 0xc4..))
 }
 
 /// Write an HTTP/1.1 `1xx` informational response (`100..=199`, excluding `101 Switching Protocols`).
@@ -1448,7 +1512,7 @@ pub fn write_informational_response(
         }
         out.extend_from_slice(k.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(v.as_bytes());
+        push_latin1(out, v);
         out.extend_from_slice(b"\r\n");
     }
     out.extend_from_slice(b"\r\n");
@@ -1484,7 +1548,7 @@ pub fn write_connect_response_head(
         }
         out.extend_from_slice(k.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(v.as_bytes());
+        push_latin1(out, v);
         out.extend_from_slice(b"\r\n");
     }
     out.extend_from_slice(b"\r\n");
@@ -1534,7 +1598,7 @@ fn write_stream_fields(out: &mut Vec<u8>, status: u16, headers: &[(&str, &str)])
         }
         out.extend_from_slice(k.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(v.as_bytes());
+        push_latin1(out, v);
         out.extend_from_slice(b"\r\n");
     }
 
@@ -1582,7 +1646,7 @@ pub fn write_head_prefix(out: &mut Vec<u8>, status: u16, headers: &[(&str, &str)
         }
         out.extend_from_slice(k.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(v.as_bytes());
+        push_latin1(out, v);
         out.extend_from_slice(b"\r\n");
     }
 }
@@ -1812,6 +1876,28 @@ mod tests {
             parse_http1(&huge_hdr, small_hdr).unwrap_err(),
             ParseError::HeadersTooLarge
         );
+    }
+
+    #[test]
+    fn framing_values_are_trimmed_of_spaces_and_tabs_only() {
+        let parse = |head: &str| {
+            let wire = format!("{head}\r\n\r\n0\r\n\r\n");
+            match parse_http1(wire.as_bytes(), ParseLimits::default()) {
+                Ok(ParseStatus::Complete(req)) => Ok(req.keep_alive),
+                Ok(_) => panic!("incomplete"),
+                Err(error) => Err(error),
+            }
+        };
+        let chunked = "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding:";
+        assert_eq!(parse(&format!("{chunked} \tchunked\t ")), Ok(true));
+        for value in ["\u{a0}chunked", "chunked\u{a0}", "\u{85}chunked"] {
+            let refused = parse(&format!("{chunked} {value}"));
+            assert_eq!(refused, Err(ParseError::Malformed), "{value:?}");
+        }
+        let close = format!("{chunked} chunked\r\nConnection: \u{a0}close");
+        assert_eq!(parse(&close), Ok(true));
+        let old = "POST / HTTP/1.0\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked";
+        assert_eq!(parse(old), Ok(false));
     }
 
     #[test]
