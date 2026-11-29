@@ -1345,6 +1345,13 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<NodeSer
       inFlight -= 1
     }
   }
+  // An upgraded socket is read by one native resource for its whole life, which carries neither the
+  // `serve()` store nor a boundary between events.
+  const runInWsEventScope: WsEventScope = (event) => {
+    serveScope.runInAsyncScope(
+      requestScope ? () => new AsyncResource("nifra.node.ws-event").runInAsyncScope(event) : event,
+    )
+  }
   const resolveWs = app.resolveWebSocketUpgrade?.bind(app)
   // Only a WebSocket handshake leaves the HTTP parser; any other `Upgrade` (curl's h2c offer) is an
   // ordinary request. Node versions without the option send every upgrade to the `upgrade` event.
@@ -1394,6 +1401,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<NodeSer
           app,
           answering,
           adopt,
+          runInWsEventScope,
           resolveWs,
           protocol,
           hostPolicy,
@@ -3033,10 +3041,13 @@ const WS_STATUS_TEXT: Readonly<Record<number, string>> = {
 
 /** Resolve a Node `upgrade` event: run the nifra upgrade guard, then either reject (write an HTTP error
  * to the raw socket) or perform the `ws` upgrade and wire the socket to the handler. */
+type WsEventScope = (event: () => void) => void
+
 async function handleUpgrade(
   app: FetchHandler,
   answering: Set<Duplex>,
   adopt: (ws: WsSocket) => boolean,
+  runInWsEventScope: WsEventScope,
   resolveWs: (
     request: Request,
     platform?: NodePlatform,
@@ -3109,7 +3120,7 @@ async function handleUpgrade(
       ws.terminate()
       return
     }
-    attachNodeWebSocket(ws, upgrade)
+    attachNodeWebSocket(ws, upgrade, runInWsEventScope)
   })
 }
 
@@ -3119,6 +3130,7 @@ async function handleUpgrade(
 function attachNodeWebSocket(
   ws: WsSocket,
   outcome: Extract<WsUpgradeOutcome, { readonly kind: "upgrade" }>,
+  runInEventScope: WsEventScope,
 ): void {
   const { handler, data, pubsub, maxPayloadBytes } = outcome
   const rawSend = (payload: string | ArrayBufferView | ArrayBuffer): void => {
@@ -3171,7 +3183,7 @@ function attachNodeWebSocket(
     const payload: NifraWsData = isBinary
       ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
       : raw.toString()
-    safe(() => handler.message?.(nifra, payload))
+    runInEventScope(() => safe(() => handler.message?.(nifra, payload)))
   })
   ws.on("close", (code, reason) => {
     try {
@@ -3180,12 +3192,12 @@ function attachNodeWebSocket(
       reportError(error)
     }
     const [sentCode, sentReason] = sentClose ?? [code, reason.toString()]
-    safe(() => handler.close?.(nifra, sentCode, sentReason))
+    runInEventScope(() => safe(() => handler.close?.(nifra, sentCode, sentReason)))
   })
   ws.on("error", (error) => {
     if ("code" in error && error.code === "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH")
       sentClose ??= [1009, "message too large"]
-    reportError(error)
+    runInEventScope(() => reportError(error))
   })
   safe(() => handler.open?.(nifra)) // open: the socket is already established here
 }
