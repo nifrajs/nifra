@@ -2669,154 +2669,10 @@
   ],
   "packages/core/src/server/body-lane.ts": [
     {
-      "op": "binary &&->||",
-      "fn": "readBoundedJsonSource",
-      "code": "const refuseFailedRead = body !== null && !body.locked && hasTrustedBodyFraming(req)",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "readBoundedJsonSource",
-      "code": "hasTrustedBodyFraming(req) &&",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "readBoundedJsonSource",
-      "code": "nativeJsonKeepsBom &&",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "readBoundedJsonSource",
-      "code": "raw === req &&",
-      "from": "&&"
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "readBoundedJsonSource",
-      "code": "() => (onResult === undefined ? INVALID_JSON() : onResult(INVALID_JSON())),",
-      "from": "===",
-      "nth": 1
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "readBoundedJsonSource",
-      "code": "if (byteLength > length || byteLength > maxBytes) {",
-      "from": ">",
-      "nth": 1
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "readBoundedJsonSource",
-      "code": "if (length > maxBytes)",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "readBoundedJsonSource",
-      "code": "preDecoded.byteLength > maxBytes ? plainError(413, \"payload_too_large\") : preDecoded.value",
-      "from": ">"
-    },
-    {
       "op": "binary >->>=",
       "fn": "settle",
       "code": "if (bytes.byteLength > length || bytes.byteLength > maxBytes) {",
       "from": ">",
-      "nth": 1
-    },
-    {
-      "op": "condition->false",
-      "fn": "readBodyFramed",
-      "code": "(form) => (isResponseResult(form) ? wrapResponse(form) : onParsed(form)),",
-      "from": "isResponseResult(form)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "readBodyFramed",
-      "code": "bodySchema === undefined",
-      "from": "bodySchema === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "readBoundedJsonSource",
-      "code": "() => (onResult === undefined ? INVALID_JSON() : onResult(INVALID_JSON())),",
-      "from": "onResult === undefined",
-      "nth": 1
-    },
-    {
-      "op": "condition->false",
-      "fn": "readBoundedJsonSource",
-      "code": "preDecoded.byteLength > maxBytes ? plainError(413, \"payload_too_large\") : preDecoded.value",
-      "from": "preDecoded.byteLength > maxBytes"
-    },
-    {
-      "op": "condition->false",
-      "fn": "readBoundedJsonSource",
-      "code": "refuseFailedRead ? INVALID_JSON : undefined,",
-      "from": "refuseFailedRead"
-    },
-    {
-      "op": "condition->false",
-      "fn": "readBoundedJsonSource",
-      "code": "return onResult === undefined ? Promise.resolve(value) : Promise.resolve(value).then(onResult)",
-      "from": "onResult === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "readBoundedJsonSource",
-      "code": "return onResult === undefined ? streamed : streamed.then(onResult, onError)",
-      "from": "onResult === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "readBoundedJsonSource",
-      "code": "return onResult === undefined",
-      "from": "onResult === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "readBoundedJsonSource",
-      "code": "return onResult === undefined",
-      "from": "onResult === undefined",
-      "nth": 1
-    },
-    {
-      "op": "condition->true",
-      "fn": "readBoundedJsonSource",
-      "code": "() => (onResult === undefined ? INVALID_JSON() : onResult(INVALID_JSON())),",
-      "from": "onResult === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "readBoundedJsonSource",
-      "code": "() => (onResult === undefined ? INVALID_JSON() : onResult(INVALID_JSON())),",
-      "from": "onResult === undefined",
-      "nth": 1
-    },
-    {
-      "op": "condition->true",
-      "fn": "readBoundedJsonSource",
-      "code": "if (headerOf(req, \"transfer-encoding\") === null) {",
-      "from": "headerOf(req, \"transfer-encoding\") === null"
-    },
-    {
-      "op": "condition->true",
-      "fn": "readBoundedJsonSource",
-      "code": "refuseFailedRead ? INVALID_JSON : undefined,",
-      "from": "refuseFailedRead"
-    },
-    {
-      "op": "drop !",
-      "fn": "readBoundedJsonSource",
-      "code": "const refuseFailedRead = body !== null && !body.locked && hasTrustedBodyFraming(req)",
-      "from": "!body.locked"
-    },
-    {
-      "op": "return undefined",
-      "fn": "readBodyFramed",
-      "code": "return Promise.resolve(onError(err))",
-      "from": "return Promise.resolve(onError(err))",
       "nth": 1
     }
   ],
@@ -9190,12 +9046,6 @@
       "from": "-"
     },
     {
-      "op": "binary <=-><",
-      "fn": "sweepEntries",
-      "code": "if (entries.size <= max) break",
-      "from": "<="
-    },
-    {
       "op": "binary ===->!==",
       "fn": "seed",
       "code": "if (state.status === \"success\" && state.updatedAt >= updatedAt) return",
@@ -9310,12 +9160,6 @@
       "from": "state.status === \"success\" && state.updatedAt >= updatedAt"
     },
     {
-      "op": "condition->false",
-      "fn": "sweepEntries",
-      "code": "if (entries.size <= max) break",
-      "from": "entries.size <= max"
-    },
-    {
       "op": "condition->true",
       "fn": "again",
       "code": "if (entry.promise === undefined && entry.answeredFor === visitor && !entry.invalidated) {",
@@ -9347,12 +9191,6 @@
     },
     {
       "op": "condition->true",
-      "fn": "setQueryData",
-      "code": "const prev = entry.state.status === \"success\" ? (entry.state.data as T) : undefined",
-      "from": "entry.state.status === \"success\""
-    },
-    {
-      "op": "condition->true",
       "fn": "subscribe",
       "code": "if (entry.subscribers === 0) {",
       "from": "entry.subscribers === 0",
@@ -9370,12 +9208,6 @@
       "code": "if (entry.subscribers === 1) querySeam()?.track(lq, true)",
       "from": "entry.subscribers === 1",
       "nth": 1
-    },
-    {
-      "op": "condition->true",
-      "fn": "tick",
-      "code": "tick: () => (promise !== undefined ? startTick : dataTick),",
-      "from": "promise !== undefined"
     },
     {
       "op": "delete statement",
@@ -9400,18 +9232,6 @@
       "fn": "emit",
       "code": "for (const l of listeners) l()",
       "from": "l()"
-    },
-    {
-      "op": "delete statement",
-      "fn": "forget",
-      "code": "entry.dataTick = 0",
-      "from": "entry.dataTick = 0"
-    },
-    {
-      "op": "delete statement",
-      "fn": "forget",
-      "code": "entry.invalidated = true",
-      "from": "entry.invalidated = true"
     },
     {
       "op": "delete statement",
@@ -9485,19 +9305,6 @@
       "fn": "rebind",
       "code": "opts = nextOpts",
       "from": "opts = nextOpts"
-    },
-    {
-      "op": "delete statement",
-      "fn": "refetch",
-      "code": "checkEpoch()",
-      "from": "checkEpoch()",
-      "nth": 1
-    },
-    {
-      "op": "delete statement",
-      "fn": "reset",
-      "code": "dataTick = 0",
-      "from": "dataTick = 0"
     },
     {
       "op": "delete statement",
@@ -9576,12 +9383,6 @@
     {
       "op": "delete statement",
       "fn": "upsert",
-      "code": "existing.fn = fn",
-      "from": "existing.fn = fn"
-    },
-    {
-      "op": "delete statement",
-      "fn": "upsert",
       "code": "existing.staleTime = staleTime",
       "from": "existing.staleTime = staleTime"
     },
@@ -9627,12 +9428,6 @@
       "fn": "forget",
       "code": "const forget = (forChange: boolean, last = false): (() => void) => {",
       "from": "false"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "forget",
-      "code": "entry.invalidated = true",
-      "from": "true"
     },
     {
       "op": "flip boolean",
@@ -9690,12 +9485,6 @@
     },
     {
       "op": "return undefined",
-      "fn": "fetchNextPage",
-      "code": "if (current === undefined) return fetchFirst(false)",
-      "from": "return fetchFirst(false)"
-    },
-    {
-      "op": "return undefined",
       "fn": "fetchPreviousPage",
       "code": "if (param === undefined || param === null) return Promise.resolve(current)",
       "from": "return Promise.resolve(current)"
@@ -9710,18 +9499,6 @@
       "op": "x++->x--",
       "fn": "again",
       "code": "if (gen === entry.generation) entry.generation++",
-      "from": "entry.generation++"
-    },
-    {
-      "op": "x++->x--",
-      "fn": "forget",
-      "code": "entry.generation++",
-      "from": "entry.generation++"
-    },
-    {
-      "op": "x++->x--",
-      "fn": "invalidateEntry",
-      "code": "entry.generation++",
       "from": "entry.generation++"
     },
     {

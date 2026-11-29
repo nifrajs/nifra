@@ -48,6 +48,23 @@ function gated() {
 }
 
 describe("createQueryClient", () => {
+  test("writing an existing query leaves eviction to the next cache sweep", () => {
+    const c = createQueryClient({ now: () => 0, max: 1 })
+    const kept = queryKey<number>(["kept"])
+    c.setQueryData(kept, 1)
+    const render = () => c.query(["mounting"], async () => 3)
+    const mounting = render()
+    c.setQueryData(kept, 2)
+    expect(c.getQueryData(kept)).toBe(2)
+    const stop = mounting.subscribe(() => {})
+    try {
+      expect(render()).toBe(mounting)
+      expect(c.getQueryData(kept)).toBeUndefined()
+    } finally {
+      stop()
+    }
+  })
+
   test("query() returns a stable handle per key and re-binds the latest fn", () => {
     const c = createQueryClient({ now: () => 0 })
     const fn1 = async () => 1
@@ -1072,6 +1089,22 @@ describe("infinite queries share the cache's invalidation, SSR bridge and evicti
     expect(query(1)).toBe(mounted)
     expect(query(2)).not.toBe(oldest)
     stop()
+  })
+
+  test("hydration keeps the newest unbound infinite entries when a snapshot exceeds the cap", () => {
+    const client = createQueryClient({ now: () => 150, max: 2 })
+    client.hydrate({
+      queries: [],
+      infiniteQueries: ["first", "second", "third"].map((key) => ({
+        key: [key],
+        data: { pages: [key], pageParams: [0] },
+        updatedAt: 10,
+      })),
+    })
+    const read = (key: string) => client.infiniteQuery([key], async () => key, opts).snapshot()
+    expect(read("first").status).toBe("pending")
+    expect(read("second").data?.pages).toEqual(["second"])
+    expect(read("third").data?.pages).toEqual(["third"])
   })
 })
 

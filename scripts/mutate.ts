@@ -423,6 +423,7 @@ export function mergeSurvivors(
 /** A nightly target in `mutation-targets.json`: whole files, the tests that guard them, and the variables those tests need. */
 export interface MutationTarget {
   readonly files: readonly string[]
+  readonly shards: number
   /** Tests run beyond the ones that import a target file directly, which every run adds itself. */
   readonly tests: readonly string[]
   /** Tests that import a target file directly but are left out of its runs, such as a suite too slow per mutant. */
@@ -448,8 +449,13 @@ export function loadTargets(path: string): Readonly<Record<string, MutationTarge
     if (files.length === 0 || tests.length === 0) throw new Error(`${where} needs files and tests`)
     const exclude = fieldOf(target, "exclude")
     const env = fieldOf(target, "env")
+    const configuredShards = fieldOf(target, "shards")
+    const shards = configuredShards === undefined ? 1 : configuredShards
+    if (typeof shards !== "number" || !Number.isSafeInteger(shards) || shards < 1 || shards > 256)
+      throw new Error(`${where} shards must be an integer from 1 to 256`)
     targets[name] = {
       files,
+      shards,
       tests,
       exclude: exclude === undefined ? [] : strings(exclude, `${where} exclude`),
       env: env === undefined ? [] : strings(env, `${where} env`),

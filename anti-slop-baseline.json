@@ -530,7 +530,7 @@
     "packages/cli/src/assure-hydration.ts": 24,
     "packages/cli/src/assure.ts": 4,
     "packages/cli/src/capabilities-tool.ts": 13,
-    "packages/cli/src/check-scan.ts": 6,
+    "packages/cli/src/check-scan.ts": 2,
     "packages/cli/src/check.ts": 4,
     "packages/cli/src/cli.ts": 14,
     "packages/cli/src/command-catalog.ts": 17,
