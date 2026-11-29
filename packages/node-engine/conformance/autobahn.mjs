@@ -1,8 +1,11 @@
 /**
  * Runs the Autobahn fuzzing client (pinned image, needs Docker) against `server.mjs` and fails on
  * any case it marks failed. `AUTOBAHN_CASES` narrows the run, comma separated. Case 9.* measures
- * throughput rather than conformance and is left out. A client that dies is reported with the case
- * it was on, both processes' memory and what the kernel logged.
+ * throughput rather than conformance and is left out.
+ *
+ * The client keeps every finished case's traffic until it writes its report, and the compression
+ * cases (12 and 13) together outgrow a CI runner's memory. They run one subgroup to a container.
+ * A client that dies is reported with the case it was on, both processes' memory and the kernel log.
  */
 import { execFileSync, spawn } from "node:child_process"
 import { once } from "node:events"
@@ -15,14 +18,8 @@ import { startServer } from "./ready.mjs"
 const IMAGE =
   "crossbario/autobahn-testsuite@sha256:519915fb568b04c9383f70a1c405ae3ff44ab9e35835b085239c258b6fac3074"
 const linux = process.platform === "linux"
-const container = `autobahn-${process.pid}`
+let container
 const SAMPLE_MS = 2_000
-const work = mkdtempSync(join(tmpdir(), "autobahn-"))
-mkdirSync(join(work, "config"))
-mkdirSync(join(work, "reports"))
-// The container's user writes the report.
-chmodSync(join(work, "reports"), 0o777)
-
 /** A command's output, or why there is none: a diagnostic must not replace the failure. */
 const read = (command, args) => {
   try {
@@ -32,6 +29,17 @@ const read = (command, args) => {
   }
 }
 const mib = (bytes) => `${Math.round(bytes / 1048576)} MiB`
+
+const batch = (cases, exclude = []) => ({ cases, exclude: ["9.*", ...exclude] })
+// The first batch is everything else, so a group the suite gains still runs.
+const batches =
+  process.env.AUTOBAHN_CASES === undefined
+    ? [
+        batch(["*"], ["12.*", "13.*"]),
+        ...[1, 2, 3, 4, 5].map((group) => batch([`12.${group}.*`])),
+        ...[1, 2, 3, 4, 5, 6, 7].map((group) => batch([`13.${group}.*`])),
+      ]
+    : [batch(process.env.AUTOBAHN_CASES.split(","))]
 
 const { server, port } = await startServer({ WS_DEFLATE: "1" })
 let serverExit
@@ -81,19 +89,25 @@ const report = (status, signal) => {
   console.error(`--- kernel log\n${kernel.slice(-20).join("\n") || "nothing about a kill"}`)
 }
 
-let failed = []
-try {
+/** Run one batch in its own container and return its `[case, result]` pairs. */
+const run = async ({ cases, exclude }, index) => {
+  const work = mkdtempSync(join(tmpdir(), "autobahn-"))
+  mkdirSync(join(work, "config"))
+  mkdirSync(join(work, "reports"))
+  // The container's user writes the report.
+  chmodSync(join(work, "reports"), 0o777)
   const host = linux ? "127.0.0.1" : "host.docker.internal"
   writeFileSync(
     join(work, "config", "fuzzingclient.json"),
     JSON.stringify({
       outdir: "/reports",
       servers: [{ agent: "nifra-engine", url: `ws://${host}:${port}/ws` }],
-      cases: (process.env.AUTOBAHN_CASES ?? "*").split(","),
-      "exclude-cases": ["9.*"],
+      cases,
+      "exclude-cases": exclude,
       "exclude-agent-cases": {},
     }),
   )
+  container = `autobahn-${process.pid}-${index}`
   // Not `--rm`: the container's state is what says whether the kernel killed it.
   const client = spawn(
     "docker",
@@ -126,15 +140,22 @@ try {
   clearInterval(sampler)
   // A run shorter than one interval is still measured once.
   sample()
-  console.log(
-    `peak server memory ${mib(peakServer)}, lowest host free ${Number.isFinite(lowestFree) ? mib(lowestFree) : "not sampled"}`,
-  )
   if (status !== 0) {
     report(status, signal)
     throw new Error(`the fuzzing client exited with status ${status}`)
   }
-  const index = JSON.parse(readFileSync(join(work, "reports", "index.json"), "utf8"))
-  const cases = Object.entries(index["nifra-engine"] ?? {})
+  read("docker", ["rm", "--force", container])
+  const written = JSON.parse(readFileSync(join(work, "reports", "index.json"), "utf8"))
+  const results = Object.entries(written["nifra-engine"] ?? {})
+  console.log(`${cases.join(",")}: ${results.length} cases`)
+  return results
+}
+
+let failed = []
+try {
+  const cases = []
+  for (const [index, entry] of batches.entries()) cases.push(...(await run(entry, index)))
+  console.log(`peak server memory ${mib(peakServer)}, lowest host free ${mib(lowestFree)}`)
   const accepted = new Set(["OK", "NON-STRICT", "INFORMATIONAL"])
   failed = cases
     .filter(([, r]) => !accepted.has(r.behavior) || !accepted.has(r.behaviorClose))
