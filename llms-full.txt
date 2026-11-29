@@ -21878,7 +21878,7 @@ An app that exposes `resolveWebSocketUpgrade` (every nifra app does) serves its 
 ## Notes on buffered vs streaming request bodies
 
 - By default, request bodies are buffered up to `maxBodySize` plus `oversizeWindow`; a body past the window gets the engine's empty 413 rather than the app's own error.
-- Set `engine.streamRequestBodies: true` to stream HTTP/1.1 and HTTP/2 request bodies incrementally with socket/window backpressure.
+- Set `engine.streamRequestBodies: true` to stream HTTP/1.1 and HTTP/2 request bodies incrementally with socket/window backpressure. `requestTimeoutMs` bounds the whole upload, and an HTTP/2 peer that sends past the window of a paused stream has that stream reset.
 
 ## Certificate reload
 

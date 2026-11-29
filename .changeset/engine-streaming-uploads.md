@@ -1,0 +1,13 @@
+---
+"@nifrajs/node-engine": patch
+---
+
+Fix `engine.streamRequestBodies` and HTTP/2 memory limits.
+
+- `c.req.text()`, `json()`, `arrayBuffer()`, `bytes()`, `blob()` and `formData()` return the whole
+  body when it arrives after the request head. They could return an empty body, or never settle.
+- A streamed HTTP/1.1 upload is held to `requestTimeoutMs`.
+- An HTTP/2 stream whose peer sends past its flow-control window while reading is paused is reset
+  with `FLOW_CONTROL_ERROR`.
+- WebSocket replies queued behind a closed HTTP/2 window stop at `maxSendBuffer`, and the stream is
+  reset.

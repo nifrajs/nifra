@@ -870,6 +870,8 @@ struct H1StreamBody {
     req_id: u32,
     token: u64,
     decoder: H1BodyDecoder,
+    /// When the head was dispatched: the request deadline for a body still arriving.
+    started: std::time::Instant,
 }
 
 #[derive(Default)]
@@ -2101,9 +2103,10 @@ impl HttpUvCallbacks {
                                     ws.awaiting_pong.set(false);
                                     let mut out_ws = Vec::new();
                                     let ws_res = ws.conn.feed(&data, &mut out_ws);
+                                    let mut cut = false;
                                     if !out_ws.is_empty() {
                                         if let Some(h2) = slot.h2.as_deref_mut() {
-                                            h2.write_stream_data(
+                                            cut = !h2.write_reply(
                                                 stream_id,
                                                 &out_ws,
                                                 ws_res.close_after_write,
@@ -2125,6 +2128,7 @@ impl HttpUvCallbacks {
                                         on_ws_close_ref,
                                         ws_res,
                                         end_stream,
+                                        cut,
                                     ))
                                 } else {
                                     None
@@ -2133,8 +2137,15 @@ impl HttpUvCallbacks {
                                 None
                             }
                         };
-                        if let Some((socket_id, raw_env, msg_ref, close_ref, ws_res, stream_end)) =
-                            ws_feed
+                        if let Some((
+                            socket_id,
+                            raw_env,
+                            msg_ref,
+                            close_ref,
+                            ws_res,
+                            stream_end,
+                            cut,
+                        )) = ws_feed
                         {
                             for ev in &ws_res.events {
                                 match ev {
@@ -2159,7 +2170,7 @@ impl HttpUvCallbacks {
                                     },
                                 }
                             }
-                            if stream_end && !ws_res.close_after_write {
+                            if cut || (stream_end && !ws_res.close_after_write) {
                                 let ungraceful = {
                                     let mut st = self.shared.borrow_mut();
                                     if let Some((_, mut removed)) = st
@@ -2707,6 +2718,7 @@ impl HttpUvCallbacks {
                         req_id,
                         token: stream_token,
                         decoder,
+                        started: std::time::Instant::now(),
                     });
                     drop(st);
                     invoke_on_batch_unlocked(&self.shared);
@@ -2841,6 +2853,18 @@ impl UvCallbacks for HttpUvCallbacks {
     ) -> bool {
         let (close_conn, expired_streams) = {
             let mut st = self.shared.borrow_mut();
+            // A streamed HTTP/1.1 body consumes each read, so the transport's own clock for an
+            // unfinished request never runs; HTTP/2 times its streams itself, below.
+            if let (Some(limit), Some(body)) = (
+                st.h2_cfg.request_timeout,
+                st.conn_meta
+                    .get(conn_id)
+                    .and_then(|slot| slot.h1_body_stream.as_ref()),
+            ) {
+                if now.saturating_duration_since(body.started) >= limit {
+                    return true;
+                }
+            }
             let Some(h2) = st
                 .conn_meta
                 .get_mut(conn_id)

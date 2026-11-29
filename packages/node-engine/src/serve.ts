@@ -1345,6 +1345,16 @@ class RustBatchSource {
   private async drainStreamBytes(): Promise<Uint8Array> {
     const state = this.streamState
     if (state === undefined) return this.toBytes() ?? NO_BODY_BYTES
+    // Once a stream exists the chunks go to it and the queue below stays empty. A request that owns
+    // it is read through its own prototype: the transport cap shadows the instance's readers.
+    if (state.stream !== undefined) {
+      const owner = this.method === "GET" || this.method === "HEAD" ? undefined : this.requestValue
+      const whole: Promise<ArrayBuffer> =
+        owner === undefined
+          ? new Response(state.stream).arrayBuffer()
+          : Object.getPrototypeOf(owner).arrayBuffer.call(owner)
+      return new Uint8Array(await whole)
+    }
     const parts: Uint8Array[] = []
     for (;;) {
       while (state.queue.length > 0) {
