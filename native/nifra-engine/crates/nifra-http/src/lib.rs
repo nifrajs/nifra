@@ -32,19 +32,51 @@ pub fn latin1_text(bytes: &[u8]) -> Cow<'_, str> {
     }
 }
 
-/// Field text goes on the wire as latin-1, as request fields are read, borrowed when ASCII. A wider
-/// character becomes `?`, so none can turn into CR or LF.
+/// [`latin1_text`] decoding into `scratch`, which a caller keeps to allocate only while it grows.
 #[inline]
-pub fn latin1_bytes(text: &str) -> Cow<'_, [u8]> {
-    if text.is_ascii() {
-        Cow::Borrowed(text.as_bytes())
-    } else {
-        Cow::Owned(
-            text.chars()
-                .map(|c| u8::try_from(c).unwrap_or(b'?'))
-                .collect(),
-        )
+pub fn latin1_text_into<'a>(bytes: &'a [u8], scratch: &'a mut String) -> &'a str {
+    match std::str::from_utf8(bytes) {
+        Ok(text) if text.is_ascii() => text,
+        _ => {
+            scratch.clear();
+            scratch.reserve(bytes.len() * 2);
+            scratch.extend(bytes.iter().map(|&b| char::from(b)));
+            scratch
+        }
     }
+}
+
+/// Field text goes on the wire as latin-1, as request fields are read. `?` stands in for a wider
+/// character, so none can turn into CR or LF.
+fn latin1_byte(c: char) -> u8 {
+    u8::try_from(c).unwrap_or(b'?')
+}
+
+/// Append `text` to `out` as latin-1.
+#[inline]
+pub fn push_latin1(out: &mut Vec<u8>, text: &str) {
+    if text.is_ascii() {
+        out.extend_from_slice(text.as_bytes());
+    } else {
+        out.reserve(text.len());
+        out.extend(text.chars().map(latin1_byte));
+    }
+}
+
+/// Call `f` with `text` as latin-1, for a writer that takes a slice. `f` must not call this again.
+#[inline]
+pub(crate) fn with_latin1<R>(text: &str, f: impl FnOnce(&[u8]) -> R) -> R {
+    thread_local! {
+        static WIRE: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    if text.is_ascii() {
+        return f(text.as_bytes());
+    }
+    WIRE.with_borrow_mut(|wire| {
+        wire.clear();
+        push_latin1(wire, text);
+        f(wire)
+    })
 }
 
 fn trim_ows(mut bytes: &[u8]) -> &[u8] {
@@ -1400,7 +1432,7 @@ pub fn write_buffered_response(
         }
         out.extend_from_slice(k.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(&latin1_bytes(v));
+        push_latin1(out, v);
         out.extend_from_slice(b"\r\n");
     }
 
@@ -1480,7 +1512,7 @@ pub fn write_informational_response(
         }
         out.extend_from_slice(k.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(&latin1_bytes(v));
+        push_latin1(out, v);
         out.extend_from_slice(b"\r\n");
     }
     out.extend_from_slice(b"\r\n");
@@ -1516,7 +1548,7 @@ pub fn write_connect_response_head(
         }
         out.extend_from_slice(k.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(&latin1_bytes(v));
+        push_latin1(out, v);
         out.extend_from_slice(b"\r\n");
     }
     out.extend_from_slice(b"\r\n");
@@ -1566,7 +1598,7 @@ fn write_stream_fields(out: &mut Vec<u8>, status: u16, headers: &[(&str, &str)])
         }
         out.extend_from_slice(k.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(&latin1_bytes(v));
+        push_latin1(out, v);
         out.extend_from_slice(b"\r\n");
     }
 
@@ -1614,7 +1646,7 @@ pub fn write_head_prefix(out: &mut Vec<u8>, status: u16, headers: &[(&str, &str)
         }
         out.extend_from_slice(k.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(&latin1_bytes(v));
+        push_latin1(out, v);
         out.extend_from_slice(b"\r\n");
     }
 }

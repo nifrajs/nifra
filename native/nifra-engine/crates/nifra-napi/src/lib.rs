@@ -1520,6 +1520,8 @@ struct UvHttpShared {
     placeholder_seq: u32,
     h1_stream_seq: u64,
     scratch_frame: Vec<u8>,
+    /// A latin-1 header block decoded for the writers that take its fields.
+    scratch_text: String,
 }
 
 impl UvHttpShared {
@@ -4316,12 +4318,14 @@ impl UvHttpServer {
         let n = (count as usize).min(meta.len() / OUT_SLOT_U32S);
         let (sec, date_text) = nifra_http::date::now_cached();
         let mut frame = std::mem::take(&mut st.scratch_frame);
+        let mut decoded = std::mem::take(&mut st.scratch_text);
         for i in 0..n {
             let req_id = meta[i * OUT_SLOT_U32S];
             let conn_id = st.pending.get(req_id).map(|pending| pending.conn_id);
             // The other slots are other requests' answers; a panic costs only this one.
             let flushed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                self.flush_slot(&mut st, i, meta, data, sec, &date_text, &mut frame);
+                let (frame, decoded) = (&mut frame, &mut decoded);
+                self.flush_slot(&mut st, i, meta, data, sec, &date_text, frame, decoded);
             }));
             if flushed.is_err() {
                 st.remove_pending(req_id);
@@ -4331,6 +4335,7 @@ impl UvHttpServer {
             }
         }
         st.scratch_frame = frame;
+        st.scratch_text = decoded;
     }
 
     /// Respond to a single request using a prepared template.
@@ -5062,7 +5067,7 @@ impl UvHttpServer {
                     for (k, v) in h2_headers {
                         raw_head.extend_from_slice(k.as_bytes());
                         raw_head.extend_from_slice(b": ");
-                        raw_head.extend_from_slice(&nifra_http::latin1_bytes(&v));
+                        nifra_http::push_latin1(&mut raw_head, &v);
                         raw_head.extend_from_slice(b"\r\n");
                     }
                     let mut serialized_head = b"GET / HTTP/1.1\r\n".to_vec();
@@ -5855,6 +5860,7 @@ impl UvHttpServer {
         sec: u64,
         date_text: &[u8; nifra_http::date::IMF_LEN],
         frame: &mut Vec<u8>,
+        decoded: &mut String,
     ) {
         let compression = st.compression;
         let base = i * OUT_SLOT_U32S;
@@ -5882,9 +5888,9 @@ impl UvHttpServer {
                 || compression.enabled
                 || cfg!(feature = "fault-injection")
             {
-                nifra_http::latin1_text(block)
+                nifra_http::latin1_text_into(block, decoded)
             } else {
-                Default::default()
+                ""
             };
             // A validated name holds no ':' and a value no CR or LF, so this splits exactly.
             let pairs: Vec<(&str, &str)> = text
@@ -6374,6 +6380,7 @@ pub fn create_uv_server(
         placeholder_seq: 0,
         h1_stream_seq: 0,
         scratch_frame: Vec::with_capacity(4096),
+        scratch_text: String::new(),
     }));
 
     let callbacks = Box::new(HttpUvCallbacks {

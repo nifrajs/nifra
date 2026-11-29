@@ -551,7 +551,7 @@ impl H2Conn {
             {
                 continue;
             }
-            self.encoder.field(&lower, &crate::latin1_bytes(v), out);
+            crate::with_latin1(v, |v| self.encoder.field(&lower, v, out));
         }
         self.encoder.field("date", &crate::date::now(), out);
         if let Some(cl) = content_length {
@@ -1678,8 +1678,7 @@ impl H2Conn {
             ) {
                 continue;
             }
-            self.encoder
-                .field(&name, &crate::latin1_bytes(value), &mut block);
+            crate::with_latin1(value, |v| self.encoder.field(&name, v, &mut block));
         }
         write_header_frames(
             stream_id,
@@ -1976,8 +1975,7 @@ impl H2Conn {
             {
                 continue;
             }
-            self.encoder
-                .field(&lower, &crate::latin1_bytes(v), &mut block);
+            crate::with_latin1(v, |v| self.encoder.field(&lower, v, &mut block));
         }
         write_header_frames(
             stream_id,
@@ -2042,7 +2040,7 @@ impl H2Conn {
             if invalid_field(&name, value) || matches!(&*name, "content-length" | "host" | "te") {
                 return false;
             }
-            encode_stateless(&name, &crate::latin1_bytes(value), &mut block);
+            crate::with_latin1(value, |v| encode_stateless(&name, v, &mut block));
         }
         if block.is_empty() {
             self.response_trailers.remove(&stream_id);
