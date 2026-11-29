@@ -1,8 +1,8 @@
 /**
  * @nifrajs/storage - one blob-storage interface, several adapters. The persistence half of
  * `@nifrajs/uploads` (which validates + signs but doesn't store): `uploads` decides what's allowed,
- * `storage` puts the bytes somewhere. Adapters: {@link MemoryStorage} (dev/test), `FileStorage` (local
- * disk), `R2Storage` (Cloudflare R2). Bring your own for S3/GCS by implementing {@link StorageAdapter}.
+ * `storage` puts the bytes somewhere. Adapters include `MemoryStorage`, `FileStorage`, `R2Storage`,
+ * `S3Storage`, and `GcsStorage`.
  */
 
 /** Accepted `put` payloads - normalized to bytes by each adapter. */

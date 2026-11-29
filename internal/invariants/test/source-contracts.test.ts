@@ -38,6 +38,10 @@ const RULES: readonly Rule[] = [
       "packages/cli/src/release-verification.ts": { count: 1, reason: "a mkdtemp fixture root" },
       "packages/cli/src/openapi-types.ts": { count: 1, reason: "a mkdtemp scratch directory" },
       "packages/cli/src/output-schemas.ts": { count: 1, reason: "a mkdtemp scratch directory" },
+      "packages/coding-agent/src/isolated.ts": {
+        count: 1,
+        reason: "the private scratch directory created with mkdtemp for this worker",
+      },
       "packages/web/src/build-vite.ts": {
         count: 2,
         reason: "a mkdtemp entry directory, and .vite inside the outDir buildTargetWith checked",
@@ -198,6 +202,16 @@ const RULES: readonly Rule[] = [
       "packages/web/src/internal/progressive-cookies.ts": { count: 1, reason: "a cookie value" },
       "packages/core/src/binary.ts": { count: 2, reason: "a Content-Disposition filename*" },
       "packages/content/src/index.ts": { count: 1, reason: "a cursor, a query-string value" },
+      "packages/storage/src/gcs.ts": {
+        count: 1,
+        reason:
+          "GCS JSON API encodes the whole object name into one URI component, including slashes",
+      },
+      "packages/storage/src/s3.ts": {
+        count: 1,
+        reason:
+          "SigV4 uses RFC 3986 canonical encoding for signed query values and object key segments",
+      },
       "packages/web/src/fonts-google.ts": { count: 2, reason: "query-string values" },
       "packages/web/src/href.ts": {
         count: 1,

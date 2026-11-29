@@ -208,7 +208,7 @@ export async function dispatchLines(
   await queue
 }
 
-function printEvent(event: AgentEvent, json: boolean): void {
+export function printEvent(event: AgentEvent, json: boolean): void {
   if (json) {
     console.log(JSON.stringify(event))
     return

@@ -1,8 +1,10 @@
-import { realpathSync } from "node:fs"
-import { isAbsolute, relative, resolve, sep } from "node:path"
+import { mkdtempSync, realpathSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { childProcessEnv } from "@nifrajs/agent-protocol"
 import { readBoundedText } from "./process.ts"
+import { buildSandboxedSpawn, type ExtensionSandboxProfile } from "./sandbox.ts"
 
 export interface IsolatedExtensionWorkerOptions {
   readonly modulePath: string
@@ -15,6 +17,8 @@ export interface IsolatedExtensionWorkerOptions {
   /** Include bounded worker exception stacks for trusted local debugging. */
   readonly exposeErrorStacks?: boolean
   readonly trustedCapabilities?: readonly string[]
+  /** Optional OS/container sandbox profile wrapping the worker process. */
+  readonly sandbox?: ExtensionSandboxProfile
 }
 
 export interface IsolatedExtensionTool {
@@ -51,10 +55,15 @@ interface PendingCall {
   readonly abort: AbortController
 }
 
+/** How long `close()` lets a worker answer SIGTERM before killing it. */
+const CLOSE_GRACE_MS = 2_000
+/** A stalled container runtime must not hold `close()` open. */
+const STOP_TIMEOUT_MS = 10_000
+
 /**
  * Optional process-backed extension runner. A worker crash rejects callers instead of taking down
- * the host. It is intentionally not advertised as a hostile-code sandbox: use an OS sandbox and a
- * capability decision before loading code you do not trust.
+ * the host. Built-in container and macOS Seatbelt profiles apply an OS-level boundary.
+ * With a custom profile, the caller supplies the boundary through its wrap callback.
  */
 export class IsolatedExtensionWorker {
   private readonly options: Required<
@@ -62,6 +71,11 @@ export class IsolatedExtensionWorker {
   > &
     IsolatedExtensionWorkerOptions
   private process: Bun.Subprocess | undefined
+  private scratchDir: string | undefined
+  private queuedInputBytes = 0
+  private stopCommand: (() => Promise<unknown>) | undefined
+  private stopping: Promise<unknown> | undefined
+  private failure: { readonly error: unknown } | undefined
   private readonly pending = new Map<string, PendingCall>()
   private readonly tools = new Map<string, IsolatedExtensionTool>()
   private readonly commands = new Set<string>()
@@ -102,26 +116,64 @@ export class IsolatedExtensionWorker {
   }
 
   async start(): Promise<IsolatedExtensionSnapshot> {
+    if (this.closed) throw new Error("isolated extension worker closed")
     if (this.started) return this.ready
     this.started = true
-    const workerPath = fileURLToPath(new URL("./isolated-worker.ts", import.meta.url))
-    // Bun 1.4's Windows child IPC can start the worker but drop parent→child messages. The
-    // loopback endpoint keeps the command channel cross-platform without exposing it remotely.
-    this.process = Bun.spawn(
-      [process.execPath, workerPath, realpathSync(this.options.modulePath), this.options.cwd],
-      {
-        cwd: this.options.cwd,
-        env: {
-          ...childProcessEnv({ env: process.env, platform: process.platform }),
+    const { cwd, sandbox } = this.options
+    try {
+      const workerPath = realpathSync(
+        fileURLToPath(new URL("./isolated-worker.ts", import.meta.url)),
+      )
+      const modulePath = realpathSync(this.options.modulePath)
+      if (sandbox?.kind === "macos-seatbelt") {
+        this.scratchDir = mkdtempSync(join(realpathSync(tmpdir()), "nifra-extension-"))
+      }
+      const argv = [realpathSync(process.execPath), workerPath, modulePath, cwd]
+      const env = childProcessEnv({
+        env: process.env,
+        platform: process.platform,
+        names: sandbox?.kind === "container" ? (sandbox.allowEnv ?? []) : [],
+        values: {
           NIFRA_EXTENSION_TOKEN: this.token,
           NIFRA_EXTENSION_MAX_MESSAGE_BYTES: String(this.options.maxMessageBytes),
           NIFRA_EXTENSION_EXPOSE_ERROR_STACKS: this.options.exposeErrorStacks === true ? "1" : "0",
         },
-        stdin: "ignore",
+      })
+      const spec =
+        sandbox === undefined
+          ? { command: argv, env }
+          : buildSandboxedSpawn(sandbox, {
+              argv,
+              cwd,
+              modulePath,
+              env,
+              scratchDir: this.scratchDir,
+            })
+      const stop = "stop" in spec ? spec.stop : undefined
+      if (stop !== undefined)
+        this.stopCommand = () =>
+          Bun.spawn([...stop], {
+            cwd,
+            env: spec.env,
+            stdin: "ignore",
+            stdout: "ignore",
+            stderr: "ignore",
+            timeout: STOP_TIMEOUT_MS,
+            killSignal: "SIGKILL",
+          }).exited
+      // The sandbox can disable networking altogether; its commands travel over stdin instead.
+      this.process = Bun.spawn([...spec.command], {
+        cwd,
+        env: spec.env,
+        stdin: sandbox === undefined ? "ignore" : "pipe",
         stdout: "pipe",
         stderr: "pipe",
-      },
-    )
+      })
+    } catch (error) {
+      this.fail(error)
+      this.tryCleanupScratch()
+      return this.ready
+    }
     const output = this.readOutput()
     void this.readErrors()
     // Any exit we did not ask for is a failure, a clean one included: nothing would answer. The
@@ -129,14 +181,14 @@ export class IsolatedExtensionWorker {
     // fails the start only once that output is read.
     void Promise.all([this.process.exited, output]).then(([status]) => {
       if (!this.closed) this.fail(new Error(`isolated extension worker exited with code ${status}`))
+      this.tryCleanupScratch()
     })
     const deadline = setTimeout(() => {
-      this.fail(
+      this.abort(
         new Error(
           `isolated extension: worker was not ready within ${this.options.startTimeoutMs}ms`,
         ),
       )
-      this.process?.kill()
     }, this.options.startTimeoutMs)
     const settled = () => clearTimeout(deadline)
     void this.ready.then(settled, settled)
@@ -153,6 +205,7 @@ export class IsolatedExtensionWorker {
 
   async invokeTool(name: string, input: unknown): Promise<unknown> {
     await this.start()
+    if (this.failure !== undefined) throw this.failure.error
     if (!this.tools.has(name)) throw new Error(`isolated extension: unknown tool ${name}`)
     const id = crypto.randomUUID().replaceAll("-", "")
     const abort = new AbortController()
@@ -176,11 +229,54 @@ export class IsolatedExtensionWorker {
   }
 
   async close(): Promise<void> {
-    if (this.closed) return
-    this.closed = true
-    this.fail(new Error("isolated extension worker closed"))
-    this.process?.kill()
-    await this.process?.exited
+    if (!this.closed) {
+      this.closed = true
+      if (!this.started) return
+      this.fail(new Error("isolated extension worker closed"))
+      this.process?.kill()
+    }
+    // An extension can ignore SIGTERM, so the wait is bounded.
+    const force = setTimeout(() => this.forceKill(), CLOSE_GRACE_MS)
+    try {
+      await this.process?.exited
+    } finally {
+      clearTimeout(force)
+    }
+    await this.stopping
+    this.cleanupScratch()
+  }
+
+  /** End a worker that broke the protocol: nothing more it writes is read. */
+  private abort(error: unknown): void {
+    this.failure ??= { error }
+    this.buffer = ""
+    this.fail(error)
+    this.forceKill()
+  }
+
+  private forceKill(): void {
+    if (this.stopping === undefined) {
+      try {
+        this.stopping = this.stopCommand?.()
+      } catch {
+        // A runtime that cannot be spawned leaves only the client process to kill.
+      }
+    }
+    this.process?.kill("SIGKILL")
+  }
+
+  private cleanupScratch(): void {
+    if (this.scratchDir === undefined) return
+    rmSync(this.scratchDir, { recursive: true, force: true })
+    this.scratchDir = undefined
+  }
+
+  private tryCleanupScratch(): void {
+    try {
+      this.cleanupScratch()
+    } catch (error) {
+      this.fail(error)
+    }
   }
 
   private async sendInvoke(
@@ -189,12 +285,30 @@ export class IsolatedExtensionWorker {
     input: unknown,
     signal: AbortSignal,
   ): Promise<void> {
+    const text = JSON.stringify({ type: "invoke", id, name, input })
+    const bytes = Buffer.byteLength(text, "utf8")
+    if (bytes > this.options.maxMessageBytes)
+      throw new RangeError("isolated extension: message is too large")
+    if (this.options.sandbox !== undefined) {
+      const inputPipe = this.process?.stdin
+      if (inputPipe === undefined || typeof inputPipe === "number")
+        throw new Error("isolated extension: worker input pipe unavailable")
+      signal.throwIfAborted()
+      const frameBytes = bytes + 1
+      if (this.queuedInputBytes + frameBytes > 2 * (this.options.maxMessageBytes + 1))
+        throw new Error("isolated extension: worker input queue is full")
+      this.queuedInputBytes += frameBytes
+      try {
+        await inputPipe.write(`${text}\n`)
+        await inputPipe.flush()
+      } finally {
+        this.queuedInputBytes -= frameBytes
+      }
+      return
+    }
     const port = this.port
     if (!isValidPort(port))
       throw new Error("isolated extension: worker control endpoint unavailable")
-    const text = JSON.stringify({ type: "invoke", id, name, input })
-    if (Buffer.byteLength(text, "utf8") > this.options.maxMessageBytes)
-      throw new RangeError("isolated extension: message is too large")
     const response = await fetch(`http://127.0.0.1:${port}/invoke`, {
       method: "POST",
       headers: {
@@ -216,12 +330,7 @@ export class IsolatedExtensionWorker {
     }
     if (message.type !== "result" || message.id !== id)
       throw new Error("isolated extension: worker returned an invalid result")
-    const pending = this.pending.get(id)
-    if (pending === undefined) return
-    clearTimeout(pending.timer)
-    this.pending.delete(id)
-    if (message.error !== undefined) pending.reject(workerError(message))
-    else pending.resolve(message.output)
+    this.handle(message)
   }
 
   private async readOutput(): Promise<void> {
@@ -234,10 +343,14 @@ export class IsolatedExtensionWorker {
         const { done, value } = await reader.read()
         if (done) break
         if (value !== undefined) this.consume(decoder.decode(value, { stream: true }))
+        if (this.failure !== undefined) {
+          await reader.cancel()
+          break
+        }
       }
       this.consume(decoder.decode())
     } catch (error) {
-      this.fail(error)
+      this.abort(error)
     } finally {
       reader.releaseLock()
     }
@@ -250,9 +363,10 @@ export class IsolatedExtensionWorker {
   }
 
   private consume(text: string): void {
+    if (this.failure !== undefined) return
     this.buffer += text
     if (Buffer.byteLength(this.buffer, "utf8") > this.options.maxMessageBytes * 2) {
-      this.fail(new Error("isolated extension: worker output exceeded limit"))
+      this.abort(new Error("isolated extension: worker output exceeded limit"))
       return
     }
     for (;;) {
@@ -265,7 +379,7 @@ export class IsolatedExtensionWorker {
       try {
         message = JSON.parse(line) as WorkerMessage
       } catch {
-        this.fail(new Error("isolated extension: worker emitted invalid JSON"))
+        this.abort(new Error("isolated extension: worker emitted invalid JSON"))
         return
       }
       this.handle(message)
@@ -275,9 +389,12 @@ export class IsolatedExtensionWorker {
   private handle(message: WorkerMessage): void {
     if (message.type === "ready") {
       const port = message.port
-      if (!isValidPort(port)) {
-        this.fail(new Error("isolated extension: worker control endpoint is invalid"))
-        this.process?.kill()
+      if (this.options.sandbox !== undefined && port !== undefined) {
+        this.abort(new Error("isolated extension: expected stdin readiness from sandboxed worker"))
+        return
+      }
+      if (this.options.sandbox === undefined && !isValidPort(port)) {
+        this.abort(new Error("isolated extension: worker control endpoint is invalid"))
         return
       }
       this.port = port
@@ -291,8 +408,7 @@ export class IsolatedExtensionWorker {
         (capability) => !(this.options.trustedCapabilities ?? []).includes(capability),
       )
       if (denied !== undefined) {
-        this.fail(new Error(`isolated extension: untrusted capability ${denied}`))
-        this.process?.kill()
+        this.abort(new Error(`isolated extension: untrusted capability ${denied}`))
         return
       }
       if (typeof message.name === "string")
@@ -307,7 +423,7 @@ export class IsolatedExtensionWorker {
       return
     }
     if (message.type === "fatal") {
-      this.fail(workerError(message))
+      this.abort(workerError(message))
       return
     }
     if (message.type === "command" && typeof message.name === "string")

@@ -252,6 +252,8 @@ test("the production and configuration traps carry their own code", () => {
     ["StorageKeyError", "storage key ../x escapes the storage root", "NIFRA_STORAGE_KEY"],
     ["StorageKeyError", "storage path crosses a symbolic link: uploads", "NIFRA_STORAGE_KEY"],
     ["RangeError", "R2Storage object exceeds maxReadBytes", "NIFRA_STORAGE_READ_LIMIT"],
+    ["Error", "S3Storage multipart completion failed (HTTP 200)", "NIFRA_STORAGE_PROVIDER"],
+    ["Error", "GcsStorage put(uploads/a) failed with HTTP 403", "NIFRA_STORAGE_PROVIDER"],
     ["OpenAPIImportError", "document.paths must be an object", "NIFRA_OPENAPI_IMPORT"],
   ]
   for (const [name, message, code] of cases) expect(classify(name, message, true).code).toBe(code)

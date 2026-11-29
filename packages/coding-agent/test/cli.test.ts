@@ -51,6 +51,51 @@ describe("nifra-agent CLI arguments", () => {
     )
     expect(() => parseArgs(["--backend", "replay"])).toThrow("requires --replay")
   })
+
+  test("parses session migration, message, extensions, pi, json, and session-id flags", () => {
+    const opts = parseArgs([
+      "--message",
+      "hello",
+      "--json",
+      "--no-session",
+      "--extensions",
+      "--pi",
+      "/usr/local/bin/pi",
+      "--session-id",
+      "sess-42",
+      "--verify-after-turn",
+      "test",
+      "--migrate-session",
+      "legacy-1",
+      "--migrate-from",
+      "./old",
+      "--migrate-to",
+      "./new",
+    ])
+    expect(opts.once).toBe("hello")
+    expect(opts.json).toBe(true)
+    expect(opts.noSession).toBe(true)
+    expect(opts.extensions).toBe(true)
+    expect(opts.piCommand).toBe("/usr/local/bin/pi")
+    expect(opts.sessionId).toBe("sess-42")
+    expect(opts.verifyAfterTurn).toEqual(["test"])
+    expect(opts.migrateSession).toBe("legacy-1")
+    expect(opts.migrationSource).toContain("old")
+    expect(opts.migrationTarget).toContain("new")
+  })
+
+  test("rejects invalid backend, port, migration combinations, and unknown flags", () => {
+    expect(() => parseArgs(["--backend", "unknown"])).toThrow("unsupported backend")
+    expect(() => parseArgs(["--port", "-1"])).toThrow("--port must be an integer")
+    expect(() => parseArgs(["--port", "70000"])).toThrow("--port must be an integer")
+    expect(() => parseArgs(["--max-repair-attempts", "-1"])).toThrow("max-repair-attempts")
+    expect(() => parseArgs(["--verify-after-turn", ""])).toThrow("verify-after-turn")
+    expect(() => parseArgs(["--migrate-from", "./old"])).toThrow("require --migrate-session")
+    expect(() => parseArgs(["--migrate-session", "s1", "--migrate-from", "./old"])).toThrow(
+      "requires --migrate-from and --migrate-to",
+    )
+    expect(() => parseArgs(["--unknown-flag"])).toThrow("unknown argument")
+  })
 })
 
 describe("dispatchLines", () => {

@@ -3924,6 +3924,12 @@
     "doc": "/** Options for {@link connectPostgres}. */"
   },
   {
+    "name": "ContainerSandboxProfile",
+    "kind": "interface",
+    "package": "@nifrajs/coding-agent",
+    "signature": "export interface ContainerSandboxProfile {\n    readonly kind: \"container\";\n    /** Container runtime binary (`docker` or `podman`). Default `\"docker\"`. */\n    readonly runtime?: \"docker\" | \"podman\";\n    /** Container image containing the JS/TS runtime (e.g. `\"oven/bun:1.3-alpine\"`). */\n    readonly image: string;\n    /** Network mode. Defaults to `\"none\"` (no outbound or inbound network). */\n    readonly network?: \"none\" | \"bridge\";\n    /** Mount workspace read-only (`true`, default) or read-write (`false`). */\n    readonly readOnlyWorkspace?: boolean;\n    /** Memory cap passed to `--memory`. Default `\"256m\"`. */\n    readonly memoryLimit?: string;\n    /** CPU quota passed to `--cpus`. Default `\"1\"`. */\n    readonly cpuLimit?: string;\n    /** Process count cap passed to `--pids-limit`. Default `64`. */\n    readonly pidsLimit?: number;\n    /** Extra worker environment names. Launcher configuration and loader variables are reserved. */\n    readonly allowEnv?: readonly string[];\n}"
+  },
+  {
     "name": "Content",
     "kind": "function",
     "package": "@nifrajs/web-preact",
@@ -4594,6 +4600,12 @@
     "package": "@nifrajs/agent-protocol",
     "signature": "export interface CursorResyncRequired {\n    readonly status: \"resync_required\";\n    readonly reason: CursorResyncReason;\n    readonly earliest: number;\n    readonly latest: number;\n}",
     "doc": "/** The bounded window no longer contains the record after the cursor; a full resync is required. */"
+  },
+  {
+    "name": "CustomSandboxProfile",
+    "kind": "interface",
+    "package": "@nifrajs/coding-agent",
+    "signature": "export interface CustomSandboxProfile {\n    readonly kind: \"custom\";\n    /** Forward the full worker argv, including its transport flag, and preserve stdin and stdout. */\n    readonly wrap: (context: {\n        readonly argv: readonly string[];\n        readonly cwd: string;\n        readonly modulePath: string;\n        readonly env: Readonly<Record<string, string>>;\n    }) => readonly string[];\n}"
   },
   {
     "name": "DATA_CAPABILITIES",
@@ -6431,6 +6443,12 @@
     "signature": "export interface ExtensionReloadedView extends EventViewBase {\n    readonly kind: \"extension.reloaded\";\n    readonly revision: string;\n    readonly loadedCount: number;\n    readonly disabledCount: number;\n    readonly rolledBack: boolean;\n}"
   },
   {
+    "name": "ExtensionSandboxProfile",
+    "kind": "type",
+    "package": "@nifrajs/coding-agent",
+    "signature": "export type ExtensionSandboxProfile = ContainerSandboxProfile | MacOsSeatbeltSandboxProfile | CustomSandboxProfile;"
+  },
+  {
     "name": "ExtensionSubagent",
     "kind": "interface",
     "package": "@nifrajs/coding-agent",
@@ -7019,6 +7037,18 @@
     "package": "@nifrajs/otel",
     "signature": "export declare class Gauge {\n    readonly name: string;\n    readonly help: string;\n    private readonly series;\n    constructor(name: string, help: string);\n    private at;\n    inc(labels?: Labels, by?: number): void;\n    dec(labels?: Labels, by?: number): void;\n    set(labels: Labels, value: number): void;\n    render(): string;\n}",
     "doc": "/** A value that can go up and down (in-flight requests, queue depth). */"
+  },
+  {
+    "name": "GcsStorage",
+    "kind": "class",
+    "package": "@nifrajs/storage",
+    "signature": "export declare class GcsStorage implements StreamableStorageAdapter, PagedStorageAdapter, MovableStorageAdapter {\n    private readonly bucket;\n    private readonly accessToken;\n    private readonly origin;\n    private readonly maxReadBytes;\n    private readonly fetchImpl;\n    constructor(options: GcsStorageOptions);\n    private token;\n    private objectUrl;\n    private authedFetch;\n    put(key: string, data: StorageData, options?: PutOptions): Promise<void>;\n    putStream(key: string, stream: ReadableStream<Uint8Array>, options?: PutOptions): Promise<void>;\n    private upload;\n    head(key: string): Promise<StorageObjectMetadata | null>;\n    private objectVersion;\n    exists(key: string): Promise<boolean>;\n    get(key: string): Promise<StorageObject | null>;\n    getStream(key: string): Promise<StorageStreamObject | null>;\n    /**\n     * Read one generation's metadata and bytes. An overwrite between the two retires that generation,\n     * so a 404 re-reads the metadata: only a missing object there means the key is gone.\n     */\n    private download;\n    delete(key: string): Promise<void>;\n    list(options?: ListOptions): Promise<string[]>;\n    listPage(options?: StorageListPageOptions): Promise<StorageListPage>;\n    copy(sourceKey: string, destinationKey: string): Promise<void>;\n    move(sourceKey: string, destinationKey: string): Promise<void>;\n}"
+  },
+  {
+    "name": "GcsStorageOptions",
+    "kind": "interface",
+    "package": "@nifrajs/storage",
+    "signature": "export interface GcsStorageOptions {\n    readonly bucket: string;\n    /** OAuth2 access token string or async provider returning a bearer token. */\n    readonly accessToken: string | (() => string | Promise<string>);\n    /** Custom API origin (e.g. local emulator). Defaults to `https://storage.googleapis.com`. */\n    readonly endpoint?: string;\n    /** Maximum bytes buffered by `get()`. Default 16 MiB. */\n    readonly maxReadBytes?: number;\n    /** Injectable fetch implementation (defaults to global `fetch`). */\n    readonly fetch?: StorageFetch;\n}"
   },
   {
     "name": "GenerateClientEntryOptions",
@@ -8375,14 +8405,14 @@
     "name": "IsolatedExtensionWorker",
     "kind": "class",
     "package": "@nifrajs/coding-agent",
-    "signature": "export declare class IsolatedExtensionWorker {\n    private readonly options;\n    private process;\n    private readonly pending;\n    private readonly tools;\n    private readonly commands;\n    private readonly events;\n    private buffer;\n    private readonly token;\n    private port;\n    private started;\n    private closed;\n    private readyResolve;\n    private readyReject;\n    private readonly ready;\n    constructor(options: IsolatedExtensionWorkerOptions);\n    start(): Promise<IsolatedExtensionSnapshot>;\n    get snapshot(): IsolatedExtensionSnapshot;\n    invokeTool(name: string, input: unknown): Promise<unknown>;\n    close(): Promise<void>;\n    private sendInvoke;\n    private readOutput;\n    private readErrors;\n    private consume;\n    private handle;\n    private fail;\n}",
-    "doc": "/**\n * Optional process-backed extension runner. A worker crash rejects callers instead of taking down\n * the host. It is intentionally not advertised as a hostile-code sandbox: use an OS sandbox and a\n * capability decision before loading code you do not trust.\n */"
+    "signature": "export declare class IsolatedExtensionWorker {\n    private readonly options;\n    private process;\n    private scratchDir;\n    private queuedInputBytes;\n    private stopCommand;\n    private stopping;\n    private failure;\n    private readonly pending;\n    private readonly tools;\n    private readonly commands;\n    private readonly events;\n    private buffer;\n    private readonly token;\n    private port;\n    private started;\n    private closed;\n    private readyResolve;\n    private readyReject;\n    private readonly ready;\n    constructor(options: IsolatedExtensionWorkerOptions);\n    start(): Promise<IsolatedExtensionSnapshot>;\n    get snapshot(): IsolatedExtensionSnapshot;\n    invokeTool(name: string, input: unknown): Promise<unknown>;\n    close(): Promise<void>;\n    /** End a worker that broke the protocol: nothing more it writes is read. */\n    private abort;\n    private forceKill;\n    private cleanupScratch;\n    private tryCleanupScratch;\n    private sendInvoke;\n    private readOutput;\n    private readErrors;\n    private consume;\n    private handle;\n    private fail;\n}",
+    "doc": "/**\n * Optional process-backed extension runner. A worker crash rejects callers instead of taking down\n * the host. Built-in container and macOS Seatbelt profiles apply an OS-level boundary.\n * With a custom profile, the caller supplies the boundary through its wrap callback.\n */"
   },
   {
     "name": "IsolatedExtensionWorkerOptions",
     "kind": "interface",
     "package": "@nifrajs/coding-agent",
-    "signature": "export interface IsolatedExtensionWorkerOptions {\n    readonly modulePath: string;\n    readonly cwd: string;\n    /** How long one tool call may run. Default 30 s. */\n    readonly timeoutMs?: number;\n    /** How long `start()` waits for the module to load and register. Default 30 s. */\n    readonly startTimeoutMs?: number;\n    readonly maxMessageBytes?: number;\n    /** Include bounded worker exception stacks for trusted local debugging. */\n    readonly exposeErrorStacks?: boolean;\n    readonly trustedCapabilities?: readonly string[];\n}"
+    "signature": "export interface IsolatedExtensionWorkerOptions {\n    readonly modulePath: string;\n    readonly cwd: string;\n    /** How long one tool call may run. Default 30 s. */\n    readonly timeoutMs?: number;\n    /** How long `start()` waits for the module to load and register. Default 30 s. */\n    readonly startTimeoutMs?: number;\n    readonly maxMessageBytes?: number;\n    /** Include bounded worker exception stacks for trusted local debugging. */\n    readonly exposeErrorStacks?: boolean;\n    readonly trustedCapabilities?: readonly string[];\n    /** Optional OS/container sandbox profile wrapping the worker process. */\n    readonly sandbox?: ExtensionSandboxProfile;\n}"
   },
   {
     "name": "IsolationClass",
@@ -9584,6 +9614,12 @@
     "package": "@nifrajs/mcp",
     "signature": "export declare const MODERN_PROTOCOL_VERSION = \"2026-07-28\";",
     "doc": "/** The stateless per-request revision (2026-07-28+). A request carrying its version in `_meta`\n * (`io.modelcontextprotocol/protocolVersion`) is served in modern mode; an `initialize` request stays\n * legacy. This server is dual-era: `handleRpc` answers both on the same dispatch, per request. */"
+  },
+  {
+    "name": "MacOsSeatbeltSandboxProfile",
+    "kind": "interface",
+    "package": "@nifrajs/coding-agent",
+    "signature": "export interface MacOsSeatbeltSandboxProfile {\n    readonly kind: \"macos-seatbelt\";\n    /** Allow network access. Default `false`. */\n    readonly allowNetwork?: boolean;\n    /** Allow writes inside `cwd`. Default `false` (read-only workspace). */\n    readonly allowWorkspaceWrite?: boolean;\n    /** Extra readable paths needed by the runtime (e.g. executable directory). */\n    readonly allowReadPaths?: readonly string[];\n}"
   },
   {
     "name": "Manifest",
@@ -15221,6 +15257,18 @@
     "doc": "/**\n * The handle `listen()` returns - the slice of Bun's server nifra holds and exposes.\n * Declared explicitly (rather than `ReturnType<typeof Bun.serve>`) so the public type\n * surface doesn't leak the ambient `Bun` global into consumers' `.d.ts` resolution.\n */"
   },
   {
+    "name": "S3Storage",
+    "kind": "class",
+    "package": "@nifrajs/storage",
+    "signature": "export declare class S3Storage implements StreamableStorageAdapter, PagedStorageAdapter, MovableStorageAdapter, PresignableStorageAdapter {\n    private readonly bucket;\n    private readonly region;\n    private readonly accessKeyId;\n    private readonly secretAccessKey;\n    private readonly sessionToken;\n    private readonly endpoint;\n    private readonly forcePathStyle;\n    private readonly maxReadBytes;\n    private readonly fetchImpl;\n    private readonly now;\n    constructor(options: S3StorageOptions);\n    private buildUrl;\n    private signedFetch;\n    private putHeaders;\n    put(key: string, data: StorageData, options?: PutOptions): Promise<void>;\n    /** Use 5 MiB parts for streams, up to S3's 10,000-part limit. */\n    putStream(key: string, stream: ReadableStream<Uint8Array>, options?: PutOptions): Promise<void>;\n    get(key: string): Promise<StorageObject | null>;\n    head(key: string): Promise<StorageObjectMetadata | null>;\n    getStream(key: string): Promise<StorageStreamObject | null>;\n    delete(key: string): Promise<void>;\n    exists(key: string): Promise<boolean>;\n    list(options?: ListOptions): Promise<string[]>;\n    listPage(options?: StorageListPageOptions): Promise<StorageListPage>;\n    copy(sourceKey: string, destinationKey: string): Promise<void>;\n    move(sourceKey: string, destinationKey: string): Promise<void>;\n    presign(key: string, operation: StoragePresignOperation, options?: StoragePresignOptions): Promise<StoragePresignedUrl>;\n}"
+  },
+  {
+    "name": "S3StorageOptions",
+    "kind": "interface",
+    "package": "@nifrajs/storage",
+    "signature": "export interface S3StorageOptions {\n    readonly bucket: string;\n    readonly region: string;\n    readonly accessKeyId: string;\n    readonly secretAccessKey: string;\n    readonly sessionToken?: string;\n    /** Custom S3-compatible endpoint (e.g. MinIO, R2 S3, Tigris). Defaults to AWS S3 regional URL. */\n    readonly endpoint?: string;\n    /**\n     * Use path-style URLs (`<endpoint>/<bucket>/<key>`). Defaults to `true` when `endpoint` is set, or\n     * when the bucket name has a dot, which AWS's wildcard certificate does not cover.\n     * When `false`, the bucket is prefixed to the endpoint's host unless the host already starts with it.\n     */\n    readonly forcePathStyle?: boolean;\n    /** Maximum bytes buffered by `get()`. Default 16 MiB. */\n    readonly maxReadBytes?: number;\n    /** Injectable fetch implementation (defaults to global `fetch`). */\n    readonly fetch?: StorageFetch;\n    /** Injectable clock for deterministic SigV4 signing in tests. */\n    readonly now?: () => Date;\n}"
+  },
+  {
     "name": "SERVER_COMPONENT_FILE",
     "kind": "const",
     "package": "@nifrajs/web",
@@ -15510,6 +15558,12 @@
     "kind": "interface",
     "package": "@nifrajs/core",
     "signature": "export interface SagaStore {\n    readonly durability?: \"memory\" | \"durable\";\n    create(record: SagaRecord): boolean | Promise<boolean>;\n    get(sagaId: string): SagaRecord | undefined | Promise<SagaRecord | undefined>;\n    /** Atomic version compare-and-set; this is the saga engine's crash/concurrency boundary. */\n    compareAndSet(input: {\n        readonly sagaId: string;\n        readonly version: number;\n        readonly record: SagaRecord;\n    }): boolean | Promise<boolean>;\n    /** Bounded operational scan. Transition-only stores do not need to implement reconciliation. */\n    scan?(input: ReconciliationScanOptions<SagaState>): ReconciliationScanPage<SagaRecord> | Promise<ReconciliationScanPage<SagaRecord>>;\n    /** @deprecated Compatibility fallback; production reconciliation should implement `scan`. */\n    list?(): readonly SagaRecord[] | Promise<readonly SagaRecord[]>;\n}"
+  },
+  {
+    "name": "SandboxedSpawnSpec",
+    "kind": "interface",
+    "package": "@nifrajs/coding-agent",
+    "signature": "export interface SandboxedSpawnSpec {\n    readonly command: readonly string[];\n    readonly env: Readonly<Record<string, string>>;\n    /** Force-removes what killing `command` can leave running. Set for container profiles. */\n    readonly stop?: readonly string[];\n}"
   },
   {
     "name": "SanitizedHtml",
@@ -19387,6 +19441,20 @@
     "package": "@nifrajs/web",
     "signature": "export declare function buildRouteManifest(manifest: Manifest, options?: {\n    readonly target?: string;\n    readonly prerendered?: Readonly<Record<string, readonly string[]>>;\n    /** Runtime capabilities supplied outside generated entries (for example an explicit `withISR`). */\n    readonly capabilities?: readonly RouteCapability[];\n}): Promise<RouteManifest>;",
     "doc": "/**\n * Build the route manifest for a discovered app, optionally resolved against a deploy target.\n *\n * `prerendered` maps a route id to the concrete paths the build actually emitted for it - pass what\n * `prerenderRoutes` produced. Without it, dynamic routes are reported by their declaration alone, which\n * is the right answer before a build has run and the wrong one after.\n */"
+  },
+  {
+    "name": "buildSandboxedSpawn",
+    "kind": "function",
+    "package": "@nifrajs/coding-agent",
+    "signature": "export declare function buildSandboxedSpawn(profile: ExtensionSandboxProfile, input: {\n    readonly argv: readonly string[];\n    readonly cwd: string;\n    readonly modulePath: string;\n    readonly env: Readonly<Record<string, string>>;\n    readonly scratchDir?: string | undefined;\n}): SandboxedSpawnSpec;",
+    "doc": "/** Build the hardened command vector and filtered environment for a sandboxed extension worker. */"
+  },
+  {
+    "name": "buildSeatbeltProfile",
+    "kind": "function",
+    "package": "@nifrajs/coding-agent",
+    "signature": "export declare function buildSeatbeltProfile(options: MacOsSeatbeltSandboxProfile, cwd: string, scratchDir?: string): string;",
+    "doc": "/** Generate a restrictive macOS Seatbelt (SBPL) profile for running an extension worker. */"
   },
   {
     "name": "buildServer",

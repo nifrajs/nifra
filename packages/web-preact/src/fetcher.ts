@@ -19,7 +19,7 @@ import {
  * with no router the `getSnapshot` already returns idle, so the first client render after `mountRouter`
  * matches the SSR markup - no hydration mismatch.
  */
-import { useSyncExternalStore } from "preact/compat"
+import { useSyncExternalStore } from "./hooks.ts"
 
 const mountedRouter = createMountedRouterRef()
 
