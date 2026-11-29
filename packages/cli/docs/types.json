@@ -6781,7 +6781,7 @@
     "name": "FileEvidenceStore",
     "kind": "class",
     "package": "@nifrajs/coding-agent",
-    "signature": "export declare class FileEvidenceStore implements EvidenceStore {\n    private readonly accumulator;\n    private readonly path;\n    constructor(options: FileEvidenceStoreOptions);\n    append(record: RunEvidence): Promise<void>;\n    get count(): number;\n    live(): readonly RunEvidence[];\n    counters(): EvidenceCounters;\n    completedNodeIds(): readonly string[];\n    artifacts(): readonly ArtifactRef[];\n    digest(): Promise<string>;\n}",
+    "signature": "export declare class FileEvidenceStore extends MemoryEvidenceStore {\n    private readonly path;\n    constructor(options: FileEvidenceStoreOptions);\n    append(record: RunEvidence): Promise<void>;\n}",
     "doc": "/**\n * A bounded store that also appends each parsed record as one canonical-JSON line to a file, in\n * deterministic append order. The record is normalized (and so a forbidden-content record is\n * rejected) BEFORE the line is written, so the file never receives a payload. The append uses the\n * `a` flag, so each record is one O_APPEND write.\n */"
   },
   {
@@ -9934,7 +9934,7 @@
     "name": "MemoryEvidenceStore",
     "kind": "class",
     "package": "@nifrajs/coding-agent",
-    "signature": "export declare class MemoryEvidenceStore implements EvidenceStore {\n    private readonly accumulator;\n    constructor(options?: MemoryEvidenceStoreOptions);\n    append(record: RunEvidence): Promise<void>;\n    get count(): number;\n    live(): readonly RunEvidence[];\n    counters(): EvidenceCounters;\n    completedNodeIds(): readonly string[];\n    artifacts(): readonly ArtifactRef[];\n    digest(): Promise<string>;\n}",
+    "signature": "export declare class MemoryEvidenceStore implements EvidenceStore {\n    protected readonly accumulator: EvidenceAccumulator;\n    constructor(options?: MemoryEvidenceStoreOptions);\n    append(record: RunEvidence): Promise<void>;\n    get count(): number;\n    live(): readonly RunEvidence[];\n    counters(): EvidenceCounters;\n    completedNodeIds(): readonly string[];\n    artifacts(): readonly ArtifactRef[];\n    digest(): Promise<string>;\n}",
     "doc": "/** A fully in-memory bounded store. Keeps a window plus aggregates; never the whole stream. */"
   },
   {

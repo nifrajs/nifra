@@ -2,10 +2,9 @@
   "agent": 158,
   "agent-protocol": 124,
   "cli": 376,
-  "coding-agent": 746,
-  "core": 4845,
+  "coding-agent": 536,
+  "core": 4717,
   "middleware": 420,
   "node": 130,
-  "proxy": 164,
   "web": 420
 }

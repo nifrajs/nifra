@@ -55,15 +55,16 @@ const sha256Bytes = (text: string): Uint8Array => createHash("sha256").update(te
  * count instead of cancelling in pairs.
  */
 function digestKey(record: RunEvidence): string {
-  return canonicalJson({
+  const payload: Record<string, unknown> = {
     planDigest: record.planDigest,
     nodeId: record.nodeId,
     status: record.status,
     idempotent: record.idempotent,
-    ...(record.errorCode !== undefined ? { errorCode: record.errorCode } : {}),
-    ...(record.effectKey !== undefined ? { effectKey: record.effectKey } : {}),
-    ...(record.artifacts !== undefined ? { artifacts: record.artifacts } : {}),
-  })
+  }
+  if (record.errorCode !== undefined) payload.errorCode = record.errorCode
+  if (record.effectKey !== undefined) payload.effectKey = record.effectKey
+  if (record.artifacts !== undefined) payload.artifacts = record.artifacts
+  return canonicalJson(payload)
 }
 
 /** Shared accumulator: bounded ring window plus order-independent aggregates. No payload retained. */
@@ -160,7 +161,7 @@ export interface MemoryEvidenceStoreOptions {
 
 /** A fully in-memory bounded store. Keeps a window plus aggregates; never the whole stream. */
 export class MemoryEvidenceStore implements EvidenceStore {
-  private readonly accumulator: EvidenceAccumulator
+  protected readonly accumulator: EvidenceAccumulator
 
   constructor(options: MemoryEvidenceStoreOptions = {}) {
     this.accumulator = new EvidenceAccumulator(options.maxLive ?? DEFAULT_MAX_LIVE)
@@ -202,37 +203,17 @@ export interface FileEvidenceStoreOptions {
  * rejected) BEFORE the line is written, so the file never receives a payload. The append uses the
  * `a` flag, so each record is one O_APPEND write.
  */
-export class FileEvidenceStore implements EvidenceStore {
-  private readonly accumulator: EvidenceAccumulator
+export class FileEvidenceStore extends MemoryEvidenceStore {
   private readonly path: string
 
   constructor(options: FileEvidenceStoreOptions) {
+    super(options)
     this.path = options.path
-    this.accumulator = new EvidenceAccumulator(options.maxLive ?? DEFAULT_MAX_LIVE)
   }
 
-  async append(record: RunEvidence): Promise<void> {
+  override async append(record: RunEvidence): Promise<void> {
     const parsed = normalize(record)
     await this.accumulator.add(parsed)
     await appendFile(this.path, `${canonicalJson(parsed)}\n`, { flag: "a" })
-  }
-
-  get count(): number {
-    return this.accumulator.count
-  }
-  live(): readonly RunEvidence[] {
-    return this.accumulator.live()
-  }
-  counters(): EvidenceCounters {
-    return this.accumulator.counters()
-  }
-  completedNodeIds(): readonly string[] {
-    return this.accumulator.completedNodeIds()
-  }
-  artifacts(): readonly ArtifactRef[] {
-    return this.accumulator.artifacts()
-  }
-  async digest(): Promise<string> {
-    return this.accumulator.digest()
   }
 }
