@@ -82,7 +82,7 @@ Resolves to an `EngineServer` once the port is bound. Invalid options throw befo
 
 ## Request bodies
 
-The engine buffers a request whole before the app runs, so `maxBodySize` bounds the memory one request can hold. The default is 1 MiB, or the largest `maxBodyBytes` among the app and the apps mounted in it when that is more; a route with its own larger `schema.bodyLimit` needs `maxBodySize` set to match.
+By default the engine buffers a request whole before the app runs, so `maxBodySize` bounds the memory one request can hold. This section describes that mode; with `engine.streamRequestBodies` on, see [buffered vs streaming request bodies](#notes-on-buffered-vs-streaming-request-bodies). The default is 1 MiB, or the largest `maxBodyBytes` among the app and the apps mounted in it when that is more; a route with its own larger `schema.bodyLimit` needs `maxBodySize` set to match.
 
 A body over `maxBodySize` gets a 413. The engine buffers up to `oversizeWindow` (default 1 MiB) past the cap so that a body only a little over it is answered with the same JSON body the app's own 413 carries (`{"ok":false,"error":"payload_too_large"}`), on a connection that stays usable. Past the window the engine refuses natively and closes the connection as the body passes it: a declared `Content-Length` is refused before any body is read, and a chunked upload is cut off a chunk or so past the window. That refusal has an empty body, which the engine gives no way to change. `oversizeWindow: 0` skips the window: every body over the cap is refused natively and the request path does no size check. A request therefore holds at most `maxBodySize` plus `oversizeWindow` in memory.
 
@@ -178,7 +178,7 @@ An app that exposes `resolveWebSocketUpgrade` (every nifra app does) serves its 
 ## Notes on buffered vs streaming request bodies
 
 - By default, request bodies are buffered up to `maxBodySize` plus `oversizeWindow`; a body past the window gets the engine's empty 413 rather than the app's own error.
-- Set `engine.streamRequestBodies: true` to stream HTTP/1.1 and HTTP/2 request bodies incrementally with socket/window backpressure. `requestTimeoutMs` bounds the whole upload, and an HTTP/2 peer that sends more than the larger of `http2.initialWindowSize` and 65535 bytes into a paused stream has that stream reset. `maxBodySize` does not apply to a streamed body: the route's `bodyLimit` does. A route with `bodyLimit: "unlimited"` has no cap, and neither does an `onRequest` hook that reads the body.
+- Set `engine.streamRequestBodies: true` to stream HTTP/1.1 and HTTP/2 request bodies incrementally with socket/window backpressure. `requestTimeoutMs` bounds the whole upload, and an HTTP/2 peer that sends more than the larger of `http2.initialWindowSize` and 65535 bytes into a paused stream has that stream reset. `maxBodySize` does not apply to a streamed body: the route's `bodyLimit` does, except that `c.boundedBody(maxBytes)` and `c.boundedJson(maxBytes)` use the cap they are given, which may be larger. A route with `bodyLimit: "unlimited"` has no cap, and neither does an `onRequest` hook that reads the body.
 
 ## Certificate reload
 
