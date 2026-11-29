@@ -251,8 +251,13 @@ export class IsolatedExtensionWorker {
   }
 
   private forceKill(): void {
-    // A runtime that cannot be spawned leaves only the client process to kill.
-    this.stopping ??= this.stopCommand?.().catch(() => {})
+    if (this.stopping === undefined) {
+      try {
+        this.stopping = this.stopCommand?.()
+      } catch {
+        // A runtime that cannot be spawned leaves only the client process to kill.
+      }
+    }
     this.process?.kill("SIGKILL")
   }
 
