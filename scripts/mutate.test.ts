@@ -6,7 +6,9 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  rmdirSync,
   rmSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -38,6 +40,7 @@ import {
   targetTests,
   type Verdict,
 } from "./mutate.ts"
+import { planMutationJobs } from "./mutation-ci.ts"
 
 const SCRIPT = join(import.meta.dir, "mutate.ts")
 const RUN_TIMEOUT = 60_000
@@ -287,12 +290,13 @@ describe("baseline and targets", () => {
       expect(() => loadBaseline(path)).toThrow("not a positive integer")
       writeFileSync(path, JSON.stringify({ t: { files: ["a.ts"], tests: ["a.test.ts"] } }))
       expect(loadTargets(path)).toEqual({
-        t: { files: ["a.ts"], tests: ["a.test.ts"], exclude: [], env: [] },
+        t: { files: ["a.ts"], tests: ["a.test.ts"], exclude: [], env: [], shards: 1 },
       })
       for (const bad of [
         { files: [], tests: ["a"] },
         { files: ["a"], tests: [1] },
         { files: ["a"], tests: ["a"], exclude: [1] },
+        { files: ["a"], tests: ["a"], shards: 0 },
         { files: "a" },
       ]) {
         writeFileSync(path, JSON.stringify({ t: bad }))
@@ -442,36 +446,102 @@ describe("the nightly targets", () => {
   })
 
   test("each run in the nightly matrix, every shard once, with Postgres where its tests need it", () => {
-    const workflow: unknown = Bun.YAML.parse(
-      readFileSync(join(root, ".github/workflows/mutation-nightly.yml"), "utf8"),
-    )
-    const rows: unknown = JSON.parse(JSON.stringify(workflow)).jobs.target.strategy.matrix.include
-    if (!Array.isArray(rows)) throw new Error("the nightly matrix lists no runs")
-    const runs = new Map<
-      string,
-      { shards: Set<number>; counts: Set<number>; postgres: Set<boolean> }
-    >()
-    for (const row of rows) {
-      const run = runs.get(row.target) ?? {
-        shards: new Set(),
-        counts: new Set(),
-        postgres: new Set(),
-      }
-      runs.set(row.target, run)
-      run.shards.add(row.shard)
-      run.counts.add(row.shards)
-      run.postgres.add(row.postgres)
+    const { jobs } = planMutationJobs(root)
+    const runs = Map.groupBy(jobs, (job) => job.target)
+    expect([...runs.keys()]).toEqual(Object.keys(targets))
+    for (const [name, target] of Object.entries(targets)) {
+      const shards = runs.get(name) ?? []
+      expect(shards.map((job) => job.shard)).toEqual(
+        Array.from({ length: target.shards }, (_, i) => i),
+      )
+      expect(new Set(shards.map((job) => job.shards))).toEqual(new Set([target.shards]))
+      expect(new Set(shards.map((job) => job.postgres))).toEqual(
+        new Set([target.env.includes("NIFRA_TEST_POSTGRES_URL")]),
+      )
     }
-    expect([...runs.keys()].sort()).toEqual(Object.keys(targets).sort())
-    for (const [name, run] of runs) {
-      const [count] = run.counts
-      expect({ name, counts: run.counts.size, shards: [...run.shards].sort() }).toEqual({
-        name,
-        counts: 1,
-        shards: Array.from({ length: count ?? 0 }, (_, i) => i),
-      })
-      const needs = targets[name]?.env.includes("NIFRA_TEST_POSTGRES_URL") ?? false
-      expect({ name, postgres: [...run.postgres] }).toEqual({ name, postgres: [needs] })
+  })
+
+  test("plans runtime dependencies and deleted tests and reports stale mutation records", () => {
+    const fixture = realpathSync(mkdtempSync(join(tmpdir(), "mutation-plan-")))
+    try {
+      const source = "packages/sample/src/lib.ts"
+      const dependency = "packages/sample/src/dependency.ts"
+      const leaf = "packages/sample/src/leaf.ts"
+      const type = "packages/sample/src/types.ts"
+      const listed = "packages/sample/test/listed.test.ts"
+      const direct = "packages/sample/test/retired/direct.test.ts"
+      const unrelated = "packages/sample/test/unrelated.test.ts"
+      mkdirSync(join(fixture, "packages/sample/src"), { recursive: true })
+      mkdirSync(dirname(join(fixture, direct)), { recursive: true })
+      writeFileSync(
+        join(fixture, "package.json"),
+        JSON.stringify({ scripts: { test: "bun test packages/sample/test" } }),
+      )
+      writeFileSync(
+        join(fixture, source),
+        'export { leaf } from "./dependency.ts"\nimport type { Input } from "./types.ts"\nexport function f(a: Input) { return a > 0 }\n',
+      )
+      writeFileSync(join(fixture, dependency), 'export { leaf } from "./leaf.ts"\n')
+      writeFileSync(join(fixture, leaf), "export const leaf = 1\n")
+      writeFileSync(join(fixture, type), "export type Input = number\n")
+      writeFileSync(join(fixture, listed), "")
+      writeFileSync(join(fixture, direct), 'import "../../src/lib.ts"\n')
+      writeFileSync(join(fixture, unrelated), "")
+      writeFileSync(
+        join(fixture, "mutation-targets.json"),
+        JSON.stringify({ sample: { files: [source], tests: [listed] } }),
+      )
+      const affected = {
+        jobs: [{ target: "sample", shard: 0, shards: 1, postgres: false }],
+        failures: [],
+      }
+      const unaffected = { jobs: [], failures: [] }
+      expect(planMutationJobs(fixture, ["README.md"])).toEqual(unaffected)
+      expect(planMutationJobs(fixture, [type])).toEqual(unaffected)
+      expect(planMutationJobs(fixture, [direct])).toEqual(affected)
+      expect(planMutationJobs(fixture, [dependency])).toEqual(affected)
+      expect(planMutationJobs(fixture, [leaf])).toEqual(affected)
+
+      const git = (...args: string[]) => {
+        const result = spawnSync(
+          "git",
+          [
+            "-c",
+            "user.email=m@example.com",
+            "-c",
+            "user.name=m",
+            "-c",
+            "commit.gpgsign=false",
+            ...args,
+          ],
+          { cwd: fixture, encoding: "utf8" },
+        )
+        expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: "" })
+        return result.stdout.trim()
+      }
+      git("init", "-q")
+      git("add", "--", direct, unrelated)
+      git("commit", "-qm", "Original tests")
+      const base = git("rev-parse", "HEAD")
+      unlinkSync(join(fixture, direct))
+      rmdirSync(dirname(join(fixture, direct)))
+      unlinkSync(join(fixture, unrelated))
+      expect(planMutationJobs(fixture, [direct], base)).toEqual(affected)
+      expect(planMutationJobs(fixture, [unrelated], base)).toEqual(unaffected)
+      expect(planMutationJobs(fixture, [direct])).toEqual(affected)
+
+      const stale = { op: "binary <-><=", fn: "f", code: "return a < 0", from: "<" }
+      writeFileSync(join(fixture, "mutation-baseline.json"), JSON.stringify({ [source]: [stale] }))
+      writeFileSync(
+        join(fixture, "mutation-equivalents.json"),
+        JSON.stringify({ [source]: [{ ...stale, reason: "previous implementation" }] }),
+      )
+      expect(planMutationJobs(fixture, [listed]).failures).toEqual([
+        `${source}: baseline binary <-><= \`<\` in f matches no mutant`,
+        `${source}: equivalent binary <-><= \`<\` in f matches no mutant`,
+      ])
+    } finally {
+      rmSync(fixture, { recursive: true, force: true })
     }
   })
 })

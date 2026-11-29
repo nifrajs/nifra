@@ -9,13 +9,6 @@
     },
     {
       "op": "condition->false",
-      "fn": "loadFromRaw",
-      "code": "family === id ? undefined : store.get(revokedKey(family)),",
-      "from": "family === id",
-      "reason": "When the family is the id, its marker is the id's own marker, which the same Promise.all already reads."
-    },
-    {
-      "op": "condition->false",
       "fn": "destroy",
       "code": "const unsigned = raw === undefined ? null : await unsign(raw)",
       "from": "raw === undefined",
@@ -48,13 +41,6 @@
       "code": "if (store === undefined) return",
       "from": "store === undefined",
       "reason": "Only called with a store: destroy and commit reach it inside their own store checks."
-    },
-    {
-      "op": "condition->false",
-      "fn": "commit",
-      "code": "family === state.id ? undefined : store.get(revokedKey(family)),",
-      "from": "family === state.id",
-      "reason": "When the family is the id, its marker is the id's own marker, which the same Promise.all already reads."
     },
     {
       "op": "condition->false",
@@ -252,25 +238,55 @@
   ],
   "packages/core/src/server/body-lane.ts": [
     {
-      "op": "return undefined",
-      "fn": "formOriginAllowed",
-      "code": "if (formOrigins === undefined) return false",
-      "from": "return false",
-      "reason": "Its only caller negates the result (`!formOriginAllowed(...)`), so `undefined` and `false` refuse the same way."
-    },
-    {
-      "op": "return undefined",
-      "fn": "crossSiteFormRefused",
-      "code": "if (origin === null || headerOf(source, \"sec-fetch-site\") === \"same-origin\") return false",
-      "from": "return false",
-      "reason": "Every caller branches on the result (`if (crossSiteFormRefused(...))`), so `undefined` and `false` pass the request the same way."
-    },
-    {
       "op": "condition->true",
       "fn": "crossSiteFormRefused",
       "code": "const authorization = type === \"\" ? headerOf(source, \"authorization\") : null",
       "from": "type === \"\"",
       "reason": "`authorization` is read only inside the `type === \"\"` branch below, so reading it for a typed request changes nothing."
+    },
+    {
+      "op": "condition->false",
+      "fn": "readBoundedJsonNow",
+      "code": "return onResult === undefined ? Promise.resolve(value) : Promise.resolve(value).then(onResult)",
+      "from": "onResult === undefined",
+      "reason": "With no continuation, Promise.then(undefined) forwards the same decoded value already carried by the resolved promise."
+    },
+    {
+      "op": "condition->false",
+      "fn": "readBoundedJsonNow",
+      "code": "return onResult === undefined",
+      "from": "onResult === undefined",
+      "reason": "Without a continuation the declared-length refusal is already resolved; then(undefined) forwards the same 400 result."
+    },
+    {
+      "op": "condition->false",
+      "fn": "readBoundedJsonNow",
+      "code": "return onResult === undefined",
+      "from": "onResult === undefined",
+      "nth": 1,
+      "reason": "Without a continuation the declared-length refusal is already resolved; then(undefined) forwards the same 413 result."
+    },
+    {
+      "op": "condition->false",
+      "fn": "readBoundedJsonNow",
+      "code": "return onResult === undefined ? streamed : streamed.then(onResult, onError)",
+      "from": "onResult === undefined",
+      "reason": "The no-continuation overload supplies neither callback, so then(undefined, undefined) forwards the same value or rejection."
+    },
+    {
+      "op": "return undefined",
+      "fn": "formOriginAllowed",
+      "code": "if (origin === null || formOrigins === undefined) return false",
+      "from": "return false",
+      "reason": "Both callers negate the helper result. Replacing false with undefined still refuses the form."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "crossSiteFormRefused",
+      "code": "if (site === \"same-origin\" || (origin === null && isSameOriginForm(origin, site, source))) {",
+      "from": "===",
+      "nth": 1,
+      "reason": "When the fast path skips a missing Origin, formOriginAllowed applies the same Fetch Metadata decision. An explicit same-origin request also passes that final check."
     }
   ],
   "packages/core/src/server/response-contract-lane.ts": [
@@ -784,20 +800,6 @@
     },
     {
       "op": "condition->false",
-      "fn": "sweepEntries",
-      "code": "if (entries.size <= max) return next",
-      "from": "entries.size <= max",
-      "reason": "The cap loop below opens with the same size test and stops at once, so returning early only skips a no-op walk."
-    },
-    {
-      "op": "binary <=-><",
-      "fn": "sweepEntries",
-      "code": "if (entries.size <= max) return next",
-      "from": "<=",
-      "reason": "The cap loop below opens with the same size test and stops at once, so returning early only skips a no-op walk."
-    },
-    {
-      "op": "condition->false",
       "fn": "watchIdentity",
       "code": "if (stopIdentityWatch !== undefined) return",
       "from": "stopIdentityWatch !== undefined",
@@ -987,14 +989,6 @@
       "reason": "The entry is deleted from the primary map immediately; leaving its hash in the advisory index is harmless because candidate hits recheck the map."
     },
     {
-      "op": "delete statement",
-      "fn": "sweepEntries",
-      "code": "removeFromIndex(index, e.keyParts, h)",
-      "from": "removeFromIndex(index, e.keyParts, h)",
-      "nth": 1,
-      "reason": "The cap eviction deletes the primary entry; index cleanup only avoids a stale candidate and is not observable."
-    },
-    {
       "op": "flip boolean",
       "fn": "createQueryClient",
       "code": "let capSweepPending = false",
@@ -1060,13 +1054,6 @@
     },
     {
       "op": "delete statement",
-      "fn": "subscribe",
-      "code": "markCapSweep(cache.size)",
-      "from": "markCapSweep(cache.size)",
-      "reason": "scheduleGc immediately performs the same over-cap check for this cache; the second flag write is redundant."
-    },
-    {
-      "op": "delete statement",
       "fn": "upsert",
       "code": "addToIndex(cacheIndex, entry.keyParts, h)",
       "from": "addToIndex(cacheIndex, entry.keyParts, h)",
@@ -1113,6 +1100,69 @@
       "code": "markCapSweep(infinite.size)",
       "from": "markCapSweep(infinite.size)",
       "reason": "scheduleGc already checks the same infinite cache size, so this second cap flag write is redundant."
+    },
+    {
+      "op": "condition->false",
+      "fn": "trimEntries",
+      "code": "if (entries.size <= max) return",
+      "from": "entries.size <= max",
+      "reason": "At or below the cap the eviction loop's first check breaks before it touches either map."
+    },
+    {
+      "op": "binary <=-><",
+      "fn": "trimEntries",
+      "code": "if (entries.size <= max) return",
+      "from": "<=",
+      "reason": "At exactly the cap the eviction loop's first check breaks before it touches either map."
+    },
+    {
+      "op": "delete statement",
+      "fn": "sync",
+      "code": "stateVisitor = visitor",
+      "from": "stateVisitor = visitor",
+      "reason": "Before a new state is published, repeating the stale-handle reset only advances the discarded generation and assigns the same pending state. setState stamps the visitor before it publishes."
+    },
+    {
+      "op": "condition->true",
+      "fn": "hydrate",
+      "code": "if (seeded.size > max) {",
+      "from": "seeded.size > max",
+      "reason": "At or below the cap the seed loop breaks before deleting any seed."
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "hydrate",
+      "code": "if (seeded.size > max) {",
+      "from": ">",
+      "reason": "At exactly the cap the seed loop breaks before deleting any seed."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "sync",
+      "code": "if (stateVisitor !== visitor) entry.reset(false)",
+      "from": "false",
+      "reason": "The flag affects only the reload closure returned by reset. The handle's sync discards that closure."
+    },
+    {
+      "op": "delete statement",
+      "fn": "reset",
+      "code": "stateVisitor = visitor",
+      "from": "stateVisitor = visitor",
+      "reason": "A repeat reset before a new state is published still leaves the handle pending. The next fetch or seed stamps the visitor in setState before publishing."
+    },
+    {
+      "op": "delete statement",
+      "fn": "resetEntry",
+      "code": "entry.invalidated = true",
+      "from": "entry.invalidated = true",
+      "reason": "Reset leaves the entry pending, so it cannot hit the success cache. answeredFor still names the previous visitor until the next fetch."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "resetEntry",
+      "code": "entry.invalidated = true",
+      "from": "true",
+      "reason": "Reset leaves the entry pending, so it cannot hit the success cache. answeredFor still names the previous visitor until the next fetch."
     }
   ],
   "packages/web/src/router.ts": [

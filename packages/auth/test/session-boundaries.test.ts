@@ -63,6 +63,7 @@ const spyStore = (
     afterSet?: (id: string, map: Map<string, SessionRecord>) => void
     onSet?: (id: string) => void
     rotate?: SessionStore["rotate"]
+    getMany?: SessionStore["getMany"]
   } = {},
 ): Spy => {
   const map = new Map<string, SessionRecord>()
@@ -85,6 +86,7 @@ const spyStore = (
     // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: an option left unset must be absent, not undefined, so the default applies.
     ...(hooks.rotate === undefined ? {} : { rotate: hooks.rotate }),
   }
+  if (hooks.getMany !== undefined) store.getMany = hooks.getMany
   return { store, map, ops }
 }
 
@@ -294,6 +296,51 @@ describe("a commit racing a logout", () => {
 })
 
 describe("regeneration", () => {
+  test("a batch store must return one result per requested key", async () => {
+    const spy = spyStore({ getMany: async () => [record()] })
+    const sessions = createSessions({ secret: SECRET, store: spy.store, now: () => T0 })
+    const request = jar({ [NAME]: await forge("sid") })
+
+    await expect(sessions.get(request.c)).rejects.toThrow(
+      "SessionStore.getMany returned the wrong number of records",
+    )
+  })
+
+  for (const state of ["active", "missing", "revoked"] as const) {
+    test(`the final batch check honors a ${state} session generation`, async () => {
+      const batches: (readonly string[])[] = []
+      const spy: Spy = spyStore({
+        getMany: async (keys) => {
+          batches.push(keys)
+          if (keys.length === 2) {
+            if (state === "missing") return [undefined, undefined]
+            if (state === "revoked") return [record(), record({})]
+          }
+          return keys.map((key) => spy.map.get(key))
+        },
+      })
+      const sessions = createSessions({ secret: SECRET, store: spy.store, now: () => T0 })
+      spy.map.set("sid", record())
+      const session = await sessions.get(jar({ [NAME]: await forge("sid") }).c)
+      sessions.regenerate(session)
+
+      const out = jar()
+      await sessions.commit(out.c, session)
+
+      const [nextId, familyMarker] = batches.at(-1) ?? []
+      if (nextId === undefined) throw new Error("Expected a final read for the rotated session")
+      expect(nextId).toMatch(/^sid~/)
+      expect(familyMarker).toBe("sid.revoked")
+      if (state === "active") {
+        expect(out.written).toHaveLength(1)
+        expect(idOf(out.written[0]?.value ?? "")).toBe(nextId)
+      } else {
+        expect(out.written).toEqual([])
+        expect(spy.ops).toContain(`delete ${nextId}`)
+      }
+    })
+  }
+
   test("a store that refuses the rotation sets no cookie", async () => {
     const spy = spyStore({ rotate: async () => false })
     const sessions = createSessions({
@@ -388,6 +435,9 @@ describe("regeneration", () => {
     await sessions.commit(out.c, session)
     expect(out.written).toEqual([])
     expect(spy.ops.some((op) => op.startsWith("delete sid~"))).toBe(true)
+    const lookup = spy.ops.findIndex((op) => op.startsWith("get sid~"))
+    expect(lookup).toBeGreaterThanOrEqual(0)
+    expect(spy.ops.slice(lookup + 1)).not.toContain("get sid.revoked")
   })
 })
 

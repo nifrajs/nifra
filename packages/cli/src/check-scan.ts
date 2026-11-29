@@ -214,7 +214,8 @@ interface SimpleFetchCall {
 
 function parseQuotedLiteral(raw: string): string | undefined {
   try {
-    return JSON.parse(raw) as string
+    const value: unknown = JSON.parse(raw)
+    return typeof value === "string" ? value : undefined
   } catch {
     if (!raw.startsWith("'") || !raw.endsWith("'")) return undefined
     try {
@@ -225,9 +226,9 @@ function parseQuotedLiteral(raw: string): string | undefined {
       const inner = raw.slice(1, -1)
       let body = ""
       for (let i = 0; i < inner.length; i++) {
-        const ch = inner[i] as string
+        const ch = inner.charAt(i)
         if (ch === "\\" && i + 1 < inner.length) {
-          const next = inner[i + 1] as string
+          const next = inner.charAt(i + 1)
           body += next === "'" ? "'" : ch + next
           i++
         } else if (ch === '"') {
@@ -236,7 +237,8 @@ function parseQuotedLiteral(raw: string): string | undefined {
           body += ch
         }
       }
-      return JSON.parse(`"${body}"`) as string
+      const value: unknown = JSON.parse(`"${body}"`)
+      return typeof value === "string" ? value : undefined
     } catch {
       return undefined
     }
@@ -745,13 +747,24 @@ export function scanStaticRouteText(
   /** Project files by forward-slash relative path, to resolve a path constant imported from one. */
   project?: ReadonlyMap<string, string>,
 ): StaticRouteFinding[] {
+  return scanStaticRegistrations(file, content, facts, project)
+}
+
+function scanStaticRegistrations(
+  file: string,
+  content: string,
+  facts: SourceFacts | undefined,
+  project: ReadonlyMap<string, string> | undefined,
+  verbs?: ReadonlySet<string>,
+): StaticRouteFinding[] {
   const code = stripComments(content)
   if (!isPotentialBackendSource(code, file, project)) return []
+  const methods = verbs === undefined && code.includes(METHODS_SUBPATH)
   return [
-    ...scanRoutePattern(file, content, code, ROUTE_REGISTRATION_DQ, facts),
-    ...scanRoutePattern(file, content, code, ROUTE_REGISTRATION_SQ, facts),
-    ...(code.includes(METHODS_SUBPATH) ? scanMethodRoutes(file, content, code, facts) : []),
-    ...scanRouteArguments(file, content, facts, project).routes,
+    ...scanRoutePattern(file, content, code, ROUTE_REGISTRATION_DQ, facts, verbs),
+    ...scanRoutePattern(file, content, code, ROUTE_REGISTRATION_SQ, facts, verbs),
+    ...(methods ? scanMethodRoutes(file, content, code, facts) : []),
+    ...scanRouteArguments(file, content, facts, project, verbs).routes,
   ].sort(bySite)
 }
 
@@ -942,13 +955,7 @@ export function scanStaticSocketText(
   /** Project files by forward-slash relative path, to resolve a path constant imported from one. */
   project?: ReadonlyMap<string, string>,
 ): StaticRouteFinding[] {
-  const code = stripComments(content)
-  if (!isPotentialBackendSource(code, file, project)) return []
-  return [
-    ...scanRoutePattern(file, content, code, ROUTE_REGISTRATION_DQ, facts, SOCKET_VERB),
-    ...scanRoutePattern(file, content, code, ROUTE_REGISTRATION_SQ, facts, SOCKET_VERB),
-    ...scanRouteArguments(file, content, facts, project, SOCKET_VERB).routes,
-  ].sort(bySite)
+  return scanStaticRegistrations(file, content, facts, project, SOCKET_VERB)
 }
 
 /** Routes from `all()` and `method()`, one per literal method name; a computed name is not guessed. */

@@ -133,7 +133,7 @@
   },
   "packages/auth/src/session.ts": {
     "functions": 100,
-    "lines": 98.68421052631578
+    "lines": 100
   },
   "packages/auth/src/store.ts": {
     "functions": 100,
@@ -2533,8 +2533,8 @@
     "lines": 99.15966386554622
   },
   "packages/web/src/query.ts": {
-    "functions": 95,
-    "lines": 98.73684210526315
+    "functions": 96.69421487603306,
+    "lines": 99.61489088575097
   },
   "packages/web/src/render-seam.ts": {
     "functions": 100,

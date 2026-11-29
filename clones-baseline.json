@@ -1,10 +1,10 @@
 {
   "agent": 158,
   "agent-protocol": 124,
-  "cli": 376,
+  "cli": 244,
   "coding-agent": 536,
   "core": 4717,
   "middleware": 420,
   "node": 130,
-  "web": 420
+  "web": 266
 }

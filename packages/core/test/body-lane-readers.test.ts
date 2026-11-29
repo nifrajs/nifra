@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test"
 import { markTrustedBodyFraming } from "../src/server/body.ts"
 import {
+  crossSiteFormRefused,
   readBodyFramed,
+  readBoundedJsonNow,
   readBoundedJsonSource,
   SCHEMA_BODY_READER,
 } from "../src/server/body-lane.ts"
-import { isResponseResult } from "../src/server/runtime-core.ts"
+import { isResponseResult, PRE_DECODED_BODY } from "../src/server/runtime-core.ts"
 import type { RequestSource } from "../src/server/server.ts"
 
 type Readers = {
@@ -54,6 +56,56 @@ async function both(src: () => RequestSource, maxBytes = 64): Promise<unknown[]>
 }
 
 describe("bounded JSON source readers", () => {
+  test("a decoded body is accepted at the route cap and rejected one byte over", async () => {
+    const decoded = () => ({
+      ...source({}),
+      [PRE_DECODED_BODY]: {
+        byteLength: 7,
+        encoded: bytesOf('{"a":1}'),
+        contentType: "application/json",
+        value: { a: 1 },
+      },
+    })
+    expect(await both(decoded, 7)).toEqual([{ a: 1 }, { a: 1 }])
+    expect(await both(decoded, 6)).toEqual([
+      [413, "payload_too_large"],
+      [413, "payload_too_large"],
+    ])
+  })
+
+  test("a measured JSON body can equal both its declared size and the route cap", async () => {
+    const measured = () =>
+      source(
+        { "content-length": "7" },
+        { jsonWithByteLength: async () => ({ value: { a: 1 }, byteLength: 7 }) },
+      )
+    expect(await both(measured, 7)).toEqual([{ a: 1 }, { a: 1 }])
+  })
+
+  test("only an unlocked stream from a trusted transport maps read errors to invalid JSON", async () => {
+    const failure = new Error("socket reset")
+    const brokenStream = () =>
+      new ReadableStream<Uint8Array>({ start: (controller) => controller.error(failure) })
+    const trusted = () => {
+      const req = { ...source({}), body: brokenStream() }
+      markTrustedBodyFraming(req)
+      return req
+    }
+    expect(await both(trusted)).toEqual([
+      [400, "invalid_json"],
+      [400, "invalid_json"],
+    ])
+    const untrusted = { ...source({}), body: brokenStream() }
+    await expect(readBoundedJsonNow(untrusted, 64)).rejects.toBe(failure)
+    const locked = trusted()
+    const reader = locked.body.getReader()
+    try {
+      await expect(readBoundedJsonNow(locked, 64)).rejects.toBeInstanceOf(TypeError)
+    } finally {
+      reader.releaseLock()
+    }
+  })
+
   test("a malformed or oversized declared length is refused before any read", async () => {
     expect(await both(() => source({ "content-length": "ten" }))).toEqual([
       [400, "invalid_content_length"],
@@ -70,6 +122,18 @@ describe("bounded JSON source readers", () => {
       const value = source({ "content-length": "30" }, { json: async () => poisoned() })
       markTrustedBodyFraming(value)
       return value
+    }
+    expect(await both(trusted)).toEqual([
+      [400, "invalid_json"],
+      [400, "invalid_json"],
+    ])
+  })
+
+  test("a failed native JSON read reaches the same invalid_json result in both forms", async () => {
+    const trusted = () => {
+      const req = source({ "content-length": "7" }, { json: reject })
+      markTrustedBodyFraming(req)
+      return req
     }
     expect(await both(trusted)).toEqual([
       [400, "invalid_json"],
@@ -199,6 +263,33 @@ describe("bounded JSON source readers", () => {
 })
 
 describe("framed body schema reader", () => {
+  const framed = (req: RequestSource, max = 64) =>
+    readBodyFramed<unknown>(
+      req,
+      max,
+      "reject",
+      (parsed) => ({ parsed }),
+      (response) => answer(response),
+      (error) => {
+        throw error
+      },
+    )
+
+  test("a form over its byte cap reaches the response continuation", async () => {
+    const req = new Request("http://test/", {
+      method: "POST",
+      body: new URLSearchParams({ name: "ada" }),
+    })
+    expect(await framed(req, 4)).toEqual([413, "payload_too_large"])
+  })
+
+  test("an unsupported content type without a schema is refused", async () => {
+    expect(await framed(source({ "content-type": "application/octet-stream" }))).toEqual([
+      415,
+      "unsupported_media_type",
+    ])
+  })
+
   test("a schema reader that throws synchronously reaches onError", async () => {
     const schema = {
       [SCHEMA_BODY_READER]: () => {
@@ -216,4 +307,19 @@ describe("framed body schema reader", () => {
     )
     expect(outcome).toBe("error: Error: reader crashed")
   })
+})
+
+test("bodyless form policy returns a boolean for trusted origins and script credentials", () => {
+  expect(crossSiteFormRefused(source({ "sec-fetch-site": "same-origin" }), undefined)).toBe(false)
+  expect(crossSiteFormRefused(source({ "sec-fetch-site": "same-site" }), undefined)).toBe(true)
+  expect(crossSiteFormRefused(source({ origin: "http:" }), undefined)).toBe(true)
+  const req = source({ origin: "https://other.test", "content-type": "text/plain" })
+  expect(crossSiteFormRefused(req, () => true)).toBe(false)
+  expect(crossSiteFormRefused(req, () => false)).toBe(true)
+  expect(
+    crossSiteFormRefused(
+      source({ origin: "https://other.test", authorization: "Bearer x" }),
+      undefined,
+    ),
+  ).toBe(false)
 })

@@ -73,7 +73,7 @@ describe("a source that already holds its body (jsonNow)", () => {
   })
 
   test("the form without a continuation still returns a promise", async () => {
-    const result = readBoundedJsonSource(
+    const result = readBoundedJsonNow(
       source(declared, { jsonNow: () => ({ value: { a: 1 }, byteLength: 7 }) }),
       64,
     )
@@ -222,5 +222,25 @@ describe("a source that already holds its body (jsonNow)", () => {
     )
     expect(result).not.toBeInstanceOf(Promise)
     expect(result).toEqual({ parsed: { a: 1 } })
+  })
+
+  test("the async wrappers wrap a sync result and preserve the continuation's promise", async () => {
+    class RouteResult extends Promise<string> {}
+    const pending = RouteResult.resolve("parsed")
+    const ready = source(declared, { jsonNow: () => ({ value: { a: 1 }, byteLength: 7 }) })
+    const propagate = (error: unknown): never => {
+      throw error
+    }
+    const framed = (parsed: () => string | Promise<string>) =>
+      readBodyFramed(ready, 64, "reject", parsed, () => "refused", propagate)
+    const json = (parsed: () => string | Promise<string>) =>
+      readBoundedJsonSource(ready, 64, "reject", parsed, propagate)
+
+    for (const read of [framed, json]) {
+      const sync = read(() => "parsed")
+      expect(sync).toBeInstanceOf(Promise)
+      expect(await sync).toBe("parsed")
+      expect(read(() => pending)).toBe(pending)
+    }
   })
 })

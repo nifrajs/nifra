@@ -16,6 +16,7 @@ import http from "node:http"
 import { after, before, describe, test } from "node:test"
 import { createProxy, type ProxyTransport } from "@nifrajs/proxy"
 import { undiciTransport } from "@nifrajs/proxy/undici"
+import { MockAgent } from "undici"
 
 // Bun's runner takes path arguments as substring filters, so the Bun lane's `packages/proxy/test`
 // also sweeps in `test-node`. Self-skip rather than depend on the caller spelling it precisely.
@@ -260,6 +261,45 @@ suite("undiciTransport()", () => {
 
   test("rejects a negative bodyTimeoutMs", () => {
     assert.throws(() => undiciTransport({ bodyTimeoutMs: -1 }), /bodyTimeoutMs/)
+  })
+
+  test("the configured dispatcher owns the upstream request", async () => {
+    const dispatcher = new MockAgent()
+    dispatcher.disableNetConnect()
+    dispatcher.get("http://mock.test").intercept({ path: "/items" }).reply(201, "mock upstream")
+    try {
+      const handle = createProxy({
+        upstream: "http://mock.test",
+        transport: undiciTransport({ dispatcher }),
+      })
+      const res = await handle(new Request("http://edge.test/items"))
+      assert.equal(res.status, 201)
+      assert.equal(await res.text(), "mock upstream")
+      dispatcher.assertNoPendingInterceptors()
+    } finally {
+      await dispatcher.close()
+    }
+  })
+
+  test("a stalled body fails the relay after headers have arrived", {
+    timeout: 4_000,
+  }, async () => {
+    respond = (_req, res) => {
+      res.writeHead(200, { "content-type": "text/plain" })
+      res.write("first")
+    }
+    const handle = proxy({ transport: undiciTransport({ bodyTimeoutMs: 500 }) })
+    const res = await handle(new Request("http://edge.test/x"))
+    assert.equal(res.status, 200)
+    const reader = res.body?.getReader()
+    assert.ok(reader)
+    try {
+      assert.equal(new TextDecoder().decode((await reader.read()).value), "first")
+      await assert.rejects(reader.read(), { code: "UND_ERR_BODY_TIMEOUT" })
+    } finally {
+      // A reader already in the failed state rejects cancellation with the same timeout.
+      await reader.cancel().catch(() => {})
+    }
   })
 
   // With no `transport` given, `createProxy` must pick undici on Node (undici is installed here).

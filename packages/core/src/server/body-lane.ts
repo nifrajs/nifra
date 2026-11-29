@@ -344,9 +344,7 @@ export const crossSiteFormRefused = (
   return (
     (type === ""
       ? authorization === null || BROWSER_MANAGED_AUTH.test(authorization)
-      : isFormMediaType(type)) &&
-    (origin === null || !source.url.startsWith(`${origin}/`)) &&
-    !formOriginAllowed(source, formOrigins)
+      : isFormMediaType(type)) && !formOriginAllowed(source, formOrigins)
   )
 }
 

@@ -1,7 +1,7 @@
 name: Mutation nightly
 
 # Whole-file mutation testing of the security boundaries in `mutation-targets.json` (`scripts/mutate.ts`),
-# every night. A target runs its listed tests and every non-excluded test that imports one of its files
+# every night and for affected targets on pull requests. A target runs its listed tests and every non-excluded test that imports one of its files
 # directly, so a new suite for a file guards it with no edit here. A job fails on a survivor
 # `mutation-baseline.json` does not list and on a listed one a test now kills, so a kill cannot quietly
 # rot; the baseline only shrinks. Kill a new survivor with a test, or record it in
@@ -11,6 +11,17 @@ name: Mutation nightly
 # baseline.
 
 on:
+  pull_request:
+    paths:
+      - "packages/**"
+      - "internal/invariants/test/**"
+      - "mutation-*.json"
+      - "scripts/mutat*.ts"
+      - "scripts/test-preload.ts"
+      - "bunfig.toml"
+      - "bun.lock"
+      - "package.json"
+      - ".github/workflows/mutation-nightly.yml"
   schedule:
     - cron: "11 1 * * *"
   workflow_dispatch:
@@ -23,41 +34,51 @@ on:
 permissions: {}
 
 concurrency:
-  group: mutation-nightly
-  cancel-in-progress: false
+  group: mutation-nightly-${{ github.event.pull_request.number || 'scheduled' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  plan:
+    name: Check mutation records and plan shards
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      has_jobs: ${{ steps.matrix.outputs.has_jobs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.4
+
+      - run: bun install --frozen-lockfile
+
+      - id: matrix
+        run: |
+          args=()
+          if [ -n "$BASE_SHA" ]; then args+=("$BASE_SHA"); fi
+          bun scripts/mutation-ci.ts "${args[@]}"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MUTATION_GATE: ${{ inputs.gate }}
+
   target:
     name: mutation (${{ matrix.target }} ${{ matrix.shard }}/${{ matrix.shards }})
+    needs: plan
+    if: needs.plan.outputs.has_jobs == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     permissions:
       contents: read
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { target: mcp-db-postgres, shard: 0, shards: 8, postgres: true }
-          - { target: mcp-db-postgres, shard: 1, shards: 8, postgres: true }
-          - { target: mcp-db-postgres, shard: 2, shards: 8, postgres: true }
-          - { target: mcp-db-postgres, shard: 3, shards: 8, postgres: true }
-          - { target: mcp-db-postgres, shard: 4, shards: 8, postgres: true }
-          - { target: mcp-db-postgres, shard: 5, shards: 8, postgres: true }
-          - { target: mcp-db-postgres, shard: 6, shards: 8, postgres: true }
-          - { target: mcp-db-postgres, shard: 7, shards: 8, postgres: true }
-          - { target: web-router, shard: 0, shards: 2, postgres: false }
-          - { target: web-router, shard: 1, shards: 2, postgres: false }
-          - { target: web-keep-alive, shard: 0, shards: 2, postgres: false }
-          - { target: web-keep-alive, shard: 1, shards: 2, postgres: false }
-          - { target: web-visitor, shard: 0, shards: 1, postgres: false }
-          - { target: auth-session, shard: 0, shards: 1, postgres: false }
-          - { target: authjs, shard: 0, shards: 1, postgres: false }
-          - { target: core-capabilities, shard: 0, shards: 1, postgres: false }
-          - { target: core-idempotency, shard: 0, shards: 1, postgres: false }
-          - { target: core-ledger, shard: 0, shards: 1, postgres: false }
-          - { target: core-durable-execution, shard: 0, shards: 1, postgres: false }
-          - { target: core-body-boundary, shard: 0, shards: 1, postgres: false }
-          - { target: web-server-boundary, shard: 0, shards: 1, postgres: false }
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

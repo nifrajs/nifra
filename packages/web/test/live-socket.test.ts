@@ -4,6 +4,7 @@
  */
 import { afterEach, expect, jest, spyOn, test } from "bun:test"
 import { TopicRegistry } from "@nifrajs/core/ws"
+import { isReleased } from "@nifrajs/test-utils/leak"
 import { createWebApp, type Manifest, notFound, type RenderAdapter } from "../src/index.ts"
 import {
   type Live,
@@ -682,18 +683,12 @@ test("socket options are checked at construction", () => {
   }
 })
 
-test("a runtime holds the apps it is attached to weakly: a discarded app can be collected", async () => {
+test("a runtime releases discarded apps and still publishes to a retained app", async () => {
   const runtime = live({ secret: SECRET, appId: APP_ID, subject: () => "alice" })
   await runtime.ready
-  // A dev server's rebuilds: each new app is attached to the same runtime, and the old one dropped.
-  const discarded = ((): WeakRef<object> => new WeakRef(serve({ runtime, listen: false }).app))()
   const kept = serve({ runtime })
-  // Bun scans the stack conservatively: a few rounds, each from a fresh turn, let a stale slot go.
-  for (let i = 0; i < 50 && discarded.deref() !== undefined; i++) {
-    await new Promise((resolve) => setImmediate(resolve))
-    Bun.gc(true)
-  }
-  expect(discarded.deref()).toBeUndefined()
+  // Model dev-server rebuilds on the same runtime and sample across conservative stack roots.
+  expect(await isReleased(() => new WeakRef(serve({ runtime, listen: false }).app))).toBe(true)
   // The kept app still hears changes.
   const client = await connect(kept.base)
   const loaded = await watching(kept, client)

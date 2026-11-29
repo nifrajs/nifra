@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import { createMutation, createQueryClient, hashQueryKey } from "../src/index.ts"
 import { queryKey } from "../src/query.ts"
 
@@ -48,6 +48,47 @@ function gated() {
 }
 
 describe("createQueryClient", () => {
+  test("cap eviction removes old hashes from the prefix index", () => {
+    const client = createQueryClient({ now: () => 0, max: 1 })
+    const key = (id: number) => queryKey<number>(["cap-index", id])
+    const firstHash = hashQueryKey(key(0))
+    const observed: { bucket?: Set<unknown> } = {}
+    const add = Set.prototype.add
+    // Capture the index bucket during the first insert without exposing it from the runtime.
+    const spy = spyOn(Set.prototype, "add")
+    try {
+      spy.mockImplementation(function (this: Set<unknown>, value: unknown) {
+        if (value === firstHash) observed.bucket = this
+        return add.call(this, value)
+      })
+      client.setQueryData(key(0), 0)
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect([...(observed.bucket ?? [])]).toEqual([firstHash])
+    for (let id = 1; id <= 4; id++) client.setQueryData(key(id), id)
+    expect(client.getQueryData(key(0))).toBeUndefined()
+    expect([...(observed.bucket ?? [])]).toEqual([hashQueryKey(key(4))])
+  })
+
+  test("writing an existing query leaves eviction to the next cache sweep", () => {
+    const c = createQueryClient({ now: () => 0, max: 1 })
+    const kept = queryKey<number>(["kept"])
+    c.setQueryData(kept, 1)
+    const render = () => c.query(["mounting"], async () => 3)
+    const mounting = render()
+    c.setQueryData(kept, 2)
+    expect(c.getQueryData(kept)).toBe(2)
+    const stop = mounting.subscribe(() => {})
+    try {
+      expect(render()).toBe(mounting)
+      expect(c.getQueryData(kept)).toBeUndefined()
+    } finally {
+      stop()
+    }
+  })
+
   test("query() returns a stable handle per key and re-binds the latest fn", () => {
     const c = createQueryClient({ now: () => 0 })
     const fn1 = async () => 1
@@ -1072,6 +1113,22 @@ describe("infinite queries share the cache's invalidation, SSR bridge and evicti
     expect(query(1)).toBe(mounted)
     expect(query(2)).not.toBe(oldest)
     stop()
+  })
+
+  test("hydration keeps the newest unbound infinite entries when a snapshot exceeds the cap", () => {
+    const client = createQueryClient({ now: () => 150, max: 2 })
+    client.hydrate({
+      queries: [],
+      infiniteQueries: ["first", "second", "third"].map((key) => ({
+        key: [key],
+        data: { pages: [key], pageParams: [0] },
+        updatedAt: 10,
+      })),
+    })
+    const read = (key: string) => client.infiniteQuery([key], async () => key, opts).snapshot()
+    expect(read("first").status).toBe("pending")
+    expect(read("second").data?.pages).toEqual(["second"])
+    expect(read("third").data?.pages).toEqual(["third"])
   })
 })
 
