@@ -6,7 +6,9 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  rmdirSync,
   rmSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -459,30 +461,75 @@ describe("the nightly targets", () => {
     }
   })
 
-  test("plans changed direct tests and reports stale records before running any mutants", () => {
+  test("plans runtime dependencies and deleted tests and reports stale mutation records", () => {
     const fixture = realpathSync(mkdtempSync(join(tmpdir(), "mutation-plan-")))
     try {
       const source = "packages/sample/src/lib.ts"
+      const dependency = "packages/sample/src/dependency.ts"
+      const leaf = "packages/sample/src/leaf.ts"
+      const type = "packages/sample/src/types.ts"
       const listed = "packages/sample/test/listed.test.ts"
-      const direct = "packages/sample/test/direct.test.ts"
+      const direct = "packages/sample/test/retired/direct.test.ts"
+      const unrelated = "packages/sample/test/unrelated.test.ts"
       mkdirSync(join(fixture, "packages/sample/src"), { recursive: true })
-      mkdirSync(join(fixture, "packages/sample/test"), { recursive: true })
+      mkdirSync(dirname(join(fixture, direct)), { recursive: true })
       writeFileSync(
         join(fixture, "package.json"),
         JSON.stringify({ scripts: { test: "bun test packages/sample/test" } }),
       )
-      writeFileSync(join(fixture, source), "export function f(a: number) { return a > 0 }\n")
+      writeFileSync(
+        join(fixture, source),
+        'export { leaf } from "./dependency.ts"\nimport type { Input } from "./types.ts"\nexport function f(a: Input) { return a > 0 }\n',
+      )
+      writeFileSync(join(fixture, dependency), 'export { leaf } from "./leaf.ts"\n')
+      writeFileSync(join(fixture, leaf), "export const leaf = 1\n")
+      writeFileSync(join(fixture, type), "export type Input = number\n")
       writeFileSync(join(fixture, listed), "")
-      writeFileSync(join(fixture, direct), 'import "../src/lib.ts"\n')
+      writeFileSync(join(fixture, direct), 'import "../../src/lib.ts"\n')
+      writeFileSync(join(fixture, unrelated), "")
       writeFileSync(
         join(fixture, "mutation-targets.json"),
         JSON.stringify({ sample: { files: [source], tests: [listed] } }),
       )
-      expect(planMutationJobs(fixture, ["README.md"])).toEqual({ jobs: [], failures: [] })
-      expect(planMutationJobs(fixture, [direct])).toEqual({
+      const affected = {
         jobs: [{ target: "sample", shard: 0, shards: 1, postgres: false }],
         failures: [],
-      })
+      }
+      const unaffected = { jobs: [], failures: [] }
+      expect(planMutationJobs(fixture, ["README.md"])).toEqual(unaffected)
+      expect(planMutationJobs(fixture, [type])).toEqual(unaffected)
+      expect(planMutationJobs(fixture, [direct])).toEqual(affected)
+      expect(planMutationJobs(fixture, [dependency])).toEqual(affected)
+      expect(planMutationJobs(fixture, [leaf])).toEqual(affected)
+
+      const git = (...args: string[]) => {
+        const result = spawnSync(
+          "git",
+          [
+            "-c",
+            "user.email=m@example.com",
+            "-c",
+            "user.name=m",
+            "-c",
+            "commit.gpgsign=false",
+            ...args,
+          ],
+          { cwd: fixture, encoding: "utf8" },
+        )
+        expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: "" })
+        return result.stdout.trim()
+      }
+      git("init", "-q")
+      git("add", "--", direct, unrelated)
+      git("commit", "-qm", "Original tests")
+      const base = git("rev-parse", "HEAD")
+      unlinkSync(join(fixture, direct))
+      rmdirSync(dirname(join(fixture, direct)))
+      unlinkSync(join(fixture, unrelated))
+      expect(planMutationJobs(fixture, [direct], base)).toEqual(affected)
+      expect(planMutationJobs(fixture, [unrelated], base)).toEqual(unaffected)
+      expect(planMutationJobs(fixture, [direct])).toEqual(affected)
+
       const stale = { op: "binary <-><=", fn: "f", code: "return a < 0", from: "<" }
       writeFileSync(join(fixture, "mutation-baseline.json"), JSON.stringify({ [source]: [stale] }))
       writeFileSync(

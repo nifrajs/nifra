@@ -1117,13 +1117,6 @@
     },
     {
       "op": "delete statement",
-      "fn": "trimEntries",
-      "code": "removeFromIndex(index, entry.keyParts, hash)",
-      "from": "removeFromIndex(index, entry.keyParts, hash)",
-      "reason": "The cap eviction deletes the primary entry. Prefix invalidation ignores index hashes with no primary entry, and re-inserting the same hash reuses the set member."
-    },
-    {
-      "op": "delete statement",
       "fn": "sync",
       "code": "stateVisitor = visitor",
       "from": "stateVisitor = visitor",

@@ -552,27 +552,33 @@ export function importsOf(file: string, text: string): string[] {
   return specifiers
 }
 
+/** Direct runtime imports of a source, limited to repo files outside `node_modules`. */
+export function resolveRuntimeImports(root: string, file: string, source?: string): string[] {
+  if (!CODE_EXTENSIONS.has(extname(file)) || file.endsWith(".d.ts")) return []
+  const inRepo = `${root}${sep}`
+  const edges: string[] = []
+  for (const specifier of new Set(importsOf(file, source ?? readFileSync(file, "utf8")))) {
+    let target: string
+    try {
+      target = realpathSync(Bun.resolveSync(specifier, dirname(file)))
+    } catch {
+      continue
+    }
+    if (target.startsWith(inRepo) && !target.includes(`${sep}node_modules${sep}`))
+      edges.push(target)
+  }
+  return edges
+}
+
 /** Runtime import edges from `entries` outward, limited to repo files outside `node_modules`. */
 export function buildImportGraph(root: string, entries: readonly string[]): Map<string, string[]> {
   const graph = new Map<string, string[]>()
-  const inRepo = `${root}${sep}`
   const pending = [...entries]
   for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
     if (graph.has(file)) continue
-    const edges: string[] = []
+    const edges = resolveRuntimeImports(root, file)
     graph.set(file, edges)
-    if (!CODE_EXTENSIONS.has(extname(file)) || file.endsWith(".d.ts")) continue
-    for (const specifier of new Set(importsOf(file, readFileSync(file, "utf8")))) {
-      let target: string
-      try {
-        target = realpathSync(Bun.resolveSync(specifier, dirname(file)))
-      } catch {
-        continue
-      }
-      if (!target.startsWith(inRepo) || target.includes(`${sep}node_modules${sep}`)) continue
-      edges.push(target)
-      if (!graph.has(target)) pending.push(target)
-    }
+    for (const target of edges) if (!graph.has(target)) pending.push(target)
   }
   return graph
 }
@@ -628,8 +634,8 @@ export function targetTests(
 
 const TEST_FILE = /(\.|_)(test|spec)\.[cm]?[jt]sx?$/
 
-/** Test files of the `packages/<name>/test` suites that the root `test` and `test:rest` scripts run. */
-export function discoverTests(root: string): string[] {
+/** Test files in the root's mutation suites. Include deleted paths when planning a PR. */
+export function discoverTests(root: string, deleted: readonly string[] = []): string[] {
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
   const scripts = [pkg.scripts?.test, pkg.scripts?.["test:rest"]]
     .filter((s) => typeof s === "string")
@@ -654,17 +660,21 @@ export function discoverTests(root: string): string[] {
     .filter((pattern): pattern is string => typeof pattern === "string")
     .map((pattern) => new Bun.Glob(pattern))
   const found = new Set<string>()
+  const deletedPaths = new Set(deleted)
   for (const suite of suites) {
     const files = TEST_FILE.test(suite)
       ? [suite]
-      : [...new Bun.Glob(`${suite}/**/*`).scanSync({ cwd: root })].map((file) =>
-          file.split(sep).join("/"),
-        )
+      : [
+          ...[...new Bun.Glob(`${suite}/**/*`).scanSync({ cwd: root })].map((file) =>
+            file.split(sep).join("/"),
+          ),
+          ...deleted.filter((file) => file.startsWith(`${suite}/`)),
+        ]
     for (const file of files) {
       if (!TEST_FILE.test(file) || file.includes("/node_modules/") || /\/\.tmp-/.test(file))
         continue
       if (ignored.some((glob) => glob.match(file))) continue
-      if (existsSync(join(root, file))) found.add(join(root, file))
+      if (deletedPaths.has(file) || existsSync(join(root, file))) found.add(join(root, file))
     }
   }
   return [...found].sort(codeUnitOrder)
