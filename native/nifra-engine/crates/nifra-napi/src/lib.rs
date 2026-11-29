@@ -870,6 +870,10 @@ struct H1StreamBody {
     req_id: u32,
     token: u64,
     decoder: H1BodyDecoder,
+    /// The request ends its connection: nothing after its body is another request.
+    last: bool,
+    /// When the head was dispatched: the request deadline for a body still arriving.
+    started: std::time::Instant,
 }
 
 #[derive(Default)]
@@ -1516,6 +1520,8 @@ struct UvHttpShared {
     placeholder_seq: u32,
     h1_stream_seq: u64,
     scratch_frame: Vec<u8>,
+    /// A latin-1 header block decoded for the writers that take its fields.
+    scratch_text: String,
 }
 
 impl UvHttpShared {
@@ -1731,8 +1737,10 @@ fn deliver_h1_body_stream(
                 Vec::new()
             };
             if done {
+                let last = stream.last;
                 if let Some(slot) = st.conn_meta.get_mut(conn_id) {
                     slot.h1_body_stream = None;
+                    slot.refuse_input |= last;
                 }
                 if !done_trailers.is_empty() {
                     if let Some(pending) = st
@@ -2101,9 +2109,10 @@ impl HttpUvCallbacks {
                                     ws.awaiting_pong.set(false);
                                     let mut out_ws = Vec::new();
                                     let ws_res = ws.conn.feed(&data, &mut out_ws);
+                                    let mut cut = false;
                                     if !out_ws.is_empty() {
                                         if let Some(h2) = slot.h2.as_deref_mut() {
-                                            h2.write_stream_data(
+                                            cut = !h2.write_reply(
                                                 stream_id,
                                                 &out_ws,
                                                 ws_res.close_after_write,
@@ -2125,6 +2134,7 @@ impl HttpUvCallbacks {
                                         on_ws_close_ref,
                                         ws_res,
                                         end_stream,
+                                        cut,
                                     ))
                                 } else {
                                     None
@@ -2133,8 +2143,15 @@ impl HttpUvCallbacks {
                                 None
                             }
                         };
-                        if let Some((socket_id, raw_env, msg_ref, close_ref, ws_res, stream_end)) =
-                            ws_feed
+                        if let Some((
+                            socket_id,
+                            raw_env,
+                            msg_ref,
+                            close_ref,
+                            ws_res,
+                            stream_end,
+                            cut,
+                        )) = ws_feed
                         {
                             for ev in &ws_res.events {
                                 match ev {
@@ -2159,7 +2176,7 @@ impl HttpUvCallbacks {
                                     },
                                 }
                             }
-                            if stream_end && !ws_res.close_after_write {
+                            if cut || (stream_end && !ws_res.close_after_write) {
                                 let ungraceful = {
                                     let mut st = self.shared.borrow_mut();
                                     if let Some((_, mut removed)) = st
@@ -2416,6 +2433,11 @@ impl HttpUvCallbacks {
                         return ConnAction::Continue { consumed };
                     }
                     st = self.shared.borrow_mut();
+                    if st.conn_meta.get(conn_id).is_some_and(|s| s.refuse_input) {
+                        return ConnAction::Continue {
+                            consumed: read_buf.len(),
+                        };
+                    }
                 }
                 Err(_) => {
                     return handle_h1_stream_body_error(
@@ -2707,6 +2729,8 @@ impl HttpUvCallbacks {
                         req_id,
                         token: stream_token,
                         decoder,
+                        last: !keep_alive,
+                        started: std::time::Instant::now(),
                     });
                     drop(st);
                     invoke_on_batch_unlocked(&self.shared);
@@ -2841,6 +2865,18 @@ impl UvCallbacks for HttpUvCallbacks {
     ) -> bool {
         let (close_conn, expired_streams) = {
             let mut st = self.shared.borrow_mut();
+            // A streamed HTTP/1.1 body consumes each read, so the transport's own clock for an
+            // unfinished request never runs; HTTP/2 times its streams itself, below.
+            if let (Some(limit), Some(body)) = (
+                st.h2_cfg.request_timeout,
+                st.conn_meta
+                    .get(conn_id)
+                    .and_then(|slot| slot.h1_body_stream.as_ref()),
+            ) {
+                if now.saturating_duration_since(body.started) >= limit {
+                    return true;
+                }
+            }
             let Some(h2) = st
                 .conn_meta
                 .get_mut(conn_id)
@@ -4282,12 +4318,14 @@ impl UvHttpServer {
         let n = (count as usize).min(meta.len() / OUT_SLOT_U32S);
         let (sec, date_text) = nifra_http::date::now_cached();
         let mut frame = std::mem::take(&mut st.scratch_frame);
+        let mut decoded = std::mem::take(&mut st.scratch_text);
         for i in 0..n {
             let req_id = meta[i * OUT_SLOT_U32S];
             let conn_id = st.pending.get(req_id).map(|pending| pending.conn_id);
             // The other slots are other requests' answers; a panic costs only this one.
             let flushed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                self.flush_slot(&mut st, i, meta, data, sec, &date_text, &mut frame);
+                let (frame, decoded) = (&mut frame, &mut decoded);
+                self.flush_slot(&mut st, i, meta, data, sec, &date_text, frame, decoded);
             }));
             if flushed.is_err() {
                 st.remove_pending(req_id);
@@ -4297,6 +4335,7 @@ impl UvHttpServer {
             }
         }
         st.scratch_frame = frame;
+        st.scratch_text = decoded;
     }
 
     /// Respond to a single request using a prepared template.
@@ -5028,7 +5067,7 @@ impl UvHttpServer {
                     for (k, v) in h2_headers {
                         raw_head.extend_from_slice(k.as_bytes());
                         raw_head.extend_from_slice(b": ");
-                        raw_head.extend_from_slice(v.as_bytes());
+                        nifra_http::push_latin1(&mut raw_head, &v);
                         raw_head.extend_from_slice(b"\r\n");
                     }
                     let mut serialized_head = b"GET / HTTP/1.1\r\n".to_vec();
@@ -5821,6 +5860,7 @@ impl UvHttpServer {
         sec: u64,
         date_text: &[u8; nifra_http::date::IMF_LEN],
         frame: &mut Vec<u8>,
+        decoded: &mut String,
     ) {
         let compression = st.compression;
         let base = i * OUT_SLOT_U32S;
@@ -5843,9 +5883,17 @@ impl UvHttpServer {
         if block_len != 0 {
             let block = &data[body_off..split];
             let status = template_id as u16;
+            // Plain HTTP/1.1 writes the block as it is and needs no fields.
+            let text = if pending.h2_stream_id().is_some()
+                || compression.enabled
+                || cfg!(feature = "fault-injection")
+            {
+                nifra_http::latin1_text_into(block, decoded)
+            } else {
+                ""
+            };
             // A validated name holds no ':' and a value no CR or LF, so this splits exactly.
-            let pairs: Vec<(&str, &str)> = std::str::from_utf8(block)
-                .unwrap_or("")
+            let pairs: Vec<(&str, &str)> = text
                 .split_terminator("\r\n")
                 .filter_map(|line| line.split_once(": "))
                 .collect();
@@ -6332,6 +6380,7 @@ pub fn create_uv_server(
         placeholder_seq: 0,
         h1_stream_seq: 0,
         scratch_frame: Vec::with_capacity(4096),
+        scratch_text: String::new(),
     }));
 
     let callbacks = Box::new(HttpUvCallbacks {

@@ -891,10 +891,14 @@ interface ReqBodyStreamState {
   ended: boolean
   cancelled: boolean
   stream?: ReadableStream<Uint8Array<ArrayBuffer>> | undefined
-  waiters: Array<(done: boolean, error?: Error) => void>
+  waiters: Array<(done: boolean, error?: unknown) => void>
+  received: number
+  /** Unbounded until a request reader starts: `body` and the route's own capped reads are not. */
+  limit: number
+  readonly max: number
 }
 
-function terminateReqBodyStream(state: ReqBodyStreamState, err: Error): void {
+function terminateReqBodyStream(state: ReqBodyStreamState, err: unknown): void {
   state.ended = true
   state.cancelled = true
   state.queue.length = 0
@@ -911,6 +915,37 @@ function terminateReqBodyStream(state: ReqBodyStreamState, err: Error): void {
 }
 
 type SourcedRequest = Request & { [SOURCE]?: RustBatchSource }
+
+const limitBody = (request: Request): void => {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the tag is optional, so an untagged Request reads as undefined
+  ;(request as SourcedRequest)[SOURCE]?.limitBody()
+}
+
+/**
+ * A request over a streamed body. Its own readers keep the whole body, so they are bounded; reading
+ * `body` is not, and nor are a route's capped reads, which shadow these and carry their own limit.
+ */
+class StreamedRequest extends Request {}
+
+// `clone` is here too: a clone has the plain readers, so its source is limited as it is made.
+for (const name of ["arrayBuffer", "bytes", "text", "json", "blob", "formData", "clone"]) {
+  const native: unknown = Reflect.get(Request.prototype, name)
+  if (typeof native !== "function") continue
+  Object.defineProperty(StreamedRequest.prototype, name, {
+    configurable: true,
+    writable: true,
+    value(this: Request): unknown {
+      limitBody(this)
+      return native.call(this)
+    },
+  })
+}
+
+/** The readers of `request` that apply no limit, for a caller that applies its own. */
+const unlimitedReaders = (request: Request): Request => {
+  const own: Request = Object.getPrototypeOf(request)
+  return own === StreamedRequest.prototype ? Request.prototype : own
+}
 
 const FORBIDDEN_FETCH_METHODS = new Set(["CONNECT", "TRACE", "TRACK"])
 
@@ -961,6 +996,7 @@ const RawMethodRequest = /* @__PURE__ */ (() => {
 
     private consume(): Response {
       if (this.bodyUsed) throw new TypeError("Body already used")
+      this.source.limitBody()
       this.bodyConsumed = true
       return new Response(this.bodyValue, { headers: this.headers })
     }
@@ -1119,6 +1155,7 @@ class RustBatchSource {
     bodyText: string | null,
     bodyBytes: Uint8Array<ArrayBuffer> | null | undefined,
     contentType: string | null | undefined,
+    maxBuffered: number,
   ) {
     this.server = server
     this.id = id
@@ -1140,6 +1177,9 @@ class RustBatchSource {
         ended: false,
         cancelled: false,
         waiters: [],
+        received: 0,
+        limit: Number.POSITIVE_INFINITY,
+        max: maxBuffered,
       }
     }
   }
@@ -1160,6 +1200,11 @@ class RustBatchSource {
     const state = this.streamState
     if (state === undefined || state.ended || state.cancelled) return
     if (chunk !== null && chunk.byteLength > 0) {
+      state.received += chunk.byteLength
+      if (state.received > state.limit) {
+        this.refuseBody(state)
+        return
+      }
       const copy = new Uint8Array(chunk.byteLength)
       copy.set(chunk)
       if (state.controller !== undefined) {
@@ -1187,6 +1232,28 @@ class RustBatchSource {
       const waiters = state.waiters.splice(0, state.waiters.length)
       for (const wake of waiters) wake(state.ended)
     }
+  }
+
+  /** Hold a streamed body to what a buffered one is held to, for a reader that keeps all of it. */
+  limitBody(): void {
+    const state = this.streamState
+    if (state === undefined) return
+    state.limit = state.max
+    if (state.received > state.limit) this.refuseBody(state)
+  }
+
+  /** Fail every read of a body past its limit; what is still to arrive is read and dropped. */
+  private refuseBody(state: ReqBodyStreamState): void {
+    if (state.paused && this.id >= 0) {
+      state.paused = false
+      this.server.resumeRequestBody(this.id)
+    }
+    // Thrown as core's own body cap is, so an uncaught read answers 413.
+    const refusal = new Response(PAYLOAD_TOO_LARGE_BODY, {
+      status: 413,
+      headers: { "content-type": JSON_CONTENT_TYPE },
+    })
+    terminateReqBodyStream(state, refusal)
   }
 
   release(): void {
@@ -1345,6 +1412,16 @@ class RustBatchSource {
   private async drainStreamBytes(): Promise<Uint8Array> {
     const state = this.streamState
     if (state === undefined) return this.toBytes() ?? NO_BODY_BYTES
+    // Once a stream exists the chunks go to it and the queue below stays empty. A request that owns
+    // it is read through its own prototype: the transport cap shadows the instance's readers.
+    if (state.stream !== undefined) {
+      const owner = this.method === "GET" || this.method === "HEAD" ? undefined : this.requestValue
+      const whole: Promise<ArrayBuffer> =
+        owner === undefined
+          ? new Response(state.stream).arrayBuffer()
+          : unlimitedReaders(owner).arrayBuffer.call(owner)
+      return new Uint8Array(await whole)
+    }
     const parts: Uint8Array[] = []
     for (;;) {
       while (state.queue.length > 0) {
@@ -1551,7 +1628,9 @@ class RustBatchSource {
                   : null
             return new RawMethodRequest(this, controller.signal, rawBody)
           })()
-        : new Request(this.url, init)
+        : this.streamState === undefined
+          ? new Request(this.url, init)
+          : new StreamedRequest(this.url, init)
       // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: every engine-served request is tagged with its source for per-request controls (trailers, early hints, mTLS peer cert)
       ;(built as SourcedRequest)[SOURCE] = this
       this.requestValue = built
@@ -2389,12 +2468,13 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     body: string | Uint8Array,
   ): boolean => {
     const bodyUnits = typeof body === "string" ? body.length * 3 : body.byteLength
-    const bound = block.length * 3 + bodyUnits
+    const bound = block.length + bodyUnits
     if ((outCount + 1) * outSlotU32s > outMeta.length || bound > maxOutBytes - outOff) {
       flush()
       if (bound > maxOutBytes) return false
     }
-    const blockLen = outData.write(block, outOff, "utf8")
+    // Field values are latin-1 on the wire; `headerBlock` has refused anything wider.
+    const blockLen = outData.write(block, outOff, "latin1")
     const bodyAt = outOff + blockLen
     const len = typeof body === "string" ? outData.write(body, bodyAt, "utf8") : body.byteLength
     if (typeof body !== "string") outData.set(body, bodyAt)
@@ -2589,6 +2669,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       bodyText,
       bodyBytes,
       contentType,
+      maxBodySize,
     )
     source.asyncScope = currentRequestScope
     if (hasHttpDiagnosticsSubscribers()) {

@@ -4390,18 +4390,6 @@
       "from": "!=="
     },
     {
-      "op": "binary !==->===",
-      "fn": "relationNames",
-      "code": "if (depth !== 0) continue",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
-      "fn": "stripSqlNoise",
-      "code": "if (comment !== undefined) {",
-      "from": "!=="
-    },
-    {
       "op": "binary &&->||",
       "fn": "field",
       "code": "typeof row === \"object\" && row !== null ? Reflect.get(row, key) : undefined",
@@ -4458,20 +4446,8 @@
     },
     {
       "op": "binary +->-",
-      "fn": "commentEnd",
-      "code": "return end === -1 ? sql.length : end + 1",
-      "from": "+"
-    },
-    {
-      "op": "binary +->-",
       "fn": "quotedEnd",
       "code": "if (open !== \"[\" && sql[i + 1] === close) i++",
-      "from": "+"
-    },
-    {
-      "op": "binary +->-",
-      "fn": "readQuoted",
-      "code": "if (escapable && sql[i + 1] === close) {",
       "from": "+"
     },
     {
@@ -4508,12 +4484,6 @@
       "op": "binary +->-",
       "fn": "tokenizeSql",
       "code": "} else if (char === \"-\" && sql[i + 1] === \"-\") {",
-      "from": "+"
-    },
-    {
-      "op": "binary +->-",
-      "fn": "tokenizeSql",
-      "code": "} else if (char === \"/\" && sql[i + 1] === \"*\") {",
       "from": "+"
     },
     {
@@ -4603,12 +4573,6 @@
     },
     {
       "op": "binary <=-><",
-      "fn": "exactInteger",
-      "code": "return value >= MIN_SAFE && value <= MAX_SAFE ? Number(value) : value.toString()",
-      "from": "<="
-    },
-    {
-      "op": "binary <=-><",
       "fn": "tokenizeSql",
       "code": "} else if (char >= \"0\" && char <= \"9\") {",
       "from": "<="
@@ -4621,63 +4585,8 @@
     },
     {
       "op": "binary ===->!==",
-      "fn": "relationNames",
-      "code": "if (join || next === undefined) continue",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "relationNames",
-      "code": "if (token === undefined) break",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "relationNames",
-      "code": "if (token.value === \"(\") {",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "relationNames",
-      "code": "if (token.value === \")\") {",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "tokenizeSql",
-      "code": "i = end === -1 ? sql.length : end + 1",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "tokenizeSql",
-      "code": "i = end === -1 ? sql.length : end + 2",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
       "fn": "tokenizeSql",
       "code": "} else if (char === \"-\" && sql[i + 1] === \"-\") {",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "tokenizeSql",
-      "code": "} else if (char === \"-\" && sql[i + 1] === \"-\") {",
-      "from": "===",
-      "nth": 1
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "tokenizeSql",
-      "code": "} else if (char === \"/\" && sql[i + 1] === \"*\") {",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "tokenizeSql",
-      "code": "} else if (char === \"/\" && sql[i + 1] === \"*\") {",
       "from": "===",
       "nth": 1
     },
@@ -4757,21 +4666,9 @@
     },
     {
       "op": "condition->false",
-      "fn": "readQuoted",
-      "code": "if (escapable && sql[i + 1] === close) {",
-      "from": "escapable && sql[i + 1] === close"
-    },
-    {
-      "op": "condition->false",
       "fn": "relationAt",
       "code": "return { name: table.toLowerCase(), qualified, next: qualified ? index + 3 : index + 1 }",
       "from": "qualified"
-    },
-    {
-      "op": "condition->false",
-      "fn": "relationNames",
-      "code": "for (let j = next; j < tokens.length; j++) {",
-      "from": "j < tokens.length"
     },
     {
       "op": "condition->false",
@@ -4841,24 +4738,6 @@
     },
     {
       "op": "condition->false",
-      "fn": "sqliteCteNames",
-      "code": "if (name?.kind !== \"word\") continue",
-      "from": "name?.kind !== \"word\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "stripSqlNoise",
-      "code": "if (comment !== undefined) {",
-      "from": "comment !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "stripSqlNoise",
-      "code": "while (i < sql.length) {",
-      "from": "i < sql.length"
-    },
-    {
-      "op": "condition->false",
       "fn": "stripSqlNoise",
       "code": "} else if (close !== undefined) {",
       "from": "close !== undefined"
@@ -4884,32 +4763,8 @@
     {
       "op": "condition->false",
       "fn": "tokenizeSql",
-      "code": "} else if (char === \"-\" && sql[i + 1] === \"-\") {",
-      "from": "char === \"-\" && sql[i + 1] === \"-\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "tokenizeSql",
-      "code": "} else if (char === \"/\" && sql[i + 1] === \"*\") {",
-      "from": "char === \"/\" && sql[i + 1] === \"*\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "tokenizeSql",
-      "code": "} else if (char === \"[\") {",
-      "from": "char === \"[\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "tokenizeSql",
       "code": "} else if (char >= \"0\" && char <= \"9\") {",
       "from": "char >= \"0\" && char <= \"9\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "commentEnd",
-      "code": "return end === -1 ? sql.length : end + 1",
-      "from": "end === -1"
     },
     {
       "op": "condition->true",
@@ -4922,12 +4777,6 @@
       "fn": "readQuoted",
       "code": "while (i < sql.length) {",
       "from": "i < sql.length"
-    },
-    {
-      "op": "condition->true",
-      "fn": "relationAt",
-      "code": "return { name: table.toLowerCase(), qualified, next: qualified ? index + 3 : index + 1 }",
-      "from": "qualified"
     },
     {
       "op": "condition->true",
@@ -4944,50 +4793,8 @@
     {
       "op": "condition->true",
       "fn": "relationNames",
-      "code": "if (depth !== 0) continue",
-      "from": "depth !== 0"
-    },
-    {
-      "op": "condition->true",
-      "fn": "relationNames",
       "code": "if (depth === 0) break",
       "from": "depth === 0"
-    },
-    {
-      "op": "condition->true",
-      "fn": "relationNames",
-      "code": "if (join || next === undefined) continue",
-      "from": "join || next === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "relationNames",
-      "code": "if (token === undefined) break",
-      "from": "token === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "relationNames",
-      "code": "if (token.bare && clauseBoundary.has(token.value.toLowerCase())) break",
-      "from": "token.bare && clauseBoundary.has(token.value.toLowerCase())"
-    },
-    {
-      "op": "condition->true",
-      "fn": "relationNames",
-      "code": "if (token.value !== \",\") continue",
-      "from": "token.value !== \",\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "relationNames",
-      "code": "if (token.value === \"(\") {",
-      "from": "token.value === \"(\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "relationNames",
-      "code": "if (token.value === \")\") {",
-      "from": "token.value === \")\""
     },
     {
       "op": "condition->true",
@@ -5003,30 +4810,6 @@
     },
     {
       "op": "condition->true",
-      "fn": "sqliteCteNames",
-      "code": "if (tokens[j]?.value === \"(\" && tokens[j]?.kind === \"punct\") {",
-      "from": "tokens[j]?.value === \"(\" && tokens[j]?.kind === \"punct\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "stripSqlNoise",
-      "code": "if (comment !== undefined) {",
-      "from": "comment !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "tokenizeSql",
-      "code": "i = end === -1 ? sql.length : end + 1",
-      "from": "end === -1"
-    },
-    {
-      "op": "condition->true",
-      "fn": "tokenizeSql",
-      "code": "i = end === -1 ? sql.length : end + 2",
-      "from": "end === -1"
-    },
-    {
-      "op": "condition->true",
       "fn": "unexposedProgramRelation",
       "code": "if (typeof table === \"string\") tables.set(Number(field(entry, \"rootpage\")), table)",
       "from": "typeof table === \"string\""
@@ -5034,21 +4817,9 @@
     {
       "op": "delete statement",
       "fn": "readQuoted",
-      "code": "i++",
-      "from": "i++"
-    },
-    {
-      "op": "delete statement",
-      "fn": "readQuoted",
       "code": "tokens.push({ kind: \"word\", value, bare: false })",
       "from": "tokens.push({ kind: \"word\", value, bare: false })",
       "nth": 1
-    },
-    {
-      "op": "delete statement",
-      "fn": "readQuoted",
-      "code": "value += close",
-      "from": "value += close"
     },
     {
       "op": "delete statement",
@@ -5087,12 +4858,6 @@
       "from": "i += 2"
     },
     {
-      "op": "delete statement",
-      "fn": "tokenizeSql",
-      "code": "i = end === -1 ? sql.length : end + 1",
-      "from": "i = end === -1 ? sql.length : end + 1"
-    },
-    {
       "op": "flip boolean",
       "fn": "readQuoted",
       "code": "tokens.push({ kind: \"word\", value, bare: false })",
@@ -5104,12 +4869,6 @@
       "code": "tokens.push({ kind: \"word\", value, bare: false })",
       "from": "false",
       "nth": 1
-    },
-    {
-      "op": "flip boolean",
-      "fn": "tokenizeSql",
-      "code": "readQuoted('\"', true)",
-      "from": "true"
     },
     {
       "op": "flip boolean",
@@ -5128,12 +4887,6 @@
       "fn": "tokenizeSql",
       "code": "tokens.push({ kind: \"punct\", value: char, bare: false })",
       "from": "false"
-    },
-    {
-      "op": "return undefined",
-      "fn": "addRelation",
-      "code": "return relation.next",
-      "from": "return relation.next"
     },
     {
       "op": "return undefined",
@@ -5799,12 +5552,6 @@
   "packages/web/src/internal/secret-scan.ts": [
     {
       "op": "binary !==->===",
-      "fn": "base64Variants",
-      "code": "if (url !== core) variants.push(url)",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
       "fn": "buildEnvironment",
       "code": "(typeof Bun !== \"undefined\" ? Bun.env : undefined) ?? process.env",
       "from": "!=="
@@ -5813,18 +5560,6 @@
       "op": "binary !==->===",
       "fn": "catalogSpans",
       "code": "if (c !== \"`\" && d === \"\\n\") break",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
-      "fn": "envNeedles",
-      "code": "if (value === undefined || value.length < 8 || (prefix !== \"\" && name.startsWith(prefix))) {",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
-      "fn": "scan",
-      "code": "if (exempt(at.name, match) || (at.name !== file.name && exempt(file.name, match))) continue",
       "from": "!=="
     },
     {
@@ -5977,12 +5712,6 @@
       "op": "binary <-><=",
       "fn": "createRedactor",
       "code": "if (text.length < 8) return text",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "envNeedles",
-      "code": "if (value === undefined || value.length < 8 || (prefix !== \"\" && name.startsWith(prefix))) {",
       "from": "<"
     },
     {
@@ -6143,12 +5872,6 @@
       "fn": "base64Variants",
       "code": "const core = encoded.slice(shift === 0 ? 0 : shift + 1, Math.floor(shifted.length / 3) * 4)",
       "from": "shift === 0"
-    },
-    {
-      "op": "condition->false",
-      "fn": "base64Variants",
-      "code": "if (url !== core) variants.push(url)",
-      "from": "url !== core"
     },
     {
       "op": "condition->false",
@@ -6356,12 +6079,6 @@
     },
     {
       "op": "condition->true",
-      "fn": "envNeedles",
-      "code": "if (prefix !== \"\") {",
-      "from": "prefix !== \"\""
-    },
-    {
-      "op": "condition->true",
       "fn": "fileOf",
       "code": "return source.kind === \"file\" ? source.file : undefined",
       "from": "source.kind === \"file\""
@@ -6407,12 +6124,6 @@
       "fn": "SecretScanError.constructor",
       "code": "this.name = \"SecretScanError\"",
       "from": "this.name = \"SecretScanError\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "base64Variants",
-      "code": "if (url !== core) variants.push(url)",
-      "from": "variants.push(url)"
     },
     {
       "op": "delete statement",
