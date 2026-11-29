@@ -15,3 +15,5 @@ Fix `engine.streamRequestBodies` and HTTP/2 memory limits.
   streamed body.
 - An HTTP/1.0 request with `Transfer-Encoding` ends its connection, and header values that frame a
   request are trimmed of spaces and tabs only.
+
+On Linux with the `epoll` transport, a read paused for backpressure (a streamed body, a CONNECT tunnel or a WebSocket) now resumes instead of stalling.
