@@ -23,13 +23,13 @@ Run a nifra app on Node's http server - a Request<->stream adapter with a gracef
 - **hostPolicyOf** _(const)_ - `hostPolicyOf: (options: HostPolicyOptions) => HostPolicy` · from `@nifrajs/node/transport`
 - **installFastResponse** _(const)_ - `installFastResponse: () => void` · from `@nifrajs/node/transport`
 - **lifecycleOf** _(const)_ - `lifecycleOf: (app: object) => (phase: "stopping" | "stopped") => Promise<void>` · from `@nifrajs/node/transport`
+- **needsRequestScope** _(const)_ - `needsRequestScope: () => boolean` · from `@nifrajs/node/transport`
 - **nodeOutcomeRuntime** _(const)_ - `nodeOutcomeRuntime: object` · from `@nifrajs/node/transport`
 - **resolveRequestHost** _(const)_ - `resolveRequestHost: (host: string | null | undefined, policy: HostPolicy) => string | undefined` · from `@nifrajs/node/transport`
 - **resolveRequestTarget** _(const)_ - `resolveRequestTarget: (target: string, normalizeTarget: boolean) => string` · from `@nifrajs/node/transport`
 - **FetchHandler** _(interface)_ - `interface FetchHandler` · from `@nifrajs/node`
-- **HostPolicy** _(interface)_ - `interface HostPolicy` · from `@nifrajs/node/transport`
 
-_…and 10 more - see [`api-reference.md`](../../api-reference.md#nifrajsnode) for the complete list._
+_…and 11 more - see [`api-reference.md`](../../api-reference.md#nifrajsnode) for the complete list._
 
 ## Footguns
 

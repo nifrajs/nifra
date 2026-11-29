@@ -3328,6 +3328,7 @@ Object.defineProperty(serve, Symbol.for("@nifrajs/node/transport-kit"), {
     runtime: NODE_OUTCOME_RUNTIME,
     enableNodeDirect,
     activateAsyncContextFrame,
+    needsRequestScope,
     errorReporterOf,
     lifecycleOf,
     hostPolicyOf,

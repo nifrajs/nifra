@@ -23612,6 +23612,13 @@
     "doc": "/** Server-only native view rendered by the selected framework's own renderer. */"
   },
   {
+    "name": "needsRequestScope",
+    "kind": "const",
+    "package": "@nifrajs/node",
+    "signature": "export declare const needsRequestScope: () => boolean;",
+    "doc": "/** Whether `enterWith()` outlives the scope it ran in, so each request needs its own `AsyncResource`. */"
+  },
+  {
     "name": "negotiateContentType",
     "kind": "function",
     "package": "@nifrajs/middleware",

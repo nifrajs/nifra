@@ -4752,6 +4752,8 @@ _No named exports (side-effect entrypoint)._
   Swap `globalThis.Response` for the lazy direct-write `DeferringResponse` (`fastResponse: true`).
 - **lifecycleOf** _(const)_ - `lifecycleOf: (app: object) => (phase: "stopping" | "stopped") => Promise<void>`
   The app's `onStopping` / `onStop` hooks as one function; a no-op for a plain handler.
+- **needsRequestScope** _(const)_ - `needsRequestScope: () => boolean`
+  Whether `enterWith()` outlives the scope it ran in, so each request needs its own `AsyncResource`.
 - **nodeOutcomeRuntime** _(const)_ - `nodeOutcomeRuntime: object`
   Handed to `app.resolveNodeSource(source, platform, runtime)`; opaque to the transport.
 - **resolveRequestHost** _(const)_ - `resolveRequestHost: (host: string | null | undefined, policy: HostPolicy) => string | undefined`

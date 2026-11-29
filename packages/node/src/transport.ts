@@ -34,6 +34,7 @@ interface TransportKit {
   readonly runtime: object
   enableNodeDirect(app: object): void
   activateAsyncContextFrame(): void
+  needsRequestScope(): boolean
   errorReporterOf(app: object): ((error: unknown) => void) | undefined
   lifecycleOf(app: object): (phase: "stopping" | "stopped") => Promise<void>
   hostPolicyOf(options: HostPolicyOptions): HostPolicy
@@ -54,6 +55,9 @@ export const enableNodeDirect: (app: object) => void = kit.enableNodeDirect
 
 /** Node's async-context bookkeeping flips on lazily; flipping it before listening keeps the tick loop monomorphic. */
 export const activateAsyncContextFrame: () => void = kit.activateAsyncContextFrame
+
+/** Whether `enterWith()` outlives the scope it ran in, so each request needs its own `AsyncResource`. */
+export const needsRequestScope: () => boolean = kit.needsRequestScope
 
 /** The app's own error log, when it has one. */
 export const errorReporterOf: (app: object) => ((error: unknown) => void) | undefined =

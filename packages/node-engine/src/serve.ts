@@ -28,6 +28,7 @@ import {
   lifecycleOf,
   type NodeServeOutcome,
   type NodeStopOptions,
+  needsRequestScope,
   nodeOutcomeRuntime,
   resolveRequestHost,
   resolveRequestTarget,
@@ -1833,6 +1834,8 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
   // from native code inherit it without leaking `enterWith()` mutations across requests.
   const serveScope = new AsyncResource("nifra.node-engine.serve")
   let currentRequestScope: AsyncResource | undefined
+  // When false, re-entering `serveScope` already drops what the previous request stored.
+  const requestScope = needsRequestScope()
   enableNodeDirect(app)
   const reporter = errorReporterOf(app)
   // Reporting happens inside recovery paths, which a throwing logger must not cut short.
@@ -2755,6 +2758,10 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
   }
 
   const dispatchIsolated = (index: number): void => {
+    if (!requestScope) {
+      serveScope.runInAsyncScope(dispatchBatched, undefined, index)
+      return
+    }
     const reqScope = new AsyncResource("nifra.node-engine.request")
     const prev = currentRequestScope
     currentRequestScope = reqScope
