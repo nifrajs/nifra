@@ -1798,7 +1798,8 @@ impl H2Conn {
     }
 
     /// Queue a reply the peer's own traffic provoked, such as a WebSocket pong. No writer waits on
-    /// it to slow down, so with `max_send_buffer` already held the stream is reset: `false` then.
+    /// it to slow down, so a stream that leaves more than `max_send_buffer` held is reset: `false`
+    /// then. What the peer's windows take at once is not held.
     pub fn write_reply(
         &mut self,
         stream_id: u32,
@@ -1806,11 +1807,13 @@ impl H2Conn {
         end_stream: bool,
         out: &mut Vec<u8>,
     ) -> bool {
-        if self.queued_response_bytes() >= self.cfg.max_send_buffer {
+        self.write_stream_data(stream_id, data, end_stream, out);
+        if self.queued_response_bytes() > self.cfg.max_send_buffer
+            && self.stream_queued_bytes(stream_id) > 0
+        {
             self.fault(stream_id, ERR_ENHANCE_YOUR_CALM, out);
             return false;
         }
-        self.write_stream_data(stream_id, data, end_stream, out);
         true
     }
 
@@ -3191,6 +3194,25 @@ mod tests {
         );
         assert!(frames(&out).contains(&reset));
         assert_eq!(conn.stream_queued_bytes(1), 0);
+    }
+
+    #[test]
+    fn h2_one_reply_past_the_send_buffer_is_cut_only_if_the_window_holds_it() {
+        for (window, held) in [(None, false), (Some(0u8), true)] {
+            let mut conn = open_conn(H2Config {
+                max_send_buffer: 8,
+                ..H2Config::default()
+            });
+            let mut out = Vec::new();
+            if let Some(size) = window {
+                let mut settings = Vec::new();
+                write_frame(FRAME_SETTINGS, 0, 0, &[0, 4, 0, 0, 0, size], &mut settings);
+                conn.feed(&settings, &mut out);
+            }
+            conn.write_stream_head(1, 200, &[], None, &mut out);
+            assert_eq!(conn.write_reply(1, &[0; 9], false, &mut out), !held);
+            assert_eq!(conn.stream_queued_bytes(1), 0, "held={held}");
+        }
     }
 
     #[test]

@@ -178,7 +178,7 @@ An app that exposes `resolveWebSocketUpgrade` (every nifra app does) serves its 
 ## Notes on buffered vs streaming request bodies
 
 - By default, request bodies are buffered up to `maxBodySize` plus `oversizeWindow`; a body past the window gets the engine's empty 413 rather than the app's own error.
-- Set `engine.streamRequestBodies: true` to stream HTTP/1.1 and HTTP/2 request bodies incrementally with socket/window backpressure. `requestTimeoutMs` bounds the whole upload, and an HTTP/2 peer that sends more than the larger of `http2.initialWindowSize` and 65535 bytes into a paused stream has that stream reset. `maxBodySize` does not apply to a streamed body: the route's `bodyLimit` does, except that `c.boundedBody(maxBytes)` and `c.boundedJson(maxBytes)` use the cap they are given, which may be larger. A route with `bodyLimit: "unlimited"` has no cap, and neither does an `onRequest` hook that reads the body.
+- Set `engine.streamRequestBodies: true` to stream HTTP/1.1 and HTTP/2 request bodies incrementally with socket/window backpressure. `requestTimeoutMs` bounds the whole upload, and an HTTP/2 peer that sends more than the larger of `http2.initialWindowSize` and 65535 bytes into a paused stream has that stream reset. `maxBodySize` does not apply to a streamed body: the route's `bodyLimit` does, except that `c.boundedBody(maxBytes)` and `c.boundedJson(maxBytes)` use the cap they are given, which may be larger. Where no route limit applies (a `bodyLimit: "unlimited"` route, or an `onRequest` hook), the request's own readers (`text()`, `json()`, `arrayBuffer()`, `bytes()`, `blob()`, `formData()`, `clone()`) are held to `maxBodySize` and answer 413 past it; reading `req.body` yourself has no cap.
 
 ## Certificate reload
 

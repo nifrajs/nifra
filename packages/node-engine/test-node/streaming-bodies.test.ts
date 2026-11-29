@@ -349,3 +349,121 @@ test("h2 WebSocket: pings behind a closed window reset the stream, not grow it",
     await srv.stop({ drainMs: 50 })
   }
 })
+
+const CAP = 100_000
+const BUFFERING = ["text", "json", "arrayBuffer", "bytes", "blob", "formData", "headersThenText"]
+const unlimited = { bodyLimit: "unlimited", bodyLimitReason: "the test reads past it" } as const
+
+/** A reader's answer is the length it held, or the status of the `Response` it was refused with. */
+async function held(read: () => Promise<number>): Promise<string> {
+  try {
+    return String(await read())
+  } catch (error) {
+    if (error instanceof Response) return `refused ${error.status}`
+    throw error
+  }
+}
+
+function cappedApp() {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the route map's type is not read, only the app is served
+  let app = server().onRequest(async (request) => {
+    if (new URL(request.url).pathname !== "/hook") return undefined
+    return new Response(await held(async () => (await request.text()).length))
+  }) as ReturnType<typeof server>
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the route map's type is not read, only the app is served
+  app = app.post("/hook", () => "unreached") as typeof app
+  for (const reader of [...BUFFERING, "clone"]) {
+    const read = READERS[reader]
+    assert.ok(read)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the route map's type is not read, only the app is served
+    app = app.post(`/${reader}`, unlimited, async (c) => {
+      return new Response(await held(async () => (await read(c)).length))
+    }) as typeof app
+  }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the route map's type is not read, only the app is served
+  app = app.post("/own-limit", { bodyLimit: 1_000_000 }, async (c) => {
+    return new Response(await held(async () => (await c.req.text()).length))
+  }) as typeof app
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the route map's type is not read, only the app is served
+  app = app.post("/bounded", async (c) => {
+    return new Response(await held(async () => (await c.boundedBody(1_000_000)).length))
+  }) as typeof app
+  // Reading the stream holds nothing, so it is not capped.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the route map's type is not read, only the app is served
+  return app.post("/body", unlimited, async (c) => {
+    return new Response(await held(async () => (await drainStream(c.req.body)).length))
+  }) as typeof app
+}
+
+/** Like `overH1`, but the connection stays open for the answer to an upload cut short. */
+function post(port: number, send: Send): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const headers = { ...framing(send), connection: "keep-alive" }
+    if (send.held) Object.assign(headers, { expect: "100-continue" })
+    const req = http.request(
+      { host: "127.0.0.1", port, method: "POST", path: send.path, headers, agent: false },
+      (res) => {
+        const parts: Buffer[] = []
+        res.on("data", (part: Buffer) => parts.push(part))
+        res.on("end", () => {
+          resolve(Buffer.concat(parts).toString())
+          req.destroy()
+        })
+      },
+    )
+    req.on("error", reject)
+    if (send.held) req.on("continue", () => req.end(send.body))
+    else req.end(send.body)
+  })
+}
+
+for (const protocol of ["h1", "h2"] as const) {
+  test(`${protocol}: a body reader holds at most maxBodySize, however the body is framed`, {
+    timeout: 30_000,
+  }, async () => {
+    const srv = await serve(cappedApp(), {
+      port: 0,
+      hostname: "127.0.0.1",
+      http2: true,
+      maxBodySize: CAP,
+      engine: { streamRequestBodies: true },
+    })
+    const session = protocol === "h2" ? http2.connect(`http://127.0.0.1:${srv.port}`) : undefined
+    if (session !== undefined) {
+      await new Promise<void>((resolve) => session.once("connect", () => resolve()))
+    }
+    try {
+      const wrong: string[] = []
+      for (const reader of [...BUFFERING, "clone", "hook", "body", "own-limit", "bounded"]) {
+        for (const size of [CAP, CAP + 1, 600_000]) {
+          for (const arrival of [false, true]) {
+            for (const declared of [true, false]) {
+              const value = "x".repeat(size - (reader === "formData" ? 2 : 8))
+              const body = reader === "formData" ? `a=${value}` : JSON.stringify({ a: value })
+              assert.equal(body.length, size)
+              const send = {
+                path: `/${reader}`,
+                type: contentType(reader),
+                body,
+                held: arrival,
+                declared,
+              }
+              const got =
+                session === undefined ? await post(srv.port, send) : await overH2(session, send)
+              const whole = reader === "formData" ? value.length : size
+              const ownLimit = reader === "body" || reader === "own-limit" || reader === "bounded"
+              const expected = size > CAP && !ownLimit ? "refused 413" : String(whole)
+              if (got !== expected) {
+                wrong.push(`${reader} ${size} held=${arrival} declared=${declared}: ${got}`)
+              }
+            }
+          }
+        }
+      }
+      assert.deepEqual(wrong, [])
+    } finally {
+      session?.close()
+      await srv.stop({ drainMs: 50 })
+    }
+  })
+}
