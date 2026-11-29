@@ -57,6 +57,8 @@ interface PendingCall {
 
 /** How long `close()` lets a worker answer SIGTERM before killing it. */
 const CLOSE_GRACE_MS = 2_000
+/** A stalled container runtime must not hold `close()` open. */
+const STOP_TIMEOUT_MS = 10_000
 
 /**
  * Optional process-backed extension runner. A worker crash rejects callers instead of taking down
@@ -156,6 +158,8 @@ export class IsolatedExtensionWorker {
             stdin: "ignore",
             stdout: "ignore",
             stderr: "ignore",
+            timeout: STOP_TIMEOUT_MS,
+            killSignal: "SIGKILL",
           }).exited
       // The sandbox can disable networking altogether; its commands travel over stdin instead.
       this.process = Bun.spawn([...spec.command], {

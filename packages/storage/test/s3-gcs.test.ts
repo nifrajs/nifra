@@ -644,3 +644,15 @@ test("S3 virtual-host addressing keeps the bucket on a custom endpoint", async (
     "forcePathStyle",
   )
 })
+
+test("S3 uses path-style URLs by default for a dotted bucket, whose host AWS cannot certify", async () => {
+  for (const [options, url] of [
+    [{}, "https://s3.us-east-1.amazonaws.com/assets.example/key"],
+    [{ forcePathStyle: false }, "https://assets.example.s3.us-east-1.amazonaws.com/key"],
+    [{ bucket: "assets" }, "https://assets.s3.us-east-1.amazonaws.com/key"],
+  ] as const) {
+    const { storage, seen } = recordingS3({ bucket: "assets.example", ...options })
+    await storage.head("key")
+    expect(seen[0]?.url).toBe(url)
+  }
+})

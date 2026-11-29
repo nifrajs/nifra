@@ -40,7 +40,8 @@ export interface S3StorageOptions {
   /** Custom S3-compatible endpoint (e.g. MinIO, R2 S3, Tigris). Defaults to AWS S3 regional URL. */
   readonly endpoint?: string
   /**
-   * Use path-style URLs (`<endpoint>/<bucket>/<key>`). Defaults to `true` when `endpoint` is set.
+   * Use path-style URLs (`<endpoint>/<bucket>/<key>`). Defaults to `true` when `endpoint` is set, or
+   * when the bucket name has a dot, which AWS's wildcard certificate does not cover.
    * When `false`, the bucket is prefixed to the endpoint's host unless the host already starts with it.
    */
   readonly forcePathStyle?: boolean
@@ -248,7 +249,8 @@ export class S3Storage
     this.accessKeyId = options.accessKeyId
     this.secretAccessKey = options.secretAccessKey
     this.sessionToken = options.sessionToken
-    this.forcePathStyle = options.forcePathStyle ?? options.endpoint !== undefined
+    this.forcePathStyle =
+      options.forcePathStyle ?? (options.endpoint !== undefined || options.bucket.includes("."))
     const rawEndpoint =
       options.endpoint ??
       (this.forcePathStyle

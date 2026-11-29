@@ -330,18 +330,22 @@ export default ({ registerTool }) => {
     })
   }, 15_000)
 
-  test("a container profile force-removes the container it cannot stop", async () => {
+  test("a container profile force-removes, and close() outlasts a stalled removal", async () => {
     const modulePath = await moduleFile("container.ts", stubborn)
     const spawn = Bun.spawn
     const removed: string[][] = []
     // No container runtime in tests: `run` becomes the worker itself and `rm` a no-op process.
-    const fake = (command: string[], options: object) => {
+    const fake = (command: string[], options: { readonly timeout?: number }) => {
       if (command[1] === "run") {
         const worker = join(import.meta.dir, "../src/isolated-worker.ts")
         return spawn([process.execPath, worker, modulePath, root, "--stdio"], options)
       }
       removed.push(command)
-      return spawn([process.execPath, "-e", ""])
+      // A runtime that never answers. Its deadline is shortened, and stays unset if none was given.
+      return spawn([process.execPath, "-e", "setInterval(() => {}, 1000)"], {
+        ...options,
+        ...(options.timeout === undefined ? {} : { timeout: 200 }),
+      })
     }
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the worker calls only the array form, which `fake` covers
     const spy = spyOn(Bun, "spawn").mockImplementation(fake as typeof Bun.spawn)
