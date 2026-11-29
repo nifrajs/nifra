@@ -5,6 +5,7 @@
 import assert from "node:assert/strict"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { spawnSync } from "node:child_process"
+import { once } from "node:events"
 import { test } from "node:test"
 import { server } from "../../core/dist/index.js"
 import { websocket } from "../../core/dist/ws.js"
@@ -83,6 +84,37 @@ test(`engine WebSocket context is isolated (${legacy ? "legacy hooks" : "AsyncCo
     assert.deepEqual(await response.json(), { store: "outer" })
     while (closed.length < 2) await new Promise((resolve) => setImmediate(resolve))
     assert.deepEqual(closed, ["outer", "outer"])
+  } finally {
+    await running.stop()
+  }
+})
+
+test(`engine WebSocket error() starts from the serve() store`, async () => {
+  const storage = new AsyncLocalStorage<string>()
+  const app = server()
+    .use(websocket())
+    .ws("/ws", {
+      message(_ws, message) {
+        storage.enterWith("leaked-message")
+        if (message === "throw") throw new Error("thrown")
+        return Promise.reject(new Error("rejected"))
+      },
+      error(ws) {
+        ws.send(`error:${storage.getStore() ?? "empty"}`)
+        storage.enterWith("leaked-error")
+      },
+    })
+  const running = await storage.run("outer", () => serve(app, { port: 0, hostname: "127.0.0.1" }))
+  try {
+    const socket = new WebSocket(`ws://127.0.0.1:${running.port}/ws`)
+    await once(socket, "open")
+    for (const kind of ["throw", "reject", "throw"]) {
+      const reply = once(socket, "message")
+      socket.send(kind)
+      const [event] = await reply
+      assert.equal(event.data, "error:outer", kind)
+    }
+    socket.close()
   } finally {
     await running.stop()
   }

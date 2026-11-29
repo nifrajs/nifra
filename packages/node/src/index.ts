@@ -3158,14 +3158,17 @@ function attachNodeWebSocket(
     data,
     raw: ws,
   }
+  // `error` is an event of its own: nothing the failed handler entered reaches it.
   function reportError(error: unknown): void {
     if (handler.error === undefined) return
-    try {
-      const r = handler.error(nifra, error)
-      if (r instanceof Promise) r.catch(() => {})
-    } catch {
-      /* the error handler itself failed - last resort, swallow */
-    }
+    runInEventScope(() => {
+      try {
+        const r = handler.error?.(nifra, error)
+        if (r instanceof Promise) r.catch(() => {})
+      } catch {
+        /* the error handler itself failed - last resort, swallow */
+      }
+    })
   }
   const safe = (call: () => void | Promise<void>): void => {
     try {
@@ -3197,7 +3200,7 @@ function attachNodeWebSocket(
   ws.on("error", (error) => {
     if ("code" in error && error.code === "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH")
       sentClose ??= [1009, "message too large"]
-    runInEventScope(() => reportError(error))
+    reportError(error)
   })
   safe(() => handler.open?.(nifra)) // open: the socket is already established here
 }

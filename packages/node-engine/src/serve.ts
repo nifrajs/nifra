@@ -2913,14 +2913,17 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       entry.sentClose = [code, reason ?? ""]
       uvServer.wsClose(id, code, reason ?? "")
     }
+    // `error` is an event of its own: nothing the failed handler entered reaches it.
     const reportError = (error: unknown): void => {
       if (handler.error === undefined) return
-      try {
-        const settled = handler.error(nifra, error)
-        if (settled instanceof Promise) settled.catch(() => {})
-      } catch {
-        // ignore error handler failures
-      }
+      runInWsEventScope(() => {
+        try {
+          const settled = handler.error?.(nifra, error)
+          if (settled instanceof Promise) settled.catch(() => {})
+        } catch {
+          // ignore error handler failures
+        }
+      })
     }
     const safe = (call: () => void | Promise<void>): void => {
       try {
