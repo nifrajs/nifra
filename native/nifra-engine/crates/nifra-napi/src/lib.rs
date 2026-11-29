@@ -17,10 +17,11 @@ use nifra_http::h2::{
     H2Config, H2Conn, H2Event, H2Request, HeaderStr, CLIENT_PREFACE, ERR_INTERNAL_ERROR,
 };
 use nifra_http::{
-    awaits_continue, collect_headers_in_head, parse_http1, parse_http1_resume,
-    write_block_response, write_buffered_response, write_chunk, write_chunk_terminator,
-    write_close_delimited_head, write_stream_head, BatchPacker, ChunkResume, FastRoutes,
-    H1BodyDecoder, ParseLimits, ParseStatus, ParsedStreamHead, PreparedTemplates,
+    awaits_continue, collect_headers_in_head, latin1_text, parse_http1, parse_http1_resume,
+    validated_headers, write_block_response, write_buffered_response, write_chunk,
+    write_chunk_terminator, write_close_delimited_head, write_stream_head, BatchPacker,
+    ChunkResume, FastRoutes, H1BodyDecoder, ParseLimits, ParseStatus, ParsedStreamHead,
+    PreparedTemplates,
 };
 use nifra_io::conn_slot;
 use nifra_io::{bind_tcp_listener, detect_transport, run_mio_loop, ConnAction, SocketConfig};
@@ -817,8 +818,33 @@ impl PendingReq {
         let raw = &self.raw_head;
         let cold = self.cold.get_or_insert_with(Default::default);
         cold.parsed_head
-            .get_or_init(|| collect_headers_in_head(raw.as_bytes(arena)))
+            .get_or_init(|| collect_validated_headers(raw.as_bytes(arena)))
     }
+}
+
+fn collect_validated_headers(head: &[u8]) -> Vec<String> {
+    validated_headers(head)
+        .flat_map(|(name, value)| {
+            [
+                latin1_text(name).to_ascii_lowercase(),
+                latin1_text(value).into_owned(),
+            ]
+        })
+        .collect()
+}
+
+fn validated_header(head: &[u8], name: &str) -> Option<String> {
+    let mut values = validated_headers(head)
+        .filter(|(key, _)| key.eq_ignore_ascii_case(name.as_bytes()))
+        .map(|(_, value)| latin1_text(value));
+    let mut value = values.next()?.into_owned();
+    if !name.eq_ignore_ascii_case("content-type") {
+        for next in values {
+            value.push_str(field_separator(name));
+            value.push_str(&next);
+        }
+    }
+    Some(value)
 }
 
 /// What joins a repeated field: cookie pairs split on `;` (RFC 9113 section 8.2.3), the rest on `,`.
@@ -1665,9 +1691,7 @@ unsafe fn call_js_ws_drain(raw_env: sys::napi_env, cb_ref: sys::napi_ref, socket
 }
 
 fn head_has_header_name(raw_head: &[u8], target: &str) -> bool {
-    collect_headers_in_head(raw_head)
-        .chunks_exact(2)
-        .any(|pair| pair[0] == target)
+    validated_headers(raw_head).any(|(name, _)| name.eq_ignore_ascii_case(target.as_bytes()))
 }
 
 fn pending_accept_encoding(pending: &mut PendingReq, batch_heads: &[u8]) -> Option<String> {
@@ -1677,8 +1701,7 @@ fn pending_accept_encoding(pending: &mut PendingReq, batch_heads: &[u8]) -> Opti
             .find(|(name, _)| &**name == "accept-encoding")
             .map(|(_, v)| v.to_string());
     }
-    let head = pending.parsed_head(batch_heads);
-    header_from_head(head, "accept-encoding")
+    validated_header(pending.raw_head.as_bytes(batch_heads), "accept-encoding")
 }
 
 fn unsubscribe_all_ws_topics(st: &mut UvHttpShared, socket_id: u32, topics: Vec<String>) {
@@ -3779,7 +3802,7 @@ impl UvHttpServer {
             }
             return found;
         }
-        header_from_head(pending.parsed_head(batch_heads), &name)
+        validated_header(pending.raw_head.as_bytes(batch_heads), &name)
     }
 
     /// Lazily return all request headers as `[lowercaseName, value, ...]`.
@@ -3802,7 +3825,7 @@ impl UvHttpServer {
             }
             return out;
         }
-        let headers = pending.parsed_head(batch_heads).to_vec();
+        let headers = collect_validated_headers(pending.raw_head.as_bytes(batch_heads));
         #[cfg(feature = "fault-injection")]
         assert!(
             !headers.iter().any(|part| part == "x-nifra-panic"),
@@ -5649,12 +5672,46 @@ fn close_h2_ws_stream_on_bp(
     }
 }
 
+type PublishedFrames = [Option<Vec<u8>>; 8];
+
+fn published_deflate_frame<'a>(
+    frames: &'a mut PublishedFrames,
+    ws: &mut WsConnState,
+    pool: &mut Option<SharedCompressorPool>,
+    opcode: u8,
+    bytes: &[u8],
+) -> Option<&'a [u8]> {
+    let bits = ws.conn.shared_deflate_window(bytes.len())?;
+    let frame = frames.get_mut(usize::from(bits.checked_sub(8)?))?;
+    Some(frame.get_or_insert_with(|| {
+        let mut encoded = Vec::new();
+        ws.conn.encode_server_message(
+            opcode,
+            bytes,
+            pool.as_mut().map(|pool| pool.get_mut(bits)),
+            &mut encoded,
+        );
+        encoded
+    }))
+}
+
 fn send_ws_frame(
     server: &UvServer,
     shared: &Rc<RefCell<UvHttpShared>>,
     socket_id: u32,
     opcode: u8,
     bytes: &[u8],
+) -> SendWsOutcome {
+    send_ws_frame_with_cache(server, shared, socket_id, opcode, bytes, None)
+}
+
+fn send_ws_frame_with_cache(
+    server: &UvServer,
+    shared: &Rc<RefCell<UvHttpShared>>,
+    socket_id: u32,
+    opcode: u8,
+    bytes: &[u8],
+    frames: Option<&mut PublishedFrames>,
 ) -> SendWsOutcome {
     let mut close_h2_stream: Option<(u32, u32)> = None;
     let outcome = {
@@ -5691,17 +5748,25 @@ fn send_ws_frame(
                 let Some((_, ws)) = slot.h2_ws.get_mut(&stream_id) else {
                     return SendWsOutcome::Closed;
                 };
-                let shared_comp = ws
-                    .conn
-                    .deflate_server_window_bits()
-                    .and_then(|bits| ws_shared_pool.as_mut().map(|pool| pool.get_mut(bits)));
-                ws.conn
-                    .encode_server_message(opcode, bytes, shared_comp, &mut encoded);
+                let cached = frames.and_then(|frames| {
+                    published_deflate_frame(frames, ws, ws_shared_pool, opcode, bytes)
+                });
+                let frame = match cached {
+                    Some(frame) => frame,
+                    None => {
+                        let shared_comp = ws.conn.deflate_server_window_bits().and_then(|bits| {
+                            ws_shared_pool.as_mut().map(|pool| pool.get_mut(bits))
+                        });
+                        ws.conn
+                            .encode_server_message(opcode, bytes, shared_comp, &mut encoded);
+                        &encoded
+                    }
+                };
                 let Some(h2) = slot.h2.as_deref_mut() else {
                     return SendWsOutcome::Closed;
                 };
                 scratch_frame.clear();
-                let room = h2.write_stream_data(stream_id, &encoded, false, scratch_frame);
+                let room = h2.write_stream_data(stream_id, frame, false, scratch_frame);
                 let after_stream = h2.stream_queued_bytes(stream_id);
                 let res = server.write_to_conn(conn_id, scratch_frame, false);
                 let hit_bp = !room
@@ -5789,17 +5854,17 @@ fn publish_ws_topic(
         return 0;
     }
 
-    // Encode once in plaintext when none of the recipients negotiated permessage-deflate,
-    // or per-socket otherwise so deflate contexts stay isolated.
     let mut delivered = 0u32;
-    let mut plain_frame: Option<Vec<u8>> = None;
+    let mut frames: PublishedFrames = Default::default();
     for socket_id in targets {
         let st = shared.borrow_mut();
         let max_bp = st.ws_max_backpressure;
         let close_on_bp = st.ws_close_on_backpressure_limit;
         if socket_id >= H2_WS_ID_BIT {
             drop(st);
-            if send_ws_frame(server, shared, socket_id, opcode, bytes) != SendWsOutcome::Closed {
+            if send_ws_frame_with_cache(server, shared, socket_id, opcode, bytes, Some(&mut frames))
+                != SendWsOutcome::Closed
+            {
                 delivered += 1;
             }
             continue;
@@ -5814,7 +5879,6 @@ fn publish_ws_topic(
         let UvHttpShared {
             ref mut conn_meta,
             ref mut ws_shared_pool,
-            ref mut scratch_frame,
             ..
         } = *st;
         let Some(ws) = conn_meta
@@ -5824,20 +5888,15 @@ fn publish_ws_topic(
         else {
             continue;
         };
-        let frame_slice: &[u8] = if let Some(bits) = ws.conn.deflate_server_window_bits() {
-            let shared_comp = ws_shared_pool.as_mut().map(|pool| pool.get_mut(bits));
-            scratch_frame.clear();
-            ws.conn
-                .encode_server_message(opcode, bytes, shared_comp, scratch_frame);
-            scratch_frame.as_slice()
-        } else {
-            let buf = plain_frame.get_or_insert_with(|| {
-                let mut f = Vec::new();
-                write_server_frame(opcode, bytes, &mut f);
-                f
-            });
-            buf.as_slice()
-        };
+        let frame_slice =
+            match published_deflate_frame(&mut frames, ws, ws_shared_pool, opcode, bytes) {
+                Some(frame) => frame,
+                None => frames[0].get_or_insert_with(|| {
+                    let mut frame = Vec::new();
+                    write_server_frame(opcode, bytes, &mut frame);
+                    frame
+                }),
+            };
         let res = server.write_to_conn(socket_id, frame_slice, false);
         if res == WriteResult::Backpressured && close_on_bp {
             server.close_conn(socket_id);

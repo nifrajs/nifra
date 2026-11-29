@@ -33,11 +33,12 @@ import {
   resolve as resolvePath,
   sep,
 } from "node:path"
+import { brotliCompressSync, gzipSync, constants as zlib } from "node:zlib"
 import {
   singleCopyPlugin as declaredSingleCopyPlugin,
   readSingleCopyDeclaration,
 } from "@nifrajs/core/single-copy"
-import { isHiddenPath, ONE_DAY } from "@nifrajs/core/static-file"
+import { isHiddenPath, ONE_DAY, staticEncodingSuffix } from "@nifrajs/core/static-file"
 import { type BunPlugin, Glob } from "bun"
 import {
   aggregateSizeReport,
@@ -73,6 +74,7 @@ import { generateServerManifest, type LiveClientEntry } from "./index.ts"
 import {
   clientEntryFiles,
   pageStyles,
+  serverLoaderRoutes,
   writeClientEntry,
   writeClientManifest,
   writeServerManifest,
@@ -507,6 +509,10 @@ export async function buildClient(options: BuildClientOptions): Promise<BuildMan
     {
       clientModule,
       resolve,
+      serverLoaderRoutes:
+        options.resolve === undefined && !options.plugins?.length && mode === "production"
+          ? serverLoaderRoutes(routesDir, routeManifest)
+          : undefined,
       copyChunks: copySplit !== undefined,
       live: options.live,
       transport: options.transport === undefined ? undefined : resolvePath(options.transport),
@@ -1429,13 +1435,14 @@ const STATIC_ALLOW =
  * the client bundle under `/assets`, then only the files the build copied at the root. A path under
  * either that cannot be served answers 404 rather than rendering a page; any other reaches the app.
  */
-function staticOption(hashed: boolean, hostPolicy: boolean): string[] {
+function staticOption(hashed: boolean, hostPolicy: boolean, precompressed: boolean): string[] {
   return [
     "  static: serveStatic([",
     "    {",
     '      dir: new URL("./assets/", import.meta.url),',
     '      prefix: "/assets",',
     ...(hashed ? ["      hashedFiles: HASHED_FILES,"] : []),
+    ...(precompressed ? ["      precompressed: ENCODED_ASSETS,"] : []),
     `      cacheControl: ${JSON.stringify(ONE_DAY)},`,
     ...(hostPolicy ? [STATIC_ALLOW] : []),
     "    },",
@@ -1488,6 +1495,10 @@ export function generateServerEntry(options: {
   /** URL paths of the content-hashed client outputs (the build manifest's `assets`). When given, a
    * self-hosted entry caches only these immutably; otherwise every file under `/assets/` is. */
   readonly hashedFiles?: readonly string[]
+  readonly precompressedAssets?: {
+    readonly br: readonly string[]
+    readonly gzip: readonly string[]
+  }
   /** Trust the edge platform's client-address header for `c.clientIp`. See {@link ServerEntryClientIp}. */
   readonly clientIp?: ServerEntryClientIp
   /** How a self-hosted server stops and keeps idle connections. See {@link ServerEntrySelfHost}. */
@@ -1507,6 +1518,7 @@ export function generateServerEntry(options: {
     title = "nifra",
     publicFiles = [],
     hashedFiles,
+    precompressedAssets,
     clientIp,
     selfHost,
   } = options
@@ -1674,6 +1686,9 @@ export function generateServerEntry(options: {
     "// The client bundle and public files live next to this entry; serve only manifest-approved paths.",
     'const STATIC_ROOT = new URL("./", import.meta.url)',
     `const PUBLIC_FILES = new Set(${JSON.stringify(publicFiles)})`,
+    ...(precompressedAssets === undefined
+      ? []
+      : [`const ENCODED_ASSETS = ${JSON.stringify(precompressedAssets)}`]),
     ...(hashedFiles !== undefined
       ? [`const HASHED_FILES = new Set(${JSON.stringify(hashedFiles)})`]
       : []),
@@ -1687,7 +1702,7 @@ export function generateServerEntry(options: {
       "await serve(app, {",
       "  port: Number(process.env.PORT ?? 3000),",
       ...(gracefulSignals !== undefined ? [`  gracefulSignals: ${gracefulSignals},`] : []),
-      ...staticOption(hashed, hostPolicy),
+      ...staticOption(hashed, hostPolicy, precompressedAssets !== undefined),
       "})",
     )
     return `${lines.join("\n")}\n`
@@ -1697,7 +1712,7 @@ export function generateServerEntry(options: {
       "// listen() puts this in front of every route, so a file wins over a page at the same path.",
       "const server = app.listen(Number(Bun.env.PORT ?? 3000), {",
       ...(idleTimeoutSec !== undefined ? [`  idleTimeoutSec: ${idleTimeoutSec},`] : []),
-      ...staticOption(hashed, hostPolicy),
+      ...staticOption(hashed, hostPolicy, precompressedAssets !== undefined),
       "})",
       // The `${...}` here is literal OUTPUT (a template in the GENERATED file), not a template in this
       // source - split so biome's noTemplateCurlyInString doesn't flag it; the emitted line is unchanged.
@@ -1711,7 +1726,7 @@ export function generateServerEntry(options: {
     "  // @ts-ignore - Deno global is present on the Deno runtime this output targets.",
     '  port: Number(Deno.env.get("PORT") ?? "3000"),',
     ...(gracefulSignals !== undefined ? [`  gracefulSignals: ${gracefulSignals},`] : []),
-    ...staticOption(hashed, hostPolicy),
+    ...staticOption(hashed, hostPolicy, precompressedAssets !== undefined),
     "})",
     `console.log(\`nifra (Deno) → http://localhost:$${"{server.port}"}\`)`,
   )
@@ -2147,6 +2162,10 @@ export async function buildTargetWith(
   // (2) Generate + bundle the server entry. It's written into workDir; the generated server-manifest
   // lands next to it (buildServer writes it there). The adapter/backend specifiers are resolved from
   // workDir, so the caller passes paths relative to it (or absolute).
+  const precompressedAssets =
+    targetPlan.target === "bun" || targetPlan.target === "node" || targetPlan.target === "deno"
+      ? writePrecompressedAssets(assetsDir, client.assets)
+      : undefined
   const serverEntryPath = `${workDir}/server-entry.ts`
   const bundleServer = async (): Promise<ServerBuild> => {
     writeFileSync(
@@ -2161,6 +2180,7 @@ export async function buildTargetWith(
         ...(options.title !== undefined ? { title: options.title } : {}),
         ...(publicFiles.length > 0 ? { publicFiles } : {}),
         hashedFiles: client.assets,
+        ...(precompressedAssets === undefined ? {} : { precompressedAssets }),
         ...(options.clientIp !== undefined ? { clientIp: options.clientIp } : {}),
         ...(options.selfHost !== undefined ? { selfHost: options.selfHost } : {}),
         ...(client.copyChunks !== undefined ? { copyChunks: true } : {}),
@@ -2291,6 +2311,27 @@ export async function buildTargetWith(
  * `publicPath` prefix is always `/assets/` for these builds, so strip it and rejoin. */
 const assetUrlToPath = (url: string, assetsDir: string): string =>
   `${assetsDir}/${url.slice("/assets/".length)}`
+
+function writePrecompressedAssets(assetsDir: string, assets: readonly string[]) {
+  const variants: { br: string[]; gzip: string[] } = { br: [], gzip: [] }
+  for (const url of assets) {
+    if (!/^\/assets\/[A-Za-z0-9._~-]+\.(?:[cm]?js|css|json|svg|wasm)$/.test(url)) continue
+    const path = assetUrlToPath(url, assetsDir)
+    const bytes = readFileSync(path)
+    if (bytes.length < 1024) continue
+    const algorithms = {
+      br: brotliCompressSync(bytes, { params: { [zlib.BROTLI_PARAM_QUALITY]: 4 } }),
+      gzip: gzipSync(bytes),
+    }
+    for (const encoding of ["br", "gzip"] as const) {
+      const encoded = algorithms[encoding]
+      if (encoded.length >= bytes.length) continue
+      writeFileSync(path + staticEncodingSuffix(encoding), encoded, { flag: "wx" })
+      variants[encoding].push(url)
+    }
+  }
+  return variants.br.length + variants.gzip.length > 0 ? variants : undefined
+}
 
 async function targetSizeReport(
   client: BuildManifest,

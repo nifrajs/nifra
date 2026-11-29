@@ -220,6 +220,11 @@ impl UringState {
 
     #[inline]
     fn submit_ring(&mut self) {
+        // The event callback submits once after dispatch; push_sqe also submits
+        // in the middle of a turn when it needs space in the queue.
+        if self.in_poll_loop {
+            return;
+        }
         if let Some(ref mut ring) = self.ring {
             let _ = ring.submit();
         }

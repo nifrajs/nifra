@@ -1,12 +1,36 @@
-/** Server entry the ops benches spawn: the fixture app on Bun, PORT from env. With RSS_EVERY_MS
- * set, prints an `rss <bytes>` line on that interval (the soak bench parses these). */
+/** Server entry shared by the ops benches. A child prints one readiness line and optional RSS samples. */
 import { app } from "./_app.ts"
 
-const port = Number(Bun.env.PORT ?? 0)
-const running = app.listen(port)
+const port = Number(process.env.PORT ?? 0)
+const hostname = "127.0.0.1"
+const runtime = process.env.OPS_RUNTIME ?? "bun"
+const running = await (async () => {
+  switch (runtime) {
+    case "bun":
+      return app.listen(port, { hostname })
+    case "node": {
+      const { serve } = await import("../../packages/node/dist/index.js")
+      return serve(app, { port, hostname })
+    }
+    case "engine": {
+      const { serve } = await import("../../packages/node-engine/dist/index.js")
+      return serve(app, { port, hostname, validateHost: true })
+    }
+    case "uws": {
+      const { serve } = await import("../../packages/node-uws/dist/index.js")
+      return serve(app, { port, hostname })
+    }
+    case "deno": {
+      const { serve } = await import("../../packages/deno/dist/index.js")
+      return serve(app, { port, hostname })
+    }
+    default:
+      throw new Error(`Unknown ops benchmark runtime: ${runtime}`)
+  }
+})()
 console.log(`ready ${running.port}`)
 
-const every = Number(Bun.env.RSS_EVERY_MS ?? 0)
+const every = Number(process.env.RSS_EVERY_MS ?? 0)
 if (every > 0) {
   setInterval(() => {
     console.log(`rss ${process.memoryUsage().rss}`)

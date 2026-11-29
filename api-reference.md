@@ -3342,6 +3342,7 @@ _No named exports (side-effect entrypoint)._
   Reads into `bytes` from byte `position` of a file, resolving to the count read (0 at its end).
 - **ServeStaticOptions** _(interface)_ - `interface ServeStaticOptions`
   One directory `serveStatic()` serves under a URL prefix: the same options on Bun (`@nifrajs/core/serve-static`), `@nifrajs/node` and `@nifrajs/deno`. Each runtime reads the files with its own fastest file API; which request a mount takes, and how it answers, is decided here.
+- **StaticEncoding** _(type)_ - `type StaticEncoding = "br" | "gzip"`
 - **StaticFileAccess** _(interface)_ - `interface StaticFileAccess`
   How a reader reaches the opened, pinned file for {@link planStatic}.
 - **StaticMatch** _(type)_ - `type StaticMatch = | "pass" | { readonly status: 400 | 403 | 404 } | { readonly rel: string; readonly immutable: boolean }`
@@ -3366,10 +3367,13 @@ _No named exports (side-effect entrypoint)._
   The time a file can be dated by in Last-Modified, or `undefined`: its mtime, only while that is the time of its own last change. A copy or build that keeps or normalizes timestamps - `cp -p`, `rsync -a`, tar, a container image layer, SOURCE_DATE_EPOCH, the Nix store's 1 s - gives a same-size replac…
 - **matchStatic** _(function)_ - `matchStatic: (mount: StaticMount, path: string, host: () => string) => StaticMatch`
   Match `path` (the URL path as sent, without the query) against `mount`, without touching the filesystem. `host` names the request's host, read only when the mount has an `allow`.
-- **planStatic** _(function)_ - `planStatic: (mount: StaticMount, immutable: boolean, request: StaticRequest, file: StaticFileAccess) => Promise<StaticPlan>`
+- **planStatic** _(function)_ - `planStatic: (mount: StaticMount, immutable: boolean, request: StaticRequest, file: StaticFileAccess, encoding?: StaticEncoding | null) => Promise<StaticPlan>`
   The answer for an opened file, the one sequence every runtime's reader runs: the mount's headers (a caller's own `cache-control`, `last-modified` or `etag` kept), a strong tag from the snapshot served for a file up to {@link CONTENT_SNAPSHOT_MAX} bytes, a `304` for a current copy, then one byte ran…
 - **staticCacheControl** _(function)_ - `staticCacheControl: (mount: StaticMount, immutable: boolean) => string | undefined`
   The `cache-control` a file a mount serves carries, or `undefined` for its validators alone.
+- **staticEncoding** _(function)_ - `staticEncoding: (mount: StaticMount, path: string, immutable: boolean, header: (name: string) => string | null) => StaticEncoding | null | undefined`
+  Undefined for a plain file, null for the identity variant of a negotiated file.
+- **staticEncodingSuffix** _(const)_ - `staticEncodingSuffix: (encoding: StaticEncoding) => string`
 - **staticMountOf** _(function)_ - `staticMountOf: (options: ServeStaticOptions, root: string) => StaticMount`
   Check `options` once, with `root` the absolute path its runtime resolved `options.dir` to.
 - **staticMountsOf** _(function)_ - `staticMountsOf: (mounts: ServeStaticOptions | readonly ServeStaticOptions[], rootOf: (dir: string | URL) => string) => readonly StaticMount[]`

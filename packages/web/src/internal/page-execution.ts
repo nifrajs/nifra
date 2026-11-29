@@ -161,6 +161,8 @@ export function createPageRequestExecutor<Env = unknown>(
     }
 
   return {
+    cacheModules,
+    loadModule,
     get: (route) => {
       const is404Fallback = options.staticFallbacks?.[route.pattern] === "404"
       // One shell per locale: `<html lang>` is in it, and one route serves every locale.

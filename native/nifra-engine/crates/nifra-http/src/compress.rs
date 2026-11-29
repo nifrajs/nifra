@@ -153,28 +153,28 @@ pub fn compress_bytes(enc: CompressionEncoding, input: &[u8]) -> Option<Vec<u8>>
     if input.is_empty() {
         return None;
     }
-    let mut out = Vec::with_capacity(input.len() / 2 + 32);
-    match enc {
-        CompressionEncoding::Zstd => {
-            out = zstd::bulk::compress(input, 3).ok()?;
-        }
+    let buffer = || Vec::with_capacity(input.len() / 2 + 32);
+    let out = match enc {
+        CompressionEncoding::Zstd => zstd::bulk::compress(input, 3).ok()?,
         CompressionEncoding::Brotli => {
+            let mut out = buffer();
             let mut writer = brotli::CompressorWriter::new(&mut out, 4096, 4, 22);
             writer.write_all(input).ok()?;
-            writer.flush().ok()?;
+            // Dropping finishes the stream. An intermediate flush is only useful on a streaming sink.
             drop(writer);
+            out
         }
         CompressionEncoding::Gzip => {
-            let mut encoder = GzEncoder::new(out, Compression::fast());
+            let mut encoder = GzEncoder::new(buffer(), Compression::fast());
             encoder.write_all(input).ok()?;
-            out = encoder.finish().ok()?;
+            encoder.finish().ok()?
         }
         CompressionEncoding::Deflate => {
-            let mut encoder = ZlibEncoder::new(out, Compression::fast());
+            let mut encoder = ZlibEncoder::new(buffer(), Compression::fast());
             encoder.write_all(input).ok()?;
-            out = encoder.finish().ok()?;
+            encoder.finish().ok()?
         }
-    }
+    };
     (out.len() < input.len()).then_some(out)
 }
 

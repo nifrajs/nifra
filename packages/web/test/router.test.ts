@@ -310,20 +310,51 @@ describe("createClientRouter", () => {
     })
   })
 
-  test("navigate awaits loadModule (code-split chunk) alongside the data fetch", async () => {
-    const loaded: [string, string | undefined][] = []
+  test("a server-loader route starts its data request while its module is still loading", async () => {
+    const module = Promise.withResolvers<void>()
+    const started = Promise.withResolvers<void>()
+    const data = Promise.withResolvers<void>()
     const r = createClientRouter({
       patterns,
       initial,
-      fetchData: async (_p, m) => ({ id: m.params.id }),
-      loadModule: async (id, path) => {
-        loaded.push([id, path])
+      serverLoaderRoutes: ["user"],
+      fetchData: async (_path, match) => {
+        started.resolve()
+        await data.promise
+        return { id: match.params.id }
+      },
+      loadModule: () => module.promise,
+    })
+    const navigation = r.navigate("/users/7")
+    await started.promise
+    expect(r.snapshot().routeId).toBe("index")
+    data.resolve()
+    module.resolve()
+    await navigation
+    expect(r.snapshot().data).toEqual({ id: "7" })
+  })
+
+  test("a click can consume an eligible prefetch that is still waiting", async () => {
+    const started = Promise.withResolvers<void>()
+    const payload = Promise.withResolvers<void>()
+    const purposes: (string | undefined)[] = []
+    const r = createClientRouter({
+      patterns,
+      initial,
+      fetchData: async (_path, match, _signal, _navigation, purpose) => {
+        purposes.push(purpose)
+        started.resolve()
+        await payload.promise
+        return { id: match.params.id }
       },
     })
-    await r.navigate("/users/7")
-    // The route's chunk was requested before rendering, with the URL it renders (for per-URL code).
-    expect(loaded).toEqual([["user", "/users/7"]])
-    expect(r.snapshot().routeId).toBe("user")
+    const warming = r.prefetch("/users/7")
+    await started.promise
+    const navigation = r.navigate("/users/7")
+    payload.resolve()
+    await Promise.all([warming, navigation])
+    expect(purposes).toEqual(["prefetch"])
+    expect(r.snapshot().data).toEqual({ id: "7" })
   })
 
   test("soft navigation reuses the target loader in an intercept boundary", async () => {

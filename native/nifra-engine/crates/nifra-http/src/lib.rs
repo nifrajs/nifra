@@ -468,7 +468,8 @@ fn push_trailer_line(line: &[u8], out: &mut Vec<(String, String)>) -> Result<(),
 /// for a client that sends many small chunks.
 #[derive(Debug, Default)]
 pub struct ChunkResume {
-    active: bool,
+    chunked_head_len: Option<usize>,
+    fixed_total: Option<usize>,
     /// Offset, from the end of the head, of the next chunk-size line.
     pos: usize,
     body: Vec<u8>,
@@ -494,9 +495,9 @@ struct TrailerScan {
 }
 
 impl ChunkResume {
-    /// Whether a chunked body is partway through a decode and must be kept for the next read.
+    /// Whether a validated head is waiting for the rest of its body.
     pub fn is_active(&self) -> bool {
-        self.active
+        self.chunked_head_len.is_some() || self.fixed_total.is_some()
     }
 
     /// Wire bytes the decoder has looked at so far; a work gauge for tests.
@@ -707,12 +708,31 @@ fn partial_request_target_len(buf: &[u8]) -> Option<usize> {
 /// [`parse_http1`] that continues a partly decoded chunked body from `resume` instead of restarting.
 ///
 /// Pass the same `resume` with a buffer that starts at the same request on every call until it returns
-/// `Complete` or an error; discard it then. `resume.is_active()` after `Incomplete` means keep it.
+/// `Complete` or an error; discard it then. Keep the same limits across calls.
+/// `resume.is_active()` after `Incomplete` means keep it.
 pub fn parse_http1_resume<'a>(
     buf: &'a [u8],
     limits: ParseLimits,
     resume: &mut ChunkResume,
 ) -> Result<ParseStatus<'a>, ParseError> {
+    if resume.fixed_total.is_some_and(|total| buf.len() < total) {
+        return Ok(ParseStatus::Incomplete);
+    }
+    let hard_cap = limits.max_body_size.saturating_add(limits.oversize_window);
+    let framing_cap = limits.max_header_bytes.saturating_add(hard_cap / 8);
+    // The previous call already validated this head with the same limits. Reparse its
+    // borrowed fields only once a complete body is ready for dispatch.
+    let resumed_body = if let Some(head_len) = resume.chunked_head_len {
+        let Some(body) = buf.get(head_len..) else {
+            return Ok(ParseStatus::Incomplete);
+        };
+        match decode_chunked(body, hard_cap, framing_cap, resume)? {
+            ChunkedStatus::Incomplete => return Ok(ParseStatus::Incomplete),
+            complete => Some(complete),
+        }
+    } else {
+        None
+    };
     if head_surely_partial(buf) {
         if limits.max_uri_size > 0
             && partial_request_target_len(buf).is_some_and(|len| len > limits.max_uri_size)
@@ -908,12 +928,16 @@ pub fn parse_http1_resume<'a>(
         }
     }
 
-    let hard_cap = limits.max_body_size.saturating_add(limits.oversize_window);
     let (body, trailers, total_bytes) = if is_chunked {
-        resume.active = true;
-        let framing_cap = limits.max_header_bytes.saturating_add(hard_cap / 8);
-        match decode_chunked(&buf[head_len..], hard_cap, framing_cap, resume)? {
-            ChunkedStatus::Incomplete => return Ok(ParseStatus::Incomplete),
+        let decoded = match resumed_body {
+            Some(complete) => complete,
+            None => decode_chunked(&buf[head_len..], hard_cap, framing_cap, resume)?,
+        };
+        match decoded {
+            ChunkedStatus::Incomplete => {
+                resume.chunked_head_len = Some(head_len);
+                return Ok(ParseStatus::Incomplete);
+            }
             ChunkedStatus::Complete {
                 body,
                 consumed,
@@ -935,6 +959,7 @@ pub fn parse_http1_resume<'a>(
             .checked_add(body_len)
             .ok_or(ParseError::PayloadTooLarge)?;
         if buf.len() < total {
+            resume.fixed_total = Some(total);
             return Ok(ParseStatus::Incomplete);
         }
         (Cow::Borrowed(&buf[head_len..total]), Vec::new(), total)
@@ -1179,6 +1204,19 @@ fn parse_chunk_size_u64(line: &[u8]) -> Result<u64, ParseError> {
     }
     let text = std::str::from_utf8(size).map_err(|_| ParseError::Malformed)?;
     u64::from_str_radix(text, 16).map_err(|_| ParseError::Malformed)
+}
+
+/// Borrow fields from a complete head that has already passed the HTTP/1 parser.
+pub fn validated_headers(head: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
+    head.split(|&b| b == b'\n')
+        .skip_while(|&line| line == b"\r")
+        .skip(1)
+        .take_while(|&line| !line.is_empty() && line != b"\r")
+        .filter_map(|line| {
+            let line = line.strip_suffix(b"\r")?;
+            let at = memchr::memchr(b':', line)?;
+            Some((&line[..at], trim_ows(&line[at + 1..])))
+        })
 }
 
 /// Lazily collect all headers from a saved raw HTTP/1.1 head as `[lowercase_name, value, ...]`.

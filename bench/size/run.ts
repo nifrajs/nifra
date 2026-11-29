@@ -484,7 +484,9 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // `href` and `rawHref` refusing data with a log and an inert link instead of a throw, a refusal
   // reporter, a log written once per message, `isInertHref`, and `navigate` and the click handler
   // ignoring the inert link, modified and middle clicks included: 28,244 -> 28,531 B (Bun 1.4.4).
-  "nifra-web-client": 27.87,
+  // Concurrent route imports and data GETs plus joining an in-flight prefetch:
+  // 28,531 -> 28,620 B gzip on Bun 1.4.5.
+  "nifra-web-client": 27.96,
   "nifra-i18n": 4.3,
 }
 

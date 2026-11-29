@@ -14,7 +14,10 @@ import {
   matchStatic,
   planStatic,
   type ServeStaticOptions,
+  type StaticEncoding,
   type StaticMount,
+  staticEncoding,
+  staticEncodingSuffix,
   staticMountOf,
 } from "./generated/static-file.ts"
 
@@ -121,8 +124,10 @@ async function readStatic(
   rel: string,
   immutable: boolean,
   request: Request,
+  encoding?: StaticEncoding | null,
 ): Promise<Response | undefined> {
-  const missing = (): Response | undefined => (mount.fallthrough ? undefined : refusalOf(404))
+  const missing = (): Response | undefined =>
+    encoding || mount.fallthrough ? undefined : refusalOf(404)
   mount.realRoot ??= Deno.realPath(mount.dir).catch(() => undefined)
   const realRoot = await mount.realRoot
   if (realRoot === undefined) {
@@ -132,11 +137,12 @@ async function readStatic(
   const separator = realRoot.includes("\\") ? "\\" : "/"
   let file: Deno.FsFile | undefined
   try {
-    const real = await Deno.realPath(`${realRoot}${separator}${rel}`)
+    const original = await Deno.realPath(`${realRoot}${separator}${rel}`)
+    const real = encoding ? original + staticEncodingSuffix(encoding) : original
     // A link out of the directory, or a visible name linking to a dotfile inside it, answers as a
     // missing file does: unlike a `..` in the request, the name exists, and a distinct status would
     // say so.
-    if (!real.startsWith(realRoot + separator)) return missing()
+    if (!original.startsWith(realRoot + separator)) return missing()
     if (mount.denyDotfiles && isHiddenPath(real.slice(realRoot.length + 1))) return missing()
     file = await Deno.open(real)
     // Deno.open follows links, so a directory swapped for one after the check above redirects it.
@@ -170,6 +176,7 @@ async function readStatic(
         tags: TAGS,
         parseRange: parseByteRange,
       },
+      encoding,
     )
     if (!plan.body) {
       opened.close()
@@ -220,9 +227,14 @@ function serveFrom(
     if (matched === "pass") continue
     // matchStatic passes what a falling-through mount refuses, so a status here is always answered.
     if ("status" in matched) return Promise.resolve(refusalOf(matched.status))
-    return readStatic(mount, matched.rel, matched.immutable, request).then(
-      (response) => response ?? serveFrom(mounts, i + 1, request, path, host),
+    const encoding = staticEncoding(mount, path, matched.immutable, (name) =>
+      request.headers.get(name),
     )
+    const read = (variant?: StaticEncoding | null) =>
+      readStatic(mount, matched.rel, matched.immutable, request, variant)
+    return (
+      encoding ? read(encoding).then((response) => response ?? read(null)) : read(encoding)
+    ).then((response) => response ?? serveFrom(mounts, i + 1, request, path, host))
   }
   return undefined
 }

@@ -1342,7 +1342,7 @@ export function withISR(
     platform: ISRPlatform | undefined,
     key: string,
     remember: boolean,
-    stored?: (entry: CachedResponse) => void,
+    storeEntry?: (entry: CachedResponse, writing: Promise<unknown>) => boolean,
   ): Promise<Response> => {
     const fence = await fenceFor(key)
     const res = await app.fetch(req, platform)
@@ -1360,8 +1360,8 @@ export function withISR(
     const entry = entryOf(res, bytes, fence)
     // A failed write still answers with the page, and still hands it to concurrent misses: whether it
     // may be shared was decided above, not by the store.
-    await attempt("set", key, () => write(key, entry))
-    stored?.(entry)
+    const writing = attempt("set", key, () => write(key, entry))
+    if (storeEntry?.(entry, writing) !== true) await writing
     return fresh(entry)
   }
 
@@ -1377,7 +1377,7 @@ export function withISR(
   // Cold misses in flight per key. Concurrent misses wait for the first one's stored entry instead
   // of each rendering the page; a render that is not stored (private, failed) sends each waiter to
   // render for itself, so a waiter never receives a page that was not safe to share.
-  const coldRenders = new Map<string, Promise<CachedResponse | undefined>>()
+  const coldRenders = new Map<string, Promise<CachedResponse | null | undefined>>()
   const renderCold = async (
     req: Request,
     platform: ISRPlatform | undefined,
@@ -1386,18 +1386,30 @@ export function withISR(
     const pending = coldRenders.get(key)
     if (pending !== undefined) {
       const entry = await pending
+      // The initiator could invalidate the page while a deferred write was pending. Ask
+      // the fenced store what survived before sharing anything with another request.
+      if (entry === null) return handler(req, platform)
       return entry === undefined ? render(req, platform, key, true) : fresh(entry)
     }
-    const shared = Promise.withResolvers<CachedResponse | undefined>()
+    const shared = Promise.withResolvers<CachedResponse | null | undefined>()
     coldRenders.set(key, shared.promise)
-    let entry: CachedResponse | undefined
-    try {
-      return await render(req, platform, key, true, (stored) => {
-        entry = stored
-      })
-    } finally {
+    const finish = (entry: CachedResponse | null | undefined): void => {
       coldRenders.delete(key)
       shared.resolve(entry)
+    }
+    let entry: CachedResponse | undefined
+    let background = false
+    try {
+      return await render(req, platform, key, true, (stored, writing) => {
+        entry = stored
+        if (stored.fence === undefined || platform?.waitUntil === undefined) return false
+        platform.waitUntil(writing)
+        background = true
+        void writing.then(() => finish(null))
+        return true
+      })
+    } finally {
+      if (!background) finish(entry)
     }
   }
 

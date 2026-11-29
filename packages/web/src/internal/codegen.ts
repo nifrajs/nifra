@@ -52,6 +52,7 @@ export interface GenerateClientEntryOptions {
   /** Turn a route/layout source file (relative to the routes dir) into an import specifier. */
   readonly resolve: (file: string) => string
   readonly serverComponents?: boolean
+  readonly serverLoaderRoutes?: readonly string[] | undefined
   /** The build moved copy tables into per-locale chunks: the handover carries the chunk URLs, and a
    * navigation loads the copy of the URL it goes to beside the route's code. */
   readonly copyChunks?: boolean
@@ -178,6 +179,10 @@ export function generateClientEntry(
           "}",
         ]
   const routerStatusOption = layoutStatusLines.length === 0 ? "" : ", layoutStatusRoutes"
+  const serverLoaderOption = options.serverLoaderRoutes?.length
+    ? `, serverLoaderRoutes: ${jsValueLiteral(options.serverLoaderRoutes)}`
+    : ""
+
   // `_loading` pages. Emitted only when the app has one, so an app without them imports nothing extra.
   // Each is its own lazy chunk; a route row carries its layout ids and the loading pages above it with
   // the number of those layouts each sits under - all the runtime needs to choose one.
@@ -439,8 +444,8 @@ export function generateClientEntry(
     keepAround(
       keep,
       loadings.length > 0
-        ? `withLoading(createClientRouter({ patterns, initial, loadModule, statusRoutes${routerStatusOption}, searchClientKeys, routeHooks${liveFetch} }), { routes: loadingRoutes, modules: loadingModules, chains, searchSchemas, matchChains })`
-        : `createClientRouter({ patterns, initial, loadModule, statusRoutes${routerStatusOption}, searchClientKeys, routeHooks${liveFetch} })`,
+        ? `withLoading(createClientRouter({ patterns, initial, loadModule, statusRoutes${routerStatusOption}${serverLoaderOption}, searchClientKeys, routeHooks${liveFetch} }), { routes: loadingRoutes, modules: loadingModules, chains, searchSchemas, matchChains })`
+        : `createClientRouter({ patterns, initial, loadModule, statusRoutes${routerStatusOption}${serverLoaderOption}, searchClientKeys, routeHooks${liveFetch} })`,
     ),
     // Kept pages hold the code they were rendered with: a hot update drops them.
     ...(keep === undefined

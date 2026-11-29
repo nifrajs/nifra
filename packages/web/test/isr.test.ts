@@ -803,6 +803,39 @@ describe("withISR", () => {
     expect((await store.get(pageKey("/")))?.body).toBe("PAGE")
   })
 
+  test("a cold fenced fill responds before writing and a purge still wins", async () => {
+    const saving = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    class DelayedStore extends MemoryCacheStore {
+      override async set(key: string, value: CachedResponse): Promise<void> {
+        saving.resolve()
+        await release.promise
+        return super.set(key, value)
+      }
+    }
+    const store = new DelayedStore()
+    let body = "OLD"
+    const handler = withISR(
+      { fetch: async () => html(body) },
+      { store, revalidate: 60, now: () => 0 },
+    )
+    const platform = collectWaitUntil()
+    const first = handler(new Request("http://x/slow"), platform)
+    await saving.promise
+    try {
+      expect(await (await first).text()).toBe("OLD")
+      const waiter = handler(new Request("http://x/slow"))
+      await store.delete(pageKey("/slow"))
+      body = "NEW"
+      release.resolve()
+      await platform.settle()
+      expect(await (await waiter).text()).toBe("NEW")
+      expect((await store.get(pageKey("/slow")))?.body).toBe("NEW")
+    } finally {
+      release.resolve()
+    }
+  })
+
   test("concurrent cold misses for one page share a single render", async () => {
     let release: () => void = () => {}
     const gate = new Promise<void>((resolve) => {

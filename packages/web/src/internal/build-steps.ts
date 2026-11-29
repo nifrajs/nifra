@@ -3,7 +3,7 @@
  * entrypoints, completing and writing `manifest.json`, and writing the server route manifest.
  */
 
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, relative, resolve as resolvePath } from "node:path"
 import type { BuildManifest } from "../build-plan.ts"
 import type { CssLoadingMode } from "../css-contract.ts"
@@ -37,6 +37,31 @@ export function writeClientEntry(
     `globalThis.process ??= { env: {} };\n${generateClientEntry(manifest, options)}`,
   )
   return { dir, file }
+}
+
+/**
+ * Only stock JS/TS inputs can prove the absence of a client loader. A star re-export can
+ * supply it even when the transpiler finds no named export in the file.
+ */
+export function serverLoaderRoutes(routesDir: string, manifest: Manifest): string[] {
+  if (typeof Bun === "undefined") return []
+  const result: string[] = []
+  for (const { id, file } of manifest.routes) {
+    const ext = file.slice(file.lastIndexOf(".") + 1)
+    if (ext !== "js" && ext !== "jsx" && ext !== "ts" && ext !== "tsx") continue
+    const source = readFileSync(resolvePath(routesDir, file), "utf8")
+    try {
+      const compiler = new Bun.Transpiler({ loader: ext })
+      const exports = compiler.scan(source).exports
+      if (!exports.includes("default") || exports.includes("clientLoader")) continue
+      // The transpiler normalizes export syntax, including stars separated by comments.
+      if (source.includes("*") && /\bexport\s*\*/.test(compiler.transformSync(source))) continue
+      result.push(id)
+    } catch {
+      // The actual bundle reports syntax errors and may support syntax this scan cannot prove.
+    }
+  }
+  return result
 }
 
 /** Every unique route, layout, `_404` and `_loading` file, sorted: each an extra entrypoint, so the
