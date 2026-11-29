@@ -75,7 +75,7 @@ test("custom headers are written as set, and the length counts the body's bytes"
   assert.equal(status, 200)
   assert.deepEqual(headers.get("x-a"), ["1"])
   assert.deepEqual(headers.get("x-colon"), ["a: b"])
-  assert.deepEqual(headers.get("x-latin"), [Buffer.from("café").toString("latin1")])
+  assert.deepEqual(headers.get("x-latin"), ["café"])
   assert.deepEqual(headers.get("content-type"), ["application/json"])
   assert.deepEqual(headers.get("content-length"), [String(body.length)])
   assert.deepEqual(json(body), { text: "é€" })

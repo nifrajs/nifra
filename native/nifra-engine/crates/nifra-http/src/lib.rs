@@ -20,9 +20,30 @@ const REPARSE_LIMIT: usize = 4096;
 
 /// Header bytes as latin-1, one char per byte, which is how Node, Bun and Deno read them.
 pub(crate) fn latin1(bytes: &[u8]) -> String {
+    latin1_text(bytes).into_owned()
+}
+
+/// Latin-1 `bytes` as text, borrowed when ASCII.
+#[inline]
+pub fn latin1_text(bytes: &[u8]) -> Cow<'_, str> {
     match std::str::from_utf8(bytes) {
-        Ok(text) if text.is_ascii() => text.to_owned(),
-        _ => bytes.iter().map(|&b| char::from(b)).collect(),
+        Ok(text) if text.is_ascii() => Cow::Borrowed(text),
+        _ => Cow::Owned(bytes.iter().map(|&b| char::from(b)).collect()),
+    }
+}
+
+/// Field text goes on the wire as latin-1, as request fields are read, borrowed when ASCII. A wider
+/// character becomes `?`, so none can turn into CR or LF.
+#[inline]
+pub fn latin1_bytes(text: &str) -> Cow<'_, [u8]> {
+    if text.is_ascii() {
+        Cow::Borrowed(text.as_bytes())
+    } else {
+        Cow::Owned(
+            text.chars()
+                .map(|c| u8::try_from(c).unwrap_or(b'?'))
+                .collect(),
+        )
     }
 }
 
@@ -1379,7 +1400,7 @@ pub fn write_buffered_response(
         }
         out.extend_from_slice(k.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(v.as_bytes());
+        out.extend_from_slice(&latin1_bytes(v));
         out.extend_from_slice(b"\r\n");
     }
 
@@ -1421,7 +1442,11 @@ pub fn write_block_response(out: &mut Vec<u8>, status: u16, block: &[u8], body: 
 }
 
 fn valid_response_field(name: &str, value: &str) -> bool {
-    is_valid_header_name(name) && !value.bytes().any(|b| matches!(b, b'\r' | b'\n' | 0))
+    // A UTF-8 lead byte of 0xC4 or more starts a character past U+00FF.
+    is_valid_header_name(name)
+        && !value
+            .bytes()
+            .any(|b| matches!(b, b'\r' | b'\n' | 0 | 0xc4..))
 }
 
 /// Write an HTTP/1.1 `1xx` informational response (`100..=199`, excluding `101 Switching Protocols`).
@@ -1455,7 +1480,7 @@ pub fn write_informational_response(
         }
         out.extend_from_slice(k.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(v.as_bytes());
+        out.extend_from_slice(&latin1_bytes(v));
         out.extend_from_slice(b"\r\n");
     }
     out.extend_from_slice(b"\r\n");
@@ -1491,7 +1516,7 @@ pub fn write_connect_response_head(
         }
         out.extend_from_slice(k.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(v.as_bytes());
+        out.extend_from_slice(&latin1_bytes(v));
         out.extend_from_slice(b"\r\n");
     }
     out.extend_from_slice(b"\r\n");
@@ -1541,7 +1566,7 @@ fn write_stream_fields(out: &mut Vec<u8>, status: u16, headers: &[(&str, &str)])
         }
         out.extend_from_slice(k.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(v.as_bytes());
+        out.extend_from_slice(&latin1_bytes(v));
         out.extend_from_slice(b"\r\n");
     }
 
@@ -1589,7 +1614,7 @@ pub fn write_head_prefix(out: &mut Vec<u8>, status: u16, headers: &[(&str, &str)
         }
         out.extend_from_slice(k.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(v.as_bytes());
+        out.extend_from_slice(&latin1_bytes(v));
         out.extend_from_slice(b"\r\n");
     }
 }

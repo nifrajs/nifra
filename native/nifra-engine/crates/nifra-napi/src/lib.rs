@@ -5062,7 +5062,7 @@ impl UvHttpServer {
                     for (k, v) in h2_headers {
                         raw_head.extend_from_slice(k.as_bytes());
                         raw_head.extend_from_slice(b": ");
-                        raw_head.extend_from_slice(v.as_bytes());
+                        raw_head.extend_from_slice(&nifra_http::latin1_bytes(&v));
                         raw_head.extend_from_slice(b"\r\n");
                     }
                     let mut serialized_head = b"GET / HTTP/1.1\r\n".to_vec();
@@ -5877,9 +5877,17 @@ impl UvHttpServer {
         if block_len != 0 {
             let block = &data[body_off..split];
             let status = template_id as u16;
+            // Plain HTTP/1.1 writes the block as it is and needs no fields.
+            let text = if pending.h2_stream_id().is_some()
+                || compression.enabled
+                || cfg!(feature = "fault-injection")
+            {
+                nifra_http::latin1_text(block)
+            } else {
+                Default::default()
+            };
             // A validated name holds no ':' and a value no CR or LF, so this splits exactly.
-            let pairs: Vec<(&str, &str)> = std::str::from_utf8(block)
-                .unwrap_or("")
+            let pairs: Vec<(&str, &str)> = text
                 .split_terminator("\r\n")
                 .filter_map(|line| line.split_once(": "))
                 .collect();

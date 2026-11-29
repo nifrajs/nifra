@@ -2399,12 +2399,13 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     body: string | Uint8Array,
   ): boolean => {
     const bodyUnits = typeof body === "string" ? body.length * 3 : body.byteLength
-    const bound = block.length * 3 + bodyUnits
+    const bound = block.length + bodyUnits
     if ((outCount + 1) * outSlotU32s > outMeta.length || bound > maxOutBytes - outOff) {
       flush()
       if (bound > maxOutBytes) return false
     }
-    const blockLen = outData.write(block, outOff, "utf8")
+    // Field values are latin-1 on the wire; `headerBlock` has refused anything wider.
+    const blockLen = outData.write(block, outOff, "latin1")
     const bodyAt = outOff + blockLen
     const len = typeof body === "string" ? outData.write(body, bodyAt, "utf8") : body.byteLength
     if (typeof body !== "string") outData.set(body, bodyAt)

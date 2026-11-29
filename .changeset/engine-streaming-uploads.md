@@ -17,3 +17,5 @@ Fix `engine.streamRequestBodies` and HTTP/2 memory limits.
   request are trimmed of spaces and tabs only.
 
 On Linux with the `epoll` transport, a read paused for backpressure (a streamed body, a CONNECT tunnel or a WebSocket) now resumes instead of stalling.
+
+Response header values are written as latin-1, one byte per character, as request headers are read and as Bun and Deno write them. A value such as `café` was written as UTF-8, so an echoed header came back changed. Characters above U+00FF are refused, now also in informational responses and trailers.

@@ -215,7 +215,8 @@ fn is_uri_scheme(value: &str) -> bool {
 /// connection-specific field (RFC 9113 sections 8.2 and 8.2.2).
 fn invalid_field(name: &str, val: &str) -> bool {
     name.bytes().any(|b| b.is_ascii_uppercase())
-        || val.bytes().any(|b| matches!(b, 0 | b'\r' | b'\n'))
+        // A UTF-8 lead byte of 0xC4 or more starts a character past U+00FF.
+        || val.bytes().any(|b| matches!(b, 0 | b'\r' | b'\n' | 0xc4..))
         || !is_valid_header_name(name)
         || connection_specific(name, val)
 }
@@ -550,7 +551,7 @@ impl H2Conn {
             {
                 continue;
             }
-            self.encoder.field(&lower, v.as_bytes(), out);
+            self.encoder.field(&lower, &crate::latin1_bytes(v), out);
         }
         self.encoder.field("date", &crate::date::now(), out);
         if let Some(cl) = content_length {
@@ -1677,7 +1678,8 @@ impl H2Conn {
             ) {
                 continue;
             }
-            self.encoder.field(&name, value.as_bytes(), &mut block);
+            self.encoder
+                .field(&name, &crate::latin1_bytes(value), &mut block);
         }
         write_header_frames(
             stream_id,
@@ -1974,7 +1976,8 @@ impl H2Conn {
             {
                 continue;
             }
-            self.encoder.field(&lower, v.as_bytes(), &mut block);
+            self.encoder
+                .field(&lower, &crate::latin1_bytes(v), &mut block);
         }
         write_header_frames(
             stream_id,
@@ -2039,7 +2042,7 @@ impl H2Conn {
             if invalid_field(&name, value) || matches!(&*name, "content-length" | "host" | "te") {
                 return false;
             }
-            encode_stateless(&name, value.as_bytes(), &mut block);
+            encode_stateless(&name, &crate::latin1_bytes(value), &mut block);
         }
         if block.is_empty() {
             self.response_trailers.remove(&stream_id);
@@ -3785,9 +3788,9 @@ mod tests {
             let got = response_fields(&mut decoder, &out).remove(0);
             assert_eq!(got[0].0, ":status");
             for (name, value) in &sent {
-                let expected: String = value.bytes().map(char::from).collect();
+                // The decoder reads latin-1, so the value comes back as it went in.
                 assert!(
-                    got.contains(&(name.to_string(), expected)),
+                    got.contains(&(name.to_string(), value.to_string())),
                     "round {round}: {name} in {got:?}"
                 );
             }
