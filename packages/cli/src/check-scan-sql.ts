@@ -185,9 +185,9 @@ export interface SqlModuleSource {
  * Resolves a specifier written in the module `fromModule` to the target's identity + source, or
  * `undefined` when it cannot be resolved, read, or proved to be in-project source.
  *
- * Injected rather than built in, for the same reason {@link ModuleResolver} is: it keeps
- * {@link scanInterpolatedSql} pure and filesystem-free, so the resolution rules can be unit-tested
- * against a virtual module graph. {@link createProjectSqlImports} is the on-disk implementation.
+ * Injected rather than built in: it keeps {@link scanInterpolatedSql} pure and filesystem-free, so
+ * the resolution rules can be unit-tested against a virtual module graph.
+ * {@link createProjectSqlImports} is the on-disk implementation.
  */
 export type SqlModuleLoader = (fromModule: string, specifier: string) => SqlModuleSource | undefined
 
@@ -490,8 +490,8 @@ const ARRAY_READS: ReadonlySet<string> = new Set(["join", "includes", "indexOf"]
 /**
  * Whether every use of `name` in `source` other than its declaration is a call of `.join(`,
  * `.includes(` or `.indexOf(`, or a `.length` read: then nothing pushes to, sorts, exports or hands
- * away the array, so it still holds its literal elements. With `pushed`, a `.push(...)` is accepted
- * too and its arguments collected, for the caller to prove (the `where.push(...)` builder). A
+ * away the array, so it still holds its literal elements. A `.push(...)` is accepted too and its
+ * arguments collected in `pushed`, for the caller to prove (the `where.push(...)` builder). A
  * same-named binding elsewhere only adds uses, so the answer can only err toward refusing.
  */
 function onlyReadsArray(
@@ -499,7 +499,7 @@ function onlyReadsArray(
   source: TSApi.SourceFile,
   name: string,
   declaration: TSApi.Node,
-  pushed?: TSApi.Expression[],
+  pushed: TSApi.Expression[],
 ): boolean {
   let ok = true
   const visit = (node: TSApi.Node): void => {
@@ -514,7 +514,6 @@ function onlyReadsArray(
           ? access.parent
           : undefined
       if (
-        pushed !== undefined &&
         call !== undefined &&
         ts.isPropertyAccessExpression(access) &&
         access.name.text === "push"
