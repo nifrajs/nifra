@@ -1643,7 +1643,6 @@ class RustBatchSource {
 interface RustWsEntry {
   readonly nifra: NifraWs
   readonly upgrade: WsUpgrade
-  readonly asyncScope: AsyncResource
   state: number
   sentClose: readonly [number, string] | undefined
   readonly safe: (call: () => void | Promise<void>) => void
@@ -2884,6 +2883,14 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     }
   }
 
+  // Native code calls these with no store of its own, and one socket's events share a native
+  // resource: each starts from the `serve()` store in a resource nothing else runs in.
+  const runInWsEventScope = (fn: () => void): void => {
+    serveScope.runInAsyncScope(() => {
+      new AsyncResource("nifra.node-engine.ws-event").runInAsyncScope(fn)
+    })
+  }
+
   const openWs = (id: number, upgrade: WsUpgrade): void => {
     const { handler, data, pubsub } = upgrade
     const rawSend = (payload: string | ArrayBufferView | ArrayBuffer): void => {
@@ -2906,14 +2913,17 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       entry.sentClose = [code, reason ?? ""]
       uvServer.wsClose(id, code, reason ?? "")
     }
+    // `error` is an event of its own: nothing the failed handler entered reaches it.
     const reportError = (error: unknown): void => {
       if (handler.error === undefined) return
-      try {
-        const settled = handler.error(nifra, error)
-        if (settled instanceof Promise) settled.catch(() => {})
-      } catch {
-        // ignore error handler failures
-      }
+      runInWsEventScope(() => {
+        try {
+          const settled = handler.error?.(nifra, error)
+          if (settled instanceof Promise) settled.catch(() => {})
+        } catch {
+          // ignore error handler failures
+        }
+      })
     }
     const safe = (call: () => void | Promise<void>): void => {
       try {
@@ -2972,11 +2982,9 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       data,
       raw: handle,
     }
-    const wsScope = new AsyncResource("nifra.node-engine.ws")
     const entry: RustWsEntry = {
       nifra,
       upgrade,
-      asyncScope: wsScope,
       state: WS_OPEN,
       sentClose: undefined,
       safe,
@@ -2984,9 +2992,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       closeSocket,
     }
     wsSockets.set(id, entry)
-    new AsyncResource("nifra.node-engine.ws-event").runInAsyncScope(() => {
-      safe(() => handler.open?.(nifra))
-    })
+    runInWsEventScope(() => safe(() => handler.open?.(nifra)))
   }
 
   let currentTls = options.tls
@@ -3141,12 +3147,6 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
         report?.(error)
       }
     }
-  const runInWsEventScope = (entry: RustWsEntry, fn: () => void): void => {
-    entry.asyncScope.runInAsyncScope(() => {
-      new AsyncResource("nifra.node-engine.ws-event").runInAsyncScope(fn)
-    })
-  }
-
   uvServer.setStreamCallbacks(
     guarded((reqId) => {
       const source = inflight.get(reqId)
@@ -3173,8 +3173,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
   uvServer.setWsCallbacks(
     guarded((socketId) => {
       if (openingWs !== undefined) {
-        const scope = AsyncResource.bind((id: number, upgrade: WsUpgrade) => openWs(id, upgrade))
-        scope(socketId, openingWs)
+        openWs(socketId, openingWs)
       }
     }),
     guarded((socketId, data) => {
@@ -3182,11 +3181,11 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       if (entry === undefined || entry.state !== WS_OPEN) return
       const { handler, maxPayloadBytes } = entry.upgrade
       if (maxPayloadBytes !== undefined && exceedsPayloadCap(data, maxPayloadBytes)) {
-        runInWsEventScope(entry, () => entry.closeSocket(1009, "message too large"))
+        runInWsEventScope(() => entry.closeSocket(1009, "message too large"))
         return
       }
       const payload: NifraWsData = typeof data === "string" ? data : new Uint8Array(data)
-      runInWsEventScope(entry, () => entry.safe(() => handler.message?.(entry.nifra, payload)))
+      runInWsEventScope(() => entry.safe(() => handler.message?.(entry.nifra, payload)))
     }),
     guarded((socketId, code, peerReason) => {
       const entry = wsSockets.get(socketId)
@@ -3194,13 +3193,13 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
         finishSocket(socketId, code, peerReason)
         return
       }
-      runInWsEventScope(entry, () => finishSocket(socketId, code, peerReason))
+      runInWsEventScope(() => finishSocket(socketId, code, peerReason))
     }),
     guarded((socketId) => {
       const entry = wsSockets.get(socketId)
       if (entry === undefined || entry.state !== WS_OPEN) return
       const { handler } = entry.upgrade
-      runInWsEventScope(entry, () => entry.safe(() => handler.drain?.(entry.nifra)))
+      runInWsEventScope(() => entry.safe(() => handler.drain?.(entry.nifra)))
     }),
   )
   if (options.onConnect !== undefined) {
@@ -3305,8 +3304,8 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     } finally {
       uvServer.close()
       for (const reqId of inflight.keys()) abortRequest(reqId)
-      for (const [socketId, entry] of wsSockets) {
-        runInWsEventScope(entry, () => finishSocket(socketId, 1006, ""))
+      for (const socketId of wsSockets.keys()) {
+        runInWsEventScope(() => finishSocket(socketId, 1006, ""))
       }
       for (const tunnel of [...connectTunnels.values()]) tunnel.destroy()
     }
