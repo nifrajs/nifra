@@ -10030,13 +10030,6 @@
     {
       "op": "delete statement",
       "fn": "submit",
-      "code": "emit()",
-      "from": "emit()",
-      "nth": 2
-    },
-    {
-      "op": "delete statement",
-      "fn": "submit",
       "code": "fAbort = ac",
       "from": "fAbort = ac"
     },

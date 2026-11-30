@@ -2952,3 +2952,552 @@ describe("a navigation a newer one supersedes", () => {
     }
   })
 })
+
+const turns = async () => {
+  for (let turn = 0; turn < 30; turn++) await Promise.resolve()
+}
+
+const userPatterns = [
+  { routeId: "index", pattern: "/" },
+  { routeId: "user", pattern: "/users/:id" },
+]
+const atIndex: RouterState = {
+  routeId: "index",
+  params: {},
+  path: "/",
+  data: null,
+  pending: false,
+}
+
+// Every call is answered at once with its own number, unless `hold` names it.
+function numbered(hold: Readonly<Record<number, PromiseWithResolvers<void>>> = {}) {
+  const calls: { path: string; signal: AbortSignal | undefined }[] = []
+  const fetchData = async (path: string, _match: unknown, signal?: AbortSignal) => {
+    const call = calls.push({ path, signal })
+    await hold[call]?.promise
+    return { call }
+  }
+  return { calls, fetchData }
+}
+
+const deferred = () => Promise.withResolvers<void>()
+
+describe("a click that joined a prefetch", () => {
+  const withTimers = async (run: () => Promise<void>) => {
+    jest.useFakeTimers()
+    try {
+      await run()
+    } finally {
+      jest.useRealTimers()
+    }
+  }
+
+  test("superseding it cancels the second request it started", async () => {
+    const held = { 1: deferred(), 2: deferred() }
+    const { calls, fetchData } = numbered(held)
+    const r = createClientRouter({ patterns: userPatterns, initial: atIndex, fetchData })
+    await withTimers(async () => {
+      void r.prefetch("/users/7")
+      const first = r.navigate("/users/7")
+      await turns()
+      jest.advanceTimersByTime(3_000)
+      await turns()
+      const next = r.navigate("/users/8")
+      await Promise.all([first, next])
+      expect(calls[1]?.signal?.aborted).toBe(true)
+    })
+    held[1].resolve()
+    held[2].resolve()
+  }, 1000)
+
+  test("one superseded while its module loaded does not wait for the prefetch", async () => {
+    const module = deferred()
+    const held = { 1: deferred() }
+    const { calls, fetchData } = numbered(held)
+    const r = createClientRouter({
+      patterns: userPatterns,
+      initial: atIndex,
+      fetchData,
+      loadModule: (routeId) => (routeId === "user" ? module.promise : Promise.resolve()),
+    })
+    void r.prefetch("/users/7")
+    const first = r.navigate("/users/7")
+    const next = r.navigate("/")
+    module.resolve()
+    await Promise.all([first, next])
+    await turns()
+    expect(calls.map((c) => c.path)).toEqual(["/users/7", "/"])
+    held[1].resolve()
+  }, 1000)
+
+  test("a prefetch answering in time leaves no second request behind", async () => {
+    const held = { 1: deferred() }
+    const { calls, fetchData } = numbered(held)
+    const r = createClientRouter({ patterns: userPatterns, initial: atIndex, fetchData })
+    await withTimers(async () => {
+      void r.prefetch("/users/7")
+      const navigation = r.navigate("/users/7")
+      await turns()
+      held[1].resolve()
+      await navigation
+      jest.advanceTimersByTime(10_000)
+      await turns()
+      expect(calls.length).toBe(1)
+    })
+  }, 1000)
+
+  test("a prefetch that fails is followed by the navigation's own request", async () => {
+    const held = { 1: deferred() }
+    const { calls, fetchData } = numbered(held)
+    const r = createClientRouter({ patterns: userPatterns, initial: atIndex, fetchData })
+    void r.prefetch("/users/7")
+    const navigation = r.navigate("/users/7")
+    await turns()
+    held[1].reject(new Error("offline"))
+    await navigation
+    expect(calls.length).toBe(2)
+    expect(r.snapshot().data).toEqual({ call: 2 })
+  }, 1000)
+
+  test("the stalled prefetch it gave up on takes nothing warmed after it", async () => {
+    const held = { 1: deferred() }
+    const { calls, fetchData } = numbered(held)
+    const r = createClientRouter({ patterns: userPatterns, initial: atIndex, fetchData })
+    await withTimers(async () => {
+      void r.prefetch("/users/7")
+      const navigation = r.navigate("/users/7")
+      await turns()
+      jest.advanceTimersByTime(3_000)
+      await navigation
+      // The stalled one left the cache with the click, so warming the path asks again.
+      await r.prefetch("/users/7")
+      expect(calls.length).toBe(3)
+      held[1].resolve()
+      await turns()
+      await r.navigate("/")
+      await r.navigate("/users/7")
+      expect(r.snapshot().data).toEqual({ call: 3 })
+      expect(calls.length).toBe(4)
+    })
+  }, 1000)
+
+  test("it does not drop a newer prefetch of the same path when it settles", async () => {
+    const held = { 1: deferred(), 2: deferred(), 3: deferred() }
+    const { calls, fetchData } = numbered(held)
+    const r = createClientRouter({ patterns: userPatterns, initial: atIndex, fetchData })
+    await withTimers(async () => {
+      void r.prefetch("/users/7")
+      const navigation = r.navigate("/users/7")
+      await turns()
+      jest.advanceTimersByTime(3_000)
+      await turns()
+      await r.invalidate(["/users/7"])
+      const newer = r.prefetch("/users/7")
+      await turns()
+      held[2].resolve()
+      await navigation
+      held[3].resolve()
+      await newer
+      await r.navigate("/")
+      await r.navigate("/users/7")
+      expect(r.snapshot().data).toEqual({ call: 3 })
+      expect(calls.length).toBe(4)
+    })
+    held[1].resolve()
+  }, 1000)
+})
+
+describe("which warmed or running request a load uses", () => {
+  const serverRoute = { patterns: userPatterns, initial: atIndex, serverLoaderRoutes: ["user"] }
+
+  test("a server-loader navigation asks once, and not at all when warmed", async () => {
+    const { calls, fetchData } = numbered()
+    const r = createClientRouter({ ...serverRoute, fetchData })
+    await r.navigate("/users/7")
+    expect(calls.length).toBe(1)
+    await r.prefetch("/users/8")
+    await r.navigate("/users/8")
+    expect(calls.length).toBe(2)
+  })
+
+  test("a server-loader navigation shares a prefetch still running", async () => {
+    const held = { 1: deferred() }
+    const { calls, fetchData } = numbered(held)
+    const r = createClientRouter({ ...serverRoute, fetchData })
+    void r.prefetch("/users/7")
+    const navigation = r.navigate("/users/7")
+    await turns()
+    expect(calls.length).toBe(1)
+    held[1].resolve()
+    await navigation
+  })
+
+  test("a route without a server loader asks only once its module has loaded", async () => {
+    const module = deferred()
+    const { calls, fetchData } = numbered()
+    const r = createClientRouter({
+      patterns: userPatterns,
+      initial: atIndex,
+      fetchData,
+      loadModule: () => module.promise,
+    })
+    const navigation = r.navigate("/users/7")
+    await turns()
+    expect(calls.length).toBe(0)
+    module.resolve()
+    await navigation
+    expect(calls.length).toBe(1)
+  })
+
+  test("a request failing before the module loads is the navigation's error, handled once", async () => {
+    const module = deferred()
+    const r = createClientRouter({
+      ...serverRoute,
+      fetchData: async () => {
+        throw new Error("offline")
+      },
+      loadModule: () => module.promise,
+    })
+    const navigation = r.navigate("/users/7").catch((error: unknown) => error)
+    // A macrotask, so a rejection nothing observes would be reported.
+    await new Promise((resolve) => setImmediate(resolve))
+    module.resolve()
+    await navigation
+    expect(r.snapshot().pending).toBe(false)
+  })
+
+  test("a client loader that never asks the server still consumes the warmed copy", async () => {
+    const { calls, fetchData } = numbered()
+    const r = createClientRouter({
+      patterns: userPatterns,
+      initial: atIndex,
+      fetchData,
+      routeHooks: { user: { clientLoader: async () => "client" } },
+    })
+    await r.prefetch("/users/7")
+    await r.navigate("/users/7")
+    await r.prefetch("/users/7")
+    expect(calls.length).toBe(2)
+  })
+
+  test("a client loader gets a prefetch that finished while it ran", async () => {
+    const { calls, fetchData } = numbered()
+    let r: ReturnType<typeof createClientRouter> | undefined
+    // A router outlives its test and reloads on a later identity change: stop warming then.
+    let live = true
+    r = createClientRouter({
+      patterns: userPatterns,
+      initial: atIndex,
+      fetchData,
+      routeHooks: {
+        user: {
+          clientLoader: async ({ url, serverLoader }) => {
+            if (live) await r?.prefetch(url)
+            return serverLoader()
+          },
+        },
+      },
+    })
+    await r.navigate("/users/7")
+    expect(calls.length).toBe(1)
+    expect(r.snapshot().data).toEqual({ call: 1 })
+    live = false
+  })
+
+  // An action's redirect is read after the action: nothing warmed or running may answer it.
+  const redirected = async (run: () => Promise<void>) => {
+    const spy = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () => new Response(null, { headers: { "x-nifra-redirect": "/users/7" } }),
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+    )
+    try {
+      await run()
+    } finally {
+      spy.mockRestore()
+    }
+  }
+
+  test("an action's redirect does not join a prefetch started for its target", async () => {
+    const module = deferred()
+    const held = { 2: deferred() }
+    const { calls, fetchData } = numbered(held)
+    const r = createClientRouter({
+      ...serverRoute,
+      fetchData,
+      loadModule: (routeId) => (routeId === "user" ? module.promise : Promise.resolve()),
+    })
+    let warmed = false
+    r.subscribe(() => {
+      if (warmed || r.snapshot().pendingPath !== "/users/7") return
+      warmed = true
+      void r.prefetch("/users/7")
+    })
+    await redirected(async () => {
+      const submitted = r.submit("/", new URLSearchParams())
+      await new Promise((resolve) => setImmediate(resolve))
+      // The redirect's own request is out before its module is.
+      expect(calls.length).toBe(2)
+      module.resolve()
+      await submitted
+    })
+    expect(r.snapshot().path).toBe("/users/7")
+    held[2].resolve()
+  }, 1000)
+
+  test("an action's redirect does not use a copy warmed for its target", async () => {
+    for (const hook of [false, true]) {
+      const module = deferred()
+      const { calls, fetchData } = numbered()
+      let loads = 0
+      let live = true
+      let r: ReturnType<typeof createClientRouter> | undefined
+      r = createClientRouter({
+        patterns: userPatterns,
+        initial: atIndex,
+        fetchData,
+        loadModule: (routeId) =>
+          routeId === "user" && ++loads === 1 ? module.promise : Promise.resolve(),
+        routeHooks: hook
+          ? {
+              user: {
+                clientLoader: async ({ url, serverLoader }) => {
+                  if (live) await r?.prefetch(url)
+                  return serverLoader()
+                },
+              },
+            }
+          : {},
+      })
+      let warming: Promise<void> | undefined
+      r.subscribe(() => {
+        if (hook || warming !== undefined || r?.snapshot().pendingPath !== "/users/7") return
+        warming = r.prefetch("/users/7")
+      })
+      await redirected(async () => {
+        const submitted = r?.submit("/", new URLSearchParams())
+        await turns()
+        await warming
+        module.resolve()
+        await submitted
+      })
+      expect(calls.length).toBe(2)
+      expect(r.snapshot().data).toEqual({ call: 2 })
+      live = false
+    }
+  })
+})
+
+describe("the prefetch cache", () => {
+  test("a copy is used up to 30 seconds old, not at 30", async () => {
+    const { calls, fetchData } = numbered()
+    const r = createClientRouter({ patterns: userPatterns, initial: atIndex, fetchData })
+    const start = Date.now()
+    try {
+      setSystemTime(new Date(start))
+      await r.prefetch("/users/7")
+      setSystemTime(new Date(start + 30_000))
+      await r.navigate("/users/7")
+      expect(calls.length).toBe(2)
+    } finally {
+      setSystemTime()
+    }
+  })
+
+  test("a stale copy warmed again is the newest, not the next evicted", async () => {
+    const { calls, fetchData } = numbered()
+    const r = createClientRouter({ patterns: userPatterns, initial: atIndex, fetchData })
+    const start = Date.now()
+    try {
+      setSystemTime(new Date(start))
+      await r.prefetch("/users/a")
+      setSystemTime(new Date(start + 20_000))
+      await r.prefetch("/users/b")
+      setSystemTime(new Date(start + 31_000))
+      await r.prefetch("/users/a")
+      for (let i = 0; i < 9; i++) await r.prefetch(`/users/${i}`)
+      const before = calls.length
+      await r.navigate("/users/a")
+      expect(calls.length).toBe(before)
+    } finally {
+      setSystemTime()
+    }
+  })
+
+  test("only ten run at once", async () => {
+    const gate = deferred()
+    let fetches = 0
+    const r = createClientRouter({
+      patterns: userPatterns,
+      initial: atIndex,
+      fetchData: async () => {
+        fetches++
+        await gate.promise
+        return {}
+      },
+    })
+    const warming = Array.from({ length: 12 }, (_, i) => r.prefetch(`/users/${i}`))
+    await turns()
+    expect(fetches).toBe(10)
+    gate.resolve()
+    await Promise.all(warming)
+  })
+
+  test("eviction passes over a request still running", async () => {
+    const held = { 1: deferred() }
+    const { calls, fetchData } = numbered(held)
+    const r = createClientRouter({ patterns: userPatterns, initial: atIndex, fetchData })
+    const running = r.prefetch("/users/slow")
+    for (let i = 0; i < 10; i++) await r.prefetch(`/users/${i}`)
+    const again = r.prefetch("/users/slow")
+    await turns()
+    expect(calls.length).toBe(11)
+    held[1].resolve()
+    await Promise.all([running, again])
+  })
+
+  test("a failed prefetch can be asked again", async () => {
+    let fetches = 0
+    const r = createClientRouter({
+      patterns: userPatterns,
+      initial: atIndex,
+      fetchData: async () => {
+        fetches++
+        throw new Error("offline")
+      },
+    })
+    await r.prefetch("/users/7")
+    await r.prefetch("/users/7")
+    expect(fetches).toBe(2)
+  })
+
+  test("invalidating a path drops its warmed copy", async () => {
+    const { calls, fetchData } = numbered()
+    const r = createClientRouter({ patterns: userPatterns, initial: atIndex, fetchData })
+    await r.prefetch("/users/7")
+    await r.invalidate(["/users/7"])
+    await r.navigate("/users/7")
+    expect(calls.length).toBe(2)
+  })
+})
+
+describe("the paths an unscoped invalidate refreshes", () => {
+  const setup = () => {
+    const { calls, fetchData } = numbered()
+    const r = createClientRouter({
+      patterns: userPatterns,
+      initial: atIndex,
+      fetchData,
+      searchClientKeys: { user: ["tab"] },
+    })
+    const refreshed = async () => {
+      const before = calls.length
+      await r.invalidate()
+      return calls.slice(before).map((c) => c.path)
+    }
+    const visit = async (from: number, to: number) => {
+      for (let i = from; i < to; i++) await r.navigate(`/users/${i}`)
+    }
+    return { r, refreshed, visit }
+  }
+
+  test("includes what a fetcher shows", async () => {
+    const { r, refreshed } = setup()
+    await r.fetcher("a").load("/users/a")
+    await r.navigate("/")
+    expect(await refreshed()).toContain("/users/a")
+  })
+
+  test("holds the newest 50, and a path loaded again takes no one's place", async () => {
+    const { r, refreshed, visit } = setup()
+    await r.fetcher("a").load("/users/a")
+    // Never loaded: naming it in an invalidation must not take a place.
+    await r.invalidate(["/users/ghost"])
+    await visit(0, 48)
+    await r.navigate("/")
+    await r.navigate("/users/47")
+    expect(await refreshed()).toContain("/users/a")
+  })
+
+  test("drops the oldest past 50", async () => {
+    const { r, refreshed, visit } = setup()
+    await r.fetcher("a").load("/users/a")
+    await visit(0, 50)
+    expect(await refreshed()).not.toContain("/users/a")
+  })
+
+  test("counts a URL reached by a client-only search change", async () => {
+    const { r, refreshed, visit } = setup()
+    await r.fetcher("a").load("/users/a")
+    await visit(0, 48)
+    await r.navigate("/users/47?tab=b")
+    await r.navigate("/users/48")
+    expect(await refreshed()).not.toContain("/users/a")
+  })
+
+  test("leaves out a page that came back with server components", async () => {
+    let components = false
+    const paths: string[] = []
+    const r = createClientRouter({
+      patterns: userPatterns,
+      initial: atIndex,
+      fetchData: async (path) => {
+        paths.push(path)
+        return components ? { v: 1, data: null, serverComponents: {} } : { v: 1, data: null }
+      },
+    })
+    await r.fetcher("a").load("/users/a")
+    components = true
+    await r.navigate("/users/a")
+    await r.navigate("/")
+    const before = paths.length
+    await r.invalidate()
+    expect(paths.slice(before)).not.toContain("/users/a")
+  })
+})
+
+test("a failed submit publishes the page it reverted to", async () => {
+  const spy = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(async () => new Response(null, { status: 500 }), {
+      preconnect: globalThis.fetch.preconnect,
+    }),
+  )
+  try {
+    const r = createClientRouter({
+      patterns: userPatterns,
+      initial: atIndex,
+      fetchData: async () => ({}),
+    })
+    const published: boolean[] = []
+    r.subscribe(() => published.push(r.snapshot().pending))
+    await r.submit("/", new URLSearchParams()).catch(() => {})
+    expect(published.at(-1)).toBe(false)
+  } finally {
+    spy.mockRestore()
+  }
+})
+
+test("a successful submit publishes what the action answered", async () => {
+  const spy = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(async () => Response.json({ saved: true }), {
+      preconnect: globalThis.fetch.preconnect,
+    }),
+  )
+  try {
+    const r = createClientRouter({
+      patterns: userPatterns,
+      initial: atIndex,
+      fetchData: async () => ({}),
+    })
+    let published = r.snapshot()
+    r.subscribe(() => {
+      published = r.snapshot()
+    })
+    await r.submit("/", new URLSearchParams())
+    expect(published.actionData).toEqual({ saved: true })
+    expect(published.pending).toBe(false)
+  } finally {
+    spy.mockRestore()
+  }
+})

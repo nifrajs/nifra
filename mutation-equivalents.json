@@ -1221,6 +1221,20 @@
       "code": "return pattern === undefined ? null : { pattern }",
       "from": "pattern === undefined",
       "reason": "A non-null route match always came from patternsById, so its pattern is defined; the undefined branch is unreachable."
+    },
+    {
+      "op": "condition->true",
+      "fn": "cachePut",
+      "code": "if (oldest !== undefined) staleByPath.delete(oldest)",
+      "from": "oldest !== undefined",
+      "reason": "The branch runs only with the index full, so it always has an oldest key."
+    },
+    {
+      "op": "condition->false",
+      "fn": "loadFollowing",
+      "code": "const initial = pendingData === undefined ? undefined : await pendingData",
+      "from": "pendingData === undefined",
+      "reason": "Awaiting an undefined pendingData yields the same undefined, one microtask later."
     }
   ],
   "packages/mcp-db/src/internal/pg-exec.ts": [
