@@ -311,6 +311,47 @@ describe("withISR", () => {
     expect(calls()).toBe(2)
   })
 
+  test("a cold stream whose producer fails is not stored, and the next request renders", async () => {
+    const store = new MemoryCacheStore()
+    const failure = Promise.withResolvers<void>()
+    let renders = 0
+    const handler = withISR(
+      {
+        fetch: async () => {
+          if (++renders > 1) return html("recovered")
+          return new Response(
+            new ReadableStream({
+              async start(controller) {
+                await failure.promise
+                controller.error(new Error("producer failed"))
+              },
+            }),
+            { headers: { "content-type": "text/html" } },
+          )
+        },
+      },
+      { store, revalidate: 60, now: () => 0 },
+    )
+    const first = await handler(new Request("http://x/broken"))
+    const waiter = handler(new Request("http://x/broken"))
+    failure.resolve()
+    expect(first.text()).rejects.toThrow("producer failed")
+    expect(await (await waiter).text()).toBe("recovered")
+    expect(renders).toBe(2)
+  }, 1000)
+
+  test("a buffered document past the cap in UTF-8 bytes is served and not stored", async () => {
+    const store = new MemoryCacheStore()
+    const body = "\u00e9\u00e9\u00e9"
+    const { app } = trackApp(() =>
+      Object.defineProperty(html(body), Symbol.for("nifra.response.body"), { value: body }),
+    )
+    const handler = withISR(app, { store, revalidate: 60, maxEntryBytes: 4, now: () => 0 })
+    const res = await handler(new Request("http://x/wide"))
+    expect(await res.text()).toBe(body)
+    expect(await store.get(pageKey("/wide"))).toBeUndefined()
+  })
+
   test("an encoded origin response keeps its bytes and is never stored as UTF-8 HTML", async () => {
     const store = new MemoryCacheStore()
     const { app } = trackApp(() => html("encoded body", { "content-encoding": "gzip" }))

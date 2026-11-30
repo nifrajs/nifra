@@ -203,6 +203,21 @@ test("negotiates immutable sidecars without changing raw range offsets or exposi
     const fallback = await req({ "accept-encoding": "gzip" })
     expect(fallback?.headers.get("content-encoding")).toBeNull()
     expect(await fallback?.text()).toBe(source)
+    for (const [vary, expected] of [
+      ["Origin", "Origin, Accept-Encoding"],
+      ["accept-encoding", "accept-encoding"],
+      ["*", "*"],
+    ] as const) {
+      const varied = serveStatic({
+        dir,
+        hashedFiles: [path],
+        precompressed: { br: [path], gzip: [] },
+        headers: { Vary: vary },
+      })
+      const response = await varied(new Request("http://localhost" + path))
+      expect(response?.headers.get("vary")).toBe(expected)
+      await response?.body?.cancel()
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

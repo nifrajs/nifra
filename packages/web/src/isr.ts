@@ -1036,6 +1036,7 @@ const isCacheableOwnerPage = (req: Request, res: Response): boolean => {
 // request-specific, framework-control, and unknown internal headers stay out of the shared cache.
 const BUFFERED_DOCUMENT = Symbol.for("nifra.response.body")
 const STREAMING_MISS = Symbol("streaming ISR miss")
+const ignore = (): undefined => undefined
 
 const CACHEABLE_RESPONSE_HEADERS = new Set([
   "cache-control",
@@ -1398,7 +1399,7 @@ export function withISR(
     const finishCapture = (bytes: Uint8Array | undefined): Response | Promise<Response> => {
       if (bytes === undefined) return withoutCacheChannel(res)
       // Capture drained its branch. The original is unused.
-      void res.body?.cancel().catch(() => {})
+      void res.body?.cancel().catch(ignore)
       return publish(entryOf(res, decoder.decode(bytes), fence))
     }
     // Some legacy stores have no way to reject a cache fill invalidated during the stream.
@@ -1416,16 +1417,13 @@ export function withISR(
     }
     if (bytes !== STREAMING_MISS) return finishCapture(bytes)
 
-    const saving = reading.then(
-      async (captured) => {
-        if (captured === undefined) return undefined
-        const entry = entryOf(res, decoder.decode(captured), fence)
-        await attempt("set", key, () => write(key, entry))
-        // A purge racing a streaming fill must win before a waiting request reuses the entry.
-        return null
-      },
-      () => undefined,
-    ) // The response stream itself reports a failed producer.
+    const saving = reading.then(async (captured) => {
+      if (captured === undefined) return undefined
+      const entry = entryOf(res, decoder.decode(captured), fence)
+      await attempt("set", key, () => write(key, entry))
+      // A purge racing a streaming fill must win before a waiting request reuses the entry.
+      return null
+    }, ignore) // The response stream itself reports a failed producer.
     platform?.waitUntil?.(saving)
     share?.(saving)
     // A CDN can cache the following hit with its verified freshness. For this stream there is
@@ -1486,7 +1484,7 @@ export function withISR(
       )
     } finally {
       if (sharedTask === undefined) finish(undefined)
-      else void sharedTask.then(finish, () => finish(undefined))
+      else void sharedTask.catch(ignore).then(finish)
     }
   }
 
