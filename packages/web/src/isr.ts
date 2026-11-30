@@ -1356,8 +1356,7 @@ export function withISR(
     key: string,
     remember: boolean,
     share?: (task: Promise<CachedResponse | null | undefined>) => void,
-    // Finish the write before answering, so waiters can be handed this render: no caller holds the
-    // page, so none can have purged it, while they are still waiting.
+    // Finish the write before answering, so waiters can be handed this render.
     settle = false,
   ): Promise<Response> => {
     const fence = await fenceFor(key)
@@ -1375,8 +1374,16 @@ export function withISR(
         platform.waitUntil(writing)
         share?.(writing.then(() => null))
       } else {
-        await writing
-        share?.(Promise.resolve(entry))
+        // A fenced store drops a write that a purge overtook, and then no waiter may take this
+        // render. A moved fence with nothing stored says so; either alone does not (a clock fence
+        // always moves, a failing store keeps nothing).
+        const purged =
+          (await writing) !== STORE_FAILED &&
+          share !== undefined &&
+          entry.fence !== undefined &&
+          (await fenceFor(key)) !== entry.fence &&
+          (await attempt("get", key, () => store.get(key))) === undefined
+        share?.(Promise.resolve(purged ? undefined : entry))
       }
       return fresh(entry)
     }

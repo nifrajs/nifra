@@ -1014,6 +1014,47 @@ describe("withISR", () => {
     }
   })
 
+  for (const background of [false, true]) {
+    const writer = background ? "the shared retry" : "an inline fill"
+    test(`a purge during ${writer}'s write keeps its page from the waiting misses`, async () => {
+      // The fill under test is the first write, or, after a refused background one, the second.
+      const target = background ? 2 : 1
+      const writing = Array.from({ length: target }, () => Promise.withResolvers<void>())
+      const release = Array.from({ length: target }, () => Promise.withResolvers<void>())
+      let sets = 0
+      class DelayedStore extends MemoryCacheStore {
+        override async set(key: string, value: CachedResponse): Promise<void> {
+          const n = sets++
+          writing[n]?.resolve()
+          await release[n]?.promise
+          return super.set(key, value)
+        }
+      }
+      const store = new DelayedStore()
+      let renders = 0
+      const handler = withISR(
+        { fetch: async () => html(`page ${++renders}`) },
+        { store, revalidate: 60, now: () => 0 },
+      )
+      const platform = background ? collectWaitUntil() : undefined
+      const get = () => handler(new Request("http://x/p"), platform)
+      try {
+        const responses = [get(), get()]
+        for (let n = 0; n < target; n++) {
+          await writing[n]?.promise
+          if (n === target - 1) responses.push(get())
+          await store.delete(pageKey("/p"))
+          release[n]?.resolve()
+        }
+        const late = await (await responses.at(-1))?.text()
+        expect(late).toBe(`page ${renders}`)
+        expect(renders).toBeGreaterThan(target)
+      } finally {
+        for (const gate of release) gate.resolve()
+      }
+    }, 1000)
+  }
+
   test("concurrent cold misses for one page share a single render", async () => {
     let release: () => void = () => {}
     const gate = new Promise<void>((resolve) => {
