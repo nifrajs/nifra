@@ -374,7 +374,7 @@ describe("createClientRouter", () => {
       const warming = r.prefetch("/users/7")
       const navigation = r.navigate("/users/7")
       for (let turn = 0; turn < 20; turn++) await Promise.resolve()
-      jest.advanceTimersByTime(60_000)
+      jest.advanceTimersByTime(2_999)
       for (let turn = 0; turn < 20; turn++) await Promise.resolve()
       expect(fetches).toBe(1)
       payload.resolve()
@@ -384,6 +384,43 @@ describe("createClientRouter", () => {
     }
     expect(r.snapshot().data).toEqual({ id: "7" })
   })
+
+  for (const first of ["the new request", "the prefetch"] as const) {
+    test(`one click gets past a stalled prefetch; ${first} answering first wins`, async () => {
+      const answers = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+      const signals: (AbortSignal | undefined)[] = []
+      const r = createClientRouter({
+        patterns,
+        initial,
+        fetchData: async (_path, _match, signal) => {
+          const call = signals.push(signal) - 1
+          await answers[call]?.promise
+          return { call }
+        },
+      })
+      const turns = async () => {
+        for (let turn = 0; turn < 20; turn++) await Promise.resolve()
+      }
+      jest.useFakeTimers()
+      try {
+        void r.prefetch("/users/7")
+        const navigation = r.navigate("/users/7")
+        await turns()
+        jest.advanceTimersByTime(3_000)
+        await turns()
+        expect(signals.length).toBe(2)
+        const winner = first === "the prefetch" ? 0 : 1
+        answers[winner]?.resolve()
+        await navigation
+        expect(r.snapshot().data).toEqual({ call: winner })
+        // The request that lost is cancelled; a prefetch has no signal to cancel.
+        expect(signals[1]?.aborted).toBe(first === "the prefetch")
+      } finally {
+        jest.useRealTimers()
+        for (const answer of answers) answer.resolve()
+      }
+    }, 1000)
+  }
 
   test("asking again does not wait on the prefetch the first click gave up on", async () => {
     const hung = Promise.withResolvers<void>()

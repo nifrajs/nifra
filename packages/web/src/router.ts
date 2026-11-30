@@ -991,16 +991,52 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
     prefetched.delete(path)
     return held?.[0]
   }
-  const settledOrAborted = (flight: Promise<void>, signal: AbortSignal): Promise<void> =>
-    new Promise((resolve) => {
-      const stop = () => {
-        signal.removeEventListener("abort", stop)
+  // A prefetch is shared however slow it is. Past 3 s it may be hung, so a second request joins the
+  // race: the first usable answer wins, and a slow prefetch loses nothing.
+  const joinPrefetch = async (
+    path: string,
+    flight: Promise<void>,
+    signal: AbortSignal,
+    load: (signal: AbortSignal) => Promise<LoadedRouteData>,
+  ): Promise<LoadedRouteData> => {
+    const second = new AbortController()
+    // Dropped as the abort fires, so the navigation that superseded this one never waits on it.
+    const drop = () => {
+      if (prefetched.get(path) === flight) prefetched.delete(path)
+    }
+    let done = false
+    let fresh: Promise<LoadedRouteData> | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const hedge = new Promise<LoadedRouteData>((resolve, reject) => {
+      timer = setTimeout(() => {
+        fresh = load(second.signal)
+        fresh.then(resolve, reject)
+      }, 3_000)
+    })
+    const answered = new Promise<void>((resolve) => {
+      const abort = () => {
+        drop()
+        second.abort()
         resolve()
       }
-      signal.addEventListener("abort", stop)
-      if (signal.aborted) stop()
-      void flight.then(stop)
+      signal.addEventListener("abort", abort)
+      if (signal.aborted) abort()
+      void flight.then(resolve)
+    }).then(() => {
+      signal.throwIfAborted()
+      const held = done ? undefined : takePrefetch(path)
+      if (held === undefined) return fresh ?? load(signal)
+      second.abort()
+      return held
     })
+    try {
+      return await Promise.race([answered, hedge])
+    } finally {
+      done = true
+      clearTimeout(timer)
+      drop()
+    }
+  }
   // Routes whose prefetch answered with something a navigation cannot use: waiting on the next one
   // would only add its time to the fetch that follows.
   const unjoinable = new Set<string>()
@@ -1085,7 +1121,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
       }
       try {
         const module = loadModule?.(route.routeId, at)
-        const fetchData = () => loadRouteData(at, route, signal, keepLayouts)
+        const fetchData = (reading = signal) => loadRouteData(at, route, reading, keepLayouts)
         const warmed = usePrefetch ? freshPrefetch(at) : undefined
         const parallel =
           serverLoaderRoutes.has(route.routeId) &&
@@ -1103,12 +1139,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
           async () => {
             const flight =
               usePrefetch && !unjoinable.has(route.routeId) ? prefetched.get(at) : undefined
-            if (flight instanceof Promise) {
-              await settledOrAborted(flight, signal)
-              // Still listed means aborted: drop it, so asking again never waits on a hung request.
-              if (prefetched.get(at) === flight) prefetched.delete(at)
-              signal.throwIfAborted()
-            }
+            if (flight instanceof Promise) return joinPrefetch(at, flight, signal, fetchData)
             return (usePrefetch ? takePrefetch(at) : undefined) ?? fetchData()
           },
           initial ?? (usePrefetch ? takePrefetch(at) : undefined),

@@ -488,7 +488,9 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // 28,531 -> 28,620 B gzip on Bun 1.4.5.
   // A prefetch join that waits for its request, and skips routes whose prefetch is unusable:
   // 28,620 -> 28,656 B gzip on Bun 1.4.5.
-  "nifra-web-client": 27.99,
+  // A second request beside a prefetch that has not answered in 3 s, so a hung one cannot hold a
+  // click: 28,656 -> 28,759 B gzip on Bun 1.4.5.
+  "nifra-web-client": 28.09,
   "nifra-i18n": 4.3,
 }
 
