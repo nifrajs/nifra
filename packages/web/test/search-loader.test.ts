@@ -287,3 +287,44 @@ test("a prior custom validator can still change what the following validator see
   expect(searchOfRequest(request, [schema], raw)).toEqual({ page: 2 })
   expect(validations).toBe(2)
 })
+
+const echo = (value?: () => Record<string, unknown>) =>
+  ({
+    "~standard": {
+      version: 1,
+      vendor: "test",
+      validate: (input: unknown) => ({ value: value?.() ?? input }),
+    },
+  }) as const
+
+test("no reader of a memoized schema shares nested data, however large the result", () => {
+  const shared = { ids: Array.from({ length: 2_000 }, (_, id) => id) }
+  const schema = memoizeSearchSchema(echo(() => shared))
+  const request = new Request("http://x/reports?page=1")
+  const first = searchOfRequest(request, [schema], "?page=1")
+  const second = searchOfRequest(request, [schema], "?page=1")
+  expect(first.ids).not.toBe(shared.ids)
+  expect(second.ids).not.toBe(shared.ids)
+  expect(second.ids).not.toBe(first.ids)
+  expect(second).toEqual(shared)
+})
+
+test("a chain with an unwrapped schema validates the same way for every reader", () => {
+  const marked = memoizeSearchSchema(echo())
+  const sort = {
+    "~standard": {
+      version: 1,
+      vendor: "test",
+      validate(input: unknown) {
+        if (typeof input === "object" && input !== null && "tag" in input) {
+          if (Array.isArray(input.tag)) input.tag.reverse()
+        }
+        return { value: {} }
+      },
+    },
+  } as const
+  const raw = "?tag=a&tag=b"
+  const request = new Request("http://x/reports" + raw)
+  const first = searchOfRequest(request, [marked, sort], raw)
+  expect(searchOfRequest(request, [marked, sort], raw)).toEqual(first)
+})

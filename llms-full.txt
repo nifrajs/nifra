@@ -698,9 +698,11 @@ export async function loader({ search, api }: Route.LoaderArgs) {
 ```
 
 For a deterministic validator, wrap the exported schema with `memoizeSearchSchema`
-from `@nifrajs/web` to reuse validation within one SSR request. The validator can
-depend on the query alone and must leave its input unchanged. Every reader gets an independent
-copy of the plain search data.
+from `@nifrajs/web/client` to reuse validation within one SSR request. The
+validator can depend on the query alone and must leave its input unchanged. Every reader gets
+an independent copy of the plain search data. Validation runs for each reader when any schema
+on the route and its layouts is unwrapped, or when a result is not plain data (class
+instances, dates, maps).
 
 Without a `searchSchema`, `ctx.search`, the `search` prop and
 `useSearch` are the raw parsed query (`Record<string, unknown>`).

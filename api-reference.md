@@ -6057,7 +6057,7 @@ _No named exports (side-effect entrypoint)._
 - **localeOfProps** _(function)_ - `localeOfProps: (props: RenderProps | undefined) => PageLocale | undefined`
   The locale of the page `props` render: the server's answer on SSR, else the one the client names from `props.path`. What every adapter's `useLocale` reads.
 - **memoizeSearchSchema** _(function)_ - `memoizeSearchSchema: <S extends StandardSchemaV1>(schema: S) => S`
-  Reuse a deterministic search schema's validation within one server request. Opt in for validators that depend only on the input, leave it unchanged, and return plain search data. Each reader gets its own copy. Use the same schema in the client to keep search and hydration identical.
+  Reuse a deterministic search schema's validation within one server request. Opt in for validators that depend only on the input, leave it unchanged, and return plain search data. Every schema on a route's chain must be wrapped, or none of the chain is reused. Each reader gets its own copy. Use the …
 - **mergeHeads** _(function)_ - `mergeHeads: (heads: readonly Meta[]) => Meta`
   Merge a layout chain's heads, outermost first: `title`/`lang`/`dir` are nearest-wins, and `meta`/`link`/`script` concatenate in chain order.
 - **nifraScriptHashes** _(function)_ - `nifraScriptHashes: (adapter: RenderAdapter) => Promise<readonly string[]>`
@@ -6416,6 +6416,8 @@ _No named exports (side-effect entrypoint)._
   Resolve an addressed slot through the current router and its normal authorized route-data path.
 - **localeOfProps** _(function)_ - `localeOfProps: (props: RenderProps | undefined) => PageLocale | undefined`
   The locale of the page `props` render: the server's answer on SSR, else the one the client names from `props.path`. What every adapter's `useLocale` reads.
+- **memoizeSearchSchema** _(function)_ - `memoizeSearchSchema: <S extends StandardSchemaV1>(schema: S) => S`
+  Reuse a deterministic search schema's validation within one server request. Opt in for validators that depend only on the input, leave it unchanged, and return plain search data. Every schema on a route's chain must be wrapped, or none of the chain is reused. Each reader gets its own copy. Use the …
 - **mergeHeads** _(function)_ - `mergeHeads: (heads: readonly Meta[]) => Meta`
   Merge a layout chain's heads, outermost first: `title`/`lang`/`dir` are nearest-wins, and `meta`/`link`/`script` concatenate in chain order.
 - **notFound** _(function)_ - `notFound: (options?: StatusPageOptions) => never`

@@ -23409,7 +23409,7 @@
     "kind": "function",
     "package": "@nifrajs/web",
     "signature": "export declare function memoizeSearchSchema<S extends StandardSchemaV1>(schema: S): S;",
-    "doc": "/** Reuse a deterministic search schema's validation within one server request. Opt in for validators\n * that depend only on the input, leave it unchanged, and return plain search data. Each reader gets\n * its own copy. Use the same schema in the client to keep search and hydration identical. */"
+    "doc": "/** Reuse a deterministic search schema's validation within one server request. Opt in for validators\n * that depend only on the input, leave it unchanged, and return plain search data. Every schema on a\n * route's chain must be wrapped, or none of the chain is reused. Each reader gets its own copy. Use\n * the same schema in the client to keep search and hydration identical. */"
   },
   {
     "name": "memoryArtifactPort",

@@ -287,11 +287,17 @@ describe("withISR", () => {
           },
           { store, revalidate: 60, now: () => 0, onStoreError: () => {} },
         )
-        const bodies = Array.from({ length: 8 }, async () =>
-          (await handler(new Request("http://x/cold"), platform)).text(),
+        const responses = Array.from({ length: 8 }, () =>
+          handler(new Request("http://x/cold"), platform),
         )
-        tail.resolve()
-        expect(await Promise.all(bodies)).toEqual(Array(8).fill("page"))
+        try {
+          // Streaming: the first response is out while its body is still pending.
+          if (streaming) await responses[0]
+        } finally {
+          tail.resolve()
+        }
+        const bodies = Promise.all(responses.map(async (res) => (await res).text()))
+        expect(await bodies).toEqual(Array(8).fill("page"))
         expect(renders).toBe(2)
       }, 1000)
     }
@@ -361,6 +367,21 @@ describe("withISR", () => {
     expect(res.headers.get("x-nifra-isr")).toBeNull()
     expect(await res.text()).toBe("encoded body")
     expect(await store.get(pageKey("/encoded"))).toBeUndefined()
+  })
+
+  test("a regeneration that answers encoded retires the stale entry", async () => {
+    const store = new MemoryCacheStore()
+    let now = 0
+    let headers: Record<string, string> = {}
+    const { app } = trackApp(() => html("page", headers))
+    const handler = withISR(app, { store, revalidate: 1, now: () => now })
+    await handler(new Request("http://x/p"))
+    headers = { "content-encoding": "gzip" }
+    now = 2_000
+    const platform = collectWaitUntil()
+    await handler(new Request("http://x/p"), platform)
+    await platform.settle()
+    expect(await store.get(pageKey("/p"))).toBeUndefined()
   })
 
   test("a page that grows past the cap stops serving its stale entry", async () => {

@@ -1418,6 +1418,9 @@ const STORES: Readonly<Record<string, Readonly<Record<string, Entry>>>> = {
     "pending@onPageRelease": "release callbacks of a kept page",
     releases: "release callbacks, weakly keyed by the kept page",
   },
+  "packages/web/src/internal/reusable-search.ts": {
+    REUSABLE_SCHEMAS: "the route search schemas a module opted in, weakly held",
+  },
   "packages/web/src/internal/share-data.ts": {
     "<expr>@shareData": ONE_CALL,
     "byId@share": ONE_CALL,

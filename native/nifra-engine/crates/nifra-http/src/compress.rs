@@ -169,6 +169,24 @@ pub fn is_compressible_content_type(content_type: Option<&str>) -> bool {
 
 /// Compress `input` with `enc` and return the compressed buffer only when strictly smaller than `input`.
 pub fn compress_bytes(enc: CompressionEncoding, input: &[u8]) -> Option<Vec<u8>> {
+    encode_bytes(enc, input).filter(|out| out.len() < input.len())
+}
+
+/// The body to send as `enc`. A client that refuses identity gets it even when it grew.
+pub fn compress_for(
+    enc: CompressionEncoding,
+    identity_allowed: bool,
+    input: &[u8],
+) -> Option<Vec<u8>> {
+    if identity_allowed {
+        compress_bytes(enc, input)
+    } else {
+        encode_bytes(enc, input)
+    }
+}
+
+/// `input` as `enc`, whatever size that comes to.
+fn encode_bytes(enc: CompressionEncoding, input: &[u8]) -> Option<Vec<u8>> {
     if input.is_empty() {
         return None;
     }
@@ -194,12 +212,19 @@ pub fn compress_bytes(enc: CompressionEncoding, input: &[u8]) -> Option<Vec<u8>>
             encoder.finish().ok()?
         }
     };
-    (out.len() < input.len()).then_some(out)
+    Some(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn output_that_grew_is_kept_only_when_identity_is_refused() {
+        let gzip = CompressionEncoding::Gzip;
+        assert_eq!(compress_for(gzip, true, b"a"), None);
+        assert!(compress_for(gzip, false, b"a").is_some_and(|out| out.len() > 1));
+    }
 
     #[test]
     fn explicit_identity_refusal_is_preserved_for_overload_fallback() {

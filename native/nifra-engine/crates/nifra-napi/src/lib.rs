@@ -7,7 +7,7 @@ use std::alloc::{alloc_zeroed, dealloc, Layout};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::c_void;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use napi::bindgen_prelude::*;
@@ -1524,6 +1524,8 @@ struct UvHttpShared {
     compression_jobs: usize,
     compression_bytes: usize,
     compression_ticket: u64,
+    /// Admitted bodies waiting for the borrow to end before they reach the worker pool.
+    compression_staged: VecDeque<CompressionJob>,
     http2_enabled: bool,
     h2_cfg: H2Config,
     routes: FastRoutes,
@@ -1702,10 +1704,12 @@ fn head_has_header_name(raw_head: &[u8], target: &str) -> bool {
 
 fn pending_accept_encoding(pending: &mut PendingReq, batch_heads: &[u8]) -> Option<String> {
     if let Some(hdrs) = pending.h2_headers() {
-        return hdrs
+        let values: Vec<&str> = hdrs
             .iter()
-            .find(|(name, _)| &**name == "accept-encoding")
-            .map(|(_, v)| v.to_string());
+            .filter(|(name, _)| &**name == "accept-encoding")
+            .map(|(_, v)| &**v)
+            .collect();
+        return (!values.is_empty()).then(|| values.join(", "));
     }
     validated_header(pending.raw_head.as_bytes(batch_heads), "accept-encoding")
 }
@@ -3505,10 +3509,10 @@ fn compression_plan(
         compression.deflate,
         compression.zstd,
     );
-    (encoding.is_some() || append_vary).then_some(CompressionPlan {
+    (encoding.is_some() || append_vary || !identity_allowed).then_some(CompressionPlan {
         encoding,
         append_vary,
-        identity_allowed: encoding.is_none() || identity_allowed,
+        identity_allowed,
     })
 }
 
@@ -3574,9 +3578,97 @@ const COMPRESSION_UNAVAILABLE: &[(&str, &str)] = &[
     ("vary", "accept-encoding"),
 ];
 
-enum QueueHeaders<'a> {
-    Fields(&'a [(&'a str, &'a str)]),
-    Template(u32),
+const NOT_ACCEPTABLE: &[(&str, &str)] =
+    &[("cache-control", "no-store"), ("vary", "accept-encoding")];
+
+// Bound queued work even when the shared Node pool is busy with other native I/O.
+const MAX_COMPRESSION_JOBS: usize = 16;
+const MAX_COMPRESSION_BYTES: usize = 32 * 1024 * 1024;
+
+struct CompressionJob {
+    req_id: u32,
+    ticket: u64,
+    status: u16,
+    headers: Vec<(String, String)>,
+    plan: CompressionPlan,
+    body: Vec<u8>,
+}
+
+/// Write a reply under its negotiated `plan`: `output` encoded, else identity where the client
+/// takes it, else a refusal.
+#[allow(clippy::too_many_arguments)]
+fn write_negotiated(
+    server: &UvServer,
+    st: &mut UvHttpShared,
+    pending: PendingReq,
+    req_id: u32,
+    status: u16,
+    pairs: &[(&str, &str)],
+    body: Option<&[u8]>,
+    plan: Option<CompressionPlan>,
+    output: Option<&[u8]>,
+    frame: &mut Vec<u8>,
+) -> bool {
+    let (status, pairs, body, plan) = match plan {
+        None => (status, pairs, body, None),
+        Some(plan) if output.is_some() => (status, pairs, output, Some(plan)),
+        Some(plan) if plan.identity_allowed => (status, pairs, body, plan.identity()),
+        // Nothing the client takes is on offer, as against a coding that could not run just now.
+        Some(plan) if plan.encoding.is_none() => (406, NOT_ACCEPTABLE, None, None),
+        Some(_) => (503, COMPRESSION_UNAVAILABLE, None, None),
+    };
+    write_response(
+        server, st, pending, req_id, status, pairs, body, plan, frame,
+    )
+}
+
+fn complete_compression(
+    server: &UvServer,
+    shared: &Weak<RefCell<UvHttpShared>>,
+    job: CompressionJob,
+    output: Option<Vec<u8>>,
+) {
+    let Some(shared) = shared.upgrade() else {
+        return;
+    };
+    let mut st = shared.borrow_mut();
+    st.compression_jobs -= 1;
+    st.compression_bytes -= job.body.len();
+    // Disconnect/RST_STREAM can recycle the slab id before a worker finishes.
+    let current = st.pending.get(job.req_id).is_some_and(|pending| {
+        pending
+            .cold
+            .as_ref()
+            .is_some_and(|cold| cold.compression_ticket == job.ticket)
+    });
+    if !current {
+        return;
+    }
+    let Some(pending) = st.remove_pending(job.req_id) else {
+        return;
+    };
+    let conn_id = pending.conn_id;
+    let mut frame = std::mem::take(&mut st.scratch_frame);
+    let finished = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        with_tuple_header_pairs(&job.headers, |pairs| {
+            write_negotiated(
+                server,
+                &mut st,
+                pending,
+                job.req_id,
+                job.status,
+                pairs,
+                Some(&job.body),
+                Some(job.plan),
+                output.as_deref(),
+                &mut frame,
+            );
+        });
+    }));
+    st.scratch_frame = frame;
+    if finished.is_err() {
+        server.close_conn(conn_id);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3917,6 +4009,9 @@ impl UvHttpServer {
     #[napi(catch_unwind)]
     pub fn set_response_trailers(&self, req_id: u32, flat_trailers: Vec<String>) -> bool {
         let mut st = self.shared.borrow_mut();
+        if !available_response(&st, req_id) {
+            return false;
+        }
         let Some((conn_id, stream_id)) = st
             .pending
             .get(req_id)
@@ -4067,6 +4162,9 @@ impl UvHttpServer {
             return None;
         }
         let mut st = self.shared.borrow_mut();
+        if !available_response(&st, req_id) {
+            return None;
+        }
         let (conn_id, h2_stream_id, is_connect) = {
             let p = st.pending.get(req_id)?;
             (p.conn_id, p.h2_stream_id(), p.is_connect())
@@ -4429,6 +4527,8 @@ impl UvHttpServer {
         }
         st.scratch_frame = frame;
         st.scratch_text = decoded;
+        drop(st);
+        self.submit_compression();
     }
 
     /// Respond to a single request using a prepared template.
@@ -4447,6 +4547,8 @@ impl UvHttpServer {
             &mut frame,
         );
         st.scratch_frame = frame;
+        drop(st);
+        self.submit_compression();
         sent
     }
 
@@ -4466,6 +4568,8 @@ impl UvHttpServer {
             self.finish_buffered(&mut st, req_id, status, pairs, body.as_deref(), &mut frame)
         });
         st.scratch_frame = frame;
+        drop(st);
+        self.submit_compression();
         sent
     }
 
@@ -4486,6 +4590,9 @@ impl UvHttpServer {
             return false;
         }
         let mut st = self.shared.borrow_mut();
+        if !available_response(&st, req_id) {
+            return false;
+        }
         let Some(pending) = st.pending.get(req_id) else {
             return false;
         };
@@ -4561,6 +4668,9 @@ impl UvHttpServer {
             None => None,
         };
         let mut st = self.shared.borrow_mut();
+        if !available_response(&st, req_id) {
+            return false;
+        }
         let Some(pending) = st.pending.get_mut(req_id) else {
             return false;
         };
@@ -4620,6 +4730,9 @@ impl UvHttpServer {
     #[napi(catch_unwind)]
     pub fn write(&self, req_id: u32, chunk: Buffer) -> bool {
         let mut st = self.shared.borrow_mut();
+        if !available_response(&st, req_id) {
+            return false;
+        }
         let Some(pending) = st.pending.get(req_id) else {
             return false;
         };
@@ -4675,6 +4788,9 @@ impl UvHttpServer {
     #[napi(catch_unwind)]
     pub fn end(&self, req_id: u32, chunk: Option<Buffer>) -> bool {
         let mut st = self.shared.borrow_mut();
+        if !available_response(&st, req_id) {
+            return false;
+        }
         let Some(pending) = st.remove_pending(req_id) else {
             return false;
         };
@@ -4843,6 +4959,9 @@ impl UvHttpServer {
 
         let upgrade_kind = {
             let mut st = self.shared.borrow_mut();
+            if !available_response(&st, req_id) {
+                return -1;
+            }
             let UvHttpShared {
                 ref mut pending,
                 ref batch_heads,
@@ -5496,10 +5615,19 @@ impl UvHttpServer {
             return true;
         }
         let st = self.shared.borrow();
-        st.conn_meta.slots.iter().any(|s| {
-            s.h2.as_ref()
-                .is_some_and(|h| h.active_response_streams() > 0 || h.shutdown_pending())
-        })
+        // A disconnect removes the request, so only a live reply is waited for.
+        let compressing = st.compression_jobs > 0
+            && st.pending.iter().any(|(_, pending)| {
+                pending
+                    .cold
+                    .as_ref()
+                    .is_some_and(|cold| cold.compression_ticket != 0)
+            });
+        compressing
+            || st.conn_meta.slots.iter().any(|s| {
+                s.h2.as_ref()
+                    .is_some_and(|h| h.active_response_streams() > 0 || h.shutdown_pending())
+            })
     }
 
     #[napi(catch_unwind)]
@@ -5841,113 +5969,104 @@ fn publish_ws_topic(
 
 impl UvHttpServer {
     #[allow(clippy::too_many_arguments)]
-    fn queue_compression(
+    /// Answer a reply that negotiation applies to: on the worker pool when it can wait there, else now.
+    #[allow(clippy::too_many_arguments)]
+    fn finish_planned(
         &self,
         st: &mut UvHttpShared,
         req_id: u32,
         status: u16,
-        headers: QueueHeaders<'_>,
+        pairs: &[(&str, &str)],
         body: &[u8],
         plan: CompressionPlan,
+        frame: &mut Vec<u8>,
     ) -> bool {
-        // Bound queued work even when the shared Node pool is busy with other native I/O.
-        const MAX_JOBS: usize = 16;
-        const MAX_BYTES: usize = 32 * 1024 * 1024;
-        let Some(encoding) = plan.encoding else {
-            return false;
-        };
-        if st.compression_jobs >= MAX_JOBS || body.len() > MAX_BYTES - st.compression_bytes {
-            return false;
-        }
-        let header_fields = match headers {
-            QueueHeaders::Fields(pairs) => pairs
-                .iter()
-                .map(|&(k, v)| (k.to_owned(), v.to_owned()))
-                .collect(),
-            QueueHeaders::Template(id) => {
-                let Some((_, pairs)) = st.template_meta.get(id as usize) else {
+        let mut output = None;
+        if let Some(encoding) = plan.encoding {
+            // Pipelined HTTP/1.1 replies queue behind this one and count against `max_pending_bytes`
+            // for as long as it waits, so with others in flight it is encoded here.
+            let pipelined = st.pending.get(req_id).is_some_and(|pending| {
+                pending.h2_stream_id().is_none()
+                    && st
+                        .conn_meta
+                        .get(pending.conn_id)
+                        .is_some_and(|slot| slot.h1_len() > 1)
+            });
+            if pipelined {
+                output = nifra_http::compress::compress_for(encoding, plan.identity_allowed, body);
+            } else if st.compression_jobs < MAX_COMPRESSION_JOBS
+                && body.len() <= MAX_COMPRESSION_BYTES - st.compression_bytes
+            {
+                st.compression_ticket = st.compression_ticket.wrapping_add(1).max(1);
+                let ticket = st.compression_ticket;
+                let Some(pending) = st.pending.get_mut(req_id) else {
                     return false;
                 };
-                pairs.clone()
-            }
-        };
-        let size = body.len();
-        st.compression_ticket = st.compression_ticket.wrapping_add(1).max(1);
-        let ticket = st.compression_ticket;
-        let shared = Rc::downgrade(&self.shared);
-        let server = self.server.clone();
-        let queued = compression_work::queue(st.raw_env, encoding, body, move |input, output| {
-            let Some(shared) = shared.upgrade() else {
-                return;
-            };
-            let mut st = shared.borrow_mut();
-            st.compression_jobs -= 1;
-            st.compression_bytes -= size;
-            // Disconnect/RST_STREAM can recycle the slab id before a worker finishes.
-            let current = st.pending.get(req_id).is_some_and(|pending| {
-                pending
-                    .cold
-                    .as_ref()
-                    .is_some_and(|cold| cold.compression_ticket == ticket)
-            });
-            if !current {
-                return;
-            }
-            let Some(pending) = st.remove_pending(req_id) else {
-                return;
-            };
-            let conn_id = pending.conn_id;
-            let mut frame = std::mem::take(&mut st.scratch_frame);
-            let finished = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                if output.is_none() && !plan.identity_allowed {
-                    write_response(
-                        &server,
-                        &mut st,
-                        pending,
-                        req_id,
-                        503,
-                        COMPRESSION_UNAVAILABLE,
-                        None,
-                        None,
-                        &mut frame,
-                    );
-                    return;
-                }
-                let applied = if output.is_some() {
-                    Some(plan)
-                } else {
-                    plan.identity()
-                };
-                with_tuple_header_pairs(&header_fields, |pairs| {
-                    write_response(
-                        &server,
-                        &mut st,
-                        pending,
-                        req_id,
-                        status,
-                        pairs,
-                        Some(output.as_deref().unwrap_or(&input)),
-                        applied,
-                        &mut frame,
-                    );
-                });
-            }));
-            st.scratch_frame = frame;
-            if finished.is_err() {
-                server.close_conn(conn_id);
-            }
-        });
-        if queued {
-            st.compression_jobs += 1;
-            st.compression_bytes += size;
-            if let Some(pending) = st.pending.get_mut(req_id) {
                 pending
                     .cold
                     .get_or_insert_with(Default::default)
                     .compression_ticket = ticket;
+                st.compression_jobs += 1;
+                st.compression_bytes += body.len();
+                st.compression_staged.push_back(CompressionJob {
+                    req_id,
+                    ticket,
+                    status,
+                    headers: pairs
+                        .iter()
+                        .map(|&(k, v)| (k.to_owned(), v.to_owned()))
+                        .collect(),
+                    plan,
+                    body: body.to_vec(),
+                });
+                return true;
             }
         }
-        queued
+        let Some(pending) = st.remove_pending(req_id) else {
+            return false;
+        };
+        write_negotiated(
+            &self.server,
+            st,
+            pending,
+            req_id,
+            status,
+            pairs,
+            Some(body),
+            Some(plan),
+            output.as_deref(),
+            frame,
+        )
+    }
+
+    /// Hand staged bodies to the worker pool. Called with no borrow held.
+    fn submit_compression(&self) {
+        loop {
+            let (env, mut job) = {
+                let mut st = self.shared.borrow_mut();
+                let Some(job) = st.compression_staged.pop_front() else {
+                    return;
+                };
+                (st.raw_env, job)
+            };
+            let Some(encoding) = job.plan.encoding else {
+                continue;
+            };
+            let identity_allowed = job.plan.identity_allowed;
+            let body = std::mem::take(&mut job.body);
+            let shared = Rc::downgrade(&self.shared);
+            let server = self.server.clone();
+            compression_work::queue(
+                env,
+                encoding,
+                identity_allowed,
+                body,
+                move |body, output| {
+                    job.body = body;
+                    complete_compression(&server, &shared, job, output);
+                },
+            );
+        }
     }
 
     fn finish_buffered(
@@ -5962,38 +6081,24 @@ impl UvHttpServer {
         if st.compression.enabled && !available_response(st, req_id) {
             return false;
         }
-        let plan = body.and_then(|body| {
-            let pending = st.pending.get_mut(req_id)?;
-            compression_plan(
-                st.compression,
-                &st.batch_heads,
-                pending,
-                status,
-                pairs,
-                body.len(),
-            )
-        });
-        if let (Some(plan), Some(body)) = (plan, body) {
-            if self.queue_compression(st, req_id, status, QueueHeaders::Fields(pairs), body, plan) {
-                return true;
+        if let Some(body) = body {
+            let plan = st.pending.get_mut(req_id).and_then(|pending| {
+                compression_plan(
+                    st.compression,
+                    &st.batch_heads,
+                    pending,
+                    status,
+                    pairs,
+                    body.len(),
+                )
+            });
+            if let Some(plan) = plan {
+                return self.finish_planned(st, req_id, status, pairs, body, plan, frame);
             }
         }
         let Some(pending) = st.remove_pending(req_id) else {
             return false;
         };
-        if plan.is_some_and(|plan| !plan.identity_allowed) {
-            return write_response(
-                &self.server,
-                st,
-                pending,
-                req_id,
-                503,
-                COMPRESSION_UNAVAILABLE,
-                None,
-                None,
-                frame,
-            );
-        }
         write_response(
             &self.server,
             st,
@@ -6002,7 +6107,7 @@ impl UvHttpServer {
             status,
             pairs,
             body,
-            plan.and_then(CompressionPlan::identity),
+            None,
             frame,
         )
     }
@@ -6042,34 +6147,17 @@ impl UvHttpServer {
             None
         };
         if let Some((status, plan)) = plan {
-            if self.queue_compression(
-                st,
-                req_id,
-                status,
-                QueueHeaders::Template(template_id),
-                body,
-                plan,
-            ) {
-                return true;
-            }
+            let Some((_, headers)) = st.template_meta.get(template_id as usize) else {
+                return false;
+            };
+            let headers = headers.clone();
+            return with_tuple_header_pairs(&headers, |pairs| {
+                self.finish_planned(st, req_id, status, pairs, body, plan, frame)
+            });
         }
         let Some(pending) = st.remove_pending(req_id) else {
             return false;
         };
-        if plan.is_some_and(|(_, plan)| !plan.identity_allowed) {
-            return write_response(
-                &self.server,
-                st,
-                pending,
-                req_id,
-                503,
-                COMPRESSION_UNAVAILABLE,
-                None,
-                None,
-                frame,
-            );
-        }
-        let plan = plan.and_then(|(_, plan)| plan.identity());
         frame.clear();
         if let Some(stream_id) = pending.h2_stream_id() {
             let (Some((status, headers)), Some(h2)) = (
@@ -6081,22 +6169,11 @@ impl UvHttpServer {
                 return false;
             };
             with_tuple_header_pairs(headers, |pairs| {
-                with_compression_headers(pairs, plan, |out| {
-                    h2.write_response(stream_id, *status, out, Some(body), frame);
-                });
+                h2.write_response(stream_id, *status, pairs, Some(body), frame);
             });
             return self.server.write_to_conn(pending.conn_id, frame, false) != WriteResult::Closed;
         }
-        if let Some(plan) = plan {
-            let Some((status, headers)) = st.template_meta.get(template_id as usize) else {
-                return false;
-            };
-            with_tuple_header_pairs(headers, |pairs| {
-                with_compression_headers(pairs, Some(plan), |out| {
-                    write_buffered_response(frame, *status, out, Some(body));
-                });
-            });
-        } else if !st
+        if !st
             .templates
             .write_prepared_at(template_id, sec, date_text, body, frame)
         {
@@ -6494,6 +6571,7 @@ pub fn create_uv_server(
         compression_jobs: 0,
         compression_bytes: 0,
         compression_ticket: 0,
+        compression_staged: VecDeque::new(),
         http2_enabled,
         h2_cfg,
         routes: FastRoutes::default(),

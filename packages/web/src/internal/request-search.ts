@@ -1,6 +1,7 @@
 import type { StandardSchemaV1 } from "@nifrajs/core/server"
 import { parseSearch, validateSearch } from "../search.ts"
 import { isRecord } from "./record.ts"
+import { REUSABLE_SCHEMAS } from "./reusable-search.ts"
 
 interface RequestSearch {
   readonly raw: string
@@ -17,16 +18,6 @@ interface SearchSnapshot {
 // props. Keyed by the Request like the URL split, so the query is parsed once.
 const REQUEST_SEARCH = new WeakMap<Request, RequestSearch>()
 
-const REUSABLE_SCHEMAS = new WeakSet<StandardSchemaV1>()
-
-/** Reuse a deterministic search schema's validation within one server request. Opt in for validators
- * that depend only on the input, leave it unchanged, and return plain search data. Each reader gets
- * its own copy. Use the same schema in the client to keep search and hydration identical. */
-export function memoizeSearchSchema<S extends StandardSchemaV1>(schema: S): S {
-  REUSABLE_SCHEMAS.add(schema)
-  return schema
-}
-
 /** The parsed query as one reader's own copy: nested values are copied too, so no reader's edit reaches another's. */
 function detach(parsed: Record<string, unknown>): Record<string, unknown> {
   const out = { ...parsed }
@@ -37,26 +28,14 @@ function detach(parsed: Record<string, unknown>): Record<string, unknown> {
   return out
 }
 
-// A user-defined result can contain accessors, class instances, or cycles. Cache only ordinary
-// data so a copy has the same observable shape. The depth limit also bounds the marking walk.
-function plainSearchData(
-  value: unknown,
-  budget: { remaining: number; nested: boolean },
-  depth = 0,
-): boolean {
-  if (--budget.remaining < 0) return false
+// A user-defined result can contain accessors or class instances. Cache only ordinary data so a
+// copy has the same observable shape. `seen.size > 1` means the result holds nested objects.
+function plainSearchData(value: unknown, seen: Set<object>): boolean {
   if (value === null || typeof value !== "object") {
-    const type = typeof value
-    return (
-      value === null ||
-      type === "string" ||
-      type === "number" ||
-      type === "boolean" ||
-      type === "undefined"
-    )
+    return typeof value !== "function" && typeof value !== "symbol" && typeof value !== "bigint"
   }
-  if (depth === 12) return false
-  if (depth !== 0) budget.nested = true
+  if (seen.has(value)) return true
+  seen.add(value)
   const proto = Object.getPrototypeOf(value)
   if ((proto !== Object.prototype && proto !== Array.prototype) || !Object.isExtensible(value))
     return false
@@ -69,11 +48,25 @@ function plainSearchData(
       descriptor.configurable !== true ||
       descriptor.writable !== true ||
       !("value" in descriptor) ||
-      !plainSearchData(descriptor.value, budget, depth + 1)
+      !plainSearchData(descriptor.value, seen)
     )
       return false
   }
   return true
+}
+
+/** `null` when the result cannot be copied faithfully; its validator then runs for every reader. */
+function snapshotOf(validated: Record<string, unknown>): SearchSnapshot | null {
+  try {
+    const seen = new Set<object>()
+    if (!plainSearchData(validated, seen)) return null
+    // A result that holds itself is nested too, though the walk saw one object.
+    const nested = seen.size > 1 || Object.values(validated).some((value) => value === validated)
+    return { value: nested ? structuredClone(validated) : { ...validated }, nested }
+  } catch {
+    // A proxy, or a result too deep to walk.
+    return null
+  }
 }
 
 /**
@@ -91,40 +84,31 @@ export function searchOfRequest(
     REQUEST_SEARCH.set(request, memo)
   }
   let parsed: Record<string, unknown> | undefined
-  let canonical = true
   let out: Record<string, unknown> | undefined
+  // An unwrapped validator may change the input it shares with the rest of the chain, so one of them
+  // turns reuse off for all: a reader that skipped some validators would see a different input.
+  const reusable = schemas.every((s) => s === undefined || REUSABLE_SCHEMAS.has(s))
   for (const schema of schemas) {
     if (schema === undefined) continue
-    const reusable: boolean = canonical && REUSABLE_SCHEMAS.has(schema)
-    const previous = reusable ? memo.validated?.get(schema) : undefined
-    if (previous !== undefined && previous !== null) {
-      const value = previous.nested ? structuredClone(previous.value) : previous.value
-      out = { ...out, ...value }
-      continue
-    }
-    parsed ??= detach(memo.parsed)
-    const validated = validateSearch(schema, parsed)
-    if (!isRecord(validated)) {
-      throw new TypeError("[nifra/web] a search schema must produce an object")
-    }
-    if (reusable && previous === undefined) {
-      memo.validated ??= new WeakMap()
-      try {
-        const budget = { remaining: 1024, nested: false }
-        const snapshot = plainSearchData(validated, budget)
-          ? {
-              value: budget.nested ? structuredClone(validated) : { ...validated },
-              nested: budget.nested,
-            }
-          : null
+    let snapshot = reusable ? memo.validated?.get(schema) : undefined
+    if (!snapshot) {
+      parsed ??= detach(memo.parsed)
+      const validated = validateSearch(schema, parsed)
+      if (!isRecord(validated)) {
+        throw new TypeError("[nifra/web] a search schema must produce an object")
+      }
+      if (reusable && snapshot === undefined) {
+        snapshot = snapshotOf(validated)
+        memo.validated ??= new WeakMap()
         memo.validated.set(schema, snapshot)
-      } catch {
-        // A proxy or exotic value falls back to the validator's original per-reader contract.
-        memo.validated.set(schema, null)
+      }
+      if (!snapshot) {
+        out = { ...out, ...validated }
+        continue
       }
     }
-    canonical = reusable && memo.validated?.get(schema) !== null
-    out = { ...out, ...validated }
+    // The first reader copies too: a validator may return data it holds on to.
+    out = { ...out, ...(snapshot.nested ? structuredClone(snapshot.value) : snapshot.value) }
   }
   return out ?? parsed ?? detach(memo.parsed)
 }

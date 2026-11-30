@@ -1232,9 +1232,12 @@ export function withISR(
       !requestCarriesPrivateState(req)
     )
   }
-  const cacheableResponse = (req: Request, res: Response): boolean => {
+  const isEncoded = (res: Response): boolean => {
     const encoding = res.headers.get("content-encoding")
-    if (encoding !== null && encoding.toLowerCase() !== "identity") return false
+    return encoding !== null && encoding.toLowerCase() !== "identity"
+  }
+  const cacheableResponse = (req: Request, res: Response): boolean => {
+    if (isEncoded(res)) return false
     const candidate = judged(req)
     return (
       isCacheablePage(candidate, res) ||
@@ -1508,8 +1511,8 @@ export function withISR(
           const entry = entryOf(res, decoder.decode(bytes), fence)
           await attempt("set", key, () => write(key, entry))
         }
-      } else if (isInvalidationResponse(judged(req), res)) {
-        // A withdrawal is authoritative. Keeping the old entry would make a withdrawn page stay
+      } else if (isInvalidationResponse(judged(req), res) || (res.ok && isEncoded(res))) {
+        // An encoded success replaces the page but cannot be stored. A withdrawal is authoritative. Keeping the old entry would make a withdrawn page stay
         // publicly visible forever, because every stale request would retry the same non-cacheable
         // response while continuing to serve the old body.
         await res.body?.cancel()

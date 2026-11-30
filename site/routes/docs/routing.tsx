@@ -461,9 +461,11 @@ export default function Routing() {
       <CodeBlock code={SEARCH} lang="tsx" />
       <p>
         For a deterministic validator, wrap the exported schema with <code>memoizeSearchSchema</code>{" "}
-        from <code>@nifrajs/web</code> to reuse validation within one SSR request. The validator can
-        depend on the query alone and must leave its input unchanged. Every reader gets an independent
-        copy of the plain search data.
+        from <code>@nifrajs/web/client</code> to reuse validation within one SSR request. The
+        validator can depend on the query alone and must leave its input unchanged. Every reader gets
+        an independent copy of the plain search data. Validation runs for each reader when any schema
+        on the route and its layouts is unwrapped, or when a result is not plain data (class
+        instances, dates, maps).
       </p>
       <p>
         Without a <code>searchSchema</code>, <code>ctx.search</code>, the <code>search</code> prop and{" "}
