@@ -10099,7 +10099,7 @@
     {
       "op": "flip boolean",
       "fn": "prefetch",
-      "code": "loadRouteData(path, matched, undefined, false, \"prefetch\"),",
+      "code": "loadRouteData(path, matched, deadline.signal, false, \"prefetch\").finally(() =>",
       "from": "false"
     },
     {
