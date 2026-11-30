@@ -662,7 +662,7 @@ export function withoutCacheChannel(res: Response): Response {
 export interface ISROptions {
   readonly store: CacheStore
   /** Maximum UTF-8 bytes captured for one document. Larger pages stream without caching.
-   * Default 2 MiB. */
+   * A store with purge fences can fill its cache while a cold document streams. Default 2 MiB. */
   readonly maxEntryBytes?: number
   /**
    * Signs every page written to `store` and checks the signature on every read, so whoever else can
@@ -1034,6 +1034,9 @@ const isCacheableOwnerPage = (req: Request, res: Response): boolean => {
 
 // Keep representation and security policy headers, plus `Vary` for legacy entries. Transport,
 // request-specific, framework-control, and unknown internal headers stay out of the shared cache.
+const BUFFERED_DOCUMENT = Symbol.for("nifra.response.body")
+const STREAMING_MISS = Symbol("streaming ISR miss")
+
 const CACHEABLE_RESPONSE_HEADERS = new Set([
   "cache-control",
   "content-language",
@@ -1228,9 +1231,15 @@ export function withISR(
       !requestCarriesPrivateState(req)
     )
   }
-  const cacheableResponse = (req: Request, res: Response): boolean =>
-    isCacheablePage(judged(req), res) ||
-    (isComponentOwnerRequest(req) && isCacheableOwnerPage(judged(req), res))
+  const cacheableResponse = (req: Request, res: Response): boolean => {
+    const encoding = res.headers.get("content-encoding")
+    if (encoding !== null && encoding.toLowerCase() !== "identity") return false
+    const candidate = judged(req)
+    return (
+      isCacheablePage(candidate, res) ||
+      (isComponentOwnerRequest(req) && isCacheableOwnerPage(candidate, res))
+    )
+  }
   const regenerating = new Set<string>()
   openCacheChannel(app)
   // This wrapper owns the app's invalidation pipeline from here on: an action's operation comes back
@@ -1315,10 +1324,10 @@ export function withISR(
     return safeSeconds * 1000
   }
 
-  const entryOf = (res: Response, bytes: Uint8Array, fence: number | undefined): CachedResponse => {
+  const entryOf = (res: Response, body: string, fence: number | undefined): CachedResponse => {
     const tags = tagsOf(res)
     return {
-      body: decoder.decode(bytes),
+      body,
       status: res.status,
       headers: headersOf(res),
       storedAt: now(),
@@ -1342,7 +1351,10 @@ export function withISR(
     platform: ISRPlatform | undefined,
     key: string,
     remember: boolean,
-    storeEntry?: (entry: CachedResponse, writing: Promise<unknown>) => boolean,
+    share?: (task: Promise<CachedResponse | null | undefined>) => void,
+    // Finish the write before answering, so waiters can be handed this render: no caller holds the
+    // page, so none can have purged it, while they are still waiting.
+    settle = false,
   ): Promise<Response> => {
     const fence = await fenceFor(key)
     const res = await app.fetch(req, platform)
@@ -1352,17 +1364,76 @@ export function withISR(
     }
     uncacheable.delete(key)
     if (Number(res.headers.get("content-length")) > maxBytes) return withoutCacheChannel(res)
-    // The original branch keeps the prefix for a pass-through if the capture exceeds the cap.
-    const bytes = await capture(new Response(res.clone().body, { headers: res.headers }))
-    if (bytes === undefined) return withoutCacheChannel(res)
-    // The capture drained its branch. Release the unused original without joining tee cancellation.
-    void res.body?.cancel().catch(() => {})
-    const entry = entryOf(res, bytes, fence)
-    // A failed write still answers with the page, and still hands it to concurrent misses: whether it
-    // may be shared was decided above, not by the store.
-    const writing = attempt("set", key, () => write(key, entry))
-    if (storeEntry?.(entry, writing) !== true) await writing
-    return fresh(entry)
+
+    const publish = async (entry: CachedResponse): Promise<Response> => {
+      const writing = attempt("set", key, () => write(key, entry))
+      if (!settle && entry.fence !== undefined && platform?.waitUntil !== undefined) {
+        platform.waitUntil(writing)
+        share?.(writing.then(() => null))
+      } else {
+        await writing
+        share?.(Promise.resolve(entry))
+      }
+      return fresh(entry)
+    }
+    const buffered: unknown =
+      !res.bodyUsed &&
+      res.body?.locked !== true &&
+      Object.getOwnPropertyDescriptor(res, BUFFERED_DOCUMENT)?.value
+    if (typeof buffered === "string") {
+      if (buffered.length > maxBytes) return withoutCacheChannel(res)
+      try {
+        assertTransportTextBounded(buffered, byteLimit)
+      } catch (error) {
+        if (error instanceof TransportCodecError) return withoutCacheChannel(res)
+        throw error
+      }
+      const text = buffered.toWellFormed()
+      return publish(entryOf(res, text.startsWith("\uFEFF") ? text.slice(1) : text, fence))
+    }
+
+    // The capture branch stops at the byte cap. Its unread peer can only queue that bounded prefix
+    // (plus the single producer chunk that crossed the cap).
+    const reading = capture(new Response(res.clone().body, { headers: res.headers }))
+    const finishCapture = (bytes: Uint8Array | undefined): Response | Promise<Response> => {
+      if (bytes === undefined) return withoutCacheChannel(res)
+      // Capture drained its branch. The original is unused.
+      void res.body?.cancel().catch(() => {})
+      return publish(entryOf(res, decoder.decode(bytes), fence))
+    }
+    // Some legacy stores have no way to reject a cache fill invalidated during the stream.
+    if (fence === undefined) return finishCapture(await reading)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const nextTurn = new Promise<typeof STREAMING_MISS>((resolve) => {
+      if (!settle) timer = setTimeout(() => resolve(STREAMING_MISS), 0)
+    })
+    let bytes: Uint8Array | typeof STREAMING_MISS | undefined
+    try {
+      // An already buffered response keeps its synchronous miss/oversize headers and write behavior.
+      bytes = await Promise.race([reading, nextTurn])
+    } finally {
+      clearTimeout(timer)
+    }
+    if (bytes !== STREAMING_MISS) return finishCapture(bytes)
+
+    const saving = reading.then(
+      async (captured) => {
+        if (captured === undefined) return undefined
+        const entry = entryOf(res, decoder.decode(captured), fence)
+        await attempt("set", key, () => write(key, entry))
+        // A purge racing a streaming fill must win before a waiting request reuses the entry.
+        return null
+      },
+      () => undefined,
+    ) // The response stream itself reports a failed producer.
+    platform?.waitUntil?.(saving)
+    share?.(saving)
+    // A CDN can cache the following hit with its verified freshness. For this stream there is
+    // no verdict yet on the complete document's size, so send no cache-lifetime advertisement.
+    return new Response(res.body, {
+      status: res.status,
+      headers: { ...headersOf(res), [ISR_STATUS_HEADER]: "miss" },
+    })
   }
 
   const fresh = (entry: CachedResponse): Response => {
@@ -1382,13 +1453,17 @@ export function withISR(
     req: Request,
     platform: ISRPlatform | undefined,
     key: string,
+    retried: boolean,
   ): Promise<Response> => {
     const pending = coldRenders.get(key)
     if (pending !== undefined) {
       const entry = await pending
       // The initiator could invalidate the page while a deferred write was pending. Ask
-      // the fenced store what survived before sharing anything with another request.
-      if (entry === null) return handler(req, platform)
+      // the fenced store what survived before sharing anything with another request. A store
+      // that kept nothing gets one shared retry, never a queue of renders one after another.
+      if (entry === null) {
+        return retried ? render(req, platform, key, true) : answer(req, platform, true)
+      }
       return entry === undefined ? render(req, platform, key, true) : fresh(entry)
     }
     const shared = Promise.withResolvers<CachedResponse | null | undefined>()
@@ -1397,19 +1472,21 @@ export function withISR(
       coldRenders.delete(key)
       shared.resolve(entry)
     }
-    let entry: CachedResponse | undefined
-    let background = false
+    let sharedTask: Promise<CachedResponse | null | undefined> | undefined
     try {
-      return await render(req, platform, key, true, (stored, writing) => {
-        entry = stored
-        if (stored.fence === undefined || platform?.waitUntil === undefined) return false
-        platform.waitUntil(writing)
-        background = true
-        void writing.then(() => finish(null))
-        return true
-      })
+      return await render(
+        req,
+        platform,
+        key,
+        true,
+        (task) => {
+          sharedTask = task
+        },
+        retried,
+      )
     } finally {
-      if (!background) finish(entry)
+      if (sharedTask === undefined) finish(undefined)
+      else void sharedTask.then(finish, () => finish(undefined))
     }
   }
 
@@ -1430,7 +1507,7 @@ export function withISR(
         if (bytes === undefined) {
           await attempt("delete", key, () => store.delete(key))
         } else {
-          const entry = entryOf(res, bytes, fence)
+          const entry = entryOf(res, decoder.decode(bytes), fence)
           await attempt("set", key, () => write(key, entry))
         }
       } else if (isInvalidationResponse(judged(req), res)) {
@@ -1449,7 +1526,11 @@ export function withISR(
     }
   }
 
-  const handler = async (req: Request, platform?: ISRPlatform): Promise<Response> => {
+  const answer = async (
+    req: Request,
+    platform: ISRPlatform | undefined,
+    retried: boolean,
+  ): Promise<Response> => {
     // A data-mode soft-nav GET or a slot swap bypasses the cache entirely: entries are full HTML
     // documents keyed by URL, and serving one to either would hand the client a document where it
     // expects the loader payload or one slot. (The write path already refuses both.)
@@ -1505,8 +1586,11 @@ export function withISR(
       else void task.catch(() => {})
       return served(hit, "stale")
     }
-    return personal ? render(req, platform, key, false) : renderCold(req, platform, key)
+    return personal ? render(req, platform, key, false) : renderCold(req, platform, key, retried)
   }
+  // Two parameters only: a Worker may pass this as its `fetch`, with a third argument of its own.
+  const handler = (req: Request, platform?: ISRPlatform): Promise<Response> =>
+    answer(req, platform, false)
   Object.defineProperty(handler, CACHE_CHANNEL, {
     value: () => {
       channelOpen = true

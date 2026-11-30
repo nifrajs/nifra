@@ -3,8 +3,10 @@
  * is read, whichever writer carries it.
  */
 import assert from "node:assert/strict"
+import { createHook } from "node:async_hooks"
 import { connect } from "node:http2"
 import { test } from "node:test"
+import { gunzipSync } from "node:zlib"
 import { server, staticResponse } from "@nifrajs/core"
 import { serve, setResponseTrailers, writeInformational } from "../src/index.ts"
 import { parseHead, rawExchange } from "./support.ts"
@@ -191,6 +193,40 @@ test("h2: informational fields and trailers write latin-1 and refuse a wider cha
     assert.equal(trailed.headers["x-refused"], "true")
     assert.equal(trailed.trailers["x-v"], VALUE)
   } finally {
+    await running.stop({ drainMs: 50 })
+  }
+})
+
+test("buffered HTTP compression runs as Node worker work and preserves pipelined order", async () => {
+  const running = await serve(app(), {
+    port: 0,
+    hostname: "127.0.0.1",
+    compression: { minBytes: 64, brotli: false, zstd: false },
+  })
+  let queued = 0
+  const hook = createHook({
+    init(_id, type) {
+      if (type === "Nifra response compression") queued++
+    },
+  }).enable()
+  try {
+    const requests =
+      "GET /batched-compressible HTTP/1.1\r\nHost: h\r\nAccept-Encoding: gzip\r\n\r\n" +
+      "GET /batched-text HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n"
+    const { end, received } = await rawExchange(running.port, requests, () => false, 10_000)
+    assert.equal(end, "closed")
+    assert.equal(queued, 1)
+    const first = parseHead(received)
+    assert.equal(first.status, 200)
+    assert.deepEqual(first.headers.get("content-encoding"), ["gzip"])
+    const length = Number(first.headers.get("content-length")?.[0])
+    const decoded = gunzipSync(Buffer.from(first.body.slice(0, length), "latin1"))
+    assert.deepEqual(JSON.parse(decoded.toString()), { text: TEXT })
+    const next = parseHead(first.body.slice(length))
+    assert.equal(next.status, 200)
+    assert.equal(next.body, JSON.stringify("ok"))
+  } finally {
+    hook.disable()
     await running.stop({ drainMs: 50 })
   }
 })

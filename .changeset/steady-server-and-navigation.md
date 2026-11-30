@@ -6,4 +6,4 @@
 "@nifrajs/node-engine": patch
 ---
 
-Start eligible route data requests alongside module loading, reuse eligible in-flight prefetches, and serve negotiated precompressed assets from self-hosted builds. Keep cold ISR writes in the background when the runtime and store can preserve purge ordering. Reduce native request header reads, HTTP/2 output queue work, and repeated WebSocket compression.
+Start eligible route data requests alongside module loading, reuse eligible in-flight prefetches, and serve negotiated precompressed assets from self-hosted builds. Stream cold ISR responses while collecting a bounded cache entry. Use memoizeSearchSchema for deterministic search validation shared within an SSR request. Move buffered dynamic HTTP compression to Node's worker pool and reduce native request header reads, HTTP/2 output queue work, and repeated WebSocket compression.

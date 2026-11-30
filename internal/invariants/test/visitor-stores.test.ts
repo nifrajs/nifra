@@ -1483,14 +1483,14 @@ const STORES: Readonly<Record<string, Readonly<Record<string, Entry>>>> = {
   },
   "packages/web/src/router.ts": {
     PRERENDERED_SET_CACHE: "prerendered paths, weakly keyed by the build's list",
-    "cache@createClientRouter": { scenario: "router-revisit" },
     "fListeners@createFetcher": LISTENERS,
     "fetcherListeners@createClientRouter": LISTENERS,
     "fetchers@createClientRouter": { scenario: "router-fetcher" },
-    "inflight@createClientRouter": { scenario: "router-prefetch" },
     "interceptMatchers@createClientRouter": MATCHING,
     "listeners@createClientRouter": LISTENERS,
     "prefetched@createClientRouter": { scenario: "router-prefetch" },
+    // This Map holds flags only, but keep the revisit proof as a guard of the indexing behavior.
+    "staleByPath@createClientRouter": { scenario: "router-revisit" },
   },
   "packages/web/src/internal/route-slot-runtime.ts": {
     routeSlotStores: {

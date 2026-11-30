@@ -9222,20 +9222,8 @@
     },
     {
       "op": "binary !==->===",
-      "fn": "cachePut",
-      "code": "if (oldest !== undefined) cache.delete(oldest)",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
       "fn": "createClientRouter",
       "code": "if (typeof BroadcastChannel !== \"undefined\")",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
-      "fn": "markStale",
-      "code": "...(entry.boundaries !== undefined ? { boundaries: entry.boundaries } : {}),",
       "from": "!=="
     },
     {
@@ -9256,12 +9244,6 @@
       "code": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))",
       "from": "!==",
       "nth": 1
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "cachePut",
-      "code": "if (!cache.has(path) && cache.size >= MAX_CACHE) {",
-      "from": "&&"
     },
     {
       "op": "binary &&->||",
@@ -9304,12 +9286,6 @@
       "op": "binary <-><=",
       "fn": "fetchRouteData",
       "code": "if (Array.isArray(prerendered) && (query === -1 || (hash !== -1 && hash < query))) {",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "freshPrefetch",
-      "code": "Date.now() - held[1] < PREFETCH_MAX_AGE_MS &&",
       "from": "<"
     },
     {
@@ -9407,12 +9383,6 @@
     },
     {
       "op": "binary >=->>",
-      "fn": "cachePut",
-      "code": "if (!cache.has(path) && cache.size >= MAX_CACHE) {",
-      "from": ">="
-    },
-    {
-      "op": "binary >=->>",
       "fn": "prefetch",
       "code": "if (prefetched.size >= MAX_PREFETCH) {",
       "from": ">="
@@ -9456,20 +9426,8 @@
     {
       "op": "condition->false",
       "fn": "cachePut",
-      "code": "if (!cache.has(path) && cache.size >= MAX_CACHE) {",
-      "from": "!cache.has(path) && cache.size >= MAX_CACHE"
-    },
-    {
-      "op": "condition->false",
-      "fn": "cachePut",
       "code": "if (loaded.serverComponents !== undefined) {",
       "from": "loaded.serverComponents !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "cachePut",
-      "code": "if (oldest !== undefined) cache.delete(oldest)",
-      "from": "oldest !== undefined"
     },
     {
       "op": "condition->false",
@@ -9536,18 +9494,6 @@
       "fn": "invalidate",
       "code": "if (paths === undefined) dropPrefetched()",
       "from": "paths === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "markStale",
-      "code": "...(entry.boundaries !== undefined ? { boundaries: entry.boundaries } : {}),",
-      "from": "entry.boundaries !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "markStale",
-      "code": "if (entry !== undefined) {",
-      "from": "entry !== undefined"
     },
     {
       "op": "condition->false",
@@ -9757,26 +9703,8 @@
     {
       "op": "condition->true",
       "fn": "cachePut",
-      "code": "...(loaded.boundaries !== undefined ? { boundaries: loaded.boundaries } : {}),",
-      "from": "loaded.boundaries !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "cachePut",
-      "code": "if (!cache.has(path) && cache.size >= MAX_CACHE) {",
-      "from": "!cache.has(path) && cache.size >= MAX_CACHE"
-    },
-    {
-      "op": "condition->true",
-      "fn": "cachePut",
       "code": "if (loaded.serverComponents !== undefined) {",
       "from": "loaded.serverComponents !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "cachePut",
-      "code": "if (oldest !== undefined) cache.delete(oldest)",
-      "from": "oldest !== undefined"
     },
     {
       "op": "condition->true",
@@ -9810,24 +9738,6 @@
     },
     {
       "op": "condition->true",
-      "fn": "loadFollowing",
-      "code": "const prefetchedData = usePrefetch ? freshPrefetch(at) : undefined",
-      "from": "usePrefetch"
-    },
-    {
-      "op": "condition->true",
-      "fn": "loadFollowing",
-      "code": "if (usePrefetch) prefetched.delete(at)",
-      "from": "usePrefetch"
-    },
-    {
-      "op": "condition->true",
-      "fn": "markStale",
-      "code": "...(entry.boundaries !== undefined ? { boundaries: entry.boundaries } : {}),",
-      "from": "entry.boundaries !== undefined"
-    },
-    {
-      "op": "condition->true",
       "fn": "navigate",
       "code": "if (Object.keys(targets).length > 0 || Object.keys(currentTargets).length > 0) {",
       "from": "Object.keys(targets).length > 0 || Object.keys(currentTargets).length > 0"
@@ -9857,18 +9767,6 @@
       "code": "if (mine === generation) reloadIfStale()",
       "from": "mine === generation",
       "nth": 2
-    },
-    {
-      "op": "condition->true",
-      "fn": "prefetch",
-      "code": "if (inflight.get(path) === token) inflight.delete(path)",
-      "from": "inflight.get(path) === token"
-    },
-    {
-      "op": "condition->true",
-      "fn": "prefetch",
-      "code": "if (oldest !== undefined) prefetched.delete(oldest)",
-      "from": "oldest !== undefined"
     },
     {
       "op": "condition->true",
@@ -9943,30 +9841,6 @@
       "from": "reloadPage"
     },
     {
-      "op": "condition->true",
-      "fn": "submit",
-      "code": "params: loaded.terminalRouteId === undefined ? target.params : {},",
-      "from": "loaded.terminalRouteId === undefined"
-    },
-    {
-      "op": "delete statement",
-      "fn": "cachePut",
-      "code": "cache.delete(path)",
-      "from": "cache.delete(path)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "cachePut",
-      "code": "cache.set(path, {",
-      "from": "cache.set(path, { data: loaded.data, layoutData: loaded.layoutData, ...(loaded.boundaries !== undefined ? { boundaries: "
-    },
-    {
-      "op": "delete statement",
-      "fn": "cachePut",
-      "code": "if (oldest !== undefined) cache.delete(oldest)",
-      "from": "cache.delete(oldest)"
-    },
-    {
       "op": "delete statement",
       "fn": "createClientRouter",
       "code": "if (options.fetchData === undefined) prerenderedOf()",
@@ -10016,18 +9890,6 @@
     },
     {
       "op": "delete statement",
-      "fn": "hydrate",
-      "code": "navAbort = ac",
-      "from": "navAbort = ac"
-    },
-    {
-      "op": "delete statement",
-      "fn": "hydrate",
-      "code": "navAbort?.abort()",
-      "from": "navAbort?.abort()"
-    },
-    {
-      "op": "delete statement",
       "fn": "interceptionFor",
       "code": "matcher = null",
       "from": "matcher = null"
@@ -10037,24 +9899,6 @@
       "fn": "invalidate",
       "code": "if (paths === undefined) dropPrefetched()",
       "from": "dropPrefetched()"
-    },
-    {
-      "op": "delete statement",
-      "fn": "markStale",
-      "code": "cache.set(p, {",
-      "from": "cache.set(p, { data: entry.data, layoutData: entry.layoutData, ...(entry.boundaries !== undefined ? { boundaries: entry."
-    },
-    {
-      "op": "delete statement",
-      "fn": "markStale",
-      "code": "prefetched.delete(p)",
-      "from": "prefetched.delete(p)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "navigate",
-      "code": "cachePut(path, dataFields(state))",
-      "from": "cachePut(path, dataFields(state))"
     },
     {
       "op": "delete statement",
@@ -10097,28 +9941,10 @@
     },
     {
       "op": "delete statement",
-      "fn": "prefetch",
-      "code": "prefetched.delete(path) // a stale entry re-enters as the newest",
-      "from": "prefetched.delete(path)"
-    },
-    {
-      "op": "delete statement",
       "fn": "refetchActive",
       "code": "emit()",
       "from": "emit()",
       "nth": 2
-    },
-    {
-      "op": "delete statement",
-      "fn": "refetchActive",
-      "code": "navAbort = ac",
-      "from": "navAbort = ac"
-    },
-    {
-      "op": "delete statement",
-      "fn": "refetchActive",
-      "code": "navAbort?.abort()",
-      "from": "navAbort?.abort()"
     },
     {
       "op": "delete statement",
@@ -10211,13 +10037,6 @@
     {
       "op": "delete statement",
       "fn": "submit",
-      "code": "emit()",
-      "from": "emit()",
-      "nth": 4
-    },
-    {
-      "op": "delete statement",
-      "fn": "submit",
       "code": "fAbort = ac",
       "from": "fAbort = ac"
     },
@@ -10255,21 +10074,9 @@
     },
     {
       "op": "delete statement",
-      "fn": "submit",
-      "code": "navAbort?.abort()",
-      "from": "navAbort?.abort()"
-    },
-    {
-      "op": "delete statement",
       "fn": "trimTrailingSlashes",
       "code": "while (end > 0 && path.charCodeAt(end - 1) === 47 /* '/' */) end--",
       "from": "end--"
-    },
-    {
-      "op": "drop !",
-      "fn": "cachePut",
-      "code": "if (!cache.has(path) && cache.size >= MAX_CACHE) {",
-      "from": "!cache.has(path)"
     },
     {
       "op": "drop !",

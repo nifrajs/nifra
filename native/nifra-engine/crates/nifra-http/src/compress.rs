@@ -34,43 +34,35 @@ pub fn negotiate_encoding(
     allow_deflate: bool,
     allow_zstd: bool,
 ) -> Option<CompressionEncoding> {
-    let raw = accept_encoding?;
+    negotiate_representation(
+        accept_encoding,
+        allow_br,
+        allow_gzip,
+        allow_deflate,
+        allow_zstd,
+    )
+    .0
+}
+
+/// The preferred compression and whether the client will also accept an identity response.
+pub fn negotiate_representation(
+    accept_encoding: Option<&str>,
+    allow_br: bool,
+    allow_gzip: bool,
+    allow_deflate: bool,
+    allow_zstd: bool,
+) -> (Option<CompressionEncoding>, bool) {
+    let Some(raw) = accept_encoding else {
+        return (None, true);
+    };
     let mut q_zstd = -1.0f32;
     let mut q_br = -1.0f32;
     let mut q_gzip = -1.0f32;
     let mut q_deflate = -1.0f32;
     let mut q_star = -1.0f32;
+    let mut q_identity = -1.0f32;
 
-    for item in raw.split(',') {
-        let mut parts = item.split(';').map(str::trim);
-        let Some(token) = parts.next() else {
-            continue;
-        };
-        if token.is_empty() {
-            continue;
-        }
-        let mut q = 1.0f32;
-        let mut valid = true;
-        for param in parts {
-            if let Some((k, v)) = param.split_once('=') {
-                if k.trim().eq_ignore_ascii_case("q") {
-                    if let Ok(parsed) = v.trim().parse::<f32>() {
-                        if (0.0..=1.0).contains(&parsed) {
-                            q = parsed;
-                        } else {
-                            valid = false;
-                            break;
-                        }
-                    } else {
-                        valid = false;
-                        break;
-                    }
-                }
-            }
-        }
-        if !valid {
-            continue;
-        }
+    for (token, q) in encoding_offers(raw) {
         if token.eq_ignore_ascii_case("zstd") {
             q_zstd = q_zstd.max(q);
         } else if token.eq_ignore_ascii_case("br") {
@@ -79,6 +71,8 @@ pub fn negotiate_encoding(
             q_gzip = q_gzip.max(q);
         } else if token.eq_ignore_ascii_case("deflate") {
             q_deflate = q_deflate.max(q);
+        } else if token.eq_ignore_ascii_case("identity") {
+            q_identity = q_identity.max(q);
         } else if token == "*" {
             q_star = q_star.max(q);
         }
@@ -113,7 +107,32 @@ pub fn negotiate_encoding(
             best = Some((enc, q));
         }
     }
-    best.map(|(enc, _)| enc)
+    // A specific identity value wins over a wildcard. If neither was given, identity is allowed.
+    let identity_allowed = if q_identity >= 0.0 {
+        q_identity != 0.0
+    } else {
+        q_star != 0.0
+    };
+    (best.map(|(enc, _)| enc), identity_allowed)
+}
+
+fn encoding_offers(raw: &str) -> impl Iterator<Item = (&str, f32)> {
+    raw.split(',').filter_map(|item| {
+        let mut fields = item.split(';').map(str::trim);
+        let name = fields.next().filter(|name| !name.is_empty())?;
+        let mut q = 1.0;
+        for field in fields {
+            if let Some((key, value)) = field.split_once('=') {
+                if key.trim().eq_ignore_ascii_case("q") {
+                    q = value.trim().parse().ok()?;
+                    if !(0.0..=1.0).contains(&q) {
+                        return None;
+                    }
+                }
+            }
+        }
+        Some((name, q))
+    })
 }
 
 /// Whether `content_type` represents payload data worth compressing (skips pre-compressed media).
@@ -181,6 +200,24 @@ pub fn compress_bytes(enc: CompressionEncoding, input: &[u8]) -> Option<Vec<u8>>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_identity_refusal_is_preserved_for_overload_fallback() {
+        let negotiate = |value| negotiate_representation(value, true, true, true, true);
+        assert_eq!(negotiate(None), (None, true));
+        assert_eq!(
+            negotiate(Some("gzip, identity;q=0")),
+            (Some(CompressionEncoding::Gzip), false)
+        );
+        assert_eq!(
+            negotiate(Some("gzip, *;q=0")),
+            (Some(CompressionEncoding::Gzip), false)
+        );
+        assert_eq!(
+            negotiate(Some("gzip, *;q=0, identity;q=0.5")),
+            (Some(CompressionEncoding::Gzip), true)
+        );
+    }
 
     #[test]
     fn negotiates_quality_and_priority() {

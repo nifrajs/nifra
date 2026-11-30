@@ -1195,32 +1195,11 @@
       "reason": "The root takes the other branch to the same URL: trimming \"/\" leaves \"\", and \"\" + \"/_data.json\" is \"/_data.json\"."
     },
     {
-      "op": "delete statement",
-      "fn": "interceptionFor",
-      "code": "void target",
-      "from": "void target",
-      "reason": "The statement only marks the parameter as used; it has no effect to remove."
-    },
-    {
       "op": "condition->true",
       "fn": "loadRouteData",
       "code": "...(payload.boundaries !== undefined ? { boundaries: payload.boundaries } : {}),",
       "from": "payload.boundaries !== undefined",
       "reason": "Passes boundaries: undefined instead of no key; dataFields, cachePut and shareShown all treat an undefined boundaries as absent."
-    },
-    {
-      "op": "binary !==->===",
-      "fn": "cachePut",
-      "code": "...(loaded.boundaries !== undefined ? { boundaries: loaded.boundaries } : {}),",
-      "from": "!==",
-      "reason": "The cache readers currently use only the entry status; retaining or omitting this optional boundary payload does not change navigation behavior."
-    },
-    {
-      "op": "condition->false",
-      "fn": "cachePut",
-      "code": "...(loaded.boundaries !== undefined ? { boundaries: loaded.boundaries } : {}),",
-      "from": "loaded.boundaries !== undefined",
-      "reason": "The keyed cache is read for freshness/status and is rewritten on a load; boundary payload shape is not observable through this cache path."
     },
     {
       "op": "condition->true",

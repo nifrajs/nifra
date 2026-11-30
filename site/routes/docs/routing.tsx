@@ -460,6 +460,12 @@ export default function Routing() {
       </p>
       <CodeBlock code={SEARCH} lang="tsx" />
       <p>
+        For a deterministic validator, wrap the exported schema with <code>memoizeSearchSchema</code>{" "}
+        from <code>@nifrajs/web</code> to reuse validation within one SSR request. The validator can
+        depend on the query alone and must leave its input unchanged. Every reader gets an independent
+        copy of the plain search data.
+      </p>
+      <p>
         Without a <code>searchSchema</code>, <code>ctx.search</code>, the <code>search</code> prop and{" "}
         <code>useSearch</code> are the raw parsed query (<code>{`Record<string, unknown>`}</code>).{" "}
         <code>useSearch</code> and <code>useParams</code> ship on every adapter (React, Preact, Vue,

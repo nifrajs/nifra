@@ -206,6 +206,108 @@ describe("withISR", () => {
     expect(await res.text()).toBe("éétail")
   })
 
+  test("a cold ISR stream sends its shell before the deferred body and fenced write", async () => {
+    const store = new MemoryCacheStore()
+    const platform = collectWaitUntil()
+    const tail = Promise.withResolvers<void>()
+    const encoder = new TextEncoder()
+    let renders = 0
+    const handler = withISR(
+      {
+        fetch: async () => {
+          renders++
+          return new Response(
+            new ReadableStream({
+              async start(controller) {
+                controller.enqueue(encoder.encode("shell"))
+                await tail.promise
+                controller.enqueue(encoder.encode(" tail"))
+                controller.close()
+              },
+            }),
+            {
+              headers: {
+                "content-type": "text/html",
+                "content-security-policy": "default-src 'none'",
+              },
+            },
+          )
+        },
+      },
+      { store, revalidate: 60, now: () => 0 },
+    )
+    const waiting = handler(new Request("http://x/streaming"), platform)
+    try {
+      const first = await waiting
+      expect(first.headers.get("x-nifra-isr")).toBe("miss")
+      expect(first.headers.get("content-security-policy")).toBe("default-src 'none'")
+      const reader = first.body?.getReader()
+      expect(await reader?.read()).toEqual({ done: false, value: encoder.encode("shell") })
+      expect(await store.get(pageKey("/streaming"))).toBeUndefined()
+      const waiter = handler(new Request("http://x/streaming"))
+      tail.resolve()
+      expect(await reader?.read()).toEqual({ done: false, value: encoder.encode(" tail") })
+      expect((await reader?.read())?.done).toBe(true)
+      await platform.settle()
+      expect(await (await waiter).text()).toBe("shell tail")
+      expect(renders).toBe(1)
+    } finally {
+      tail.resolve()
+    }
+  }, 1000)
+
+  for (const [label, set] of [
+    ["fails", () => Promise.reject(new Error("store down"))],
+    ["silently keeps nothing", () => Promise.resolve()],
+  ] as const) {
+    for (const streaming of [false, true]) {
+      test(`concurrent cold misses share a second render when the write ${label}${streaming ? " (streaming)" : ""}`, async () => {
+        const store = new MemoryCacheStore()
+        store.set = set
+        const platform = collectWaitUntil()
+        const tail = Promise.withResolvers<void>()
+        if (!streaming) tail.resolve()
+        let renders = 0
+        const handler = withISR(
+          {
+            fetch: async () => {
+              renders++
+              if (!streaming) return html("page")
+              return new Response(
+                new ReadableStream({
+                  async start(controller) {
+                    await tail.promise
+                    controller.enqueue(new TextEncoder().encode("page"))
+                    controller.close()
+                  },
+                }),
+                { headers: { "content-type": "text/html" } },
+              )
+            },
+          },
+          { store, revalidate: 60, now: () => 0, onStoreError: () => {} },
+        )
+        const bodies = Array.from({ length: 8 }, async () =>
+          (await handler(new Request("http://x/cold"), platform)).text(),
+        )
+        tail.resolve()
+        expect(await Promise.all(bodies)).toEqual(Array(8).fill("page"))
+        expect(renders).toBe(2)
+      }, 1000)
+    }
+  }
+
+  test("an encoded origin response keeps its bytes and is never stored as UTF-8 HTML", async () => {
+    const store = new MemoryCacheStore()
+    const { app } = trackApp(() => html("encoded body", { "content-encoding": "gzip" }))
+    const handler = withISR(app, { store, revalidate: 60, now: () => 0 })
+    const res = await handler(new Request("http://x/encoded"))
+    expect(res.headers.get("content-encoding")).toBe("gzip")
+    expect(res.headers.get("x-nifra-isr")).toBeNull()
+    expect(await res.text()).toBe("encoded body")
+    expect(await store.get(pageKey("/encoded"))).toBeUndefined()
+  })
+
   test("a page that grows past the cap stops serving its stale entry", async () => {
     const store = new MemoryCacheStore()
     let now = 0
