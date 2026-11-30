@@ -486,7 +486,9 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // ignoring the inert link, modified and middle clicks included: 28,244 -> 28,531 B (Bun 1.4.4).
   // Concurrent route imports and data GETs plus joining an in-flight prefetch:
   // 28,531 -> 28,620 B gzip on Bun 1.4.5.
-  "nifra-web-client": 27.96,
+  // A prefetch join that waits for its request, and skips routes whose prefetch is unusable:
+  // 28,620 -> 28,656 B gzip on Bun 1.4.5.
+  "nifra-web-client": 27.99,
   "nifra-i18n": 4.3,
 }
 

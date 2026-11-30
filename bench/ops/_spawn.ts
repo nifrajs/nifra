@@ -57,7 +57,7 @@ export async function spawnServer(env: Record<string, string>): Promise<SpawnedS
       buf += decoder.decode(chunk, { stream: true })
       let nl = buf.indexOf("\n")
       while (nl !== -1) {
-        const line = buf.slice(0, nl).trim()
+        const line = Bun.stripANSI(buf.slice(0, nl)).trim()
         buf = buf.slice(nl + 1)
         if (line.length > 0) lines.push(line)
         const m =

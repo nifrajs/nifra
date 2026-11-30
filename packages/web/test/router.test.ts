@@ -1,4 +1,4 @@
-import { describe, expect, setSystemTime, spyOn, test } from "bun:test"
+import { describe, expect, jest, setSystemTime, spyOn, test } from "bun:test"
 import { rawHref } from "../src/href.ts"
 import { identityChanged } from "../src/identity.ts"
 import {
@@ -356,6 +356,54 @@ describe("createClientRouter", () => {
     expect(purposes).toEqual(["prefetch"])
     expect(r.snapshot().data).toEqual({ id: "7" })
   })
+
+  test("a click keeps waiting on a slow prefetch instead of asking again", async () => {
+    const payload = Promise.withResolvers<void>()
+    let fetches = 0
+    const r = createClientRouter({
+      patterns,
+      initial,
+      fetchData: async (_path, match) => {
+        fetches++
+        await payload.promise
+        return { id: match.params.id }
+      },
+    })
+    jest.useFakeTimers()
+    try {
+      const warming = r.prefetch("/users/7")
+      const navigation = r.navigate("/users/7")
+      for (let turn = 0; turn < 20; turn++) await Promise.resolve()
+      jest.advanceTimersByTime(60_000)
+      for (let turn = 0; turn < 20; turn++) await Promise.resolve()
+      expect(fetches).toBe(1)
+      payload.resolve()
+      await Promise.all([warming, navigation])
+    } finally {
+      jest.useRealTimers()
+    }
+    expect(r.snapshot().data).toEqual({ id: "7" })
+  })
+
+  test("asking again does not wait on the prefetch the first click gave up on", async () => {
+    const hung = Promise.withResolvers<void>()
+    let fetches = 0
+    const r = createClientRouter({
+      patterns,
+      initial,
+      fetchData: async (_path, match) => {
+        if (++fetches === 1) await hung.promise
+        return { id: match.params.id }
+      },
+    })
+    void r.prefetch("/users/7")
+    const first = r.navigate("/users/7")
+    for (let turn = 0; turn < 20; turn++) await Promise.resolve()
+    await Promise.all([first, r.navigate("/users/7")])
+    expect(fetches).toBe(2)
+    expect(r.snapshot().data).toEqual({ id: "7" })
+    hung.resolve()
+  }, 1000)
 
   test("soft navigation reuses the target loader in an intercept boundary", async () => {
     const r = createClientRouter({
@@ -1044,6 +1092,34 @@ describe("createClientRouter", () => {
       globalThis.fetch = realFetch
     }
   })
+
+  test("a route whose prefetch was unusable is not waited on again", async () => {
+    const held = Promise.withResolvers<void>()
+    const calls: Array<string | null> = []
+    const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: a fetch stub; the router calls it with (url, init) only.
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      calls.push(new Headers(init?.headers).get("x-nifra-prefetch"))
+      if (calls.length === 3) await held.promise
+      const cart = { name: "cart", mode: "dynamic", status: "pending", ppr: true }
+      return new Response(JSON.stringify({ v: 1, data: { id: "7" }, boundaries: { cart } }), {
+        headers: { "content-type": "application/json" },
+      })
+    }) as typeof fetch
+    try {
+      const r = createClientRouter({ patterns, initial })
+      await r.prefetch("/users/7")
+      await r.navigate("/")
+      const warming = r.prefetch("/users/8")
+      await r.navigate("/users/8")
+      expect(calls.slice(-2)).toEqual(["1", null])
+      held.resolve()
+      await warming
+    } finally {
+      held.resolve()
+      globalThis.fetch = realFetch
+    }
+  }, 1000)
 
   test("prefetch is a no-op when already cached or unmatched", async () => {
     let fetches = 0

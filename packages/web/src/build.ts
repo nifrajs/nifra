@@ -33,7 +33,7 @@ import {
   resolve as resolvePath,
   sep,
 } from "node:path"
-import { brotliCompressSync, gzipSync, constants as zlib } from "node:zlib"
+import { brotliCompressSync, gzipSync } from "node:zlib"
 import {
   singleCopyPlugin as declaredSingleCopyPlugin,
   readSingleCopyDeclaration,
@@ -2320,8 +2320,9 @@ function writePrecompressedAssets(assetsDir: string, assets: readonly string[]) 
     const bytes = readFileSync(path)
     if (bytes.length < 1024) continue
     const algorithms = {
-      br: brotliCompressSync(bytes, { params: { [zlib.BROTLI_PARAM_QUALITY]: 4 } }),
-      gzip: gzipSync(bytes),
+      // Once per build, so both run at their smallest rather than their fastest.
+      br: brotliCompressSync(bytes),
+      gzip: gzipSync(bytes, { level: 9 }),
     }
     for (const encoding of ["br", "gzip"] as const) {
       const encoded = algorithms[encoding]

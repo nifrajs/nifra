@@ -112,7 +112,6 @@ export {
   rotateIdentityEpoch,
 } from "./internal/identity-epoch.ts"
 export type { PrerenderedPages } from "./internal/prerendered-pages.ts"
-export { memoizeSearchSchema } from "./internal/request-search.ts"
 export {
   type RedirectOptions,
   type RenderAssemblyCache,
@@ -128,6 +127,7 @@ export {
   serializeData,
   unsafeInlineScript,
 } from "./internal/render-document.ts"
+export { memoizeSearchSchema } from "./internal/request-search.ts"
 export {
   type BackendOnly,
   DEFAULT_DEV_PORT,

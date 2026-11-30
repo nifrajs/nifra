@@ -1491,6 +1491,7 @@ const STORES: Readonly<Record<string, Readonly<Record<string, Entry>>>> = {
     "prefetched@createClientRouter": { scenario: "router-prefetch" },
     // This Map holds flags only, but keep the revisit proof as a guard of the indexing behavior.
     "staleByPath@createClientRouter": { scenario: "router-revisit" },
+    "unjoinable@createClientRouter": "route ids whose prefetch cannot be used, no page data",
   },
   "packages/web/src/internal/route-slot-runtime.ts": {
     routeSlotStores: {

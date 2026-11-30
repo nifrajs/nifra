@@ -1402,10 +1402,10 @@ export function withISR(
       return publish(entryOf(res, decoder.decode(bytes), fence))
     }
     // Some legacy stores have no way to reject a cache fill invalidated during the stream.
-    if (fence === undefined) return finishCapture(await reading)
+    if (settle || fence === undefined) return finishCapture(await reading)
     let timer: ReturnType<typeof setTimeout> | undefined
     const nextTurn = new Promise<typeof STREAMING_MISS>((resolve) => {
-      if (!settle) timer = setTimeout(() => resolve(STREAMING_MISS), 0)
+      timer = setTimeout(() => resolve(STREAMING_MISS), 0)
     })
     let bytes: Uint8Array | typeof STREAMING_MISS | undefined
     try {

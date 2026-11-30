@@ -991,18 +991,19 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
     prefetched.delete(path)
     return held?.[0]
   }
-  const waitForPrefetch = (flight: Promise<void>, signal: AbortSignal): Promise<void> =>
+  const settledOrAborted = (flight: Promise<void>, signal: AbortSignal): Promise<void> =>
     new Promise((resolve) => {
       const stop = () => {
-        clearTimeout(timer)
         signal.removeEventListener("abort", stop)
         resolve()
       }
-      const timer = setTimeout(stop, 100)
       signal.addEventListener("abort", stop)
       if (signal.aborted) stop()
       void flight.then(stop)
     })
+  // Routes whose prefetch answered with something a navigation cannot use: waiting on the next one
+  // would only add its time to the fetch that follows.
+  const unjoinable = new Set<string>()
   // Mutations and visitor changes invalidate both the ready data and any request filling it.
   const dropPrefetched = (): void => prefetched.clear()
   // The router and fetchers own their displayed data. This bounded index only tracks freshness
@@ -1085,10 +1086,11 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
       try {
         const module = loadModule?.(route.routeId, at)
         const fetchData = () => loadRouteData(at, route, signal, keepLayouts)
+        const warmed = usePrefetch ? freshPrefetch(at) : undefined
         const parallel =
           serverLoaderRoutes.has(route.routeId) &&
           routeHooks[route.routeId]?.clientLoader === undefined &&
-          !(usePrefetch && freshPrefetch(at) !== undefined)
+          (warmed === undefined || (warmed instanceof Promise && unjoinable.has(route.routeId)))
         const pendingData = parallel ? fetchData() : undefined
         // Preserve module error precedence and observe a GET rejection while the module loads.
         void pendingData?.catch(() => {})
@@ -1099,11 +1101,13 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
           route,
           signal,
           async () => {
-            const flight = usePrefetch ? prefetched.get(at) : undefined
+            const flight =
+              usePrefetch && !unjoinable.has(route.routeId) ? prefetched.get(at) : undefined
             if (flight instanceof Promise) {
-              await waitForPrefetch(flight, signal)
-              signal.throwIfAborted()
+              await settledOrAborted(flight, signal)
+              // Still listed means aborted: drop it, so asking again never waits on a hung request.
               if (prefetched.get(at) === flight) prefetched.delete(at)
+              signal.throwIfAborted()
             }
             return (usePrefetch ? takePrefetch(at) : undefined) ?? fetchData()
           },
@@ -1889,11 +1893,11 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
           ])
           // A prefetched hole is an empty host nothing fills; navigation must fetch it.
           if (
-            prefetched.get(path) === flight &&
-            epoch === documentEpoch() &&
-            loaded.serverComponents === undefined &&
-            !Object.values(loaded.boundaries ?? {}).some((state) => state.ppr === true)
+            loaded.serverComponents !== undefined ||
+            Object.values(loaded.boundaries ?? {}).some((state) => state.ppr === true)
           )
+            unjoinable.add(matched.routeId)
+          else if (prefetched.get(path) === flight && epoch === documentEpoch())
             prefetched.set(path, [loaded, Date.now(), epoch])
         } catch {
           // Best-effort: a failed prefetch lets navigation fetch normally.

@@ -297,6 +297,20 @@ describe("withISR", () => {
     }
   }
 
+  test("a fence that never repeats still shares one retry render", async () => {
+    const store = new MemoryCacheStore()
+    let clock = 0
+    store.fence = () => ++clock
+    store.set = () => Promise.reject(new Error("store down"))
+    const { app, calls } = trackApp(() => html("page"))
+    const handler = withISR(app, { store, revalidate: 60, now: () => 0, onStoreError: () => {} })
+    const platform = collectWaitUntil()
+    await Promise.all(
+      Array.from({ length: 8 }, () => handler(new Request("http://x/clock"), platform)),
+    )
+    expect(calls()).toBe(2)
+  })
+
   test("an encoded origin response keeps its bytes and is never stored as UTF-8 HTML", async () => {
     const store = new MemoryCacheStore()
     const { app } = trackApp(() => html("encoded body", { "content-encoding": "gzip" }))
