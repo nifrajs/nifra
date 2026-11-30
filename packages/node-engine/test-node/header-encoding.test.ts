@@ -4,8 +4,14 @@
  */
 import assert from "node:assert/strict"
 import { createHook } from "node:async_hooks"
+import { execFileSync } from "node:child_process"
+import { closeSync, mkdtempSync, open, openSync, rmSync } from "node:fs"
 import { connect } from "node:http2"
+import { createConnection, type Socket } from "node:net"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { test } from "node:test"
+import { setTimeout as delay } from "node:timers/promises"
 import { gunzipSync } from "node:zlib"
 import { server, staticResponse } from "@nifrajs/core"
 import { websocket } from "@nifrajs/core/ws"
@@ -256,10 +262,23 @@ test("a lone buffered reply is compressed on Node's worker pool", async () => {
 })
 
 test("a pipelined reply is compressed at once, so later ones are not held against the cap", async () => {
-  await withCompression({ maxPendingBytes: 512 }, async (port, queued) => {
+  // The first reply waits for the second request, so both are in flight however the bytes arrive.
+  const arrived = Promise.withResolvers<void>()
+  const app = server()
+    .get("/first", async () => {
+      await arrived.promise
+      return { text: TEXT }
+    })
+    .get("/text", async () => {
+      arrived.resolve()
+      // The first answers meanwhile, with this one still behind it.
+      await new Promise((resolve) => setImmediate(resolve))
+      return { text: TEXT }
+    })
+  await withCompression({ app, maxPendingBytes: 512 }, async (port, queued) => {
     const received = await exchange(
       port,
-      get("/text", "Accept-Encoding: gzip\r\n") + get("/text", last),
+      get("/first", "Accept-Encoding: gzip\r\n") + get("/text", last),
     )
     assert.equal(queued(), 0)
     const first = parseHead(received)
@@ -269,6 +288,82 @@ test("a pipelined reply is compressed at once, so later ones are not held agains
     assert.deepEqual(JSON.parse(next.body), { text: TEXT })
   })
 })
+
+// Each open of an unwritten FIFO holds one pool thread until a writer arrives, so a compression job
+// queued behind them does not run before the returned release.
+function holdWorkerPool(): () => void {
+  const directory = mkdtempSync(join(tmpdir(), "nifra-pool-"))
+  const fifo = join(directory, "gate")
+  execFileSync("mkfifo", [fifo])
+  for (let i = 0; i < Number(process.env.UV_THREADPOOL_SIZE ?? 4); i++) {
+    open(fifo, "r", (error, descriptor) => {
+      if (error === null) closeSync(descriptor)
+    })
+  }
+  let held = true
+  return () => {
+    if (!held) return
+    held = false
+    closeSync(openSync(fifo, "w"))
+    rmSync(directory, { recursive: true, force: true })
+  }
+}
+
+const until = async (done: () => boolean) => {
+  for (let turn = 0; turn < 1_000 && !done(); turn++) await delay(5)
+  assert.ok(done(), "gave up waiting")
+}
+
+for (const [name, send] of [
+  [
+    "a request read while a reply is compressing does not count against the cap",
+    async (socket: Socket) => {
+      socket.write(get("/text", last))
+    },
+  ],
+  [
+    "a half-closed client still gets the reply that is compressing",
+    async (socket: Socket) => {
+      socket.end()
+    },
+  ],
+] as const) {
+  test(name, { skip: process.platform === "win32" }, async () => {
+    await withCompression({ maxPendingBytes: 512 }, async (port, queued) => {
+      const release = holdWorkerPool()
+      const socket = createConnection({ port, host: "127.0.0.1", allowHalfOpen: true })
+      let received = ""
+      socket.setEncoding("latin1")
+      socket.on("data", (chunk: string) => {
+        received += chunk
+      })
+      // Half-open on this side, so the server's end is the signal, not `close`.
+      const ended = new Promise<void>((resolve) => {
+        socket.on("end", () => resolve())
+        socket.on("close", () => resolve())
+      })
+      try {
+        socket.write(get("/text", "Accept-Encoding: gzip\r\n"))
+        await until(() => queued() === 1)
+        await send(socket)
+        // Past the half-close grace of 250 ms and a sweep, which runs once a second.
+        await delay(2_500)
+        release()
+        await until(() => received.includes("\r\n\r\n") || socket.closed)
+        if (name.startsWith("a request")) await ended
+        const first = parseHead(received)
+        assert.deepEqual(JSON.parse(gunzipped(first)), { text: TEXT })
+        if (name.startsWith("a request")) {
+          const next = parseHead(first.body.slice(Number(first.headers.get("content-length")?.[0])))
+          assert.deepEqual(JSON.parse(next.body), { text: TEXT })
+        }
+      } finally {
+        release()
+        socket.destroy()
+      }
+    })
+  })
+}
 
 test("a client that refuses identity gets an encoding or a refusal, never the plain body", async () => {
   await withCompression({ minBytes: 1 }, async (port) => {
@@ -351,6 +446,7 @@ for (const [when, defer] of [
       )
       assert.equal(reply.status, 200)
       assert.deepEqual(JSON.parse(gunzipped(reply)), { text: TEXT })
+      assert.ok(stopped !== undefined, "the stop did not start while the job was out")
     } finally {
       hook.disable()
       await (stopped ?? running.stop({ drainMs: 50 }))

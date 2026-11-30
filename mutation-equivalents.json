@@ -1228,13 +1228,6 @@
       "code": "if (oldest !== undefined) staleByPath.delete(oldest)",
       "from": "oldest !== undefined",
       "reason": "The branch runs only with the index full, so it always has an oldest key."
-    },
-    {
-      "op": "condition->false",
-      "fn": "loadFollowing",
-      "code": "const initial = pendingData === undefined ? undefined : await pendingData",
-      "from": "pendingData === undefined",
-      "reason": "Awaiting an undefined pendingData yields the same undefined, one microtask later."
     }
   ],
   "packages/mcp-db/src/internal/pg-exec.ts": [

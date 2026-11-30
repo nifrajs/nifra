@@ -492,7 +492,9 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // click: 28,656 -> 28,759 B gzip on Bun 1.4.5.
   // `memoizeSearchSchema` on the browser entry, so a route module can wrap a shared schema:
   // 28,759 -> 28,784 B gzip on Bun 1.4.5.
-  "nifra-web-client": 28.12,
+  // A 30 s deadline on each prefetch, a second wait when the hedged request fails, and a superseded
+  // load leaving the prefetch alone: 28,784 -> 28,838 B gzip on Bun 1.4.5.
+  "nifra-web-client": 28.17,
   "nifra-i18n": 4.3,
 }
 

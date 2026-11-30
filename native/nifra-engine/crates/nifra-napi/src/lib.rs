@@ -2999,7 +2999,12 @@ impl UvCallbacks for HttpUvCallbacks {
             if request.conn_id != conn_id {
                 continue;
             }
-            if request.streaming() {
+            // A reply out with the worker pool was supplied: the grace limit is for handlers.
+            let compressing = request
+                .cold
+                .as_ref()
+                .is_some_and(|cold| cold.compression_ticket != 0);
+            if request.streaming() || compressing {
                 return false;
             }
             any = true;
@@ -3592,6 +3597,8 @@ struct CompressionJob {
     headers: Vec<(String, String)>,
     plan: CompressionPlan,
     body: Vec<u8>,
+    /// The HTTP/1.1 connection whose reading waits for this reply.
+    paused_conn: Option<u32>,
 }
 
 /// Write a reply under its negotiated `plan`: `output` encoded, else identity where the client
@@ -3634,6 +3641,10 @@ fn complete_compression(
     let mut st = shared.borrow_mut();
     st.compression_jobs -= 1;
     st.compression_bytes -= job.body.len();
+    // Before the write, which may close the connection; reading restarts on a later loop turn.
+    if let Some(conn_id) = job.paused_conn {
+        server.set_read_paused(conn_id, false);
+    }
     // Disconnect/RST_STREAM can recycle the slab id before a worker finishes.
     let current = st.pending.get(job.req_id).is_some_and(|pending| {
         pending
@@ -6008,6 +6019,19 @@ impl UvHttpServer {
                     .compression_ticket = ticket;
                 st.compression_jobs += 1;
                 st.compression_bytes += body.len();
+                // A request read now would be answered first and held against `max_pending_bytes`
+                // behind this reply. One still reading its own body is left to its handler.
+                let paused_conn = st
+                    .pending
+                    .get(req_id)
+                    .filter(|pending| pending.h2_stream_id().is_none())
+                    .map(|pending| pending.conn_id)
+                    .filter(|&conn_id| {
+                        st.conn_meta
+                            .get(conn_id)
+                            .is_some_and(|slot| slot.h1_body_stream.is_none())
+                            && self.server.set_read_paused(conn_id, true)
+                    });
                 st.compression_staged.push_back(CompressionJob {
                     req_id,
                     ticket,
@@ -6018,6 +6042,7 @@ impl UvHttpServer {
                         .collect(),
                     plan,
                     body: body.to_vec(),
+                    paused_conn,
                 });
                 return true;
             }

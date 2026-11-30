@@ -3107,6 +3107,124 @@ describe("a click that joined a prefetch", () => {
   }, 1000)
 })
 
+describe("a second request that fails beside a stalled prefetch", () => {
+  const setup = () => {
+    const stalled = deferred()
+    let fetches = 0
+    const r = createClientRouter({
+      patterns: userPatterns,
+      initial: atIndex,
+      fetchData: async () => {
+        const call = ++fetches
+        if (call === 1) await stalled.promise
+        else if (call === 2) throw new Error("offline")
+        return { call }
+      },
+    })
+    return { r, stalled, count: () => fetches }
+  }
+  const joined = async (
+    run: (settled: () => unknown, stalled: PromiseWithResolvers<void>) => Promise<void>,
+  ) => {
+    const built = setup()
+    jest.useFakeTimers()
+    try {
+      void built.r.prefetch("/users/7")
+      let outcome: unknown
+      const navigation = built.r.navigate("/users/7").then(
+        () => {
+          outcome = "arrived"
+        },
+        (error: unknown) => {
+          outcome = error
+        },
+      )
+      await turns()
+      jest.advanceTimersByTime(3_000)
+      await turns()
+      expect(outcome).toBeUndefined()
+      await run(() => outcome, built.stalled)
+      await navigation
+    } finally {
+      jest.useRealTimers()
+      built.stalled.resolve()
+    }
+    return built
+  }
+
+  test("leaves the prefetch to answer", async () => {
+    const built = await joined(async (_settled, stalled) => {
+      stalled.resolve()
+    })
+    expect(built.count()).toBe(2)
+    expect(built.r.snapshot().data).toEqual({ call: 1 })
+  }, 1000)
+
+  test("is the navigation's error once the prefetch has had 3 s more", async () => {
+    await joined(async (settled) => {
+      jest.advanceTimersByTime(2_999)
+      await turns()
+      expect(settled()).toBeUndefined()
+      jest.advanceTimersByTime(1)
+      await turns()
+      expect(settled()).toMatchObject({ message: "offline" })
+    })
+  }, 1000)
+})
+
+describe("a prefetch that never answers", () => {
+  test("is cancelled after 30 s, and gives its slot back", async () => {
+    const signals: AbortSignal[] = []
+    const r = createClientRouter({
+      patterns: userPatterns,
+      initial: atIndex,
+      fetchData: (_path, _match, signal) =>
+        new Promise((_resolve, reject) => {
+          if (signal === undefined) return
+          signals.push(signal)
+          signal.addEventListener("abort", () => reject(signal.reason))
+        }),
+    })
+    jest.useFakeTimers()
+    try {
+      for (let i = 0; i < 10; i++) void r.prefetch(`/users/${i}`)
+      await turns()
+      void r.prefetch("/users/more")
+      await turns()
+      expect(signals.length).toBe(10)
+      jest.advanceTimersByTime(30_000)
+      await turns()
+      expect(signals.every((signal) => signal.aborted)).toBe(true)
+      void r.prefetch("/users/more")
+      await turns()
+      expect(signals.length).toBe(11)
+      jest.advanceTimersByTime(30_000)
+    } finally {
+      jest.useRealTimers()
+    }
+  }, 1000)
+
+  test("is not cancelled once it has answered", async () => {
+    const signals: (AbortSignal | undefined)[] = []
+    const r = createClientRouter({
+      patterns: userPatterns,
+      initial: atIndex,
+      fetchData: async (_path, _match, signal) => {
+        signals.push(signal)
+        return {}
+      },
+    })
+    jest.useFakeTimers()
+    try {
+      await r.prefetch("/users/7")
+      jest.advanceTimersByTime(60_000)
+      expect(signals[0]?.aborted).toBe(false)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+})
+
 describe("which warmed or running request a load uses", () => {
   const serverRoute = { patterns: userPatterns, initial: atIndex, serverLoaderRoutes: ["user"] }
 
@@ -3130,6 +3248,56 @@ describe("which warmed or running request a load uses", () => {
     expect(calls.length).toBe(1)
     held[1].resolve()
     await navigation
+  })
+
+  for (const state of ["ready", "still running"]) {
+    test(`a superseded click leaves a prefetch ${state} for the click that replaced it`, async () => {
+      const module = deferred()
+      const held = { 1: deferred() }
+      const { calls, fetchData } = numbered(state === "ready" ? {} : held)
+      const r = createClientRouter({
+        patterns: userPatterns,
+        initial: atIndex,
+        fetchData,
+        loadModule: () => module.promise,
+      })
+      const warming = r.prefetch("/users/7")
+      const first = r.navigate("/users/7")
+      const second = r.navigate("/users/7")
+      if (state === "ready") {
+        module.resolve()
+        await warming
+      } else {
+        await turns()
+        module.resolve()
+        await turns()
+        held[1].resolve()
+      }
+      await Promise.all([first, second])
+      expect(calls.length).toBe(1)
+      expect(r.snapshot().data).toEqual({ call: 1 })
+    }, 1000)
+  }
+
+  test("a ready copy is taken as the module arrives, ahead of an invalidation then", async () => {
+    const module = deferred()
+    const { calls, fetchData } = numbered()
+    let gated = false
+    const r = createClientRouter({
+      patterns: userPatterns,
+      initial: atIndex,
+      fetchData,
+      loadModule: () => (gated ? module.promise : Promise.resolve()),
+    })
+    await r.prefetch("/users/7")
+    gated = true
+    const navigation = r.navigate("/users/7")
+    await turns()
+    // Runs in the microtask after the router's own continuation on the module.
+    const invalidated = module.promise.then(() => r.invalidate(["/users/7"]))
+    module.resolve()
+    await Promise.all([navigation, invalidated])
+    expect(calls.length).toBe(1)
   })
 
   test("a route without a server loader asks only once its module has loaded", async () => {
@@ -3162,7 +3330,7 @@ describe("which warmed or running request a load uses", () => {
     // A macrotask, so a rejection nothing observes would be reported.
     await new Promise((resolve) => setImmediate(resolve))
     module.resolve()
-    await navigation
+    expect(await navigation).toMatchObject({ message: "offline" })
     expect(r.snapshot().pending).toBe(false)
   })
 
@@ -3287,6 +3455,38 @@ describe("which warmed or running request a load uses", () => {
       live = false
     }
   })
+})
+
+describe("a route whose prefetch was unusable", () => {
+  test("is joined again once one of its prefetches is usable", async () => {
+    const realFetch = globalThis.fetch
+    const held = deferred()
+    const calls: string[] = []
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: a fetch stub; the router calls it with (url, init) only.
+    globalThis.fetch = (async (url: string) => {
+      calls.push(url)
+      if (url.endsWith("/users/9")) await held.promise
+      const cart = { name: "cart", mode: "dynamic", status: "pending", ppr: true }
+      const boundaries = url.endsWith("/users/7") ? { boundaries: { cart } } : {}
+      return new Response(JSON.stringify({ v: 1, data: {}, ...boundaries }), {
+        headers: { "content-type": "application/json" },
+      })
+    }) as typeof fetch
+    try {
+      const r = createClientRouter({ patterns: userPatterns, initial: atIndex })
+      await r.prefetch("/users/7")
+      await r.prefetch("/users/8")
+      const warming = r.prefetch("/users/9")
+      const navigation = r.navigate("/users/9")
+      await turns()
+      held.resolve()
+      await Promise.all([warming, navigation])
+      expect(calls.filter((url) => url.endsWith("/users/9")).length).toBe(1)
+    } finally {
+      held.resolve()
+      globalThis.fetch = realFetch
+    }
+  }, 1000)
 })
 
 describe("the prefetch cache", () => {

@@ -1010,7 +1010,10 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
     const hedge = new Promise<LoadedRouteData>((resolve, reject) => {
       timer = setTimeout(() => {
         fresh = load(second.signal)
-        fresh.then(resolve, reject)
+        fresh.then(resolve, (error: unknown) => {
+          // The prefetch may still answer: it gets as long again before this failure stands.
+          if (!done) timer = setTimeout(() => reject(error), 3_000)
+        })
       }, 3_000)
     })
     const answered = new Promise<void>((resolve) => {
@@ -1020,7 +1023,6 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
         resolve()
       }
       signal.addEventListener("abort", abort)
-      if (signal.aborted) abort()
       void flight.then(resolve)
     }).then(() => {
       signal.throwIfAborted()
@@ -1132,6 +1134,8 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
         void pendingData?.catch(() => {})
         await module
         const initial = pendingData === undefined ? undefined : await pendingData
+        // Superseded while it waited: a prefetch is for the load that replaced it.
+        if (usePrefetch && prefetched.has(at)) signal.throwIfAborted()
         const loaded = await applyClientLoader(
           at,
           route,
@@ -1917,10 +1921,16 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
       const epoch = documentEpoch()
       prefetchesRunning++
       const flight = Promise.resolve().then(async () => {
+        // One that never answers would hold its slot for good. The timer stops at the answer, so a
+        // deferred part still streaming is not cut.
+        const deadline = new AbortController()
+        const timer = setTimeout(() => deadline.abort(), 30_000)
         try {
           const [, loaded] = await Promise.all([
             loadModule?.(matched.routeId, path),
-            loadRouteData(path, matched, undefined, false, "prefetch"),
+            loadRouteData(path, matched, deadline.signal, false, "prefetch").finally(() =>
+              clearTimeout(timer),
+            ),
           ])
           // A prefetched hole is an empty host nothing fills; navigation must fetch it.
           if (
@@ -1928,8 +1938,10 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
             Object.values(loaded.boundaries ?? {}).some((state) => state.ppr === true)
           )
             unjoinable.add(matched.routeId)
-          else if (prefetched.get(path) === flight && epoch === documentEpoch())
+          else if (prefetched.get(path) === flight && epoch === documentEpoch()) {
+            unjoinable.delete(matched.routeId)
             prefetched.set(path, [loaded, Date.now(), epoch])
+          }
         } catch {
           // Best-effort: a failed prefetch lets navigation fetch normally.
         } finally {
