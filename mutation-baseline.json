@@ -9216,12 +9216,6 @@
     },
     {
       "op": "binary !==->===",
-      "fn": "cachePut",
-      "code": "if (loaded.serverComponents !== undefined) {",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
       "fn": "createClientRouter",
       "code": "if (typeof BroadcastChannel !== \"undefined\")",
       "from": "!=="
@@ -9425,12 +9419,6 @@
     },
     {
       "op": "condition->false",
-      "fn": "cachePut",
-      "code": "if (loaded.serverComponents !== undefined) {",
-      "from": "loaded.serverComponents !== undefined"
-    },
-    {
-      "op": "condition->false",
       "fn": "createClientRouter",
       "code": "(send === undefined",
       "from": "send === undefined"
@@ -9519,13 +9507,6 @@
       "code": "if (mine !== generation) return",
       "from": "mine !== generation",
       "nth": 1
-    },
-    {
-      "op": "condition->false",
-      "fn": "navigate",
-      "code": "if (mine !== generation) return",
-      "from": "mine !== generation",
-      "nth": 2
     },
     {
       "op": "condition->false",
@@ -9702,12 +9683,6 @@
     },
     {
       "op": "condition->true",
-      "fn": "cachePut",
-      "code": "if (loaded.serverComponents !== undefined) {",
-      "from": "loaded.serverComponents !== undefined"
-    },
-    {
-      "op": "condition->true",
       "fn": "createClientRouter",
       "code": "if (options.fetchData === undefined) prerenderedOf()",
       "from": "options.fetchData === undefined"
@@ -9770,12 +9745,6 @@
     },
     {
       "op": "condition->true",
-      "fn": "prefetch",
-      "code": "if (prefetched.size >= MAX_PREFETCH) {",
-      "from": "prefetched.size >= MAX_PREFETCH"
-    },
-    {
-      "op": "condition->true",
       "fn": "prerenderedOf",
       "code": ".then((res) => (res.ok ? res.json() : undefined))",
       "from": "res.ok"
@@ -9785,12 +9754,6 @@
       "fn": "refetchActive",
       "code": "if (page) shownFor = visitor",
       "from": "page"
-    },
-    {
-      "op": "condition->true",
-      "fn": "reloadActive",
-      "code": "if (mine === generation) cachePut(targetPath, outcome)",
-      "from": "mine === generation"
     },
     {
       "op": "condition->true",
@@ -9903,12 +9866,6 @@
     {
       "op": "delete statement",
       "fn": "navigate",
-      "code": "cachePut(to, loaded) // keep the keyed cache coherent with what we publish",
-      "from": "cachePut(to, loaded)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "navigate",
       "code": "if (mine === generation) reloadIfStale()",
       "from": "reloadIfStale()"
     },
@@ -9963,12 +9920,6 @@
       "fn": "reloadActive",
       "code": "if (rematched) await loadModule?.(pageRoute.routeId, pagePath)",
       "from": "await loadModule?.(pageRoute.routeId, pagePath)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "runLoad",
-      "code": "cachePut(path, loaded)",
-      "from": "cachePut(path, loaded)"
     },
     {
       "op": "delete statement",
@@ -10061,21 +10012,9 @@
     },
     {
       "op": "delete statement",
-      "fn": "submit",
-      "code": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))",
-      "from": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))"
-    },
-    {
-      "op": "delete statement",
       "fn": "trimTrailingSlashes",
       "code": "while (end > 0 && path.charCodeAt(end - 1) === 47 /* '/' */) end--",
       "from": "end--"
-    },
-    {
-      "op": "drop !",
-      "fn": "submit",
-      "code": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))",
-      "from": "!reloadTarget"
     },
     {
       "op": "flip boolean",
@@ -10087,31 +10026,13 @@
       "op": "flip boolean",
       "fn": "navigate",
       "code": ";[to, target, loaded] = await loadFollowing(mine, path, matched, ac.signal, true, true)",
-      "from": "true"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "navigate",
-      "code": ";[to, target, loaded] = await loadFollowing(mine, path, matched, ac.signal, true, true)",
       "from": "true",
       "nth": 1
     },
     {
       "op": "flip boolean",
-      "fn": "prefetch",
-      "code": "loadRouteData(path, matched, deadline.signal, false, \"prefetch\").finally(() =>",
-      "from": "false"
-    },
-    {
-      "op": "flip boolean",
       "fn": "runLoad",
       "code": "if (op === fOps && seen !== visitor && again) return await runLoad(path, false)",
-      "from": "false"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "submit",
-      "code": "false,",
       "from": "false"
     },
     {

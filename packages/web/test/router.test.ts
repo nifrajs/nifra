@@ -3172,6 +3172,29 @@ describe("a second request that fails beside a stalled prefetch", () => {
   }, 1000)
 })
 
+describe("a second request that fails after the prefetch answered", () => {
+  test("leaves no timer behind", async () => {
+    const held = { 1: deferred(), 2: deferred() }
+    const { fetchData } = numbered(held)
+    const r = createClientRouter({ patterns: userPatterns, initial: atIndex, fetchData })
+    jest.useFakeTimers()
+    try {
+      void r.prefetch("/users/7")
+      const navigation = r.navigate("/users/7")
+      await turns()
+      jest.advanceTimersByTime(3_000)
+      await turns()
+      held[1].resolve()
+      await navigation
+      held[2].reject(new Error("offline"))
+      await turns()
+      expect(jest.getTimerCount()).toBe(0)
+    } finally {
+      jest.useRealTimers()
+    }
+  }, 1000)
+})
+
 describe("a prefetch that never answers", () => {
   test("is cancelled after 30 s, and gives its slot back", async () => {
     const signals: AbortSignal[] = []
