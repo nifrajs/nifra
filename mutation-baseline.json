@@ -10046,6 +10046,43 @@
       "fn": "trimTrailingSlashes",
       "code": "while (end > 0 && path.charCodeAt(end - 1) === 47 /* '/' */) end--",
       "from": "end--"
+    },
+    {
+      "op": "condition->false",
+      "fn": "navigate",
+      "code": "if (mine !== generation) return",
+      "from": "mine !== generation",
+      "nth": 2
+    },
+    {
+      "op": "condition->true",
+      "fn": "reloadActive",
+      "code": "if (mine === generation) cachePut(targetPath, outcome)",
+      "from": "mine === generation"
+    },
+    {
+      "op": "delete statement",
+      "fn": "submit",
+      "code": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))",
+      "from": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))"
+    },
+    {
+      "op": "drop !",
+      "fn": "submit",
+      "code": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))",
+      "from": "!reloadTarget"
+    },
+    {
+      "op": "flip boolean",
+      "fn": "navigate",
+      "code": ";[to, target, loaded] = await loadFollowing(mine, path, matched, ac.signal, true, true)",
+      "from": "true"
+    },
+    {
+      "op": "flip boolean",
+      "fn": "prefetch",
+      "code": "loadRouteData(path, matched, deadline.signal, false, \"prefetch\").finally(() =>",
+      "from": "false"
     }
   ]
 }

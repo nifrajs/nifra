@@ -53,6 +53,7 @@
     "exclude": ["packages/web-preact/test/ppr.test.ts"]
   },
   "web-visitor": {
+    "shards": 2,
     "files": [
       "packages/web/src/identity.ts",
       "packages/web/src/internal/identity-epoch.ts",
