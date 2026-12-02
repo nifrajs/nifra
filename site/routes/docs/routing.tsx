@@ -462,11 +462,14 @@ export default function Routing() {
       <p>
         For a deterministic validator, wrap the exported schema with <code>memoizeSearchSchema</code>{" "}
         from <code>@nifrajs/web/client</code> to reuse validation within one SSR request. The
-        validator can depend on the query alone and must leave its input unchanged. Every reader gets
-        an independent copy of the plain search data. Reuse is decided
-        per chain: the page's loader validates the page schema alone, while the rendered search also
-        validates the layout schemas, so one unwrapped layout schema turns reuse off only there. A
-        result that is not plain data (class instances, dates, maps) is validated for each reader.
+        validator can depend on the query alone and must leave its input unchanged. Reuse is decided
+        per reader chain: the page loader and the render validate the layout schemas and the page
+        schema, so one unwrapped schema among them turns reuse off there, while the first context
+        (guards and early hooks) validates the page schema alone. A result must also be plain data:
+        objects and arrays of primitives that are not frozen or sealed and have no accessors, class
+        instances, dates or maps. Then each reader gets an independent copy. Otherwise the validator
+        runs for each reader and its result is used as returned, so a nested object the validator
+        returns from a shared source stays shared.
       </p>
       <p>
         Without a <code>searchSchema</code>, <code>ctx.search</code>, the <code>search</code> prop and{" "}

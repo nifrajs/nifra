@@ -349,7 +349,15 @@ for (const [name, send] of [
         // Past the half-close grace of 250 ms and a sweep, which runs once a second.
         await delay(2_500)
         release()
-        await until(() => received.includes("\r\n\r\n") || socket.closed)
+        // Chunks are not responses: the whole first body has to be here, or the socket gone.
+        const wholeFirst = () => {
+          const end = received.indexOf("\r\n\r\n")
+          if (end < 0) return false
+          const length = Number(/content-length: (\d+)/i.exec(received.slice(0, end))?.[1])
+          return received.length >= end + 4 + length
+        }
+        await until(() => wholeFirst() || socket.closed)
+        assert.ok(wholeFirst(), "the connection closed before the reply arrived")
         if (name.startsWith("a request")) await ended
         const first = parseHead(received)
         assert.deepEqual(JSON.parse(gunzipped(first)), { text: TEXT })

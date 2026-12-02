@@ -3512,6 +3512,41 @@ describe("a route whose prefetch was unusable", () => {
   }, 1000)
 })
 
+describe("a prefetch dropped before it answered", () => {
+  test("does not make its route unjoinable", async () => {
+    const realFetch = globalThis.fetch
+    const held = deferred()
+    const calls: string[] = []
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: a fetch stub; the router calls it with (url, init) only.
+    globalThis.fetch = (async (url: string) => {
+      calls.push(url)
+      if (!url.endsWith("/users/8")) await held.promise
+      const cart = { name: "cart", mode: "dynamic", status: "pending", ppr: true }
+      const boundaries = url.endsWith("/users/7") ? { boundaries: { cart } } : {}
+      return new Response(JSON.stringify({ v: 1, data: {}, ...boundaries }), {
+        headers: { "content-type": "application/json" },
+      })
+    }) as typeof fetch
+    try {
+      const r = createClientRouter({ patterns: userPatterns, initial: atIndex })
+      const warming = r.prefetch("/users/7")
+      await turns()
+      await r.invalidate(["/users/7"])
+      held.resolve()
+      await warming
+      calls.length = 0
+      held.resolve()
+      const next = r.prefetch("/users/9")
+      const navigation = r.navigate("/users/9")
+      await Promise.all([next, navigation])
+      expect(calls.filter((url) => url.endsWith("/users/9")).length).toBe(1)
+    } finally {
+      held.resolve()
+      globalThis.fetch = realFetch
+    }
+  }, 1000)
+})
+
 describe("the prefetch cache", () => {
   test("a copy is used up to 30 seconds old, not at 30", async () => {
     const { calls, fetchData } = numbered()

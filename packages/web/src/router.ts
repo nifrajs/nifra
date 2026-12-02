@@ -1932,13 +1932,15 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
               clearTimeout(timer),
             ),
           ])
+          // One dropped while it loaded (a mutation, another visitor) says nothing about its route.
+          if (prefetched.get(path) !== flight || epoch !== documentEpoch()) return
           // A prefetched hole is an empty host nothing fills; navigation must fetch it.
           if (
             loaded.serverComponents !== undefined ||
             Object.values(loaded.boundaries ?? {}).some((state) => state.ppr === true)
-          )
+          ) {
             unjoinable.add(matched.routeId)
-          else if (prefetched.get(path) === flight && epoch === documentEpoch()) {
+          } else {
             unjoinable.delete(matched.routeId)
             prefetched.set(path, [loaded, Date.now(), epoch])
           }

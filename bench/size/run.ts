@@ -494,7 +494,8 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // 28,759 -> 28,784 B gzip on Bun 1.4.5.
   // A 30 s deadline on each prefetch, a second wait when the hedged request fails, and a superseded
   // load leaving the prefetch alone: 28,784 -> 28,838 B gzip on Bun 1.4.5.
-  "nifra-web-client": 28.17,
+  // A prefetch dropped before it answered no longer marks its route unjoinable: 28,838 -> 28,847 B.
+  "nifra-web-client": 28.18,
   "nifra-i18n": 4.3,
 }
 
