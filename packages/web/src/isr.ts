@@ -1375,15 +1375,15 @@ export function withISR(
         share?.(writing.then(() => null))
       } else {
         // A fenced store drops a write that a purge overtook, and then no waiter may take this
-        // render. A moved fence with nothing stored says so; either alone does not (a clock fence
-        // always moves, a failing store keeps nothing).
+        // render; they re-read the store and join one retry. A moved fence with nothing stored says
+        // so; either alone does not (a clock fence always moves, a failing store keeps nothing).
         const purged =
           (await writing) !== STORE_FAILED &&
           share !== undefined &&
           entry.fence !== undefined &&
           (await fenceFor(key)) !== entry.fence &&
           (await attempt("get", key, () => store.get(key))) === undefined
-        share?.(Promise.resolve(purged ? undefined : entry))
+        share?.(Promise.resolve(purged ? null : entry))
       }
       return fresh(entry)
     }

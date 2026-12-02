@@ -1055,6 +1055,39 @@ describe("withISR", () => {
     }, 1000)
   }
 
+  test("misses waiting on a purged inline fill share one retry render", async () => {
+    const writing = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    let sets = 0
+    class DelayedStore extends MemoryCacheStore {
+      override async set(key: string, value: CachedResponse): Promise<void> {
+        if (sets++ === 0) {
+          writing.resolve()
+          await release.promise
+        }
+        return super.set(key, value)
+      }
+    }
+    const store = new DelayedStore()
+    let renders = 0
+    const handler = withISR(
+      { fetch: async () => html(`page ${++renders}`) },
+      { store, revalidate: 60, now: () => 0 },
+    )
+    try {
+      const responses = Array.from({ length: 6 }, () => handler(new Request("http://x/p")))
+      await writing.promise
+      await store.delete(pageKey("/p"))
+      release.resolve()
+      const bodies = await Promise.all(responses.map(async (res) => (await res).text()))
+      expect(bodies[0]).toBe("page 1")
+      expect(bodies.slice(1)).toEqual(Array(5).fill("page 2"))
+      expect(renders).toBe(2)
+    } finally {
+      release.resolve()
+    }
+  }, 1000)
+
   test("concurrent cold misses for one page share a single render", async () => {
     let release: () => void = () => {}
     const gate = new Promise<void>((resolve) => {
