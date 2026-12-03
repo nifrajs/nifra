@@ -18,6 +18,33 @@ function positiveCount(name, defaultValue) {
 const CONCURRENCY = positiveCount("CONCURRENCY", 16)
 const TOTAL_REQUESTS = positiveCount("REQUESTS", 4000)
 
+const H2_BODY = '{"ok":true,"store":"serve-root"}'
+const H1_BODY = '{"ok":true}'
+
+function checkResponse(stream, readStatus, expected, resolve, reject) {
+  let body = ""
+  stream.setEncoding("utf8")
+  stream.on("data", (chunk) => {
+    body += chunk
+  })
+  stream.on("error", reject)
+  stream.on("end", () => {
+    if (readStatus() !== 200 || body !== expected) {
+      reject(
+        new Error(`Unexpected benchmark response: status ${readStatus()}, ${body.length} chars`),
+      )
+    } else resolve()
+  })
+}
+
+function checkH2(req, resolve, reject) {
+  let status
+  req.on("response", (headers) => {
+    status = headers[":status"]
+  })
+  checkResponse(req, () => status, H2_BODY, resolve, reject)
+}
+
 async function benchH2Engine() {
   const als = new AsyncLocalStorage()
   const app = server().get("/ping", () => ({ ok: true, store: als.getStore() ?? "serve-root" }))
@@ -29,9 +56,7 @@ async function benchH2Engine() {
   for (let i = 0; i < 100; i++) {
     await new Promise((resolve, reject) => {
       const req = client.request({ ":path": "/ping" })
-      req.on("error", reject)
-      req.resume()
-      req.on("end", resolve)
+      checkH2(req, resolve, reject)
       req.end()
     })
   }
@@ -44,14 +69,16 @@ async function benchH2Engine() {
       while (inFlight < CONCURRENCY && completed + inFlight < TOTAL_REQUESTS) {
         inFlight++
         const req = client.request({ ":path": "/ping" })
-        req.on("error", reject)
-        req.resume()
-        req.on("end", () => {
-          inFlight--
-          completed++
-          if (completed === TOTAL_REQUESTS) resolve()
-          else pump()
-        })
+        checkH2(
+          req,
+          () => {
+            inFlight--
+            completed++
+            if (completed === TOTAL_REQUESTS) resolve()
+            else pump()
+          },
+          reject,
+        )
         req.end()
       }
     }
@@ -72,7 +99,7 @@ async function benchNodeH2() {
   const srv = http2.createServer((req, res) => {
     if (req.url === "/ping") {
       res.writeHead(200, { "content-type": "application/json" })
-      res.end('{"ok":true,"store":"serve-root"}')
+      res.end(H2_BODY)
       return
     }
     res.writeHead(404)
@@ -86,9 +113,7 @@ async function benchNodeH2() {
   for (let i = 0; i < 100; i++) {
     await new Promise((resolve, reject) => {
       const req = client.request({ ":path": "/ping" })
-      req.on("error", reject)
-      req.resume()
-      req.on("end", resolve)
+      checkH2(req, resolve, reject)
       req.end()
     })
   }
@@ -101,14 +126,16 @@ async function benchNodeH2() {
       while (inFlight < CONCURRENCY && completed + inFlight < TOTAL_REQUESTS) {
         inFlight++
         const req = client.request({ ":path": "/ping" })
-        req.on("error", reject)
-        req.resume()
-        req.on("end", () => {
-          inFlight--
-          completed++
-          if (completed === TOTAL_REQUESTS) resolve()
-          else pump()
-        })
+        checkH2(
+          req,
+          () => {
+            inFlight--
+            completed++
+            if (completed === TOTAL_REQUESTS) resolve()
+            else pump()
+          },
+          reject,
+        )
         req.end()
       }
     }
@@ -135,8 +162,7 @@ async function benchH1Engine() {
       const req = http.request(
         { host: "127.0.0.1", port: srv.port, path: "/ping", agent },
         (res) => {
-          res.resume()
-          res.on("end", resolve)
+          checkResponse(res, () => res.statusCode, H1_BODY, resolve, reject)
         },
       )
       req.on("error", reject)
@@ -154,13 +180,18 @@ async function benchH1Engine() {
         const req = http.request(
           { host: "127.0.0.1", port: srv.port, path: "/ping", agent },
           (res) => {
-            res.resume()
-            res.on("end", () => {
-              inFlight--
-              completed++
-              if (completed === TOTAL_REQUESTS) resolve()
-              else pump()
-            })
+            checkResponse(
+              res,
+              () => res.statusCode,
+              H1_BODY,
+              () => {
+                inFlight--
+                completed++
+                if (completed === TOTAL_REQUESTS) resolve()
+                else pump()
+              },
+              reject,
+            )
           },
         )
         req.on("error", reject)

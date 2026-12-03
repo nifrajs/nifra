@@ -6,37 +6,29 @@
  *   bun run bench:soak           (env: SOAK_S=60 CONCURRENCY=16)
  */
 import { spawnServer } from "./_spawn.ts"
+import { measureRequest } from "./_workload.ts"
+
+if (Bun.env.OPS_RUNTIME === "workers") {
+  throw new Error("Run bench:p99 for Workers. Wrangler is not the process serving its requests.")
+}
 
 const SOAK_S = Number(Bun.env.SOAK_S ?? 60)
 const CONCURRENCY = Number(Bun.env.CONCURRENCY ?? 16)
 
 const { port, kill, lines } = await spawnServer({ RSS_EVERY_MS: "2000" })
 const base = `http://127.0.0.1:${port}`
-const POST_BODY = JSON.stringify({ name: "widget", qty: 3 })
-const SHOTS = [
-  () => fetch(`${base}/`),
-  () => fetch(`${base}/users/42`),
-  () => fetch(`${base}/search?q=hello`),
-  () =>
-    fetch(`${base}/items`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: POST_BODY,
-    }),
-]
 
 let requests = 0
+let errors = 0
 const deadline = Bun.nanoseconds() + SOAK_S * 1e9
 async function worker(seed: number): Promise<void> {
   let i = seed
   while (Bun.nanoseconds() < deadline) {
-    const shot = SHOTS[i++ % SHOTS.length] as () => Promise<Response>
     try {
-      const res = await shot()
-      await res.arrayBuffer()
-      requests++
+      if (await measureRequest(base, i++)) requests++
+      else errors++
     } catch {
-      /* a dropped request shouldn't end the soak; RSS is the measurement */
+      errors++
     }
   }
 }
@@ -60,7 +52,9 @@ const last = samples[samples.length - 1] as number
 // (JIT, route compile, first-GC high-water) isn't leak signal.
 const steady = samples[Math.floor(samples.length / 3)] as number
 const drift = last - steady
-console.log(`\nMemory soak - ${requests.toLocaleString()} requests over ${SOAK_S}s`)
+console.log(
+  `\nMemory soak - ${Bun.env.OPS_RUNTIME ?? "bun"}, ${requests.toLocaleString()} good responses (${errors} errors) over ${SOAK_S}s`,
+)
 console.log(`  rss first sample   ${mb(first)}`)
 console.log(`  rss post-warmup    ${mb(steady)}`)
 console.log(`  rss last sample    ${mb(last)}`)
@@ -71,6 +65,7 @@ console.log(
 )
 
 if (Bun.env.NIFRA_PERF_GATE === "1") {
+  if (errors > 0) throw new Error(`performance standard failed: ${errors} request errors`)
   const limit = steady * 0.05
   if (drift > limit) {
     throw new Error(

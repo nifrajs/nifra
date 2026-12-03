@@ -759,3 +759,18 @@ describe("the boundaries a page keeps while one is held", () => {
     expect(router.snapshot().boundaries?.side).toBe(side)
   })
 })
+
+test("backing out to a page marked stale loads it again", async () => {
+  const fail = new Set<string>()
+  const { calls, fetchData } = server({}, fail)
+  const r = createClientRouter({ patterns, initial, fetchData, routeHooks: hooks })
+  await r.navigate("/about")
+  await r.navigate("/")
+  await r.navigate("/photos/1")
+  fail.add("/")
+  await r.invalidate(["/"]).catch(() => {})
+  fail.delete("/")
+  const before = calls.length
+  await r.navigate("/")
+  expect(calls.slice(before).map((c) => c.path)).toContain("/")
+})

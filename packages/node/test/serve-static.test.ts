@@ -13,6 +13,7 @@ import {
 } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { brotliCompressSync, gzipSync } from "node:zlib"
 import { server } from "@nifrajs/core"
 import {
   HASHED_FILES_EXPECTED,
@@ -85,6 +86,46 @@ test("hashedFiles narrows immutable caching to the listed files", async () => {
   expect(unhashed.headers.get("cache-control")).toBeNull()
   expect(unhashed.headers.get("etag")).not.toBeNull()
   await unhashed.text()
+})
+
+test("negotiates generated static variants and uses the original for byte ranges", async () => {
+  const path = "/assets/prepacked.js"
+  const script = "console.log('static asset')"
+  await writeFile(join(dir, "prepacked.js"), script)
+  await writeFile(join(dir, "prepacked.js.nifra-br"), brotliCompressSync(script))
+  await writeFile(join(dir, "prepacked.js.nifra-gzip"), gzipSync(script))
+  const base = await startWithStatic(undefined, {
+    hashedFiles: [path],
+    precompressed: { br: [path], gzip: [path] },
+  })
+  const brotli = await fetch(base + path, { headers: { "accept-encoding": "*;q=1, gzip;q=0" } })
+  expect(brotli.headers.get("content-encoding")).toBe("br")
+  expect(brotli.headers.get("vary")).toBe("Accept-Encoding")
+  expect(await brotli.text()).toBe(script)
+
+  const gzip = await fetch(base + path, { headers: { "accept-encoding": "br;q=bogus, gzip;q=1" } })
+  expect(gzip.headers.get("content-encoding")).toBe("gzip")
+  expect(gzip.headers.get("etag")).not.toBe(brotli.headers.get("etag"))
+  expect(await gzip.text()).toBe(script)
+
+  const range = await fetch(base + path, {
+    headers: { "accept-encoding": "br", range: "bytes=0-6" },
+  })
+  expect(range.status).toBe(206)
+  expect(range.headers.get("content-encoding")).toBeNull()
+  expect(await range.text()).toBe("console")
+
+  expect((await fetch(base + path + "%2Enifra-br")).status).toBe(404)
+
+  await running?.stop({ drainMs: 0 })
+  const varied = await startWithStatic(undefined, {
+    hashedFiles: [path],
+    precompressed: { br: [path], gzip: [path] },
+    headers: { Vary: "Origin" },
+  })
+  const representation = await fetch(varied + path, { headers: { "accept-encoding": "br" } })
+  expect(representation.headers.get("vary")).toBe("Origin, Accept-Encoding")
+  expect(await representation.text()).toBe(script)
 })
 
 test("hashedFiles matches the served URL path, including a custom prefix", async () => {

@@ -51,7 +51,12 @@ test("the server rejects forged slot names and route identities before rendering
     layouts: {},
     notFound: { file: "_404.tsx", load: async () => ({ default: "not-found" }) },
   }
-  const app = createWebApp({ adapter, manifest, clientEntry: "/client.js" })
+  const app = createWebApp({
+    adapter,
+    manifest,
+    clientEntry: "/client.js",
+    cacheRouteModules: true,
+  })
   const request = async (path: string): Promise<Response> =>
     app.fetch(new Request(`https://nifra.test${path}`))
 
@@ -68,5 +73,5 @@ test("the server rejects forged slot names and route identities before rendering
   expect(unknownRoute.status).toBe(400)
 
   expect(renders).toBe(1)
-  expect(routeLoads).toBeGreaterThanOrEqual(4)
+  expect(routeLoads).toBe(1)
 })

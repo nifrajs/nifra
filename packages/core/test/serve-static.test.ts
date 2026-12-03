@@ -161,3 +161,64 @@ test("a file that grows after its stat is sent at the stat's length", async () =
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("negotiates immutable sidecars without changing raw range offsets or exposing the sidecar", async () => {
+  const { mkdtempSync, rmSync, writeFileSync, symlinkSync } = await import("node:fs")
+  const { join } = await import("node:path")
+  const { tmpdir } = await import("node:os")
+  const { brotliCompressSync, brotliDecompressSync, gzipSync } = await import("node:zlib")
+  const dir = mkdtempSync(join(tmpdir(), "nifra-sidecars-"))
+  const path = "/assets/app.js"
+  const source = "const value = 'hello';".repeat(100)
+  try {
+    writeFileSync(join(dir, "app.js"), source)
+    writeFileSync(join(dir, "app.js.nifra-br"), brotliCompressSync(source))
+    writeFileSync(join(dir, "app.js.nifra-gzip"), gzipSync(source))
+    const serve = serveStatic({
+      dir,
+      hashedFiles: [path],
+      precompressed: { br: [path], gzip: [path] },
+    })
+    const req = (headers: HeadersInit, method = "GET", url = path) =>
+      serve(new Request("http://localhost" + url, { headers, method }))
+    const encoded = await req({ "accept-encoding": "br,gzip;q=0.5" })
+    expect(encoded?.headers.get("content-encoding")).toBe("br")
+    expect(encoded?.headers.get("vary")).toBe("Accept-Encoding")
+    expect(encoded?.headers.get("content-type")).toContain("javascript")
+    if (encoded === undefined) throw new Error("encoded asset did not resolve")
+    expect(brotliDecompressSync(new Uint8Array(await encoded.arrayBuffer())).toString()).toBe(
+      source,
+    )
+    const raw = await req({ "accept-encoding": "br;q=0,gzip;q=0" })
+    expect(raw?.headers.get("content-encoding")).toBeNull()
+    expect(raw?.headers.get("etag")).not.toBe(encoded?.headers.get("etag"))
+    expect((await req({ "accept-encoding": "br" }, "HEAD"))?.headers.get("etag")).toBe(
+      encoded?.headers.get("etag"),
+    )
+    expect(await (await req({ "accept-encoding": "br", range: "bytes=0-4" }))?.text()).toBe("const")
+    expect((await req({}, "GET", path + "%2Enifra-br"))?.status).toBe(404)
+    const gzip = join(dir, "app.js.nifra-gzip")
+    rmSync(gzip)
+    symlinkSync("app.js", gzip)
+    const fallback = await req({ "accept-encoding": "gzip" })
+    expect(fallback?.headers.get("content-encoding")).toBeNull()
+    expect(await fallback?.text()).toBe(source)
+    for (const [vary, expected] of [
+      ["Origin", "Origin, Accept-Encoding"],
+      ["accept-encoding", "accept-encoding"],
+      ["*", "*"],
+    ] as const) {
+      const varied = serveStatic({
+        dir,
+        hashedFiles: [path],
+        precompressed: { br: [path], gzip: [] },
+        headers: { Vary: vary },
+      })
+      const response = await varied(new Request("http://localhost" + path))
+      expect(response?.headers.get("vary")).toBe(expected)
+      await response?.body?.cancel()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

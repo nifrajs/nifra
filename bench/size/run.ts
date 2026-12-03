@@ -484,7 +484,18 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // `href` and `rawHref` refusing data with a log and an inert link instead of a throw, a refusal
   // reporter, a log written once per message, `isInertHref`, and `navigate` and the click handler
   // ignoring the inert link, modified and middle clicks included: 28,244 -> 28,531 B (Bun 1.4.4).
-  "nifra-web-client": 27.87,
+  // Concurrent route imports and data GETs plus joining an in-flight prefetch:
+  // 28,531 -> 28,620 B gzip on Bun 1.4.5.
+  // A prefetch join that waits for its request, and skips routes whose prefetch is unusable:
+  // 28,620 -> 28,656 B gzip on Bun 1.4.5.
+  // A second request beside a prefetch that has not answered in 3 s, so a hung one cannot hold a
+  // click: 28,656 -> 28,759 B gzip on Bun 1.4.5.
+  // `memoizeSearchSchema` on the browser entry, so a route module can wrap a shared schema:
+  // 28,759 -> 28,784 B gzip on Bun 1.4.5.
+  // A 30 s deadline on each prefetch, a second wait when the hedged request fails, and a superseded
+  // load leaving the prefetch alone: 28,784 -> 28,838 B gzip on Bun 1.4.5.
+  // A prefetch dropped before it answered no longer marks its route unjoinable: 28,838 -> 28,847 B.
+  "nifra-web-client": 28.18,
   "nifra-i18n": 4.3,
 }
 

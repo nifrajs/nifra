@@ -20,7 +20,10 @@ import {
   matchStatic,
   planStatic,
   type ServeStaticOptions,
+  type StaticEncoding,
   type StaticMount,
+  staticEncoding,
+  staticEncodingSuffix,
   staticMountsOf,
 } from "./static-file.ts"
 
@@ -87,9 +90,10 @@ async function readStatic(
   rel: string,
   immutable: boolean,
   request: Request,
+  encoding?: StaticEncoding | null,
 ): Promise<Response | undefined> {
   const missing = (status: 403 | 404 = 404): Response | undefined =>
-    mount.fallthrough ? undefined : refusalOf(status)
+    encoding || mount.fallthrough ? undefined : refusalOf(status)
   const file = resolve(mount.root, rel)
   // A drive or root in the decoded name (`C:/x` on Windows) leaves the directory without a `..`.
   const contained = relative(mount.root, file)
@@ -117,10 +121,11 @@ async function readStatic(
   ) {
     return missing()
   }
+  const filePath = encoding ? realFile + staticEncodingSuffix(encoding) : realFile
   let handle: FileHandle | undefined
   try {
     try {
-      handle = await openResolved(realFile)
+      handle = await openResolved(filePath)
     } catch {
       return missing()
     }
@@ -134,7 +139,7 @@ async function readStatic(
       immutable,
       { method, header: (name) => request.headers.get(name) },
       {
-        path: realFile,
+        path: filePath,
         version: stat,
         readWhole: async () => {
           whole = await readPinned(opened, 0, stat.size)
@@ -144,6 +149,7 @@ async function readStatic(
         tags: TAGS,
         parseRange: parseByteRange,
       },
+      encoding,
     )
     if (!plan.body) return new Response(null, { status: plan.status, headers: plan.headers })
     const { start, length, headers } = plan
@@ -187,9 +193,14 @@ function serveFrom(
     if (matched === "pass") continue
     // matchStatic passes what a falling-through mount refuses, so a status here is always answered.
     if ("status" in matched) return Promise.resolve(refusalOf(matched.status))
-    return readStatic(mount, matched.rel, matched.immutable, request).then(
-      (response) => response ?? serveFrom(mounts, i + 1, request, path, host),
+    const encoding = staticEncoding(mount, path, matched.immutable, (name) =>
+      request.headers.get(name),
     )
+    const read = (variant?: StaticEncoding | null) =>
+      readStatic(mount, matched.rel, matched.immutable, request, variant)
+    return (
+      encoding ? read(encoding).then((response) => response ?? read(null)) : read(encoding)
+    ).then((response) => response ?? serveFrom(mounts, i + 1, request, path, host))
   }
   return undefined
 }

@@ -43,7 +43,10 @@ import {
   matchStatic,
   planStatic,
   type ServeStaticOptions,
+  type StaticEncoding,
   type StaticMount,
+  staticEncoding,
+  staticEncodingSuffix,
   staticMountsOf,
 } from "./generated/static-file.ts"
 import { assertCloseArgs } from "./generated/ws-close.ts"
@@ -1006,14 +1009,36 @@ type StaticOutcome = Exclude<NodeServeOutcome, { readonly kind: "json" }>
  * The answer for `rel` under `mount`, or `undefined` when the mount falls through on a file it cannot
  * serve.
  */
+const staticRoots = new WeakMap<StaticMount, Promise<string>>()
+
+function staticRootOf(mount: StaticMount): Promise<string> {
+  const known = staticRoots.get(mount)
+  if (known !== undefined) return known
+  const pending = realpath(mount.root).then(
+    (path) => {
+      // A mount configured through a symlink can be retargeted live.
+      if (path !== mount.root) staticRoots.delete(mount)
+      return path
+    },
+    (error: unknown) => {
+      staticRoots.delete(mount)
+      throw error
+    },
+  )
+  staticRoots.set(mount, pending)
+  return pending
+}
+
 async function readStatic(
   mount: StaticMount,
   rel: string,
   immutable: boolean,
   method: "GET" | "HEAD",
   requestHeaders: IncomingHttpHeaders,
+  encoding?: StaticEncoding | null,
 ): Promise<StaticOutcome | undefined> {
   const missing = (status: 403 | 404 = 404): StaticOutcome | undefined => {
+    if (encoding) return undefined
     const response = staticRefusal(mount, status)
     return response === undefined ? undefined : { kind: "response", response }
   }
@@ -1030,12 +1055,19 @@ async function readStatic(
     // descriptor already streaming refers to an external file while the lookup answers with a
     // contained path. openResolved closes the remainder - `realpath` returned a name with no links
     // left in it, so one appearing in any component before the open is an attack, not a layout.
-    const [realFile, realRoot] = await Promise.all([realpath(file), realpath(mount.root)])
+    const rootWasKnown = staticRoots.has(mount)
+    const [realFile, knownRoot] = await Promise.all([realpath(file), staticRootOf(mount)])
+    let realRoot = knownRoot
+    if (rootWasKnown && realFile !== realRoot && !realFile.startsWith(realRoot + sep)) {
+      staticRoots.delete(mount)
+      realRoot = await staticRootOf(mount)
+    }
     // A link out of root, or a visible name linking to a dotfile inside it, answers as a missing file
     // does: unlike a `..` in the request, the name exists, and a distinct status would say so.
     if (realFile !== realRoot && !realFile.startsWith(realRoot + sep)) return missing()
     if (mount.denyDotfiles && isHiddenPath(realFile.slice(realRoot.length + 1))) return missing()
-    const opened = await openResolved(realFile)
+    const filePath = encoding ? realFile + staticEncodingSuffix(encoding) : realFile
+    const opened = await openResolved(filePath)
     handle = opened
     const stat = await opened.stat()
     if (!stat.isFile()) {
@@ -1048,7 +1080,7 @@ async function readStatic(
       immutable,
       { method, header: (name) => headerOf(requestHeaders, name) },
       {
-        path: realFile,
+        path: filePath,
         version: stat,
         readWhole: async () => {
           whole = await readPinned(opened, 0, stat.size)
@@ -1058,6 +1090,7 @@ async function readStatic(
         tags: STATIC_TAGS,
         parseRange: parseByteRange,
       },
+      encoding,
     )
     if (!plan.body) {
       await opened.close()
@@ -1233,9 +1266,15 @@ function serveMounts(
     if ("status" in matched) {
       return Promise.resolve({ kind: "response", response: refusalOf(matched.status) })
     }
-    return readStatic(mount, matched.rel, matched.immutable, method, request.headers).then(
-      (outcome) => outcome ?? serveMounts(mounts, i + 1, path, host, method, request),
+    const headers = request.headers
+    const encoding = staticEncoding(mount, path, matched.immutable, (name) =>
+      headerOf(headers, name),
     )
+    const read = (variant?: StaticEncoding | null) =>
+      readStatic(mount, matched.rel, matched.immutable, method, headers, variant)
+    return (
+      encoding ? read(encoding).then((outcome) => outcome ?? read(null)) : read(encoding)
+    ).then((outcome) => outcome ?? serveMounts(mounts, i + 1, path, host, method, request))
   }
   return undefined
 }
@@ -3307,18 +3346,28 @@ function createStaticResolver(
   }
   return (method, pathname, getHeader, _buildRequest, authority) => {
     if (method !== "GET" && method !== "HEAD") return undefined
-    const headers: IncomingHttpHeaders = {}
-    for (const h of ["if-none-match", "if-modified-since", "range", "if-range"]) {
-      const v = getHeader(h)
-      if (v !== null) headers[h] = v
-    }
     return serveMounts(
       states,
       0,
       staticPathOf(pathname),
       () => authority ?? getHeader("host") ?? "",
       method,
-      { headers },
+      {
+        get headers() {
+          const headers: IncomingHttpHeaders = {}
+          for (const name of [
+            "if-none-match",
+            "if-modified-since",
+            "range",
+            "if-range",
+            "accept-encoding",
+          ]) {
+            const value = getHeader(name)
+            if (value !== null) headers[name] = value
+          }
+          return headers
+        },
+      },
     )
   }
 }

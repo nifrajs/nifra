@@ -152,7 +152,8 @@
     "find-my-way": "9.7.0",
     "immutable": "5.1.8",
     "miniflare": {
-      "undici": "7.30.2"
+      "undici": "7.30.2",
+      "ws": "8.23.0"
     },
     "nanoid": "3.3.18",
     "preact": "11.0.2",
@@ -166,6 +167,7 @@
     "solid-js": "2.0.0",
     "source-map-js": "1.2.2",
     "svelte": "5.57.3",
+    "terser": "5.51.3",
     "vue": "3.5.45"
   },
   "devDependencies": {

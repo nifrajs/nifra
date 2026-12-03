@@ -867,24 +867,31 @@ function streamDocument(
     released = true
     reader.releaseLock()
   }
-  // Settled into scripts now, not when the app stream ends: a rejection a stalled client never
-  // reads up to is still handled (and logged) rather than left unhandled.
-  const scripts = deferred.map((d) =>
+  // Observe rejections immediately, but encode and enqueue one settled script per pull.
+  const scripts: Array<string | undefined> = []
+  let nextScript = 0
+  let remaining = deferred.length
+  let wake: (() => void) | undefined
+  const settled = (html: string | undefined): void => {
+    remaining--
+    if (!cancelled && html !== undefined) scripts.push(html)
+    wake?.()
+    wake = undefined
+  }
+  for (const d of deferred) {
     d.promise
-      .then(
-        (value) =>
-          // `serializeData` escapes `<`, `>`, and Unicode line separators. The JSON goes through
-          // `JSON.parse`, never read as an object literal, where a `"__proto__"` key sets the prototype.
-          `<script${nonceAttr}>window.__nifraResolve(${d.id},JSON.parse(${jsStringLiteral(serializeData(value))}))</script>`, // nosemgrep: javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag
-      )
-      .catch((err: unknown) => {
-        // A rejected (or unserializable) deferred streams __nifraReject (the client `<Await>`
-        // surfaces it) - it must not break the whole body. Redact: stream a stable opaque code,
-        // never the raw error text; log the real reason server-side.
+      .then((value) => {
+        if (cancelled) return undefined
+        // Keep the JSON escape and parse boundary for script content and prototype keys.
+        return `<script${nonceAttr}>window.__nifraResolve(${d.id},JSON.parse(${jsStringLiteral(serializeData(value))}))</script>` // nosemgrep: javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag
+      })
+      .then(settled, (err: unknown) => {
         reportDeferredRejection(signal, err, logError)
-        return `<script${nonceAttr}>window.__nifraReject(${d.id},${serializeData(DEFERRED_ERROR_CODE)})</script>`
-      }),
-  )
+        settled(
+          `<script${nonceAttr}>window.__nifraReject(${d.id},${serializeData(DEFERRED_ERROR_CODE)})</script>`,
+        )
+      })
+  }
   return new ReadableStream({
     start(controller) {
       controller.enqueue(shell)
@@ -900,16 +907,20 @@ function streamDocument(
           }
           release()
           controller.enqueue(closeRoot)
+          return
         }
-        // Stream each resolution as ITS OWN promise settles - NOT in array order. A slow
-        // defer() must not block a faster one; each script self-addresses by id, so order is irrelevant.
-        await Promise.all(
-          scripts.map(async (script) => {
-            const html = await script
-            if (!cancelled) controller.enqueue(enc.encode(html))
-          }),
-        )
+        if (nextScript === scripts.length && remaining > 0) {
+          await new Promise<void>((resolve) => {
+            wake = resolve
+          })
+        }
         if (cancelled) return
+        const html = scripts[nextScript]
+        if (html !== undefined) {
+          scripts[nextScript++] = undefined
+          controller.enqueue(enc.encode(html))
+          return
+        }
         controller.enqueue(tail)
         controller.close()
       } catch (err) {
@@ -919,6 +930,9 @@ function streamDocument(
     },
     cancel(reason) {
       cancelled = true
+      scripts.length = 0
+      wake?.()
+      wake = undefined
       // Once the renderer is drained the reader is released, and there is nothing left to stop.
       return released ? undefined : reader.cancel(reason)
     },
