@@ -383,9 +383,9 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // The default logger scans common secret formats within a length limit, and form-write checks
   // read Fetch Metadata. The affected server rows use the next 0.1 KiB step above their measured
   // size on Bun 1.4.4 (42,513 B bare; 47,353 B idempotency).
-  // Sharing the local deadline and cancelling expired request hooks measures 42.2 KiB gzip on
-  // Bun 1.4.4. The eight affected server caps round up to the next 0.1 KiB.
-  "nifra-bare": 42.2,
+  // Sharing the local deadline and preserving runtime-provided GET and HEAD bodies measures
+  // 43,255 B gzip on Bun 1.4.4. Affected caps round up to the next 0.1 KiB.
+  "nifra-bare": 42.3,
   // Owned request-body cancellation and the gate's error boundary: 40,086 -> 40,337 B (Bun 1.4.3).
   // Resident-text single-use guard: measured 40,868 / 36,694 / 37,287 B for idempotency / MCP / SSE.
   // Add 0.05 KiB only to the three caps the security fix crosses.
@@ -420,7 +420,7 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // The router's dynamic-match admission window: effect-ledger 44,167 B, mcp 42,403 B, sse 43,010 B and
   // typebox-t 71,587 B (Bun 1.4.4), each the next 0.1 KiB step. Interleaved hot dynamic paths: 10 -> 33 M finds/s.
   // Linear-time JWT redaction pattern: effect-ledger 44,546 B (Bun 1.4.4), 2 B over the 43.5 cap.
-  "nifra-effect-ledger": 44.2,
+  "nifra-effect-ledger": 44.3,
   // The same `listen()` disposal crossed the mcp and sse caps (41,496 B and 42,097 B on the first cut,
   // Bun 1.4.4). Each takes the next 0.1 KiB step.
   // Logging an Error's name and message through the sensitive-key rules (Bun 1.4.4): mcp 42,814 B.
@@ -429,7 +429,7 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // Logging an Error's name and message through the sensitive-key rules (Bun 1.4.4): sse 43,428 B.
   "nifra-sse": 43.1,
   // Suppressing custom error names in production brings this row to 43,113 B (Bun 1.4.4).
-  "nifra-valibot": 43.2,
+  "nifra-valibot": 43.3,
   // Merged ordinary-input and own-only TypeBox validation: 69,894 B measured for typebox-t (Bun 1.4.4).
   // The WebSocket topic adapter adds 0.3 KiB to the TypeBox body-schema variant.
   // The same `listen()` disposal: typebox-t 70,670 B (Bun 1.4.4).

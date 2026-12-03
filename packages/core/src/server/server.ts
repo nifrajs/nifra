@@ -1192,15 +1192,23 @@ function hookDeadlineExpired(deadline: HookDeadline | undefined): boolean {
   return true
 }
 
-function withHookSignal(request: Request, signal: AbortSignal, source: RequestSource): Request {
+function withHookSignal(source: RequestSource, signal: AbortSignal): RequestSource {
+  const request = requestOf(source)
   const combined = AbortSignal.any([request.signal, signal])
+  const method = request.method
+  if ((method === "GET" || method === "HEAD") && source.body !== null) {
+    // A native request can carry a body that the Fetch constructor refuses. Keep its source so
+    // any separately resolved routing target and the original body readers stay intact.
+    Object.defineProperty(request, "signal", { configurable: true, value: combined })
+    return source
+  }
   let scoped: Request
   if (source === request) {
     scoped = new Request(request, { signal: combined })
   } else {
     // Node's lazy request has no native Request brand. Pass its live body without teeing it.
     const init: RequestInit & { duplex: "half" } = {
-      method: request.method,
+      method,
       headers: request.headers,
       body: request.body,
       signal: combined,
@@ -4670,11 +4678,12 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     let current = source
     if (deadline !== undefined) {
       try {
-        current = withHookSignal(originalRequest, deadline.controller.signal, source)
+        current = withHookSignal(source, deadline.controller.signal)
       } catch (err) {
         return this.onRequestFailure(err, source, platform, finalize, wrapResponse)
       }
-      this.responseRequests.set(originalRequest, requestOf(current))
+      const next = requestOf(current)
+      if (next !== originalRequest) this.responseRequests.set(originalRequest, next)
     }
     const initial = current
     for (let i = 0; i < hooks.length; i++) {
@@ -4711,8 +4720,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
         if (outcome !== seen) {
           recordRequestReplacement(outcome, seen)
           try {
-            current =
-              deadline === undefined ? outcome : withHookSignal(outcome, seen.signal, outcome)
+            current = deadline === undefined ? outcome : withHookSignal(outcome, seen.signal)
           } catch (err) {
             return this.onRequestFailure(err, outcome, platform, finalize, wrapResponse)
           }
@@ -4760,7 +4768,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
         if (early !== seen) {
           recordRequestReplacement(early, seen)
           try {
-            current = deadline === undefined ? early : withHookSignal(early, seen.signal, early)
+            current = deadline === undefined ? early : withHookSignal(early, seen.signal)
           } catch (err) {
             return this.onRequestFailure(err, early, platform, finalize, wrapResponse)
           }
