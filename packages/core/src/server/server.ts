@@ -1229,6 +1229,26 @@ function withHookSignal(source: RequestSource, signal: AbortSignal): RequestSour
   return scoped
 }
 
+function replaceHookRequest(
+  replacement: Request,
+  seen: Request,
+  original: Request,
+  initial: RequestSource,
+  deadline: HookDeadline | undefined,
+  responseRequests: WeakMap<Request, Request>,
+): RequestSource {
+  // Restoring the original reuses the source that already owns its body and deadline signal.
+  let current = initial
+  if (replacement !== original && replacement !== requestOf(initial)) {
+    recordRequestReplacement(replacement, seen)
+    current = deadline === undefined ? replacement : withHookSignal(replacement, seen.signal)
+  }
+  const next = requestOf(current)
+  if (next === original) responseRequests.delete(original)
+  else responseRequests.set(original, next)
+  return current
+}
+
 /** An `onRequest` hook's answer, held to the single-use check a handler's result gets. */
 function earlyAnswer<T>(
   answer: Response | ResponseResult,
@@ -4703,13 +4723,14 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
                   early,
                   i + 1,
                   originalRequest,
+                  initial,
                   current,
                   platform,
                   finalize,
                   wrapResponse,
                   onTimeout,
                   webFast,
-                  current === initial ? matched : undefined,
+                  matched,
                   deadline,
                 ),
           (err) => this.onRequestFailure(err, current, platform, finalize, wrapResponse),
@@ -4718,15 +4739,19 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       if (hookDeadlineExpired(deadline)) return onTimeout()
       if (outcome instanceof Request) {
         if (outcome !== seen) {
-          recordRequestReplacement(outcome, seen)
           try {
-            current = deadline === undefined ? outcome : withHookSignal(outcome, seen.signal)
+            current = replaceHookRequest(
+              outcome,
+              seen,
+              originalRequest,
+              initial,
+              deadline,
+              this.responseRequests,
+            )
           } catch (err) {
             return this.onRequestFailure(err, outcome, platform, finalize, wrapResponse)
           }
         }
-        const next = requestOf(current)
-        if (next !== originalRequest) this.responseRequests.set(originalRequest, next)
         continue
       }
       if (outcome !== undefined) return earlyAnswer(outcome, wrapResponse)
@@ -4749,6 +4774,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     first: OnRequestResult,
     nextIndex: number,
     originalRequest: Request,
+    initial: RequestSource,
     sourceAtAwait: RequestSource,
     platform: Platform<EnvOf<Ctx>> | undefined,
     finalize: (result: unknown, set: CtxSet, ctx?: RawContext) => T,
@@ -4766,15 +4792,19 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       if (early === REQUEST_HOOK_TIMEOUT || hookDeadlineExpired(deadline)) return onTimeout()
       if (early instanceof Request) {
         if (early !== seen) {
-          recordRequestReplacement(early, seen)
           try {
-            current = deadline === undefined ? early : withHookSignal(early, seen.signal)
+            current = replaceHookRequest(
+              early,
+              seen,
+              originalRequest,
+              initial,
+              deadline,
+              this.responseRequests,
+            )
           } catch (err) {
             return this.onRequestFailure(err, early, platform, finalize, wrapResponse)
           }
         }
-        const next = requestOf(current)
-        if (next !== originalRequest) this.responseRequests.set(originalRequest, next)
       } else if (early !== undefined) {
         return earlyAnswer(early, wrapResponse)
       }
@@ -4796,7 +4826,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       wrapResponse,
       onTimeout,
       webFast,
-      current === sourceAtAwait ? matched : undefined,
+      current === initial ? matched : undefined,
       deadline,
     )
   }
