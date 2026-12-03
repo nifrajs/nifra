@@ -141,7 +141,8 @@ export interface ServerOptions {
    * fan-out service. `app.publish()` returns a promise when the adapter publishes asynchronously.
    */
   readonly topicAdapter?: TopicAdapter
-  /** Per-request timeout (ms): a slower request gets a 503 and `ctx.signal` aborts. 0 disables (default). */
+  /** Local timeout (ms) shared by request hooks and matched routes. On expiry, return 503 and abort
+   * the route's `ctx.signal` if it has started. 0 disables the local timeout (default). */
   readonly requestTimeoutMs?: number
   /** WebSocket upgrade admission/guard timeout (ms). Default 10_000; set to 0 only for a deliberate unbounded guard. */
   readonly wsUpgradeTimeoutMs?: number

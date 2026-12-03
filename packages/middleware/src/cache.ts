@@ -198,6 +198,8 @@ type ReadBytes =
   | { readonly bytes: Uint8Array; readonly response: Response }
   | { readonly response: Response }
 
+const CAPTURE_YIELDED = Symbol("cache.captureYielded")
+
 async function readBytesCapped(res: Response, maxBytes: number): Promise<ReadBytes> {
   const body = res.body
   if (body === null) {
@@ -213,9 +215,17 @@ async function readBytesCapped(res: Response, maxBytes: number): Promise<ReadByt
   const reader = body.getReader() as ChunkReader
   const chunks: Uint8Array[] = []
   let total = 0
+  let timer: ReturnType<typeof setTimeout> | undefined
+  // Buffered bodies finish in microtasks. Yield the response if capture has to wait for I/O.
+  const yielded = new Promise<typeof CAPTURE_YIELDED>((resolve) => {
+    timer = setTimeout(resolve, 0, CAPTURE_YIELDED)
+  })
   try {
     while (true) {
-      const { done, value } = await reader.read()
+      const pending = reader.read()
+      const chunk = await Promise.race([pending, yielded])
+      if (chunk === CAPTURE_YIELDED) return { response: replayFrom(res, chunks, reader, pending) }
+      const { done, value } = chunk
       if (done) {
         reader.releaseLock()
         const bytes = concatBytes(chunks, total)
@@ -237,6 +247,8 @@ async function readBytesCapped(res: Response, maxBytes: number): Promise<ReadByt
     }
   } catch {
     return { response: replayFrom(res, chunks, reader) }
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -269,7 +281,8 @@ function withStatusHeader(
 /**
  * Full response cache for small, cacheable responses. Use a shared `store` in production. The
  * middleware honors `Cache-Control` by default, avoids `Set-Cookie`, caps stored bytes, emits `Age`,
- * and keeps `Vary` headers aligned with the cache key.
+ * and keeps `Vary` headers aligned with the cache key. Bodies that arrive over multiple event-loop
+ * turns pass through as streams.
  */
 export function cache(options: CacheOptions): Middleware {
   const { store } = options

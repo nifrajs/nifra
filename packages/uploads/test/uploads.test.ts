@@ -82,6 +82,15 @@ describe("signDownloadUrl / verifyDownloadUrl", () => {
     expect(await verifyDownloadUrl(signed, secret, { now: 1000 })).toBe(true)
   })
 
+  test("signs relative paths and rejects URLs without a web pathname", async () => {
+    const options = { expiresInSeconds: 60, now: 1000 }
+    const signed = await signDownloadUrl("uploads/a.png", secret, options)
+    expect(signed.startsWith("/uploads/a.png?")).toBe(true)
+    await expect(signDownloadUrl("mailto:files@example.test", secret, options)).rejects.toThrow(
+      "same-origin path",
+    )
+  })
+
   test("rejects after expiry", async () => {
     const signed = await signDownloadUrl("/uploads/a.png", secret, {
       expiresInSeconds: 60,

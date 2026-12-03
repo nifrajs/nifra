@@ -185,6 +185,38 @@ describe("cache() response freshness", () => {
 })
 
 describe("cache()", () => {
+  test("returns a slow stream before the remaining chunks arrive", async () => {
+    const store = new MemoryResponseCache()
+    const tail = Promise.withResolvers<void>()
+    const encoder = new TextEncoder()
+    const app = server()
+      .use(cache({ store, ttlMs: 60_000 }))
+      .get(
+        "/stream",
+        () =>
+          new Response(
+            new ReadableStream({
+              async start(out) {
+                out.enqueue(encoder.encode("first"))
+                await tail.promise
+                out.enqueue(encoder.encode("last"))
+                out.close()
+              },
+            }),
+          ),
+      )
+
+    const req = new Request("http://x/stream")
+    const response = await app.fetch(req)
+    try {
+      expect(response.headers.get("x-nifra-cache")).toBe("BYPASS")
+    } finally {
+      tail.resolve()
+    }
+    expect(await response.text()).toBe("firstlast")
+    expect(store.get("GET http://x/stream")).toBeUndefined()
+  })
+
   test("stores and serves cacheable GET responses", async () => {
     let calls = 0
     const app = server()

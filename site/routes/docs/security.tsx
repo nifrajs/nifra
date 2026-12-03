@@ -624,8 +624,9 @@ export default function Security() {
           list, for that server&rsquo;s own routes only: a mounted server keeps its own policy, a
           parent must list the same sites itself, and a web page action checks the backend&rsquo;s{" "}
           <code>allowedOrigins</code> instead. Audit those origins: one named there may post a form
-          whatever methods or credentials the CORS policy allows. A request without an <code>Origin</code> passes, so a cookie-authenticated upload
-          route still needs <code>csrf()</code> like any other state change.
+          whatever methods or credentials the CORS policy allows. Without an <code>Origin</code> header,
+          Core still rejects forms marked <code>same-site</code> or <code>cross-site</code> by{" "}
+          <code>Sec-Fetch-Site</code>. Keep <code>csrf()</code> on cookie-authenticated upload routes.
         </li>
         <li>
           <b>The form is held in memory.</b> Budget roughly twice <code>bodyLimit</code> per request in
@@ -716,7 +717,8 @@ export default function Security() {
       </p>
       <p>
         <code>signDownloadUrl</code> / <code>verifyDownloadUrl</code> mint short-TTL, tamper-evident
-        download links (HMAC-SHA256 over the path + expiry, constant-time verify). And{" "}
+        download links (HMAC-SHA256 over the path, ordered query parameters, and expiry, with
+        constant-time verification). And{" "}
         <code>stripImageMetadata</code> drops EXIF/GPS by re-encoding the image - through any{" "}
         <a href={href({ to: "/docs/images" })}>@nifrajs/image</a> backend, with no dependency on it:
       </p>

@@ -1,11 +1,49 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setSystemTime, test } from "bun:test"
 import { NIFRA_DEADLINE_HEADER } from "../src/budget.ts"
 import { server } from "../src/index.ts"
+import { nodeDirect } from "../src/node-direct.ts"
+import { nodeOutcomeToResponse } from "../src/server/node-outcome.ts"
 
 const deadlineRequest = (deadline: string): Request =>
   new Request("http://test/budget", { headers: { [NIFRA_DEADLINE_HEADER]: deadline } })
 
 describe("request deadline admission", () => {
+  test.each(["web", "node"])("a pending request hook times out on the %s lane", async (lane) => {
+    const pending = Promise.withResolvers<undefined>()
+    const app = server({ requestTimeoutMs: 10 })
+      .use(nodeDirect())
+      .use({
+        onRequest: () => pending.promise,
+        onNodeRequest: () => pending.promise,
+      })
+      .get("/budget", () => "route ran")
+    const request = new Request("http://test/budget")
+    const response =
+      lane === "web"
+        ? await app.fetch(request)
+        : nodeOutcomeToResponse(await app.resolveNode(request))
+    pending.resolve(undefined)
+    expect(response.status).toBe(503)
+    expect(await response.json()).toMatchObject({ error: "request_timeout" })
+  })
+
+  test("time spent in request hooks counts against the matched route's budget", async () => {
+    const start = new Date("2026-01-01T00:00:00Z").getTime()
+    setSystemTime(new Date(start))
+    try {
+      const app = server({ requestTimeoutMs: 1000 })
+        .onRequest(async () => {
+          await Promise.resolve()
+          setSystemTime(new Date(start + 500))
+        })
+        .get("/budget", (c) => ({ deadline: c.budget.deadline }))
+      const response = await app.fetch(new Request("http://test/budget"))
+      expect(await response.json()).toEqual({ deadline: start + 1000 })
+    } finally {
+      setSystemTime()
+    }
+  })
+
   test("c.budget shares c.signal and exposes the local absolute deadline", async () => {
     let sameSignal = false
     let remaining = 0
