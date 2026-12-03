@@ -119,7 +119,7 @@ describe("onRequest request rewrite", () => {
       expect(await res.json()).toEqual({ body: "sample" })
       expect(handlerRequest).toBe(initial)
       expect(responseRequest).toBe(initial)
-      expect(initial && replacedRequestOf(initial)).toBe(timeout === 0 ? undefined : original)
+      expect(initial).toBe(original)
       expect(replacedRequestOf(original)).toBeUndefined()
     },
   )

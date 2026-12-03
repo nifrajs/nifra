@@ -44,7 +44,8 @@ describe("request deadline admission", () => {
       .get("/rewritten", () => "route ran")
     expect((await app.fetch(request)).status).toBe(503)
     expect(notified).toBe(true)
-    expect(request.signal.aborted).toBe(false)
+    // The request itself carries the deadline, so its sender sees the expiry too.
+    expect(request.signal.aborted).toBe(true)
   })
 
   test("a request hook keeps caller cancellation and the request body", async () => {
@@ -209,4 +210,39 @@ describe("request deadline admission", () => {
     expect(() => server({ requestTimeoutMs: -1 })).toThrow(/requestTimeoutMs/)
     expect(() => server({ maxInboundDeadlineMs: 0 })).toThrow(/maxInboundDeadlineMs/)
   })
+})
+
+test("a local timeout leaves the request itself in place for hooks and the route", async () => {
+  const seen: Request[] = []
+  const app = server({ requestTimeoutMs: 5_000 })
+    .onRequest((req) => {
+      seen.push(req)
+      return undefined
+    })
+    .post("/same", async (c) => {
+      seen.push(c.req)
+      return { body: await c.req.text() }
+    })
+  const request = new Request("http://x/same", { method: "POST", body: "hi" })
+  const response = await app.fetch(request)
+  expect(await response.json()).toEqual({ body: "hi" })
+  expect(seen).toHaveLength(2)
+  expect(seen.every((each) => each === request)).toBe(true)
+})
+
+test("a request served twice does not inherit the earlier deadline", async () => {
+  let hang = true
+  const app = server({ requestTimeoutMs: 20 })
+    .onRequest((req) => {
+      const { signal } = req
+      if (!hang) return new Response(String(signal.aborted))
+      return new Promise<never>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason))
+      })
+    })
+    .get("/again", () => "unreached")
+  const request = new Request("http://x/again")
+  expect((await app.fetch(request)).status).toBe(503)
+  hang = false
+  expect(await (await app.fetch(request)).text()).toBe("false")
 })

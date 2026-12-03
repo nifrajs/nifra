@@ -143,7 +143,9 @@ export interface ServerOptions {
   readonly topicAdapter?: TopicAdapter
   /** Local timeout (ms) shared by request hooks and matched routes. Expiry aborts a Web hook's
    * `req.signal` and the route's `ctx.signal` if active. It returns 503, or 504 when a matched route
-   * admitted an inbound deadline, even when the local timeout set the tighter cap. Default 0 (off). */
+   * admitted an inbound deadline, even when the local timeout set the tighter cap. A hook cancels its
+   * own work by passing `req.signal` itself: a clone or copy of `req` may not follow the deadline.
+   * Default 0 (off). */
   readonly requestTimeoutMs?: number
   /** WebSocket upgrade admission/guard timeout (ms). Default 10_000; set to 0 only for a deliberate unbounded guard. */
   readonly wsUpgradeTimeoutMs?: number

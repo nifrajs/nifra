@@ -383,8 +383,8 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // The default logger scans common secret formats within a length limit, and form-write checks
   // read Fetch Metadata. The affected server rows use the next 0.1 KiB step above their measured
   // size on Bun 1.4.4 (42,513 B bare; 47,353 B idempotency).
-  // Sharing the local deadline and preserving runtime-provided GET and HEAD bodies measures
-  // 43,255 B gzip on Bun 1.4.4. Affected caps round up to the next 0.1 KiB.
+  // Sharing the local deadline with request hooks grows the server rows (bare about 42.2 KiB, Bun
+  // 1.4.5). Affected caps round up to the next 0.1 KiB.
   // Keeping request replacement chains acyclic crosses five feature caps by 8 to 50 B gzip
   // (Bun 1.4.4). Each crossed cap moves up one 0.1 KiB step.
   "nifra-bare": 42.3,

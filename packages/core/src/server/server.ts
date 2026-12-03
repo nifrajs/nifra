@@ -165,8 +165,6 @@ import {
   type HandlerResult,
   headerOf,
   isResponseResult,
-  PRE_DECODED_BODY,
-  preDecodedBody,
   type ResponseResult,
   requestOf,
   type StatusResponse,
@@ -1192,41 +1190,32 @@ function hookDeadlineExpired(deadline: HookDeadline | undefined): boolean {
   return true
 }
 
-function withHookSignal(source: RequestSource, signal: AbortSignal): RequestSource {
-  const request = requestOf(source)
-  const combined = AbortSignal.any([request.signal, signal])
-  const method = request.method
-  if ((method === "GET" || method === "HEAD") && source.body !== null) {
-    // A native request can carry a body that the Fetch constructor refuses. Keep its source so
-    // any separately resolved routing target and the original body readers stay intact.
-    Object.defineProperty(request, "signal", { configurable: true, value: combined })
-    return source
-  }
-  let scoped: Request
-  if (source === request) {
-    scoped = new Request(request, { signal: combined })
-  } else {
-    // Node's lazy request has no native Request brand. Pass its live body without teeing it.
-    const init: RequestInit & { duplex: "half" } = {
-      method,
-      headers: request.headers,
-      body: request.body,
-      signal: combined,
-      duplex: "half",
-    }
-    scoped = new Request(request.url, init)
-  }
-  if (hasTrustedBodyFraming(source) || hasTrustedBodyFraming(request))
-    markTrustedBodyFraming(scoped)
-  if ("trailers" in source) {
-    Object.defineProperty(scoped, "trailers", { get: () => source.trailers })
-  }
-  const decoded = preDecodedBody(request)
-  if (decoded !== undefined) Object.defineProperty(scoped, PRE_DECODED_BODY, { value: decoded })
-  if (isAuthenticatedRequest(request)) markAuthenticatedRequest(scoped)
-  carryToCopy(request, scoped)
-  recordRequestReplacement(scoped, request)
-  return scoped
+const HOOK_EXPIRY = Symbol()
+
+type HookRequest = Request & {
+  [HOOK_EXPIRY]?: { readonly controller: AbortController; signal?: AbortSignal }
+}
+
+/** The request's own signal joined with the hook deadline, composed only when something reads it. */
+function readHookSignal(this: HookRequest): AbortSignal {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: only `attachHookSignal` installs this getter, after setting the state.
+  const state = this[HOOK_EXPIRY] as NonNullable<HookRequest[typeof HOOK_EXPIRY]>
+  state.signal ??= AbortSignal.any([
+    // The prototype's getter, so a request served twice does not chain its earlier deadline.
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: every Request class declares `signal` on its prototype.
+    Reflect.get(Object.getPrototypeOf(this), "signal", this) as AbortSignal,
+    state.controller.signal,
+  ])
+  return state.signal
+}
+
+/**
+ * Put the deadline on `request.signal` itself. A copy would lose what a runtime keys on the object it
+ * delivered (Bun's `requestIP`, `timeout` and `upgrade`).
+ */
+function attachHookSignal(request: HookRequest, controller: AbortController): void {
+  request[HOOK_EXPIRY] = { controller }
+  Object.defineProperty(request, "signal", { configurable: true, get: readHookSignal })
 }
 
 function replaceHookRequest(
@@ -1237,11 +1226,12 @@ function replaceHookRequest(
   deadline: HookDeadline | undefined,
   responseRequests: WeakMap<Request, Request>,
 ): RequestSource {
-  // Restoring the original reuses the source that already owns its body and deadline signal.
+  // Restoring the original reuses the source that already owns its body.
   let current = initial
   if (replacement !== original && replacement !== requestOf(initial)) {
     recordRequestReplacement(replacement, seen)
-    current = deadline === undefined ? replacement : withHookSignal(replacement, seen.signal)
+    if (deadline !== undefined) attachHookSignal(replacement, deadline.controller)
+    current = replacement
   }
   const next = requestOf(current)
   if (next === original) responseRequests.delete(original)
@@ -4696,16 +4686,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     // Bun/Deno/edge lifecycle allocation-light while preserving Node's lazy Request identity.
     if (source !== originalRequest) this.responseSources.set(source as object, originalRequest)
     let current = source
-    if (deadline !== undefined) {
-      try {
-        current = withHookSignal(source, deadline.controller.signal)
-      } catch (err) {
-        return this.onRequestFailure(err, source, platform, finalize, wrapResponse)
-      }
-      const next = requestOf(current)
-      if (next !== originalRequest) this.responseRequests.set(originalRequest, next)
-    }
-    const initial = current
+    if (deadline !== undefined) attachHookSignal(originalRequest, deadline.controller)
     for (let i = 0; i < hooks.length; i++) {
       const seen = requestOf(current)
       let outcome: MaybePromise<OnRequestResult>
@@ -4723,7 +4704,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
                   early,
                   i + 1,
                   originalRequest,
-                  initial,
+                  source,
                   current,
                   platform,
                   finalize,
@@ -4744,7 +4725,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
               outcome,
               seen,
               originalRequest,
-              initial,
+              source,
               deadline,
               this.responseRequests,
             )
@@ -4763,7 +4744,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       wrapResponse,
       onTimeout,
       webFast,
-      current === initial ? matched : undefined,
+      current === source ? matched : undefined,
       deadline,
     )
   }
