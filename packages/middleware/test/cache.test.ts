@@ -208,12 +208,16 @@ describe("cache()", () => {
 
     const req = new Request("http://x/stream")
     const response = await app.fetch(req)
+    const reader = response.body?.getReader()
+    if (reader === undefined) throw new Error("expected a response stream")
     try {
       expect(response.headers.get("x-nifra-cache")).toBe("BYPASS")
+      expect(await reader.read()).toEqual({ done: false, value: encoder.encode("first") })
     } finally {
       tail.resolve()
     }
-    expect(await response.text()).toBe("firstlast")
+    expect(await reader.read()).toEqual({ done: false, value: encoder.encode("last") })
+    expect((await reader.read()).done).toBe(true)
     expect(store.get("GET http://x/stream")).toBeUndefined()
   })
 

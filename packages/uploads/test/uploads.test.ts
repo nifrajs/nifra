@@ -91,6 +91,12 @@ describe("signDownloadUrl / verifyDownloadUrl", () => {
     )
   })
 
+  test("rejects an empty authority after normalizing a download path", async () => {
+    await expect(
+      signDownloadUrl("/uploads/..//", secret, { expiresInSeconds: 60, now: 1000 }),
+    ).rejects.toThrow("same-origin path")
+  })
+
   test("rejects after expiry", async () => {
     const signed = await signDownloadUrl("/uploads/a.png", secret, {
       expiresInSeconds: 60,

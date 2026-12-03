@@ -281,8 +281,9 @@ function withStatusHeader(
 /**
  * Full response cache for small, cacheable responses. Use a shared `store` in production. The
  * middleware honors `Cache-Control` by default, avoids `Set-Cookie`, caps stored bytes, emits `Age`,
- * and keeps `Vary` headers aligned with the cache key. Bodies that arrive over multiple event-loop
- * turns pass through as streams.
+ * and keeps `Vary` headers aligned with the cache key. A body with a pending read when the
+ * zero-delay capture timer fires passes through as a stream. Capture can buffer bodies completed
+ * before the timer fires, subject to the byte cap.
  */
 export function cache(options: CacheOptions): Middleware {
   const { store } = options
