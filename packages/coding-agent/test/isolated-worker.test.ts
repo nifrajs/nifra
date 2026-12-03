@@ -361,6 +361,37 @@ export default ({ registerTool }) => {
     }
   }, 15_000)
 
+  test("on Windows a container is removed even when its client ends at once", async () => {
+    const modulePath = await moduleFile("tools.ts", tools)
+    const spawn = Bun.spawn
+    const removed: string[][] = []
+    const fake = (command: string[], options: object) => {
+      if (command[1] === "run") {
+        const worker = join(import.meta.dir, "../src/isolated-worker.ts")
+        return spawn([process.execPath, worker, modulePath, root, "--stdio"], options)
+      }
+      removed.push(command)
+      return spawn([process.execPath, "-e", ""], options)
+    }
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the worker calls only the array form, which `fake` covers
+    const spy = spyOn(Bun, "spawn").mockImplementation(fake as typeof Bun.spawn)
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")
+    try {
+      const sandbox = { kind: "container", image: "oven/bun:1" } as const
+      const worker = new IsolatedExtensionWorker({ modulePath, cwd: root, sandbox })
+      await worker.start()
+      Object.defineProperty(process, "platform", { value: "win32", configurable: true })
+      // The platform is read inside close's synchronous part.
+      const closing = worker.close()
+      if (platform !== undefined) Object.defineProperty(process, "platform", platform)
+      await closing
+      expect(removed.map((command) => command.slice(0, 3))).toEqual([["docker", "rm", "--force"]])
+    } finally {
+      if (platform !== undefined) Object.defineProperty(process, "platform", platform)
+      spy.mockRestore()
+    }
+  }, 15_000)
+
   test.skipIf(process.platform !== "darwin")(
     "under Seatbelt keeps Date working and cannot reach a local daemon socket",
     async () => {

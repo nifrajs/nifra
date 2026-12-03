@@ -233,6 +233,8 @@ export class IsolatedExtensionWorker {
       this.closed = true
       if (!this.started) return
       this.fail(new Error("isolated extension worker closed"))
+      // Windows has no signal for the runtime client to forward, so its container would outlive it.
+      if (process.platform === "win32") this.removeContainer()
       this.process?.kill()
     }
     // An extension can ignore SIGTERM, so the wait is bounded.
@@ -255,14 +257,17 @@ export class IsolatedExtensionWorker {
   }
 
   private forceKill(): void {
-    if (this.stopping === undefined) {
-      try {
-        this.stopping = this.stopCommand?.()
-      } catch {
-        // A runtime that cannot be spawned leaves only the client process to kill.
-      }
-    }
+    this.removeContainer()
     this.process?.kill("SIGKILL")
+  }
+
+  private removeContainer(): void {
+    if (this.stopping !== undefined) return
+    try {
+      this.stopping = this.stopCommand?.()
+    } catch {
+      // A runtime that cannot be spawned leaves only the client process to kill.
+    }
   }
 
   private cleanupScratch(): void {

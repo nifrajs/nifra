@@ -112,9 +112,13 @@ describe("heap stays flat", () => {
 
   test("wrap over a bounded store with a bounded key space", async () => {
     const cache = createCache({ store: new MemoryCache({ maxEntries: 50 }) })
-    const result = await heapGrowth(async (i) => {
-      await cache.wrap(`key:${i % 200}`, () => new Uint8Array(512))
-    })
+    // A Windows heap settles up to ~0.5 MB apart between runs: more iterations keep that under the cap.
+    const result = await heapGrowth(
+      async (i) => {
+        await cache.wrap(`key:${i % 200}`, () => new Uint8Array(512))
+      },
+      { iterations: 20_000 },
+    )
     expect(result.bytesPerIteration).toBeLessThan(CAP_BYTES_PER_ITERATION)
   })
 
