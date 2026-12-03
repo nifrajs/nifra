@@ -512,6 +512,9 @@ describe("the nightly targets", () => {
             "user.name=m",
             "-c",
             "commit.gpgsign=false",
+            // A Windows checkout default would put a CRLF warning on stderr.
+            "-c",
+            "core.autocrlf=false",
             ...args,
           ],
           { cwd: fixture, encoding: "utf8" },
