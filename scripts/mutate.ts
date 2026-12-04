@@ -917,7 +917,8 @@ export async function runTests(
 }
 
 // The duration tells the reporter's line from one a test printed.
-const FAILED_LINE = /^\(fail\) .*\[\d+(?:\.\d+)?m?s\]\r?$/m
+const FAILED_LINE = /^\(fail\) .*\[\d+(?:\.\d+)?m?s\]\r?$/
+const LINE_LIMIT = 8_000
 
 /**
  * Collects a run's output in bounded memory: what was printed up to its first failing test, where
@@ -927,20 +928,32 @@ export function failureExcerpt(limit = 8_000): {
   readonly add: (chunk: string) => void
   readonly text: () => string
 } {
-  let tail = ""
+  let before = ""
+  // A line is judged only once its newline arrives: a chunk can end anywhere inside it.
+  let line = ""
+  let truncated = false
   let found = false
   return {
     add(chunk) {
       if (found) return
-      const seen = tail + chunk
-      const line = FAILED_LINE.exec(seen)
-      found = line !== null
-      tail =
-        line === null
-          ? seen.slice(-limit)
-          : seen.slice(Math.max(0, line.index - limit), line.index + line[0].length)
+      const parts = chunk.split("\n")
+      for (const [i, part] of parts.entries()) {
+        line += part
+        if (line.length > LINE_LIMIT) {
+          line = line.slice(-LINE_LIMIT)
+          truncated = true
+        }
+        if (i === parts.length - 1) return
+        found = !truncated && FAILED_LINE.test(line)
+        if (found) return
+        before += `${line}\n`
+        // Trimmed in batches, so a flood of short lines is not copied once per line.
+        if (before.length > 2 * limit) before = before.slice(-limit)
+        line = ""
+        truncated = false
+      }
     },
-    text: () => tail,
+    text: () => (found ? before.slice(-limit) + line : (before + line).slice(-limit)),
   }
 }
 

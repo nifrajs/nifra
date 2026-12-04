@@ -758,6 +758,22 @@ describe("failureExcerpt", () => {
   test("keeps the end of a run that names no failing test", () => {
     expect(collected(11, "loading\n", "error: cannot find module")).toBe("find module")
   })
+
+  test("gives the same excerpt wherever the chunks are cut", () => {
+    const output =
+      "(fail) debug [1ms] still debug\nxx (fail) y [2ms]\nerror: real\n(fail) b [3ms]\nafter\n"
+    for (const limit of [4, 18, 30, 1_000]) {
+      const whole = collected(limit, output)
+      expect(whole.endsWith("(fail) b [3ms]")).toBe(true)
+      for (let i = 0; i <= output.length; i++) {
+        for (let j = i; j <= output.length; j++) {
+          const parts = [output.slice(0, i), output.slice(i, j), output.slice(j)]
+          expect(collected(limit, ...parts)).toBe(whole)
+        }
+      }
+      expect(collected(limit, ...output)).toBe(whole)
+    }
+  })
 })
 
 describe("runTests output", () => {
