@@ -10,8 +10,23 @@ import { test } from "node:test"
 import { serve } from "@nifrajs/node"
 
 const LEGACY_FLAG = "--no-async-context-frame"
-const legacy =
-  Number(process.versions.node.split(".")[0]) < 24 || process.execArgv.includes(LEGACY_FLAG)
+
+// Observed rather than read from flags, which NODE_OPTIONS and the Node version also set: only
+// legacy hooks keep `enterWith()` on a resource until its next callback.
+const legacy = await new Promise<boolean>((resolve) => {
+  const probe = new AsyncLocalStorage<true>()
+  let entered = false
+  const timer = setInterval(() => {
+    if (!entered) {
+      entered = true
+      probe.enterWith(true)
+      return
+    }
+    clearInterval(timer)
+    resolve(probe.getStore() === true)
+    probe.disable()
+  }, 1)
+})
 
 const request = (path: string, extra = ""): string =>
   `GET ${path} HTTP/1.1\r\nHost: localhost\r\n${extra}\r\n`

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import { createMutation, createQueryClient, hashQueryKey } from "../src/index.ts"
 import { queryKey } from "../src/query.ts"
 
@@ -48,6 +48,30 @@ function gated() {
 }
 
 describe("createQueryClient", () => {
+  test("cap eviction removes old hashes from the prefix index", () => {
+    const client = createQueryClient({ now: () => 0, max: 1 })
+    const key = (id: number) => queryKey<number>(["cap-index", id])
+    const firstHash = hashQueryKey(key(0))
+    const observed: { bucket?: Set<unknown> } = {}
+    const add = Set.prototype.add
+    // Capture the index bucket during the first insert without exposing it from the runtime.
+    const spy = spyOn(Set.prototype, "add")
+    try {
+      spy.mockImplementation(function (this: Set<unknown>, value: unknown) {
+        if (value === firstHash) observed.bucket = this
+        return add.call(this, value)
+      })
+      client.setQueryData(key(0), 0)
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect([...(observed.bucket ?? [])]).toEqual([firstHash])
+    for (let id = 1; id <= 4; id++) client.setQueryData(key(id), id)
+    expect(client.getQueryData(key(0))).toBeUndefined()
+    expect([...(observed.bucket ?? [])]).toEqual([hashQueryKey(key(4))])
+  })
+
   test("writing an existing query leaves eviction to the next cache sweep", () => {
     const c = createQueryClient({ now: () => 0, max: 1 })
     const kept = queryKey<number>(["kept"])

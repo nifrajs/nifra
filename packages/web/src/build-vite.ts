@@ -42,6 +42,7 @@ import { discoverRoutes } from "./fs.ts"
 import {
   clientEntryFiles,
   pageStyles,
+  serverLoaderRoutes,
   writeClientEntry,
   writeClientManifest,
   writeServerManifest,
@@ -155,6 +156,15 @@ export interface BuildClientViteOptions extends Omit<BuildClientOptions, "plugin
   readonly cssLoading?: CssLoadingMode
 }
 
+const VITE_CONFIG_NAMES = [
+  "vite.config.js",
+  "vite.config.mjs",
+  "vite.config.cjs",
+  "vite.config.ts",
+  "vite.config.mts",
+  "vite.config.cts",
+]
+
 /**
  * Build the client bundle with Vite, emitting the SAME {@link BuildManifest} `buildClient` (Bun) does:
  * a content-hashed entry, per-route chunk lists, aggregate + per-route CSS, and copied `public/` files.
@@ -187,6 +197,13 @@ export async function buildClientVite(options: BuildClientViteOptions): Promise<
     {
       clientModule,
       resolve,
+      serverLoaderRoutes:
+        options.resolve === undefined &&
+        !options.vitePlugins?.length &&
+        options.minify !== false &&
+        !VITE_CONFIG_NAMES.some((name) => existsSync(join(root, name)))
+          ? serverLoaderRoutes(routesDir, routeManifest)
+          : undefined,
       copyChunks: copySplit !== undefined,
       live: options.live,
       transport: options.transport === undefined ? undefined : resolvePath(options.transport),

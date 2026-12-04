@@ -1,10 +1,12 @@
 import { realpathSync } from "node:fs"
+import { createInterface } from "node:readline"
 import { publicErrorDetails } from "./errors.ts"
 import type { ExtensionContext, ExtensionTool } from "./extensions.ts"
 import { readBoundedText } from "./process.ts"
 
 const modulePath = process.argv[2]
 const cwd = process.argv[3]
+const stdio = process.argv[4] === "--stdio"
 if (modulePath === undefined || cwd === undefined)
   throw new Error("isolated extension worker: modulePath and cwd are required")
 
@@ -73,36 +75,42 @@ let server: ReturnType<typeof Bun.serve> | undefined
 try {
   // Bind only to loopback and require the per-worker token. The endpoint is a transport seam, not
   // a security boundary: the extension already executes inside this process by design.
-  server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request) {
-      if (request.method !== "POST" || new URL(request.url).pathname !== "/invoke")
-        return new Response("", { status: 404 })
-      if (request.headers.get("authorization") !== `Bearer ${token}`)
-        return new Response("", { status: 401 })
-      const body = await readBoundedText(request.body, maxMessageBytes)
-      if (body.truncated) return new Response("", { status: 413 })
-      let message: unknown
-      try {
-        message = JSON.parse(body.text)
-      } catch {
-        return new Response("", { status: 400 })
-      }
-      if (!isWorkerRequest(message) || message.type !== "invoke")
-        return new Response("", { status: 400 })
-      if (!ready) return new Response("", { status: 503 })
-      const result = await handle(message)
-      return result === undefined ? new Response("", { status: 400 }) : jsonResponse(result)
-    },
-  })
+  if (!stdio)
+    server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        if (request.method !== "POST" || new URL(request.url).pathname !== "/invoke")
+          return new Response("", { status: 404 })
+        if (request.headers.get("authorization") !== `Bearer ${token}`)
+          return new Response("", { status: 401 })
+        const body = await readBoundedText(request.body, maxMessageBytes)
+        if (body.truncated) return new Response("", { status: 413 })
+        let message: unknown
+        try {
+          message = JSON.parse(body.text)
+        } catch {
+          return new Response("", { status: 400 })
+        }
+        if (!isWorkerRequest(message) || message.type !== "invoke")
+          return new Response("", { status: 400 })
+        if (!ready) return new Response("", { status: 503 })
+        const result = await handle(message)
+        return result === undefined
+          ? new Response("", { status: 400 })
+          : new Response(serializeResult(result), {
+              headers: { "content-type": "application/json" },
+            })
+      },
+    })
   const module = (await import(`${realpathSync(modulePath)}?isolated=${Date.now()}`)) as {
     default?: (context: ExtensionContext) => unknown | PromiseLike<unknown>
   }
   if (typeof module.default !== "function") throw new Error("extension has no default factory")
   await module.default(context)
-  post({ type: "ready", port: server.port })
   ready = true
+  post({ type: "ready", port: server?.port })
+  if (stdio) await listenOnStdin()
 } catch (error) {
   server?.stop()
   const details = publicErrorDetails(
@@ -151,7 +159,21 @@ function isWorkerRequest(message: unknown): message is WorkerRequest {
   return message !== null && typeof message === "object" && !Array.isArray(message)
 }
 
-function jsonResponse(message: WorkerResult): Response {
+async function listenOnStdin(): Promise<void> {
+  const lines = createInterface({ input: process.stdin, crlfDelay: Infinity })
+  for await (const line of lines) {
+    if (Buffer.byteLength(line, "utf8") > maxMessageBytes)
+      throw new Error("isolated extension worker: message is too large")
+    const message: unknown = JSON.parse(line)
+    if (!isWorkerRequest(message) || message.type !== "invoke")
+      throw new Error("isolated extension worker: invalid request")
+    void handle(message).then((result) => {
+      if (result !== undefined) process.stdout.write(`${serializeResult(result)}\n`)
+    })
+  }
+}
+
+function serializeResult(message: WorkerResult): string {
   let text: string
   try {
     text = JSON.stringify(
@@ -167,10 +189,7 @@ function jsonResponse(message: WorkerResult): Response {
     text = JSON.stringify({ type: "result", id: message.id, error: "tool output is too large" })
   // lgtm [js/stack-trace-exposure] stacks are emitted only when the parent explicitly enables local
   // diagnostics; the default protocol response contains only the bounded public message.
-  return new Response(text, {
-    status: 200,
-    headers: { "content-type": "application/json" },
-  })
+  return text
 }
 
 function post(message: Record<string, unknown>): void {

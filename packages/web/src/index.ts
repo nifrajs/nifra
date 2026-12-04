@@ -127,6 +127,7 @@ export {
   serializeData,
   unsafeInlineScript,
 } from "./internal/render-document.ts"
+export { memoizeSearchSchema } from "./internal/reusable-search.ts"
 export {
   type BackendOnly,
   DEFAULT_DEV_PORT,

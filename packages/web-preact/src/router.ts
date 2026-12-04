@@ -26,7 +26,7 @@ import { navigateNow } from "@nifrajs/web/internal/navigate-runtime"
  * `compose` provides on SSR + client mount alike. Client-safe (no `preact-render-to-string`). No JSX.
  */
 import { createContext } from "preact"
-import { useContext, useEffect, useMemo, useRef, useState } from "preact/compat"
+import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { usePageVisibility } from "./page-visibility.ts"
 
 export { href, rawHref } from "@nifrajs/web/client"

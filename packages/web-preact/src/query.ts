@@ -24,9 +24,12 @@ import {
   noopSubscribe,
 } from "@nifrajs/web/internal/query-runtime"
 import { type ComponentChildren, createContext, createElement } from "preact"
+import { useContext, useEffect, useMemo, useRef } from "preact/hooks"
+import { useSyncExternalStore } from "./hooks.ts"
+
 /**
  * `@nifrajs/web-preact/query` - Preact bindings for the keyed query-cache. `useQuery(key, fn)` subscribes a
- * component to a query (via `useSyncExternalStore` from preact/compat) and fetches on mount / key change;
+ * component to a query via `useSyncExternalStore` and fetches on mount / key change;
  * `useQueryClient` exposes `invalidateQueries` for after a mutation. Imports only `preact/compat` +
  * `preact/hooks` + `@nifrajs/web`, so route components use it on the server *and* client. No JSX.
  *
@@ -34,8 +37,6 @@ import { type ComponentChildren, createContext, createElement } from "preact"
  * snapshot and route loaders remain the data source. `QueryClientProvider` supplies a request-scoped
  * client so prefetched query state can render on the server and match the first client render.
  */
-import { useSyncExternalStore } from "preact/compat"
-import { useContext, useEffect, useMemo, useRef } from "preact/hooks"
 
 const QueryClientContext = createContext<QueryClient | undefined>(undefined)
 
@@ -147,7 +148,7 @@ export function useMutation<TData, TVariables = void>(
   if (ref.current === undefined) ref.current = createMutation(fn, callbacks)
   const handle = ref.current
   handle.rebind(fn, callbacks)
-  const state = useSyncExternalStore(handle.subscribe, handle.snapshot, handle.snapshot)
+  const state = useSyncExternalStore(handle.subscribe, handle.snapshot)
   return {
     ...state,
     isIdle: state.status === "idle",
@@ -195,7 +196,6 @@ export function useInfiniteQuery<T, P>(
   const handle = client?.infiniteQuery<T, P>(key, fn, options)
   const state = useSyncExternalStore(
     handle?.subscribe ?? noopSubscribe,
-    handle ? handle.snapshot : idleInfiniteSnapshot,
     handle ? handle.snapshot : idleInfiniteSnapshot,
   )
   useEffect(fetchOnMount(enabled ? handle : undefined), [handle, enabled])

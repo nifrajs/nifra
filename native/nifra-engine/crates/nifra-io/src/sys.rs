@@ -558,11 +558,12 @@ pub(crate) unsafe fn set_nosigpipe_if_supported(fd: RawFd) {
 pub(crate) struct ConnSlab<T> {
     slots: Vec<SlabSlot<T>>,
     free: Vec<u32>,
-    len: usize,
+    live: Vec<u32>,
 }
 
 struct SlabSlot<T> {
     gen: u16,
+    live_index: u32,
     entry: Option<T>,
 }
 
@@ -571,13 +572,13 @@ impl<T> ConnSlab<T> {
         Self {
             slots: Vec::with_capacity(cap),
             free: Vec::with_capacity(cap),
-            len: 0,
+            live: Vec::with_capacity(cap),
         }
     }
 
     #[inline]
     pub fn len(&self) -> usize {
-        self.len
+        self.live.len()
     }
 
     #[inline]
@@ -591,6 +592,7 @@ impl<T> ConnSlab<T> {
             let idx = self.slots.len() as u32;
             self.slots.push(SlabSlot {
                 gen: 1,
+                live_index: 0,
                 entry: None,
             });
             idx
@@ -598,7 +600,8 @@ impl<T> ConnSlab<T> {
         let gen = self.slots[idx as usize].gen;
         let id = ((gen as u32) << SLOT_BITS) | idx;
         self.slots[idx as usize].entry = Some(f(id));
-        self.len += 1;
+        self.slots[idx as usize].live_index = self.live.len() as u32;
+        self.live.push(idx);
         Some(id)
     }
 
@@ -631,30 +634,34 @@ impl<T> ConnSlab<T> {
         }
         let val = slot.entry.take()?;
         slot.gen = if slot.gen >= MAX_GEN { 1 } else { slot.gen + 1 };
+        let live_index = slot.live_index as usize;
+        self.live.swap_remove(live_index);
+        if let Some(&moved) = self.live.get(live_index) {
+            self.slots[moved as usize].live_index = live_index as u32;
+        }
         self.free.push(idx as u32);
-        self.len -= 1;
         Some(val)
     }
 
     #[inline]
     pub fn iter(&self) -> impl Iterator<Item = (u32, &T)> {
-        self.slots.iter().enumerate().filter_map(|(idx, slot)| {
-            slot.entry
-                .as_ref()
-                .map(|val| (((slot.gen as u32) << SLOT_BITS) | (idx as u32), val))
+        self.live.iter().filter_map(|&idx| {
+            let slot = self.slots.get(idx as usize)?;
+            let value = slot.entry.as_ref()?;
+            Some((((slot.gen as u32) << SLOT_BITS) | idx, value))
         })
     }
 
     pub fn drain(&mut self) -> Vec<T> {
-        let mut out = Vec::with_capacity(self.len);
-        for (idx, slot) in self.slots.iter_mut().enumerate() {
+        let mut out = Vec::with_capacity(self.live.len());
+        for idx in self.live.drain(..) {
+            let slot = &mut self.slots[idx as usize];
             if let Some(val) = slot.entry.take() {
                 slot.gen = if slot.gen >= MAX_GEN { 1 } else { slot.gen + 1 };
-                self.free.push(idx as u32);
+                self.free.push(idx);
                 out.push(val);
             }
         }
-        self.len = 0;
         out
     }
 }
@@ -1157,6 +1164,26 @@ pub(crate) fn write_bytes_or_queue(
 #[cfg(all(test, unix))]
 mod write_tests {
     use super::*;
+
+    #[test]
+    fn live_connections_survive_swap_remove_and_slot_reuse() {
+        let mut slab = ConnSlab::with_capacity(3);
+        let first = slab.alloc_with(|_| "first").unwrap();
+        let second = slab.alloc_with(|_| "second").unwrap();
+        let third = slab.alloc_with(|_| "third").unwrap();
+        assert_eq!(slab.remove(first), Some("first"));
+        assert_eq!(slab.remove(third), Some("third"));
+        let reused = slab.alloc_with(|_| "reused").unwrap();
+        assert_eq!(
+            slab.iter().collect::<Vec<_>>(),
+            [(second, &"second"), (reused, &"reused")]
+        );
+        assert_eq!(slab.get(third), None);
+        assert_eq!(slab.drain(), ["second", "reused"]);
+        assert_eq!(slab.iter().count(), 0);
+        assert_eq!(slab.get(reused), None);
+    }
+
     use std::io::Read;
     use std::os::fd::AsRawFd;
     use std::os::unix::net::UnixStream;

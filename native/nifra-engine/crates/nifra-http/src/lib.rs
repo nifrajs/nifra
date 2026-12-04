@@ -20,10 +20,63 @@ const REPARSE_LIMIT: usize = 4096;
 
 /// Header bytes as latin-1, one char per byte, which is how Node, Bun and Deno read them.
 pub(crate) fn latin1(bytes: &[u8]) -> String {
+    latin1_text(bytes).into_owned()
+}
+
+/// Latin-1 `bytes` as text, borrowed when ASCII.
+#[inline]
+pub fn latin1_text(bytes: &[u8]) -> Cow<'_, str> {
     match std::str::from_utf8(bytes) {
-        Ok(text) if text.is_ascii() => text.to_owned(),
-        _ => bytes.iter().map(|&b| char::from(b)).collect(),
+        Ok(text) if text.is_ascii() => Cow::Borrowed(text),
+        _ => Cow::Owned(bytes.iter().map(|&b| char::from(b)).collect()),
     }
+}
+
+/// [`latin1_text`] decoding into `scratch`, which a caller keeps to allocate only while it grows.
+#[inline]
+pub fn latin1_text_into<'a>(bytes: &'a [u8], scratch: &'a mut String) -> &'a str {
+    match std::str::from_utf8(bytes) {
+        Ok(text) if text.is_ascii() => text,
+        _ => {
+            scratch.clear();
+            scratch.reserve(bytes.len() * 2);
+            scratch.extend(bytes.iter().map(|&b| char::from(b)));
+            scratch
+        }
+    }
+}
+
+/// Field text goes on the wire as latin-1, as request fields are read. `?` stands in for a wider
+/// character, so none can turn into CR or LF.
+fn latin1_byte(c: char) -> u8 {
+    u8::try_from(c).unwrap_or(b'?')
+}
+
+/// Append `text` to `out` as latin-1.
+#[inline]
+pub fn push_latin1(out: &mut Vec<u8>, text: &str) {
+    if text.is_ascii() {
+        out.extend_from_slice(text.as_bytes());
+    } else {
+        out.reserve(text.len());
+        out.extend(text.chars().map(latin1_byte));
+    }
+}
+
+/// Call `f` with `text` as latin-1, for a writer that takes a slice. `f` must not call this again.
+#[inline]
+pub(crate) fn with_latin1<R>(text: &str, f: impl FnOnce(&[u8]) -> R) -> R {
+    thread_local! {
+        static WIRE: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    if text.is_ascii() {
+        return f(text.as_bytes());
+    }
+    WIRE.with_borrow_mut(|wire| {
+        wire.clear();
+        push_latin1(wire, text);
+        f(wire)
+    })
 }
 
 fn trim_ows(mut bytes: &[u8]) -> &[u8] {
@@ -38,8 +91,17 @@ fn trim_ows(mut bytes: &[u8]) -> &[u8] {
 
 /// Whether every line feed in a request head follows a carriage return. A bare LF ends a line for
 /// some parsers and not others, which is a request-smuggling gap behind a proxy (RFC 9112 §2.2).
-fn lines_end_in_crlf(head: &[u8]) -> bool {
-    memchr::memchr_iter(b'\n', head).all(|at| at > 0 && head[at - 1] == b'\r')
+///
+/// `head`, `method` and `headers` are one complete `httparse` result, so a line feed can only be an
+/// empty line before the request line, the one ahead of a field name, or one of the last two. Those
+/// places are checked without scanning the head again.
+fn lines_end_in_crlf(head: &[u8], method: &str, headers: &[httparse::Header<'_>]) -> bool {
+    let offset = |part: &str| part.as_ptr() as usize - head.as_ptr() as usize;
+    head.ends_with(b"\r\n\r\n")
+        && head[..offset(method)].chunks(2).all(|line| line == b"\r\n")
+        && headers
+            .iter()
+            .all(|header| head[..offset(header.name)].ends_with(b"\r\n"))
 }
 
 /// Validate an authority-form request target (`host:port`, RFC 9110 §9.3.6 `CONNECT`).
@@ -406,7 +468,8 @@ fn push_trailer_line(line: &[u8], out: &mut Vec<(String, String)>) -> Result<(),
 /// for a client that sends many small chunks.
 #[derive(Debug, Default)]
 pub struct ChunkResume {
-    active: bool,
+    chunked_head_len: Option<usize>,
+    fixed_total: Option<usize>,
     /// Offset, from the end of the head, of the next chunk-size line.
     pos: usize,
     body: Vec<u8>,
@@ -432,9 +495,9 @@ struct TrailerScan {
 }
 
 impl ChunkResume {
-    /// Whether a chunked body is partway through a decode and must be kept for the next read.
+    /// Whether a validated head is waiting for the rest of its body.
     pub fn is_active(&self) -> bool {
-        self.active
+        self.chunked_head_len.is_some() || self.fixed_total.is_some()
     }
 
     /// Wire bytes the decoder has looked at so far; a work gauge for tests.
@@ -645,12 +708,31 @@ fn partial_request_target_len(buf: &[u8]) -> Option<usize> {
 /// [`parse_http1`] that continues a partly decoded chunked body from `resume` instead of restarting.
 ///
 /// Pass the same `resume` with a buffer that starts at the same request on every call until it returns
-/// `Complete` or an error; discard it then. `resume.is_active()` after `Incomplete` means keep it.
+/// `Complete` or an error; discard it then. Keep the same limits across calls.
+/// `resume.is_active()` after `Incomplete` means keep it.
 pub fn parse_http1_resume<'a>(
     buf: &'a [u8],
     limits: ParseLimits,
     resume: &mut ChunkResume,
 ) -> Result<ParseStatus<'a>, ParseError> {
+    if resume.fixed_total.is_some_and(|total| buf.len() < total) {
+        return Ok(ParseStatus::Incomplete);
+    }
+    let hard_cap = limits.max_body_size.saturating_add(limits.oversize_window);
+    let framing_cap = limits.max_header_bytes.saturating_add(hard_cap / 8);
+    // The previous call already validated this head with the same limits. Reparse its
+    // borrowed fields only once a complete body is ready for dispatch.
+    let resumed_body = if let Some(head_len) = resume.chunked_head_len {
+        let Some(body) = buf.get(head_len..) else {
+            return Ok(ParseStatus::Incomplete);
+        };
+        match decode_chunked(body, hard_cap, framing_cap, resume)? {
+            ChunkedStatus::Incomplete => return Ok(ParseStatus::Incomplete),
+            complete => Some(complete),
+        }
+    } else {
+        None
+    };
     if head_surely_partial(buf) {
         if limits.max_uri_size > 0
             && partial_request_target_len(buf).is_some_and(|len| len > limits.max_uri_size)
@@ -676,7 +758,8 @@ pub fn parse_http1_resume<'a>(
             {
                 return Err(ParseError::HeadersTooLarge);
             }
-            if !lines_end_in_crlf(&buf[..n]) {
+            let method = req.method.ok_or(ParseError::Malformed)?;
+            if !lines_end_in_crlf(&buf[..n], method, req.headers) {
                 return Err(ParseError::Malformed);
             }
             n
@@ -721,6 +804,8 @@ pub fn parse_http1_resume<'a>(
         let name = h.name;
         // `httparse` already rejects all control bytes except HTAB via `HEADER_VALUE_MAP`.
         // A field that frames or routes the request must be text; any other may be any bytes.
+        // Only spaces and tabs surround a value (RFC 9110 section 5.6.3); `str::trim` would also
+        // drop Unicode spaces a proxy ahead may keep.
         let text = std::str::from_utf8(h.value);
         let strict = || text.map_err(|_| ParseError::Malformed);
         let val = text.unwrap_or("");
@@ -732,14 +817,17 @@ pub fn parse_http1_resume<'a>(
                 host = Some(strict()?.trim_matches([' ', '\t']));
             }
             7 if name.eq_ignore_ascii_case("upgrade") => {
-                if val.trim().eq_ignore_ascii_case("websocket") {
+                if val
+                    .trim_matches([' ', '\t'])
+                    .eq_ignore_ascii_case("websocket")
+                {
                     is_ws_upgrade = true;
                 }
             }
             10 if name.eq_ignore_ascii_case("connection") => {
                 // A token list across every `Connection` field: `close` wins over `keep-alive`.
                 for token in val.split(',') {
-                    let token = token.trim();
+                    let token = token.trim_matches([' ', '\t']);
                     close_seen |= token.eq_ignore_ascii_case("close");
                     keep_alive_seen |= token.eq_ignore_ascii_case("keep-alive");
                 }
@@ -764,7 +852,7 @@ pub fn parse_http1_resume<'a>(
                     return Err(ParseError::DuplicateTransferEncoding);
                 }
                 has_te = true;
-                if strict()?.trim().eq_ignore_ascii_case("chunked") {
+                if trim_ows(h.value).eq_ignore_ascii_case(b"chunked") {
                     is_chunked = true;
                 } else {
                     return Err(ParseError::Malformed);
@@ -782,7 +870,9 @@ pub fn parse_http1_resume<'a>(
         return Err(ParseError::ContentLengthWithTransferEncoding);
     }
 
-    let keep_alive = !close_seen && (keep_alive_seen || default_keep_alive);
+    // HTTP/1.0 has no transfer codings, so its framing is suspect and the connection ends with this
+    // request (RFC 9112 section 6.1).
+    let keep_alive = !close_seen && !(http10 && has_te) && (keep_alive_seen || default_keep_alive);
     let host_valid = host.is_some_and(is_valid_host);
 
     if method == "CONNECT" {
@@ -838,12 +928,16 @@ pub fn parse_http1_resume<'a>(
         }
     }
 
-    let hard_cap = limits.max_body_size.saturating_add(limits.oversize_window);
     let (body, trailers, total_bytes) = if is_chunked {
-        resume.active = true;
-        let framing_cap = limits.max_header_bytes.saturating_add(hard_cap / 8);
-        match decode_chunked(&buf[head_len..], hard_cap, framing_cap, resume)? {
-            ChunkedStatus::Incomplete => return Ok(ParseStatus::Incomplete),
+        let decoded = match resumed_body {
+            Some(complete) => complete,
+            None => decode_chunked(&buf[head_len..], hard_cap, framing_cap, resume)?,
+        };
+        match decoded {
+            ChunkedStatus::Incomplete => {
+                resume.chunked_head_len = Some(head_len);
+                return Ok(ParseStatus::Incomplete);
+            }
             ChunkedStatus::Complete {
                 body,
                 consumed,
@@ -865,6 +959,7 @@ pub fn parse_http1_resume<'a>(
             .checked_add(body_len)
             .ok_or(ParseError::PayloadTooLarge)?;
         if buf.len() < total {
+            resume.fixed_total = Some(total);
             return Ok(ParseStatus::Incomplete);
         }
         (Cow::Borrowed(&buf[head_len..total]), Vec::new(), total)
@@ -1109,6 +1204,19 @@ fn parse_chunk_size_u64(line: &[u8]) -> Result<u64, ParseError> {
     }
     let text = std::str::from_utf8(size).map_err(|_| ParseError::Malformed)?;
     u64::from_str_radix(text, 16).map_err(|_| ParseError::Malformed)
+}
+
+/// Borrow fields from a complete head that has already passed the HTTP/1 parser.
+pub fn validated_headers(head: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
+    head.split(|&b| b == b'\n')
+        .skip_while(|&line| line == b"\r")
+        .skip(1)
+        .take_while(|&line| !line.is_empty() && line != b"\r")
+        .filter_map(|line| {
+            let line = line.strip_suffix(b"\r")?;
+            let at = memchr::memchr(b':', line)?;
+            Some((&line[..at], trim_ows(&line[at + 1..])))
+        })
 }
 
 /// Lazily collect all headers from a saved raw HTTP/1.1 head as `[lowercase_name, value, ...]`.
@@ -1372,7 +1480,7 @@ pub fn write_buffered_response(
         }
         out.extend_from_slice(k.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(v.as_bytes());
+        push_latin1(out, v);
         out.extend_from_slice(b"\r\n");
     }
 
@@ -1414,7 +1522,11 @@ pub fn write_block_response(out: &mut Vec<u8>, status: u16, block: &[u8], body: 
 }
 
 fn valid_response_field(name: &str, value: &str) -> bool {
-    is_valid_header_name(name) && !value.bytes().any(|b| matches!(b, b'\r' | b'\n' | 0))
+    // A UTF-8 lead byte of 0xC4 or more starts a character past U+00FF.
+    is_valid_header_name(name)
+        && !value
+            .bytes()
+            .any(|b| matches!(b, b'\r' | b'\n' | 0 | 0xc4..))
 }
 
 /// Write an HTTP/1.1 `1xx` informational response (`100..=199`, excluding `101 Switching Protocols`).
@@ -1448,7 +1560,7 @@ pub fn write_informational_response(
         }
         out.extend_from_slice(k.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(v.as_bytes());
+        push_latin1(out, v);
         out.extend_from_slice(b"\r\n");
     }
     out.extend_from_slice(b"\r\n");
@@ -1484,7 +1596,7 @@ pub fn write_connect_response_head(
         }
         out.extend_from_slice(k.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(v.as_bytes());
+        push_latin1(out, v);
         out.extend_from_slice(b"\r\n");
     }
     out.extend_from_slice(b"\r\n");
@@ -1534,7 +1646,7 @@ fn write_stream_fields(out: &mut Vec<u8>, status: u16, headers: &[(&str, &str)])
         }
         out.extend_from_slice(k.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(v.as_bytes());
+        push_latin1(out, v);
         out.extend_from_slice(b"\r\n");
     }
 
@@ -1582,7 +1694,7 @@ pub fn write_head_prefix(out: &mut Vec<u8>, status: u16, headers: &[(&str, &str)
         }
         out.extend_from_slice(k.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(v.as_bytes());
+        push_latin1(out, v);
         out.extend_from_slice(b"\r\n");
     }
 }
@@ -1782,6 +1894,80 @@ impl<'a> BatchPacker<'a> {
 mod tests {
     use super::*;
 
+    /// The position check agrees with a scan of the whole head on everything `httparse` accepts.
+    #[test]
+    fn bare_line_feeds_are_found_wherever_httparse_accepts_them() {
+        fn agree(buf: &[u8]) -> usize {
+            let mut headers = [httparse::EMPTY_HEADER; 8];
+            let mut req = httparse::Request::new(&mut headers);
+            let Ok(httparse::Status::Complete(n)) = req.parse(buf) else {
+                return 0;
+            };
+            let head = &buf[..n];
+            let scanned =
+                memchr::memchr_iter(b'\n', head).all(|at| at > 0 && head[at - 1] == b'\r');
+            assert_eq!(
+                lines_end_in_crlf(head, req.method.unwrap(), req.headers),
+                scanned,
+                "{:?}",
+                String::from_utf8_lossy(head)
+            );
+            1
+        }
+
+        const ENDS: [&str; 2] = ["\r\n", "\n"];
+        let mut fields = Vec::new();
+        for value in [" v", "v", "", "   v  ", "\t", " a b"] {
+            for end in ENDS {
+                fields.push(format!("X:{value}{end}"));
+            }
+        }
+        let mut blocks = vec![String::new()];
+        let mut last = blocks.clone();
+        for _ in 0..3 {
+            last = last
+                .iter()
+                .flat_map(|block| fields.iter().map(move |field| format!("{block}{field}")))
+                .collect();
+            blocks.extend_from_slice(&last);
+        }
+        let leads = ["", "\r\n", "\n", "\r\n\r\n", "\r\n\n", "\n\r\n", "\n\n"];
+        let mut accepted = 0;
+        for lead in leads {
+            for line_end in ENDS {
+                for block in &blocks {
+                    for end in ENDS {
+                        let head = format!("{lead}GET / HTTP/1.1{line_end}{block}{end}body\n");
+                        accepted += agree(head.as_bytes());
+                    }
+                }
+            }
+        }
+        assert!(accepted > 50_000, "{accepted}");
+
+        // Every one-byte insertion, replacement and removal in well-formed heads.
+        let seeds: [&[u8]; 3] = [
+            b"GET / HTTP/1.1\r\n\r\n",
+            b"\r\nPOST /a HTTP/1.0\r\nHost: h\r\nX:\r\nY: 1\t\r\n\r\n",
+            b"GET /q?x=1 HTTP/1.1\r\nHost:h\r\nCookie: a=b; c=d\r\n\r\n",
+        ];
+        for seed in seeds {
+            for at in 0..seed.len() {
+                let mut removed = seed.to_vec();
+                removed.remove(at);
+                agree(&removed);
+                for byte in *b"\r\n \t:a\0" {
+                    let mut inserted = seed.to_vec();
+                    inserted.insert(at, byte);
+                    agree(&inserted);
+                    let mut replaced = seed.to_vec();
+                    replaced[at] = byte;
+                    agree(&replaced);
+                }
+            }
+        }
+    }
+
     #[test]
     fn rejects_smuggling_headers() {
         let dup_host = b"GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n";
@@ -1812,6 +1998,28 @@ mod tests {
             parse_http1(&huge_hdr, small_hdr).unwrap_err(),
             ParseError::HeadersTooLarge
         );
+    }
+
+    #[test]
+    fn framing_values_are_trimmed_of_spaces_and_tabs_only() {
+        let parse = |head: &str| {
+            let wire = format!("{head}\r\n\r\n0\r\n\r\n");
+            match parse_http1(wire.as_bytes(), ParseLimits::default()) {
+                Ok(ParseStatus::Complete(req)) => Ok(req.keep_alive),
+                Ok(_) => panic!("incomplete"),
+                Err(error) => Err(error),
+            }
+        };
+        let chunked = "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding:";
+        assert_eq!(parse(&format!("{chunked} \tchunked\t ")), Ok(true));
+        for value in ["\u{a0}chunked", "chunked\u{a0}", "\u{85}chunked"] {
+            let refused = parse(&format!("{chunked} {value}"));
+            assert_eq!(refused, Err(ParseError::Malformed), "{value:?}");
+        }
+        let close = format!("{chunked} chunked\r\nConnection: \u{a0}close");
+        assert_eq!(parse(&close), Ok(true));
+        let old = "POST / HTTP/1.0\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked";
+        assert_eq!(parse(old), Ok(false));
     }
 
     #[test]

@@ -1281,12 +1281,6 @@
       "from": "<"
     },
     {
-      "op": "binary <=-><",
-      "fn": "reconcileSagasPage",
-      "code": "record.updatedAt <= options.staleBefore",
-      "from": "<="
-    },
-    {
       "op": "binary ===->!==",
       "fn": "compensateOwned",
       "code": "ambiguous.state === \"compensating\" ? ambiguous.compensationEffectId : ambiguous.effectId,",
@@ -1303,12 +1297,6 @@
       "op": "binary ===->!==",
       "fn": "createSagaEngine",
       "code": "...(observer === undefined ? {} : { observers: [observer] }),",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "defineSaga",
-      "code": "...(definition.retry === undefined ? {} : { retry: Object.freeze({ ...definition.retry }) }),",
       "from": "==="
     },
     {
@@ -1642,12 +1630,6 @@
       "fn": "createSagaEngine",
       "code": "...(observer === undefined ? {} : { observers: [observer] }),",
       "from": "observer === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "defineSaga",
-      "code": "...(definition.retry === undefined ? {} : { retry: Object.freeze({ ...definition.retry }) }),",
-      "from": "definition.retry === undefined"
     },
     {
       "op": "condition->true",
@@ -4408,18 +4390,6 @@
       "from": "!=="
     },
     {
-      "op": "binary !==->===",
-      "fn": "relationNames",
-      "code": "if (depth !== 0) continue",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
-      "fn": "stripSqlNoise",
-      "code": "if (comment !== undefined) {",
-      "from": "!=="
-    },
-    {
       "op": "binary &&->||",
       "fn": "field",
       "code": "typeof row === \"object\" && row !== null ? Reflect.get(row, key) : undefined",
@@ -4476,20 +4446,8 @@
     },
     {
       "op": "binary +->-",
-      "fn": "commentEnd",
-      "code": "return end === -1 ? sql.length : end + 1",
-      "from": "+"
-    },
-    {
-      "op": "binary +->-",
       "fn": "quotedEnd",
       "code": "if (open !== \"[\" && sql[i + 1] === close) i++",
-      "from": "+"
-    },
-    {
-      "op": "binary +->-",
-      "fn": "readQuoted",
-      "code": "if (escapable && sql[i + 1] === close) {",
       "from": "+"
     },
     {
@@ -4526,12 +4484,6 @@
       "op": "binary +->-",
       "fn": "tokenizeSql",
       "code": "} else if (char === \"-\" && sql[i + 1] === \"-\") {",
-      "from": "+"
-    },
-    {
-      "op": "binary +->-",
-      "fn": "tokenizeSql",
-      "code": "} else if (char === \"/\" && sql[i + 1] === \"*\") {",
       "from": "+"
     },
     {
@@ -4621,12 +4573,6 @@
     },
     {
       "op": "binary <=-><",
-      "fn": "exactInteger",
-      "code": "return value >= MIN_SAFE && value <= MAX_SAFE ? Number(value) : value.toString()",
-      "from": "<="
-    },
-    {
-      "op": "binary <=-><",
       "fn": "tokenizeSql",
       "code": "} else if (char >= \"0\" && char <= \"9\") {",
       "from": "<="
@@ -4639,63 +4585,8 @@
     },
     {
       "op": "binary ===->!==",
-      "fn": "relationNames",
-      "code": "if (join || next === undefined) continue",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "relationNames",
-      "code": "if (token === undefined) break",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "relationNames",
-      "code": "if (token.value === \"(\") {",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "relationNames",
-      "code": "if (token.value === \")\") {",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "tokenizeSql",
-      "code": "i = end === -1 ? sql.length : end + 1",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "tokenizeSql",
-      "code": "i = end === -1 ? sql.length : end + 2",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
       "fn": "tokenizeSql",
       "code": "} else if (char === \"-\" && sql[i + 1] === \"-\") {",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "tokenizeSql",
-      "code": "} else if (char === \"-\" && sql[i + 1] === \"-\") {",
-      "from": "===",
-      "nth": 1
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "tokenizeSql",
-      "code": "} else if (char === \"/\" && sql[i + 1] === \"*\") {",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "tokenizeSql",
-      "code": "} else if (char === \"/\" && sql[i + 1] === \"*\") {",
       "from": "===",
       "nth": 1
     },
@@ -4775,21 +4666,9 @@
     },
     {
       "op": "condition->false",
-      "fn": "readQuoted",
-      "code": "if (escapable && sql[i + 1] === close) {",
-      "from": "escapable && sql[i + 1] === close"
-    },
-    {
-      "op": "condition->false",
       "fn": "relationAt",
       "code": "return { name: table.toLowerCase(), qualified, next: qualified ? index + 3 : index + 1 }",
       "from": "qualified"
-    },
-    {
-      "op": "condition->false",
-      "fn": "relationNames",
-      "code": "for (let j = next; j < tokens.length; j++) {",
-      "from": "j < tokens.length"
     },
     {
       "op": "condition->false",
@@ -4859,24 +4738,6 @@
     },
     {
       "op": "condition->false",
-      "fn": "sqliteCteNames",
-      "code": "if (name?.kind !== \"word\") continue",
-      "from": "name?.kind !== \"word\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "stripSqlNoise",
-      "code": "if (comment !== undefined) {",
-      "from": "comment !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "stripSqlNoise",
-      "code": "while (i < sql.length) {",
-      "from": "i < sql.length"
-    },
-    {
-      "op": "condition->false",
       "fn": "stripSqlNoise",
       "code": "} else if (close !== undefined) {",
       "from": "close !== undefined"
@@ -4902,32 +4763,8 @@
     {
       "op": "condition->false",
       "fn": "tokenizeSql",
-      "code": "} else if (char === \"-\" && sql[i + 1] === \"-\") {",
-      "from": "char === \"-\" && sql[i + 1] === \"-\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "tokenizeSql",
-      "code": "} else if (char === \"/\" && sql[i + 1] === \"*\") {",
-      "from": "char === \"/\" && sql[i + 1] === \"*\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "tokenizeSql",
-      "code": "} else if (char === \"[\") {",
-      "from": "char === \"[\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "tokenizeSql",
       "code": "} else if (char >= \"0\" && char <= \"9\") {",
       "from": "char >= \"0\" && char <= \"9\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "commentEnd",
-      "code": "return end === -1 ? sql.length : end + 1",
-      "from": "end === -1"
     },
     {
       "op": "condition->true",
@@ -4940,12 +4777,6 @@
       "fn": "readQuoted",
       "code": "while (i < sql.length) {",
       "from": "i < sql.length"
-    },
-    {
-      "op": "condition->true",
-      "fn": "relationAt",
-      "code": "return { name: table.toLowerCase(), qualified, next: qualified ? index + 3 : index + 1 }",
-      "from": "qualified"
     },
     {
       "op": "condition->true",
@@ -4962,50 +4793,8 @@
     {
       "op": "condition->true",
       "fn": "relationNames",
-      "code": "if (depth !== 0) continue",
-      "from": "depth !== 0"
-    },
-    {
-      "op": "condition->true",
-      "fn": "relationNames",
       "code": "if (depth === 0) break",
       "from": "depth === 0"
-    },
-    {
-      "op": "condition->true",
-      "fn": "relationNames",
-      "code": "if (join || next === undefined) continue",
-      "from": "join || next === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "relationNames",
-      "code": "if (token === undefined) break",
-      "from": "token === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "relationNames",
-      "code": "if (token.bare && clauseBoundary.has(token.value.toLowerCase())) break",
-      "from": "token.bare && clauseBoundary.has(token.value.toLowerCase())"
-    },
-    {
-      "op": "condition->true",
-      "fn": "relationNames",
-      "code": "if (token.value !== \",\") continue",
-      "from": "token.value !== \",\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "relationNames",
-      "code": "if (token.value === \"(\") {",
-      "from": "token.value === \"(\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "relationNames",
-      "code": "if (token.value === \")\") {",
-      "from": "token.value === \")\""
     },
     {
       "op": "condition->true",
@@ -5021,30 +4810,6 @@
     },
     {
       "op": "condition->true",
-      "fn": "sqliteCteNames",
-      "code": "if (tokens[j]?.value === \"(\" && tokens[j]?.kind === \"punct\") {",
-      "from": "tokens[j]?.value === \"(\" && tokens[j]?.kind === \"punct\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "stripSqlNoise",
-      "code": "if (comment !== undefined) {",
-      "from": "comment !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "tokenizeSql",
-      "code": "i = end === -1 ? sql.length : end + 1",
-      "from": "end === -1"
-    },
-    {
-      "op": "condition->true",
-      "fn": "tokenizeSql",
-      "code": "i = end === -1 ? sql.length : end + 2",
-      "from": "end === -1"
-    },
-    {
-      "op": "condition->true",
       "fn": "unexposedProgramRelation",
       "code": "if (typeof table === \"string\") tables.set(Number(field(entry, \"rootpage\")), table)",
       "from": "typeof table === \"string\""
@@ -5052,21 +4817,9 @@
     {
       "op": "delete statement",
       "fn": "readQuoted",
-      "code": "i++",
-      "from": "i++"
-    },
-    {
-      "op": "delete statement",
-      "fn": "readQuoted",
       "code": "tokens.push({ kind: \"word\", value, bare: false })",
       "from": "tokens.push({ kind: \"word\", value, bare: false })",
       "nth": 1
-    },
-    {
-      "op": "delete statement",
-      "fn": "readQuoted",
-      "code": "value += close",
-      "from": "value += close"
     },
     {
       "op": "delete statement",
@@ -5105,12 +4858,6 @@
       "from": "i += 2"
     },
     {
-      "op": "delete statement",
-      "fn": "tokenizeSql",
-      "code": "i = end === -1 ? sql.length : end + 1",
-      "from": "i = end === -1 ? sql.length : end + 1"
-    },
-    {
       "op": "flip boolean",
       "fn": "readQuoted",
       "code": "tokens.push({ kind: \"word\", value, bare: false })",
@@ -5122,12 +4869,6 @@
       "code": "tokens.push({ kind: \"word\", value, bare: false })",
       "from": "false",
       "nth": 1
-    },
-    {
-      "op": "flip boolean",
-      "fn": "tokenizeSql",
-      "code": "readQuoted('\"', true)",
-      "from": "true"
     },
     {
       "op": "flip boolean",
@@ -5146,12 +4887,6 @@
       "fn": "tokenizeSql",
       "code": "tokens.push({ kind: \"punct\", value: char, bare: false })",
       "from": "false"
-    },
-    {
-      "op": "return undefined",
-      "fn": "addRelation",
-      "code": "return relation.next",
-      "from": "return relation.next"
     },
     {
       "op": "return undefined",
@@ -5817,12 +5552,6 @@
   "packages/web/src/internal/secret-scan.ts": [
     {
       "op": "binary !==->===",
-      "fn": "base64Variants",
-      "code": "if (url !== core) variants.push(url)",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
       "fn": "buildEnvironment",
       "code": "(typeof Bun !== \"undefined\" ? Bun.env : undefined) ?? process.env",
       "from": "!=="
@@ -5831,18 +5560,6 @@
       "op": "binary !==->===",
       "fn": "catalogSpans",
       "code": "if (c !== \"`\" && d === \"\\n\") break",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
-      "fn": "envNeedles",
-      "code": "if (value === undefined || value.length < 8 || (prefix !== \"\" && name.startsWith(prefix))) {",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
-      "fn": "scan",
-      "code": "if (exempt(at.name, match) || (at.name !== file.name && exempt(file.name, match))) continue",
       "from": "!=="
     },
     {
@@ -5995,12 +5712,6 @@
       "op": "binary <-><=",
       "fn": "createRedactor",
       "code": "if (text.length < 8) return text",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "envNeedles",
-      "code": "if (value === undefined || value.length < 8 || (prefix !== \"\" && name.startsWith(prefix))) {",
       "from": "<"
     },
     {
@@ -6161,12 +5872,6 @@
       "fn": "base64Variants",
       "code": "const core = encoded.slice(shift === 0 ? 0 : shift + 1, Math.floor(shifted.length / 3) * 4)",
       "from": "shift === 0"
-    },
-    {
-      "op": "condition->false",
-      "fn": "base64Variants",
-      "code": "if (url !== core) variants.push(url)",
-      "from": "url !== core"
     },
     {
       "op": "condition->false",
@@ -6374,12 +6079,6 @@
     },
     {
       "op": "condition->true",
-      "fn": "envNeedles",
-      "code": "if (prefix !== \"\") {",
-      "from": "prefix !== \"\""
-    },
-    {
-      "op": "condition->true",
       "fn": "fileOf",
       "code": "return source.kind === \"file\" ? source.file : undefined",
       "from": "source.kind === \"file\""
@@ -6425,12 +6124,6 @@
       "fn": "SecretScanError.constructor",
       "code": "this.name = \"SecretScanError\"",
       "from": "this.name = \"SecretScanError\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "base64Variants",
-      "code": "if (url !== core) variants.push(url)",
-      "from": "variants.push(url)"
     },
     {
       "op": "delete statement",
@@ -9523,26 +9216,8 @@
     },
     {
       "op": "binary !==->===",
-      "fn": "cachePut",
-      "code": "if (loaded.serverComponents !== undefined) {",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
-      "fn": "cachePut",
-      "code": "if (oldest !== undefined) cache.delete(oldest)",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
       "fn": "createClientRouter",
       "code": "if (typeof BroadcastChannel !== \"undefined\")",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
-      "fn": "markStale",
-      "code": "...(entry.boundaries !== undefined ? { boundaries: entry.boundaries } : {}),",
       "from": "!=="
     },
     {
@@ -9563,12 +9238,6 @@
       "code": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))",
       "from": "!==",
       "nth": 1
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "cachePut",
-      "code": "if (!cache.has(path) && cache.size >= MAX_CACHE) {",
-      "from": "&&"
     },
     {
       "op": "binary &&->||",
@@ -9611,12 +9280,6 @@
       "op": "binary <-><=",
       "fn": "fetchRouteData",
       "code": "if (Array.isArray(prerendered) && (query === -1 || (hash !== -1 && hash < query))) {",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "freshPrefetch",
-      "code": "Date.now() - held[1] < PREFETCH_MAX_AGE_MS &&",
       "from": "<"
     },
     {
@@ -9714,12 +9377,6 @@
     },
     {
       "op": "binary >=->>",
-      "fn": "cachePut",
-      "code": "if (!cache.has(path) && cache.size >= MAX_CACHE) {",
-      "from": ">="
-    },
-    {
-      "op": "binary >=->>",
       "fn": "prefetch",
       "code": "if (prefetched.size >= MAX_PREFETCH) {",
       "from": ">="
@@ -9759,24 +9416,6 @@
       "fn": "applyClientLoader",
       "code": "if (loaded.terminalRouteId !== undefined) return loaded",
       "from": "loaded.terminalRouteId !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "cachePut",
-      "code": "if (!cache.has(path) && cache.size >= MAX_CACHE) {",
-      "from": "!cache.has(path) && cache.size >= MAX_CACHE"
-    },
-    {
-      "op": "condition->false",
-      "fn": "cachePut",
-      "code": "if (loaded.serverComponents !== undefined) {",
-      "from": "loaded.serverComponents !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "cachePut",
-      "code": "if (oldest !== undefined) cache.delete(oldest)",
-      "from": "oldest !== undefined"
     },
     {
       "op": "condition->false",
@@ -9846,18 +9485,6 @@
     },
     {
       "op": "condition->false",
-      "fn": "markStale",
-      "code": "...(entry.boundaries !== undefined ? { boundaries: entry.boundaries } : {}),",
-      "from": "entry.boundaries !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "markStale",
-      "code": "if (entry !== undefined) {",
-      "from": "entry !== undefined"
-    },
-    {
-      "op": "condition->false",
       "fn": "navigate",
       "code": "...(boundary === undefined",
       "from": "boundary === undefined"
@@ -9880,13 +9507,6 @@
       "code": "if (mine !== generation) return",
       "from": "mine !== generation",
       "nth": 1
-    },
-    {
-      "op": "condition->false",
-      "fn": "navigate",
-      "code": "if (mine !== generation) return",
-      "from": "mine !== generation",
-      "nth": 2
     },
     {
       "op": "condition->false",
@@ -10063,30 +9683,6 @@
     },
     {
       "op": "condition->true",
-      "fn": "cachePut",
-      "code": "...(loaded.boundaries !== undefined ? { boundaries: loaded.boundaries } : {}),",
-      "from": "loaded.boundaries !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "cachePut",
-      "code": "if (!cache.has(path) && cache.size >= MAX_CACHE) {",
-      "from": "!cache.has(path) && cache.size >= MAX_CACHE"
-    },
-    {
-      "op": "condition->true",
-      "fn": "cachePut",
-      "code": "if (loaded.serverComponents !== undefined) {",
-      "from": "loaded.serverComponents !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "cachePut",
-      "code": "if (oldest !== undefined) cache.delete(oldest)",
-      "from": "oldest !== undefined"
-    },
-    {
-      "op": "condition->true",
       "fn": "createClientRouter",
       "code": "if (options.fetchData === undefined) prerenderedOf()",
       "from": "options.fetchData === undefined"
@@ -10114,24 +9710,6 @@
       "fn": "invalidate",
       "code": "if (paths === undefined) dropPrefetched()",
       "from": "paths === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "loadFollowing",
-      "code": "const prefetchedData = usePrefetch ? freshPrefetch(at) : undefined",
-      "from": "usePrefetch"
-    },
-    {
-      "op": "condition->true",
-      "fn": "loadFollowing",
-      "code": "if (usePrefetch) prefetched.delete(at)",
-      "from": "usePrefetch"
-    },
-    {
-      "op": "condition->true",
-      "fn": "markStale",
-      "code": "...(entry.boundaries !== undefined ? { boundaries: entry.boundaries } : {}),",
-      "from": "entry.boundaries !== undefined"
     },
     {
       "op": "condition->true",
@@ -10167,24 +9745,6 @@
     },
     {
       "op": "condition->true",
-      "fn": "prefetch",
-      "code": "if (inflight.get(path) === token) inflight.delete(path)",
-      "from": "inflight.get(path) === token"
-    },
-    {
-      "op": "condition->true",
-      "fn": "prefetch",
-      "code": "if (oldest !== undefined) prefetched.delete(oldest)",
-      "from": "oldest !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "prefetch",
-      "code": "if (prefetched.size >= MAX_PREFETCH) {",
-      "from": "prefetched.size >= MAX_PREFETCH"
-    },
-    {
-      "op": "condition->true",
       "fn": "prerenderedOf",
       "code": ".then((res) => (res.ok ? res.json() : undefined))",
       "from": "res.ok"
@@ -10194,12 +9754,6 @@
       "fn": "refetchActive",
       "code": "if (page) shownFor = visitor",
       "from": "page"
-    },
-    {
-      "op": "condition->true",
-      "fn": "reloadActive",
-      "code": "if (mine === generation) cachePut(targetPath, outcome)",
-      "from": "mine === generation"
     },
     {
       "op": "condition->true",
@@ -10248,30 +9802,6 @@
       "fn": "submit",
       "code": "if (reloadPage) shownFor = reads",
       "from": "reloadPage"
-    },
-    {
-      "op": "condition->true",
-      "fn": "submit",
-      "code": "params: loaded.terminalRouteId === undefined ? target.params : {},",
-      "from": "loaded.terminalRouteId === undefined"
-    },
-    {
-      "op": "delete statement",
-      "fn": "cachePut",
-      "code": "cache.delete(path)",
-      "from": "cache.delete(path)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "cachePut",
-      "code": "cache.set(path, {",
-      "from": "cache.set(path, { data: loaded.data, layoutData: loaded.layoutData, ...(loaded.boundaries !== undefined ? { boundaries: "
-    },
-    {
-      "op": "delete statement",
-      "fn": "cachePut",
-      "code": "if (oldest !== undefined) cache.delete(oldest)",
-      "from": "cache.delete(oldest)"
     },
     {
       "op": "delete statement",
@@ -10323,18 +9853,6 @@
     },
     {
       "op": "delete statement",
-      "fn": "hydrate",
-      "code": "navAbort = ac",
-      "from": "navAbort = ac"
-    },
-    {
-      "op": "delete statement",
-      "fn": "hydrate",
-      "code": "navAbort?.abort()",
-      "from": "navAbort?.abort()"
-    },
-    {
-      "op": "delete statement",
       "fn": "interceptionFor",
       "code": "matcher = null",
       "from": "matcher = null"
@@ -10344,30 +9862,6 @@
       "fn": "invalidate",
       "code": "if (paths === undefined) dropPrefetched()",
       "from": "dropPrefetched()"
-    },
-    {
-      "op": "delete statement",
-      "fn": "markStale",
-      "code": "cache.set(p, {",
-      "from": "cache.set(p, { data: entry.data, layoutData: entry.layoutData, ...(entry.boundaries !== undefined ? { boundaries: entry."
-    },
-    {
-      "op": "delete statement",
-      "fn": "markStale",
-      "code": "prefetched.delete(p)",
-      "from": "prefetched.delete(p)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "navigate",
-      "code": "cachePut(path, dataFields(state))",
-      "from": "cachePut(path, dataFields(state))"
-    },
-    {
-      "op": "delete statement",
-      "fn": "navigate",
-      "code": "cachePut(to, loaded) // keep the keyed cache coherent with what we publish",
-      "from": "cachePut(to, loaded)"
     },
     {
       "op": "delete statement",
@@ -10404,28 +9898,10 @@
     },
     {
       "op": "delete statement",
-      "fn": "prefetch",
-      "code": "prefetched.delete(path) // a stale entry re-enters as the newest",
-      "from": "prefetched.delete(path)"
-    },
-    {
-      "op": "delete statement",
       "fn": "refetchActive",
       "code": "emit()",
       "from": "emit()",
       "nth": 2
-    },
-    {
-      "op": "delete statement",
-      "fn": "refetchActive",
-      "code": "navAbort = ac",
-      "from": "navAbort = ac"
-    },
-    {
-      "op": "delete statement",
-      "fn": "refetchActive",
-      "code": "navAbort?.abort()",
-      "from": "navAbort?.abort()"
     },
     {
       "op": "delete statement",
@@ -10444,12 +9920,6 @@
       "fn": "reloadActive",
       "code": "if (rematched) await loadModule?.(pageRoute.routeId, pagePath)",
       "from": "await loadModule?.(pageRoute.routeId, pagePath)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "runLoad",
-      "code": "cachePut(path, loaded)",
-      "from": "cachePut(path, loaded)"
     },
     {
       "op": "delete statement",
@@ -10511,20 +9981,6 @@
     {
       "op": "delete statement",
       "fn": "submit",
-      "code": "emit()",
-      "from": "emit()",
-      "nth": 2
-    },
-    {
-      "op": "delete statement",
-      "fn": "submit",
-      "code": "emit()",
-      "from": "emit()",
-      "nth": 4
-    },
-    {
-      "op": "delete statement",
-      "fn": "submit",
       "code": "fAbort = ac",
       "from": "fAbort = ac"
     },
@@ -10556,33 +10012,9 @@
     },
     {
       "op": "delete statement",
-      "fn": "submit",
-      "code": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))",
-      "from": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))"
-    },
-    {
-      "op": "delete statement",
-      "fn": "submit",
-      "code": "navAbort?.abort()",
-      "from": "navAbort?.abort()"
-    },
-    {
-      "op": "delete statement",
       "fn": "trimTrailingSlashes",
       "code": "while (end > 0 && path.charCodeAt(end - 1) === 47 /* '/' */) end--",
       "from": "end--"
-    },
-    {
-      "op": "drop !",
-      "fn": "cachePut",
-      "code": "if (!cache.has(path) && cache.size >= MAX_CACHE) {",
-      "from": "!cache.has(path)"
-    },
-    {
-      "op": "drop !",
-      "fn": "submit",
-      "code": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))",
-      "from": "!reloadTarget"
     },
     {
       "op": "flip boolean",
@@ -10594,31 +10026,13 @@
       "op": "flip boolean",
       "fn": "navigate",
       "code": ";[to, target, loaded] = await loadFollowing(mine, path, matched, ac.signal, true, true)",
-      "from": "true"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "navigate",
-      "code": ";[to, target, loaded] = await loadFollowing(mine, path, matched, ac.signal, true, true)",
       "from": "true",
       "nth": 1
     },
     {
       "op": "flip boolean",
-      "fn": "prefetch",
-      "code": "loadRouteData(path, matched, undefined, false, \"prefetch\"),",
-      "from": "false"
-    },
-    {
-      "op": "flip boolean",
       "fn": "runLoad",
       "code": "if (op === fOps && seen !== visitor && again) return await runLoad(path, false)",
-      "from": "false"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "submit",
-      "code": "false,",
       "from": "false"
     },
     {
@@ -10632,6 +10046,43 @@
       "fn": "trimTrailingSlashes",
       "code": "while (end > 0 && path.charCodeAt(end - 1) === 47 /* '/' */) end--",
       "from": "end--"
+    },
+    {
+      "op": "condition->false",
+      "fn": "navigate",
+      "code": "if (mine !== generation) return",
+      "from": "mine !== generation",
+      "nth": 2
+    },
+    {
+      "op": "condition->true",
+      "fn": "reloadActive",
+      "code": "if (mine === generation) cachePut(targetPath, outcome)",
+      "from": "mine === generation"
+    },
+    {
+      "op": "delete statement",
+      "fn": "submit",
+      "code": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))",
+      "from": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))"
+    },
+    {
+      "op": "drop !",
+      "fn": "submit",
+      "code": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))",
+      "from": "!reloadTarget"
+    },
+    {
+      "op": "flip boolean",
+      "fn": "navigate",
+      "code": ";[to, target, loaded] = await loadFollowing(mine, path, matched, ac.signal, true, true)",
+      "from": "true"
+    },
+    {
+      "op": "flip boolean",
+      "fn": "prefetch",
+      "code": "loadRouteData(path, matched, deadline.signal, false, \"prefetch\").finally(() =>",
+      "from": "false"
     }
   ]
 }

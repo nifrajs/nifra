@@ -2,7 +2,8 @@
 //! multiplexed streams, flow control, graceful GOAWAY, and rapid-reset (CVE-2023-44487) guards.
 
 use std::borrow::Cow;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -215,7 +216,8 @@ fn is_uri_scheme(value: &str) -> bool {
 /// connection-specific field (RFC 9113 sections 8.2 and 8.2.2).
 fn invalid_field(name: &str, val: &str) -> bool {
     name.bytes().any(|b| b.is_ascii_uppercase())
-        || val.bytes().any(|b| matches!(b, 0 | b'\r' | b'\n'))
+        // A UTF-8 lead byte of 0xC4 or more starts a character past U+00FF.
+        || val.bytes().any(|b| matches!(b, 0 | b'\r' | b'\n' | 0xc4..))
         || !is_valid_header_name(name)
         || connection_specific(name, val)
 }
@@ -283,6 +285,8 @@ pub struct H2Conn {
     conn_send_window: i64,
     peer_initial_window: i64,
     out_streams: HashMap<u32, OutStream>,
+    queued_streams: BTreeSet<u32>,
+    queued_bytes: usize,
     /// `WINDOW_UPDATE` credit a peer granted a stream before its response began, applied when it does.
     early_credit: HashMap<u32, i64>,
     client_settings_seen: bool,
@@ -331,6 +335,8 @@ impl H2Conn {
             conn_send_window: INITIAL_WINDOW_SIZE as i64,
             peer_initial_window: INITIAL_WINDOW_SIZE as i64,
             out_streams: HashMap::new(),
+            queued_streams: BTreeSet::new(),
+            queued_bytes: 0,
             early_credit: HashMap::new(),
             client_settings_seen: false,
             out_progress: None,
@@ -478,6 +484,16 @@ impl H2Conn {
         }
     }
 
+    /// Whether `len` more bytes exceed what a paused stream was allowed to send. A paused stream
+    /// gets no credit, so everything since the pause counts against one window.
+    fn overruns(&self, stream_id: u32, len: u32) -> bool {
+        // The protocol's default applies until the peer has seen a smaller setting.
+        let window = self.cfg.initial_window_size.max(INITIAL_WINDOW_SIZE as u32);
+        self.paused_recv_streams
+            .get(&stream_id)
+            .is_some_and(|held| held.saturating_add(len) > window)
+    }
+
     /// Since when response bytes held by the peer's flow-control windows have not moved.
     pub fn output_stalled_since(&self) -> Option<Instant> {
         self.out_progress
@@ -531,16 +547,26 @@ impl H2Conn {
         let mut digits = itoa::Buffer::new();
         self.encoder
             .field(":status", digits.format(status).as_bytes(), out);
-        for &(k, v) in headers {
-            let lower = k.to_ascii_lowercase();
+        for &(name, value) in headers {
+            let lower;
+            let name = if name.bytes().any(|byte| byte.is_ascii_uppercase()) {
+                lower = name.to_ascii_lowercase();
+                lower.as_str()
+            } else {
+                name
+            };
             if matches!(
-                lower.as_str(),
-                "connection" | "keep-alive" | "transfer-encoding" | "upgrade" | "proxy-connection"
-            ) || lower == "date"
-            {
+                name,
+                "connection"
+                    | "keep-alive"
+                    | "transfer-encoding"
+                    | "upgrade"
+                    | "proxy-connection"
+                    | "date"
+            ) {
                 continue;
             }
-            self.encoder.field(&lower, v.as_bytes(), out);
+            crate::with_latin1(value, |wire| self.encoder.field(name, wire, out));
         }
         self.encoder.field("date", &crate::date::now(), out);
         if let Some(cl) = content_length {
@@ -549,7 +575,14 @@ impl H2Conn {
     }
 
     fn queued_response_bytes(&self) -> usize {
-        self.out_streams.values().map(OutStream::backlog).sum()
+        self.queued_bytes
+    }
+
+    fn remove_out_stream(&mut self, stream_id: u32) {
+        if let Some(stream) = self.out_streams.remove(&stream_id) {
+            self.queued_bytes -= stream.backlog();
+            self.queued_streams.remove(&stream_id);
+        }
     }
 
     fn new_out_stream(&mut self, stream_id: u32) -> OutStream {
@@ -882,7 +915,7 @@ impl H2Conn {
                     self.draining.retain(|&(id, _)| id != stream_id);
                     self.active_streams.remove(&stream_id);
                     self.open_response_streams.remove(&stream_id);
-                    self.out_streams.remove(&stream_id);
+                    self.remove_out_stream(stream_id);
                     self.response_trailers.remove(&stream_id);
                     self.early_credit.remove(&stream_id);
                     self.paused_recv_streams.remove(&stream_id);
@@ -1030,6 +1063,18 @@ impl H2Conn {
                     if !payload.is_empty() {
                         let inc = payload.len() as u32;
                         write_frame(FRAME_WINDOW_UPDATE, 0, 0, &inc.to_be_bytes(), write_buf);
+                        if self.overruns(stream_id, inc)
+                            && self.active_streams.contains_key(&stream_id)
+                        {
+                            self.reset_and_emit(
+                                stream_id,
+                                ERR_FLOW_CONTROL_ERROR,
+                                true,
+                                write_buf,
+                                &mut res,
+                            );
+                            continue;
+                        }
                         if !end_stream && self.active_streams.contains_key(&stream_id) {
                             if let Some(held) = self.paused_recv_streams.get_mut(&stream_id) {
                                 *held = held.saturating_add(inc);
@@ -1655,7 +1700,7 @@ impl H2Conn {
             ) {
                 continue;
             }
-            self.encoder.field(&name, value.as_bytes(), &mut block);
+            crate::with_latin1(value, |v| self.encoder.field(&name, v, &mut block));
         }
         write_header_frames(
             stream_id,
@@ -1693,6 +1738,7 @@ impl H2Conn {
             return;
         }
         let mut block = Vec::with_capacity(128);
+        let mut length_digits = itoa::Buffer::new();
         let cl_str = if !bodyless {
             let has_cl = headers
                 .iter()
@@ -1700,12 +1746,12 @@ impl H2Conn {
             if has_cl {
                 None
             } else {
-                Some(body_bytes.len().to_string())
+                Some(length_digits.format(body_bytes.len()))
             }
         } else {
             None
         };
-        self.encode_response(status, headers, cl_str.as_deref(), &mut block);
+        self.encode_response(status, headers, cl_str, &mut block);
         if bodyless {
             self.response_trailers.remove(&stream_id);
         }
@@ -1734,8 +1780,9 @@ impl H2Conn {
             return;
         }
         let mut block = Vec::with_capacity(128);
-        let cl_str = content_length.map(|n| n.to_string());
-        self.encode_response(status, headers, cl_str.as_deref(), &mut block);
+        let mut length_digits = itoa::Buffer::new();
+        let cl_str = content_length.map(|n| length_digits.format(n));
+        self.encode_response(status, headers, cl_str, &mut block);
         write_header_frames(
             stream_id,
             FLAG_END_HEADERS,
@@ -1776,6 +1823,26 @@ impl H2Conn {
         }
     }
 
+    /// Queue a reply the peer's own traffic provoked, such as a WebSocket pong. No writer waits on
+    /// it to slow down, so a stream that leaves more than `max_send_buffer` held is reset: `false`
+    /// then. What the peer's windows take at once is not held.
+    pub fn write_reply(
+        &mut self,
+        stream_id: u32,
+        data: &[u8],
+        end_stream: bool,
+        out: &mut Vec<u8>,
+    ) -> bool {
+        self.write_stream_data(stream_id, data, end_stream, out);
+        if self.queued_response_bytes() > self.cfg.max_send_buffer
+            && self.stream_queued_bytes(stream_id) > 0
+        {
+            self.fault(stream_id, ERR_ENHANCE_YOUR_CALM, out);
+            return false;
+        }
+        true
+    }
+
     /// Queue `data` for a response stream and send what the windows allow.
     fn queue_data(&mut self, stream_id: u32, data: &[u8], end_stream: bool, out: &mut Vec<u8>) {
         if data.is_empty() && !end_stream {
@@ -1808,7 +1875,21 @@ impl H2Conn {
             self.out_progress = None;
         }
         if let Some(os) = self.out_streams.get_mut(&stream_id) {
+            // Streamed chunks that fit the open windows can be framed from the caller's slice.
+            if !end_stream && !os.blocked && os.backlog() == 0 {
+                let room = os.window.min(self.conn_send_window).max(0) as usize;
+                if data.len() <= room {
+                    write_data_frames(stream_id, data, false, self.peer_max_frame_size, out);
+                    os.window -= data.len() as i64;
+                    self.conn_send_window -= data.len() as i64;
+                    if self.queued_bytes > 0 {
+                        self.out_progress = Some((self.clock)());
+                    }
+                    return;
+                }
+            }
             os.buf.extend_from_slice(data);
+            self.queued_bytes += data.len();
             os.end |= end_stream;
             if end_stream {
                 os.trailers = self.response_trailers.remove(&stream_id);
@@ -1848,6 +1929,7 @@ impl H2Conn {
                 out,
             );
             os.sent += n;
+            self.queued_bytes -= n;
             os.window -= n as i64;
             self.conn_send_window -= n as i64;
             finished = last;
@@ -1869,8 +1951,15 @@ impl H2Conn {
             os.sent = 0;
         }
         if finished {
-            self.out_streams.remove(&stream_id);
-        } else if os.blocked && os.backlog() <= STREAM_BACKLOG_LIMIT / 2 {
+            self.remove_out_stream(stream_id);
+            return;
+        }
+        if os.backlog() == 0 {
+            self.queued_streams.remove(&stream_id);
+        } else {
+            self.queued_streams.insert(stream_id);
+        }
+        if os.blocked && os.backlog() <= STREAM_BACKLOG_LIMIT / 2 {
             os.blocked = false;
             writable.push(stream_id);
         }
@@ -1878,18 +1967,18 @@ impl H2Conn {
 
     /// Send what every waiting stream can now go, lowest stream id first.
     fn flush_all(&mut self, out: &mut Vec<u8>, writable: &mut Vec<u32>) {
-        let mut ids: Vec<u32> = self
-            .out_streams
-            .iter()
-            .filter(|(_, os)| os.backlog() > 0 || os.end)
-            .map(|(&id, _)| id)
-            .collect();
-        ids.sort_unstable();
-        for id in ids {
-            if self.conn_send_window <= 0 {
+        let mut last = 0;
+        while self.conn_send_window > 0 {
+            let Some(id) = self
+                .queued_streams
+                .range((Excluded(last), Unbounded))
+                .next()
+                .copied()
+            else {
                 break;
-            }
+            };
             self.flush_stream(id, out, writable);
+            last = id;
         }
     }
 
@@ -1900,7 +1989,7 @@ impl H2Conn {
             self.drain_stream(stream_id, false);
         }
         self.open_response_streams.remove(&stream_id);
-        self.out_streams.remove(&stream_id);
+        self.remove_out_stream(stream_id);
         self.response_trailers.remove(&stream_id);
         self.early_credit.remove(&stream_id);
         self.paused_recv_streams.remove(&stream_id);
@@ -1937,7 +2026,7 @@ impl H2Conn {
             {
                 continue;
             }
-            self.encoder.field(&lower, v.as_bytes(), &mut block);
+            crate::with_latin1(v, |v| self.encoder.field(&lower, v, &mut block));
         }
         write_header_frames(
             stream_id,
@@ -2002,7 +2091,7 @@ impl H2Conn {
             if invalid_field(&name, value) || matches!(&*name, "content-length" | "host" | "te") {
                 return false;
             }
-            encode_stateless(&name, value.as_bytes(), &mut block);
+            crate::with_latin1(value, |v| encode_stateless(&name, v, &mut block));
         }
         if block.is_empty() {
             self.response_trailers.remove(&stream_id);
@@ -3084,6 +3173,97 @@ mod tests {
     }
 
     #[test]
+    fn h2_a_paused_stream_is_reset_once_the_peer_overruns_its_window() {
+        let (mut conn, mut wire) = {
+            let mut wire = CLIENT_PREFACE.to_vec();
+            write_frame(FRAME_SETTINGS, 0, 0, &[], &mut wire);
+            let cfg = H2Config {
+                stream_request_bodies: true,
+                initial_window_size: 65_535,
+                ..H2Config::default()
+            };
+            (H2Conn::new(cfg), wire)
+        };
+        headers_frame(&mut wire, 1, FLAG_END_HEADERS, &get_block("/", &[]));
+        let mut out = Vec::new();
+        conn.feed(&wire, &mut out);
+        conn.set_stream_recv_paused(1, true, &mut out);
+
+        let mut within = Vec::new();
+        for len in [16_384, 16_384, 16_384, 16_383] {
+            write_frame(FRAME_DATA, 0, 1, &vec![0; len], &mut within);
+        }
+        out.clear();
+        conn.feed(&within, &mut out);
+        assert!(frames(&out).iter().all(|f| f.0 != FRAME_RST_STREAM));
+
+        let mut over = Vec::new();
+        write_frame(FRAME_DATA, 0, 1, &[0], &mut over);
+        out.clear();
+        let res = conn.feed(&over, &mut out);
+        let reset = (
+            FRAME_RST_STREAM,
+            0,
+            1,
+            ERR_FLOW_CONTROL_ERROR.to_be_bytes().to_vec(),
+        );
+        assert!(frames(&out).contains(&reset));
+        assert!(matches!(res.events.first(), Some(H2Event::StreamReset(1))));
+        assert!(!res.close_after_write);
+    }
+
+    #[test]
+    fn h2_replies_the_peer_provokes_stop_at_the_send_buffer() {
+        let mut conn = open_conn(H2Config {
+            max_send_buffer: 8,
+            ..H2Config::default()
+        });
+        let mut out = Vec::new();
+        let mut closed_window = Vec::new();
+        write_frame(
+            FRAME_SETTINGS,
+            0,
+            0,
+            &[0, 4, 0, 0, 0, 0],
+            &mut closed_window,
+        );
+        conn.feed(&closed_window, &mut out);
+        conn.write_stream_head(1, 200, &[], None, &mut out);
+
+        assert!(conn.write_reply(1, &[0; 8], false, &mut out));
+        assert_eq!(conn.stream_queued_bytes(1), 8);
+        out.clear();
+        assert!(!conn.write_reply(1, &[0; 8], false, &mut out));
+        let reset = (
+            FRAME_RST_STREAM,
+            0,
+            1,
+            ERR_ENHANCE_YOUR_CALM.to_be_bytes().to_vec(),
+        );
+        assert!(frames(&out).contains(&reset));
+        assert_eq!(conn.stream_queued_bytes(1), 0);
+    }
+
+    #[test]
+    fn h2_one_reply_past_the_send_buffer_is_cut_only_if_the_window_holds_it() {
+        for (window, held) in [(None, false), (Some(0u8), true)] {
+            let mut conn = open_conn(H2Config {
+                max_send_buffer: 8,
+                ..H2Config::default()
+            });
+            let mut out = Vec::new();
+            if let Some(size) = window {
+                let mut settings = Vec::new();
+                write_frame(FRAME_SETTINGS, 0, 0, &[0, 4, 0, 0, 0, size], &mut settings);
+                conn.feed(&settings, &mut out);
+            }
+            conn.write_stream_head(1, 200, &[], None, &mut out);
+            assert_eq!(conn.write_reply(1, &[0; 9], false, &mut out), !held);
+            assert_eq!(conn.stream_queued_bytes(1), 0, "held={held}");
+        }
+    }
+
+    #[test]
     fn h2_response_waits_for_the_peers_flow_control_window() {
         let mut conn = open_conn(H2Config::default());
         let body = vec![7u8; 100_000];
@@ -3127,6 +3307,25 @@ mod tests {
         let mut out = Vec::new();
         conn.write_stream_head(1, 200, &[], None, &mut out);
         assert_eq!(frames(&out), vec![]);
+    }
+
+    #[test]
+    fn h2_queue_updates_after_a_peer_reset_and_skips_buffering_a_writable_chunk() {
+        let mut conn = open_conn(H2Config::default());
+        let mut out = Vec::new();
+        conn.write_stream_head(1, 200, &[], None, &mut out);
+        assert!(conn.write_stream_data(1, b"first", false, &mut out));
+        assert_eq!(conn.out_streams.get(&1).unwrap().buf.capacity(), 0);
+        assert!(conn.queued_streams.is_empty());
+        conn.conn_send_window = 0;
+        assert!(conn.write_stream_data(1, b"held", false, &mut out));
+        assert_eq!(conn.queued_response_bytes(), 4);
+        assert!(conn.queued_streams.contains(&1));
+        let mut reset = Vec::new();
+        write_rst_stream(1, ERR_CANCEL, &mut reset);
+        conn.feed(&reset, &mut out);
+        assert_eq!(conn.queued_response_bytes(), 0);
+        assert!(conn.queued_streams.is_empty());
     }
 
     #[test]
@@ -3686,9 +3885,9 @@ mod tests {
             let got = response_fields(&mut decoder, &out).remove(0);
             assert_eq!(got[0].0, ":status");
             for (name, value) in &sent {
-                let expected: String = value.bytes().map(char::from).collect();
+                // The decoder reads latin-1, so the value comes back as it went in.
                 assert!(
-                    got.contains(&(name.to_string(), expected)),
+                    got.contains(&(name.to_string(), value.to_string())),
                     "round {round}: {name} in {got:?}"
                 );
             }

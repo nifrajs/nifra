@@ -43,7 +43,10 @@ import {
   matchStatic,
   planStatic,
   type ServeStaticOptions,
+  type StaticEncoding,
   type StaticMount,
+  staticEncoding,
+  staticEncodingSuffix,
   staticMountsOf,
 } from "./generated/static-file.ts"
 import { assertCloseArgs } from "./generated/ws-close.ts"
@@ -1006,14 +1009,36 @@ type StaticOutcome = Exclude<NodeServeOutcome, { readonly kind: "json" }>
  * The answer for `rel` under `mount`, or `undefined` when the mount falls through on a file it cannot
  * serve.
  */
+const staticRoots = new WeakMap<StaticMount, Promise<string>>()
+
+function staticRootOf(mount: StaticMount): Promise<string> {
+  const known = staticRoots.get(mount)
+  if (known !== undefined) return known
+  const pending = realpath(mount.root).then(
+    (path) => {
+      // A mount configured through a symlink can be retargeted live.
+      if (path !== mount.root) staticRoots.delete(mount)
+      return path
+    },
+    (error: unknown) => {
+      staticRoots.delete(mount)
+      throw error
+    },
+  )
+  staticRoots.set(mount, pending)
+  return pending
+}
+
 async function readStatic(
   mount: StaticMount,
   rel: string,
   immutable: boolean,
   method: "GET" | "HEAD",
   requestHeaders: IncomingHttpHeaders,
+  encoding?: StaticEncoding | null,
 ): Promise<StaticOutcome | undefined> {
   const missing = (status: 403 | 404 = 404): StaticOutcome | undefined => {
+    if (encoding) return undefined
     const response = staticRefusal(mount, status)
     return response === undefined ? undefined : { kind: "response", response }
   }
@@ -1030,12 +1055,19 @@ async function readStatic(
     // descriptor already streaming refers to an external file while the lookup answers with a
     // contained path. openResolved closes the remainder - `realpath` returned a name with no links
     // left in it, so one appearing in any component before the open is an attack, not a layout.
-    const [realFile, realRoot] = await Promise.all([realpath(file), realpath(mount.root)])
+    const rootWasKnown = staticRoots.has(mount)
+    const [realFile, knownRoot] = await Promise.all([realpath(file), staticRootOf(mount)])
+    let realRoot = knownRoot
+    if (rootWasKnown && realFile !== realRoot && !realFile.startsWith(realRoot + sep)) {
+      staticRoots.delete(mount)
+      realRoot = await staticRootOf(mount)
+    }
     // A link out of root, or a visible name linking to a dotfile inside it, answers as a missing file
     // does: unlike a `..` in the request, the name exists, and a distinct status would say so.
     if (realFile !== realRoot && !realFile.startsWith(realRoot + sep)) return missing()
     if (mount.denyDotfiles && isHiddenPath(realFile.slice(realRoot.length + 1))) return missing()
-    const opened = await openResolved(realFile)
+    const filePath = encoding ? realFile + staticEncodingSuffix(encoding) : realFile
+    const opened = await openResolved(filePath)
     handle = opened
     const stat = await opened.stat()
     if (!stat.isFile()) {
@@ -1048,7 +1080,7 @@ async function readStatic(
       immutable,
       { method, header: (name) => headerOf(requestHeaders, name) },
       {
-        path: realFile,
+        path: filePath,
         version: stat,
         readWhole: async () => {
           whole = await readPinned(opened, 0, stat.size)
@@ -1058,6 +1090,7 @@ async function readStatic(
         tags: STATIC_TAGS,
         parseRange: parseByteRange,
       },
+      encoding,
     )
     if (!plan.body) {
       await opened.close()
@@ -1233,9 +1266,15 @@ function serveMounts(
     if ("status" in matched) {
       return Promise.resolve({ kind: "response", response: refusalOf(matched.status) })
     }
-    return readStatic(mount, matched.rel, matched.immutable, method, request.headers).then(
-      (outcome) => outcome ?? serveMounts(mounts, i + 1, path, host, method, request),
+    const headers = request.headers
+    const encoding = staticEncoding(mount, path, matched.immutable, (name) =>
+      headerOf(headers, name),
     )
+    const read = (variant?: StaticEncoding | null) =>
+      readStatic(mount, matched.rel, matched.immutable, method, headers, variant)
+    return (
+      encoding ? read(encoding).then((outcome) => outcome ?? read(null)) : read(encoding)
+    ).then((outcome) => outcome ?? serveMounts(mounts, i + 1, path, host, method, request))
   }
   return undefined
 }
@@ -1347,6 +1386,13 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<NodeSer
       inFlight -= 1
     }
   }
+  // An upgraded socket is read by one native resource for its whole life, which carries neither the
+  // `serve()` store nor a boundary between events.
+  const runInWsEventScope: WsEventScope = (event) => {
+    serveScope.runInAsyncScope(
+      requestScope ? () => new AsyncResource("nifra.node.ws-event").runInAsyncScope(event) : event,
+    )
+  }
   const resolveWs = app.resolveWebSocketUpgrade?.bind(app)
   // Only a WebSocket handshake leaves the HTTP parser; any other `Upgrade` (curl's h2c offer) is an
   // ordinary request. Node versions without the option send every upgrade to the `upgrade` event.
@@ -1396,6 +1442,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<NodeSer
           app,
           answering,
           adopt,
+          runInWsEventScope,
           resolveWs,
           protocol,
           hostPolicy,
@@ -3073,10 +3120,13 @@ const WS_STATUS_TEXT: Readonly<Record<number, string>> = {
 
 /** Resolve a Node `upgrade` event: run the nifra upgrade guard, then either reject (write an HTTP error
  * to the raw socket) or perform the `ws` upgrade and wire the socket to the handler. */
+type WsEventScope = (event: () => void) => void
+
 async function handleUpgrade(
   app: FetchHandler,
   answering: Set<Duplex>,
   adopt: (ws: WsSocket) => boolean,
+  runInWsEventScope: WsEventScope,
   resolveWs: (
     request: Request,
     platform?: NodePlatform,
@@ -3152,7 +3202,7 @@ async function handleUpgrade(
       ws.terminate()
       return
     }
-    attachNodeWebSocket(ws, upgrade)
+    attachNodeWebSocket(ws, upgrade, runInWsEventScope)
   })
 }
 
@@ -3162,6 +3212,7 @@ async function handleUpgrade(
 function attachNodeWebSocket(
   ws: WsSocket,
   outcome: Extract<WsUpgradeOutcome, { readonly kind: "upgrade" }>,
+  runInEventScope: WsEventScope,
 ): void {
   const { handler, data, pubsub, maxPayloadBytes } = outcome
   const rawSend = (payload: string | ArrayBufferView | ArrayBuffer): void => {
@@ -3189,14 +3240,17 @@ function attachNodeWebSocket(
     data,
     raw: ws,
   }
+  // `error` is an event of its own: nothing the failed handler entered reaches it.
   function reportError(error: unknown): void {
     if (handler.error === undefined) return
-    try {
-      const r = handler.error(nifra, error)
-      if (r instanceof Promise) r.catch(() => {})
-    } catch {
-      /* the error handler itself failed - last resort, swallow */
-    }
+    runInEventScope(() => {
+      try {
+        const r = handler.error?.(nifra, error)
+        if (r instanceof Promise) r.catch(() => {})
+      } catch {
+        /* the error handler itself failed - last resort, swallow */
+      }
+    })
   }
   const safe = (call: () => void | Promise<void>): void => {
     try {
@@ -3214,7 +3268,7 @@ function attachNodeWebSocket(
     const payload: NifraWsData = isBinary
       ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
       : raw.toString()
-    safe(() => handler.message?.(nifra, payload))
+    runInEventScope(() => safe(() => handler.message?.(nifra, payload)))
   })
   ws.on("close", (code, reason) => {
     try {
@@ -3223,7 +3277,7 @@ function attachNodeWebSocket(
       reportError(error)
     }
     const [sentCode, sentReason] = sentClose ?? [code, reason.toString()]
-    safe(() => handler.close?.(nifra, sentCode, sentReason))
+    runInEventScope(() => safe(() => handler.close?.(nifra, sentCode, sentReason)))
   })
   ws.on("error", (error) => {
     if ("code" in error && error.code === "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH")
@@ -3342,18 +3396,28 @@ function createStaticResolver(
   }
   return (method, pathname, getHeader, _buildRequest, authority) => {
     if (method !== "GET" && method !== "HEAD") return undefined
-    const headers: IncomingHttpHeaders = {}
-    for (const h of ["if-none-match", "if-modified-since", "range", "if-range"]) {
-      const v = getHeader(h)
-      if (v !== null) headers[h] = v
-    }
     return serveMounts(
       states,
       0,
       staticPathOf(pathname),
       () => authority ?? getHeader("host") ?? "",
       method,
-      { headers },
+      {
+        get headers() {
+          const headers: IncomingHttpHeaders = {}
+          for (const name of [
+            "if-none-match",
+            "if-modified-since",
+            "range",
+            "if-range",
+            "accept-encoding",
+          ]) {
+            const value = getHeader(name)
+            if (value !== null) headers[name] = value
+          }
+          return headers
+        },
+      },
     )
   }
 }
@@ -3363,6 +3427,7 @@ Object.defineProperty(serve, Symbol.for("@nifrajs/node/transport-kit"), {
     runtime: NODE_OUTCOME_RUNTIME,
     enableNodeDirect,
     activateAsyncContextFrame,
+    needsRequestScope,
     errorReporterOf,
     lifecycleOf,
     hostPolicyOf,

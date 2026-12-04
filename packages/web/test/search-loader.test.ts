@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test"
 import type { StandardSchemaV1 } from "@nifrajs/core/server"
-import { createWebApp, type Manifest, type RenderAdapter } from "../src/index.ts"
+import {
+  createWebApp,
+  type Manifest,
+  memoizeSearchSchema,
+  type RenderAdapter,
+} from "../src/index.ts"
 import { searchOfRequest } from "../src/internal/request-search.ts"
 import type { LoaderContext } from "../src/manifest.ts"
 
@@ -221,4 +226,105 @@ test("searchOfRequest parses a request's query once, again when its text changed
   expect(() => searchOfRequest(new Request("http://x/"), [array], "?q=a")).toThrow(
     "a search schema must produce an object",
   )
+})
+
+test("a deterministic search schema validates once per request and detaches nested results", async () => {
+  let validations = 0
+  const schema = memoizeSearchSchema({
+    "~standard": {
+      version: 1,
+      vendor: "test",
+      validate: (input: unknown) => {
+        validations++
+        return { value: input }
+      },
+    },
+  } as const)
+  const app = appWith(
+    (ctx) => {
+      if (Array.isArray(ctx.search.tags)) ctx.search.tags.reverse()
+      return null
+    },
+    schema,
+    searchStub,
+  )
+
+  const path = "/reports?tags=first&tags=second"
+  expect(await bodyOf(app, path)).toContain('"tags":["first","second"]')
+  expect(validations).toBe(1)
+  expect(await bodyOf(app, path)).toContain('"tags":["first","second"]')
+  expect(validations).toBe(2)
+  await bodyOf(app, "/reports")
+  expect(validations).toBe(3)
+})
+
+test("a prior custom validator can still change what the following validator sees", () => {
+  let validations = 0
+  const schema = memoizeSearchSchema({
+    "~standard": {
+      version: 1,
+      vendor: "test",
+      validate: (input: unknown) => {
+        validations++
+        return { value: input }
+      },
+    },
+  } as const)
+  const edit = {
+    "~standard": {
+      version: 1,
+      vendor: "test",
+      validate(input: unknown) {
+        if (typeof input === "object" && input !== null) Object.assign(input, { page: 99 })
+        return { value: {} }
+      },
+    },
+  } as const
+  const request = new Request("http://x/reports?page=2")
+  const raw = "?page=2"
+  expect(searchOfRequest(request, [schema], raw)).toEqual({ page: 2 })
+  expect(searchOfRequest(request, [edit, schema], raw)).toEqual({ page: 99 })
+  expect(searchOfRequest(request, [schema], raw)).toEqual({ page: 2 })
+  expect(validations).toBe(2)
+})
+
+const echo = (value?: () => Record<string, unknown>) =>
+  ({
+    "~standard": {
+      version: 1,
+      vendor: "test",
+      validate: (input: unknown) => ({ value: value?.() ?? input }),
+    },
+  }) as const
+
+test("no reader of a memoized schema shares nested data, however large the result", () => {
+  const shared = { ids: Array.from({ length: 2_000 }, (_, id) => id) }
+  const schema = memoizeSearchSchema(echo(() => shared))
+  const request = new Request("http://x/reports?page=1")
+  const first = searchOfRequest(request, [schema], "?page=1")
+  const second = searchOfRequest(request, [schema], "?page=1")
+  expect(first.ids).not.toBe(shared.ids)
+  expect(second.ids).not.toBe(shared.ids)
+  expect(second.ids).not.toBe(first.ids)
+  expect(second).toEqual(shared)
+})
+
+test("a chain with an unwrapped schema validates the same way for every reader", () => {
+  const marked = memoizeSearchSchema(echo())
+  const sort = {
+    "~standard": {
+      version: 1,
+      vendor: "test",
+      validate(input: unknown) {
+        if (typeof input === "object" && input !== null && "tag" in input) {
+          if (Array.isArray(input.tag)) input.tag.reverse()
+        }
+        return { value: {} }
+      },
+    },
+  } as const
+  const raw = "?tag=a&tag=b"
+  const request = new Request("http://x/reports" + raw)
+  const first = searchOfRequest(request, [marked, sort], raw)
+  expect(searchOfRequest(request, [marked, sort], raw)).toEqual(first)
 })

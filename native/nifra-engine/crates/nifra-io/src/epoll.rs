@@ -630,6 +630,8 @@ impl EpollServer {
         if conn.app_read_paused == paused {
             return true;
         }
+        // The mask below reads the flag, so it has to hold the new value already.
+        conn.app_read_paused = paused;
         let events = (if conn.writable_armed {
             libc::EPOLLOUT as u32
         } else {
@@ -652,10 +654,9 @@ impl EpollServer {
             }
         };
         if !applied {
-            return false;
+            conn.app_read_paused = !paused;
         }
-        conn.app_read_paused = paused;
-        true
+        applied
     }
 
     pub fn stop_listening(&self) {

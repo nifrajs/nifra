@@ -1,6 +1,6 @@
 import type { RenderProps } from "@nifrajs/web"
-import type { ComponentChildren, FunctionComponent } from "preact"
-import { memo } from "preact/compat"
+import type { ComponentChildren, ComponentClass, FunctionComponent } from "preact"
+import { memo } from "./hooks.ts"
 
 /** What a layout in a route's chain renders with. */
 export type LayoutProps = {
@@ -9,10 +9,8 @@ export type LayoutProps = {
   readonly children?: ComponentChildren
 }
 // One `memo` per component, so its type stays the same across renders.
-const memoized = <P extends object>(): ((
-  component: FunctionComponent<P>,
-) => FunctionComponent<P>) => {
-  const held = new WeakMap<FunctionComponent<P>, FunctionComponent<P>>()
+const memoized = <P extends object>(): ((component: FunctionComponent<P>) => ComponentClass<P>) => {
+  const held = new WeakMap<FunctionComponent<P>, ComponentClass<P>>()
   return (component) => {
     let memoComponent = held.get(component)
     if (memoComponent === undefined) {

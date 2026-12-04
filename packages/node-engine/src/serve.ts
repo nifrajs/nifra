@@ -28,6 +28,7 @@ import {
   lifecycleOf,
   type NodeServeOutcome,
   type NodeStopOptions,
+  needsRequestScope,
   nodeOutcomeRuntime,
   resolveRequestHost,
   resolveRequestTarget,
@@ -891,10 +892,14 @@ interface ReqBodyStreamState {
   ended: boolean
   cancelled: boolean
   stream?: ReadableStream<Uint8Array<ArrayBuffer>> | undefined
-  waiters: Array<(done: boolean, error?: Error) => void>
+  waiters: Array<(done: boolean, error?: unknown) => void>
+  received: number
+  /** Unbounded until a request reader starts: `body` and the route's own capped reads are not. */
+  limit: number
+  readonly max: number
 }
 
-function terminateReqBodyStream(state: ReqBodyStreamState, err: Error): void {
+function terminateReqBodyStream(state: ReqBodyStreamState, err: unknown): void {
   state.ended = true
   state.cancelled = true
   state.queue.length = 0
@@ -911,6 +916,37 @@ function terminateReqBodyStream(state: ReqBodyStreamState, err: Error): void {
 }
 
 type SourcedRequest = Request & { [SOURCE]?: RustBatchSource }
+
+const limitBody = (request: Request): void => {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the tag is optional, so an untagged Request reads as undefined
+  ;(request as SourcedRequest)[SOURCE]?.limitBody()
+}
+
+/**
+ * A request over a streamed body. Its own readers keep the whole body, so they are bounded; reading
+ * `body` is not, and nor are a route's capped reads, which shadow these and carry their own limit.
+ */
+class StreamedRequest extends Request {}
+
+// `clone` is here too: a clone has the plain readers, so its source is limited as it is made.
+for (const name of ["arrayBuffer", "bytes", "text", "json", "blob", "formData", "clone"]) {
+  const native: unknown = Reflect.get(Request.prototype, name)
+  if (typeof native !== "function") continue
+  Object.defineProperty(StreamedRequest.prototype, name, {
+    configurable: true,
+    writable: true,
+    value(this: Request): unknown {
+      limitBody(this)
+      return native.call(this)
+    },
+  })
+}
+
+/** The readers of `request` that apply no limit, for a caller that applies its own. */
+const unlimitedReaders = (request: Request): Request => {
+  const own: Request = Object.getPrototypeOf(request)
+  return own === StreamedRequest.prototype ? Request.prototype : own
+}
 
 const FORBIDDEN_FETCH_METHODS = new Set(["CONNECT", "TRACE", "TRACK"])
 
@@ -961,6 +997,7 @@ const RawMethodRequest = /* @__PURE__ */ (() => {
 
     private consume(): Response {
       if (this.bodyUsed) throw new TypeError("Body already used")
+      this.source.limitBody()
       this.bodyConsumed = true
       return new Response(this.bodyValue, { headers: this.headers })
     }
@@ -1119,6 +1156,7 @@ class RustBatchSource {
     bodyText: string | null,
     bodyBytes: Uint8Array<ArrayBuffer> | null | undefined,
     contentType: string | null | undefined,
+    maxBuffered: number,
   ) {
     this.server = server
     this.id = id
@@ -1140,6 +1178,9 @@ class RustBatchSource {
         ended: false,
         cancelled: false,
         waiters: [],
+        received: 0,
+        limit: Number.POSITIVE_INFINITY,
+        max: maxBuffered,
       }
     }
   }
@@ -1160,6 +1201,11 @@ class RustBatchSource {
     const state = this.streamState
     if (state === undefined || state.ended || state.cancelled) return
     if (chunk !== null && chunk.byteLength > 0) {
+      state.received += chunk.byteLength
+      if (state.received > state.limit) {
+        this.refuseBody(state)
+        return
+      }
       const copy = new Uint8Array(chunk.byteLength)
       copy.set(chunk)
       if (state.controller !== undefined) {
@@ -1187,6 +1233,28 @@ class RustBatchSource {
       const waiters = state.waiters.splice(0, state.waiters.length)
       for (const wake of waiters) wake(state.ended)
     }
+  }
+
+  /** Hold a streamed body to what a buffered one is held to, for a reader that keeps all of it. */
+  limitBody(): void {
+    const state = this.streamState
+    if (state === undefined) return
+    state.limit = state.max
+    if (state.received > state.limit) this.refuseBody(state)
+  }
+
+  /** Fail every read of a body past its limit; what is still to arrive is read and dropped. */
+  private refuseBody(state: ReqBodyStreamState): void {
+    if (state.paused && this.id >= 0) {
+      state.paused = false
+      this.server.resumeRequestBody(this.id)
+    }
+    // Thrown as core's own body cap is, so an uncaught read answers 413.
+    const refusal = new Response(PAYLOAD_TOO_LARGE_BODY, {
+      status: 413,
+      headers: { "content-type": JSON_CONTENT_TYPE },
+    })
+    terminateReqBodyStream(state, refusal)
   }
 
   release(): void {
@@ -1345,6 +1413,16 @@ class RustBatchSource {
   private async drainStreamBytes(): Promise<Uint8Array> {
     const state = this.streamState
     if (state === undefined) return this.toBytes() ?? NO_BODY_BYTES
+    // Once a stream exists the chunks go to it and the queue below stays empty. A request that owns
+    // it is read through its own prototype: the transport cap shadows the instance's readers.
+    if (state.stream !== undefined) {
+      const owner = this.method === "GET" || this.method === "HEAD" ? undefined : this.requestValue
+      const whole: Promise<ArrayBuffer> =
+        owner === undefined
+          ? new Response(state.stream).arrayBuffer()
+          : unlimitedReaders(owner).arrayBuffer.call(owner)
+      return new Uint8Array(await whole)
+    }
     const parts: Uint8Array[] = []
     for (;;) {
       while (state.queue.length > 0) {
@@ -1551,7 +1629,9 @@ class RustBatchSource {
                   : null
             return new RawMethodRequest(this, controller.signal, rawBody)
           })()
-        : new Request(this.url, init)
+        : this.streamState === undefined
+          ? new Request(this.url, init)
+          : new StreamedRequest(this.url, init)
       // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: every engine-served request is tagged with its source for per-request controls (trailers, early hints, mTLS peer cert)
       ;(built as SourcedRequest)[SOURCE] = this
       this.requestValue = built
@@ -1564,7 +1644,6 @@ class RustBatchSource {
 interface RustWsEntry {
   readonly nifra: NifraWs
   readonly upgrade: WsUpgrade
-  readonly asyncScope: AsyncResource
   state: number
   sentClose: readonly [number, string] | undefined
   readonly safe: (call: () => void | Promise<void>) => void
@@ -1755,6 +1834,8 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
   // from native code inherit it without leaking `enterWith()` mutations across requests.
   const serveScope = new AsyncResource("nifra.node-engine.serve")
   let currentRequestScope: AsyncResource | undefined
+  // When false, re-entering `serveScope` already drops what the previous request stored.
+  const requestScope = needsRequestScope()
   enableNodeDirect(app)
   const reporter = errorReporterOf(app)
   // Reporting happens inside recovery paths, which a throwing logger must not cut short.
@@ -2389,12 +2470,13 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     body: string | Uint8Array,
   ): boolean => {
     const bodyUnits = typeof body === "string" ? body.length * 3 : body.byteLength
-    const bound = block.length * 3 + bodyUnits
+    const bound = block.length + bodyUnits
     if ((outCount + 1) * outSlotU32s > outMeta.length || bound > maxOutBytes - outOff) {
       flush()
       if (bound > maxOutBytes) return false
     }
-    const blockLen = outData.write(block, outOff, "utf8")
+    // Field values are latin-1 on the wire; `headerBlock` has refused anything wider.
+    const blockLen = outData.write(block, outOff, "latin1")
     const bodyAt = outOff + blockLen
     const len = typeof body === "string" ? outData.write(body, bodyAt, "utf8") : body.byteLength
     if (typeof body !== "string") outData.set(body, bodyAt)
@@ -2589,6 +2671,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       bodyText,
       bodyBytes,
       contentType,
+      maxBodySize,
     )
     source.asyncScope = currentRequestScope
     if (hasHttpDiagnosticsSubscribers()) {
@@ -2675,6 +2758,10 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
   }
 
   const dispatchIsolated = (index: number): void => {
+    if (!requestScope) {
+      serveScope.runInAsyncScope(dispatchBatched, undefined, index)
+      return
+    }
     const reqScope = new AsyncResource("nifra.node-engine.request")
     const prev = currentRequestScope
     currentRequestScope = reqScope
@@ -2803,6 +2890,14 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     }
   }
 
+  // Native code calls these with no store of its own, and one socket's events share a native
+  // resource: each starts from the `serve()` store in a resource nothing else runs in.
+  const runInWsEventScope = (fn: () => void): void => {
+    serveScope.runInAsyncScope(() => {
+      new AsyncResource("nifra.node-engine.ws-event").runInAsyncScope(fn)
+    })
+  }
+
   const openWs = (id: number, upgrade: WsUpgrade): void => {
     const { handler, data, pubsub } = upgrade
     const rawSend = (payload: string | ArrayBufferView | ArrayBuffer): void => {
@@ -2825,14 +2920,17 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       entry.sentClose = [code, reason ?? ""]
       uvServer.wsClose(id, code, reason ?? "")
     }
+    // `error` is an event of its own: nothing the failed handler entered reaches it.
     const reportError = (error: unknown): void => {
       if (handler.error === undefined) return
-      try {
-        const settled = handler.error(nifra, error)
-        if (settled instanceof Promise) settled.catch(() => {})
-      } catch {
-        // ignore error handler failures
-      }
+      runInWsEventScope(() => {
+        try {
+          const settled = handler.error?.(nifra, error)
+          if (settled instanceof Promise) settled.catch(() => {})
+        } catch {
+          // ignore error handler failures
+        }
+      })
     }
     const safe = (call: () => void | Promise<void>): void => {
       try {
@@ -2891,11 +2989,9 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       data,
       raw: handle,
     }
-    const wsScope = new AsyncResource("nifra.node-engine.ws")
     const entry: RustWsEntry = {
       nifra,
       upgrade,
-      asyncScope: wsScope,
       state: WS_OPEN,
       sentClose: undefined,
       safe,
@@ -2903,9 +2999,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       closeSocket,
     }
     wsSockets.set(id, entry)
-    new AsyncResource("nifra.node-engine.ws-event").runInAsyncScope(() => {
-      safe(() => handler.open?.(nifra))
-    })
+    runInWsEventScope(() => safe(() => handler.open?.(nifra)))
   }
 
   let currentTls = options.tls
@@ -3060,12 +3154,6 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
         report?.(error)
       }
     }
-  const runInWsEventScope = (entry: RustWsEntry, fn: () => void): void => {
-    entry.asyncScope.runInAsyncScope(() => {
-      new AsyncResource("nifra.node-engine.ws-event").runInAsyncScope(fn)
-    })
-  }
-
   uvServer.setStreamCallbacks(
     guarded((reqId) => {
       const source = inflight.get(reqId)
@@ -3092,8 +3180,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
   uvServer.setWsCallbacks(
     guarded((socketId) => {
       if (openingWs !== undefined) {
-        const scope = AsyncResource.bind((id: number, upgrade: WsUpgrade) => openWs(id, upgrade))
-        scope(socketId, openingWs)
+        openWs(socketId, openingWs)
       }
     }),
     guarded((socketId, data) => {
@@ -3101,11 +3188,11 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       if (entry === undefined || entry.state !== WS_OPEN) return
       const { handler, maxPayloadBytes } = entry.upgrade
       if (maxPayloadBytes !== undefined && exceedsPayloadCap(data, maxPayloadBytes)) {
-        runInWsEventScope(entry, () => entry.closeSocket(1009, "message too large"))
+        runInWsEventScope(() => entry.closeSocket(1009, "message too large"))
         return
       }
       const payload: NifraWsData = typeof data === "string" ? data : new Uint8Array(data)
-      runInWsEventScope(entry, () => entry.safe(() => handler.message?.(entry.nifra, payload)))
+      runInWsEventScope(() => entry.safe(() => handler.message?.(entry.nifra, payload)))
     }),
     guarded((socketId, code, peerReason) => {
       const entry = wsSockets.get(socketId)
@@ -3113,13 +3200,13 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
         finishSocket(socketId, code, peerReason)
         return
       }
-      runInWsEventScope(entry, () => finishSocket(socketId, code, peerReason))
+      runInWsEventScope(() => finishSocket(socketId, code, peerReason))
     }),
     guarded((socketId) => {
       const entry = wsSockets.get(socketId)
       if (entry === undefined || entry.state !== WS_OPEN) return
       const { handler } = entry.upgrade
-      runInWsEventScope(entry, () => entry.safe(() => handler.drain?.(entry.nifra)))
+      runInWsEventScope(() => entry.safe(() => handler.drain?.(entry.nifra)))
     }),
   )
   if (options.onConnect !== undefined) {
@@ -3224,8 +3311,8 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     } finally {
       uvServer.close()
       for (const reqId of inflight.keys()) abortRequest(reqId)
-      for (const [socketId, entry] of wsSockets) {
-        runInWsEventScope(entry, () => finishSocket(socketId, 1006, ""))
+      for (const socketId of wsSockets.keys()) {
+        runInWsEventScope(() => finishSocket(socketId, 1006, ""))
       }
       for (const tunnel of [...connectTunnels.values()]) tunnel.destroy()
     }

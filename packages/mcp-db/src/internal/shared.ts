@@ -382,7 +382,7 @@ function relationNames(sql: string): string[] {
  * the compiled statement is the authority on real tables: a CTE that reads a table still opens it.
  */
 export function sqliteCteNames(sql: string): string[] {
-  const tokens = tokenizeSql(stripSqlNoise(sql))
+  const tokens = tokenizeSql(sql)
   const names = new Set<string>()
   for (let i = 0; i < tokens.length; i++) {
     const name = tokens[i]

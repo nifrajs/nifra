@@ -426,6 +426,8 @@ export interface ClientRouterOptions {
    * with the loader data, so `pending` covers both. Omit when the bundle isn't split. `path` is the URL
    * the route is about to render, for code loaded per URL (a production build's copy chunks). */
   readonly loadModule?: (routeId: string, path?: string) => Promise<void>
+  /** Routes whose compiled page has no clientLoader, so the server GET may start with the import. */
+  readonly serverLoaderRoutes?: readonly string[]
   /** Terminal status → client route id. Generated entries populate this from `_404` and
    * `_<status>` files so soft navigation renders the same boundary as a hard request. */
   readonly statusRoutes?: Readonly<Record<number, string>>
@@ -669,9 +671,9 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
   const interceptionFor = (
     sourceRouteId: string,
     path: string,
-    target: RouteMatch,
   ): Omit<BoundaryDescriptor, "hasLoad"> | undefined => {
-    const boundaries = routeHooks[sourceRouteId]?.boundaries ?? []
+    const boundaries = routeHooks[sourceRouteId]?.boundaries
+    if (boundaries === undefined) return undefined
     const pathname = pathnameOf(path)
     for (const boundary of boundaries) {
       if (typeof boundary.mode === "string") continue
@@ -694,9 +696,6 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
       }
       if (matcher?.(pathname)?.routeId === "__nifra_intercept__") return boundary
     }
-    // Keep `target` in the signature so the caller cannot accidentally install an interceptor for an
-    // unmatched route; the match is intentionally performed before this helper is called.
-    void target
     return undefined
   }
   /**
@@ -787,7 +786,6 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
     const retainFrom = keepLayouts
       ? state.layoutData && { path: pagePathOf(state), layoutData: state.layoutData }
       : undefined
-    const retain = retainFrom?.layoutData.map((_, index) => index) ?? []
     const hooks = routeHooks[match.routeId]
     // A client loader's output is not what the text says, and an opted-out route takes fresh data.
     const read: DataText = {
@@ -798,7 +796,10 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
       path,
       match,
       signal,
-      retainFrom === undefined ? undefined : { from: retainFrom.path, retain },
+      retainFrom && {
+        from: retainFrom.path,
+        retain: retainFrom.layoutData.map((_, index) => index),
+      },
       purpose,
       hosts,
       read,
@@ -893,6 +894,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
     return { ...loaded, data: clientData }
   }
   const loadModule = options.loadModule
+  const serverLoaderRoutes = new Set(options.serverLoaderRoutes)
   const prepareClientAction = async (
     action: string,
     body: ClientRequestBody,
@@ -930,9 +932,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
     const route = { routeId: state.routeId, params: state.params }
     if (routeHooks[route.routeId]?.clientLoader === undefined) return
     const mine = ++generation
-    navAbort?.abort()
-    const ac = new AbortController()
-    navAbort = ac
+    const ac = startNavigationRead()
     const initial = dataFields(state)
     try {
       const loaded = await applyClientLoader(
@@ -974,74 +974,95 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
   // hover spam doesn't double-fetch. Consumed (and dropped) by the next navigate to that path - while
   // fresh: a link warmed as it scrolled into view can be clicked minutes later.
   const MAX_PREFETCH = 10
-  const PREFETCH_MAX_AGE_MS = 30_000
-  // path -> [data, when it arrived, the identity epoch it was loaded under]
-  const prefetched = new Map<string, readonly [LoadedRouteData, number, string]>()
-  // path -> the token of the prefetch loading it; a prefetch stores what it read only while its
-  // token is still there, so dropping the token discards a load that started before the drop.
-  const inflight = new Map<string, object>()
-  const freshPrefetch = (path: string): LoadedRouteData | undefined => {
+  type Prefetch = Promise<void> | readonly [LoadedRouteData, number, string]
+  const prefetched = new Map<string, Prefetch>()
+  let prefetchesRunning = 0
+  const freshPrefetch = (path: string): Prefetch | undefined => {
     const held = prefetched.get(path)
-    return held !== undefined &&
-      Date.now() - held[1] < PREFETCH_MAX_AGE_MS &&
-      held[2] === documentEpoch()
-      ? held[0]
-      : undefined
+    if (held instanceof Promise) return held
+    if (held !== undefined && Date.now() - held[1] < 30_000 && held[2] === documentEpoch())
+      return held
+    prefetched.delete(path)
+    return undefined
   }
-  // Warmed data was loaded before a mutation or for the previous visitor, so either one drops all of
-  // it, along with what a prefetch still in flight read.
-  const dropPrefetched = (): void => {
-    inflight.clear()
-    prefetched.clear()
+  const takePrefetch = (path: string): LoadedRouteData | undefined => {
+    const held = freshPrefetch(path)
+    if (held instanceof Promise) return undefined
+    prefetched.delete(path)
+    return held?.[0]
   }
-  // Keyed data cache (path → latest loader data + freshness). Written on every published data
-  // (navigate/submit), read by `invalidate` (+ targeted revalidation and fetchers in later F16
-  // increments). Bounded - evict the oldest-inserted past the cap (route data is small; this just
-  // caps memory). `status` is the staleness ledger: `invalidate` flips entries to `stale`; readers
-  // refetch stale ones. Client-only - never serialized/hydrated.
-  const MAX_CACHE = 50
-  const cache = new Map<
-    string,
-    {
-      data: unknown
-      layoutData?: readonly unknown[] | undefined
-      boundaries?: BoundaryStates
-      status: "fresh" | "stale"
+  // A prefetch is shared however slow it is. Past 3 s it may be hung, so a second request joins the
+  // race: the first usable answer wins, and a slow prefetch loses nothing.
+  const joinPrefetch = async (
+    path: string,
+    flight: Promise<void>,
+    signal: AbortSignal,
+    load: (signal: AbortSignal) => Promise<LoadedRouteData>,
+  ): Promise<LoadedRouteData> => {
+    const second = new AbortController()
+    // Dropped as the abort fires, so the navigation that superseded this one never waits on it.
+    const drop = () => {
+      if (prefetched.get(path) === flight) prefetched.delete(path)
     }
-  >()
-  const cachePut = (path: string, loaded: LoadedRouteData): void => {
+    let done = false
+    let fresh: Promise<LoadedRouteData> | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const hedge = new Promise<LoadedRouteData>((resolve, reject) => {
+      timer = setTimeout(() => {
+        fresh = load(second.signal)
+        fresh.then(resolve, (error: unknown) => {
+          // The prefetch may still answer: it gets as long again before this failure stands.
+          if (!done) timer = setTimeout(() => reject(error), 3_000)
+        })
+      }, 3_000)
+    })
+    const answered = new Promise<void>((resolve) => {
+      const abort = () => {
+        drop()
+        second.abort()
+        resolve()
+      }
+      signal.addEventListener("abort", abort)
+      void flight.then(resolve)
+    }).then(() => {
+      signal.throwIfAborted()
+      const held = done ? undefined : takePrefetch(path)
+      if (held === undefined) return fresh ?? load(signal)
+      second.abort()
+      return held
+    })
+    try {
+      return await Promise.race([answered, hedge])
+    } finally {
+      done = true
+      clearTimeout(timer)
+      drop()
+    }
+  }
+  // Routes whose prefetch answered with something a navigation cannot use: waiting on the next one
+  // would only add its time to the fetch that follows.
+  const unjoinable = new Set<string>()
+  // Mutations and visitor changes invalidate both the ready data and any request filling it.
+  const dropPrefetched = (): void => prefetched.clear()
+  // The router and fetchers own their displayed data. This bounded index only tracks freshness
+  // for intercepted pages and the paths to invalidate when an invalidation has no explicit scope.
+  const MAX_CACHE = 50
+  const staleByPath = new Map<string, boolean>()
+  const cachePut = (path: string, loaded: Pick<LoadedRouteData, "serverComponents">): void => {
     if (loaded.serverComponents !== undefined) {
-      cache.delete(path)
+      staleByPath.delete(path)
       return
     }
-    if (!cache.has(path) && cache.size >= MAX_CACHE) {
-      const oldest = cache.keys().next().value
-      if (oldest !== undefined) cache.delete(oldest)
+    if (!staleByPath.has(path) && staleByPath.size >= MAX_CACHE) {
+      const oldest = staleByPath.keys().next().value
+      if (oldest !== undefined) staleByPath.delete(oldest)
     }
-    // The PAIR, not just the value: navigating back to a cached route must restore its layouts' data
-    // too, or they would render empty on a hit and populated on a miss.
-    cache.set(path, {
-      data: loaded.data,
-      layoutData: loaded.layoutData,
-      ...(loaded.boundaries !== undefined ? { boundaries: loaded.boundaries } : {}),
-      status: "fresh",
-    })
+    staleByPath.set(path, false)
   }
-  // Flip cached entries to stale (a no-op for paths not in the cache). Shared by `invalidate` and the
-  // `X-Nifra-Revalidate` handling in `submit`.
   const markStale = (paths: readonly string[]): void => {
-    for (const p of paths) {
-      prefetched.delete(p)
-      inflight.delete(p)
-      const entry = cache.get(p)
-      if (entry !== undefined) {
-        cache.set(p, {
-          data: entry.data,
-          layoutData: entry.layoutData,
-          ...(entry.boundaries !== undefined ? { boundaries: entry.boundaries } : {}),
-          status: "stale",
-        })
-      }
+    for (const path of paths) {
+      prefetched.delete(path)
+      if (staleByPath.has(path)) staleByPath.set(path, true)
     }
   }
   // Parse the `X-Nifra-Revalidate` response header into validated paths. The header is response data
@@ -1057,6 +1078,11 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
   // Aborts the in-flight navigation's fetch + deferred stream when a newer navigation supersedes it
   // (so a superseded route's NDJSON stream stops reading instead of draining in the background).
   let navAbort: AbortController | undefined
+  const startNavigationRead = (): AbortController => {
+    navAbort?.abort()
+    navAbort = new AbortController()
+    return navAbort
+  }
 
   // The route path an in-app redirect target leads to. Undefined when the browser has to load it: another
   // origin, a `#fragment` to scroll to, or no route.
@@ -1095,17 +1121,32 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
         state = { ...state, pendingPath: at }
         emit()
       }
-      await loadModule?.(route.routeId, at)
-      // Prefetched server data is one-shot; a clientLoader still runs over it without another request.
-      const prefetchedData = usePrefetch ? freshPrefetch(at) : undefined
-      if (usePrefetch) prefetched.delete(at)
       try {
+        const module = loadModule?.(route.routeId, at)
+        const fetchData = (reading = signal) => loadRouteData(at, route, reading, keepLayouts)
+        const warmed = usePrefetch ? freshPrefetch(at) : undefined
+        const parallel =
+          serverLoaderRoutes.has(route.routeId) &&
+          routeHooks[route.routeId]?.clientLoader === undefined &&
+          (warmed === undefined || (warmed instanceof Promise && unjoinable.has(route.routeId)))
+        const pendingData = parallel ? fetchData() : undefined
+        // Preserve module error precedence and observe a GET rejection while the module loads.
+        void pendingData?.catch(() => {})
+        await module
+        const initial = pendingData === undefined ? undefined : await pendingData
+        // Superseded while it waited: a prefetch is for the load that replaced it.
+        if (usePrefetch && prefetched.has(at)) signal.throwIfAborted()
         const loaded = await applyClientLoader(
           at,
           route,
           signal,
-          () => loadRouteData(at, route, signal, keepLayouts),
-          prefetchedData,
+          async () => {
+            const flight =
+              usePrefetch && !unjoinable.has(route.routeId) ? prefetched.get(at) : undefined
+            if (flight instanceof Promise) return joinPrefetch(at, flight, signal, fetchData)
+            return (usePrefetch ? takePrefetch(at) : undefined) ?? fetchData()
+          },
+          initial ?? (usePrefetch ? takePrefetch(at) : undefined),
         )
         if (loaded.terminalRouteId !== undefined) await loadTerminal(loaded.terminalRouteId, at)
         return [at, route, loaded]
@@ -1231,9 +1272,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
     const mine = ++generation
     const seen = visitor
     loading = mine
-    navAbort?.abort()
-    const ac = new AbortController()
-    navAbort = ac
+    const ac = startNavigationRead()
     state = { ...state, pending: true }
     emit()
     try {
@@ -1297,9 +1336,11 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
   // Best-effort refresh of every MOUNTED reader of `paths`: the active route (unless `skipActive`,
   // when the caller already refetched it) + any fetcher that loaded one of these paths. Errors are
   // swallowed - a failed targeted refresh must not fail the mutation that triggered it.
-  const refreshMounted = async (paths: readonly string[], skipActive: boolean): Promise<void> => {
-    const jobs: Promise<void>[] = []
-    if (!skipActive) jobs.push(refetchActive((path) => paths.includes(path)).catch(() => {}))
+  const refreshMounted = async (
+    paths: readonly string[],
+    active?: Promise<void>,
+  ): Promise<void> => {
+    const jobs = [active]
     for (const entry of fetchers.values()) jobs.push(entry.refreshIfShowing(paths))
     await Promise.all(jobs)
   }
@@ -1419,7 +1460,10 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
           // mark the changed routes stale + refresh every mounted reader (active route + fetchers).
           if (changed.length > 0) {
             markStale(changed)
-            await refreshMounted(changed, false)
+            await refreshMounted(
+              changed,
+              refetchActive((path) => changed.includes(path)).catch(() => {}),
+            )
           }
         } catch (err) {
           if (op === fOps) {
@@ -1451,6 +1495,20 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
       },
       notify: fEmit,
     }
+  }
+
+  const showPage = (path: string, target: RouteMatch, loaded: LoadedRouteData, epoch: number) => {
+    state = {
+      routeId: loaded.terminalRouteId ?? target.routeId,
+      params: loaded.terminalRouteId === undefined ? target.params : {},
+      path,
+      ...dataFields(loaded),
+      actionData: undefined,
+      pending: false,
+    }
+    shownPage = loaded
+    shownFor = epoch
+    emit()
   }
 
   const reloadIfStale = (): void => {
@@ -1562,7 +1620,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
         matched.routeId === state.routeId &&
         shownFor === visitor &&
         state.documentLoad === undefined &&
-        cache.get(path)?.status !== "stale"
+        staleByPath.get(path) !== true
       ) {
         const mine = ++generation
         navAbort?.abort()
@@ -1608,7 +1666,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
         navAbort?.abort()
         await present(() => {
           if (mine !== generation) return
-          cachePut(path, dataFields(state))
+          cachePut(path, state)
           state = { ...state, path, pending: false, pendingPath: undefined }
           emit()
         })
@@ -1618,9 +1676,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
       const mine = ++generation
       const seen = visitor
       loading = mine
-      navAbort?.abort() // abandon any in-flight navigation's stream
-      const ac = new AbortController()
-      navAbort = ac
+      const ac = startNavigationRead()
       state = { ...state, pending: true, pendingPath: path }
       emit()
       try {
@@ -1643,7 +1699,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
           const pagePath = pagePathOf(state)
           const interception =
             loaded.terminalRouteId === undefined && pathnameOf(to) !== pathnameOf(pagePath)
-              ? interceptionFor(state.routeId, to, target)
+              ? interceptionFor(state.routeId, to)
               : undefined
           if (interception !== undefined) {
             // The target's ordinary data request has already completed (including its server authz and
@@ -1662,17 +1718,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
             emit()
             return
           }
-          state = {
-            routeId: loaded.terminalRouteId ?? target.routeId,
-            params: loaded.terminalRouteId === undefined ? target.params : {},
-            path: to,
-            ...dataFields(loaded),
-            actionData: undefined, // a fresh navigation has no action result
-            pending: false,
-          }
-          shownPage = loaded
-          shownFor = loadedFor
-          emit()
+          showPage(to, target, loaded, loadedFor)
         })
       } catch (err) {
         // A newer navigation or submit owns the page, and aborting this one's request is how it took
@@ -1712,9 +1758,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
       // A superseding navigation/submit aborts this submit's FOLLOW-UP reads (revalidation / redirect
       // fetch + their NDJSON drains) - not the mutation POST itself, which should complete.
       // Wire into `navAbort` like `navigate`/`refetchActive`, so a later nav cancels the in-flight read.
-      navAbort?.abort()
-      const ac = new AbortController()
-      navAbort = ac
+      const ac = startNavigationRead()
       // Expose the in-flight submission (when it's FormData) so components can render an optimistic
       // view from it while pending; cleared when the submit settles below.
       state = {
@@ -1764,17 +1808,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
           )
           if (mine !== generation) return
           cachePut(to, loaded)
-          state = {
-            routeId: loaded.terminalRouteId ?? target.routeId,
-            params: loaded.terminalRouteId === undefined ? target.params : {},
-            path: to,
-            ...dataFields(loaded),
-            actionData: undefined,
-            pending: false,
-          }
-          shownPage = loaded
-          shownFor = reads
-          emit()
+          showPage(to, target, loaded, reads)
           return
         }
         // The action's data - streamed NDJSON if it `defer()`'d slow parts (markers settle as lines
@@ -1825,7 +1859,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
         emit()
         // Refresh any mounted fetcher showing one of the changed routes (the active route was just
         // revalidated inline above, so skip it here). Best-effort - never rejects the submit.
-        await refreshMounted(changed, true)
+        await refreshMounted(changed)
       } catch (err) {
         // The route that owns the action, which a native post to it would show.
         const owner = actionBoundary === undefined ? pagePathOf(state) : state.path
@@ -1861,53 +1895,64 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
       checkEpoch()
       // Mark targeted cache entries stale (all entries when no `paths`) - unmounted ones refetch
       // lazily on next access. A warmed prefetch of a target is dropped: it would show the old data.
-      const targets = paths ?? [...cache.keys()]
+      const targets = paths ?? [...staleByPath.keys()]
       markStale(targets)
       if (paths === undefined) dropPrefetched()
       // Refresh mounted readers now: the active route (when in scope - an explicit list including it,
       // or an invalidate-all) + any fetcher showing a targeted path. The active refetch rejects on
       // failure (the caller asked to refresh); fetcher refreshes are best-effort (swallowed).
-      const jobs: Promise<void>[] = []
-      jobs.push(refetchActive(paths === undefined ? undefined : (path) => paths.includes(path)))
-      for (const entry of fetchers.values()) jobs.push(entry.refreshIfShowing(targets))
-      await Promise.all(jobs)
+      await refreshMounted(
+        targets,
+        refetchActive(paths === undefined ? undefined : (path) => paths.includes(path)),
+      )
     },
     prefetch: async (path) => {
       checkEpoch()
-      if (inflight.has(path) || freshPrefetch(path) !== undefined) return
+      if (prefetchesRunning >= MAX_PREFETCH || freshPrefetch(path) !== undefined) return
       const matched = match(path)
       if (matched === null) return
-      const token = {}
-      inflight.set(path, token)
-      const epoch = documentEpoch()
-      try {
-        // Unwrapped here, so a prefetched entry is the same shape `navigate` builds state from -
-        // otherwise a prefetch hit would publish an envelope where a miss publishes loader data.
-        const [, loaded] = await Promise.all([
-          loadModule?.(matched.routeId, path),
-          loadRouteData(path, matched, undefined, false, "prefetch"),
-        ])
-        prefetched.delete(path) // a stale entry re-enters as the newest
-        if (prefetched.size >= MAX_PREFETCH) {
-          const oldest = prefetched.keys().next().value
-          if (oldest !== undefined) prefetched.delete(oldest)
+      if (prefetched.size >= MAX_PREFETCH) {
+        for (const [key, held] of prefetched) {
+          if (held instanceof Promise) continue
+          prefetched.delete(key)
+          break
         }
-        // A prefetched hole is an empty host nothing fills; the navigation fetches it, cancellably.
-        const holes = Object.values(loaded.boundaries ?? {}).some((state) => state.ppr === true)
-        if (
-          loaded.serverComponents === undefined &&
-          !holes &&
-          // nifra-expect NF-S002: token is an object identity marking the current prefetch generation, not a credential.
-          inflight.get(path) === token &&
-          epoch === documentEpoch()
-        )
-          prefetched.set(path, [loaded, Date.now(), epoch])
-      } catch {
-        // Best-effort: a failed prefetch just means the eventual navigate fetches normally.
-      } finally {
-        // nifra-expect NF-S002: token is an object identity marking the current prefetch generation, not a credential.
-        if (inflight.get(path) === token) inflight.delete(path)
       }
+      const epoch = documentEpoch()
+      prefetchesRunning++
+      const flight = Promise.resolve().then(async () => {
+        // One that never answers would hold its slot for good. The timer stops at the answer, so a
+        // deferred part still streaming is not cut.
+        const deadline = new AbortController()
+        const timer = setTimeout(() => deadline.abort(), 30_000)
+        try {
+          const [, loaded] = await Promise.all([
+            loadModule?.(matched.routeId, path),
+            loadRouteData(path, matched, deadline.signal, false, "prefetch").finally(() =>
+              clearTimeout(timer),
+            ),
+          ])
+          // One dropped while it loaded (a mutation, another visitor) says nothing about its route.
+          if (prefetched.get(path) !== flight || epoch !== documentEpoch()) return
+          // A prefetched hole is an empty host nothing fills; navigation must fetch it.
+          if (
+            loaded.serverComponents !== undefined ||
+            Object.values(loaded.boundaries ?? {}).some((state) => state.ppr === true)
+          ) {
+            unjoinable.add(matched.routeId)
+          } else {
+            unjoinable.delete(matched.routeId)
+            prefetched.set(path, [loaded, Date.now(), epoch])
+          }
+        } catch {
+          // Best-effort: a failed prefetch lets navigation fetch normally.
+        } finally {
+          prefetchesRunning--
+          if (prefetched.get(path) === flight) prefetched.delete(path)
+        }
+      })
+      prefetched.set(path, flight)
+      await flight
     },
     fetcher: (key) => {
       checkEpoch()

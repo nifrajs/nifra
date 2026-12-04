@@ -367,6 +367,8 @@ export interface PageExecutionOptions<Env = unknown> {
 export type PageResponse = Response | ResponseResult | RenderedPage
 
 export interface PageRequestExecutor<Env = unknown> {
+  readonly cacheModules: boolean
+  loadModule(route: RouteEntry): RouteModule | Promise<RouteModule>
   get(route: RouteEntry): (ctx: PageRouteContext<Env>) => Promise<PageResponse>
   post(route: RouteEntry): (ctx: PageRouteContext<Env>) => Promise<PageResponse>
   /** Answer a URL no route matched: the nearest nested `_404` for it, else the root one. */

@@ -23,9 +23,11 @@ export {
   type StorageAdapterConformanceOptions,
 } from "./conformance.ts"
 export { FileStorage } from "./file.ts"
+export { GcsStorage, type GcsStorageOptions } from "./gcs.ts"
 export { assertSafeKey, StorageKeyError } from "./key.ts"
 export { MemoryStorage } from "./memory.ts"
 export { type R2BucketLike, type R2ObjectLike, R2Storage } from "./r2.ts"
+export { S3Storage, type S3StorageOptions } from "./s3.ts"
 export {
   type ListOptions,
   type MovableStorageAdapter,

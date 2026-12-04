@@ -842,13 +842,19 @@ export function createWebApp<Env = unknown>(
     if (pattern.startsWith("/*")) ownsRootCatchAll = true
     const render = pageExecutor.get(route)
     const renderCached = prerendered === undefined ? render : prerendered(render)
+    let preparedSlots: ReturnType<typeof normalizeRouteSlotRegistry> | undefined
     const renderWithValidatedSlots = async (ctx: Parameters<typeof render>[0]) => {
       try {
         if (ctx.req.url.includes("?")) {
           const targets = parseRouteSlots(ctx.req.url)
           if (Object.keys(targets).length > 0) {
-            const module = await route.load()
-            const registry = normalizeRouteSlotRegistry(module.routeSlots, ownPatterns)
+            let registry = preparedSlots
+            if (registry === undefined) {
+              const loaded = pageExecutor.loadModule(route)
+              const module = loaded instanceof Promise ? await loaded : loaded
+              registry = normalizeRouteSlotRegistry(module.routeSlots, ownPatterns)
+              if (pageExecutor.cacheModules) preparedSlots = registry
+            }
             validateRouteSlotTargets(targets, registry, (path) => {
               const matched = pageExecutor.matchRoute(path)
               const targetPattern =

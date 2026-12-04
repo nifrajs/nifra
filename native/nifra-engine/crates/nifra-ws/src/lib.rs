@@ -645,6 +645,16 @@ impl WsConn {
             .map(|d| d.server_max_window_bits)
     }
 
+    /// A shared compressor has no history across messages. A publication can reuse this
+    /// exact wire representation for every recipient with the same negotiated window.
+    pub fn shared_deflate_window(&self, payload_len: usize) -> Option<u8> {
+        self.deflate_server_window_bits().filter(|_| {
+            self.deflate
+                .as_ref()
+                .is_some_and(|d| payload_len > 0 && payload_len >= d.threshold)
+        })
+    }
+
     /// Encode an outgoing text/binary message, applying RFC 7692 compression when negotiated and
     /// above `threshold`. Pass `shared_compress` when `shared_compressor: true` is active.
     pub fn encode_server_message(

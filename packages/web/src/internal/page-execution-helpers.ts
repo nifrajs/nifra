@@ -7,7 +7,6 @@ import type {
   ShouldRevalidate,
 } from "../manifest.ts"
 import type { MatchChain } from "../render-seam.ts"
-import { searchOf, searchOfChain } from "../search.ts"
 import { mergeHeads, resolveChainMeta } from "./head-merge.ts"
 import type { LiveFinish } from "./live-contract.ts"
 import {
@@ -128,11 +127,12 @@ export const keepsLayoutData = (
   return answer === false
 }
 
-// A query is parsed and validated once per request; with none there is nothing to share, and the
-// plain calls cost less than a memo.
+// The request memo isolates readers and reuses validation for explicitly deterministic schemas.
 export const loaderSearch = (searchSchema: RouteModule["searchSchema"], request: Request) => {
   const raw = urlPartsFor(request).search
-  return raw === "" ? searchOf(searchSchema, raw) : searchOfRequest(request, [searchSchema], raw)
+  return raw === "" && searchSchema === undefined
+    ? {}
+    : searchOfRequest(request, [searchSchema], raw)
 }
 
 export const searchChainOf = (
@@ -142,7 +142,7 @@ export const searchChainOf = (
 ): Record<string, unknown> => {
   const raw = urlPartsFor(request).search
   const schemas = [...layoutMods.map((m) => m.searchSchema), mod.searchSchema]
-  return raw === "" ? searchOfChain(schemas, raw) : searchOfRequest(request, schemas, raw)
+  return searchOfRequest(request, schemas, raw)
 }
 
 // `ssr = false`: the slot holds `HydrateFallback`, which the browser hydrates before the page.

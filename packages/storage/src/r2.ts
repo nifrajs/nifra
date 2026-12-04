@@ -5,6 +5,7 @@
  *   const storage = new R2Storage(env.UPLOADS)
  */
 import { assertSafeKey } from "./key.ts"
+import { listAll } from "./pagination.ts"
 import {
   type ListOptions,
   type PagedStorageAdapter,
@@ -250,18 +251,7 @@ export class R2Storage implements StreamableStorageAdapter, PagedStorageAdapter 
 
   /** Every key (up to `limit`), following R2's cursor past the 1000 keys one call returns. */
   async list(options: ListOptions = {}): Promise<string[]> {
-    const keys: string[] = []
-    let cursor: string | undefined
-    do {
-      const pageOptions: { prefix?: string; limit?: number; cursor?: string } = {}
-      if (options.prefix !== undefined) pageOptions.prefix = options.prefix
-      if (options.limit !== undefined) pageOptions.limit = options.limit - keys.length
-      if (cursor !== undefined) pageOptions.cursor = cursor
-      const page = await this.listPage(pageOptions)
-      keys.push(...page.keys)
-      cursor = page.cursor
-    } while (cursor !== undefined && (options.limit === undefined || keys.length < options.limit))
-    return keys
+    return listAll(this, options)
   }
 
   /** One page of at most 1000 keys, and the cursor for the next while there are more. */

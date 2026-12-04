@@ -12,6 +12,7 @@
 
 import { performanceHost } from "../performance-host.ts"
 import { spawnServer } from "./_spawn.ts"
+import { measureRequest, SHOT_COUNT } from "./_workload.ts"
 
 if (Bun.env.NIFRA_PERF_GATE === "1") performanceHost(true)
 
@@ -20,20 +21,6 @@ const CONCURRENCY = Number(Bun.env.CONCURRENCY ?? 32)
 
 const { port, kill } = await spawnServer({})
 const base = `http://127.0.0.1:${port}`
-const POST_BODY = JSON.stringify({ name: "widget", qty: 3 })
-
-type Shot = () => Promise<Response>
-const SHOTS: Shot[] = [
-  () => fetch(`${base}/`),
-  () => fetch(`${base}/users/42`),
-  () => fetch(`${base}/search?q=hello`),
-  () =>
-    fetch(`${base}/items`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: POST_BODY,
-    }),
-]
 
 const latencies: number[] = []
 let errors = 0
@@ -44,12 +31,9 @@ const percentile = (p: number): number =>
 async function worker(seed: number): Promise<void> {
   let i = seed
   while (Bun.nanoseconds() < deadline) {
-    const shot = SHOTS[i++ % SHOTS.length] as Shot
     const start = Bun.nanoseconds()
     try {
-      const res = await shot()
-      await res.arrayBuffer() // drain - a benched request isn't done until its body is
-      if (!res.ok) errors++
+      if (!(await measureRequest(base, i++))) errors++
     } catch {
       errors++
     }
@@ -67,7 +51,9 @@ const p90 = percentile(90)
 const p99 = percentile(99)
 const p999 = percentile(99.9)
 const max = latencies[total - 1] as number
-console.log(`\nMixed workload - 4 route shapes, ${CONCURRENCY} conns, ${DURATION_S}s, same machine`)
+console.log(
+  `\nMixed workload - ${SHOT_COUNT} route shapes, ${Bun.env.OPS_RUNTIME ?? "bun"}, ${CONCURRENCY} conns, ${DURATION_S}s, same machine`,
+)
 console.log(
   `  requests   ${total.toLocaleString()}  (${Math.round(total / DURATION_S).toLocaleString()} req/s incl. client overhead)`,
 )

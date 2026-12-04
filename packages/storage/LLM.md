@@ -15,17 +15,17 @@ Blob storage mechanics for nifra - traversal-safe memory, filesystem, and R2 ada
 - **toBytes** _(function)_ - `toBytes: (data: StorageData) => Uint8Array`
 - **withCapabilityBeacon** _(function)_ - `withCapabilityBeacon: <A extends StorageAdapter>(adapter: A, options: StorageBeaconOptions) => BeaconingStorageAdapter<A>`
 - **FileStorage** _(class)_ - `class FileStorage`
+- **GcsStorage** _(class)_ - `class GcsStorage`
 - **MemoryStorage** _(class)_ - `class MemoryStorage`
 - **R2Storage** _(class)_ - `class R2Storage`
+- **S3Storage** _(class)_ - `class S3Storage`
 - **StorageAdapterConformanceError** _(class)_ - `class StorageAdapterConformanceError`
 - **StorageKeyError** _(class)_ - `class StorageKeyError`
+- **GcsStorageOptions** _(interface)_ - `interface GcsStorageOptions`
 - **ListOptions** _(interface)_ - `interface ListOptions`
 - **MovableStorageAdapter** _(interface)_ - `interface MovableStorageAdapter`
-- **PagedStorageAdapter** _(interface)_ - `interface PagedStorageAdapter`
-- **PresignableStorageAdapter** _(interface)_ - `interface PresignableStorageAdapter`
-- **PutOptions** _(interface)_ - `interface PutOptions`
 
-_…and 18 more - see [`api-reference.md`](../../api-reference.md#nifrajsstorage) for the complete list._
+_…and 22 more - see [`api-reference.md`](../../api-reference.md#nifrajsstorage) for the complete list._
 
 ## Footguns
 

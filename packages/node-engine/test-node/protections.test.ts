@@ -208,3 +208,84 @@ test("a trickled TLS handshake is cut at the headers timeout", async () => {
     await running.stop({ drainMs: 50 })
   }
 })
+
+test("Transfer-Encoding is trimmed of spaces and tabs only, as node:http does", async () => {
+  const running = await start()
+  const post = (value: string) =>
+    raw(
+      running.port,
+      Buffer.from(
+        `POST /p HTTP/1.1\r\nHost: a\r\nTransfer-Encoding:${value}\r\n\r\n3\r\nabc\r\n0\r\n\r\n`,
+        "latin1",
+      ),
+      (r) => r.includes("\r\n\r\n"),
+      1000,
+    )
+  try {
+    assert.equal(status(await post(" \tchunked \t")), "HTTP/1.1 200 OK")
+    // A non-breaking space is Unicode whitespace, which a proxy ahead need not agree to drop.
+    for (const value of [" Â chunked", " chunkedÂ ", " Â\u0085chunked"]) {
+      assert.match(status(await post(value)), /^HTTP\/1\.1 400/, JSON.stringify(value))
+    }
+  } finally {
+    await running.stop({ drainMs: 50 })
+  }
+})
+
+// A request that ends its connection is the last one read, however its body arrives.
+const LAST_REQUESTS = {
+  "HTTP/1.0 with Transfer-Encoding": "POST /c HTTP/1.0\r\nConnection: keep-alive\r\n",
+  "HTTP/1.1 with Connection: close": "POST /c HTTP/1.1\r\nHost: a\r\nConnection: close\r\n",
+}
+
+for (const [name, opening] of Object.entries(LAST_REQUESTS)) {
+  for (const streamRequestBodies of [false, true]) {
+    for (const split of [false, true]) {
+      const how = `${streamRequestBodies ? "streamed" : "buffered"}, ${split ? "split" : "whole"}`
+      test(`nothing after an ${name} request is run (${how})`, async () => {
+        let calls = 0
+        let enter: () => void = () => {}
+        const entered = new Promise<void>((resolve) => {
+          enter = resolve
+        })
+        const counted = server().post("/c", async (c) => {
+          calls++
+          enter()
+          return new Response(await c.req.text())
+        })
+        const running = await serve(counted, {
+          port: 0,
+          hostname: "127.0.0.1",
+          engine: { streamRequestBodies },
+        })
+        const first = `${opening}Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n`
+        const rest = "0\r\n\r\nPOST /c HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\nz"
+        try {
+          let received = ""
+          await new Promise<void>((resolve) => {
+            const socket = connect(running.port, "127.0.0.1", () => {
+              if (!split) {
+                socket.write(first + rest)
+                return
+              }
+              socket.write(first)
+              // Streamed, the handler is the proof the head was read; buffered, one turn is enough.
+              if (streamRequestBodies) void entered.then(() => socket.write(rest))
+              else setImmediate(() => socket.write(rest))
+            })
+            socket.on("data", (data) => {
+              received += data.toString("latin1")
+            })
+            socket.on("error", () => {})
+            socket.on("close", () => resolve())
+          })
+          assert.equal(received.split("HTTP/1.1 ").length - 1, 1, received)
+          assert.equal(parseHead(received).body, "abc")
+          assert.equal(calls, 1)
+        } finally {
+          await running.stop({ drainMs: 50 })
+        }
+      })
+    }
+  }
+}

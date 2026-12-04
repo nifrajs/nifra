@@ -206,6 +206,184 @@ describe("withISR", () => {
     expect(await res.text()).toBe("éétail")
   })
 
+  test("a cold ISR stream sends its shell before the deferred body and fenced write", async () => {
+    const store = new MemoryCacheStore()
+    const platform = collectWaitUntil()
+    const tail = Promise.withResolvers<void>()
+    const encoder = new TextEncoder()
+    let renders = 0
+    const handler = withISR(
+      {
+        fetch: async () => {
+          renders++
+          return new Response(
+            new ReadableStream({
+              async start(controller) {
+                controller.enqueue(encoder.encode("shell"))
+                await tail.promise
+                controller.enqueue(encoder.encode(" tail"))
+                controller.close()
+              },
+            }),
+            {
+              headers: {
+                "content-type": "text/html",
+                "content-security-policy": "default-src 'none'",
+              },
+            },
+          )
+        },
+      },
+      { store, revalidate: 60, now: () => 0 },
+    )
+    const waiting = handler(new Request("http://x/streaming"), platform)
+    try {
+      const first = await waiting
+      expect(first.headers.get("x-nifra-isr")).toBe("miss")
+      expect(first.headers.get("content-security-policy")).toBe("default-src 'none'")
+      const reader = first.body?.getReader()
+      expect(await reader?.read()).toEqual({ done: false, value: encoder.encode("shell") })
+      expect(await store.get(pageKey("/streaming"))).toBeUndefined()
+      const waiter = handler(new Request("http://x/streaming"))
+      tail.resolve()
+      expect(await reader?.read()).toEqual({ done: false, value: encoder.encode(" tail") })
+      expect((await reader?.read())?.done).toBe(true)
+      await platform.settle()
+      expect(await (await waiter).text()).toBe("shell tail")
+      expect(renders).toBe(1)
+    } finally {
+      tail.resolve()
+    }
+  }, 1000)
+
+  for (const [label, set] of [
+    ["fails", () => Promise.reject(new Error("store down"))],
+    ["silently keeps nothing", () => Promise.resolve()],
+  ] as const) {
+    for (const streaming of [false, true]) {
+      test(`concurrent cold misses share a second render when the write ${label}${streaming ? " (streaming)" : ""}`, async () => {
+        const store = new MemoryCacheStore()
+        store.set = set
+        const platform = collectWaitUntil()
+        const tail = Promise.withResolvers<void>()
+        if (!streaming) tail.resolve()
+        let renders = 0
+        const handler = withISR(
+          {
+            fetch: async () => {
+              renders++
+              if (!streaming) return html("page")
+              return new Response(
+                new ReadableStream({
+                  async start(controller) {
+                    await tail.promise
+                    controller.enqueue(new TextEncoder().encode("page"))
+                    controller.close()
+                  },
+                }),
+                { headers: { "content-type": "text/html" } },
+              )
+            },
+          },
+          { store, revalidate: 60, now: () => 0, onStoreError: () => {} },
+        )
+        const responses = Array.from({ length: 8 }, () =>
+          handler(new Request("http://x/cold"), platform),
+        )
+        try {
+          // Streaming: the first response is out while its body is still pending.
+          if (streaming) await responses[0]
+        } finally {
+          tail.resolve()
+        }
+        const bodies = Promise.all(responses.map(async (res) => (await res).text()))
+        expect(await bodies).toEqual(Array(8).fill("page"))
+        expect(renders).toBe(2)
+      }, 1000)
+    }
+  }
+
+  test("a fence that never repeats still shares one retry render", async () => {
+    const store = new MemoryCacheStore()
+    let clock = 0
+    store.fence = () => ++clock
+    store.set = () => Promise.reject(new Error("store down"))
+    const { app, calls } = trackApp(() => html("page"))
+    const handler = withISR(app, { store, revalidate: 60, now: () => 0, onStoreError: () => {} })
+    const platform = collectWaitUntil()
+    await Promise.all(
+      Array.from({ length: 8 }, () => handler(new Request("http://x/clock"), platform)),
+    )
+    expect(calls()).toBe(2)
+  })
+
+  test("a cold stream whose producer fails is not stored, and the next request renders", async () => {
+    const store = new MemoryCacheStore()
+    const failure = Promise.withResolvers<void>()
+    let renders = 0
+    const handler = withISR(
+      {
+        fetch: async () => {
+          if (++renders > 1) return html("recovered")
+          return new Response(
+            new ReadableStream({
+              async start(controller) {
+                await failure.promise
+                controller.error(new Error("producer failed"))
+              },
+            }),
+            { headers: { "content-type": "text/html" } },
+          )
+        },
+      },
+      { store, revalidate: 60, now: () => 0 },
+    )
+    const first = await handler(new Request("http://x/broken"))
+    const waiter = handler(new Request("http://x/broken"))
+    failure.resolve()
+    expect(first.text()).rejects.toThrow("producer failed")
+    expect(await (await waiter).text()).toBe("recovered")
+    expect(renders).toBe(2)
+  }, 1000)
+
+  test("a buffered document past the cap in UTF-8 bytes is served and not stored", async () => {
+    const store = new MemoryCacheStore()
+    const body = "\u00e9\u00e9\u00e9"
+    const { app } = trackApp(() =>
+      Object.defineProperty(html(body), Symbol.for("nifra.response.body"), { value: body }),
+    )
+    const handler = withISR(app, { store, revalidate: 60, maxEntryBytes: 4, now: () => 0 })
+    const res = await handler(new Request("http://x/wide"))
+    expect(await res.text()).toBe(body)
+    expect(await store.get(pageKey("/wide"))).toBeUndefined()
+  })
+
+  test("an encoded origin response keeps its bytes and is never stored as UTF-8 HTML", async () => {
+    const store = new MemoryCacheStore()
+    const { app } = trackApp(() => html("encoded body", { "content-encoding": "gzip" }))
+    const handler = withISR(app, { store, revalidate: 60, now: () => 0 })
+    const res = await handler(new Request("http://x/encoded"))
+    expect(res.headers.get("content-encoding")).toBe("gzip")
+    expect(res.headers.get("x-nifra-isr")).toBeNull()
+    expect(await res.text()).toBe("encoded body")
+    expect(await store.get(pageKey("/encoded"))).toBeUndefined()
+  })
+
+  test("a regeneration that answers encoded retires the stale entry", async () => {
+    const store = new MemoryCacheStore()
+    let now = 0
+    let headers: Record<string, string> = {}
+    const { app } = trackApp(() => html("page", headers))
+    const handler = withISR(app, { store, revalidate: 1, now: () => now })
+    await handler(new Request("http://x/p"))
+    headers = { "content-encoding": "gzip" }
+    now = 2_000
+    const platform = collectWaitUntil()
+    await handler(new Request("http://x/p"), platform)
+    await platform.settle()
+    expect(await store.get(pageKey("/p"))).toBeUndefined()
+  })
+
   test("a page that grows past the cap stops serving its stale entry", async () => {
     const store = new MemoryCacheStore()
     let now = 0
@@ -802,6 +980,113 @@ describe("withISR", () => {
     await handler(new Request("http://x/", { headers: { cookie: "consent=yes" } }))
     expect((await store.get(pageKey("/")))?.body).toBe("PAGE")
   })
+
+  test("a cold fenced fill responds before writing and a purge still wins", async () => {
+    const saving = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    class DelayedStore extends MemoryCacheStore {
+      override async set(key: string, value: CachedResponse): Promise<void> {
+        saving.resolve()
+        await release.promise
+        return super.set(key, value)
+      }
+    }
+    const store = new DelayedStore()
+    let body = "OLD"
+    const handler = withISR(
+      { fetch: async () => html(body) },
+      { store, revalidate: 60, now: () => 0 },
+    )
+    const platform = collectWaitUntil()
+    const first = handler(new Request("http://x/slow"), platform)
+    await saving.promise
+    try {
+      expect(await (await first).text()).toBe("OLD")
+      const waiter = handler(new Request("http://x/slow"))
+      await store.delete(pageKey("/slow"))
+      body = "NEW"
+      release.resolve()
+      await platform.settle()
+      expect(await (await waiter).text()).toBe("NEW")
+      expect((await store.get(pageKey("/slow")))?.body).toBe("NEW")
+    } finally {
+      release.resolve()
+    }
+  })
+
+  for (const background of [false, true]) {
+    const writer = background ? "the shared retry" : "an inline fill"
+    test(`a purge during ${writer}'s write keeps its page from the waiting misses`, async () => {
+      // The fill under test is the first write, or, after a refused background one, the second.
+      const target = background ? 2 : 1
+      const writing = Array.from({ length: target }, () => Promise.withResolvers<void>())
+      const release = Array.from({ length: target }, () => Promise.withResolvers<void>())
+      let sets = 0
+      class DelayedStore extends MemoryCacheStore {
+        override async set(key: string, value: CachedResponse): Promise<void> {
+          const n = sets++
+          writing[n]?.resolve()
+          await release[n]?.promise
+          return super.set(key, value)
+        }
+      }
+      const store = new DelayedStore()
+      let renders = 0
+      const handler = withISR(
+        { fetch: async () => html(`page ${++renders}`) },
+        { store, revalidate: 60, now: () => 0 },
+      )
+      const platform = background ? collectWaitUntil() : undefined
+      const get = () => handler(new Request("http://x/p"), platform)
+      try {
+        const responses = [get(), get()]
+        for (let n = 0; n < target; n++) {
+          await writing[n]?.promise
+          if (n === target - 1) responses.push(get())
+          await store.delete(pageKey("/p"))
+          release[n]?.resolve()
+        }
+        const late = await (await responses.at(-1))?.text()
+        expect(late).toBe(`page ${renders}`)
+        expect(renders).toBeGreaterThan(target)
+      } finally {
+        for (const gate of release) gate.resolve()
+      }
+    }, 1000)
+  }
+
+  test("misses waiting on a purged inline fill share one retry render", async () => {
+    const writing = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    let sets = 0
+    class DelayedStore extends MemoryCacheStore {
+      override async set(key: string, value: CachedResponse): Promise<void> {
+        if (sets++ === 0) {
+          writing.resolve()
+          await release.promise
+        }
+        return super.set(key, value)
+      }
+    }
+    const store = new DelayedStore()
+    let renders = 0
+    const handler = withISR(
+      { fetch: async () => html(`page ${++renders}`) },
+      { store, revalidate: 60, now: () => 0 },
+    )
+    try {
+      const responses = Array.from({ length: 6 }, () => handler(new Request("http://x/p")))
+      await writing.promise
+      await store.delete(pageKey("/p"))
+      release.resolve()
+      const bodies = await Promise.all(responses.map(async (res) => (await res).text()))
+      expect(bodies[0]).toBe("page 1")
+      expect(bodies.slice(1)).toEqual(Array(5).fill("page 2"))
+      expect(renders).toBe(2)
+    } finally {
+      release.resolve()
+    }
+  }, 1000)
 
   test("concurrent cold misses for one page share a single render", async () => {
     let release: () => void = () => {}

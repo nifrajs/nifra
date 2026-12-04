@@ -1089,10 +1089,12 @@ Every public export of every package and documented subpath - name, kind, signat
 - **CodingAgentRpcServerHandle** _(interface)_ - `interface CodingAgentRpcServerHandle`
 - **CodingAgentRpcServerOptions** _(interface)_ - `interface CodingAgentRpcServerOptions`
 - **CompactionReport** _(interface)_ - `interface CompactionReport`
+- **ContainerSandboxProfile** _(interface)_ - `interface ContainerSandboxProfile`
 - **ContextRecord** _(interface)_ - `interface ContextRecord`
 - **ContextWindow** _(class)_ - `class ContextWindow`
   In-memory prompt window with automatic, deterministic compaction and a hard size ceiling. Pinned and authoritative records survive compaction, newest first, within half of `maxTokens`; older ones are folded into the summary like any other record. The session store keeps every one of them.
 - **ContextWindowOptions** _(interface)_ - `interface ContextWindowOptions`
+- **CustomSandboxProfile** _(interface)_ - `interface CustomSandboxProfile`
 - **DEPLOYMENT_REFERENCE_PROFILES** _(const)_ - `DEPLOYMENT_REFERENCE_PROFILES: Readonly<{ localProcess: DeploymentCapabilityReport; ci: DeploymentCapabilityReport; replay: DeploymentCapabilityReport; }>`
 - **ExtensionCommand** _(type)_ - `type ExtensionCommand = ( args: string, context: ExtensionContext, ) => unknown | PromiseLike<unknown>`
 - **ExtensionContext** _(interface)_ - `interface ExtensionContext`
@@ -1105,6 +1107,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **ExtensionHostOptions** _(interface)_ - `interface ExtensionHostOptions`
 - **ExtensionProvider** _(interface)_ - `interface ExtensionProvider`
 - **ExtensionReloadResult** _(interface)_ - `interface ExtensionReloadResult`
+- **ExtensionSandboxProfile** _(type)_ - `type ExtensionSandboxProfile = | ContainerSandboxProfile | MacOsSeatbeltSandboxProfile | CustomSandboxProfile`
 - **ExtensionSubagent** _(interface)_ - `interface ExtensionSubagent`
 - **ExtensionTool** _(interface)_ - `interface ExtensionTool`
 - **FileSessionStore** _(class)_ - `class FileSessionStore`
@@ -1126,9 +1129,10 @@ Every public export of every package and documented subpath - name, kind, signat
 - **IsolatedExtensionSnapshot** _(interface)_ - `interface IsolatedExtensionSnapshot`
 - **IsolatedExtensionTool** _(interface)_ - `interface IsolatedExtensionTool`
 - **IsolatedExtensionWorker** _(class)_ - `class IsolatedExtensionWorker`
-  Optional process-backed extension runner. A worker crash rejects callers instead of taking down the host. It is intentionally not advertised as a hostile-code sandbox: use an OS sandbox and a capability decision before loading code you do not trust.
+  Optional process-backed extension runner. A worker crash rejects callers instead of taking down the host. Built-in container and macOS Seatbelt profiles apply an OS-level boundary. With a custom profile, the caller supplies the boundary through its wrap callback.
 - **IsolatedExtensionWorkerOptions** _(interface)_ - `interface IsolatedExtensionWorkerOptions`
 - **LocalProcessDeploymentAdapter** _(class)_ - `class LocalProcessDeploymentAdapter`
+- **MacOsSeatbeltSandboxProfile** _(interface)_ - `interface MacOsSeatbeltSandboxProfile`
 - **MigrateLegacySessionOptions** _(interface)_ - `interface MigrateLegacySessionOptions`
 - **NIFRA_AGENT_INSTRUCTIONS** _(const)_ - `NIFRA_AGENT_INSTRUCTIONS: string`
   Short, provider-neutral instructions injected into Pi only when the optional agent is used.
@@ -1172,6 +1176,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **ReviewOptions** _(interface)_ - `interface ReviewOptions`
 - **SESSION_EVIDENCE_VERSION** _(const)_ - `SESSION_EVIDENCE_VERSION: 1`
   Version of the evidence-only legacy session file format.
+- **SandboxedSpawnSpec** _(interface)_ - `interface SandboxedSpawnSpec`
 - **SelfHealingController** _(class)_ - `class SelfHealingController`
   Staged repair loop for extensions, tools, and workflows. It never activates an unverified change.
 - **SessionEvidenceRecord** _(interface)_ - `interface SessionEvidenceRecord`
@@ -1212,6 +1217,10 @@ Every public export of every package and documented subpath - name, kind, signat
 - **approvalRequestFromEvent** _(function)_ - `approvalRequestFromEvent: (event: AgentApprovalRequiredEvent, timeoutMs?: ApprovalTimeout) => ApprovalRequest`
   Project a backend approval event into a request. Pass the broker's timeout (`ApprovalManager.timeoutMs`) so `expiresAt` matches when it will actually be denied; the default is the broker's default of 5 minutes.
 - **approvalResolvedEvent** _(function)_ - `approvalResolvedEvent: (sessionId: string, seq: number, decision: ApprovalDecision, turnId?: string) => AgentApprovalResolvedEvent`
+- **buildSandboxedSpawn** _(function)_ - `buildSandboxedSpawn: (profile: ExtensionSandboxProfile, input: { readonly argv: readonly string[]; readonly cwd: string; readonly modulePath: string; readonly env: Readonly<Record<string, string>>; readonly scratchDir?:…`
+  Build the hardened command vector and filtered environment for a sandboxed extension worker.
+- **buildSeatbeltProfile** _(function)_ - `buildSeatbeltProfile: (options: MacOsSeatbeltSandboxProfile, cwd: string, scratchDir?: string) => string`
+  Generate a restrictive macOS Seatbelt (SBPL) profile for running an extension worker.
 - **createCapabilityManifest** _(function)_ - `createCapabilityManifest: (requested: readonly AgentCapability[], trusted?: readonly AgentCapability[], reason?: string) => AgentCapabilityManifest`
 - **createCiDeploymentAdapter** _(function)_ - `createCiDeploymentAdapter: () => CiDeploymentAdapter`
 - **createLocalProcessDeploymentAdapter** _(function)_ - `createLocalProcessDeploymentAdapter: () => LocalProcessDeploymentAdapter`
@@ -3333,6 +3342,7 @@ _No named exports (side-effect entrypoint)._
   Reads into `bytes` from byte `position` of a file, resolving to the count read (0 at its end).
 - **ServeStaticOptions** _(interface)_ - `interface ServeStaticOptions`
   One directory `serveStatic()` serves under a URL prefix: the same options on Bun (`@nifrajs/core/serve-static`), `@nifrajs/node` and `@nifrajs/deno`. Each runtime reads the files with its own fastest file API; which request a mount takes, and how it answers, is decided here.
+- **StaticEncoding** _(type)_ - `type StaticEncoding = "br" | "gzip"`
 - **StaticFileAccess** _(interface)_ - `interface StaticFileAccess`
   How a reader reaches the opened, pinned file for {@link planStatic}.
 - **StaticMatch** _(type)_ - `type StaticMatch = | "pass" | { readonly status: 400 | 403 | 404 } | { readonly rel: string; readonly immutable: boolean }`
@@ -3357,10 +3367,13 @@ _No named exports (side-effect entrypoint)._
   The time a file can be dated by in Last-Modified, or `undefined`: its mtime, only while that is the time of its own last change. A copy or build that keeps or normalizes timestamps - `cp -p`, `rsync -a`, tar, a container image layer, SOURCE_DATE_EPOCH, the Nix store's 1 s - gives a same-size replac…
 - **matchStatic** _(function)_ - `matchStatic: (mount: StaticMount, path: string, host: () => string) => StaticMatch`
   Match `path` (the URL path as sent, without the query) against `mount`, without touching the filesystem. `host` names the request's host, read only when the mount has an `allow`.
-- **planStatic** _(function)_ - `planStatic: (mount: StaticMount, immutable: boolean, request: StaticRequest, file: StaticFileAccess) => Promise<StaticPlan>`
+- **planStatic** _(function)_ - `planStatic: (mount: StaticMount, immutable: boolean, request: StaticRequest, file: StaticFileAccess, encoding?: StaticEncoding | null) => Promise<StaticPlan>`
   The answer for an opened file, the one sequence every runtime's reader runs: the mount's headers (a caller's own `cache-control`, `last-modified` or `etag` kept), a strong tag from the snapshot served for a file up to {@link CONTENT_SNAPSHOT_MAX} bytes, a `304` for a current copy, then one byte ran…
 - **staticCacheControl** _(function)_ - `staticCacheControl: (mount: StaticMount, immutable: boolean) => string | undefined`
   The `cache-control` a file a mount serves carries, or `undefined` for its validators alone.
+- **staticEncoding** _(function)_ - `staticEncoding: (mount: StaticMount, path: string, immutable: boolean, header: (name: string) => string | null) => StaticEncoding | null | undefined`
+  Undefined for a plain file, null for the identity variant of a negotiated file.
+- **staticEncodingSuffix** _(const)_ - `staticEncodingSuffix: (encoding: StaticEncoding) => string`
 - **staticMountOf** _(function)_ - `staticMountOf: (options: ServeStaticOptions, root: string) => StaticMount`
   Check `options` once, with `root` the absolute path its runtime resolved `options.dir` to.
 - **staticMountsOf** _(function)_ - `staticMountsOf: (mounts: ServeStaticOptions | readonly ServeStaticOptions[], rootOf: (dir: string | URL) => string) => readonly StaticMount[]`
@@ -4743,6 +4756,8 @@ _No named exports (side-effect entrypoint)._
   Swap `globalThis.Response` for the lazy direct-write `DeferringResponse` (`fastResponse: true`).
 - **lifecycleOf** _(const)_ - `lifecycleOf: (app: object) => (phase: "stopping" | "stopped") => Promise<void>`
   The app's `onStopping` / `onStop` hooks as one function; a no-op for a plain handler.
+- **needsRequestScope** _(const)_ - `needsRequestScope: () => boolean`
+  Whether `enterWith()` outlives the scope it ran in, so each request needs its own `AsyncResource`.
 - **nodeOutcomeRuntime** _(const)_ - `nodeOutcomeRuntime: object`
   Handed to `app.resolveNodeSource(source, platform, runtime)`; opaque to the transport.
 - **resolveRequestHost** _(const)_ - `resolveRequestHost: (host: string | null | undefined, policy: HostPolicy) => string | undefined`
@@ -5128,6 +5143,8 @@ _No named exports (side-effect entrypoint)._
 - **CapabilityBeacon** _(type)_ - `type CapabilityBeacon = (context: object, capability: string) => void`
   `useCapability` from `@nifrajs/core/capabilities`, taken as a parameter rather than imported so this package keeps its zero dependencies.
 - **FileStorage** _(class)_ - `class FileStorage`
+- **GcsStorage** _(class)_ - `class GcsStorage`
+- **GcsStorageOptions** _(interface)_ - `interface GcsStorageOptions`
 - **ListOptions** _(interface)_ - `interface ListOptions`
 - **MemoryStorage** _(class)_ - `class MemoryStorage`
 - **MovableStorageAdapter** _(interface)_ - `interface MovableStorageAdapter`
@@ -5142,6 +5159,8 @@ _No named exports (side-effect entrypoint)._
 - **R2ObjectLike** _(interface)_ - `interface R2ObjectLike`
   The slice of R2's object metadata this adapter reads.
 - **R2Storage** _(class)_ - `class R2Storage`
+- **S3Storage** _(class)_ - `class S3Storage`
+- **S3StorageOptions** _(interface)_ - `interface S3StorageOptions`
 - **StorageAdapter** _(interface)_ - `interface StorageAdapter`
   A blob store keyed by string. Keys are POSIX-ish paths (`avatars/u1.png`); every adapter rejects unsafe keys (absolute, `..` traversal, NUL, backslash) so a key valid in one adapter is valid in all. All methods are async.
 - **StorageAdapterConformanceError** _(class)_ - `class StorageAdapterConformanceError`
@@ -6037,6 +6056,8 @@ _No named exports (side-effect entrypoint)._
   Build a JSON-LD `<script type="application/ld+json">` entry for a route's `meta.script` from a plain object. `JSON.stringify` produces the body; the head renderer breakout-escapes it (see `escapeScriptContent`), so a string field containing `</script>` is embedded safely.
 - **localeOfProps** _(function)_ - `localeOfProps: (props: RenderProps | undefined) => PageLocale | undefined`
   The locale of the page `props` render: the server's answer on SSR, else the one the client names from `props.path`. What every adapter's `useLocale` reads.
+- **memoizeSearchSchema** _(function)_ - `memoizeSearchSchema: <S extends StandardSchemaV1>(schema: S) => S`
+  Reuse a deterministic search schema's validation within one server request. Opt in for validators that depend only on the input, leave it unchanged, and return plain search data. Every schema on a route's chain must be wrapped, or none of the chain is reused. Each reader gets its own copy. Use the …
 - **mergeHeads** _(function)_ - `mergeHeads: (heads: readonly Meta[]) => Meta`
   Merge a layout chain's heads, outermost first: `title`/`lang`/`dir` are nearest-wins, and `meta`/`link`/`script` concatenate in chain order.
 - **nifraScriptHashes** _(function)_ - `nifraScriptHashes: (adapter: RenderAdapter) => Promise<readonly string[]>`
@@ -6395,6 +6416,8 @@ _No named exports (side-effect entrypoint)._
   Resolve an addressed slot through the current router and its normal authorized route-data path.
 - **localeOfProps** _(function)_ - `localeOfProps: (props: RenderProps | undefined) => PageLocale | undefined`
   The locale of the page `props` render: the server's answer on SSR, else the one the client names from `props.path`. What every adapter's `useLocale` reads.
+- **memoizeSearchSchema** _(function)_ - `memoizeSearchSchema: <S extends StandardSchemaV1>(schema: S) => S`
+  Reuse a deterministic search schema's validation within one server request. Opt in for validators that depend only on the input, leave it unchanged, and return plain search data. Every schema on a route's chain must be wrapped, or none of the chain is reused. Each reader gets its own copy. Use the …
 - **mergeHeads** _(function)_ - `mergeHeads: (heads: readonly Meta[]) => Meta`
   Merge a layout chain's heads, outermost first: `title`/`lang`/`dir` are nearest-wins, and `meta`/`link`/`script` concatenate in chain order.
 - **notFound** _(function)_ - `notFound: (options?: StatusPageOptions) => never`
