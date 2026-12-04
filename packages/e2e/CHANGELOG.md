@@ -1,5 +1,30 @@
 # @nifrajs/e2e
 
+## 5.18.0
+
+### Patch Changes
+
+- Updated dependencies [f1e842e]
+- Updated dependencies [36e5760]
+- Updated dependencies [b54a11d]
+- Updated dependencies [0bb38ba]
+- Updated dependencies [833fc80]
+- Updated dependencies [833fc80]
+- Updated dependencies [833fc80]
+- Updated dependencies [62743d9]
+- Updated dependencies [0d64af8]
+- Updated dependencies [24fef16]
+- Updated dependencies [233d58a]
+- Updated dependencies [c87a1db]
+- Updated dependencies [b7c4eca]
+- Updated dependencies [800b3f7]
+- Updated dependencies [0d6ac7f]
+- Updated dependencies [1d693f4]
+- Updated dependencies [d807ad7]
+  - @nifrajs/core@5.18.0
+  - @nifrajs/node@5.18.0
+  - @nifrajs/testing@5.18.0
+
 ## 5.17.0
 
 ### Patch Changes

@@ -1,5 +1,25 @@
 # @nifrajs/agent
 
+## 5.18.0
+
+### Patch Changes
+
+- 36e5760: `FileStorage.get` now buffers at most 16 MiB per object and 16 MiB per metadata file, and throws a `RangeError` above either limit. `put` is not limited, so to read larger entries pass `new FileStorage(root, { maxReadBytes, maxMetadataBytes })`. Check request authorization before replaying agent evidence. Support batched session-store reads. Reduce work in CLI startup, MCP worker reuse, proxy forwarding, logging, client header merges, and server queues. Reject malformed scaffold arguments before creating files and make CLI help easier to scan.
+- Updated dependencies [f1e842e]
+- Updated dependencies [36e5760]
+- Updated dependencies [b54a11d]
+- Updated dependencies [0bb38ba]
+- Updated dependencies [833fc80]
+- Updated dependencies [24fef16]
+- Updated dependencies [233d58a]
+- Updated dependencies [c87a1db]
+- Updated dependencies [b7c4eca]
+- Updated dependencies [800b3f7]
+- Updated dependencies [0d6ac7f]
+- Updated dependencies [1d693f4]
+  - @nifrajs/core@5.18.0
+  - @nifrajs/utils@5.18.0
+
 ## 5.17.0
 
 ### Patch Changes

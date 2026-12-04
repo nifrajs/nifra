@@ -1,5 +1,11 @@
 # @nifrajs/otel
 
+## 5.18.0
+
+### Patch Changes
+
+- 833fc80: An OTLP batch that cannot be serialized is dropped and reported to `onError`; `flush()` and `shutdown()` still settle.
+
 ## 5.17.0
 
 No changes in this release.

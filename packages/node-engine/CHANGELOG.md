@@ -1,5 +1,49 @@
 # @nifrajs/node-engine
 
+## 5.18.0
+
+### Minor Changes
+
+- 0456548: HTTP/2 response headers are compressed, `setResponseTrailers()` sets response trailers, `stop()` shuts connections down in two steps, and `http2` takes window, frame, header table, send buffer and keepalive `PING` settings. Rebuild the native addon together with the package.
+- b54a11d: Fix request AsyncLocalStorage isolation, preserve serve() ALS scope across handlers, support TRACE, c.trailers, 103 Early Hints, CONNECT tunnels, mTLS client certificates, node:http Express compatibility and diagnostics_channel instrumentation, publish @nifrajs/node-engine with platform prebuilt binary packages, and add StreamableStorageAdapter (head, getStream, putStream) to @nifrajs/storage.
+- 233d58a: feat(node-engine): add Windows engine support, Linux io_uring transport, ws.cork, zstd compression, request trailers, sharedListener cluster handoff, and addon fallback matrix
+
+### Patch Changes
+
+- 4530812: Send responses that set their own headers or cookies through the experimental Node engine's batched writer, which lowers their per-request cost. Rebuild the native addon together with this package: `serve` now refuses an older one.
+- 95c4e5e: Keep a panic in the native engine on the connection or request that raised it instead of ending the process. Rebuild the native addon together with the package.
+- f27ab1b: Decode HTTP/2 request headers with fewer allocations: a field repeated from the HPACK table is shared with it instead of copied. Rebuild the native addon together with the package.
+- d1f56af: HTTP/2 now follows RFC 9113 and RFC 7541 where it was lenient: frames on idle or closed streams, self-dependent priorities, an invalid `ENABLE_PUSH` value and a late HPACK table size update close the connection. A GOAWAY is no longer lost to a reset when the peer is still sending, and a TLS connection that negotiated `h2` is answered as HTTP/2 even if its preface is wrong. On Windows, a second server can no longer bind a port that is already being served. Rebuild the native addon together with the package.
+- 126447c: Fix `engine.streamRequestBodies` and HTTP/2 memory limits.
+  
+  - `c.req.text()`, `json()`, `arrayBuffer()`, `bytes()`, `blob()` and `formData()` return the whole
+    body when it arrives after the request head. They could return an empty body, or never settle.
+  - A streamed HTTP/1.1 upload is held to `requestTimeoutMs`.
+  - The request's own body readers hold at most `maxBodySize` where no route limit applies, and answer
+    413 past it. Reading `req.body` has no such cap.
+  - An HTTP/2 stream whose peer sends past its flow-control window while reading is paused is reset
+    with `FLOW_CONTROL_ERROR`.
+  - WebSocket replies queued behind a closed HTTP/2 window stop at `maxSendBuffer`, and the stream is
+    reset.
+  - Nothing sent after a request that ends its connection reaches a handler, including after a
+    streamed body.
+  - An HTTP/1.0 request with `Transfer-Encoding` ends its connection, and header values that frame a
+    request are trimmed of spaces and tabs only.
+  
+  On Linux with the `epoll` transport, a read paused for backpressure (a streamed body, a CONNECT tunnel or a WebSocket) now resumes instead of stalling.
+  
+  Response header values are written as latin-1, one byte per character, as request headers are read and as Bun and Deno write them. A value such as `café` was written as UTF-8, so an echoed header came back changed. Characters above U+00FF are refused, now also in informational responses and trailers.
+- f20d630: An HTTP/2 streamed response writes no `HEADERS` frame on a stream that is no longer open.
+- 0d64af8: Reduce per-request CPU work on the Rust engine.
+  
+  - `serve()` creates an `AsyncResource` per request only where Node's async storage needs one for
+    `AsyncLocalStorage.enterWith()` to stay inside that request: Node 22, or
+    `--no-async-context-frame`. On Node 24 and later the runtime restores it already.
+  - A request head's line endings are checked without scanning the head a second time.
+- 800b3f7: Start eligible route data requests alongside module loading, reuse eligible in-flight prefetches, and serve negotiated precompressed assets from self-hosted builds. Stream cold ISR responses while collecting a bounded cache entry. Use memoizeSearchSchema for deterministic search validation shared within an SSR request. Import memoizeSearchSchema from `@nifrajs/web/client` in route modules. ISR drops a stale page when its regeneration answers with an encoded body. The native engine answers 406 when a request refuses every response coding the server offers, including identity. Move buffered dynamic HTTP compression to Node's worker pool and reduce native request header reads, HTTP/2 output queue work, and repeated WebSocket compression.
+- 1d693f4: Reduce request and rendering overhead across runtimes. Let the built-in rate limiter charge its in-memory store synchronously while retaining the public store's Promise interface. Reuse the loaded React server renderer for synchronous rendering of warm pages. Reduce response-framing allocations and connection-wide scans in the experimental Node engine.
+- d807ad7: WebSocket handlers see the `AsyncLocalStorage` store around `serve()`, and `enterWith()` in one handler no longer reaches a later event.
+
 ## 5.17.0
 
 - Initial public release with prebuilt native binary packages for macOS, Linux (glibc/musl), and Windows.

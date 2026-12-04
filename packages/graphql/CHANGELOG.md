@@ -1,5 +1,12 @@
 # @nifrajs/graphql
 
+## 5.18.0
+
+### Patch Changes
+
+- 833fc80: An `authorize` hook that throws answers a `500` GraphQL envelope instead of rejecting. The default formatter masks the cause. `formatError` receives a thrown `Error` as `originalError`, and any other value as `originalError.cause`. A thrown `Response` is sent as is. The error is logged with `console.error`, as is one thrown by `authorize` or `onConnect` while admitting a subscription socket.
+- f20d630: With `introspection: false`, validation errors carry no "Did you mean" suggestion.
+
 ## 5.17.0
 
 No changes in this release.

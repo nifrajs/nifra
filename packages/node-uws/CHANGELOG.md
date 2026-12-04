@@ -1,5 +1,16 @@
 # @nifrajs/node-uws
 
+## 5.18.0
+
+### Minor Changes
+
+- 0d6ac7f: A request source that already holds a framed JSON body can hand it to the router synchronously, so a POST on such an engine no longer pays a promise per request. `readBodyFramed` keeps its behavior and now wraps the same parser; the node-uws declarative route table is regenerated to match.
+
+### Patch Changes
+
+- f1e842e: Honor browser Fetch Metadata on origin-less form writes, block active content and network-path URL bindings in islands, and redact common secret formats in structured log values by default. Tighten Host and secret-comparison diagnostics, fix CLI help and JSON flags, and normalize trusted forwarded IPs. Node now rejects failed listener starts and shares the shutdown promise. The coding-agent host keeps unchanged extensions active across reloads and can retry failed module evaluation.
+- 36e5760: `FileStorage.get` now buffers at most 16 MiB per object and 16 MiB per metadata file, and throws a `RangeError` above either limit. `put` is not limited, so to read larger entries pass `new FileStorage(root, { maxReadBytes, maxMetadataBytes })`. Check request authorization before replaying agent evidence. Support batched session-store reads. Reduce work in CLI startup, MCP worker reuse, proxy forwarding, logging, client header merges, and server queues. Reject malformed scaffold arguments before creating files and make CLI help easier to scan.
+
 ## 5.17.0
 
 No changes in this release.
