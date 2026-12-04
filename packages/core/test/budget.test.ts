@@ -267,3 +267,19 @@ test("a forwarded request keeps the outer app's deadline on its signal", async (
   expect((await outer.fetch(new Request("http://x/deep"))).status).toBe(503)
   expect(signals.map((signal) => signal.aborted)).toEqual([true])
 })
+
+test("a deadline that expired in one app does not carry into the next", async () => {
+  const slow = server({ requestTimeoutMs: 20 })
+    .onRequest(() => undefined)
+    .get("/fallback", () => new Promise<never>(() => {}))
+  const spare = server({ requestTimeoutMs: 5_000 })
+    .onRequest((req) => new Response(String(req.signal.aborted)))
+    .get("/fallback", () => "unreached")
+  const parent = server({ requestTimeoutMs: 5_000 })
+    .onRequest(() => undefined)
+    .get("/fallback", async (c) => {
+      await slow.fetch(c.req)
+      return spare.fetch(c.req)
+    })
+  expect(await (await parent.fetch(new Request("http://x/fallback"))).text()).toBe("false")
+})

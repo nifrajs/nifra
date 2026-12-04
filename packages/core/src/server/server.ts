@@ -1226,10 +1226,13 @@ function readHookSignal(this: HookRequest): AbortSignal {
  */
 function attachHookSignal(request: HookRequest, deadline: HookDeadline): void {
   const previous = request[HOOK_EXPIRY]
-  // Another app's deadline still applies; this app's own is from an earlier serve of the request.
+  // Another app's live deadline still applies. An expired one, or this app's own, is from an
+  // exchange that is over.
   const outer =
     previous &&
-    [...(previous.outer ?? []), previous.deadline].filter((other) => other.owner !== deadline.owner)
+    [...(previous.outer ?? []), previous.deadline].filter(
+      (other) => other.owner !== deadline.owner && !other.controller.signal.aborted,
+    )
   request[HOOK_EXPIRY] = { deadline, outer }
   Object.defineProperty(request, "signal", { configurable: true, get: readHookSignal })
 }
