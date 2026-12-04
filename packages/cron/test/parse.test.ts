@@ -125,6 +125,7 @@ describe("nextRun across a DST change", () => {
     try {
       run()
     } finally {
+      // `bun test` runs in UTC with TZ unset; deleting it would switch to the host's zone.
       process.env.TZ = previous ?? "Etc/UTC"
     }
   }

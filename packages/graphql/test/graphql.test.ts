@@ -407,6 +407,24 @@ describe("an authorize hook that throws", () => {
     expect(res.status).toBe(429)
     expect(logged).not.toHaveBeenCalled()
   })
+
+  test("answers a 500 for a thrown value that has no string form", async () => {
+    const cause: unknown = Object.create(null)
+    const seen: unknown[] = []
+    const res = await respondGraphql(post({ query: "{ hello }" }), {
+      schema,
+      rootValue,
+      authorize: () => {
+        throw cause
+      },
+      formatError: (error) => {
+        seen.push(error.originalError?.cause)
+        return { message: error.message }
+      },
+    })
+    expect(res.status).toBe(500)
+    expect(seen[0]).toBe(cause)
+  })
 })
 
 test("authorize refuses a request before its body is read", async () => {
