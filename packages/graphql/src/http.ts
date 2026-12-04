@@ -127,8 +127,9 @@ export interface GraphqlHttpOptions<Context = unknown, Env = unknown> {
   /**
    * Per-request authorization, run after the origin check and before the body is read or parsed; a
    * CORS preflight (`OPTIONS`) skips it. Return `false` to answer `401` with a GraphQL error envelope. A throw
-   * is logged and answers a `500`, masked by the default formatter; `formatError` receives the cause as
-   * `originalError` and decides what it shows. A thrown `Response` is sent as is, unlogged.
+   * is logged and answers a `500`, masked by the default formatter; `formatError` receives a thrown `Error`
+   * as `originalError`, and any other value as the `cause` of an `Error` there, and decides what it shows.
+   * A thrown `Response` is sent as is, unlogged.
    */
   readonly authorize?: (request: Request) => boolean | Promise<boolean>
   /** Emit the legacy always-200 `application/json` response shape instead of `application/graphql-response+json`. */

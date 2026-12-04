@@ -3303,10 +3303,24 @@ mod tests {
     fn h2_a_reset_stream_gets_no_streamed_head() {
         let mut conn = open_conn(H2Config::default());
         let reset = frame(FRAME_RST_STREAM, 0, 1, &ERR_CANCEL.to_be_bytes());
+        let open = frame(
+            FRAME_HEADERS,
+            FLAG_END_HEADERS | FLAG_END_STREAM,
+            3,
+            &get_headers(&[]),
+        );
+        conn.feed(&open, &mut Vec::new());
         conn.feed(&reset, &mut Vec::new());
+        let headers = [("x-trace", "one")];
         let mut out = Vec::new();
-        conn.write_stream_head(1, 200, &[], None, &mut out);
+        conn.write_stream_head(1, 200, &headers, None, &mut out);
         assert_eq!(frames(&out), vec![]);
+
+        // A peer that never saw stream 1's head must still decode the next one.
+        conn.write_stream_head(3, 200, &headers, None, &mut out);
+        let mut decoder = HpackDecoder::new(4096, 1 << 20);
+        let blocks = response_fields(&mut decoder, &out);
+        assert!(blocks[0].contains(&("x-trace".to_string(), "one".to_string())));
     }
 
     #[test]
