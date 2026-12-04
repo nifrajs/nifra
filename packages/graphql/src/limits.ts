@@ -1,12 +1,14 @@
 import {
   type DocumentNode,
-  type GraphQLError,
+  GraphQLError,
+  type GraphQLSchema,
   Kind,
   NoSchemaIntrospectionCustomRule,
   type SelectionNode,
   type SelectionSetNode,
   specifiedRules,
   type ValidationRule,
+  validate,
   visit,
 } from "graphql"
 
@@ -15,10 +17,24 @@ const RULES_WITHOUT_INTROSPECTION: readonly ValidationRule[] = [
   NoSchemaIntrospectionCustomRule,
 ]
 
-/** The rules a transport validates with: graphql's own, plus a refusal of `__schema` and `__type`
- * fields when `introspection` is `false`. */
-export function validationRules(introspection: boolean | undefined): readonly ValidationRule[] {
-  return introspection === false ? RULES_WITHOUT_INTROSPECTION : specifiedRules
+// graphql-js ends a message with names it takes from the schema.
+const SUGGESTION = / Did you mean [\s\S]*$/
+
+/** Validate with graphql's own rules. With `introspection: false`, `__schema` and `__type` are also
+ * refused and no error suggests a schema name. */
+export function validateDocument(
+  schema: GraphQLSchema,
+  document: DocumentNode,
+  introspection: boolean | undefined,
+): readonly GraphQLError[] {
+  if (introspection !== false) return validate(schema, document, specifiedRules)
+  return validate(schema, document, RULES_WITHOUT_INTROSPECTION).map(
+    (error) =>
+      new GraphQLError(error.message.replace(SUGGESTION, ""), {
+        nodes: error.nodes,
+        extensions: error.extensions,
+      }),
+  )
 }
 
 export const DEFAULT_GRAPHQL_LIMITS = Object.freeze({

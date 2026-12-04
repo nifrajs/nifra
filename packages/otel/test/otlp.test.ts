@@ -432,4 +432,23 @@ describe("otlpExporter queue and fetch failures", () => {
     expect(spanNames(calls)).toEqual(Array.from({ length: 100 }, (_, i) => `s${i + 200}`))
     expect(errors).toHaveLength(200)
   })
+
+  test("a batch that cannot be serialized is reported and flush still settles", async () => {
+    const { calls, fetch } = recordingFetch()
+    const errors: unknown[] = []
+    const exp = otlpExporter({
+      url: "http://collector/v1/traces",
+      fetch,
+      onError: (error) => errors.push(error),
+    })
+    // BigInt is outside AttributeValue; untyped callers can still pass one.
+    exp.onEnd(Object.assign(span(), { attributes: { id: 1n } }))
+    await exp.flush()
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toBeInstanceOf(TypeError)
+
+    exp.onEnd(span())
+    await exp.shutdown()
+    expect(calls).toHaveLength(1)
+  })
 })

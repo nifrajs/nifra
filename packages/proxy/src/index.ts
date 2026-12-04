@@ -990,6 +990,8 @@ export function createProxy(options: ProxyOptions): ProxyHandler {
       }
 
       if (!nativeResponseOpen(response)) {
+        // `close` may not have fired yet, and cleanup drops the listener that would abort.
+        controller.abort()
         cleanup()
         return
       }

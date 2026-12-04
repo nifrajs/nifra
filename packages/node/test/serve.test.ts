@@ -1098,6 +1098,45 @@ test("stop() drains an in-flight request, then is idempotent", async () => {
   await running.stop() // second call is a no-op (idempotent)
 })
 
+test("an async body request is counted in flight exactly once", async () => {
+  let gate: Promise<void> | undefined
+  let entered = (): void => {}
+  const app = server().post("/echo", { body: nameBody }, async (c) => {
+    entered()
+    await gate
+    return { name: c.body.name }
+  })
+  running = await serve(app, { hostname: "127.0.0.1", port: 0 })
+  const url = `http://127.0.0.1:${running.port}/echo`
+  const post = () =>
+    fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: '{"name":"ada"}',
+    })
+      .then((r) => r.json())
+      .catch(() => "ERR")
+  // Counted twice on the way out, these would leave the count negative and the held one undrained.
+  for (let i = 0; i < 3; i++) expect(await post()).toEqual({ name: "ada" })
+
+  const hold = Promise.withResolvers<void>()
+  const inside = Promise.withResolvers<void>()
+  gate = hold.promise
+  entered = () => inside.resolve()
+  const held = post()
+  await inside.promise
+  let stopped = false
+  const stopping = running.stop({ drainMs: 60_000 }).then(() => {
+    stopped = true
+  })
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r))
+  expect(stopped).toBe(false)
+  hold.resolve()
+  expect(await held).toEqual({ name: "ada" })
+  // Never settled, the count would hold stop() for the whole drain window.
+  await stopping
+})
+
 test("stop() runs the app's onStopping hooks, serves through delayMs, then runs onStop", async () => {
   const events: string[] = []
   let entered!: () => void

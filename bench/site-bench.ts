@@ -313,6 +313,14 @@ const NODE_UWS_VERSION = manifestVersion(
   join(import.meta.dir, "..", "packages", "node-uws", "package.json"),
 )
 
+/** The `@nifrajs/node-engine` workspace build, behind the `nifra-engine` row. */
+const NODE_ENGINE_VERSION = manifestVersion(
+  join(import.meta.dir, "..", "packages", "node-engine", "package.json"),
+)
+
+/** Row keys that are nifra itself, through whichever server: highlighted, never counted a rival. */
+const NIFRA_ROWS: ReadonlySet<string> = new Set(["nifra", "nifra-uws", "nifra-engine"])
+
 /** The package each HTTP framework key measures; nifra is the workspace build. */
 const HTTP_PACKAGES: Readonly<Record<string, string>> = {
   elysia: "elysia",
@@ -325,6 +333,7 @@ const HTTP_PACKAGES: Readonly<Record<string, string>> = {
 export function httpFrameworkVersion(framework: string): string {
   if (framework === "nifra") return NIFRA_VERSION
   if (framework === "nifra-uws") return NODE_UWS_VERSION
+  if (framework === "nifra-engine") return NODE_ENGINE_VERSION
   const pkg = HTTP_PACKAGES[framework]
   if (pkg === undefined) throw new Error(`no package recorded for HTTP framework ${framework}`)
   return packageVersion(pkg)
@@ -453,13 +462,14 @@ export function httpWorkloadsFromResults(
     {
       key: "node",
       title: "Node",
-      frameworks: ["nifra", "nifra-uws", "fastify", "elysia", "express", "hono"],
+      frameworks: ["nifra", "nifra-uws", "nifra-engine", "fastify", "elysia", "express", "hono"],
     },
     { key: "deno", title: "Deno", frameworks: ["nifra", "fastify", "elysia", "hono"] },
   ]
   const display: Record<string, string> = {
     nifra: "Nifra",
     "nifra-uws": "Nifra + uWebSockets",
+    "nifra-engine": "Nifra + Rust engine",
     elysia: "Elysia",
     fastify: "Fastify",
     express: "Express",
@@ -496,7 +506,7 @@ export function httpWorkloadsFromResults(
           ? { getSearch: format(search) }
           : {}),
         postUsers: format(post),
-        ...(framework === "nifra" || framework === "nifra-uws" ? { nifra: true } : {}),
+        ...(NIFRA_ROWS.has(framework) ? { nifra: true } : {}),
       })
     }
     if (rows.length > 0)
@@ -531,13 +541,14 @@ export function httpRealworldFromResults(
     {
       key: "node",
       title: "Node",
-      frameworks: ["nifra", "nifra-uws", "fastify", "elysia", "express", "hono"],
+      frameworks: ["nifra", "nifra-uws", "nifra-engine", "fastify", "elysia", "express", "hono"],
     },
     { key: "deno", title: "Deno", frameworks: ["nifra", "fastify", "elysia", "hono"] },
   ]
   const display: Record<string, string> = {
     nifra: "Nifra",
     "nifra-uws": "Nifra + uWebSockets",
+    "nifra-engine": "Nifra + Rust engine",
     elysia: "Elysia",
     fastify: "Fastify",
     express: "Express",
@@ -562,7 +573,7 @@ export function httpRealworldFromResults(
         get: format(get),
         post: format(post),
         body: format(body),
-        ...(framework === "nifra" || framework === "nifra-uws" ? { nifra: true } : {}),
+        ...(NIFRA_ROWS.has(framework) ? { nifra: true } : {}),
       })
     }
     if (rows.length > 0)

@@ -273,6 +273,15 @@ describe("tokenizer layer", () => {
     expect(named("SELECT 1")).toEqual([])
   })
 
+  // Postgres puts no length limit on a dollar-quote tag.
+  test("a long dollar-quote tag still delimits its string", () => {
+    for (const length of [62, 63, 200]) {
+      const tag = `$${"a".repeat(length)}$`
+      const sql = `SELECT ${tag}'${tag}, pg_sleep(10), ${tag}'${tag}`
+      expect(functionCalls(sql).map(({ name }) => name)).toEqual(["pg_sleep"])
+    }
+  })
+
   test("tableAliasLists finds a table given a column alias list, and nothing else", () => {
     const listed = (sql: string) =>
       tableAliasLists(sql).map(({ table, alias }) => `${table} ${alias}`)

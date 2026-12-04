@@ -117,3 +117,35 @@ describe("nextRun", () => {
     expect(next).toEqual(at(2026, 6, 13, 11, 0))
   })
 })
+
+describe("nextRun across a DST change", () => {
+  const inNewYork = (run: () => void) => {
+    const previous = process.env.TZ
+    process.env.TZ = "America/New_York"
+    try {
+      run()
+    } finally {
+      // `bun test` runs in UTC with TZ unset; deleting it would switch to the host's zone.
+      process.env.TZ = previous ?? "Etc/UTC"
+    }
+  }
+  const next = (expression: string, from: string) =>
+    nextRun(parseCron(expression), new Date(from))?.toISOString()
+
+  test("walks both passes of the repeated hour, never backwards", () => {
+    inNewYork(() => {
+      // 01:59 EDT -> 01:00 EST
+      expect(next("* * * * *", "2026-11-01T05:59:00Z")).toBe("2026-11-01T06:00:00.000Z")
+      expect(next("* * * * *", "2026-11-01T06:00:00Z")).toBe("2026-11-01T06:01:00.000Z")
+      expect(next("*/30 * * * *", "2026-11-01T06:00:30.500Z")).toBe("2026-11-01T06:30:00.000Z")
+    })
+  })
+
+  test("skips only the local times that do not exist", () => {
+    inNewYork(() => {
+      // 01:59 EST -> 03:00 EDT
+      expect(next("* * * * *", "2026-03-08T06:59:00Z")).toBe("2026-03-08T07:00:00.000Z")
+      expect(next("30 2 * * *", "2026-03-08T06:00:00Z")).toBe("2026-03-09T06:30:00.000Z")
+    })
+  })
+})

@@ -534,7 +534,8 @@ function pathnameOf(url: string): string {
   const hash = url.indexOf("#", start)
   if (hash !== -1 && hash < end) end = hash
   const path = url.slice(start, end)
-  return DOT_SEGMENT.test(path) ? new URL(path, "http://n").pathname : path
+  // Concatenated, not resolved against a base: a target starting `//` would read as an authority.
+  return DOT_SEGMENT.test(path) ? new URL(`http://n${path}`).pathname : path
 }
 
 const DOT_SEGMENT = /\/(?:\.|%2e)/i

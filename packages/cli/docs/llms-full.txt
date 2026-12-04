@@ -20785,6 +20785,10 @@ With `subscriptions: true`, a socket is admitted only when `authorize` accepts i
 
 By default responses use the `application/graphql-response+json` media type with spec status codes: `200` for an executed result (including field errors in `errors`), `400` for a parse or validation failure, `401` for a rejected `authorize`, `405` for a mutation attempted over GET, `415` for a POST whose body is not `application/json` (or another `+json` type). The last keeps a cross-site HTML form, which can send only urlencoded, multipart or plain-text bodies, from posting a mutation with the visitor's cookies. Set `legacyJsonResponse: true` for the older always-`200` `application/json` behavior some clients expect.
 
+Over HTTP, an `authorize` that throws is answered with a `500`. The default formatter masks the cause. A custom `formatError` receives a thrown `Error` as `originalError`, and any other value as `originalError.cause`, and decides what the response shows. A thrown `Response` is the exception: it is sent as is and not logged. On a subscription socket, an `authorize` or `onConnect` that throws refuses the connection.
+
+The thrown value is passed whole to `console.error`, so keep credentials out of its message, its attached properties and its `cause`. The handler adds nothing from the request to that log.
+
 ## License
 
 MIT

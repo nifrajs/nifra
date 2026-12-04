@@ -48,6 +48,14 @@ describe("idempotency middleware", () => {
     expect(calls()).toBe(1) // the side effect ran exactly once
   })
 
+  test("a key too long for the store is refused with a 400, not run", async () => {
+    const { app, calls } = counterApp({ store: new MemoryIdempotencyStore() })
+    const res = await app.fetch(post("k".repeat(2000)))
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ ok: false, error: "idempotency_key_too_large" })
+    expect(calls()).toBe(0)
+  })
+
   test("a later hook rewriting the request does not lose the claim", async () => {
     let executions = 0
     const app = server()

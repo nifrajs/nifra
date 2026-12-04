@@ -1364,8 +1364,10 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<NodeSer
             staticState,
             hostPolicy,
             staticHandler,
+            settled,
           )
-        : handle(app, nodeReq, nodeRes, protocol, staticState, hostPolicy, staticHandler)
+        : handle(app, nodeReq, nodeRes, protocol, staticState, hostPolicy, staticHandler, settled)
+      if (handled === SELF_SETTLING) return
       if (handled instanceof Promise) {
         // The rejection arm is required: Node terminates the process on an unhandled rejection by
         // default. Every writer already ends and reports its own failures (`failAndReport`), so
@@ -1534,17 +1536,21 @@ function runNodeSource(
   protocol: RequestProtocol,
   host: string,
   platform: NodePlatform | undefined,
+  done?: () => void,
 ): void | Promise<void> {
   const resolveNodeSource = (app as Partial<NodeFastHandler>).resolveNodeSource
   if (typeof resolveNodeSource === "function") {
     try {
       const outcome = resolveNodeSource.call(app, source, platform, NODE_OUTCOME_RUNTIME)
-      return outcome instanceof Promise
-        ? outcome.then(
-            (settled) => writeOutcomeSafely(settled, nodeRes, nodeReq.method),
-            (error: unknown) => failAndReport(nodeRes, error),
-          )
-        : writeOutcomeSafely(outcome, nodeRes, nodeReq.method)
+      if (!(outcome instanceof Promise)) return writeOutcomeSafely(outcome, nodeRes, nodeReq.method)
+      if (done === undefined) {
+        return outcome.then(
+          (settled) => writeOutcomeSafely(settled, nodeRes, nodeReq.method),
+          (error: unknown) => failAndReport(nodeRes, error),
+        )
+      }
+      writeThenSettle(outcome, nodeRes, nodeReq.method, done)
+      return SELF_SETTLING
     } catch (error) {
       failAndReport(nodeRes, error)
       return
@@ -1557,6 +1563,38 @@ function runNodeSource(
     nodeReq,
     nodeRes,
     platform,
+  )
+}
+
+/** Returned by a lane that calls `done` itself, so the caller must not settle the request too. */
+const SELF_SETTLING: Promise<void> = Promise.resolve()
+
+/** Write a pending outcome and call `done` once it is out, on one reaction rather than a second
+ * `then` chained for the accounting. Nothing here may reject: nothing downstream would catch it. */
+function writeThenSettle(
+  outcome: Promise<NodeServeOutcome>,
+  nodeRes: ServerResponse,
+  method: string | undefined,
+  done: () => void,
+): void {
+  const fail = (error: unknown): void => {
+    done()
+    failAndReport(nodeRes, error)
+  }
+  outcome.then(
+    (answered) => {
+      try {
+        const written = writeOutcomeSafely(answered, nodeRes, method)
+        if (written === undefined) done()
+        else written.then(done, fail)
+      } catch (error) {
+        fail(error)
+      }
+    },
+    (error: unknown) => {
+      failAndReport(nodeRes, error)
+      done()
+    },
   )
 }
 
@@ -1599,6 +1637,7 @@ function handle(
   staticState: readonly StaticMount[] | undefined,
   hostPolicy: HostPolicy,
   staticHandler?: (request: Request) => Response | Promise<Response | undefined> | undefined,
+  done?: () => void,
 ): void | Promise<void> {
   resolveTarget(nodeReq, hostPolicy.normalizeTarget)
   const host = requestHost(nodeReq, hostPolicy)
@@ -1679,7 +1718,7 @@ function handle(
       )
     }
   }
-  return toApp(app, nodeReq, nodeRes, protocol, host, platform)
+  return toApp(app, nodeReq, nodeRes, protocol, host, platform, done)
 }
 
 /** The app's answer for a request no static mount took. */
@@ -1690,6 +1729,7 @@ function toApp(
   protocol: RequestProtocol,
   host: string,
   platform: NodePlatform | undefined,
+  done?: () => void,
 ): void | Promise<void> {
   // A mounted handler may advertise a native Node lane. Core has already checked route precedence
   // and every global lifecycle gate before returning this selection. The handler writes directly to
@@ -1741,7 +1781,7 @@ function toApp(
       }
     }
 
-    return runNodeSource(app, nodeSource, nodeReq, nodeRes, protocol, host, platform)
+    return runNodeSource(app, nodeSource, nodeReq, nodeRes, protocol, host, platform, done)
   }
 
   return runWebRequest(
@@ -3127,6 +3167,11 @@ async function handleUpgrade(
       writeUpgradeRejection(socket, 404, "not_found")
       return
     }
+    // Tracked before the route runs: a reset during it emits `close` only once.
+    if (!socket.destroyed) {
+      answering.add(socket)
+      socket.once("close", () => answering.delete(socket))
+    }
     let response: Response
     try {
       response = await app.fetch(request, platform)
@@ -3134,8 +3179,6 @@ async function handleUpgrade(
       writeUpgradeRejection(socket, 500, "internal_error")
       return
     }
-    answering.add(socket)
-    socket.once("close", () => answering.delete(socket))
     // Detached from Node's HTTP handling, the socket comes paused and nothing ends it on the client's
     // FIN. Reading it and ending on `end`, as Node's server does, lets a departure reach the signal.
     socket.once("end", () => socket.end())
@@ -3265,7 +3308,14 @@ function writeUpgradeRejection(socket: Duplex, status: number, error: string): v
 
 /** Serialize a nifra guard's rejection `Response` (e.g. a 401) to a raw upgrade socket, then close. */
 async function writeRejectionResponse(socket: Duplex, response: Response): Promise<void> {
-  const body = await response.text()
+  let body: string
+  try {
+    body = await response.text()
+  } catch {
+    // Nothing is on the wire yet, so the failed refusal can still be answered.
+    writeUpgradeRejection(socket, 500, "internal_error")
+    return
+  }
   let head = `HTTP/1.1 ${response.status} ${response.statusText || WS_STATUS_TEXT[response.status] || "Error"}\r\n`
   response.headers.forEach((value, key) => {
     if (key.toLowerCase() !== "content-length") head += `${key}: ${value}\r\n`

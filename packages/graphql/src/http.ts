@@ -36,7 +36,6 @@ import {
   getOperationAST,
   parse,
   Source,
-  validate,
 } from "graphql"
 import {
   buildContext,
@@ -52,7 +51,7 @@ import {
   overlapLimitError,
   requestLimitError,
   safeFormattedError,
-  validationRules,
+  validateDocument,
 } from "./limits.ts"
 
 const DEFAULT_MAX_BODY_BYTES = 1_000_000
@@ -127,7 +126,10 @@ export interface GraphqlHttpOptions<Context = unknown, Env = unknown> {
   readonly allowedOrigins?: readonly string[]
   /**
    * Per-request authorization, run after the origin check and before the body is read or parsed; a
-   * CORS preflight (`OPTIONS`) skips it. Return `false` to answer `401` with a GraphQL error envelope.
+   * CORS preflight (`OPTIONS`) skips it. Return `false` to answer `401` with a GraphQL error envelope. A throw
+   * is logged and answers a `500`, masked by the default formatter; `formatError` receives a thrown `Error`
+   * as `originalError`, and any other value as the `cause` of an `Error` there, and decides what it shows.
+   * A thrown `Response` is sent as is, unlogged.
    */
   readonly authorize?: (request: Request) => boolean | Promise<boolean>
   /** Emit the legacy always-200 `application/json` response shape instead of `application/graphql-response+json`. */
@@ -298,7 +300,7 @@ async function run<Context, Env>(
     )
   }
 
-  const validationErrors = validate(opts.schema, document, validationRules(opts.introspection))
+  const validationErrors = validateDocument(opts.schema, document, opts.introspection)
   if (validationErrors.length > 0) {
     return requestError("", 400, legacy, cors, validationErrors, opts.formatError)
   }
@@ -433,7 +435,23 @@ export async function respondGraphql<Context = unknown, Env = unknown>(
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors })
 
   if (options.authorize !== undefined) {
-    const ok = await options.authorize(request)
+    let ok: boolean
+    try {
+      ok = await options.authorize(request)
+    } catch (err) {
+      if (err instanceof Response) return err
+      console.error("[nifra/graphql] authorize threw", err)
+      // Empty `extensions` stop graphql-js copying the cause's own into the response.
+      // Not `String(err)`: a thrown value need not convert, and this path must not throw.
+      const failure = new GraphQLError("Internal server error.", {
+        originalError:
+          err instanceof Error
+            ? err
+            : new Error("authorize threw a non-Error value", { cause: err }),
+        extensions: {},
+      })
+      return requestError("", 500, legacy, cors, [failure], options.formatError)
+    }
     if (!ok) {
       return requestError(
         "Unauthorized.",

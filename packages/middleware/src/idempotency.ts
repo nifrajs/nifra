@@ -98,6 +98,9 @@ export class IdempotencyCapacityError extends Error {
   }
 }
 
+// `cause` on the store's RangeError, so the middleware answers 400 for this one alone.
+const KEY_TOO_LARGE = Symbol("idempotency-key-too-large")
+
 /** In-process store. Refuses to run in production unless explicitly allowed (per-instance ⇒ no cross-instance dedupe). */
 export class MemoryIdempotencyStore implements IdempotencyStore {
   private readonly entries = new Map<string, Entry>()
@@ -121,7 +124,7 @@ export class MemoryIdempotencyStore implements IdempotencyStore {
 
   private validateKey(key: string): void {
     if (KEY_ENCODER.encode(key).byteLength > this.maxKeyBytes)
-      throw new RangeError("MemoryIdempotencyStore: key is too large")
+      throw new RangeError("MemoryIdempotencyStore: key is too large", { cause: KEY_TOO_LARGE })
   }
 
   private maintain(now: number): void {
@@ -560,6 +563,9 @@ export function idempotency(options: IdempotencyOptions): IdentityPlugin {
           store.renew === undefined ? Math.max(ttlMs, lockTtlMs) : lockTtlMs,
         )
       } catch (err) {
+        if (err instanceof RangeError && err.cause === KEY_TOO_LARGE) {
+          return Response.json({ ok: false, error: "idempotency_key_too_large" }, { status: 400 })
+        }
         // A full store can't tell a first request from a retry, and guessing either way is wrong:
         // serving the request risks a duplicate side effect, replaying nothing risks losing one. Say
         // so with a 503 the client is expected to retry, rather than a 500 that reads as a bug.
