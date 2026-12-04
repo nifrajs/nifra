@@ -214,7 +214,8 @@ function captureTail(
   maxBytes: number,
 ): ReadBytes {
   const tail: Tail = {}
-  let kept: Uint8Array[] | undefined = [...chunks]
+  // Copies: a later hook may rewrite a chunk in place after it is passed on.
+  let kept: Uint8Array[] | undefined = chunks.map((chunk) => new Uint8Array(chunk))
   const copy = async (read: ReturnType<ChunkReader["read"]>): ReturnType<ChunkReader["read"]> => {
     const result = await read
     if (kept === undefined) return result
@@ -226,7 +227,7 @@ function captureTail(
     }
     total += result.value.byteLength
     if (total > maxBytes) kept = undefined
-    else kept.push(result.value)
+    else kept.push(new Uint8Array(result.value))
     return result
   }
   const first = copy(pending)

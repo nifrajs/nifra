@@ -285,6 +285,42 @@ describe("cache()", () => {
     expect(new TextDecoder().decode(store.get("GET http://x/slow")?.body)).toBe("late")
   })
 
+  test("stores a delayed body as it was, not as a later hook rewrote it in place", async () => {
+    const store = new MemoryResponseCache()
+    const gate = Promise.withResolvers<void>()
+    const app = server()
+      .use(cache({ store, ttlMs: 60_000 }))
+      .onResponse((response) => {
+        const body = response.body?.pipeThrough(
+          new TransformStream<Uint8Array, Uint8Array>({
+            transform(chunk, out) {
+              chunk.fill(0x21)
+              out.enqueue(chunk)
+            },
+          }),
+        )
+        return new Response(body, response)
+      })
+      .get(
+        "/slow",
+        () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              async start(out) {
+                out.enqueue(new TextEncoder().encode("first"))
+                await gate.promise
+                out.enqueue(new TextEncoder().encode("last"))
+                out.close()
+              },
+            }),
+          ),
+      )
+    const response = await app.fetch(new Request("http://x/slow"))
+    gate.resolve()
+    expect(await response.text()).toBe("!!!!!!!!!")
+    expect(new TextDecoder().decode(store.get("GET http://x/slow")?.body)).toBe("firstlast")
+  })
+
   test("stores a response that has no body", async () => {
     const store = new MemoryResponseCache()
     const app = server()

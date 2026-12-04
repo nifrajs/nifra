@@ -246,3 +246,24 @@ test("a request served twice does not inherit the earlier deadline", async () =>
   hang = false
   expect(await (await app.fetch(request)).text()).toBe("false")
 })
+
+test("a forwarded request keeps the outer app's deadline on its signal", async () => {
+  const signals: AbortSignal[] = []
+  const leaf = server({ requestTimeoutMs: 5_000 })
+    .onRequest((req) => {
+      const { signal } = req
+      return new Promise<never>((_resolve, reject) => {
+        signals.push(signal)
+        signal.addEventListener("abort", () => reject(signal.reason))
+      })
+    })
+    .get("/deep", () => "unreached")
+  const middle = server({ requestTimeoutMs: 5_000 })
+    .onRequest(() => undefined)
+    .get("/deep", (c) => leaf.fetch(c.req))
+  const outer = server({ requestTimeoutMs: 20 })
+    .onRequest(() => undefined)
+    .get("/deep", (c) => middle.fetch(c.req))
+  expect((await outer.fetch(new Request("http://x/deep"))).status).toBe(503)
+  expect(signals.map((signal) => signal.aborted)).toEqual([true])
+})

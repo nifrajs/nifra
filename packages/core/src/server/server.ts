@@ -1180,6 +1180,8 @@ const RESPONSE_TIMEOUT = (): Response => jsonError(503, "request_timeout")
 const REQUEST_HOOK_TIMEOUT = Symbol("nifra.requestHookTimeout")
 
 interface HookDeadline {
+  /** The app that set it: a request can pass through several. */
+  readonly owner: object
   readonly at: number
   readonly controller: AbortController
 }
@@ -1193,19 +1195,28 @@ function hookDeadlineExpired(deadline: HookDeadline | undefined): boolean {
 const HOOK_EXPIRY = Symbol()
 
 type HookRequest = Request & {
-  [HOOK_EXPIRY]?: { readonly controller: AbortController; signal?: AbortSignal }
+  [HOOK_EXPIRY]?: {
+    readonly deadline: HookDeadline
+    /** Deadlines of the apps that forwarded this request here. */
+    readonly outer: readonly HookDeadline[] | undefined
+    signal?: AbortSignal
+  }
 }
 
-/** The request's own signal joined with the hook deadline, composed only when something reads it. */
+/** The request's own signal joined with the hook deadlines, composed only when something reads it. */
 function readHookSignal(this: HookRequest): AbortSignal {
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: only `attachHookSignal` installs this getter, after setting the state.
   const state = this[HOOK_EXPIRY] as NonNullable<HookRequest[typeof HOOK_EXPIRY]>
-  state.signal ??= AbortSignal.any([
+  if (state.signal !== undefined) return state.signal
+  const signals = [
     // The prototype's getter, so a request served twice does not chain its earlier deadline.
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: every Request class declares `signal` on its prototype.
     Reflect.get(Object.getPrototypeOf(this), "signal", this) as AbortSignal,
-    state.controller.signal,
-  ])
+    state.deadline.controller.signal,
+  ]
+  if (state.outer !== undefined)
+    for (const outer of state.outer) signals.push(outer.controller.signal)
+  state.signal = AbortSignal.any(signals)
   return state.signal
 }
 
@@ -1213,8 +1224,13 @@ function readHookSignal(this: HookRequest): AbortSignal {
  * Put the deadline on `request.signal` itself. A copy would lose what a runtime keys on the object it
  * delivered (Bun's `requestIP`, `timeout` and `upgrade`).
  */
-function attachHookSignal(request: HookRequest, controller: AbortController): void {
-  request[HOOK_EXPIRY] = { controller }
+function attachHookSignal(request: HookRequest, deadline: HookDeadline): void {
+  const previous = request[HOOK_EXPIRY]
+  // Another app's deadline still applies; this app's own is from an earlier serve of the request.
+  const outer =
+    previous &&
+    [...(previous.outer ?? []), previous.deadline].filter((other) => other.owner !== deadline.owner)
+  request[HOOK_EXPIRY] = { deadline, outer }
   Object.defineProperty(request, "signal", { configurable: true, get: readHookSignal })
 }
 
@@ -1230,7 +1246,7 @@ function replaceHookRequest(
   let current = initial
   if (replacement !== original && replacement !== requestOf(initial)) {
     recordRequestReplacement(replacement, seen)
-    if (deadline !== undefined) attachHookSignal(replacement, deadline.controller)
+    if (deadline !== undefined) attachHookSignal(replacement, deadline)
     current = replacement
   }
   const next = requestOf(current)
@@ -4646,7 +4662,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
   private requestHookDeadline(): HookDeadline | undefined {
     return this.requestTimeoutMs === 0
       ? undefined
-      : { at: Date.now() + this.requestTimeoutMs, controller: new AbortController() }
+      : { owner: this, at: Date.now() + this.requestTimeoutMs, controller: new AbortController() }
   }
 
   private awaitRequestHook<T>(
@@ -4686,7 +4702,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     // Bun/Deno/edge lifecycle allocation-light while preserving Node's lazy Request identity.
     if (source !== originalRequest) this.responseSources.set(source as object, originalRequest)
     let current = source
-    if (deadline !== undefined) attachHookSignal(originalRequest, deadline.controller)
+    if (deadline !== undefined) attachHookSignal(originalRequest, deadline)
     for (let i = 0; i < hooks.length; i++) {
       const seen = requestOf(current)
       let outcome: MaybePromise<OnRequestResult>
