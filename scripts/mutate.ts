@@ -853,6 +853,7 @@ export async function runTests(
   timeout: number,
   bail: boolean,
   maxRssKb = MAX_GROUP_RSS_KB,
+  onOutput?: (chunk: string) => void,
 ): Promise<Run> {
   rmSync(junit, { force: true })
   const started = performance.now()
@@ -871,7 +872,9 @@ export async function runTests(
   child = proc
   let output = ""
   const keep = (chunk: Buffer) => {
-    output = (output + chunk.toString()).slice(-65_536)
+    const text = chunk.toString()
+    onOutput?.(text)
+    output = (output + text).slice(-65_536)
   }
   proc.stdout?.on("data", keep)
   proc.stderr?.on("data", keep)
@@ -911,6 +914,14 @@ export async function runTests(
     exitCode,
     ms: Math.round(performance.now() - started),
   }
+}
+
+/** What Bun printed up to its first failing test, where its error is; else the end of the run. */
+export function failureExcerpt(output: string, limit = 8_000): string {
+  const at = output.search(/^\(fail\) /m)
+  if (at === -1) return output.slice(-limit)
+  const end = output.indexOf("\n", at)
+  return output.slice(Math.max(0, at - limit), end === -1 ? output.length : end)
 }
 
 /** What a mutant run says against the unmutated baseline: a test that already failed there cannot kill. */
@@ -1250,7 +1261,11 @@ async function main(argv: readonly string[]): Promise<number> {
       continue
     }
     const files = relTests.map((t) => t.file)
-    const baseline = await runTests(root, files, junit, 15 * 60_000, false)
+    // Kept whole: an early failure would fall out of the tail `runTests` keeps.
+    const printed: string[] = []
+    const baseline = await runTests(root, files, junit, 15 * 60_000, false, undefined, (text) => {
+      printed.push(text)
+    })
     if (baseline.cases === undefined || baseline.exitCode !== 0) {
       console.error(
         `${target.file}: the run without a mutant ${
@@ -1259,6 +1274,7 @@ async function main(argv: readonly string[]): Promise<number> {
             : `exited ${String(baseline.exitCode)}`
         }`,
       )
+      console.error(failureExcerpt(printed.join("")))
       for (const m of pending) results.push({ ...m, status: "not-run", killedBy: [] })
       const baselineFailures =
         baseline.cases === undefined

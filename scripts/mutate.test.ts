@@ -20,6 +20,7 @@ import {
   confirmed,
   equivalentEntry,
   type FileReport,
+  failureExcerpt,
   formatSummary,
   gateFailures,
   generateMutants,
@@ -704,6 +705,7 @@ describe("a run that outgrows its memory", () => {
         )
         expect(grown.timedOut).toBe(true)
         expect(grown.ms).toBeLessThan(30_000)
+        let printed = ""
         const small = await runTests(
           dir,
           ["small.test.ts"],
@@ -711,7 +713,11 @@ describe("a run that outgrows its memory", () => {
           60_000,
           false,
           400_000,
+          (text) => {
+            printed += text
+          },
         )
+        expect(printed).toContain("1 pass")
         expect(small.timedOut).toBe(false)
         expect(small.exitCode).toBe(0)
       } finally {
@@ -719,6 +725,19 @@ describe("a run that outgrows its memory", () => {
       }
     },
   )
+})
+
+describe("failureExcerpt", () => {
+  test("keeps what was printed before the first failing test, where its error is", () => {
+    const output = "(pass) a\nerror: expected []\n(fail) b\n(pass) c\n(fail) d\n"
+    expect(failureExcerpt(output)).toBe("(pass) a\nerror: expected []\n(fail) b")
+    expect(failureExcerpt("0123456789\n(fail) x\n", 4)).toBe("789\n(fail) x")
+  })
+
+  test("keeps the end of a run that names no failing test", () => {
+    expect(failureExcerpt("loading\nerror: cannot find module", 11)).toBe("find module")
+    expect(failureExcerpt("ran\n(fail) last")).toBe("ran\n(fail) last")
+  })
 })
 
 describe("test selection", () => {
