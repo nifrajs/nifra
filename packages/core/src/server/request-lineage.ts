@@ -2,6 +2,10 @@
 const REPLACED = new WeakMap<Request, Request>()
 
 export function recordRequestReplacement(replacement: Request, replaced: Request): void {
+  // A hook can return an earlier request. Keep that request's existing ancestry.
+  for (let ancestor: Request | undefined = replaced; ancestor; ancestor = REPLACED.get(ancestor)) {
+    if (ancestor === replacement) return
+  }
   REPLACED.set(replacement, replaced)
 }
 

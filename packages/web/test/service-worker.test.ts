@@ -283,6 +283,15 @@ describe("the generated worker, executed", () => {
     }
   })
 
+  test("leaves query variants of a precached URL to the network", async () => {
+    const scope = boot(SW)
+    await run(scope, "install", {})
+    for (const query of ["?version=1", "?"]) {
+      const request = new Request(`https://app.test/assets/entry-abc123.js${query}`)
+      expect(await run(scope, "fetch", { request })).toBeUndefined()
+    }
+  })
+
   test("activate leaves caches outside its namespace alone", async () => {
     const scope = boot(generateServiceWorker(manifest, { buildId: "v1", cacheName: "nifra-admin" }))
     await run(scope, "install", {})

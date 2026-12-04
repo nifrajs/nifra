@@ -6,6 +6,8 @@
  * signature fields and are excluded from the payload.
  */
 
+import { isSameOriginPath } from "@nifrajs/core/pattern"
+
 const ENC = new TextEncoder()
 const DUMMY_BASE = "http://localhost" // lets us parse a relative path/URL with the WHATWG URL parser
 
@@ -91,6 +93,9 @@ export async function signDownloadUrl(
   options: SignDownloadUrlOptions,
 ): Promise<string> {
   const u = new URL(url, DUMMY_BASE)
+  if (!isSameOriginPath(u.pathname)) {
+    throw new TypeError("[nifra/uploads] download URL must resolve to a same-origin path")
+  }
   u.searchParams.delete("vexp")
   u.searchParams.delete("vsig")
   const now = options.now ?? Math.floor(Date.now() / 1000)

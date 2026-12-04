@@ -4609,7 +4609,7 @@ _No named exports (side-effect entrypoint)._
 - **buildOpenApiDocument** _(function)_ - `buildOpenApiDocument: (routes: readonly RouteLike[], options?: OpenApiOptions) => Record<string, unknown>`
   Build an OpenAPI 3.1 document from a route list. Delegates to `@nifrajs/schema`'s `toOpenAPI`, so a route validated with `t` (TypeBox) emits full field-level request/query/response schemas plus `$ref`-reused `components.schemas`; a BYO Standard Schema (zod/valibot/arktype) exposes no portable JSON-…
 - **cache** _(function)_ - `cache: (options: CacheOptions) => Middleware`
-  Full response cache for small, cacheable responses. Use a shared `store` in production. The middleware honors `Cache-Control` by default, avoids `Set-Cookie`, caps stored bytes, emits `Age`, and keeps `Vary` headers aligned with the cache key.
+  Full response cache for small, cacheable responses. Use a shared `store` in production. The middleware honors `Cache-Control` by default, avoids `Set-Cookie`, caps stored bytes, emits `Age`, and keeps `Vary` headers aligned with the cache key. A body with a pending read when the zero-delay capture …
 - **cacheControl** _(function)_ - `cacheControl: (value: string | ((request: Request) => string | undefined), options?: CacheControlOptions) => import("@nifrajs/core").IdentityPlugin<never>`
   Set a `Cache-Control` header on matching responses. `value` is either a fixed directive string or a function of the request (return `undefined` to leave a response untouched - e.g. cache by path). Defaults to `GET`/`HEAD` + 2xx, and never clobbers a `Cache-Control` the handler set itself.
 - **combine** _(function)_ - `combine: (...items: readonly Composable[]) => IdentityPlugin`

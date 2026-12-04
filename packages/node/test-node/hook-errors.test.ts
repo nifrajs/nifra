@@ -39,6 +39,34 @@ test("a hook that throws with no onError answers 500 and reaches the app's logge
   }
 })
 
+test("the request timeout aborts a Web hook on a Node socket and keeps its POST body", async () => {
+  let cancelled = false
+  const app = server({ requestTimeoutMs: 100 })
+    .onRequest((req) => {
+      if (!req.url.endsWith("/wait")) return
+      return new Promise<never>((_resolve, reject) => {
+        req.signal.addEventListener("abort", () => {
+          cancelled = true
+          reject(req.signal.reason)
+        })
+      })
+    })
+    .get("/wait", () => ({ ok: true }))
+    .post("/echo", async (c) => new Response(await c.req.text()))
+  const running = await serve(app, { port: 0, hostname: "127.0.0.1" })
+  const url = `http://127.0.0.1:${running.port}`
+  try {
+    const echo = await fetch(`${url}/echo`, { method: "POST", body: "sample" })
+    assert.equal(echo.status, 200)
+    assert.equal(await echo.text(), "sample")
+    const response = await fetch(`${url}/wait`)
+    assert.equal(response.status, 503)
+    assert.equal(cancelled, true)
+  } finally {
+    await running.stop()
+  }
+})
+
 test("a configured bodyless status stays bodyless when replayed from cache", async () => {
   for (const status of [204, 205, 304]) {
     const app = server()

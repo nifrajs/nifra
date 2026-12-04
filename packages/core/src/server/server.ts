@@ -1177,6 +1177,86 @@ const SERVER_RUNTIMES = [
 // Stable module-level finalizers so `fetch`/`resolveNode` allocate no per-request closures.
 const IDENTITY_RESPONSE = (response: Response | ResponseResult): Response => webResponseOf(response)
 const RESPONSE_TIMEOUT = (): Response => jsonError(503, "request_timeout")
+const REQUEST_HOOK_TIMEOUT = Symbol("nifra.requestHookTimeout")
+
+interface HookDeadline {
+  /** The app that set it: a request can pass through several. */
+  readonly owner: object
+  readonly at: number
+  readonly controller: AbortController
+}
+
+function hookDeadlineExpired(deadline: HookDeadline | undefined): boolean {
+  if (deadline === undefined || Date.now() < deadline.at) return false
+  deadline.controller.abort()
+  return true
+}
+
+const HOOK_EXPIRY = Symbol()
+
+type HookRequest = Request & {
+  [HOOK_EXPIRY]?: {
+    readonly deadline: HookDeadline
+    /** Deadlines of the apps that forwarded this request here. */
+    readonly outer: readonly HookDeadline[] | undefined
+    signal?: AbortSignal
+  }
+}
+
+/** The request's own signal joined with the hook deadlines, composed only when something reads it. */
+function readHookSignal(this: HookRequest): AbortSignal {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: only `attachHookSignal` installs this getter, after setting the state.
+  const state = this[HOOK_EXPIRY] as NonNullable<HookRequest[typeof HOOK_EXPIRY]>
+  if (state.signal !== undefined) return state.signal
+  const signals = [
+    // The prototype's getter, so a request served twice does not chain its earlier deadline.
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: every Request class declares `signal` on its prototype.
+    Reflect.get(Object.getPrototypeOf(this), "signal", this) as AbortSignal,
+    state.deadline.controller.signal,
+  ]
+  if (state.outer !== undefined)
+    for (const outer of state.outer) signals.push(outer.controller.signal)
+  state.signal = AbortSignal.any(signals)
+  return state.signal
+}
+
+/**
+ * Put the deadline on `request.signal` itself. A copy would lose what a runtime keys on the object it
+ * delivered (Bun's `requestIP`, `timeout` and `upgrade`).
+ */
+function attachHookSignal(request: HookRequest, deadline: HookDeadline): void {
+  const previous = request[HOOK_EXPIRY]
+  // Another app's live deadline still applies. An expired one, or this app's own, is from an
+  // exchange that is over.
+  const outer =
+    previous &&
+    [...(previous.outer ?? []), previous.deadline].filter(
+      (other) => other.owner !== deadline.owner && !other.controller.signal.aborted,
+    )
+  request[HOOK_EXPIRY] = { deadline, outer }
+  Object.defineProperty(request, "signal", { configurable: true, get: readHookSignal })
+}
+
+function replaceHookRequest(
+  replacement: Request,
+  seen: Request,
+  original: Request,
+  initial: RequestSource,
+  deadline: HookDeadline | undefined,
+  responseRequests: WeakMap<Request, Request>,
+): RequestSource {
+  // Restoring the original reuses the source that already owns its body.
+  let current = initial
+  if (replacement !== original && replacement !== requestOf(initial)) {
+    recordRequestReplacement(replacement, seen)
+    if (deadline !== undefined) attachHookSignal(replacement, deadline)
+    current = replacement
+  }
+  const next = requestOf(current)
+  if (next === original) responseRequests.delete(original)
+  else responseRequests.set(original, next)
+  return current
+}
 
 /** An `onRequest` hook's answer, held to the single-use check a handler's result gets. */
 function earlyAnswer<T>(
@@ -4495,6 +4575,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     wrapResponse: (response: Response | ResponseResult) => T,
     onTimeout: () => T,
   ): MaybePromise<T> {
+    const deadline = this.requestHookDeadline()
     const hooks = this.onNodeRequestHooks
     const request = this.nodeRequestContextOf(source)
     for (let i = 0; i < hooks.length; i++) {
@@ -4506,24 +4587,37 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
         return this.onRequestFailure(err, source, platform, finalize, wrapResponse)
       }
       if (outcome instanceof Promise) {
-        return outcome.then(
+        return this.awaitRequestHook(outcome, deadline).then(
           (early) =>
-            this.continueNodeRequest(
-              early,
-              i + 1,
-              request,
-              source,
-              platform,
-              finalize,
-              wrapResponse,
-              onTimeout,
-            ),
+            early === REQUEST_HOOK_TIMEOUT
+              ? onTimeout()
+              : this.continueNodeRequest(
+                  early,
+                  i + 1,
+                  request,
+                  source,
+                  platform,
+                  finalize,
+                  wrapResponse,
+                  onTimeout,
+                  deadline,
+                ),
           (err) => this.onRequestFailure(err, source, platform, finalize, wrapResponse),
         )
       }
+      if (hookDeadlineExpired(deadline)) return onTimeout()
       if (outcome !== undefined) return earlyAnswer(outcome, wrapResponse)
     }
-    return this.routeAndRun(source, platform, finalize, wrapResponse, onTimeout, false)
+    return this.routeAndRun(
+      source,
+      platform,
+      finalize,
+      wrapResponse,
+      onTimeout,
+      false,
+      undefined,
+      deadline,
+    )
   }
 
   private async continueNodeRequest<T>(
@@ -4535,24 +4629,56 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     finalize: (result: unknown, set: CtxSet, ctx?: RawContext) => T,
     wrapResponse: (response: Response | ResponseResult) => T,
     onTimeout: () => T,
+    deadline: HookDeadline | undefined,
   ): Promise<T> {
+    if (hookDeadlineExpired(deadline)) return onTimeout()
     if (first !== undefined) return earlyAnswer(first, wrapResponse)
     for (let i = nextIndex; i < this.onNodeRequestHooks.length; i++) {
       const hook = this.onNodeRequestHooks[i] as NodeRequestHook
-      let early: Response | undefined
+      let early: Response | undefined | typeof REQUEST_HOOK_TIMEOUT
       try {
         const outcome = hook(request, platform)
-        early = outcome instanceof Promise ? await outcome : outcome
+        early =
+          outcome instanceof Promise ? await this.awaitRequestHook(outcome, deadline) : outcome
       } catch (err) {
         return this.onRequestFailure(err, source, platform, finalize, wrapResponse)
       }
+      if (early === REQUEST_HOOK_TIMEOUT || hookDeadlineExpired(deadline)) return onTimeout()
       if (early !== undefined) return earlyAnswer(early, wrapResponse)
     }
-    return this.routeAndRun(source, platform, finalize, wrapResponse, onTimeout, false)
+    return this.routeAndRun(
+      source,
+      platform,
+      finalize,
+      wrapResponse,
+      onTimeout,
+      false,
+      undefined,
+      deadline,
+    )
   }
 
   private canUseNodeRequestHooks(): boolean {
     return this.onRequestHooks.length > 0 && this.nodeRequestHooksComplete
+  }
+
+  private requestHookDeadline(): HookDeadline | undefined {
+    return this.requestTimeoutMs === 0
+      ? undefined
+      : { owner: this, at: Date.now() + this.requestTimeoutMs, controller: new AbortController() }
+  }
+
+  private awaitRequestHook<T>(
+    work: Promise<T>,
+    deadline: HookDeadline | undefined,
+  ): Promise<T | typeof REQUEST_HOOK_TIMEOUT> {
+    if (deadline === undefined) return work
+    return this.withTimeout<T | typeof REQUEST_HOOK_TIMEOUT>(
+      work,
+      deadline.controller,
+      () => REQUEST_HOOK_TIMEOUT,
+      Math.max(0, Math.ceil(deadline.at - Date.now())),
+    )
   }
 
   /**
@@ -4571,13 +4697,15 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     webFast: boolean,
     matched?: MatchedRoute,
   ): MaybePromise<T> {
+    const deadline = this.requestHookDeadline()
     const hooks = this.onRequestHooks
     const originalRequest = requestOf(source)
     // A Web Request is already the exact object visible to the hooks and the response walk. Only
     // adapter sources need the source→request mapping; avoiding the WeakMap write keeps the common
     // Bun/Deno/edge lifecycle allocation-light while preserving Node's lazy Request identity.
     if (source !== originalRequest) this.responseSources.set(source as object, originalRequest)
-    let current: RequestSource = source
+    let current = source
+    if (deadline !== undefined) attachHookSignal(originalRequest, deadline)
     for (let i = 0; i < hooks.length; i++) {
       const seen = requestOf(current)
       let outcome: MaybePromise<OnRequestResult>
@@ -4587,29 +4715,43 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
         return this.onRequestFailure(err, current, platform, finalize, wrapResponse)
       }
       if (outcome instanceof Promise) {
-        return outcome.then(
+        return this.awaitRequestHook(outcome, deadline).then(
           (early) =>
-            this.continueOnRequest(
-              early,
-              i + 1,
-              originalRequest,
-              current,
-              platform,
-              finalize,
-              wrapResponse,
-              onTimeout,
-              webFast,
-              matched,
-            ),
+            early === REQUEST_HOOK_TIMEOUT
+              ? onTimeout()
+              : this.continueOnRequest(
+                  early,
+                  i + 1,
+                  originalRequest,
+                  source,
+                  current,
+                  platform,
+                  finalize,
+                  wrapResponse,
+                  onTimeout,
+                  webFast,
+                  matched,
+                  deadline,
+                ),
           (err) => this.onRequestFailure(err, current, platform, finalize, wrapResponse),
         )
       }
+      if (hookDeadlineExpired(deadline)) return onTimeout()
       if (outcome instanceof Request) {
         if (outcome !== seen) {
-          recordRequestReplacement(outcome, seen)
-          current = outcome
+          try {
+            current = replaceHookRequest(
+              outcome,
+              seen,
+              originalRequest,
+              source,
+              deadline,
+              this.responseRequests,
+            )
+          } catch (err) {
+            return this.onRequestFailure(err, outcome, platform, finalize, wrapResponse)
+          }
         }
-        if (outcome !== originalRequest) this.responseRequests.set(originalRequest, outcome)
         continue
       }
       if (outcome !== undefined) return earlyAnswer(outcome, wrapResponse)
@@ -4621,7 +4763,8 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       wrapResponse,
       onTimeout,
       webFast,
-      current === originalRequest ? matched : undefined,
+      current === source ? matched : undefined,
+      deadline,
     )
   }
 
@@ -4631,25 +4774,37 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     first: OnRequestResult,
     nextIndex: number,
     originalRequest: Request,
+    initial: RequestSource,
     sourceAtAwait: RequestSource,
     platform: Platform<EnvOf<Ctx>> | undefined,
     finalize: (result: unknown, set: CtxSet, ctx?: RawContext) => T,
     wrapResponse: (response: Response | ResponseResult) => T,
     onTimeout: () => T,
     webFast: boolean,
-    matched?: MatchedRoute,
+    matched: MatchedRoute | undefined,
+    deadline: HookDeadline | undefined,
   ): Promise<T> {
     let current = sourceAtAwait
     let seen = requestOf(sourceAtAwait)
-    let early = first
+    let early: OnRequestResult | typeof REQUEST_HOOK_TIMEOUT = first
     let index = nextIndex
     for (;;) {
+      if (early === REQUEST_HOOK_TIMEOUT || hookDeadlineExpired(deadline)) return onTimeout()
       if (early instanceof Request) {
         if (early !== seen) {
-          recordRequestReplacement(early, seen)
-          current = early
+          try {
+            current = replaceHookRequest(
+              early,
+              seen,
+              originalRequest,
+              initial,
+              deadline,
+              this.responseRequests,
+            )
+          } catch (err) {
+            return this.onRequestFailure(err, early, platform, finalize, wrapResponse)
+          }
         }
-        if (early !== originalRequest) this.responseRequests.set(originalRequest, early)
       } else if (early !== undefined) {
         return earlyAnswer(early, wrapResponse)
       }
@@ -4657,7 +4812,8 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       seen = requestOf(current)
       try {
         const outcome = (this.onRequestHooks[index] as RawOnRequest)(seen, platform)
-        early = outcome instanceof Promise ? await outcome : outcome
+        early =
+          outcome instanceof Promise ? await this.awaitRequestHook(outcome, deadline) : outcome
       } catch (err) {
         return this.onRequestFailure(err, current, platform, finalize, wrapResponse)
       }
@@ -4670,7 +4826,8 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       wrapResponse,
       onTimeout,
       webFast,
-      current === originalRequest ? matched : undefined,
+      current === initial ? matched : undefined,
+      deadline,
     )
   }
 
@@ -4751,7 +4908,9 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     webFast: boolean,
     // The route Bun's table already matched for this very request, which routing would find again.
     matched?: MatchedRoute,
+    hookDeadline?: HookDeadline,
   ): MaybePromise<T> {
+    if (hookDeadlineExpired(hookDeadline)) return onTimeout()
     if (matched !== undefined) {
       return this.runMatched(
         source,
@@ -4763,6 +4922,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
         wrapResponse,
         onTimeout,
         webFast,
+        hookDeadline,
       )
     }
     // Native delimiter searches keep path/query splitting out of a character-by-character JS loop.
@@ -4844,6 +5004,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       wrapResponse,
       onTimeout,
       webFast,
+      hookDeadline,
     )
   }
 
@@ -4925,6 +5086,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     wrapResponse: (response: Response | ResponseResult) => T,
     onTimeout: () => T,
     webFast: boolean,
+    hookDeadline?: HookDeadline,
   ): MaybePromise<T> {
     if (entry.formOriginGuard && crossSiteFormRefused(source, this.formOrigins)) {
       return wrapResponse(plainError(403, "forbidden_origin"))
@@ -4964,6 +5126,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
             this.wrapWebResponse,
             this.webResponseTimeout,
             false,
+            hookDeadline,
           ),
         )
         .then(wrapResponse)
@@ -4978,6 +5141,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       wrapResponse,
       onTimeout,
       webFast,
+      hookDeadline,
     )
   }
 
@@ -4992,24 +5156,37 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     wrapResponse: (response: Response | ResponseResult) => T,
     onTimeout: () => T,
     webFast: boolean,
+    hookDeadline?: HookDeadline,
   ): MaybePromise<T> {
     // Translate the absolute wire deadline once, clamp it to local policy, then use the resulting
     // duration for both c.signal and c.budget. A client can only shorten work, never extend it.
     // Most requests have neither a local timeout nor a propagated deadline. Detect that case with
     // one header lookup and skip policy validation, wall-clock sampling, and admission objects. A
     // present wire deadline still goes through the full fail-closed parser/clamp below.
+    const sampledAt = hookDeadline === undefined ? 0 : Date.now()
+    const localTimeoutMs =
+      hookDeadline === undefined ? this.requestTimeoutMs : hookDeadline.at - sampledAt
+    if (hookDeadline !== undefined && localTimeoutMs <= 0) {
+      hookDeadline.controller.abort()
+      return onTimeout()
+    }
     const admission = !this.acceptInboundDeadlines
-      ? this.requestTimeoutMs === 0
+      ? localTimeoutMs === 0
         ? undefined
         : {
             ok: true as const,
             inherited: false,
-            timeoutMs: this.requestTimeoutMs,
-            deadline: Math.floor(Date.now() + this.requestTimeoutMs),
+            timeoutMs: localTimeoutMs,
+            deadline: Math.floor(hookDeadline?.at ?? Date.now() + localTimeoutMs),
           }
-      : this.requestTimeoutMs === 0 && headerOf(source, NIFRA_DEADLINE_HEADER) === null
+      : localTimeoutMs === 0 && headerOf(source, NIFRA_DEADLINE_HEADER) === null
         ? undefined
-        : admitDeadline(source.headers, this.deadlineAdmissionOptions)
+        : admitDeadline(
+            source.headers,
+            hookDeadline === undefined
+              ? this.deadlineAdmissionOptions
+              : { ...this.deadlineAdmissionOptions, localTimeoutMs, wallNow: () => sampledAt },
+          )
     if (admission !== undefined && !admission.ok) {
       return wrapResponse(plainError(admission.status, admission.reason))
     }
@@ -5020,7 +5197,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     let controller: AbortController | undefined
     let signal = getNeverAbortSignal()
     if (effectiveTimeoutMs > 0) {
-      controller = new AbortController()
+      controller = hookDeadline?.controller ?? new AbortController()
       signal = controller.signal
     }
     const budget =
@@ -7157,8 +7334,8 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     // with a deadline.
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
-        controller.abort()
         resolve(onTimeout())
+        controller.abort()
       }, timeoutMs)
       work.then(
         (value) => {

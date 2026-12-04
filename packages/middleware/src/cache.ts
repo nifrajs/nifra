@@ -194,15 +194,64 @@ function defaultKey(req: Request, vary: readonly string[]): string {
   return key
 }
 
+/** A body still arriving: whichever of its end and the response's finalization comes last stores it. */
+interface Tail {
+  bytes?: Uint8Array
+  save?: (bytes: Uint8Array) => Promise<void>
+}
+
 type ReadBytes =
-  | { readonly bytes: Uint8Array; readonly response: Response }
+  | { readonly body: Uint8Array | Tail; readonly response: Response }
   | { readonly response: Response }
+
+/** `res` as a stream that copies what it passes on, ending in `tail` only if the body arrives whole. */
+function captureTail(
+  res: Response,
+  chunks: readonly Uint8Array[],
+  reader: ChunkReader,
+  pending: ReturnType<ChunkReader["read"]>,
+  total: number,
+  maxBytes: number,
+): ReadBytes {
+  const tail: Tail = {}
+  // Copies: a later hook may rewrite a chunk in place after it is passed on.
+  let kept: Uint8Array[] | undefined = chunks.map((chunk) => new Uint8Array(chunk))
+  const copy = async (read: ReturnType<ChunkReader["read"]>): ReturnType<ChunkReader["read"]> => {
+    const result = await read
+    if (kept === undefined) return result
+    if (result.done || result.value === undefined) {
+      tail.bytes = concatBytes(kept, total)
+      kept = undefined
+      await tail.save?.(tail.bytes)
+      return result
+    }
+    total += result.value.byteLength
+    if (total > maxBytes) kept = undefined
+    else kept.push(new Uint8Array(result.value))
+    return result
+  }
+  const first = copy(pending)
+  // Awaited by the first pull; a consumer that cancels before it must not leave a rejection unhandled.
+  first.catch(() => {})
+  const copying: ChunkReader = {
+    read: () => copy(reader.read()),
+    cancel: (reason) => {
+      // A cancelled read reports `done`, which must not pass for the end of the body.
+      kept = undefined
+      return reader.cancel(reason)
+    },
+    releaseLock: () => reader.releaseLock(),
+  }
+  return { body: tail, response: replayFrom(res, chunks, copying, first) }
+}
+
+const CAPTURE_YIELDED = Symbol("cache.captureYielded")
 
 async function readBytesCapped(res: Response, maxBytes: number): Promise<ReadBytes> {
   const body = res.body
   if (body === null) {
     return {
-      bytes: new Uint8Array(),
+      body: new Uint8Array(),
       response: new Response(null, {
         status: res.status,
         statusText: res.statusText,
@@ -213,14 +262,24 @@ async function readBytesCapped(res: Response, maxBytes: number): Promise<ReadByt
   const reader = body.getReader() as ChunkReader
   const chunks: Uint8Array[] = []
   let total = 0
+  let timer: ReturnType<typeof setTimeout> | undefined
+  // Buffered bodies finish in microtasks. Yield the response if capture has to wait for I/O.
+  const yielded = new Promise<typeof CAPTURE_YIELDED>((resolve) => {
+    timer = setTimeout(resolve, 0, CAPTURE_YIELDED)
+  })
   try {
     while (true) {
-      const { done, value } = await reader.read()
+      const pending = reader.read()
+      const chunk = await Promise.race([pending, yielded])
+      if (chunk === CAPTURE_YIELDED) {
+        return captureTail(res, chunks, reader, pending, total, maxBytes)
+      }
+      const { done, value } = chunk
       if (done) {
         reader.releaseLock()
         const bytes = concatBytes(chunks, total)
         return {
-          bytes,
+          body: bytes,
           response: new Response(bytes.byteLength === 0 ? null : bytes.slice(), {
             status: res.status,
             statusText: res.statusText,
@@ -237,6 +296,8 @@ async function readBytesCapped(res: Response, maxBytes: number): Promise<ReadByt
     }
   } catch {
     return { response: replayFrom(res, chunks, reader) }
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -269,7 +330,9 @@ function withStatusHeader(
 /**
  * Full response cache for small, cacheable responses. Use a shared `store` in production. The
  * middleware honors `Cache-Control` by default, avoids `Set-Cookie`, caps stored bytes, emits `Age`,
- * and keeps `Vary` headers aligned with the cache key.
+ * and keeps `Vary` headers aligned with the cache key. A body with a pending read when the
+ * zero-delay capture timer fires passes through as a stream and is stored once it has been read to its
+ * end within the byte cap; its `MISS` status is set before that, and a failed store write is ignored.
  */
 export function cache(options: CacheOptions): Middleware {
   const { store } = options
@@ -298,7 +361,10 @@ export function cache(options: CacheOptions): Middleware {
   }
   const hits = new WeakSet<Request>()
   const requestKeys = new WeakMap<Request, string>()
-  const pending = new WeakMap<Request, CachedResponse>()
+  const pending = new WeakMap<
+    Request,
+    Omit<CachedResponse, "body"> & { readonly body: Uint8Array | Tail }
+  >()
   const hasAuthentication = (req: Request): boolean =>
     isAuthenticatedRequest(req) || authenticatedHeaders.some((header) => req.headers.has(header))
   const responseLifetime = (headers: Headers): number =>
@@ -378,10 +444,10 @@ export function cache(options: CacheOptions): Middleware {
       }
       const storedAt = Date.now()
       const captured = await readBytesCapped(res, maxBytes)
-      if (!("bytes" in captured)) {
+      if (!("body" in captured)) {
         return withStatusHeader(captured.response, cacheStatusHeader, "BYPASS", req)
       }
-      const body = captured.bytes
+      const body = captured.body
       const capturedResponse = captured.response
       const expiresAt = storedAt + lifetimeMs
       if (Date.now() >= expiresAt) {
@@ -428,7 +494,17 @@ export function cache(options: CacheOptions): Middleware {
         if (cacheStatusHeader !== false) response.headers.set(cacheStatusHeader, "BYPASS")
         return
       }
-      await store.set(key ?? keyOf(req), { ...entry, expiresAt, finalized: true })
+      const storeKey = key ?? keyOf(req)
+      const save = async (body: Uint8Array): Promise<void> => {
+        if (Date.now() < expiresAt) {
+          await store.set(storeKey, { ...entry, body, expiresAt, finalized: true })
+        }
+      }
+      const { body } = entry
+      if (body instanceof Uint8Array) await save(body)
+      else if (body.bytes !== undefined) await save(body.bytes)
+      // The response is already on its way: a failing store must not fail its body.
+      else body.save = (bytes) => save(bytes).catch(() => {})
       if (cacheStatusHeader !== false) response.headers.set(cacheStatusHeader, "MISS")
     },
   }

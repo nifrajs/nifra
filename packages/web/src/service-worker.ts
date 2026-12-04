@@ -113,7 +113,7 @@ export function generateServiceWorker(
 const OWNED = ${JSON.stringify(`${prefix}:`)}
 const CACHE = OWNED + ${JSON.stringify(options.buildId)}
 const PRECACHE = ${JSON.stringify(urls)}
-const OWN_URLS = new Set(PRECACHE)
+const OWN_URLS = new Set(PRECACHE.map((path) => new URL(path, self.location.origin).href))
 const OWN = { cacheName: CACHE }
 const OFFLINE = ${offline === undefined ? "null" : JSON.stringify(offline)}
 
@@ -178,7 +178,7 @@ self.addEventListener("fetch", (event) => {
   // Assets: cache first, because every precached URL is content-hashed and therefore immutable. Only
   // this build's URLs are answered, and only from this build's cache: every other request, an API
   // call included, goes to the network, and another cache on the origin is never read.
-  if (!OWN_URLS.has(url.pathname)) return
+  if (!OWN_URLS.has(url.href)) return
   event.respondWith(
     caches.match(request, OWN).then((hit) => {
       if (hit !== undefined) return hit
