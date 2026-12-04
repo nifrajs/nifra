@@ -36,7 +36,6 @@ import {
   getOperationAST,
   parse,
   Source,
-  validate,
 } from "graphql"
 import {
   buildContext,
@@ -52,7 +51,7 @@ import {
   overlapLimitError,
   requestLimitError,
   safeFormattedError,
-  validationRules,
+  validateDocument,
 } from "./limits.ts"
 
 const DEFAULT_MAX_BODY_BYTES = 1_000_000
@@ -300,7 +299,7 @@ async function run<Context, Env>(
     )
   }
 
-  const validationErrors = validate(opts.schema, document, validationRules(opts.introspection))
+  const validationErrors = validateDocument(opts.schema, document, opts.introspection)
   if (validationErrors.length > 0) {
     return requestError("", 400, legacy, cors, validationErrors, opts.formatError)
   }

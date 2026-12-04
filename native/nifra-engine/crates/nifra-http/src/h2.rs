@@ -1729,6 +1729,10 @@ impl H2Conn {
         content_length: Option<u64>,
         out: &mut Vec<u8>,
     ) {
+        // The peer may have reset the stream: no frame is owed, and the encoder stays untouched.
+        if !self.open_response_streams.contains_key(&stream_id) {
+            return;
+        }
         let mut block = Vec::with_capacity(128);
         let cl_str = content_length.map(|n| n.to_string());
         self.encode_response(status, headers, cl_str.as_deref(), &mut block);
@@ -1739,11 +1743,9 @@ impl H2Conn {
             self.peer_max_frame_size,
             out,
         );
-        if self.open_response_streams.contains_key(&stream_id) {
-            if !self.out_streams.contains_key(&stream_id) {
-                let os = self.new_out_stream(stream_id);
-                self.out_streams.insert(stream_id, os);
-            }
+        if !self.out_streams.contains_key(&stream_id) {
+            let os = self.new_out_stream(stream_id);
+            self.out_streams.insert(stream_id, os);
         }
     }
 
@@ -3115,6 +3117,16 @@ mod tests {
         let mut rest = Vec::new();
         conn.feed(&settings, &mut rest);
         assert_eq!(data_bytes(&rest, 1), (70_000 - 65_535, true));
+    }
+
+    #[test]
+    fn h2_a_reset_stream_gets_no_streamed_head() {
+        let mut conn = open_conn(H2Config::default());
+        let reset = frame(FRAME_RST_STREAM, 0, 1, &ERR_CANCEL.to_be_bytes());
+        conn.feed(&reset, &mut Vec::new());
+        let mut out = Vec::new();
+        conn.write_stream_head(1, 200, &[], None, &mut out);
+        assert_eq!(frames(&out), vec![]);
     }
 
     #[test]

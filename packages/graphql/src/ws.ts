@@ -23,8 +23,6 @@ import {
   type GraphQLSchema,
   parse,
   subscribe,
-  type ValidationRule,
-  validate,
 } from "graphql"
 import {
   type ConnectionInitMessage,
@@ -41,7 +39,7 @@ import {
   graphqlLimits,
   overlapLimitError,
   requestLimitError,
-  validationRules,
+  validateDocument,
 } from "./limits.ts"
 
 /** Per-connection state carried on `ws.data` for the graphql-ws bridge. */
@@ -136,7 +134,7 @@ function subscriptionFrameError(
   message: string,
   schema: GraphQLSchema,
   limits: GraphqlLimits,
-  rules: readonly ValidationRule[],
+  introspection: boolean | undefined,
 ): { readonly id: unknown; readonly message: string } | undefined {
   let frame: unknown
   try {
@@ -167,7 +165,7 @@ function subscriptionFrameError(
   const limitError =
     documentLimitError(documentMetrics(document), limits) ?? overlapLimitError(document, limits)
   if (limitError !== undefined) return { id, message: limitError }
-  const validationErrors = validate(schema, document, rules)
+  const validationErrors = validateDocument(schema, document, introspection)
   return validationErrors.length > 0
     ? { id, message: validationErrors[0]?.message ?? "Invalid GraphQL query." }
     : undefined
@@ -298,7 +296,6 @@ export function graphqlWebSocket<Context extends Record<string, unknown> = Recor
   options: GraphqlWsOptions<Context>,
 ): WebSocketHandler<GraphqlWsConnection> {
   const limits = graphqlWsLimits(options)
-  const rules = validationRules(options.introspection)
   const maxSubscriptions = options.maxSubscriptions ?? 20
   assertWsNumber(maxSubscriptions, "maxSubscriptions", 1)
   const executionTimeoutMs = options.executionTimeoutMs ?? 10_000
@@ -415,7 +412,7 @@ export function graphqlWebSocket<Context extends Record<string, unknown> = Recor
       // schema suggestions and synchronous validation work.
       const rejected =
         ws.data.acknowledged === true
-          ? subscriptionFrameError(message, options.schema, limits, rules)
+          ? subscriptionFrameError(message, options.schema, limits, options.introspection)
           : undefined
       if (rejected !== undefined) {
         ws.send(
