@@ -792,6 +792,54 @@ Deno.test("a request no Request can be rebuilt from is routed on its resolved ta
   }
 })
 
+Deno.test("body-bearing GET and HEAD keep their body and hook deadline", async () => {
+  const hooked: string[] = []
+  const handled: string[] = []
+  let cancelled = false
+  const app = server({ normalizeTarget: true, requestTimeoutMs: 250 })
+    .onRequest((req) => {
+      assert(req.body !== null, "request hook must see the body")
+      hooked.push(req.method)
+      if (!req.url.endsWith("/wait")) return undefined
+      return new Promise<never>((_resolve, reject) => {
+        req.signal.addEventListener("abort", () => {
+          cancelled = true
+          reject(req.signal.reason)
+        })
+      })
+    })
+    .use(
+      method(["GET", "HEAD"], "/echo", async (c) => {
+        handled.push(await c.req.text())
+        return new Response(null, { status: 204 })
+      }),
+    )
+    .get("/wait", () => new Response(null, { status: 200 }))
+  // Deno exposes the body on the lowercase wire tokens. Model an adapter that supplies a
+  // routable method while keeping that native request and its live body.
+  const running = await serve(
+    {
+      fetch(req) {
+        Object.defineProperty(req, "method", { value: req.method.toUpperCase() })
+        return app.fetch(req)
+      },
+    },
+    { port: 0, hostname: "127.0.0.1" },
+  )
+  try {
+    for (const method of ["get", "head"]) {
+      const response = await rawExchange(running.port, method, "/other/../echo", "sample")
+      assertEquals(response.status, 204)
+    }
+    assertEquals((await rawExchange(running.port, "get", "/wait", "sample")).status, 503)
+    assertEquals(hooked, ["GET", "HEAD", "GET"])
+    assertEquals(handled, ["sample", "sample"])
+    assertEquals(cancelled, true)
+  } finally {
+    await running.stop({ drainMs: 0 })
+  }
+})
+
 // A mount is handed the request as Deno delivered it, so a mounted app without `normalizeTarget`
 // matched the dot segments raw and answered 404 where it answers the rebuilt copy of any other
 // request 405. Found by scripts/check-runtime-differential.ts.

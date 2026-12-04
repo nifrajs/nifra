@@ -70,36 +70,39 @@ describe("versioned transport codecs", () => {
     )
   })
 
-  test("server negotiates the same codec for validated HTTP requests and responses", async () => {
-    const rich = richWireCodec()
-    const registry = createTransportCodecRegistry([plainJsonCodec, rich])
-    const bodySchema = {
-      "~standard": {
-        version: 1 as const,
-        vendor: "test",
-        validate(value: unknown) {
-          return value !== null &&
-            typeof value === "object" &&
-            (value as { at?: unknown }).at instanceof Date
-            ? { value }
-            : { issues: [{ message: "expected date" }] }
+  test.each([0, 1000])(
+    "server negotiates the codec with a local timeout of %d ms",
+    async (requestTimeoutMs) => {
+      const rich = richWireCodec()
+      const registry = createTransportCodecRegistry([plainJsonCodec, rich])
+      const bodySchema = {
+        "~standard": {
+          version: 1 as const,
+          vendor: "test",
+          validate(value: unknown) {
+            return value !== null &&
+              typeof value === "object" &&
+              (value as { at?: unknown }).at instanceof Date
+              ? { value }
+              : { issues: [{ message: "expected date" }] }
+          },
         },
-      },
-    }
-    const app = server()
-      .use(transportCodecs(registry))
-      .post("/echo", { body: bodySchema }, (c) => c.body)
-    const value = { at: new Date("2026-02-03T00:00:00.000Z") }
-    const response = await app.fetch(
-      new Request("http://test/echo", {
-        method: "POST",
-        headers: { "content-type": rich.mediaType, accept: rich.mediaType },
-        body: rich.encode(value),
-      }),
-    )
-    expect(response.status).toBe(200)
-    expect(await decodeTransportResponse(response, registry)).toEqual(value)
-  })
+      }
+      const app = server({ requestTimeoutMs })
+        .use(transportCodecs(registry))
+        .post("/echo", { body: bodySchema }, (c) => c.body)
+      const value = { at: new Date("2026-02-03T00:00:00.000Z") }
+      const response = await app.fetch(
+        new Request("http://test/echo", {
+          method: "POST",
+          headers: { "content-type": rich.mediaType, accept: rich.mediaType },
+          body: rich.encode(value),
+        }),
+      )
+      expect(response.status).toBe(200)
+      expect(await decodeTransportResponse(response, registry)).toEqual(value)
+    },
+  )
 
   test("a route's own bodyLimit applies to a body a codec decoded before routing", async () => {
     const rich = richWireCodec()

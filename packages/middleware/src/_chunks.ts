@@ -16,6 +16,7 @@ export function replayFrom(
   res: Response,
   chunks: readonly Uint8Array[],
   reader: ChunkReader,
+  pending?: ReturnType<ChunkReader["read"]>,
 ): Response {
   let released = false
   const release = (): void => {
@@ -30,7 +31,9 @@ export function replayFrom(
     },
     async pull(controller) {
       try {
-        const { done, value } = await reader.read()
+        const read = pending ?? reader.read()
+        pending = undefined
+        const { done, value } = await read
         if (done || value === undefined) {
           release()
           controller.close()

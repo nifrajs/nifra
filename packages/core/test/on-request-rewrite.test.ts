@@ -87,6 +87,59 @@ describe("onRequest request rewrite", () => {
     expect(seenByResponseHook).toBe(request)
   })
 
+  test.each([
+    [0, "sync"],
+    [0, "async"],
+    [60_000, "sync"],
+    [60_000, "async"],
+  ] as const)(
+    "restores the initial request with timeout %d ms (hook mode %s)",
+    async (timeout, mode) => {
+      const original = new Request("http://x/echo", { method: "POST", body: "sample" })
+      let initial: Request | undefined
+      let handlerRequest: Request | undefined
+      let responseRequest: Request | undefined
+      const app = server({ requestTimeoutMs: timeout })
+        .onRequest((req) => {
+          initial = req
+          return new Request("http://x/other")
+        })
+        .onRequest(() => (mode === "async" ? Promise.resolve(original) : original))
+        .onResponse((res, req) => {
+          responseRequest = req
+          return res
+        })
+        .post("/echo", async (c) => {
+          handlerRequest = c.req
+          return { body: await c.req.text() }
+        })
+
+      const res = await app.fetch(original)
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ body: "sample" })
+      expect(handlerRequest).toBe(initial)
+      expect(responseRequest).toBe(initial)
+      expect(initial).toBe(original)
+      expect(replacedRequestOf(original)).toBeUndefined()
+    },
+  )
+
+  test("returning an earlier rewrite preserves its predecessor", async () => {
+    const original = new Request("http://x/start")
+    const earlier = new Request("http://x/earlier")
+    const later = new Request("http://x/later")
+    const app = server()
+      .onRequest(() => earlier)
+      .onRequest(() => later)
+      .onRequest(() => earlier)
+      .get("/earlier", () => ({ ok: true }))
+
+    expect((await app.fetch(original)).status).toBe(200)
+    expect(replacedRequestOf(earlier)).toBe(original)
+    expect(replacedRequestOf(later)).toBe(earlier)
+    expect(replacedRequestOf(original)).toBeUndefined()
+  })
+
   test("still short-circuits when an onRequest hook returns a response", async () => {
     const app = server()
       .onRequest(() => new Response("blocked", { status: 418 }))

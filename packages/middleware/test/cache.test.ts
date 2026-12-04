@@ -185,6 +185,194 @@ describe("cache() response freshness", () => {
 })
 
 describe("cache()", () => {
+  test("returns a slow stream before the remaining chunks arrive", async () => {
+    const store = new MemoryResponseCache()
+    const tail = Promise.withResolvers<void>()
+    const encoder = new TextEncoder()
+    const app = server()
+      .use(cache({ store, ttlMs: 60_000 }))
+      .get(
+        "/stream",
+        () =>
+          new Response(
+            new ReadableStream({
+              async start(out) {
+                out.enqueue(encoder.encode("first"))
+                await tail.promise
+                out.enqueue(encoder.encode("last"))
+                out.close()
+              },
+            }),
+          ),
+      )
+
+    const req = new Request("http://x/stream")
+    const response = await app.fetch(req)
+    const reader = response.body?.getReader()
+    if (reader === undefined) throw new Error("expected a response stream")
+    try {
+      expect(response.headers.get("x-nifra-cache")).toBe("MISS")
+      expect(await reader.read()).toEqual({ done: false, value: encoder.encode("first") })
+    } finally {
+      tail.resolve()
+    }
+    expect(await reader.read()).toEqual({ done: false, value: encoder.encode("last") })
+    expect((await reader.read()).done).toBe(true)
+    expect(new TextDecoder().decode(store.get("GET http://x/stream")?.body)).toBe("firstlast")
+  })
+
+  /** A route whose body arrives only once `release` is called, so capture has to hand it over. */
+  const delayed = (
+    store: ResponseCacheStore,
+    options: { readonly maxBytes?: number; readonly fail?: boolean } = {},
+  ) => {
+    const gate = Promise.withResolvers<void>()
+    const app = server()
+      .use(cache({ store, ttlMs: 60_000, maxBytes: options.maxBytes ?? 1_000 }))
+      .get(
+        "/slow",
+        () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              async start(out) {
+                out.enqueue(new TextEncoder().encode("first"))
+                await gate.promise
+                if (options.fail === true) return out.error(new Error("upstream broke"))
+                out.enqueue(new TextEncoder().encode("last"))
+                out.close()
+              },
+            }),
+          ),
+      )
+    return { app, release: () => gate.resolve() }
+  }
+
+  test("serves a delayed body from the cache once it has been read through", async () => {
+    const store = new MemoryResponseCache()
+    const { app, release } = delayed(store)
+    const first = await app.fetch(new Request("http://x/slow"))
+    expect(first.headers.get("x-nifra-cache")).toBe("MISS")
+    release()
+    expect(await first.text()).toBe("firstlast")
+    const second = await app.fetch(new Request("http://x/slow"))
+    expect(second.headers.get("x-nifra-cache")).toBe("HIT")
+    expect(await second.text()).toBe("firstlast")
+  })
+
+  test("stores a delayed body a later hook read before the response was finalized", async () => {
+    const store = new MemoryResponseCache()
+    const gate = Promise.withResolvers<void>()
+    const app = server()
+      .use(cache({ store, ttlMs: 60_000 }))
+      .onResponse(async (response) => {
+        gate.resolve()
+        return new Response(await response.text(), response)
+      })
+      .get(
+        "/slow",
+        () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              async start(out) {
+                await gate.promise
+                out.enqueue(new TextEncoder().encode("late"))
+                out.close()
+              },
+            }),
+          ),
+      )
+    expect(await (await app.fetch(new Request("http://x/slow"))).text()).toBe("late")
+    expect(new TextDecoder().decode(store.get("GET http://x/slow")?.body)).toBe("late")
+  })
+
+  test("stores a delayed body as it was, not as a later hook rewrote it in place", async () => {
+    const store = new MemoryResponseCache()
+    const gate = Promise.withResolvers<void>()
+    const app = server()
+      .use(cache({ store, ttlMs: 60_000 }))
+      .onResponse((response) => {
+        const body = response.body?.pipeThrough(
+          new TransformStream<Uint8Array, Uint8Array>({
+            transform(chunk, out) {
+              chunk.fill(0x21)
+              out.enqueue(chunk)
+            },
+          }),
+        )
+        return new Response(body, response)
+      })
+      .get(
+        "/slow",
+        () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              async start(out) {
+                out.enqueue(new TextEncoder().encode("first"))
+                await gate.promise
+                out.enqueue(new TextEncoder().encode("last"))
+                out.close()
+              },
+            }),
+          ),
+      )
+    const response = await app.fetch(new Request("http://x/slow"))
+    gate.resolve()
+    expect(await response.text()).toBe("!!!!!!!!!")
+    expect(new TextDecoder().decode(store.get("GET http://x/slow")?.body)).toBe("firstlast")
+  })
+
+  test("stores a response that has no body", async () => {
+    const store = new MemoryResponseCache()
+    const app = server()
+      .use(cache({ store, ttlMs: 60_000 }))
+      .get("/empty", () => new Response(null))
+    expect((await app.fetch(new Request("http://x/empty"))).headers.get("x-nifra-cache")).toBe(
+      "MISS",
+    )
+    expect((await app.fetch(new Request("http://x/empty"))).headers.get("x-nifra-cache")).toBe(
+      "HIT",
+    )
+  })
+
+  test("does not store a delayed body the client cancelled", async () => {
+    const store = new MemoryResponseCache()
+    const { app, release } = delayed(store)
+    const response = await app.fetch(new Request("http://x/slow"))
+    await response.body?.cancel()
+    release()
+    await Bun.sleep(0)
+    expect(store.get("GET http://x/slow")).toBeUndefined()
+  })
+
+  test("does not store a delayed body that outgrows the byte cap", async () => {
+    const store = new MemoryResponseCache()
+    const { app, release } = delayed(store, { maxBytes: 6 })
+    const response = await app.fetch(new Request("http://x/slow"))
+    release()
+    expect(await response.text()).toBe("firstlast")
+    expect(store.get("GET http://x/slow")).toBeUndefined()
+  })
+
+  test("does not store a delayed body that fails part way", async () => {
+    const store = new MemoryResponseCache()
+    const { app, release } = delayed(store, { fail: true })
+    const response = await app.fetch(new Request("http://x/slow"))
+    release()
+    await expect(response.text()).rejects.toThrow("upstream broke")
+    expect(store.get("GET http://x/slow")).toBeUndefined()
+  })
+
+  test("a store that rejects a delayed body does not break the response", async () => {
+    const store: ResponseCacheStore = {
+      get: () => undefined,
+      set: () => Promise.reject(new Error("store down")),
+    }
+    const { app, release } = delayed(store)
+    const response = await app.fetch(new Request("http://x/slow"))
+    release()
+    expect(await response.text()).toBe("firstlast")
+  })
+
   test("stores and serves cacheable GET responses", async () => {
     let calls = 0
     const app = server()
