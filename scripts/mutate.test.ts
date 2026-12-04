@@ -728,15 +728,67 @@ describe("a run that outgrows its memory", () => {
 })
 
 describe("failureExcerpt", () => {
-  test("keeps what was printed before the first failing test, where its error is", () => {
-    const output = "(pass) a\nerror: expected []\n(fail) b\n(pass) c\n(fail) d\n"
-    expect(failureExcerpt(output)).toBe("(pass) a\nerror: expected []\n(fail) b")
-    expect(failureExcerpt("0123456789\n(fail) x\n", 4)).toBe("789\n(fail) x")
+  const collected = (limit: number, ...chunks: string[]): string => {
+    const excerpt = failureExcerpt(limit)
+    for (const chunk of chunks) excerpt.add(chunk)
+    return excerpt.text()
+  }
+
+  test("keeps what was printed up to the first failing test, whatever follows", () => {
+    expect(
+      collected(100, "error: expected []\n(fail) b [0.12ms]\n", "(pass) c\n(fail) d [2ms]\n"),
+    ).toBe("error: expected []\n(fail) b [0.12ms]")
+    expect(collected(4, "0123456789\n(fail) x [1ms]\n", "later".repeat(50))).toBe(
+      "789\n(fail) x [1ms]",
+    )
+  })
+
+  test("finds a failing line split between chunks", () => {
+    expect(collected(100, "error: no\n(fa", "il) b [0.1", "2ms]\nmore")).toBe(
+      "error: no\n(fail) b [0.12ms]",
+    )
+  })
+
+  test("reads past a line a test printed that only looks like one", () => {
+    expect(collected(100, "(fail) printed by a test\nerror: real\n(fail) b [3ms]")).toBe(
+      "(fail) printed by a test\nerror: real\n(fail) b [3ms]",
+    )
   })
 
   test("keeps the end of a run that names no failing test", () => {
-    expect(failureExcerpt("loading\nerror: cannot find module", 11)).toBe("find module")
-    expect(failureExcerpt("ran\n(fail) last")).toBe("ran\n(fail) last")
+    expect(collected(11, "loading\n", "error: cannot find module")).toBe("find module")
+  })
+})
+
+describe("runTests output", () => {
+  test("keeps a character whose bytes arrive apart", async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "mutate-output-")))
+    try {
+      writeFileSync(
+        join(dir, "split.test.ts"),
+        'import { test } from "bun:test"\n' +
+          'test("split", async () => {\n' +
+          "  process.stdout.write(new Uint8Array([60, 0xc3]))\n" +
+          "  await Bun.sleep(100)\n" +
+          "  process.stdout.write(new Uint8Array([0xa9, 62]))\n" +
+          "})\n",
+      )
+      let printed = ""
+      await runTests(
+        dir,
+        ["split.test.ts"],
+        join(dir, "split.xml"),
+        60_000,
+        false,
+        undefined,
+        (t) => {
+          printed += t
+        },
+      )
+      expect(printed).toContain("<\u00e9>")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
 

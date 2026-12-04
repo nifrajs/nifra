@@ -871,13 +871,13 @@ export async function runTests(
   })
   child = proc
   let output = ""
-  const keep = (chunk: Buffer) => {
-    const text = chunk.toString()
+  const keep = (text: string) => {
     onOutput?.(text)
     output = (output + text).slice(-65_536)
   }
-  proc.stdout?.on("data", keep)
-  proc.stderr?.on("data", keep)
+  // Decoded per pipe: a chunk can end inside a multibyte character.
+  proc.stdout?.setEncoding("utf8").on("data", keep)
+  proc.stderr?.setEncoding("utf8").on("data", keep)
   let timedOut = false
   const timer = setTimeout(() => {
     timedOut = true
@@ -916,12 +916,32 @@ export async function runTests(
   }
 }
 
-/** What Bun printed up to its first failing test, where its error is; else the end of the run. */
-export function failureExcerpt(output: string, limit = 8_000): string {
-  const at = output.search(/^\(fail\) /m)
-  if (at === -1) return output.slice(-limit)
-  const end = output.indexOf("\n", at)
-  return output.slice(Math.max(0, at - limit), end === -1 ? output.length : end)
+// The duration tells the reporter's line from one a test printed.
+const FAILED_LINE = /^\(fail\) .*\[\d+(?:\.\d+)?m?s\]\r?$/m
+
+/**
+ * Collects a run's output in bounded memory: what was printed up to its first failing test, where
+ * that test's error is, else the end of the run.
+ */
+export function failureExcerpt(limit = 8_000): {
+  readonly add: (chunk: string) => void
+  readonly text: () => string
+} {
+  let tail = ""
+  let found = false
+  return {
+    add(chunk) {
+      if (found) return
+      const seen = tail + chunk
+      const line = FAILED_LINE.exec(seen)
+      found = line !== null
+      tail =
+        line === null
+          ? seen.slice(-limit)
+          : seen.slice(Math.max(0, line.index - limit), line.index + line[0].length)
+    },
+    text: () => tail,
+  }
 }
 
 /** What a mutant run says against the unmutated baseline: a test that already failed there cannot kill. */
@@ -1261,11 +1281,9 @@ async function main(argv: readonly string[]): Promise<number> {
       continue
     }
     const files = relTests.map((t) => t.file)
-    // Kept whole: an early failure would fall out of the tail `runTests` keeps.
-    const printed: string[] = []
-    const baseline = await runTests(root, files, junit, 15 * 60_000, false, undefined, (text) => {
-      printed.push(text)
-    })
+    // Its own collector: an early failure would fall out of the tail `runTests` keeps.
+    const printed = failureExcerpt()
+    const baseline = await runTests(root, files, junit, 15 * 60_000, false, undefined, printed.add)
     if (baseline.cases === undefined || baseline.exitCode !== 0) {
       console.error(
         `${target.file}: the run without a mutant ${
@@ -1274,7 +1292,7 @@ async function main(argv: readonly string[]): Promise<number> {
             : `exited ${String(baseline.exitCode)}`
         }`,
       )
-      console.error(failureExcerpt(printed.join("")))
+      console.error(printed.text())
       for (const m of pending) results.push({ ...m, status: "not-run", killedBy: [] })
       const baselineFailures =
         baseline.cases === undefined
