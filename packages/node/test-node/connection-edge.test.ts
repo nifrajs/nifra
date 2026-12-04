@@ -320,3 +320,39 @@ test("gracefulSignals: { drainMs } is the drain window a signal's stop() gives i
     await running.stop({ drainMs: 0 })
   }
 })
+
+test("an upgrade client that leaves while the route runs does not hold stop()", {
+  timeout: 5000,
+}, async () => {
+  let entered!: () => void
+  const inRoute = new Promise<void>((resolve) => {
+    entered = resolve
+  })
+  let settled!: () => void
+  const answered = new Promise<void>((resolve) => {
+    settled = resolve
+  })
+  // An app that answers whatever its client does; nifra's own routes may give up on the abort.
+  const app = {
+    resolveWebSocketUpgrade: () => ({ kind: "pass" as const }),
+    fetch: async (request: Request) => {
+      entered()
+      await new Promise((resolve) => request.signal.addEventListener("abort", resolve))
+      // The signal can abort on the socket error, a turn before its `close`.
+      await new Promise((resolve) => setImmediate(resolve))
+      // Runs after the adapter has taken the response.
+      setImmediate(settled)
+      return new Response("late")
+    },
+  }
+  const running = await serve(app, { port: 0, hostname: "127.0.0.1" })
+  const socket = connect(running.port, "127.0.0.1", () =>
+    socket.write(`GET /held HTTP/1.1\r\n${HANDSHAKE}`),
+  )
+  socket.on("error", () => {})
+  await inRoute
+  socket.resetAndDestroy()
+  await answered
+  // The drain window outlasts the test: a socket still counted as being answered times it out.
+  await running.stop({ drainMs: 60_000 })
+})

@@ -136,14 +136,16 @@ export function matches(fields: CronFields, date: Date): boolean {
  * returns `null` instead of looping forever.
  */
 export function nextRun(fields: CronFields, from: Date): Date | null {
-  // Start at the next whole minute (zero seconds/ms) so we never re-fire the current minute.
-  const d = new Date(from.getTime())
-  d.setSeconds(0, 0)
-  d.setMinutes(d.getMinutes() + 1)
+  // Stepped in epoch time: local setters resolve a repeated DST wall-clock time to its first pass.
+  const MINUTE = 60_000
+  // Start at the next whole minute so we never re-fire the current one.
+  let at = Math.floor(from.getTime() / MINUTE) * MINUTE
+  const d = new Date(at)
   const CAP = 5 * 366 * 24 * 60 // ~5 years of minutes
   for (let i = 0; i < CAP; i++) {
+    at += MINUTE
+    d.setTime(at)
     if (matches(fields, d)) return d
-    d.setMinutes(d.getMinutes() + 1)
   }
   return null
 }

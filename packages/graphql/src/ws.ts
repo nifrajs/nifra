@@ -340,7 +340,8 @@ export function graphqlWebSocket<Context extends Record<string, unknown> = Recor
                   ctx.extra.request,
                 )) ?? true
               )
-            } catch {
+            } catch (err) {
+              console.error("[nifra/graphql] connection hook threw", err)
               return false
             }
           }

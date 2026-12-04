@@ -23,6 +23,7 @@ import { dirname, join, relative, resolve as resolvePath } from "node:path"
 import { singleCopyPackageNames } from "@nifrajs/core/single-copy"
 import {
   type BuildClientOptions,
+  type BuildServerOptions,
   type BuildTargetOptions,
   type BuildTargetResult,
   buildTargetWith,
@@ -473,34 +474,33 @@ export async function buildClientVite(options: BuildClientViteOptions): Promise<
 }
 
 /** Options for {@link buildServerVite} - the same surface as `buildServer` minus Bun-plugin specifics. */
-export interface BuildServerViteOptions {
-  readonly routesDir: string
-  readonly serverEntry: string
-  readonly outDir: string
+export interface BuildServerViteOptions
+  extends Pick<
+    BuildServerOptions,
+    | "routesDir"
+    | "serverEntry"
+    | "outDir"
+    | "styles"
+    | "routeStyles"
+    | "copyChunks"
+    | "buildAssets"
+    | "cssLoading"
+    | "resolve"
+    | "manifestFile"
+    | "minify"
+    | "generatedFiles"
+    | "publicEnvPrefix"
+    | "providedBuiltins"
+  > {
+  /** The content-hashed client entry URL baked into the generated server manifest. */
   readonly clientEntry: string
-  readonly styles?: readonly string[] | undefined
-  readonly routeStyles?: Readonly<Record<string, readonly string[]>> | undefined
-  readonly copyChunks?: Readonly<Record<string, string>> | undefined
-  /** Every file the build emitted, by request path - baked as `buildAssets` (see `buildServer`). */
-  readonly buildAssets?: readonly string[] | undefined
-  /** How framework-owned stylesheet links should activate before hydration (default `"blocking"`). */
-  readonly cssLoading?: CssLoadingMode
-  readonly resolve?: (file: string) => string
-  readonly manifestFile?: string
   readonly vitePlugins?: readonly unknown[]
   readonly conditions?: readonly string[]
   readonly define?: Readonly<Record<string, string>>
-  readonly minify?: boolean
-  /** The runtime the worker targets - mirrors `buildServer`. `browser` = the edge (workerd/edge-light). */
+  /** The runtime the worker targets. `browser` selects the edge resolution conditions. */
   readonly target?: "browser" | "node" | "bun"
   /** Vite project root (default: the parent of `routesDir`). */
   readonly root?: string
-  /** Modules the build generated besides the entry and manifest (a target's adapter import). */
-  readonly generatedFiles?: readonly string[]
-  /** The public-env prefix browser code may read (default `"PUBLIC_"`). */
-  readonly publicEnvPrefix?: string
-  /** Node built-ins the runtime provides besides what `target` implies - mirrors `buildServer`. */
-  readonly providedBuiltins?: readonly string[]
 }
 
 interface EdgeBundleChunk {

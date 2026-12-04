@@ -68,6 +68,32 @@ describe("published HTTP slices", () => {
     ])
   })
 
+  test("the Rust engine row publishes on Node, labelled and versioned as the adapter", () => {
+    const cells = { "GET /users/:id": cell(95), "POST /users": cell(75) }
+    const tables = httpWorkloadsFromResults(
+      { ...bare, node: { ...bare.node, "nifra-engine": cells } },
+      runtimes,
+    )
+    const node = tables.find((table) => table.title === "Node")
+    expect(node?.rows[1]).toMatchObject({
+      name: "Nifra + Rust engine",
+      version: httpFrameworkVersion("nifra-engine"),
+      nifra: true,
+    })
+
+    const [realworld] = httpRealworldFromResults(
+      {
+        node: {
+          "nifra-engine": { get: cell(70), post: cell(60) },
+          "nifra-engine-body": { body: cell(50) },
+        },
+      },
+      { get: "get", post: "post", body: "body" },
+      runtimes,
+    )
+    expect(realworld?.rows[0]).toMatchObject({ name: "Nifra + Rust engine", nifra: true })
+  })
+
   test("the node-uws row publishes on Node only, labelled and versioned as the adapter", () => {
     const uwsCell = { "GET /users/:id": cell(95), "POST /users": cell(75) }
     const tables = httpWorkloadsFromResults(

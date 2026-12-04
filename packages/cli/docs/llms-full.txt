@@ -300,13 +300,13 @@ to full-stack later without a rewrite.
 regex), but a real request also pays for middleware and validation,
 context, and serialization. In the current matrix Nifra runs **level with Elysia on Bun** -
 99% of Elysia on `GET /users/:id` and
-99% on the validated `POST` - and
-**level with Fastify on Node** (104% of Fastify on GET,
-101% on the validated `POST`), with Elysia, Hono,
-and Express behind. On **Deno** it runs at 105% of Elysia on
-GET and 125% on the validated `POST`. In the realistic shape (security headers + CORS +
+102% on the validated `POST` - and
+**level with Fastify on Node** (108% of Fastify on GET,
+107% on the validated `POST`), with Elysia, Hono,
+and Express behind. On **Deno** it runs at 118% of Elysia on
+GET and 142% on the validated `POST`. In the realistic shape (security headers + CORS +
 bearer auth + cookies + validated query/body + a ~2.4 KB JSON response, measured on
-**Bun** with `oha`) Nifra runs at **109% of Elysia on GET and 109% on POST**. Treat benchmark
+**Bun** with `oha`) Nifra runs at **125% of Elysia on GET and 128% on POST**. Treat benchmark
 rows as same-run evidence, not a permanent law of nature.
 
 -
@@ -20765,6 +20765,8 @@ With `subscriptions: true`, a socket is admitted only when `authorize` accepts i
 ## Responses
 
 By default responses use the `application/graphql-response+json` media type with spec status codes: `200` for an executed result (including field errors in `errors`), `400` for a parse or validation failure, `401` for a rejected `authorize`, `405` for a mutation attempted over GET, `415` for a POST whose body is not `application/json` (or another `+json` type). The last keeps a cross-site HTML form, which can send only urlencoded, multipart or plain-text bodies, from posting a mutation with the visitor's cookies. Set `legacyJsonResponse: true` for the older always-`200` `application/json` behavior some clients expect.
+
+An `authorize` that throws is answered with a masked `500`; on a subscription socket, an `authorize` or `onConnect` that throws refuses the connection. Both log the thrown error with `console.error`, so keep credentials out of its message. Nothing from the request is logged.
 
 ## License
 

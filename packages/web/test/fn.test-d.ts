@@ -71,6 +71,7 @@ export const wrongView: ServerFnReference<void, string> = counted
 export const refused = serverFn({}, async () => new Response(null, { status: 403 }))
 export const mixedRefusal = serverFn(
   { input: t.object({ flag: t.boolean() }) },
+  // biome-ignore lint/suspicious/noConfusingVoidType: the case under test is a handler typed with `void` in the union
   async ({ flag }): Promise<void | Response> => {
     if (flag) return new Response(null, { status: 403 })
   },

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { connect } from "node:net"
 import { server, status } from "@nifrajs/core"
 import { websocket } from "@nifrajs/core/ws"
 import { rawUpgradeStatus } from "../../core/test/request-target-matrix.ts"
@@ -389,6 +390,62 @@ describe("@nifrajs/node WebSockets", () => {
       })
     })
     expect(outcome).toBe("rejected")
+  })
+})
+
+const upgradeRequest = (path: string): string =>
+  `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n` +
+  "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+
+describe("@nifrajs/node: upgrade requests that never become a WebSocket", () => {
+  test("a client that leaves while the route runs does not hold stop()", async () => {
+    let entered!: () => void
+    const inRoute = new Promise<void>((resolve) => {
+      entered = resolve
+    })
+    let settled!: () => void
+    const answered = new Promise<void>((resolve) => {
+      settled = resolve
+    })
+    // An app that answers whatever its client does; nifra's own routes may give up on the abort.
+    const app = {
+      resolveWebSocketUpgrade: () => ({ kind: "pass" as const }),
+      fetch: async (request: Request) => {
+        entered()
+        await new Promise((resolve) => request.signal.addEventListener("abort", resolve))
+        // The signal can abort on the socket error, a turn before its `close`.
+        await new Promise((resolve) => setImmediate(resolve))
+        // Runs after the adapter has taken the response.
+        setImmediate(settled)
+        return new Response("late")
+      },
+    }
+    const own = await serve(app, { hostname: "127.0.0.1", port: 0 })
+    const socket = connect(own.port, "127.0.0.1", () => socket.write(upgradeRequest("/held")))
+    socket.on("error", () => {})
+    await inRoute
+    socket.resetAndDestroy()
+    await answered
+    // The drain window outlasts the test: a socket still counted as being answered times it out.
+    await own.stop({ drainMs: 60_000 })
+  })
+
+  test("a refusal whose body fails to read is answered 500 and closed", async () => {
+    const app = server()
+      .use(websocket())
+      .ws("/sock", {
+        upgrade: () =>
+          new Response(
+            new ReadableStream({
+              pull(controller) {
+                controller.error(new Error("body failed"))
+              },
+            }),
+            { status: 401 },
+          ),
+      })
+    running = await serve(app, { hostname: "127.0.0.1", port: 0 })
+    expect(await rawUpgradeStatus(running.port, "/sock")).toBe(500)
   })
 })
 

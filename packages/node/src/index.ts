@@ -1136,6 +1136,22 @@ function activateAsyncContextFrame(): void {
   new AsyncLocalStorage()
 }
 
+// Whether `enterWith()` outlives the scope it ran in. Legacy async hooks (Node 22,
+// --no-async-context-frame) keep the store on the dispatching resource, which a kept-alive
+// connection reuses, so each request needs its own. AsyncContextFrame restores the caller's store
+// after every parser callback, and the extra resource is then pure per-request cost.
+let requestScopeNeeded: boolean | undefined
+function needsRequestScope(): boolean {
+  if (requestScopeNeeded === undefined) {
+    const storage = new AsyncLocalStorage<true>()
+    const probe = new AsyncResource("nifra.node.probe")
+    probe.runInAsyncScope(() => storage.enterWith(true))
+    requestScopeNeeded = probe.runInAsyncScope(() => storage.getStore()) === true
+    storage.disable()
+  }
+  return requestScopeNeeded
+}
+
 /** The served app's own error log, kept on the server so a response carries no per-request state. */
 const ERROR_REPORTER = Symbol("nifra.node.error-reporter")
 type ReportingServer = { [ERROR_REPORTER]?: (error: unknown) => void }
@@ -1263,6 +1279,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<NodeSer
   }
   activateAsyncContextFrame()
   const serveScope = new AsyncResource("nifra.node.serve")
+  const requestScope = needsRequestScope()
   enableNodeDirect(app)
   const report = errorReporterOf(app)
   if (options.fastResponse === true) installFastResponse()
@@ -1296,37 +1313,39 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<NodeSer
   }
   const onRequest = (nodeReq: IncomingMessage, nodeRes: ServerResponse): void => {
     inFlight += 1
-    serveScope.runInAsyncScope(() => {
-      try {
-        const handled = new AsyncResource("nifra.node.request").runInAsyncScope(
-          handle,
-          undefined,
-          app,
-          nodeReq,
-          nodeRes,
-          protocol,
-          staticState,
-          hostPolicy,
-          staticHandler,
-        )
-        if (handled instanceof Promise) {
-          // The rejection arm is required: Node terminates the process on an unhandled rejection by
-          // default. Every writer already ends and reports its own failures (`failAndReport`), so
-          // anything arriving here is a fault no response can still be built from - the connection is
-          // the only thing left to end. One `then`, not `catch` + `finally`: every async response
-          // pays for each extra promise and microtask.
-          handled.then(settled, (error: unknown) => {
-            inFlight -= 1
-            failAndReport(nodeRes, error)
-          })
-          return
-        }
-        inFlight -= 1
-      } catch (error) {
-        failAndReport(nodeRes, error)
-        inFlight -= 1
+    try {
+      const handled = requestScope
+        ? new AsyncResource("nifra.node.request").runInAsyncScope(
+            handle,
+            undefined,
+            app,
+            nodeReq,
+            nodeRes,
+            protocol,
+            staticState,
+            hostPolicy,
+            staticHandler,
+            settled,
+          )
+        : handle(app, nodeReq, nodeRes, protocol, staticState, hostPolicy, staticHandler, settled)
+      if (handled === SELF_SETTLING) return
+      if (handled instanceof Promise) {
+        // The rejection arm is required: Node terminates the process on an unhandled rejection by
+        // default. Every writer already ends and reports its own failures (`failAndReport`), so
+        // anything arriving here is a fault no response can still be built from - the connection is
+        // the only thing left to end. One `then`, not `catch` + `finally`: every async response
+        // pays for each extra promise and microtask.
+        handled.then(settled, (error: unknown) => {
+          inFlight -= 1
+          failAndReport(nodeRes, error)
+        })
+        return
       }
-    })
+      inFlight -= 1
+    } catch (error) {
+      failAndReport(nodeRes, error)
+      inFlight -= 1
+    }
   }
   const resolveWs = app.resolveWebSocketUpgrade?.bind(app)
   // Only a WebSocket handshake leaves the HTTP parser; any other `Upgrade` (curl's h2c offer) is an
@@ -1470,17 +1489,21 @@ function runNodeSource(
   protocol: RequestProtocol,
   host: string,
   platform: NodePlatform | undefined,
+  done?: () => void,
 ): void | Promise<void> {
   const resolveNodeSource = (app as Partial<NodeFastHandler>).resolveNodeSource
   if (typeof resolveNodeSource === "function") {
     try {
       const outcome = resolveNodeSource.call(app, source, platform, NODE_OUTCOME_RUNTIME)
-      return outcome instanceof Promise
-        ? outcome.then(
-            (settled) => writeOutcomeSafely(settled, nodeRes, nodeReq.method),
-            (error: unknown) => failAndReport(nodeRes, error),
-          )
-        : writeOutcomeSafely(outcome, nodeRes, nodeReq.method)
+      if (!(outcome instanceof Promise)) return writeOutcomeSafely(outcome, nodeRes, nodeReq.method)
+      if (done === undefined) {
+        return outcome.then(
+          (settled) => writeOutcomeSafely(settled, nodeRes, nodeReq.method),
+          (error: unknown) => failAndReport(nodeRes, error),
+        )
+      }
+      writeThenSettle(outcome, nodeRes, nodeReq.method, done)
+      return SELF_SETTLING
     } catch (error) {
       failAndReport(nodeRes, error)
       return
@@ -1493,6 +1516,38 @@ function runNodeSource(
     nodeReq,
     nodeRes,
     platform,
+  )
+}
+
+/** Returned by a lane that calls `done` itself, so the caller must not settle the request too. */
+const SELF_SETTLING: Promise<void> = Promise.resolve()
+
+/** Write a pending outcome and call `done` once it is out, on one reaction rather than a second
+ * `then` chained for the accounting. Nothing here may reject: nothing downstream would catch it. */
+function writeThenSettle(
+  outcome: Promise<NodeServeOutcome>,
+  nodeRes: ServerResponse,
+  method: string | undefined,
+  done: () => void,
+): void {
+  const fail = (error: unknown): void => {
+    done()
+    failAndReport(nodeRes, error)
+  }
+  outcome.then(
+    (answered) => {
+      try {
+        const written = writeOutcomeSafely(answered, nodeRes, method)
+        if (written === undefined) done()
+        else written.then(done, fail)
+      } catch (error) {
+        fail(error)
+      }
+    },
+    (error: unknown) => {
+      failAndReport(nodeRes, error)
+      done()
+    },
   )
 }
 
@@ -1535,6 +1590,7 @@ function handle(
   staticState: readonly StaticMount[] | undefined,
   hostPolicy: HostPolicy,
   staticHandler?: (request: Request) => Response | Promise<Response | undefined> | undefined,
+  done?: () => void,
 ): void | Promise<void> {
   resolveTarget(nodeReq, hostPolicy.normalizeTarget)
   const host = requestHost(nodeReq, hostPolicy)
@@ -1615,7 +1671,7 @@ function handle(
       )
     }
   }
-  return toApp(app, nodeReq, nodeRes, protocol, host, platform)
+  return toApp(app, nodeReq, nodeRes, protocol, host, platform, done)
 }
 
 /** The app's answer for a request no static mount took. */
@@ -1626,6 +1682,7 @@ function toApp(
   protocol: RequestProtocol,
   host: string,
   platform: NodePlatform | undefined,
+  done?: () => void,
 ): void | Promise<void> {
   // A mounted handler may advertise a native Node lane. Core has already checked route precedence
   // and every global lifecycle gate before returning this selection. The handler writes directly to
@@ -1677,7 +1734,7 @@ function toApp(
       }
     }
 
-    return runNodeSource(app, nodeSource, nodeReq, nodeRes, protocol, host, platform)
+    return runNodeSource(app, nodeSource, nodeReq, nodeRes, protocol, host, platform, done)
   }
 
   return runWebRequest(
@@ -3060,6 +3117,11 @@ async function handleUpgrade(
       writeUpgradeRejection(socket, 404, "not_found")
       return
     }
+    // Tracked before the route runs: a reset during it emits `close` only once.
+    if (!socket.destroyed) {
+      answering.add(socket)
+      socket.once("close", () => answering.delete(socket))
+    }
     let response: Response
     try {
       response = await app.fetch(request, platform)
@@ -3067,8 +3129,6 @@ async function handleUpgrade(
       writeUpgradeRejection(socket, 500, "internal_error")
       return
     }
-    answering.add(socket)
-    socket.once("close", () => answering.delete(socket))
     // Detached from Node's HTTP handling, the socket comes paused and nothing ends it on the client's
     // FIN. Reading it and ending on `end`, as Node's server does, lets a departure reach the signal.
     socket.once("end", () => socket.end())
@@ -3194,7 +3254,14 @@ function writeUpgradeRejection(socket: Duplex, status: number, error: string): v
 
 /** Serialize a nifra guard's rejection `Response` (e.g. a 401) to a raw upgrade socket, then close. */
 async function writeRejectionResponse(socket: Duplex, response: Response): Promise<void> {
-  const body = await response.text()
+  let body: string
+  try {
+    body = await response.text()
+  } catch {
+    // Nothing is on the wire yet, so the failed refusal can still be answered.
+    writeUpgradeRejection(socket, 500, "internal_error")
+    return
+  }
   let head = `HTTP/1.1 ${response.status} ${response.statusText || WS_STATUS_TEXT[response.status] || "Error"}\r\n`
   response.headers.forEach((value, key) => {
     if (key.toLowerCase() !== "content-length") head += `${key}: ${value}\r\n`

@@ -127,7 +127,9 @@ export interface GraphqlHttpOptions<Context = unknown, Env = unknown> {
   readonly allowedOrigins?: readonly string[]
   /**
    * Per-request authorization, run after the origin check and before the body is read or parsed; a
-   * CORS preflight (`OPTIONS`) skips it. Return `false` to answer `401` with a GraphQL error envelope.
+   * CORS preflight (`OPTIONS`) skips it. Return `false` to answer `401` with a GraphQL error envelope. A throw
+   * is logged and answers a masked `500` whose cause reaches `formatError` as `originalError`; a thrown
+   * `Response` is sent as is.
    */
   readonly authorize?: (request: Request) => boolean | Promise<boolean>
   /** Emit the legacy always-200 `application/json` response shape instead of `application/graphql-response+json`. */
@@ -433,7 +435,19 @@ export async function respondGraphql<Context = unknown, Env = unknown>(
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors })
 
   if (options.authorize !== undefined) {
-    const ok = await options.authorize(request)
+    let ok: boolean
+    try {
+      ok = await options.authorize(request)
+    } catch (err) {
+      if (err instanceof Response) return err
+      console.error("[nifra/graphql] authorize threw", err)
+      // Empty `extensions` stop graphql-js copying the cause's own into the response.
+      const failure = new GraphQLError("Internal server error.", {
+        originalError: err instanceof Error ? err : new Error(String(err)),
+        extensions: {},
+      })
+      return requestError("", 500, legacy, cors, [failure], options.formatError)
+    }
     if (!ok) {
       return requestError(
         "Unauthorized.",

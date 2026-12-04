@@ -159,14 +159,20 @@ export function otlpExporter(options: OtlpExporterOptions): OtlpExporter {
 
   const send = async (spans: NifraSpan[]): Promise<void> => {
     if (spans.length === 0 || doFetch === undefined) return
-    const body = JSON.stringify({
-      resourceSpans: [
-        {
-          resource: { attributes: resourceAttributes },
-          scopeSpans: [{ scope: { name: "nifra" }, spans: spans.map(toOtlpSpan) }],
-        },
-      ],
-    })
+    let body: string
+    try {
+      body = JSON.stringify({
+        resourceSpans: [
+          {
+            resource: { attributes: resourceAttributes },
+            scopeSpans: [{ scope: { name: "nifra" }, spans: spans.map(toOtlpSpan) }],
+          },
+        ],
+      })
+    } catch (error) {
+      report(error)
+      return
+    }
     const controller = new AbortController()
     let deadline: ReturnType<typeof setTimeout> | undefined
     // Raced as well as signalled: a custom fetch that ignores the signal must not hold the loop.

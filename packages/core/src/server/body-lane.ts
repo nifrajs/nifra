@@ -344,9 +344,7 @@ export const crossSiteFormRefused = (
   return (
     (type === ""
       ? authorization === null || BROWSER_MANAGED_AUTH.test(authorization)
-      : isFormMediaType(type)) &&
-    (origin === null || !source.url.startsWith(`${origin}/`)) &&
-    !formOriginAllowed(source, formOrigins)
+      : isFormMediaType(type)) && !formOriginAllowed(source, formOrigins)
   )
 }
 
@@ -383,18 +381,17 @@ export type FramedBodyArgs<T> = [
   formOrigins?: FormOrigins,
 ]
 
-/** {@link readBodyFramed} that answers synchronously when the source already holds its body. */
+/** {@link readBodyFramed} that answers synchronously when the source already holds its body.
+ * Positional parameters on purpose: a rest tuple costs an array walk on every request with a body. */
 export function readBodyFramedNow<T>(
-  ...[
-    source,
-    maxBodyBytes,
-    protoPoisoning,
-    onParsed,
-    wrapResponse,
-    onError,
-    bodySchema,
-    formOrigins,
-  ]: FramedBodyArgs<T>
+  source: FramedBodyArgs<T>[0],
+  maxBodyBytes: FramedBodyArgs<T>[1],
+  protoPoisoning: FramedBodyArgs<T>[2],
+  onParsed: FramedBodyArgs<T>[3],
+  wrapResponse: FramedBodyArgs<T>[4],
+  onError: FramedBodyArgs<T>[5],
+  bodySchema?: FramedBodyArgs<T>[6],
+  formOrigins?: FramedBodyArgs<T>[7],
 ): MaybePromise<T> {
   const contentType = headerOf(source, "content-type") ?? ""
   // A body a transport codec decoded keeps its media type; the JSON lane below takes its value.

@@ -165,35 +165,35 @@
         {
           "name": "Nifra",
           "version": "5.17.0",
-          "getRoot": "97,265",
-          "getUsers": "96,654",
-          "getSearch": "90,139",
-          "postUsers": "73,995",
+          "getRoot": "90,986",
+          "getUsers": "87,989",
+          "getSearch": "77,243",
+          "postUsers": "53,746",
           "nifra": true
         },
         {
           "name": "Fastify",
           "version": "5.12.8",
-          "getRoot": "70,940",
-          "getUsers": "70,162",
-          "getSearch": "66,436",
-          "postUsers": "56,202"
+          "getRoot": "45,921",
+          "getUsers": "43,977",
+          "getSearch": "39,705",
+          "postUsers": "27,524"
         },
         {
           "name": "Elysia",
           "version": "1.4.32",
-          "getRoot": "97,005",
-          "getUsers": "97,378",
-          "getSearch": "89,214",
-          "postUsers": "74,818"
+          "getRoot": "88,299",
+          "getUsers": "88,742",
+          "getSearch": "77,761",
+          "postUsers": "52,494"
         },
         {
           "name": "Hono",
           "version": "4.13.18",
-          "getRoot": "92,836",
-          "getUsers": "88,242",
-          "getSearch": "72,719",
-          "postUsers": "67,031"
+          "getRoot": "78,973",
+          "getUsers": "74,520",
+          "getSearch": "52,324",
+          "postUsers": "39,287"
         }
       ]
     },
@@ -204,52 +204,61 @@
         {
           "name": "Nifra",
           "version": "5.17.0",
-          "getRoot": "70,334",
-          "getUsers": "70,599",
-          "getSearch": "69,253",
-          "postUsers": "56,782",
+          "getRoot": "41,523",
+          "getUsers": "39,830",
+          "getSearch": "36,368",
+          "postUsers": "24,440",
           "nifra": true
         },
         {
           "name": "Nifra + uWebSockets",
           "version": "5.17.0",
-          "getRoot": "101,294",
-          "getUsers": "101,973",
-          "getSearch": "95,341",
-          "postUsers": "72,966",
+          "getRoot": "99,830",
+          "getUsers": "93,006",
+          "getSearch": "85,234",
+          "postUsers": "48,965",
+          "nifra": true
+        },
+        {
+          "name": "Nifra + Rust engine",
+          "version": "5.17.0",
+          "getRoot": "114,367",
+          "getUsers": "109,488",
+          "getSearch": "99,588",
+          "postUsers": "93,904",
           "nifra": true
         },
         {
           "name": "Fastify",
           "version": "5.12.8",
-          "getRoot": "67,158",
-          "getUsers": "67,917",
-          "getSearch": "66,593",
-          "postUsers": "56,212"
+          "getRoot": "37,521",
+          "getUsers": "37,015",
+          "getSearch": "35,580",
+          "postUsers": "22,743"
         },
         {
           "name": "Elysia",
           "version": "1.4.32",
-          "getRoot": "57,888",
-          "getUsers": "57,150",
-          "getSearch": "57,497",
-          "postUsers": "39,663"
+          "getRoot": "27,051",
+          "getUsers": "25,139",
+          "getSearch": "25,233",
+          "postUsers": "13,279"
         },
         {
           "name": "Express",
           "version": "5.3.0",
-          "getRoot": "41,121",
-          "getUsers": "43,187",
-          "getSearch": "42,552",
-          "postUsers": "33,609"
+          "getRoot": "17,774",
+          "getUsers": "17,007",
+          "getSearch": "17,023",
+          "postUsers": "12,063"
         },
         {
           "name": "Hono",
           "version": "4.13.18",
-          "getRoot": "65,978",
-          "getUsers": "64,109",
-          "getSearch": "56,971",
-          "postUsers": "49,271"
+          "getRoot": "34,718",
+          "getUsers": "33,506",
+          "getSearch": "24,508",
+          "postUsers": "18,945"
         }
       ]
     },
@@ -260,35 +269,35 @@
         {
           "name": "Nifra",
           "version": "5.17.0",
-          "getRoot": "94,822",
-          "getUsers": "93,006",
-          "getSearch": "91,332",
-          "postUsers": "76,422",
+          "getRoot": "90,478",
+          "getUsers": "86,120",
+          "getSearch": "81,471",
+          "postUsers": "52,351",
           "nifra": true
         },
         {
           "name": "Fastify",
           "version": "5.12.8",
-          "getRoot": "49,134",
-          "getUsers": "47,871",
-          "getSearch": "46,921",
-          "postUsers": "41,309"
+          "getRoot": "28,741",
+          "getUsers": "27,734",
+          "getSearch": "26,879",
+          "postUsers": "28,069"
         },
         {
           "name": "Elysia",
           "version": "1.4.32",
-          "getRoot": "92,044",
-          "getUsers": "88,895",
-          "getSearch": "87,783",
-          "postUsers": "61,355"
+          "getRoot": "80,088",
+          "getUsers": "72,806",
+          "getSearch": "73,156",
+          "postUsers": "36,766"
         },
         {
           "name": "Hono",
           "version": "4.13.18",
-          "getRoot": "95,419",
-          "getUsers": "90,425",
-          "getSearch": "74,687",
-          "postUsers": "69,793"
+          "getRoot": "87,361",
+          "getUsers": "81,146",
+          "getSearch": "51,253",
+          "postUsers": "45,053"
         }
       ]
     }
@@ -752,31 +761,31 @@
         {
           "name": "Nifra",
           "version": "5.17.0",
-          "get": "65,986",
-          "post": "62,978",
-          "body": "53,157",
+          "get": "44,351",
+          "post": "37,927",
+          "body": "33,442",
           "nifra": true
         },
         {
           "name": "Fastify",
           "version": "5.12.8",
-          "get": "52,265",
-          "post": "48,985",
-          "body": "46,266"
+          "get": "28,256",
+          "post": "22,232",
+          "body": "26,295"
         },
         {
           "name": "Elysia",
           "version": "1.4.32",
-          "get": "60,804",
-          "post": "57,812",
-          "body": "48,148"
+          "get": "35,486",
+          "post": "29,711",
+          "body": "26,897"
         },
         {
           "name": "Hono",
           "version": "4.13.18",
-          "get": "56,689",
-          "post": "56,849",
-          "body": "41,031"
+          "get": "33,492",
+          "post": "31,267",
+          "body": "21,928"
         }
       ]
     },
@@ -787,46 +796,54 @@
         {
           "name": "Nifra",
           "version": "5.17.0",
-          "get": "53,772",
-          "post": "47,235",
-          "body": "48,378",
+          "get": "25,252",
+          "post": "19,997",
+          "body": "23,070",
           "nifra": true
         },
         {
           "name": "Nifra + uWebSockets",
           "version": "5.17.0",
-          "get": "67,916",
-          "post": "56,950",
-          "body": "58,466",
+          "get": "45,230",
+          "post": "32,396",
+          "body": "38,734",
+          "nifra": true
+        },
+        {
+          "name": "Nifra + Rust engine",
+          "version": "5.17.0",
+          "get": "53,692",
+          "post": "57,092",
+          "body": "46,510",
           "nifra": true
         },
         {
           "name": "Fastify",
           "version": "5.12.8",
-          "get": "52,298",
-          "post": "45,702",
-          "body": "46,111"
+          "get": "24,220",
+          "post": "19,103",
+          "body": "23,014"
         },
         {
           "name": "Elysia",
           "version": "1.4.32",
-          "get": "37,754",
-          "post": "27,936",
-          "body": "25,063"
+          "get": "13,633",
+          "post": "10,000",
+          "body": "9,103"
         },
         {
           "name": "Express",
           "version": "5.3.0",
-          "get": "32,303",
-          "post": "28,372",
-          "body": "30,744"
+          "get": "12,551",
+          "post": "10,901",
+          "body": "12,894"
         },
         {
           "name": "Hono",
           "version": "4.13.18",
-          "get": "35,870",
-          "post": "33,454",
-          "body": "17,281"
+          "get": "13,435",
+          "post": "12,165",
+          "body": "7,367"
         }
       ]
     },
@@ -837,85 +854,85 @@
         {
           "name": "Nifra",
           "version": "5.17.0",
-          "get": "41,905",
-          "post": "55,181",
-          "body": "35,809",
+          "get": "25,906",
+          "post": "28,010",
+          "body": "21,220",
           "nifra": true
         },
         {
           "name": "Fastify",
           "version": "5.12.8",
-          "get": "39,407",
-          "post": "36,714",
-          "body": "36,723"
+          "get": "20,753",
+          "post": "23,044",
+          "body": "19,721"
         },
         {
           "name": "Elysia",
           "version": "1.4.32",
-          "get": "35,566",
-          "post": "40,759",
-          "body": "28,166"
+          "get": "19,209",
+          "post": "18,228",
+          "body": "13,242"
         },
         {
           "name": "Hono",
           "version": "4.13.18",
-          "get": "35,801",
-          "post": "46,362",
-          "body": "19,021"
+          "get": "19,272",
+          "post": "22,533",
+          "body": "9,935"
         }
       ]
     }
   ],
   "httpWorkloadsCaptured": {
-    "date": "2026-11-21",
+    "date": "2026-11-29",
     "nifraVersion": "5.17.0",
     "bun": "1.4.4",
     "node": "26.13.0",
     "deno": "2.9.7",
     "oha": "1.16.0",
-    "source": "GitHub Actions accuracy run #44881683733",
-    "sourceUrl": "https://github.com/nifrajs/nifra/actions/runs/44881683733",
+    "source": "GitHub Actions accuracy run #46308362973",
+    "sourceUrl": "https://github.com/nifrajs/nifra/actions/runs/46308362973",
     "machines": {
       "bun": {
         "runner": "ubuntu-26.04",
-        "cpu": "AMD EPYC 9V45 96-Core Processor",
+        "cpu": "AMD EPYC 7763 64-Core Processor",
         "vcpus": 4
       },
       "node": {
         "runner": "ubuntu-26.04",
-        "cpu": "AMD EPYC 9V45 96-Core Processor",
+        "cpu": "AMD EPYC 7763 64-Core Processor",
         "vcpus": 4
       },
       "deno": {
         "runner": "ubuntu-26.04",
-        "cpu": "AMD EPYC 9V45 96-Core Processor",
+        "cpu": "AMD EPYC 7763 64-Core Processor",
         "vcpus": 4
       }
     }
   },
   "httpRealworldCaptured": {
-    "date": "2026-11-21",
+    "date": "2026-11-29",
     "nifraVersion": "5.17.0",
     "bun": "1.4.4",
     "node": "26.13.0",
     "deno": "2.9.7",
     "oha": "1.16.0",
-    "source": "GitHub Actions accuracy run #44881683733",
-    "sourceUrl": "https://github.com/nifrajs/nifra/actions/runs/44881683733",
+    "source": "GitHub Actions accuracy run #46308362973",
+    "sourceUrl": "https://github.com/nifrajs/nifra/actions/runs/46308362973",
     "machines": {
       "bun": {
         "runner": "ubuntu-26.04",
-        "cpu": "AMD EPYC 9V45 96-Core Processor",
+        "cpu": "AMD EPYC 7763 64-Core Processor",
         "vcpus": 4
       },
       "node": {
         "runner": "ubuntu-26.04",
-        "cpu": "AMD EPYC 9V45 96-Core Processor",
+        "cpu": "AMD EPYC 7763 64-Core Processor",
         "vcpus": 4
       },
       "deno": {
         "runner": "ubuntu-26.04",
-        "cpu": "AMD EPYC 9V45 96-Core Processor",
+        "cpu": "AMD EPYC 7763 64-Core Processor",
         "vcpus": 4
       }
     }

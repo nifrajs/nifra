@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test"
 import { buildSchema, GraphQLInt, GraphQLObjectType, GraphQLSchema, GraphQLString } from "graphql"
 import { createPubSub, graphqlWebSocket, respondGraphql } from "../src/index.ts"
 
@@ -272,13 +272,16 @@ describe("graphql-ws bridge + pubsub", () => {
   })
 })
 
-// Guardrail: the transport source must never log query text / bodies (payloads stay out of a public pkg).
+// Guardrail: never log query text, variables or bodies. The one shape allowed is a fixed label plus
+// the error an app hook threw.
 describe("privacy guardrail", () => {
-  test("source contains no console.* calls", async () => {
+  test("every console call logs a fixed label and a thrown error, nothing else", async () => {
     const files = ["http.ts", "ws.ts", "context.ts", "pubsub.ts", "index.ts"]
     for (const f of files) {
       const src = await Bun.file(new URL(`../src/${f}`, import.meta.url)).text()
-      expect(src).not.toMatch(/console\.(log|info|warn|error|debug)/)
+      for (const line of src.split("\n").filter((text) => /\bconsole\b/.test(text))) {
+        expect(line.trim()).toMatch(/^console\.error\("\[nifra\/graphql\] [^"]+", err\)$/)
+      }
     }
   })
 })
@@ -327,6 +330,82 @@ describe("respondGraphql execution deadline", () => {
     client.abort()
     expect(seen.signal?.aborted).toBe(true)
     await responding
+  })
+})
+
+describe("an authorize hook that throws", () => {
+  let logged: ReturnType<typeof spyOn<Console, "error">>
+  beforeEach(() => {
+    logged = spyOn(console, "error").mockImplementation(() => {})
+  })
+  afterEach(() => {
+    logged.mockRestore()
+  })
+
+  test("logs the error and refuses the socket", async () => {
+    const cause = new Error("session store down")
+    const handler = graphqlWebSocket({
+      schema,
+      authorize: () => {
+        throw cause
+      },
+    })
+    const closed = Promise.withResolvers<number | undefined>()
+    const socket = {
+      send: () => {},
+      close: (code?: number) => closed.resolve(code),
+      readyState: 1,
+      subscribe: () => {},
+      unsubscribe: () => {},
+      raw: { protocol: "graphql-transport-ws" },
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: upgrade reads only `req`
+      data: handler.upgrade!({ req: new Request("http://x/graphql") } as never),
+    }
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the members the bridge calls
+    handler.open!(socket as never)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the same socket
+    handler.message!(socket as never, JSON.stringify({ type: "connection_init" }))
+    expect(await closed.promise).toBe(4403)
+    expect(logged.mock.calls).toEqual([["[nifra/graphql] connection hook threw", cause]])
+  })
+
+  test("answers a masked 500 without reading the body, and hands formatError the cause", async () => {
+    const cause = Object.assign(new Error("session store down"), { extensions: { host: "db-1" } })
+    const request = post({ query: "{ hello }" })
+    const seen: unknown[] = []
+    const options = {
+      schema,
+      rootValue,
+      authorize: () => {
+        throw cause
+      },
+    }
+    const res = await respondGraphql(request, options)
+    expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ errors: [{ message: "Internal server error." }] })
+    expect(request.bodyUsed).toBe(false)
+    expect(logged.mock.calls).toEqual([["[nifra/graphql] authorize threw", cause]])
+
+    await respondGraphql(post({ query: "{ hello }" }), {
+      ...options,
+      formatError: (error) => {
+        seen.push(error.originalError)
+        return { message: error.message }
+      },
+    })
+    expect(seen).toEqual([cause])
+  })
+
+  test("passes a thrown Response through", async () => {
+    const res = await respondGraphql(post({ query: "{ hello }" }), {
+      schema,
+      rootValue,
+      authorize: async () => {
+        throw new Response("slow down", { status: 429 })
+      },
+    })
+    expect(res.status).toBe(429)
+    expect(logged).not.toHaveBeenCalled()
   })
 })
 

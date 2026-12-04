@@ -7147,24 +7147,30 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
    * handlers can bail) and return 503; the in-flight work keeps running but its
    * result is discarded - JS can't forcibly cancel a promise.
    */
-  private async withTimeout<T>(
+  private withTimeout<T>(
     work: Promise<T>,
     controller: AbortController,
     onTimeout: () => T,
     timeoutMs: number,
   ): Promise<T> {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const timeout = new Promise<T>((resolve) => {
-      timer = setTimeout(() => {
+    // One promise and one reaction, not `Promise.race`: this runs on every async request of an app
+    // with a deadline.
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
         controller.abort()
         resolve(onTimeout())
       }, timeoutMs)
+      work.then(
+        (value) => {
+          clearTimeout(timer)
+          resolve(value)
+        },
+        (error) => {
+          clearTimeout(timer)
+          reject(error)
+        },
+      )
     })
-    try {
-      return await Promise.race([work, timeout])
-    } finally {
-      if (timer !== undefined) clearTimeout(timer)
-    }
   }
   private finishLifecycleContract<T>(
     entry: RouteEntry,

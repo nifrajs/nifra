@@ -410,6 +410,101 @@ test("starting a mutation after an identity epoch change preserves its fresh sta
 
 const firstPage = { initialPageParam: 0, getNextPageParam: () => undefined }
 
+for (const operation of ["refetch", "fetchNextPage", "hasNextPage"] as const) {
+  test(`an infinite query's ${operation} ignores pages from the previous visitor`, async () => {
+    await withEpoch(async (rotate) => {
+      const c = createQueryClient({ now: () => 0 })
+      const params: number[] = []
+      const feed = c.infiniteQuery(
+        ["feed"],
+        async (page: number) => {
+          params.push(page)
+          return page
+        },
+        { initialPageParam: 0, getNextPageParam: () => 1 },
+      )
+      await feed.fetch()
+      await feed.fetchNextPage()
+      params.length = 0
+
+      await rotate("two")
+
+      if (operation === "hasNextPage") {
+        expect(feed.hasNextPage()).toBe(false)
+        expect(params).toEqual([])
+      } else {
+        expect(await feed[operation]()).toEqual({ pages: [0], pageParams: [0] })
+        expect(params).toEqual([0])
+      }
+    })
+  })
+}
+
+test("clearing a live query drops its last successful read tick", async () => {
+  const c = createQueryClient({ now: () => 0 })
+  const query = c.query(["me"], async () => "Ada", { live: ["visitor"] })
+  const stop = query.subscribe(() => {})
+  try {
+    advanceLiveTick()
+    await query.fetch()
+    expect(only().tick()).toBeGreaterThan(0)
+  } finally {
+    stop()
+  }
+
+  c.clear()
+  const listen = query.subscribe(() => {})
+  try {
+    expect(only().tick()).toBe(0)
+    expect(query.snapshot().data).toBeUndefined()
+  } finally {
+    listen()
+  }
+})
+
+test("subscribing to an evicted infinite handle after an epoch change registers an unread query", async () => {
+  await withEpoch(async (rotate) => {
+    const c = createQueryClient({ now: () => 0, max: 1 })
+    const old = c.infiniteQuery(["old"], async () => "old", { ...firstPage, live: ["viewer"] })
+    advanceLiveTick()
+    await old.fetch()
+    c.infiniteQuery(["other"], async () => "other", firstPage)
+    c.infiniteQuery(["third"], async () => "third", firstPage)
+    await rotate("two")
+
+    const stop = old.subscribe(() => {})
+    try {
+      expect(only().tick()).toBe(0)
+      expect(old.snapshot().data).toBeUndefined()
+    } finally {
+      stop()
+    }
+  })
+})
+
+test("a cleared query starts a new request while the previous request is in flight", async () => {
+  const c = createQueryClient({ now: () => 0 })
+  let resolveOld: (value: string) => void = () => {}
+  const previous = new Promise<string>((resolve) => {
+    resolveOld = resolve
+  })
+  let oldCalls = 0
+  const query = c.query(["me"], () =>
+    ++oldCalls === 1 ? previous : Promise.resolve("old fetcher"),
+  )
+  const old = query.fetch()
+  c.clear()
+  c.invalidateQueries(["me"])
+  c.query(["me"], async () => "new")
+  const fresh = query.fetch()
+
+  expect(fresh).not.toBe(old)
+  expect(await fresh).toBe("new")
+  resolveOld("old")
+  expect(await old).toBe("new")
+  expect(query.snapshot().data).toBe("new")
+})
+
 test("a new identity epoch drops a client's data on its next read, and mounted queries refetch after it", async () => {
   await withEpoch(async (rotate) => {
     const c = createQueryClient({ now: () => 0 })
@@ -661,6 +756,7 @@ test("an infinite fetch a change catches with no reload under way loads again, o
   gone.resolve(1, "mine")
   expect((await caughtKept).pages).toEqual(["mine"])
   expect((await caughtGone).pages).toEqual(["mine"])
+  expect(goneFeed.snapshot().data?.pages).toEqual(["mine"])
 })
 
 /** Run `body` as a page does before its live client has loaded: no seam installed yet. */
