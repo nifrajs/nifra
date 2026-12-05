@@ -451,7 +451,6 @@ export function createPageRequestExecutor<Env = unknown>(
           if (componentOwner && !isControlFlow(data) && !isStatusSignal(data)) {
             const componentContext = Object.create(c)
             Object.defineProperties(componentContext, Object.getOwnPropertyDescriptors(ctx))
-            Object.defineProperty(componentContext, "api", { value: ctx.api, enumerable: true })
             Object.defineProperties(componentContext, {
               search: {
                 configurable: true,

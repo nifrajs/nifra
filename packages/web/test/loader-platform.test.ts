@@ -256,3 +256,36 @@ test("one loader API binding is shared after the first read", async () => {
   expect(await (await app.fetch(req)).json()).toMatchObject({ data: true, layoutData: [true] })
   expect(bindings).toBe(1)
 })
+
+test("a layout module that failed to load is imported again on the next request", async () => {
+  let attempts = 0
+  const manifest: Manifest = {
+    routes: [
+      {
+        id: "index",
+        pattern: "/",
+        layoutIds: ["root"],
+        file: "index.tsx",
+        load: async () => ({ default: "home" }),
+      },
+    ],
+    layouts: {
+      root: {
+        file: "_layout.tsx",
+        load: async () => {
+          if (++attempts === 1) throw new Error("chunk unavailable")
+          return { default: "layout", loader: () => "ready" }
+        },
+      },
+    },
+  }
+  const app = createWebApp({
+    adapter: stub,
+    manifest,
+    clientEntry: "/c.js",
+    cacheRouteModules: true,
+  })
+  expect((await app.fetch(dataRequest())).status).toBe(500)
+  expect(await (await app.fetch(dataRequest())).json()).toMatchObject({ layoutData: ["ready"] })
+  expect(attempts).toBe(2)
+})

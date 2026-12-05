@@ -5,7 +5,11 @@ import {
   readBoundedJsonNow,
   readBoundedJsonSource,
 } from "../src/server/body-lane.ts"
-import { isResponseResult } from "../src/server/runtime-core.ts"
+import {
+  isResponseResult,
+  PRE_DECODED_BODY,
+  type PreDecodedBody,
+} from "../src/server/runtime-core.ts"
 import type { RequestSource } from "../src/server/server.ts"
 
 type Parsed = { readonly value: unknown; readonly byteLength: number }
@@ -242,5 +246,27 @@ describe("a source that already holds its body (jsonNow)", () => {
       expect(await sync).toBe("parsed")
       expect(read(() => pending)).toBe(pending)
     }
+  })
+})
+
+describe("readBoundedJsonNow without a continuation", () => {
+  test.each([
+    ["an unparsable Content-Length", "abc", 400],
+    ["an over-cap Content-Length", "65", 413],
+  ])("%s resolves to the refusal", async (_, length, status) => {
+    const refused = source({ ...declared, "content-length": length })
+    expect(verdict(await readBoundedJsonNow(refused, 64))).toBe(status)
+  })
+
+  test("a body a codec already decoded resolves to its value", async () => {
+    const decoded = source(declared)
+    const stash: PreDecodedBody = {
+      value: { a: 1 },
+      byteLength: 7,
+      encoded: new Uint8Array(7),
+      contentType: "application/json",
+    }
+    Object.defineProperty(decoded, PRE_DECODED_BODY, { value: stash })
+    expect(await readBoundedJsonNow(decoded, 64)).toEqual({ a: 1 })
   })
 })

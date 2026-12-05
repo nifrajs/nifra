@@ -515,11 +515,6 @@ const prerenderedOf = (): unknown => {
   const list = fetch(handed)
     .then((res) => (res.ok ? res.json() : undefined))
     .catch(() => undefined)
-    .then((paths) => {
-      if (Reflect.get(globalThis, PRERENDERED_GLOBAL) === list)
-        Reflect.set(globalThis, PRERENDERED_GLOBAL, paths)
-      return paths
-    })
   Reflect.set(globalThis, PRERENDERED_GLOBAL, list)
   return list
 }
@@ -608,8 +603,7 @@ export const fetchRouteData: FetchRouteDataVia = async (
   // The file was rendered without a query, so a query-bearing path renders on demand, exactly as
   // `servePrerenderedPages` answers the same URL on a hard request.
   if (query === -1 || (hash !== -1 && hash < query)) {
-    const paths = prerenderedOf()
-    const prerendered = paths instanceof Promise ? await paths : paths
+    const prerendered = await prerenderedOf()
     if (Array.isArray(prerendered)) {
       const pathname = hash === -1 ? path : path.slice(0, hash)
       if (prerenderedSetOf(prerendered).has(pathname)) {

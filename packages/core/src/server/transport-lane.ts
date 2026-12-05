@@ -17,19 +17,9 @@ interface TransportBodySource {
   arrayBuffer(): Promise<ArrayBuffer>
 }
 
-export type TransportDecodeResult =
-  | { readonly matched: false }
-  | { readonly matched: true; readonly value: unknown; readonly bytes: Uint8Array }
-  | { readonly matched: true; readonly response: Response }
-
-export interface TransportRuntime {
-  responseCodec(accept: string | null): TransportCodec
-  decodeRequest(
-    source: TransportBodySource,
-    contentType: string,
-    maxBytes: number,
-  ): Promise<TransportDecodeResult>
-}
+type TransportDecodeResult =
+  | { readonly value: unknown; readonly bytes: Uint8Array }
+  | { readonly response: Response }
 
 export interface TransportCodecsOptions {
   /**
@@ -75,7 +65,6 @@ export function transportCodecs(
     const read = await readBoundedBytes(source, maxBytes)
     if (!read.ok) {
       return {
-        matched: true,
         response: jsonError(read.status, read.status === 413 ? "payload_too_large" : "bad_request"),
       }
     }
@@ -84,13 +73,11 @@ export function transportCodecs(
       // Same poisoning policy as the body lane, enforced on the codec's own decode - a rejected
       // payload answers exactly like an undecodable one.
       return {
-        matched: true,
         value: guardDecodedValue(codec.decode(text), protoPoisoning, acceptRegExp),
         bytes: read.bytes,
       }
     } catch {
       return {
-        matched: true,
         response: jsonError(400, "invalid_transport_payload"),
       }
     }
@@ -105,32 +92,19 @@ export function transportCodecs(
       return undefined
     }
   }
-  const runtime: TransportRuntime = Object.freeze({
-    responseCodec(accept: string | null): TransportCodec {
-      try {
-        return registry.negotiate(accept)
-      } catch {
-        return registry.fallback
-      }
-    },
-    decodeRequest(
-      source: TransportBodySource,
-      contentType: string,
-      maxBytes: number,
-    ): Promise<TransportDecodeResult> {
-      const codec = requestCodecOf(contentType)
-      return codec === undefined
-        ? Promise.resolve({ matched: false })
-        : decode(source, codec, maxBytes)
-    },
-  })
+  const responseCodec = (accept: string | null): TransportCodec => {
+    try {
+      return registry.negotiate(accept)
+    } catch {
+      return registry.fallback
+    }
+  }
   const apply = <S extends AnyServer>(app: S): S => {
     app.onRequest((request) => {
       const contentType = request.headers.get("content-type") ?? ""
       const codec = requestCodecOf(contentType)
       if (codec === undefined) return undefined
       return decode(request, codec, maxBytes).then((decoded) => {
-        if (!decoded.matched) return undefined
         if ("response" in decoded) return decoded.response
 
         // The decoded value rides the pre-decoded stash, which the body lane takes verbatim (this lane
@@ -162,11 +136,10 @@ export function transportCodecs(
       if (result === undefined || result instanceof Response || isResponseResult(result))
         return result
       // The representation depends on `Accept`, so the response says so to every shared cache.
-      return encodeTransportResponse(
-        result,
-        runtime.responseCodec(context.req.headers.get("accept")),
-        { status: context.set.status ?? 200, headers: context.set.headers },
-      )
+      return encodeTransportResponse(result, responseCodec(context.req.headers.get("accept")), {
+        status: context.set.status ?? 200,
+        headers: context.set.headers,
+      })
     })
     return app
   }

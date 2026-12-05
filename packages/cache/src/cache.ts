@@ -229,7 +229,21 @@ export function createCache(options: CacheOptions = {}): Cache {
     const existing = inflight.get(key)
     if (existing !== undefined) return existing.promise
     let withdrawn = false
-    const p = (async () => {
+    let settle!: (value: Promise<unknown>) => void
+    const p = new Promise<unknown>((resolve) => {
+      settle = resolve
+    }).finally(() => {
+      if (inflight.get(key)?.promise === p) inflight.delete(key)
+    })
+    // Registered before the loader can run: it starts synchronously, and may ask for this key again.
+    inflight.set(key, {
+      promise: p,
+      tags: opts.tags ?? [],
+      withdraw: () => {
+        withdrawn = true
+      },
+    })
+    const run = async (): Promise<unknown> => {
       // Taken before the loader runs, so a change from another cache during the load refuses its
       // write. Awaited only when async: a sync store keeps the loader starting synchronously.
       let fenced: { readonly token: unknown } | undefined
@@ -255,16 +269,8 @@ export function createCache(options: CacheOptions = {}): Cache {
         }
       }
       return value
-    })().finally(() => {
-      if (inflight.get(key)?.promise === p) inflight.delete(key)
-    })
-    inflight.set(key, {
-      promise: p,
-      tags: opts.tags ?? [],
-      withdraw: () => {
-        withdrawn = true
-      },
-    })
+    }
+    settle(run())
     return p
   }
 
