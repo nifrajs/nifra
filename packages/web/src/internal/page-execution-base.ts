@@ -5,7 +5,6 @@ import type { LoaderContext, RouteEntry } from "../manifest.ts"
 import type { PageLocale, PageLocales } from "../render-seam.ts"
 import { createMatcher } from "../router.ts"
 import { keepAliveTable, slotDepths } from "./keep-alive-table.ts"
-import { attachLoaderApi } from "./loader-context.ts"
 import { prepareModules } from "./module-preparation.ts"
 import { pathOf } from "./page-execution-helpers.ts"
 import {
@@ -27,17 +26,14 @@ export function createExecutionBase<Env = unknown>(options: PageExecutionOptions
   // in-process client carrying the visitor's platform. An `api` without the seam passes through as-is.
   const bindApi = platformBinderOf(api)
   const unboundApi = { api }
-  // One view per render, shared by every loader, action and boundary it runs.
   const loaderContext = (
     c: PageRouteContext<Env>,
     fields: Omit<LoaderContext, "api">,
+    mayUseApi = true,
   ): LoaderContext => {
-    if (bindApi === undefined) return Object.assign(fields, unboundApi)
-    let bound: { value: unknown } | undefined
-    return attachLoaderApi(fields, () => {
-      bound ??= { value: bindApi.call(api, new LoaderPlatform(c) as Platform) }
-      return bound.value
-    })
+    if (!mayUseApi || bindApi === undefined) return Object.assign(fields, unboundApi)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: LoaderPlatform forwards the request's env, waitUntil and lazy clientIp.
+    return Object.assign(fields, { api: bindApi.call(api, new LoaderPlatform(c) as Platform) })
   }
   const cssLoading = normalizeCssLoading(options.cssLoading ?? DEFAULT_CSS_LOADING)
   const titleOption = options.title === undefined ? {} : { title: options.title }

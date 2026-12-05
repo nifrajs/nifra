@@ -2,7 +2,6 @@ import { carryRequestLocals, isSameOriginForm } from "@nifrajs/core/server"
 import { ndjsonStream, prepareDeferred } from "../deferred.ts"
 import type { RouteEntry } from "../manifest.ts"
 import { DATA_HEADER, NAV_FROM_HEADER, RETAIN_HEADER, REVALIDATE_HEADER } from "../router.ts"
-import { shareLoaderApi } from "./loader-context.ts"
 import type { ExecutionBase } from "./page-execution-base.ts"
 import {
   leadingLayouts,
@@ -223,18 +222,17 @@ export function createActionHandler<Env = unknown>(
         const layout = runLayoutChain(route, actionContext, controls, undefined, gated)
         run = layout instanceof Promise ? await layout : layout
         const pageResult = mod.loader
-          ? mod.loader(
-              shareLoaderApi(actionContext, {
-                params: c.params,
-                request: c.req,
-                req: c.req,
-                env: c.env,
-                draft,
-                search,
-                set: controls.scope(PAGE_SCOPE),
-                live: NO_LIVE,
-              }),
-            )
+          ? mod.loader({
+              params: c.params,
+              request: c.req,
+              req: c.req,
+              api: actionContext.api,
+              env: c.env,
+              draft,
+              search,
+              set: controls.scope(PAGE_SCOPE),
+              live: NO_LIVE,
+            })
           : null
         if (run.pending === undefined) {
           data = mayBeThenable(pageResult) ? await pageResult : pageResult

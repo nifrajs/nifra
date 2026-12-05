@@ -210,7 +210,7 @@ test("a synchronous in-process backend returns directly through the web mount", 
   expect(await (await response).json()).toEqual({ ok: true })
 })
 
-test("one loader API binding is shared after the first read", async () => {
+test("loaderless pages skip binding and layouts share the page API", async () => {
   let bindings = 0
   const sharedApi = { marker: "bound" }
   const api = {
@@ -222,6 +222,13 @@ test("one loader API binding is shared after the first read", async () => {
   const manifest: Manifest = {
     routes: [
       {
+        id: "plain",
+        pattern: "/plain",
+        layoutIds: [],
+        file: "plain.tsx",
+        load: async () => ({ default: "plain" }),
+      },
+      {
         id: "index",
         pattern: "/",
         layoutIds: ["root"],
@@ -229,7 +236,7 @@ test("one loader API binding is shared after the first read", async () => {
         load: async () => ({
           default: "home",
           loader(ctx: Parameters<Loader>[0]) {
-            return ctx.request.url.endsWith("?read=1") ? ctx.api === sharedApi : false
+            return ctx.api === sharedApi
           },
         }),
       },
@@ -240,21 +247,46 @@ test("one loader API binding is shared after the first read", async () => {
         load: async () => ({
           default: "layout",
           loader(ctx: Parameters<Loader>[0]) {
-            return ctx.request.url.endsWith("?read=1") ? ctx.api === sharedApi : false
+            return ctx.api === sharedApi
           },
         }),
       },
     },
   }
   const app = createWebApp({ adapter: stub, manifest, clientEntry: "/c.js", api })
-  expect(await (await app.fetch(dataRequest())).json()).toMatchObject({
-    data: false,
-    layoutData: [false],
-  })
+  expect((await app.fetch(new Request("http://test/plain"))).status).toBe(200)
   expect(bindings).toBe(0)
   const req = new Request("http://test/?read=1", { headers: { "x-nifra-data": "1" } })
   expect(await (await app.fetch(req)).json()).toMatchObject({ data: true, layoutData: [true] })
   expect(bindings).toBe(1)
+})
+
+test("a document action shares its current API with the page loader", async () => {
+  const api = { [NIFRA_BACKEND_BIND_PLATFORM]: () => "original" }
+  const app = createWebApp({
+    adapter: {
+      ...stub,
+      renderToString: (_chain, props) => `<p>${String(props.data)}</p>`,
+    },
+    manifest: manifestWith(
+      (ctx) => ctx.api,
+      (ctx) => {
+        Reflect.set(ctx, "api", "replacement")
+        return null
+      },
+    ),
+    clientEntry: "/c.js",
+    api,
+  })
+  const response = await app.fetch(
+    new Request("http://test/", {
+      method: "POST",
+      headers: { origin: "http://test", "content-type": "application/x-www-form-urlencoded" },
+      body: "name=customer",
+    }),
+  )
+  expect(response.status).toBe(200)
+  expect(await response.text()).toContain("<p>replacement</p>")
 })
 
 test("a layout module that failed to load is imported again on the next request", async () => {

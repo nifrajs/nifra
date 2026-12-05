@@ -247,16 +247,28 @@ export function createPageRequestExecutor<Env = unknown>(
         let liveCtx: LoaderContext
         let holeOwners: HoleOwners | undefined
         try {
-          const ctx = loaderContext(c, {
-            params: c.params,
-            request: loaderRequest,
-            req: loaderRequest,
-            env: c.env,
-            draft,
-            search: loaderSearch(mod.searchSchema, c.req),
-            set: controls.scope(PAGE_SCOPE),
-            live: NO_LIVE,
-          })
+          const mayUseApi =
+            live !== undefined ||
+            componentOwner ||
+            route.layoutIds.length > 0 ||
+            route.middlewareIds !== undefined ||
+            mod.loader !== undefined ||
+            mod.boundaries !== undefined ||
+            (options.ppr !== undefined && mod.shellLoader !== undefined)
+          const ctx = loaderContext(
+            c,
+            {
+              params: c.params,
+              request: loaderRequest,
+              req: loaderRequest,
+              env: c.env,
+              draft,
+              search: loaderSearch(mod.searchSchema, c.req),
+              set: controls.scope(PAGE_SCOPE),
+              live: NO_LIVE,
+            },
+            mayUseApi,
+          )
           if (componentOwner && c.req.method === "GET") {
             const ownerRequest = (): Request => {
               markRequestHeaderDependent(loaderRequest)
@@ -402,28 +414,25 @@ export function createPageRequestExecutor<Env = unknown>(
                   { phase: "build" },
                   options.staticBoundaryCache,
                 )
-          const pageResult =
-            pprRequest !== undefined && ppr !== undefined
-              ? // A key with no shell yet must not build one through its data either.
-                draft || wholeHoles === "deferred"
+          let pageResult: unknown = null
+          if (pprRequest !== undefined && ppr !== undefined) {
+            // A key with no shell yet must not build one through its data either.
+            pageResult =
+              draft || wholeHoles === "deferred"
                 ? pprRequest.loadShell(c.req.signal)
                 : ppr.shellData(pprRequest, c.req.signal)
-              : mod.loader === undefined || skipPage
-                ? null
-                : live === undefined
-                  ? invokeLoader(
-                      mod.loader,
-                      forkLoaderContext(ctx, { search: effectiveSearch }),
-                      timing,
-                      "pageLoader",
-                    )
-                  : runLiveLoader(
-                      live,
-                      `P:${route.id}`,
-                      mod.loader,
-                      forkLoaderContext(ctx, { search: effectiveSearch }),
-                      timing,
-                    )
+          } else if (mod.loader !== undefined && !skipPage) {
+            // Layouts and middleware have their own scopes. Only live and component pipelines
+            // still use the base context after the page loader starts.
+            const pageContext =
+              live === undefined && !componentOwner
+                ? Object.assign(ctx, { search: effectiveSearch })
+                : forkLoaderContext(ctx, { search: effectiveSearch })
+            pageResult =
+              live === undefined
+                ? invokeLoader(mod.loader, pageContext, timing, "pageLoader")
+                : runLiveLoader(live, `P:${route.id}`, mod.loader, pageContext, timing)
+          }
           let staticBoundaries: BoundaryStates | undefined
           if (staticBoundaryPromise !== undefined) {
             ;[data, , staticBoundaries] = await Promise.all([
