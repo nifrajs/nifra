@@ -301,12 +301,12 @@ regex), but a real request also pays for middleware and validation,
 context, and serialization. In the current matrix Nifra runs **level with Elysia on Bun** -
 99% of Elysia on `GET /users/:id` and
 103% on the validated `POST` - and
-**level with Fastify on Node** (104% of Fastify on GET,
+**level with Fastify on Node** (105% of Fastify on GET,
 103% on the validated `POST`), with Elysia, Hono,
-and Express behind. On **Deno** it runs at 107% of Elysia on
-GET and 132% on the validated `POST`. In the realistic shape (security headers + CORS +
+and Express behind. On **Deno** it runs at 113% of Elysia on
+GET and 143% on the validated `POST`. In the realistic shape (security headers + CORS +
 bearer auth + cookies + validated query/body + a ~2.4 KB JSON response, measured on
-**Bun** with `oha`) Nifra runs at **112% of Elysia on GET and 115% on POST**. Treat benchmark
+**Bun** with `oha`) Nifra runs at **129% of Elysia on GET and 132% on POST**. Treat benchmark
 rows as same-run evidence, not a permanent law of nature.
 
 -
@@ -15613,9 +15613,9 @@ Migrate a backend. For the full
 rendering and route model, see Loaders & actions
 and Routing.
 
-The current dynamic SSR snapshot reports Nifra at 19× the throughput
-of Next.js, 7.6× Nuxt, 5.3× SvelteKit, and
-2× SolidStart on the measured pages. See the
+The current dynamic SSR snapshot reports Nifra at 30× the throughput
+of Next.js, 15× Nuxt, 6.2× SvelteKit, and
+2.3× SolidStart on the measured pages. See the
 benchmark methodology and full results.
 
 ## Nifra - Migrate route by route
