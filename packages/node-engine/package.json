@@ -1,6 +1,6 @@
 {
   "name": "@nifrajs/node-engine",
-  "version": "5.18.0",
+  "version": "5.18.1",
   "description": "Serve a nifra app from Node on Nifra's native Rust engine (HTTP/1.1, HTTP/2, TLS, WebSocket, and CONNECT tunnels over libuv/epoll/io_uring).",
   "keywords": [
     "nifra",

@@ -1,5 +1,33 @@
 # @nifrajs/examples
 
+## 5.18.1
+
+### Patch Changes
+
+- Updated dependencies [6566eb8]
+  - @nifrajs/client@5.18.1
+  - @nifrajs/core@5.18.1
+  - @nifrajs/web@5.18.1
+  - @nifrajs/cli@5.18.1
+  - @nifrajs/auth@5.18.1
+  - @nifrajs/deno@5.18.1
+  - @nifrajs/e2e@5.18.1
+  - @nifrajs/i18n@5.18.1
+  - @nifrajs/mcp@5.18.1
+  - @nifrajs/middleware@5.18.1
+  - @nifrajs/schema@5.18.1
+  - @nifrajs/web-preact@5.18.1
+  - @nifrajs/web-react@5.18.1
+  - @nifrajs/web-solid@5.18.1
+  - @nifrajs/web-svelte@5.18.1
+  - @nifrajs/web-vue@5.18.1
+  - @nifrajs/webmcp@5.18.1
+  - @nifrajs/workers@5.18.1
+  - @nifrajs/content@5.18.1
+  - @nifrajs/image@5.18.1
+  - @nifrajs/node@5.18.1
+  - @nifrajs/web-vanilla@5.18.1
+
 ## 5.18.0
 
 ### Patch Changes

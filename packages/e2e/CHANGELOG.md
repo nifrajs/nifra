@@ -1,5 +1,14 @@
 # @nifrajs/e2e
 
+## 5.18.1
+
+### Patch Changes
+
+- Updated dependencies [6566eb8]
+  - @nifrajs/core@5.18.1
+  - @nifrajs/testing@5.18.1
+  - @nifrajs/node@5.18.1
+
 ## 5.18.0
 
 ### Patch Changes

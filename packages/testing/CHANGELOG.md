@@ -1,5 +1,18 @@
 # @nifrajs/testing
 
+## 5.18.1
+
+### Patch Changes
+
+- Updated dependencies [6566eb8]
+  - @nifrajs/client@5.18.1
+  - @nifrajs/core@5.18.1
+  - @nifrajs/agent@5.18.1
+  - @nifrajs/mcp@5.18.1
+  - @nifrajs/mock@5.18.1
+  - @nifrajs/webmcp@5.18.1
+  - @nifrajs/utils@5.18.1
+
 ## 5.18.0
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @nifrajs/content
 
+## 5.18.1
+
+### Patch Changes
+
+- @nifrajs/utils@5.18.1
+
 ## 5.18.0
 
 ### Patch Changes

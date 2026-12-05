@@ -1,6 +1,6 @@
 {
   "name": "@nifrajs/node-engine-linux-x64-gnu",
-  "version": "5.18.0",
+  "version": "5.18.1",
   "description": "Prebuilt native binary for @nifrajs/node-engine (linux-x64-gnu).",
   "keywords": [
     "nifra",

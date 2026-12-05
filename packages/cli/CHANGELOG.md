@@ -1,5 +1,22 @@
 # @nifrajs/cli
 
+## 5.18.1
+
+### Patch Changes
+
+- Updated dependencies [6566eb8]
+  - @nifrajs/client@5.18.1
+  - @nifrajs/core@5.18.1
+  - @nifrajs/web@5.18.1
+  - @nifrajs/testing@5.18.1
+  - @nifrajs/i18n@5.18.1
+  - @nifrajs/mcp@5.18.1
+  - @nifrajs/schema@5.18.1
+  - @nifrajs/agent-review@5.18.1
+  - @nifrajs/mcp-db@5.18.1
+  - @nifrajs/runner@5.18.1
+  - @nifrajs/utils@5.18.1
+
 ## 5.18.0
 
 ### Minor Changes

@@ -1,5 +1,13 @@
 # @nifrajs/web-react
 
+## 5.18.1
+
+### Patch Changes
+
+- Updated dependencies [6566eb8]
+  - @nifrajs/core@5.18.1
+  - @nifrajs/web@5.18.1
+
 ## 5.18.0
 
 ### Patch Changes
