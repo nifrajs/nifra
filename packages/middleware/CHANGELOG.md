@@ -1,5 +1,12 @@
 # @nifrajs/middleware
 
+## 5.18.1
+
+### Patch Changes
+
+- @nifrajs/schema@5.18.1
+  - @nifrajs/utils@5.18.1
+
 ## 5.18.0
 
 ### Patch Changes

@@ -1,5 +1,9 @@
 # @nifrajs/island-trigger
 
+## 5.18.1
+
+No changes in this release.
+
 ## 5.18.0
 
 ### Minor Changes

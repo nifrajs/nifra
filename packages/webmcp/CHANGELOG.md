@@ -1,5 +1,13 @@
 # @nifrajs/webmcp
 
+## 5.18.1
+
+### Patch Changes
+
+- Updated dependencies [6566eb8]
+  - @nifrajs/core@5.18.1
+  - @nifrajs/utils@5.18.1
+
 ## 5.18.0
 
 ### Patch Changes

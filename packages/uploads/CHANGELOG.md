@@ -1,5 +1,9 @@
 # @nifrajs/uploads
 
+## 5.18.1
+
+No changes in this release.
+
 ## 5.18.0
 
 ### Patch Changes
