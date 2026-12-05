@@ -1,10 +1,11 @@
 import type { Platform } from "@nifrajs/core/server"
 import { type CssLoadingMode, DEFAULT_CSS_LOADING, normalizeCssLoading } from "../css-contract.ts"
-import { isDraftEnabled } from "../draft.ts"
-import type { RouteEntry } from "../manifest.ts"
+import { draftEnabled } from "../draft.ts"
+import type { LoaderContext, RouteEntry } from "../manifest.ts"
 import type { PageLocale, PageLocales } from "../render-seam.ts"
 import { createMatcher } from "../router.ts"
 import { keepAliveTable, slotDepths } from "./keep-alive-table.ts"
+import { attachLoaderApi } from "./loader-context.ts"
 import { prepareModules } from "./module-preparation.ts"
 import { pathOf } from "./page-execution-helpers.ts"
 import {
@@ -25,9 +26,19 @@ export function createExecutionBase<Env = unknown>(options: PageExecutionOptions
   // Bound once per render, so every loader, action and boundary in that render shares one view of the
   // in-process client carrying the visitor's platform. An `api` without the seam passes through as-is.
   const bindApi = platformBinderOf(api)
+  const unboundApi = { api }
   // One view per render, shared by every loader, action and boundary it runs.
-  const apiFor = (c: PageRouteContext<Env>): unknown =>
-    bindApi === undefined ? api : bindApi.call(api, new LoaderPlatform(c) as Platform)
+  const loaderContext = (
+    c: PageRouteContext<Env>,
+    fields: Omit<LoaderContext, "api">,
+  ): LoaderContext => {
+    if (bindApi === undefined) return Object.assign(fields, unboundApi)
+    let bound: { value: unknown } | undefined
+    return attachLoaderApi(fields, () => {
+      bound ??= { value: bindApi.call(api, new LoaderPlatform(c) as Platform) }
+      return bound.value
+    })
+  }
   const cssLoading = normalizeCssLoading(options.cssLoading ?? DEFAULT_CSS_LOADING)
   const titleOption = options.title === undefined ? {} : { title: options.title }
   const cspOption = options.csp === undefined ? {} : { csp: options.csp }
@@ -102,10 +113,8 @@ export function createExecutionBase<Env = unknown>(options: PageExecutionOptions
   const matchNotFoundScope =
     notFoundPatterns.length === 0 ? undefined : createMatcher(notFoundPatterns)
 
-  const draftFlag = (req: Request): Promise<boolean> =>
-    options.draftSecret === undefined
-      ? Promise.resolve(false)
-      : isDraftEnabled(req, options.draftSecret)
+  const draftFlag = (req: Request): boolean | Promise<boolean> =>
+    options.draftSecret === undefined ? false : draftEnabled(req, options.draftSecret)
 
   // Where the browser's keep-alive view puts slot wrappers, so the document it hydrates has them:
   // nothing outside an app with a `keepAlive` route.
@@ -157,7 +166,7 @@ export function createExecutionBase<Env = unknown>(options: PageExecutionOptions
     options,
     cacheModules,
     loadModule,
-    apiFor,
+    loaderContext,
     cssLoading,
     titleOption,
     cspOption,

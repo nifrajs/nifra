@@ -66,6 +66,45 @@ export function transportCodecs(
   }
   const protoPoisoning = options.protoPoisoning ?? "reject"
   const acceptRegExp = options.acceptRegExp === true
+  const decoder = new TextDecoder("utf-8", { fatal: true })
+  const decode = async (
+    source: TransportBodySource,
+    codec: TransportCodec,
+    maxBytes: number,
+  ): Promise<TransportDecodeResult> => {
+    const read = await readBoundedBytes(source, maxBytes)
+    if (!read.ok) {
+      return {
+        matched: true,
+        response: jsonError(read.status, read.status === 413 ? "payload_too_large" : "bad_request"),
+      }
+    }
+    try {
+      const text = decoder.decode(read.bytes)
+      // Same poisoning policy as the body lane, enforced on the codec's own decode - a rejected
+      // payload answers exactly like an undecodable one.
+      return {
+        matched: true,
+        value: guardDecodedValue(codec.decode(text), protoPoisoning, acceptRegExp),
+        bytes: read.bytes,
+      }
+    } catch {
+      return {
+        matched: true,
+        response: jsonError(400, "invalid_transport_payload"),
+      }
+    }
+  }
+  const requestCodecOf = (contentType: string): TransportCodec | undefined => {
+    try {
+      const codec = registry.forContentType(contentType)
+      return codec.id === "json" && codec.version === 1 && codec.mediaType === "application/json"
+        ? undefined
+        : codec
+    } catch {
+      return undefined
+    }
+  }
   const runtime: TransportRuntime = Object.freeze({
     responseCodec(accept: string | null): TransportCodec {
       try {
@@ -74,89 +113,50 @@ export function transportCodecs(
         return registry.fallback
       }
     },
-    async decodeRequest(
+    decodeRequest(
       source: TransportBodySource,
       contentType: string,
       maxBytes: number,
     ): Promise<TransportDecodeResult> {
-      let codec: TransportCodec
-      try {
-        codec = registry.forContentType(contentType)
-      } catch {
-        return { matched: false }
-      }
-      if (codec.id === "json" && codec.version === 1 && codec.mediaType === "application/json")
-        return { matched: false }
-      const read = await readBoundedBytes(source, maxBytes)
-      if (!read.ok) {
-        return {
-          matched: true,
-          response: jsonError(
-            read.status,
-            read.status === 413 ? "payload_too_large" : "bad_request",
-          ),
-        }
-      }
-      try {
-        const text = new TextDecoder("utf-8", { fatal: true }).decode(read.bytes)
-        // Same poisoning policy as the body lane, enforced on the codec's own decode - a rejected
-        // payload answers exactly like an undecodable one.
-        return {
-          matched: true,
-          value: guardDecodedValue(codec.decode(text), protoPoisoning, acceptRegExp),
-          bytes: read.bytes,
-        }
-      } catch {
-        return {
-          matched: true,
-          response: jsonError(400, "invalid_transport_payload"),
-        }
-      }
+      const codec = requestCodecOf(contentType)
+      return codec === undefined
+        ? Promise.resolve({ matched: false })
+        : decode(source, codec, maxBytes)
     },
   })
   const apply = <S extends AnyServer>(app: S): S => {
-    app.onRequest(async (request) => {
+    app.onRequest((request) => {
       const contentType = request.headers.get("content-type") ?? ""
-      let requestCodec: TransportCodec
-      try {
-        requestCodec = registry.forContentType(contentType)
-      } catch {
-        return undefined
-      }
-      if (
-        requestCodec.id === "json" &&
-        requestCodec.version === 1 &&
-        requestCodec.mediaType === "application/json"
-      ) {
-        return undefined
-      }
-      const decoded = await runtime.decodeRequest(request, contentType, maxBytes)
-      if (!decoded.matched) return undefined
-      if ("response" in decoded) return decoded.response
+      const codec = requestCodecOf(contentType)
+      if (codec === undefined) return undefined
+      return decode(request, codec, maxBytes).then((decoded) => {
+        if (!decoded.matched) return undefined
+        if ("response" in decoded) return decoded.response
 
-      // The decoded value rides the pre-decoded stash, which the body lane takes verbatim (this lane
-      // owns the cap and poisoning policy), so codec machinery stays out of the kernel. The request
-      // keeps the bytes and media type it was sent with: a route without a body schema, or a
-      // signature check, reads the payload itself, not a stand-in.
-      const headers = new Headers(request.headers)
-      headers.set("content-length", String(decoded.bytes.byteLength))
-      headers.delete("transfer-encoding")
-      const normalized = new Request(request.url, {
-        method: request.method,
-        headers,
-        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: every reader behind readBoundedBytes yields an unshared buffer, which a Request body accepts.
-        body: decoded.bytes as Uint8Array<ArrayBuffer>,
-        signal: request.signal as never,
+        // The decoded value rides the pre-decoded stash, which the body lane takes verbatim (this lane
+        // owns the cap and poisoning policy), so codec machinery stays out of the kernel. The request
+        // keeps the bytes and media type it was sent with: a route without a body schema, or a
+        // signature check, reads the payload itself, not a stand-in.
+        const headers = new Headers(request.headers)
+        headers.set("content-length", String(decoded.bytes.byteLength))
+        headers.delete("transfer-encoding")
+        const normalized = new Request(request.url, {
+          method: request.method,
+          headers,
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: every reader behind readBoundedBytes yields an unshared buffer, which a Request body accepts.
+          body: decoded.bytes as Uint8Array<ArrayBuffer>,
+          signal: request.signal as never,
+        })
+        const stash: PreDecodedBody = {
+          value: decoded.value,
+          byteLength: decoded.bytes.byteLength,
+          encoded: decoded.bytes,
+          contentType,
+        }
+        Object.defineProperty(normalized, PRE_DECODED_BODY, { value: stash })
+        carryToCopy(request, normalized)
+        return normalized
       })
-      const stash: PreDecodedBody = {
-        value: decoded.value,
-        byteLength: decoded.bytes.byteLength,
-        encoded: decoded.bytes,
-        contentType,
-      }
-      Object.defineProperty(normalized, PRE_DECODED_BODY, { value: stash })
-      carryToCopy(request, normalized)
-      return normalized
     })
     app.afterHandle((result, context) => {
       if (result === undefined || result instanceof Response || isResponseResult(result))

@@ -163,11 +163,12 @@ function orderedTargets(value: unknown): Record<string, string> {
   return slots
 }
 
+const EMPTY_ROUTE_SLOTS: RouteSlotTargets = Object.freeze(nullRecord<string>())
+
 /** Parse and strictly validate flat `slot.<name>=<target>` query values. */
 export function parseRouteSlots(path: string): RouteSlotTargets {
   const search = rawSearchOf(path)
-  if (search === undefined || !hasRouteSlotsSearch(search))
-    return Object.freeze(nullRecord<string>())
+  if (search === undefined || !hasRouteSlotsSearch(search)) return EMPTY_ROUTE_SLOTS
   const slots = nullRecord<string>()
   let totalChars = 0
   let count = 0

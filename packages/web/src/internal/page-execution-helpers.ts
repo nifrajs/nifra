@@ -51,6 +51,10 @@ export const liveOwners = (
   return { fresh, retained: kept, ctx }
 }
 
+// User loaders may return custom thenables. Scalars can never require assimilation.
+export const mayBeThenable = (value: unknown): boolean =>
+  value !== null && (typeof value === "object" || typeof value === "function")
+
 /**
  * Await one gate. A returned redirect, status or Response refuses the request exactly as a thrown
  * one does: stored as layout data it would let the page loader and the action run.
@@ -63,7 +67,8 @@ export const runGate = async (
 ): Promise<unknown> => {
   let value: unknown
   try {
-    value = await loader(ctx)
+    const output = loader(ctx)
+    value = mayBeThenable(output) ? await output : output
   } catch (err) {
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The loaded layout array is derived from these same manifest IDs in the same order.
     throw tagLayoutError(err, route.layoutIds[index] as string)
@@ -135,14 +140,38 @@ export const loaderSearch = (searchSchema: RouteModule["searchSchema"], request:
     : searchOfRequest(request, [searchSchema], raw)
 }
 
+const searchSchemasByPage = new WeakMap<
+  RouteModule,
+  WeakMap<LoadedLayoutModules, readonly RouteModule["searchSchema"][]>
+>()
+
 export const searchChainOf = (
   layoutMods: LoadedLayoutModules,
   mod: RouteModule,
   request: Request,
+  cacheModules: boolean,
 ): Record<string, unknown> => {
+  if (layoutMods.length === 0) return loaderSearch(mod.searchSchema, request)
   const raw = urlPartsFor(request).search
-  const schemas = [...layoutMods.map((m) => m.searchSchema), mod.searchSchema]
-  return searchOfRequest(request, schemas, raw)
+  if (!cacheModules)
+    return searchOfRequest(
+      request,
+      [...layoutMods.map((m) => m.searchSchema), mod.searchSchema],
+      raw,
+    )
+  let byLayouts = searchSchemasByPage.get(mod)
+  if (byLayouts === undefined) {
+    byLayouts = new WeakMap()
+    searchSchemasByPage.set(mod, byLayouts)
+  }
+  let schemas = byLayouts.get(layoutMods)
+  if (schemas === undefined) {
+    schemas = [...layoutMods.map((m) => m.searchSchema), mod.searchSchema].filter(
+      (schema) => schema !== undefined,
+    )
+    byLayouts.set(layoutMods, schemas)
+  }
+  return raw === "" && schemas.length === 0 ? {} : searchOfRequest(request, schemas, raw)
 }
 
 // `ssr = false`: the slot holds `HydrateFallback`, which the browser hydrates before the page.

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { inProcessClient } from "@nifrajs/client"
+import { NIFRA_BACKEND_BIND_PLATFORM } from "@nifrajs/core/mount"
 import { type Platform, server } from "@nifrajs/core/server"
 import { createWebApp, type Loader, type Manifest, type RenderAdapter } from "../src/index.ts"
 import { streamOf } from "./streams.ts"
@@ -193,4 +194,65 @@ test("an api without the bind seam is handed to loaders unchanged", async () => 
   })
   await app.fetch(dataRequest())
   expect(seen).toBe(api)
+})
+
+test("a synchronous in-process backend returns directly through the web mount", async () => {
+  const backend = server().get("/api/health", () => ({ ok: true }))
+  const app = createWebApp({
+    adapter: stub,
+    manifest: manifestWith(() => null),
+    clientEntry: "/c.js",
+    api: inProcessClient(backend),
+    apiPrefix: "/api",
+  })
+  const response = app.fetch(new Request("http://test/api/health"))
+  expect(response).toBeInstanceOf(Response)
+  expect(await (await response).json()).toEqual({ ok: true })
+})
+
+test("one loader API binding is shared after the first read", async () => {
+  let bindings = 0
+  const sharedApi = { marker: "bound" }
+  const api = {
+    [NIFRA_BACKEND_BIND_PLATFORM]() {
+      bindings++
+      return sharedApi
+    },
+  }
+  const manifest: Manifest = {
+    routes: [
+      {
+        id: "index",
+        pattern: "/",
+        layoutIds: ["root"],
+        file: "index.tsx",
+        load: async () => ({
+          default: "home",
+          loader(ctx: Parameters<Loader>[0]) {
+            return ctx.request.url.endsWith("?read=1") ? ctx.api === sharedApi : false
+          },
+        }),
+      },
+    ],
+    layouts: {
+      root: {
+        file: "_layout.tsx",
+        load: async () => ({
+          default: "layout",
+          loader(ctx: Parameters<Loader>[0]) {
+            return ctx.request.url.endsWith("?read=1") ? ctx.api === sharedApi : false
+          },
+        }),
+      },
+    },
+  }
+  const app = createWebApp({ adapter: stub, manifest, clientEntry: "/c.js", api })
+  expect(await (await app.fetch(dataRequest())).json()).toMatchObject({
+    data: false,
+    layoutData: [false],
+  })
+  expect(bindings).toBe(0)
+  const req = new Request("http://test/?read=1", { headers: { "x-nifra-data": "1" } })
+  expect(await (await app.fetch(req)).json()).toMatchObject({ data: true, layoutData: [true] })
+  expect(bindings).toBe(1)
 })

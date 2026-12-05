@@ -195,6 +195,10 @@ function buildSignal(
 /** Typed route client plus the explicit platform-aware backend mount capability. */
 export type InProcessClient<App> = Treaty<App> & BackendMount
 
+type ProxyOptions = Omit<ClientOptions, "fetch"> & {
+  readonly fetch?: (input: string, init?: RequestInit) => Response | Promise<Response>
+}
+
 export interface InProcessClientOptions extends Omit<ClientOptions, "fetch"> {
   /**
    * Assert every JSON response against the route's declared contract - `schema.response` for 2xx,
@@ -350,13 +354,11 @@ function createInProcessClient<
         (app.fetch as BackendMountHandler)(request, platform),
       )
     }
-    return Promise.resolve(
-      (app.fetch as BackendMountHandler)(synthesizedRequest(url, init), platform),
-    )
+    return (app.fetch as BackendMountHandler)(synthesizedRequest(url, init), platform)
   }
   const bridge = options?.validateResponses === true ? withResponseValidation(app, direct) : direct
   const mount: BackendMountHandler = (request, platform) =>
-    Promise.resolve((app.fetch as BackendMountHandler)(request, platform))
+    (app.fetch as BackendMountHandler)(request, platform)
   const evidenceProvider: BackendEvidenceProvider = async () => {
     const { snapshotProjectEvidence } = await import("@nifrajs/core/evidence")
     return snapshotProjectEvidence(app)
@@ -394,14 +396,14 @@ function createInProcessClient<
   // LOCAL_FETCH marks the transport as same-process. Resident responses still use the bounded
   // decoded-size contract; handler-owned streams use the same streaming reader as network responses.
   const baseOptions = { ...options, [NO_SOCKET]: true, [LOCAL_FETCH]: true } as ClientOptions
-  const proxy = client<App>("http://nifra.internal", { ...baseOptions, fetch: bridge })
+  const proxy = createProxy("http://nifra.internal", "", { ...baseOptions, fetch: bridge })
   // Request scoping: a view whose every call carries one request's platform (clientIp/env/waitUntil),
   // built by the page executor once per render. The view owns its own route tree because the tree's
   // nodes close over their transport; the validator's router and every other per-client structure are
   // shared. A view lives for one render, so its nodes skip the memo Maps a long-lived client keeps.
   // Nothing here runs unless a render asks, so the unbound proxy's per-call path is unchanged.
   const bindPlatform: BackendPlatformBinder = (platform) => {
-    const bound: FetchFn = (url, init) => bridge(url, init, platform)
+    const bound = (url: string, init?: RequestInit) => bridge(url, init, platform)
     return createProxy("http://nifra.internal", "", { ...baseOptions, fetch: bound }, false)
   }
   // An outer Proxy intercepts only the explicit mount symbol, delegating every typed route segment
@@ -455,12 +457,7 @@ export function testClient<App extends { fetch(request: Request): Response | Pro
   return createInProcessClient(app, rest, { clientIp })
 }
 
-function createProxy(
-  base: string,
-  path: string,
-  options: ClientOptions,
-  cacheable = true,
-): unknown {
+function createProxy(base: string, path: string, options: ProxyOptions, cacheable = true): unknown {
   const target = (): void => {}
   // Every get-trap result is a pure function of (base, path, key, options), so a STATIC node
   // memoizes them - `api.users` stops allocating a fresh Proxy (or verb closure) per lookup. A node
@@ -515,7 +512,7 @@ function resolveSegment(
   base: string,
   path: string,
   key: string,
-  options: ClientOptions,
+  options: ProxyOptions,
   cacheable: boolean,
 ): unknown {
   if (HTTP_VERBS.has(key.toLowerCase())) {
@@ -631,7 +628,7 @@ async function execute(
   path: string,
   verb: string,
   args: unknown[],
-  options: ClientOptions,
+  options: ProxyOptions,
 ): Promise<Result<unknown>> {
   // Refused before anything runs - no hook, no fetch, no retry - because nothing can be sent: the
   // request would reach a different path than this call names. Same shape as a network failure.
@@ -653,26 +650,6 @@ async function execute(
   const codec = options.transport?.codec ?? plainJsonCodec
   if (form !== undefined) init.body = form
   else if (body !== undefined) init.body = codec.encode(body)
-  // Built for every attempt, so a retry carries what `onRequest` returns now (a refreshed token).
-  const headersFor = async (): Promise<Record<string, string>> => {
-    const headers = { ...baseHeaders }
-    if (options.onRequest !== undefined) {
-      const extra = await options.onRequest({ url, method, headers, body })
-      assignHeaders(headers, extra)
-    }
-    if (form !== undefined) {
-      // The platform writes this header itself, boundary included; one set by hand would name a
-      // boundary the body does not use and the server would refuse the request.
-      deleteHeader(headers, "content-type")
-    } else if (body !== undefined) {
-      // The codec labels the bytes it wrote; a type set by hand would name a different encoding.
-      assignHeaders(headers, { "content-type": codec.mediaType })
-    }
-    // Response negotiation is independent of whether the request carries JSON, a form, or no body.
-    if (options.transport !== undefined && !hasHeader(headers, "accept"))
-      headers.accept = codec.mediaType
-    return headers
-  }
   const { signal, timeout } = buildSignal(callOptions?.signal, options.timeoutMs)
   if (signal !== undefined) init.signal = signal
 
@@ -694,9 +671,27 @@ async function execute(
   let response: Response
   let attempt = 0
   for (;;) {
-    const attemptInit = { ...init, headers: await headersFor() }
+    // A retry carries what the request hook returns now, including a refreshed token.
+    const headers = { ...baseHeaders }
+    if (options.onRequest !== undefined) {
+      const extra = await options.onRequest({ url, method, headers, body })
+      assignHeaders(headers, extra)
+    }
+    if (form !== undefined) {
+      // The platform writes this header itself, boundary included; one set by hand would name a
+      // boundary the body does not use and the server would refuse the request.
+      deleteHeader(headers, "content-type")
+    } else if (body !== undefined) {
+      // The codec labels the bytes it wrote; a type set by hand would name a different encoding.
+      assignHeaders(headers, { "content-type": codec.mediaType })
+    }
+    // Response negotiation is independent of whether the request carries JSON, a form, or no body.
+    if (options.transport !== undefined && !hasHeader(headers, "accept"))
+      headers.accept = codec.mediaType
+    const attemptInit = { ...init, headers }
     try {
-      response = await doFetch(url, attemptInit)
+      const outcome = doFetch(url, attemptInit)
+      response = outcome instanceof Response ? outcome : await outcome
     } catch (error) {
       // A contract violation is a test assertion (validateResponses), not a call outcome - let it
       // fail the test instead of degrading into a `Result` the test would happily branch on.
@@ -899,7 +894,7 @@ function subscribeSse(
   path: string,
   onEvent: (event: unknown) => void,
   callOptions: SubscribeCallOptions | undefined,
-  options: ClientOptions,
+  options: ProxyOptions,
 ): Subscription {
   const controller = new AbortController()
   let closed = false
@@ -1039,7 +1034,7 @@ function subscribeSse(
 // reused - constructing one per response paid Map building and validation on every parse.
 const CUSTOM_REGISTRIES = new WeakMap<TransportCodec, TransportCodecRegistry>()
 
-function transportRegistry(options: ClientOptions): TransportCodecRegistry {
+function transportRegistry(options: Pick<ClientOptions, "transport">): TransportCodecRegistry {
   if (options.transport?.registry !== undefined) return options.transport.registry
   const codec = options.transport?.codec
   if (codec === undefined || codec === plainJsonCodec) return defaultTransportCodecs
@@ -1121,7 +1116,10 @@ const LENIENT_UTF8 = new TextDecoder()
  * Binary downloads are intentionally exempt; textual and transport bodies are bounded before
  * decoding, and a malformed transport body becomes `malformed_response` rather than escaping.
  */
-async function parseBody(response: Response, options: ClientOptions): Promise<unknown> {
+async function parseBody(
+  response: Response,
+  options: Pick<ClientOptions, "transport" | "maxDecodedBytes">,
+): Promise<unknown> {
   if (response.status === 204) return undefined
   const contentType = response.headers.get("content-type")?.toLowerCase() ?? ""
   // `bytes()` is an explicit wire contract. Honor it before media-type heuristics: a caller may

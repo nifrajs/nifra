@@ -151,7 +151,7 @@ describe("a source that already holds its body (jsonNow)", () => {
         },
       ),
     )
-    expect(result).toBeInstanceOf(Promise)
+    expect(result).toBe(400)
     expect(read).toBe(0)
   })
 

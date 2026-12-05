@@ -3914,9 +3914,8 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       return undefined
     }
 
+    if (!isRoutableMethod(source.method)) return undefined
     const parts = source.urlParts ?? urlPartsOf(source.url)
-    const match = this.catalog.find(source.method, parts.pathname)
-    if (match.found || !isRoutableMethod(source.method)) return undefined
 
     // The mount the ordinary path reaches first: every `mount()` runs before any `mountFetch()`,
     // whatever their prefix lengths. A 404 fallthrough chain stays on the ordinary path.
@@ -3926,7 +3925,8 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     const candidate = (mount.handler as typeof mount.handler & { [NODE_NATIVE_MOUNT]?: unknown })[
       NODE_NATIVE_MOUNT
     ]
-    return typeof candidate === "function"
+    return typeof candidate === "function" &&
+      !this.catalog.find(source.method, parts.pathname).found
       ? {
           handler: candidate as NativeMountHandler,
           path: mount.path,
@@ -4960,6 +4960,14 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     if (this.preRouteMountCount > 0) {
       const mounted = this.fetchMount(pathname, source, platform, true)
       if (mounted !== undefined) {
+        if (
+          webFast &&
+          wrapResponse === this.wrapWebResponse &&
+          this.staticResponseHeaders === undefined
+        ) {
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: webFast makes T a Web Response, and the wrapper would return it unchanged without static headers.
+          return mounted as MaybePromise<T>
+        }
         return mounted instanceof Promise
           ? mounted.then((response) => wrapResponse(response))
           : wrapResponse(mounted)
@@ -4970,6 +4978,14 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     if (!match.found) {
       const mounted = this.fetchMount(pathname, source, platform, false)
       if (mounted !== undefined) {
+        if (
+          webFast &&
+          wrapResponse === this.wrapWebResponse &&
+          this.staticResponseHeaders === undefined
+        ) {
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: webFast makes T a Web Response, and the wrapper would return it unchanged without static headers.
+          return mounted as MaybePromise<T>
+        }
         return mounted instanceof Promise
           ? mounted.then((response) => wrapResponse(response))
           : wrapResponse(mounted)
@@ -5014,65 +5030,72 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     platform: Platform<EnvOf<Ctx>> | undefined,
     beforeRoutes: boolean,
   ): MaybePromise<Response> | undefined {
-    const request = requestOf(source)
-    let first = -1
+    if (this.fetchMounts.length === 0 || !isRoutableMethod(source.method)) return undefined
     for (let i = 0; i < this.fetchMounts.length; i++) {
       const mount = this.fetchMounts[i]!
-      if (mount.beforeRoutes !== beforeRoutes || !underMountPrefix(pathname, mount.path)) continue
-      first = i
-      break
+      if (mount.beforeRoutes === beforeRoutes && underMountPrefix(pathname, mount.path)) {
+        return this.runFetchMount(mount, source, requestOf(source), platform, pathname, i + 1)
+      }
     }
-    // A mounted handler is arbitrary code that may read the method loosely, so it is only handed a
-    // token a route could be registered under; anything else is left to the route table to refuse.
-    if (first === -1 || !isRoutableMethod(source.method)) return undefined
+    return undefined
+  }
 
-    // A request body is a one-shot stream. Only methods whose request semantics are replayable are
-    // eligible for 404 fallthrough; this intentionally refuses POST/PUT/PATCH even when the body is
-    // empty because an adapter may expose a delayed stream or a protocol-specific side effect.
-    const replayable =
-      source.method === "GET" || source.method === "HEAD" || source.method === "OPTIONS"
-    const dispatch = (index: number, fallback?: Response): MaybePromise<Response> => {
-      let mount: FetchMount<EnvOf<Ctx>> | undefined
-      for (let i = index; i < this.fetchMounts.length; i++) {
-        const candidate = this.fetchMounts[i]!
-        if (candidate.beforeRoutes === beforeRoutes && underMountPrefix(pathname, candidate.path)) {
-          mount = candidate
-          index = i
-          break
-        }
-      }
-      if (mount === undefined) return fallback ?? jsonError(404, "not_found")
-      const selected = mount
-      const run = (): MaybePromise<Response> => {
-        const reused = selected.stripPrefix ? selected.wsPassed?.get(request) : undefined
-        const childRequest = selected.stripPrefix
-          ? (reused ?? stripMountPrefix(request, selected.path))
-          : request
-        if ("trailers" in source && !("trailers" in childRequest)) {
-          Object.defineProperty(childRequest, "trailers", { get: () => source.trailers })
-        }
-        // HTTP authentication may have marked the original since the WebSocket pass.
-        if (reused !== undefined && isAuthenticatedRequest(request)) {
-          markAuthenticatedRequest(reused)
-        }
-        const outcome = selected.handler(childRequest, platform)
-        if (!replayable || !selected.fallbackOn404) return outcome
-        if (outcome instanceof Promise) {
-          return outcome.then((response) =>
-            response.status === 404 ? dispatch(index + 1, response) : response,
-          )
-        }
-        return outcome.status === 404 ? dispatch(index + 1, outcome) : outcome
-      }
-      // Keep gate refusals outside the child's 404 fallthrough path.
-      return mount.authStages.length === 0
-        ? run()
-        : thenMaybe(
-            authenticateMount(mount.authStages, request, platform, this.logger),
-            (refusal) => refusal ?? run(),
-          )
+  private runFetchMount(
+    mount: FetchMount<EnvOf<Ctx>>,
+    source: RequestSource,
+    request: Request,
+    platform: Platform<EnvOf<Ctx>> | undefined,
+    pathname: string,
+    next: number,
+  ): MaybePromise<Response> {
+    // Refusals from the mount's own gate never enter the child's 404 fallthrough.
+    if (mount.authStages.length > 0) {
+      return thenMaybe(
+        authenticateMount(mount.authStages, request, platform, this.logger),
+        (refusal) =>
+          refusal ?? this.callFetchMount(mount, source, request, platform, pathname, next),
+      )
     }
-    return dispatch(first)
+    return this.callFetchMount(mount, source, request, platform, pathname, next)
+  }
+
+  private callFetchMount(
+    mount: FetchMount<EnvOf<Ctx>>,
+    source: RequestSource,
+    request: Request,
+    platform: Platform<EnvOf<Ctx>> | undefined,
+    pathname: string,
+    next: number,
+  ): MaybePromise<Response> {
+    const reused = mount.stripPrefix ? mount.wsPassed?.get(request) : undefined
+    const childRequest = mount.stripPrefix
+      ? (reused ?? stripMountPrefix(request, mount.path))
+      : request
+    if ("trailers" in source && !("trailers" in childRequest)) {
+      Object.defineProperty(childRequest, "trailers", { get: () => source.trailers })
+    }
+    // HTTP authentication may have marked the original since the WebSocket pass.
+    if (reused !== undefined && isAuthenticatedRequest(request)) markAuthenticatedRequest(reused)
+
+    const outcome = mount.handler(childRequest, platform)
+    const method = source.method
+    // A one-shot request body cannot be replayed through a second mount.
+    if (!mount.fallbackOn404 || (method !== "GET" && method !== "HEAD" && method !== "OPTIONS")) {
+      return outcome
+    }
+    return thenMaybe(outcome, (response) => {
+      if (response.status !== 404) return response
+      for (let i = next; i < this.fetchMounts.length; i++) {
+        const candidate = this.fetchMounts[i]!
+        if (
+          candidate.beforeRoutes === mount.beforeRoutes &&
+          underMountPrefix(pathname, candidate.path)
+        ) {
+          return this.runFetchMount(candidate, source, request, platform, pathname, i + 1)
+        }
+      }
+      return response
+    })
   }
 
   /** Run a route that has already been matched by the runtime or Nifra's portable router. */

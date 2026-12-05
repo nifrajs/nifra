@@ -1182,6 +1182,26 @@ test("renderPage propagates a sync-render throw (so the _error boundary can map 
   ).toThrow("render boom")
 })
 
+test("a non-hydrated document skips unused layout and action serialization", async () => {
+  const toJSON = () => {
+    throw new Error("server-only render data reached the handover serializer")
+  }
+  const response = await renderPage({
+    adapter: {
+      ...stub,
+      renderToString(_chain, props) {
+        return `<p>${props.layoutData?.length}</p>`
+      },
+    },
+    chain: [],
+    data: null,
+    layoutData: [{ toJSON }],
+    actionData: { toJSON },
+    hydrate: false,
+  })
+  expect(await response.text()).toContain("<p>1</p>")
+})
+
 test("renderPage loads islandScripts on a STATIC page (hydrate:false) with no framework client", async () => {
   const html = await (
     await renderPage({

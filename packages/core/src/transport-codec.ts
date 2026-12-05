@@ -3,6 +3,7 @@
  * remains the zero-configuration fast path; rich wire is explicit and preserves non-JSON values.
  */
 
+import { hasResidentBody } from "./mount.ts"
 import { jsonText } from "./server/json-text.ts"
 
 const DEFAULT_MAX_BYTES = 16 * 1024 * 1024
@@ -254,6 +255,9 @@ export async function readBoundedBytes(
   } finally {
     reader.releaseLock()
   }
+  // A framework-owned body cannot have a producer still holding and mutating its single chunk.
+  const first = chunks[0]
+  if (first !== undefined && chunks.length === 1 && hasResidentBody(response)) return first
   const bytes = new Uint8Array(total)
   let offset = 0
   for (const chunk of chunks) {
