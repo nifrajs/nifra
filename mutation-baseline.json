@@ -9241,12 +9241,6 @@
     },
     {
       "op": "binary &&->||",
-      "fn": "fetchRouteData",
-      "code": "if (query === -1 || (hash !== -1 && hash < query)) {",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
       "fn": "parseRevalidate",
       "code": ".filter((s) => s.length > 0 && match(s) !== null)",
       "from": "&&"
@@ -9280,12 +9274,6 @@
       "fn": "fetchRouteData",
       "code": "if (query === -1 || (hash !== -1 && hash < query)) {",
       "from": "<"
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "createClientRouter",
-      "code": "if (options.fetchData === undefined) prerenderedOf()",
-      "from": "==="
     },
     {
       "op": "binary ===->!==",
@@ -9421,12 +9409,6 @@
       "fn": "createClientRouter",
       "code": "(send === undefined",
       "from": "send === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "createClientRouter",
-      "code": "if (options.fetchData === undefined) prerenderedOf()",
-      "from": "options.fetchData === undefined"
     },
     {
       "op": "condition->false",
@@ -9801,12 +9783,6 @@
       "fn": "submit",
       "code": "if (reloadPage) shownFor = reads",
       "from": "reloadPage"
-    },
-    {
-      "op": "delete statement",
-      "fn": "createClientRouter",
-      "code": "if (options.fetchData === undefined) prerenderedOf()",
-      "from": "prerenderedOf()"
     },
     {
       "op": "delete statement",
