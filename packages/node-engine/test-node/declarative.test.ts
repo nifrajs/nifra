@@ -24,16 +24,18 @@ function makeApp() {
     .get("/dynamic", () => new Response("dynamic"))
 }
 
-let stops: Array<() => Promise<void>> = []
+const stops: Array<() => Promise<void>> = []
 let nodePort = 0
 let enginePort = 0
 
 before(async () => {
+  // Registered one by one: a server left open by a later failure keeps the process alive.
   const nodeServer = await serveNode(makeApp(), { port: 0 })
+  stops.push(() => nodeServer.stop())
   const engineServer = await serveEngine(makeApp(), { port: 0, maxBodySize: 4_000_000 })
+  stops.push(() => engineServer.stop())
   nodePort = nodeServer.port
   enginePort = engineServer.port
-  stops = [() => nodeServer.stop(), () => engineServer.stop()]
 })
 
 after(async () => {
