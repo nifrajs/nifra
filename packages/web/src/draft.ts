@@ -113,12 +113,20 @@ export function disableDraft(
  * editors. A missing, forged, tampered, or expired cookie returns `false`.
  */
 export async function isDraftEnabled(request: Request, secret: string): Promise<boolean> {
-  const cookie = parseCookies(request.headers.get("cookie"))[DRAFT_COOKIE]
+  return draftEnabled(request, secret)
+}
+
+/** Internal page dispatch only waits if there is a draft cookie to verify. */
+export function draftEnabled(request: Request, secret: string): boolean | Promise<boolean> {
+  const cookies = request.headers.get("cookie")
+  if (cookies === null) return false
+  const cookie = parseCookies(cookies)[DRAFT_COOKIE]
   if (cookie === undefined) return false
-  const payload = await unsignValue(cookie, secret)
-  if (payload === null || !payload.startsWith(DRAFT_PREFIX)) return false
-  const expires = Number(payload.slice(DRAFT_PREFIX.length))
-  return Number.isSafeInteger(expires) && Date.now() / 1000 < expires
+  return unsignValue(cookie, secret).then((payload) => {
+    if (payload === null || !payload.startsWith(DRAFT_PREFIX)) return false
+    const expires = Number(payload.slice(DRAFT_PREFIX.length))
+    return Number.isSafeInteger(expires) && Date.now() / 1000 < expires
+  })
 }
 
 /**

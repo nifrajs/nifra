@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { inProcessClient } from "@nifrajs/client"
+import { NIFRA_BACKEND_BIND_PLATFORM } from "@nifrajs/core/mount"
 import { type Platform, server } from "@nifrajs/core/server"
 import { createWebApp, type Loader, type Manifest, type RenderAdapter } from "../src/index.ts"
 import { streamOf } from "./streams.ts"
@@ -193,4 +194,130 @@ test("an api without the bind seam is handed to loaders unchanged", async () => 
   })
   await app.fetch(dataRequest())
   expect(seen).toBe(api)
+})
+
+test("a synchronous in-process backend returns directly through the web mount", async () => {
+  const backend = server().get("/api/health", () => ({ ok: true }))
+  const app = createWebApp({
+    adapter: stub,
+    manifest: manifestWith(() => null),
+    clientEntry: "/c.js",
+    api: inProcessClient(backend),
+    apiPrefix: "/api",
+  })
+  const response = app.fetch(new Request("http://test/api/health"))
+  expect(response).toBeInstanceOf(Response)
+  expect(await (await response).json()).toEqual({ ok: true })
+})
+
+test("loaderless pages skip binding and layouts share the page API", async () => {
+  let bindings = 0
+  const sharedApi = { marker: "bound" }
+  const api = {
+    [NIFRA_BACKEND_BIND_PLATFORM]() {
+      bindings++
+      return sharedApi
+    },
+  }
+  const manifest: Manifest = {
+    routes: [
+      {
+        id: "plain",
+        pattern: "/plain",
+        layoutIds: [],
+        file: "plain.tsx",
+        load: async () => ({ default: "plain" }),
+      },
+      {
+        id: "index",
+        pattern: "/",
+        layoutIds: ["root"],
+        file: "index.tsx",
+        load: async () => ({
+          default: "home",
+          loader(ctx: Parameters<Loader>[0]) {
+            return ctx.api === sharedApi
+          },
+        }),
+      },
+    ],
+    layouts: {
+      root: {
+        file: "_layout.tsx",
+        load: async () => ({
+          default: "layout",
+          loader(ctx: Parameters<Loader>[0]) {
+            return ctx.api === sharedApi
+          },
+        }),
+      },
+    },
+  }
+  const app = createWebApp({ adapter: stub, manifest, clientEntry: "/c.js", api })
+  expect((await app.fetch(new Request("http://test/plain"))).status).toBe(200)
+  expect(bindings).toBe(0)
+  const req = new Request("http://test/?read=1", { headers: { "x-nifra-data": "1" } })
+  expect(await (await app.fetch(req)).json()).toMatchObject({ data: true, layoutData: [true] })
+  expect(bindings).toBe(1)
+})
+
+test("a document action shares its current API with the page loader", async () => {
+  const api = { [NIFRA_BACKEND_BIND_PLATFORM]: () => "original" }
+  const app = createWebApp({
+    adapter: {
+      ...stub,
+      renderToString: (_chain, props) => `<p>${String(props.data)}</p>`,
+    },
+    manifest: manifestWith(
+      (ctx) => ctx.api,
+      (ctx) => {
+        Reflect.set(ctx, "api", "replacement")
+        return null
+      },
+    ),
+    clientEntry: "/c.js",
+    api,
+  })
+  const response = await app.fetch(
+    new Request("http://test/", {
+      method: "POST",
+      headers: { origin: "http://test", "content-type": "application/x-www-form-urlencoded" },
+      body: "name=customer",
+    }),
+  )
+  expect(response.status).toBe(200)
+  expect(await response.text()).toContain("<p>replacement</p>")
+})
+
+test("a layout module that failed to load is imported again on the next request", async () => {
+  let attempts = 0
+  const manifest: Manifest = {
+    routes: [
+      {
+        id: "index",
+        pattern: "/",
+        layoutIds: ["root"],
+        file: "index.tsx",
+        load: async () => ({ default: "home" }),
+      },
+    ],
+    layouts: {
+      root: {
+        file: "_layout.tsx",
+        load: async () => {
+          if (++attempts === 1) throw new Error("chunk unavailable")
+          return { default: "layout", loader: () => "ready" }
+        },
+      },
+    },
+  }
+  const app = createWebApp({
+    adapter: stub,
+    manifest,
+    clientEntry: "/c.js",
+    cacheRouteModules: true,
+  })
+  expect((await app.fetch(dataRequest())).status).toBe(500)
+  expect(await (await app.fetch(dataRequest())).json()).toMatchObject({ layoutData: ["ready"] })
+  expect(attempts).toBe(2)
 })

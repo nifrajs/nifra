@@ -4,7 +4,13 @@ import { NAV_FROM_HEADER, RETAIN_HEADER } from "../router.ts"
 import type { LiveLoad } from "./live-contract.ts"
 import { forkLoaderContext } from "./loader-context.ts"
 import type { ExecutionBase } from "./page-execution-base.ts"
-import { keepsLayoutData, pathOf, retainedIndices, runGate } from "./page-execution-helpers.ts"
+import {
+  keepsLayoutData,
+  mayBeThenable,
+  pathOf,
+  retainedIndices,
+  runGate,
+} from "./page-execution-helpers.ts"
 import {
   type GatedLayouts,
   isDataRequest,
@@ -29,33 +35,64 @@ const ignore = (): void => {}
 export function createLayoutRunner<Env = unknown>(base: ExecutionBase<Env>) {
   const { manifest, cacheModules, loadModule, i18n, localeGuarded, matchManifestRoute, routeById } =
     base
-  const preparedLayouts = new WeakMap<RouteEntry, LoadedLayoutModules>()
-
-  // Load a route's layout modules once for the current execution. The render path needs each whole
-  // module for its component + meta, while the data path also needs loader/gate/boundary declarations.
-  const loadLayoutModules = async (route: RouteEntry): Promise<LoadedLayoutModules> => {
-    const known = cacheModules ? preparedLayouts.get(route) : undefined
-    if (known !== undefined) return known
-    const modules = await Promise.all(
-      route.layoutIds.map((id) => loadModule(manifest.layouts[id] as LayoutEntry)),
-    )
-    for (let i = 0; i < modules.length; i++) {
-      if ((modules[i] as { action?: unknown }).action === undefined) continue
-      const id = route.layoutIds[i] as string
-      throw new Error(
-        `[nifra/web] "${(manifest.layouts[id] as LayoutEntry).file}" exports an \`action\`, but layouts do not run one - only route files do. Move the mutation into the route that submits to it.`,
-      )
-    }
-    if (cacheModules) preparedLayouts.set(route, modules)
-    return modules
+  type LayoutPlan = {
+    readonly modules: LoadedLayoutModules
+    readonly emptyRun: LayoutRun | undefined
+    readonly emptyGates: GatedLayouts | undefined
   }
 
-  // No modules, data, or per-request state: reuse the settled result for page-only routes.
-  const emptyLayoutRun: LayoutRun = {
-    modules: [],
-    layoutData: undefined,
-    retained: [],
-    pending: undefined,
+  const preparedLayouts = new WeakMap<RouteEntry, LayoutPlan | Promise<LayoutPlan>>()
+  const emptyPlan = planLayouts([])
+  function planLayouts(modules: LoadedLayoutModules): LayoutPlan {
+    let hasLoader = false
+    let hasGate = false
+    for (const layout of modules) {
+      if (layout.loader === undefined) continue
+      hasLoader = true
+      if (layout.gate === true) hasGate = true
+    }
+    return {
+      modules,
+      emptyRun: hasLoader
+        ? undefined
+        : { modules, layoutData: undefined, retained: [], pending: undefined },
+      emptyGates: hasGate ? undefined : { modules, gates: [] },
+    }
+  }
+
+  // Share cold imports, and keep the loader/gate scan out of warm production requests.
+  const loadLayoutPlan = (route: RouteEntry): LayoutPlan | Promise<LayoutPlan> => {
+    if (route.layoutIds.length === 0) return emptyPlan
+    const known = cacheModules ? preparedLayouts.get(route) : undefined
+    if (known !== undefined) return known
+    const pending = Promise.all(
+      route.layoutIds.map((id) => loadModule(manifest.layouts[id] as LayoutEntry)),
+    ).then((modules) => {
+      for (let i = 0; i < modules.length; i++) {
+        if ((modules[i] as { action?: unknown }).action === undefined) continue
+        const id = route.layoutIds[i] as string
+        throw new Error(
+          `[nifra/web] "${(manifest.layouts[id] as LayoutEntry).file}" exports an \`action\`, but layouts do not run one - only route files do. Move the mutation into the route that submits to it.`,
+        )
+      }
+      const plan = planLayouts(modules)
+      if (cacheModules) preparedLayouts.set(route, plan)
+      return plan
+    })
+    if (!cacheModules) return pending
+    const retryable = pending.catch((error) => {
+      preparedLayouts.delete(route)
+      throw error
+    })
+    preparedLayouts.set(route, retryable)
+    return retryable
+  }
+
+  const loadLayoutModules = (
+    route: RouteEntry,
+  ): LoadedLayoutModules | Promise<LoadedLayoutModules> => {
+    const plan = loadLayoutPlan(route)
+    return plan instanceof Promise ? plan.then((value) => value.modules) : plan.modules
   }
 
   // Development only. A layout loader that refuses access reads as a guard, and is not one: a client
@@ -81,7 +118,32 @@ export function createLayoutRunner<Env = unknown>(base: ExecutionBase<Env>) {
    * Run layout loaders, awaiting gates before starting the page loader and retaining only safe data.
    * `gated` carries gates that already ran for this request, so none runs twice.
    */
-  const runLayoutChain = async (
+  const runLayoutChain = (
+    route: RouteEntry,
+    ctx: LoaderContext,
+    controls: PageResponseControls,
+    retain?: RetainContext,
+    gated?: GatedLayouts,
+    live?: LiveLoad,
+    timing?: RouteTiming,
+  ): LayoutRun | Promise<LayoutRun> => {
+    const plan =
+      gated === undefined || cacheModules ? loadLayoutPlan(route) : planLayouts(gated.modules)
+    if (plan instanceof Promise) {
+      return plan.then(
+        (ready) =>
+          ready.emptyRun ??
+          runLayoutLoaders(ready.modules, route, ctx, controls, retain, gated, live, timing),
+      )
+    }
+    return (
+      plan.emptyRun ??
+      runLayoutLoaders(plan.modules, route, ctx, controls, retain, gated, live, timing)
+    )
+  }
+
+  const runLayoutLoaders = async (
+    modules: LoadedLayoutModules,
     route: RouteEntry,
     ctx: LoaderContext,
     controls: PageResponseControls,
@@ -90,11 +152,6 @@ export function createLayoutRunner<Env = unknown>(base: ExecutionBase<Env>) {
     live?: LiveLoad,
     timing?: RouteTiming,
   ): Promise<LayoutRun> => {
-    if (route.layoutIds.length === 0) return emptyLayoutRun
-    const modules = gated?.modules ?? (await loadLayoutModules(route))
-    if (!modules.some((m) => m.loader !== undefined)) {
-      return { modules, layoutData: undefined, retained: [], pending: undefined }
-    }
     const results: unknown[] = new Array(modules.length).fill(null)
     const retained: number[] = []
     const pending: Array<Promise<void>> = []
@@ -145,7 +202,7 @@ export function createLayoutRunner<Env = unknown>(base: ExecutionBase<Env>) {
               : runLiveLoader(live, `L:${layoutId}`, loader, scoped, timing)
           // Scalars settle synchronously. Objects keep await's intrinsic promise/thenable
           // assimilation: property-presence and prototype probes are unsafe for proxies.
-          if (value !== null && (typeof value === "object" || typeof value === "function")) {
+          if (mayBeThenable(value)) {
             pending.push(
               (async () => {
                 let settled: unknown
@@ -186,12 +243,24 @@ export function createLayoutRunner<Env = unknown>(base: ExecutionBase<Env>) {
   }
 
   /** Run only authorization gates before an action; ordinary layout data runs after a native action. */
-  const runLayoutGates = async (
+  const runLayoutGates = (
+    route: RouteEntry,
+    ctx: LoaderContext,
+    controls: PageResponseControls,
+  ): GatedLayouts | Promise<GatedLayouts> => {
+    const plan = loadLayoutPlan(route)
+    if (plan instanceof Promise) {
+      return plan.then((ready) => ready.emptyGates ?? runGates(ready.modules, route, ctx, controls))
+    }
+    return plan.emptyGates ?? runGates(plan.modules, route, ctx, controls)
+  }
+
+  const runGates = async (
+    modules: LoadedLayoutModules,
     route: RouteEntry,
     ctx: LoaderContext,
     controls: PageResponseControls,
   ): Promise<GatedLayouts> => {
-    const modules = await loadLayoutModules(route)
     const gates: unknown[] = []
     for (let i = 0; i < modules.length; i++) {
       const mod = modules[i]
@@ -238,7 +307,8 @@ export function createLayoutRunner<Env = unknown>(base: ExecutionBase<Env>) {
       const dirTag = `${id.slice(0, id.length - "_middleware".length)}_layout`
       let outcome: unknown
       try {
-        const middleware = (await loadModule(entry)).default
+        const loaded = loadModule(entry)
+        const middleware = (loaded instanceof Promise ? await loaded : loaded).default
         // A `_layout.backend.ts` that exports no middleware is a layout data module, nothing more.
         if (middleware === undefined) continue
         if (typeof middleware !== "function") {
@@ -246,12 +316,13 @@ export function createLayoutRunner<Env = unknown>(base: ExecutionBase<Env>) {
             `[nifra/web] "${entry.file}" exports a middleware that is not a function.`,
           )
         }
-        outcome = await middleware(
+        const value = middleware(
           forkLoaderContext(ctx, {
             params: scopeParams(ctx.params, route.middlewareParams?.[i]),
             set: controls.scope(MIDDLEWARE_SCOPE + i),
           }),
         )
+        outcome = mayBeThenable(value) ? await value : value
       } catch (err) {
         throw tagLayoutError(err, dirTag)
       }

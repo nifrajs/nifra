@@ -370,7 +370,8 @@ export function renderPageResult(options: RenderPageInput): MaybePromise<Rendere
       layoutSplits.push(split)
     }
   }
-  const layoutDeferred = layoutSplits.flatMap((split) => split.deferred)
+  const layoutDeferred =
+    options.layoutData === undefined ? [] : layoutSplits.flatMap((split) => split.deferred)
   const actionSplit =
     actionData === undefined
       ? undefined
@@ -411,20 +412,25 @@ export function renderPageResult(options: RenderPageInput): MaybePromise<Rendere
   const nonceAttr = nonce === undefined ? "" : ` nonce="${escapeAttr(nonce)}"`
   // Omitted entirely when no layout has a loader - a page-only app emits exactly what it did before.
   const layoutTail =
-    options.layoutData === undefined
+    !hydrate || options.layoutData === undefined
       ? ""
       : `,"${LAYOUT_DATA_GLOBAL}":${serialize(layoutSplits.map((split) => split.forClient))}`
 
   // Only emit the action global when an action actually ran, so plain GET output is unchanged.
   const action =
-    actionSplit === undefined ? "" : `,"${ACTION_GLOBAL}":${serialize(actionSplit.forClient)}`
+    !hydrate || actionSplit === undefined
+      ? ""
+      : `,"${ACTION_GLOBAL}":${serialize(actionSplit.forClient)}`
   const boundaryTail =
-    boundarySplit === undefined ? "" : `,"${BOUNDARY_GLOBAL}":${serialize(boundarySplit.forClient)}`
+    !hydrate || boundarySplit === undefined
+      ? ""
+      : `,"${BOUNDARY_GLOBAL}":${serialize(boundarySplit.forClient)}`
   const componentTail =
-    options.serverComponents === undefined
+    !hydrate || options.serverComponents === undefined
       ? ""
       : `,"__NIFRA_COMPONENTS__":${serialize(options.serverComponents)}`
-  const liveTail = options.live === undefined ? "" : `,"${LIVE_GLOBAL}":${serialize(options.live)}`
+  const liveTail =
+    !hydrate || options.live === undefined ? "" : `,"${LIVE_GLOBAL}":${serialize(options.live)}`
   const deferredRuntime =
     allDeferred.length > 0 ? `<script${nonceAttr}>${DEFERRED_RUNTIME}</script>` : ""
   // The regex only injects the CSP nonce into the (constant) hydration head; with no nonce it's a
@@ -447,9 +453,11 @@ export function renderPageResult(options: RenderPageInput): MaybePromise<Rendere
     // Matched-route chunk preloads, concatenated directly. De-duped against the entry, which is
     // preloaded separately below.
     let preloadLinks = ""
-    for (const url of preload) {
-      if (url !== clientEntry)
-        preloadLinks += `<link rel="modulepreload" href="${escapeAttr(url)}">`
+    if (hydrate) {
+      for (const url of preload) {
+        if (url !== clientEntry)
+          preloadLinks += `<link rel="modulepreload" href="${escapeAttr(url)}">`
+      }
     }
     // The matched route's stylesheets - `<link rel="stylesheet">` in `<head>` so CSS arrives with the
     // first paint (no FOUC). Deferred mode is deliberately opt-in and only applies to hydrating pages:

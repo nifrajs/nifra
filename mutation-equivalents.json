@@ -247,28 +247,6 @@
     {
       "op": "condition->false",
       "fn": "readBoundedJsonNow",
-      "code": "return onResult === undefined ? Promise.resolve(value) : Promise.resolve(value).then(onResult)",
-      "from": "onResult === undefined",
-      "reason": "With no continuation, Promise.then(undefined) forwards the same decoded value already carried by the resolved promise."
-    },
-    {
-      "op": "condition->false",
-      "fn": "readBoundedJsonNow",
-      "code": "return onResult === undefined",
-      "from": "onResult === undefined",
-      "reason": "Without a continuation the declared-length refusal is already resolved; then(undefined) forwards the same 400 result."
-    },
-    {
-      "op": "condition->false",
-      "fn": "readBoundedJsonNow",
-      "code": "return onResult === undefined",
-      "from": "onResult === undefined",
-      "nth": 1,
-      "reason": "Without a continuation the declared-length refusal is already resolved; then(undefined) forwards the same 413 result."
-    },
-    {
-      "op": "condition->false",
-      "fn": "readBoundedJsonNow",
       "code": "return onResult === undefined ? streamed : streamed.then(onResult, onError)",
       "from": "onResult === undefined",
       "reason": "The no-continuation overload supplies neither callback, so then(undefined, undefined) forwards the same value or rejection."

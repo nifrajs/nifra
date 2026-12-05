@@ -22,7 +22,7 @@ export type PlatformFetchFn = (
   input: string,
   init?: RequestInit,
   platform?: Platform,
-) => Promise<Response>
+) => Response | Promise<Response>
 
 /** The slice of a Standard Schema this wrapper runs. */
 interface SchemaLike {

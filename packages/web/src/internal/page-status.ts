@@ -1,4 +1,4 @@
-import type { LayoutEntry, LoaderContext, Meta, NotFoundEntry, RouteEntry } from "../manifest.ts"
+import type { LayoutEntry, Meta, NotFoundEntry, RouteEntry } from "../manifest.ts"
 import { DATA_HEADER, STATUS_HEADER } from "../router.ts"
 import type { ExecutionBase } from "./page-execution-base.ts"
 import {
@@ -51,10 +51,11 @@ export function createStatusRenderer<Env = unknown>(
 ) {
   const {
     adapter,
+    cacheModules,
     manifest,
     clientEntry,
     options,
-    apiFor,
+    loaderContext,
     titleOption,
     cspOption,
     prerenderedHandover,
@@ -168,22 +169,23 @@ export function createStatusRenderer<Env = unknown>(
           ? layoutsOnly
           : { ...layoutsOnly, middlewareIds: rootMiddlewareIds }
       try {
-        const draft = await draftFlag(c.req)
+        const flag = draftFlag(c.req)
+        const draft = flag instanceof Promise ? await flag : flag
         if (draft) controls.personalize()
-        const ctx: LoaderContext = {
+        const ctx = loaderContext(c, {
           params: {},
           request: c.req,
           req: c.req,
-          api: apiFor(c),
           env: c.env,
           draft,
           search: loaderSearch(page.searchSchema, c.req),
           set: controls.scope(PAGE_SCOPE),
           live: NO_LIVE,
-        }
+        })
         if (route.middlewareIds !== undefined) await runMiddleware(route, ctx, controls, c.req)
-        const run = await runLayoutChain(route, ctx, controls)
-        await run.pending
+        const layouts = runLayoutChain(route, ctx, controls)
+        const run = layouts instanceof Promise ? await layouts : layouts
+        if (run.pending !== undefined) await run.pending
         return settledLayouts(run.modules, run.layoutData, rootLayoutIds.length)
       } catch {
         return undefined
@@ -235,7 +237,7 @@ export function createStatusRenderer<Env = unknown>(
       clientEntry,
       routeId,
       matchChain: matchChainOf(layoutIds, modules, routeId, loaded),
-      search: searchChainOf(modules, loaded, req),
+      search: searchChainOf(modules, loaded, req, cacheModules),
       path: pathOf(req),
       status,
       signal: req.signal,
@@ -390,7 +392,7 @@ export function createStatusRenderer<Env = unknown>(
       routeId: id,
       params,
       path: pathOf(req),
-      search: searchChainOf(layoutModules, mod, req),
+      search: searchChainOf(layoutModules, mod, req, cacheModules),
       matchChain: matchChainOf(page.layoutIds, layoutModules, id, mod),
       status: 404,
       hydrate: false,
