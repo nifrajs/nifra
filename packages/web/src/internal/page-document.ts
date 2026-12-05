@@ -48,6 +48,7 @@ export function createDocumentRenderer<Env = unknown>(
   const { options } = base
   const {
     adapter,
+    cacheModules,
     clientEntry,
     api,
     appDocumentOptions,
@@ -73,6 +74,15 @@ export function createDocumentRenderer<Env = unknown>(
     live: LiveEnvelope | Deferred<LiveEnvelope> | undefined,
   ): Response => {
     const pageSplit = prepareDeferred(data)
+    if (
+      pageSplit.deferred.length === 0 &&
+      layoutData === undefined &&
+      boundaryStates === undefined &&
+      serverComponents === undefined &&
+      live === undefined
+    ) {
+      return Response.json(pageSplit.forClient ?? null, { headers: DATA_RESPONSE_HEADERS })
+    }
     const layoutSplits: Array<ReturnType<typeof prepareDeferred>> = []
     let offset = pageSplit.deferred.length
     for (const entry of layoutData ?? []) {
@@ -215,7 +225,7 @@ export function createDocumentRenderer<Env = unknown>(
           routeId: route.id,
           params,
           path: pathOf(req),
-          search: searchChainOf(layoutModules, mod, req),
+          search: searchChainOf(layoutModules, mod, req, cacheModules),
           matchChain: matchChainOf(route.layoutIds, layoutModules, route.id, mod),
           hydrate: mod.hydrate !== false,
           signal: req.signal,

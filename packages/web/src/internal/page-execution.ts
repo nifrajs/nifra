@@ -16,6 +16,7 @@ import {
   leadingLayouts,
   liveOwners,
   loaderSearch,
+  mayBeThenable,
   pathOf,
   searchChainOf,
 } from "./page-execution-helpers.ts"
@@ -80,7 +81,7 @@ export function createPageRequestExecutor<Env = unknown>(
   const {
     cacheModules,
     loadModule,
-    apiFor,
+    loaderContext,
     prerenderedSet,
     i18n,
     localeGuarded,
@@ -229,7 +230,8 @@ export function createPageRequestExecutor<Env = unknown>(
           (options.ppr === undefined || mod.shellLoader === undefined) &&
           !isDataRequest(c)
         if (seeding) live = liveSeedOf(c.req, route.id)
-        const draft = await draftFlag(c.req)
+        const flag = draftFlag(c.req)
+        const draft = flag instanceof Promise ? await flag : flag
         // Unpublished content is the editor's alone: whatever cache-control a loader sets, no cache keeps it.
         if (draft) controls.personalize()
         let data: unknown
@@ -240,23 +242,33 @@ export function createPageRequestExecutor<Env = unknown>(
         let responseHeaders: Record<string, string> | undefined
         let componentState: import("../server-components/types.ts").ComponentState | undefined
         let componentAnswer: Response | undefined
-        const requestApi = apiFor(c)
         let run: LayoutRun | undefined
         let skipPage = false
         let liveCtx: LoaderContext
         let holeOwners: HoleOwners | undefined
         try {
-          const ctx: LoaderContext = {
-            params: c.params,
-            request: loaderRequest,
-            req: loaderRequest,
-            api: requestApi,
-            env: c.env,
-            draft,
-            search: loaderSearch(mod.searchSchema, c.req),
-            set: controls.scope(PAGE_SCOPE),
-            live: NO_LIVE,
-          }
+          const mayUseApi =
+            live !== undefined ||
+            componentOwner ||
+            route.layoutIds.length > 0 ||
+            route.middlewareIds !== undefined ||
+            mod.loader !== undefined ||
+            mod.boundaries !== undefined ||
+            (options.ppr !== undefined && mod.shellLoader !== undefined)
+          const ctx = loaderContext(
+            c,
+            {
+              params: c.params,
+              request: loaderRequest,
+              req: loaderRequest,
+              env: c.env,
+              draft,
+              search: loaderSearch(mod.searchSchema, c.req),
+              set: controls.scope(PAGE_SCOPE),
+              live: NO_LIVE,
+            },
+            mayUseApi,
+          )
           if (componentOwner && c.req.method === "GET") {
             const ownerRequest = (): Request => {
               markRequestHeaderDependent(loaderRequest)
@@ -279,7 +291,7 @@ export function createPageRequestExecutor<Env = unknown>(
             !componentOwner &&
             live.retainPage &&
             live.routeId === route.id
-          run = await runLayoutChain(
+          const layout = runLayoutChain(
             route,
             ctx,
             controls,
@@ -288,6 +300,7 @@ export function createPageRequestExecutor<Env = unknown>(
             live,
             timing,
           )
+          run = layout instanceof Promise ? await layout : layout
           layoutModules = run.modules
           layoutRetained = run.retained
           const boundaryDefinitions =
@@ -298,7 +311,7 @@ export function createPageRequestExecutor<Env = unknown>(
                 ]
               : []
           if (boundaryDefinitions.length > 0) boundaryDescriptors(boundaryDefinitions)
-          const effectiveSearch = searchChainOf(run.modules, mod, c.req)
+          const effectiveSearch = searchChainOf(run.modules, mod, c.req, cacheModules)
           const ppr = options.ppr
           const shellLoader =
             componentRequest === undefined && !componentOwner ? mod.shellLoader : undefined
@@ -314,7 +327,7 @@ export function createPageRequestExecutor<Env = unknown>(
               run.modules,
               boundaryDefinitions,
               shellLoader,
-              requestApi,
+              ctx.api,
               draft,
               effectiveSearch,
             )
@@ -386,7 +399,7 @@ export function createPageRequestExecutor<Env = unknown>(
               : startDynamicBoundaries(boundaryDefinitions, {
                   request: c.req,
                   params: c.params,
-                  api: requestApi,
+                  api: ctx.api,
                   env: c.env,
                   draft,
                   search: effectiveSearch,
@@ -401,35 +414,37 @@ export function createPageRequestExecutor<Env = unknown>(
                   { phase: "build" },
                   options.staticBoundaryCache,
                 )
-          const pageResult =
-            pprRequest !== undefined && ppr !== undefined
-              ? // A key with no shell yet must not build one through its data either.
-                draft || wholeHoles === "deferred"
+          let pageResult: unknown = null
+          if (pprRequest !== undefined && ppr !== undefined) {
+            // A key with no shell yet must not build one through its data either.
+            pageResult =
+              draft || wholeHoles === "deferred"
                 ? pprRequest.loadShell(c.req.signal)
                 : ppr.shellData(pprRequest, c.req.signal)
-              : mod.loader === undefined || skipPage
-                ? null
-                : live === undefined
-                  ? invokeLoader(
-                      mod.loader,
-                      forkLoaderContext(ctx, { search: effectiveSearch }),
-                      timing,
-                      "pageLoader",
-                    )
-                  : runLiveLoader(
-                      live,
-                      `P:${route.id}`,
-                      mod.loader,
-                      forkLoaderContext(ctx, { search: effectiveSearch }),
-                      timing,
-                    )
-          const [pageData, , staticBoundaries] =
-            run.pending === undefined && staticBoundaryPromise === undefined
-              ? ([await pageResult, undefined, undefined] as const)
-              : staticBoundaryPromise === undefined
-                ? await Promise.all([pageResult, run.pending])
-                : await Promise.all([pageResult, run.pending, staticBoundaryPromise])
-          data = pageData
+          } else if (mod.loader !== undefined && !skipPage) {
+            // Layouts and middleware have their own scopes. Only live and component pipelines
+            // still use the base context after the page loader starts.
+            const pageContext =
+              live === undefined && !componentOwner
+                ? Object.assign(ctx, { search: effectiveSearch })
+                : forkLoaderContext(ctx, { search: effectiveSearch })
+            pageResult =
+              live === undefined
+                ? invokeLoader(mod.loader, pageContext, timing, "pageLoader")
+                : runLiveLoader(live, `P:${route.id}`, mod.loader, pageContext, timing)
+          }
+          let staticBoundaries: BoundaryStates | undefined
+          if (staticBoundaryPromise !== undefined) {
+            ;[data, , staticBoundaries] = await Promise.all([
+              pageResult,
+              run.pending,
+              staticBoundaryPromise,
+            ])
+          } else if (run.pending !== undefined) {
+            ;[data] = await Promise.all([pageResult, run.pending])
+          } else {
+            data = mayBeThenable(pageResult) ? await pageResult : pageResult
+          }
           // A gate on a PPR route runs for its redirect or refusal only. Its data reaches no response,
           // so a soft navigation renders the layouts exactly as the shared shell did.
           layoutData = pprRequest === undefined ? run.layoutData : undefined
@@ -504,12 +519,14 @@ export function createPageRequestExecutor<Env = unknown>(
           }
           // Inside the loader `try`: a header the response cannot carry is a loader error, rendered
           // by the same boundary as one.
-          const documentHeaders = controls.documentHeaders() ?? {}
+          let documentHeaders = controls.documentHeaders()
           if (
             componentOwner &&
             (requestHeadersWereRead(c.req) || requestHeadersWereRead(loaderRequest))
-          )
+          ) {
+            documentHeaders ??= {}
             documentHeaders[OWNER_REQUEST_HEADER_DEPENDENCY_HEADER] = "1"
+          }
           responseHeaders = documentHeaders
           liveCtx = ctx
         } catch (err) {
@@ -558,6 +575,7 @@ export function createPageRequestExecutor<Env = unknown>(
                 ),
                 holeOwners,
               )
+        const modules = layoutModules ?? loadLayoutModules(route)
         return handleDataOrDocument(
           c.req,
           isData,
@@ -567,7 +585,7 @@ export function createPageRequestExecutor<Env = unknown>(
           mod,
           data,
           layoutData,
-          layoutModules ?? (await loadLayoutModules(route)),
+          modules instanceof Promise ? await modules : modules,
           layoutRetained,
           boundaryStates,
           layoutModules === undefined ? undefined : assemblyCacheFor(mod, layoutModules, c.req),
@@ -603,26 +621,27 @@ export function createPageRequestExecutor<Env = unknown>(
         params[target.names[i] as string] = match.params[`p${i}`] as string
       }
       const mod = await target.page.load()
-      const draft = await draftFlag(c.req)
+      const flag = draftFlag(c.req)
+      const draft = flag instanceof Promise ? await flag : flag
       if (draft) controls.personalize()
       let run: LayoutRun | undefined
       try {
-        const ctx: LoaderContext = {
+        const ctx = loaderContext(c, {
           params,
           request: c.req,
           req: c.req,
-          api: apiFor(c),
           env: c.env,
           draft,
           search: loaderSearch(mod.searchSchema, c.req),
           set: controls.scope(PAGE_SCOPE),
           live: NO_LIVE,
-        }
+        })
         if (target.route.middlewareIds !== undefined) {
           await runMiddleware(target.route, ctx, controls, c.req)
         }
-        run = await runLayoutChain(target.route, ctx, controls)
-        await run.pending
+        const layout = runLayoutChain(target.route, ctx, controls)
+        run = layout instanceof Promise ? await layout : layout
+        if (run.pending !== undefined) await run.pending
       } catch (err) {
         if (isStatusSignal(err)) {
           return renderStatusSignal(

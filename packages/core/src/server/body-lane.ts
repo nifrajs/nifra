@@ -133,7 +133,7 @@ export function readBoundedJsonNow<T>(
   if (preDecoded !== undefined) {
     const value =
       preDecoded.byteLength > maxBytes ? plainError(413, "payload_too_large") : preDecoded.value
-    return onResult === undefined ? Promise.resolve(value) : Promise.resolve(value).then(onResult)
+    return onResult === undefined ? Promise.resolve(value) : onResult(value)
   }
 
   const raw = ((req as { [RAW_BODY_READERS]?: RequestSource })[RAW_BODY_READERS] ??
@@ -144,11 +144,11 @@ export function readBoundedJsonNow<T>(
     if (length === undefined)
       return onResult === undefined
         ? Promise.resolve(plainError(400, "invalid_content_length"))
-        : Promise.resolve(plainError(400, "invalid_content_length")).then(onResult)
+        : onResult(plainError(400, "invalid_content_length"))
     if (length > maxBytes)
       return onResult === undefined
         ? Promise.resolve(plainError(413, "payload_too_large"))
-        : Promise.resolve(plainError(413, "payload_too_large")).then(onResult)
+        : onResult(plainError(413, "payload_too_large"))
 
     // A trusted runtime frame makes Content-Length the byte bound. Wrapped or untrusted sources
     // must keep the delivered-byte check below, and chunked bodies must keep the streaming cap.
@@ -398,7 +398,7 @@ export function readBodyFramedNow<T>(
   if (!isJsonMediaType(contentType) && preDecodedBody(source) === undefined) {
     // JSON needs a preflight, so CORS judges it; a form body reaches here from any site with cookies.
     if (isFormMediaType(contentType) && !formOriginAllowed(source, formOrigins)) {
-      return Promise.resolve(wrapResponse(plainError(403, "forbidden_origin")))
+      return wrapResponse(plainError(403, "forbidden_origin"))
     }
     if (isUrlEncodedForm(contentType)) {
       return readBoundedForm(source, maxBodyBytes).then(
@@ -420,7 +420,7 @@ export function readBodyFramedNow<T>(
         return Promise.resolve(onError(err))
       }
     }
-    return Promise.resolve(wrapResponse(plainError(415, "unsupported_media_type")))
+    return wrapResponse(plainError(415, "unsupported_media_type"))
   }
   try {
     return readBoundedJsonNow(

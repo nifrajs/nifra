@@ -1027,6 +1027,37 @@ describe("createClientRouter", () => {
     }
   })
 
+  test("a query navigation starts while the prerender list is pending", async () => {
+    const calls: string[] = []
+    const list = Promise.withResolvers<Response>()
+    Reflect.set(globalThis, "__NIFRA_PRERENDERED__", "/__nifra/prerendered.json")
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (input: string | URL | Request) => {
+          const url = String(input)
+          calls.push(url)
+          return url === "/__nifra/prerendered.json"
+            ? list.promise
+            : Response.json({ id: "dynamic" })
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+    )
+    const r = createClientRouter({ patterns, initial })
+    const navigation = r.navigate("/users/9?tab=posts")
+    try {
+      await Bun.sleep(0)
+      expect(calls).toEqual(["/__nifra/prerendered.json", "/users/9?tab=posts"])
+      await navigation
+      expect(r.snapshot().data).toEqual({ id: "dynamic" })
+    } finally {
+      list.resolve(Response.json(["/users/9"]))
+      await navigation
+      fetchSpy.mockRestore()
+      Reflect.deleteProperty(globalThis, "__NIFRA_PRERENDERED__")
+    }
+  })
+
   test("default fetchData reads a handed-over list URL once and uses it like the inline list", async () => {
     const calls: string[] = []
     Reflect.set(globalThis, "__NIFRA_PRERENDERED__", "/__nifra/prerendered.json?v=list")

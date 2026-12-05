@@ -355,3 +355,17 @@ describe("createCache - a store shared by several caches", () => {
     expect(await cache.get<string>("k")).toBe("newer")
   })
 })
+
+test("a loader that asks for its own key while starting joins the load in flight", async () => {
+  const cache = createCache()
+  let calls = 0
+  let inner: Promise<string> | undefined
+  const load = (): string => {
+    // Bounded, so a regression fails the count instead of overflowing the stack.
+    if (++calls < 5) inner = cache.wrap("k", load)
+    return "v"
+  }
+  expect(await cache.wrap("k", load)).toBe("v")
+  expect(await inner).toBe("v")
+  expect(calls).toBe(1)
+})

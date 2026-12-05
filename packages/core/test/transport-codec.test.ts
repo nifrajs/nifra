@@ -262,6 +262,15 @@ describe("transport lane edges", () => {
     expect(await response.json()).toEqual({ ok: true })
   })
 
+  test("an installed codec leaves a bodyless synchronous response synchronous", async () => {
+    const app = server()
+      .use(transportCodecs(registry()))
+      .get("/health", () => ({ ok: true }))
+    const response = app.fetch(new Request("http://test/health"))
+    expect(response).toBeInstanceOf(Response)
+    expect(await (await response).json()).toEqual({ ok: true })
+  })
+
   test("plain JSON keeps its native fast path", async () => {
     // The lane deliberately does not intercept v1 application/json - the kernel already handles it,
     // and re-wrapping it would cost a clone and a re-encode per request for nothing.

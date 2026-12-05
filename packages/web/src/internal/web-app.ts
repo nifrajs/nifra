@@ -843,29 +843,38 @@ export function createWebApp<Env = unknown>(
     const render = pageExecutor.get(route)
     const renderCached = prerendered === undefined ? render : prerendered(render)
     let preparedSlots: ReturnType<typeof normalizeRouteSlotRegistry> | undefined
-    const renderWithValidatedSlots = async (ctx: Parameters<typeof render>[0]) => {
-      try {
-        if (ctx.req.url.includes("?")) {
+    const slotError = (error: unknown): Response => {
+      if (error instanceof RouteSlotStateError) return new Response(null, { status: 400 })
+      throw error
+    }
+    const matchSlotTarget = (path: string) => {
+      const matched = pageExecutor.matchRoute(path)
+      const targetPattern = matched === null ? undefined : routePatternById.get(matched.routeId)
+      return targetPattern === undefined ? null : { pattern: targetPattern }
+    }
+    const renderWithValidatedSlots = (ctx: Parameters<typeof render>[0]) => {
+      if (ctx.req.url.includes("?")) {
+        try {
           const targets = parseRouteSlots(ctx.req.url)
           if (Object.keys(targets).length > 0) {
-            let registry = preparedSlots
-            if (registry === undefined) {
+            if (preparedSlots !== undefined) {
+              validateRouteSlotTargets(targets, preparedSlots, matchSlotTarget)
+            } else {
+              const validate = (module: Awaited<ReturnType<typeof pageExecutor.loadModule>>) => {
+                const registry = normalizeRouteSlotRegistry(module.routeSlots, ownPatterns)
+                if (pageExecutor.cacheModules) preparedSlots = registry
+                validateRouteSlotTargets(targets, registry, matchSlotTarget)
+              }
               const loaded = pageExecutor.loadModule(route)
-              const module = loaded instanceof Promise ? await loaded : loaded
-              registry = normalizeRouteSlotRegistry(module.routeSlots, ownPatterns)
-              if (pageExecutor.cacheModules) preparedSlots = registry
+              if (loaded instanceof Promise) {
+                return loaded.then(validate).then(() => renderCached(ctx), slotError)
+              }
+              validate(loaded)
             }
-            validateRouteSlotTargets(targets, registry, (path) => {
-              const matched = pageExecutor.matchRoute(path)
-              const targetPattern =
-                matched === null ? undefined : routePatternById.get(matched.routeId)
-              return targetPattern === undefined ? null : { pattern: targetPattern }
-            })
           }
+        } catch (error) {
+          return slotError(error)
         }
-      } catch (error) {
-        if (error instanceof RouteSlotStateError) return new Response(null, { status: 400 })
-        throw error
       }
       return renderCached(ctx)
     }

@@ -1,12 +1,13 @@
 import { carryRequestLocals, isSameOriginForm } from "@nifrajs/core/server"
 import { ndjsonStream, prepareDeferred } from "../deferred.ts"
-import type { LoaderContext, RouteEntry } from "../manifest.ts"
+import type { RouteEntry } from "../manifest.ts"
 import { DATA_HEADER, NAV_FROM_HEADER, RETAIN_HEADER, REVALIDATE_HEADER } from "../router.ts"
 import type { ExecutionBase } from "./page-execution-base.ts"
 import {
   leadingLayouts,
   loaderSearch,
   matchChainOf,
+  mayBeThenable,
   pathOf,
   resolveChainAndHead,
   searchChainOf,
@@ -48,7 +49,7 @@ export function createActionHandler<Env = unknown>(
 
     cacheModules,
     loadModule,
-    apiFor,
+    loaderContext,
     titleOption,
     cspOption,
     prerenderedHandover,
@@ -69,7 +70,8 @@ export function createActionHandler<Env = unknown>(
     async (c: PageRouteContext<Env>, controls: PageResponseControls): Promise<PageResponse> => {
       const loaded = loadModule(route)
       const mod = cacheModules && !(loaded instanceof Promise) ? loaded : await loaded
-      const draft = await draftFlag(c.req)
+      const flag = draftFlag(c.req)
+      const draft = flag instanceof Promise ? await flag : flag
       if (draft) controls.personalize()
       if (mod.action === undefined) {
         return new Response("Method Not Allowed", {
@@ -103,26 +105,26 @@ export function createActionHandler<Env = unknown>(
               },
             })
       }
-      const requestApi = apiFor(c)
-      const actionContext: LoaderContext = {
+      const actionContext = loaderContext(c, {
         params: c.params,
         request: c.req,
         req: c.req,
-        api: requestApi,
         env: c.env,
         draft,
         search: loaderSearch(mod.searchSchema, c.req),
         set: controls.scope(ACTION_SCOPE),
         live: NO_LIVE,
-      }
+      })
       let gated: GatedLayouts
       let result: unknown
       try {
         if (route.middlewareIds !== undefined || localeGuarded(route)) {
           await runMiddleware(route, actionContext, controls, c.req)
         }
-        gated = await runLayoutGates(route, actionContext, controls)
-        result = await mod.action(actionContext)
+        const gates = runLayoutGates(route, actionContext, controls)
+        gated = gates instanceof Promise ? await gates : gates
+        const value = mod.action(actionContext)
+        result = mayBeThenable(value) ? await value : value
       } catch (err) {
         if (isControlFlow(err)) return err
         throw err
@@ -211,19 +213,20 @@ export function createActionHandler<Env = unknown>(
         }
       }
       const layoutModules = gated.modules
-      const search = searchChainOf(layoutModules, mod, c.req)
+      const search = searchChainOf(layoutModules, mod, c.req, cacheModules)
       let run: LayoutRun | undefined
       let data: unknown
       let responseHeaders: Record<string, string> | undefined
       // The ordinary layout loaders run now, after the mutation, as a GET of this page would.
       try {
-        run = await runLayoutChain(route, actionContext, controls, undefined, gated)
+        const layout = runLayoutChain(route, actionContext, controls, undefined, gated)
+        run = layout instanceof Promise ? await layout : layout
         const pageResult = mod.loader
           ? mod.loader({
               params: c.params,
               request: c.req,
               req: c.req,
-              api: requestApi,
+              api: actionContext.api,
               env: c.env,
               draft,
               search,
@@ -231,11 +234,11 @@ export function createActionHandler<Env = unknown>(
               live: NO_LIVE,
             })
           : null
-        const [pageData] =
-          run.pending === undefined
-            ? ([await pageResult] as const)
-            : await Promise.all([pageResult, run.pending])
-        data = pageData
+        if (run.pending === undefined) {
+          data = mayBeThenable(pageResult) ? await pageResult : pageResult
+        } else {
+          ;[data] = await Promise.all([pageResult, run.pending])
+        }
         responseHeaders = controls.documentHeaders()
       } catch (err) {
         return renderRouteFailure(c.req, c.env, route, c.params, err, run, controls.personalized)

@@ -597,18 +597,20 @@ export const fetchRouteData: FetchRouteDataVia = async (
   // SSG fast path: if this path was prerendered, its loader data is a static file - fetch that (no
   // worker). Falls through to the dynamic header-GET on any miss (file absent, e.g. a deferred route,
   // or a stale set), so it's always safe. Non-SSG apps have no global → the dynamic path, unchanged.
-  const prerendered = await prerenderedOf()
   // `indexOf` rather than a regex: no allocation or backtracking on a caller-controlled path.
   const query = path.indexOf("?")
   const hash = path.indexOf("#")
   // The file was rendered without a query, so a query-bearing path renders on demand, exactly as
   // `servePrerenderedPages` answers the same URL on a hard request.
-  if (Array.isArray(prerendered) && (query === -1 || (hash !== -1 && hash < query))) {
-    const pathname = hash === -1 ? path : path.slice(0, hash)
-    if (prerenderedSetOf(prerendered).has(pathname)) {
-      // The global `fetch`, not `send`: the file is part of this bundle, not of the server.
-      const staticRes = await fetch(appUrl(dataUrlFor(pathname)), { signal: signal ?? null })
-      if (staticRes.ok) return readResponseData(staticRes, signal, read)
+  if (query === -1 || (hash !== -1 && hash < query)) {
+    const prerendered = await prerenderedOf()
+    if (Array.isArray(prerendered)) {
+      const pathname = hash === -1 ? path : path.slice(0, hash)
+      if (prerenderedSetOf(prerendered).has(pathname)) {
+        // This file belongs to the client build, so it uses the default fetch.
+        const staticRes = await fetch(appUrl(dataUrlFor(pathname)), { signal: signal ?? null })
+        if (staticRes.ok) return readResponseData(staticRes, signal, read)
+      }
     }
   }
   const headers = routeDataHeaders(navigation, hosts)

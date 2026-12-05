@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { runInNewContext } from "node:vm"
 import { t } from "@nifrajs/schema"
 import { prepareModules } from "../src/internal/module-preparation.ts"
 import { createWebApp } from "../src/internal/web-app.ts"
@@ -90,6 +91,15 @@ describe("production module preparation", () => {
     await expect(load(entry)).rejects.toThrow("retry")
     expect(await load(entry)).toEqual({})
     expect(attempts).toBe(2)
+  })
+
+  test("development normalizes imports from another realm", async () => {
+    const imported: Promise<{ title: string }> = runInNewContext(
+      'Promise.resolve({ title: "isolated" })',
+    )
+    const pending = prepareModules(false)({ load: () => imported })
+    expect(pending).toBeInstanceOf(Promise)
+    expect(await pending).toEqual({ title: "isolated" })
   })
 
   test("development imports observe replacements", async () => {

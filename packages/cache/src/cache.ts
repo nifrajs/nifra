@@ -105,12 +105,18 @@ export function createCache(options: CacheOptions = {}): Cache {
     }
   }
   /** `wrap`'s read: a store that throws or rejects is a miss, so the loader answers. */
-  const readEntry = async (key: string): Promise<StoredEntry | undefined> => {
+  const failedRead = (key: string, error: unknown): undefined => {
+    reportStoreError("get", key, error)
+    return undefined
+  }
+  const memory = options.store === undefined && store instanceof MemoryCache ? store : undefined
+  const readEntry = (key: string): StoredEntry | undefined | Promise<StoredEntry | undefined> => {
     try {
-      return await store.get(key)
+      // Custom stores keep Promise assimilation, including cross-realm promises and thenables.
+      if (memory !== undefined) return memory.get(key)
+      return Promise.resolve(store.get(key)).catch((error) => failedRead(key, error))
     } catch (error) {
-      reportStoreError("get", key, error)
-      return undefined
+      return failedRead(key, error)
     }
   }
 
@@ -150,12 +156,12 @@ export function createCache(options: CacheOptions = {}): Cache {
   }
 
   async function get<T = unknown>(key: string): Promise<T | undefined> {
-    const entry = await store.get(key)
+    const entry = memory === undefined ? await store.get(key) : memory.get(key)
     return entry === undefined ? undefined : (entry.value as T)
   }
 
   async function has(key: string): Promise<boolean> {
-    return (await store.get(key)) !== undefined
+    return (memory === undefined ? await store.get(key) : memory.get(key)) !== undefined
   }
 
   function entryOf(value: unknown, opts: SetOptions): StoredEntry {
@@ -223,7 +229,21 @@ export function createCache(options: CacheOptions = {}): Cache {
     const existing = inflight.get(key)
     if (existing !== undefined) return existing.promise
     let withdrawn = false
-    const p = (async () => {
+    let settle!: (value: Promise<unknown>) => void
+    const p = new Promise<unknown>((resolve) => {
+      settle = resolve
+    }).finally(() => {
+      if (inflight.get(key)?.promise === p) inflight.delete(key)
+    })
+    // Registered before the loader can run: it starts synchronously, and may ask for this key again.
+    inflight.set(key, {
+      promise: p,
+      tags: opts.tags ?? [],
+      withdraw: () => {
+        withdrawn = true
+      },
+    })
+    const run = async (): Promise<unknown> => {
       // Taken before the loader runs, so a change from another cache during the load refuses its
       // write. Awaited only when async: a sync store keeps the loader starting synchronously.
       let fenced: { readonly token: unknown } | undefined
@@ -249,16 +269,8 @@ export function createCache(options: CacheOptions = {}): Cache {
         }
       }
       return value
-    })().finally(() => {
-      if (inflight.get(key)?.promise === p) inflight.delete(key)
-    })
-    inflight.set(key, {
-      promise: p,
-      tags: opts.tags ?? [],
-      withdraw: () => {
-        withdrawn = true
-      },
-    })
+    }
+    settle(run())
     return p
   }
 
@@ -292,13 +304,14 @@ export function createCache(options: CacheOptions = {}): Cache {
     loader: () => T,
     opts: WrapOptions = {},
   ): Promise<Awaited<T>> {
-    const entry = await readEntry(key)
+    const read = readEntry(key)
+    const entry = read instanceof Promise ? await read : read
     if (entry !== undefined) {
       if (now() < entry.staleAt) return entry.value as Awaited<T> // fresh hit
       revalidate(key, loader as () => unknown, opts, undefined) // stale-but-live → serve stale, refresh in background
       return entry.value as Awaited<T>
     }
-    return (await load(key, loader as () => unknown, opts)) as Awaited<T> // miss → load (single-flight)
+    return load(key, loader as () => unknown, opts) as Promise<Awaited<T>> // miss → load (single-flight)
   }
 
   const readOutcome = (entry: StoredEntry | undefined): CacheOutcome =>
@@ -349,7 +362,8 @@ export function createCache(options: CacheOptions = {}): Cache {
         const started = performance.now()
         let outcome: CacheOutcome = "error"
         try {
-          const entry = await readEntry(key)
+          const read = readEntry(key)
+          const entry = read instanceof Promise ? await read : read
           if (entry !== undefined) {
             outcome = readOutcome(entry)
             if (outcome === "stale") revalidate(key, loader, opts, context)
