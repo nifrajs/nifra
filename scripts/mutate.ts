@@ -853,6 +853,7 @@ export async function runTests(
   timeout: number,
   bail: boolean,
   maxRssKb = MAX_GROUP_RSS_KB,
+  onOutput?: (chunk: string) => void,
 ): Promise<Run> {
   rmSync(junit, { force: true })
   const started = performance.now()
@@ -870,11 +871,13 @@ export async function runTests(
   })
   child = proc
   let output = ""
-  const keep = (chunk: Buffer) => {
-    output = (output + chunk.toString()).slice(-65_536)
+  const keep = (text: string) => {
+    onOutput?.(text)
+    output = (output + text).slice(-65_536)
   }
-  proc.stdout?.on("data", keep)
-  proc.stderr?.on("data", keep)
+  // Decoded per pipe: a chunk can end inside a multibyte character.
+  proc.stdout?.setEncoding("utf8").on("data", keep)
+  proc.stderr?.setEncoding("utf8").on("data", keep)
   let timedOut = false
   const timer = setTimeout(() => {
     timedOut = true
@@ -910,6 +913,47 @@ export async function runTests(
     timedOut,
     exitCode,
     ms: Math.round(performance.now() - started),
+  }
+}
+
+// The duration tells the reporter's line from one a test printed.
+const FAILED_LINE = /^\(fail\) .*\[\d+(?:\.\d+)?m?s\]\r?$/
+const LINE_LIMIT = 8_000
+
+/**
+ * Collects a run's output in bounded memory: what was printed up to its first failing test, where
+ * that test's error is, else the end of the run.
+ */
+export function failureExcerpt(limit = 8_000): {
+  readonly add: (chunk: string) => void
+  readonly text: () => string
+} {
+  let before = ""
+  // A line is judged only once its newline arrives: a chunk can end anywhere inside it.
+  let line = ""
+  let truncated = false
+  let found = false
+  return {
+    add(chunk) {
+      if (found) return
+      const parts = chunk.split("\n")
+      for (const [i, part] of parts.entries()) {
+        line += part
+        if (line.length > LINE_LIMIT) {
+          line = line.slice(-LINE_LIMIT)
+          truncated = true
+        }
+        if (i === parts.length - 1) return
+        found = !truncated && FAILED_LINE.test(line)
+        if (found) return
+        before += `${line}\n`
+        // Trimmed in batches, so a flood of short lines is not copied once per line.
+        if (before.length > 2 * limit) before = before.slice(-limit)
+        line = ""
+        truncated = false
+      }
+    },
+    text: () => (found ? before.slice(-limit) + line : (before + line).slice(-limit)),
   }
 }
 
@@ -1250,7 +1294,9 @@ async function main(argv: readonly string[]): Promise<number> {
       continue
     }
     const files = relTests.map((t) => t.file)
-    const baseline = await runTests(root, files, junit, 15 * 60_000, false)
+    // Its own collector: an early failure would fall out of the tail `runTests` keeps.
+    const printed = failureExcerpt()
+    const baseline = await runTests(root, files, junit, 15 * 60_000, false, undefined, printed.add)
     if (baseline.cases === undefined || baseline.exitCode !== 0) {
       console.error(
         `${target.file}: the run without a mutant ${
@@ -1259,6 +1305,7 @@ async function main(argv: readonly string[]): Promise<number> {
             : `exited ${String(baseline.exitCode)}`
         }`,
       )
+      console.error(printed.text())
       for (const m of pending) results.push({ ...m, status: "not-run", killedBy: [] })
       const baselineFailures =
         baseline.cases === undefined

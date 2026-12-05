@@ -20,6 +20,7 @@ import {
   confirmed,
   equivalentEntry,
   type FileReport,
+  failureExcerpt,
   formatSummary,
   gateFailures,
   generateMutants,
@@ -704,6 +705,7 @@ describe("a run that outgrows its memory", () => {
         )
         expect(grown.timedOut).toBe(true)
         expect(grown.ms).toBeLessThan(30_000)
+        let printed = ""
         const small = await runTests(
           dir,
           ["small.test.ts"],
@@ -711,7 +713,11 @@ describe("a run that outgrows its memory", () => {
           60_000,
           false,
           400_000,
+          (text) => {
+            printed += text
+          },
         )
+        expect(printed).toContain("1 pass")
         expect(small.timedOut).toBe(false)
         expect(small.exitCode).toBe(0)
       } finally {
@@ -719,6 +725,87 @@ describe("a run that outgrows its memory", () => {
       }
     },
   )
+})
+
+describe("failureExcerpt", () => {
+  const collected = (limit: number, ...chunks: string[]): string => {
+    const excerpt = failureExcerpt(limit)
+    for (const chunk of chunks) excerpt.add(chunk)
+    return excerpt.text()
+  }
+
+  test("keeps what was printed up to the first failing test, whatever follows", () => {
+    expect(
+      collected(100, "error: expected []\n(fail) b [0.12ms]\n", "(pass) c\n(fail) d [2ms]\n"),
+    ).toBe("error: expected []\n(fail) b [0.12ms]")
+    expect(collected(4, "0123456789\n(fail) x [1ms]\n", "later".repeat(50))).toBe(
+      "789\n(fail) x [1ms]",
+    )
+  })
+
+  test("finds a failing line split between chunks", () => {
+    expect(collected(100, "error: no\n(fa", "il) b [0.1", "2ms]\nmore")).toBe(
+      "error: no\n(fail) b [0.12ms]",
+    )
+  })
+
+  test("reads past a line a test printed that only looks like one", () => {
+    expect(collected(100, "(fail) printed by a test\nerror: real\n(fail) b [3ms]")).toBe(
+      "(fail) printed by a test\nerror: real\n(fail) b [3ms]",
+    )
+  })
+
+  test("keeps the end of a run that names no failing test", () => {
+    expect(collected(11, "loading\n", "error: cannot find module")).toBe("find module")
+  })
+
+  test("gives the same excerpt wherever the chunks are cut", () => {
+    const output =
+      "(fail) debug [1ms] still debug\nxx (fail) y [2ms]\nerror: real\n(fail) b [3ms]\nafter\n"
+    for (const limit of [4, 18, 30, 1_000]) {
+      const whole = collected(limit, output)
+      expect(whole.endsWith("(fail) b [3ms]")).toBe(true)
+      for (let i = 0; i <= output.length; i++) {
+        for (let j = i; j <= output.length; j++) {
+          const parts = [output.slice(0, i), output.slice(i, j), output.slice(j)]
+          expect(collected(limit, ...parts)).toBe(whole)
+        }
+      }
+      expect(collected(limit, ...output)).toBe(whole)
+    }
+  })
+})
+
+describe("runTests output", () => {
+  test("keeps a character whose bytes arrive apart", async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "mutate-output-")))
+    try {
+      writeFileSync(
+        join(dir, "split.test.ts"),
+        'import { test } from "bun:test"\n' +
+          'test("split", async () => {\n' +
+          "  process.stdout.write(new Uint8Array([60, 0xc3]))\n" +
+          "  await Bun.sleep(100)\n" +
+          "  process.stdout.write(new Uint8Array([0xa9, 62]))\n" +
+          "})\n",
+      )
+      let printed = ""
+      await runTests(
+        dir,
+        ["split.test.ts"],
+        join(dir, "split.xml"),
+        60_000,
+        false,
+        undefined,
+        (t) => {
+          printed += t
+        },
+      )
+      expect(printed).toContain("<\u00e9>")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
 
 describe("test selection", () => {
