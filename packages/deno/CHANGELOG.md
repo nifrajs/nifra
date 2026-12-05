@@ -1,5 +1,14 @@
 # @nifrajs/deno
 
+## 5.18.0
+
+### Patch Changes
+
+- 24fef16: Expose optional WebSocket `drain`, `deflate`, and `getBufferedAmount` hooks plus the internal native pub/sub and static/fastResponse transport kit seams used by `@nifrajs/node-engine`.
+- 233d58a: feat(node-engine): add Windows engine support, Linux io_uring transport, ws.cork, zstd compression, request trailers, sharedListener cluster handoff, and addon fallback matrix
+- 800b3f7: Start eligible route data requests alongside module loading, reuse eligible in-flight prefetches, and serve negotiated precompressed assets from self-hosted builds. Stream cold ISR responses while collecting a bounded cache entry. Use memoizeSearchSchema for deterministic search validation shared within an SSR request. Import memoizeSearchSchema from `@nifrajs/web/client` in route modules. ISR drops a stale page when its regeneration answers with an encoded body. The native engine answers 406 when a request refuses every response coding the server offers, including identity. Move buffered dynamic HTTP compression to Node's worker pool and reduce native request header reads, HTTP/2 output queue work, and repeated WebSocket compression.
+- 1d693f4: Reduce request and rendering overhead across runtimes. Let the built-in rate limiter charge its in-memory store synchronously while retaining the public store's Promise interface. Reuse the loaded React server renderer for synchronous rendering of warm pages. Reduce response-framing allocations and connection-wide scans in the experimental Node engine.
+
 ## 5.17.0
 
 No changes in this release.

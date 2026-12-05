@@ -1,5 +1,12 @@
 # @nifrajs/content
 
+## 5.18.0
+
+### Patch Changes
+
+- 62743d9: Share the parameter types for the one-to-many and one-to-one `joinCollections` overloads.
+- @nifrajs/utils@5.18.0
+
 ## 5.17.0
 
 ### Patch Changes

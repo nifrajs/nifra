@@ -1,5 +1,18 @@
 # @nifrajs/middleware
 
+## 5.18.0
+
+### Patch Changes
+
+- f1e842e: Honor browser Fetch Metadata on origin-less form writes, block active content and network-path URL bindings in islands, and redact common secret formats in structured log values by default. Tighten Host and secret-comparison diagnostics, fix CLI help and JSON flags, and normalize trusted forwarded IPs. Node now rejects failed listener starts and shares the shutdown promise. The coding-agent host keeps unchanged extensions active across reloads and can retry failed module evaluation.
+- 36e5760: `FileStorage.get` now buffers at most 16 MiB per object and 16 MiB per metadata file, and throws a `RangeError` above either limit. `put` is not limited, so to read larger entries pass `new FileStorage(root, { maxReadBytes, maxMetadataBytes })`. Check request authorization before replaying agent evidence. Support batched session-store reads. Reduce work in CLI startup, MCP worker reuse, proxy forwarding, logging, client header merges, and server queues. Reject malformed scaffold arguments before creating files and make CLI help easier to scan.
+- 833fc80: A key too large for `MemoryIdempotencyStore` is answered `400 idempotency_key_too_large` instead of `500`.
+- f20d630: `rateLimitTiers` reads a raw request target starting `//` as a path when it resolves dot segments, as the router does.
+- b7c4eca: Count request hooks against the local timeout and abort Web hooks' request signals on expiry. Preserve streaming through response-cache misses, storing a delayed body once it has been read to its end, keep signed download targets same-origin, and match service-worker requests against the exact precache URLs.
+- 1d693f4: Reduce request and rendering overhead across runtimes. Let the built-in rate limiter charge its in-memory store synchronously while retaining the public store's Promise interface. Reuse the loaded React server renderer for synchronous rendering of warm pages. Reduce response-framing allocations and connection-wide scans in the experimental Node engine.
+- @nifrajs/schema@5.18.0
+  - @nifrajs/utils@5.18.0
+
 ## 5.17.0
 
 ### Minor Changes

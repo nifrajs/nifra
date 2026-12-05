@@ -1,5 +1,58 @@
 # @nifrajs/examples
 
+## 5.18.0
+
+### Patch Changes
+
+- Updated dependencies [f1e842e]
+- Updated dependencies [36e5760]
+- Updated dependencies [a10ce62]
+- Updated dependencies [26e9d4f]
+- Updated dependencies [b54a11d]
+- Updated dependencies [0bb38ba]
+- Updated dependencies [4d1dfa5]
+- Updated dependencies [833fc80]
+- Updated dependencies [0bba010]
+- Updated dependencies [0bba010]
+- Updated dependencies [833fc80]
+- Updated dependencies [833fc80]
+- Updated dependencies [833fc80]
+- Updated dependencies [f20d630]
+- Updated dependencies [62743d9]
+- Updated dependencies [0d64af8]
+- Updated dependencies [24fef16]
+- Updated dependencies [233d58a]
+- Updated dependencies [c87a1db]
+- Updated dependencies [b7c4eca]
+- Updated dependencies [800b3f7]
+- Updated dependencies [702ce70]
+- Updated dependencies [0d6ac7f]
+- Updated dependencies [1d693f4]
+- Updated dependencies [2316a77]
+- Updated dependencies [d807ad7]
+  - @nifrajs/core@5.18.0
+  - @nifrajs/web@5.18.0
+  - @nifrajs/node@5.18.0
+  - @nifrajs/cli@5.18.0
+  - @nifrajs/middleware@5.18.0
+  - @nifrajs/auth@5.18.0
+  - @nifrajs/client@5.18.0
+  - @nifrajs/content@5.18.0
+  - @nifrajs/deno@5.18.0
+  - @nifrajs/i18n@5.18.0
+  - @nifrajs/web-preact@5.18.0
+  - @nifrajs/web-react@5.18.0
+  - @nifrajs/web-svelte@5.18.0
+  - @nifrajs/workers@5.18.0
+  - @nifrajs/e2e@5.18.0
+  - @nifrajs/mcp@5.18.0
+  - @nifrajs/schema@5.18.0
+  - @nifrajs/web-solid@5.18.0
+  - @nifrajs/web-vue@5.18.0
+  - @nifrajs/webmcp@5.18.0
+  - @nifrajs/image@5.18.0
+  - @nifrajs/web-vanilla@5.18.0
+
 ## 5.17.0
 
 ### Patch Changes

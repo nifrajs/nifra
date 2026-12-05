@@ -1,5 +1,13 @@
 # @nifrajs/mcp-db
 
+## 5.18.0
+
+### Patch Changes
+
+- 833fc80: The Postgres lexer reads dollar-quote tags of any length, as the server does.
+- 702ce70: Add S3 and Google Cloud Storage adapters, storage provider diagnostics, and opt-in OS sandbox profiles for extension workers. Preserve quoted SQLite CTE names and use native Preact hooks for router and query subscriptions.
+- @nifrajs/mcp@5.18.0
+
 ## 5.17.0
 
 ### Patch Changes

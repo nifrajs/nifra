@@ -1,5 +1,11 @@
 # @nifrajs/cron
 
+## 5.18.0
+
+### Patch Changes
+
+- 833fc80: `nextRun` steps in elapsed time, so across a DST change it no longer returns an instant before `from` or skips the repeated hour.
+
 ## 5.17.0
 
 No changes in this release.

@@ -801,7 +801,9 @@ describe("runTests output", () => {
           printed += t
         },
       )
-      expect(printed).toContain("<\u00e9>")
+      // Bun can print its file header on the other pipe between the two writes, so "<" is not adjacent.
+      expect(printed).toContain("\u00e9>")
+      expect(printed).not.toContain("\ufffd")
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

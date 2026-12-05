@@ -1,5 +1,28 @@
 # @nifrajs/node
 
+## 5.18.0
+
+### Minor Changes
+
+- b54a11d: Fix request AsyncLocalStorage isolation, preserve serve() ALS scope across handlers, support TRACE, c.trailers, 103 Early Hints, CONNECT tunnels, mTLS client certificates, node:http Express compatibility and diagnostics_channel instrumentation, publish @nifrajs/node-engine with platform prebuilt binary packages, and add StreamableStorageAdapter (head, getStream, putStream) to @nifrajs/storage.
+
+### Patch Changes
+
+- f1e842e: Honor browser Fetch Metadata on origin-less form writes, block active content and network-path URL bindings in islands, and redact common secret formats in structured log values by default. Tighten Host and secret-comparison diagnostics, fix CLI help and JSON flags, and normalize trusted forwarded IPs. Node now rejects failed listener starts and shares the shutdown promise. The coding-agent host keeps unchanged extensions active across reloads and can retry failed module evaluation.
+- 833fc80: `serve()` creates a per-request async resource only where `AsyncLocalStorage` needs one to stay request-scoped (`--no-async-context-frame` and Node versions without AsyncContextFrame).
+- 833fc80: An upgrade request answered as plain HTTP no longer holds `stop()` open after the client resets it, and a refusal whose body fails to read is answered `500` instead of raising an unhandled rejection.
+- 833fc80: Lighter request path for bodies and deadlines: the synchronous framed body reader takes its parameters positionally, a route under `requestTimeoutMs` waits on its work with one promise, and `serve()` settles an async request on the reaction that writes it.
+- 0d64af8: Reduce per-request CPU work on the Rust engine.
+  
+  - `serve()` creates an `AsyncResource` per request only where Node's async storage needs one for
+    `AsyncLocalStorage.enterWith()` to stay inside that request: Node 22, or
+    `--no-async-context-frame`. On Node 24 and later the runtime restores it already.
+  - A request head's line endings are checked without scanning the head a second time.
+- 24fef16: Expose optional WebSocket `drain`, `deflate`, and `getBufferedAmount` hooks plus the internal native pub/sub and static/fastResponse transport kit seams used by `@nifrajs/node-engine`.
+- 233d58a: feat(node-engine): add Windows engine support, Linux io_uring transport, ws.cork, zstd compression, request trailers, sharedListener cluster handoff, and addon fallback matrix
+- 800b3f7: Start eligible route data requests alongside module loading, reuse eligible in-flight prefetches, and serve negotiated precompressed assets from self-hosted builds. Stream cold ISR responses while collecting a bounded cache entry. Use memoizeSearchSchema for deterministic search validation shared within an SSR request. Import memoizeSearchSchema from `@nifrajs/web/client` in route modules. ISR drops a stale page when its regeneration answers with an encoded body. The native engine answers 406 when a request refuses every response coding the server offers, including identity. Move buffered dynamic HTTP compression to Node's worker pool and reduce native request header reads, HTTP/2 output queue work, and repeated WebSocket compression.
+- d807ad7: WebSocket handlers see the `AsyncLocalStorage` store around `serve()`, and `enterWith()` in one handler no longer reaches a later event.
+
 ## 5.17.0
 
 No changes in this release.

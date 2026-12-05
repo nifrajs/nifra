@@ -1,6 +1,6 @@
 {
   "name": "@nifrajs/node-engine-darwin-x64",
-  "version": "5.17.0",
+  "version": "5.18.0",
   "description": "Prebuilt native binary for @nifrajs/node-engine (darwin-x64).",
   "keywords": [
     "nifra",

@@ -1,5 +1,11 @@
 # @nifrajs/i18n
 
+## 5.18.0
+
+### Patch Changes
+
+- c87a1db: Internal cleanup with no behavior change to routes: split the largest CLI modules, build project evidence without temporary spread objects, share the in-memory evidence store with the file store (a `FileEvidenceStore` is now also an `instanceof MemoryEvidenceStore`), and compare duplicate cookie names without slicing each one.
+
 ## 5.17.0
 
 No changes in this release.

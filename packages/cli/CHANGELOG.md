@@ -1,5 +1,55 @@
 # @nifrajs/cli
 
+## 5.18.0
+
+### Minor Changes
+
+- 26e9d4f: `nifra check` reads the markup a page renders for accessibility, as two warning codes: the JSX of `.tsx` files (React, Preact, Solid) and the templates of `.vue` and `.svelte` files. NF-C062 reports ARIA that assistive technology cannot read: a role that does not exist or is abstract, a misspelled `aria-*` attribute, a value an attribute does not take, and a role missing an attribute it requires. NF-C063 reports markup that reads worse than it could: an `<img>`, `<input type="image">` or `<area href>` with no `alt`, a positive `tabindex`, a `<div role="button">` where a native element fits, a role the element already has, and an `<html>` with no `lang`. Only a lowercase element whose attributes are written out is judged, so an element with a spread, a component and a value built as an expression are left alone. `// nifra-expect NF-C063: <reason>` (`<!-- nifra-expect NF-C063: <reason> -->` in a template), or `nifra-expect a11y: <reason>` for both codes, above an element accepts a finding on purpose.
+- 4d1dfa5: `nifra check` reports NF-S010 for a Deno or Bun listener that answers requests without checking `Host`, when the listener call shows it terminates TLS itself (options built elsewhere are not traced) or `nifra.check.json` declares `"hostTopology": "direct"`. `"hostTopology": "proxied"` silences it, as does `validateHost: true` on the same-file app that the listener actually serves, or a `nifra-expect NF-S010: <reason>` comment above the listener. The rule is a warning and never infers a proxy from deployment files.
+- 0bba010: `nifra check` reports three more island mistakes. NF-C064 flags a `data-island` host whose id no `mountIslands` map lists. NF-C065 flags the props a host passes when they differ from the enhancer's props type: a missing required prop, an undeclared one, or a literal of another primitive type. NF-C066 flags a `data-bind-attr` pair the runtime refuses.
+  
+  The binding runtime now also refuses a URL attribute (`src`, `href`, `data` and the like) on `script`, `iframe`, `object`, `embed`, `link` and `base` elements, and every attribute on the SVG animation elements `set`, `animate`, `animateMotion` and `animateTransform`, which a bound value could previously set. A bound `to` or `values` on an animation can set a link's `href` to a script URL that the link then runs. The markup-island bundle grows by 74 B gzipped.
+
+### Patch Changes
+
+- f1e842e: Honor browser Fetch Metadata on origin-less form writes, block active content and network-path URL bindings in islands, and redact common secret formats in structured log values by default. Tighten Host and secret-comparison diagnostics, fix CLI help and JSON flags, and normalize trusted forwarded IPs. Node now rejects failed listener starts and shares the shutdown promise. The coding-agent host keeps unchanged extensions active across reloads and can retry failed module evaluation.
+- 36e5760: `FileStorage.get` now buffers at most 16 MiB per object and 16 MiB per metadata file, and throws a `RangeError` above either limit. `put` is not limited, so to read larger entries pass `new FileStorage(root, { maxReadBytes, maxMetadataBytes })`. Check request authorization before replaying agent evidence. Support batched session-store reads. Reduce work in CLI startup, MCP worker reuse, proxy forwarding, logging, client header merges, and server queues. Reject malformed scaffold arguments before creating files and make CLI help easier to scan.
+- a10ce62: Enforce unknown-flag checks, `nifra db --help`, `-p` on `docs-mcp`, and `--json` errors on manual CLI dispatch commands; align `template-site*` dev URLs with port 4321; and eliminate the `noConfusingVoidType` Biome warning on `serverFn`.
+- 0bb38ba: Reject malformed origins when checking requests without a body schema. Share route-scanning logic for HTTP and WebSocket registrations, and derive common Vite server build options from the Bun build contract.
+- c87a1db: Internal cleanup with no behavior change to routes: split the largest CLI modules, build project evidence without temporary spread objects, share the in-memory evidence store with the file store (a `FileEvidenceStore` is now also an `instanceof MemoryEvidenceStore`), and compare duplicate cookie names without slicing each one.
+- 2316a77: `nifra check` on a TypeScript 7 project no longer fails closed with `ts.isTypeAssertionExpression is not a function` (NF-C017) in a file that imports `Href`. The TypeScript 7 compiler facade now also answers `isMethodSignature`, `isPropertySignature`, `canHaveModifiers` and `getModifiers`, which the same scanners call under their TypeScript 5/6 names.
+  
+  Generated output schemas now tolerate compiler differences in object field order and draft union members in a stable order. NF-C033 still reports changes to omitted fields and to union order when it can affect date decoding. A date-bearing union drafted in a different order may need regeneration.
+- Updated dependencies [f1e842e]
+- Updated dependencies [36e5760]
+- Updated dependencies [a10ce62]
+- Updated dependencies [b54a11d]
+- Updated dependencies [0bb38ba]
+- Updated dependencies [0bba010]
+- Updated dependencies [0bba010]
+- Updated dependencies [833fc80]
+- Updated dependencies [833fc80]
+- Updated dependencies [62743d9]
+- Updated dependencies [24fef16]
+- Updated dependencies [233d58a]
+- Updated dependencies [c87a1db]
+- Updated dependencies [b7c4eca]
+- Updated dependencies [800b3f7]
+- Updated dependencies [702ce70]
+- Updated dependencies [0d6ac7f]
+- Updated dependencies [1d693f4]
+  - @nifrajs/core@5.18.0
+  - @nifrajs/web@5.18.0
+  - @nifrajs/agent-review@5.18.0
+  - @nifrajs/client@5.18.0
+  - @nifrajs/mcp-db@5.18.0
+  - @nifrajs/testing@5.18.0
+  - @nifrajs/i18n@5.18.0
+  - @nifrajs/mcp@5.18.0
+  - @nifrajs/schema@5.18.0
+  - @nifrajs/runner@5.18.0
+  - @nifrajs/utils@5.18.0
+
 ## 5.17.0
 
 ### Patch Changes

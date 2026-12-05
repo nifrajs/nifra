@@ -1,5 +1,29 @@
 # @nifrajs/web-svelte
 
+## 5.18.0
+
+### Patch Changes
+
+- 1d693f4: Reduce request and rendering overhead across runtimes. Let the built-in rate limiter charge its in-memory store synchronously while retaining the public store's Promise interface. Reuse the loaded React server renderer for synchronous rendering of warm pages. Reduce response-framing allocations and connection-wide scans in the experimental Node engine.
+- Updated dependencies [f1e842e]
+- Updated dependencies [36e5760]
+- Updated dependencies [a10ce62]
+- Updated dependencies [b54a11d]
+- Updated dependencies [0bb38ba]
+- Updated dependencies [0bba010]
+- Updated dependencies [0bba010]
+- Updated dependencies [833fc80]
+- Updated dependencies [24fef16]
+- Updated dependencies [233d58a]
+- Updated dependencies [c87a1db]
+- Updated dependencies [b7c4eca]
+- Updated dependencies [800b3f7]
+- Updated dependencies [702ce70]
+- Updated dependencies [0d6ac7f]
+- Updated dependencies [1d693f4]
+  - @nifrajs/core@5.18.0
+  - @nifrajs/web@5.18.0
+
 ## 5.17.0
 
 ### Patch Changes

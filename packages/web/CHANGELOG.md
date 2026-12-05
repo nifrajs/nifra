@@ -1,5 +1,43 @@
 # @nifrajs/web
 
+## 5.18.0
+
+### Minor Changes
+
+- 0bba010: Use `data-island-strategy="interaction"` or `strategy="interaction"` on the React `<Island>` to mount the enhancer on the first hover, press, focus or click on the host. A click mounts during capture on the host, including activation by assistive technology without an earlier pointer or focus event. Listeners attached during mount can receive that click at a descendant target or in the host's non-capture phase. Capture listeners added to the host during mount start with the next click. A host that cannot take listeners mounts at once. The base island runtime grows by about 79 B gzipped.
+  
+  In development, a `data-bind-text` or `data-bind-show` whose server-rendered value differs from the signal's first value now logs one console warning, since the page would change on mount. It sits behind `process.env.NODE_ENV`, so a production build that defines it carries no extra bytes.
+
+### Patch Changes
+
+- f1e842e: Honor browser Fetch Metadata on origin-less form writes, block active content and network-path URL bindings in islands, and redact common secret formats in structured log values by default. Tighten Host and secret-comparison diagnostics, fix CLI help and JSON flags, and normalize trusted forwarded IPs. Node now rejects failed listener starts and shares the shutdown promise. The coding-agent host keeps unchanged extensions active across reloads and can retry failed module evaluation.
+- 36e5760: `FileStorage.get` now buffers at most 16 MiB per object and 16 MiB per metadata file, and throws a `RangeError` above either limit. `put` is not limited, so to read larger entries pass `new FileStorage(root, { maxReadBytes, maxMetadataBytes })`. Check request authorization before replaying agent evidence. Support batched session-store reads. Reduce work in CLI startup, MCP worker reuse, proxy forwarding, logging, client header merges, and server queues. Reject malformed scaffold arguments before creating files and make CLI help easier to scan.
+- a10ce62: Enforce unknown-flag checks, `nifra db --help`, `-p` on `docs-mcp`, and `--json` errors on manual CLI dispatch commands; align `template-site*` dev URLs with port 4321; and eliminate the `noConfusingVoidType` Biome warning on `serverFn`.
+- 0bb38ba: Reject malformed origins when checking requests without a body schema. Share route-scanning logic for HTTP and WebSocket registrations, and derive common Vite server build options from the Bun build contract.
+- 0bba010: `nifra check` reports three more island mistakes. NF-C064 flags a `data-island` host whose id no `mountIslands` map lists. NF-C065 flags the props a host passes when they differ from the enhancer's props type: a missing required prop, an undeclared one, or a literal of another primitive type. NF-C066 flags a `data-bind-attr` pair the runtime refuses.
+  
+  The binding runtime now also refuses a URL attribute (`src`, `href`, `data` and the like) on `script`, `iframe`, `object`, `embed`, `link` and `base` elements, and every attribute on the SVG animation elements `set`, `animate`, `animateMotion` and `animateTransform`, which a bound value could previously set. A bound `to` or `values` on an animation can set a link's `href` to a script URL that the link then runs. The markup-island bundle grows by 74 B gzipped.
+- b7c4eca: Count request hooks against the local timeout and abort Web hooks' request signals on expiry. Preserve streaming through response-cache misses, storing a delayed body once it has been read to its end, keep signed download targets same-origin, and match service-worker requests against the exact precache URLs.
+- 800b3f7: Start eligible route data requests alongside module loading, reuse eligible in-flight prefetches, and serve negotiated precompressed assets from self-hosted builds. Stream cold ISR responses while collecting a bounded cache entry. Use memoizeSearchSchema for deterministic search validation shared within an SSR request. Import memoizeSearchSchema from `@nifrajs/web/client` in route modules. ISR drops a stale page when its regeneration answers with an encoded body. The native engine answers 406 when a request refuses every response coding the server offers, including identity. Move buffered dynamic HTTP compression to Node's worker pool and reduce native request header reads, HTTP/2 output queue work, and repeated WebSocket compression.
+- 702ce70: Add S3 and Google Cloud Storage adapters, storage provider diagnostics, and opt-in OS sandbox profiles for extension workers. Preserve quoted SQLite CTE names and use native Preact hooks for router and query subscriptions.
+- 1d693f4: Reduce request and rendering overhead across runtimes. Let the built-in rate limiter charge its in-memory store synchronously while retaining the public store's Promise interface. Reuse the loaded React server renderer for synchronous rendering of warm pages. Reduce response-framing allocations and connection-wide scans in the experimental Node engine.
+- Updated dependencies [f1e842e]
+- Updated dependencies [36e5760]
+- Updated dependencies [b54a11d]
+- Updated dependencies [0bb38ba]
+- Updated dependencies [0bba010]
+- Updated dependencies [833fc80]
+- Updated dependencies [24fef16]
+- Updated dependencies [233d58a]
+- Updated dependencies [c87a1db]
+- Updated dependencies [b7c4eca]
+- Updated dependencies [800b3f7]
+- Updated dependencies [0d6ac7f]
+- Updated dependencies [1d693f4]
+  - @nifrajs/core@5.18.0
+  - @nifrajs/island-trigger@5.18.0
+  - @nifrajs/utils@5.18.0
+
 ## 5.17.0
 
 ### Patch Changes

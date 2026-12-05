@@ -1,5 +1,36 @@
 # @nifrajs/coding-agent
 
+## 5.18.0
+
+### Minor Changes
+
+- 702ce70: Add S3 and Google Cloud Storage adapters, storage provider diagnostics, and opt-in OS sandbox profiles for extension workers. Preserve quoted SQLite CTE names and use native Preact hooks for router and query subscriptions.
+
+### Patch Changes
+
+- f1e842e: Honor browser Fetch Metadata on origin-less form writes, block active content and network-path URL bindings in islands, and redact common secret formats in structured log values by default. Tighten Host and secret-comparison diagnostics, fix CLI help and JSON flags, and normalize trusted forwarded IPs. Node now rejects failed listener starts and shares the shutdown promise. The coding-agent host keeps unchanged extensions active across reloads and can retry failed module evaluation.
+- c87a1db: Internal cleanup with no behavior change to routes: split the largest CLI modules, build project evidence without temporary spread objects, share the in-memory evidence store with the file store (a `FileEvidenceStore` is now also an `instanceof MemoryEvidenceStore`), and compare duplicate cookie names without slicing each one.
+- f67674a: Closing a container-sandboxed extension worker on Windows now removes its container.
+- Updated dependencies [f1e842e]
+- Updated dependencies [36e5760]
+- Updated dependencies [b54a11d]
+- Updated dependencies [0bb38ba]
+- Updated dependencies [833fc80]
+- Updated dependencies [24fef16]
+- Updated dependencies [233d58a]
+- Updated dependencies [c87a1db]
+- Updated dependencies [b7c4eca]
+- Updated dependencies [800b3f7]
+- Updated dependencies [0d6ac7f]
+- Updated dependencies [1d693f4]
+  - @nifrajs/core@5.18.0
+  - @nifrajs/agent@5.18.0
+  - @nifrajs/agent-review@5.18.0
+  - @nifrajs/jobs@5.18.0
+  - @nifrajs/agent-protocol@5.18.0
+  - @nifrajs/pi@5.18.0
+  - @nifrajs/utils@5.18.0
+
 ## 5.17.0
 
 ### Patch Changes

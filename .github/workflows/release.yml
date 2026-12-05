@@ -118,6 +118,13 @@ jobs:
         env:
           NIFRA_TEST_POSTGRES_URL: postgres://postgres:nifra-ci@127.0.0.1:5432/postgres
 
+      # test:node loads the addon from native/nifra-engine/target/release; without it the
+      # node-engine suites fail.
+      - name: Build the native engine addon
+        if: matrix.group == 'runtimes'
+        run: cargo build --release --locked -p nifra-napi
+        working-directory: native/nifra-engine
+
       - name: Validate release branch and generated versions
         run: bun run release:check
 
@@ -128,6 +135,7 @@ jobs:
         env:
           GROUP: ${{ matrix.group }}
           RELEASE_MODE: "1"
+          NIFRA_ENGINE_TEST_DENO: "1"
           PRIVATE_MARKERS: ${{ secrets.PRIVATE_MARKERS }}
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/nifra-playwright
           # Empty in the other groups: core's suites would otherwise run the live files with no server.

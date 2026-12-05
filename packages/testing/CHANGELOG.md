@@ -1,5 +1,30 @@
 # @nifrajs/testing
 
+## 5.18.0
+
+### Patch Changes
+
+- 62743d9: Use the same prediction lab setup for successful reconciliation and reconciliation errors.
+- Updated dependencies [f1e842e]
+- Updated dependencies [36e5760]
+- Updated dependencies [b54a11d]
+- Updated dependencies [0bb38ba]
+- Updated dependencies [833fc80]
+- Updated dependencies [24fef16]
+- Updated dependencies [233d58a]
+- Updated dependencies [c87a1db]
+- Updated dependencies [b7c4eca]
+- Updated dependencies [800b3f7]
+- Updated dependencies [0d6ac7f]
+- Updated dependencies [1d693f4]
+  - @nifrajs/core@5.18.0
+  - @nifrajs/agent@5.18.0
+  - @nifrajs/client@5.18.0
+  - @nifrajs/mcp@5.18.0
+  - @nifrajs/mock@5.18.0
+  - @nifrajs/webmcp@5.18.0
+  - @nifrajs/utils@5.18.0
+
 ## 5.17.0
 
 ### Patch Changes

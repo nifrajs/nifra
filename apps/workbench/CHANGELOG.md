@@ -1,5 +1,19 @@
 # @nifrajs/workbench
 
+## 5.18.0
+
+### Patch Changes
+
+- Updated dependencies [f1e842e]
+- Updated dependencies [36e5760]
+- Updated dependencies [c87a1db]
+- Updated dependencies [702ce70]
+- Updated dependencies [f67674a]
+  - @nifrajs/coding-agent@5.18.0
+  - @nifrajs/agent-app@5.18.0
+  - @nifrajs/agent-protocol@5.18.0
+  - @nifrajs/utils@5.18.0
+
 ## 5.17.0
 
 ### Patch Changes
