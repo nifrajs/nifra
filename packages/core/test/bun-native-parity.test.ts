@@ -122,11 +122,10 @@ describe("Bun-native route table agrees with the portable router", () => {
   })
 
   test("native GET and HEAD with one route parameter keep the query and the param", async () => {
-    const app = server().get(
-      "/users/:id",
-      { query: t.object({ q: t.string() }) },
-      (c) => ({ id: c.params.id, q: c.query.q }),
-    )
+    const app = server().get("/users/:id", { query: t.object({ q: t.string() }) }, (c) => ({
+      id: c.params.id,
+      q: c.query.q,
+    }))
     expect(nativeKeys(app)).toEqual(["GET /users/:id", "HEAD /users/:id"])
     const { listened, fetched } = await answers(app, [
       ["GET", "/users/42?q=Ada+Lovelace"],
