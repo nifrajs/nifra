@@ -9,6 +9,7 @@ export function bytesToHex(bytes: Uint8Array): string {
 }
 
 /** SHA-256 of `text`'s UTF-8 bytes, as lowercase hex. */
+// biome-ignore lint/plugin/noHelperCopy: this is the core package's one owning module for sha256Hex.
 export async function sha256Hex(text: string): Promise<string> {
   return bytesToHex(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(text))))
 }

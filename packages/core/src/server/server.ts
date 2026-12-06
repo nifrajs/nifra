@@ -7667,24 +7667,27 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
         ? entry.bodyLimit
         : undefined
     const hasQuerySchema = entry.schema?.query !== undefined
-    // For a fused GET or HEAD with one route parameter, read the match from Bun and call the
-    // plan directly when there's no framing, origin guard, deadline, or response hook to apply.
-    const key = paramNames.length === 1 ? paramNames[0] : undefined
+    // For a fused GET or HEAD with zero or one route parameter, read the match from Bun and call
+    // the plan directly when there's no framing, origin guard, deadline, or response hook to apply.
     if (
       fused !== undefined &&
       signal !== undefined &&
       budget !== undefined &&
       (method === "GET" || method === "HEAD") &&
-      key !== undefined &&
+      paramNames.length <= 1 &&
       hookedPlatform === undefined &&
       this.onResponseHooks.length === 0 &&
       !this.acceptInboundDeadlines &&
       !entry.formOriginGuard
     ) {
+      const key = paramNames[0]
       return (request, server) => {
-        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Bun's handler receives the params it matched.
-        const params = (request as BunRequestWithParams).params ?? EMPTY_PARAMS
-        if (unroutedParam(params[key])) return fallback(request, server)
+        const params =
+          key === undefined
+            ? EMPTY_PARAMS
+            : // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Bun's handler receives the params it matched.
+              ((request as BunRequestWithParams).params ?? EMPTY_PARAMS)
+        if (key !== undefined && unroutedParam(params[key])) return fallback(request, server)
         try {
           return fused(
             request,

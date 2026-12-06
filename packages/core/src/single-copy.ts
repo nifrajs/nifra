@@ -554,7 +554,7 @@ export function planSingleCopy(options: SingleCopyOptions = {}): SingleCopyPlan 
   return { root, declared, redirects, skipped }
 }
 
-const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+const escapeRegexLiteral = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
 /**
  * The module a foreign file should become: the same relative file inside the winning copy.
@@ -617,10 +617,10 @@ export function singleCopyPlugin(options: SingleCopyOptions = {}): SingleCopyPlu
     plan,
     setup(build) {
       if (declared.length > 0) {
-        const exact = declared.filter((entry) => !entry.endsWith("/*")).map(escapeRegExp)
+        const exact = declared.filter((entry) => !entry.endsWith("/*")).map(escapeRegexLiteral)
         const scopes = declared
           .filter((entry) => entry.endsWith("/*"))
-          .map((entry) => `${escapeRegExp(entry.slice(0, -1))}[^/]+`)
+          .map((entry) => `${escapeRegexLiteral(entry.slice(0, -1))}[^/]+`)
         // Subpaths pin too, for exact names and scope patterns alike: `@nifrajs/core/server` must
         // resolve to the same copy as `@nifrajs/core`, or a deep import quietly splits the package.
         const alternatives = [...exact, ...scopes].map((name) => `${name}(?:/.*)?`)
@@ -640,7 +640,7 @@ export function singleCopyPlugin(options: SingleCopyOptions = {}): SingleCopyPlu
       }
       if (plan.redirects.length === 0) return
 
-      const roots = plan.redirects.map((redirect) => escapeRegExp(redirect.from)).join("|")
+      const roots = plan.redirects.map((redirect) => escapeRegexLiteral(redirect.from)).join("|")
       // Anchored at the foreign roots so the winning copy can never match itself. It must not: this
       // hook has to return contents for everything it matches, and re-emitting a CommonJS entry as an
       // ES module is how `Export named 'useEffect' not found` happens.

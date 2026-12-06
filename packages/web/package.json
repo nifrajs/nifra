@@ -313,6 +313,16 @@
       "types": "./dist/internal/route-props-runtime.d.ts",
       "default": "./dist/internal/route-props-runtime.js"
     },
+    "./internal/route-slot-host": {
+      "bun": "./src/internal/route-slot-host.ts",
+      "types": "./dist/internal/route-slot-host.d.ts",
+      "default": "./dist/internal/route-slot-host.js"
+    },
+    "./internal/search": {
+      "bun": "./src/search.ts",
+      "types": "./dist/search.d.ts",
+      "default": "./dist/search.js"
+    },
     "./server-components": {
       "bun": "./src/server-components.ts",
       "types": "./dist/server-components.d.ts",

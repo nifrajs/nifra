@@ -1,6 +1,6 @@
 import type { MountRouterOptions, RenderProps } from "@nifrajs/web"
-import { setRouteSlotRuntime } from "@nifrajs/web/client"
 import { routeProps } from "@nifrajs/web/internal/route-props-runtime"
+import { setRouteSlotRuntime } from "@nifrajs/web/internal/route-slot-host"
 /**
  * @nifrajs/web-preact/client - Preact client runtime. `hydrate` hydrates a single SSR'd route;
  * `mountRouter` hydrates a stateful Router that subscribes to the agnostic store (via

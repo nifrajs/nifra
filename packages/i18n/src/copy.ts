@@ -149,6 +149,7 @@ const realm = (): CopyRealm => {
   return created
 }
 
+// biome-ignore lint/plugin/noHelperCopy: @nifrajs/i18n has zero runtime dependencies and uses this single local record guard.
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   value !== null && typeof value === "object" && !Array.isArray(value)
 // Another copy of this module in the realm may be an older one, with a different shape: then this one

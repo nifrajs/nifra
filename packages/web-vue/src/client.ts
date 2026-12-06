@@ -1,7 +1,7 @@
 import type { MountRouterOptions, RenderProps } from "@nifrajs/web"
-import { setRouteSlotRuntime } from "@nifrajs/web/client"
 import { assuranceHook } from "@nifrajs/web/internal/hydration-assurance"
 import { routeProps } from "@nifrajs/web/internal/route-props-runtime"
+import { setRouteSlotRuntime } from "@nifrajs/web/internal/route-slot-host"
 /**
  * @nifrajs/web-vue/client - Vue client runtime. `hydrate` hydrates a single SSR'd route; `mountRouter`
  * hydrates a stateful Router whose root component subscribes to the agnostic store (a `shallowRef`
