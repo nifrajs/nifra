@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { t } from "@nifrajs/schema"
 import { authenticated, rejected, server } from "../src/index.ts"
 import { method as route } from "../src/server/methods.ts"
 import {
@@ -98,6 +99,28 @@ async function answers(
 }
 
 describe("Bun-native route table agrees with the portable router", () => {
+  test("native GET and HEAD preserve query validation and async replies", async () => {
+    const app = server().get(
+      "/search",
+      { query: t.object({ q: t.string(), limit: t.string() }) },
+      async (c) => ({ q: c.query.q, limit: c.query.limit }),
+    )
+    expect(nativeKeys(app)).toEqual(["GET /search", "HEAD /search"])
+    const { listened, fetched } = await answers(app, [
+      ["GET", "/search?q=Ada+Lovelace&limit=10"],
+      ["GET", "/search?q=Ada"],
+      ["GET", "/search?q=Ada&q=Grace&limit=10"],
+      ["HEAD", "/search?q=Ada&limit=10"],
+      ["HEAD", "/search?q=Ada"],
+    ])
+    expect(listened).toEqual(fetched)
+    expect(listened[0]).toContain('{"q":"Ada Lovelace","limit":"10"}')
+    expect(listened[1]).toContain("-> 422")
+    expect(listened[2]).toContain("-> 422")
+    expect(listened[3]).toContain("-> 200")
+    expect(listened[4]).toContain("-> 422")
+  })
+
   test("a composed mount keeps only paths it may reach off the native table", async () => {
     const app = server()
       .mount({ path: "/api", app: { fetch: () => Response.json({ source: "mount" }) } })
