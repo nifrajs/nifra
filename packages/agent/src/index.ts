@@ -318,7 +318,7 @@ function isPromiseLike<T>(value: T | PromiseLike<T>): value is PromiseLike<T> {
 export function scopeAgentStateStore(store: AgentStateStore, owner: string): AgentStateStore {
   if (typeof owner !== "string" || owner === "")
     throw new TypeError("agent state store: owner must be a non-empty string")
-  // Turn ids never contain "/", and encodeURIComponent(owner) never does either, so keys cannot collide.
+  // Turn ids never contain "/", and the encoded owner never does either, so keys cannot collide.
   const prefix = `${encodeURIComponent(owner)}/`
   const restore = (
     loaded: AgentTurnState | undefined,
