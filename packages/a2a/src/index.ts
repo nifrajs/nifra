@@ -253,7 +253,7 @@ async function dispatch<
         if (err instanceof Response) return err
         return jsonResponse(403, { error: "forbidden" })
       }
-      if (typeof owner !== "string" || owner === "")
+      if (typeof owner !== "string" || owner === "" || !owner.isWellFormed())
         return jsonResponse(403, { error: "forbidden" })
     }
     const basePorts = await options.ports(c)

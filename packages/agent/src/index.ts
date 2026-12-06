@@ -316,8 +316,8 @@ function isPromiseLike<T>(value: T | PromiseLike<T>): value is PromiseLike<T> {
  * caller's state. Returned states preserve the caller's unprefixed `turnId`.
  */
 export function scopeAgentStateStore(store: AgentStateStore, owner: string): AgentStateStore {
-  if (typeof owner !== "string" || owner === "")
-    throw new TypeError("agent state store: owner must be a non-empty string")
+  if (typeof owner !== "string" || owner === "" || !owner.isWellFormed())
+    throw new TypeError("agent state store: owner must be a non-empty, well-formed string")
   // Turn ids never contain "/", and the encoded owner never does either, so keys cannot collide.
   const prefix = `${encodeURIComponent(owner)}/`
   const restore = (

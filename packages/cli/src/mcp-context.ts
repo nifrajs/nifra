@@ -235,13 +235,14 @@ export function namespaceForApp(
   }
 }
 
-function projectEnvForRedaction(cwd: string): Readonly<Record<string, string | undefined>> {
+function projectEnvFiles(cwd: string): Record<string, string> {
   const names = [".env", ".env.local"]
-  const mode = process.env.NODE_ENV
-  if (mode !== undefined && mode !== "" && !mode.includes("/") && !mode.includes("\\")) {
+  // Bun loads the development files when NODE_ENV is unset, as a project child does.
+  const mode = process.env.NODE_ENV ?? "development"
+  if (mode !== "" && !mode.includes("/") && !mode.includes("\\")) {
     names.push(`.env.${mode}`, `.env.${mode}.local`)
   }
-  const merged: Record<string, string | undefined> = {}
+  const merged: Record<string, string> = {}
   for (const name of names) {
     try {
       Object.assign(merged, parseEnvFile(readFileSync(join(cwd, name), "utf8")))
@@ -249,19 +250,36 @@ function projectEnvForRedaction(cwd: string): Readonly<Record<string, string | u
       // Missing or unreadable dotenv files are ignored when redacting errors.
     }
   }
-  return Object.assign(merged, process.env)
+  return merged
 }
+
+/** A project value under a name like this is private whatever its length: `DB_PASSWORD=a7B9c2`. */
+const PRIVATE_ENV_NAME = /(?:PASS|SECRET|TOKEN|KEY|CRED|AUTH|PRIVATE)/i
+const SHORT_SECRET_MIN_LENGTH = 4
 
 /**
  * Scrub secrets and credentials from a thrown value before returning its message over MCP.
  */
 export function redactProjectError(cwd: string, error: unknown): string {
   const message = error instanceof Error ? error.message : String(error)
-  return createDevFeed({
+  const files = projectEnvFiles(cwd)
+  let out = createDevFeed({
     root: cwd,
     persist: false,
-    env: projectEnvForRedaction(cwd),
+    env: Object.assign({}, files, process.env),
   }).redact(message)
+  // The dev feed leaves values under eight characters alone; a private-named project value is not
+  // safe to return at any length.
+  const short = Object.entries(files)
+    .filter(
+      ([name, value]) =>
+        value.length >= SHORT_SECRET_MIN_LENGTH &&
+        PRIVATE_ENV_NAME.test(name) &&
+        !name.startsWith("PUBLIC_"),
+    )
+    .sort(([, a], [, b]) => b.length - a.length)
+  for (const [name, value] of short) out = out.replaceAll(value, `[redacted:${name}]`)
+  return out
 }
 
 /**

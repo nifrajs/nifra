@@ -12,6 +12,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { findCommandSpec } from "../src/command-catalog.ts"
 import { forgetAutoLoadedEnv } from "../src/env-file.ts"
+import { redactProjectError } from "../src/mcp-context.ts"
 import { toMcpTool } from "../src/mcp-exec.ts"
 import {
   askProjectChild,
@@ -661,6 +662,27 @@ describe("project subprocess", () => {
     }
     expect(lines).toHaveLength(1)
   }, 30_000)
+
+  test("redacts a short private .env value and a development-only file when NODE_ENV is unset", () => {
+    const root = tempRoot()
+    writeFileSync(join(root, ".env"), "DB_PASSWORD=a7B9c2\nPORT=3000\n")
+    writeFileSync(join(root, ".env.development"), "NIFRA_DEV_ONLY_SECRET=dev-only-secret-value\n")
+    const mode = process.env.NODE_ENV
+    delete process.env.NODE_ENV
+    try {
+      const message = redactProjectError(
+        root,
+        new Error("connection rejected: a7B9c2 on 3000 with dev-only-secret-value"),
+      )
+      expect(message).not.toContain("a7B9c2")
+      expect(message).not.toContain("dev-only-secret-value")
+      expect(message).toContain("[redacted:DB_PASSWORD]")
+      // A value under a name that is not private is left readable.
+      expect(message).toContain("on 3000")
+    } finally {
+      if (mode !== undefined) process.env.NODE_ENV = mode
+    }
+  })
 
   test("redacts secrets from thrown project errors before returning over MCP", async () => {
     const root = tempRoot()

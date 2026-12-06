@@ -734,7 +734,8 @@ describe("mountA2A request checks", () => {
         const user = c.req.headers.get("x-user")
         if (user === "expired") throw new Response("expired", { status: 401 })
         if (user === null) throw new Error("unauthenticated")
-        return user
+        // A header cannot carry a lone surrogate, so the owner is built here.
+        return user === "lone-surrogate" ? "\ud800" : user
       },
     })
 
@@ -760,6 +761,7 @@ describe("mountA2A request checks", () => {
     expect((await send(undefined, rpcPayload("GetTask", { id: "t-1" }))).status).toBe(403)
     expect((await send("expired", rpcPayload("GetTask", { id: "t-1" }))).status).toBe(401)
     expect((await send("", rpcPayload("GetTask", { id: "t-1" }))).status).toBe(403)
+    expect((await send("lone-surrogate", rpcPayload("GetTask", { id: "t-1" }))).status).toBe(403)
 
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: SendMessage test payload returns { result: { task } }
     const aliceStart = (await (

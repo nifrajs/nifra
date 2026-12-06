@@ -188,7 +188,8 @@ async function execute<InputSchema extends StandardSchemaV1, OutputSchema extend
       if (err instanceof Response) return err
       return jsonResponse(403, { error: "forbidden" })
     }
-    if (typeof owner !== "string" || owner === "") return jsonResponse(403, { error: "forbidden" })
+    if (typeof owner !== "string" || owner === "" || !owner.isWellFormed())
+      return jsonResponse(403, { error: "forbidden" })
   }
   const wantsSse = (c.req.headers.get("accept") ?? "").includes("text/event-stream")
 

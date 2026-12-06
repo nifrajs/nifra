@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { EventEmitter } from "node:events"
+import { EventEmitter, getEventListeners } from "node:events"
 import {
   createProxy,
   type NativeProxyTransport,
@@ -299,6 +299,7 @@ describe("proxy native mount and claim forwarding", () => {
     })
 
     const controller = new AbortController()
+    const { signal } = controller
     const proxy = createProxy({
       upstream: "http://upstream.test",
       transport: async () => ({
@@ -310,8 +311,9 @@ describe("proxy native mount and claim forwarding", () => {
     })
     const response = await proxy({
       req: new Request("http://edge.test/stream"),
-      signal: controller.signal,
+      signal,
     })
+    expect(getEventListeners(signal, "abort")).toHaveLength(1)
     const body = response.body
     expect(body).not.toBeNull()
     if (body === null) throw new Error("expected response body")
@@ -324,5 +326,6 @@ describe("proxy native mount and claim forwarding", () => {
     expect(holder?.claim()).toBeNull()
     fakeNodeStream.emit("close")
     expect(fakeNodeStream.listenerCount("close")).toBe(0)
+    expect(getEventListeners(signal, "abort")).toHaveLength(0)
   })
 })

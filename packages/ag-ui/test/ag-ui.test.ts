@@ -1287,12 +1287,26 @@ describe("mountAgUI transport limits", () => {
       stateOwner: (c) => {
         const user = c.req.headers.get("x-user")
         if (user === null) throw new Error("unauthenticated")
-        return user
+        // A header cannot carry a lone surrogate, so the owner is built here.
+        return user === "lone-surrogate" ? "\ud800" : user
       },
     })
 
     const unauth = await call(runInput({ forwardedProps: { input: { prompt: "x" } } }))
     expect(unauth.status).toBe(403)
+
+    const unencodable = await call(
+      new Request("http://local/agui", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-user": "lone-surrogate" },
+        body: JSON.stringify({
+          threadId: "thread-1",
+          runId: "run-1",
+          forwardedProps: { input: { prompt: "x" } },
+        }),
+      }),
+    )
+    expect(unencodable.status).toBe(403)
 
     const emptyOwner = await call(
       new Request("http://local/agui", {

@@ -540,6 +540,7 @@ describe("scopeAgentStateStore and mountAgent stateOwner", () => {
     const alice = scopeAgentStateStore(backing, "alice")
     const bob = scopeAgentStateStore(backing, "bob")
     expect(() => scopeAgentStateStore(backing, "")).toThrow(TypeError)
+    expect(() => scopeAgentStateStore(backing, "\ud800")).toThrow(TypeError)
 
     await alice.save({ ...createAgentState("t-1"), step: 1 })
     expect(await bob.load("t-1")).toBeUndefined()
@@ -566,11 +567,20 @@ describe("scopeAgentStateStore and mountAgent stateOwner", () => {
       stateOwner: (c) => {
         const user = c.req.headers.get("x-user")
         if (user === null) throw new Error("unauthenticated")
-        return user
+        // A header cannot carry a lone surrogate, so the owner is built here.
+        return user === "lone-surrogate" ? "\ud800" : user
       },
     })
 
     expect((await call(post({ input: { prompt: "hey" }, turnId: "shared-turn" }))).status).toBe(403)
+    // An owner `encodeURIComponent` cannot encode is refused the same way, before any state is read.
+    expect(
+      (
+        await call(
+          post({ input: { prompt: "hey" }, turnId: "shared-turn" }, { "x-user": "lone-surrogate" }),
+        )
+      ).status,
+    ).toBe(403)
     // An empty owner is refused like a missing one, not surfaced as a 500.
     expect(
       (await call(post({ input: { prompt: "hey" }, turnId: "shared-turn" }, { "x-user": "" })))
