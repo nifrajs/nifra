@@ -491,6 +491,9 @@ export interface RouteModule {
    * prerendered route resolves at build. For **dynamic** routes use {@link getStaticPaths} instead.
    */
   readonly prerender?: boolean
+  /** Build HTML and navigation JSON from one load. Opt in only when the data is public and the
+   * route and its layouts return the same data for a document GET and a navigation GET. */
+  readonly prerenderData?: "reuse"
   /**
    * Enumerate the concrete params to prerender for a **dynamic** (`:param`) route - the SSG path list
    * (blogs/docs/etc.). Runs at build; `prerenderRoutes` renders one `index.html` per returned path.
@@ -856,6 +859,7 @@ export const BACKEND_ROUTE_EXPORTS: ReadonlySet<string> = new Set([
   "boundaryLoaders",
   "getStaticPaths",
   "prerender",
+  "prerenderData",
   "revalidate",
   "revalidateTags",
   "hydrate",

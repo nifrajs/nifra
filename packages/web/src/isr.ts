@@ -175,6 +175,10 @@ export interface MemoryCacheStoreOptions {
 
 // Nothing outside this process can write these, so `withISR` keeps their pages unsigned.
 const inProcessStores = new WeakSet<CacheStore>()
+const memoryReads = new WeakMap<
+  CacheStore,
+  { get: CacheStore["get"]; read(key: string): CachedResponse | undefined }
+>()
 
 /**
  * In-process ISR cache. Refuses to run in production unless explicitly allowed (mirrors the
@@ -223,15 +227,23 @@ export class MemoryCacheStore implements CacheStore {
       )
     }
     inProcessStores.add(this)
+    memoryReads.set(this, {
+      get: MemoryCacheStore.prototype.get,
+      read: (key) => this.#read(key),
+    })
   }
 
   get(key: string): Promise<CachedResponse | undefined> {
+    return Promise.resolve(this.#read(key))
+  }
+
+  #read(key: string): CachedResponse | undefined {
     const row = this.cache.get(key)
     if (row !== undefined) {
       for (const [tag, epoch] of Object.entries(row.tagEpochs)) {
         if ((this.tagEpoch.get(tag) ?? "0") !== epoch) {
           this.evict(key)
-          return Promise.resolve(undefined)
+          return undefined
         }
       }
     }
@@ -241,7 +253,7 @@ export class MemoryCacheStore implements CacheStore {
       this.cache.delete(key)
       this.cache.set(key, row)
     }
-    return Promise.resolve(row?.value)
+    return row?.value
   }
 
   fence(): number {
@@ -329,11 +341,13 @@ export class MemoryCacheStore implements CacheStore {
 }
 
 /**
- * Minimal structural shape of a Cloudflare Workers **KV namespace** binding - just the three methods
+ * Minimal structural shape of a Cloudflare Workers **KV namespace** binding - the methods
  * {@link KVCacheStore} uses. Structural (not a dependency on `@cloudflare/workers-types`) so any
  * KV-like binding satisfies it and tests can pass an in-memory double.
  */
 export interface KVNamespaceLike {
+  /** An optional batch read with the same consistency as get(). Missing keys may be omitted. */
+  getMany?(keys: readonly string[]): Promise<ReadonlyMap<string, string | null>>
   /** Read a stored string value, or `null` on a miss (Cloudflare's `KVNamespace.get(key)` default). */
   get(key: string): Promise<string | null>
   /** Write a string value, optionally with a TTL (**seconds**). */
@@ -517,10 +531,15 @@ export class KVCacheStore implements CacheStore {
     const tags = normalizeTags(value.tags)
     if (tags.length === 0) return value
     if (epochs === undefined) return undefined
-    const current = await Promise.all(
-      tags.map(async (tag) => [tag, (await this.kv.get(this.tagKey(tag))) ?? "0"] as const),
-    )
-    if (current.some(([tag, epoch]) => epochs[tag] !== epoch)) return undefined
+    if (this.kv.getMany !== undefined && tags.length > 1) {
+      const keys = tags.map((tag) => this.tagKey(tag))
+      const current = await this.kv.getMany(keys)
+      if (keys.some((key, index) => epochs[tags[index]!] !== (current.get(key) ?? "0")))
+        return undefined
+    } else {
+      const current = await Promise.all(tags.map((tag) => this.kv.get(this.tagKey(tag))))
+      if (tags.some((tag, index) => epochs[tag] !== (current[index] ?? "0"))) return undefined
+    }
     return value
   }
 
@@ -1132,6 +1151,7 @@ export function withISR(
   options: ISROptions,
 ): (req: Request, platform?: ISRPlatform) => Promise<Response> {
   const { store, now } = options
+  const readMemory = memoryReads.get(store)
   assertRevalidate(options.revalidate, "revalidate")
   const maxBytes = options.maxEntryBytes ?? 2 * 1024 * 1024
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
@@ -1571,8 +1591,18 @@ export function withISR(
       uncacheable.delete(key)
     }
 
-    const read = personal ? undefined : await attempt("get", key, () => store.get(key))
-    let hit = read === STORE_FAILED ? undefined : read
+    let hit: CachedResponse | undefined
+    if (!personal) {
+      try {
+        const read =
+          readMemory !== undefined && store.get === readMemory.get
+            ? readMemory.read(key)
+            : await attempt("get", key, () => store.get(key))
+        if (read !== STORE_FAILED) hit = read
+      } catch (error) {
+        reportStoreError("get", key, error)
+      }
+    }
     if (hit !== undefined) {
       try {
         if (hit.body.length > maxBytes) hit = undefined

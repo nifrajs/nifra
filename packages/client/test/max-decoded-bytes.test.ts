@@ -69,6 +69,23 @@ describe("maxDecodedBytes", () => {
     expect((await call(app, { maxDecodedBytes: 1_000_000 })).data).toBe(big(5_000))
   })
 
+  test("in-process text keeps the exact UTF-8 cap and consumes its response", async () => {
+    const app = server().get("/x", (c) => c.text("\ufeff😀\ud800"))
+    let captured: Response | undefined
+    const api = inProcessClient(app, {
+      maxDecodedBytes: 10,
+      onResponse: ({ response }) => {
+        captured = response
+      },
+    })
+    const accepted = await api.x.get()
+    expect(accepted.ok).toBe(true)
+    expect(accepted.data).toBe("😀�")
+    expect(captured?.bodyUsed).toBe(true)
+    const refused = await inProcessClient(app, { maxDecodedBytes: 9 }).x.get()
+    expect(refused.error).toEqual({ error: "response_too_large" })
+  })
+
   test("does NOT bound a download", async () => {
     // A size limit on a download is a bug, not a defence - the caller asked for the file. This is the
     // assertion that says so, and it is the reason the option is named for DECODING.

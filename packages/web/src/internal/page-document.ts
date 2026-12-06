@@ -28,6 +28,7 @@ import {
 } from "./page-execution-shared.ts"
 import type { StatusRenderer } from "./page-status.ts"
 import { isHole, type PprRequest } from "./ppr/contract.ts"
+import { activePrerenderExchanges, prerenderExchanges } from "./prerender-capture.ts"
 import {
   isControlFlow,
   type LoadedLayoutModules,
@@ -176,6 +177,31 @@ export function createDocumentRenderer<Env = unknown>(
               live,
             ),
           )
+    }
+
+    if (
+      activePrerenderExchanges > 0 &&
+      options.capturePrerenderData &&
+      mod.prerenderData === "reuse" &&
+      !personalized &&
+      responseHeaders === undefined &&
+      layoutData === undefined &&
+      boundaryStates === undefined &&
+      (route.middlewareIds?.length ?? 0) === 0
+    ) {
+      const exchange = prerenderExchanges.get(req)
+      if (exchange?.routeId === route.id && "capture" in exchange) {
+        try {
+          const split = prepareDeferred(data)
+          if (split.deferred.length === 0) {
+            exchange.capture(
+              Response.json(split.forClient ?? null, { headers: DATA_RESPONSE_HEADERS }),
+            )
+          }
+        } catch {
+          // The original data request owns its own error handling if serialization fails.
+        }
+      }
     }
 
     const handleRenderError = (

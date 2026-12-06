@@ -9,6 +9,7 @@ import { NODE_BRIDGE_MARKER_KEYS } from "./bridge-markers.ts"
 import { plainError } from "./http.ts"
 import { jsonResponse } from "./json-response.ts"
 import { jsonText } from "./json-text.ts"
+import { residentBodyText } from "./resident-body-text.ts"
 import {
   CONTEXT_REQUEST,
   CONTEXT_SET,
@@ -455,6 +456,10 @@ export function residentTextsOn(): boolean {
 /** `response`, which `c.text()` built from `body`. */
 export function residentText(response: Response, body: string): Response {
   if (residentTextsRecorded) RESIDENT_TEXTS.set(response, body)
+  if (residentBodiesRecorded) {
+    residentBodyText.set(response, body)
+    markResidentBody(response)
+  }
   return response
 }
 
@@ -554,7 +559,10 @@ export function renderedFor(response: Response, owner: object | undefined): bool
 function plainJsonResponse(result: object): Response {
   // `undefined` from stringify (a `toJSON` returning nothing) keeps `Response.json`'s TypeError.
   const body = IS_BUN || IS_DENO ? undefined : (jsonText(result) as string | undefined)
-  return body === undefined ? jsonResponse(result) : new Response(body, JSON_INIT_200)
+  if (body === undefined) return jsonResponse(result)
+  const response = new Response(body, JSON_INIT_200)
+  if (residentBodiesRecorded) residentBodyText.set(response, body)
+  return response
 }
 
 /** Fused-lane respond when `c.set` is untouched; keep the generic fallback for non-JSON values. */

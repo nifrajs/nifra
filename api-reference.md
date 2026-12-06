@@ -3458,6 +3458,8 @@ _No named exports (side-effect entrypoint)._
 - **plainJsonCodec** _(const)_ - `plainJsonCodec: TransportCodec`
 - **readBoundedBytes** _(function)_ - `readBoundedBytes: (response: Response, options: TransportDecodeOptions) => Promise<Uint8Array>`
   Read a response body into memory, refusing to exceed `maxBytes`.
+- **takeBoundedResidentText** _(function)_ - `takeBoundedResidentText: (response: Response, options: TransportDecodeOptions) => string | undefined`
+  Consume an unread, framework-owned string without converting it through a byte stream.
 
 ### `@nifrajs/core/transport-codec-rich`
 
@@ -5755,7 +5757,7 @@ _No named exports (side-effect entrypoint)._
   A {@link CacheStore} backed by a **Cloudflare Workers KV** namespace (or any {@link KVNamespaceLike} binding) - the production-grade shared/durable store ISR wants: cached pages and on-demand purges hold *across* worker instances (unlike the per-instance {@link MemoryCacheStore}). Entries serialize…
 - **KVCacheStoreOptions** _(interface)_ - `interface KVCacheStoreOptions`
 - **KVNamespaceLike** _(interface)_ - `interface KVNamespaceLike`
-  Minimal structural shape of a Cloudflare Workers **KV namespace** binding - just the three methods {@link KVCacheStore} uses. Structural (not a dependency on `@cloudflare/workers-types`) so any KV-like binding satisfies it and tests can pass an in-memory double.
+  Minimal structural shape of a Cloudflare Workers **KV namespace** binding - the methods {@link KVCacheStore} uses. Structural (not a dependency on `@cloudflare/workers-types`) so any KV-like binding satisfies it and tests can pass an in-memory double.
 - **KeepAliveOptions** _(interface)_ - `interface KeepAliveOptions`
   A page's `keepAlive` export as an object.
 - **KeepAliveServerOptions** _(interface)_ - `interface KeepAliveServerOptions`

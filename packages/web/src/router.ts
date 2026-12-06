@@ -783,6 +783,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
     hosts?: readonly string[],
     // What this path shows, when this is a reload of it: the same response text again is that, unparsed.
     shown?: LoadedRouteData,
+    readData = fetchData,
   ): Promise<LoadedRouteData> => {
     path = stripRouteSlots(path)
     const retainFrom = keepLayouts
@@ -794,7 +795,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
       previous:
         hooks?.clientLoader === undefined && hooks?.shareData !== false ? shown?.text : undefined,
     }
-    const payload = await fetchData(
+    const payload = await readData(
       path,
       match,
       signal,
@@ -869,13 +870,12 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
     path: string,
     route: { routeId: string; params: Record<string, string> },
     signal: AbortSignal | undefined,
-    serverLoad: () => Promise<LoadedRouteData>,
+    serverLoad: () => LoadedRouteData | Promise<LoadedRouteData>,
     initial?: LoadedRouteData,
   ): Promise<LoadedRouteData> => {
     const hook = routeHooks[route.routeId]?.clientLoader
     if (hook === undefined) return initial ?? serverLoad()
-    let serverResult: Promise<LoadedRouteData> | undefined =
-      initial === undefined ? undefined : Promise.resolve(initial)
+    let serverResult: LoadedRouteData | Promise<LoadedRouteData> | undefined = initial
     const serverLoader = async (): Promise<unknown> => {
       if (signal?.aborted === true)
         throw new DOMException("The operation was aborted", "AbortError")
@@ -937,13 +937,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
     const ac = startNavigationRead()
     const initial = dataFields(state)
     try {
-      const loaded = await applyClientLoader(
-        state.path,
-        route,
-        ac.signal,
-        () => Promise.resolve(initial),
-        initial,
-      )
+      const loaded = await applyClientLoader(state.path, route, ac.signal, () => initial, initial)
       if (mine !== generation) return
       // No terminal status can arrive here: the server already rendered this route (a status page
       // included) and its data is the only server result the client loader sees.
@@ -1142,7 +1136,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
           at,
           route,
           signal,
-          async () => {
+          () => {
             const flight =
               usePrefetch && !unjoinable.has(route.routeId) ? prefetched.get(at) : undefined
             if (flight instanceof Promise) return joinPrefetch(at, flight, signal, fetchData)
@@ -1318,7 +1312,10 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
   // `useFetchers` binding re-render when ANY fetcher changes or a new one is created.
   type FetcherEntry = {
     fetcher: Fetcher
-    refreshIfShowing: (paths: readonly string[]) => Promise<void>
+    refresh: (
+      paths: readonly string[],
+      reads?: Map<string, FetchRouteData>,
+    ) => Promise<void> | undefined
     /** Back to idle without telling subscribers, dropping what a load or submit in flight reads. */
     forget: () => void
     notify: () => void
@@ -1329,21 +1326,74 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
   // ref between changes is what lets a `useFetchers` binding read it via `useSyncExternalStore`
   // without looping; a fresh ref on each change is what makes it re-render.
   let fetchersArr: readonly Fetcher[] = []
-  const emitFetchers = (): void => {
-    fetchersArr = [...fetchers.values()].map((e) => e.fetcher) // snapshot ref (intentional)
-    if (fetcherListeners.size === 0) return
-    for (const l of [...fetcherListeners]) l() // snapshot for defensiveness
+  let fetcherNotificationQueued = false
+  const emitFetchers = (batch = false): void => {
+    if (batch) {
+      if (fetcherNotificationQueued) return
+      fetcherNotificationQueued = true
+      queueMicrotask(() => {
+        if (fetcherNotificationQueued) emitFetchers()
+      })
+      return
+    }
+    fetcherNotificationQueued = false
+    fetchersArr = Array.from(fetchers.values(), (entry) => entry.fetcher)
+    for (const listener of [...fetcherListeners]) listener()
   }
 
-  // Best-effort refresh of every MOUNTED reader of `paths`: the active route (unless `skipActive`,
-  // when the caller already refetched it) + any fetcher that loaded one of these paths. Errors are
-  // swallowed - a failed targeted refresh must not fail the mutation that triggered it.
+  // Share only the ordinary JSON wire data within one refresh. Each fetcher still parses into its
+  // own result, and live/deferred responses keep a separate stream and cancellation per consumer.
+  const sharedRefresh = (): FetchRouteData => {
+    const epoch = documentEpoch()
+    let request: Promise<unknown> | undefined
+    let text: string | undefined
+    return async (...args) => {
+      const [, , signal, , , , read] = args
+      if (request === undefined) {
+        request = fetchData(...args)
+        const value = await request
+        text = value === read ? read?.previous : read?.text
+        return value
+      }
+      if (epoch === documentEpoch()) {
+        try {
+          await request
+        } catch {
+          // A failed leader leaves no shared text. The follower performs its own read.
+        }
+        signal?.throwIfAborted()
+        if (text !== undefined && epoch === documentEpoch()) {
+          const value = parsePageData(text)
+          if (
+            !isRouteDataEnvelope(value) ||
+            (value.live === undefined &&
+              value.serverComponents === undefined &&
+              value.boundaries === undefined)
+          ) {
+            if (read !== undefined) {
+              if (text === read.previous) return read
+              read.text = text
+            }
+            return value
+          }
+        }
+      }
+      return fetchData(...args)
+    }
+  }
+
+  // Only fetchers showing a targeted path need to enter the async refresh path.
   const refreshMounted = async (
     paths: readonly string[],
     active?: Promise<void>,
   ): Promise<void> => {
+    if (fetchers.size === 0 || paths.length === 0) return active
+    const reads = options.fetchData === undefined ? new Map<string, FetchRouteData>() : undefined
     const jobs = [active]
-    for (const entry of fetchers.values()) jobs.push(entry.refreshIfShowing(paths))
+    for (const entry of fetchers.values()) {
+      const refresh = entry.refresh(paths, reads)
+      if (refresh !== undefined) jobs.push(refresh)
+    }
     await Promise.all(jobs)
   }
 
@@ -1357,13 +1407,17 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
     // `data` as loaded, with the response text it was read from.
     let shown: LoadedRouteData | undefined
     const fListeners = new Set<() => void>()
-    const fEmit = (): void => {
+    const fEmit = (batch = false): void => {
       if (fListeners.size > 0) for (const l of [...fListeners]) l() // snapshot for defensiveness
-      emitFetchers()
+      emitFetchers(batch)
     }
     // A visitor change while it loads: what comes back may be the previous visitor's, so a caller's load
     // loads once more. One that loaded again, or a refresh the change made moot, drops what it read.
-    const runLoad = async (path: string, again = true): Promise<void> => {
+    const runLoad = async (
+      path: string,
+      again = true,
+      readData?: FetchRouteData,
+    ): Promise<void> => {
       const matched = match(path)
       if (matched === null) return // unmatched path → no-op
       // Data held from before a new epoch goes first, so what this load reads is not dropped as the
@@ -1376,13 +1430,13 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
       const ac = new AbortController()
       fAbort = ac
       fState = { ...fState, pending: true }
-      fEmit()
+      fEmit(readData !== undefined)
       try {
         // Loading the path again is a reload of what this fetcher shows.
         const before = path === loadedPath ? shown : undefined
         const [, fresh] = await Promise.all([
           loadModule?.(matched.routeId),
-          loadRouteData(path, matched, ac.signal, false, undefined, undefined, before),
+          loadRouteData(path, matched, ac.signal, false, undefined, undefined, before, readData),
         ])
         checkEpoch()
         if (op !== fOps) return // a newer load/submit on THIS fetcher superseded us
@@ -1398,13 +1452,13 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
         loadedPath = path
         cachePut(path, loaded)
         fState = { ...fState, data: loaded.data, pending: false }
-        fEmit()
+        fEmit(readData !== undefined)
       } catch (err) {
         checkEpoch()
         if (op === fOps && seen !== visitor && again) return await runLoad(path, false)
         if (op === fOps) {
           fState = { ...fState, pending: false }
-          fEmit()
+          fEmit(readData !== undefined)
         }
         throw err
       }
@@ -1478,10 +1532,16 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
     }
     return {
       fetcher,
-      refreshIfShowing: async (paths) => {
-        // Best-effort: a failed targeted refresh of a fetcher must not reject the triggering flow.
-        if (loadedPath !== undefined && paths.includes(loadedPath))
-          await runLoad(loadedPath, false).catch(() => {})
+      refresh: (paths, reads) => {
+        const path = loadedPath
+        if (path === undefined || !paths.includes(path)) return undefined
+        let read = reads?.get(path)
+        if (reads !== undefined && read === undefined) {
+          read = sharedRefresh()
+          reads.set(path, read)
+        }
+        // A failed targeted refresh must not fail the mutation.
+        return runLoad(path, false, read ?? fetchData).catch(() => {})
       },
       forget: () => {
         loadedPath = undefined

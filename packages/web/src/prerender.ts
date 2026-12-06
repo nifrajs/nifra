@@ -11,6 +11,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve, sep } from "node:path"
 import { decodePathSegment, fillRoutePath } from "@nifrajs/core/pattern"
+import { fetchPrerenderExchange, prerenderCompanionApps } from "./internal/prerender-capture.ts"
 import { prerenderedDocumentHeaders } from "./internal/prerendered-pages.ts"
 import { assertNoSecrets, buildEnvironment, type SecretExemption } from "./internal/secret-scan.ts"
 import type { RouteEntry } from "./manifest.ts"
@@ -152,25 +153,38 @@ export async function prerenderRoutes(options: PrerenderOptions): Promise<Preren
   // Render one concrete path → drain the streamed document to bytes → write its index.html. Shared by
   // static (one path) and dynamic (one path per getStaticPaths entry) routes. A failed render is a skip;
   // a credential in the output fails the whole prerender.
-  const renderPath = async (path: string): Promise<void> => {
+  type Rendered =
+    | { entry: PrerenderEntry; list?: string | undefined }
+    | { skip: { path: string; reason: string } }
+  const record = (rendered: Rendered): void => {
+    if ("skip" in rendered) skipped.push(rendered.skip)
+    else {
+      prerendered.push(rendered.entry)
+      listUrl ??= rendered.list
+    }
+  }
+  const renderPath = async (path: string, reuse?: string): Promise<Rendered> => {
     // Refused before rendering: a segment no file name maps back to, or a file outside `outDir`.
     const file = htmlFileFor(path)
     const segments = trimTrailingSlashes(path.replace(/^\/+/, "")).split("/")
     const abs = segments.every((s) => s === "" || fileSegment(s) !== undefined)
       ? outputPath(outRoot, file)
       : undefined
-    if (abs === undefined) {
-      skipped.push({ path, reason: "unsafe output path" })
-      return
-    }
-    const res = await options.app.fetch(new Request(`${origin}${path}`))
-    if (!res.ok) {
-      // A failed render is a per-route skip, not a build failure - surfaced for the caller to log.
-      skipped.push({ path, reason: `render returned HTTP ${res.status}` })
-      return
-    }
+    if (abs === undefined) return { skip: { path, reason: "unsafe output path" } }
+    const request = new Request(`${origin}${path}`)
+    let companion: Response | undefined
+    const res =
+      reuse === undefined
+        ? await options.app.fetch(request)
+        : await fetchPrerenderExchange(options.app, request, {
+            routeId: reuse,
+            capture: (response) => {
+              companion = response
+            },
+          })
+    if (!res.ok) return { skip: { path, reason: `render returned HTTP ${res.status}` } }
     const html = await res.text()
-    listUrl ??= PRERENDERED_LIST_URL.exec(html)?.[1]
+    const serveHeaders = prerenderedDocumentHeaders(res.status, res.headers)
     assertClean(file, html)
     mkdirSync(dirname(abs), { recursive: true })
     writeFileSync(abs, html)
@@ -180,9 +194,14 @@ export async function prerenderRoutes(options: PrerenderOptions): Promise<Preren
     // JSON - a deferred loader answers with NDJSON, which the static fast-path doesn't cover (the
     // client falls back to the worker for those).
     let dataFile: string | undefined
-    const dataRes = await options.app.fetch(
-      new Request(`${origin}${path}`, { headers: { [DATA_HEADER]: "1" } }),
-    )
+    const dataRequest = new Request(`${origin}${path}`, { headers: { [DATA_HEADER]: "1" } })
+    const dataRes =
+      serveHeaders !== undefined && reuse !== undefined && companion !== undefined
+        ? await fetchPrerenderExchange(options.app, dataRequest, {
+            routeId: reuse,
+            response: companion,
+          })
+        : await options.app.fetch(dataRequest)
     if (
       dataRes.ok &&
       !(dataRes.headers.get("content-type") ?? "").includes("application/x-ndjson")
@@ -196,14 +215,16 @@ export async function prerenderRoutes(options: PrerenderOptions): Promise<Preren
       await dataRes.body?.cancel() // not emitting (non-OK or NDJSON) - release the stream
     }
 
-    const serveHeaders = prerenderedDocumentHeaders(res.status, res.headers)
-    prerendered.push({
-      path,
-      file,
-      bytes: html.length,
-      ...(dataFile ? { dataFile } : {}),
-      ...(serveHeaders ? { serveHeaders } : {}),
-    })
+    return {
+      entry: {
+        path,
+        file,
+        bytes: html.length,
+        ...(dataFile ? { dataFile } : {}),
+        ...(serveHeaders ? { serveHeaders } : {}),
+      },
+      list: PRERENDERED_LIST_URL.exec(html)?.[1],
+    }
   }
 
   const included = new Set((options.include ?? []).map(normalizeIncluded))
@@ -223,6 +244,12 @@ export async function prerenderRoutes(options: PrerenderOptions): Promise<Preren
       continue
     }
     const mod = await route.load()
+    const reuse =
+      mod.prerenderData === "reuse" &&
+      (route.middlewareIds?.length ?? 0) === 0 &&
+      prerenderCompanionApps.get(options.app) === options.app.fetch
+        ? route.id
+        : undefined
 
     if (route.pattern.includes(":")) {
       // Dynamic route → enumerate concrete paths via `getStaticPaths`.
@@ -232,9 +259,21 @@ export async function prerenderRoutes(options: PrerenderOptions): Promise<Preren
       }
       const { paths, fallback = "ssr" } = await mod.getStaticPaths()
       fallbacks[route.pattern] = fallback
+      const pending: Promise<Rendered>[] = []
+      const files = new Set<string>()
+      const flush = async (): Promise<void> => {
+        // Finish outstanding writes before a failed build can remove its output directory.
+        for (const result of await Promise.allSettled(pending)) {
+          if (result.status === "rejected") throw result.reason
+          record(result.value)
+        }
+        pending.length = 0
+        files.clear()
+      }
       for (const { params } of paths) {
         const filled = fillRoutePath(route.pattern, params)
         if (!filled.ok) {
+          if (pending.length > 0) await flush()
           const why = [
             filled.missing.length > 0 ? `missing param(s): ${filled.missing.join(", ")}` : "",
             filled.invalid.length > 0
@@ -247,8 +286,17 @@ export async function prerenderRoutes(options: PrerenderOptions): Promise<Preren
           })
           continue
         }
-        await renderPath(filled.path)
+        const key = htmlFileFor(filled.path).toLowerCase()
+        if (reuse === undefined || /(?:^|\/)(?:index\.html|_data\.json)\//.test(key)) {
+          if (pending.length > 0) await flush()
+          record(await renderPath(filled.path, reuse))
+          continue
+        }
+        if (pending.length >= 8 || files.has(key)) await flush()
+        files.add(key)
+        pending.push(renderPath(filled.path, reuse))
       }
+      if (pending.length > 0) await flush()
       continue
     }
 
@@ -260,7 +308,7 @@ export async function prerenderRoutes(options: PrerenderOptions): Promise<Preren
       })
       continue
     }
-    await renderPath(route.pattern)
+    record(await renderPath(route.pattern, reuse))
   }
 
   // A set too large to inline is handed over as the URL of a list the app serves; the static output

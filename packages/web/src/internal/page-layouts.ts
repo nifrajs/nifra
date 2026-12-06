@@ -142,7 +142,13 @@ export function createLayoutRunner<Env = unknown>(base: ExecutionBase<Env>) {
     )
   }
 
-  const runLayoutLoaders = async (
+  const abandonLayoutLoaders = (pending: readonly Promise<void>[], err: unknown): never => {
+    // Observe loaders already started when a gate refuses the request.
+    for (const promise of pending) promise.catch(ignore)
+    throw err
+  }
+
+  const runLayoutLoaders = (
     modules: LoadedLayoutModules,
     route: RouteEntry,
     ctx: LoaderContext,
@@ -151,12 +157,13 @@ export function createLayoutRunner<Env = unknown>(base: ExecutionBase<Env>) {
     gated?: GatedLayouts,
     live?: LiveLoad,
     timing?: RouteTiming,
-  ): Promise<LayoutRun> => {
-    const results: unknown[] = new Array(modules.length).fill(null)
-    const retained: number[] = []
-    const pending: Array<Promise<void>> = []
+    paused?: { index: number; results: unknown[]; retained: number[]; pending: Promise<void>[] },
+  ): LayoutRun | Promise<LayoutRun> => {
+    const results: unknown[] = paused?.results ?? new Array(modules.length).fill(null)
+    const retained = paused?.retained ?? []
+    const pending = paused?.pending ?? []
     try {
-      for (let i = 0; i < modules.length; i++) {
+      for (let i = paused?.index ?? 0; i < modules.length; i++) {
         const layout = modules[i] as LoadedLayoutModules[number]
         const loader = layout.loader
         if (loader === undefined) continue
@@ -179,19 +186,40 @@ export function createLayoutRunner<Env = unknown>(base: ExecutionBase<Env>) {
         })
         const layoutId = route.layoutIds[i] as string
         if (modules[i]?.gate === true) {
-          results[i] =
-            gated !== undefined
-              ? gated.gates[i]
-              : await runGate(
+          if (gated === undefined) {
+            return runGate(
+              route,
+              i,
+              live === undefined
+                ? timing === undefined
+                  ? loader
+                  : (gateCtx) => invokeLoader(loader, gateCtx, timing, "layoutLoaders")
+                : (gateCtx) => runLiveLoader(live, `L:${layoutId}`, loader, gateCtx, timing),
+              scoped,
+            ).then(
+              (value) => {
+                results[i] = value
+                return runLayoutLoaders(
+                  modules,
                   route,
-                  i,
-                  live === undefined
-                    ? timing === undefined
-                      ? loader
-                      : (gateCtx) => invokeLoader(loader, gateCtx, timing, "layoutLoaders")
-                    : (gateCtx) => runLiveLoader(live, `L:${layoutId}`, loader, gateCtx, timing),
-                  scoped,
+                  ctx,
+                  controls,
+                  retain,
+                  gated,
+                  live,
+                  timing,
+                  {
+                    index: i + 1,
+                    results,
+                    retained,
+                    pending,
+                  },
                 )
+              },
+              (err) => abandonLayoutLoaders(pending, err),
+            )
+          }
+          results[i] = gated.gates[i]
           continue
         }
         const index = i
@@ -229,9 +257,7 @@ export function createLayoutRunner<Env = unknown>(base: ExecutionBase<Env>) {
         }
       }
     } catch (err) {
-      // The chain is abandoned: a loader it already started must not fail unobserved.
-      for (const promise of pending) promise.catch(ignore)
-      throw err
+      return abandonLayoutLoaders(pending, err)
     }
     return {
       modules,

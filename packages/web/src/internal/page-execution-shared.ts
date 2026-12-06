@@ -313,6 +313,7 @@ export interface PageExecutionOptions<Env = unknown> {
   readonly adapter: RenderAdapter
   readonly manifest: Manifest
   readonly cacheRouteModules?: boolean
+  readonly capturePrerenderData?: boolean
   readonly clientEntry: string
   readonly title?: string
   readonly api?: unknown

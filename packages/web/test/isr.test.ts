@@ -1503,6 +1503,31 @@ describe("KVCacheStore", () => {
     expect(await store.get("/p")).toEqual(e) // read back + validated
   })
 
+  test("batch reads tag epochs and still honors a tag purge", async () => {
+    class BatchedKV extends FakeKV {
+      singles = 0
+      batches = 0
+      override get(key: string): Promise<string | null> {
+        this.singles++
+        return super.get(key)
+      }
+      async getMany(keys: readonly string[]): Promise<ReadonlyMap<string, string | null>> {
+        this.batches++
+        return new Map(keys.map((key) => [key, this.store.get(key) ?? null]))
+      }
+    }
+    const kv = new BatchedKV()
+    const store = new KVCacheStore(kv)
+    const cached = { ...entry("tagged"), tags: ["a", "b", "c"] }
+    await store.set("/p", cached)
+    kv.singles = 0
+    expect(await store.get("/p")).toEqual(cached)
+    expect(kv.singles).toBe(2)
+    expect(kv.batches).toBe(1)
+    await store.invalidateTag("b")
+    expect(await store.get("/p")).toBeUndefined()
+  })
+
   test("a miss returns undefined", async () => {
     expect(await new KVCacheStore(new FakeKV()).get("/nope")).toBeUndefined()
   })

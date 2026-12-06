@@ -59,6 +59,7 @@ import { LIVE_ATTACH, type LiveAttachment, type LiveRuntimeHandle } from "./live
 import { formatShadowedPages, shadowedPages } from "./mount-shadow.ts"
 import { createPageRequestExecutor, type NonceResolver, type PageI18n } from "./page-execution.ts"
 import { PPR_SERVER, PPR_SETUP, type PprSetup } from "./ppr/contract.ts"
+import { prerenderCompanionApps } from "./prerender-capture.ts"
 import { type PrerenderedPages, servePrerenderedPages } from "./prerendered-pages.ts"
 import type { RevalidateResult } from "./render-document.ts"
 import {
@@ -767,7 +768,13 @@ export function createWebApp<Env = unknown>(
     deployment: clientEntry,
     perRequestNonce: options.nonce !== undefined,
   })
+  const capturePrerenderData =
+    options.use === undefined &&
+    options.ppr === undefined &&
+    options.serverComponents === undefined &&
+    options.live === undefined
   const pageExecutor = createPageRequestExecutor<Env>({
+    capturePrerenderData,
     ...(options.cacheRouteModules === undefined
       ? {}
       : { cacheRouteModules: options.cacheRouteModules }),
@@ -1024,6 +1031,7 @@ export function createWebApp<Env = unknown>(
     })
   }
 
+  if (capturePrerenderData) prerenderCompanionApps.set(app, app.fetch)
   return app
 }
 

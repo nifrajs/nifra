@@ -67,12 +67,9 @@ export function prerenderedPageReader(
   const files = new Map(Object.entries(options.files))
   const budget = options.cacheBytes ?? 32 * 1024 * 1024
   const cache = new Map<string, string>()
+  const pending = new Map<string, Promise<string | undefined>>()
   let cachedBytes = 0
-  return async (pathname) => {
-    const cached = cache.get(pathname)
-    if (cached !== undefined) return cached
-    const rel = files.get(pathname)
-    if (rel === undefined) return undefined
+  const read = async (pathname: string, rel: string): Promise<string | undefined> => {
     const abs = resolve(root, rel)
     if (!abs.startsWith(root + sep) || hiddenUnder(root, abs)) return undefined
     const [resolvedRoot, resolvedFile] = await Promise.all([
@@ -107,5 +104,16 @@ export function prerenderedPageReader(
     } finally {
       await handle.close().catch(() => undefined)
     }
+  }
+  return (pathname) => {
+    const cached = cache.get(pathname)
+    if (cached !== undefined) return Promise.resolve(cached)
+    const running = pending.get(pathname)
+    if (running !== undefined) return running
+    const rel = files.get(pathname)
+    if (rel === undefined) return Promise.resolve(undefined)
+    const result = read(pathname, rel).finally(() => pending.delete(pathname))
+    pending.set(pathname, result)
+    return result
   }
 }

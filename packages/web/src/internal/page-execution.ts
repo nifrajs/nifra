@@ -38,6 +38,7 @@ import {
 import { createLayoutRunner } from "./page-layouts.ts"
 import { createStatusRenderer } from "./page-status.ts"
 import { type PprRequest, serverHoleComponent } from "./ppr/contract.ts"
+import { activePrerenderExchanges, prerenderExchanges } from "./prerender-capture.ts"
 import {
   isControlFlow,
   type LoadedLayoutModules,
@@ -415,7 +416,18 @@ export function createPageRequestExecutor<Env = unknown>(
                   options.staticBoundaryCache,
                 )
           let pageResult: unknown = null
-          if (pprRequest !== undefined && ppr !== undefined) {
+          const prerender =
+            activePrerenderExchanges > 0 &&
+            options.capturePrerenderData &&
+            mod.prerenderData === "reuse" &&
+            run.layoutData === undefined &&
+            boundaryDefinitions.length === 0 &&
+            !controls.personalized
+              ? prerenderExchanges.get(c.req)
+              : undefined
+          if (prerender?.routeId === route.id && "response" in prerender && isDataRequest(c)) {
+            pageResult = prerender.response
+          } else if (pprRequest !== undefined && ppr !== undefined) {
             // A key with no shell yet must not build one through its data either.
             pageResult =
               draft || wholeHoles === "deferred"

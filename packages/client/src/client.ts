@@ -26,6 +26,7 @@ import {
   readBoundedBytes,
   type TransportCodec,
   type TransportCodecRegistry,
+  takeBoundedResidentText,
 } from "@nifrajs/core/transport-codec"
 import { buildQuery } from "./query.ts"
 import { RESERVED_VERB_KEYS } from "./reserved.ts"
@@ -1121,7 +1122,8 @@ async function parseBody(
   options: Pick<ClientOptions, "transport" | "maxDecodedBytes">,
 ): Promise<unknown> {
   if (response.status === 204) return undefined
-  const contentType = response.headers.get("content-type")?.toLowerCase() ?? ""
+  const rawContentType = response.headers.get("content-type")
+  const contentType = rawContentType?.toLowerCase() ?? ""
   // `bytes()` is an explicit wire contract. Honor it before media-type heuristics: a caller may
   // intentionally download JSON source, CSV, SVG, or plain text as bytes and the typed client promises
   // a Blob for every one of those routes.
@@ -1135,20 +1137,15 @@ async function parseBody(
   // the resident distinction for transport decoding: the old resident path used lenient text decode,
   // while streamed transport responses must retain the fatal UTF-8 contract of the network path.
   const local = (options as { readonly [LOCAL_FETCH]?: true })[LOCAL_FETCH] === true
-  const resident = local && hasResidentBody(response)
-  const readLocalText = async (): Promise<string> =>
-    LENIENT_UTF8.decode(await readBoundedBytes(response, bound))
   if (isTransportMedia(contentType)) {
     const registry = transportRegistry(options)
-    if (resident) {
+    if (local && hasResidentBody(response)) {
       // Reject an unsupported codec before consuming a resident body, matching the network path.
-      registry.forContentType(response.headers.get("content-type"))
-      return decodeTransportText(
-        await readLocalText(),
-        response.headers.get("content-type"),
-        registry,
-        bound,
-      )
+      registry.forContentType(rawContentType)
+      const text =
+        takeBoundedResidentText(response, bound) ??
+        LENIENT_UTF8.decode(await readBoundedBytes(response, bound))
+      return decodeTransportText(text, rawContentType, registry, bound)
     }
     return await decodeTransportResponse(response, registry, bound)
   }
@@ -1161,7 +1158,9 @@ async function parseBody(
   // Bounded with the same reader JSON uses, but decoded leniently: `.text()` substitutes U+FFFD for a
   // malformed sequence and callers have always seen that, so tightening to a fatal decode here would
   // turn working text responses into failures for a reason nobody asked about.
-  const text = LENIENT_UTF8.decode(await readBoundedBytes(response, bound))
+  const text =
+    (local ? takeBoundedResidentText(response, bound) : undefined) ??
+    LENIENT_UTF8.decode(await readBoundedBytes(response, bound))
   if (text === "") return undefined
   try {
     return JSON.parse(text)
