@@ -5,7 +5,7 @@
  */
 import { readBoundedBytes } from "./body.ts"
 import { plainError, urlPartsOf } from "./http.ts"
-import type { ResponseResult } from "./runtime-core.ts"
+import { type ResponseResult, TEXT_DECODER } from "./runtime-core.ts"
 import type { RequestSource } from "./server.ts"
 
 // The query string ("?a=1", or "" when absent) - for lazily building `c.query` only when read.
@@ -63,20 +63,16 @@ function setQueryValue(out: Record<string, QueryValue>, rawKey: string, value: s
   }
 }
 
-function queryObjectFallback(search: string): Record<string, QueryValue> {
-  // Native forEach avoids iterator/pair arrays while preserving repeated-key order and safe keys.
-  const out: Record<string, QueryValue> = Object.create(null) as Record<string, QueryValue>
-  new URLSearchParams(search).forEach((value, key) => {
-    setQueryValue(out, key, value)
-  })
-  return out
+function decodeSegment(segment: string): string {
+  const spaced = segment.includes("+") ? segment.replaceAll("+", " ") : segment
+  return spaced.includes("%") ? decodeURIComponent(spaced) : spaced
 }
 
 /**
  * Build the plain object passed to query schemas. Plain ASCII-ish queries avoid
- * `URLSearchParams` + iterator allocations; encoded queries fall back to the Web API so `+`,
- * percent-decoding, malformed escapes, and empty-key behavior stay exact. Repeated keys promote
- * to `string[]` on BOTH paths (see {@link setQueryValue}).
+ * `URLSearchParams` + iterator allocations; encoded segments decode inline and fall back to the
+ * Web API only on malformed percent escapes so UTF-8 replacement and empty-key behavior stay exact.
+ * Repeated keys promote to `string[]` on BOTH paths (see {@link setQueryValue}).
  */
 // Shared empty result for no-query requests: frozen + null-prototype (same shape contract as the
 // populated path), allocated once instead of per request.
@@ -87,25 +83,35 @@ export function queryObjectOf(search: string): Record<string, QueryValue> {
   if (start >= search.length) return EMPTY_QUERY
 
   // Native single-character searches avoid a JS pass over every unencoded value byte.
-  if (search.indexOf("+", start) !== -1 || search.indexOf("%", start) !== -1)
-    return queryObjectFallback(search)
-
-  const out: Record<string, QueryValue> = Object.create(null) as Record<string, QueryValue>
-  let pos = start
-  while (pos <= search.length) {
-    const amp = search.indexOf("&", pos)
-    const end = amp === -1 ? search.length : amp
-    if (end > pos) {
-      // Bounded by the segment, so a run of bare segments (`a&a&a...`) stays linear; keys are short,
-      // so the loop also beats an `indexOf` call.
-      let split = pos
-      while (split < end && search.charCodeAt(split) !== 61 /* = */) split++
-      const key = search.slice(pos, split)
-      const value = split === end ? "" : search.slice(split + 1, end)
-      setQueryValue(out, key, value)
+  const hasEncoding = search.includes("+", start) || search.includes("%", start)
+  let out: Record<string, QueryValue> = Object.create(null) as Record<string, QueryValue>
+  try {
+    let pos = start
+    while (pos <= search.length) {
+      const amp = search.indexOf("&", pos)
+      const end = amp === -1 ? search.length : amp
+      if (end > pos) {
+        // Bounded by the segment, so a run of bare segments (`a&a&a...`) stays linear; keys are short,
+        // so the loop also beats an `indexOf` call.
+        let split = pos
+        while (split < end && search.charCodeAt(split) !== 61 /* = */) split++
+        const key = search.slice(pos, split)
+        const value = split === end ? "" : search.slice(split + 1, end)
+        setQueryValue(
+          out,
+          hasEncoding ? decodeSegment(key) : key,
+          hasEncoding ? decodeSegment(value) : value,
+        )
+      }
+      if (amp === -1) break
+      pos = amp + 1
     }
-    if (amp === -1) break
-    pos = amp + 1
+  } catch {
+    // Malformed percent escape or UTF-8 sequence: match WHATWG URLSearchParams replacement behavior.
+    out = Object.create(null) as Record<string, QueryValue>
+    new URLSearchParams(search).forEach((v, k) => {
+      setQueryValue(out, k, v)
+    })
   }
   return out
 }
@@ -172,29 +178,11 @@ export function isUrlEncodedForm(contentType: string): boolean {
   return essence === "application/x-www-form-urlencoded"
 }
 
-const FORM_DECODER = new TextDecoder()
-
-/**
- * Read an HTML-form body (urlencoded) into the plain object a body schema validates - same byte
- * cap as the JSON path (a lying/absent Content-Length can't force an oversized buffer), same
- * repeated-key -> `string[]` promotion as query parsing, same `__proto__` guard.
- *
- * A rejection is a `ResponseResult`, not a built `Response`, matching the JSON reader: the cap is a
- * framework render, and answering one on the plain lane costs what a handler's plain return costs
- * (see `plainError`). The distinction is observable on the Node adapter - a `Response` there is
- * untagged, so its body drains through a Web stream and the answer goes out chunked.
- */
 export async function readBoundedForm(
   req: RequestSource,
   maxBytes: number,
 ): Promise<Record<string, QueryValue> | ResponseResult> {
   const read = await readBoundedBytes(req, maxBytes)
   if (!read.ok) return plainError(read.status, read.error)
-  const out: Record<string, QueryValue> = Object.create(null) as Record<string, QueryValue>
-  // URLSearchParams owns the format's quirks (`+` as space, percent-decoding, empty keys);
-  // it never throws on junk input, so no try/catch is needed here.
-  for (const [key, value] of new URLSearchParams(FORM_DECODER.decode(read.bytes))) {
-    setQueryValue(out, key, value)
-  }
-  return out
+  return queryObjectOf(TEXT_DECODER.decode(read.bytes))
 }

@@ -5762,14 +5762,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
         budget,
         platform,
         nativeContext,
-        (result, _set, ctx) =>
-          fusedRespond(
-            result,
-            ctx,
-            this.responseBodyTag,
-            this.staticResponseHeaders,
-            this.onResponseHooks.length === 0,
-          ),
+        this.finalizeResponse,
         this.wrapWebResponse,
       ) as MaybePromise<Response>
   }

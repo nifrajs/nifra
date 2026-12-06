@@ -169,4 +169,40 @@ describe("audit 2026-06: param/query/body parity fixes", () => {
     )
     expect(res.status).toBe(415)
   })
+
+  test("encoded query strings and malformed escapes match URLSearchParams semantics", async () => {
+    const app = server()
+      .get("/s", { query: passThrough }, (c) => c.query)
+      .post("/f", { body: passThrough }, (c) => c.body)
+
+    const encodedRes = await app.fetch(
+      new Request("http://t/s?q=ada+lovelace&plus=%2B&empty=&bare&tag=a+1&tag=b%202"),
+    )
+    expect(encodedRes.status).toBe(200)
+    expect(await encodedRes.json()).toEqual({
+      q: "ada lovelace",
+      plus: "+",
+      empty: "",
+      bare: "",
+      tag: ["a 1", "b 2"],
+    })
+
+    const malformedRes = await app.fetch(new Request("http://t/s?ok=1&bad=%ZZ&trunc=%E0%A4%A&ok=2"))
+    expect(malformedRes.status).toBe(200)
+    expect(await malformedRes.json()).toEqual({
+      ok: ["1", "2"],
+      bad: "%ZZ",
+      trunc: "\ufffd%A",
+    })
+
+    const emptyForm = await app.fetch(
+      new Request("http://t/f", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: "",
+      }),
+    )
+    expect(emptyForm.status).toBe(200)
+    expect(await emptyForm.json()).toEqual({})
+  })
 })
