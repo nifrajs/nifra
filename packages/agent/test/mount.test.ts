@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test"
 import { t } from "@nifrajs/schema"
 import { type AgentEvidenceLog, createMemoryAgentEvidenceLog } from "../src/events.ts"
-import type { AgentModelPort, AgentPorts } from "../src/index.ts"
+import {
+  type AgentModelPort,
+  type AgentPorts,
+  createAgentState,
+  MemoryAgentStateStore,
+  scopeAgentStateStore,
+} from "../src/index.ts"
 import { type AgentMountableApp, type AgentRouteContext, mountAgent } from "../src/mount.ts"
 
 const input = t.object({ prompt: t.string() })
@@ -525,5 +531,62 @@ describe("mountAgent refusals and failures", () => {
     )
     expect(resumed.status).toBe(409)
     expect(await resumed.json()).toEqual({ error: "resume_unavailable" })
+  })
+})
+
+describe("scopeAgentStateStore and mountAgent stateOwner", () => {
+  test("scopeAgentStateStore isolates owners and preserves caller turnId", async () => {
+    const backing = new MemoryAgentStateStore()
+    const alice = scopeAgentStateStore(backing, "alice")
+    const bob = scopeAgentStateStore(backing, "bob")
+    expect(() => scopeAgentStateStore(backing, "")).toThrow(TypeError)
+
+    await alice.save({ ...createAgentState("t-1"), step: 1 })
+    expect(await bob.load("t-1")).toBeUndefined()
+    expect(await alice.load("t-1")).toMatchObject({ turnId: "t-1", step: 1 })
+
+    const asyncBacking = {
+      load: async (id: string) => backing.load(id),
+      save: async (state: Parameters<MemoryAgentStateStore["save"]>[0]) => backing.save(state),
+    }
+    const aliceAsync = scopeAgentStateStore(asyncBacking, "alice")
+    expect(await aliceAsync.load("t-1")).toMatchObject({ turnId: "t-1", step: 1 })
+  })
+
+  test("stateOwner prevents another caller from resuming or overwriting a stored turn", async () => {
+    const store = new MemoryAgentStateStore()
+    const { app, call } = captureApp()
+    mountAgent(app, {
+      agent: definition,
+      ports: () => ({
+        model: outputModel({ answer: "hi" }),
+        capabilities: [],
+        state: store,
+      }),
+      stateOwner: (c) => {
+        const user = c.req.headers.get("x-user")
+        if (user === null) throw new Error("unauthenticated")
+        return user
+      },
+    })
+
+    expect((await call(post({ input: { prompt: "hey" }, turnId: "shared-turn" }))).status).toBe(403)
+    const created = await call(
+      post({ input: { prompt: "hey" }, turnId: "shared-turn" }, { "x-user": "alice" }),
+    )
+    expect(created.status).toBe(200)
+    // Bob cannot resume Alice's turn id against the shared state store.
+    const bobResume = await call(
+      post(
+        {
+          input: { prompt: "hey" },
+          turnId: "shared-turn",
+          resume: { continuation: { kind: "model", effectId: "e-1" } },
+        },
+        { "x-user": "bob" },
+      ),
+    )
+    expect(bobResume.status).toBe(409)
+    expect(await store.load("alice/shared-turn")).toMatchObject({ turnId: "alice/shared-turn" })
   })
 })

@@ -659,4 +659,28 @@ describe("project subprocess", () => {
     }
     expect(lines).toHaveLength(1)
   }, 30_000)
+
+  test("redacts secrets from thrown project errors before returning over MCP", async () => {
+    const root = tempRoot()
+    writeApp(root)
+    writeFileSync(
+      join(root, "backend/app.ts"),
+      `import { server } from "@nifrajs/core/server"
+import { mcp } from "@nifrajs/core/mcp"
+export const backend = server()
+  .use(mcp())
+  .get("/health", () => ({ ok: true }))
+  .prompt("leaky", { description: "throws a secret" }, () => {
+    throw new Error("dial postgres://dbuser:s3cr3tp4ss@db.internal:5432/app failed with Bearer tok_secret_987654321")
+  })
+`,
+    )
+    const answer = await answerProjectRequest(root, { op: "prompt", name: "leaky", args: {} })
+    expect(answer.ok).toBe(false)
+    if (!answer.ok) {
+      expect(answer.message).not.toContain("s3cr3tp4ss")
+      expect(answer.message).not.toContain("tok_secret_987654321")
+      expect(answer.message).toContain("[redacted]")
+    }
+  }, 30_000)
 })

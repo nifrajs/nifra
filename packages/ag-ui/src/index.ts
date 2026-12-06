@@ -76,6 +76,7 @@ import {
   parseAgentResume,
   resumeAgent,
   runAgent,
+  scopeAgentStateStore,
 } from "@nifrajs/agent"
 import {
   type AgentEvidenceLog,
@@ -161,6 +162,13 @@ export interface MountAgUIOptions<
    */
   readonly evidenceOwner?: (c: AgUIRouteContext) => string | Promise<string>
   /**
+   * Who a turn's durable state belongs to - the caller's user or tenant id. When set and
+   * `ports.state` is present, state loads and saves are scoped under it so another caller cannot
+   * resume or overwrite this caller's turn. Throw to refuse with `403 { error: "forbidden" }`, or
+   * throw a `Response` to answer with it instead.
+   */
+  readonly stateOwner?: (c: AgUIRouteContext) => string | Promise<string>
+  /**
    * Emit a `MESSAGES_SNAPSHOT` (the request's `messages` plus the assistant output message)
    * before `RUN_FINISHED` on a successful completion. Default `false`: the snapshot echoes
    * client-sent message payloads, and terminal events are persisted to the evidence log when one
@@ -227,6 +235,15 @@ async function execute<InputSchema extends StandardSchemaV1, OutputSchema extend
       return jsonResponse(403, { error: "forbidden" })
     }
   }
+  let owner: string | undefined
+  if (options.stateOwner !== undefined) {
+    try {
+      owner = await options.stateOwner(c)
+    } catch (err) {
+      if (err instanceof Response) return err
+      return jsonResponse(403, { error: "forbidden" })
+    }
+  }
   const identity: RunIdentity = { threadId, runId, turnId }
   const lastEventId = c.req.headers.get("last-event-id")
   if (log !== undefined && lastEventId !== null && !LAST_EVENT_ID_PATTERN.test(lastEventId)) {
@@ -235,7 +252,11 @@ async function execute<InputSchema extends StandardSchemaV1, OutputSchema extend
   // `body.state` seeds the run's shared UI state document; patches stream as STATE_DELTA.
   const sharedState = createAgentSharedState<unknown>(body.state === undefined ? {} : body.state)
   // The application can reject a request in ports(), including a reconnect.
-  const basePorts = await options.ports(c, { turnId, sharedState })
+  const rawPorts = await options.ports(c, { turnId, sharedState })
+  const basePorts =
+    owner !== undefined && rawPorts.state !== undefined
+      ? { ...rawPorts, state: scopeAgentStateStore(rawPorts.state, owner) }
+      : rawPorts
 
   // A reconnect replays recorded evidence and rejoins the turn; it never starts a second run.
   if (log !== undefined && lastEventId !== null) {

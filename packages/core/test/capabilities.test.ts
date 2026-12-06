@@ -2,16 +2,28 @@ import { describe, expect, test } from "bun:test"
 import { NIFRA_ASSURANCE, withRouteAssurance } from "../src/assurance.ts"
 import {
   attachCapabilityJournal,
+  CapabilityAdmissionAbortedError,
+  CapabilityDeniedError,
   type CapabilityExecutionJournal,
+  CapabilityInterceptorProtocolError,
+  CapabilityInterceptorTimeoutError,
+  CapabilityJournalTransitionError,
   capabilityJournalOf,
   declaredCapabilities,
   defineCapabilityPolicy,
   evaluateCapabilityAssurance,
   executeCapability,
+  narrowCapabilityContext,
+  recordCapabilityOutcome,
   snapshotCapabilities,
   useCapability,
 } from "../src/capabilities.ts"
 import { server } from "../src/index.ts"
+import {
+  CAPABILITY_GUARD,
+  createCapabilityGuard,
+  normalizeRouteCapabilities,
+} from "../src/internal/capability-runtime.ts"
 import { defineContract, implement } from "../src/server/contract.ts"
 import { method } from "../src/server/methods.ts"
 
@@ -482,5 +494,314 @@ describe("capability ids", () => {
   test("refuse an empty segment, whichever separator leaves it", () => {
     for (const id of ["db..read", "db.-read", "db__read", "db._read", "db.read_", "_db", "Db.read"])
       expect(route(id)).toThrow(/invalid capability id/)
+  })
+})
+
+describe("capability assurance boundaries and runtime semantics", () => {
+  const untyped = (value: unknown) => JSON.parse(JSON.stringify(value))
+  test("error classes expose stable names and messages", () => {
+    expect(new CapabilityDeniedError("db.write", "e1").name).toBe("CapabilityDeniedError")
+    expect(new CapabilityAdmissionAbortedError("db.write", "e1").name).toBe(
+      "CapabilityAdmissionAbortedError",
+    )
+    expect(new CapabilityInterceptorProtocolError("db.write", "e1").name).toBe(
+      "CapabilityInterceptorProtocolError",
+    )
+    expect(new CapabilityInterceptorTimeoutError("db.write", "e1", 50).name).toBe(
+      "CapabilityInterceptorTimeoutError",
+    )
+    const transition = new CapabilityJournalTransitionError("db.write", "e1", "committed")
+    expect(transition.name).toBe("CapabilityJournalTransitionError")
+    expect(transition.message).toContain("db.write durable committed transition failed")
+  })
+
+  test("defineCapabilityPolicy validates provenance, lockfile default, optional, idempotency, and routeModules", () => {
+    expect(() => defineCapabilityPolicy({ definitions: [], provenance: untyped(null) })).toThrow(
+      "provenance policy is required",
+    )
+    expect(() =>
+      defineCapabilityPolicy({
+        definitions: [
+          { id: "db.write", zone: "domain", access: "write", idempotency: untyped("bad") },
+        ],
+        provenance: { imports: [], forbiddenImports: [] },
+      }),
+    ).toThrow("invalid idempotency")
+    expect(() =>
+      defineCapabilityPolicy({
+        definitions: [{ id: "db.read", zone: "domain", access: "read" }],
+        provenance: {
+          imports: [{ specifier: "@app/db", capabilities: untyped("db.read") }],
+          forbiddenImports: [],
+        },
+      }),
+    ).toThrow("must be an array")
+    expect(() =>
+      defineCapabilityPolicy({
+        definitions: [{ id: "db.read", zone: "domain", access: "read" }],
+        provenance: {
+          imports: [{ specifier: "@app/db", capabilities: [untyped(42)] }],
+          forbiddenImports: [],
+        },
+      }),
+    ).toThrow("invalid import capability id")
+    const minimalPolicy = defineCapabilityPolicy({
+      definitions: [{ id: "db.read", zone: "domain", access: "read" }],
+      provenance: { imports: [], forbiddenImports: [] },
+    })
+    expect("routeModules" in minimalPolicy.provenance).toBe(false)
+    const bareMatchPolicy = defineCapabilityPolicy({
+      definitions: [],
+      provenance: {
+        imports: [],
+        forbiddenImports: [],
+        routeModules: [{ match: {}, modules: ["routes/x.ts"] }],
+      },
+    })
+    expect("methods" in (bareMatchPolicy.provenance.routeModules?.[0]?.match ?? {})).toBe(false)
+    expect("paths" in (bareMatchPolicy.provenance.routeModules?.[0]?.match ?? {})).toBe(false)
+    expect(() =>
+      defineCapabilityPolicy({
+        definitions: [],
+        provenance: {
+          imports: [],
+          forbiddenImports: [],
+          routeModules: [{ match: { methods: ["GET"], paths: ["/x"] }, modules: [" "] }],
+        },
+      }),
+    ).toThrow("invalid route module")
+
+    const full = defineCapabilityPolicy({
+      definitions: [{ id: "db.read", zone: "domain", access: "read" }],
+      provenance: {
+        imports: [{ specifier: "@app/db", capabilities: ["db.read", "db.read"], optional: true }],
+        forbiddenImports: [],
+        routeModules: [{ match: { methods: ["get"], paths: ["/x"] }, modules: ["routes/x.ts"] }],
+      },
+    })
+    expect(full.lockfile).toBe("capabilities.lock.json")
+    expect(full.provenance.imports[0]?.optional).toBe(true)
+    expect(full.provenance.imports[0]?.capabilities).toEqual(["db.read"])
+    expect(full.provenance.routeModules?.[0]?.match.paths).toEqual(["/x"])
+  })
+
+  test("evaluateCapabilityAssurance filters malformed/duplicate evidence and snapshots classification + opaque mounts", () => {
+    const app = server().get("/ok", { capabilities: ["db.read"] }, () => ({ ok: true }))
+    const max256 = "s".repeat(256)
+    const report = evaluateCapabilityAssurance(app, policy, {
+      mounts: [
+        {
+          path: "/ext/*",
+          opaque: "external proxy",
+          routes: [{ method: "GET", path: "/ext/inner", capabilities: ["db.read"] }],
+        },
+      ],
+      routes: [
+        {
+          method: "GET",
+          path: "/ok",
+          covered: true,
+          evidence: [
+            { id: "db.read", kind: "static", source: max256 },
+            { id: "db.read", kind: "static", source: max256 },
+            { id: "db.read", kind: "runtime", source: "ok" },
+            { id: "db.read", kind: untyped("bogus"), source: "x" },
+            { id: "db.read", kind: "static", source: "" },
+            { id: "db.read", kind: "static", source: "s".repeat(257) },
+            { id: "db.read", kind: "static", source: "bad\nsource" },
+          ],
+        },
+      ],
+    })
+    const okRoute = report.routes.find((r) => r.path === "/ok")
+    expect(okRoute?.evidence.map((e) => e.kind)).toEqual(["static", "runtime"])
+    expect(okRoute?.unproven).toEqual([])
+    const snap = snapshotCapabilities(report)
+    const okSnap = snap.routes.find((r) => r.path === "/ok")
+    expect(okSnap).toBeDefined()
+    if (okSnap !== undefined) {
+      expect("classification" in okSnap).toBe(false)
+      expect("analysis" in okSnap).toBe(false)
+    }
+    expect(snap.routes.find((r) => r.path === "/ext/inner")?.analysis).toBe("declared")
+
+    const withClassification = snapshotCapabilities({
+      ok: true,
+      routes: [
+        {
+          method: "GET",
+          path: "/classified",
+          declared: [],
+          evidence: [],
+          unproven: [],
+          covered: true,
+          classification: "pii",
+        },
+      ],
+      findings: [],
+    })
+    expect(withClassification.routes[0]?.classification).toBe("pii")
+  })
+
+  test("capability-runtime guard, recordCapabilityOutcome, narrowCapabilityContext, and nested interceptors", async () => {
+    expect(() => normalizeRouteCapabilities(untyped("not-array"))).toThrow(TypeError)
+    const tracked: Array<{ readonly committed: boolean }> = []
+    const used: string[] = []
+    const ctx = {}
+    Object.defineProperty(ctx, CAPABILITY_GUARD, {
+      value: createCapabilityGuard(
+        ["db.read", "db.write"],
+        "POST",
+        "/items",
+        (ev) => used.push(ev.capability),
+        (_c, committed) => tracked.push({ committed }),
+        [],
+        [],
+      ),
+    })
+
+    useCapability(ctx, "db.read")
+    recordCapabilityOutcome(ctx, "db.write", { phase: "failed", error: { code: "err" } })
+    recordCapabilityOutcome(ctx, "db.write", { phase: "committed" })
+    recordCapabilityOutcome(ctx, "db.write", { phase: "compensated" })
+    expect(used).toEqual(["db.read"])
+    expect(tracked).toEqual([
+      { committed: false },
+      { committed: false },
+      { committed: true },
+      { committed: true },
+    ])
+
+    const narrowed = narrowCapabilityContext(ctx, ["db.read"])
+    useCapability(narrowed, "db.read")
+    expect(() => useCapability(narrowed, "db.write")).toThrow("not declared")
+
+    const bareGuard = createCapabilityGuard(
+      ["db.read"],
+      "GET",
+      "/bare",
+      undefined,
+      undefined,
+      [],
+      [],
+    )
+    expect("onUse" in bareGuard).toBe(false)
+    expect("trackEffect" in bareGuard).toBe(false)
+
+    await expect(executeCapability(ctx, "db.write", {}, untyped("not-fn"))).rejects.toThrow(
+      TypeError,
+    )
+
+    // Without optional target/digest/approval fields, authorize and journal.intent omit those keys.
+    const noExtrasJournal: CapabilityExecutionJournal = {
+      intent(entry) {
+        expect("target" in entry).toBe(false)
+        expect("digest" in entry).toBe(false)
+        expect("identity" in entry).toBe(false)
+      },
+      executing() {},
+      committed() {},
+      failed() {},
+    }
+    await executeCapability(ctx, "db.write", { journal: noExtrasJournal }, async () => {})
+    await executeCapability(
+      ctx,
+      "db.write",
+      {
+        approval: {
+          tenantId: "t1",
+          principalId: "p1",
+          gate: {
+            authorize(input) {
+              expect("target" in input).toBe(false)
+              expect("digest" in input).toBe(false)
+              expect("resumeToken" in input).toBe(false)
+            },
+          },
+        },
+      },
+      async () => {},
+    )
+
+    // Signal aborted while an interceptor is running rejects with CapabilityAdmissionAbortedError.
+    const aborted = new AbortController()
+    const order: string[] = []
+    const abortedCtx = { signal: aborted.signal }
+    Object.defineProperty(abortedCtx, CAPABILITY_GUARD, {
+      value: createCapabilityGuard(
+        ["db.write"],
+        "POST",
+        "/aborted",
+        undefined,
+        undefined,
+        [
+          {
+            interceptor: () =>
+              new Promise<void>((resolve) => {
+                aborted.abort()
+                setTimeout(resolve, 20)
+              }),
+            timeoutMs: 100,
+          },
+        ],
+        [],
+      ),
+    })
+    await expect(
+      executeCapability(abortedCtx, "db.write", {}, async () => {}),
+    ).rejects.toBeInstanceOf(CapabilityAdmissionAbortedError)
+
+    const withExtrasJournal: CapabilityExecutionJournal = {
+      intent(entry) {
+        expect(entry.target).toBe("repo:orders")
+        expect(entry.digest).toBe("b".repeat(64))
+        expect(entry.identity).toEqual({ tenantId: "t1", principalId: "p1" })
+      },
+      executing() {},
+      committed() {},
+      failed() {},
+    }
+    const app = server({ logger: { debug() {}, info() {}, warn() {}, error() {} } })
+      .aroundCapability(async (_ev, next) => {
+        order.push("1:in")
+        await next()
+        order.push("1:out")
+      })
+      .aroundCapability(async (_ev, next) => {
+        order.push("2:in")
+        await next()
+        order.push("2:out")
+      })
+      .post("/run", { capabilities: ["db.write"] }, async (c) => {
+        await executeCapability(
+          c,
+          "db.write",
+          {
+            target: "repo:orders",
+            digest: "b".repeat(64),
+            journal: withExtrasJournal,
+            approval: {
+              tenantId: "t1",
+              principalId: "p1",
+              resumeToken: "rt1",
+              gate: {
+                authorize(input) {
+                  expect(input.target).toBe("repo:orders")
+                  expect(input.digest).toBe("b".repeat(64))
+                  expect(input.resumeToken).toBe("rt1")
+                },
+              },
+            },
+          },
+          async () => {
+            order.push("exec")
+          },
+        )
+        return { ok: true }
+      })
+    expect((await app.fetch(new Request("http://nifra.test/run", { method: "POST" }))).status).toBe(
+      200,
+    )
+    expect(order).toEqual(["1:in", "2:in", "2:out", "1:out", "exec"])
   })
 })

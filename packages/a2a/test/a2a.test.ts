@@ -718,4 +718,64 @@ describe("mountA2A request checks", () => {
     expect(stored.status.state).toBe("TASK_STATE_INPUT_REQUIRED")
     expect(stored.metadata).toHaveProperty("continuation")
   })
+
+  test("stateOwner keeps one caller's tasks out of another caller's GetTask and resume", async () => {
+    const store = new MemoryAgentStateStore()
+    const { app, callPost } = captureApp()
+    mountA2A(app, {
+      agent: definition([approvalTool]),
+      card: cardInfo,
+      ports: ports({
+        state: store,
+        model: toolThenOutputModel("reference.approve", { value: "x" }, { answer: "done" }),
+        capabilities: ["reference.approve"],
+      }),
+      stateOwner: (c) => {
+        const user = c.req.headers.get("x-user")
+        if (user === "expired") throw new Response("expired", { status: 401 })
+        if (user === null) throw new Error("unauthenticated")
+        return user
+      },
+    })
+
+    const send = (user: string | undefined, body: unknown) => {
+      const headers: Record<string, string> = { "content-type": "application/json" }
+      if (user !== undefined) headers["x-user"] = user
+      return callPost(
+        new Request("http://local/a2a", {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        }),
+      )
+    }
+
+    const rpcPayload = (method: string, params: unknown, id: string | number = 1) => ({
+      jsonrpc: "2.0",
+      id,
+      method,
+      params,
+    })
+
+    expect((await send(undefined, rpcPayload("GetTask", { id: "t-1" }))).status).toBe(403)
+    expect((await send("expired", rpcPayload("GetTask", { id: "t-1" }))).status).toBe(401)
+
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: SendMessage test payload returns { result: { task } }
+    const aliceStart = (await (
+      await send(
+        "alice",
+        rpcPayload("SendMessage", message([], { metadata: { input: { prompt: "go" } } })),
+      )
+    ).json()) as { result: { task: { id: string; status: { state: string } } } }
+    const taskId = aliceStart.result.task.id
+    expect(aliceStart.result.task.status.state).toBe("TASK_STATE_INPUT_REQUIRED")
+
+    // Alice sees her own task with its unprefixed id; Bob gets task_not_found.
+    const aliceGet = await (await send("alice", rpcPayload("GetTask", { id: taskId }))).json()
+    expect(aliceGet).toMatchObject({ result: { task: { id: taskId } } })
+    const bobGet = await (await send("bob", rpcPayload("GetTask", { id: taskId }))).json()
+    expect(bobGet).toMatchObject({
+      error: { code: A2A_ERROR_CODES.taskNotFound, message: "task_not_found" },
+    })
+  })
 })

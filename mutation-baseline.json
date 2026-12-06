@@ -1,91 +1,10 @@
 {
   "packages/core/src/capabilities.ts": [
     {
-      "op": "binary !==->===",
-      "fn": "evaluateCapabilityAssurance",
-      "code": "(item.kind !== \"static\" && item.kind !== \"runtime\") ||",
-      "from": "!==",
-      "nth": 1
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "evidenceSourceValid",
-      "code": "return source.length > 0 && source.length <= 256 && !hasControlCharacter(source)",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "evidenceSourceValid",
-      "code": "return source.length > 0 && source.length <= 256 && !hasControlCharacter(source)",
-      "from": "&&",
-      "nth": 1
-    },
-    {
-      "op": "binary +->-",
-      "fn": "runCapabilityInterceptors",
-      "code": "nextPromise = runCapabilityInterceptors(registrations, baseEvent, signal, index + 1)",
-      "from": "+"
-    },
-    {
-      "op": "binary <=-><",
-      "fn": "evidenceSourceValid",
-      "code": "return source.length > 0 && source.length <= 256 && !hasControlCharacter(source)",
-      "from": "<="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "admit",
-      "code": "...(metadata.digest === undefined ? {} : { digest: metadata.digest }),",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "admit",
-      "code": "...(metadata.target === undefined ? {} : { target: metadata.target }),",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "defineCapabilityPolicy",
-      "code": "...(rule.optional === true ? { optional: true as const } : {}),",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "evaluateCapabilityAssurance",
-      "code": "(candidate) => `${candidate.id}\\n${candidate.kind}\\n${candidate.source}` === key,",
-      "from": "==="
-    },
-    {
       "op": "binary ===->!==",
       "fn": "executeCapability",
       "code": "...(trace === undefined ? {} : { trace }),",
       "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "intent",
-      "code": "...(metadata.digest === undefined ? {} : { digest: metadata.digest }),",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "intent",
-      "code": "...(metadata.target === undefined ? {} : { target: metadata.target }),",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "recordCapabilityOutcome",
-      "code": "if (options.phase === \"committed\" || options.phase === \"compensated\") {",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "recordCapabilityOutcome",
-      "code": "if (options.phase === \"committed\" || options.phase === \"compensated\") {",
-      "from": "===",
-      "nth": 1
     },
     {
       "op": "binary >->>=",
@@ -94,106 +13,16 @@
       "from": ">"
     },
     {
-      "op": "binary >->>=",
-      "fn": "evidenceSourceValid",
-      "code": "return source.length > 0 && source.length <= 256 && !hasControlCharacter(source)",
-      "from": ">"
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "defineCapabilityPolicy",
-      "code": "lockfile: policy.lockfile ?? \"capabilities.lock.json\",",
-      "from": "??"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "defineCapabilityPolicy",
-      "code": "if (policy.provenance === undefined || policy.provenance === null) {",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "evaluateCapabilityAssurance",
-      "code": "!validCapabilityId(item.id) ||",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "evaluateCapabilityAssurance",
-      "code": "(item.kind !== \"static\" && item.kind !== \"runtime\") ||",
-      "from": "||"
-    },
-    {
       "op": "binary ||->&&",
       "fn": "normalizedIds",
       "code": "if (typeof value !== \"string\" || !validCapabilityId(value)) {",
       "from": "||"
     },
     {
-      "op": "binary ||->&&",
-      "fn": "recordCapabilityOutcome",
-      "code": "if (options.phase === \"committed\" || options.phase === \"compensated\") {",
-      "from": "||"
-    },
-    {
-      "op": "condition->false",
-      "fn": "admit",
-      "code": "...(identity.resumeToken === undefined ? {} : { resumeToken: identity.resumeToken }),",
-      "from": "identity.resumeToken === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "admit",
-      "code": "...(metadata.digest === undefined ? {} : { digest: metadata.digest }),",
-      "from": "metadata.digest === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "admit",
-      "code": "...(metadata.target === undefined ? {} : { target: metadata.target }),",
-      "from": "metadata.target === undefined"
-    },
-    {
       "op": "condition->false",
       "fn": "defineCapabilityPolicy",
       "code": "...(rule.match.methods !== undefined",
       "from": "rule.match.methods !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "defineCapabilityPolicy",
-      "code": "...(rule.match.paths !== undefined ? { paths: Object.freeze([...rule.match.paths]) } : {}),",
-      "from": "rule.match.paths !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "defineCapabilityPolicy",
-      "code": "if (!validSpecifier(module)) throw new Error(\"capability assurance: invalid route module\")",
-      "from": "!validSpecifier(module)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "defineCapabilityPolicy",
-      "code": "if (idempotency !== \"none\" && idempotency !== \"request\" && idempotency !== \"durable\") {",
-      "from": "idempotency !== \"none\" && idempotency !== \"request\" && idempotency !== \"durable\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "defineCapabilityPolicy",
-      "code": "if (policy.provenance === undefined || policy.provenance === null) {",
-      "from": "policy.provenance === undefined || policy.provenance === null"
-    },
-    {
-      "op": "condition->false",
-      "fn": "evaluateCapabilityAssurance",
-      "code": "!validCapabilityId(item.id) ||",
-      "from": "!validCapabilityId(item.id) || (item.kind !== \"static\" && item.kind !== \"runtime\") || !evidenceSourceValid(item.source)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "evaluateCapabilityAssurance",
-      "code": "evidence.some(",
-      "from": "evidence.some( (candidate) => `${candidate.id}\\n${candidate.kind}\\n${candidate.source}` === key, )"
     },
     {
       "op": "condition->false",
@@ -215,51 +44,9 @@
     },
     {
       "op": "condition->false",
-      "fn": "intent",
-      "code": "...(metadata.digest === undefined ? {} : { digest: metadata.digest }),",
-      "from": "metadata.digest === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "intent",
-      "code": "...(metadata.target === undefined ? {} : { target: metadata.target }),",
-      "from": "metadata.target === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "normalizedIds",
-      "code": "if (!Array.isArray(values)) throw new TypeError(`${label} must be an array`)",
-      "from": "!Array.isArray(values)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "normalizedIds",
-      "code": "if (typeof value !== \"string\" || !validCapabilityId(value)) {",
-      "from": "typeof value !== \"string\" || !validCapabilityId(value)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "recordCapabilityOutcome",
-      "code": "if (options.phase === \"committed\" || options.phase === \"compensated\") {",
-      "from": "options.phase === \"committed\" || options.phase === \"compensated\""
-    },
-    {
-      "op": "condition->false",
       "fn": "withInterceptorBound",
       "code": "if (parentSignal.aborted) throw new CapabilityAdmissionAbortedError(capability, effectId)",
       "from": "parentSignal.aborted"
-    },
-    {
-      "op": "condition->true",
-      "fn": "admit",
-      "code": "...(metadata.digest === undefined ? {} : { digest: metadata.digest }),",
-      "from": "metadata.digest === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "admit",
-      "code": "...(metadata.target === undefined ? {} : { target: metadata.target }),",
-      "from": "metadata.target === undefined"
     },
     {
       "op": "condition->true",
@@ -269,39 +56,9 @@
     },
     {
       "op": "condition->true",
-      "fn": "defineCapabilityPolicy",
-      "code": "...(routeModules !== undefined ? { routeModules: Object.freeze(routeModules) } : {}),",
-      "from": "routeModules !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "defineCapabilityPolicy",
-      "code": "...(rule.match.paths !== undefined ? { paths: Object.freeze([...rule.match.paths]) } : {}),",
-      "from": "rule.match.paths !== undefined"
-    },
-    {
-      "op": "condition->true",
       "fn": "executeCapability",
       "code": "...(trace === undefined ? {} : { trace }),",
       "from": "trace === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "intent",
-      "code": "...(identity === undefined",
-      "from": "identity === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "intent",
-      "code": "...(metadata.digest === undefined ? {} : { digest: metadata.digest }),",
-      "from": "metadata.digest === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "intent",
-      "code": "...(metadata.target === undefined ? {} : { target: metadata.target }),",
-      "from": "metadata.target === undefined"
     },
     {
       "op": "condition->true",
@@ -311,87 +68,9 @@
     },
     {
       "op": "condition->true",
-      "fn": "normalizedIds",
-      "code": "if (!seen.has(value)) {",
-      "from": "!seen.has(value)"
-    },
-    {
-      "op": "condition->true",
-      "fn": "recordCapabilityOutcome",
-      "code": "if (options.phase === \"committed\" || options.phase === \"compensated\") {",
-      "from": "options.phase === \"committed\" || options.phase === \"compensated\""
-    },
-    {
-      "op": "condition->true",
       "fn": "signalFor",
       "code": "if (signal !== undefined) return signal",
       "from": "signal !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "snapshotCapabilities",
-      "code": "...(route.analysis !== undefined ? { analysis: route.analysis } : {}),",
-      "from": "route.analysis !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "snapshotCapabilities",
-      "code": "...(route.classification !== undefined ? { classification: route.classification } : {}),",
-      "from": "route.classification !== undefined"
-    },
-    {
-      "op": "delete statement",
-      "fn": "CapabilityAdmissionAbortedError.constructor",
-      "code": "this.name = \"CapabilityAdmissionAbortedError\"",
-      "from": "this.name = \"CapabilityAdmissionAbortedError\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "CapabilityDeniedError.constructor",
-      "code": "this.name = \"CapabilityDeniedError\"",
-      "from": "this.name = \"CapabilityDeniedError\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "CapabilityInterceptorProtocolError.constructor",
-      "code": "this.name = \"CapabilityInterceptorProtocolError\"",
-      "from": "this.name = \"CapabilityInterceptorProtocolError\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "CapabilityInterceptorTimeoutError.constructor",
-      "code": "this.name = \"CapabilityInterceptorTimeoutError\"",
-      "from": "this.name = \"CapabilityInterceptorTimeoutError\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "CapabilityJournalTransitionError.constructor",
-      "code": "super(`capability assurance: ${capability} durable ${transition} transition failed`)",
-      "from": "super(`capability assurance: ${capability} durable ${transition} transition failed`)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "CapabilityJournalTransitionError.constructor",
-      "code": "this.name = \"CapabilityJournalTransitionError\"",
-      "from": "this.name = \"CapabilityJournalTransitionError\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "normalizedIds",
-      "code": "seen.add(value)",
-      "from": "seen.add(value)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "recordCapabilityOutcome",
-      "code": "guard.trackEffect?.(context, false)",
-      "from": "guard.trackEffect?.(context, false)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "recordCapabilityOutcome",
-      "code": "guard.trackEffect?.(context, true)",
-      "from": "guard.trackEffect?.(context, true)"
     },
     {
       "op": "delete statement",
@@ -413,12 +92,6 @@
     },
     {
       "op": "delete statement",
-      "fn": "useCapability",
-      "code": "guard.trackEffect?.(context, false)",
-      "from": "guard.trackEffect?.(context, false)"
-    },
-    {
-      "op": "delete statement",
       "fn": "withInterceptorBound",
       "code": "clearTimeout(timeout)",
       "from": "clearTimeout(timeout)"
@@ -428,24 +101,6 @@
       "fn": "withInterceptorBound",
       "code": "parentSignal.removeEventListener(\"abort\", abort)",
       "from": "parentSignal.removeEventListener(\"abort\", abort)"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "recordCapabilityOutcome",
-      "code": "guard.trackEffect?.(context, false)",
-      "from": "false"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "recordCapabilityOutcome",
-      "code": "guard.trackEffect?.(context, true)",
-      "from": "true"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "useCapability",
-      "code": "guard.trackEffect?.(context, false)",
-      "from": "false"
     },
     {
       "op": "flip boolean",
@@ -2344,291 +1999,12 @@
       "from": "digit++"
     }
   ],
-  "packages/core/src/internal/capability-runtime.ts": [
-    {
-      "op": "binary !==->===",
-      "fn": "createCapabilityGuard",
-      "code": "...(trackEffect !== undefined ? { trackEffect } : {}),",
-      "from": "!=="
-    },
-    {
-      "op": "condition->false",
-      "fn": "createCapabilityGuard",
-      "code": "...(trackEffect !== undefined ? { trackEffect } : {}),",
-      "from": "trackEffect !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "normalizeRouteCapabilities",
-      "code": "if (!Array.isArray(values)) throw new TypeError(\"route capabilities must be an array\")",
-      "from": "!Array.isArray(values)"
-    },
-    {
-      "op": "condition->true",
-      "fn": "createCapabilityGuard",
-      "code": "...(onUse !== undefined ? { onUse } : {}),",
-      "from": "onUse !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "createCapabilityGuard",
-      "code": "...(trackEffect !== undefined ? { trackEffect } : {}),",
-      "from": "trackEffect !== undefined"
-    }
-  ],
   "packages/core/src/ledger.ts": [
-    {
-      "op": "binary !==->===",
-      "fn": "canonicalEntry",
-      "code": "`${entry.digest !== undefined ? `,\"digest\":${JSON.stringify(entry.digest)}` : \"\"}` +",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
-      "fn": "canonicalEntry",
-      "code": "`${entry.effectId !== undefined ? `,\"effectId\":${JSON.stringify(entry.effectId)}` : \"\"}` +",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
-      "fn": "normalizeEffectMetadata",
-      "code": "...(input.digest !== undefined ? { digest: input.digest } : {}),",
-      "from": "!=="
-    },
-    {
-      "op": "binary *->/",
-      "fn": "computeEffectDigest",
-      "code": "algorithm.length < MIN_DIGEST_KEY_BYTES * 8 ||",
-      "from": "*"
-    },
-    {
-      "op": "binary +->-",
-      "fn": "canonicalEntry",
-      "code": "`${entry.effectId !== undefined ? `,\"effectId\":${JSON.stringify(entry.effectId)}` : \"\"}` +",
-      "from": "+"
-    },
-    {
-      "op": "binary +->-",
-      "fn": "canonicalEntry",
-      "code": "`{\"seq\":${entry.seq},\"at\":${JSON.stringify(entry.at)}` +",
-      "from": "+"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "BoundedRequestLedger.append",
-      "code": "if (!Number.isFinite(at) || at < 0) {",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "computeEffectDigest",
-      "code": "algorithm.length < MIN_DIGEST_KEY_BYTES * 8 ||",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "computeEffectDigest",
-      "code": "if (key.byteLength < MIN_DIGEST_KEY_BYTES) {",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "createMemoryLedgerSink",
-      "code": "if (!Number.isSafeInteger(maxLedgers) || maxLedgers < 1) {",
-      "from": "<"
-    },
     {
       "op": "binary <-><=",
       "fn": "printableToken",
       "code": "for (let index = 0; index < value.length; index++) {",
       "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "printableToken",
-      "code": "if (code < 33 || code > 126) return false",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "validateCost",
-      "code": "if (typeof value !== \"number\" || !Number.isFinite(value) || value < 0) {",
-      "from": "<"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "printableToken",
-      "code": "if (code < 33 || code > 126) return false",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "printableToken",
-      "code": "if (typeof value !== \"string\" || value.length === 0 || value.length > maxLength) return false",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "validateCost",
-      "code": "if (keys.length > MAX_COST_AXES) {",
-      "from": ">"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "computeEffectDigest",
-      "code": "algorithm.hash?.name !== \"SHA-256\" ||",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "computeEffectDigest",
-      "code": "algorithm.length < MIN_DIGEST_KEY_BYTES * 8 ||",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "computeEffectDigest",
-      "code": "algorithm.name !== \"HMAC\" ||",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "computeEffectDigest",
-      "code": "typeof algorithm.length !== \"number\" ||",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "normalizeEffectMetadata",
-      "code": "if (typeof input !== \"object\" || input === null || Array.isArray(input)) {",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "normalizeEffectMetadata",
-      "code": "if (typeof input !== \"object\" || input === null || Array.isArray(input)) {",
-      "from": "||",
-      "nth": 1
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "validateCost",
-      "code": "if (Object(cost) !== cost || Array.isArray(cost)) {",
-      "from": "||"
-    },
-    {
-      "op": "condition->false",
-      "fn": "BoundedRequestLedger.append",
-      "code": "...(input.digest !== undefined ? { digest: input.digest } : {}),",
-      "from": "input.digest !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "BoundedRequestLedger.constructor",
-      "code": "if (!validCapabilityId(id)) {",
-      "from": "!validCapabilityId(id)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "canonicalEntry",
-      "code": "`${entry.digest !== undefined ? `,\"digest\":${JSON.stringify(entry.digest)}` : \"\"}` +",
-      "from": "entry.digest !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "canonicalEntry",
-      "code": "`${entry.effectId !== undefined ? `,\"effectId\":${JSON.stringify(entry.effectId)}` : \"\"}` +",
-      "from": "entry.effectId !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "canonicalEntry",
-      "code": "`${entry.error !== undefined ? `,\"error\":${JSON.stringify(entry.error.code)}` : \"\"}}`",
-      "from": "entry.error !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "normalizeEffectMetadata",
-      "code": "...(input.digest !== undefined ? { digest: input.digest } : {}),",
-      "from": "input.digest !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "normalizeEffectMetadata",
-      "code": "if (input.digest !== undefined && !validDigest(input.digest)) {",
-      "from": "input.digest !== undefined && !validDigest(input.digest)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "normalizeEffectMetadata",
-      "code": "if (input.target !== undefined && !printableToken(input.target, TARGET_MAX_LENGTH)) {",
-      "from": "input.target !== undefined && !printableToken(input.target, TARGET_MAX_LENGTH)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "normalizeEffectMetadata",
-      "code": "if (typeof input !== \"object\" || input === null || Array.isArray(input)) {",
-      "from": "typeof input !== \"object\" || input === null || Array.isArray(input)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "validateCost",
-      "code": "if (Object(cost) !== cost || Array.isArray(cost)) {",
-      "from": "Object(cost) !== cost || Array.isArray(cost)"
-    },
-    {
-      "op": "condition->true",
-      "fn": "canonicalEntry",
-      "code": "`${entry.digest !== undefined ? `,\"digest\":${JSON.stringify(entry.digest)}` : \"\"}` +",
-      "from": "entry.digest !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "canonicalEntry",
-      "code": "`${entry.effectId !== undefined ? `,\"effectId\":${JSON.stringify(entry.effectId)}` : \"\"}` +",
-      "from": "entry.effectId !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "canonicalEntry",
-      "code": "`${entry.target !== undefined ? `,\"target\":${JSON.stringify(entry.target)}` : \"\"}` +",
-      "from": "entry.target !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "canonicalEntry",
-      "code": "entry.cost === undefined",
-      "from": "entry.cost === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "normalizeEffectMetadata",
-      "code": "...(input.digest !== undefined ? { digest: input.digest } : {}),",
-      "from": "input.digest !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "normalizeEffectMetadata",
-      "code": "...(input.target !== undefined ? { target: input.target } : {}),",
-      "from": "input.target !== undefined"
-    },
-    {
-      "op": "delete statement",
-      "fn": "EffectLedgerOverflowError.constructor",
-      "code": "this.name = \"EffectLedgerOverflowError\"",
-      "from": "this.name = \"EffectLedgerOverflowError\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "EffectLedgerSealedError.constructor",
-      "code": "this.name = \"EffectLedgerSealedError\"",
-      "from": "this.name = \"EffectLedgerSealedError\""
-    },
-    {
-      "op": "drop !",
-      "fn": "normalizeEffectMetadata",
-      "code": "if (input.digest !== undefined && !validDigest(input.digest)) {",
-      "from": "!validDigest(input.digest)"
     },
     {
       "op": "flip boolean",
@@ -9492,6 +8868,13 @@
     {
       "op": "condition->false",
       "fn": "navigate",
+      "code": "if (mine !== generation) return",
+      "from": "mine !== generation",
+      "nth": 2
+    },
+    {
+      "op": "condition->false",
+      "fn": "navigate",
       "code": "if (mine === generation) reloadIfStale()",
       "from": "mine === generation"
     },
@@ -9735,6 +9118,12 @@
       "fn": "refetchActive",
       "code": "if (page) shownFor = visitor",
       "from": "page"
+    },
+    {
+      "op": "condition->true",
+      "fn": "reloadActive",
+      "code": "if (mine === generation) cachePut(targetPath, outcome)",
+      "from": "mine === generation"
     },
     {
       "op": "condition->true",
@@ -9987,9 +9376,21 @@
     },
     {
       "op": "delete statement",
+      "fn": "submit",
+      "code": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))",
+      "from": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))"
+    },
+    {
+      "op": "delete statement",
       "fn": "trimTrailingSlashes",
       "code": "while (end > 0 && path.charCodeAt(end - 1) === 47 /* '/' */) end--",
       "from": "end--"
+    },
+    {
+      "op": "drop !",
+      "fn": "submit",
+      "code": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))",
+      "from": "!reloadTarget"
     },
     {
       "op": "flip boolean",
@@ -10001,8 +9402,20 @@
       "op": "flip boolean",
       "fn": "navigate",
       "code": ";[to, target, loaded] = await loadFollowing(mine, path, matched, ac.signal, true, true)",
+      "from": "true"
+    },
+    {
+      "op": "flip boolean",
+      "fn": "navigate",
+      "code": ";[to, target, loaded] = await loadFollowing(mine, path, matched, ac.signal, true, true)",
       "from": "true",
       "nth": 1
+    },
+    {
+      "op": "flip boolean",
+      "fn": "prefetch",
+      "code": "loadRouteData(path, matched, deadline.signal, false, \"prefetch\").finally(() =>",
+      "from": "false"
     },
     {
       "op": "flip boolean",
@@ -10021,43 +9434,6 @@
       "fn": "trimTrailingSlashes",
       "code": "while (end > 0 && path.charCodeAt(end - 1) === 47 /* '/' */) end--",
       "from": "end--"
-    },
-    {
-      "op": "condition->false",
-      "fn": "navigate",
-      "code": "if (mine !== generation) return",
-      "from": "mine !== generation",
-      "nth": 2
-    },
-    {
-      "op": "condition->true",
-      "fn": "reloadActive",
-      "code": "if (mine === generation) cachePut(targetPath, outcome)",
-      "from": "mine === generation"
-    },
-    {
-      "op": "delete statement",
-      "fn": "submit",
-      "code": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))",
-      "from": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))"
-    },
-    {
-      "op": "drop !",
-      "fn": "submit",
-      "code": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))",
-      "from": "!reloadTarget"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "navigate",
-      "code": ";[to, target, loaded] = await loadFollowing(mine, path, matched, ac.signal, true, true)",
-      "from": "true"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "prefetch",
-      "code": "loadRouteData(path, matched, deadline.signal, false, \"prefetch\").finally(() =>",
-      "from": "false"
     }
   ]
 }

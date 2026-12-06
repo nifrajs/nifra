@@ -29,6 +29,7 @@ import {
   type CommandMcpToolOptions,
   dirError,
   openApiHandler,
+  redactProjectError,
   resolveProjectDir,
 } from "./mcp-context.ts"
 import { docsTools } from "./mcp-docs-tools.ts"
@@ -148,11 +149,7 @@ export function toMcpTool(
       try {
         input = spec.input.parse(raw)
       } catch (error) {
-        return JSON.stringify(
-          { ok: false, error: error instanceof Error ? error.message : String(error) },
-          null,
-          2,
-        )
+        return JSON.stringify({ ok: false, error: redactProjectError(target, error) }, null, 2)
       }
       const commandContext: CommandCtx = {
         cwd: target,
@@ -285,11 +282,7 @@ export function projectTools(
             2,
           )
         } catch (error) {
-          return JSON.stringify(
-            { ok: false, error: error instanceof Error ? error.message : String(error) },
-            null,
-            2,
-          )
+          return JSON.stringify({ ok: false, error: redactProjectError(target, error) }, null, 2)
         }
       },
     },

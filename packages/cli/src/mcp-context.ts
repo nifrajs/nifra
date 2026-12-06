@@ -8,6 +8,7 @@
 import { realpathSync } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { basename, isAbsolute, relative, resolve } from "node:path"
+import { createDevFeed } from "@nifrajs/web/dev-feed"
 import type { AppLoader } from "./load.ts"
 import { createCachedAppLoader } from "./mcp-exec.ts"
 import { resolveMcpProjectPath } from "./mcp-path.ts"
@@ -231,6 +232,14 @@ export function namespaceForApp(
     tools: namespacedTools,
     features: { resources: namespacedResources, prompts: namespacedPrompts },
   }
+}
+
+/**
+ * Scrub secrets and credentials from a thrown value before returning its message over MCP.
+ */
+export function redactProjectError(cwd: string, error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+  return createDevFeed({ root: cwd, persist: false }).redact(message)
 }
 
 /**

@@ -54,6 +54,7 @@ import {
   parseAgentResume,
   resumeAgent,
   runAgent,
+  scopeAgentStateStore,
 } from "./index.ts"
 import { asRecord } from "./internal/record.ts"
 
@@ -116,6 +117,13 @@ export interface MountAgentOptions<
    * `403 { error: "forbidden" }`, or throw a `Response` to answer with it instead.
    */
   readonly evidenceOwner?: (c: AgentRouteContext) => string | Promise<string>
+  /**
+   * Who a turn's durable state belongs to - the caller's user or tenant id. When set and
+   * `ports.state` is present, state loads and saves are scoped under it so a reused `turnId` from
+   * another caller cannot load or overwrite this caller's turn. Throw to refuse with
+   * `403 { error: "forbidden" }`, or throw a `Response` to answer with it instead.
+   */
+  readonly stateOwner?: (c: AgentRouteContext) => string | Promise<string>
 }
 
 /** Mount a single agent as `POST {path}`, negotiating an SSE evidence stream on `Accept`. */
@@ -172,6 +180,15 @@ async function execute<InputSchema extends StandardSchemaV1, OutputSchema extend
       return jsonResponse(403, { error: "forbidden" })
     }
   }
+  let owner: string | undefined
+  if (options.stateOwner !== undefined) {
+    try {
+      owner = await options.stateOwner(c)
+    } catch (err) {
+      if (err instanceof Response) return err
+      return jsonResponse(403, { error: "forbidden" })
+    }
+  }
   const wantsSse = (c.req.headers.get("accept") ?? "").includes("text/event-stream")
 
   // A reconnect replays recorded evidence and rejoins the turn; it never starts a second run.
@@ -186,7 +203,11 @@ async function execute<InputSchema extends StandardSchemaV1, OutputSchema extend
     return sseReplayResponse(turnId, replay, maxOutputBytes)
   }
 
-  const basePorts = await options.ports(c)
+  const rawPorts = await options.ports(c)
+  const basePorts =
+    owner !== undefined && rawPorts.state !== undefined
+      ? { ...rawPorts, state: scopeAgentStateStore(rawPorts.state, owner) }
+      : rawPorts
 
   const start = (
     telemetry?: AgentPorts["telemetry"],
