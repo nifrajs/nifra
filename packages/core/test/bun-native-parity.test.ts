@@ -121,6 +121,28 @@ describe("Bun-native route table agrees with the portable router", () => {
     expect(listened[4]).toContain("-> 422")
   })
 
+  test("native GET and HEAD with one route parameter keep the query and the param", async () => {
+    const app = server().get(
+      "/users/:id",
+      { query: t.object({ q: t.string() }) },
+      (c) => ({ id: c.params.id, q: c.query.q }),
+    )
+    expect(nativeKeys(app)).toEqual(["GET /users/:id", "HEAD /users/:id"])
+    const { listened, fetched } = await answers(app, [
+      ["GET", "/users/42?q=Ada+Lovelace"],
+      ["GET", "/users/42"],
+      ["GET", "/users/a%20b?q=x"],
+      ["HEAD", "/users/42?q=Ada"],
+      ["HEAD", "/users/42"],
+    ])
+    expect(listened).toEqual(fetched)
+    expect(listened[0]).toContain('{"id":"42","q":"Ada Lovelace"}')
+    expect(listened[1]).toContain("-> 422")
+    expect(listened[2]).toContain('{"id":"a b","q":"x"}')
+    expect(listened[3]).toContain("-> 200")
+    expect(listened[4]).toContain("-> 422")
+  })
+
   test("a composed mount keeps only paths it may reach off the native table", async () => {
     const app = server()
       .mount({ path: "/api", app: { fetch: () => Response.json({ source: "mount" }) } })
