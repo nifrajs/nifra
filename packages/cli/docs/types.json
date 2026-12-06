@@ -25997,7 +25997,8 @@
     "name": "scopeAgentStateStore",
     "kind": "function",
     "package": "@nifrajs/agent",
-    "signature": "export declare function scopeAgentStateStore(store: AgentStateStore, owner: string): AgentStateStore;"
+    "signature": "export declare function scopeAgentStateStore(store: AgentStateStore, owner: string): AgentStateStore;",
+    "doc": "/**\n * A view of `store` holding one owner's turns: every turn id is saved and loaded under `owner`\n * (the caller's user or tenant id), so another owner's `GetTask` or resume finds none of this\n * caller's state. Returned states preserve the caller's unprefixed `turnId`.\n */"
   },
   {
     "name": "scopedName",

@@ -5,10 +5,11 @@
  * of backend reflection. App loading is injected through the shared cached loader seam.
  */
 
-import { realpathSync } from "node:fs"
+import { readFileSync, realpathSync } from "node:fs"
 import { readFile } from "node:fs/promises"
-import { basename, isAbsolute, relative, resolve } from "node:path"
+import { basename, isAbsolute, join, relative, resolve } from "node:path"
 import { createDevFeed } from "@nifrajs/web/dev-feed"
+import { parseEnvFile } from "./env-file.ts"
 import type { AppLoader } from "./load.ts"
 import { createCachedAppLoader } from "./mcp-exec.ts"
 import { resolveMcpProjectPath } from "./mcp-path.ts"
@@ -234,12 +235,33 @@ export function namespaceForApp(
   }
 }
 
+function projectEnvForRedaction(cwd: string): Readonly<Record<string, string | undefined>> {
+  const names = [".env", ".env.local"]
+  const mode = process.env.NODE_ENV
+  if (mode !== undefined && mode !== "" && !mode.includes("/") && !mode.includes("\\")) {
+    names.push(`.env.${mode}`, `.env.${mode}.local`)
+  }
+  const merged: Record<string, string | undefined> = {}
+  for (const name of names) {
+    try {
+      Object.assign(merged, parseEnvFile(readFileSync(join(cwd, name), "utf8")))
+    } catch {
+      // Missing or unreadable dotenv files are ignored when redacting errors.
+    }
+  }
+  return Object.assign(merged, process.env)
+}
+
 /**
  * Scrub secrets and credentials from a thrown value before returning its message over MCP.
  */
 export function redactProjectError(cwd: string, error: unknown): string {
   const message = error instanceof Error ? error.message : String(error)
-  return createDevFeed({ root: cwd, persist: false }).redact(message)
+  return createDevFeed({
+    root: cwd,
+    persist: false,
+    env: projectEnvForRedaction(cwd),
+  }).redact(message)
 }
 
 /**

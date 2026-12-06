@@ -157,7 +157,12 @@ export function toMcpTool(
         progress: () => context.reportProgress?.(0.5, 1),
         ...(target === cwd ? { loadApp: loadAppCached } : {}),
       }
-      const output = await spec.run(input, commandContext)
+      let output: unknown
+      try {
+        output = await spec.run(input, commandContext)
+      } catch (error) {
+        throw new Error(redactProjectError(target, error))
+      }
       const value = spec.json?.(output, input) ?? output
       return typeof value === "string" ? value : JSON.stringify(value, null, 2)
     },

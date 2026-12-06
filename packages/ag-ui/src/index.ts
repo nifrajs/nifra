@@ -243,6 +243,7 @@ async function execute<InputSchema extends StandardSchemaV1, OutputSchema extend
       if (err instanceof Response) return err
       return jsonResponse(403, { error: "forbidden" })
     }
+    if (typeof owner !== "string" || owner === "") return jsonResponse(403, { error: "forbidden" })
   }
   const identity: RunIdentity = { threadId, runId, turnId }
   const lastEventId = c.req.headers.get("last-event-id")

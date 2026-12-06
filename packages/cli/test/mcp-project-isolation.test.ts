@@ -10,7 +10,9 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { findCommandSpec } from "../src/command-catalog.ts"
 import { forgetAutoLoadedEnv } from "../src/env-file.ts"
+import { toMcpTool } from "../src/mcp-exec.ts"
 import {
   askProjectChild,
   createAppSurface,
@@ -663,6 +665,7 @@ describe("project subprocess", () => {
   test("redacts secrets from thrown project errors before returning over MCP", async () => {
     const root = tempRoot()
     writeApp(root)
+    writeFileSync(join(root, ".env"), "NIFRA_PROBE_SECRET=from-dotenv-super-secret-value\n")
     writeFileSync(
       join(root, "backend/app.ts"),
       `import { server } from "@nifrajs/core/server"
@@ -671,7 +674,7 @@ export const backend = server()
   .use(mcp())
   .get("/health", () => ({ ok: true }))
   .prompt("leaky", { description: "throws a secret" }, () => {
-    throw new Error("dial postgres://dbuser:s3cr3tp4ss@db.internal:5432/app failed with Bearer tok_secret_987654321")
+    throw new Error("dial postgres://dbuser:s3cr3tp4ss@db.internal:5432/app failed with Bearer tok_secret_987654321 and from-dotenv-super-secret-value")
   })
 `,
     )
@@ -680,7 +683,41 @@ export const backend = server()
     if (!answer.ok) {
       expect(answer.message).not.toContain("s3cr3tp4ss")
       expect(answer.message).not.toContain("tok_secret_987654321")
+      expect(answer.message).not.toContain("from-dotenv-super-secret-value")
       expect(answer.message).toContain("[redacted]")
+      expect(answer.message).toContain("[redacted:NIFRA_PROBE_SECRET]")
     }
+
+    const refuse = async (): Promise<never> => {
+      throw new Error("boom")
+    }
+    const routesSpec = findCommandSpec("routes")
+    if (routesSpec === undefined) throw new Error("missing routes spec")
+    const directTool = toMcpTool(
+      {
+        ...routesSpec,
+        run: async () => {
+          throw new Error("command leak from-dotenv-super-secret-value")
+        },
+      },
+      { cwd: root, loadAppCached: Object.assign(refuse, { backend: refuse }) },
+    )
+    let caught: unknown
+    try {
+      await directTool.handler(
+        {},
+        {
+          signal: new AbortController().signal,
+          requestId: null,
+          reportProgress() {},
+        },
+      )
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toBeInstanceOf(Error)
+    const msg = caught instanceof Error ? caught.message : String(caught)
+    expect(msg).not.toContain("from-dotenv-super-secret-value")
+    expect(msg).toContain("[redacted:NIFRA_PROBE_SECRET]")
   }, 30_000)
 })

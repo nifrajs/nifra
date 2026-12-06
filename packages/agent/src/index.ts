@@ -301,11 +301,6 @@ export class MemoryAgentStateStore implements AgentStateStore {
   }
 }
 
-/**
- * A view of `store` holding one owner's turns: every turn id is saved and loaded under `owner`
- * (the caller's user or tenant id), so another owner's `GetTask` or resume finds none of this
- * caller's state. Returned states preserve the caller's unprefixed `turnId`.
- */
 function isPromiseLike<T>(value: T | PromiseLike<T>): value is PromiseLike<T> {
   return (
     typeof value === "object" &&
@@ -315,6 +310,11 @@ function isPromiseLike<T>(value: T | PromiseLike<T>): value is PromiseLike<T> {
   )
 }
 
+/**
+ * A view of `store` holding one owner's turns: every turn id is saved and loaded under `owner`
+ * (the caller's user or tenant id), so another owner's `GetTask` or resume finds none of this
+ * caller's state. Returned states preserve the caller's unprefixed `turnId`.
+ */
 export function scopeAgentStateStore(store: AgentStateStore, owner: string): AgentStateStore {
   if (typeof owner !== "string" || owner === "")
     throw new TypeError("agent state store: owner must be a non-empty string")

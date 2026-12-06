@@ -737,9 +737,8 @@ describe("capability assurance boundaries and runtime semantics", () => {
         [
           {
             interceptor: () =>
-              new Promise<void>((resolve) => {
+              new Promise<void>(() => {
                 aborted.abort()
-                setTimeout(resolve, 20)
               }),
             timeoutMs: 100,
           },

@@ -571,6 +571,11 @@ describe("scopeAgentStateStore and mountAgent stateOwner", () => {
     })
 
     expect((await call(post({ input: { prompt: "hey" }, turnId: "shared-turn" }))).status).toBe(403)
+    // An empty owner is refused like a missing one, not surfaced as a 500.
+    expect(
+      (await call(post({ input: { prompt: "hey" }, turnId: "shared-turn" }, { "x-user": "" })))
+        .status,
+    ).toBe(403)
     const created = await call(
       post({ input: { prompt: "hey" }, turnId: "shared-turn" }, { "x-user": "alice" }),
     )

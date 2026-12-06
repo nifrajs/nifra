@@ -1294,6 +1294,19 @@ describe("mountAgUI transport limits", () => {
     const unauth = await call(runInput({ forwardedProps: { input: { prompt: "x" } } }))
     expect(unauth.status).toBe(403)
 
+    const emptyOwner = await call(
+      new Request("http://local/agui", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-user": "" },
+        body: JSON.stringify({
+          threadId: "thread-1",
+          runId: "run-1",
+          forwardedProps: { input: { prompt: "x" } },
+        }),
+      }),
+    )
+    expect(emptyOwner.status).toBe(403)
+
     const alice = await call(
       new Request("http://local/agui", {
         method: "POST",

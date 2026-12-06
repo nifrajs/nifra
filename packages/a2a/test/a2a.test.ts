@@ -759,6 +759,7 @@ describe("mountA2A request checks", () => {
 
     expect((await send(undefined, rpcPayload("GetTask", { id: "t-1" }))).status).toBe(403)
     expect((await send("expired", rpcPayload("GetTask", { id: "t-1" }))).status).toBe(401)
+    expect((await send("", rpcPayload("GetTask", { id: "t-1" }))).status).toBe(403)
 
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: SendMessage test payload returns { result: { task } }
     const aliceStart = (await (
