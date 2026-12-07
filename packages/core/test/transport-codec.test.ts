@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { server } from "../src/index.ts"
+import { residentBodyText } from "../src/server/resident-body-text.ts"
 import {
   assertTransportTextBounded,
   createTransportCodecRegistry,
@@ -10,6 +11,7 @@ import {
   plainJsonCodec,
   readBoundedBytes,
   TransportCodecError,
+  takeBoundedResidentText,
 } from "../src/transport-codec.ts"
 import { richWireCodec } from "../src/transport-codec-rich.ts"
 import { transportCodecs } from "../src/transport-plugin.ts"
@@ -464,6 +466,25 @@ describe("transport lane edges", () => {
 // in-process branch). A UTF-16 length check bounds the encoded size from above so the common case
 // skips re-encoding; only a string within 3x of the cap is measured exactly, and that exact count
 // is what decides accept vs reject for multi-byte text.
+describe("takeBoundedResidentText", () => {
+  test("rejects an oversized declared length and observes a failed cancellation", async () => {
+    let cancelled = false
+    const body = new ReadableStream({
+      cancel() {
+        cancelled = true
+        throw new Error("cancel failed")
+      },
+    })
+    const response = new Response(body, { headers: { "content-length": "2" } })
+    residentBodyText.set(response, "x")
+
+    expect(() => takeBoundedResidentText(response, { maxBytes: 1 })).toThrow(TransportCodecError)
+    expect(response.bodyUsed).toBe(true)
+    expect(cancelled).toBe(true)
+    await Bun.sleep(0) // let any unhandled cancellation rejection reach the test runner
+  })
+})
+
 describe("readBoundedBytes", () => {
   test("a body refused by its declared length alone is cancelled, not left open", async () => {
     let cancelled = false

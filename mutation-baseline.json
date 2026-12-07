@@ -9430,12 +9430,6 @@
     },
     {
       "op": "condition->false",
-      "fn": "emitFetchers",
-      "code": "if (fetcherListeners.size === 0) return",
-      "from": "fetcherListeners.size === 0"
-    },
-    {
-      "op": "condition->false",
       "fn": "holdTarget",
       "code": "...(descriptor.errorId === undefined ? {} : { errorId: descriptor.errorId }),",
       "from": "descriptor.errorId === undefined"
@@ -9914,26 +9908,6 @@
       "fn": "runLoad",
       "code": "fAbort?.abort()",
       "from": "fAbort?.abort()"
-    },
-    {
-      "op": "delete statement",
-      "fn": "runLoad",
-      "code": "fEmit()",
-      "from": "fEmit()"
-    },
-    {
-      "op": "delete statement",
-      "fn": "runLoad",
-      "code": "fEmit()",
-      "from": "fEmit()",
-      "nth": 1
-    },
-    {
-      "op": "delete statement",
-      "fn": "runLoad",
-      "code": "fEmit()",
-      "from": "fEmit()",
-      "nth": 2
     },
     {
       "op": "delete statement",

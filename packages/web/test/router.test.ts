@@ -2796,7 +2796,6 @@ describe("fetchers (concurrent)", () => {
 
   test("one invalidation shares a JSON read across fetchers showing the same path", async () => {
     let reads = 0
-    let notifications = 0
     const r = createClientRouter({
       patterns,
       initial,
@@ -2805,13 +2804,18 @@ describe("fetchers (concurrent)", () => {
     const readers = Array.from({ length: 8 }, (_, index) => r.fetcher(String(index)))
     await Promise.all(readers.map((reader) => reader.load("/list")))
     expect(reads).toBe(8)
-    const unsubscribe = r.subscribeFetchers(() => notifications++)
+    const pendingCounts: number[] = []
+    const unsubscribe = r.subscribeFetchers(() => {
+      pendingCounts.push(r.fetchers().filter((reader) => reader.snapshot().pending).length)
+    })
     await r.invalidate(["/list"])
     unsubscribe()
     expect(reads).toBe(9)
     for (const reader of readers) expect(reader.snapshot().data).toEqual({ revision: 9 })
     expect(readers[0]?.snapshot().data).not.toBe(readers[1]?.snapshot().data)
-    expect(notifications).toBeLessThan(16)
+    expect(pendingCounts[0]).toBe(readers.length)
+    expect(pendingCounts.at(-1)).toBe(0)
+    expect(pendingCounts.length).toBeLessThan(2 * readers.length)
   })
 
   test("an invalidate refetch superseded by a navigation drops its result", async () => {
