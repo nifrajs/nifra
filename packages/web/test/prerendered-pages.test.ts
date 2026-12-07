@@ -292,6 +292,15 @@ describe("prerenderedPageReader", () => {
     expect(await read("/")).toBe("home")
   })
 
+  test("concurrent reads share the pending file without caching an over-budget page", async () => {
+    const read = prerenderedPageReader({ dir, files: { "/": "index.html" }, cacheBytes: 0 })
+    const pending = read("/")
+    expect(read("/")).toBe(pending)
+    expect(await pending).toBe("home")
+    writeFileSync(join(dir, "index.html"), "after")
+    expect(await read("/")).toBe("after")
+  })
+
   test("a page past the memory budget is read on every request", async () => {
     const read = prerenderedPageReader({ dir, files: { "/": "index.html" }, cacheBytes: 0 })
     expect(await read("/")).toBe("home")

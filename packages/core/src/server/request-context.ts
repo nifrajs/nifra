@@ -5,7 +5,7 @@
  * sits below the server module in the graph.
  */
 import type { RequestBudget } from "../budget.ts"
-import { markResidentBody, residentBodiesRecorded } from "../mount.ts"
+import { markResidentBody } from "../mount.ts"
 import { applyTransportCap, readBoundedBytes } from "./body.ts"
 import { readBoundedJsonSource } from "./body-lane.ts"
 import type { Platform } from "./context.ts"
@@ -486,8 +486,7 @@ export class RequestContext implements RawContext {
             body,
             i === undefined ? TEXT_RESPONSE_INIT : { ...i, headers: TEXT_RESPONSE_HEADERS },
           )
-    const resident = residentText(response, body)
-    return residentBodiesRecorded ? markResidentBody(resident) : resident
+    return residentText(response, body)
   }
 
   get query(): unknown {

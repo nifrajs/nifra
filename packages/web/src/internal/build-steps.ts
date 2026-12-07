@@ -148,7 +148,10 @@ export interface ClientManifestExtras {
 /** Complete a client manifest with the extras it has, check it against development, and write
  * `manifest.json` into `outDir`. */
 export function writeClientManifest(
-  head: Pick<BuildManifest, "entry" | "assets" | "routes" | "cssCodeSplit" | "cssLoading">,
+  head: Pick<
+    BuildManifest,
+    "entry" | "assets" | "routes" | "routePreload" | "cssCodeSplit" | "cssLoading"
+  >,
   extras: ClientManifestExtras,
   dirs: {
     readonly routesDir: string

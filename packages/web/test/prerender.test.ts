@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { createWebApp, defer } from "../src/index.ts"
 import type { GetStaticPaths, RouteEntry } from "../src/manifest.ts"
 import {
   cloudflarePagesRoutes,
@@ -9,6 +10,7 @@ import {
   type PrerenderApp,
   prerenderRoutes,
 } from "../src/prerender.ts"
+import { streamOf } from "./streams.ts"
 
 // A fake route manifest entry - the driver only reads `.pattern` and `.load()` (for `.prerender`).
 function route(pattern: string, prerender?: boolean): RouteEntry {
@@ -96,6 +98,127 @@ describe("prerenderRoutes", () => {
       },
     ])
     expect(result.skipped).toEqual([])
+  })
+
+  test("opted-in public JSON pages share a load across artifacts and render paths concurrently", async () => {
+    let calls = 0
+    let active = 0
+    let peak = 0
+    const route: RouteEntry = {
+      ...dynamicRoute("/product/:id", () => ({
+        paths: ["a", "b", "c"].map((id) => ({ params: { id } })),
+      })),
+      load: async () => ({
+        default: () => null,
+        prerenderData: "reuse",
+        getStaticPaths: () => ({ paths: ["a", "b", "c"].map((id) => ({ params: { id } })) }),
+        loader: async ({ params }) => {
+          calls++
+          peak = Math.max(peak, ++active)
+          await Bun.sleep(2)
+          active--
+          return { id: params.id }
+        },
+      }),
+    }
+    const app = createWebApp({
+      adapter: { hydrationHead: () => "", renderToStream: () => streamOf("<p>item</p>") },
+      manifest: { routes: [route], layouts: {} },
+      clientEntry: "/client.js",
+    })
+    const result = await prerenderRoutes({
+      app,
+      routes: [route],
+      outDir: dir,
+      secrets: { env: {} },
+    })
+    expect(calls).toBe(3)
+    // The first path renders alone, to show that its load is reused.
+    expect(peak).toBe(2)
+    expect(result.prerendered.map(({ path }) => path)).toEqual([
+      "/product/a",
+      "/product/b",
+      "/product/c",
+    ])
+    expect(JSON.parse(readFileSync(join(dir, "product/b/_data.json"), "utf8"))).toEqual({ id: "b" })
+  })
+
+  test("opted-in pages whose load cannot be reused render one at a time", async () => {
+    let calls = 0
+    let active = 0
+    let peak = 0
+    const paths = ["a", "b", "c"].map((id) => ({ params: { id } }))
+    const page: RouteEntry = {
+      ...dynamicRoute("/product/:id", () => ({ paths })),
+      load: async () => ({
+        default: () => null,
+        prerenderData: "reuse",
+        getStaticPaths: () => ({ paths }),
+        loader: async () => {
+          calls++
+          peak = Math.max(peak, ++active)
+          await new Promise((resolve) => setImmediate(resolve))
+          active--
+          return { later: defer(Promise.resolve(1)) }
+        },
+      }),
+    }
+    const app = createWebApp({
+      adapter: { hydrationHead: () => "", renderToStream: () => streamOf("<p>item</p>") },
+      manifest: { routes: [page], layouts: {} },
+      clientEntry: "/client.js",
+    })
+    await prerenderRoutes({ app, routes: [page], outDir: dir, secrets: { env: {} } })
+    expect(calls).toBe(6)
+    expect(peak).toBe(1)
+  })
+
+  test("a custom app wrapper can still answer navigation data differently", async () => {
+    let calls = 0
+    const page: RouteEntry = {
+      ...route("/", true),
+      load: async () => ({
+        default: () => null,
+        prerender: true,
+        prerenderData: "reuse",
+        loader: () => ({ calls: ++calls }),
+      }),
+    }
+    const inner = createWebApp({
+      adapter: { hydrationHead: () => "", renderToStream: () => streamOf("<p>home</p>") },
+      manifest: { routes: [page], layouts: {} },
+      clientEntry: "/client.js",
+    })
+    const app: PrerenderApp = {
+      fetch: (req) =>
+        req.headers.has("x-nifra-data") ? Response.json({ navigation: true }) : inner.fetch(req),
+    }
+    const result = await prerenderRoutes({ app, routes: [page], outDir: dir, secrets: { env: {} } })
+    expect(result.prerendered[0]?.dataFile).toBe("_data.json")
+    expect(JSON.parse(readFileSync(join(dir, "_data.json"), "utf8"))).toEqual({ navigation: true })
+  })
+
+  test("an opted-in companion still goes through the data GET's request hooks", async () => {
+    const page: RouteEntry = {
+      ...route("/", true),
+      load: async () => ({
+        default: () => null,
+        prerender: true,
+        prerenderData: "reuse",
+        loader: () => ({ value: "home" }),
+      }),
+    }
+    const app = createWebApp({
+      adapter: { hydrationHead: () => "", renderToStream: () => streamOf("<p>home</p>") },
+      manifest: { routes: [page], layouts: {} },
+      clientEntry: "/client.js",
+    })
+    app.onRequest((req) =>
+      req.headers.has("x-nifra-data") ? new Response(null, { status: 403 }) : undefined,
+    )
+    const result = await prerenderRoutes({ app, routes: [page], outDir: dir, secrets: { env: {} } })
+    expect(result.prerendered[0]?.dataFile).toBeUndefined()
+    expect(existsSync(join(dir, "_data.json"))).toBe(false)
   })
 
   test("writes the prerendered list a page hands over as a URL", async () => {

@@ -8728,12 +8728,6 @@
     },
     {
       "op": "binary >->>=",
-      "fn": "submit",
-      "code": "if (changed.length > 0) {",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
       "fn": "trimTrailingSlashes",
       "code": "while (end > 0 && path.charCodeAt(end - 1) === 47 /* '/' */) end--",
       "from": ">"
@@ -8803,12 +8797,6 @@
       "fn": "emit",
       "code": "if (listeners.size === 0) return",
       "from": "listeners.size === 0"
-    },
-    {
-      "op": "condition->false",
-      "fn": "emitFetchers",
-      "code": "if (fetcherListeners.size === 0) return",
-      "from": "fetcherListeners.size === 0"
     },
     {
       "op": "condition->false",
@@ -9146,12 +9134,6 @@
     {
       "op": "condition->true",
       "fn": "submit",
-      "code": "if (changed.length > 0) {",
-      "from": "changed.length > 0"
-    },
-    {
-      "op": "condition->true",
-      "fn": "submit",
       "code": "if (loading === mine) loading = undefined",
       "from": "loading === mine"
     },
@@ -9182,12 +9164,6 @@
     {
       "op": "delete statement",
       "fn": "fetcher",
-      "code": "checkEpoch()",
-      "from": "checkEpoch()"
-    },
-    {
-      "op": "delete statement",
-      "fn": "fetchers",
       "code": "checkEpoch()",
       "from": "checkEpoch()"
     },
@@ -9296,32 +9272,6 @@
       "fn": "runLoad",
       "code": "checkEpoch()",
       "from": "checkEpoch()",
-      "nth": 2
-    },
-    {
-      "op": "delete statement",
-      "fn": "runLoad",
-      "code": "fAbort?.abort()",
-      "from": "fAbort?.abort()"
-    },
-    {
-      "op": "delete statement",
-      "fn": "runLoad",
-      "code": "fEmit()",
-      "from": "fEmit()"
-    },
-    {
-      "op": "delete statement",
-      "fn": "runLoad",
-      "code": "fEmit()",
-      "from": "fEmit()",
-      "nth": 1
-    },
-    {
-      "op": "delete statement",
-      "fn": "runLoad",
-      "code": "fEmit()",
-      "from": "fEmit()",
       "nth": 2
     },
     {

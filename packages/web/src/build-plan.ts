@@ -8,6 +8,8 @@ export interface BuildManifest {
    * `routePreload` (`<link rel="modulepreload">` the matched route alongside the entry). Each route +
    * layout is also a build entrypoint, so it gets a named chunk the bootstrap's lazy import dedupes to. */
   readonly routes: Readonly<Record<string, readonly string[]>>
+  /** Eager client dependencies for each initial route, including shared bootstrap chunks. */
+  readonly routePreload?: Readonly<Record<string, readonly string[]>>
   /** URL paths copied from `publicDir`, sorted. Lets the server entry serve them without scanning a
    * directory per request, and lets an adapter that needs a file list (CDN upload, platform static
    * assets) consume one. Omitted when there is no `public/`. */

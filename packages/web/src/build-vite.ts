@@ -47,6 +47,7 @@ import {
   writeClientManifest,
   writeServerManifest,
 } from "./internal/build-steps.ts"
+import { clientPreloads } from "./internal/client-preloads.ts"
 import { loadCopySplit } from "./internal/copy-split.ts"
 import { viteDedupePackages } from "./internal/identity-policy.ts"
 import { emitPluginImages } from "./internal/image-assets.ts"
@@ -468,25 +469,32 @@ export async function buildClientVite(options: BuildClientViteOptions): Promise<
   const publicFiles =
     publicDir !== undefined && existsSync(publicDir) ? await copyPublicDir(publicDir, outDir) : []
 
+  const imports = new Map<string, string[]>()
+  for (const entry of Object.values(viteManifest)) {
+    const dependencies: string[] = []
+    for (const key of entry.imports ?? []) {
+      const dependency = viteManifest[key]
+      if (dependency !== undefined) dependencies.push(url(dependency.file))
+    }
+    imports.set(url(entry.file), dependencies)
+  }
+  const entry = url(bootstrap.file)
+  const assetUrls = [...assets]
   const manifest = writeClientManifest(
-    { entry: url(bootstrap.file), assets: [...assets], routes, cssCodeSplit, cssLoading },
+    {
+      entry,
+      assets: assetUrls,
+      routes,
+      routePreload: clientPreloads(entry, routes, assetUrls, imports),
+      cssCodeSplit,
+      cssLoading,
+    },
     { publicFiles, css, routeStyles, copyChunks },
     { routesDir, publicDir, outDir },
   )
-  if (options.onRouteAssets !== undefined) {
-    const imports = new Map<string, string[]>()
-    for (const entry of Object.values(viteManifest)) {
-      const dependencies: string[] = []
-      for (const key of entry.imports ?? []) {
-        const dependency = viteManifest[key]
-        if (dependency !== undefined) dependencies.push(url(dependency.file))
-      }
-      imports.set(url(entry.file), dependencies)
-    }
-    options.onRouteAssets(
-      clientRouteAssets(manifest, clientReportRoutes(routesDir, routeManifest.routes), imports),
-    )
-  }
+  options.onRouteAssets?.(
+    clientRouteAssets(manifest, clientReportRoutes(routesDir, routeManifest.routes), imports),
+  )
   return manifest
 }
 

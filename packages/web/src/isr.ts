@@ -175,6 +175,10 @@ export interface MemoryCacheStoreOptions {
 
 // Nothing outside this process can write these, so `withISR` keeps their pages unsigned.
 const inProcessStores = new WeakSet<CacheStore>()
+const memoryReads = new WeakMap<
+  CacheStore,
+  { get: CacheStore["get"]; read(key: string): CachedResponse | undefined }
+>()
 
 /**
  * In-process ISR cache. Refuses to run in production unless explicitly allowed (mirrors the
@@ -223,15 +227,23 @@ export class MemoryCacheStore implements CacheStore {
       )
     }
     inProcessStores.add(this)
+    memoryReads.set(this, {
+      get: MemoryCacheStore.prototype.get,
+      read: (key) => this.#read(key),
+    })
   }
 
   get(key: string): Promise<CachedResponse | undefined> {
+    return Promise.resolve(this.#read(key))
+  }
+
+  #read(key: string): CachedResponse | undefined {
     const row = this.cache.get(key)
     if (row !== undefined) {
       for (const [tag, epoch] of Object.entries(row.tagEpochs)) {
         if ((this.tagEpoch.get(tag) ?? "0") !== epoch) {
           this.evict(key)
-          return Promise.resolve(undefined)
+          return undefined
         }
       }
     }
@@ -241,7 +253,7 @@ export class MemoryCacheStore implements CacheStore {
       this.cache.delete(key)
       this.cache.set(key, row)
     }
-    return Promise.resolve(row?.value)
+    return row?.value
   }
 
   fence(): number {
@@ -329,7 +341,7 @@ export class MemoryCacheStore implements CacheStore {
 }
 
 /**
- * Minimal structural shape of a Cloudflare Workers **KV namespace** binding - just the three methods
+ * Minimal structural shape of a Cloudflare Workers **KV namespace** binding - the methods
  * {@link KVCacheStore} uses. Structural (not a dependency on `@cloudflare/workers-types`) so any
  * KV-like binding satisfies it and tests can pass an in-memory double.
  */
@@ -361,6 +373,16 @@ export interface KVCacheStoreOptions {
    * TTLs. Pass their real minimum, or `0` for a backend with none.
    */
   readonly minExpirationTtl?: number
+  /**
+   * The binding's `get` also takes an array of keys and resolves a `Map`, as a Cloudflare KV
+   * namespace's does. A tagged page then reads all its tag epochs in one call.
+   */
+  readonly bulkReads?: boolean
+}
+
+interface BulkReadableKV extends KVNamespaceLike {
+  get(key: string): Promise<string | null>
+  get(keys: string[]): Promise<ReadonlyMap<string, string | null>>
 }
 
 /**
@@ -458,6 +480,7 @@ type StoredResponse = CachedResponse & {
  */
 export class KVCacheStore implements CacheStore {
   private readonly kv: KVNamespaceLike
+  private readonly bulkReads: boolean
   private readonly putOptions: { readonly expirationTtl?: number } | undefined
   private readonly pathEpochOptions: { readonly expirationTtl?: number } | undefined
 
@@ -484,6 +507,7 @@ export class KVCacheStore implements CacheStore {
       }
     }
     this.kv = kv
+    this.bulkReads = options.bulkReads === true
     // Precompute the put options object once: omit it entirely when no TTL (KV then never expires).
     this.putOptions =
       options.expirationTtl !== undefined ? { expirationTtl: options.expirationTtl } : undefined
@@ -517,10 +541,14 @@ export class KVCacheStore implements CacheStore {
     const tags = normalizeTags(value.tags)
     if (tags.length === 0) return value
     if (epochs === undefined) return undefined
-    const current = await Promise.all(
-      tags.map(async (tag) => [tag, (await this.kv.get(this.tagKey(tag))) ?? "0"] as const),
-    )
-    if (current.some(([tag, epoch]) => epochs[tag] !== epoch)) return undefined
+    const keys = tags.map((tag) => this.tagKey(tag))
+    let current: ReadonlyArray<string | null | undefined>
+    if (this.bulkReads) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: `bulkReads` is the caller's statement that this binding's `get` takes a key array.
+      const found = await (this.kv as BulkReadableKV).get(keys)
+      current = keys.map((key) => found.get(key))
+    } else current = await Promise.all(keys.map((key) => this.kv.get(key)))
+    if (tags.some((tag, index) => epochs[tag] !== (current[index] ?? "0"))) return undefined
     return value
   }
 
@@ -1132,6 +1160,7 @@ export function withISR(
   options: ISROptions,
 ): (req: Request, platform?: ISRPlatform) => Promise<Response> {
   const { store, now } = options
+  const readMemory = memoryReads.get(store)
   assertRevalidate(options.revalidate, "revalidate")
   const maxBytes = options.maxEntryBytes ?? 2 * 1024 * 1024
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
@@ -1571,8 +1600,18 @@ export function withISR(
       uncacheable.delete(key)
     }
 
-    const read = personal ? undefined : await attempt("get", key, () => store.get(key))
-    let hit = read === STORE_FAILED ? undefined : read
+    let hit: CachedResponse | undefined
+    if (!personal) {
+      try {
+        const read =
+          readMemory !== undefined && store.get === readMemory.get
+            ? readMemory.read(key)
+            : await attempt("get", key, () => store.get(key))
+        if (read !== STORE_FAILED) hit = read
+      } catch (error) {
+        reportStoreError("get", key, error)
+      }
+    }
     if (hit !== undefined) {
       try {
         if (hit.body.length > maxBytes) hit = undefined

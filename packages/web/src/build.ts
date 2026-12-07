@@ -79,6 +79,7 @@ import {
   writeClientManifest,
   writeServerManifest,
 } from "./internal/build-steps.ts"
+import { clientPreloads } from "./internal/client-preloads.ts"
 import { missingClientEntry } from "./internal/codegen.ts"
 import { loadCopySplit } from "./internal/copy-split.ts"
 import { assertDisposableDir } from "./internal/disposable-dir.ts"
@@ -622,7 +623,7 @@ export async function buildClient(options: BuildClientOptions): Promise<BuildMan
       file.kind === "code" ? [[relative(cwd, file.name), file.text ?? ""] as const] : [],
     ),
   )
-  const eager = options.onRouteAssets === undefined ? undefined : new Map<string, string[]>()
+  const eager = new Map<string, string[]>()
   const clientGraph = withEmittedImports(fromBunMetafile(clientMeta), emitted, publicPath, eager)
   const verdict = verifyClientGraph(clientGraph, {
     classifier,
@@ -808,21 +809,21 @@ export async function buildClient(options: BuildClientOptions): Promise<BuildMan
 
   const copyChunks = copy?.urls ?? {}
   const images = emitPluginImages(options.plugins ?? [], outDir, publicPath)
+  const assets = [...outputs.map((o) => toUrl(o.path)), ...Object.values(copyChunks), ...images]
+  const imports = new Map([...eager].map(([file, deps]) => [toUrl(file), deps.map(toUrl)]))
   const manifest = writeClientManifest(
     {
       entry: entryUrl,
-      assets: [...outputs.map((o) => toUrl(o.path)), ...Object.values(copyChunks), ...images],
+      assets,
       routes,
+      routePreload: clientPreloads(entryUrl, routes, assets, imports),
     },
     { publicFiles, css, routeStyles, copyChunks },
     { routesDir, publicDir, outDir },
   )
-  if (eager !== undefined) {
-    const imports = new Map([...eager].map(([file, deps]) => [toUrl(file), deps.map(toUrl)]))
-    options.onRouteAssets?.(
-      clientRouteAssets(manifest, clientReportRoutes(routesDir, routeManifest.routes), imports),
-    )
-  }
+  options.onRouteAssets?.(
+    clientRouteAssets(manifest, clientReportRoutes(routesDir, routeManifest.routes), imports),
+  )
   return manifest
 }
 
@@ -1508,6 +1509,7 @@ export function generateServerEntry(options: {
   /** `bun` / `node` only: the pages the build prerendered into `_prerendered/`, by request path, which
    * the app answers from their file (see `createWebApp`'s `prerenderedPages`). */
   readonly prerenderedPages?: Readonly<Record<string, ServerPrerenderedPage>>
+  readonly routePreload?: BuildManifest["routePreload"]
 }): string {
   const {
     target,
@@ -1619,6 +1621,11 @@ export function generateServerEntry(options: {
     "  clientEntry,",
     "  styles,",
     "  routeStyles,",
+    ...(options.routePreload === undefined
+      ? []
+      : [
+          `  routePreload: Object.fromEntries(${JSON.stringify(Object.entries(options.routePreload))}),`,
+        ]),
     "  cssLoading,",
     ...(options.copyChunks === true ? ["  copyChunks,"] : []),
     ...(backendImport !== undefined ? ["  api: inProcessClient(backend),"] : []),
@@ -2185,6 +2192,7 @@ export async function buildTargetWith(
         ...(options.selfHost !== undefined ? { selfHost: options.selfHost } : {}),
         ...(client.copyChunks !== undefined ? { copyChunks: true } : {}),
         ...(prerenderedPages !== undefined ? { prerenderedPages } : {}),
+        routePreload: client.routePreload ?? client.routes,
       }),
     )
     return bundler.buildServer({

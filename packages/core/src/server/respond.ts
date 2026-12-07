@@ -9,6 +9,7 @@ import { NODE_BRIDGE_MARKER_KEYS } from "./bridge-markers.ts"
 import { plainError } from "./http.ts"
 import { jsonResponse } from "./json-response.ts"
 import { jsonText } from "./json-text.ts"
+import { residentBodyText } from "./resident-body-text.ts"
 import {
   CONTEXT_REQUEST,
   CONTEXT_SET,
@@ -455,6 +456,10 @@ export function residentTextsOn(): boolean {
 /** `response`, which `c.text()` built from `body`. */
 export function residentText(response: Response, body: string): Response {
   if (residentTextsRecorded) RESIDENT_TEXTS.set(response, body)
+  if (residentBodiesRecorded) {
+    residentBodyText.set(response, body)
+    markResidentBody(response)
+  }
   return response
 }
 
@@ -524,7 +529,7 @@ export function tagged(
   rendered = false,
 ): Response {
   withBody(response, unstamped)
-  return tagResponseBody === false || tagResponseBody === undefined
+  return !tagResponseBody
     ? response
     : markTaggedResponse(
         response,
@@ -553,8 +558,14 @@ export function renderedFor(response: Response, owner: object | undefined): bool
  * prebuilt init. Both keep the exact body/content-type contract. */
 function plainJsonResponse(result: object): Response {
   // `undefined` from stringify (a `toJSON` returning nothing) keeps `Response.json`'s TypeError.
-  const body = IS_BUN || IS_DENO ? undefined : (jsonText(result) as string | undefined)
-  return body === undefined ? jsonResponse(result) : new Response(body, JSON_INIT_200)
+  if (IS_BUN || IS_DENO) return jsonResponse(result)
+  const body = jsonText(result) as string | undefined
+  if (body === undefined) return jsonResponse(result)
+  // Unhandled errors are logged and replaced with the fixed internal_error response upstream.
+  // codeql[js/stack-trace-exposure]
+  const response = new Response(body, JSON_INIT_200)
+  if (residentBodiesRecorded) residentBodyText.set(response, body)
+  return response
 }
 
 /** Fused-lane respond when `c.set` is untouched; keep the generic fallback for non-JSON values. */
@@ -574,25 +585,14 @@ export function fusedRespondNoSet(
   // Default false: an unknown caller pays one WeakSet write rather than a probe per response. Once an
   // in-process client exists the write is no longer dead: it reads a recorded body whole.
   if (
-    unstamped &&
-    (tagResponseBody === false || tagResponseBody === undefined) &&
-    statics === undefined &&
-    result !== undefined &&
     typeof result === "object" &&
     result !== null &&
     !(result instanceof Response) &&
     !isResponseResult(result)
   ) {
-    const response = plainJsonResponse(result)
-    return residentBodiesRecorded ? markResidentBody(response) : response
-  }
-  if (
-    result !== undefined &&
-    !(result instanceof Response) &&
-    typeof result === "object" &&
-    result !== null &&
-    !isResponseResult(result)
-  ) {
+    if (unstamped && !tagResponseBody && statics === undefined)
+      return withBody(plainJsonResponse(result), true)
+
     // Deno's cheapest shape for this lane is its own `Response.json` (which fuses serialization and
     // construction natively, and sets the content-type natively) followed by post-construction header
     // writes - NOT a header init, which measured 15% below writing the same names from a hook. So on
@@ -798,7 +798,6 @@ function renderValue(
     (set._cookies === undefined || set._cookies.length === 0) &&
     (IS_BUN || IS_DENO) &&
     !tagResponseBody &&
-    result !== undefined &&
     typeof result === "object" &&
     result !== null
   ) {

@@ -508,7 +508,8 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // duplicate `core/src/router/pattern.ts` + `core/dist/router/pattern.js` copy in browser builds:
   // 28,847 -> 28,614 B gzip on its own, and 28,914 -> 28,693 B with the two changes above
   // (Bun 1.4.5).
-  "nifra-web-client": 28.04,
+  // Fetchers showing one path share its refresh read: 28,693 -> 28,921 B gzip (Bun 1.4.5).
+  "nifra-web-client": 28.25,
   "nifra-i18n": 4.3,
 }
 

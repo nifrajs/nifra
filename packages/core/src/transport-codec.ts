@@ -5,6 +5,7 @@
 
 import { hasResidentBody } from "./mount.ts"
 import { jsonText } from "./server/json-text.ts"
+import { residentBodyText } from "./server/resident-body-text.ts"
 
 const DEFAULT_MAX_BYTES = 16 * 1024 * 1024
 const TOKEN = /^[a-z][a-z0-9_.-]{0,63}$/
@@ -78,6 +79,33 @@ export function assertTransportTextBounded(text: string, options: TransportDecod
 }
 
 const assertBounded = assertTransportTextBounded
+
+function declaredTooLarge(response: Response, maxBytes: number): boolean {
+  const declared = response.headers.get("content-length")
+  return declared !== null && /^\d+$/u.test(declared) && Number(declared) > maxBytes
+}
+
+/** Consume an unread, framework-owned string without converting it through a byte stream. */
+export function takeBoundedResidentText(
+  response: Response,
+  options: TransportDecodeOptions,
+): string | undefined {
+  const text = residentBodyText.get(response)
+  if (text === undefined || response.bodyUsed) return undefined
+  const body = response.body
+  if (body === null || body.locked) return undefined
+  try {
+    if (declaredTooLarge(response, maxBytesOf(options))) {
+      throw new TransportCodecError("transport payload exceeds maxBytes")
+    }
+    assertTransportTextBounded(text, options)
+    // Match decoding UTF-8 bytes, including the BOM and Web IDL's unpaired-surrogate replacement.
+    return (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).toWellFormed()
+  } finally {
+    // Disturb the body exactly once. The stored string is already the entire payload.
+    void body.cancel().catch(() => {})
+  }
+}
 
 export const plainJsonCodec: TransportCodec = Object.freeze({
   id: "json",
@@ -230,8 +258,7 @@ export async function readBoundedBytes(
   options: TransportDecodeOptions,
 ): Promise<Uint8Array> {
   const maxBytes = maxBytesOf(options)
-  const declared = response.headers.get("content-length")
-  if (declared !== null && /^\d+$/u.test(declared) && Number(declared) > maxBytes) {
+  if (declaredTooLarge(response, maxBytes)) {
     // Refused unread, the body would otherwise hold its connection open until the sender gives up.
     response.body?.cancel().catch(() => {})
     throw new TransportCodecError("transport payload exceeds maxBytes")

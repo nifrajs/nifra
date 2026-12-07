@@ -351,6 +351,46 @@ async function listening(stdout: ReadableStream<Uint8Array>): Promise<string> {
   throw new Error(`the built server exited before listening:\n${seen}`)
 }
 
+test.each([buildTarget, buildTargetVite])(
+  "%p preloads all eager modules for the matched route",
+  async (build) => {
+    writeFileSync(
+      join(routesDir, "other.tsx"),
+      "export default function Other() { return 'other' }",
+    )
+    const outDir = join(projectRoot, "dist-preload")
+    const result = await build("bun", {
+      routesDir,
+      outDir,
+      workDir: join(projectRoot, ".work-preload"),
+      clientModule: join(projectRoot, "frontend/client-stub.ts"),
+      adapterImport: join(projectRoot, "backend/framework.ts"),
+      reportRouteAssets: true,
+    })
+    const proc = Bun.spawn([process.execPath, join(outDir, "server.js")], {
+      env: { ...process.env, PORT: "0" },
+      stdout: "pipe",
+      stderr: "ignore",
+    })
+    try {
+      const base = await listening(proc.stdout)
+      const res = await fetch(base)
+      const html = await res.text()
+      const urls = [...html.matchAll(/rel="modulepreload" href="([^"]+)"/g)].map(
+        (match) => match[1],
+      )
+      const expected = result.size.routes?.find((row) => row.pattern === "/")?.javascript ?? []
+      expect(res.status).toBe(200)
+      expect(expected.length).toBeGreaterThan(1)
+      expect(urls.toSorted()).toEqual([...expected].sort())
+    } finally {
+      proc.kill()
+      await proc.exited
+    }
+  },
+  60_000,
+)
+
 test("--target bun caches only the build's content-hashed files as immutable", async () => {
   mkdirSync(join(projectRoot, "public", "assets"), { recursive: true })
   writeFileSync(join(projectRoot, "public", "assets", "logo.png"), "png")

@@ -1535,6 +1535,39 @@ describe("createClientRouter", () => {
       })
     })
 
+    test("an identity change clears in-flight fetcher refreshes without restarting them", async () => {
+      const gated = Promise.withResolvers<void>()
+      const held = Promise.withResolvers<void>()
+      let reads = 0
+      const r = createClientRouter({
+        patterns,
+        initial,
+        fetchData: async (path) => {
+          if (path === "/users/7" && ++reads === 2) {
+            gated.resolve()
+            await held.promise
+          }
+          return { path }
+        },
+      })
+      const reader = r.fetcher("reader")
+      await reader.load("/users/7")
+      const refresh = r.invalidate(["/users/7"])
+      await gated.promise
+      let notified = false
+      const unsubscribe = r.subscribeFetchers(() => {
+        notified = true
+      })
+      identityChanged()
+      const notifiedOnChange = notified
+      unsubscribe()
+      held.resolve()
+      await refresh
+      expect(notifiedOnChange).toBe(true)
+      expect(reader.snapshot()).toEqual(IDLE)
+      expect(reads).toBe(2)
+    })
+
     test("a fetcher submit keeps its answer, and stays pending, when the visitor changes during its POST", async () => {
       const r = routerFor({ whoami: "alice", version: 0 })
       const cart = r.fetcher("cart")
@@ -2792,6 +2825,250 @@ describe("fetchers (concurrent)", () => {
     await r.invalidate(["/list"]) // only /list is targeted (active is "/", not in scope)
     expect(loaderCalls).toBe(3) // only showsList refetched
     expect(showsList.snapshot().data).toMatchObject({ path: "/list" })
+  })
+
+  test("one invalidation shares a JSON read across fetchers showing the same path", async () => {
+    let reads = 0
+    let revision = 1
+    const r = createClientRouter({
+      patterns,
+      initial,
+      fetch: async () => {
+        reads++
+        return Response.json({ revision, live: "ordinary loader data" })
+      },
+    })
+    const readers = Array.from({ length: 8 }, (_, index) => r.fetcher(String(index)))
+    await Promise.all(readers.map((reader) => reader.load("/list")))
+    expect(reads).toBe(8)
+    const pendingCounts: number[] = []
+    const unsubscribe = r.subscribeFetchers(() => {
+      pendingCounts.push(r.fetchers().filter((reader) => reader.snapshot().pending).length)
+    })
+    revision = 2
+    r.fetchers() // cache the document epoch for this turn before counting refresh notifications
+    const scheduling = spyOn(globalThis, "queueMicrotask")
+    const refresh = r.invalidate(["/list"])
+    const scheduled = scheduling.mock.calls.length
+    scheduling.mockRestore()
+    await refresh
+    unsubscribe()
+    expect(reads).toBe(9)
+    for (const reader of readers) expect(reader.snapshot().data).toMatchObject({ revision: 2 })
+    expect(readers[0]?.snapshot().data).not.toBe(readers[1]?.snapshot().data)
+    expect(pendingCounts).toEqual([readers.length, 0])
+    expect(scheduled).toBe(1)
+
+    const shown = readers.map((reader) => reader.snapshot().data)
+    await r.invalidate(["/list"])
+    expect(reads).toBe(10)
+    for (const [index, reader] of readers.entries())
+      expect(reader.snapshot().data).toBe(shown[index])
+  })
+
+  test("a synchronous fetcher creation delivers any queued notification once", async () => {
+    const r = createClientRouter({
+      patterns,
+      initial,
+      fetch: async () => Response.json({ revision: 1 }),
+    })
+    await r.fetcher("a").load("/list")
+    const pending: boolean[] = []
+    const unsubscribe = r.subscribeFetchers(() => {
+      pending.push(r.fetchers().some((reader) => reader.snapshot().pending))
+    })
+    const refreshing = r.invalidate(["/list"])
+    r.fetcher("b")
+    await refreshing
+    unsubscribe()
+    expect(pending).toEqual([true, false])
+  })
+
+  test("a follower keeps the shared wire text when it leads the next refresh", async () => {
+    const wire = JSON.stringify({ revision: 2 })
+    let revision = 1
+    const r = createClientRouter({
+      patterns,
+      initial,
+      fetch: async () => Response.json({ revision }),
+    })
+    const a = r.fetcher("a")
+    const b = r.fetcher("b")
+    await Promise.all([a.load("/list"), b.load("/list")])
+    revision = 2
+    await r.invalidate(["/list"])
+    const shown = b.snapshot().data
+    if (typeof shown !== "object" || shown === null) throw new Error("missing loader data")
+    Reflect.set(shown, "draft", true)
+    await r.invalidate(["/list"])
+    expect(b.snapshot().data).toEqual({ revision: 2, draft: true })
+
+    await a.load("/users/7")
+    const parse = spyOn(JSON, "parse")
+    try {
+      await r.invalidate(["/list"])
+      expect(parse.mock.calls.filter(([text]) => text === wire)).toHaveLength(0)
+    } finally {
+      parse.mockRestore()
+    }
+    expect(b.snapshot().data).toBe(shown)
+  })
+
+  test.each([{}, { live: {} }, { serverComponents: {} }, { boundaries: {} }])(
+    "fetcher refresh shares only plain route envelopes (%j)",
+    async (fields) => {
+      let revision = 0
+      const r = createClientRouter({
+        patterns,
+        initial,
+        // Both fetchers first show a shareable reply, so the refresh is the one that changes shape.
+        fetch: async () => {
+          const data = ++revision
+          return Response.json(Object.assign({ v: 1, data }, data > 2 ? fields : undefined))
+        },
+      })
+      const a = r.fetcher("a")
+      const b = r.fetcher("b")
+      await Promise.all([a.load("/list"), b.load("/list")])
+      await r.invalidate(["/list"])
+      expect([a.snapshot().data, b.snapshot().data]).toEqual([
+        3,
+        Object.keys(fields).length === 0 ? 3 : 4,
+      ])
+    },
+  )
+
+  test.each([
+    ["deferred", "application/x-ndjson", {}],
+    ["live", "application/json", { live: {} }],
+    ["server component", "application/json", { serverComponents: {} }],
+    ["boundary", "application/json", { boundaries: {} }],
+  ])(
+    "fetchers showing a %s reply refresh without waiting on each other",
+    async (_, type, fields) => {
+      let refreshing = false
+      let started = 0
+      const release = Promise.withResolvers<void>()
+      const r = createClientRouter({
+        patterns,
+        initial,
+        fetch: async () => {
+          if (refreshing) {
+            started++
+            await release.promise
+          }
+          return new Response(`${JSON.stringify({ v: 1, data: 1, ...fields })}\n`, {
+            headers: { "content-type": type },
+          })
+        },
+      })
+      const a = r.fetcher("a")
+      const b = r.fetcher("b")
+      await Promise.all([a.load("/list"), b.load("/list")])
+      refreshing = true
+      const refresh = r.invalidate(["/list"])
+      // A macrotask runs after every request that could start has, with none answered yet.
+      await new Promise((resolve) => setImmediate(resolve))
+      const concurrent = started
+      release.resolve()
+      await refresh
+      expect(concurrent).toBe(2)
+    },
+  )
+
+  test("a failed shared refresh settles its leader and lets the other fetcher retry", async () => {
+    let reads = 0
+    const r = createClientRouter({
+      patterns,
+      initial,
+      fetch: async () =>
+        ++reads === 3 ? new Response(null, { status: 500 }) : Response.json(reads),
+    })
+    const a = r.fetcher("a")
+    const b = r.fetcher("b")
+    await Promise.all([a.load("/list"), b.load("/list")])
+    let failureObserved = false
+    const stopWatchingLeader = a.subscribe(() => {
+      if (!a.snapshot().pending) {
+        queueMicrotask(() => {
+          failureObserved = true
+        })
+      }
+    })
+    const states: boolean[][] = []
+    const unsubscribe = r.subscribeFetchers(() => {
+      states.push([a.snapshot().pending, b.snapshot().pending, failureObserved])
+    })
+    await r.invalidate(["/list"])
+    unsubscribe()
+    stopWatchingLeader()
+    expect(states).toEqual([
+      [true, true, false],
+      [false, true, true],
+      [false, false, true],
+    ])
+    expect(a.snapshot().data).toBe(1)
+    expect(b.snapshot().data).toBe(4)
+  })
+
+  test("a superseded follower never starts its fallback refresh", async () => {
+    let refreshing = false
+    const leaderStarted = Promise.withResolvers<void>()
+    const leaderResponse = Promise.withResolvers<Response>()
+    const reads: string[] = []
+    const r = createClientRouter({
+      patterns,
+      initial,
+      fetch: async (url) => {
+        reads.push(url)
+        if (refreshing && url === "/list") {
+          leaderStarted.resolve()
+          return leaderResponse.promise
+        }
+        return Response.json(url)
+      },
+    })
+    const a = r.fetcher("a")
+    const b = r.fetcher("b")
+    await Promise.all([a.load("/list"), b.load("/list")])
+    refreshing = true
+    const refresh = r.invalidate(["/list"])
+    await leaderStarted.promise
+    await b.load("/users/7")
+    leaderResponse.resolve(new Response(null, { status: 500 }))
+    await refresh
+    expect(reads).toEqual(["/list", "/list", "/list", "/users/7"])
+    expect(b.snapshot().data).toBe("/users/7")
+  })
+
+  test("custom fetcher refresh reads start independently", async () => {
+    let refreshing = false
+    let started = 0
+    const release = Promise.withResolvers<void>()
+    const r = createClientRouter({
+      patterns,
+      initial,
+      fetchData: async (_path, _match, _signal, _navigation, _purpose, _hosts, read) => {
+        // As a transport layered over the router's own would: the reply looks shareable.
+        if (read) read.text = refreshing ? '"reloaded"' : "null"
+        if (!refreshing) return null
+        started++
+        await release.promise
+        return "reloaded"
+      },
+    })
+    const a = r.fetcher("a")
+    const b = r.fetcher("b")
+    await Promise.all([a.load("/list"), b.load("/list")])
+    refreshing = true
+    const refresh = r.invalidate(["/list"])
+    // A gated transport lets us check concurrency before either read completes.
+    const concurrent = started
+    release.resolve()
+    await refresh
+    expect(concurrent).toBe(2)
+    expect(a.snapshot().data).toBe("reloaded")
+    expect(b.snapshot().data).toBe("reloaded")
   })
 
   test("an invalidate refetch superseded by a navigation drops its result", async () => {

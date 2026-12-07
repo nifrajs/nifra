@@ -1139,22 +1139,25 @@ async function buildPrerenderApp(
   const { createWebApp } = await import("@nifrajs/web")
   const { framework: fw, routesDir, backend } = app
   for (const p of asBunPlugins(app.resolvedPlugins.serverPlugins)) plugin(p)
-  return (client) =>
-    createWebApp({
+  return (client) => {
+    const routePreload = client.routePreload ?? client.routes
+    return createWebApp({
       adapter: asAdapter(fw.adapter),
       manifest: discoverRoutes(routesDir),
       clientEntry: client.entry,
       ...frameworkWebAppOptions(fw, backend),
-      ...(client.routes ? { routePreload: client.routes } : {}),
+      ...(routePreload === undefined ? {} : { routePreload }),
       ...(client.css ? { styles: client.css } : {}),
       ...(client.routeStyles ? { routeStyles: client.routeStyles } : {}),
       ...(client.copyChunks ? { copyChunks: client.copyChunks } : {}),
       ...(client.cssLoading !== undefined ? { cssLoading: client.cssLoading } : {}),
     })
+  }
 }
 
 interface BuiltManifest {
   readonly entry: string
+  readonly routePreload?: Readonly<Record<string, readonly string[]>>
   readonly routes?: Readonly<Record<string, readonly string[]>>
   readonly css?: readonly string[]
   readonly routeStyles?: Readonly<Record<string, readonly string[]>>
