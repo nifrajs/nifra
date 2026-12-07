@@ -1467,8 +1467,8 @@ Every public export of every package and documented subpath - name, kind, signat
   Parse a declarative run plan. Rejects closures, unknown keys, and structural errors.
 - **runTrace** _(function)_ - `runTrace: (source: RunPlan | unknown, options: RunTraceOptions) => Promise<RunTraceResult>`
   Run a plan and return its content-free evidence stream plus a deterministic terminal digest.
-- **sha256Hex** _(function)_ - `sha256Hex: (bytes: Uint8Array) => Promise<string>`
-  SHA-256 of `bytes` as lowercase hex. Collision-resistant so a digest cannot be forged from content.
+- **sha256Hex** _(function)_ - `sha256Hex: (input: string | Uint8Array) => Promise<string>`
+  SHA-256 of UTF-8 text or a stable copy of bytes, as lowercase hex. Collision-resistant so a digest cannot be forged from content.
 - **sha256HexOf** _(function)_ - `sha256HexOf: (text: string) => Promise<string>`
   SHA-256 hex of a UTF-8 string.
 - **stepVersion** _(function)_ - `stepVersion: (step: CatalogStep) => number`
@@ -6446,6 +6446,7 @@ _No named exports (side-effect entrypoint)._
 - **setRouteSlot** _(function)_ - `setRouteSlot: (path: string, name: string, target: string | null) => string`
   Change a single slot while retaining the other URL-addressed slots.
 - **setRouteSlotRuntime** _(function)_ - `setRouteSlotRuntime: (runtime: RouteSlotRuntime) => void`
+  Install the active router tables for `<RouteSlot>` without pulling the full slot loader into applications that never mount a slot.
 - **signalHydrated** _(function)_ - `signalHydrated: () => void`
   Mark the document interactive once the client has hydrated: sets `data-nifra-hydrated` on `<html>` and fires a one-shot `nifra:hydrated` event. The generated client entry calls this on the next frame after the adapter mounts (so every framework binding gets it), letting apps gate a custom JS-only i…
 - **statusPage** _(function)_ - `statusPage: (status: number, options?: StatusPageOptions) => never`

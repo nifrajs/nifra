@@ -1,5 +1,5 @@
 import type { MountRouterOptions, RenderProps } from "@nifrajs/web"
-import { setRouteSlotRuntime } from "@nifrajs/web/client"
+import { setRouteSlotRuntime } from "@nifrajs/web/internal/route-slot-host"
 /**
  * @nifrajs/web-solid/client - Solid client runtime. `hydrate` hydrates a single SSR'd route;
  * `mountRouter` hydrates the initial route then drives navigation through a Solid signal - so a
