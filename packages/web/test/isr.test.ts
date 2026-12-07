@@ -1503,27 +1503,27 @@ describe("KVCacheStore", () => {
     expect(await store.get("/p")).toEqual(e) // read back + validated
   })
 
-  test("batch reads tag epochs and still honors a tag purge", async () => {
-    class BatchedKV extends FakeKV {
-      singles = 0
-      batches = 0
-      override get(key: string): Promise<string | null> {
-        this.singles++
-        return super.get(key)
-      }
-      async getMany(keys: readonly string[]): Promise<ReadonlyMap<string, string | null>> {
-        this.batches++
-        return new Map(keys.map((key) => [key, this.store.get(key) ?? null]))
+  test("bulk reads fetch tag epochs in one call and still honor a tag purge", async () => {
+    // Shaped as a Cloudflare namespace: one `get`, taking a key or an array of them.
+    class BulkKV extends FakeKV {
+      readonly reads: Array<string | string[]> = []
+      override get(key: string): Promise<string | null>
+      override get(keys: string[]): Promise<Map<string, string | null>>
+      override get(key: string | string[]): Promise<unknown> {
+        this.reads.push(key)
+        return Array.isArray(key)
+          ? Promise.resolve(new Map(key.map((one) => [one, this.store.get(one) ?? null])))
+          : super.get(key)
       }
     }
-    const kv = new BatchedKV()
-    const store = new KVCacheStore(kv)
+    const kv = new BulkKV()
+    const store = new KVCacheStore(kv, { bulkReads: true })
     const cached = { ...entry("tagged"), tags: ["a", "b", "c"] }
     await store.set("/p", cached)
-    kv.singles = 0
+    kv.reads.length = 0
     expect(await store.get("/p")).toEqual(cached)
-    expect(kv.singles).toBe(2)
-    expect(kv.batches).toBe(1)
+    expect(kv.reads.filter(Array.isArray)).toHaveLength(1)
+    expect(kv.reads).toHaveLength(3)
     await store.invalidateTag("b")
     expect(await store.get("/p")).toBeUndefined()
   })

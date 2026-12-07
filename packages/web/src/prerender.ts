@@ -154,7 +154,7 @@ export async function prerenderRoutes(options: PrerenderOptions): Promise<Preren
   // static (one path) and dynamic (one path per getStaticPaths entry) routes. A failed render is a skip;
   // a credential in the output fails the whole prerender.
   type Rendered =
-    | { entry: PrerenderEntry; list?: string | undefined }
+    | { entry: PrerenderEntry; list?: string | undefined; reused: boolean }
     | { skip: { path: string; reason: string } }
   const record = (rendered: Rendered): void => {
     if ("skip" in rendered) skipped.push(rendered.skip)
@@ -195,13 +195,14 @@ export async function prerenderRoutes(options: PrerenderOptions): Promise<Preren
     // client falls back to the worker for those).
     let dataFile: string | undefined
     const dataRequest = new Request(`${origin}${path}`, { headers: { [DATA_HEADER]: "1" } })
-    const dataRes =
+    const replay =
       serveHeaders !== undefined && reuse !== undefined && companion !== undefined
-        ? await fetchPrerenderExchange(options.app, dataRequest, {
-            routeId: reuse,
-            response: companion,
-          })
-        : await options.app.fetch(dataRequest)
+        ? { routeId: reuse, response: companion }
+        : undefined
+    const dataRes =
+      replay === undefined
+        ? await options.app.fetch(dataRequest)
+        : await fetchPrerenderExchange(options.app, dataRequest, replay)
     if (
       dataRes.ok &&
       !(dataRes.headers.get("content-type") ?? "").includes("application/x-ndjson")
@@ -224,6 +225,7 @@ export async function prerenderRoutes(options: PrerenderOptions): Promise<Preren
         ...(serveHeaders ? { serveHeaders } : {}),
       },
       list: PRERENDERED_LIST_URL.exec(html)?.[1],
+      reused: replay !== undefined,
     }
   }
 
@@ -270,6 +272,9 @@ export async function prerenderRoutes(options: PrerenderOptions): Promise<Preren
         pending.length = 0
         files.clear()
       }
+      // Loaders overlap only once a path has had its load reused: a layout loader, a response header
+      // or a deferred value rules that out, and only a render shows it.
+      let overlap = false
       for (const { params } of paths) {
         const filled = fillRoutePath(route.pattern, params)
         if (!filled.ok) {
@@ -287,9 +292,11 @@ export async function prerenderRoutes(options: PrerenderOptions): Promise<Preren
           continue
         }
         const key = htmlFileFor(filled.path).toLowerCase()
-        if (reuse === undefined || /(?:^|\/)(?:index\.html|_data\.json)\//.test(key)) {
+        if (!overlap || /(?:^|\/)(?:index\.html|_data\.json)\//.test(key)) {
           if (pending.length > 0) await flush()
-          record(await renderPath(filled.path, reuse))
+          const rendered = await renderPath(filled.path, reuse)
+          record(rendered)
+          overlap ||= "reused" in rendered && rendered.reused
           continue
         }
         if (pending.length >= 8 || files.has(key)) await flush()

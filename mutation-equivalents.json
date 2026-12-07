@@ -1599,5 +1599,14 @@
       "from": "liveBody !== null",
       "reason": "The original response body was checked non-null before cloning and remains the live tee branch during the oversize read."
     }
+  ],
+  "packages/web/src/prerender.ts": [
+    {
+      "op": "condition->false",
+      "fn": "renderPath",
+      "code": "replay === undefined",
+      "from": "replay === undefined",
+      "reason": "An exchange registered as undefined is no exchange: the app answers the data request exactly as a plain fetch does."
+    }
   ]
 }

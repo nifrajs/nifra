@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createWebApp } from "../src/index.ts"
+import { createWebApp, defer } from "../src/index.ts"
 import type { GetStaticPaths, RouteEntry } from "../src/manifest.ts"
 import {
   cloudflarePagesRoutes,
@@ -133,13 +133,44 @@ describe("prerenderRoutes", () => {
       secrets: { env: {} },
     })
     expect(calls).toBe(3)
-    expect(peak).toBe(3)
+    // The first path renders alone, to show that its load is reused.
+    expect(peak).toBe(2)
     expect(result.prerendered.map(({ path }) => path)).toEqual([
       "/product/a",
       "/product/b",
       "/product/c",
     ])
     expect(JSON.parse(readFileSync(join(dir, "product/b/_data.json"), "utf8"))).toEqual({ id: "b" })
+  })
+
+  test("opted-in pages whose load cannot be reused render one at a time", async () => {
+    let calls = 0
+    let active = 0
+    let peak = 0
+    const paths = ["a", "b", "c"].map((id) => ({ params: { id } }))
+    const page: RouteEntry = {
+      ...dynamicRoute("/product/:id", () => ({ paths })),
+      load: async () => ({
+        default: () => null,
+        prerenderData: "reuse",
+        getStaticPaths: () => ({ paths }),
+        loader: async () => {
+          calls++
+          peak = Math.max(peak, ++active)
+          await new Promise((resolve) => setImmediate(resolve))
+          active--
+          return { later: defer(Promise.resolve(1)) }
+        },
+      }),
+    }
+    const app = createWebApp({
+      adapter: { hydrationHead: () => "", renderToStream: () => streamOf("<p>item</p>") },
+      manifest: { routes: [page], layouts: {} },
+      clientEntry: "/client.js",
+    })
+    await prerenderRoutes({ app, routes: [page], outDir: dir, secrets: { env: {} } })
+    expect(calls).toBe(6)
+    expect(peak).toBe(1)
   })
 
   test("a custom app wrapper can still answer navigation data differently", async () => {

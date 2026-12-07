@@ -492,7 +492,8 @@ export interface RouteModule {
    */
   readonly prerender?: boolean
   /** Build HTML and navigation JSON from one load. Opt in only when the data is public and the
-   * route and its layouts return the same data for a document GET and a navigation GET. */
+   * route returns the same data for a document GET and a navigation GET. A layout loader, route or
+   * app middleware, a boundary, deferred data or a response header keeps the two loads separate. */
   readonly prerenderData?: "reuse"
   /**
    * Enumerate the concrete params to prerender for a **dynamic** (`:param`) route - the SSG path list

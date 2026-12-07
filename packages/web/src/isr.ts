@@ -346,8 +346,6 @@ export class MemoryCacheStore implements CacheStore {
  * KV-like binding satisfies it and tests can pass an in-memory double.
  */
 export interface KVNamespaceLike {
-  /** An optional batch read with the same consistency as get(). Missing keys may be omitted. */
-  getMany?(keys: readonly string[]): Promise<ReadonlyMap<string, string | null>>
   /** Read a stored string value, or `null` on a miss (Cloudflare's `KVNamespace.get(key)` default). */
   get(key: string): Promise<string | null>
   /** Write a string value, optionally with a TTL (**seconds**). */
@@ -375,6 +373,16 @@ export interface KVCacheStoreOptions {
    * TTLs. Pass their real minimum, or `0` for a backend with none.
    */
   readonly minExpirationTtl?: number
+  /**
+   * The binding's `get` also takes an array of keys and resolves a `Map`, as a Cloudflare KV
+   * namespace's does. A tagged page then reads all its tag epochs in one call.
+   */
+  readonly bulkReads?: boolean
+}
+
+interface BulkReadableKV extends KVNamespaceLike {
+  get(key: string): Promise<string | null>
+  get(keys: string[]): Promise<ReadonlyMap<string, string | null>>
 }
 
 /**
@@ -472,6 +480,7 @@ type StoredResponse = CachedResponse & {
  */
 export class KVCacheStore implements CacheStore {
   private readonly kv: KVNamespaceLike
+  private readonly bulkReads: boolean
   private readonly putOptions: { readonly expirationTtl?: number } | undefined
   private readonly pathEpochOptions: { readonly expirationTtl?: number } | undefined
 
@@ -498,6 +507,7 @@ export class KVCacheStore implements CacheStore {
       }
     }
     this.kv = kv
+    this.bulkReads = options.bulkReads === true
     // Precompute the put options object once: omit it entirely when no TTL (KV then never expires).
     this.putOptions =
       options.expirationTtl !== undefined ? { expirationTtl: options.expirationTtl } : undefined
@@ -531,15 +541,14 @@ export class KVCacheStore implements CacheStore {
     const tags = normalizeTags(value.tags)
     if (tags.length === 0) return value
     if (epochs === undefined) return undefined
-    if (this.kv.getMany !== undefined && tags.length > 1) {
-      const keys = tags.map((tag) => this.tagKey(tag))
-      const current = await this.kv.getMany(keys)
-      if (keys.some((key, index) => epochs[tags[index]!] !== (current.get(key) ?? "0")))
-        return undefined
-    } else {
-      const current = await Promise.all(tags.map((tag) => this.kv.get(this.tagKey(tag))))
-      if (tags.some((tag, index) => epochs[tag] !== (current[index] ?? "0"))) return undefined
-    }
+    const keys = tags.map((tag) => this.tagKey(tag))
+    let current: ReadonlyArray<string | null | undefined>
+    if (this.bulkReads) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: `bulkReads` is the caller's statement that this binding's `get` takes a key array.
+      const found = await (this.kv as BulkReadableKV).get(keys)
+      current = keys.map((key) => found.get(key))
+    } else current = await Promise.all(keys.map((key) => this.kv.get(key)))
+    if (tags.some((tag, index) => epochs[tag] !== (current[index] ?? "0"))) return undefined
     return value
   }
 

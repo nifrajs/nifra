@@ -1341,6 +1341,15 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
     for (const listener of [...fetcherListeners]) listener()
   }
 
+  const holdsOnlyData = (reply: {
+    live?: unknown
+    serverComponents?: unknown
+    boundaries?: unknown
+  }): boolean =>
+    reply.live === undefined &&
+    reply.serverComponents === undefined &&
+    reply.boundaries === undefined
+
   // Share only the ordinary JSON wire data within one refresh. Each fetcher still parses into its
   // own result, and live/deferred responses keep a separate stream and cancellation per consumer.
   const sharedRefresh = (): FetchRouteData => {
@@ -1364,12 +1373,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
         signal?.throwIfAborted()
         if (text !== undefined && epoch === documentEpoch()) {
           const value = parsePageData(text)
-          if (
-            !isRouteDataEnvelope(value) ||
-            (value.live === undefined &&
-              value.serverComponents === undefined &&
-              value.boundaries === undefined)
-          ) {
+          if (!isRouteDataEnvelope(value) || holdsOnlyData(value)) {
             if (read !== undefined) {
               if (text === read.previous) return read
               read.text = text
@@ -1535,9 +1539,11 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
       refresh: (paths, reads) => {
         const path = loadedPath
         if (path === undefined || !paths.includes(path)) return undefined
-        let read = reads?.get(path)
-        if (reads !== undefined && read === undefined) {
-          read = sharedRefresh()
+        // Waiting on a leader costs a round trip when the reply cannot be shared, so only a
+        // fetcher already showing a shareable one waits.
+        let read: FetchRouteData | undefined
+        if (reads && shown?.text && holdsOnlyData(shown)) {
+          read = reads.get(path) ?? sharedRefresh()
           reads.set(path, read)
         }
         // A failed targeted refresh must not fail the mutation.

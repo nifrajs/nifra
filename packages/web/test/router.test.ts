@@ -2921,7 +2921,11 @@ describe("fetchers (concurrent)", () => {
       const r = createClientRouter({
         patterns,
         initial,
-        fetch: async () => Response.json({ v: 1, data: ++revision, ...fields }),
+        // Both fetchers first show a shareable reply, so the refresh is the one that changes shape.
+        fetch: async () => {
+          const data = ++revision
+          return Response.json(Object.assign({ v: 1, data }, data > 2 ? fields : undefined))
+        },
       })
       const a = r.fetcher("a")
       const b = r.fetcher("b")
@@ -2931,6 +2935,44 @@ describe("fetchers (concurrent)", () => {
         3,
         Object.keys(fields).length === 0 ? 3 : 4,
       ])
+    },
+  )
+
+  test.each([
+    ["deferred", "application/x-ndjson", {}],
+    ["live", "application/json", { live: {} }],
+    ["server component", "application/json", { serverComponents: {} }],
+    ["boundary", "application/json", { boundaries: {} }],
+  ])(
+    "fetchers showing a %s reply refresh without waiting on each other",
+    async (_, type, fields) => {
+      let refreshing = false
+      let started = 0
+      const release = Promise.withResolvers<void>()
+      const r = createClientRouter({
+        patterns,
+        initial,
+        fetch: async () => {
+          if (refreshing) {
+            started++
+            await release.promise
+          }
+          return new Response(`${JSON.stringify({ v: 1, data: 1, ...fields })}\n`, {
+            headers: { "content-type": type },
+          })
+        },
+      })
+      const a = r.fetcher("a")
+      const b = r.fetcher("b")
+      await Promise.all([a.load("/list"), b.load("/list")])
+      refreshing = true
+      const refresh = r.invalidate(["/list"])
+      // A macrotask runs after every request that could start has, with none answered yet.
+      await new Promise((resolve) => setImmediate(resolve))
+      const concurrent = started
+      release.resolve()
+      await refresh
+      expect(concurrent).toBe(2)
     },
   )
 
