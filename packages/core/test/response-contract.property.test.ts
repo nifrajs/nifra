@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import fc from "fast-check"
 import { type NifraSchema, t } from "../../schema/src/index.ts"
 import { server, silentLogger } from "../src/index.ts"
+import { isRecord } from "../src/internal/record.ts"
 import {
   type ResponseContractReport,
   responseContract,
@@ -200,9 +201,6 @@ function written(value: unknown): unknown {
     }),
   )
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
 

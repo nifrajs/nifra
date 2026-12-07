@@ -9,7 +9,6 @@ import {
   stripRouteSlots,
 } from "../route-slots.ts"
 import {
-  type ClientRouter,
   fetchRouteData,
   isRouteDataEnvelope,
   RouteDataFetchError,
@@ -17,27 +16,26 @@ import {
 } from "../router.ts"
 import { searchOfChain } from "../search.ts"
 import type { ComponentState } from "../server-components/types.ts"
+import {
+  ROUTE_SLOT_REFRESH_KEY,
+  ROUTE_SLOT_RUNTIME_KEY,
+  type RouteSlotRouter,
+  type RouteSlotRuntime,
+  setRouteSlotRuntime,
+} from "./route-slot-host.ts"
 
-const RUNTIME_KEY = Symbol.for("nifra.web.route-slot-runtime")
+const RUNTIME_KEY = ROUTE_SLOT_RUNTIME_KEY
 const MAX_ACTIVE_SLOT_LOADS = 4
 const MAX_QUEUED_SLOT_LOADS = 8
+
+export type { RouteSlotRouter, RouteSlotRuntime }
+export { setRouteSlotRuntime }
 
 export class RouteSlotLoadError extends Error {
   constructor(readonly code: string) {
     super(`[nifra/web] route-slot ${code}`)
     this.name = "RouteSlotLoadError"
   }
-}
-
-type RouteSlotRouter = Pick<ClientRouter, "match" | "loadModule" | "routeSlotsFor" | "routePattern">
-
-export interface RouteSlotRuntime {
-  readonly router: RouteSlotRouter
-  readonly routes: Readonly<Record<string, readonly unknown[]>>
-  readonly searchSchemas:
-    | Readonly<Record<string, readonly (StandardSchemaV1 | undefined)[]>>
-    | undefined
-  readonly matchChains: Readonly<Record<string, MatchChain>> | undefined
 }
 
 export interface LoadedRouteSlot {
@@ -331,17 +329,12 @@ export function routeSlotSyncKey(
 let active = 0
 const queue: Array<() => void> = []
 
-export function setRouteSlotRuntime(runtime: RouteSlotRuntime): void {
-  const previous = getRouteSlotRuntime()
-  Reflect.set(globalThis, RUNTIME_KEY, runtime)
-  const changed =
-    previous === undefined ||
-    previous.router !== runtime.router ||
-    previous.routes !== runtime.routes ||
-    previous.searchSchemas !== runtime.searchSchemas ||
-    previous.matchChains !== runtime.matchChains
-  if (changed) for (const store of routeSlotStores.values()) store.refreshForRuntimeChange()
-}
+// A set, not one slot: a second copy of this module must not displace the first copy's stores.
+const refreshers: Set<() => void> = Reflect.get(globalThis, ROUTE_SLOT_REFRESH_KEY) ?? new Set()
+refreshers.add((): void => {
+  for (const store of routeSlotStores.values()) store.refreshForRuntimeChange()
+})
+Reflect.set(globalThis, ROUTE_SLOT_REFRESH_KEY, refreshers)
 
 export function onRouteSlotIdentityChange(listener: () => void): () => void {
   return onIdentityChange(listener)
@@ -522,44 +515,35 @@ export async function withRouteSlotConcurrency<T>(
   }
 }
 
+const KNOWN_SLOT_ERROR_CODES = new Set([
+  "unauthorized",
+  "forbidden",
+  "not_found",
+  "malformed",
+  "unknown_slot",
+  "unknown_route",
+  "invalid_target",
+  "too_large",
+  "unavailable",
+])
+
+function slotCodeForStatus(status: number): string {
+  if (status === 401) return "unauthorized"
+  if (status === 403) return "forbidden"
+  if (status === 404) return "not_found"
+  return "unavailable"
+}
+
 function stableSlotError(error: unknown): RouteSlotLoadError {
   if (error instanceof RouteSlotLoadError) return error
-  if (error instanceof RouteDataFetchError) {
-    const code =
-      error.status === 401
-        ? "unauthorized"
-        : error.status === 403
-          ? "forbidden"
-          : error.status === 404
-            ? "not_found"
-            : "unavailable"
-    return new RouteSlotLoadError(code)
+  if (error instanceof RouteDataFetchError || error instanceof Response) {
+    return new RouteSlotLoadError(slotCodeForStatus(error.status))
   }
-  const knownCodes = new Set([
-    "unauthorized",
-    "forbidden",
-    "not_found",
-    "malformed",
-    "unknown_slot",
-    "unknown_route",
-    "invalid_target",
-    "too_large",
-    "unavailable",
-  ])
   if (typeof error === "object" && error !== null && "code" in error) {
     const code = Reflect.get(error, "code")
-    if (typeof code === "string" && knownCodes.has(code)) return new RouteSlotLoadError(code)
-  }
-  if (error instanceof Response) {
-    const code =
-      error.status === 401
-        ? "unauthorized"
-        : error.status === 403
-          ? "forbidden"
-          : error.status === 404
-            ? "not_found"
-            : "unavailable"
-    return new RouteSlotLoadError(code)
+    if (typeof code === "string" && KNOWN_SLOT_ERROR_CODES.has(code)) {
+      return new RouteSlotLoadError(code)
+    }
   }
   return new RouteSlotLoadError("unavailable")
 }
@@ -588,15 +572,7 @@ export async function loadRouteSlot(
     const response = await fetchRouteData(targetPath, target, signal)
     const envelope = isRouteDataEnvelope(response) ? response : undefined
     if (envelope?.status !== undefined) {
-      const code =
-        envelope.status === 401
-          ? "unauthorized"
-          : envelope.status === 403
-            ? "forbidden"
-            : envelope.status === 404
-              ? "not_found"
-              : "unavailable"
-      throw new RouteSlotLoadError(code)
+      throw new RouteSlotLoadError(slotCodeForStatus(envelope.status))
     }
     const chain = runtime.routes[target.routeId]
     if (chain === undefined)

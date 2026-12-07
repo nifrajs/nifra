@@ -1,5 +1,4 @@
 import type { MountRouterOptions, RenderProps } from "@nifrajs/web"
-import { setRouteSlotRuntime } from "@nifrajs/web/client"
 /**
  * @nifrajs/web-svelte/client - Svelte 5 client runtime. `hydrate` hydrates a single SSR'd route via the
  * recursive `Chain`; `mountRouter` hydrates the reactive `Router` component, which subscribes to the
@@ -8,6 +7,7 @@ import { setRouteSlotRuntime } from "@nifrajs/web/client"
  * stays out of the client bundle.
  */
 import { assuranceHook } from "@nifrajs/web/internal/hydration-assurance"
+import { setRouteSlotRuntime } from "@nifrajs/web/internal/route-slot-host"
 import { hydrate as svelteHydrate } from "svelte"
 import Chain from "./Chain.svelte"
 import { setMountedRouter } from "./fetcher.ts"

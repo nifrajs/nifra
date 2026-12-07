@@ -1,7 +1,7 @@
 import type { MountRouterOptions, RenderProps, RouterState } from "@nifrajs/web"
 // `/client`, not the root: the root's graph carries the server, and Vite's dev server evaluates it
 // instead of tree-shaking it - which broke hydration before the browser ran a line of app code.
-import { searchOfChain } from "@nifrajs/web/client"
+import { searchOfChain } from "@nifrajs/web/internal/search"
 
 /**
  * The client half of the server's `RenderProps`, as getters so a settle re-renders only what reads the

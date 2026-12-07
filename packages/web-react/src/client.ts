@@ -1,6 +1,6 @@
 import type { MountRouterOptions, RenderProps } from "@nifrajs/web"
-import { setRouteSlotRuntime } from "@nifrajs/web/client"
 import { assuranceHook } from "@nifrajs/web/internal/hydration-assurance"
+import { setRouteSlotRuntime } from "@nifrajs/web/internal/route-slot-host"
 /**
  * @nifrajs/web-react/client - React client runtime. `hydrate` hydrates a single SSR'd route;
  * `mountRouter` hydrates a stateful Router that subscribes to the agnostic store (via

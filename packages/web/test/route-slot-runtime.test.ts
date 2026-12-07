@@ -431,6 +431,41 @@ describe("route-slot store", () => {
     }
   })
 
+  test("a second copy of the runtime module does not stop the first from reloading", async () => {
+    installFocusWindow()
+    const key = Symbol.for("nifra.web.route-slot-runtime")
+    const previousRuntime = Object.getOwnPropertyDescriptor(globalThis, key)
+    // A query string makes Bun evaluate the module again, as a second installed copy would.
+    const copy = "../src/internal/route-slot-runtime.ts?second-copy"
+    const second: typeof import("../src/internal/route-slot-runtime.ts") = await import(copy)
+    expect(second.getRouteSlotStore).not.toBe(getRouteSlotStore)
+    const stores = [getRouteSlotStore, second.getRouteSlotStore].map((get) =>
+      get("/two-copies", "inspector"),
+    )
+    const loads = [0, 0]
+    const stops = stores.map((store, index) => {
+      const unsubscribe = store.subscribe(() => {})
+      store.sync("target", async () => {
+        loads[index] = (loads[index] ?? 0) + 1
+        return loaded("/users/7")
+      })
+      return unsubscribe
+    })
+
+    try {
+      await settle()
+      expect(loads).toEqual([1, 1])
+      setRouteSlotRuntime(makeRuntime())
+      await settle()
+      expect(loads).toEqual([2, 2])
+    } finally {
+      for (const stop of stops) stop()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      if (previousRuntime === undefined) Reflect.deleteProperty(globalThis, key)
+      else Object.defineProperty(globalThis, key, previousRuntime)
+    }
+  })
+
   test("multiple controllers share one in-flight load for the same slot target", async () => {
     const store = new RouteSlotStore("deduplicate")
     const request = deferred<LoadedRouteSlot>()

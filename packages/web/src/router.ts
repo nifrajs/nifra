@@ -1364,22 +1364,20 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
         text = value === read ? read?.previous : read?.text
         return value
       }
-      if (epoch === documentEpoch()) {
-        try {
-          await request
-        } catch {
-          // A failed leader leaves no shared text. The follower performs its own read.
-        }
-        signal?.throwIfAborted()
-        if (text !== undefined && epoch === documentEpoch()) {
-          const value = parsePageData(text)
-          if (!isRouteDataEnvelope(value) || holdsOnlyData(value)) {
-            if (read !== undefined) {
-              if (text === read.previous) return read
-              read.text = text
-            }
-            return value
+      try {
+        await request
+      } catch {
+        // A failed leader leaves no shared text. The follower performs its own read.
+      }
+      signal?.throwIfAborted()
+      if (text !== undefined && epoch === documentEpoch()) {
+        const value = parsePageData(text)
+        if (!isRouteDataEnvelope(value) || holdsOnlyData(value)) {
+          if (read !== undefined) {
+            if (text === read.previous) return read
+            read.text = text
           }
+          return value
         }
       }
       return fetchData(...args)

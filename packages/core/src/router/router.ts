@@ -88,22 +88,6 @@ interface DynamicMatchCacheState<T> {
   pending: Set<string> | undefined
 }
 
-const DYNAMIC_MATCH_CACHES = new WeakMap<object, DynamicMatchCacheState<unknown>>()
-
-function dynamicMatchCacheStateFor<T>(owner: object): DynamicMatchCacheState<T> {
-  const existing = DYNAMIC_MATCH_CACHES.get(owner)
-  if (existing !== undefined) {
-    return existing as DynamicMatchCacheState<T>
-  }
-  const state: DynamicMatchCacheState<T> = {
-    cache: undefined,
-    chars: 0,
-    pending: undefined,
-  }
-  DYNAMIC_MATCH_CACHES.set(owner, state as DynamicMatchCacheState<unknown>)
-  return state
-}
-
 interface RouteNode<T> {
   /** Exact-segment children keyed by literal segment. */
   readonly staticChildren: Map<string, RouteNode<T>>
@@ -189,13 +173,15 @@ function matchNode<T>(
   const end = isLast ? len : slash
   const seg = path.slice(start, end)
 
-  const staticChild = node.staticChildren.get(seg)
-  if (staticChild !== undefined) {
-    if (isLast) {
-      if (staticChild.terminal !== undefined) return staticChild.terminal
-    } else {
-      const found = matchNode(staticChild, path, end + 1, len, paramValues)
-      if (found !== undefined) return found
+  if (node.staticChildren.size > 0) {
+    const staticChild = node.staticChildren.get(seg)
+    if (staticChild !== undefined) {
+      if (isLast) {
+        if (staticChild.terminal !== undefined) return staticChild.terminal
+      } else {
+        const found = matchNode(staticChild, path, end + 1, len, paramValues)
+        if (found !== undefined) return found
+      }
     }
   }
 
@@ -247,9 +233,11 @@ function matchNode<T>(
 }
 
 function buildParams(names: readonly string[], values: readonly string[]): Record<string, string> {
-  if (names.length === 0) return EMPTY_PARAMS
+  const len = names.length
+  if (len === 0) return EMPTY_PARAMS
+  if (len === 1) return { [names[0]!]: values[0]! }
   const params: Record<string, string> = {}
-  for (let i = 0; i < names.length; i++) {
+  for (let i = 0; i < len; i++) {
     // names and values align: one value was pushed per param/wildcard node along
     // the matched path, in declaration order.
     params[names[i]!] = values[i]!
@@ -329,6 +317,7 @@ export class Router<T> {
    * mutable state. Kept per Router instance, not module-global, to avoid cross-app coupling.
    */
   private readonly paramValuesScratch: string[]
+  private dynamicCache: DynamicMatchCacheState<T> | undefined
 
   constructor() {
     this.root = createNode<T>()
@@ -346,7 +335,7 @@ export class Router<T> {
    * (`@nifrajs/core/pattern`) gives for it.
    */
   add(method: string, pattern: string | CompiledRoutePattern, payload: T): void {
-    DYNAMIC_MATCH_CACHES.delete(this)
+    this.dynamicCache = undefined
     const upper = method.toUpperCase()
     if (!isRegistrableMethod(upper)) {
       throw new RouteConfigError("INVALID_METHOD", `unsupported HTTP method "${method}"`)
@@ -452,9 +441,7 @@ export class Router<T> {
 
   private findDynamic(method: string, path: string, leading: boolean, len: number): RouterMatch<T> {
     if (leading) {
-      const cached = (
-        DYNAMIC_MATCH_CACHES.get(this) as DynamicMatchCacheState<T> | undefined
-      )?.cache?.get(path)
+      const cached = this.dynamicCache?.cache?.get(path)
       if (cached !== undefined) {
         return resolve(
           cached.terminal,
@@ -487,7 +474,12 @@ export class Router<T> {
   ): void {
     // Candidates are client-chosen, so only short ones are remembered: a hot route's path is short.
     if (path.length > DYNAMIC_MATCH_PENDING_CHARS) return
-    const state = dynamicMatchCacheStateFor<T>(this)
+    this.dynamicCache ??= {
+      cache: undefined,
+      chars: 0,
+      pending: undefined,
+    }
+    const state = this.dynamicCache
     state.pending ??= new Set<string>()
     const pending = state.pending
     if (!pending.delete(path)) {

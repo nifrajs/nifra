@@ -1154,13 +1154,6 @@
     {
       "op": "condition->true",
       "fn": "sharedRefresh",
-      "code": "if (epoch === documentEpoch()) {",
-      "from": "epoch === documentEpoch()",
-      "reason": "All consumers of one shared reader enter it synchronously in refreshMounted. documentEpoch is memoized until the next microtask, and the check after awaiting the leader still fences reuse of the text."
-    },
-    {
-      "op": "condition->true",
-      "fn": "sharedRefresh",
       "code": "if (read !== undefined) {",
       "from": "read !== undefined",
       "reason": "The reader is private to refreshMounted and only called by loadRouteData, which always supplies a DataText object."

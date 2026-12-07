@@ -1316,7 +1316,6 @@ const STORES: Readonly<Record<string, Readonly<Record<string, Entry>>>> = {
   },
   "packages/core/src/router/pattern.ts": { MATCHER_CACHE: MATCHING },
   "packages/core/src/router/router.ts": {
-    DYNAMIC_MATCH_CACHES: MATCHING,
     "cache@maybeCacheDynamicMatch": MATCHING,
     "handlers@add": MATCHING,
     "staticChildren@createNode": MATCHING,
@@ -1503,6 +1502,7 @@ const STORES: Readonly<Record<string, Readonly<Record<string, Entry>>>> = {
       title: "identity change clears prior content and reloads the authorized target",
     },
     "#listeners@RouteSlotStore": LISTENERS,
+    refreshers: LISTENERS,
   },
   "packages/web/src/search.ts": {
     "kept@parse": ONE_CALL,
