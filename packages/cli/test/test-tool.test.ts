@@ -134,14 +134,17 @@ describe("collectTestResult", () => {
         await writeFile(
           join(dir, "test/spawns.test.ts"),
           [
-            'import { writeFileSync } from "node:fs"',
+            'import { renameSync, writeFileSync } from "node:fs"',
             'import { test } from "bun:test"',
             'test("spawns", async () => {',
             '  const child = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1000)"], {',
             '    stdout: "inherit",',
             '    stderr: "inherit",',
             "  })",
-            '  writeFileSync(new URL("../grandchild.pid", import.meta.url), String(child.pid))',
+            // Renamed into place: the watcher aborts as soon as the name exists, and a plain write
+            // creates it empty first, which reads back as pid 0 - a probe that never fails.
+            '  writeFileSync(new URL("../grandchild.partial", import.meta.url), String(child.pid))',
+            '  renameSync(new URL("../grandchild.partial", import.meta.url), new URL("../grandchild.pid", import.meta.url))',
             "  await new Promise(() => {})",
             "}, 600_000)",
             "",
@@ -154,6 +157,7 @@ describe("collectTestResult", () => {
         )
         expect(result.cancelled).toBe(true)
         const pid = Number(await readFile(join(dir, "grandchild.pid"), "utf8"))
+        expect(pid).toBeGreaterThan(0)
         // The group has been signalled, but an orphan's PID can remain until the OS reaps it, and where
         // nothing reaps orphans (a container without an init) it stays a zombie for good: the process
         // is dead, yet `kill(pid, 0)` still succeeds. Observe the bounded state change, and count a

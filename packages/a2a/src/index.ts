@@ -43,6 +43,7 @@ import {
   parseAgentResume,
   resumeAgent,
   runAgent,
+  scopeAgentStateStore,
 } from "@nifrajs/agent"
 import { createAgentEvidenceStream } from "@nifrajs/agent/events"
 import {
@@ -149,6 +150,13 @@ export interface MountA2AOptions<
    * request subject.
    */
   readonly ports: (c: A2ARouteContext) => AgentPorts | Promise<AgentPorts>
+  /**
+   * Who a task's durable state belongs to - the caller's user or tenant id. When set and
+   * `ports.state` is present, state loads and saves are scoped under it so another caller cannot
+   * inspect via `GetTask` or resume/overwrite this caller's task. Throw to refuse with
+   * `403 { error: "forbidden" }`, or throw a `Response` to answer with it instead.
+   */
+  readonly stateOwner?: (c: A2ARouteContext) => string | Promise<string>
 }
 
 /** Derive a spec-shaped agent card from the agent definition plus the caller's identity fields. */
@@ -236,12 +244,31 @@ async function dispatch<
     return rpcErrorResponse(id, A2A_ERROR_CODES.invalidRequest, "invalid_request")
   const params = asRecord(request.params) ?? {}
 
+  const scopedPorts = async (): Promise<AgentPorts | Response> => {
+    let owner: string | undefined
+    if (options.stateOwner !== undefined) {
+      try {
+        owner = await options.stateOwner(c)
+      } catch (err) {
+        if (err instanceof Response) return err
+        return jsonResponse(403, { error: "forbidden" })
+      }
+      if (typeof owner !== "string" || owner === "" || !owner.isWellFormed())
+        return jsonResponse(403, { error: "forbidden" })
+    }
+    const basePorts = await options.ports(c)
+    return owner !== undefined && basePorts.state !== undefined
+      ? { ...basePorts, state: scopeAgentStateStore(basePorts.state, owner) }
+      : basePorts
+  }
+
   switch (method) {
     case "SendMessage":
     case "SendStreamingMessage": {
       const turn = prepareTurn(params)
       if ("error" in turn) return rpcErrorResponse(id, turn.error.code, turn.error.message)
-      const basePorts = await options.ports(c)
+      const basePorts = await scopedPorts()
+      if (basePorts instanceof Response) return basePorts
       const start: RunStart = (telemetry, cancel) => {
         // Compose rather than replace: the SSE evidence stream must not displace a telemetry
         // port, or a signal, the caller injected through `ports`.
@@ -292,7 +319,8 @@ async function dispatch<
         return rpcErrorResponse(id, A2A_ERROR_CODES.invalidParams, "invalid_params")
       if (!isValidTaskId(taskId))
         return rpcErrorResponse(id, A2A_ERROR_CODES.invalidParams, "invalid_task_id")
-      const basePorts = await options.ports(c)
+      const basePorts = await scopedPorts()
+      if (basePorts instanceof Response) return basePorts
       const state = await basePorts.state?.load(taskId)
       if (state === undefined)
         return rpcErrorResponse(id, A2A_ERROR_CODES.taskNotFound, "task_not_found")

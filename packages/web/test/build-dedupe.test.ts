@@ -243,3 +243,39 @@ test("svelteDedupePlugin leaves resolution alone when it cannot pin", async () =
     await rm(app, { recursive: true, force: true })
   }
 })
+
+test("@nifrajs/web/client browser build bundles @nifrajs/core/router and pattern once (no src/dist split)", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "nifra-client-dedupe-"))
+  try {
+    const entry = join(dir, "entry.ts")
+    await writeFile(
+      entry,
+      `import { createClientRouter } from "${join(import.meta.dir, "../src/client.ts")}"\nconsole.log(createClientRouter)\n`,
+    )
+    const built = await Bun.build({
+      entrypoints: [entry],
+      target: "browser",
+      minify: true,
+      metafile: true,
+    })
+    expect(built.success).toBe(true)
+    const metafile = Reflect.get(built, "metafile")
+    expect(typeof metafile === "object" && metafile !== null).toBe(true)
+    const outputs =
+      typeof metafile === "object" && metafile !== null
+        ? Reflect.get(metafile, "outputs")
+        : undefined
+    const inputs =
+      typeof outputs === "object" && outputs !== null
+        ? Object.values(outputs).flatMap((out) => {
+            const outInputs =
+              typeof out === "object" && out !== null ? Reflect.get(out, "inputs") : undefined
+            return typeof outInputs === "object" && outInputs !== null ? Object.keys(outInputs) : []
+          })
+        : []
+    const patternInputs = inputs.filter((input) => /router\/pattern\.(ts|js)$/.test(input))
+    expect(patternInputs).toHaveLength(1)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

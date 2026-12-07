@@ -166,7 +166,7 @@ export async function forgetAutoLoadedEnv(cwd = process.cwd()): Promise<readonly
 }
 
 /** What the `.env` files in `cwd` add to a Bun process started there with `env`. */
-async function envFromFiles(
+export async function envFromFiles(
   cwd: string,
   env: Record<string, string | undefined>,
 ): Promise<Record<string, string>> {

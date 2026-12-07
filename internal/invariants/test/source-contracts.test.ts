@@ -190,6 +190,7 @@ const RULES: readonly Rule[] = [
           "the route's literal prefix spelled as pattern.ts registers it, so a request is compared in the same form",
       },
       "packages/agent/src/events.ts": { count: 1, reason: "a storage key prefix, never a URL" },
+      "packages/agent/src/index.ts": { count: 1, reason: "a storage key prefix, never a URL" },
       "packages/core/src/durable-adapters.ts": { count: 3, reason: "storage keys, never URLs" },
       "packages/web/src/isr.ts": { count: 1, reason: "a KV key" },
       "packages/web/src/internal/ppr/compile-shell.ts": { count: 1, reason: "a bundler entry id" },

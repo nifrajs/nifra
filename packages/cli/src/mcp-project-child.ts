@@ -11,7 +11,7 @@
 
 import { isRecord } from "./internal/record.ts"
 import { detectMonorepo } from "./load.ts"
-import { projectResources } from "./mcp-context.ts"
+import { projectResources, redactProjectError } from "./mcp-context.ts"
 import { createCachedAppLoader, projectTools } from "./mcp-exec.ts"
 import {
   CHILD_INPUT_MAX_BYTES,
@@ -119,7 +119,7 @@ export async function answerProjectRequest(
     if (prompt === undefined) return { ok: false, message: `unknown prompt: ${request.name}` }
     return { ok: true, messages: await prompt.handler(request.args) }
   } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : String(error) }
+    return { ok: false, message: await redactProjectError(cwd, error) }
   }
 }
 

@@ -149,25 +149,34 @@ export const SERVER_CLOSE_REPORTS: readonly string[] = [
  * next `code reason` the route's `close` callback was given.
  */
 export function closeReportRoute<App extends CloseRoutable>(app: App): () => Promise<string> {
-  const heard: string[] = []
-  let wake: (() => void) | undefined
+  // One slot per close, created by whichever side reaches it first: the callback and the caller then
+  // take the same path whichever runs first, so no run depends on that race.
+  interface Slot {
+    readonly heard: Promise<string>
+    readonly resolve: (value: string) => void
+  }
+  const slots = new Map<number, Slot>()
+  const slot = (index: number): Slot => {
+    let resolve!: (value: string) => void
+    const heard = new Promise<string>((done) => {
+      resolve = done
+    })
+    const current = slots.get(index) ?? { heard, resolve }
+    slots.set(index, current)
+    return current
+  }
+  let reported = 0
+  let asked = 0
   app.ws("/report", {
     message: (ws: ClosingSocket, data: unknown) => {
       const [code, reason]: [number | null, string | null] = JSON.parse(String(data))
       ws.close(code ?? undefined, reason ?? undefined)
     },
     close: (_ws: ClosingSocket, code: number, reason: string) => {
-      heard.push(`${code} ${reason}`)
-      wake?.()
+      slot(reported++).resolve(`${code} ${reason}`)
     },
   })
-  return async () => {
-    while (heard.length === 0)
-      await new Promise<void>((resolve) => {
-        wake = resolve
-      })
-    return heard.shift() ?? ""
-  }
+  return () => slot(asked++).heard
 }
 
 /** A masked client frame with a payload under 126 bytes. */

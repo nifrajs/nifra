@@ -1277,4 +1277,64 @@ describe("mountAgUI transport limits", () => {
     expect(new TextEncoder().encode(text).byteLength).toBeLessThanOrEqual(1024)
     expect(text).toContain('"message":"output_limit"')
   })
+
+  test("stateOwner scopes durable state per caller and refuses unauthenticated requests", async () => {
+    const store = new MemoryAgentStateStore()
+    const { app, call } = captureApp()
+    mountAgUI(app, {
+      agent: definition(),
+      ports: ports({ state: store, model: outputModel({ answer: "hi" }) }),
+      stateOwner: (c) => {
+        const user = c.req.headers.get("x-user")
+        if (user === null) throw new Error("unauthenticated")
+        // A header cannot carry a lone surrogate, so the owner is built here.
+        return user === "lone-surrogate" ? "\ud800" : user
+      },
+    })
+
+    const unauth = await call(runInput({ forwardedProps: { input: { prompt: "x" } } }))
+    expect(unauth.status).toBe(403)
+
+    const unencodable = await call(
+      new Request("http://local/agui", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-user": "lone-surrogate" },
+        body: JSON.stringify({
+          threadId: "thread-1",
+          runId: "run-1",
+          forwardedProps: { input: { prompt: "x" } },
+        }),
+      }),
+    )
+    expect(unencodable.status).toBe(403)
+
+    const emptyOwner = await call(
+      new Request("http://local/agui", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-user": "" },
+        body: JSON.stringify({
+          threadId: "thread-1",
+          runId: "run-1",
+          forwardedProps: { input: { prompt: "x" } },
+        }),
+      }),
+    )
+    expect(emptyOwner.status).toBe(403)
+
+    const alice = await call(
+      new Request("http://local/agui", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-user": "alice" },
+        body: JSON.stringify({
+          threadId: "thread-1",
+          runId: "run-1",
+          forwardedProps: { input: { prompt: "x" } },
+        }),
+      }),
+    )
+    expect(alice.status).toBe(200)
+    await alice.text()
+    expect(await store.load("alice/run-1")).toMatchObject({ turnId: "alice/run-1" })
+    expect(await store.load("run-1")).toBeUndefined()
+  })
 })

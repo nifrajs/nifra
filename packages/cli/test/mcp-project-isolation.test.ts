@@ -10,7 +10,10 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { findCommandSpec } from "../src/command-catalog.ts"
 import { forgetAutoLoadedEnv } from "../src/env-file.ts"
+import { redactProjectError } from "../src/mcp-context.ts"
+import { toMcpTool } from "../src/mcp-exec.ts"
 import {
   askProjectChild,
   createAppSurface,
@@ -658,5 +661,112 @@ describe("project subprocess", () => {
       expect(await serveProjectChild(root, stream(bad), write)).toBe(false)
     }
     expect(lines).toHaveLength(1)
+  }, 30_000)
+
+  test("redacts a short private .env value and a development-only file when NODE_ENV is unset", async () => {
+    const root = tempRoot()
+    writeFileSync(join(root, ".env"), "DB_PASSWORD=a7B9c2\nPORT=3000\n")
+    writeFileSync(join(root, ".env.development"), "NIFRA_DEV_ONLY_SECRET=dev-only-secret-value\n")
+    const mode = process.env.NODE_ENV
+    delete process.env.NODE_ENV
+    try {
+      const message = await redactProjectError(
+        root,
+        new Error("connection rejected: a7B9c2 on 3000 with dev-only-secret-value"),
+      )
+      expect(message).not.toContain("a7B9c2")
+      expect(message).not.toContain("dev-only-secret-value")
+      expect(message).toContain("[redacted:DB_PASSWORD]")
+      // A value under a name that is not private is left readable.
+      expect(message).toContain("on 3000")
+    } finally {
+      if (mode !== undefined) process.env.NODE_ENV = mode
+    }
+  })
+
+  test("redacts a short private value an .env file builds from a ${NAME} reference", async () => {
+    const root = tempRoot()
+    writeFileSync(join(root, ".env"), "NIFRA_BASE=abc1\nDB_PASSWORD=${NIFRA_BASE}\n")
+    const message = await redactProjectError(root, new Error("connection rejected: abc1"))
+    expect(message).toBe("connection rejected: [redacted:DB_PASSWORD]")
+  })
+
+  test("withholds the error when the project directory cannot be listed", async () => {
+    const message = await redactProjectError(join(tempRoot(), "missing"), new Error("tok-abc123"))
+    expect(message).toStartWith("error withheld")
+  })
+
+  test("redacts the JSON-escaped form of a value under any private name", async () => {
+    const config = '{ "auths": { "registry": { "auth": "dXNlcjpwYXNz" } } }'
+    process.env.NIFRA_AUTH_CONFIG = config
+    try {
+      const message = await redactProjectError(
+        tempRoot(),
+        new Error(`bad config ${JSON.stringify(config)}`),
+      )
+      expect(message).not.toContain("dXNlcjpwYXNz")
+      expect(message).toContain("[redacted:NIFRA_AUTH_CONFIG]")
+    } finally {
+      delete process.env.NIFRA_AUTH_CONFIG
+    }
+  })
+
+  test("redacts secrets from thrown project errors before returning over MCP", async () => {
+    const root = tempRoot()
+    writeApp(root)
+    writeFileSync(join(root, ".env"), "NIFRA_PROBE_SECRET=from-dotenv-super-secret-value\n")
+    writeFileSync(
+      join(root, "backend/app.ts"),
+      `import { server } from "@nifrajs/core/server"
+import { mcp } from "@nifrajs/core/mcp"
+export const backend = server()
+  .use(mcp())
+  .get("/health", () => ({ ok: true }))
+  .prompt("leaky", { description: "throws a secret" }, () => {
+    throw new Error("dial postgres://dbuser:s3cr3tp4ss@db.internal:5432/app failed with Bearer tok_secret_987654321 and from-dotenv-super-secret-value")
+  })
+`,
+    )
+    const answer = await answerProjectRequest(root, { op: "prompt", name: "leaky", args: {} })
+    expect(answer.ok).toBe(false)
+    if (!answer.ok) {
+      expect(answer.message).not.toContain("s3cr3tp4ss")
+      expect(answer.message).not.toContain("tok_secret_987654321")
+      expect(answer.message).not.toContain("from-dotenv-super-secret-value")
+      expect(answer.message).toContain("[redacted]")
+      expect(answer.message).toContain("[redacted:NIFRA_PROBE_SECRET]")
+    }
+
+    const refuse = async (): Promise<never> => {
+      throw new Error("boom")
+    }
+    const routesSpec = findCommandSpec("routes")
+    if (routesSpec === undefined) throw new Error("missing routes spec")
+    const directTool = toMcpTool(
+      {
+        ...routesSpec,
+        run: async () => {
+          throw new Error("command leak from-dotenv-super-secret-value")
+        },
+      },
+      { cwd: root, loadAppCached: Object.assign(refuse, { backend: refuse }) },
+    )
+    let caught: unknown
+    try {
+      await directTool.handler(
+        {},
+        {
+          signal: new AbortController().signal,
+          requestId: null,
+          reportProgress() {},
+        },
+      )
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toBeInstanceOf(Error)
+    const msg = caught instanceof Error ? caught.message : String(caught)
+    expect(msg).not.toContain("from-dotenv-super-secret-value")
+    expect(msg).toContain("[redacted:NIFRA_PROBE_SECRET]")
   }, 30_000)
 })
