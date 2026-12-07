@@ -34,7 +34,8 @@ export function setRouteSlotRuntime(runtime: RouteSlotRuntime): void {
     prev.searchSchemas !== runtime.searchSchemas ||
     prev.matchChains !== runtime.matchChains
   ) {
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route-slot-runtime registers its zero-arg store refresh callback under this symbol key.
-    ;(Reflect.get(globalThis, ROUTE_SLOT_REFRESH_KEY) as (() => void) | undefined)?.()
+    // Each route-slot-runtime copy adds its own store refresh to this set.
+    const refreshers: Iterable<() => void> = Reflect.get(globalThis, ROUTE_SLOT_REFRESH_KEY) ?? []
+    for (const refresh of refreshers) refresh()
   }
 }

@@ -178,11 +178,23 @@ export function isUrlEncodedForm(contentType: string): boolean {
   return essence === "application/x-www-form-urlencoded"
 }
 
+/**
+ * Read an HTML-form body (urlencoded) into the plain object a body schema validates - same byte
+ * cap as the JSON path (a lying/absent Content-Length can't force an oversized buffer), same
+ * repeated-key -> `string[]` promotion as query parsing, same `__proto__` guard.
+ *
+ * A rejection is a `ResponseResult`, not a built `Response`, matching the JSON reader: the cap is a
+ * framework render, and answering one on the plain lane costs what a handler's plain return costs
+ * (see `plainError`). The distinction is observable on the Node adapter - a `Response` there is
+ * untagged, so its body drains through a Web stream and the answer goes out chunked.
+ */
 export async function readBoundedForm(
   req: RequestSource,
   maxBytes: number,
 ): Promise<Record<string, QueryValue> | ResponseResult> {
   const read = await readBoundedBytes(req, maxBytes)
   if (!read.ok) return plainError(read.status, read.error)
-  return queryObjectOf(TEXT_DECODER.decode(read.bytes))
+  const form = queryObjectOf(TEXT_DECODER.decode(read.bytes))
+  // A body belongs to its request and stays writable; the shared empty query is frozen.
+  return form === EMPTY_QUERY ? (Object.create(null) as Record<string, QueryValue>) : form
 }

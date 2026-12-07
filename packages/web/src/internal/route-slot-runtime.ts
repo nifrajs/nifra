@@ -329,9 +329,12 @@ export function routeSlotSyncKey(
 let active = 0
 const queue: Array<() => void> = []
 
-Reflect.set(globalThis, ROUTE_SLOT_REFRESH_KEY, (): void => {
+// A set, not one slot: a second copy of this module must not displace the first copy's stores.
+const refreshers: Set<() => void> = Reflect.get(globalThis, ROUTE_SLOT_REFRESH_KEY) ?? new Set()
+refreshers.add((): void => {
   for (const store of routeSlotStores.values()) store.refreshForRuntimeChange()
 })
+Reflect.set(globalThis, ROUTE_SLOT_REFRESH_KEY, refreshers)
 
 export function onRouteSlotIdentityChange(listener: () => void): () => void {
   return onIdentityChange(listener)
