@@ -143,8 +143,8 @@ describe("collectTestResult", () => {
             "  })",
             // Renamed into place: the watcher aborts as soon as the name exists, and a plain write
             // creates it empty first, which reads back as pid 0 - a probe that never fails.
-            '  writeFileSync(new URL("../grandchild.tmp", import.meta.url), String(child.pid))',
-            '  renameSync(new URL("../grandchild.tmp", import.meta.url), new URL("../grandchild.pid", import.meta.url))',
+            '  writeFileSync(new URL("../grandchild.partial", import.meta.url), String(child.pid))',
+            '  renameSync(new URL("../grandchild.partial", import.meta.url), new URL("../grandchild.pid", import.meta.url))',
             "  await new Promise(() => {})",
             "}, 600_000)",
             "",
