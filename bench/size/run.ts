@@ -387,7 +387,8 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // 1.4.5). Affected caps round up to the next 0.1 KiB.
   // Keeping request replacement chains acyclic crosses five feature caps by 8 to 50 B gzip
   // (Bun 1.4.4). Each crossed cap moves up one 0.1 KiB step.
-  "nifra-bare": 42.3,
+  // The two-pass request-target check with the routing changes: bare 43,329 B (Bun 1.4.5).
+  "nifra-bare": 42.4,
   // Owned request-body cancellation and the gate's error boundary: 40,086 -> 40,337 B (Bun 1.4.3).
   // Resident-text single-use guard: measured 40,868 / 36,694 / 37,287 B for idempotency / MCP / SSE.
   // Add 0.05 KiB only to the three caps the security fix crosses.
@@ -431,7 +432,8 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // Logging an Error's name and message through the sensitive-key rules (Bun 1.4.4): sse 43,428 B.
   "nifra-sse": 43.2,
   // Suppressing custom error names in production brings this row to 43,113 B (Bun 1.4.4).
-  "nifra-valibot": 43.3,
+  // Spelling out the request-target path characters: valibot 44,340 B (Bun 1.4.5).
+  "nifra-valibot": 43.4,
   // Merged ordinary-input and own-only TypeBox validation: 69,894 B measured for typebox-t (Bun 1.4.4).
   // The WebSocket topic adapter adds 0.3 KiB to the TypeBox body-schema variant.
   // The same `listen()` disposal: typebox-t 70,670 B (Bun 1.4.4).

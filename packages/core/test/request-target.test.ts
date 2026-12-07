@@ -34,6 +34,47 @@ describe("needsResolving", () => {
     }
   })
 
+  test("agrees with a search for each rewritten form", () => {
+    const rewritten =
+      /\\|\/(?:\.|%2e){1,2}(?:[/?#]|$)|^[^?#]*[^!#$%&'()*+,\-./0-9:;=?@A-Z[\\\]_a-z|~]/i
+    const disagreements: string[] = []
+    const check = (target: string) => {
+      if (needsResolving(target) !== rewritten.test(target)) disagreements.push(target)
+    }
+    for (let code = 0; code <= 0xffff; code++) {
+      const char = String.fromCharCode(code)
+      for (const [head, tail] of [
+        ["/", ""],
+        ["/a", "b"],
+        ["/.", ""],
+        ["/..", "x"],
+        ["/?q=", ""],
+        ["/#", ""],
+        ["", "/"],
+      ] as const)
+        check(head + char + tail)
+    }
+    const atoms = ["/", ".", "..", "%", "%2e", "%2E", "2", "e", "\\", "?", "#", "a", " ", "<", "é"]
+    let seed = 7
+    const next = (bound: number) => {
+      seed = Math.imul(seed, 48271) >>> 0 || 1
+      return (seed >>> 8) % bound
+    }
+    for (let round = 0; round < 200_000; round++) {
+      let target = next(2) === 0 ? "" : "http://h"
+      for (let part = next(14); part > 0; part--) target += atoms[next(atoms.length)]
+      check(target)
+    }
+    for (const long of [
+      "/a".repeat(200_000),
+      `/?${"/a".repeat(200_000)}`,
+      `/${"a".repeat(1_000_000)}/..`,
+      `/?${"a/".repeat(200_000)}\\`,
+    ])
+      check(long)
+    expect(disagreements.slice(0, 5)).toEqual([])
+  })
+
   test("leaves every other path alone", () => {
     for (const target of [
       "/",
