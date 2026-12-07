@@ -223,6 +223,8 @@ Every public export of every package and documented subpath - name, kind, signat
 - **runAgent** _(function)_ - `runAgent: <InputSchema extends StandardSchemaV1, OutputSchema extends StandardSchemaV1>(definition: AgentDefinition<InputSchema, OutputSchema>, input: AgentTurnInput, ports: AgentPorts, options: RunAgentOptions) => Prom…`
 - **runModelGateway** _(function)_ - `runModelGateway: <Input, Output>(gateway: ModelGateway, request: ModelGatewayRequest<Input, Output>, policy: ModelRoutePolicy) => Promise<ModelGatewayExecutionResult<Output>>`
   Execute a gateway under an explicit route, retry, fallback, budget, and deadline policy.
+- **scopeAgentStateStore** _(function)_ - `scopeAgentStateStore: (store: AgentStateStore, owner: string) => AgentStateStore`
+  A view of `store` holding one owner's turns: every turn id is saved and loaded under `owner` (the caller's user or tenant id), so another owner's `GetTask` or resume finds none of this caller's state. Returned states preserve the caller's unprefixed `turnId`.
 - **structuredOutputParser** _(function)_ - `structuredOutputParser: <Output>(parse: (value: unknown) => Output | PromiseLike<Output>) => StructuredOutputParser<Output>`
 - **turn** _(function)_ - `turn: <InputSchema extends StandardSchemaV1, OutputSchema extends StandardSchemaV1>(definition: AgentDefinition<InputSchema, OutputSchema>, state: AgentTurnState, input: AgentTurnInput, ports: AgentPorts) => Promise<Age…`
 

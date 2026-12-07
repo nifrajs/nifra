@@ -11,6 +11,9 @@ import {
   EffectLedgerOverflowError,
   EffectLedgerSealedError,
   effectLedgerOf,
+  MAX_COST_AXES,
+  MIN_DIGEST_KEY_BYTES,
+  normalizeEffectMetadata,
   randomEffectDigestKey,
   type SealedEffectLedger,
 } from "../src/ledger.ts"
@@ -659,5 +662,149 @@ describe("server({ effectLedger }) - request path", () => {
   test("server option validation fails closed at construction", () => {
     expect(() => effectLedger({ sink: 42 as never })).toThrow(/sink/)
     expect(() => effectLedger({ sink: () => {}, maxEntries: 0 })).toThrow(/maxEntries/)
+  })
+})
+
+describe("ledger boundary and canonical chain checks", () => {
+  const untyped = (value: unknown) => JSON.parse(JSON.stringify(value))
+  test("normalizeEffectMetadata validates object shape, target, digest, and cost boundaries", () => {
+    expect(() => normalizeEffectMetadata(untyped(null))).toThrow(/object/)
+    expect(() => normalizeEffectMetadata(untyped([]))).toThrow(/object/)
+    expect(() => normalizeEffectMetadata(untyped("bad"))).toThrow(/object/)
+    expect(() => normalizeEffectMetadata({ target: "bad space" })).toThrow(/target/)
+    expect(() => normalizeEffectMetadata({ target: "a\x7fb" })).toThrow(/target/)
+    expect(() => normalizeEffectMetadata({ digest: "f".repeat(63) })).toThrow(/digest/)
+
+    const edge = normalizeEffectMetadata({
+      target: "!~".padEnd(128, "x"),
+      digest: "0".repeat(64),
+      cost: { a: 0, b: 1, c: 2, d: 3, e: 4, f: 5, g: 6, h: 7 },
+    })
+    expect(edge.target).toHaveLength(128)
+    expect(edge.digest).toBe("0".repeat(64))
+    expect(Object.keys(edge.cost ?? {})).toHaveLength(MAX_COST_AXES)
+    expect(Object.isFrozen(edge)).toBe(true)
+
+    expect(normalizeEffectMetadata({})).toEqual({})
+    expect("target" in normalizeEffectMetadata({})).toBe(false)
+    expect("digest" in normalizeEffectMetadata({})).toBe(false)
+    expect(() => normalizeEffectMetadata({ cost: untyped(null) })).toThrow(/invalid cost/)
+    expect(() => normalizeEffectMetadata({ cost: untyped([]) })).toThrow(/invalid cost/)
+    expect(() => normalizeEffectMetadata({ cost: untyped("x") })).toThrow(/invalid cost/)
+  })
+
+  test("clock=0, maxLedgers=1, and declared capability validation work at exact boundaries", async () => {
+    expect(() => createRequestLedger({ method: "POST", path: "/x", declared: ["bad id"] })).toThrow(
+      /invalid declared capability/,
+    )
+    const ledger = createRequestLedger({ method: "post", path: "/x", clock: () => 0, chain: true })
+    const entry = ledger.append({
+      capability: "db.write",
+      effectId: "!~",
+      target: "!~",
+      digest: "a".repeat(64),
+      cost: { z: 2, a: 1 },
+      error: { code: "failed" },
+    })
+    expect(entry.at).toBe(0)
+    expect(() =>
+      createRequestLedger({ method: "POST", path: "/x", clock: () => -1 }).append({
+        capability: "db.write",
+      }),
+    ).toThrow(/clock/)
+
+    const sealed = await ledger.seal()
+    const seed = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(JSON.stringify({ method: "POST", path: "/x", declared: [] })),
+    )
+    const seedHex = Array.from(new Uint8Array(seed), (b) => b.toString(16).padStart(2, "0")).join(
+      "",
+    )
+    const expectedCanonical =
+      '{"seq":0,"at":0,"effectId":"!~","capability":"db.write","phase":"intent","target":"!~","cost":{"a":1,"z":2},"digest":"' +
+      "a".repeat(64) +
+      '","error":"failed"}'
+    const headBuf = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(`${seedHex}${expectedCanonical}`),
+    )
+    const expectedHead = Array.from(new Uint8Array(headBuf), (b) =>
+      b.toString(16).padStart(2, "0"),
+    ).join("")
+    expect(sealed.chain?.head).toBe(expectedHead)
+
+    // Omitting optional fields changes the canonical chain head.
+    const minimal = await createRequestLedger({
+      method: "post",
+      path: "/x",
+      clock: () => 0,
+      chain: true,
+    })
+    minimal.append({ capability: "db.write" })
+    const minimalSealed = await minimal.seal()
+    const minimalCanonical = '{"seq":0,"at":0,"capability":"db.write","phase":"intent"}'
+    const minimalHeadBuf = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(`${seedHex}${minimalCanonical}`),
+    )
+    const minimalExpectedHead = Array.from(new Uint8Array(minimalHeadBuf), (b) =>
+      b.toString(16).padStart(2, "0"),
+    ).join("")
+    expect(minimalSealed.chain?.head).toBe(minimalExpectedHead)
+    expect(minimalSealed.chain?.head).not.toBe(expectedHead)
+
+    expect(new EffectLedgerOverflowError(1).name).toBe("EffectLedgerOverflowError")
+    expect(new EffectLedgerSealedError().name).toBe("EffectLedgerSealedError")
+
+    const sinkOne = createMemoryLedgerSink({ maxLedgers: 1 })
+    sinkOne.sink(sealed)
+    expect(sinkOne.ledgers).toHaveLength(1)
+  })
+
+  test("computeEffectDigest enforces exact 16-byte / 128-bit HMAC-SHA-256 key checks", async () => {
+    const exact16 = new Uint8Array(MIN_DIGEST_KEY_BYTES).fill(7)
+    expect(await computeEffectDigest(exact16, new Uint8Array(1))).toMatch(/^[0-9a-f]{64}$/)
+    await expect(
+      computeEffectDigest(new Uint8Array(MIN_DIGEST_KEY_BYTES - 1), new Uint8Array(1)),
+    ).rejects.toThrow(/16 bytes/)
+
+    const hmac128 = await crypto.subtle.importKey(
+      "raw",
+      exact16,
+      { name: "HMAC", hash: "SHA-256", length: 128 },
+      false,
+      ["sign"],
+    )
+    expect(await computeEffectDigest(hmac128, new Uint8Array(1))).toMatch(/^[0-9a-f]{64}$/)
+
+    const hmac64 = await crypto.subtle.importKey(
+      "raw",
+      new Uint8Array(8).fill(1),
+      { name: "HMAC", hash: "SHA-256", length: 64 },
+      false,
+      ["sign"],
+    )
+    await expect(computeEffectDigest(hmac64, new Uint8Array(1))).rejects.toThrow(/HMAC-SHA-256/)
+
+    const sha1Key = await crypto.subtle.importKey(
+      "raw",
+      new Uint8Array(32).fill(2),
+      { name: "HMAC", hash: "SHA-1" },
+      false,
+      ["sign"],
+    )
+    await expect(computeEffectDigest(sha1Key, new Uint8Array(1))).rejects.toThrow(/HMAC-SHA-256/)
+
+    const verifyOnlyKey = await crypto.subtle.importKey(
+      "raw",
+      new Uint8Array(32).fill(3),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["verify"],
+    )
+    await expect(computeEffectDigest(verifyOnlyKey, new Uint8Array(1))).rejects.toThrow(
+      /HMAC-SHA-256/,
+    )
   })
 })

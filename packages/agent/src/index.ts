@@ -301,6 +301,43 @@ export class MemoryAgentStateStore implements AgentStateStore {
   }
 }
 
+function isPromiseLike<T>(value: T | PromiseLike<T>): value is PromiseLike<T> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "then" in value &&
+    typeof value.then === "function"
+  )
+}
+
+/**
+ * A view of `store` holding one owner's turns: every turn id is saved and loaded under `owner`
+ * (the caller's user or tenant id), so another owner's `GetTask` or resume finds none of this
+ * caller's state. Returned states preserve the caller's unprefixed `turnId`.
+ */
+export function scopeAgentStateStore(store: AgentStateStore, owner: string): AgentStateStore {
+  if (typeof owner !== "string" || owner === "" || !owner.isWellFormed())
+    throw new TypeError("agent state store: owner must be a non-empty, well-formed string")
+  // Turn ids never contain "/", and the encoded owner never does either, so keys cannot collide.
+  const prefix = `${encodeURIComponent(owner)}/`
+  const restore = (
+    loaded: AgentTurnState | undefined,
+    turnId: string,
+  ): AgentTurnState | undefined => (loaded === undefined ? undefined : { ...loaded, turnId })
+  return {
+    load(turnId) {
+      const result = store.load(prefix + turnId)
+      if (isPromiseLike(result)) {
+        return result.then((state) => restore(state, turnId))
+      }
+      return restore(result, turnId)
+    },
+    save(state) {
+      return store.save({ ...state, turnId: prefix + state.turnId })
+    },
+  }
+}
+
 export interface AgentTelemetryPort {
   step(evidence: AgentStepEvidence): void | PromiseLike<void>
 }

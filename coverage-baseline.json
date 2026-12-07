@@ -3,41 +3,53 @@
     "functions": 92.6829268292683,
     "lines": 98.79518072289156
   },
+  "internal/test-utils/src/leak.ts": {
+    "functions": 100,
+    "lines": 98
+  },
   "internal/test-utils/src/tls.ts": {
     "functions": 100,
     "lines": 100
   },
   "packages/a2a/src/index.ts": {
-    "functions": 94.87179487179486,
-    "lines": 94.84029484029483
+    "functions": 94.5945945945946,
+    "lines": 95.1219512195122
   },
   "packages/acp/src/index.ts": {
-    "functions": 97.26027397260275,
-    "lines": 96.42384105960264
+    "functions": 97.22222222222221,
+    "lines": 96.41909814323607
   },
   "packages/ag-ui/src/index.ts": {
-    "functions": 97.72727272727273,
-    "lines": 96.68989547038328
+    "functions": 97.67441860465115,
+    "lines": 96.93693693693693
   },
   "packages/agent-app/src/client.ts": {
-    "functions": 81.48148148148148,
-    "lines": 83.33333333333334
+    "functions": 80.76923076923077,
+    "lines": 83.27974276527331
+  },
+  "packages/agent-app/src/internal/record.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/agent-app/src/transport.ts": {
     "functions": 100,
-    "lines": 94.36619718309859
+    "lines": 94.39252336448598
   },
   "packages/agent-app/src/view-models.ts": {
-    "functions": 93.33333333333333,
-    "lines": 93.18854886475815
+    "functions": 92.98245614035088,
+    "lines": 93.15476190476191
   },
   "packages/agent-protocol/src/conformance.ts": {
-    "functions": 95.83333333333334,
-    "lines": 96.39889196675901
+    "functions": 95.74468085106383,
+    "lines": 96.38888888888889
   },
   "packages/agent-protocol/src/index.ts": {
     "functions": 100,
-    "lines": 96.78899082568807
+    "lines": 96.7816091954023
+  },
+  "packages/agent-protocol/src/internal/record.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/agent-protocol/src/orchestration.ts": {
     "functions": 100,
@@ -56,20 +68,24 @@
     "lines": 100
   },
   "packages/agent-review/src/canonical.ts": {
-    "functions": 85.71428571428571,
-    "lines": 86.4
+    "functions": 85,
+    "lines": 86.29032258064517
   },
   "packages/agent-review/src/compose.ts": {
-    "functions": 88.23529411764706,
-    "lines": 93.44262295081968
+    "functions": 87.5,
+    "lines": 96.5909090909091
   },
   "packages/agent-review/src/index.ts": {
     "functions": 100,
     "lines": 100
   },
+  "packages/agent-review/src/internal/code-unit-order.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/agent-review/src/parser.ts": {
     "functions": 100,
-    "lines": 97.13896457765668
+    "lines": 97.15832205683355
   },
   "packages/agent-review/src/types.ts": {
     "functions": 100,
@@ -89,31 +105,43 @@
   },
   "packages/agent/src/deployment.ts": {
     "functions": 100,
-    "lines": 98.75930521091811
+    "lines": 98.75621890547264
   },
   "packages/agent/src/events.ts": {
-    "functions": 96,
-    "lines": 98.49624060150376
+    "functions": 96.29629629629629,
+    "lines": 98.80239520958084
   },
   "packages/agent/src/execution-policy.ts": {
     "functions": 96.66666666666667,
     "lines": 93.75
   },
   "packages/agent/src/gateway.ts": {
-    "functions": 97.61904761904762,
-    "lines": 99.26470588235294
+    "functions": 97.5609756097561,
+    "lines": 99.25558312655087
   },
   "packages/agent/src/index.ts": {
     "functions": 100,
-    "lines": 92.18500797448166
+    "lines": 92.64705882352942
+  },
+  "packages/agent/src/internal/clone-data.ts": {
+    "functions": 100,
+    "lines": 99.14529914529915
+  },
+  "packages/agent/src/internal/record.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/agent/src/internal/sha256-hex.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/agent/src/mount.ts": {
-    "functions": 93.54838709677419,
-    "lines": 91.85185185185185
+    "functions": 93.10344827586206,
+    "lines": 93.48659003831418
   },
   "packages/agent/src/registry.ts": {
     "functions": 100,
-    "lines": 97.2972972972973
+    "lines": 97.48953974895397
   },
   "packages/auth/src/authorization.ts": {
     "functions": 100,
@@ -137,7 +165,7 @@
   },
   "packages/auth/src/store.ts": {
     "functions": 100,
-    "lines": 96.7479674796748
+    "lines": 100
   },
   "packages/authjs/src/client.ts": {
     "functions": 91.66666666666666,
@@ -145,7 +173,7 @@
   },
   "packages/authjs/src/index.ts": {
     "functions": 100,
-    "lines": 98.38709677419355
+    "lines": 100
   },
   "packages/authjs/src/react.ts": {
     "functions": 100,
@@ -161,7 +189,7 @@
   },
   "packages/cache/src/cache.ts": {
     "functions": 100,
-    "lines": 99.34640522875817
+    "lines": 99.36708860759494
   },
   "packages/cache/src/index.ts": {
     "functions": 100,
@@ -180,8 +208,8 @@
     "lines": 100
   },
   "packages/client/src/client.ts": {
-    "functions": 96.61016949152543,
-    "lines": 97.61499148211243
+    "functions": 96.55172413793103,
+    "lines": 97.96610169491525
   },
   "packages/client/src/index.ts": {
     "functions": 100,
@@ -205,7 +233,7 @@
   },
   "packages/client/src/ws.ts": {
     "functions": 100,
-    "lines": 96.98795180722891
+    "lines": 96.60194174757282
   },
   "packages/coding-agent/src/approvals.ts": {
     "functions": 94.44444444444444,
@@ -216,28 +244,28 @@
     "lines": 93.02325581395348
   },
   "packages/coding-agent/src/cli.ts": {
-    "functions": 66.66666666666666,
-    "lines": 34.59119496855346
+    "functions": 77.77777777777779,
+    "lines": 41.19496855345912
   },
   "packages/coding-agent/src/context.ts": {
-    "functions": 0,
-    "lines": 1.2987012987012987
+    "functions": 100,
+    "lines": 100
   },
   "packages/coding-agent/src/deployment-adapters.ts": {
     "functions": 100,
     "lines": 99.15254237288136
   },
   "packages/coding-agent/src/diff.ts": {
-    "functions": 75,
-    "lines": 71.25
+    "functions": 100,
+    "lines": 100
   },
   "packages/coding-agent/src/errors.ts": {
     "functions": 100,
     "lines": 100
   },
   "packages/coding-agent/src/extensions.ts": {
-    "functions": 65.71428571428571,
-    "lines": 73.93162393162393
+    "functions": 86.53846153846155,
+    "lines": 84.58781362007169
   },
   "packages/coding-agent/src/handoffs.ts": {
     "functions": 94.73684210526315,
@@ -255,13 +283,21 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/coding-agent/src/internal/record.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/coding-agent/src/internal/safe-env.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/coding-agent/src/isolated.ts": {
-    "functions": 95.65217391304348,
-    "lines": 95.54655870445345
+    "functions": 96.66666666666667,
+    "lines": 97.35294117647058
   },
   "packages/coding-agent/src/native.ts": {
-    "functions": 98.0392156862745,
-    "lines": 93.94856278366112
+    "functions": 100,
+    "lines": 96.03825136612022
   },
   "packages/coding-agent/src/orchestration/artifact-port.ts": {
     "functions": 85.71428571428571,
@@ -280,8 +316,8 @@
     "lines": 94.9238578680203
   },
   "packages/coding-agent/src/orchestration/durable-jobs.ts": {
-    "functions": 95.23809523809523,
-    "lines": 95.65217391304348
+    "functions": 95.45454545454545,
+    "lines": 95.5719557195572
   },
   "packages/coding-agent/src/orchestration/effect-key.ts": {
     "functions": 100,
@@ -289,17 +325,21 @@
   },
   "packages/coding-agent/src/orchestration/evidence-store.ts": {
     "functions": 100,
-    "lines": 98.29059829059828
+    "lines": 98.09523809523809
   },
   "packages/coding-agent/src/orchestration/hash.ts": {
     "functions": 100,
-    "lines": 95.65217391304348
+    "lines": 100
   },
   "packages/coding-agent/src/orchestration/host.ts": {
-    "functions": 93.75,
-    "lines": 93.35548172757476
+    "functions": 100,
+    "lines": 97.73584905660377
   },
   "packages/coding-agent/src/orchestration/index.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/coding-agent/src/orchestration/plan-index.ts": {
     "functions": 100,
     "lines": 100
   },
@@ -325,7 +365,7 @@
   },
   "packages/coding-agent/src/process.ts": {
     "functions": 100,
-    "lines": 95.55555555555556
+    "lines": 97.0873786407767
   },
   "packages/coding-agent/src/registry.ts": {
     "functions": 100,
@@ -337,14 +377,18 @@
   },
   "packages/coding-agent/src/rpc.ts": {
     "functions": 97.87234042553192,
-    "lines": 99.03730445246691
+    "lines": 99.02676399026764
+  },
+  "packages/coding-agent/src/sandbox.ts": {
+    "functions": 100,
+    "lines": 95.95375722543352
   },
   "packages/coding-agent/src/session-migration.ts": {
-    "functions": 95.65217391304348,
-    "lines": 97
+    "functions": 95,
+    "lines": 96.93877551020408
   },
   "packages/coding-agent/src/sessions.ts": {
-    "functions": 94,
+    "functions": 94.11764705882352,
     "lines": 90.16786570743405
   },
   "packages/coding-agent/src/subagents.ts": {
@@ -352,8 +396,8 @@
     "lines": 98.70689655172413
   },
   "packages/coding-agent/src/tools.ts": {
-    "functions": 0,
-    "lines": 11.76470588235294
+    "functions": 100,
+    "lines": 100
   },
   "packages/coding-agent/src/turn-replay.ts": {
     "functions": 92.85714285714286,
@@ -361,11 +405,11 @@
   },
   "packages/coding-agent/src/ui.ts": {
     "functions": 100,
-    "lines": 93.65079365079364
+    "lines": 93.60000000000001
   },
   "packages/coding-agent/src/verification.ts": {
-    "functions": 80,
-    "lines": 81.91489361702128
+    "functions": 85.71428571428571,
+    "lines": 92.41379310344827
   },
   "packages/coding-agent/src/workflows.ts": {
     "functions": 95.83333333333334,
@@ -376,8 +420,8 @@
     "lines": 100
   },
   "packages/content/src/index.ts": {
-    "functions": 94.44444444444444,
-    "lines": 87.1866295264624
+    "functions": 94.28571428571428,
+    "lines": 87.15083798882681
   },
   "packages/content/src/mdx.ts": {
     "functions": 100,
@@ -385,15 +429,19 @@
   },
   "packages/core/src/assurance.ts": {
     "functions": 100,
-    "lines": 86.88845401174167
+    "lines": 86.95652173913044
   },
   "packages/core/src/budget.ts": {
     "functions": 94.44444444444444,
-    "lines": 90.07633587786259
+    "lines": 95.41984732824427
+  },
+  "packages/core/src/canonical-json.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/core/src/capabilities.ts": {
     "functions": 100,
-    "lines": 98.1651376146789
+    "lines": 99.81515711645102
   },
   "packages/core/src/causality.ts": {
     "functions": 100,
@@ -401,13 +449,14 @@
   },
   "packages/core/src/channel.ts": {
     "functions": 96.29629629629629,
-    "lines": 95.95375722543352
+    "lines": 95.8974358974359
   },
   "packages/core/src/classification.ts": {
     "functions": 100,
     "lines": 98.1981981981982
   },
   "packages/core/src/data.ts": {
+    "functions": 100,
     "lines": 100
   },
   "packages/core/src/diff.ts": {
@@ -415,8 +464,8 @@
     "lines": 100
   },
   "packages/core/src/durable-adapters.ts": {
-    "functions": 94.18604651162791,
-    "lines": 99.57142857142857
+    "functions": 94.3820224719101,
+    "lines": 99.56772334293949
   },
   "packages/core/src/durable-approval.ts": {
     "functions": 95.23809523809523,
@@ -455,13 +504,18 @@
     "lines": 100
   },
   "packages/core/src/evidence.ts": {
-    "functions": 94.73684210526315,
-    "lines": 96.75
+    "functions": 97.95918367346938,
+    "lines": 99.41520467836257
   },
   "packages/core/src/execution-policy.ts": {
+    "functions": 100,
     "lines": 100
   },
   "packages/core/src/file-type.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/core/src/guard-deny.ts": {
     "functions": 100,
     "lines": 100
   },
@@ -471,7 +525,7 @@
   },
   "packages/core/src/idempotency.ts": {
     "functions": 100,
-    "lines": 95.86776859504133
+    "lines": 98.08429118773945
   },
   "packages/core/src/index.ts": {
     "functions": 100,
@@ -489,7 +543,12 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/core/src/internal/control-character.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/core/src/internal/durable-approval-protocol.ts": {
+    "functions": 100,
     "lines": 100
   },
   "packages/core/src/internal/durable-effect-protocol.ts": {
@@ -502,7 +561,7 @@
   },
   "packages/core/src/internal/durable-shared.ts": {
     "functions": 100,
-    "lines": 98.93617021276596
+    "lines": 98.96907216494846
   },
   "packages/core/src/internal/durable-types.ts": {
     "functions": 100,
@@ -512,9 +571,21 @@
     "functions": 100,
     "lines": 97.22222222222221
   },
+  "packages/core/src/internal/fifo.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/core/src/internal/hex.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/core/src/internal/hook-origins.ts": {
     "functions": 100,
-    "lines": 98.76543209876543
+    "lines": 98.86363636363636
+  },
+  "packages/core/src/internal/record.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/core/src/internal/route-assurance.ts": {
     "functions": 100,
@@ -538,7 +609,7 @@
   },
   "packages/core/src/internal/route-program.ts": {
     "functions": 100,
-    "lines": 99.86684420772303
+    "lines": 100
   },
   "packages/core/src/internal/safe-equal.ts": {
     "functions": 100,
@@ -548,17 +619,21 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/core/src/internal/schema-parts.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/core/src/internal/secret.ts": {
     "functions": 100,
     "lines": 100
   },
   "packages/core/src/ledger.ts": {
     "functions": 100,
-    "lines": 98.18181818181819
+    "lines": 100
   },
   "packages/core/src/manifest.ts": {
     "functions": 100,
-    "lines": 98.42931937172776
+    "lines": 98.63013698630137
   },
   "packages/core/src/mcp.ts": {
     "functions": 100,
@@ -586,7 +661,7 @@
   },
   "packages/core/src/reflection.ts": {
     "functions": 100,
-    "lines": 98.8118811881188
+    "lines": 98.69646182495345
   },
   "packages/core/src/replay.ts": {
     "functions": 100,
@@ -594,17 +669,25 @@
   },
   "packages/core/src/response-observer.ts": {
     "functions": 100,
-    "lines": 91.30434782608695
+    "lines": 91.66666666666666
   },
   "packages/core/src/router/overlap.ts": {
     "functions": 100,
     "lines": 100
   },
+  "packages/core/src/router/path-codec.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/core/src/router/pattern.ts": {
-    "functions": 96.55172413793103,
-    "lines": 98.83040935672514
+    "functions": 96.96969696969697,
+    "lines": 99.0453460620525
   },
   "packages/core/src/router/router.ts": {
+    "functions": 100,
+    "lines": 99.2094861660079
+  },
+  "packages/core/src/router/same-origin-path.ts": {
     "functions": 100,
     "lines": 100
   },
@@ -620,7 +703,15 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/core/src/serve-static.ts": {
+    "functions": 100,
+    "lines": 97.9020979020979
+  },
   "packages/core/src/server.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/core/src/server/answer-step.ts": {
     "functions": 100,
     "lines": 100
   },
@@ -629,6 +720,10 @@
     "lines": 100
   },
   "packages/core/src/server/bare-error-lane.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/core/src/server/base64-answers.ts": {
     "functions": 100,
     "lines": 100
   },
@@ -646,7 +741,7 @@
   },
   "packages/core/src/server/body.ts": {
     "functions": 96.22641509433963,
-    "lines": 98.6013986013986
+    "lines": 98.62068965517241
   },
   "packages/core/src/server/bridge-markers.ts": {
     "functions": 100,
@@ -662,9 +757,17 @@
   },
   "packages/core/src/server/cookies.ts": {
     "functions": 100,
-    "lines": 98.89502762430939
+    "lines": 98.91304347826086
   },
   "packages/core/src/server/core-copies.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/core/src/server/declarative-routes.ts": {
+    "functions": 100,
+    "lines": 99.21875
+  },
+  "packages/core/src/server/echo-param.ts": {
     "functions": 100,
     "lines": 100
   },
@@ -686,9 +789,25 @@
   },
   "packages/core/src/server/idempotency-lane.ts": {
     "functions": 100,
-    "lines": 97.38372093023256
+    "lines": 97.39884393063583
+  },
+  "packages/core/src/server/idle-timeout.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/core/src/server/install.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/core/src/server/json-response.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/core/src/server/json-shared.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/core/src/server/json-text.ts": {
     "functions": 100,
     "lines": 100
   },
@@ -714,7 +833,7 @@
   },
   "packages/core/src/server/node-outcome.ts": {
     "functions": 100,
-    "lines": 96.92307692307692
+    "lines": 96.875
   },
   "packages/core/src/server/not-found-answer.ts": {
     "functions": 100,
@@ -740,11 +859,19 @@
     "functions": 100,
     "lines": 94.84536082474226
   },
+  "packages/core/src/server/repeated-prefix.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/core/src/server/request-context.ts": {
-    "functions": 90.9090909090909,
-    "lines": 82.0754716981132
+    "functions": 91.8918918918919,
+    "lines": 85.76779026217228
   },
   "packages/core/src/server/request-lineage.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/core/src/server/request-local.ts": {
     "functions": 100,
     "lines": 100
   },
@@ -753,19 +880,23 @@
     "lines": 100
   },
   "packages/core/src/server/respond.ts": {
-    "functions": 97.36842105263158,
-    "lines": 91.9831223628692
+    "functions": 97.5609756097561,
+    "lines": 93.15589353612167
   },
   "packages/core/src/server/response-contract-lane.ts": {
     "functions": 100,
-    "lines": 99.11111111111111
+    "lines": 99.14712153518124
   },
   "packages/core/src/server/response-hooks.ts": {
     "functions": 100,
     "lines": 100
   },
   "packages/core/src/server/response-observer-runtime.ts": {
-    "functions": 94.11764705882352,
+    "functions": 96,
+    "lines": 100
+  },
+  "packages/core/src/server/route-template.ts": {
+    "functions": 100,
     "lines": 100
   },
   "packages/core/src/server/runtime-core.ts": {
@@ -773,20 +904,28 @@
     "lines": 100
   },
   "packages/core/src/server/server.ts": {
-    "functions": 88.59649122807018,
-    "lines": 90.90697674418604
+    "functions": 92.60628465804066,
+    "lines": 94.2065985860173
   },
   "packages/core/src/server/sse.ts": {
     "functions": 100,
-    "lines": 98.11320754716981
+    "lines": 98.13084112149532
   },
   "packages/core/src/server/static-headers.ts": {
     "functions": 100,
     "lines": 100
   },
+  "packages/core/src/server/static-response.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/core/src/server/text-slots.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/core/src/server/transport-lane.ts": {
     "functions": 100,
-    "lines": 96.90721649484536
+    "lines": 100
   },
   "packages/core/src/server/validation.ts": {
     "functions": 100,
@@ -794,19 +933,23 @@
   },
   "packages/core/src/server/webhook.ts": {
     "functions": 100,
-    "lines": 99.15966386554622
+    "lines": 99.19354838709677
   },
   "packages/core/src/server/websocket.ts": {
-    "functions": 94.87179487179486,
-    "lines": 95.52845528455285
+    "functions": 95,
+    "lines": 95.71984435797665
   },
   "packages/core/src/server/ws-bun.ts": {
     "functions": 95.83333333333334,
     "lines": 100
   },
+  "packages/core/src/single-copy-register.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/core/src/single-copy.ts": {
-    "functions": 96.22641509433963,
-    "lines": 98.19121447028424
+    "functions": 96.49122807017544,
+    "lines": 97.89227166276346
   },
   "packages/core/src/static-file.ts": {
     "functions": 100,
@@ -830,7 +973,7 @@
   },
   "packages/core/src/transport-codec.ts": {
     "functions": 100,
-    "lines": 96.6824644549763
+    "lines": 96.74418604651163
   },
   "packages/core/src/transport-plugin.ts": {
     "functions": 100,
@@ -838,7 +981,7 @@
   },
   "packages/core/src/wire.ts": {
     "functions": 100,
-    "lines": 92.5925925925926
+    "lines": 92.56965944272446
   },
   "packages/core/src/ws.ts": {
     "functions": 100,
@@ -852,13 +995,21 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/core/test/path-codec-matrix.ts": {
+    "functions": 94.11764705882352,
+    "lines": 90.9090909090909
+  },
   "packages/core/test/request-target-matrix.ts": {
     "functions": 100,
     "lines": 92.23300970873787
   },
+  "packages/core/test/static-mounts.ts": {
+    "functions": 100,
+    "lines": 99.33333333333333
+  },
   "packages/core/test/ws-close-args.ts": {
-    "functions": 92.85714285714286,
-    "lines": 97.91666666666666
+    "functions": 96.66666666666667,
+    "lines": 100
   },
   "packages/core/test/ws-send-contract.ts": {
     "functions": 100,
@@ -878,7 +1029,7 @@
   },
   "packages/create-nifra/src/cli.ts": {
     "functions": 100,
-    "lines": 92.95774647887323
+    "lines": 94.30379746835443
   },
   "packages/create-nifra/src/db.ts": {
     "functions": 100,
@@ -894,9 +1045,13 @@
   },
   "packages/create-nifra/src/scaffold/project.ts": {
     "functions": 100,
-    "lines": 96.7741935483871
+    "lines": 96.875
   },
   "packages/create-nifra/src/scaffold/route-types.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/create-nifra/src/scaffold/shell.ts": {
     "functions": 100,
     "lines": 100
   },
@@ -912,6 +1067,10 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/create-nifra/src/shell-files.ts": {
+    "functions": 100,
+    "lines": 94.87179487179486
+  },
   "packages/create-nifra/test/_scaffold-fixtures.ts": {
     "functions": 100,
     "lines": 100
@@ -922,11 +1081,15 @@
   },
   "packages/cron/src/parse.ts": {
     "functions": 100,
-    "lines": 98.83720930232558
+    "lines": 98.85057471264368
   },
   "packages/cron/src/scheduler.ts": {
-    "functions": 93.33333333333333,
-    "lines": 98.57142857142858
+    "functions": 93.75,
+    "lines": 98.61111111111111
+  },
+  "packages/deploy-fly/src/index.ts": {
+    "functions": 100,
+    "lines": 97.54098360655738
   },
   "packages/devtools/src/index.ts": {
     "functions": 100,
@@ -934,7 +1097,7 @@
   },
   "packages/e2e/src/agent.ts": {
     "functions": 100,
-    "lines": 99.66996699669967
+    "lines": 99.67105263157895
   },
   "packages/e2e/src/cache.ts": {
     "functions": 100,
@@ -996,9 +1159,17 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/e2e/test/helpers.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/e2e/test/replay-world.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/edge/src/index.ts": {
     "functions": 95.65217391304348,
-    "lines": 99.07407407407408
+    "lines": 99.0909090909091
   },
   "packages/env/src/define.ts": {
     "functions": 100,
@@ -1034,7 +1205,7 @@
   },
   "packages/graphql/src/http.ts": {
     "functions": 87.5,
-    "lines": 78.27586206896552
+    "lines": 79.20792079207921
   },
   "packages/graphql/src/index.ts": {
     "functions": 66.66666666666666,
@@ -1042,7 +1213,7 @@
   },
   "packages/graphql/src/limits.ts": {
     "functions": 100,
-    "lines": 96.97885196374622
+    "lines": 97.6608187134503
   },
   "packages/graphql/src/pubsub.ts": {
     "functions": 100,
@@ -1074,7 +1245,7 @@
   },
   "packages/i18n/src/format.ts": {
     "functions": 100,
-    "lines": 99.05362776025235
+    "lines": 99.04761904761905
   },
   "packages/i18n/src/index.ts": {
     "functions": 100,
@@ -1088,13 +1259,17 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/i18n/src/pathnames.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/i18n/src/rich.ts": {
     "functions": 100,
     "lines": 100
   },
   "packages/i18n/src/routing.ts": {
     "functions": 100,
-    "lines": 100
+    "lines": 99.02912621359224
   },
   "packages/i18n/src/tags.ts": {
     "functions": 100,
@@ -1104,9 +1279,17 @@
     "functions": 100,
     "lines": 95.68345323741008
   },
+  "packages/image/src/build-metadata.ts": {
+    "functions": 100,
+    "lines": 97.5609756097561
+  },
+  "packages/image/src/build.ts": {
+    "functions": 100,
+    "lines": 98.65771812080537
+  },
   "packages/image/src/dimensions.ts": {
     "functions": 100,
-    "lines": 96.21212121212122
+    "lines": 96.29629629629629
   },
   "packages/image/src/html.ts": {
     "functions": 100,
@@ -1115,6 +1298,14 @@
   "packages/image/src/index.ts": {
     "functions": 100,
     "lines": 100
+  },
+  "packages/image/src/internal/hex.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/image/src/internal/image-file.ts": {
+    "functions": 100,
+    "lines": 96.96969696969697
   },
   "packages/image/src/og-png.ts": {
     "functions": 100,
@@ -1128,17 +1319,25 @@
     "functions": 100,
     "lines": 93.75
   },
+  "packages/image/src/plugins.ts": {
+    "functions": 100,
+    "lines": 97.6470588235294
+  },
   "packages/image/src/resolve.ts": {
     "functions": 100,
-    "lines": 98.48484848484848
+    "lines": 100
   },
   "packages/image/src/server.ts": {
     "functions": 100,
-    "lines": 98.48942598187311
+    "lines": 99.079754601227
   },
   "packages/image/src/sign.ts": {
     "functions": 100,
     "lines": 97.47899159663865
+  },
+  "packages/image/src/static.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/island-trigger/src/index.ts": {
     "functions": 100,
@@ -1152,6 +1351,10 @@
     "functions": 100,
     "lines": 97.05882352941177
   },
+  "packages/jobs/src/generated/clone-data.ts": {
+    "functions": 100,
+    "lines": 96.58119658119658
+  },
   "packages/jobs/src/index.ts": {
     "functions": 100,
     "lines": 100
@@ -1161,36 +1364,48 @@
     "lines": 100
   },
   "packages/jobs/src/queue.ts": {
-    "functions": 98.18181818181819,
-    "lines": 98.89807162534436
+    "functions": 98.21428571428571,
+    "lines": 98.9041095890411
   },
   "packages/mcp-db/src/engine.ts": {
     "functions": 100,
-    "lines": 95.64164648910412
+    "lines": 95.81395348837209
   },
   "packages/mcp-db/src/index.ts": {
     "functions": 100,
-    "lines": 99.03846153846155
+    "lines": 99.53917050691244
   },
   "packages/mcp-db/src/internal/pg-exec.ts": {
     "functions": 100,
-    "lines": 98.17351598173516
+    "lines": 100
+  },
+  "packages/mcp-db/src/internal/pg-grants.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/mcp-db/src/internal/pg-lexer.ts": {
     "functions": 100,
-    "lines": 98.46938775510205
+    "lines": 98.77049180327869
+  },
+  "packages/mcp-db/src/internal/pg-scope.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/mcp-db/src/internal/shared.ts": {
     "functions": 100,
-    "lines": 97.6470588235294
+    "lines": 99.25742574257426
   },
   "packages/mcp-db/src/internal/sqlite-session.ts": {
     "functions": 100,
     "lines": 98.94179894179894
   },
   "packages/mcp-db/src/postgres.ts": {
-    "functions": 94.82758620689656,
-    "lines": 95.35452322738386
+    "functions": 100,
+    "lines": 99.77220956719817
+  },
+  "packages/mcp-db/test/fixtures/canary-grammar.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/mcp-db/test/fixtures/hostile-corpus.ts": {
     "functions": 100,
@@ -1202,15 +1417,15 @@
   },
   "packages/mcp/src/http.ts": {
     "functions": 94.87179487179486,
-    "lines": 96.2059620596206
+    "lines": 97.15025906735751
   },
   "packages/mcp/src/index.ts": {
     "functions": 100,
     "lines": 100
   },
   "packages/mcp/src/protocol.ts": {
-    "functions": 96.7741935483871,
-    "lines": 98.2051282051282
+    "functions": 96.875,
+    "lines": 98.42105263157895
   },
   "packages/mcp/src/server.ts": {
     "functions": 100,
@@ -1236,21 +1451,33 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/middleware/src/_chunks.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/middleware/src/_entity-tag.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/middleware/src/_fingerprint.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/middleware/src/_fixed-deflate.ts": {
     "functions": 100,
     "lines": 100
   },
   "packages/middleware/src/_ip.ts": {
     "functions": 100,
-    "lines": 98.27586206896551
+    "lines": 98.93617021276596
   },
   "packages/middleware/src/_utils.ts": {
     "functions": 100,
-    "lines": 98.64864864864865
+    "lines": 98.68421052631578
   },
   "packages/middleware/src/admission.ts": {
     "functions": 100,
-    "lines": 99.42528735632183
+    "lines": 99.44444444444444
   },
   "packages/middleware/src/basic-auth.ts": {
     "functions": 100,
@@ -1265,19 +1492,19 @@
     "lines": 100
   },
   "packages/middleware/src/cache.ts": {
-    "functions": 94.5945945945946,
-    "lines": 93.07958477508652
+    "functions": 100,
+    "lines": 98.24561403508771
   },
   "packages/middleware/src/combine.ts": {
     "functions": 100,
     "lines": 100
   },
   "packages/middleware/src/compression.ts": {
-    "functions": 95.1219512195122,
-    "lines": 98.0544747081712
+    "functions": 97.01492537313433,
+    "lines": 98.63945578231292
   },
   "packages/middleware/src/conditional.ts": {
-    "functions": 87.5,
+    "functions": 100,
     "lines": 100
   },
   "packages/middleware/src/content-negotiation.ts": {
@@ -1294,7 +1521,7 @@
   },
   "packages/middleware/src/csrf.ts": {
     "functions": 100,
-    "lines": 96.03174603174604
+    "lines": 96.09375
   },
   "packages/middleware/src/durable-command.ts": {
     "functions": 100,
@@ -1302,15 +1529,15 @@
   },
   "packages/middleware/src/etag.ts": {
     "functions": 100,
-    "lines": 99.24812030075188
+    "lines": 100
   },
   "packages/middleware/src/healthcheck.ts": {
     "functions": 100,
     "lines": 100
   },
   "packages/middleware/src/idempotency.ts": {
-    "functions": 96.22641509433963,
-    "lines": 93.53233830845771
+    "functions": 96.15384615384616,
+    "lines": 93.78109452736318
   },
   "packages/middleware/src/index.ts": {
     "functions": 100,
@@ -1318,7 +1545,7 @@
   },
   "packages/middleware/src/ip-restriction.ts": {
     "functions": 100,
-    "lines": 95.6989247311828
+    "lines": 95.45454545454545
   },
   "packages/middleware/src/jwt.ts": {
     "functions": 97.61904761904762,
@@ -1326,7 +1553,7 @@
   },
   "packages/middleware/src/language.ts": {
     "functions": 100,
-    "lines": 97.36842105263158
+    "lines": 97.14285714285714
   },
   "packages/middleware/src/logger.ts": {
     "functions": 100,
@@ -1349,8 +1576,8 @@
     "lines": 100
   },
   "packages/middleware/src/pretty-json.ts": {
-    "functions": 90.47619047619048,
-    "lines": 98.88268156424581
+    "functions": 100,
+    "lines": 98.70967741935483
   },
   "packages/middleware/src/problem-details.ts": {
     "functions": 92.3076923076923,
@@ -1358,11 +1585,11 @@
   },
   "packages/middleware/src/range.ts": {
     "functions": 100,
-    "lines": 97.34513274336283
+    "lines": 97.16981132075472
   },
   "packages/middleware/src/rate-limit.ts": {
     "functions": 100,
-    "lines": 95.0354609929078
+    "lines": 97.01086956521739
   },
   "packages/middleware/src/request-id.ts": {
     "functions": 100,
@@ -1386,7 +1613,7 @@
   },
   "packages/mock/src/index.ts": {
     "functions": 100,
-    "lines": 93.16239316239316
+    "lines": 93.29608938547486
   },
   "packages/mock/src/reflect-auto.ts": {
     "functions": 100,
@@ -1400,11 +1627,23 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/node/src/generated/json-text.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/node/src/generated/range.ts": {
     "functions": 100,
     "lines": 94.44444444444444
   },
+  "packages/node/src/generated/render-headers.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/node/src/generated/request-target.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/node/src/generated/response-owned-headers.ts": {
     "functions": 100,
     "lines": 100
   },
@@ -1412,9 +1651,13 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/node/src/generated/ws-close.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/node/src/index.ts": {
-    "functions": 88.12785388127854,
-    "lines": 91.95725534308211
+    "functions": 87.64044943820225,
+    "lines": 91.4969450101833
   },
   "packages/node/src/node-stream.ts": {
     "functions": 100,
@@ -1423,6 +1666,10 @@
   "packages/node/src/open-resolved.ts": {
     "functions": 100,
     "lines": 93.75
+  },
+  "packages/node/src/transport.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/node/src/ws-frame.ts": {
     "functions": 100,
@@ -1462,7 +1709,7 @@
   },
   "packages/otel/src/lifecycle.ts": {
     "functions": 100,
-    "lines": 98.0392156862745
+    "lines": 98.27586206896551
   },
   "packages/otel/src/metrics.ts": {
     "functions": 96.66666666666667,
@@ -1470,7 +1717,7 @@
   },
   "packages/otel/src/otlp.ts": {
     "functions": 100,
-    "lines": 99.33333333333333
+    "lines": 99.43820224719101
   },
   "packages/otel/src/route-template.ts": {
     "functions": 100,
@@ -1498,7 +1745,7 @@
   },
   "packages/pi/src/index.ts": {
     "functions": 100,
-    "lines": 96.3953488372093
+    "lines": 96.3572267920094
   },
   "packages/pi/src/rpc-write.ts": {
     "functions": 100,
@@ -1509,12 +1756,12 @@
     "lines": 100
   },
   "packages/proxy/src/index.ts": {
-    "functions": 69.04761904761905,
-    "lines": 58.666666666666664
+    "functions": 88.88888888888889,
+    "lines": 90.13282732447819
   },
   "packages/proxy/src/node-stream.ts": {
-    "functions": 0,
-    "lines": 4.6875
+    "functions": 100,
+    "lines": 100
   },
   "packages/proxy/src/undici.ts": {
     "functions": 20,
@@ -1526,11 +1773,19 @@
   },
   "packages/schema/src/adapter.ts": {
     "functions": 100,
-    "lines": 98.94736842105263
+    "lines": 98.51301115241635
+  },
+  "packages/schema/src/answer-step.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/schema/src/compile.ts": {
     "functions": 100,
-    "lines": 95.06172839506173
+    "lines": 95.6043956043956
+  },
+  "packages/schema/src/decode.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/schema/src/file-kind.ts": {
     "functions": 100,
@@ -1538,7 +1793,7 @@
   },
   "packages/schema/src/form.ts": {
     "functions": 100,
-    "lines": 99.00990099009901
+    "lines": 99.00497512437812
   },
   "packages/schema/src/formats.ts": {
     "functions": 100,
@@ -1548,13 +1803,25 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/schema/src/inherited.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/schema/src/internal/record.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/schema/src/marks.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/schema/src/openapi-import.ts": {
     "functions": 100,
-    "lines": 99.2831541218638
+    "lines": 99.64028776978418
   },
   "packages/schema/src/openapi.ts": {
-    "functions": 96.875,
-    "lines": 98.21428571428571
+    "functions": 98.66666666666667,
+    "lines": 97.5886524822695
   },
   "packages/schema/src/pagination.ts": {
     "functions": 100,
@@ -1578,7 +1845,15 @@
   },
   "packages/storage/src/file.ts": {
     "functions": 100,
-    "lines": 90.20332717190388
+    "lines": 90.42709867452136
+  },
+  "packages/storage/src/gcs.ts": {
+    "functions": 100,
+    "lines": 99.00990099009901
+  },
+  "packages/storage/src/http-storage.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/storage/src/index.ts": {
     "functions": 100,
@@ -1592,9 +1867,17 @@
     "functions": 100,
     "lines": 100
   },
-  "packages/storage/src/r2.ts": {
+  "packages/storage/src/pagination.ts": {
     "functions": 100,
     "lines": 100
+  },
+  "packages/storage/src/r2.ts": {
+    "functions": 100,
+    "lines": 99.29577464788733
+  },
+  "packages/storage/src/s3.ts": {
+    "functions": 97.2972972972973,
+    "lines": 97.13603818615752
   },
   "packages/storage/src/types.ts": {
     "functions": 100,
@@ -1605,8 +1888,8 @@
     "lines": 95
   },
   "packages/testing/src/adversarial.ts": {
-    "functions": 98.82352941176471,
-    "lines": 90.72727272727272
+    "functions": 98.76543209876543,
+    "lines": 90.38461538461539
   },
   "packages/testing/src/agent-certification.ts": {
     "functions": 100,
@@ -1617,8 +1900,8 @@
     "lines": 100
   },
   "packages/testing/src/certification.ts": {
-    "functions": 98.50746268656717,
-    "lines": 92.84403669724772
+    "functions": 98.38709677419355,
+    "lines": 92.69662921348315
   },
   "packages/testing/src/contract-lab.ts": {
     "functions": 100,
@@ -1656,9 +1939,17 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/testing/src/internal/record.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/testing/src/internal/sha256-hex.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/testing/src/prediction-lab.ts": {
-    "functions": 93.18181818181817,
-    "lines": 94.64285714285714
+    "functions": 93.02325581395348,
+    "lines": 94.56740442655935
   },
   "packages/testing/src/session.ts": {
     "functions": 100,
@@ -1669,8 +1960,8 @@
     "lines": 97.22222222222221
   },
   "packages/testing/src/trajectory.ts": {
-    "functions": 86.66666666666667,
-    "lines": 90.47619047619048
+    "functions": 86.20689655172413,
+    "lines": 90.43062200956938
   },
   "packages/testing/src/zod.ts": {
     "functions": 100,
@@ -1686,7 +1977,7 @@
   },
   "packages/uploads/src/sign.ts": {
     "functions": 100,
-    "lines": 97.5609756097561
+    "lines": 97.72727272727273
   },
   "packages/uploads/src/strip.ts": {
     "functions": 100,
@@ -1695,6 +1986,30 @@
   "packages/uploads/src/validate.ts": {
     "functions": 100,
     "lines": 96
+  },
+  "packages/utils/src/bytes.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/utils/src/escape-regexp.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/utils/src/hash.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/utils/src/record.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-preact/src/await.ts": {
+    "functions": 100,
+    "lines": 96.66666666666667
+  },
+  "packages/web-preact/src/client.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/web-preact/src/compose.ts": {
     "functions": 100,
@@ -1708,19 +2023,39 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/web-preact/src/fetcher.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/web-preact/src/fn.ts": {
     "functions": 100,
     "lines": 100
   },
+  "packages/web-preact/src/hooks.ts": {
+    "functions": 100,
+    "lines": 94.73684210526315
+  },
   "packages/web-preact/src/i18n.ts": {
     "functions": 100,
     "lines": 98.0392156862745
+  },
+  "packages/web-preact/src/id-scope.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/web-preact/src/image.ts": {
     "functions": 100,
     "lines": 100
   },
   "packages/web-preact/src/index.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-preact/src/memo-chain.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-preact/src/ppr.ts": {
     "functions": 100,
     "lines": 100
   },
@@ -1736,13 +2071,45 @@
     "functions": 100,
     "lines": 100
   },
-  "packages/web-preact/src/route-props.ts": {
+  "packages/web-preact/src/route-slot.ts": {
     "functions": 100,
     "lines": 100
   },
   "packages/web-preact/src/server-components/server.ts": {
     "functions": 100,
     "lines": 100
+  },
+  "packages/web-preact/src/slot.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-preact/test/fixtures/clone-chain.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-preact/test/fixtures/ppr-app/routes/_layout.tsx": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-preact/test/fixtures/ppr-app/routes/p/[id].backend.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-preact/test/fixtures/ppr-app/routes/p/[id].tsx": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-preact/test/fixtures/ppr-app/server.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-preact/test/fixtures/share-chain.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-react/src/await.ts": {
+    "functions": 100,
+    "lines": 96.55172413793103
   },
   "packages/web-react/src/compose.ts": {
     "functions": 100,
@@ -1776,9 +2143,17 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/web-react/src/page-visibility.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-react/src/ppr.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/web-react/src/react-dom-server.ts": {
     "functions": 100,
-    "lines": 98.14814814814815
+    "lines": 98.33333333333333
   },
   "packages/web-react/src/render-error.ts": {
     "functions": 100,
@@ -1788,17 +2163,53 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/web-react/src/route-slot.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/web-react/src/router.ts": {
-    "functions": 92.3076923076923,
-    "lines": 96.22641509433963
+    "functions": 100,
+    "lines": 100
   },
   "packages/web-react/src/server-components/flight.ts": {
     "functions": 100,
     "lines": 100
   },
+  "packages/web-react/src/server-components/nested.props.ts": {
+    "functions": 100,
+    "lines": 96.15384615384616
+  },
   "packages/web-react/src/server-components/outlet.ts": {
-    "functions": 50,
-    "lines": 77.63157894736842
+    "functions": 80,
+    "lines": 90.56603773584906
+  },
+  "packages/web-react/src/server-components/progressive-update.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-react/src/slot.ts": {
+    "functions": 100,
+    "lines": 93.61702127659575
+  },
+  "packages/web-react/test/fixtures/clone-chain.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-react/test/fixtures/route-slots/routes/activity.backend.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-react/test/fixtures/route-slots/routes/users/[id].backend.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-react/test/fixtures/share-chain.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-solid/src/await.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/web-solid/src/compose.ts": {
     "functions": 100,
@@ -1828,6 +2239,10 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/web-solid/src/keep-alive-view.ts": {
+    "functions": 96.96969696969697,
+    "lines": 98.13084112149532
+  },
   "packages/web-solid/src/mdx-runtime.ts": {
     "functions": 100,
     "lines": 100
@@ -1836,19 +2251,35 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/web-solid/src/page-visibility.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/web-solid/src/plugin.ts": {
     "functions": 100,
     "lines": 100
+  },
+  "packages/web-solid/src/ppr.ts": {
+    "functions": 92.3076923076923,
+    "lines": 97.2972972972973
   },
   "packages/web-solid/src/query.ts": {
     "functions": 100,
     "lines": 100
   },
-  "packages/web-solid/src/refresh-babel.ts": {
+  "packages/web-solid/src/refresh-rewrite.ts": {
     "functions": 100,
     "lines": 100
   },
   "packages/web-solid/src/route-props.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-solid/src/route-slot.tsx": {
+    "functions": 92.3076923076923,
+    "lines": 98.68421052631578
+  },
+  "packages/web-solid/src/router-context.ts": {
     "functions": 100,
     "lines": 100
   },
@@ -1857,6 +2288,14 @@
     "lines": 100
   },
   "packages/web-solid/src/svg.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-solid/test/fixtures/provider.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-solid/test/ssr-output.ts": {
     "functions": 100,
     "lines": 100
   },
@@ -1873,6 +2312,10 @@
     "lines": 100
   },
   "packages/web-svelte/src/query.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-svelte/src/route-slot.ts": {
     "functions": 100,
     "lines": 100
   },
@@ -1894,7 +2337,7 @@
   },
   "packages/web-vanilla/src/html.ts": {
     "functions": 100,
-    "lines": 94.67592592592592
+    "lines": 97.25490196078431
   },
   "packages/web-vanilla/src/index.ts": {
     "functions": 100,
@@ -1905,6 +2348,10 @@
     "lines": 100
   },
   "packages/web-vanilla/src/template-slots.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-vue/src/await.ts": {
     "functions": 100,
     "lines": 100
   },
@@ -1924,6 +2371,14 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/web-vue/src/fresh-vnode.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-vue/src/hole-app.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/web-vue/src/i18n.ts": {
     "functions": 100,
     "lines": 100
@@ -1936,9 +2391,17 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/web-vue/src/page-visibility.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/web-vue/src/plugin.ts": {
     "functions": 100,
     "lines": 97.84172661870504
+  },
+  "packages/web-vue/src/ppr.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/web-vue/src/query.ts": {
     "functions": 100,
@@ -1948,9 +2411,9 @@
     "functions": 100,
     "lines": 100
   },
-  "packages/web-vue/src/route-props.ts": {
-    "functions": 100,
-    "lines": 100
+  "packages/web-vue/src/route-slot.ts": {
+    "functions": 94.73684210526315,
+    "lines": 97.5
   },
   "packages/web-vue/src/router.ts": {
     "functions": 100,
@@ -1964,25 +2427,37 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/web-vue/test/fixtures/route-props-chain.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-vue/test/fixtures/route-props.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web-vue/test/fixtures/share-chain.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/web/src/backend-only.ts": {
     "functions": 100,
     "lines": 100
   },
   "packages/web/src/boundary.ts": {
     "functions": 91.30434782608695,
-    "lines": 93.88888888888889
+    "lines": 93.92265193370166
   },
   "packages/web/src/build-plan.ts": {
-    "functions": 98.27586206896551,
-    "lines": 94.83695652173914
+    "functions": 100,
+    "lines": 100
   },
   "packages/web/src/build-vite.ts": {
     "functions": 100,
-    "lines": 95.83333333333334
+    "lines": 95.91346153846155
   },
   "packages/web/src/build.ts": {
-    "functions": 96.07843137254902,
-    "lines": 96.22356495468279
+    "functions": 96.36363636363636,
+    "lines": 96.35941130906274
   },
   "packages/web/src/bun-dev-entry.ts": {
     "functions": 100,
@@ -1997,8 +2472,8 @@
     "lines": 100
   },
   "packages/web/src/client.ts": {
-    "functions": 98.59154929577466,
-    "lines": 99.39024390243902
+    "functions": 98.64864864864865,
+    "lines": 98.90310786106032
   },
   "packages/web/src/conformance.ts": {
     "functions": 100,
@@ -2006,7 +2481,7 @@
   },
   "packages/web/src/csp.ts": {
     "functions": 100,
-    "lines": 98.68421052631578
+    "lines": 98.9795918367347
   },
   "packages/web/src/css-contract.ts": {
     "functions": 100,
@@ -2016,9 +2491,13 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/web/src/deployment-adapter.ts": {
+    "functions": 100,
+    "lines": 96.46643109540636
+  },
   "packages/web/src/dev-client.ts": {
     "functions": 100,
-    "lines": 99.3103448275862
+    "lines": 99.30555555555556
   },
   "packages/web/src/dev-diagnostics.ts": {
     "functions": 100,
@@ -2029,8 +2508,8 @@
     "lines": 98.38709677419355
   },
   "packages/web/src/dev-feed.ts": {
-    "functions": 97.33333333333334,
-    "lines": 98.5172981878089
+    "functions": 97.2972972972973,
+    "lines": 98.53420195439739
   },
   "packages/web/src/dev-indicator.ts": {
     "functions": 100,
@@ -2042,21 +2521,29 @@
   },
   "packages/web/src/dev-session.ts": {
     "functions": 100,
-    "lines": 97.78672032193158
+    "lines": 97.89674952198853
   },
   "packages/web/src/dev-sourcemap.ts": {
-    "functions": 94.11764705882352,
-    "lines": 92.6829268292683
+    "functions": 93.75,
+    "lines": 92.63803680981594
   },
   "packages/web/src/dev-ssr-graph.ts": {
     "functions": 100,
     "lines": 95.48387096774194
   },
   "packages/web/src/dev.ts": {
-    "functions": 96.875,
-    "lines": 92.6829268292683
+    "functions": 97.14285714285714,
+    "lines": 93.59756097560977
   },
   "packages/web/src/diagnostic-catalog.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/src/diagnostic-entry.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/src/diagnostic-families.ts": {
     "functions": 100,
     "lines": 100
   },
@@ -2066,7 +2553,7 @@
   },
   "packages/web/src/diagnostic.ts": {
     "functions": 100,
-    "lines": 97.0059880239521
+    "lines": 97.1590909090909
   },
   "packages/web/src/draft.ts": {
     "functions": 100,
@@ -2098,15 +2585,27 @@
   },
   "packages/web/src/host-policy.ts": {
     "functions": 100,
-    "lines": 97.97979797979798
+    "lines": 97.89473684210527
   },
   "packages/web/src/host-reach.ts": {
     "functions": 100,
     "lines": 96.03960396039604
   },
+  "packages/web/src/href.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/src/identity.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/web/src/index.ts": {
     "functions": 100,
     "lines": 100
+  },
+  "packages/web/src/internal/build-steps.ts": {
+    "functions": 100,
+    "lines": 98.9010989010989
   },
   "packages/web/src/internal/cdn/cloudflare.ts": {
     "functions": 100,
@@ -2128,13 +2627,29 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/web/src/internal/client-call.ts": {
+    "functions": 100,
+    "lines": 97.97979797979798
+  },
+  "packages/web/src/internal/client-graph-guards.ts": {
+    "functions": 96.55172413793103,
+    "lines": 96.64804469273743
+  },
+  "packages/web/src/internal/client-server-fn.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/web/src/internal/code-unit-order.ts": {
     "functions": 100,
     "lines": 100
   },
   "packages/web/src/internal/codegen.ts": {
     "functions": 100,
-    "lines": 99.73753280839895
+    "lines": 99.77426636568849
+  },
+  "packages/web/src/internal/component-outlet.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/web/src/internal/copy-split.ts": {
     "functions": 100,
@@ -2146,7 +2661,7 @@
   },
   "packages/web/src/internal/dev-csp.ts": {
     "functions": 100,
-    "lines": 99.19354838709677
+    "lines": 99.15966386554622
   },
   "packages/web/src/internal/dev-reserved.ts": {
     "functions": 100,
@@ -2161,6 +2676,10 @@
     "lines": 100
   },
   "packages/web/src/internal/entry-chunks.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/src/internal/escape-regexp.ts": {
     "functions": 100,
     "lines": 100
   },
@@ -2180,13 +2699,29 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/web/src/internal/hole-runtime.ts": {
+    "functions": 96.42857142857143,
+    "lines": 100
+  },
   "packages/web/src/internal/html-spans.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/src/internal/hydration-assurance.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/src/internal/identity-epoch.ts": {
     "functions": 100,
     "lines": 100
   },
   "packages/web/src/internal/identity-policy.ts": {
     "functions": 100,
     "lines": 97.05882352941177
+  },
+  "packages/web/src/internal/image-assets.ts": {
+    "functions": 100,
+    "lines": 98.72611464968153
   },
   "packages/web/src/internal/invalidation-contract.ts": {
     "functions": 100,
@@ -2206,7 +2741,7 @@
   },
   "packages/web/src/internal/island-mount.ts": {
     "functions": 100,
-    "lines": 97.91666666666666
+    "lines": 98.0392156862745
   },
   "packages/web/src/internal/island-owner.ts": {
     "functions": 100,
@@ -2224,6 +2759,14 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/web/src/internal/keep-alive-mount.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/src/internal/keep-alive-table.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/web/src/internal/live-contract.ts": {
     "functions": 100,
     "lines": 100
@@ -2232,9 +2775,17 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/web/src/internal/loader-context.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/web/src/internal/loading-runtime.ts": {
     "functions": 91.30434782608695,
     "lines": 100
+  },
+  "packages/web/src/internal/manifest-drift.ts": {
+    "functions": 100,
+    "lines": 94.28571428571428
   },
   "packages/web/src/internal/matches-runtime.ts": {
     "functions": 100,
@@ -2248,6 +2799,10 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/web/src/internal/navigate-runtime.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/web/src/internal/node-adapter.ts": {
     "functions": 100,
     "lines": 100
@@ -2256,23 +2811,111 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/web/src/internal/node-handler-source.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/web/src/internal/output-guard.ts": {
-    "functions": 93.75,
-    "lines": 91.89602446483181
+    "functions": 94.31818181818183,
+    "lines": 91.7910447761194
   },
   "packages/web/src/internal/package-entries.ts": {
     "functions": 96.66666666666667,
     "lines": 92.47787610619469
   },
+  "packages/web/src/internal/page-action.ts": {
+    "functions": 100,
+    "lines": 95.2755905511811
+  },
+  "packages/web/src/internal/page-document.ts": {
+    "functions": 100,
+    "lines": 98.10126582278481
+  },
+  "packages/web/src/internal/page-events.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/src/internal/page-execution-base.ts": {
+    "functions": 100,
+    "lines": 98.59154929577466
+  },
+  "packages/web/src/internal/page-execution-helpers.ts": {
+    "functions": 100,
+    "lines": 98.84393063583815
+  },
+  "packages/web/src/internal/page-execution-shared.ts": {
+    "functions": 96.15384615384616,
+    "lines": 98.77300613496932
+  },
   "packages/web/src/internal/page-execution.ts": {
     "functions": 100,
-    "lines": 98.17470664928291
+    "lines": 98.88268156424581
+  },
+  "packages/web/src/internal/page-layouts.ts": {
+    "functions": 90,
+    "lines": 97.77777777777777
+  },
+  "packages/web/src/internal/page-status.ts": {
+    "functions": 100,
+    "lines": 99.46666666666667
   },
   "packages/web/src/internal/parity.ts": {
     "functions": 97.8021978021978,
-    "lines": 95.81589958158996
+    "lines": 95.77656675749319
+  },
+  "packages/web/src/internal/posix-path.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/src/internal/ppr/admission.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/src/internal/ppr/canary.ts": {
+    "functions": 100,
+    "lines": 97.26027397260275
+  },
+  "packages/web/src/internal/ppr/compile-shell.ts": {
+    "functions": 100,
+    "lines": 94.61538461538461
+  },
+  "packages/web/src/internal/ppr/contract.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/src/internal/ppr/frames.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/src/internal/ppr/integration.ts": {
+    "functions": 100,
+    "lines": 95.6989247311828
+  },
+  "packages/web/src/internal/ppr/options.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/src/internal/ppr/route-rules.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/src/internal/ppr/runtime.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/src/internal/ppr/server.ts": {
+    "functions": 93.64161849710982,
+    "lines": 97.6782752902156
+  },
+  "packages/web/src/internal/ppr/shell-store.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/web/src/internal/prerendered-pages.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/src/internal/present.ts": {
     "functions": 100,
     "lines": 100
   },
@@ -2304,13 +2947,29 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/web/src/internal/record.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/web/src/internal/render-document.ts": {
     "functions": 100,
-    "lines": 98.9247311827957
+    "lines": 99.43262411347517
+  },
+  "packages/web/src/internal/report-hydration.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/web/src/internal/request-abort.ts": {
     "functions": 100,
     "lines": 100
+  },
+  "packages/web/src/internal/request-header-tracker.ts": {
+    "functions": 100,
+    "lines": 92.5233644859813
+  },
+  "packages/web/src/internal/request-search.ts": {
+    "functions": 100,
+    "lines": 93.93939393939394
   },
   "packages/web/src/internal/request-url.ts": {
     "functions": 100,
@@ -2320,11 +2979,27 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/web/src/internal/reusable-search.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/web/src/internal/revive-dates.ts": {
     "functions": 100,
     "lines": 100
   },
   "packages/web/src/internal/route-path.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/src/internal/route-props-runtime.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/src/internal/route-slot-runtime.ts": {
+    "functions": 96.96969696969697,
+    "lines": 90.60402684563759
+  },
+  "packages/web/src/internal/route-timing.ts": {
     "functions": 100,
     "lines": 100
   },
@@ -2338,9 +3013,17 @@
   },
   "packages/web/src/internal/secret-scan.ts": {
     "functions": 100,
-    "lines": 96.82539682539682
+    "lines": 96.8503937007874
   },
   "packages/web/src/internal/server-boundary.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/src/internal/share-data.ts": {
+    "functions": 100,
+    "lines": 95.83333333333334
+  },
+  "packages/web/src/internal/size-report.ts": {
     "functions": 100,
     "lines": 100
   },
@@ -2348,13 +3031,25 @@
     "functions": 100,
     "lines": 99.4535519125683
   },
+  "packages/web/src/internal/status-page.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/web/src/internal/store-signature.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/src/internal/stylesheet-module.ts": {
     "functions": 100,
     "lines": 100
   },
   "packages/web/src/internal/target-compat.ts": {
     "functions": 100,
     "lines": 100
+  },
+  "packages/web/src/internal/target-plan.ts": {
+    "functions": 100,
+    "lines": 90.76923076923077
   },
   "packages/web/src/internal/timing-safe-equal.ts": {
     "functions": 100,
@@ -2370,15 +3065,15 @@
   },
   "packages/web/src/internal/vite-import.ts": {
     "functions": 100,
-    "lines": 94.44444444444444
+    "lines": 100
   },
   "packages/web/src/internal/vite-plugin-compat.ts": {
     "functions": 100,
     "lines": 100
   },
   "packages/web/src/internal/web-app.ts": {
-    "functions": 96.96969696969697,
-    "lines": 99.13294797687861
+    "functions": 98.0392156862745,
+    "lines": 98.84836852207293
   },
   "packages/web/src/internal/wire-date.ts": {
     "functions": 100,
@@ -2397,24 +3092,28 @@
     "lines": 100
   },
   "packages/web/src/isr.ts": {
-    "functions": 99.10714285714286,
-    "lines": 98.33134684147795
+    "functions": 99.26470588235294,
+    "lines": 97.76264591439688
+  },
+  "packages/web/src/keep-alive.ts": {
+    "functions": 97.34513274336283,
+    "lines": 98.96073903002309
   },
   "packages/web/src/live-client.ts": {
-    "functions": 91.42857142857143,
-    "lines": 97.63912310286678
+    "functions": 91.02564102564102,
+    "lines": 97.75784753363229
   },
   "packages/web/src/live-hub.ts": {
-    "functions": 93.33333333333333,
-    "lines": 95.60723514211887
+    "functions": 93.18181818181817,
+    "lines": 95.59585492227978
   },
   "packages/web/src/live-redis.ts": {
     "functions": 100,
-    "lines": 99.28571428571429
+    "lines": 99.33774834437085
   },
   "packages/web/src/live.ts": {
-    "functions": 97.72727272727273,
-    "lines": 98.94259818731118
+    "functions": 97.91666666666666,
+    "lines": 98.95968790637191
   },
   "packages/web/src/live/bus.ts": {
     "functions": 100,
@@ -2434,7 +3133,7 @@
   },
   "packages/web/src/live/hub.ts": {
     "functions": 100,
-    "lines": 98.87005649717514
+    "lines": 98.88579387186628
   },
   "packages/web/src/live/keyring.ts": {
     "functions": 100,
@@ -2454,11 +3153,11 @@
   },
   "packages/web/src/llms-txt.ts": {
     "functions": 100,
-    "lines": 95.23809523809523
+    "lines": 97.05882352941177
   },
   "packages/web/src/manifest.ts": {
     "functions": 100,
-    "lines": 98.51576994434137
+    "lines": 97.62282091917591
   },
   "packages/web/src/module-graph.ts": {
     "functions": 100,
@@ -2497,7 +3196,7 @@
     "lines": 100
   },
   "packages/web/src/plugins/stylex.ts": {
-    "functions": 96.15384615384616,
+    "functions": 96,
     "lines": 94.375
   },
   "packages/web/src/plugins/svg.ts": {
@@ -2506,7 +3205,7 @@
   },
   "packages/web/src/plugins/vite-leak-guard.ts": {
     "functions": 100,
-    "lines": 97.53424657534246
+    "lines": 97.44318181818183
   },
   "packages/web/src/plugins/vite-server-fn.ts": {
     "functions": 100,
@@ -2520,13 +3219,17 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/web/src/ppr.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/web/src/prerender.ts": {
     "functions": 100,
     "lines": 100
   },
   "packages/web/src/public-dir.ts": {
     "functions": 100,
-    "lines": 98.36956521739131
+    "lines": 100
   },
   "packages/web/src/pwa-manifest.ts": {
     "functions": 100,
@@ -2544,13 +3247,17 @@
     "functions": 100,
     "lines": 100
   },
+  "packages/web/src/route-slots.ts": {
+    "functions": 100,
+    "lines": 96.1864406779661
+  },
   "packages/web/src/route-types.ts": {
-    "functions": 95.65217391304348,
-    "lines": 100
+    "functions": 96.66666666666667,
+    "lines": 99.15611814345992
   },
   "packages/web/src/router.ts": {
-    "functions": 97.46835443037975,
-    "lines": 98.0744544287548
+    "functions": 97.58064516129032,
+    "lines": 99.2831541218638
   },
   "packages/web/src/search.ts": {
     "functions": 100,
@@ -2566,19 +3273,19 @@
   },
   "packages/web/src/server-components/build-target.ts": {
     "functions": 92.3076923076923,
-    "lines": 99.38650306748467
+    "lines": 99.3975903614458
   },
   "packages/web/src/server-components/build.ts": {
     "functions": 100,
-    "lines": 94.23631123919309
+    "lines": 94.31818181818183
   },
   "packages/web/src/server-components/bundle-proof.ts": {
     "functions": 100,
     "lines": 100
   },
   "packages/web/src/server-components/client.ts": {
-    "functions": 90.56603773584906,
-    "lines": 93.32023575638507
+    "functions": 90.9090909090909,
+    "lines": 94.0809968847352
   },
   "packages/web/src/server-components/definition.ts": {
     "functions": 100,
@@ -2593,16 +3300,24 @@
     "lines": 100
   },
   "packages/web/src/server-components/frames.ts": {
-    "functions": 90.9090909090909,
-    "lines": 94.63087248322147
+    "functions": 100,
+    "lines": 99.48586118251927
+  },
+  "packages/web/src/server-components/hole.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/web/src/server-components/html-policy.ts": {
     "functions": 100,
-    "lines": 98.73417721518987
+    "lines": 99.18032786885246
+  },
+  "packages/web/src/server-components/html-scan.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/web/src/server-components/html.ts": {
-    "functions": 92.3076923076923,
-    "lines": 94.54545454545455
+    "functions": 92.85714285714286,
+    "lines": 93.65079365079364
   },
   "packages/web/src/server-components/islands.ts": {
     "functions": 100,
@@ -2618,7 +3333,7 @@
   },
   "packages/web/src/server-components/protocol.ts": {
     "functions": 100,
-    "lines": 93.84615384615384
+    "lines": 99.35483870967742
   },
   "packages/web/src/server-components/registry.ts": {
     "functions": 100,
@@ -2633,12 +3348,12 @@
     "lines": 100
   },
   "packages/web/src/server-components/runtime.ts": {
-    "functions": 93.33333333333333,
-    "lines": 92.83387622149837
+    "functions": 95.74468085106383,
+    "lines": 93.70229007633588
   },
   "packages/web/src/server-components/scheduler.ts": {
     "functions": 100,
-    "lines": 96.66666666666667
+    "lines": 100
   },
   "packages/web/src/server-components/schema.ts": {
     "functions": 100,
@@ -2654,7 +3369,7 @@
   },
   "packages/web/src/server-components/state.ts": {
     "functions": 100,
-    "lines": 94.16666666666667
+    "lines": 94.81481481481482
   },
   "packages/web/src/server-components/stream.ts": {
     "functions": 100,
@@ -2666,11 +3381,15 @@
   },
   "packages/web/src/server-components/value.ts": {
     "functions": 100,
-    "lines": 98.46153846153847
+    "lines": 98.30508474576271
   },
   "packages/web/src/server-components/vite.ts": {
     "functions": 100,
-    "lines": 95.02487562189054
+    "lines": 95.32710280373831
+  },
+  "packages/web/src/server-fetch.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/web/src/service-worker.ts": {
     "functions": 100,
@@ -2696,6 +3415,10 @@
     "functions": 100,
     "lines": 90.9090909090909
   },
+  "packages/web/test/_type-app.ts": {
+    "functions": 100,
+    "lines": 98.07692307692307
+  },
   "packages/web/test/dev-websocket-fixture.ts": {
     "functions": 100,
     "lines": 100
@@ -2703,6 +3426,70 @@
   "packages/web/test/fake-durable-object.ts": {
     "functions": 100,
     "lines": 98.87640449438202
+  },
+  "packages/web/test/fixtures/ppr/app/app.ts": {
+    "functions": 100,
+    "lines": 98.0392156862745
+  },
+  "packages/web/test/fixtures/ppr/app/lib/probe.backend.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/test/fixtures/ppr/app/lib/session.backend.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/test/fixtures/ppr/app/routes/_layout.tsx": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/test/fixtures/ppr/app/routes/leaky/[id].backend.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/test/fixtures/ppr/app/routes/leaky/[id].tsx": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/test/fixtures/ppr/app/routes/members/[id].backend.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/test/fixtures/ppr/app/routes/members/[id].tsx": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/test/fixtures/ppr/app/routes/members/_layout.backend.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/test/fixtures/ppr/app/routes/members/_layout.tsx": {
+    "functions": 100,
+    "lines": 90
+  },
+  "packages/web/test/fixtures/ppr/app/routes/p/[id].backend.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/test/fixtures/ppr/app/routes/p/[id].tsx": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/test/fixtures/ppr/app/routes/s/[id].backend.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/test/fixtures/ppr/app/routes/s/[id].tsx": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/test/fixtures/ppr/app/server.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/test/fixtures/ppr/copy-app.ts": {
+    "functions": 100,
+    "lines": 100
   },
   "packages/web/test/fixtures/server-components/svelte/svelte.config.js": {
     "functions": 100,
@@ -2720,16 +3507,28 @@
     "functions": 100,
     "lines": 93.84615384615384
   },
+  "packages/web/test/route-slot-client-harness.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/test/share-browser.ts": {
+    "functions": 100,
+    "lines": 100
+  },
+  "packages/web/test/streams.ts": {
+    "functions": 100,
+    "lines": 100
+  },
   "packages/web/test/workspace-link.ts": {
     "functions": 100,
     "lines": 100
   },
   "packages/webmcp/src/index.ts": {
-    "functions": 95.74468085106383,
-    "lines": 82.61617900172116
+    "functions": 95.65217391304348,
+    "lines": 82.58620689655173
   },
   "packages/workers/src/index.ts": {
     "functions": 100,
-    "lines": 97.14285714285714
+    "lines": 97.61904761904762
   }
 }

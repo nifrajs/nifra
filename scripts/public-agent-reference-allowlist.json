@@ -8,6 +8,12 @@
       "port": "AgentStateStore"
     },
     {
+      "path": "packages/agent/src/index.ts",
+      "name": "scopeAgentStateStore",
+      "kind": "memory",
+      "port": "AgentStateStore"
+    },
+    {
       "path": "packages/agent/src/execution-policy.ts",
       "name": "createLocalProcessAdapter",
       "kind": "local-file",

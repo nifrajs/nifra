@@ -29,6 +29,7 @@ import {
   type CommandMcpToolOptions,
   dirError,
   openApiHandler,
+  redactProjectError,
   resolveProjectDir,
 } from "./mcp-context.ts"
 import { docsTools } from "./mcp-docs-tools.ts"
@@ -149,7 +150,7 @@ export function toMcpTool(
         input = spec.input.parse(raw)
       } catch (error) {
         return JSON.stringify(
-          { ok: false, error: error instanceof Error ? error.message : String(error) },
+          { ok: false, error: await redactProjectError(target, error) },
           null,
           2,
         )
@@ -160,7 +161,12 @@ export function toMcpTool(
         progress: () => context.reportProgress?.(0.5, 1),
         ...(target === cwd ? { loadApp: loadAppCached } : {}),
       }
-      const output = await spec.run(input, commandContext)
+      let output: unknown
+      try {
+        output = await spec.run(input, commandContext)
+      } catch (error) {
+        throw new Error(await redactProjectError(target, error))
+      }
       const value = spec.json?.(output, input) ?? output
       return typeof value === "string" ? value : JSON.stringify(value, null, 2)
     },
@@ -286,7 +292,7 @@ export function projectTools(
           )
         } catch (error) {
           return JSON.stringify(
-            { ok: false, error: error instanceof Error ? error.message : String(error) },
+            { ok: false, error: await redactProjectError(target, error) },
             null,
             2,
           )

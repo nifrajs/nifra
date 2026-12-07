@@ -30,6 +30,7 @@ const query = t.object({ q: t.string(), limit: t.string() })
 const body = t.object({ name: t.string(), age: t.number() })
 const headers = { "content-type": "application/json" }
 const payload = JSON.stringify({ name: "Ada", age: 36 })
+const framed = { ...headers, "content-length": String(payload.length) }
 function app(factory: typeof server, general: boolean) {
   const a = factory()
   // afterHandle selects the full route program instead of a fused before-only lane.
@@ -70,6 +71,12 @@ const cases = [
     name: "POST body",
     make: (_i: number) =>
       new Request("http://localhost/users", { method: "POST", headers, body: payload }),
+  },
+  // A server's request declares its length; one without it is read through the streaming cap.
+  {
+    name: "POST framed",
+    make: (_i: number) =>
+      new Request("http://localhost/users", { method: "POST", headers: framed, body: payload }),
   },
   {
     name: "PUT id/body",

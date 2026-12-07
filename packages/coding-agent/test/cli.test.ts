@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { dispatchLines, parseArgs } from "../src/cli.ts"
+import { dispatchLines, parseArgs, printEvent } from "../src/cli.ts"
 
 describe("nifra-agent CLI arguments", () => {
   test("parses bounded RPC and session options", () => {
@@ -274,4 +274,155 @@ describe("the interactive CLI during a turn", () => {
       }
     },
   )
+})
+
+describe("printEvent", () => {
+  test("formats JSON and human-readable agent events across event kinds", () => {
+    const logged: string[] = []
+    const erred: string[] = []
+    const wrote: string[] = []
+    const origLog = console.log
+    const origError = console.error
+    const origWrite = process.stdout.write.bind(process.stdout)
+    console.log = (v?: unknown) => logged.push(String(v))
+    console.error = (v?: unknown) => erred.push(String(v))
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test capture stub matching process.stdout.write signature
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      wrote.push(String(chunk))
+      return true
+    }) as typeof process.stdout.write
+    try {
+      printEvent(
+        {
+          type: "assistant.delta",
+          version: 1,
+          seq: 0,
+          sessionId: "s",
+          turnId: "t",
+          at: 0,
+          text: "hi",
+        },
+        true,
+      )
+      expect(JSON.parse(logged[0] ?? "")).toMatchObject({ type: "assistant.delta", text: "hi" })
+
+      printEvent(
+        {
+          type: "assistant.delta",
+          version: 1,
+          seq: 1,
+          sessionId: "s",
+          turnId: "t",
+          at: 0,
+          text: "abc",
+        },
+        false,
+      )
+      printEvent(
+        {
+          type: "assistant.message",
+          version: 1,
+          seq: 2,
+          sessionId: "s",
+          turnId: "t",
+          at: 0,
+          text: "done",
+        },
+        false,
+      )
+      printEvent(
+        {
+          type: "tool.started",
+          version: 1,
+          seq: 3,
+          sessionId: "s",
+          turnId: "t",
+          callId: "c1",
+          at: 0,
+          name: "check",
+        },
+        false,
+      )
+      printEvent(
+        {
+          type: "tool.completed",
+          version: 1,
+          seq: 4,
+          sessionId: "s",
+          turnId: "t",
+          callId: "c1",
+          at: 0,
+          name: "check",
+          ok: true,
+        },
+        false,
+      )
+      printEvent(
+        {
+          type: "tool.completed",
+          version: 1,
+          seq: 5,
+          sessionId: "s",
+          turnId: "t",
+          callId: "c2",
+          at: 0,
+          name: "check",
+          ok: false,
+        },
+        false,
+      )
+      printEvent(
+        {
+          type: "memory.compacted",
+          version: 1,
+          seq: 6,
+          sessionId: "s",
+          at: 0,
+          before: 10,
+          after: 4,
+          reason: "manual",
+        },
+        false,
+      )
+      printEvent(
+        {
+          type: "extension.reloaded",
+          version: 1,
+          seq: 7,
+          sessionId: "s",
+          at: 0,
+          revision: "2",
+          loaded: [],
+          disabled: [],
+          rolledBack: false,
+        },
+        false,
+      )
+      printEvent(
+        {
+          type: "session.failed",
+          version: 1,
+          seq: 8,
+          sessionId: "s",
+          at: 0,
+          recoverable: false,
+          error: { code: "boom", message: "bad" },
+        },
+        false,
+      )
+      expect(wrote).toEqual(["abc", "\ndone\n"])
+      expect(erred).toEqual([
+        "\n[tool] check",
+        "[tool ok]",
+        "[tool failed]",
+        "[memory] compacted 10 -> 4",
+        "[reload] 2",
+        '[agent] {"code":"boom","message":"bad"}',
+      ])
+    } finally {
+      console.log = origLog
+      console.error = origError
+      process.stdout.write = origWrite
+    }
+  })
 })

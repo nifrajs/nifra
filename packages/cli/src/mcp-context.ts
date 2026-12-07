@@ -6,8 +6,10 @@
  */
 
 import { realpathSync } from "node:fs"
-import { readFile } from "node:fs/promises"
+import { readdir, readFile } from "node:fs/promises"
 import { basename, isAbsolute, relative, resolve } from "node:path"
+import { createDevFeed } from "@nifrajs/web/dev-feed"
+import { envFromFiles } from "./env-file.ts"
 import type { AppLoader } from "./load.ts"
 import { createCachedAppLoader } from "./mcp-exec.ts"
 import { resolveMcpProjectPath } from "./mcp-path.ts"
@@ -231,6 +233,66 @@ export function namespaceForApp(
     tools: namespacedTools,
     features: { resources: namespacedResources, prompts: namespacedPrompts },
   }
+}
+
+/**
+ * What the project's `.env` files load, as Bun itself reads them: mode files, precedence and
+ * `${NAME}` expansion included.
+ */
+async function projectEnvFiles(cwd: string): Promise<Record<string, string>> {
+  // A listing that fails is not a project without `.env` files: let the caller withhold.
+  const names = await readdir(cwd)
+  if (!names.some((name) => name.startsWith(".env"))) return {}
+  const mode = process.env.NODE_ENV
+  return envFromFiles(cwd, mode === undefined ? {} : { NODE_ENV: mode })
+}
+
+/** A project value under a name like this is private whatever its length: `DB_PASSWORD=a7B9c2`. */
+const PRIVATE_ENV_NAME = /(?:PASS|SECRET|TOKEN|KEY|CRED|AUTH|PRIVATE)/i
+const SHORT_SECRET_MIN_LENGTH = 4
+const isPrivateEnvName = (name: string): boolean =>
+  PRIVATE_ENV_NAME.test(name) && !name.startsWith("PUBLIC_")
+
+/**
+ * Scrub secrets and credentials from a thrown value before returning its message over MCP.
+ */
+export async function redactProjectError(cwd: string, error: unknown): Promise<string> {
+  const message = error instanceof Error ? error.message : String(error)
+  let files: Record<string, string>
+  try {
+    files = await projectEnvFiles(cwd)
+  } catch {
+    return "error withheld: the project's .env files could not be read to redact it"
+  }
+  // The dev feed redacts encoded forms (JSON, base64, URL) only under names it knows are secret, so
+  // every private name gets an alias it does know.
+  const env: Record<string, string | undefined> = { ...files, ...process.env }
+  for (const [suffix, source] of [
+    ["__SECRET", process.env],
+    ["__FILE_SECRET", files],
+  ] as const) {
+    for (const [name, value] of Object.entries(source)) {
+      if (isPrivateEnvName(name)) env[`${name}${suffix}`] = value
+    }
+  }
+  let out = createDevFeed({ root: cwd, persist: false, env })
+    .redact(message)
+    .replace(/__(?:FILE_)?SECRET\]/g, "]")
+  // It leaves values under eight characters alone; a private-named project value is not safe to
+  // return at any length. A project child already holds them, expanded against its environment.
+  const short = Object.keys(files)
+    .filter(isPrivateEnvName)
+    .flatMap((name) =>
+      [files[name], process.env[name]].map((value) => [name, value ?? ""] as const),
+    )
+    .filter(([, value]) => value.length >= SHORT_SECRET_MIN_LENGTH)
+    .flatMap(([name, value]) => [
+      [name, value] as const,
+      [name, JSON.stringify(value).slice(1, -1)] as const,
+    ])
+    .sort(([, a], [, b]) => b.length - a.length)
+  for (const [name, value] of short) out = out.replaceAll(value, `[redacted:${name}]`)
+  return out
 }
 
 /**
