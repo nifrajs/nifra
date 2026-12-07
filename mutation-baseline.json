@@ -9792,12 +9792,6 @@
     },
     {
       "op": "delete statement",
-      "fn": "fetchers",
-      "code": "checkEpoch()",
-      "from": "checkEpoch()"
-    },
-    {
-      "op": "delete statement",
       "fn": "forget",
       "code": "fAbort = undefined",
       "from": "fAbort = undefined"
@@ -9902,12 +9896,6 @@
       "code": "checkEpoch()",
       "from": "checkEpoch()",
       "nth": 2
-    },
-    {
-      "op": "delete statement",
-      "fn": "runLoad",
-      "code": "fAbort?.abort()",
-      "from": "fAbort?.abort()"
     },
     {
       "op": "delete statement",
