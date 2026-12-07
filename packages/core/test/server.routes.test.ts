@@ -114,6 +114,26 @@ describe("audit 2026-06: param/query/body parity fixes", () => {
     expect(await res.json()).toEqual({ name: "ada l", tag: ["a", "b"] })
   })
 
+  test("an empty urlencoded body is a fresh object the handler can write to", async () => {
+    const app = server().post("/f", { body: passThrough }, (c) => {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: a urlencoded body parses to string fields.
+      const body = c.body as Record<string, string>
+      const before = Object.keys(body).length
+      body.seen = "1"
+      return { before, seen: body.seen }
+    })
+    for (const empty of ["", "?", "&"]) {
+      const res = await app.fetch(
+        new Request("http://t/f", {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: empty,
+        }),
+      )
+      expect([empty, res.status, await res.json()]).toEqual([empty, 200, { before: 0, seen: "1" }])
+    }
+  })
+
   test("a urlencoded media type is matched in any case and with padding before its parameters", async () => {
     const app = server().post("/f", { body: passThrough }, (c) => c.body)
     for (const contentType of [
@@ -168,5 +188,41 @@ describe("audit 2026-06: param/query/body parity fixes", () => {
       }),
     )
     expect(res.status).toBe(415)
+  })
+
+  test("encoded query strings and malformed escapes match URLSearchParams semantics", async () => {
+    const app = server()
+      .get("/s", { query: passThrough }, (c) => c.query)
+      .post("/f", { body: passThrough }, (c) => c.body)
+
+    const encodedRes = await app.fetch(
+      new Request("http://t/s?q=ada+lovelace&plus=%2B&empty=&bare&tag=a+1&tag=b%202"),
+    )
+    expect(encodedRes.status).toBe(200)
+    expect(await encodedRes.json()).toEqual({
+      q: "ada lovelace",
+      plus: "+",
+      empty: "",
+      bare: "",
+      tag: ["a 1", "b 2"],
+    })
+
+    const malformedRes = await app.fetch(new Request("http://t/s?ok=1&bad=%ZZ&trunc=%E0%A4%A&ok=2"))
+    expect(malformedRes.status).toBe(200)
+    expect(await malformedRes.json()).toEqual({
+      ok: ["1", "2"],
+      bad: "%ZZ",
+      trunc: "\ufffd%A",
+    })
+
+    const emptyForm = await app.fetch(
+      new Request("http://t/f", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: "",
+      }),
+    )
+    expect(emptyForm.status).toBe(200)
+    expect(await emptyForm.json()).toEqual({})
   })
 })

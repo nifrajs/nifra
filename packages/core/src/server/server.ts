@@ -5762,14 +5762,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
         budget,
         platform,
         nativeContext,
-        (result, _set, ctx) =>
-          fusedRespond(
-            result,
-            ctx,
-            this.responseBodyTag,
-            this.staticResponseHeaders,
-            this.onResponseHooks.length === 0,
-          ),
+        this.finalizeResponse,
         this.wrapWebResponse,
       ) as MaybePromise<Response>
   }
@@ -7667,6 +7660,52 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
         ? entry.bodyLimit
         : undefined
     const hasQuerySchema = entry.schema?.query !== undefined
+    // For a fused GET or HEAD with zero or one route parameter, read the match from Bun and call
+    // the plan directly when there's no framing, origin guard, deadline, or response hook to apply.
+    if (
+      fused !== undefined &&
+      signal !== undefined &&
+      budget !== undefined &&
+      (method === "GET" || method === "HEAD") &&
+      paramNames.length <= 1 &&
+      hookedPlatform === undefined &&
+      this.onResponseHooks.length === 0 &&
+      !this.acceptInboundDeadlines &&
+      !entry.formOriginGuard
+    ) {
+      const key = paramNames[0]
+      return (request, server) => {
+        const params =
+          key === undefined
+            ? EMPTY_PARAMS
+            : // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Bun's handler receives the params it matched.
+              ((request as BunRequestWithParams).params ?? EMPTY_PARAMS)
+        if (key !== undefined && unroutedParam(params[key])) return fallback(request, server)
+        try {
+          return fused(
+            request,
+            params,
+            hasQuerySchema ? searchOfNativeRequest(request.url) : undefined,
+            signal,
+            budget,
+            peer,
+            true,
+          )
+        } catch (err) {
+          return this.contextlessBareError(
+            err,
+            request,
+            params,
+            undefined,
+            signal,
+            budget,
+            peer,
+            this.wrapWebResponse,
+          )
+        }
+      }
+    }
+
     // The complete plan already preserves general validation, hooks, recovery, around, and ledgers.
     // When native admission is safe, use it directly even if the route has no closed-shape fusion.
     // Idempotency still needs runMatched's request preparation and is excluded from the table.
@@ -7706,10 +7745,6 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
             return inner(source, params, search, fusedSignal, fusedBudget, platform, nativeContext)
           }
     const nativeResponseHooks = this.onResponseHooks.length > 0 && this.bunNativeResponseHeadersOnly
-    const finishNative = (request: Request, response: Response): MaybePromise<Response> => {
-      if (!nativeResponseHooks) return response
-      return this.applyOnResponseAndFinalize(response, request)
-    }
     const runNative = (
       request: Request,
       params: Record<string, string>,
@@ -7738,9 +7773,11 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
           this.wrapWebResponse,
         )
       }
+      // With no hooks to run, Bun can consume the original Response or Promise directly.
+      if (!nativeResponseHooks) return outcome
       return outcome instanceof Promise
-        ? outcome.then((response) => finishNative(request, response))
-        : finishNative(request, outcome)
+        ? outcome.then((response) => this.applyOnResponseAndFinalize(response, request))
+        : this.applyOnResponseAndFinalize(outcome, request)
     }
     if (paramNames.length === 0) {
       if (hookedPlatform !== undefined) {

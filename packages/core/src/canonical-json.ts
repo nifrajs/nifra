@@ -10,6 +10,7 @@
 import { isPlainPrototype, isRawJson } from "./server/json-shared.ts"
 
 /** The canonical JSON text of `value`. Throws a `TypeError` on a value JSON cannot carry. */
+// biome-ignore lint/plugin/noHelperCopy: canonical implementation owned by @nifrajs/core.
 export function canonicalJson(value: unknown): string {
   if (value === null || typeof value === "string" || typeof value === "boolean") {
     return JSON.stringify(value)

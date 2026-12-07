@@ -499,10 +499,14 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // A 30 s deadline on each prefetch, a second wait when the hedged request fails, and a superseded
   // load leaving the prefetch alone: 28,784 -> 28,838 B gzip on Bun 1.4.5.
   // A prefetch dropped before it answered no longer marks its route unjoinable: 28,838 -> 28,847 B.
+  // Separating `route-slot-host` keeps `route-slot-runtime` lazy on adapter mounts while adding
+  // the cross-realm refresh atom to this all-exports row: 28,847 -> 28,887 B (Bun 1.4.5).
+  // The refresh atom became a set, so a second module copy keeps its reloads: 28,887 -> 28,914 B.
   // Routing `@nifrajs/core/router` through `packages/web/tsconfig.json` paths eliminates the
   // duplicate `core/src/router/pattern.ts` + `core/dist/router/pattern.js` copy in browser builds:
-  // 28,847 -> 28,614 B gzip (Bun 1.4.5).
-  "nifra-web-client": 27.96,
+  // 28,847 -> 28,614 B gzip on its own, and 28,914 -> 28,693 B with the two changes above
+  // (Bun 1.4.5).
+  "nifra-web-client": 28.04,
   "nifra-i18n": 4.3,
 }
 
