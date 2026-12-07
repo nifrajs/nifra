@@ -1145,6 +1145,48 @@
   ],
   "packages/web/src/router.ts": [
     {
+      "op": "flip boolean",
+      "fn": "createClientRouter",
+      "code": "let fetcherNotificationQueued = false",
+      "from": "false",
+      "reason": "Creating the first fetcher publishes synchronously and clears the pending notification flag before any mounted fetcher can queue a batch."
+    },
+    {
+      "op": "condition->true",
+      "fn": "sharedRefresh",
+      "code": "if (epoch === documentEpoch()) {",
+      "from": "epoch === documentEpoch()",
+      "reason": "All consumers of one shared reader enter it synchronously in refreshMounted. documentEpoch is memoized until the next microtask, and the check after awaiting the leader still fences reuse of the text."
+    },
+    {
+      "op": "condition->true",
+      "fn": "sharedRefresh",
+      "code": "if (read !== undefined) {",
+      "from": "read !== undefined",
+      "reason": "The reader is private to refreshMounted and only called by loadRouteData, which always supplies a DataText object."
+    },
+    {
+      "op": "condition->false",
+      "fn": "refreshMounted",
+      "code": "if (fetchers.size === 0 || paths.length === 0) return active",
+      "from": "fetchers.size === 0 || paths.length === 0",
+      "reason": "With no fetchers or no target paths, the loop adds no jobs. The other branch still waits only for the active reload."
+    },
+    {
+      "op": "binary ||->&&",
+      "fn": "refreshMounted",
+      "code": "if (fetchers.size === 0 || paths.length === 0) return active",
+      "from": "||",
+      "reason": "With no fetchers or no target paths, making the loop run still adds no jobs and waits only for the active reload."
+    },
+    {
+      "op": "condition->true",
+      "fn": "refreshMounted",
+      "code": "if (refresh !== undefined) jobs.push(refresh)",
+      "from": "refresh !== undefined",
+      "reason": "An entry returning undefined has no refresh to await. Adding undefined to Promise.all does not change the selected refreshes or their results."
+    },
+    {
       "op": "condition->false",
       "fn": "reloadActive",
       "code": "const shown = rematched ? undefined : (shownPage ?? state)",

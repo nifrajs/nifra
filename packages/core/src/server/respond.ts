@@ -560,8 +560,8 @@ function plainJsonResponse(result: object): Response {
   // `undefined` from stringify (a `toJSON` returning nothing) keeps `Response.json`'s TypeError.
   const body = IS_BUN || IS_DENO ? undefined : (jsonText(result) as string | undefined)
   if (body === undefined) return jsonResponse(result)
-  // codeql[js/stack-trace-exposure] This serializes route output. Unhandled errors are logged and
-  // replaced with the fixed internal_error response before reaching this boundary.
+  // Unhandled errors are logged and replaced with the fixed internal_error response upstream.
+  // codeql[js/stack-trace-exposure]
   const response = new Response(body, JSON_INIT_200)
   if (residentBodiesRecorded) residentBodyText.set(response, body)
   return response
