@@ -432,7 +432,8 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // Logging an Error's name and message through the sensitive-key rules (Bun 1.4.4): sse 43,428 B.
   "nifra-sse": 43.2,
   // Suppressing custom error names in production brings this row to 43,113 B (Bun 1.4.4).
-  "nifra-valibot": 43.3,
+  // Spelling out the request-target path characters: valibot 44,340 B (Bun 1.4.5).
+  "nifra-valibot": 43.4,
   // Merged ordinary-input and own-only TypeBox validation: 69,894 B measured for typebox-t (Bun 1.4.4).
   // The WebSocket topic adapter adds 0.3 KiB to the TypeBox body-schema variant.
   // The same `listen()` disposal: typebox-t 70,670 B (Bun 1.4.4).

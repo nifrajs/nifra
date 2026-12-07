@@ -17,7 +17,7 @@
 
 // A path, up to any `?` or `#`, of only the characters the parser keeps as written there - so no
 // control, space, `"`, `<`, `>`, `^`, `` ` ``, `{`, `}`, or anything past ASCII.
-const KEPT_PATH = /^[!$-;=@-\]_a-z|~]*(?:$|[?#])/
+const KEPT_PATH = /^[!$%&'()*+,\-./0-9:;=@A-Z[\\\]_a-z|~]*(?:$|[?#])/
 // A backslash, which a WHATWG parser reads as a `/` in an http(s) path, or a `.` or `..` segment
 // (`%2e` counts as a dot, in either case).
 const REWRITTEN = /\\|\/(?:\.|%2[eE]){1,2}(?:[/?#]|$)/
