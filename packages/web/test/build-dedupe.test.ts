@@ -250,7 +250,7 @@ test("@nifrajs/web/client browser build bundles @nifrajs/core/router and pattern
     const entry = join(dir, "entry.ts")
     await writeFile(
       entry,
-      `import { createClientRouter } from "${join(import.meta.dir, "../src/client.ts")}"\nconsole.log(createClientRouter)\n`,
+      `import { createClientRouter } from ${JSON.stringify(join(import.meta.dir, "../src/client.ts"))}\nconsole.log(createClientRouter)\n`,
     )
     const built = await Bun.build({
       entrypoints: [entry],
@@ -273,7 +273,7 @@ test("@nifrajs/web/client browser build bundles @nifrajs/core/router and pattern
             return typeof outInputs === "object" && outInputs !== null ? Object.keys(outInputs) : []
           })
         : []
-    const patternInputs = inputs.filter((input) => /router\/pattern\.(ts|js)$/.test(input))
+    const patternInputs = inputs.filter((input) => /router[\\/]pattern\.(ts|js)$/.test(input))
     expect(patternInputs).toHaveLength(1)
   } finally {
     await rm(dir, { recursive: true, force: true })
