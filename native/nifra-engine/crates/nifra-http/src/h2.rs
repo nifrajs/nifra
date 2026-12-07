@@ -341,6 +341,8 @@ pub struct H2Conn {
     peer_initial_window: i64,
     out_streams: HashMap<u32, OutStream>,
     queued_streams: BTreeSet<(u8, u32)>,
+    /// Last incremental stream served at each urgency, even when the connection window ran out.
+    last_incremental_stream: [u32; 8],
     queued_bytes: usize,
     /// RFC 9218 priorities parsed from request headers until the response stream starts.
     stream_priorities: HashMap<u32, StreamPriority>,
@@ -393,6 +395,7 @@ impl H2Conn {
             peer_initial_window: INITIAL_WINDOW_SIZE as i64,
             out_streams: HashMap::new(),
             queued_streams: BTreeSet::new(),
+            last_incremental_stream: [0; 8],
             queued_bytes: 0,
             stream_priorities: HashMap::new(),
             early_credit: HashMap::new(),
@@ -2088,6 +2091,9 @@ impl H2Conn {
                 .into_iter()
                 .filter_map(|(id, inc)| inc.then_some(id))
                 .collect();
+            let last = self.last_incremental_stream[urgency as usize];
+            let start = inc_ids.partition_point(|&id| id <= last);
+            inc_ids.rotate_left(start);
             while self.conn_send_window > 0 && !inc_ids.is_empty() {
                 let mut progressed = false;
                 let mut next = Vec::with_capacity(inc_ids.len());
@@ -2096,6 +2102,7 @@ impl H2Conn {
                         break;
                     }
                     if self.flush_stream_limit(id, Some(1), out, writable) {
+                        self.last_incremental_stream[urgency as usize] = id;
                         progressed = true;
                     }
                     if self.queued_streams.contains(&(urgency, id))
@@ -4813,5 +4820,33 @@ mod tests {
             .map(|(_, _, sid, _)| sid)
             .collect();
         assert_eq!(order, vec![1, 3, 1, 3]);
+    }
+
+    #[test]
+    fn rfc9218_incremental_rotation_resumes_after_connection_credit_runs_out() {
+        let mut conn = ready_conn(H2Config::default());
+        conn.conn_send_window = 0;
+        let mut wire = Vec::new();
+        for id in [1, 3] {
+            headers_frame(&mut wire, id, WHOLE, &get_block("/", &[("priority", b"i")]));
+        }
+        conn.feed(&wire, &mut Vec::new());
+
+        let body = vec![b'x'; DEFAULT_MAX_FRAME_SIZE * 2];
+        for id in [1, 3] {
+            conn.write_response(id, 200, &[], Some(&body), &mut Vec::new());
+        }
+
+        for id in [1, 3, 1, 3] {
+            let mut flushed = Vec::new();
+            conn.feed(
+                &window_update(0, DEFAULT_MAX_FRAME_SIZE as u32),
+                &mut flushed,
+            );
+            let data = frames(&flushed);
+            assert_eq!(data.len(), 1);
+            assert_eq!(data[0].0, FRAME_DATA);
+            assert_eq!(data[0].2, id);
+        }
     }
 }

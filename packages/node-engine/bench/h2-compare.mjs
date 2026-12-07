@@ -1,12 +1,17 @@
 // Rotated, serial HTTP/2 vs HTTP/1.1 comparison under h2load on Linux/macOS.
 // usage: node h2-compare.mjs   (configuration is env: ROUNDS, DURATION, CLIENTS, MAX_STREAMS, TARGETS, OUT)
 import { execFileSync, spawn } from "node:child_process"
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
+import { join } from "node:path"
 
-const here = dirname(fileURLToPath(import.meta.url))
 const env = process.env
 const rounds = Number(env.ROUNDS ?? 5)
 const duration = Number(env.DURATION ?? 6)
@@ -88,7 +93,12 @@ const runH2load = (target, port, secs) => {
   const text = execFileSync(cmd, args).toString()
   const rps = Number(/finished in [^,]+,\s*([\d.]+)\s+req\/s/.exec(text)?.[1])
   const failed = Number(/(\d+)\s+failed/.exec(text)?.[1] ?? "0")
-  const non2xx = Number(/status codes:\s*\d+\s+2xx,\s*(\d+)\s+3xx,\s*(\d+)\s+4xx,\s*(\d+)\s+5xx/.exec(text)?.slice(1).reduce((a, b) => a + Number(b), 0) ?? 0)
+  const non2xx = Number(
+    /status codes:\s*\d+\s+2xx,\s*(\d+)\s+3xx,\s*(\d+)\s+4xx,\s*(\d+)\s+5xx/
+      .exec(text)
+      ?.slice(1)
+      .reduce((a, b) => a + Number(b), 0) ?? 0,
+  )
   return { rps, bad: !Number.isFinite(rps) || failed > 0 || non2xx > 0 }
 }
 
@@ -177,7 +187,8 @@ try {
 }
 
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]
-const baseline = (t) => (results[t] === undefined ? undefined : median(results[t].map((r) => r.rps)))
+const baseline = (t) =>
+  results[t] === undefined ? undefined : median(results[t].map((r) => r.rps))
 const nodeH2c = baseline("node-http2-h2c")
 const nifraH1 = baseline("nifra-engine-h1")
 const ratio = (med, base) => (base === undefined ? "-" : (med / base).toFixed(3))
