@@ -15,12 +15,12 @@
  * core at runtime.
  */
 
-// A `.` or `..` segment (`%2e` counts as a dot, in either case), a backslash, which a WHATWG
-// parser reads as a `/` in an http(s) path, or, before any `?` or `#`, a character outside the
-// class the parser keeps as written in a path: a control, space, `"`, `<`, `>`, `^`, `` ` ``, `{`,
-// `}`, or anything past ASCII, all of which it percent-encodes.
-const DOT_SEGMENT =
-  /\\|\/(?:\.|%2e){1,2}(?:[/?#]|$)|^[^?#]*[^!#$%&'()*+,\-./0-9:;=?@A-Z[\\\]_a-z|~]/i
+// A path, up to any `?` or `#`, of only the characters the parser keeps as written there - so no
+// control, space, `"`, `<`, `>`, `^`, `` ` ``, `{`, `}`, or anything past ASCII.
+const KEPT_PATH = /^[!$-;=@-\]_a-z|~]*(?:$|[?#])/
+// A backslash, which a WHATWG parser reads as a `/` in an http(s) path, or a `.` or `..` segment
+// (`%2e` counts as a dot, in either case).
+const REWRITTEN = /\\|\/(?:\.|%2[eE]){1,2}(?:[/?#]|$)/
 
 /**
  * Whether `target` - an absolute URL or an origin-form `/path?query` - may hold a `.` or `..`
@@ -30,8 +30,9 @@ const DOT_SEGMENT =
  * are, apart from the characters a parser always percent-encodes.
  */
 export function needsResolving(target: string): boolean {
-  // One regex pass: measured faster on Node and Deno than substring scans that gate it.
-  return DOT_SEGMENT.test(target)
+  // Two passes: one regex for both retried the character class at every offset, and one that repeats
+  // a group per segment costs quadratic time on a deep path.
+  return !KEPT_PATH.test(target) || REWRITTEN.test(target)
 }
 
 /**

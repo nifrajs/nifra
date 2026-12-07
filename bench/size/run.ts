@@ -387,7 +387,8 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // 1.4.5). Affected caps round up to the next 0.1 KiB.
   // Keeping request replacement chains acyclic crosses five feature caps by 8 to 50 B gzip
   // (Bun 1.4.4). Each crossed cap moves up one 0.1 KiB step.
-  "nifra-bare": 42.3,
+  // The two-pass request-target check with the routing changes: bare 43,329 B (Bun 1.4.5).
+  "nifra-bare": 42.4,
   // Owned request-body cancellation and the gate's error boundary: 40,086 -> 40,337 B (Bun 1.4.3).
   // Resident-text single-use guard: measured 40,868 / 36,694 / 37,287 B for idempotency / MCP / SSE.
   // Add 0.05 KiB only to the three caps the security fix crosses.
