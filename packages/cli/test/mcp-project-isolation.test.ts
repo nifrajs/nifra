@@ -691,6 +691,26 @@ describe("project subprocess", () => {
     expect(message).toBe("connection rejected: [redacted:DB_PASSWORD]")
   })
 
+  test("withholds the error when the project directory cannot be listed", async () => {
+    const message = await redactProjectError(join(tempRoot(), "missing"), new Error("tok-abc123"))
+    expect(message).toStartWith("error withheld")
+  })
+
+  test("redacts the JSON-escaped form of a value under any private name", async () => {
+    const config = '{ "auths": { "registry": { "auth": "dXNlcjpwYXNz" } } }'
+    process.env.NIFRA_AUTH_CONFIG = config
+    try {
+      const message = await redactProjectError(
+        tempRoot(),
+        new Error(`bad config ${JSON.stringify(config)}`),
+      )
+      expect(message).not.toContain("dXNlcjpwYXNz")
+      expect(message).toContain("[redacted:NIFRA_AUTH_CONFIG]")
+    } finally {
+      delete process.env.NIFRA_AUTH_CONFIG
+    }
+  })
+
   test("redacts secrets from thrown project errors before returning over MCP", async () => {
     const root = tempRoot()
     writeApp(root)
