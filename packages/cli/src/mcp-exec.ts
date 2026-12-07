@@ -149,7 +149,11 @@ export function toMcpTool(
       try {
         input = spec.input.parse(raw)
       } catch (error) {
-        return JSON.stringify({ ok: false, error: redactProjectError(target, error) }, null, 2)
+        return JSON.stringify(
+          { ok: false, error: await redactProjectError(target, error) },
+          null,
+          2,
+        )
       }
       const commandContext: CommandCtx = {
         cwd: target,
@@ -161,7 +165,7 @@ export function toMcpTool(
       try {
         output = await spec.run(input, commandContext)
       } catch (error) {
-        throw new Error(redactProjectError(target, error))
+        throw new Error(await redactProjectError(target, error))
       }
       const value = spec.json?.(output, input) ?? output
       return typeof value === "string" ? value : JSON.stringify(value, null, 2)
@@ -287,7 +291,11 @@ export function projectTools(
             2,
           )
         } catch (error) {
-          return JSON.stringify({ ok: false, error: redactProjectError(target, error) }, null, 2)
+          return JSON.stringify(
+            { ok: false, error: await redactProjectError(target, error) },
+            null,
+            2,
+          )
         }
       },
     },

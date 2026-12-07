@@ -119,7 +119,7 @@ export async function answerProjectRequest(
     if (prompt === undefined) return { ok: false, message: `unknown prompt: ${request.name}` }
     return { ok: true, messages: await prompt.handler(request.args) }
   } catch (error) {
-    return { ok: false, message: redactProjectError(cwd, error) }
+    return { ok: false, message: await redactProjectError(cwd, error) }
   }
 }
 

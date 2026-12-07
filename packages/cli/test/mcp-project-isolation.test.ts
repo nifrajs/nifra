@@ -663,14 +663,14 @@ describe("project subprocess", () => {
     expect(lines).toHaveLength(1)
   }, 30_000)
 
-  test("redacts a short private .env value and a development-only file when NODE_ENV is unset", () => {
+  test("redacts a short private .env value and a development-only file when NODE_ENV is unset", async () => {
     const root = tempRoot()
     writeFileSync(join(root, ".env"), "DB_PASSWORD=a7B9c2\nPORT=3000\n")
     writeFileSync(join(root, ".env.development"), "NIFRA_DEV_ONLY_SECRET=dev-only-secret-value\n")
     const mode = process.env.NODE_ENV
     delete process.env.NODE_ENV
     try {
-      const message = redactProjectError(
+      const message = await redactProjectError(
         root,
         new Error("connection rejected: a7B9c2 on 3000 with dev-only-secret-value"),
       )
@@ -682,6 +682,13 @@ describe("project subprocess", () => {
     } finally {
       if (mode !== undefined) process.env.NODE_ENV = mode
     }
+  })
+
+  test("redacts a short private value an .env file builds from a ${NAME} reference", async () => {
+    const root = tempRoot()
+    writeFileSync(join(root, ".env"), "NIFRA_BASE=abc1\nDB_PASSWORD=${NIFRA_BASE}\n")
+    const message = await redactProjectError(root, new Error("connection rejected: abc1"))
+    expect(message).toBe("connection rejected: [redacted:DB_PASSWORD]")
   })
 
   test("redacts secrets from thrown project errors before returning over MCP", async () => {

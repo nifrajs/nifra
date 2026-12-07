@@ -5,11 +5,11 @@
  * of backend reflection. App loading is injected through the shared cached loader seam.
  */
 
-import { readFileSync, realpathSync } from "node:fs"
-import { readFile } from "node:fs/promises"
-import { basename, isAbsolute, join, relative, resolve } from "node:path"
+import { realpathSync } from "node:fs"
+import { readdir, readFile } from "node:fs/promises"
+import { basename, isAbsolute, relative, resolve } from "node:path"
 import { createDevFeed } from "@nifrajs/web/dev-feed"
-import { parseEnvFile } from "./env-file.ts"
+import { envFromFiles } from "./env-file.ts"
 import type { AppLoader } from "./load.ts"
 import { createCachedAppLoader } from "./mcp-exec.ts"
 import { resolveMcpProjectPath } from "./mcp-path.ts"
@@ -235,22 +235,15 @@ export function namespaceForApp(
   }
 }
 
-function projectEnvFiles(cwd: string): Record<string, string> {
-  const names = [".env", ".env.local"]
-  // Bun loads the development files when NODE_ENV is unset, as a project child does.
-  const mode = process.env.NODE_ENV ?? "development"
-  if (mode !== "" && !mode.includes("/") && !mode.includes("\\")) {
-    names.push(`.env.${mode}`, `.env.${mode}.local`)
-  }
-  const merged: Record<string, string> = {}
-  for (const name of names) {
-    try {
-      Object.assign(merged, parseEnvFile(readFileSync(join(cwd, name), "utf8")))
-    } catch {
-      // Missing or unreadable dotenv files are ignored when redacting errors.
-    }
-  }
-  return merged
+/**
+ * What the project's `.env` files load, as Bun itself reads them: mode files, precedence and
+ * `${NAME}` expansion included.
+ */
+async function projectEnvFiles(cwd: string): Promise<Record<string, string>> {
+  const names = await readdir(cwd).catch(() => [])
+  if (!names.some((name) => name.startsWith(".env"))) return {}
+  const mode = process.env.NODE_ENV
+  return envFromFiles(cwd, mode === undefined ? {} : { NODE_ENV: mode })
 }
 
 /** A project value under a name like this is private whatever its length: `DB_PASSWORD=a7B9c2`. */
@@ -260,9 +253,14 @@ const SHORT_SECRET_MIN_LENGTH = 4
 /**
  * Scrub secrets and credentials from a thrown value before returning its message over MCP.
  */
-export function redactProjectError(cwd: string, error: unknown): string {
+export async function redactProjectError(cwd: string, error: unknown): Promise<string> {
   const message = error instanceof Error ? error.message : String(error)
-  const files = projectEnvFiles(cwd)
+  let files: Record<string, string>
+  try {
+    files = await projectEnvFiles(cwd)
+  } catch {
+    return "error withheld: the project's .env files could not be read to redact it"
+  }
   let out = createDevFeed({
     root: cwd,
     persist: false,
@@ -270,13 +268,13 @@ export function redactProjectError(cwd: string, error: unknown): string {
   }).redact(message)
   // The dev feed leaves values under eight characters alone; a private-named project value is not
   // safe to return at any length.
-  const short = Object.entries(files)
-    .filter(
-      ([name, value]) =>
-        value.length >= SHORT_SECRET_MIN_LENGTH &&
-        PRIVATE_ENV_NAME.test(name) &&
-        !name.startsWith("PUBLIC_"),
+  // A project child already holds the files' values, expanded against its whole environment.
+  const short = Object.keys(files)
+    .filter((name) => PRIVATE_ENV_NAME.test(name) && !name.startsWith("PUBLIC_"))
+    .flatMap((name) =>
+      [files[name], process.env[name]].map((value) => [name, value ?? ""] as const),
     )
+    .filter(([, value]) => value.length >= SHORT_SECRET_MIN_LENGTH)
     .sort(([, a], [, b]) => b.length - a.length)
   for (const [name, value] of short) out = out.replaceAll(value, `[redacted:${name}]`)
   return out
