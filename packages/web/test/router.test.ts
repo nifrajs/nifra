@@ -3048,7 +3048,9 @@ describe("fetchers (concurrent)", () => {
     const r = createClientRouter({
       patterns,
       initial,
-      fetchData: async () => {
+      fetchData: async (_path, _match, _signal, _navigation, _purpose, _hosts, read) => {
+        // As a transport layered over the router's own would: the reply looks shareable.
+        if (read) read.text = refreshing ? '"reloaded"' : "null"
         if (!refreshing) return null
         started++
         await release.promise

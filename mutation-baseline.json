@@ -9352,12 +9352,6 @@
     },
     {
       "op": "binary >->>=",
-      "fn": "submit",
-      "code": "if (changed.length > 0) {",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
       "fn": "trimTrailingSlashes",
       "code": "while (end > 0 && path.charCodeAt(end - 1) === 47 /* '/' */) end--",
       "from": ">"
@@ -9747,12 +9741,6 @@
       "fn": "submit",
       "code": "...leaving(err, posted ? (landing ?? owner) : pagePathOf(state)),",
       "from": "posted"
-    },
-    {
-      "op": "condition->true",
-      "fn": "submit",
-      "code": "if (changed.length > 0) {",
-      "from": "changed.length > 0"
     },
     {
       "op": "condition->true",
