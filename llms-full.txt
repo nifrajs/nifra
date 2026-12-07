@@ -21717,7 +21717,7 @@ done-gate, or `nifra mcp` to give the agent live project tools.
 
 ## @nifrajs/node-engine
 
-**Experimental.** Serve a nifra app from Node on Nifra's own Rust engine (`native/nifra-engine`): a native HTTP/1.1, HTTP/2 and WebSocket server with in-process TLS, polled by Node's libuv loop and reached through a N-API addon (`nifra-napi`).
+Serve a nifra app from Node on Nifra's own Rust engine (`native/nifra-engine`): a native HTTP/1.1, HTTP/2 and WebSocket server with in-process TLS, polled by Node's libuv loop and reached through a N-API addon (`nifra-napi`).
 
 It is a sibling of `@nifrajs/node` and `@nifrajs/node-uws`. The engine hands requests over in batches through shared buffers, with the head and body complete, so requests reach the app through the node-direct lane with no `http.Server` underneath and no Web `Request` unless a route asks for one.
 
@@ -21823,7 +21823,9 @@ Off by default, as `validateHost` is on the Bun and Deno server. With it off, `H
 await serve(app, { port: 443, tls: { cert, key }, http2: true })
 ```
 
-With `tls`, clients negotiate `h2` by ALPN. Without it, a client opening with the HTTP/2 preface is served (prior knowledge, `curl --http2-prior-knowledge`). Every other client gets HTTP/1.1 on the same port. A request on an HTTP/2 stream reaches the app identically to an HTTP/1 request, including RFC 8441 Extended CONNECT WebSocket upgrades (`:protocol: websocket`) and streaming request/response bodies. Server push is not supported.
+With `tls`, clients negotiate `h2` by ALPN. Without it, a client opening with the HTTP/2 preface is served (prior knowledge, `curl --http2-prior-knowledge`). Every other client gets HTTP/1.1 on the same port. A request on an HTTP/2 stream reaches the app identically to an HTTP/1 request, including RFC 8441 Extended CONNECT WebSocket upgrades (`:protocol: websocket`) and streaming request/response bodies. Server push (`PUSH_PROMISE`), cleartext `Upgrade: h2c`, and HTTP/3 (QUIC) are not supported.
+
+Queued response streams follow RFC 9218 extensible priorities parsed from the request `Priority` header: lower `u` urgency (`0`–`7`, default `3`) drains first, and `i` (incremental) streams at the same urgency interleave frames round-robin.
 
 `engine.requestTimeoutMs` bounds reception of each HTTP/2 request from its initial headers.
 An upload that exceeds the deadline is cancelled while other streams keep running.
@@ -21865,9 +21867,10 @@ Pass the `Request` the engine made (`c.req`, or the first `fetch` argument), not
 
 ### HTTP/2 benchmarks
 
-There are none yet. HTTP/2 here is covered by correctness tests only, and no throughput or latency figure for it has been measured or is quoted anywhere in this package. Figures for this repository's public pages come from the benchmark-accuracy CI run, not from a developer machine, and that run has no HTTP/2 target.
+- **CI (`h2load`)**: `bench/h2-compare.mjs` runs rotated, serial `h2load` comparisons across `nifra-engine-h2c` (prior knowledge), `nifra-engine-h2` (TLS + ALPN), `nifra-engine-h1` (`--h1`), `node-http2-h2c`, and `node-http2-h2` in the `Engine compare` workflow (`compare-h2` job).
+- **Local microbenchmark**: `node packages/node-engine/bench/h2-bench.mjs` compares `nifra-engine` (HTTP/1.1 and `h2c`) against `node:http2` using Node's built-in client (useful for quick regression checks, though client-bound at high concurrency).
 
-To measure it, use a client that speaks HTTP/2 and is not itself the limit:
+For ad-hoc runs with `h2load` (from `nghttp2`), run:
 
 ```bash
 # cleartext, prior knowledge
