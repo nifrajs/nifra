@@ -584,15 +584,12 @@ export function fusedRespondNoSet(
   // one is fresh, so nothing amortizes) - the probe alone measured 19% slower than the WeakSet write.
   // Default false: an unknown caller pays one WeakSet write rather than a probe per response. Once an
   // in-process client exists the write is no longer dead: it reads a recorded body whole.
-  if (typeof result === "object" && result !== null && !isResponseResult(result)) {
-    if (result instanceof Response) {
-      if (statics === undefined && !tagResponseBody && !responseBodyUsed(result)) {
-        return !isBodylessStatus(result.status)
-          ? result
-          : normalizeBodylessResponse(result, request)
-      }
-      return toResponse(result, EMPTY_RESPONSE_CONTROLS, tagResponseBody, statics, request)
-    }
+  if (
+    typeof result === "object" &&
+    result !== null &&
+    !(result instanceof Response) &&
+    !isResponseResult(result)
+  ) {
     if (unstamped && !tagResponseBody && statics === undefined)
       return withBody(plainJsonResponse(result), true)
 
@@ -669,6 +666,17 @@ export function fusedRespond(
   unstamped = false,
 ): Response {
   const set = ctx[CONTEXT_SET]()
+  if (
+    set === undefined &&
+    statics === undefined &&
+    !tagResponseBody &&
+    result instanceof Response &&
+    !isResponseResult(result) &&
+    !responseBodyUsed(result)
+  ) {
+    if (!isBodylessStatus(result.status)) return result
+    return normalizeBodylessResponse(result, unstamped ? undefined : ctx[CONTEXT_REQUEST])
+  }
   const request = unstamped ? undefined : ctx[CONTEXT_REQUEST]
   if (set === undefined)
     return fusedRespondNoSet(result, tagResponseBody, statics, unstamped, request)

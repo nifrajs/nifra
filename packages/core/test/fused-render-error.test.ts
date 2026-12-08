@@ -122,3 +122,35 @@ describe("a fused lane's render error", () => {
     }
   })
 })
+
+/** A schema that passes its input through, at once or on a later turn. */
+const passThrough = (later: boolean) => {
+  const validate = (value: unknown) => (later ? Promise.resolve({ value }) : { value })
+  return { "~standard": { version: 1, vendor: "test", validate } } as const
+}
+
+// Every await point a fused lane can have, in every combination: the render sits behind a different
+// continuation in each, and each one has to catch it.
+const timings = [false, true].flatMap((schemaLater) =>
+  [false, true].flatMap((handlerLater) =>
+    (["query", "params", "body"] as const).map((slot) => ({ slot, schemaLater, handlerLater })),
+  ),
+)
+
+describe("a render error behind any mix of async schema and handler", () => {
+  test.each(timings)(
+    "$slot schema async=$schemaLater, handler async=$handlerLater",
+    async ({ slot, schemaLater, handlerLater }) => {
+      const logged: string[] = []
+      const handler = handlerLater ? async () => ({ n: cyclic() }) : unrenderable
+      const app = server({ logger: loggerInto(logged) })
+      const schema = { [slot]: passThrough(schemaLater) }
+      const routed =
+        slot === "body" ? app.post("/r/:id", schema, handler) : app.get("/r/:id", schema, handler)
+      const init = slot === "body" ? { method: "POST", headers: json, body: "{}" } : undefined
+      const response = await routed.fetch(new Request("http://x/r/1?a=1", init))
+      expect(response.status).toBe(500)
+      expect(logged).toEqual(["unhandled request error"])
+    },
+  )
+})

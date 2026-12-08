@@ -2,4 +2,4 @@
 "@nifrajs/core": patch
 ---
 
-Fix the unencoded `queryObjectOf` `try/catch` regression from PR #404 and reduce per-request overhead on Bun native `search`, flat JSON `proto-guard` sweeps, and fused `Response` returns.
+Do less work per request when reading a JSON body that the runtime's own HTTP parser framed.

@@ -735,3 +735,34 @@ describe("Bun-native route table agrees with the portable router", () => {
     }
   }, 30_000)
 })
+
+// Without a usable Host, Bun gives `request.url` as the bare target, so "?" sits a few characters in.
+describe("the native lane reads the query from any form of request.url", () => {
+  const echo = (c: { query: unknown }) => ({ query: c.query })
+  const query = t.object({ q: t.string() })
+  const hosts = [
+    ["a Host", "127.0.0.1", "1.1"],
+    ["an empty Host", "", "1.1"],
+    ["no Host", [], "1.0"],
+  ] as const
+  const cases = hosts.flatMap(([name, host, version]) =>
+    ["/s", "/search", "/a/longer/path"].flatMap((path) =>
+      ["GET", "POST"].map((method) => ({ name, host, version, path, method })),
+    ),
+  )
+
+  test.each(cases)("$method $path with $name", async ({ host, version, path, method }) => {
+    const app = server()
+    app.get(path, { query }, echo)
+    app.post(path, { query }, echo)
+    const instance = app.listen(0, { hostname: "127.0.0.1" })
+    try {
+      const body = method === "POST" ? "{}" : undefined
+      const answer = await rawExchange(instance.port, method, `${path}?q=ada`, body, host, version)
+      expect(answer.status).toBe(200)
+      expect(answer.body).toContain('"q":"ada"')
+    } finally {
+      instance.stop(true)
+    }
+  })
+})
