@@ -71,6 +71,8 @@ const pin =
         threads: Math.min(usable.length - half, 16),
       }
     : undefined
+// h2load refuses more threads than clients.
+const threads = Math.min(clients, pin?.threads ?? 2)
 const withPin = (set, cmd, args) =>
   pin === undefined ? [cmd, args] : ["taskset", ["-c", set, cmd, ...args]]
 
@@ -81,7 +83,7 @@ const runH2load = (target, port, secs) => {
   const url = `${scheme}://127.0.0.1:${port}/user/7`
   const h2Args = [
     "-t",
-    String(Math.min(clients, pin?.threads ?? 2)),
+    String(threads),
     "-c",
     String(clients),
     "-D",
@@ -208,7 +210,20 @@ const table = rows.join("\n")
 console.log(table)
 writeFileSync(
   join(out, "h2-compare.json"),
-  JSON.stringify({ rounds, duration, clients, maxStreams, targets, pin, results }, null, 2),
+  JSON.stringify(
+    {
+      rounds,
+      duration,
+      clients,
+      maxStreams,
+      targets,
+      pin: pin && { server: pin.server, client: pin.client },
+      threads,
+      results,
+    },
+    null,
+    2,
+  ),
 )
 writeFileSync(join(out, "h2-compare.md"), `${table}\n`)
 if (env.GITHUB_STEP_SUMMARY)

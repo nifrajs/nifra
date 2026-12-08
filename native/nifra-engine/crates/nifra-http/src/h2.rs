@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::ops::Bound::{Excluded, Included};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -200,6 +201,13 @@ struct StreamPriority {
     incremental: bool,
 }
 
+impl StreamPriority {
+    /// Send order: urgency, then non-incremental before incremental, then stream id.
+    fn key(self, stream_id: u32) -> (u8, bool, u32) {
+        (self.urgency, self.incremental, stream_id)
+    }
+}
+
 impl Default for StreamPriority {
     fn default() -> Self {
         Self {
@@ -207,6 +215,20 @@ impl Default for StreamPriority {
             incremental: false,
         }
     }
+}
+
+/// An sf-integer in 0..=7. It allows `00` and `-0` but no `+`, which `parse` would accept.
+fn urgency_value(val: &str) -> Option<u8> {
+    if val.starts_with('+') {
+        return None;
+    }
+    val.parse::<u8>()
+        .ok()
+        .or_else(|| {
+            let digits = val.strip_prefix('-')?;
+            (!digits.is_empty() && digits.bytes().all(|b| b == b'0')).then_some(0)
+        })
+        .filter(|urgency| *urgency <= 7)
 }
 
 /// Parse an RFC 9218 `Priority` dictionary field (`u=0..7`, `i` / `i=?1` / `i=?0`).
@@ -234,28 +256,15 @@ fn parse_priority_header(value: &str) -> StreamPriority {
         }
         // Strip optional Structured Fields parameters (`;foo=bar`).
         let core = member.split(';').next().unwrap_or("").trim();
-        if core == "i" {
-            prio.incremental = true;
-            continue;
-        }
-        let Some((k, v)) = core.split_once('=') else {
-            continue;
-        };
-        let key = k.trim();
-        let val = v.trim();
-        if key == "u" {
-            // An sf-integer allows `00` and `-0` but no `+`, which `parse` would accept.
-            if !val.starts_with('+') {
-                if let Ok(urgency @ 0..=7) = val.parse::<i8>() {
-                    prio.urgency = urgency as u8;
-                }
-            }
-        } else if key == "i" {
-            if val == "?1" {
-                prio.incremental = true;
-            } else if val == "?0" {
-                prio.incremental = false;
-            }
+        // A bare key is Boolean true.
+        let (key, val) = core
+            .split_once('=')
+            .map_or((core, "?1"), |(k, v)| (k.trim(), v.trim()));
+        // The last value of a key replaces earlier ones, even when it is then unusable.
+        match key {
+            "u" => prio.urgency = urgency_value(val).unwrap_or(StreamPriority::default().urgency),
+            "i" => prio.incremental = val == "?1",
+            _ => {}
         }
     }
     prio
@@ -355,7 +364,7 @@ pub struct H2Conn {
     conn_send_window: i64,
     peer_initial_window: i64,
     out_streams: HashMap<u32, OutStream>,
-    queued_streams: BTreeSet<(u8, u32)>,
+    queued_streams: BTreeSet<(u8, bool, u32)>,
     /// Last incremental stream served at each urgency, even when the connection window ran out.
     last_incremental_stream: [u32; 8],
     queued_bytes: usize,
@@ -657,8 +666,7 @@ impl H2Conn {
     fn remove_out_stream(&mut self, stream_id: u32) {
         if let Some(stream) = self.out_streams.remove(&stream_id) {
             self.queued_bytes -= stream.backlog();
-            self.queued_streams
-                .remove(&(stream.priority.urgency, stream_id));
+            self.queued_streams.remove(&stream.priority.key(stream_id));
         }
     }
 
@@ -1999,20 +2007,19 @@ impl H2Conn {
     }
 
     /// Send up to `max_frames` (or all available when `None`) of one stream's queued response.
-    /// Returns `true` if at least one byte was sent or the stream finished.
     fn flush_stream_limit(
         &mut self,
         stream_id: u32,
         max_frames: Option<usize>,
         out: &mut Vec<u8>,
         writable: &mut Vec<u32>,
-    ) -> bool {
+    ) {
         let max_frame = self.peer_max_frame_size;
         let now = (self.clock)();
         let Some(os) = self.out_streams.get_mut(&stream_id) else {
-            return false;
+            return;
         };
-        let urgency = os.priority.urgency;
+        let key = os.priority.key(stream_id);
         let mut finished = false;
         let mut frames_sent = 0usize;
         // Progress restarts the stall clock; a backlog that cannot move leaves it running.
@@ -2062,18 +2069,17 @@ impl H2Conn {
         }
         if finished {
             self.remove_out_stream(stream_id);
-            return true;
+            return;
         }
         if os.backlog() == 0 {
-            self.queued_streams.remove(&(urgency, stream_id));
+            self.queued_streams.remove(&key);
         } else {
-            self.queued_streams.insert((urgency, stream_id));
+            self.queued_streams.insert(key);
         }
         if os.blocked && os.backlog() <= STREAM_BACKLOG_LIMIT / 2 {
             os.blocked = false;
             writable.push(stream_id);
         }
-        frames_sent > 0
     }
 
     /// Send waiting streams by RFC 9218 priority: lowest urgency (0..=7) first; within one urgency
@@ -2081,61 +2087,45 @@ impl H2Conn {
     /// interleave one frame per round.
     fn flush_all(&mut self, out: &mut Vec<u8>, writable: &mut Vec<u32>) {
         for urgency in 0..=7u8 {
-            if self.conn_send_window <= 0 {
-                break;
-            }
-            let level: Vec<(u32, bool)> = self
-                .queued_streams
-                .range((urgency, 0)..=(urgency, u32::MAX))
-                .filter_map(|&(_, id)| {
-                    self.out_streams
-                        .get(&id)
-                        .map(|os| (id, os.priority.incremental))
-                })
-                .collect();
-            if level.is_empty() {
-                continue;
-            }
-            // Non-incremental streams first, lowest stream ID first.
-            for &(id, incremental) in &level {
-                if self.conn_send_window <= 0 {
-                    return;
-                }
-                if !incremental {
-                    self.flush_stream(id, out, writable);
-                }
-            }
-            // Incremental streams share the remaining window round-robin, one frame per turn.
-            let mut inc_ids: Vec<u32> = level
-                .into_iter()
-                .filter_map(|(id, inc)| inc.then_some(id))
-                .collect();
-            let last = self.last_incremental_stream[urgency as usize];
-            let start = inc_ids.partition_point(|&id| id <= last);
-            inc_ids.rotate_left(start);
-            while self.conn_send_window > 0 && !inc_ids.is_empty() {
-                let mut progressed = false;
-                let mut next = Vec::with_capacity(inc_ids.len());
-                for id in inc_ids {
-                    if self.conn_send_window <= 0 {
-                        break;
-                    }
-                    if self.flush_stream_limit(id, Some(1), out, writable) {
-                        self.last_incremental_stream[urgency as usize] = id;
-                        progressed = true;
-                    }
-                    if self.queued_streams.contains(&(urgency, id))
-                        && self.out_streams.get(&id).is_some_and(|os| os.window > 0)
-                    {
-                        next.push(id);
-                    }
-                }
-                if !progressed {
+            let mut id = 0;
+            while self.conn_send_window > 0 {
+                let Some(next) = self.queued_after(urgency, false, id).next() else {
                     break;
-                }
-                inc_ids = next;
+                };
+                id = next;
+                self.flush_stream(id, out, writable);
+            }
+            let level = usize::from(urgency);
+            while self.conn_send_window > 0 {
+                let last = self.last_incremental_stream[level];
+                // A stream with no window of its own is skipped, so each turn sends a frame.
+                let open = |id: &u32| self.out_streams.get(id).is_some_and(|os| os.window > 0);
+                let Some(id) = self
+                    .queued_after(urgency, true, last)
+                    .find(open)
+                    .or_else(|| self.queued_after(urgency, true, 0).find(open))
+                else {
+                    break;
+                };
+                self.last_incremental_stream[level] = id;
+                self.flush_stream_limit(id, Some(1), out, writable);
             }
         }
+    }
+
+    /// Queued stream ids above `id` in one priority class.
+    fn queued_after(
+        &self,
+        urgency: u8,
+        incremental: bool,
+        id: u32,
+    ) -> impl Iterator<Item = u32> + '_ {
+        self.queued_streams
+            .range((
+                Excluded((urgency, incremental, id)),
+                Included((urgency, incremental, u32::MAX)),
+            ))
+            .map(|&(_, _, id)| id)
     }
 
     /// Reset a single HTTP/2 stream (leaving the connection and sibling streams intact).
@@ -3491,7 +3481,7 @@ mod tests {
         conn.conn_send_window = 0;
         assert!(conn.write_stream_data(1, b"held", false, &mut out));
         assert_eq!(conn.queued_response_bytes(), 4);
-        assert!(conn.queued_streams.contains(&(3, 1)));
+        assert!(conn.queued_streams.contains(&(3, false, 1)));
         let mut reset = Vec::new();
         write_rst_stream(1, ERR_CANCEL, &mut reset);
         conn.feed(&reset, &mut out);
@@ -4773,7 +4763,36 @@ mod tests {
         for zero in ["u=00", "u=-0"] {
             assert_eq!(parse_priority_header(zero).urgency, 0);
         }
-        assert_eq!(parse_priority_header("u=+1").urgency, 3);
+        for unusable in ["u=+1", "u=-+0", "u=0, u=8", "u=0, u", "u=0, u=?0"] {
+            assert_eq!(parse_priority_header(unusable).urgency, 3, "{unusable}");
+        }
+        assert_eq!(parse_priority_header("u=0, u=1").urgency, 1);
+        assert!(!parse_priority_header("i, i=1").incremental);
+    }
+
+    #[test]
+    fn rfc9218_incremental_rotation_skips_a_stream_without_window() {
+        let mut conn = ready_conn(H2Config::default());
+        conn.conn_send_window = 0;
+        let mut wire = Vec::new();
+        for id in [1, 3] {
+            headers_frame(&mut wire, id, WHOLE, &get_block("/", &[("priority", b"i")]));
+        }
+        conn.feed(&wire, &mut Vec::new());
+
+        let body = vec![b'x'; DEFAULT_MAX_FRAME_SIZE * 2];
+        for id in [1, 3] {
+            conn.write_response(id, 200, &[], Some(&body), &mut Vec::new());
+        }
+        conn.out_streams.get_mut(&1).unwrap().window = 0;
+
+        let mut flushed = Vec::new();
+        conn.feed(
+            &window_update(0, (DEFAULT_MAX_FRAME_SIZE * 4) as u32),
+            &mut flushed,
+        );
+        assert_eq!(data_bytes(&flushed, 1).0, 0);
+        assert_eq!(data_bytes(&flushed, 3), (DEFAULT_MAX_FRAME_SIZE * 2, true));
     }
 
     #[test]
