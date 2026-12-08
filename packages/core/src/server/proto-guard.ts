@@ -80,9 +80,9 @@ function sweep(root: unknown, policy: "reject" | "strip"): unknown {
     stack.length = 0
     STORAGE.length = 0
   }
-  stack.push(root)
-  while (stack.length > 0) {
-    const node = stack.pop() as object
+  // Start directly with `root` in `node` so flat payloads never touch `STACK` at all.
+  let node: object | undefined = root
+  while (node !== undefined) {
     if (Array.isArray(node)) {
       // Only objects are stacked, here and below: a scalar carries no keys, so pushing it just to
       // pop and type-test it is pure stack traffic. Filtering at the push site measured 1.5-3x
@@ -98,56 +98,47 @@ function sweep(root: unknown, policy: "reject" | "strip"): unknown {
         const item = node[i]
         if (item !== null && typeof item === "object") stack.push(item)
       }
-      continue
-    }
-    const record = node as Record<string, unknown>
-    // One pass, not two `Object.hasOwn` probes plus a walk: the suspect names are checked against
-    // the keys the walk already enumerates, so a clean node pays two pointer-comparisons per key
-    // instead of two hash lookups per node (measured ~30ns/request cheaper on a typical API body).
-    // `for-in`, not `Object.keys()`: the keys array would be an allocation per node (~2x the whole
-    // walk on measured bodies, both engines, at realistic widths; V8 only prefers `Object.keys` on
-    // 200+-property dictionary-mode objects). On JSON.parse output the two enumerate identically -
-    // own enumerable string keys, nothing enumerable on the prototype chain. Were a value with
-    // enumerable INHERITED properties handed in, `for-in` would sweep those too, which only
-    // over-sweeps - a poisoned inherited subtree rejects rather than slips through. A
-    // *non-enumerable* own `__proto__` is the one shape this misses, and it is
-    // not the poisoning shape: `JSON.parse` never produces one, and the merges that carry the
-    // payload onward (spread, `Object.assign`, key loops) copy enumerable own keys only.
-    for (const key in record) {
-      const value = record[key]
-      const nested = value !== null && typeof value === "object"
-      // Keep the hot clean-key check branch-local and cheap. JSON keys are strings, and the length
-      // + first-code-unit guards avoid a full string comparison for the overwhelming majority of
-      // fields while preserving exact equality for the two security-sensitive names.
-      if (key.length === 9 && key.charCodeAt(0) === 95 /* _ */ && key === "__proto__") {
-        if (policy === "reject") {
-          stack.length = 0
-          STORAGE.length = 0
-          throw POISONED
+    } else {
+      const record = node as Record<string, unknown>
+      // One pass, not two `Object.hasOwn` probes plus a walk: the suspect names are checked against
+      // the keys the walk already enumerates, so a clean node pays two pointer-comparisons per key
+      // instead of two hash lookups per node (measured ~30ns/request cheaper on a typical API body).
+      // `for-in`, not `Object.keys()`: the keys array would be an allocation per node (~2x the whole
+      // walk on measured bodies, both engines, at realistic widths; V8 only prefers `Object.keys` on
+      // 200+-property dictionary-mode objects). On JSON.parse output the two enumerate identically -
+      // own enumerable string keys, nothing enumerable on the prototype chain. Were a value with
+      // enumerable INHERITED properties handed in, `for-in` would sweep those too, which only
+      // over-sweeps - a poisoned inherited subtree rejects rather than slips through. A
+      // *non-enumerable* own `__proto__` is the one shape this misses, and it is
+      // not the poisoning shape: `JSON.parse` never produces one, and the merges that carry the
+      // payload onward (spread, `Object.assign`, key loops) copy enumerable own keys only.
+      for (const key in record) {
+        const value = record[key]
+        const nested = value !== null && typeof value === "object"
+        // Keep the hot clean-key check branch-local and cheap. JSON keys are strings, and the length
+        // + first-code-unit guards avoid a full string comparison for the overwhelming majority of
+        // fields while preserving exact equality for the two security-sensitive names.
+        const isProto = key.length === 9 && key.charCodeAt(0) === 95 /* _ */ && key === "__proto__"
+        const isCtor =
+          !isProto &&
+          nested &&
+          key.length === 11 &&
+          key.charCodeAt(0) === 99 /* c */ &&
+          key === "constructor" &&
+          Object.hasOwn(value, "prototype")
+        if (isProto || isCtor) {
+          if (policy === "reject") {
+            stack.length = 0
+            STORAGE.length = 0
+            throw POISONED
+          }
+          delete record[key]
+          continue
         }
-        // biome-ignore lint/complexity/useLiteralKeys: bracket access keeps the guarded key an explicit string, never a prototype walk
-        // biome-ignore lint/suspicious/noProto: this deletes an own "__proto__" key from a parsed record, it never reads the accessor
-        delete record["__proto__"]
-        continue
+        if (nested) stack.push(value)
       }
-      if (
-        key.length === 11 &&
-        key.charCodeAt(0) === 99 /* c */ &&
-        key === "constructor" &&
-        nested &&
-        Object.hasOwn(value, "prototype")
-      ) {
-        if (policy === "reject") {
-          stack.length = 0
-          STORAGE.length = 0
-          throw POISONED
-        }
-        // biome-ignore lint/complexity/useLiteralKeys: bracket access keeps the guarded key an explicit string, never a prototype walk
-        delete record["constructor"]
-        continue
-      }
-      if (nested) stack.push(value)
     }
+    node = stack.length > 0 ? (stack.pop() as object) : undefined
   }
   // Bun pops clear their references immediately, so ordinary requests can reuse the empty buffer.
   if (INDEXED_STACK && STORAGE.length > MAX_REUSED_STACK) STORAGE.length = 0

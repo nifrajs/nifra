@@ -701,11 +701,14 @@ const unroutedParam = (value: string | undefined): boolean =>
  * building both pathname and search with the portable URL helper. Keep fragment handling identical
  * to `urlPartsOf`; in-process Requests can retain a fragment even though network request targets do not. */
 function searchOfNativeRequest(url: string): string {
-  const question = url.indexOf("?")
-  const fragment = url.indexOf("#")
-  return question < 0 || (fragment >= 0 && question > fragment)
-    ? ""
-    : url.slice(question, fragment < 0 ? undefined : fragment)
+  const question = url.indexOf("?", 8)
+  if (question < 0) return ""
+  const fragment = url.indexOf("#", 8)
+  return fragment < 0
+    ? url.slice(question)
+    : question > fragment
+      ? ""
+      : url.slice(question, fragment)
 }
 
 function hasUnroutedParam(params: Record<string, string>): boolean {
@@ -5800,13 +5803,21 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
           (err) => logError(err, ctx),
         )
       }
-      return this.respondFused(result, ctx, this.onResponseHooks.length === 0)
+      return fusedRespond(
+        result,
+        ctx,
+        this.responseBodyTag,
+        this.staticResponseHeaders,
+        this.onResponseHooks.length === 0,
+      )
     }
-    const runQuery = (ctx: RawContext): MaybePromise<Response> => {
+    const runQuery = (ctx: RawContext, rawSearch: string | undefined): MaybePromise<Response> => {
       if (querySchema === undefined) return runHandler(ctx, undefined)
       let validation: MaybePromise<StandardResult<unknown>>
       try {
-        validation = querySchema["~standard"].validate(queryObjectOf(ctx[CONTEXT_SEARCH]))
+        validation = querySchema["~standard"].validate(
+          queryObjectOf(rawSearch ?? ctx[CONTEXT_SEARCH]),
+        )
       } catch (err) {
         return logError(err, ctx)
       }
@@ -5837,7 +5848,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
             this.protoPoisoning,
           )
       if (decorations !== undefined) Object.assign(ctx, decorations)
-      if (paramsSchema === undefined) return runQuery(ctx)
+      if (paramsSchema === undefined) return runQuery(ctx, search)
       let validation: MaybePromise<StandardResult<unknown>>
       try {
         validation = paramsSchema["~standard"].validate(ctx.params)
@@ -5851,7 +5862,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
               return this.wrapWebResponse(plainValidationError(settled.issues))
             // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the route's params schema defines this validated output; RawContext erases its route-specific type.
             ctx.params = settled.value as Record<string, string>
-            return runQuery(ctx)
+            return runQuery(ctx, search)
           },
           (err) => logError(err, ctx),
         )
@@ -5860,7 +5871,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
         return this.wrapWebResponse(plainValidationError(validation.issues))
       // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the route's params schema defines this validated output; RawContext erases its route-specific type.
       ctx.params = validation.value as Record<string, string>
-      return runQuery(ctx)
+      return runQuery(ctx, search)
     }
   }
 

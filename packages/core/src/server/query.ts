@@ -68,11 +68,32 @@ function decodeSegment(segment: string): string {
   return spaced.includes("%") ? decodeURIComponent(spaced) : spaced
 }
 
+function scanQuery(search: string, start: number, decode: boolean): Record<string, QueryValue> {
+  const out: Record<string, QueryValue> = Object.create(null) as Record<string, QueryValue>
+  let pos = start
+  while (pos <= search.length) {
+    const amp = search.indexOf("&", pos)
+    const end = amp === -1 ? search.length : amp
+    if (end > pos) {
+      // Bounded by the segment, so a run of bare segments (`a&a&a...`) stays linear; keys are short,
+      // so the loop also beats an `indexOf` call.
+      let split = pos
+      while (split < end && search.charCodeAt(split) !== 61 /* = */) split++
+      const key = search.slice(pos, split)
+      const value = split === end ? "" : search.slice(split + 1, end)
+      setQueryValue(out, decode ? decodeSegment(key) : key, decode ? decodeSegment(value) : value)
+    }
+    if (amp === -1) break
+    pos = amp + 1
+  }
+  return out
+}
+
 /**
  * Build the plain object passed to query schemas. Plain ASCII-ish queries avoid
- * `URLSearchParams` + iterator allocations; encoded segments decode inline and fall back to the
- * Web API only on malformed percent escapes so UTF-8 replacement and empty-key behavior stay exact.
- * Repeated keys promote to `string[]` on BOTH paths (see {@link setQueryValue}).
+ * `URLSearchParams` + iterator allocations and skip try/catch; encoded segments decode inline
+ * and fall back to the Web API only on malformed percent escapes. Repeated keys promote to
+ * `string[]` on BOTH paths (see {@link setQueryValue}).
  */
 // Shared empty result for no-query requests: frozen + null-prototype (same shape contract as the
 // populated path), allocated once instead of per request.
@@ -83,37 +104,18 @@ export function queryObjectOf(search: string): Record<string, QueryValue> {
   if (start >= search.length) return EMPTY_QUERY
 
   // Native single-character searches avoid a JS pass over every unencoded value byte.
-  const hasEncoding = search.includes("+", start) || search.includes("%", start)
-  let out: Record<string, QueryValue> = Object.create(null) as Record<string, QueryValue>
-  try {
-    let pos = start
-    while (pos <= search.length) {
-      const amp = search.indexOf("&", pos)
-      const end = amp === -1 ? search.length : amp
-      if (end > pos) {
-        // Bounded by the segment, so a run of bare segments (`a&a&a...`) stays linear; keys are short,
-        // so the loop also beats an `indexOf` call.
-        let split = pos
-        while (split < end && search.charCodeAt(split) !== 61 /* = */) split++
-        const key = search.slice(pos, split)
-        const value = split === end ? "" : search.slice(split + 1, end)
-        setQueryValue(
-          out,
-          hasEncoding ? decodeSegment(key) : key,
-          hasEncoding ? decodeSegment(value) : value,
-        )
-      }
-      if (amp === -1) break
-      pos = amp + 1
+  if (search.indexOf("+", start) !== -1 || search.indexOf("%", start) !== -1) {
+    try {
+      return scanQuery(search, start, true)
+    } catch {
+      const out: Record<string, QueryValue> = Object.create(null) as Record<string, QueryValue>
+      new URLSearchParams(search).forEach((v, k) => {
+        setQueryValue(out, k, v)
+      })
+      return out
     }
-  } catch {
-    // Malformed percent escape or UTF-8 sequence: match WHATWG URLSearchParams replacement behavior.
-    out = Object.create(null) as Record<string, QueryValue>
-    new URLSearchParams(search).forEach((v, k) => {
-      setQueryValue(out, k, v)
-    })
   }
-  return out
+  return scanQuery(search, start, false)
 }
 
 /**
