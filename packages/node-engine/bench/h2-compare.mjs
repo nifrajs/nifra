@@ -81,7 +81,7 @@ const runH2load = (target, port, secs) => {
   const url = `${scheme}://127.0.0.1:${port}/user/7`
   const h2Args = [
     "-t",
-    String(pin?.threads ?? 2),
+    String(Math.min(clients, pin?.threads ?? 2)),
     "-c",
     String(clients),
     "-D",

@@ -21867,6 +21867,13 @@ Pass the `Request` the engine made (`c.req`, or the first `fetch` argument), not
 
 ### HTTP/2 benchmarks
 
+Both scripts load the built `core` and `node-engine` packages and the native addon. From a fresh checkout, build them first:
+
+```bash
+bun install && bun run build && bun run --filter '@nifrajs/node-engine' build
+cargo build --release --locked -p nifra-napi --manifest-path native/nifra-engine/Cargo.toml
+```
+
 - **CI (`h2load`)**: `bench/h2-compare.mjs` runs rotated, serial `h2load` comparisons across `nifra-engine-h2c` (prior knowledge), `nifra-engine-h2` (TLS + ALPN), `nifra-engine-h1` (`--h1`), `node-http2-h2c`, and `node-http2-h2` in the `Engine compare` workflow (`compare-h2` job).
 - **Local microbenchmark**: `node packages/node-engine/bench/h2-bench.mjs` compares `nifra-engine` (HTTP/1.1 and `h2c`) against `node:http2` using Node's built-in client (useful for quick regression checks, though client-bound at high concurrency).
 

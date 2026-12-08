@@ -213,7 +213,21 @@ impl Default for StreamPriority {
 /// Unknown parameters and malformed members are ignored per RFC 9218 §4.
 fn parse_priority_header(value: &str) -> StreamPriority {
     let mut prio = StreamPriority::default();
-    for raw_member in value.split(',') {
+    let (mut quoted, mut escaped) = (false, false);
+    // A comma inside a quoted string does not end a Dictionary member.
+    let member_end = |c: char| {
+        if escaped {
+            escaped = false;
+        } else if quoted && c == '\\' {
+            escaped = true;
+        } else if c == '"' {
+            quoted = !quoted;
+        } else {
+            return c == ',' && !quoted;
+        }
+        false
+    };
+    for raw_member in value.split(member_end) {
         let member = raw_member.trim();
         if member.is_empty() {
             continue;
@@ -230,9 +244,10 @@ fn parse_priority_header(value: &str) -> StreamPriority {
         let key = k.trim();
         let val = v.trim();
         if key == "u" {
-            if let [b] = val.as_bytes() {
-                if (b'0'..=b'7').contains(b) {
-                    prio.urgency = b - b'0';
+            // An sf-integer allows `00` and `-0` but no `+`, which `parse` would accept.
+            if !val.starts_with('+') {
+                if let Ok(urgency @ 0..=7) = val.parse::<i8>() {
+                    prio.urgency = urgency as u8;
                 }
             }
         } else if key == "i" {
@@ -1428,6 +1443,8 @@ impl H2Conn {
         let mut seen_content_type = false;
         let mut declared_cl: Option<u64> = None;
         let mut has_host = false;
+        // Repeated field lines form one Dictionary (RFC 8941 §3.2).
+        let mut priority_field = String::new();
 
         for (name, val) in decoded {
             // RFC 9113 §8.2: header field names MUST be lowercase.
@@ -1533,14 +1550,16 @@ impl H2Conn {
                     }
                 }
             } else if &*name == "priority" {
-                let prio = parse_priority_header(&val);
-                if prio != StreamPriority::default() {
-                    self.stream_priorities.insert(stream_id, prio);
-                } else {
-                    self.stream_priorities.remove(&stream_id);
+                if !priority_field.is_empty() {
+                    priority_field.push(',');
                 }
+                priority_field.push_str(&val);
             }
             headers.push((name, val));
+        }
+        let priority = parse_priority_header(&priority_field);
+        if priority != StreamPriority::default() {
+            self.stream_priorities.insert(stream_id, priority);
         }
 
         let is_ws_connect = protocol
@@ -4741,6 +4760,35 @@ mod tests {
                 urgency: 3,
                 incremental: false
             }
+        );
+        for quoted in [r#"u=7, x="a, u=0, i, b""#, r#"u=7, x="a\", u=0, i""#] {
+            assert_eq!(
+                parse_priority_header(quoted),
+                StreamPriority {
+                    urgency: 7,
+                    incremental: false
+                }
+            );
+        }
+        for zero in ["u=00", "u=-0"] {
+            assert_eq!(parse_priority_header(zero).urgency, 0);
+        }
+        assert_eq!(parse_priority_header("u=+1").urgency, 3);
+    }
+
+    #[test]
+    fn rfc9218_repeated_priority_lines_combine() {
+        let mut conn = ready_conn(H2Config::default());
+        let mut wire = Vec::new();
+        let lines: [(&str, &[u8]); 2] = [("priority", b"u=0"), ("priority", b"i")];
+        headers_frame(&mut wire, 1, WHOLE, &get_block("/", &lines));
+        conn.feed(&wire, &mut Vec::new());
+        assert_eq!(
+            conn.stream_priorities.get(&1),
+            Some(&StreamPriority {
+                urgency: 0,
+                incremental: true
+            })
         );
     }
 
