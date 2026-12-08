@@ -71,7 +71,6 @@ jobs:
       - name: Install
         run: bun install --frozen-lockfile
 
-      # The root build leaves out the private engine package, whose dist rust-runtime.test.mjs imports.
       - name: Build
         run: |
           bun run build
