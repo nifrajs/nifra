@@ -115,7 +115,7 @@ import http2 from "node:http2"
 import { pathToFileURL } from "node:url"
 
 const ROOT = process.env.ROOT ?? process.cwd()
-const [target, portArg, certPath, keyPath] = process.argv.slice(2)
+const [target, portArg, certPath, keyPath, maxStreamsArg] = process.argv.slice(2)
 const port = Number(portArg)
 const load = (p) => import(pathToFileURL(p).href)
 
@@ -126,7 +126,10 @@ if (target.startsWith("nifra-engine-")) {
   const tls = target.endsWith("-h2")
     ? { cert: readFileSync(certPath, "utf8"), key: readFileSync(keyPath, "utf8") }
     : undefined
-  const http2Opt = !target.endsWith("-h1")
+  // Raised above the engine default of 128 when MAX_STREAMS asks for more; node:http2 has no cap.
+  const http2Opt = target.endsWith("-h1")
+    ? false
+    : { maxConcurrentStreams: Math.max(Number(maxStreamsArg), 128) }
   await serve(app, { port, hostname: "127.0.0.1", http2: http2Opt, ...(tls ? { tls } : {}) })
 } else if (target === "node-http2-h2c" || target === "node-http2-h2") {
   const handler = (req, res) => {
@@ -164,6 +167,7 @@ try {
         String(port),
         certPath,
         keyPath,
+        String(maxStreams),
       ])
       const child = spawn(cmd, args, {
         env: { ...env, NODE_ENV: "production" },
