@@ -49,30 +49,6 @@ const fromBuffer =
 // untouched, runtime-framed request, or decodes the checked bytes below for other sources.
 const nativeJsonKeepsBom = "Deno" in globalThis
 
-/** The runtime's own `json()` on a body whose framing it vouches for, then the poisoning guard. */
-function readNativeJson<T>(
-  raw: RequestSource,
-  protoPoisoning: ProtoPoisoning,
-  onValue: (value: unknown) => T | Promise<T>,
-  onRefused: (refused: ResponseResult) => T | Promise<T>,
-): Promise<T> {
-  return raw.json().then(
-    (parsed) => {
-      let guarded: unknown
-      try {
-        guarded = guardParsedValue(parsed, protoPoisoning)
-      } catch {
-        return onRefused(INVALID_JSON())
-      }
-      return onValue(guarded)
-    },
-    () => onRefused(INVALID_JSON()),
-  )
-}
-
-/** The value as it is, for a lane with no continuation. */
-const same = (value: unknown): unknown => value
-
 /** The shared tail of the parsed-JSON lanes: the byte-count refusal, the poisoning guard, then the
  * continuation. Explicit parameters, not a closure, so a POST allocates nothing for it. */
 function settleParsed<T>(
@@ -198,8 +174,18 @@ export function readBoundedJsonNow<T>(
     }
 
     if (hasTrustedBodyFraming(req) && !nativeJsonKeepsBom) {
-      const settled = onResult ?? same
-      return readNativeJson(raw, protoPoisoning, settled, settled)
+      return raw.json().then(
+        (parsed) => {
+          let guarded: unknown
+          try {
+            guarded = guardParsedValue(parsed, protoPoisoning)
+          } catch {
+            guarded = INVALID_JSON()
+          }
+          return onResult === undefined ? guarded : onResult(guarded)
+        },
+        () => (onResult === undefined ? INVALID_JSON() : onResult(INVALID_JSON())),
+      )
     }
 
     if (headerOf(req, "transfer-encoding") === null) {
@@ -437,21 +423,6 @@ export function readBodyFramedNow<T>(
     return wrapResponse(plainError(415, "unsupported_media_type"))
   }
   try {
-    // The ordinary request off a runtime's own parser, with no closure between the read and the
-    // continuations. Anything else, every refusal included, is the full lane's.
-    if (
-      !nativeJsonKeepsBom &&
-      hasTrustedBodyFraming(source) &&
-      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: a symbol slot only this package writes, absent on any other source.
-      (source as { [RAW_BODY_READERS]?: unknown })[RAW_BODY_READERS] === undefined &&
-      preDecodedBody(source) === undefined
-    ) {
-      const declared = headerOf(source, "content-length")
-      const length = declared === null ? undefined : parseContentLength(declared)
-      if (length !== undefined && length <= maxBodyBytes) {
-        return readNativeJson(source, protoPoisoning, onParsed, wrapResponse)
-      }
-    }
     return readBoundedJsonNow(
       source,
       maxBodyBytes,
