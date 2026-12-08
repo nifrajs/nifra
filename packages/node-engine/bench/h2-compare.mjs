@@ -81,11 +81,13 @@ const runH2load = (target, port, secs) => {
   const isH1 = target.endsWith("-h1")
   const scheme = isTls ? "https" : "http"
   const url = `${scheme}://127.0.0.1:${port}/user/7`
+  // HTTP/1.1 carries one request per connection, so it needs more to hold as many in flight.
+  const connections = isH1 ? clients * maxStreams : clients
   const h2Args = [
     "-t",
     String(threads),
     "-c",
-    String(clients),
+    String(connections),
     "-D",
     String(secs),
     ...(isH1 ? ["--h1"] : ["-m", String(maxStreams)]),

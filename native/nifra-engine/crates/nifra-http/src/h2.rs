@@ -2,7 +2,7 @@
 //! multiplexed streams, flow control, graceful GOAWAY, and rapid-reset (CVE-2023-44487) guards.
 
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ops::Bound::{Excluded, Included};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -23,6 +23,7 @@ const FRAME_PING: u8 = 0x6;
 const FRAME_GOAWAY: u8 = 0x7;
 const FRAME_WINDOW_UPDATE: u8 = 0x8;
 const FRAME_CONTINUATION: u8 = 0x9;
+const FRAME_PRIORITY_UPDATE: u8 = 0x10;
 
 // RFC 9113 frame flags.
 const FLAG_END_STREAM: u8 = 0x1;
@@ -367,9 +368,13 @@ pub struct H2Conn {
     queued_streams: BTreeSet<(u8, bool, u32)>,
     /// Last incremental stream served at each urgency, even when the connection window ran out.
     last_incremental_stream: [u32; 8],
+    /// Whose turn it is at an urgency that has both kinds waiting.
+    incremental_turn: [bool; 8],
     queued_bytes: usize,
     /// RFC 9218 priorities parsed from request headers until the response stream starts.
     stream_priorities: HashMap<u32, StreamPriority>,
+    /// `PRIORITY_UPDATE` values for streams the peer has not opened yet.
+    idle_priorities: BTreeMap<u32, StreamPriority>,
     /// `WINDOW_UPDATE` credit a peer granted a stream before its response began, applied when it does.
     early_credit: HashMap<u32, i64>,
     client_settings_seen: bool,
@@ -420,8 +425,10 @@ impl H2Conn {
             out_streams: HashMap::new(),
             queued_streams: BTreeSet::new(),
             last_incremental_stream: [0; 8],
+            incremental_turn: [false; 8],
             queued_bytes: 0,
             stream_priorities: HashMap::new(),
+            idle_priorities: BTreeMap::new(),
             early_credit: HashMap::new(),
             client_settings_seen: false,
             out_progress: None,
@@ -663,6 +670,71 @@ impl H2Conn {
         self.queued_bytes
     }
 
+    fn open_stream_count(&self) -> usize {
+        self.active_streams.len()
+            + self
+                .open_response_streams
+                .keys()
+                .filter(|id| !self.active_streams.contains_key(id))
+                .count()
+            + self
+                .out_streams
+                .keys()
+                .filter(|id| {
+                    !self.active_streams.contains_key(id)
+                        && !self.open_response_streams.contains_key(id)
+                })
+                .count()
+    }
+
+    /// RFC 9218 §7.1. `Err` is the connection error code.
+    fn priority_update(&mut self, stream_id: u32, payload: &[u8]) -> Result<(), u32> {
+        if stream_id != 0 {
+            return Err(ERR_PROTOCOL_ERROR);
+        }
+        let Some((id, value)) = payload.split_first_chunk::<4>() else {
+            return Err(ERR_FRAME_SIZE_ERROR);
+        };
+        let id = u32::from_be_bytes(*id) & 0x7FFF_FFFF;
+        // Nothing is ever pushed, so an even id names an idle push stream.
+        if id & 1 == 0 {
+            return Err(ERR_PROTOCOL_ERROR);
+        }
+        let Ok(value) = std::str::from_utf8(value) else {
+            return Ok(());
+        };
+        let priority = parse_priority_header(value);
+        if id > self.seen_stream_id {
+            if !self.idle_priorities.contains_key(&id)
+                && self.open_stream_count() + self.idle_priorities.len()
+                    >= self.cfg.max_concurrent_streams as usize
+            {
+                return Err(ERR_PROTOCOL_ERROR);
+            }
+            self.idle_priorities.insert(id, priority);
+        } else if let Some(os) = self.out_streams.get_mut(&id) {
+            if self.queued_streams.remove(&os.priority.key(id)) {
+                self.queued_streams.insert(priority.key(id));
+            }
+            os.priority = priority;
+        } else if self.open_response_streams.contains_key(&id)
+            || self
+                .active_streams
+                .get(&id)
+                .is_some_and(|st| !(st.streaming || st.is_ws_connect || st.is_connect_tunnel))
+        {
+            // Kept only while a response is still to come, so nothing is left behind.
+            self.stream_priorities.insert(id, priority);
+        }
+        Ok(())
+    }
+
+    /// The buffered priority of a stream being opened. Lower ids can no longer open.
+    fn take_idle_priority(&mut self, stream_id: u32) -> Option<StreamPriority> {
+        let later = self.idle_priorities.split_off(&(stream_id + 1));
+        std::mem::replace(&mut self.idle_priorities, later).remove(&stream_id)
+    }
+
     fn remove_out_stream(&mut self, stream_id: u32) {
         if let Some(stream) = self.out_streams.remove(&stream_id) {
             self.queued_bytes -= stream.backlog();
@@ -687,7 +759,7 @@ impl H2Conn {
         self.server_settings_sent = true;
         // MAX_CONCURRENT_STREAMS (3), INITIAL_WINDOW_SIZE (4), MAX_HEADER_LIST_SIZE (6), and the
         // rest only when they differ from the protocol's defaults.
-        let mut payload = Vec::with_capacity(36);
+        let mut payload = Vec::with_capacity(42);
         let mut setting = |id: u16, value: u32| {
             payload.extend_from_slice(&id.to_be_bytes());
             payload.extend_from_slice(&value.to_be_bytes());
@@ -695,6 +767,8 @@ impl H2Conn {
         setting(3, self.cfg.max_concurrent_streams);
         setting(4, self.cfg.initial_window_size);
         setting(6, self.cfg.max_header_list_size as u32);
+        // NO_RFC7540_PRIORITIES (RFC 9218 §2.1).
+        setting(9, 1);
         if self.cfg.header_table_size != HPACK_TABLE_LIMIT {
             setting(1, self.cfg.header_table_size as u32);
         }
@@ -876,8 +950,9 @@ impl H2Conn {
                                 }
                                 // HEADER_TABLE_SIZE: how much the peer's decoder will hold.
                                 1 => self.encoder.set_peer_max(val as usize),
-                                // ENABLE_PUSH (RFC 9113 §6.5.2).
-                                2 if val > 1 => {
+                                // ENABLE_PUSH (RFC 9113 §6.5.2) and NO_RFC7540_PRIORITIES
+                                // (RFC 9218 §2.1) are 0 or 1.
+                                2 | 9 if val > 1 => {
                                     self.send_goaway_internal(ERR_PROTOCOL_ERROR, write_buf);
                                     res.consumed = pos;
                                     res.close_after_write = true;
@@ -982,6 +1057,14 @@ impl H2Conn {
                     }
                     if depends_on(payload, stream_id) {
                         self.send_goaway_internal(ERR_PROTOCOL_ERROR, write_buf);
+                        res.consumed = pos;
+                        res.close_after_write = true;
+                        return res;
+                    }
+                }
+                FRAME_PRIORITY_UPDATE => {
+                    if let Err(code) = self.priority_update(stream_id, payload) {
+                        self.send_goaway_internal(code, write_buf);
                         res.consumed = pos;
                         res.close_after_write = true;
                         return res;
@@ -1415,25 +1498,12 @@ impl H2Conn {
             return Ok(());
         }
 
+        let reprioritized = self.take_idle_priority(stream_id);
         if self.goaway_sent {
             self.fault(stream_id, ERR_REFUSED_STREAM, write_buf);
             return Ok(());
         }
-        let open_streams = self.active_streams.len()
-            + self
-                .open_response_streams
-                .keys()
-                .filter(|id| !self.active_streams.contains_key(id))
-                .count()
-            + self
-                .out_streams
-                .keys()
-                .filter(|id| {
-                    !self.active_streams.contains_key(id)
-                        && !self.open_response_streams.contains_key(id)
-                })
-                .count();
-        if open_streams as u32 >= self.cfg.max_concurrent_streams {
+        if self.open_stream_count() as u32 >= self.cfg.max_concurrent_streams {
             self.fault(stream_id, ERR_REFUSED_STREAM, write_buf);
             return Ok(());
         }
@@ -1565,7 +1635,8 @@ impl H2Conn {
             }
             headers.push((name, val));
         }
-        let priority = parse_priority_header(&priority_field);
+        // A PRIORITY_UPDATE that came first outranks the header (RFC 9218 §7).
+        let priority = reprioritized.unwrap_or_else(|| parse_priority_header(&priority_field));
         if priority != StreamPriority::default() {
             self.stream_priorities.insert(stream_id, priority);
         }
@@ -2082,33 +2153,36 @@ impl H2Conn {
         }
     }
 
-    /// Send waiting streams by RFC 9218 priority: lowest urgency (0..=7) first; within one urgency
-    /// level, non-incremental streams run sequentially (lowest id first) and incremental streams
-    /// interleave one frame per round.
+    /// Send waiting streams by RFC 9218 priority, lowest urgency first. At one urgency,
+    /// non-incremental streams go in id order and incremental ones round-robin; with both kinds
+    /// waiting they take turns a frame at a time, so neither starves (§10).
     fn flush_all(&mut self, out: &mut Vec<u8>, writable: &mut Vec<u32>) {
         for urgency in 0..=7u8 {
-            let mut id = 0;
-            while self.conn_send_window > 0 {
-                let Some(next) = self.queued_after(urgency, false, id).next() else {
-                    break;
-                };
-                id = next;
-                self.flush_stream(id, out, writable);
-            }
             let level = usize::from(urgency);
             while self.conn_send_window > 0 {
-                let last = self.last_incremental_stream[level];
                 // A stream with no window of its own is skipped, so each turn sends a frame.
                 let open = |id: &u32| self.out_streams.get(id).is_some_and(|os| os.window > 0);
-                let Some(id) = self
+                let first = self.queued_after(urgency, false, 0).find(open);
+                let last = self.last_incremental_stream[level];
+                let shared = self
                     .queued_after(urgency, true, last)
                     .find(open)
-                    .or_else(|| self.queued_after(urgency, true, 0).find(open))
-                else {
-                    break;
+                    .or_else(|| self.queued_after(urgency, true, 0).find(open));
+                let incremental = match (first, shared) {
+                    (None, None) => break,
+                    (Some(_), Some(_)) => {
+                        let turn = self.incremental_turn[level];
+                        self.incremental_turn[level] = !turn;
+                        turn
+                    }
+                    (first, _) => first.is_none(),
                 };
-                self.last_incremental_stream[level] = id;
-                self.flush_stream_limit(id, Some(1), out, writable);
+                if let Some(id) = shared.filter(|_| incremental) {
+                    self.last_incremental_stream[level] = id;
+                    self.flush_stream_limit(id, Some(1), out, writable);
+                } else if let Some(id) = first {
+                    self.flush_stream_limit(id, shared.map(|_| 1), out, writable);
+                }
             }
         }
     }
@@ -4915,5 +4989,105 @@ mod tests {
             assert_eq!(data[0].0, FRAME_DATA);
             assert_eq!(data[0].2, id);
         }
+    }
+
+    fn priority_update_frame(stream: u32, prioritized: u32, value: &str) -> Vec<u8> {
+        let mut payload = prioritized.to_be_bytes().to_vec();
+        payload.extend_from_slice(value.as_bytes());
+        frame(FRAME_PRIORITY_UPDATE, 0, stream, &payload)
+    }
+
+    fn data_order(wire: &[u8]) -> Vec<u32> {
+        frames(wire)
+            .into_iter()
+            .filter(|(ty, _, _, _)| *ty == FRAME_DATA)
+            .map(|(_, _, sid, _)| sid)
+            .collect()
+    }
+
+    /// Streams 1.. queued behind a closed connection window, two frames each.
+    fn queued(priorities: &[&str], before: &[u8]) -> H2Conn {
+        let mut conn = ready_conn(H2Config::default());
+        conn.conn_send_window = 0;
+        let mut wire = before.to_vec();
+        let ids: Vec<u32> = (0..priorities.len() as u32).map(|n| n * 2 + 1).collect();
+        for (&id, priority) in ids.iter().zip(priorities) {
+            let block = get_block("/", &[("priority", priority.as_bytes())]);
+            headers_frame(&mut wire, id, WHOLE, &block);
+        }
+        conn.feed(&wire, &mut Vec::new());
+        for &id in &ids {
+            let body = vec![b'x'; DEFAULT_MAX_FRAME_SIZE * 2];
+            conn.write_response(id, 200, &[], Some(&body), &mut Vec::new());
+        }
+        conn
+    }
+
+    fn grant_frames(conn: &mut H2Conn, count: usize) -> Vec<u32> {
+        let mut out = Vec::new();
+        let credit = (DEFAULT_MAX_FRAME_SIZE * count) as u32;
+        conn.feed(&window_update(0, credit), &mut out);
+        data_order(&out)
+    }
+
+    #[test]
+    fn rfc9218_priority_update_reorders_a_queued_response() {
+        let mut conn = queued(&["u=3", "u=3"], &[]);
+        conn.feed(&priority_update_frame(0, 3, "u=0"), &mut Vec::new());
+        assert_eq!(grant_frames(&mut conn, 4), vec![3, 3, 1, 1]);
+        conn.feed(&priority_update_frame(0, 3, "u=0"), &mut Vec::new());
+        assert!(conn.stream_priorities.is_empty());
+    }
+
+    #[test]
+    fn rfc9218_priority_update_before_headers_outranks_the_header() {
+        let early = priority_update_frame(0, 3, "u=3");
+        let mut conn = queued(&["u=2", "u=0"], &early);
+        assert!(conn.idle_priorities.is_empty());
+        assert_eq!(grant_frames(&mut conn, 4), vec![1, 1, 3, 3]);
+    }
+
+    #[test]
+    fn rfc9218_mixed_kinds_at_one_urgency_take_turns() {
+        let mut conn = queued(&["u=3", "i"], &[]);
+        assert_eq!(grant_frames(&mut conn, 4), vec![1, 3, 1, 3]);
+        let mut conn = queued(&["u=3", "i"], &[]);
+        for id in [1, 3, 1, 3] {
+            assert_eq!(grant_frames(&mut conn, 1), vec![id]);
+        }
+    }
+
+    #[test]
+    fn rfc9218_priority_update_violations_close_the_connection() {
+        for (bad, code) in [
+            (priority_update_frame(1, 1, "u=0"), ERR_PROTOCOL_ERROR),
+            (priority_update_frame(0, 0, "u=0"), ERR_PROTOCOL_ERROR),
+            (priority_update_frame(0, 2, "u=0"), ERR_PROTOCOL_ERROR),
+            (
+                frame(FRAME_PRIORITY_UPDATE, 0, 0, &[0, 0, 1]),
+                ERR_FRAME_SIZE_ERROR,
+            ),
+        ] {
+            assert_eq!(goaway_for(&bad), Some(code));
+        }
+        let limit = H2Config::default().max_concurrent_streams;
+        let mut flood: Vec<u8> = (0..limit)
+            .flat_map(|n| priority_update_frame(0, n * 2 + 1, "u=0"))
+            .collect();
+        flood.extend(priority_update_frame(0, 1, "u=1"));
+        assert_eq!(goaway_for(&flood), None);
+        flood.extend(priority_update_frame(0, limit * 2 + 1, "u=0"));
+        assert_eq!(goaway_for(&flood), Some(ERR_PROTOCOL_ERROR));
+    }
+
+    #[test]
+    fn rfc9218_settings_disable_rfc7540_priorities() {
+        let mut conn = H2Conn::new(H2Config::default());
+        let mut out = Vec::new();
+        conn.ensure_server_preface(&mut out);
+        let settings = &frames(&out)[0].3;
+        assert!(settings.chunks(6).any(|s| s == [0, 9, 0, 0, 0, 1]));
+        let bad = frame(FRAME_SETTINGS, 0, 0, &[0, 9, 0, 0, 0, 2]);
+        assert_eq!(goaway_for(&bad), Some(ERR_PROTOCOL_ERROR));
     }
 }
