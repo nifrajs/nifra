@@ -918,9 +918,18 @@ impl H2Conn {
                                     let delta = i64::from(val) - self.peer_initial_window;
                                     self.peer_initial_window = i64::from(val);
                                     let mut overflow = false;
-                                    for os in self.out_streams.values_mut() {
+                                    for (&id, os) in &mut self.out_streams {
+                                        let was_open = os.window > 0;
                                         os.window += delta;
                                         overflow |= os.window > MAX_WINDOW;
+                                        if was_open != (os.window > 0) && os.backlog() > 0 {
+                                            let key = os.priority.key(id);
+                                            if was_open {
+                                                self.queued_streams.remove(&key);
+                                            } else {
+                                                self.queued_streams.insert(key);
+                                            }
+                                        }
                                     }
                                     overflow |= self.early_credit.values().any(|credit| {
                                         self.peer_initial_window + credit > MAX_WINDOW
@@ -2142,10 +2151,10 @@ impl H2Conn {
             self.remove_out_stream(stream_id);
             return;
         }
-        if os.backlog() == 0 {
-            self.queued_streams.remove(&key);
-        } else {
+        if os.backlog() > 0 && os.window > 0 {
             self.queued_streams.insert(key);
+        } else {
+            self.queued_streams.remove(&key);
         }
         if os.blocked && os.backlog() <= STREAM_BACKLOG_LIMIT / 2 {
             os.blocked = false;
@@ -2160,14 +2169,12 @@ impl H2Conn {
         for urgency in 0..=7u8 {
             let level = usize::from(urgency);
             while self.conn_send_window > 0 {
-                // A stream with no window of its own is skipped, so each turn sends a frame.
-                let open = |id: &u32| self.out_streams.get(id).is_some_and(|os| os.window > 0);
-                let first = self.queued_after(urgency, false, 0).find(open);
+                let first = self.queued_after(urgency, false, 0).next();
                 let last = self.last_incremental_stream[level];
                 let shared = self
                     .queued_after(urgency, true, last)
-                    .find(open)
-                    .or_else(|| self.queued_after(urgency, true, 0).find(open));
+                    .next()
+                    .or_else(|| self.queued_after(urgency, true, 0).next());
                 let incremental = match (first, shared) {
                     (None, None) => break,
                     (Some(_), Some(_)) => {
@@ -3379,6 +3386,14 @@ mod tests {
         let res = conn.feed(&wire, &mut Vec::new());
         assert!(matches!(res.events.first(), Some(H2Event::Request(_))));
         conn
+    }
+
+    fn initial_window(size: i32) -> Vec<u8> {
+        let mut payload = vec![0, 4];
+        payload.extend_from_slice(&size.to_be_bytes());
+        let mut wire = Vec::new();
+        write_frame(FRAME_SETTINGS, 0, 0, &payload, &mut wire);
+        wire
     }
 
     fn window_update(stream: u32, inc: u32) -> Vec<u8> {
@@ -4858,7 +4873,12 @@ mod tests {
         for id in [1, 3] {
             conn.write_response(id, 200, &[], Some(&body), &mut Vec::new());
         }
-        conn.out_streams.get_mut(&1).unwrap().window = 0;
+        conn.feed(&initial_window(0), &mut Vec::new());
+        assert!(conn.queued_streams.is_empty());
+        conn.feed(
+            &window_update(3, (DEFAULT_MAX_FRAME_SIZE * 2) as u32),
+            &mut Vec::new(),
+        );
 
         let mut flushed = Vec::new();
         conn.feed(
@@ -4867,6 +4887,11 @@ mod tests {
         );
         assert_eq!(data_bytes(&flushed, 1).0, 0);
         assert_eq!(data_bytes(&flushed, 3), (DEFAULT_MAX_FRAME_SIZE * 2, true));
+
+        let mut resumed = Vec::new();
+        conn.feed(&initial_window(INITIAL_WINDOW_SIZE), &mut resumed);
+        assert_eq!(data_bytes(&resumed, 1), (DEFAULT_MAX_FRAME_SIZE * 2, true));
+        assert!(conn.queued_streams.is_empty());
     }
 
     #[test]
