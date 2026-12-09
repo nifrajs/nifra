@@ -635,9 +635,60 @@ describe("bodyParser composition", () => {
       { body: bodyParser(anyBody, { types: [YAML], parse: lines }) },
       () => ({ ok: true }),
     )
-    const types = reflectRoutes(app)[0]?.schema?.body?.mediaTypes as string[]
+    const types = reflectRoutes(app)[0]?.schema?.body?.mediaTypes
     expect(Object.isFrozen(types)).toBe(true)
-    expect(() => types.push("text/plain")).toThrow(TypeError)
+    expect(() => Array.prototype.push.call(types, "text/plain")).toThrow(TypeError)
+  })
+
+  test("preserves own keys on object schemas, delegates for function schemas, respects protoPoisoning ignore, and leaves class instances as leaves", async () => {
+    const wrappedObj = bodyParser(anyBody, { types: [YAML], parse: lines })
+    expect(Object.keys(wrappedObj)).toContain("~standard")
+
+    const fnSchema: StandardSchemaV1<unknown, unknown> = Object.assign(() => {}, {
+      "~standard": anyBody["~standard"],
+    })
+    const wrappedFn = bodyParser(fnSchema, { types: [YAML], parse: lines })
+    expect(Object.getPrototypeOf(wrappedFn)).toBe(fnSchema)
+    expect(typeof wrappedFn).toBe("object")
+
+    // protoPoisoning: "ignore" allows __proto__ keys through bodyParser
+    const ignoreApp = server({ protoPoisoning: "ignore" }).post(
+      "/in",
+      {
+        body: bodyParser(anyBody, {
+          types: [YAML],
+          parse: () => JSON.parse('{"__proto__":{"polluted":true}}'),
+        }),
+      },
+      (c) => ({
+        hasOwnProto:
+          typeof c.body === "object" && c.body !== null && Object.hasOwn(c.body, "__proto__"),
+      }),
+    )
+    const ignored = await ignoreApp.fetch(post("x"))
+    expect(ignored.status).toBe(200)
+    expect(await ignored.json()).toEqual({ hasOwnProto: true })
+
+    // A class instance (non-null grandparent prototype) is treated as a leaf even if cyclic
+    class Box {
+      self?: Box
+    }
+    const cyclicBox = new Box()
+    cyclicBox.self = cyclicBox
+    const leafApp = server().post(
+      "/in",
+      { body: bodyParser(anyBody, { types: [YAML], parse: () => ({ box: cyclicBox }) }) },
+      (c) => ({
+        same:
+          typeof c.body === "object" &&
+          c.body !== null &&
+          "box" in c.body &&
+          c.body.box === cyclicBox,
+      }),
+    )
+    const leafRes = await leafApp.fetch(post("x"))
+    expect(leafRes.status).toBe(200)
+    expect(await leafRes.json()).toEqual({ same: true })
   })
 })
 
@@ -710,4 +761,25 @@ describe("bodyParser on every lane", () => {
       }
     })
   }
+
+  test("rejects non-string mediaTypes and accepts framed JSON at exact maxBodyBytes limit", async () => {
+    expect(() =>
+      bodyParser(anyBody, {
+        // @ts-expect-error testing non-string mediaType guard
+        types: [123],
+        parse: () => ({}),
+      }),
+    ).toThrow("bodyParser: a media type must be a string")
+
+    const exactApp = server({ maxBodyBytes: 7 }).post("/exact", { body: anyBody }, (c) => c.body)
+    const exactRes = await exactApp.fetch(
+      new Request("http://test/exact", {
+        method: "POST",
+        headers: { "content-type": "application/json", "content-length": "7" },
+        body: '{"a":1}',
+      }),
+    )
+    expect(exactRes.status).toBe(200)
+    expect(await exactRes.json()).toEqual({ a: 1 })
+  })
 })

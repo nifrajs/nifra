@@ -801,3 +801,10 @@ test("a server-side client made before the live client loaded is never held", as
   clearQueryClients()
   expect(serverSide?.getQueryData(queryKey(["k"]))).toBe("request-scoped")
 })
+
+test("installQuerySeam preserves the first seam installed on the page", () => {
+  const first = querySeam()
+  expect(first).toBeDefined()
+  installQuerySeam({ tick: () => 999_999, track: () => {} })
+  expect(querySeam()).toBe(first)
+})

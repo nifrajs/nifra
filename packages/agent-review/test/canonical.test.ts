@@ -47,8 +47,65 @@ describe("review report canonicalization", () => {
   test("sorts paths and rejects non-finite or negative-zero canonical values", () => {
     const value = canonicalizeReviewReport(report("fast"))
     expect(value.indexOf("src/app.ts")).toBeLessThan(value.indexOf("src/index.ts"))
+    expect(() => canonicalizeReviewReport({ ...report("fast"), blocking: -0 })).toThrow(TypeError)
     expect(() =>
-      canonicalizeReviewReport({ ...report("fast"), blocking: -0 } as ReviewReport),
+      // @ts-expect-error testing non-number value rejection
+      canonicalizeReviewReport({ ...report("fast"), blocking: new Date() }),
     ).toThrow(TypeError)
+  })
+
+  test("sorts findings, evidence with optional paths, and fixes with changedPaths", () => {
+    const rich: ReviewReport = {
+      ...report("fast"),
+      checks: [
+        {
+          id: "security",
+          required: false,
+          status: "error",
+          duration: "fast",
+          counts: { findings: 2, errors: 0, warnings: 2, info: 0, outOfScope: 0 },
+          findingIds: ["f-b", "f-a"],
+          evidence: [
+            { source: "check", token: "lint", digest: HASH_B, path: "src/b.ts" },
+            { source: "check", token: "lint", digest: HASH_B, path: "src/a.ts" },
+          ],
+          reasonCode: "config-invalid",
+        },
+        ...report("fast").checks,
+      ],
+      findings: [
+        {
+          id: "f-b",
+          check: "security",
+          code: "W002",
+          severity: "warning",
+          category: "security",
+          location: { path: "src/b.ts", line: 10, column: 2 },
+          evidence: [{ source: "check", token: "lint", digest: HASH_A }],
+          fix: { recipe: "manifest.sync" },
+        },
+        {
+          id: "f-a",
+          check: "security",
+          code: "W001",
+          severity: "warning",
+          category: "security",
+          evidence: [{ source: "check", token: "lint", digest: HASH_B, path: "src/a.ts" }],
+        },
+      ],
+      fixes: [
+        {
+          recipe: "workspace-dist.rebuild",
+          status: "failed",
+          changedPaths: ["b.ts", "a.ts"],
+          reasonCode: "fix-failed",
+        },
+        { recipe: "manifest.sync", status: "planned" },
+      ],
+    }
+    const out = canonicalizeReviewReport(rich)
+    expect(out.indexOf('"id":"f-a"')).toBeLessThan(out.indexOf('"id":"f-b"'))
+    expect(out.indexOf('"status":"planned"')).toBeLessThan(out.indexOf('"status":"failed"'))
+    expect(out.indexOf('"a.ts"')).toBeLessThan(out.indexOf('"b.ts"'))
   })
 })

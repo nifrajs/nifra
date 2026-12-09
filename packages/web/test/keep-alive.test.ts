@@ -1872,4 +1872,57 @@ describe("checkSlotCss", () => {
       warn.mockRestore()
     }
   })
+
+  test("scrollOffsets, rememberView, and CSS breaksAround bracket/combinator/closest edges", () => {
+    // rememberView restores only connected elements' scrollTop/scrollLeft and focus inside elements
+    const html = new FakeElement("HTML")
+    const parent = new FakeElement("DIV", "root")
+    parent.scrollLeft = 12
+    parent.scrollTop = 0
+    const child = new FakeElement("INPUT", "inp")
+    child.scrollTop = 25
+    child.scrollLeft = 0
+    const outside = new FakeElement("BUTTON", "out")
+    html.append(parent.append(child), outside)
+    fakeDocument.activeElement = child
+    const view = rememberView([asElement(parent)])
+    parent.scrollLeft = 0
+    child.scrollTop = 0
+    view.restore()
+    expect(parent.scrollLeft).toBe(12)
+    expect(child.scrollTop).toBe(25)
+
+    // When activeElement is outside `elements`, or elements disconnect before restore, skip them
+    fakeDocument.activeElement = outside
+    const htmlDisc = new FakeElement("HTML")
+    const disconnected = new FakeElement("DIV", "disc")
+    disconnected.scrollTop = 9
+    htmlDisc.append(disconnected)
+    const viewDisc = rememberView([asElement(disconnected)])
+    htmlDisc.children = []
+    disconnected.parent = null
+    disconnected.scrollTop = 0
+    viewDisc.restore()
+    expect(disconnected.scrollTop).toBe(0)
+
+    // breaksAround: multi-part prefix (`section main > ...`), bracket attribute `[data-a=1]`, and `parent.closest(prefix)`
+    const warn = spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const outer = new FakeElement("SECTION", "sec")
+      const main = new FakeElement("MAIN", "main")
+      const entry = new FakeElement("DIV")
+      const page = new FakeElement("DIV")
+      const item = new FakeElement("P", "", ["card"])
+      outer.append(main.append(entry.append(page.append(item))))
+      fakeDocument.styleSheets = sheets([
+        new FakeStyleRule("#sec #main > [data-x=1]"),
+        new FakeStyleRule("#sec .card:nth-child(2)"),
+      ])
+      checkSlotCss(asElement(entry), asElement(page))
+      const reported = warn.mock.calls.map((call) => String(call[0]))
+      expect(reported.some((s) => s.includes('"#sec .card:nth-child(2)"'))).toBe(true)
+    } finally {
+      warn.mockRestore()
+    }
+  })
 })

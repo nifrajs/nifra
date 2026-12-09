@@ -3,6 +3,7 @@ import { t } from "@nifrajs/schema"
 import {
   type BakedCollection,
   fromBakedIndex,
+  fromBakedJoin,
   indexCollection,
   joinCollections,
   parseEntry,
@@ -216,5 +217,140 @@ describe("content indexes", () => {
       joinCollections(left, bad, "id")
     }
     void compileOnly
+  })
+
+  test("rehydrates joins with fromBakedJoin and rejects malformed baked artifacts", () => {
+    const left = indexCollection(posts, { by: "id" })
+    const right = indexCollection<Author, "id">(
+      { entries: [{ slug: "ada", frontmatter: { id: "1", name: "Ada" }, html: "", body: "" }] },
+      { by: "id" },
+    )
+    const many = joinCollections(left, right, "id")
+    expect(fromBakedJoin(structuredClone(many.baked)).entries).toHaveLength(3)
+    const one = joinCollections(left, right, "id", { cardinality: "one-to-one" })
+    expect(fromBakedJoin(structuredClone(one.baked)).entries).toHaveLength(3)
+
+    // @ts-expect-error testing malformed baked join runtime validation
+    expect(() => fromBakedJoin(null)).toThrow(/malformed baked join/)
+    // @ts-expect-error testing invalid cardinality runtime validation
+    expect(() => fromBakedJoin({ on: "id", cardinality: "many", rows: [] })).toThrow(
+      /malformed baked join/,
+    )
+    expect(() =>
+      // @ts-expect-error testing malformed baked join row
+      fromBakedJoin({ on: "id", cardinality: "one-to-many", rows: [{ left: null, right: [] }] }),
+    ).toThrow(/malformed baked join row/)
+    expect(() =>
+      fromBakedJoin({
+        on: "id",
+        cardinality: "one-to-many",
+        rows: JSON.parse(JSON.stringify([{ left: posts.entries[0]!, right: "bad" }])),
+      }),
+    ).toThrow(/malformed baked join row/)
+    expect(() =>
+      fromBakedJoin({
+        on: "id",
+        cardinality: "one-to-one",
+        rows: JSON.parse(JSON.stringify([{ left: posts.entries[0]!, right: [] }])),
+      }),
+    ).toThrow(/malformed baked join row/)
+
+    const valid = structuredClone(left.baked)
+    // @ts-expect-error testing malformed baked index top-level shape
+    expect(() => fromBakedIndex({ ...valid, buckets: "bad" })).toThrow(/malformed baked index/)
+    expect(() => fromBakedIndex({ ...valid, order: [0, 0, 1] })).toThrow(
+      /malformed baked index order/,
+    )
+    expect(() => fromBakedIndex({ ...valid, order: [0, 1] })).toThrow(/malformed baked index order/)
+    expect(() =>
+      // @ts-expect-error testing malformed bucket shape
+      fromBakedIndex({ ...valid, buckets: [{ key: 1, entryIndexes: [0] }] }),
+    ).toThrow(/malformed baked index bucket/)
+    expect(() =>
+      fromBakedIndex({
+        ...valid,
+        buckets: [
+          { key: "k", entryIndexes: [0] },
+          { key: "k", entryIndexes: [1] },
+        ],
+      }),
+    ).toThrow(/duplicate baked index bucket/)
+    expect(() => fromBakedIndex({ ...valid, buckets: [{ key: "k", entryIndexes: [99] }] })).toThrow(
+      /malformed baked index bucket/,
+    )
+    expect(() =>
+      fromBakedIndex({
+        ...valid,
+        buckets: [
+          { key: "k1", entryIndexes: [0] },
+          { key: "k2", entryIndexes: [0] },
+        ],
+      }),
+    ).toThrow(/duplicate baked index entry/)
+  })
+
+  test("handles array/boolean/object sort values, range/where validation, and cursor validation", () => {
+    const complex: BakedCollection<{
+      flag?: boolean
+      tags?: unknown[]
+      meta?: { n: number }
+      score: number | boolean
+    }> = {
+      entries: [
+        {
+          slug: "x1",
+          frontmatter: { flag: true, tags: ["a", 1], meta: { n: 2 }, score: 10 },
+          html: "",
+          body: "",
+        },
+        {
+          slug: "x2",
+          frontmatter: { flag: false, tags: ["b", 2], meta: { n: 1 }, score: true },
+          html: "",
+          body: "",
+        },
+        {
+          slug: "x3",
+          frontmatter: { flag: true, tags: ["a", 2], meta: { n: 3 }, score: 5 },
+          html: "",
+          body: "",
+        },
+      ],
+    }
+    const byFlag = indexCollection(complex, { by: "flag" })
+    expect(byFlag.query({ sort: { field: "flag", dir: "asc" } }).items[0]?.slug).toBe("x2")
+    expect(byFlag.query({ sort: { field: "meta", dir: "asc" } }).items[0]?.slug).toBe("x2")
+    expect(byFlag.query({ where: { tags: ["a", 1] } }).items.map((e) => e.slug)).toEqual(["x1"])
+    expect(
+      byFlag.query({ range: { score: { gt: 5, lt: 11, lte: 10 } } }).items.map((e) => e.slug),
+    ).toEqual(["x1"])
+
+    expect(() =>
+      indexCollection(
+        { entries: [{ slug: "bad", frontmatter: { v: [undefined] }, html: "", body: "" }] },
+        { by: "v" },
+      ),
+    ).toThrow(/not JSON-indexable/)
+    expect(() => byFlag.query({ limit: 0 })).toThrow(/index page limit/)
+    expect(() => byFlag.query({ limit: 101 })).toThrow(/index page limit/)
+    expect(() => byFlag.query({ where: { score: Number.NaN } })).toThrow(
+      /index filters must contain JSON values/,
+    )
+    // @ts-expect-error testing non-object where
+    expect(() => byFlag.query({ where: "bad" })).toThrow(/index where must be an object/)
+    // @ts-expect-error testing non-object range
+    expect(() => byFlag.query({ range: "bad" })).toThrow(/index range must be an object/)
+    // @ts-expect-error testing malformed sort
+    expect(() => byFlag.query({ sort: { field: "flag", dir: "sideways" } })).toThrow(
+      /malformed index sort/,
+    )
+    // @ts-expect-error testing malformed range rule
+    expect(() => byFlag.query({ range: { score: "bad" } })).toThrow(/malformed index range/)
+    // @ts-expect-error testing mismatched range expected type
+    expect(() => byFlag.query({ range: { score: { gt: "10" } } })).toThrow(/malformed index range/)
+    expect(() => byFlag.query({ cursor: "" })).toThrow(/invalid index cursor/)
+    expect(() => byFlag.query({ cursor: "x".repeat(5000) })).toThrow(/invalid index cursor/)
+    const badPayload = encodeURIComponent(JSON.stringify({ v: 2, position: -5 }))
+    expect(() => byFlag.query({ cursor: badPayload })).toThrow(/invalid index cursor/)
   })
 })

@@ -534,7 +534,7 @@ describe("prediction store", () => {
   })
 
   test("conflicts when the authoritative version changes before commit", () => {
-    const store = createPredictionStore({ state: { count: 0 }, version: "v1" })
+    const store = createPredictionStore<unknown>({ state: { count: 0 }, version: "v1" })
     const events: string[] = []
     store.subscribe((event) => events.push(event.type))
     store.predict("p1", { baseVersion: "v1", patch: [{ op: "replace", path: "/count", value: 1 }] })
@@ -598,5 +598,223 @@ describe("agent surface conformance", () => {
       "call cart.read",
     ])
     expect(fake.registered.size).toBe(0)
+  })
+
+  test("rejects duplicate descriptors and unknown conformance cases", async () => {
+    const item = defineAgentCapability({
+      name: "cart.dup",
+      description: "Dup check.",
+      input: t.object({}),
+      output: t.object({ ok: t.boolean() }),
+      execute: () => ({ ok: true }),
+    })
+    const other = defineAgentCapability({
+      name: "cart.other",
+      description: "Other.",
+      input: t.object({}),
+      output: t.object({ ok: t.boolean() }),
+      execute: () => ({ ok: true }),
+    })
+    await expect(runAgentSurfaceConformance([item, item])).rejects.toThrow(/duplicate/)
+    await expect(
+      runAgentSurfaceConformance([item], {
+        target: host().target,
+        cases: [{ capability: other, input: {} }],
+      }),
+    ).rejects.toThrow(/unknown case/)
+
+    const unsupported = await runAgentSurfaceConformance([item], { target: {} })
+    expect(unsupported.supported).toBe(false)
+    expect(unsupported.checks).toEqual([
+      "unique standard descriptors",
+      "unsupported host degrades safely",
+    ])
+  })
+})
+
+describe("prediction store & executePredicted edge cases", () => {
+  test("covers JSON pointer array add/replace/remove, root replace, escapes, and validation errors", () => {
+    const store = createPredictionStore<{ items: string[]; meta?: Record<string, string> }>({
+      state: { items: ["a", "b"], meta: { "a/b~c": "1" } },
+      version: "v1",
+    })
+
+    // Array append with '-', insert at 0, replace at 1, remove at 2, escaped key replace & remove
+    const ok = store.predict("p1", {
+      baseVersion: "v1",
+      patch: [
+        { op: "add", path: "/items/-", value: "c" },
+        { op: "add", path: "/items/0", value: "z" },
+        { op: "replace", path: "/items/1", value: "a2" },
+        { op: "remove", path: "/items/2" },
+        { op: "replace", path: "/meta/a~1b~0c", value: "2" },
+        { op: "remove", path: "/meta/a~1b~0c" },
+      ],
+    })
+    expect(ok.outcome).toBe("predicted")
+    expect(ok.snapshot.state.items).toEqual(["z", "a2", "c"])
+    expect(ok.snapshot.state.meta).toEqual({})
+
+    // Root replace is allowed, root remove is invalid
+    const rootReplaced = store.predict("p-root", {
+      baseVersion: "v1",
+      patch: [{ op: "replace", path: "", value: { items: ["only"] } }],
+    })
+    expect(rootReplaced.outcome).toBe("predicted")
+    expect(rootReplaced.snapshot.state).toEqual({ items: ["only"] })
+
+    expect(() =>
+      store.predict("p-root-rm", { baseVersion: "v1", patch: [{ op: "remove", path: "" }] }),
+    ).toThrow(TypeError)
+
+    // Invalid paths, array bounds, missing targets, prototype paths, and unserializable values
+    for (const badPatch of [
+      [{ op: "add", path: "no-leading-slash", value: 1 }],
+      [{ op: "meta-bad", path: "/meta/bad~2", value: 1 }],
+      [{ op: "add", path: "/meta/bad~2", value: 1 }],
+      [{ op: "add", path: "/items/01", value: "x" }],
+      [{ op: "replace", path: "/items/99", value: "x" }],
+      [{ op: "replace", path: "/meta/missing", value: "x" }],
+      [{ op: "replace", path: "/missing/key", value: "x" }],
+      [{ op: "remove", path: "/meta/missing" }],
+      [{ op: "add", path: "/__proto__/polluted", value: true }],
+      [{ op: "add", path: "/meta/fn", value: undefined }],
+    ] as const) {
+      expect(() =>
+        store.predict(`bad-${Math.random()}`, {
+          baseVersion: "v1",
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing runtime guard for invalid ops
+          patch: [...badPatch] as never,
+        }),
+      ).toThrow(TypeError)
+    }
+
+    // Rollback missing + active, expire(), and expired commit()
+    expect(store.rollback("missing-id").outcome).toBe("missing")
+    expect(store.rollback("p-root").outcome).toBe("rolled-back")
+    store.predict(
+      "p-exp",
+      {
+        baseVersion: "v1",
+        expiresAt: 100,
+        patch: [{ op: "add", path: "/items/-", value: "tmp" }],
+      },
+      50,
+    )
+    expect(store.expire(200)).toEqual(["p-exp"])
+    store.predict(
+      "p-exp2",
+      {
+        baseVersion: "v1",
+        expiresAt: 100,
+        patch: [{ op: "add", path: "/items/-", value: "tmp" }],
+      },
+      50,
+    )
+    expect(store.commit("p-exp2", { state: { items: [] }, version: "v2" }, 200).outcome).toBe(
+      "expired",
+    )
+    expect(store.commit("p1", { state: { items: [] }, version: "v2" }).outcome).toBe("committed")
+  })
+
+  test("covers executePredicted invalid input, non-predicting capability, and reconcile failure", async () => {
+    const store = createPredictionStore<unknown>({ state: { count: 0 }, version: "v1" })
+
+    const plain = defineAgentCapability({
+      name: "counter.inc",
+      description: "Increment.",
+      input: t.object({ by: t.number() }),
+      output: t.object({ ok: t.boolean() }),
+      execute: () => ({ ok: true }),
+    })
+    expect((await executePredicted(plain, { by: "bad" }, store)).outcome).toBe("executed")
+    expect((await executePredicted(plain, { by: 1 }, store)).outcome).toBe("executed")
+
+    const brokenPredict = defineAgentCapability({
+      name: "counter.broken",
+      description: "Broken.",
+      input: t.object({}),
+      output: t.object({ ok: t.boolean() }),
+      predict: () => ({ baseVersion: "v1", patch: [{ op: "replace", path: "/count", value: 1 }] }),
+      reconcile: () => {
+        throw new Error("reconcile failed")
+      },
+      execute: () => ({ ok: true }),
+    })
+    const res = await executePredicted(brokenPredict, {}, store, { predictionId: "p-fail" })
+    expect(res.outcome).toBe("rolled-back")
+    expect(store.snapshot().activePredictionIds).toEqual([])
+
+    expect(() =>
+      defineAgentCapability({
+        name: "counter.no-reconcile",
+        description: "Missing reconciler.",
+        input: t.object({}),
+        output: t.object({ ok: t.boolean() }),
+        predict: () => ({ baseVersion: "v1", patch: [] }),
+        execute: () => ({ ok: true }),
+      }),
+    ).toThrow(/predict requires reconcile/)
+    expect(() =>
+      defineAgentCapability({
+        name: "counter.bad-rec",
+        description: "Invalid reconciliation.",
+        input: t.object({}),
+        output: t.object({ ok: t.boolean() }),
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing runtime guard
+        reconciliation: "bogus" as never,
+        execute: () => ({ ok: true }),
+      }),
+    ).toThrow(/reconciliation is invalid/)
+
+    // Expired prediction at commit time inside executePredicted
+    let tick = 50
+    const expiring = defineAgentCapability({
+      name: "counter.expire",
+      description: "Expires during execution.",
+      input: t.object({}),
+      output: t.object({ ok: t.boolean() }),
+      predict: ({ now }) => ({ baseVersion: "v1", expiresAt: now + 10, patch: [] }),
+      reconcile: ({ previous }) => ({ state: previous.state, version: "v2" }),
+      execute: () => {
+        tick = 200
+        return { ok: true }
+      },
+    })
+    const expiredRes = await executePredicted(expiring, {}, store, {
+      predictionId: "p-exec-exp",
+      now: () => tick,
+    })
+    expect(expiredRes.outcome).toBe("expired")
+
+    // Invalid prediction inputs caught by validatePrediction
+    expect(() =>
+      store.predict("p-bad-arr", {
+        baseVersion: "v1",
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing runtime guard
+        patch: "not-an-array" as never,
+      }),
+    ).toThrow(TypeError)
+    expect(() =>
+      store.predict("p-bad-exp", {
+        baseVersion: "v1",
+        expiresAt: 1.5,
+        patch: [],
+      }),
+    ).toThrow(TypeError)
+    expect(() =>
+      store.predict("p-bad-op", {
+        baseVersion: "v1",
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing runtime guard
+        patch: [null] as never,
+      }),
+    ).toThrow(TypeError)
+    expect(() =>
+      store.predict("p-bad-path", {
+        baseVersion: "v1",
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing runtime guard
+        patch: [{ op: "add", path: 123, value: 1 }] as never,
+      }),
+    ).toThrow(TypeError)
   })
 })

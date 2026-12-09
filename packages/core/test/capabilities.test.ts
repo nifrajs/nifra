@@ -803,4 +803,199 @@ describe("capability assurance boundaries and runtime semantics", () => {
     )
     expect(order).toEqual(["1:in", "2:in", "2:out", "1:out", "exec"])
   })
+
+  test("covers policy routeModules methods, guardFor messages, trace presence/absence, unbounded signal, and interceptor bounds", async () => {
+    const p = defineCapabilityPolicy({
+      definitions: [{ id: "db.write", zone: "domain", access: "write" }],
+      provenance: {
+        imports: [],
+        forbiddenImports: [],
+        routeModules: [{ match: { methods: ["post"] }, modules: ["./routes/run.ts"] }],
+      },
+    })
+    expect(p.provenance.routeModules?.[0]?.match.methods).toEqual(["POST"])
+
+    expect(() => useCapability({}, "db.write")).toThrow(/no capability declaration/)
+    const unguardedChild = narrowCapabilityContext({}, [])
+    expect(() => useCapability(unguardedChild, "db.write")).toThrow(/no capability declaration/)
+
+    await expect(
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing runtime guard for non-function executor
+      executeCapability({}, "db.write", {}, "not-fn" as never),
+    ).rejects.toThrow("capability assurance: executeCapability executor must be a function")
+
+    // Unbounded signal fallback when context has no signal, plus trace absent vs present on lifecycle events
+    const noTraceEvents: Array<{ trace?: unknown }> = []
+    const noSignalCtx = {}
+    Object.defineProperty(noSignalCtx, CAPABILITY_GUARD, {
+      value: createCapabilityGuard(
+        ["db.write"],
+        "POST",
+        "/no-sig",
+        undefined,
+        undefined,
+        [],
+        [(ev) => noTraceEvents.push(ev)],
+      ),
+    })
+    await executeCapability(noSignalCtx, "db.write", {}, async (exec) => {
+      expect(exec.signal).toBeInstanceOf(AbortSignal)
+    })
+    expect(noTraceEvents.length).toBeGreaterThan(0)
+    expect("trace" in noTraceEvents[0]!).toBe(false)
+
+    const traceEvents: Array<{ trace?: unknown }> = []
+    const trace = { traceId: "a".repeat(32), spanId: "b".repeat(16), sampled: true }
+    const tracedCtx = { trace }
+    Object.defineProperty(tracedCtx, CAPABILITY_GUARD, {
+      value: createCapabilityGuard(
+        ["db.write"],
+        "POST",
+        "/traced",
+        undefined,
+        undefined,
+        [],
+        [(ev) => traceEvents.push(ev)],
+      ),
+    })
+    await executeCapability(tracedCtx, "db.write", {}, async () => {})
+    expect(traceEvents[0]?.trace).toEqual(trace)
+
+    // parentSignal aborted during approval.gate.authorize reaches withInterceptorBound(parentSignal.aborted)
+    const preAborted = new AbortController()
+    let interceptorCalled = false
+    const preAbortedCtx = { signal: preAborted.signal }
+    Object.defineProperty(preAbortedCtx, CAPABILITY_GUARD, {
+      value: createCapabilityGuard(
+        ["db.write"],
+        "POST",
+        "/pre-abort",
+        undefined,
+        undefined,
+        [
+          {
+            interceptor: async () => {
+              interceptorCalled = true
+            },
+            timeoutMs: 50,
+          },
+        ],
+        [],
+      ),
+    })
+    await expect(
+      executeCapability(
+        preAbortedCtx,
+        "db.write",
+        {
+          approval: {
+            tenantId: "t1",
+            principalId: "p1",
+            gate: {
+              authorize() {
+                preAborted.abort()
+              },
+            },
+          },
+        },
+        async () => {},
+      ),
+    ).rejects.toBeInstanceOf(CapabilityAdmissionAbortedError)
+    expect(interceptorCalled).toBe(false)
+
+    // clearTimeout prevents fast interceptor signal from aborting after timeoutMs; removeEventListener & once:true
+    const listenerOps: Array<{ op: string; once?: boolean }> = []
+    const fakeCtrl = new AbortController()
+    const fakeSignal = fakeCtrl.signal
+    const origAdd = fakeSignal.addEventListener.bind(fakeSignal)
+    const origRemove = fakeSignal.removeEventListener.bind(fakeSignal)
+    fakeSignal.addEventListener = (
+      type: string,
+      listener: EventListenerOrEventListenerObject,
+      opts?: boolean | AddEventListenerOptions,
+    ) => {
+      listenerOps.push(
+        typeof opts === "object" && opts.once !== undefined
+          ? { op: "add", once: opts.once }
+          : { op: "add" },
+      )
+      origAdd(type, listener, opts)
+    }
+    fakeSignal.removeEventListener = (
+      type: string,
+      listener: EventListenerOrEventListenerObject,
+      opts?: boolean | EventListenerOptions,
+    ) => {
+      listenerOps.push({ op: "remove" })
+      origRemove(type, listener, opts)
+    }
+
+    let capturedInterceptorSignal: AbortSignal | undefined
+    const fastCtx = { signal: fakeSignal }
+    Object.defineProperty(fastCtx, CAPABILITY_GUARD, {
+      value: createCapabilityGuard(
+        ["db.write"],
+        "POST",
+        "/fast",
+        undefined,
+        undefined,
+        [
+          {
+            interceptor: async (ev, next) => {
+              capturedInterceptorSignal = ev.signal
+              await next()
+            },
+            timeoutMs: 15,
+          },
+        ],
+        [],
+      ),
+    })
+    await executeCapability(fastCtx, "db.write", {}, async () => {})
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(capturedInterceptorSignal?.aborted).toBe(false)
+    expect(listenerOps).toEqual([{ op: "add", once: true }, { op: "remove" }])
+
+    // Unawaited next() is still awaited by runCapabilityInterceptors; late next() after return does not leak unhandled rejection
+    const seq: string[] = []
+    let latePromise: Promise<void> | undefined
+    const unawaitedCtx = {}
+    Object.defineProperty(unawaitedCtx, CAPABILITY_GUARD, {
+      value: createCapabilityGuard(
+        ["db.write"],
+        "POST",
+        "/unawaited",
+        undefined,
+        undefined,
+        [
+          {
+            interceptor: async (_ev, next) => {
+              seq.push("1:start")
+              void next()
+              setTimeout(() => {
+                latePromise = next()
+              }, 0)
+            },
+            timeoutMs: 100,
+          },
+          {
+            interceptor: async (_ev, next) => {
+              await new Promise((r) => setTimeout(r, 10))
+              seq.push("2:done")
+              await next()
+            },
+            timeoutMs: 100,
+          },
+        ],
+        [],
+      ),
+    })
+    await executeCapability(unawaitedCtx, "db.write", {}, async () => {
+      seq.push("exec")
+    })
+    expect(seq).toEqual(["1:start", "2:done", "exec"])
+    await new Promise((r) => setTimeout(r, 15))
+    expect(latePromise).toBeDefined()
+    await expect(latePromise!).rejects.toBeInstanceOf(CapabilityInterceptorProtocolError)
+  })
 })
