@@ -1,5 +1,9 @@
 # @nifrajs/otel
 
+## 5.19.0
+
+No changes in this release.
+
 ## 5.18.1
 
 No changes in this release.

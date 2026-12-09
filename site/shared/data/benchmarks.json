@@ -3,7 +3,7 @@
   "heroSsr": [
     {
       "name": "Nifra + React (Node)",
-      "version": "5.18.1",
+      "version": "5.19.0",
       "reqs": 21118,
       "you": true
     },
@@ -21,13 +21,13 @@
   "frontend": [
     {
       "name": "Nifra + React (Bun)",
-      "version": "5.18.1",
+      "version": "5.19.0",
       "reqs": 28414,
       "you": true
     },
     {
       "name": "Nifra + React (Node)",
-      "version": "5.18.1",
+      "version": "5.19.0",
       "reqs": 21118,
       "you": true
     },
@@ -43,13 +43,13 @@
     },
     {
       "name": "Nifra + Solid (Bun)",
-      "version": "5.18.1",
+      "version": "5.19.0",
       "reqs": 24136,
       "you": true
     },
     {
       "name": "Nifra + Solid (Node)",
-      "version": "5.18.1",
+      "version": "5.19.0",
       "reqs": 14829,
       "you": true
     },
@@ -60,13 +60,13 @@
     },
     {
       "name": "Nifra + Vue (Bun)",
-      "version": "5.18.1",
+      "version": "5.19.0",
       "reqs": 29122,
       "you": true
     },
     {
       "name": "Nifra + Vue (Node)",
-      "version": "5.18.1",
+      "version": "5.19.0",
       "reqs": 15435,
       "you": true
     },
@@ -77,13 +77,13 @@
     },
     {
       "name": "Nifra + Svelte (Bun)",
-      "version": "5.18.1",
+      "version": "5.19.0",
       "reqs": 37821,
       "you": true
     },
     {
       "name": "Nifra + Svelte (Node)",
-      "version": "5.18.1",
+      "version": "5.19.0",
       "reqs": 24727,
       "you": true
     },
@@ -94,13 +94,13 @@
     },
     {
       "name": "Nifra + Preact (Bun)",
-      "version": "5.18.1",
+      "version": "5.19.0",
       "reqs": 32018,
       "you": true
     },
     {
       "name": "Nifra + Preact (Node)",
-      "version": "5.18.1",
+      "version": "5.19.0",
       "reqs": 22099,
       "you": true
     }
@@ -134,7 +134,7 @@
   "http": [
     {
       "name": "Nifra",
-      "version": "5.18.1",
+      "version": "5.19.0",
       "reqs": 40171,
       "you": true
     },
@@ -164,7 +164,7 @@
       "rows": [
         {
           "name": "Nifra",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "getRoot": "91,950",
           "getUsers": "89,141",
           "getSearch": "79,354",
@@ -203,7 +203,7 @@
       "rows": [
         {
           "name": "Nifra",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "getRoot": "42,106",
           "getUsers": "40,171",
           "getSearch": "37,901",
@@ -212,7 +212,7 @@
         },
         {
           "name": "Nifra + uWebSockets",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "getRoot": "97,475",
           "getUsers": "92,804",
           "getSearch": "84,464",
@@ -221,7 +221,7 @@
         },
         {
           "name": "Nifra + Rust engine",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "getRoot": "113,724",
           "getUsers": "109,007",
           "getSearch": "98,380",
@@ -268,7 +268,7 @@
       "rows": [
         {
           "name": "Nifra",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "getRoot": "87,552",
           "getUsers": "84,798",
           "getSearch": "79,117",
@@ -310,8 +310,8 @@
     },
     {
       "name": "Nifra",
-      "version": "5.18.1",
-      "kb": 42.2,
+      "version": "5.19.0",
+      "kb": 42.3,
       "you": true
     },
     {
@@ -336,7 +336,7 @@
       "rows": [
         {
           "name": "Nifra + React (Bun)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "bun",
           "rps": 28414,
           "p50ms": 1.67,
@@ -346,7 +346,7 @@
         },
         {
           "name": "Nifra + React (Node)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "node",
           "rps": 21118,
           "p50ms": 2.24,
@@ -379,7 +379,7 @@
       "rows": [
         {
           "name": "Nifra + Solid (Bun)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "bun",
           "rps": 24136,
           "p50ms": 2.14,
@@ -389,7 +389,7 @@
         },
         {
           "name": "Nifra + Solid (Node)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "node",
           "rps": 14829,
           "p50ms": 2.9,
@@ -413,7 +413,7 @@
       "rows": [
         {
           "name": "Nifra + Vue (Bun)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "bun",
           "rps": 29122,
           "p50ms": 1.52,
@@ -423,7 +423,7 @@
         },
         {
           "name": "Nifra + Vue (Node)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "node",
           "rps": 15435,
           "p50ms": 2.66,
@@ -447,7 +447,7 @@
       "rows": [
         {
           "name": "Nifra + Svelte (Bun)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "bun",
           "rps": 37821,
           "p50ms": 1.21,
@@ -457,7 +457,7 @@
         },
         {
           "name": "Nifra + Svelte (Node)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "node",
           "rps": 24727,
           "p50ms": 1.92,
@@ -481,7 +481,7 @@
       "rows": [
         {
           "name": "Nifra + Preact (Bun)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "bun",
           "rps": 32018,
           "p50ms": 1.49,
@@ -491,7 +491,7 @@
         },
         {
           "name": "Nifra + Preact (Node)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "node",
           "rps": 22099,
           "p50ms": 2.06,
@@ -517,7 +517,7 @@
       "rows": [
         {
           "name": "Nifra + React SSG (Bun)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "bun",
           "rps": 114594,
           "p50ms": 0.42,
@@ -527,7 +527,7 @@
         },
         {
           "name": "Nifra + React ISR (Bun)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "bun",
           "rps": 102009,
           "p50ms": 0.46,
@@ -537,7 +537,7 @@
         },
         {
           "name": "Nifra + React SSG files on a static host",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "bun",
           "rps": 50577,
           "p50ms": 0.97,
@@ -547,7 +547,7 @@
         },
         {
           "name": "Nifra + React SSG (Node)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "node",
           "rps": 45059,
           "p50ms": 1.09,
@@ -566,7 +566,7 @@
         },
         {
           "name": "Nifra + React ISR (Node)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "node",
           "rps": 27857,
           "p50ms": 1.49,
@@ -590,7 +590,7 @@
       "rows": [
         {
           "name": "Nifra + Solid SSG (Bun)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "bun",
           "rps": 112047,
           "p50ms": 0.42,
@@ -600,7 +600,7 @@
         },
         {
           "name": "Nifra + Solid SSG files on a static host",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "bun",
           "rps": 49039,
           "p50ms": 0.99,
@@ -610,7 +610,7 @@
         },
         {
           "name": "Nifra + Solid SSG (Node)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "node",
           "rps": 44186,
           "p50ms": 1.09,
@@ -634,7 +634,7 @@
       "rows": [
         {
           "name": "Nifra + Vue SSG (Bun)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "bun",
           "rps": 109537,
           "p50ms": 0.42,
@@ -644,7 +644,7 @@
         },
         {
           "name": "Nifra + Vue SSG files on a static host",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "bun",
           "rps": 50170,
           "p50ms": 0.98,
@@ -654,7 +654,7 @@
         },
         {
           "name": "Nifra + Vue SSG (Node)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "node",
           "rps": 44151,
           "p50ms": 1.08,
@@ -678,7 +678,7 @@
       "rows": [
         {
           "name": "Nifra + Svelte SSG (Bun)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "bun",
           "rps": 114565,
           "p50ms": 0.41,
@@ -688,7 +688,7 @@
         },
         {
           "name": "Nifra + Svelte SSG files on a static host",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "bun",
           "rps": 50023,
           "p50ms": 0.98,
@@ -698,7 +698,7 @@
         },
         {
           "name": "Nifra + Svelte SSG (Node)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "node",
           "rps": 45323,
           "p50ms": 1.04,
@@ -722,7 +722,7 @@
       "rows": [
         {
           "name": "Nifra + Preact SSG (Bun)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "bun",
           "rps": 115101,
           "p50ms": 0.41,
@@ -732,7 +732,7 @@
         },
         {
           "name": "Nifra + Preact SSG files on a static host",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "bun",
           "rps": 49926,
           "p50ms": 0.98,
@@ -742,7 +742,7 @@
         },
         {
           "name": "Nifra + Preact SSG (Node)",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "runtime": "node",
           "rps": 44434,
           "p50ms": 1.09,
@@ -760,7 +760,7 @@
       "rows": [
         {
           "name": "Nifra",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "get": "45,698",
           "post": "39,127",
           "body": "34,974",
@@ -795,7 +795,7 @@
       "rows": [
         {
           "name": "Nifra",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "get": "25,326",
           "post": "19,768",
           "body": "23,294",
@@ -803,7 +803,7 @@
         },
         {
           "name": "Nifra + uWebSockets",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "get": "45,243",
           "post": "32,247",
           "body": "38,824",
@@ -811,7 +811,7 @@
         },
         {
           "name": "Nifra + Rust engine",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "get": "56,651",
           "post": "60,168",
           "body": "48,180",
@@ -853,7 +853,7 @@
       "rows": [
         {
           "name": "Nifra",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "get": "25,988",
           "post": "28,112",
           "body": "21,292",
@@ -885,7 +885,7 @@
   ],
   "httpWorkloadsCaptured": {
     "date": "2026-12-08",
-    "nifraVersion": "5.18.1",
+    "nifraVersion": "5.19.0",
     "bun": "1.4.4",
     "node": "26.13.0",
     "deno": "2.9.7",
@@ -912,7 +912,7 @@
   },
   "httpRealworldCaptured": {
     "date": "2026-12-08",
-    "nifraVersion": "5.18.1",
+    "nifraVersion": "5.19.0",
     "bun": "1.4.4",
     "node": "26.13.0",
     "deno": "2.9.7",
@@ -939,7 +939,7 @@
   },
   "ssrCaptured": {
     "date": "2026-12-08",
-    "nifraVersion": "5.18.1",
+    "nifraVersion": "5.19.0",
     "bun": "1.4.4",
     "node": "26.13.0",
     "deno": "2.9.7",
@@ -1033,7 +1033,7 @@
       "rows": [
         {
           "name": "Nifra",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "readyRssMiB": 99.59765625,
           "getRssMiB": 120.48046875,
           "postRssMiB": 121.48046875,
@@ -1045,7 +1045,7 @@
         },
         {
           "name": "Nifra + uWebSockets",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "readyRssMiB": 100.078125,
           "getRssMiB": 110.296875,
           "postRssMiB": 112.171875,
@@ -1118,7 +1118,7 @@
       "rows": [
         {
           "name": "Nifra",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "readyRssMiB": 37.55859375,
           "getRssMiB": 48.171875,
           "postRssMiB": 50.6015625,
@@ -1191,7 +1191,7 @@
       "rows": [
         {
           "name": "Nifra",
-          "version": "5.18.1",
+          "version": "5.19.0",
           "readyRssMiB": 57.515625,
           "getRssMiB": 70.84375,
           "postRssMiB": 71.91015625,

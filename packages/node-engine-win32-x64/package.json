@@ -1,6 +1,6 @@
 {
   "name": "@nifrajs/node-engine-win32-x64",
-  "version": "5.18.1",
+  "version": "5.19.0",
   "description": "Prebuilt native binary for @nifrajs/node-engine (win32-x64).",
   "keywords": [
     "nifra",

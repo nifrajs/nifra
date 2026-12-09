@@ -1,5 +1,11 @@
 # @nifrajs/node
 
+## 5.19.0
+
+### Patch Changes
+
+- 15e8c22: The check for request targets that need dot-segment or percent-encoding resolution gives the same answers in less time per request on Bun and Deno.
+
 ## 5.18.1
 
 No changes in this release.

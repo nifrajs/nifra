@@ -1,5 +1,11 @@
 # @nifrajs/mcp-db
 
+## 5.19.0
+
+### Patch Changes
+
+- @nifrajs/mcp@5.19.0
+
 ## 5.18.1
 
 ### Patch Changes

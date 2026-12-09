@@ -1,5 +1,5 @@
 {
-  "nifraVersion": "5.18.1",
+  "nifraVersion": "5.19.0",
   "entries": [
     {
       "id": "react",
@@ -9,7 +9,7 @@
       "hydrationHead": "",
       "bundleUrl": "/assets/fw-react.client.js",
       "bytesRaw": 224090,
-      "bytesGzip": 70266
+      "bytesGzip": 70278
     },
     {
       "id": "preact",

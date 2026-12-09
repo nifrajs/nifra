@@ -1,5 +1,11 @@
 # @nifrajs/node-engine
 
+## 5.19.0
+
+### Patch Changes
+
+- b55a519: Add RFC 9218 extensible HTTP/2 stream prioritization (`Priority` header and `PRIORITY_UPDATE` frames, urgency `0..=7`, round-robin `incremental` frame scheduling, `SETTINGS_NO_RFC7540_PRIORITIES`), remove the experimental label from `@nifrajs/node-engine` documentation, and add an `h2load` HTTP/2 benchmark job to the `Engine compare` workflow.
+
 ## 5.18.1
 
 No changes in this release.

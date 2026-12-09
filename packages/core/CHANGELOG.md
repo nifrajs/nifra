@@ -1,5 +1,20 @@
 # @nifrajs/core
 
+## 5.19.0
+
+### Minor Changes
+
+- 14f6b4a: Preload the initial route's eager JavaScript dependencies and share equivalent JSON refreshes. Prerendered routes can opt into `prerenderData = "reuse"` to build HTML and navigation JSON from one public loader result. Share concurrent cold prerendered file reads, batch ISR tag checks with `KVCacheStore`'s `bulkReads` option, and avoid extra async work on memory ISR hits, layout loads, and bounded in-process response bodies.
+
+### Patch Changes
+
+- 15e8c22: The check for request targets that need dot-segment or percent-encoding resolution gives the same answers in less time per request on Bun and Deno.
+- 34342fd: Reduce dispatch overhead on fused Bun GET and HEAD routes with one path parameter. Skip the extra promise continuation on native routes when there are no response hooks to run.
+- a6a912a: Speed up dynamic route lookup (`Router.matchNode` and direct cache state) and zero-parameter native GET/HEAD dispatch on Bun, extract `@nifrajs/web/internal/route-slot-host` so UI adapters do not pull `route-slot-runtime` into apps without `<RouteSlot>`, and remove duplicate `noHelperCopy` helpers.
+  
+  Query strings with `+` or percent escapes are decoded in place, and urlencoded form bodies use the same
+  parser.
+
 ## 5.18.1
 
 ### Patch Changes
