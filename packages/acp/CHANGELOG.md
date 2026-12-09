@@ -1,5 +1,13 @@
 # @nifrajs/acp
 
+## 5.19.0
+
+### Patch Changes
+
+- Updated dependencies [a6a912a]
+  - @nifrajs/agent-protocol@5.19.0
+  - @nifrajs/utils@5.19.0
+
 ## 5.18.1
 
 ### Patch Changes

@@ -1,5 +1,29 @@
 # @nifrajs/cli
 
+## 5.19.0
+
+### Patch Changes
+
+- ff5f9f9: Add opt-in owner scoping for agent durable state across agent, AG-UI, and A2A mounts through `stateOwner`, which applies `scopeAgentStateStore`. Without `stateOwner`, the mounts use the unscoped store, as before. Enabling it keys each turn under its owner (`alice/run-1`), so a record already stored as `run-1` is not found until it is migrated; migrate records only once their owners are established.
+  
+  Redact secrets from the errors MCP project commands, their input validation, `nifra_verify` and project child prompt requests return. `nifra_run` and `nifra_render` results are not covered.
+- 14f6b4a: Preload the initial route's eager JavaScript dependencies and share equivalent JSON refreshes. Prerendered routes can opt into `prerenderData = "reuse"` to build HTML and navigation JSON from one public loader result. Share concurrent cold prerendered file reads, batch ISR tag checks with `KVCacheStore`'s `bulkReads` option, and avoid extra async work on memory ISR hits, layout loads, and bounded in-process response bodies.
+- Updated dependencies [15e8c22]
+- Updated dependencies [34342fd]
+- Updated dependencies [a6a912a]
+- Updated dependencies [14f6b4a]
+  - @nifrajs/core@5.19.0
+  - @nifrajs/i18n@5.19.0
+  - @nifrajs/schema@5.19.0
+  - @nifrajs/web@5.19.0
+  - @nifrajs/client@5.19.0
+  - @nifrajs/mcp@5.19.0
+  - @nifrajs/testing@5.19.0
+  - @nifrajs/mcp-db@5.19.0
+  - @nifrajs/agent-review@5.19.0
+  - @nifrajs/runner@5.19.0
+  - @nifrajs/utils@5.19.0
+
 ## 5.18.1
 
 ### Patch Changes

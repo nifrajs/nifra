@@ -1,5 +1,25 @@
 # @nifrajs/web
 
+## 5.19.0
+
+### Minor Changes
+
+- 14f6b4a: Preload the initial route's eager JavaScript dependencies and share equivalent JSON refreshes. Prerendered routes can opt into `prerenderData = "reuse"` to build HTML and navigation JSON from one public loader result. Share concurrent cold prerendered file reads, batch ISR tag checks with `KVCacheStore`'s `bulkReads` option, and avoid extra async work on memory ISR hits, layout loads, and bounded in-process response bodies.
+
+### Patch Changes
+
+- a6a912a: Speed up dynamic route lookup (`Router.matchNode` and direct cache state) and zero-parameter native GET/HEAD dispatch on Bun, extract `@nifrajs/web/internal/route-slot-host` so UI adapters do not pull `route-slot-runtime` into apps without `<RouteSlot>`, and remove duplicate `noHelperCopy` helpers.
+  
+  Query strings with `+` or percent escapes are decoded in place, and urlencoded form bodies use the same
+  parser.
+- Updated dependencies [15e8c22]
+- Updated dependencies [34342fd]
+- Updated dependencies [a6a912a]
+- Updated dependencies [14f6b4a]
+  - @nifrajs/core@5.19.0
+  - @nifrajs/island-trigger@5.19.0
+  - @nifrajs/utils@5.19.0
+
 ## 5.18.1
 
 ### Patch Changes

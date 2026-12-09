@@ -1,6 +1,6 @@
 {
   "name": "@nifrajs/test-utils",
-  "version": "5.18.1",
+  "version": "5.19.0",
   "description": "Internal test helpers shared across the workspace: type-level assertions for *.test-d.ts files, a throwaway TLS certificate, and GC-based leak assertions.",
   "type": "module",
   "private": true,

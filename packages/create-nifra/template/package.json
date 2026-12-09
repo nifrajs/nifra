@@ -11,13 +11,13 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@nifrajs/client": "^5.18.1",
-    "@nifrajs/core": "^5.18.1",
-    "@nifrajs/middleware": "^5.18.1",
-    "@nifrajs/schema": "^5.18.1"
+    "@nifrajs/client": "^5.19.0",
+    "@nifrajs/core": "^5.19.0",
+    "@nifrajs/middleware": "^5.19.0",
+    "@nifrajs/schema": "^5.19.0"
   },
   "devDependencies": {
-    "@nifrajs/cli": "^5.18.1",
+    "@nifrajs/cli": "^5.19.0",
     "@types/bun": "latest",
     "typescript": "^6.0.3"
   }

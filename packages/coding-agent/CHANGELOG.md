@@ -1,5 +1,26 @@
 # @nifrajs/coding-agent
 
+## 5.19.0
+
+### Patch Changes
+
+- a6a912a: Speed up dynamic route lookup (`Router.matchNode` and direct cache state) and zero-parameter native GET/HEAD dispatch on Bun, extract `@nifrajs/web/internal/route-slot-host` so UI adapters do not pull `route-slot-runtime` into apps without `<RouteSlot>`, and remove duplicate `noHelperCopy` helpers.
+  
+  Query strings with `+` or percent escapes are decoded in place, and urlencoded form bodies use the same
+  parser.
+- Updated dependencies [15e8c22]
+- Updated dependencies [34342fd]
+- Updated dependencies [a6a912a]
+- Updated dependencies [ff5f9f9]
+- Updated dependencies [14f6b4a]
+  - @nifrajs/core@5.19.0
+  - @nifrajs/agent-protocol@5.19.0
+  - @nifrajs/agent@5.19.0
+  - @nifrajs/pi@5.19.0
+  - @nifrajs/jobs@5.19.0
+  - @nifrajs/agent-review@5.19.0
+  - @nifrajs/utils@5.19.0
+
 ## 5.18.1
 
 ### Patch Changes
