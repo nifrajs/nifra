@@ -1607,13 +1607,6 @@
       "reason": "mayHoldLossyNumber is a pre-filter optimization: returning true only sends safe JSON through JSON.parse(..., keepLossyNumberText) which produces bit-identical output."
     },
     {
-      "op": "binary +->-",
-      "fn": "mayHoldLossyNumber",
-      "code": "let end = i + 1",
-      "from": "+",
-      "reason": "mayHoldLossyNumber is a pre-filter optimization: returning true only sends safe JSON through JSON.parse(..., keepLossyNumberText) which produces bit-identical output."
-    },
-    {
       "op": "condition->true",
       "fn": "mayHoldLossyNumber",
       "code": "if (end - start >= 16) return true",
@@ -1703,27 +1696,6 @@
       "code": "body: bytes.length > 0 ? bytesToBase64(bytes) : \"\",",
       "from": ">",
       "reason": "bytesToBase64(new Uint8Array(0)) returns btoa(\"\") === \"\" identically."
-    },
-    {
-      "op": "condition->true",
-      "fn": "MemoryIdempotencyStore.begin",
-      "code": "if (this.full(input.namespace)) {",
-      "from": "this.full(input.namespace)",
-      "reason": "Calling sweep() eagerly before rechecking full() only evicts already-expired entries."
-    },
-    {
-      "op": "condition->true",
-      "fn": "MemoryIdempotencyStore.drop",
-      "code": "if (left > 0) this.perNamespace.set(entry.namespace, left)",
-      "from": "left > 0",
-      "reason": "Storing 0 instead of deleting in perNamespace reads back identically via ?? 0."
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "MemoryIdempotencyStore.drop",
-      "code": "if (left > 0) this.perNamespace.set(entry.namespace, left)",
-      "from": ">",
-      "reason": "Storing 0 instead of deleting in perNamespace reads back identically via ?? 0."
     }
   ],
   "packages/web/src/prerender.ts": [
@@ -1774,13 +1746,6 @@
       "reason": "Empty runCapabilityInterceptors([]) immediately returns without running anything, making the length check an optimization."
     },
     {
-      "op": "binary ||->&&",
-      "fn": "normalizedIds",
-      "code": "if (typeof value !== \"string\" || !validCapabilityId(value)) {",
-      "from": "||",
-      "reason": "validCapabilityId already returns false for non-strings, making the typeof guard redundant."
-    },
-    {
       "op": "condition->true",
       "fn": "admit",
       "code": "if (guard.interceptors.length > 0) {",
@@ -1818,30 +1783,7 @@
       "reason": "At i === source.length, source[i] is undefined which matches no comment/quote/escape branch and advances past the condition."
     }
   ],
-  "packages/web/src/internal/query-seam.ts": [
-    {
-      "op": "condition->true",
-      "fn": "adoptClient",
-      "code": "if (Reflect.get(globalThis, CLIENTS) === undefined) onIdentityChange(clearQueryClients)",
-      "from": "Reflect.get(globalThis, CLIENTS) === undefined",
-      "reason": "onIdentityChange stores listeners in a Set, so registering clearQueryClients again is an idempotent no-op."
-    }
-  ],
   "packages/core/src/server/body-parser.ts": [
-    {
-      "op": "condition->false",
-      "fn": "settle",
-      "code": "if (Array.isArray(node)) {",
-      "from": "Array.isArray(node)",
-      "reason": "Non-cyclic JSON arrays have index properties walked identically via Object.keys and trailing undefined index is skipped."
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "settle",
-      "code": "for (let i = 0; i < node.length; i++) push(node[i])",
-      "from": "<",
-      "reason": "Non-cyclic JSON arrays have index properties walked identically via Object.keys and trailing undefined index is skipped."
-    },
     {
       "op": "condition->true",
       "fn": "bodyParser",
@@ -1851,70 +1793,6 @@
     }
   ],
   "packages/core/src/server/multipart.ts": [
-    {
-      "op": "condition->true",
-      "fn": "<module>",
-      "code": "typeof Deno === \"undefined\" && typeof Buffer === \"function\" ? Buffer.prototype.indexOf : undefined",
-      "from": "typeof Deno === \"undefined\" && typeof Buffer === \"function\"",
-      "reason": "Buffer.prototype.indexOf and Uint8Array.prototype.indexOf compute the identical byte offset on Uint8Array."
-    },
-    {
-      "op": "condition->false",
-      "fn": "<module>",
-      "code": "typeof Deno === \"undefined\" && typeof Buffer === \"function\" ? Buffer.prototype.indexOf : undefined",
-      "from": "typeof Deno === \"undefined\" && typeof Buffer === \"function\"",
-      "reason": "Buffer.prototype.indexOf and Uint8Array.prototype.indexOf compute the identical byte offset on Uint8Array."
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "<module>",
-      "code": "typeof Deno === \"undefined\" && typeof Buffer === \"function\" ? Buffer.prototype.indexOf : undefined",
-      "from": "&&",
-      "reason": "Buffer.prototype.indexOf and Uint8Array.prototype.indexOf compute the identical byte offset on Uint8Array."
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "<module>",
-      "code": "typeof Deno === \"undefined\" && typeof Buffer === \"function\" ? Buffer.prototype.indexOf : undefined",
-      "from": "===",
-      "reason": "Buffer.prototype.indexOf and Uint8Array.prototype.indexOf compute the identical byte offset on Uint8Array."
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "<module>",
-      "code": "typeof Deno === \"undefined\" && typeof Buffer === \"function\" ? Buffer.prototype.indexOf : undefined",
-      "from": "===",
-      "nth": 1,
-      "reason": "Buffer.prototype.indexOf and Uint8Array.prototype.indexOf compute the identical byte offset on Uint8Array."
-    },
-    {
-      "op": "delete statement",
-      "fn": "scanDelimiters",
-      "code": "i = bufferIndexOf === undefined ? bytes.indexOf(DASH, i) : bufferIndexOf.call(bytes, DASH, i)",
-      "from": "i = bufferIndexOf === undefined ? bytes.indexOf(DASH, i) : bufferIndexOf.call(bytes, DASH, i)",
-      "reason": "Buffer.prototype.indexOf and Uint8Array.prototype.indexOf compute the identical byte offset on Uint8Array."
-    },
-    {
-      "op": "condition->true",
-      "fn": "scanDelimiters",
-      "code": "i = bufferIndexOf === undefined ? bytes.indexOf(DASH, i) : bufferIndexOf.call(bytes, DASH, i)",
-      "from": "bufferIndexOf === undefined",
-      "reason": "Buffer.prototype.indexOf and Uint8Array.prototype.indexOf compute the identical byte offset on Uint8Array."
-    },
-    {
-      "op": "condition->false",
-      "fn": "scanDelimiters",
-      "code": "i = bufferIndexOf === undefined ? bytes.indexOf(DASH, i) : bufferIndexOf.call(bytes, DASH, i)",
-      "from": "bufferIndexOf === undefined",
-      "reason": "Buffer.prototype.indexOf and Uint8Array.prototype.indexOf compute the identical byte offset on Uint8Array."
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "scanDelimiters",
-      "code": "i = bufferIndexOf === undefined ? bytes.indexOf(DASH, i) : bufferIndexOf.call(bytes, DASH, i)",
-      "from": "===",
-      "reason": "Buffer.prototype.indexOf and Uint8Array.prototype.indexOf compute the identical byte offset on Uint8Array."
-    },
     {
       "op": "condition->true",
       "fn": "fileOf",
@@ -2057,25 +1935,11 @@
       "reason": "releaseGateHalf(undefined?.body) safely no-ops via optional chaining."
     },
     {
-      "op": "condition->true",
-      "fn": "gateCopy",
-      "code": "method: body === null ? \"GET\" : \"POST\",",
-      "from": "body === null",
-      "reason": "The sentinel Request method on gate.internal is never inspected, and Bun constructs it cleanly regardless."
-    },
-    {
       "op": "condition->false",
       "fn": "gateCopy",
       "code": "method: body === null ? \"GET\" : \"POST\",",
       "from": "body === null",
-      "reason": "The sentinel Request method on gate.internal is never inspected, and Bun constructs it cleanly regardless."
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "gateCopy",
-      "code": "method: body === null ? \"GET\" : \"POST\",",
-      "from": "===",
-      "reason": "The sentinel Request method on gate.internal is never inspected, and Bun constructs it cleanly regardless."
+      "reason": "The sentinel method is never read. POST accepts a null body on the supported Fetch implementations."
     },
     {
       "op": "condition->true",

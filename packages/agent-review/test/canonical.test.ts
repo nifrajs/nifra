@@ -106,6 +106,13 @@ describe("review report canonicalization", () => {
     const out = canonicalizeReviewReport(rich)
     expect(out.indexOf('"id":"f-a"')).toBeLessThan(out.indexOf('"id":"f-b"'))
     expect(out.indexOf('"status":"planned"')).toBeLessThan(out.indexOf('"status":"failed"'))
-    expect(out.indexOf('"a.ts"')).toBeLessThan(out.indexOf('"b.ts"'))
+    const ordered: Pick<ReviewReport, "checks" | "fixes"> = JSON.parse(out)
+    expect(
+      ordered.checks.find((check) => check.id === "security")?.evidence.map((item) => item.path),
+    ).toEqual(["src/a.ts", "src/b.ts"])
+    expect(ordered.fixes?.find((fix) => fix.status === "failed")?.changedPaths).toEqual([
+      "a.ts",
+      "b.ts",
+    ])
   })
 })

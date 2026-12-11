@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -291,6 +291,26 @@ describe("runCli in-process modes", () => {
     }
   })
 
+  test("stops the host when a verification command rejects", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "nifra-cli-verify-"))
+    const stop = spyOn(CodingAgentHost.prototype, "stop")
+    const failure = new Error("verification failed")
+    try {
+      await expect(
+        runCli(["--backend", "replay", "--replay", makeReplayFile(dir), "--cwd", dir, "--json"], {
+          lines: asLines(["/check"]),
+          runVerification: async () => {
+            throw failure
+          },
+        }),
+      ).rejects.toBe(failure)
+      expect(stop).toHaveBeenCalledTimes(1)
+    } finally {
+      stop.mockRestore()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test("runs --rpc mode and stops cleanly on signal", async () => {
     const dir = mkdtempSync(join(tmpdir(), "nifra-cli-rpc-"))
     try {
@@ -386,13 +406,13 @@ describe("CodingAgentHost additional coverage", () => {
           extensionEvents: { "not-valid": () => true },
         }),
     ).toThrow(TypeError)
-    expect(
-      () =>
-        new CodingAgentHost({
+    expect(() =>
+      Reflect.construct(CodingAgentHost, [
+        {
           backend: baseBackend,
-          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing runtime guard for non-function check
-          extensionEvents: { "x-acme.ping": "nope" as unknown as () => boolean },
-        }),
+          extensionEvents: { "x-acme.ping": "nope" },
+        },
+      ]),
     ).toThrow(TypeError)
 
     const sessionEvents: AgentEvent[] = [

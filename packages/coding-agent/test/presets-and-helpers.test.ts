@@ -20,9 +20,9 @@ import { AGENT_PRESETS, createPresetSpec, getAgentPreset } from "../src/presets.
 
 describe("agent presets", () => {
   test("getAgentPreset returns each built-in preset and createPresetSpec builds valid specs", () => {
-    for (const name of Object.keys(AGENT_PRESETS) as Array<keyof typeof AGENT_PRESETS>) {
-      const preset = getAgentPreset(name)
-      expect(preset.name).toBe(name)
+    for (const preset of Object.values(AGENT_PRESETS)) {
+      const { name } = preset
+      expect(getAgentPreset(name)).toBe(preset)
       const spec = createPresetSpec(name, `Run ${name}`)
       expect(spec.role).toBe(preset.role)
       expect(spec.prompt).toBe(`Run ${name}`)
@@ -72,8 +72,8 @@ describe("orchestration policy helpers", () => {
     try {
       assertAdmitted(policy, badKind)
     } catch (error) {
-      expect(error).toBeInstanceOf(PolicyError)
-      expect((error as PolicyError).code).toBe("kind_not_allowed")
+      if (!(error instanceof PolicyError)) throw error
+      expect(error.code).toBe("kind_not_allowed")
     }
 
     const badCap: CapabilityDescriptor = { ...goodDescriptor, requiredCapabilities: ["write"] }
@@ -143,9 +143,7 @@ describe("deployment reference adapters", () => {
     expect(replay.capabilityReport()).toEqual(DEPLOYMENT_REFERENCE_PROFILES.replay)
 
     const ac = new AbortController()
-    const plan = { deploymentId: "dep-1", adapterId: "local-process" } as Parameters<
-      typeof local.prepare
-    >[0]["plan"]
+    const plan = { deploymentId: "dep-1" }
     const authority = {
       workspaceMaxBytes: 1024,
       cancellation: "cooperative" as const,

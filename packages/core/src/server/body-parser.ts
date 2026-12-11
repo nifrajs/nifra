@@ -143,10 +143,6 @@ function settle(root: unknown, policy: ProtoPoisoning): void {
   push(root)
   while (stack.length > 0) {
     const node = stack.pop() as object
-    if (Array.isArray(node)) {
-      for (let i = 0; i < node.length; i++) push(node[i])
-      continue
-    }
     if (node instanceof Map) {
       for (const [key, value] of node) {
         push(key)
@@ -159,7 +155,9 @@ function settle(root: unknown, policy: ProtoPoisoning): void {
       continue
     }
     const record = node as Record<string, unknown>
-    for (const key of Object.keys(record)) {
+    // A custom decoder may return an array with hidden indices or its own named properties.
+    const keys = Array.isArray(node) ? Object.getOwnPropertyNames(record) : Object.keys(record)
+    for (const key of keys) {
       const value = record[key]
       if (policy !== "ignore") {
         const poisoned =

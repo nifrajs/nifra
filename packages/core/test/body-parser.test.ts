@@ -492,6 +492,40 @@ describe("bodyParser prototype poisoning", () => {
     expect((await app.fetch(post("x"))).status).toBe(400)
   })
 
+  test("applies prototype-key policy to named properties on arrays from a custom parser", async () => {
+    const array = () =>
+      Object.defineProperty([1], "__proto__", {
+        value: null,
+        enumerable: true,
+        configurable: true,
+      })
+    const rejected = appOf(array, { protoPoisoning: "reject" })
+    expect(await errorOf(await rejected.fetch(post("x")))).toEqual([
+      400,
+      { ok: false, error: "invalid_body" },
+    ])
+    const stripped = await run(array, "strip")
+    expect(stripped.status).toBe(200)
+    expect(stripped.seen).toEqual([1])
+    expect(Object.hasOwn(Object(stripped.seen), "__proto__")).toBe(false)
+    const ignored = await run(array, "ignore")
+    expect(ignored.status).toBe(200)
+    expect(Object.hasOwn(Object(ignored.seen), "__proto__")).toBe(true)
+  })
+
+  test("walks hidden array indices without traversing hidden properties on ordinary objects", async () => {
+    const hiddenIndex = () => {
+      const array: unknown[] = []
+      return Object.defineProperty(array, "0", { value: array })
+    }
+    const hiddenProperty = () => {
+      const object = { value: 1 }
+      return Object.defineProperty(object, "hidden", { value: object })
+    }
+    expect((await run(hiddenIndex, "reject")).status).toBe(400)
+    expect((await run(hiddenProperty, "reject")).status).toBe(200)
+  })
+
   test("strip removes an own __proto__ key", async () => {
     const { status, seen } = await run(ownProto, "strip")
     expect(status).toBe(200)

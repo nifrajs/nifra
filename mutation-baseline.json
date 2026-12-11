@@ -1,22 +1,10 @@
 {
   "packages/core/src/durable-approval.ts": [
     {
-      "op": "binary !==->===",
-      "fn": "createApprovalCoordinator",
-      "code": "if (options.store.durability !== \"durable\" && options.allowMemoryStore !== true) {",
-      "from": "!=="
-    },
-    {
       "op": "binary *->/",
       "fn": "base64UrlToBytes",
       "code": ".padEnd(Math.ceil(value.length / 4) * 4, \"=\")",
       "from": "*"
-    },
-    {
-      "op": "binary <=-><",
-      "fn": "verify",
-      "code": "if ((candidate.exp as number) <= now()) throw new ApprovalTokenExpiredError()",
-      "from": "<="
     },
     {
       "op": "binary >->>=",
@@ -25,351 +13,19 @@
       "from": ">"
     },
     {
-      "op": "binary ||->&&",
-      "fn": "createApprovalCoordinator",
-      "code": "if (!(options.secret instanceof Uint8Array) || options.secret.byteLength < 32) {",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "verify",
-      "code": "candidate.v !== 1 ||",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "verify",
-      "code": "if (parts.length !== 3 || parts[0] !== \"v1\") throw new ApprovalTokenInvalidError()",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "verify",
-      "code": "if (typeof claims !== \"object\" || claims === null) throw new ApprovalTokenInvalidError()",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "verify",
-      "code": "if (typeof token !== \"string\" || token.length > 2048) throw new ApprovalTokenInvalidError()",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "verify",
-      "code": "typeof candidate.id !== \"string\" ||",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "verify",
-      "code": "typeof candidate.nonce !== \"string\" ||",
-      "from": "||"
-    },
-    {
-      "op": "condition->false",
-      "fn": "MemoryApprovalStore.create",
-      "code": "if (this.records.has(record.approvalId)) return false",
-      "from": "this.records.has(record.approvalId)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "MemoryApprovalStore.decide",
-      "code": "if (next === undefined) return false",
-      "from": "next === undefined"
-    },
-    {
       "op": "condition->false",
       "fn": "MemoryApprovalStore.get",
       "code": "return record === undefined ? undefined : Object.freeze(cloneValue(record))",
       "from": "record === undefined"
     },
     {
-      "op": "condition->false",
-      "fn": "authorize",
-      "code": "...(input.digest === undefined ? {} : { digest: input.digest }),",
-      "from": "input.digest === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "authorize",
-      "code": "...(input.digest === undefined ? {} : { digest: input.digest }),",
-      "from": "input.digest === undefined",
-      "nth": 1
-    },
-    {
-      "op": "condition->false",
-      "fn": "authorize",
-      "code": "...(input.target === undefined ? {} : { target: input.target }),",
-      "from": "input.target === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "authorize",
-      "code": "...(input.target === undefined ? {} : { target: input.target }),",
-      "from": "input.target === undefined",
-      "nth": 1
-    },
-    {
-      "op": "condition->false",
-      "fn": "authorize",
-      "code": "if (!accepted) throw new Error(\"approval store rejected a unique approval id\")",
-      "from": "!accepted"
-    },
-    {
-      "op": "condition->false",
-      "fn": "authorize",
-      "code": "if (consumed.state === \"expired\") throw new ApprovalTokenExpiredError()",
-      "from": "consumed.state === \"expired\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "authorize",
-      "code": "if (input.signal.aborted) throw input.signal.reason",
-      "from": "input.signal.aborted"
-    },
-    {
-      "op": "condition->false",
-      "fn": "base64UrlToBytes",
-      "code": "if (!/^[A-Za-z0-9_-]+$/u.test(value)) throw new ApprovalTokenInvalidError()",
-      "from": "!/^[A-Za-z0-9_-]+$/u.test(value)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "createApprovalCoordinator",
-      "code": "if (!(options.secret instanceof Uint8Array) || options.secret.byteLength < 32) {",
-      "from": "!(options.secret instanceof Uint8Array) || options.secret.byteLength < 32"
-    },
-    {
-      "op": "condition->false",
-      "fn": "createApprovalCoordinator",
-      "code": "if (options.store.durability !== \"durable\" && options.allowMemoryStore !== true) {",
-      "from": "options.store.durability !== \"durable\" && options.allowMemoryStore !== true"
-    },
-    {
-      "op": "condition->false",
-      "fn": "decide",
-      "code": "if (!accepted) throw new Error(\"approval decision rejected\")",
-      "from": "!accepted"
-    },
-    {
-      "op": "condition->false",
-      "fn": "verify",
-      "code": "candidate.v !== 1 ||",
-      "from": "candidate.v !== 1 || typeof candidate.id !== \"string\" || typeof candidate.nonce !== \"string\" || !Number.isSafeInteger(ca"
-    },
-    {
-      "op": "condition->false",
-      "fn": "verify",
-      "code": "if (!valid) throw new ApprovalTokenInvalidError()",
-      "from": "!valid"
-    },
-    {
-      "op": "condition->false",
-      "fn": "verify",
-      "code": "if (parts.length !== 3 || parts[0] !== \"v1\") throw new ApprovalTokenInvalidError()",
-      "from": "parts.length !== 3 || parts[0] !== \"v1\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "verify",
-      "code": "if (typeof claims !== \"object\" || claims === null) throw new ApprovalTokenInvalidError()",
-      "from": "typeof claims !== \"object\" || claims === null"
-    },
-    {
-      "op": "condition->false",
-      "fn": "verify",
-      "code": "if (typeof token !== \"string\" || token.length > 2048) throw new ApprovalTokenInvalidError()",
-      "from": "typeof token !== \"string\" || token.length > 2048"
-    },
-    {
-      "op": "condition->true",
-      "fn": "authorize",
-      "code": "if (consumed.state === \"denied\") throw new ApprovalDeniedError()",
-      "from": "consumed.state === \"denied\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "ApprovalBindingError.constructor",
-      "code": "this.name = \"ApprovalBindingError\"",
-      "from": "this.name = \"ApprovalBindingError\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "ApprovalDeniedError.constructor",
-      "code": "this.name = \"ApprovalDeniedError\"",
-      "from": "this.name = \"ApprovalDeniedError\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "ApprovalPendingError.constructor",
-      "code": "this.name = \"ApprovalPendingError\"",
-      "from": "this.name = \"ApprovalPendingError\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "ApprovalRequiredError.constructor",
-      "code": "this.effectId = effectId",
-      "from": "this.effectId = effectId"
-    },
-    {
-      "op": "delete statement",
-      "fn": "ApprovalRequiredError.constructor",
-      "code": "this.expiresAt = expiresAt",
-      "from": "this.expiresAt = expiresAt"
-    },
-    {
-      "op": "delete statement",
-      "fn": "ApprovalRequiredError.constructor",
-      "code": "this.name = \"ApprovalRequiredError\"",
-      "from": "this.name = \"ApprovalRequiredError\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "ApprovalTokenInvalidError.constructor",
-      "code": "this.name = \"ApprovalTokenInvalidError\"",
-      "from": "this.name = \"ApprovalTokenInvalidError\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "ApprovalTokenReplayError.constructor",
-      "code": "this.name = \"ApprovalTokenReplayError\"",
-      "from": "this.name = \"ApprovalTokenReplayError\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "authorize",
-      "code": "assertToken(input.identity.principalId, \"approval principalId\")",
-      "from": "assertToken(input.identity.principalId, \"approval principalId\")"
-    },
-    {
-      "op": "delete statement",
-      "fn": "authorize",
-      "code": "assertToken(input.identity.tenantId, \"approval tenantId\")",
-      "from": "assertToken(input.identity.tenantId, \"approval tenantId\")"
-    },
-    {
-      "op": "delete statement",
-      "fn": "createApprovalCoordinator",
-      "code": "assertPositiveMs(ttlMs, \"approval ttlMs\")",
-      "from": "assertPositiveMs(ttlMs, \"approval ttlMs\")"
-    },
-    {
-      "op": "delete statement",
-      "fn": "decide",
-      "code": "assertToken(input.approvalId, \"approval id\", 128)",
-      "from": "assertToken(input.approvalId, \"approval id\", 128)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "decide",
-      "code": "assertToken(input.decidedBy, \"approval decidedBy\")",
-      "from": "assertToken(input.decidedBy, \"approval decidedBy\")"
-    },
-    {
-      "op": "delete statement",
-      "fn": "decide",
-      "code": "assertToken(input.tenantId, \"approval tenantId\")",
-      "from": "assertToken(input.tenantId, \"approval tenantId\")"
-    },
-    {
-      "op": "delete statement",
-      "fn": "verify",
-      "code": "assertToken(candidate.id, \"approval id\", 128)",
-      "from": "assertToken(candidate.id, \"approval id\", 128)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "verify",
-      "code": "assertToken(candidate.nonce, \"approval nonce\", 128)",
-      "from": "assertToken(candidate.nonce, \"approval nonce\", 128)"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "ApprovalRequiredError.constructor",
-      "code": "configurable: false,",
-      "from": "false"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "ApprovalRequiredError.constructor",
-      "code": "writable: false,",
-      "from": "false"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "MemoryApprovalStore.create",
-      "code": "if (this.records.has(record.approvalId)) return false",
-      "from": "false"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "MemoryApprovalStore.decide",
-      "code": "if (next === undefined) return false",
-      "from": "false"
-    },
-    {
       "op": "flip boolean",
       "fn": "createApprovalCoordinator",
       "code": "const key = crypto.subtle.importKey(\"raw\", secret, { name: \"HMAC\", hash: \"SHA-256\" }, false, [",
       "from": "false"
-    },
-    {
-      "op": "return undefined",
-      "fn": "MemoryApprovalStore.create",
-      "code": "if (this.records.has(record.approvalId)) return false",
-      "from": "return false"
-    },
-    {
-      "op": "return undefined",
-      "fn": "MemoryApprovalStore.decide",
-      "code": "if (next === undefined) return false",
-      "from": "return false"
-    },
-    {
-      "op": "return undefined",
-      "fn": "MemoryApprovalStore.list",
-      "code": "return Object.freeze(",
-      "from": "return Object.freeze( [...this.records.values()].map((record) => Object.freeze(cloneValue(record))), )"
     }
   ],
   "packages/core/src/durable-effect.ts": [
-    {
-      "op": "binary !==->===",
-      "fn": "createDurableEffectJournal",
-      "code": "if (options.store.durability !== \"durable\" && options.allowMemoryStore !== true) {",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
-      "fn": "reconcileEffectsPage",
-      "code": "if (options.observer !== undefined) {",
-      "from": "!=="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "intent",
-      "code": "...(input.digest === undefined ? {} : { digest: input.digest }),",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "intent",
-      "code": "...(input.target === undefined ? {} : { target: input.target }),",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "reconcileEffectsPage",
-      "code": "errorCode: state === \"ambiguous\" ? \"effect_ambiguous\" : \"effect_incomplete\",",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "reconcileEffectsPage",
-      "code": "phase: state === \"ambiguous\" ? \"ambiguous\" : \"failed\",",
-      "from": "==="
-    },
     {
       "op": "binary ===->!==",
       "fn": "transition",
@@ -382,36 +38,6 @@
       "code": "...(errorCode === undefined ? {} : { errorCode }),",
       "from": "===",
       "nth": 1
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "current",
-      "code": "!Number.isSafeInteger(record.version) ||",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "current",
-      "code": "![\"admission\", \"executing\", \"committed\", \"failed\", \"unknown\"].includes(record.state) ||",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "current",
-      "code": "!validCapabilityId(record.capability) ||",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "reconcileEffectsPage",
-      "code": "if (!validCapabilityId(record.capability) || !/^[!-~]{1,64}$/u.test(record.effectId)) continue",
-      "from": "||"
-    },
-    {
-      "op": "condition->false",
-      "fn": "MemoryDurableEffectStore.create",
-      "code": "if (this.records.has(record.effectId)) return false",
-      "from": "this.records.has(record.effectId)"
     },
     {
       "op": "condition->false",
@@ -427,45 +53,9 @@
     },
     {
       "op": "condition->false",
-      "fn": "MemoryDurableEffectStore.transition",
-      "code": "if (next === undefined) return false",
-      "from": "next === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "createDurableEffectJournal",
-      "code": "if (options.store.durability !== \"durable\" && options.allowMemoryStore !== true) {",
-      "from": "options.store.durability !== \"durable\" && options.allowMemoryStore !== true"
-    },
-    {
-      "op": "condition->false",
-      "fn": "current",
-      "code": "if ((record.tenantId === undefined) !== (record.principalId === undefined))",
-      "from": "(record.tenantId === undefined) !== (record.principalId === undefined)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "current",
-      "code": "if (record === undefined) throw new DurableEffectTransitionError(effectId, \"missing\")",
-      "from": "record === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "current",
-      "code": "if (record.createdAt > record.updatedAt)",
-      "from": "record.createdAt > record.updatedAt"
-    },
-    {
-      "op": "condition->false",
       "fn": "current",
       "code": "if (record.principalId !== undefined)",
       "from": "record.principalId !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "current",
-      "code": "if (record.target !== undefined) assertToken(record.target, \"stored durable effect target\", 128)",
-      "from": "record.target !== undefined"
     },
     {
       "op": "condition->false",
@@ -476,110 +66,8 @@
     {
       "op": "condition->false",
       "fn": "failed",
-      "code": "if (!accepted) throw new DurableEffectTransitionError(effectId, `${record.state}->${to}`)",
-      "from": "!accepted"
-    },
-    {
-      "op": "condition->false",
-      "fn": "failed",
       "code": "if (next === undefined)",
       "from": "next === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "intent",
-      "code": "...(input.digest === undefined ? {} : { digest: input.digest }),",
-      "from": "input.digest === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "intent",
-      "code": "...(input.target === undefined ? {} : { target: input.target }),",
-      "from": "input.target === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "intent",
-      "code": "if (!accepted) throw new DurableEffectTransitionError(input.effectId, \"create\")",
-      "from": "!accepted"
-    },
-    {
-      "op": "condition->false",
-      "fn": "intent",
-      "code": "if (!validCapabilityId(input.capability))",
-      "from": "!validCapabilityId(input.capability)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "intent",
-      "code": "if (input.digest !== undefined && !/^[0-9a-f]{64}$/u.test(input.digest))",
-      "from": "input.digest !== undefined && !/^[0-9a-f]{64}$/u.test(input.digest)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "intent",
-      "code": "if (input.identity !== undefined) {",
-      "from": "input.identity !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "intent",
-      "code": "if (input.target !== undefined) assertToken(input.target, \"durable effect target\", 128)",
-      "from": "input.target !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "reconcileEffectsPage",
-      "code": "...(options.cursor === undefined ? {} : { cursor: options.cursor }),",
-      "from": "options.cursor === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "reconcileEffectsPage",
-      "code": "...(page.cursor === undefined ? {} : { cursor: page.cursor }),",
-      "from": "page.cursor === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "reconcileEffectsPage",
-      "code": "errorCode: state === \"ambiguous\" ? \"effect_ambiguous\" : \"effect_incomplete\",",
-      "from": "state === \"ambiguous\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "reconcileEffectsPage",
-      "code": "if (!validCapabilityId(record.capability) || !/^[!-~]{1,64}$/u.test(record.effectId)) continue",
-      "from": "!validCapabilityId(record.capability) || !/^[!-~]{1,64}$/u.test(record.effectId)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "reconcileEffectsPage",
-      "code": "if (options.observer !== undefined) {",
-      "from": "options.observer !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "reconcileEffectsPage",
-      "code": "if (record.updatedAt > options.staleBefore) continue",
-      "from": "record.updatedAt > options.staleBefore"
-    },
-    {
-      "op": "condition->false",
-      "fn": "reconcileEffectsPage",
-      "code": "if (state === undefined) continue",
-      "from": "state === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "reconcileEffectsPage",
-      "code": "phase: state === \"ambiguous\" ? \"ambiguous\" : \"failed\",",
-      "from": "state === \"ambiguous\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "scanEffectRecords",
-      "code": "if (store.list === undefined) throw new TypeError(\"effect store does not support reconciliation\")",
-      "from": "store.list === undefined"
     },
     {
       "op": "condition->false",
@@ -602,45 +90,9 @@
     },
     {
       "op": "condition->true",
-      "fn": "intent",
-      "code": "...(input.digest === undefined ? {} : { digest: input.digest }),",
-      "from": "input.digest === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "intent",
-      "code": "...(input.identity === undefined",
-      "from": "input.identity === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "intent",
-      "code": "...(input.target === undefined ? {} : { target: input.target }),",
-      "from": "input.target === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "reconcileEffectsPage",
-      "code": ": record.state === \"executing\" || record.state === \"unknown\"",
-      "from": "record.state === \"executing\" || record.state === \"unknown\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "reconcileEffectsPage",
-      "code": "errorCode: state === \"ambiguous\" ? \"effect_ambiguous\" : \"effect_incomplete\",",
-      "from": "state === \"ambiguous\""
-    },
-    {
-      "op": "condition->true",
       "fn": "reconcileEffectsPage",
       "code": "if (options.observer !== undefined) {",
       "from": "options.observer !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "reconcileEffectsPage",
-      "code": "phase: state === \"ambiguous\" ? \"ambiguous\" : \"failed\",",
-      "from": "state === \"ambiguous\""
     },
     {
       "op": "condition->true",
@@ -654,36 +106,6 @@
       "code": "...(errorCode === undefined ? {} : { errorCode }),",
       "from": "errorCode === undefined",
       "nth": 1
-    },
-    {
-      "op": "delete statement",
-      "fn": "DurableEffectTransitionError.constructor",
-      "code": "super(`durable effect ${effectId}: ${transition} transition was rejected`)",
-      "from": "super(`durable effect ${effectId}: ${transition} transition was rejected`)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "DurableEffectTransitionError.constructor",
-      "code": "this.name = \"DurableEffectTransitionError\"",
-      "from": "this.name = \"DurableEffectTransitionError\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "MemoryDurableEffectStore.transition",
-      "code": "bucketMove(this.byState, current.state, input.to, input.effectId)",
-      "from": "bucketMove(this.byState, current.state, input.to, input.effectId)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "current",
-      "code": "assertTimestamp(record.createdAt, \"durable effect createdAt\")",
-      "from": "assertTimestamp(record.createdAt, \"durable effect createdAt\")"
-    },
-    {
-      "op": "delete statement",
-      "fn": "current",
-      "code": "assertTimestamp(record.updatedAt, \"durable effect updatedAt\")",
-      "from": "assertTimestamp(record.updatedAt, \"durable effect updatedAt\")"
     },
     {
       "op": "delete statement",
@@ -704,93 +126,15 @@
       "from": "assertToken(record.tenantId, \"stored durable effect tenantId\")"
     },
     {
-      "op": "delete statement",
-      "fn": "current",
-      "code": "if (record.target !== undefined) assertToken(record.target, \"stored durable effect target\", 128)",
-      "from": "assertToken(record.target, \"stored durable effect target\", 128)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "intent",
-      "code": "assertToken(input.effectId, \"durable effect id\", 64)",
-      "from": "assertToken(input.effectId, \"durable effect id\", 64)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "intent",
-      "code": "assertToken(input.identity.principalId, \"durable effect principalId\")",
-      "from": "assertToken(input.identity.principalId, \"durable effect principalId\")"
-    },
-    {
-      "op": "delete statement",
-      "fn": "intent",
-      "code": "assertToken(input.identity.tenantId, \"durable effect tenantId\")",
-      "from": "assertToken(input.identity.tenantId, \"durable effect tenantId\")"
-    },
-    {
-      "op": "delete statement",
-      "fn": "intent",
-      "code": "if (input.target !== undefined) assertToken(input.target, \"durable effect target\", 128)",
-      "from": "assertToken(input.target, \"durable effect target\", 128)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "reconcileEffectsPage",
-      "code": "emitEffectLifecycle([options.observer], {",
-      "from": "emitEffectLifecycle([options.observer], { effectId: record.effectId, capability: record.capability, stage: \"reconciliati"
-    },
-    {
-      "op": "drop !",
-      "fn": "current",
-      "code": "(typeof record.digest !== \"string\" || !/^[0-9a-f]{64}$/u.test(record.digest))",
-      "from": "!/^[0-9a-f]{64}$/u.test(record.digest)"
-    },
-    {
-      "op": "drop !",
-      "fn": "current",
-      "code": "(typeof record.errorCode !== \"string\" || !ERROR_CODE.test(record.errorCode))",
-      "from": "!ERROR_CODE.test(record.errorCode)"
-    },
-    {
-      "op": "drop !",
-      "fn": "intent",
-      "code": "if (input.digest !== undefined && !/^[0-9a-f]{64}$/u.test(input.digest))",
-      "from": "!/^[0-9a-f]{64}$/u.test(input.digest)"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "MemoryDurableEffectStore.create",
-      "code": "if (this.records.has(record.effectId)) return false",
-      "from": "false"
-    },
-    {
       "op": "flip boolean",
       "fn": "MemoryDurableEffectStore.transition",
       "code": "if (current === undefined) return false",
       "from": "false"
     },
     {
-      "op": "flip boolean",
-      "fn": "MemoryDurableEffectStore.transition",
-      "code": "if (next === undefined) return false",
-      "from": "false"
-    },
-    {
-      "op": "return undefined",
-      "fn": "MemoryDurableEffectStore.create",
-      "code": "if (this.records.has(record.effectId)) return false",
-      "from": "return false"
-    },
-    {
       "op": "return undefined",
       "fn": "MemoryDurableEffectStore.transition",
       "code": "if (current === undefined) return false",
-      "from": "return false"
-    },
-    {
-      "op": "return undefined",
-      "fn": "MemoryDurableEffectStore.transition",
-      "code": "if (next === undefined) return false",
       "from": "return false"
     }
   ],
@@ -802,95 +146,9 @@
       "from": "!=="
     },
     {
-      "op": "binary !==->===",
-      "fn": "compensateOwned",
-      "code": "if (step.nextAttemptAt !== undefined && step.nextAttemptAt > now()) return record",
-      "from": "!=="
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "resolveAmbiguity",
-      "code": "resolution.outcome === \"not-compensated\" &&",
-      "from": "&&"
-    },
-    {
-      "op": "binary *->/",
-      "fn": "compensateOwned",
-      "code": "((attempt: number) => Math.min(60_000, 100 * 2 ** (attempt - 1)))",
-      "from": "*"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "failed",
-      "code": "if (delay !== undefined && (!Number.isSafeInteger(delay) || delay < 0))",
-      "from": "<"
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "compensateOwned",
-      "code": "ambiguous.state === \"compensating\" ? ambiguous.compensationEffectId : ambiguous.effectId,",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "compensateOwned",
-      "code": "step.state === \"ambiguous\" || step.state === \"executing\" || step.state === \"compensating\",",
-      "from": "===",
-      "nth": 5
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "createSagaEngine",
-      "code": "...(observer === undefined ? {} : { observers: [observer] }),",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "reconcileSagasPage",
-      "code": "(record.state === \"running\" || record.state === \"compensating\") &&",
-      "from": "===",
-      "nth": 1
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "reconcileSagasPage",
-      "code": "...(options.cursor === undefined ? {} : { cursor: options.cursor }),",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "reconcileSagasPage",
-      "code": "step.state === \"executing\" || step.state === \"ambiguous\" || step.state === \"compensating\",",
-      "from": "==="
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "claim",
-      "code": "if (record.owner !== undefined && record.leaseUntil !== undefined && record.leaseUntil > now())",
-      "from": ">"
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "compensateOwned",
-      "code": "capability: definition.capability ?? \"saga.compensate\",",
-      "from": "??"
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "step",
-      "code": "capability: definition.capability ?? \"saga.execute\",",
-      "from": "??"
-    },
-    {
       "op": "binary ||->&&",
       "fn": "assertSagaDefinition",
       "code": "typeof definition.compensators !== \"object\" ||",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "compensateOwned",
-      "code": "if (record.state === \"completed\" || record.state === \"compensated\") return record",
       "from": "||"
     },
     {
@@ -901,57 +159,9 @@
     },
     {
       "op": "binary ||->&&",
-      "fn": "load",
-      "code": "!Array.isArray(record.steps) ||",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "load",
-      "code": "!Number.isSafeInteger(record.version) ||",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "load",
-      "code": "!Number.isSafeInteger(step.attempts) ||",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "load",
-      "code": "effectIds.has(step.effectId) ||",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "load",
-      "code": "names.has(step.name) ||",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "load",
-      "code": "step.attempts < 0 ||",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
       "fn": "step",
       "code": "if (existing.state === \"executing\" || existing.state === \"ambiguous\") {",
       "from": "||"
-    },
-    {
-      "op": "condition->false",
-      "fn": "MemorySagaStore.compareAndSet",
-      "code": "if (current === undefined) return false",
-      "from": "current === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "MemorySagaStore.create",
-      "code": "if (this.records.has(record.sagaId)) return false",
-      "from": "this.records.has(record.sagaId)"
     },
     {
       "op": "condition->false",
@@ -968,26 +178,8 @@
     {
       "op": "condition->false",
       "fn": "compensateOwned",
-      "code": "ambiguous.state === \"compensating\" ? ambiguous.compensationEffectId : ambiguous.effectId,",
-      "from": "ambiguous.state === \"compensating\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "compensateOwned",
       "code": "if (record.state !== \"compensating\")",
       "from": "record.state !== \"compensating\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "compensateOwned",
-      "code": "if (record.state === \"completed\" || record.state === \"compensated\") return record",
-      "from": "record.state === \"completed\" || record.state === \"compensated\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "compensateOwned",
-      "code": "if (step.nextAttemptAt !== undefined && step.nextAttemptAt > now()) return record",
-      "from": "step.nextAttemptAt !== undefined && step.nextAttemptAt > now()"
     },
     {
       "op": "condition->false",
@@ -1009,39 +201,15 @@
     },
     {
       "op": "condition->false",
-      "fn": "defineSaga",
-      "code": "...(definition.retry === undefined ? {} : { retry: Object.freeze({ ...definition.retry }) }),",
-      "from": "definition.retry === undefined"
-    },
-    {
-      "op": "condition->false",
       "fn": "errorCode",
       "code": ": began",
       "from": "began"
     },
     {
       "op": "condition->false",
-      "fn": "errorCode",
-      "code": "error instanceof SagaStepNotCommittedError",
-      "from": "error instanceof SagaStepNotCommittedError"
-    },
-    {
-      "op": "condition->false",
-      "fn": "execute",
-      "code": "if (!accepted) throw new Error(`saga ${sagaId}: already exists`)",
-      "from": "!accepted"
-    },
-    {
-      "op": "condition->false",
       "fn": "failed",
       "code": ": failure.began",
       "from": "failure.began"
-    },
-    {
-      "op": "condition->false",
-      "fn": "failed",
-      "code": "const delay = exhausted ? undefined : backoff(attempt)",
-      "from": "exhausted"
     },
     {
       "op": "condition->false",
@@ -1057,57 +225,9 @@
     },
     {
       "op": "condition->false",
-      "fn": "load",
-      "code": "if (record === undefined) throw new Error(`saga ${sagaId}: not found`)",
-      "from": "record === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "load",
-      "code": "if (step.nextAttemptAt !== undefined)",
-      "from": "step.nextAttemptAt !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "loadFor",
-      "code": "if (record.definition !== definition.name) throw new TypeError(\"saga definition mismatch\")",
-      "from": "record.definition !== definition.name"
-    },
-    {
-      "op": "condition->false",
       "fn": "loadOwned",
       "code": "if (record.owner !== owner) throw new SagaConcurrencyError(sagaId)",
       "from": "record.owner !== owner"
-    },
-    {
-      "op": "condition->false",
-      "fn": "reconcileSagasPage",
-      "code": "...(options.cursor === undefined ? {} : { cursor: options.cursor }),",
-      "from": "options.cursor === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "reconcileSagasPage",
-      "code": "...(page.cursor === undefined ? {} : { cursor: page.cursor }),",
-      "from": "page.cursor === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "reconcileSagasPage",
-      "code": "} else if (record.state === \"manual-review\") {",
-      "from": "record.state === \"manual-review\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "resolveAmbiguity",
-      "code": "if (index < 0) throw new SagaResolutionError(sagaId, resolution.step, \"does not exist\")",
-      "from": "index < 0"
-    },
-    {
-      "op": "condition->false",
-      "fn": "resolveAmbiguity",
-      "code": "if (record.definition !== definition.name) throw new TypeError(\"saga definition mismatch\")",
-      "from": "record.definition !== definition.name"
     },
     {
       "op": "condition->false",
@@ -1126,12 +246,6 @@
       "fn": "save",
       "code": "if (next === undefined) throw new SagaConcurrencyError(current.sagaId)",
       "from": "next === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "scanSagaRecords",
-      "code": "if (store.scan !== undefined) return await store.scan(input)",
-      "from": "store.scan !== undefined"
     },
     {
       "op": "condition->false",
@@ -1172,12 +286,6 @@
     },
     {
       "op": "condition->true",
-      "fn": "createSagaEngine",
-      "code": "...(observer === undefined ? {} : { observers: [observer] }),",
-      "from": "observer === undefined"
-    },
-    {
-      "op": "condition->true",
       "fn": "errorCode",
       "code": ": began",
       "from": "began"
@@ -1202,63 +310,9 @@
     },
     {
       "op": "condition->true",
-      "fn": "resolveAmbiguity",
-      "code": "resolution.outcome === \"not-compensated\" &&",
-      "from": "resolution.outcome === \"not-compensated\" && current.attempts >= (definition.retry?.maxAttempts ?? 3)"
-    },
-    {
-      "op": "condition->true",
       "fn": "resumeOwned",
       "code": "if (record.state === \"running\")",
       "from": "record.state === \"running\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "throwIfAborted",
-      "code": "throw signal.reason instanceof Error ? signal.reason : new Error(\"saga execution aborted\")",
-      "from": "signal.reason instanceof Error"
-    },
-    {
-      "op": "delete statement",
-      "fn": "MemorySagaStore.compareAndSet",
-      "code": "bucketMove(this.byState, current.state, input.record.state, input.sagaId)",
-      "from": "bucketMove(this.byState, current.state, input.record.state, input.sagaId)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "SagaAmbiguousStepError.constructor",
-      "code": "this.name = \"SagaAmbiguousStepError\"",
-      "from": "this.name = \"SagaAmbiguousStepError\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "SagaConcurrencyError.constructor",
-      "code": "this.name = \"SagaConcurrencyError\"",
-      "from": "this.name = \"SagaConcurrencyError\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "SagaResolutionError.constructor",
-      "code": "this.name = \"SagaResolutionError\"",
-      "from": "this.name = \"SagaResolutionError\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "SagaStepNotCommittedError.constructor",
-      "code": "this.name = \"SagaStepNotCommittedError\"",
-      "from": "this.name = \"SagaStepNotCommittedError\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "assertSagaDefinition",
-      "code": "assertToken(definition.name, \"saga definition\", 128)",
-      "from": "assertToken(definition.name, \"saga definition\", 128)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "assertSagaDefinition",
-      "code": "assertToken(name, \"saga compensator name\", 128)",
-      "from": "assertToken(name, \"saga compensator name\", 128)"
     },
     {
       "op": "delete statement",
@@ -1292,12 +346,6 @@
     },
     {
       "op": "delete statement",
-      "fn": "createSagaEngine",
-      "code": "assertPositiveMs(leaseMs, \"saga leaseMs\")",
-      "from": "assertPositiveMs(leaseMs, \"saga leaseMs\")"
-    },
-    {
-      "op": "delete statement",
       "fn": "execute",
       "code": "assertSagaDefinition(definition)",
       "from": "assertSagaDefinition(definition)"
@@ -1323,30 +371,6 @@
     {
       "op": "delete statement",
       "fn": "load",
-      "code": "assertTimestamp(record.createdAt, \"stored saga createdAt\")",
-      "from": "assertTimestamp(record.createdAt, \"stored saga createdAt\")"
-    },
-    {
-      "op": "delete statement",
-      "fn": "load",
-      "code": "assertTimestamp(record.leaseUntil, \"stored saga leaseUntil\")",
-      "from": "assertTimestamp(record.leaseUntil, \"stored saga leaseUntil\")"
-    },
-    {
-      "op": "delete statement",
-      "fn": "load",
-      "code": "assertTimestamp(record.updatedAt, \"stored saga updatedAt\")",
-      "from": "assertTimestamp(record.updatedAt, \"stored saga updatedAt\")"
-    },
-    {
-      "op": "delete statement",
-      "fn": "load",
-      "code": "assertTimestamp(step.nextAttemptAt, \"stored saga nextAttemptAt\")",
-      "from": "assertTimestamp(step.nextAttemptAt, \"stored saga nextAttemptAt\")"
-    },
-    {
-      "op": "delete statement",
-      "fn": "load",
       "code": "assertToken(record.definition, \"stored saga definition\", 128)",
       "from": "assertToken(record.definition, \"stored saga definition\", 128)"
     },
@@ -1359,38 +383,8 @@
     {
       "op": "delete statement",
       "fn": "load",
-      "code": "assertToken(step.compensationEffectId, \"stored saga compensation effect id\", 64)",
-      "from": "assertToken(step.compensationEffectId, \"stored saga compensation effect id\", 64)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "load",
-      "code": "assertToken(step.effectId, \"stored saga effect id\", 64)",
-      "from": "assertToken(step.effectId, \"stored saga effect id\", 64)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "load",
-      "code": "assertToken(step.name, \"stored saga step\", 128)",
-      "from": "assertToken(step.name, \"stored saga step\", 128)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "load",
       "code": "effectIds.add(step.compensationEffectId)",
       "from": "effectIds.add(step.compensationEffectId)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "load",
-      "code": "effectIds.add(step.effectId)",
-      "from": "effectIds.add(step.effectId)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "load",
-      "code": "names.add(step.name)",
-      "from": "names.add(step.name)"
     },
     {
       "op": "delete statement",
@@ -1409,12 +403,6 @@
       "fn": "loadFor",
       "code": "throwIfAborted(signal)",
       "from": "throwIfAborted(signal)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "reconcileSagasPage",
-      "code": "findings.push(",
-      "from": "findings.push( Object.freeze({ sagaId: record.sagaId, state: record.state, reason: \"manual-review\" }), )"
     },
     {
       "op": "delete statement",
@@ -1439,12 +427,6 @@
       "fn": "resolveAmbiguity",
       "code": "assertToken(sagaId, \"saga id\", 128)",
       "from": "assertToken(sagaId, \"saga id\", 128)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "resolveAmbiguity",
-      "code": "state =",
-      "from": "state = resolution.outcome === \"not-compensated\" && current.attempts >= (definition.retry?.maxAttempts ?? 3) ? \"manual-r"
     },
     {
       "op": "delete statement",
@@ -1487,75 +469,14 @@
       "fn": "step",
       "code": "throwIfAborted(signal)",
       "from": "throwIfAborted(signal)"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "MemorySagaStore.compareAndSet",
-      "code": "if (current === undefined) return false",
-      "from": "false"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "MemorySagaStore.create",
-      "code": "if (this.records.has(record.sagaId)) return false",
-      "from": "false"
-    },
-    {
-      "op": "return undefined",
-      "fn": "MemorySagaStore.compareAndSet",
-      "code": "if (current === undefined) return false",
-      "from": "return false"
-    },
-    {
-      "op": "return undefined",
-      "fn": "MemorySagaStore.create",
-      "code": "if (this.records.has(record.sagaId)) return false",
-      "from": "return false"
     }
   ],
   "packages/core/src/idempotency.ts": [
-    {
-      "op": "binary &&->||",
-      "fn": "boundedResponseBytes",
-      "code": "if (contentLength !== null && /^\\d+$/.test(contentLength) && Number(contentLength) > maxBytes) {",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "boundedResponseBytes",
-      "code": "if (contentLength !== null && /^\\d+$/.test(contentLength) && Number(contentLength) > maxBytes) {",
-      "from": "&&",
-      "nth": 1
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "isDigit",
-      "code": "const isDigit = (code: number): boolean => code >= 48 && code <= 57",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "mayHoldLossyNumber",
-      "code": "isDigit(text.charCodeAt(digit + 1)) &&",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "mayHoldLossyNumber",
-      "code": "isDigit(text.charCodeAt(digit)) &&",
-      "from": "&&"
-    },
     {
       "op": "binary +->-",
       "fn": "mayHoldLossyNumber",
       "code": "let end = i + 1",
       "from": "+"
-    },
-    {
-      "op": "binary -->+",
-      "fn": "base64DecodedLength",
-      "code": "return (value.length / 4) * 3 - padding",
-      "from": "-"
     },
     {
       "op": "binary -->+",
@@ -1588,51 +509,9 @@
       "from": "<"
     },
     {
-      "op": "binary <-><=",
-      "fn": "validIdempotencyKey",
-      "code": "if (code < 33 || code > 126) return false",
-      "from": "<"
-    },
-    {
-      "op": "binary <=-><",
-      "fn": "MemoryIdempotencyStore.abandon",
-      "code": "if (entry !== undefined && entry.expiresAt <= this.now()) {",
-      "from": "<="
-    },
-    {
-      "op": "binary <=-><",
-      "fn": "MemoryIdempotencyStore.complete",
-      "code": "if (entry.expiresAt <= this.now()) {",
-      "from": "<="
-    },
-    {
-      "op": "binary <=-><",
-      "fn": "MemoryIdempotencyStore.renew",
-      "code": "entry.expiresAt <= this.now()",
-      "from": "<="
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "MemoryIdempotencyStore.begin",
-      "code": "if (existing !== undefined && existing.expiresAt > this.now()) {",
-      "from": ">"
-    },
-    {
       "op": "binary >->>=",
       "fn": "MemoryIdempotencyStore.drop",
       "code": "if (left > 0) this.perNamespace.set(entry.namespace, left)",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "boundedResponseBytes",
-      "code": "if (contentLength !== null && /^\\d+$/.test(contentLength) && Number(contentLength) > maxBytes) {",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "responseFromStored",
-      "code": "if (!Number.isInteger(stored.status) || stored.status < 200 || stored.status > 599) {",
       "from": ">"
     },
     {
@@ -1642,101 +521,16 @@
       "from": ">"
     },
     {
-      "op": "binary >->>=",
-      "fn": "validIdempotencyKey",
-      "code": "if (code < 33 || code > 126) return false",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "validIdempotencyKey",
-      "code": "if (typeof key !== \"string\" || key.length === 0 || key.length > KEY_MAX_LENGTH) return false",
-      "from": ">"
-    },
-    {
-      "op": "binary >=->>",
-      "fn": "MemoryIdempotencyStore.full",
-      "code": "this.entries.size >= this.maxEntries ||",
-      "from": ">="
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "MemoryIdempotencyStore.constructor",
-      "code": "if (!Number.isInteger(this.maxEntries) || this.maxEntries < 1) {",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "base64DecodedLength",
-      "code": "if (value.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(value)) {",
-      "from": "||"
-    },
-    {
       "op": "binary ||->&&",
       "fn": "keepLossyNumberText",
       "code": "if (source === undefined || rawJson === undefined) {",
       "from": "||"
     },
     {
-      "op": "binary ||->&&",
-      "fn": "responseFromStored",
-      "code": "if (!Number.isInteger(stored.status) || stored.status < 200 || stored.status > 599) {",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "responseFromStored",
-      "code": "if (!Number.isInteger(stored.status) || stored.status < 200 || stored.status > 599) {",
-      "from": "||",
-      "nth": 1
-    },
-    {
-      "op": "condition->false",
-      "fn": "MemoryIdempotencyStore.abandon",
-      "code": "if (entry !== undefined && entry.expiresAt <= this.now()) {",
-      "from": "entry !== undefined && entry.expiresAt <= this.now()"
-    },
-    {
-      "op": "condition->false",
-      "fn": "MemoryIdempotencyStore.begin",
-      "code": "if (existing !== undefined) this.drop(storageKey, existing)",
-      "from": "existing !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "MemoryIdempotencyStore.constructor",
-      "code": "if (!Number.isInteger(this.maxEntries) || this.maxEntries < 1) {",
-      "from": "!Number.isInteger(this.maxEntries) || this.maxEntries < 1"
-    },
-    {
-      "op": "condition->false",
-      "fn": "base64DecodedLength",
-      "code": "const padding = value.endsWith(\"==\") ? 2 : value.endsWith(\"=\") ? 1 : 0",
-      "from": "value.endsWith(\"==\")"
-    },
-    {
-      "op": "condition->false",
-      "fn": "base64DecodedLength",
-      "code": "const padding = value.endsWith(\"==\") ? 2 : value.endsWith(\"=\") ? 1 : 0",
-      "from": "value.endsWith(\"=\")"
-    },
-    {
       "op": "condition->false",
       "fn": "base64DecodedLength",
       "code": "if (value === \"\") return 0",
       "from": "value === \"\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "base64DecodedLength",
-      "code": "if (value.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(value)) {",
-      "from": "value.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(value)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "canonicalizeIdempotencyBody",
-      "code": "if (mediaType !== \"application/json\" && !mediaType.endsWith(\"+json\")) return body",
-      "from": "mediaType !== \"application/json\" && !mediaType.endsWith(\"+json\")"
     },
     {
       "op": "condition->false",
@@ -1747,32 +541,8 @@
     {
       "op": "condition->false",
       "fn": "mayHoldLossyNumber",
-      "code": "if (!isDigitOrDot(text.charCodeAt(i))) continue",
-      "from": "!isDigitOrDot(text.charCodeAt(i))"
-    },
-    {
-      "op": "condition->false",
-      "fn": "mayHoldLossyNumber",
       "code": "if ((text.charCodeAt(i - 1) | 32) !== 101) continue",
       "from": "(text.charCodeAt(i - 1) | 32) !== 101"
-    },
-    {
-      "op": "condition->false",
-      "fn": "mayHoldLossyNumber",
-      "code": "while (text.charCodeAt(digit) === 48) digit++",
-      "from": "text.charCodeAt(digit) === 48"
-    },
-    {
-      "op": "condition->false",
-      "fn": "responseFromStored",
-      "code": "const body = (stored.body === \"\" ? null : base64ToBytes(stored.body)) as ConstructorParameters<",
-      "from": "stored.body === \"\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "responseFromStored",
-      "code": "if (!Number.isInteger(stored.status) || stored.status < 200 || stored.status > 599) {",
-      "from": "!Number.isInteger(stored.status) || stored.status < 200 || stored.status > 599"
     },
     {
       "op": "condition->true",
@@ -1794,81 +564,15 @@
     },
     {
       "op": "condition->true",
-      "fn": "mayHoldLossyNumber",
-      "code": "isDigit(text.charCodeAt(digit)) &&",
-      "from": "isDigit(text.charCodeAt(digit)) && isDigit(text.charCodeAt(digit + 1)) && isDigit(text.charCodeAt(digit + 2))"
-    },
-    {
-      "op": "condition->true",
       "fn": "serializeResponse",
       "code": "body: bytes.length > 0 ? bytesToBase64(bytes) : \"\",",
       "from": "bytes.length > 0"
     },
     {
       "op": "delete statement",
-      "fn": "IdempotencyResponseTooLargeError.constructor",
-      "code": "this.name = \"IdempotencyResponseTooLargeError\"",
-      "from": "this.name = \"IdempotencyResponseTooLargeError\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "MemoryIdempotencyStore.abandon",
-      "code": "this.drop(key, entry)",
-      "from": "this.drop(key, entry)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "MemoryIdempotencyStore.begin",
-      "code": "if (existing !== undefined) this.drop(storageKey, existing)",
-      "from": "this.drop(storageKey, existing)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "MemoryIdempotencyStore.complete",
-      "code": "this.drop(key, entry)",
-      "from": "this.drop(key, entry)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "MemoryIdempotencyStore.drop",
-      "code": "else this.perNamespace.delete(entry.namespace)",
-      "from": "this.perNamespace.delete(entry.namespace)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "boundedResponseBytes",
-      "code": "offset += chunk.byteLength",
-      "from": "offset += chunk.byteLength"
-    },
-    {
-      "op": "delete statement",
       "fn": "boundedResponseBytes",
       "code": "reader.releaseLock()",
       "from": "reader.releaseLock()"
-    },
-    {
-      "op": "delete statement",
-      "fn": "mayHoldLossyNumber",
-      "code": "while (text.charCodeAt(digit) === 48) digit++",
-      "from": "digit++"
-    },
-    {
-      "op": "drop !",
-      "fn": "canonicalizeIdempotencyBody",
-      "code": "if (mediaType !== \"application/json\" && !mediaType.endsWith(\"+json\")) return body",
-      "from": "!mediaType.endsWith(\"+json\")"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "MemoryIdempotencyStore.abandon",
-      "code": "return false",
-      "from": "false"
-    },
-    {
-      "op": "return undefined",
-      "fn": "MemoryIdempotencyStore.abandon",
-      "code": "return false",
-      "from": "return false"
     },
     {
       "op": "return undefined",
@@ -1881,77 +585,14 @@
       "fn": "mayHoldLossyNumber",
       "code": "return false",
       "from": "return false"
-    },
-    {
-      "op": "x++->x--",
-      "fn": "mayHoldLossyNumber",
-      "code": "while (text.charCodeAt(digit) === 48) digit++",
-      "from": "digit++"
-    }
-  ],
-  "packages/core/src/server/body-lane.ts": [
-    {
-      "op": "binary >->>=",
-      "fn": "settle",
-      "code": "if (bytes.byteLength > length || bytes.byteLength > maxBytes) {",
-      "from": ">",
-      "nth": 1
     }
   ],
   "packages/core/src/server/body-parser.ts": [
-    {
-      "op": "binary <-><=",
-      "fn": "settle",
-      "code": "for (let i = 0; i < node.length; i++) push(node[i])",
-      "from": "<"
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "bodyParser",
-      "code": "if (typeof schema === \"function\") {",
-      "from": "==="
-    },
-    {
-      "op": "condition->false",
-      "fn": "bodyParser",
-      "code": "if (typeof schema === \"function\") {",
-      "from": "typeof schema === \"function\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "mediaTypesOf",
-      "code": "if (typeof value !== \"string\") throw new TypeError(\"bodyParser: a media type must be a string\")",
-      "from": "typeof value !== \"string\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "push",
-      "code": "} else if (Object.getPrototypeOf(proto) !== null) {",
-      "from": "Object.getPrototypeOf(proto) !== null"
-    },
-    {
-      "op": "condition->false",
-      "fn": "settle",
-      "code": "if (Array.isArray(node)) {",
-      "from": "Array.isArray(node)"
-    },
     {
       "op": "condition->true",
       "fn": "bodyParser",
       "code": "const inner = typeof carried === \"function\" ? carried : undefined",
       "from": "typeof carried === \"function\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "bodyParser",
-      "code": "if (typeof schema === \"function\") {",
-      "from": "typeof schema === \"function\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "settle",
-      "code": "if (policy !== \"ignore\") {",
-      "from": "policy !== \"ignore\""
     }
   ],
   "packages/core/src/server/idempotency-lane.ts": [
@@ -1960,24 +601,6 @@
       "fn": "admit",
       "code": "}, pendingTtlMs / 3)",
       "from": "/"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "resolve",
-      "code": "if (!Number.isSafeInteger(maxResponseBytes) || maxResponseBytes < 1) {",
-      "from": "<"
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "admit",
-      "code": "if (begin.state === \"new\") {",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "admit",
-      "code": "jsonError(read.status, read.status === 413 ? \"payload_too_large\" : \"bad_request\"),",
-      "from": "==="
     },
     {
       "op": "binary ===->!==",
@@ -1990,18 +613,6 @@
       "fn": "gateCopy",
       "code": "method: body === null ? \"GET\" : \"POST\",",
       "from": "==="
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "admit",
-      "code": "if (decoded.byteLength > maxBodyBytes) return wrapResponse(jsonError(413, \"payload_too_large\"))",
-      "from": ">"
-    },
-    {
-      "op": "binary >=->>",
-      "fn": "admit",
-      "code": "(REFUSALS.has(response.status) || (response.status >= 500 && requestIsSafeToRetry(req))) &&",
-      "from": ">="
     },
     {
       "op": "binary ||->&&",
@@ -2024,37 +635,6 @@
     {
       "op": "condition->false",
       "fn": "admit",
-      "code": "if (!abandoned) {",
-      "from": "!abandoned"
-    },
-    {
-      "op": "condition->false",
-      "fn": "admit",
-      "code": "if (!abandoned) {",
-      "from": "!abandoned",
-      "nth": 1
-    },
-    {
-      "op": "condition->false",
-      "fn": "admit",
-      "code": "if (!validIdempotencyNamespace(namespace)) {",
-      "from": "!validIdempotencyNamespace(namespace)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "admit",
-      "code": "if (begin.state === \"capacity\") {",
-      "from": "begin.state === \"capacity\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "admit",
-      "code": "if (begin.state === \"new\") {",
-      "from": "begin.state === \"new\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "admit",
       "code": "if (config === undefined || prepared === undefined)",
       "from": "config === undefined || prepared === undefined"
     },
@@ -2063,24 +643,6 @@
       "fn": "admit",
       "code": "if (ctx.signal.aborted) return wrapResponse(jsonError(503, \"request_timeout\"))",
       "from": "ctx.signal.aborted"
-    },
-    {
-      "op": "condition->false",
-      "fn": "admit",
-      "code": "if (ctx.signal.aborted) {",
-      "from": "ctx.signal.aborted"
-    },
-    {
-      "op": "condition->false",
-      "fn": "admit",
-      "code": "if (decoded !== undefined) {",
-      "from": "decoded !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "admit",
-      "code": "if (decoded.byteLength > maxBodyBytes) return wrapResponse(jsonError(413, \"payload_too_large\"))",
-      "from": "decoded.byteLength > maxBodyBytes"
     },
     {
       "op": "condition->false",
@@ -2119,12 +681,6 @@
       "from": "ended"
     },
     {
-      "op": "condition->false",
-      "fn": "settleThrown",
-      "code": "if (!completed) {",
-      "from": "!completed"
-    },
-    {
       "op": "condition->true",
       "fn": "admit",
       "code": "if (begin.state === \"new\") {",
@@ -2135,12 +691,6 @@
       "fn": "admit",
       "code": "if (pendingTtlMs !== undefined) {",
       "from": "pendingTtlMs !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "admit",
-      "code": "jsonError(read.status, read.status === 413 ? \"payload_too_large\" : \"bad_request\"),",
-      "from": "read.status === 413"
     },
     {
       "op": "condition->true",
@@ -2171,12 +721,6 @@
       "fn": "admit",
       "code": ";(heartbeat as { unref?: () => void }).unref?.()",
       "from": "(heartbeat as { unref?: () => void }).unref?.()"
-    },
-    {
-      "op": "delete statement",
-      "fn": "admit",
-      "code": "await config.store.abandon({ namespace, key, reservation: begin.reservation })",
-      "from": "await config.store.abandon({ namespace, key, reservation: begin.reservation })"
     },
     {
       "op": "delete statement",
@@ -2259,45 +803,8 @@
     {
       "op": "return undefined",
       "fn": "admit",
-      "code": "if (decoded.byteLength > maxBodyBytes) return wrapResponse(jsonError(413, \"payload_too_large\"))",
-      "from": "return wrapResponse(jsonError(413, \"payload_too_large\"))"
-    },
-    {
-      "op": "return undefined",
-      "fn": "admit",
-      "code": "return wrapResponse(jsonError(500, \"idempotency_namespace_invalid\"))",
-      "from": "return wrapResponse(jsonError(500, \"idempotency_namespace_invalid\"))"
-    },
-    {
-      "op": "return undefined",
-      "fn": "admit",
-      "code": "return wrapResponse(jsonError(503, \"idempotency_reservation_lost\", { \"Retry-After\": \"1\" }))",
-      "from": "return wrapResponse(jsonError(503, \"idempotency_reservation_lost\", { \"Retry-After\": \"1\" }))"
-    },
-    {
-      "op": "return undefined",
-      "fn": "admit",
-      "code": "return wrapResponse(jsonError(503, \"idempotency_reservation_lost\", { \"Retry-After\": \"1\" }))",
-      "from": "return wrapResponse(jsonError(503, \"idempotency_reservation_lost\", { \"Retry-After\": \"1\" }))",
-      "nth": 1
-    },
-    {
-      "op": "return undefined",
-      "fn": "admit",
-      "code": "return wrapResponse(jsonError(503, \"idempotency_store_capacity\", { \"Retry-After\": \"1\" }))",
-      "from": "return wrapResponse(jsonError(503, \"idempotency_store_capacity\", { \"Retry-After\": \"1\" }))"
-    },
-    {
-      "op": "return undefined",
-      "fn": "admit",
       "code": "return wrapResponse(jsonError(503, \"request_timeout\"))",
       "from": "return wrapResponse(jsonError(503, \"request_timeout\"))"
-    },
-    {
-      "op": "return undefined",
-      "fn": "settleThrown",
-      "code": "return wrapResponse(jsonError(503, \"idempotency_reservation_lost\", { \"Retry-After\": \"1\" }))",
-      "from": "return wrapResponse(jsonError(503, \"idempotency_reservation_lost\", { \"Retry-After\": \"1\" }))"
     }
   ],
   "packages/core/src/server/multipart.ts": [
@@ -2321,38 +828,14 @@
     },
     {
       "op": "binary &&->||",
-      "fn": "closesEmptyPart",
-      "code": "bytes[at - 4] === CR &&",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "closesEmptyPart",
-      "code": "bytes[at - 5] === LF &&",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
       "fn": "partHeaders",
       "code": "if (bytes[position] === CR && bytes[position + 1] === LF) {",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "scanFrom",
-      "code": "if (at.length > 0 && closesEmptyPart(bytes, i + 1 - size)) empty++",
       "from": "&&"
     },
     {
       "op": "binary +->-",
       "fn": "partHeaders",
       "code": "if (bytes[position] === CR && bytes[position + 1] === LF) {",
-      "from": "+"
-    },
-    {
-      "op": "binary +->-",
-      "fn": "scanFrom",
-      "code": "if (at.length > 0 && closesEmptyPart(bytes, i + 1 - size)) empty++",
       "from": "+"
     },
     {
@@ -2377,12 +860,6 @@
       "op": "binary -->+",
       "fn": "scanDelimiters",
       "code": "const last = bytes.length - size",
-      "from": "-"
-    },
-    {
-      "op": "binary -->+",
-      "fn": "scanFrom",
-      "code": "if (at.length > 0 && closesEmptyPart(bytes, i + 1 - size)) empty++",
       "from": "-"
     },
     {
@@ -2466,12 +943,6 @@
     },
     {
       "op": "binary <=-><",
-      "fn": "safeFileName",
-      "code": "const cut = lastKept >= 0xd800 && lastKept <= 0xdbff ? 1 : 0",
-      "from": "<="
-    },
-    {
-      "op": "binary <=-><",
       "fn": "scanDelimiters",
       "code": "while (i <= last) {",
       "from": "<="
@@ -2512,13 +983,6 @@
       "fn": "failureTable",
       "code": "while (k > 0 && pattern[i] !== pattern[k]) k = table[k - 1]!",
       "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "overLimits",
-      "code": "count - empty > limits.filled || empty > limits.empty",
-      "from": ">",
-      "nth": 1
     },
     {
       "op": "binary >->>=",
@@ -2581,18 +1045,6 @@
       "from": ">="
     },
     {
-      "op": "binary >=->>",
-      "fn": "safeFileName",
-      "code": "const cut = lastKept >= 0xd800 && lastKept <= 0xdbff ? 1 : 0",
-      "from": ">="
-    },
-    {
-      "op": "binary >=->>",
-      "fn": "textOf",
-      "code": "if (byte >= 0x80) return UTF8.decode(bytes.subarray(start, end))",
-      "from": ">="
-    },
-    {
       "op": "binary ||->&&",
       "fn": "partHeaders",
       "code": "if (bytes[position] !== CR || bytes[position + 1] !== LF) return undefined",
@@ -2619,27 +1071,8 @@
     {
       "op": "condition->false",
       "fn": "boundaryOf",
-      "code": "close += contentType.charCodeAt(close) === BACKSLASH ? 2 : 1",
-      "from": "contentType.charCodeAt(close) === BACKSLASH"
-    },
-    {
-      "op": "condition->false",
-      "fn": "boundaryOf",
-      "code": "if (eq === -1) return null",
-      "from": "eq === -1"
-    },
-    {
-      "op": "condition->false",
-      "fn": "boundaryOf",
       "code": "if (semi === -1) return null",
       "from": "semi === -1"
-    },
-    {
-      "op": "condition->false",
-      "fn": "boundaryOf",
-      "code": "while (i < end && isBlank(contentType.charCodeAt(i))) i++",
-      "from": "i < end && isBlank(contentType.charCodeAt(i))",
-      "nth": 1
     },
     {
       "op": "condition->false",
@@ -2703,18 +1136,6 @@
     },
     {
       "op": "condition->false",
-      "fn": "partHeaders",
-      "code": "while (end > start && isBlank(bytes[end - 1]!)) end--",
-      "from": "end > start && isBlank(bytes[end - 1]!)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "partHeaders",
-      "code": "while (start < end && isBlank(bytes[start]!)) start++",
-      "from": "start < end && isBlank(bytes[start]!)"
-    },
-    {
-      "op": "condition->false",
       "fn": "partsOf",
       "code": "if (bytes[position] !== CR || bytes[position + 1] !== LF) return undefined",
       "from": "bytes[position] !== CR || bytes[position + 1] !== LF"
@@ -2754,12 +1175,6 @@
       "fn": "scanDelimiters",
       "code": "if (work > bytes.length) return scanFrom(bytes, pattern, i, at, empty, limits)",
       "from": "work > bytes.length"
-    },
-    {
-      "op": "condition->false",
-      "fn": "scanFrom",
-      "code": "if (at.length > 0 && closesEmptyPart(bytes, i + 1 - size)) empty++",
-      "from": "at.length > 0 && closesEmptyPart(bytes, i + 1 - size)"
     },
     {
       "op": "condition->false",
@@ -2890,12 +1305,6 @@
     {
       "op": "condition->true",
       "fn": "scanFrom",
-      "code": "if (at.length > 0 && closesEmptyPart(bytes, i + 1 - size)) empty++",
-      "from": "at.length > 0 && closesEmptyPart(bytes, i + 1 - size)"
-    },
-    {
-      "op": "condition->true",
-      "fn": "scanFrom",
       "code": "if (byte === pattern[k]) k++",
       "from": "byte === pattern[k]"
     },
@@ -2913,13 +1322,6 @@
     },
     {
       "op": "delete statement",
-      "fn": "boundaryOf",
-      "code": "while (i < end && isBlank(contentType.charCodeAt(i))) i++",
-      "from": "i++",
-      "nth": 1
-    },
-    {
-      "op": "delete statement",
       "fn": "failureTable",
       "code": "if (pattern[i] === pattern[k]) k++",
       "from": "k++"
@@ -2933,26 +1335,8 @@
     {
       "op": "delete statement",
       "fn": "partHeaders",
-      "code": "filename = null",
-      "from": "filename = null"
-    },
-    {
-      "op": "delete statement",
-      "fn": "partHeaders",
       "code": "name = null",
       "from": "name = null"
-    },
-    {
-      "op": "delete statement",
-      "fn": "partHeaders",
-      "code": "while (end > start && isBlank(bytes[end - 1]!)) end--",
-      "from": "end--"
-    },
-    {
-      "op": "delete statement",
-      "fn": "partHeaders",
-      "code": "while (start < end && isBlank(bytes[start]!)) start++",
-      "from": "start++"
     },
     {
       "op": "delete statement",
@@ -2977,12 +1361,6 @@
       "fn": "scanDelimiters",
       "code": "work += k",
       "from": "work += k"
-    },
-    {
-      "op": "delete statement",
-      "fn": "scanFrom",
-      "code": "if (at.length > 0 && closesEmptyPart(bytes, i + 1 - size)) empty++",
-      "from": "empty++"
     },
     {
       "op": "delete statement",
@@ -3016,12 +1394,6 @@
     },
     {
       "op": "return undefined",
-      "fn": "boundaryOf",
-      "code": "if (eq === -1) return null",
-      "from": "return null"
-    },
-    {
-      "op": "return undefined",
       "fn": "spells",
       "code": "for (let i = 0; i < lower.length; i++) if ((bytes[start + i]! | 0x20) !== lower[i]) return false",
       "from": "return false"
@@ -3046,34 +1418,9 @@
     },
     {
       "op": "x++->x--",
-      "fn": "boundaryOf",
-      "code": "while (i < end && isBlank(contentType.charCodeAt(i))) i++",
-      "from": "i++",
-      "nth": 1
-    },
-    {
-      "op": "x++->x--",
-      "fn": "partHeaders",
-      "code": "while (start < end && isBlank(bytes[start]!)) start++",
-      "from": "start++"
-    },
-    {
-      "op": "x++->x--",
       "fn": "scanDelimiters",
       "code": "i++",
       "from": "i++"
-    },
-    {
-      "op": "x++->x--",
-      "fn": "scanFrom",
-      "code": "if (at.length > 0 && closesEmptyPart(bytes, i + 1 - size)) empty++",
-      "from": "empty++"
-    },
-    {
-      "op": "x--->x++",
-      "fn": "partHeaders",
-      "code": "while (end > start && isBlank(bytes[end - 1]!)) end--",
-      "from": "end--"
     }
   ],
   "packages/mcp-db/src/internal/pg-grants.ts": [

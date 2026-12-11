@@ -1655,7 +1655,7 @@ describe("saga ownership", () => {
     expect("target" in createdRec!).toBe(false)
     expect("digest" in createdRec!).toBe(false)
 
-    // Invalid base64url character throws ApprovalTokenInvalidError (not DOMException) & exact 2048/2049 length boundary
+    // Invalid base64url characters surface as an approval error.
     await expect(
       coordinator.authorize({
         ...approvalInput("abc.def$"),
@@ -1667,7 +1667,6 @@ describe("saga ownership", () => {
       }),
     ).rejects.toBeInstanceOf(ApprovalTokenInvalidError)
 
-    // Signed token with exact length 2048 passes signature+length check (and fails binding only after verify)
     const cryptoKey = await crypto.subtle.importKey(
       "raw",
       new Uint8Array([...k]),
@@ -1714,8 +1713,17 @@ describe("saga ownership", () => {
     await expect(
       customCoordinator.authorize({ ...approvalInput(validClaimTok), effectId: "eff_x" }),
     ).resolves.toBeUndefined()
+    const paddedClaim = { ...baseClaim, padding: "" }
+    const claimBytes = new TextEncoder().encode(JSON.stringify(paddedClaim)).length
+    const belowLimit = await signPayload({ ...paddedClaim, padding: "x".repeat(1500 - claimBytes) })
+    const aboveLimit = await signPayload({ ...paddedClaim, padding: "x".repeat(1501 - claimBytes) })
+    expect(belowLimit).toHaveLength(2047)
+    expect(aboveLimit).toHaveLength(2049)
     await expect(
-      customCoordinator.authorize({ ...approvalInput("a".repeat(2049)), effectId: "eff_x" }),
+      customCoordinator.authorize({ ...approvalInput(belowLimit), effectId: "eff_x" }),
+    ).resolves.toBeUndefined()
+    await expect(
+      customCoordinator.authorize({ ...approvalInput(aboveLimit), effectId: "eff_x" }),
     ).rejects.toBeInstanceOf(ApprovalTokenInvalidError)
     // Standard base64 / whitespace chars inside an otherwise valid signature MUST be rejected by base64UrlToBytes regex (atob alone accepts whitespace)
     const sigDot = validClaimTok.lastIndexOf(".")
@@ -1866,8 +1874,9 @@ describe("saga ownership", () => {
       [{ createdAt: -1 }, RangeError],
       [{ updatedAt: -1 }, RangeError],
       [{ target: "" }, TypeError],
-      [{ tenantId: "" }, TypeError],
-      [{ principalId: "" }, TypeError],
+      [{ tenantId: "t1" }, TypeError],
+      [{ tenantId: "", principalId: "u1" }, TypeError],
+      [{ tenantId: "t1", principalId: "" }, TypeError],
     ] as const) {
       const badJ = createDurableEffectJournal({
         store: makeRawEffectStore({ ...validEff, ...badField }),
@@ -2012,7 +2021,7 @@ describe("saga ownership", () => {
       [{ version: 1.5 }, TypeError],
       [{ steps: "not-array" }, TypeError],
       [{ definition: "" }, TypeError],
-      [{ owner: "" }, TypeError],
+      [{ owner: "", leaseUntil: 1000 }, TypeError],
       [{ owner: "worker-1", leaseUntil: -1 }, RangeError],
       [{ createdAt: -1 }, RangeError],
       [{ updatedAt: -1 }, RangeError],

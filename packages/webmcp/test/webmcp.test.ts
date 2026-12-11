@@ -667,6 +667,7 @@ describe("prediction store & executePredicted edge cases", () => {
       store.predict("p-root-rm", { baseVersion: "v1", patch: [{ op: "remove", path: "" }] }),
     ).toThrow(TypeError)
 
+    expect(store.rollback("p-root").outcome).toBe("rolled-back")
     // Invalid paths, array bounds, missing targets, prototype paths, and unserializable values
     for (const badPatch of [
       [{ op: "add", path: "no-leading-slash", value: 1 }],
@@ -691,7 +692,6 @@ describe("prediction store & executePredicted edge cases", () => {
 
     // Rollback missing + active, expire(), and expired commit()
     expect(store.rollback("missing-id").outcome).toBe("missing")
-    expect(store.rollback("p-root").outcome).toBe("rolled-back")
     store.predict(
       "p-exp",
       {

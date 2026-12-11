@@ -492,7 +492,16 @@ describe("capability ids", () => {
   })
 
   test("refuse an empty segment, whichever separator leaves it", () => {
-    for (const id of ["db..read", "db.-read", "db__read", "db._read", "db.read_", "_db", "Db.read"])
+    for (const id of [
+      "db..read",
+      "db.-read",
+      "db__read",
+      "db._read",
+      "db.read_",
+      "_db",
+      "Db.read",
+      "bad\nid",
+    ])
       expect(route(id)).toThrow(/invalid capability id/)
   })
 })
@@ -540,7 +549,7 @@ describe("capability assurance boundaries and runtime semantics", () => {
       defineCapabilityPolicy({
         definitions: [{ id: "db.read", zone: "domain", access: "read" }],
         provenance: {
-          imports: [{ specifier: "@app/db", capabilities: [untyped(42)] }],
+          imports: [{ specifier: "@app/db", capabilities: ["bad\nid"] }],
           forbiddenImports: [],
         },
       }),

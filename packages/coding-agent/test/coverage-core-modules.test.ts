@@ -84,11 +84,7 @@ describe("approvals helpers and validation", () => {
 describe("verification review and availability edges", () => {
   test("runNifraReview rejects non-boolean strict and reports spawn-failed for missing binary", async () => {
     await expect(
-      runNifraReview({
-        cwd: process.cwd(),
-        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing runtime guard for invalid strict type
-        strict: "yes" as unknown as boolean,
-      }),
+      Reflect.apply(runNifraReview, undefined, [{ cwd: process.cwd(), strict: "yes" }]),
     ).rejects.toThrow(TypeError)
 
     const missing = await runNifraReview({
@@ -180,15 +176,11 @@ describe("ReplayBackend & readReplayEvents", () => {
   ]
 
   test("constructor validates events, serializability, and delayMs bounds", () => {
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing runtime validation of invalid events array
-    expect(() => new ReplayBackend({ events: "bad" as unknown as AgentEvent[] })).toThrow(TypeError)
-    expect(
-      () =>
-        new ReplayBackend({
-          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing non-cloneable payload rejection
-          events: [{ ...sampleEvents[1]!, extra: () => {} } as unknown as AgentEvent],
-        }),
-    ).toThrow(TypeError)
+    expect(() => Reflect.construct(ReplayBackend, [{ events: "bad" }])).toThrow(TypeError)
+    const eventWithNonSerializableProperty = { ...sampleEvents[1]!, extra: () => {} }
+    expect(() => new ReplayBackend({ events: [eventWithNonSerializableProperty] })).toThrow(
+      TypeError,
+    )
     expect(() => new ReplayBackend({ events: sampleEvents, delayMs: -1 })).toThrow(RangeError)
     expect(() => new ReplayBackend({ events: sampleEvents, delayMs: 60_001 })).toThrow(RangeError)
     expect(() => new ReplayBackend({ events: sampleEvents, delayMs: 1.5 })).toThrow(RangeError)

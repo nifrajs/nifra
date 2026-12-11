@@ -154,6 +154,19 @@ describe("MemoryIdempotencyStore", () => {
     expect(store.size).toBe(0)
   })
 
+  test("begin sweeps only at capacity and releases counters for expired namespaces", () => {
+    let now = 0
+    const store = new MemoryIdempotencyStore({ now: () => now, maxEntries: 3 })
+    expect(begin(store, "a", "fp", 1, "expired").state).toBe("new")
+    now = 2
+    expect(begin(store, "b", "fp", 100).state).toBe("new")
+    expect(store.size).toBe(2)
+    store.sweep()
+    expect(store.size).toBe(1)
+    // The namespace index must not retain entries after the final reservation is evicted.
+    expect(Reflect.get(store, "perNamespace")).toEqual(new Map([["global", 1]]))
+  })
+
   test("createMemoryIdempotencyStore factory yields a working store", () => {
     const store = createMemoryIdempotencyStore()
     expect(begin(store, "k", "fp", 1000).state).toBe("new")
@@ -284,6 +297,9 @@ describe("effect-aware idempotency fallback", () => {
     resume: (
       ...args: [...Parameters<IdempotencyResume<Response>>, Request, RawContext]
     ) => Promise<Response>,
+    fail: (error: unknown) => Response | Promise<Response> = (error) => {
+      throw error
+    },
   ) => {
     return runtime.run(request, undefined, (prepared) => {
       // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the gate reads only the request and the deadline signal from its context.
@@ -298,12 +314,51 @@ describe("effect-aware idempotency fallback", () => {
         ctx,
         (r) => r,
         (e, p) => resume(e, p, prepared, ctx),
-        (error) => {
-          throw error
-        },
+        fail,
       )
     })
   }
+
+  test("a resumed error bypasses the already-run error boundary", async () => {
+    const { runtime, config } = configFor(new MemoryIdempotencyStore())
+    const failure = new Error("resume failed")
+    let failCalls = 0
+    const result = gate(
+      runtime,
+      config,
+      post({}, "resume-error"),
+      async () => {
+        throw failure
+      },
+      () => {
+        failCalls++
+        return new Response(null, { status: 500 })
+      },
+    )
+    await expect(result).rejects.toBe(failure)
+    expect(failCalls).toBe(0)
+  })
+
+  test("the gate copies a body using a method that Fetch implementations accept", async () => {
+    const original = Request
+    class StrictRequest extends original {
+      constructor(input: RequestInfo | URL, init?: RequestInit) {
+        if (init?.method === "GET" && init.body != null) {
+          throw new TypeError("GET requests cannot carry a body")
+        }
+        super(input, init)
+      }
+    }
+    const { runtime, config } = configFor(new MemoryIdempotencyStore())
+    const request = post({ value: 1 }, "strict-fetch")
+    try {
+      globalThis.Request = StrictRequest
+      const response = await gate(runtime, config, request, async () => new Response("ok"))
+      expect(await response.text()).toBe("ok")
+    } finally {
+      globalThis.Request = original
+    }
+  })
 
   test("an escaped pre-effect failure releases its reservation", async () => {
     const store = new MemoryIdempotencyStore()
@@ -1707,11 +1762,16 @@ describe("idempotency & idempotency-lane mutation boundaries", () => {
 
     // Abort during namespace (before begin) and during store.begin (after begin, calls abandon)
     let abandonedAfterAbort = 0
+    let beginBeforeAbort = 0
+    const namespace = Promise.withResolvers<string>()
     const abortBeforeApp = server({ requestTimeoutMs: 15 })
       .use(
         idempotency({
           store: {
-            begin: () => ({ state: "new", reservation: "never" }),
+            begin: () => {
+              beginBeforeAbort++
+              return { state: "new", reservation: "never" }
+            },
             complete: () => true,
             abandon: () => true,
           },
@@ -1722,10 +1782,7 @@ describe("idempotency & idempotency-lane mutation boundaries", () => {
         {
           idempotency: {
             scope: "request",
-            namespace: async () => {
-              await new Promise((r) => setTimeout(r, 30))
-              return "ns"
-            },
+            namespace: () => namespace.promise,
           },
         },
         () => ({ ok: true }),
@@ -1734,6 +1791,9 @@ describe("idempotency & idempotency-lane mutation boundaries", () => {
       new Request("http://test/ab-ns", { method: "POST", headers: { "idempotency-key": "k1" } }),
     )
     expect(abNsRes.status).toBe(503)
+    namespace.resolve("ns")
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(beginBeforeAbort).toBe(0)
 
     const abortApp = server({ requestTimeoutMs: 15 })
       .use(
@@ -1815,11 +1875,15 @@ describe("idempotency & idempotency-lane mutation boundaries", () => {
       expect(
         td.decode(
           canonicalizeIdempotencyBody(
-            te.encode('{"b" : 1, "a" : 123456789012345}'),
+            te.encode('{"b" : 1, "a" :123456789012345}'),
             "application/json",
           ),
         ),
       ).toBe('{"a":123456789012345,"b":1}')
+      const lossy = '{"b" : 1, "a" :9007199254740993}'
+      expect(lossy[15]).toBe("9")
+      const lossyBytes = te.encode(lossy)
+      expect(canonicalizeIdempotencyBody(lossyBytes, "application/json")).toBe(lossyBytes)
       // Lossy 3-digit negative exponent falls back to raw bytes when rawJSON is absent; leading zeros (1e-005) are NOT lossy
       expect(
         td.decode(
@@ -1899,15 +1963,20 @@ describe("idempotency & idempotency-lane mutation boundaries", () => {
       fingerprint: "f1",
       ttlMs: 500,
     })
-    expect(b1.state).toBe("new")
-    if (b1.state === "new") {
+    if (b1.state !== "new") throw new Error("expected reservation")
+    const storedResponse = { status: 200, headers: [], body: "" }
+    expect(
       await memExact.complete({
         namespace: "ns",
         key: "k1",
         reservation: b1.reservation,
-        response: { status: 200, headers: [], body: "" },
-      })
-    }
+        response: storedResponse,
+      }),
+    ).toBe(true)
+    expect(begin(memExact, "k1", "f1", 500, "ns")).toEqual({
+      state: "replay",
+      response: storedResponse,
+    })
     memClock = 1_500 // exact expiry boundary expiresAt === now(); drop() must free namespace slot too
     const b2 = await memExact.begin({
       namespace: "ns",
@@ -1974,7 +2043,7 @@ describe("idempotency & idempotency-lane mutation boundaries", () => {
           },
         }),
       )
-      .beforeHandle(() => new Response("nope", { status: 403 }))
+      .beforeHandle(() => new Response("nope", { status: 400 }))
       .post("/pre", { idempotency: { scope: "request", namespace: "ns" } }, () => ({ ok: true }))
     const preRes = await lostAbandonApp.fetch(
       new Request("http://test/pre", { method: "POST", headers: { "idempotency-key": "k1" } }),
@@ -2078,11 +2147,12 @@ describe("idempotency & idempotency-lane mutation boundaries", () => {
       method: "POST",
       headers: { "idempotency-key": "k5" },
     })
+    const exactBytes = new TextEncoder().encode("[1,2]")
     Object.defineProperty(decodedOk, PRE_DECODED_BODY, {
       value: {
-        encoded: new TextEncoder().encode('{"a":1}'),
-        byteLength: 5,
-        value: { a: 1 },
+        encoded: exactBytes,
+        byteLength: exactBytes.byteLength,
+        value: [1, 2],
         contentType: "application/json",
       },
     })

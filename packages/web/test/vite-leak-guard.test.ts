@@ -393,7 +393,7 @@ test("viteServerZoneGuard, viteLeakGuard, viteBareBuiltinExternal, and viteAsset
     JSON.stringify({
       name: "dual-pkg",
       exports: { ".": "./index.js", "./server": "./shared.js", "./browser": "./shared.js" },
-      nifra: { zones: { ".": "shared", "./server": "backend", "./browser": "frontend" } },
+      nifra: { environment: { ".": "shared", "./server": "backend", "./browser": "frontend" } },
     }),
   )
   writeFileSync(join(root, "node_modules/dual-pkg/shared.js"), "export const s = 1\n")
@@ -455,7 +455,7 @@ test("viteServerZoneGuard, viteLeakGuard, viteBareBuiltinExternal, and viteAsset
   ).toThrow()
   expect(srvGuard.leak).toBeString()
 
-  // viteLeakGuard: resolveId.handler + buildStart + external + dual-pkg server entry rejection
+  // The server and browser specifiers resolve to the same source file.
   const verified = new Set<string>(["preverified.txt"])
   const leakPlugin = viteLeakGuard({
     appRoot: root,
@@ -476,16 +476,10 @@ test("viteServerZoneGuard, viteLeakGuard, viteBareBuiltinExternal, and viteAsset
     ),
   ).toBeNull()
 
-  const entryClientCtx = makeCtx(
-    {
-      [join(root, "frontend/app.ts")]: { importedIds: [dualShared, "some-external"] },
-      [dualShared]: { importedIds: [] },
-      "some-external": { isExternal: true },
-      [join(root, "frontend/unused.ts")]: { importedIds: ["ext-2"] },
-      "ext-2": { isExternal: true },
-    },
-    [join(root, "frontend/unused.ts")],
-  )
+  const entryClientCtx = makeCtx({
+    [join(root, "frontend/app.ts")]: { importedIds: [dualShared] },
+    [dualShared]: { importedIds: [] },
+  })
   expect(() =>
     leakPlugin.generateBundle.call(
       entryClientCtx,
@@ -500,8 +494,29 @@ test("viteServerZoneGuard, viteLeakGuard, viteBareBuiltinExternal, and viteAsset
         },
       },
     ),
-  ).toThrow()
-  expect(leakPlugin.leak).toBeString()
+  ).toThrow('package "dual-pkg" declares its "./server" entry backend-only')
+
+  delete leakPlugin.leak
+  leakPlugin.buildStart()
+  const externalCtx = makeCtx({
+    [join(root, "frontend/app.ts")]: { importedIds: ["some-external"] },
+    "some-external": { isExternal: true },
+  })
+  expect(() =>
+    leakPlugin.generateBundle.call(
+      externalCtx,
+      {},
+      {
+        "app.js": {
+          type: "chunk",
+          fileName: "app.js",
+          facadeModuleId: join(root, "frontend/app.ts"),
+          moduleIds: [join(root, "frontend/app.ts")],
+          code: 'import "some-external"',
+        },
+      },
+    ),
+  ).toThrow(/some-external.*left external/)
 
   // buildStart resets written specifiers so a clean bundle now passes
   delete leakPlugin.leak

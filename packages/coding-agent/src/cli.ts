@@ -196,16 +196,28 @@ export async function dispatchLines(
   lines: AsyncIterable<string>,
   handlers: LineHandlers,
 ): Promise<void> {
-  let queue: Promise<void> = Promise.resolve()
-  for await (const line of lines) {
-    const message = line.trim()
-    if (message.length === 0) continue
-    if (message === "/quit" || message === "/exit") break
-    if (await handlers.answerApproval(message)) continue
-    queue = queue.then(() => handlers.run(message))
-    queue.catch(handlers.stopReading)
+  const failure = Promise.withResolvers<never>()
+  let stopped = false
+  const read = async (): Promise<void> => {
+    let queue = Promise.resolve()
+    for await (const line of lines) {
+      if (stopped) break
+      const message = line.trim()
+      if (message.length === 0) continue
+      if (message === "/quit" || message === "/exit") break
+      if ((await handlers.answerApproval(message)) || stopped) continue
+      queue = queue.then(() => handlers.run(message))
+      void queue.catch(failure.reject)
+    }
+    await queue
   }
-  await queue
+  try {
+    await Promise.race([read(), failure.promise])
+  } catch (error) {
+    stopped = true
+    handlers.stopReading()
+    throw error
+  }
 }
 
 export function printEvent(event: AgentEvent, json: boolean): void {
@@ -355,23 +367,6 @@ export async function runCli(
     for await (const event of host.prompt(message)) printEvent(event, options.json)
   }
 
-  if (options.once !== undefined) {
-    await send(options.once)
-    await stop()
-    unregisterSignals?.()
-    return
-  }
-
-  if (!options.json) {
-    console.log("nifra-agent connected to Pi. Type a prompt, /reload, /check, or /quit.")
-  }
-  const readline =
-    io.lines === undefined
-      ? createInterface({
-          input: process.stdin,
-          output: options.json ? undefined : process.stdout,
-        })
-      : undefined
   const run = async (message: string): Promise<void> => {
     if (message === "/reload") {
       const result = await host.reload()
@@ -470,15 +465,32 @@ export async function runCli(
   }
 
   try {
-    await dispatchLines(io.lines ?? readline!, {
-      answerApproval,
-      run,
-      stopReading: () => readline?.close(),
+    if (options.once !== undefined) {
+      await send(options.once)
+      return
+    }
+    if (!options.json) {
+      console.log("nifra-agent connected to Pi. Type a prompt, /reload, /check, or /quit.")
+    }
+    if (io.lines !== undefined) {
+      await dispatchLines(io.lines, { answerApproval, run, stopReading: () => {} })
+      return
+    }
+    const readline = createInterface({
+      input: process.stdin,
+      output: options.json ? undefined : process.stdout,
     })
+    try {
+      await dispatchLines(readline, { answerApproval, run, stopReading: () => readline.close() })
+    } finally {
+      readline.close()
+    }
   } finally {
-    readline?.close()
-    await stop()
-    unregisterSignals?.()
+    try {
+      await stop()
+    } finally {
+      unregisterSignals?.()
+    }
   }
 }
 

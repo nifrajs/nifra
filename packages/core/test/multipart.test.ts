@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { fileURLToPath } from "node:url"
 import { server } from "../src/index.ts"
 import { nodeDirect } from "../src/node-direct.ts"
 import type { StandardSchemaV1, StandardTypes } from "../src/schema/standard.ts"
@@ -507,6 +508,13 @@ describe("multipartBody size and count bounds", () => {
 })
 
 describe("multipartBody malformed bodies", () => {
+  test("a dash inside the preamble cannot stand in for the opening delimiter", async () => {
+    const response = await echo().fetch(
+      upload(ENCODER.encode("x-B--"), "multipart/form-data; boundary=B"),
+    )
+    expect(await errorOf(response)).toEqual([400, { ok: false, error: "invalid_multipart" }])
+  })
+
   test("an empty body, a missing closing delimiter, and a wrong boundary answer 400", async () => {
     const open = ENCODER.encode(
       `--${BOUNDARY}\r\nContent-Disposition: form-data; name="a"\r\n\r\n1\r\n`,
@@ -524,6 +532,47 @@ describe("multipartBody malformed bodies", () => {
       expect(await errorOf(response)).toEqual([400, { ok: false, error: "invalid_multipart" }])
     }
   })
+})
+
+test("multipart scanning selects the byte search available in the runtime", async () => {
+  const buffer = Object.getOwnPropertyDescriptor(globalThis, "Buffer")
+  const deno = Object.getOwnPropertyDescriptor(globalThis, "Deno")
+  const nativeIndexOf = Buffer.prototype.indexOf
+  let bufferSearches = 0
+  function BufferWithSpy() {}
+  Object.defineProperty(BufferWithSpy.prototype, "indexOf", {
+    value(this: Uint8Array, byte: number, offset: number) {
+      bufferSearches++
+      return Reflect.apply(nativeIndexOf, this, [byte, offset])
+    },
+  })
+  for (const [mode, runtimeBuffer, runtimeDeno] of [
+    ["buffer", BufferWithSpy, undefined],
+    ["web", undefined, undefined],
+    ["deno", BufferWithSpy, {}],
+  ] as const) {
+    let scanner: typeof multipartBody
+    try {
+      Object.defineProperty(globalThis, "Deno", { value: runtimeDeno, configurable: true })
+      Object.defineProperty(globalThis, "Buffer", { value: runtimeBuffer, configurable: true })
+      const path = fileURLToPath(new URL("../src/server/multipart.ts", import.meta.url))
+      const imported: typeof import("../src/server/multipart.ts") = await import(
+        `${path}?runtime=${mode}`
+      )
+      scanner = imported.multipartBody
+    } finally {
+      if (buffer === undefined) Reflect.deleteProperty(globalThis, "Buffer")
+      else Object.defineProperty(globalThis, "Buffer", buffer)
+      if (deno === undefined) Reflect.deleteProperty(globalThis, "Deno")
+      else Object.defineProperty(globalThis, "Deno", deno)
+    }
+    bufferSearches = 0
+    const app = server().post("/upload", { body: scanner(anyBody) }, (c) => c.body)
+    const response = await app.fetch(upload(encode([{ name: "value", value: "text" }])))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ value: "text" })
+    expect(bufferSearches > 0).toBe(mode === "buffer")
+  }
 })
 
 // The runtimes' own parsers part ways on every case below, so one body was a different form, or
