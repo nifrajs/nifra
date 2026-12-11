@@ -276,6 +276,8 @@ describe("scaffold - agent-discovery files (MCP auto-discovery)", () => {
     await scaffold({ target: dir })
     const md = await readFile(join(dir, "AGENTS.md"), "utf8")
     expect(md).toContain("## MCP server")
+    expect(md).toContain("`nifra_run` / `nifra_render`")
+    expect(md).toContain("do not need a dev server")
     expect(md).toContain("bunx @nifrajs/cli mcp")
     expect(md).not.toMatch(/@nifrajs\/cli@\d/)
     expect(md).toContain("nifra_docs")
