@@ -29,7 +29,7 @@ Browser end-to-end tests for Nifra apps: typed open() from the route table, loca
 - **Unique** _(class)_ - `class Unique` · from `@nifrajs/e2e`
 - **ActOptions** _(interface)_ - `interface ActOptions` · from `@nifrajs/e2e`
 
-_…and 56 more - see [`api-reference.md`](../../api-reference.md#nifrajse2e) for the complete list._
+_…and 57 more - see [`api-reference.md`](../../api-reference.md#nifrajse2e) for the complete list._
 
 ## Footguns
 

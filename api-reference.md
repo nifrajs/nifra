@@ -3702,6 +3702,7 @@ _No named exports (side-effect entrypoint)._
   The slice of Playwright this engine calls, so the package carries no Playwright types and tests can stand in for it.
 - **PwLocator** _(interface)_ - `interface PwLocator`
 - **PwPage** _(interface)_ - `interface PwPage`
+- **PwProblem** _(interface)_ - `interface PwProblem`
 - **playwrightEngine** _(function)_ - `playwrightEngine: (options?: PlaywrightEngineOptions) => EngineFactory`
   A browser engine over Playwright (`playwright` is an optional peer, loaded on first use).
 

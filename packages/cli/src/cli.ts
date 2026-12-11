@@ -13,7 +13,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import type { CssLoadingMode, RenderAdapter } from "@nifrajs/web"
+import type { RenderAdapter } from "@nifrajs/web"
 import { formatBuildLog } from "@nifrajs/web/diagnostic"
 import { discoverRoutes } from "@nifrajs/web/fs"
 import { DEFAULT_DEV_PORT } from "@nifrajs/web/internal/runtime-contract"
@@ -26,6 +26,8 @@ import { FRAMEWORK_WEB_OPTIONS, type LoadedApp, loadApp, type NifraFramework } f
 import { PROJECT_COMMANDS, runThroughLocalCli } from "./local-cli.ts"
 import { chooseBuildPipeline, describePipeline } from "./pipeline-guard.ts"
 import {
+  type BuiltClient,
+  builtClientOptions,
   frameworkMountPaths,
   frameworkOptionImports,
   frameworkWebAppOptions,
@@ -1134,35 +1136,18 @@ async function buildForTarget(
  * from the same manifest so the static HTML matches the deployed app. */
 async function buildPrerenderApp(
   app: LoadedApp,
-): Promise<(client: BuiltManifest) => { fetch(req: Request): Response | Promise<Response> }> {
+): Promise<(client: BuiltClient) => { fetch(req: Request): Response | Promise<Response> }> {
   const { plugin } = await import("bun")
   const { createWebApp } = await import("@nifrajs/web")
   const { framework: fw, routesDir, backend } = app
   for (const p of asBunPlugins(app.resolvedPlugins.serverPlugins)) plugin(p)
-  return (client) => {
-    const routePreload = client.routePreload ?? client.routes
-    return createWebApp({
+  return (client) =>
+    createWebApp({
       adapter: asAdapter(fw.adapter),
       manifest: discoverRoutes(routesDir),
-      clientEntry: client.entry,
       ...frameworkWebAppOptions(fw, backend),
-      ...(routePreload === undefined ? {} : { routePreload }),
-      ...(client.css ? { styles: client.css } : {}),
-      ...(client.routeStyles ? { routeStyles: client.routeStyles } : {}),
-      ...(client.copyChunks ? { copyChunks: client.copyChunks } : {}),
-      ...(client.cssLoading !== undefined ? { cssLoading: client.cssLoading } : {}),
+      ...builtClientOptions(client),
     })
-  }
-}
-
-interface BuiltManifest {
-  readonly entry: string
-  readonly routePreload?: Readonly<Record<string, readonly string[]>>
-  readonly routes?: Readonly<Record<string, readonly string[]>>
-  readonly css?: readonly string[]
-  readonly routeStyles?: Readonly<Record<string, readonly string[]>>
-  readonly copyChunks?: Readonly<Record<string, string>>
-  readonly cssLoading?: CssLoadingMode
 }
 
 async function start(app: LoadedApp, flags: Flags): Promise<void> {

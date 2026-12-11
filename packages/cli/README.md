@@ -105,6 +105,34 @@ Run `nifra check --incremental --timings` while editing. TypeScript 5 and 6 reus
 in `.nifra/check/`. The report includes elapsed milliseconds for the typecheck, source reads,
 lint and diagnostic phases. Pass `--json` for the same timings as structured data.
 
+## `nifra browse` - use the app in a real browser
+
+```bash
+bun add -d @nifrajs/e2e playwright
+bunx playwright install chromium
+nifra browse /login --steps '[
+  {"fill": {"label": "Email"}, "value": "ada@example.test"},
+  {"tap": {"role": "button", "name": "Sign in"}},
+  {"expectUrl": "/dashboard"},
+  {"expect": {"role": "heading"}, "contains": "Welcome"}
+]'
+```
+
+It builds the client into a temporary directory, serves the app on a loopback port, runs the steps and
+shuts everything down, so no dev server is needed. The result lists each step, the final page as an
+accessibility outline, browser errors and failed requests, and server errors. The MCP tool is
+`nifra_browse`.
+
+- A step is `goto`, `tap`, `fill` (with `value`), `press` (with `key`), `expect` (with `hidden` or
+  `contains`) or `expectUrl`. An element is `role` (with `name`), `label`, `text` or `testId`, narrowed
+  by `exact` and `nth`.
+- The first failing step ends the run. Cookies last for the run, so a sign-in carries to later steps.
+- `ok` reports the steps. A 404 or 500 does not fail one by itself: it is listed in the result, so
+  `expect` what the page should show.
+- A tap does not wait for its request: follow it with `expect` or `expectUrl`.
+- The backend is the real one: a submit writes to the database the app is configured with.
+- Apps that build with Vite are not supported, and WebSockets are not served.
+
 ## `nifra i18n check` - the catalog gate
 
 `nifra i18n check [entry]` imports the module that exports your `locales` (from `defineLocales`) and

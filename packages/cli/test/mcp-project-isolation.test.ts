@@ -182,6 +182,7 @@ const IN_PROCESS_PROBES: Readonly<Record<string, Record<string, unknown>>> = {
   nifra_render: { requests: [{ path: "/" }] },
   nifra_ws: { path: "/ws" },
   nifra_hydrate: {},
+  nifra_browse: { path: "/" },
   nifra_test: { pattern: "probe.test.ts" },
   nifra_db_schema: {},
   nifra_db_query: { sql: "select 1" },

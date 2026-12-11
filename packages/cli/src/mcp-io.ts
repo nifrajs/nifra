@@ -97,7 +97,10 @@ export function stopGroupOnExit(proc: {
   kill(signal?: NodeJS.Signals): void
 }): void {
   if (!OWN_PROCESS_GROUP) return
-  void proc.exited.then(() => escalatingStop((name) => signalProcessGroup(proc, name)).stop())
+  void proc.exited.then(() => {
+    // With nothing left, the escalation timer would only hold a one-shot command open.
+    if (groupAlive(proc.pid)) escalatingStop((name) => signalProcessGroup(proc, name)).stop()
+  })
 }
 
 const FORWARDED_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const

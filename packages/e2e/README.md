@@ -108,6 +108,11 @@ console.log(formatReport(t.agent.report()))                    // Cache: 1 repla
 - Replay needs no model: in CI `model` can be left out and a stale recording then fails with
   `MODEL_MISSING`. `assert`, `waitFor` and `extract` always ask the model.
 
+## Browser errors
+
+`playwrightEngine({ onProblem })` reports console errors, uncaught errors, failed requests and 4xx/5xx
+answers. To drive an app without writing a test file, use `nifra browse`.
+
 ## Engines
 
 `e2e()` uses the Playwright engine by default; install `playwright` yourself (optional peer). The engine

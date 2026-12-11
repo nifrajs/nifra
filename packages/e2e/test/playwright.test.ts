@@ -115,6 +115,40 @@ function rig(): Rig {
 const init = { baseUrl: "http://127.0.0.1:1", cookies: [], hydration: "auto" } as const
 
 describe("playwright engine", () => {
+  test("onProblem reports console errors, page errors, failed requests and error answers", async () => {
+    const r = rig()
+    const listeners = new Map<string, (event: never) => void>()
+    const context = await r.browser.newContext()
+    const page = await context.newPage()
+    page.on = (name, listener) => {
+      listeners.set(name, listener)
+    }
+    const seen: string[] = []
+    await playwrightEngine({
+      launch: async () => r.browser,
+      onProblem: (problem) => seen.push(`${problem.kind}|${problem.message}`),
+    })(init)
+    const emit = (name: string, event: unknown): void => {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: each event below has the shape its listener reads.
+      listeners.get(name)?.(event as never)
+    }
+    const request = { method: () => "POST", url: () => "http://x/api", failure: () => null }
+    emit("console", { type: () => "log", text: () => "ignored" })
+    emit("console", { type: () => "error", text: () => "bad render" })
+    emit("pageerror", new Error("boom"))
+    emit("requestfailed", { ...request, failure: () => ({ errorText: "refused" }) })
+    emit("requestfailed", request)
+    emit("response", { status: () => 200, url: () => "http://x/ok", request: () => request })
+    emit("response", { status: () => 500, url: () => "http://x/api", request: () => request })
+    expect(seen).toEqual([
+      "console|bad render",
+      "pageerror|boom",
+      "request|POST http://x/api: refused",
+      "request|POST http://x/api: failed",
+      "response|POST http://x/api: 500",
+    ])
+  })
+
   test("translates every step kind into the matching Playwright call", async () => {
     const r = rig()
     const engine = await playwrightEngine({ launch: async () => r.browser })(init)

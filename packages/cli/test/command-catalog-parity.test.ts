@@ -40,6 +40,7 @@ test("the stable catalog is the public command allowlist", () => {
     "prove",
     "replay",
     "smoke",
+    "browse",
     "port",
     "i18n",
     "errors",

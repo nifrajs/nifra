@@ -11987,7 +11987,7 @@
     "name": "PlaywrightEngineOptions",
     "kind": "interface",
     "package": "@nifrajs/e2e",
-    "signature": "export interface PlaywrightEngineOptions {\n    readonly browser?: \"chromium\" | \"firefox\" | \"webkit\";\n    readonly headless?: boolean;\n    /** ms to wait for `data-nifra-hydrated` before `HYDRATION_TIMEOUT`. Default 5000. */\n    readonly hydrationTimeout?: number;\n    /** Replaces the Playwright launch; used by tests. */\n    readonly launch?: () => Promise<PwBrowser>;\n    /** Replaces the dynamic `import()` of `playwright`; used by tests. */\n    readonly load?: (specifier: string) => Promise<unknown>;\n}"
+    "signature": "export interface PlaywrightEngineOptions {\n    readonly browser?: \"chromium\" | \"firefox\" | \"webkit\";\n    readonly headless?: boolean;\n    /** ms to wait for `data-nifra-hydrated` before `HYDRATION_TIMEOUT`. Default 5000. */\n    readonly hydrationTimeout?: number;\n    /** Told of console errors, uncaught errors, failed requests and 4xx/5xx answers on the page. */\n    readonly onProblem?: (problem: PwProblem) => void;\n    /** Replaces the Playwright launch; used by tests. */\n    readonly launch?: () => Promise<PwBrowser>;\n    /** Replaces the dynamic `import()` of `playwright`; used by tests. */\n    readonly load?: (specifier: string) => Promise<unknown>;\n}"
   },
   {
     "name": "PluginBuilder",
@@ -12671,7 +12671,13 @@
     "name": "PwPage",
     "kind": "interface",
     "package": "@nifrajs/e2e",
-    "signature": "export interface PwPage extends PwFinder {\n    locator(selector: string): {\n        ariaSnapshot(): Promise<string>;\n    };\n    goto(url: string, options: {\n        waitUntil: \"load\";\n    }): Promise<unknown>;\n    url(): string;\n    evaluate<R>(expression: string): Promise<R>;\n    waitForSelector(selector: string, options: {\n        state: \"attached\";\n        timeout: number;\n    }): Promise<unknown>;\n    waitForLoadState(state: \"domcontentloaded\"): Promise<void>;\n}"
+    "signature": "export interface PwPage extends PwFinder {\n    locator(selector: string): {\n        ariaSnapshot(): Promise<string>;\n    };\n    goto(url: string, options: {\n        waitUntil: \"load\";\n    }): Promise<unknown>;\n    url(): string;\n    evaluate<R>(expression: string): Promise<R>;\n    waitForSelector(selector: string, options: {\n        state: \"attached\";\n        timeout: number;\n    }): Promise<unknown>;\n    waitForLoadState(state: \"domcontentloaded\"): Promise<void>;\n    /** Needed only with `onProblem`. */\n    on?(event: string, listener: (event: never) => void): void;\n}"
+  },
+  {
+    "name": "PwProblem",
+    "kind": "interface",
+    "package": "@nifrajs/e2e",
+    "signature": "export interface PwProblem {\n    readonly kind: \"console\" | \"pageerror\" | \"request\" | \"response\";\n    readonly message: string;\n}"
   },
   {
     "name": "PwaManifestOptions",

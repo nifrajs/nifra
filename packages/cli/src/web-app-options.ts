@@ -39,6 +39,34 @@ export function frameworkWebAppOptions(
   return options as FrameworkWebAppOptions
 }
 
+export interface BuiltClient {
+  readonly entry: string
+  readonly routePreload?: CreateWebAppOptions["routePreload"]
+  readonly routes?: CreateWebAppOptions["routePreload"]
+  readonly css?: CreateWebAppOptions["styles"]
+  readonly routeStyles?: CreateWebAppOptions["routeStyles"]
+  readonly copyChunks?: CreateWebAppOptions["copyChunks"]
+  readonly cssLoading?: CreateWebAppOptions["cssLoading"]
+}
+
+/** What a client build contributes, so every app served from one wires the same assets. */
+export function builtClientOptions(
+  client: BuiltClient,
+): Pick<
+  CreateWebAppOptions,
+  "clientEntry" | "routePreload" | "styles" | "routeStyles" | "copyChunks" | "cssLoading"
+> {
+  const routePreload = client.routePreload ?? client.routes
+  const options: Record<string, unknown> = { clientEntry: client.entry }
+  if (routePreload !== undefined) options.routePreload = routePreload
+  if (client.css) options.styles = client.css
+  if (client.routeStyles) options.routeStyles = client.routeStyles
+  if (client.copyChunks) options.copyChunks = client.copyChunks
+  if (client.cssLoading !== undefined) options.cssLoading = client.cssLoading
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: each key is copied from the manifest field of that option.
+  return options as ReturnType<typeof builtClientOptions>
+}
+
 /**
  * The mount paths the app will serve ahead of page routing, read from the config alone (no app is
  * built): each `mounts` entry, plus the backend at `apiPrefix` when `backend/app.ts` exports one. A

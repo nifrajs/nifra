@@ -35,6 +35,19 @@ export interface PwPage extends PwFinder {
     options: { state: "attached"; timeout: number },
   ): Promise<unknown>
   waitForLoadState(state: "domcontentloaded"): Promise<void>
+  /** Needed only with `onProblem`. */
+  on?(event: string, listener: (event: never) => void): void
+}
+
+export interface PwProblem {
+  readonly kind: "console" | "pageerror" | "request" | "response"
+  readonly message: string
+}
+
+interface PwRequest {
+  method(): string
+  url(): string
+  failure(): { errorText: string } | null
 }
 
 export interface PwContext {
@@ -53,6 +66,8 @@ export interface PlaywrightEngineOptions {
   readonly headless?: boolean
   /** ms to wait for `data-nifra-hydrated` before `HYDRATION_TIMEOUT`. Default 5000. */
   readonly hydrationTimeout?: number
+  /** Told of console errors, uncaught errors, failed requests and 4xx/5xx answers on the page. */
+  readonly onProblem?: (problem: PwProblem) => void
   /** Replaces the Playwright launch; used by tests. */
   readonly launch?: () => Promise<PwBrowser>
   /** Replaces the dynamic `import()` of `playwright`; used by tests. */
@@ -184,6 +199,24 @@ async function settle(page: PwPage, mode: HydrationMode, timeout: number): Promi
   }
 }
 
+function watch(page: PwPage, report: (problem: PwProblem) => void): void {
+  page.on?.("console", (entry: { type(): string; text(): string }) => {
+    if (entry.type() === "error") report({ kind: "console", message: entry.text() })
+  })
+  page.on?.("pageerror", (error: Error) => {
+    report({ kind: "pageerror", message: error.message })
+  })
+  page.on?.("requestfailed", (request: PwRequest) => {
+    const reason = request.failure()?.errorText ?? "failed"
+    report({ kind: "request", message: `${request.method()} ${request.url()}: ${reason}` })
+  })
+  page.on?.("response", (response: { status(): number; url(): string; request(): PwRequest }) => {
+    if (response.status() < 400) return
+    const method = response.request().method()
+    report({ kind: "response", message: `${method} ${response.url()}: ${response.status()}` })
+  })
+}
+
 /** A browser engine over Playwright (`playwright` is an optional peer, loaded on first use). */
 export function playwrightEngine(options: PlaywrightEngineOptions = {}): EngineFactory {
   return async (init) => {
@@ -197,6 +230,7 @@ export function playwrightEngine(options: PlaywrightEngineOptions = {}): EngineF
         await context.addCookies(init.cookies.map((cookie) => ({ ...cookie, url: init.baseUrl })))
       }
       page = await context.newPage()
+      if (options.onProblem !== undefined) watch(page, options.onProblem)
     } catch (error) {
       await browser.close()
       throw error

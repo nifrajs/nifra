@@ -41,7 +41,7 @@ import type {
 
 /**
  * Project tools that stay in the server, because none runs project code in this process: each starts
- * its own subprocess (run, render, ws, hydrate, test, the database tools), or reads only the
+ * its own subprocess (run, render, ws, hydrate, browse, test, the database tools), or reads only the
  * framework's docs or the dev server's feed. `mcp-project-isolation.test.ts` calls each one and fails
  * if the server evaluated project code, or if a name here has no probe there.
  */
@@ -50,6 +50,7 @@ export const IN_PROCESS_TOOLS: ReadonlySet<string> = new Set([
   "nifra_render",
   "nifra_ws",
   "nifra_hydrate",
+  "nifra_browse",
   "nifra_test",
   "nifra_db_schema",
   "nifra_db_query",
