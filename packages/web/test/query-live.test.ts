@@ -76,6 +76,9 @@ test("two copies of the query module share one identity-change cleanup", async (
     firstClient.clear = () => {
       calls.push("first")
     }
+    identityChanged()
+    expect(calls).toEqual(["first"])
+    calls.length = 0
     // Register the second client only through the other module copy.
     const savedWindow = Reflect.get(globalThis, "window")
     const secondClient = (() => {

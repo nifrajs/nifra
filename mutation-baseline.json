@@ -53,18 +53,6 @@
     },
     {
       "op": "condition->false",
-      "fn": "current",
-      "code": "if (record.principalId !== undefined)",
-      "from": "record.principalId !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "current",
-      "code": "if (record.tenantId !== undefined)",
-      "from": "record.tenantId !== undefined"
-    },
-    {
-      "op": "condition->false",
       "fn": "failed",
       "code": "if (next === undefined)",
       "from": "next === undefined"
@@ -112,18 +100,6 @@
       "fn": "current",
       "code": "assertToken(effectId, \"durable effect id\", 64)",
       "from": "assertToken(effectId, \"durable effect id\", 64)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "current",
-      "code": "assertToken(record.principalId, \"stored durable effect principalId\")",
-      "from": "assertToken(record.principalId, \"stored durable effect principalId\")"
-    },
-    {
-      "op": "delete statement",
-      "fn": "current",
-      "code": "assertToken(record.tenantId, \"stored durable effect tenantId\")",
-      "from": "assertToken(record.tenantId, \"stored durable effect tenantId\")"
     },
     {
       "op": "flip boolean",
@@ -373,12 +349,6 @@
       "fn": "load",
       "code": "assertToken(record.definition, \"stored saga definition\", 128)",
       "from": "assertToken(record.definition, \"stored saga definition\", 128)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "load",
-      "code": "assertToken(record.owner, \"stored saga owner\", 64)",
-      "from": "assertToken(record.owner, \"stored saga owner\", 64)"
     },
     {
       "op": "delete statement",
@@ -816,12 +786,6 @@
     },
     {
       "op": "binary &&->||",
-      "fn": "<module>",
-      "code": "typeof Deno === \"undefined\" && typeof Buffer === \"function\" ? Buffer.prototype.indexOf : undefined",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
       "fn": "closesEmptyPart",
       "code": "bytes[at - 3] === LF &&",
       "from": "&&"
@@ -955,27 +919,8 @@
     },
     {
       "op": "binary ===->!==",
-      "fn": "<module>",
-      "code": "typeof Deno === \"undefined\" && typeof Buffer === \"function\" ? Buffer.prototype.indexOf : undefined",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "<module>",
-      "code": "typeof Deno === \"undefined\" && typeof Buffer === \"function\" ? Buffer.prototype.indexOf : undefined",
-      "from": "===",
-      "nth": 1
-    },
-    {
-      "op": "binary ===->!==",
       "fn": "failureTable",
       "code": "if (pattern[i] === pattern[k]) k++",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "scanDelimiters",
-      "code": "i = bufferIndexOf === undefined ? bytes.indexOf(DASH, i) : bufferIndexOf.call(bytes, DASH, i)",
       "from": "==="
     },
     {
@@ -1064,12 +1009,6 @@
     },
     {
       "op": "condition->false",
-      "fn": "<module>",
-      "code": "typeof Deno === \"undefined\" && typeof Buffer === \"function\" ? Buffer.prototype.indexOf : undefined",
-      "from": "typeof Deno === \"undefined\" && typeof Buffer === \"function\""
-    },
-    {
-      "op": "condition->false",
       "fn": "boundaryOf",
       "code": "if (semi === -1) return null",
       "from": "semi === -1"
@@ -1155,12 +1094,6 @@
     {
       "op": "condition->false",
       "fn": "scanDelimiters",
-      "code": "i = bufferIndexOf === undefined ? bytes.indexOf(DASH, i) : bufferIndexOf.call(bytes, DASH, i)",
-      "from": "bufferIndexOf === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "scanDelimiters",
       "code": "if (i === -1 || i > last) break",
       "from": "i === -1 || i > last"
     },
@@ -1217,12 +1150,6 @@
       "fn": "textOf",
       "code": "if (end - start <= SHORT_TEXT) {",
       "from": "end - start <= SHORT_TEXT"
-    },
-    {
-      "op": "condition->true",
-      "fn": "<module>",
-      "code": "typeof Deno === \"undefined\" && typeof Buffer === \"function\" ? Buffer.prototype.indexOf : undefined",
-      "from": "typeof Deno === \"undefined\" && typeof Buffer === \"function\""
     },
     {
       "op": "condition->true",
@@ -1287,12 +1214,6 @@
     {
       "op": "condition->true",
       "fn": "scanDelimiters",
-      "code": "i = bufferIndexOf === undefined ? bytes.indexOf(DASH, i) : bufferIndexOf.call(bytes, DASH, i)",
-      "from": "bufferIndexOf === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "scanDelimiters",
       "code": "if (work > bytes.length) return scanFrom(bytes, pattern, i, at, empty, limits)",
       "from": "work > bytes.length"
     },
@@ -1343,12 +1264,6 @@
       "fn": "safeFileName",
       "code": "dirty = false",
       "from": "dirty = false"
-    },
-    {
-      "op": "delete statement",
-      "fn": "scanDelimiters",
-      "code": "i = bufferIndexOf === undefined ? bytes.indexOf(DASH, i) : bufferIndexOf.call(bytes, DASH, i)",
-      "from": "i = bufferIndexOf === undefined ? bytes.indexOf(DASH, i) : bufferIndexOf.call(bytes, DASH, i)"
     },
     {
       "op": "delete statement",
@@ -3120,20 +3035,6 @@
       "fn": "parseSetCookies",
       "code": "else if (key === \"secure\") secure = true",
       "from": "key === \"secure\""
-    }
-  ],
-  "packages/web/src/internal/query-seam.ts": [
-    {
-      "op": "condition->true",
-      "fn": "adoptClient",
-      "code": "if (Reflect.get(globalThis, CLIENTS) === undefined) onIdentityChange(clearQueryClients)",
-      "from": "Reflect.get(globalThis, CLIENTS) === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "installQuerySeam",
-      "code": "if (querySeam() === undefined) Reflect.set(globalThis, SEAM, seam)",
-      "from": "querySeam() === undefined"
     }
   ],
   "packages/web/src/internal/secret-scan.ts": [
