@@ -205,7 +205,7 @@ export async function dispatchLines(
       const message = line.trim()
       if (message.length === 0) continue
       if (message === "/quit" || message === "/exit") break
-      if ((await handlers.answerApproval(message)) || stopped) continue
+      if (await handlers.answerApproval(message)) continue
       queue = queue.then(() => handlers.run(message))
       void queue.catch(failure.reject)
     }
