@@ -294,12 +294,49 @@ const firstSecret = (secret: CookieSecret): string => {
   return first
 }
 
-/** Append an HMAC-SHA256 signature to a value → `value.signature` (base64url). For signed cookies.
- * With a {@link CookieSecret} rotation list, signs with the first secret. */
-export async function signValue(value: string, secret: CookieSecret): Promise<string> {
+const appendSignature = async (
+  value: string,
+  data: Uint8Array<ArrayBuffer>,
+  secret: CookieSecret,
+): Promise<string> => {
   const key = await importHmacKey(firstSecret(secret))
-  const sig = await crypto.subtle.sign("HMAC", key, TEXT.encode(value))
+  const sig = await crypto.subtle.sign("HMAC", key, data)
   return `${value}.${toBase64Url(sig)}`
+}
+
+const verifySignature = async (
+  signed: string,
+  secret: CookieSecret,
+  dataFor: (value: string) => Uint8Array<ArrayBuffer>,
+): Promise<string | null> => {
+  const dot = signed.lastIndexOf(".")
+  if (dot < 0) return null
+  const value = signed.slice(0, dot)
+  const sig = fromBase64Url(signed.slice(dot + 1))
+  if (sig === null) return null
+  const data = dataFor(value)
+  if (typeof secret === "string") {
+    // Hot path (single secret) - no array allocation.
+    const key = await importHmacKey(secret)
+    const ok = await crypto.subtle.verify("HMAC", key, sig, data)
+    return ok ? value : null
+  }
+  if (secret.length === 0) throw new Error("[nifra] signed-cookie: secret list cannot be empty")
+  for (const s of secret) requireSecretBytes(s, "signed-cookie")
+  for (const s of secret) {
+    const key = await importHmacKey(s)
+    if (await crypto.subtle.verify("HMAC", key, sig, data)) return value
+  }
+  return null
+}
+
+/**
+ * Append an HMAC-SHA256 signature to a value → `value.signature` (base64url). With a
+ * {@link CookieSecret} rotation list, signs with the first secret. The signature covers the value
+ * alone; for a cookie use {@link signCookie}, which also covers the cookie name.
+ */
+export function signValue(value: string, secret: CookieSecret): Promise<string> {
+  return appendSignature(value, TEXT.encode(value), secret)
 }
 
 /**
@@ -313,24 +350,44 @@ export async function signValue(value: string, secret: CookieSecret): Promise<st
  * rotation generation matched is not attacker-meaningful, so the early exit between secrets leaks
  * nothing useful; each individual comparison stays constant-time.)
  */
-export async function unsignValue(signed: string, secret: CookieSecret): Promise<string | null> {
-  const dot = signed.lastIndexOf(".")
-  if (dot < 1) return null // no signature segment (or empty value)
-  const value = signed.slice(0, dot)
-  const sig = fromBase64Url(signed.slice(dot + 1))
-  if (sig === null) return null
-  const data = TEXT.encode(value)
-  if (typeof secret === "string") {
-    // Hot path (single secret) - identical to the pre-rotation behavior, no array allocation.
-    const key = await importHmacKey(secret)
-    const ok = await crypto.subtle.verify("HMAC", key, sig, data)
-    return ok ? value : null
-  }
-  if (secret.length === 0) throw new Error("[nifra] signed-cookie: secret list cannot be empty")
-  for (const s of secret) requireSecretBytes(s, "signed-cookie")
-  for (const s of secret) {
-    const key = await importHmacKey(s)
-    if (await crypto.subtle.verify("HMAC", key, sig, data)) return value
-  }
-  return null
+export function unsignValue(signed: string, secret: CookieSecret): Promise<string | null> {
+  // An empty value does not verify here.
+  if (signed.lastIndexOf(".") === 0) return Promise.resolve(null)
+  return verifySignature(signed, secret, (value) => TEXT.encode(value))
+}
+
+// 0xFF never occurs in UTF-8: no `signValue` input yields these bytes, and the boundary is unique.
+const cookieBytes = (name: string, value: string): Uint8Array<ArrayBuffer> => {
+  const head = TEXT.encode(name)
+  const tail = TEXT.encode(value)
+  const bytes = new Uint8Array(head.length + 1 + tail.length)
+  bytes.set(head)
+  bytes[head.length] = 0xff
+  bytes.set(tail, head.length + 1)
+  return bytes
+}
+
+/**
+ * Sign a cookie value for the cookie `name` → `value.signature`. The signature covers the name, so a
+ * value signed for one cookie does not verify as another that shares the secret. Verify with
+ * {@link unsignCookie}; {@link signValue} signatures are not interchangeable with these.
+ *
+ * @example
+ * c.set.cookie("sid", await signCookie("sid", userId, secret))
+ */
+export function signCookie(name: string, value: string, secret: CookieSecret): Promise<string> {
+  return appendSignature(value, cookieBytes(name, value), secret)
+}
+
+/**
+ * Verify a {@link signCookie} result read from the cookie `name` and return the value, or `null` if
+ * the signature is missing, malformed, signed for another name, or doesn't match. Secret rotation
+ * and constant-time verification behave as in {@link unsignValue}.
+ */
+export function unsignCookie(
+  name: string,
+  signed: string,
+  secret: CookieSecret,
+): Promise<string | null> {
+  return verifySignature(signed, secret, (value) => cookieBytes(name, value))
 }

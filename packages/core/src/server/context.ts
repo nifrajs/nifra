@@ -407,8 +407,8 @@ export interface ResponseControls {
    * Queue a `Set-Cookie` on the response. Defaults are **secure-by-default** -
    * `HttpOnly; Secure; SameSite=Lax; Path=/` - overridable per call (pass `{ secure: false }` for
    * local http dev). Multiple calls set multiple cookies (they're merged via a `Headers` object, so
-   * they don't collapse the way the plain `headers` Record would). Sign the value with `signValue`
-   * for tamper-evidence (what `@nifrajs/auth` sessions do).
+   * they don't collapse the way the plain `headers` Record would). Sign the value with `signCookie`
+   * for tamper-evidence.
    */
   cookie(name: string, value: string, options?: CookieOptions): void
   /** Queue a cookie deletion (`Max-Age=0` + a past `Expires`). Match the `path`/`domain` the cookie
@@ -460,7 +460,7 @@ export interface Context<Path extends string = string, S extends RouteSchema = R
   readonly body: BodyOf<S>
   /** The request's cookies, parsed from the `Cookie` header (values URL-decoded). Parsed lazily on
    * first access + cached; validated/coerced when `schema.cookies` is declared. Signed cookies arrive
-   * as `value.signature` - verify with `unsignValue`. */
+   * as `value.signature` - verify with `unsignCookie`. */
   readonly cookies: CookiesOf<S>
   readonly set: ResponseControls
   /**

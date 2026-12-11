@@ -75,7 +75,9 @@ export {
   hasDuplicateCookie,
   parseCookies,
   serializeCookie,
+  signCookie,
   signValue,
+  unsignCookie,
   unsignValue,
 } from "./server/cookies.ts"
 export { echoParam } from "./server/echo-param.ts"
