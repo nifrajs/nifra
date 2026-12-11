@@ -443,12 +443,6 @@
   ],
   "packages/core/src/idempotency.ts": [
     {
-      "op": "binary +->-",
-      "fn": "mayHoldLossyNumber",
-      "code": "let end = i + 1",
-      "from": "+"
-    },
-    {
       "op": "binary -->+",
       "fn": "mayHoldLossyNumber",
       "code": "if (end - start >= 16) return true",
@@ -480,12 +474,6 @@
     },
     {
       "op": "binary >->>=",
-      "fn": "MemoryIdempotencyStore.drop",
-      "code": "if (left > 0) this.perNamespace.set(entry.namespace, left)",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
       "fn": "serializeResponse",
       "code": "body: bytes.length > 0 ? bytesToBase64(bytes) : \"\",",
       "from": ">"
@@ -513,18 +501,6 @@
       "fn": "mayHoldLossyNumber",
       "code": "if ((text.charCodeAt(i - 1) | 32) !== 101) continue",
       "from": "(text.charCodeAt(i - 1) | 32) !== 101"
-    },
-    {
-      "op": "condition->true",
-      "fn": "MemoryIdempotencyStore.begin",
-      "code": "if (this.full(input.namespace)) {",
-      "from": "this.full(input.namespace)"
-    },
-    {
-      "op": "condition->true",
-      "fn": "MemoryIdempotencyStore.drop",
-      "code": "if (left > 0) this.perNamespace.set(entry.namespace, left)",
-      "from": "left > 0"
     },
     {
       "op": "condition->true",
@@ -573,18 +549,6 @@
       "from": "/"
     },
     {
-      "op": "binary ===->!==",
-      "fn": "gate",
-      "code": "if (escaped !== undefined && escaped.error === error) throw error",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "gateCopy",
-      "code": "method: body === null ? \"GET\" : \"POST\",",
-      "from": "==="
-    },
-    {
       "op": "binary ||->&&",
       "fn": "admit",
       "code": "if (config === undefined || prepared === undefined)",
@@ -611,12 +575,6 @@
     {
       "op": "condition->false",
       "fn": "admit",
-      "code": "if (ctx.signal.aborted) return wrapResponse(jsonError(503, \"request_timeout\"))",
-      "from": "ctx.signal.aborted"
-    },
-    {
-      "op": "condition->false",
-      "fn": "admit",
       "code": "jsonError(read.status, read.status === 413 ? \"payload_too_large\" : \"bad_request\"),",
       "from": "read.status === 413"
     },
@@ -631,12 +589,6 @@
       "fn": "finishRequest",
       "code": "if (state === undefined) return",
       "from": "state === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "gate",
-      "code": "if (escaped !== undefined && escaped.error === error) throw error",
-      "from": "escaped !== undefined && escaped.error === error"
     },
     {
       "op": "condition->false",
@@ -661,12 +613,6 @@
       "fn": "admit",
       "code": "if (pendingTtlMs !== undefined) {",
       "from": "pendingTtlMs !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "gateCopy",
-      "code": "method: body === null ? \"GET\" : \"POST\",",
-      "from": "body === null"
     },
     {
       "op": "condition->true",
@@ -751,12 +697,6 @@
       "fn": "releaseGateHalf",
       "code": "body?.cancel().catch(() => {})",
       "from": "body?.cancel().catch(() => {})"
-    },
-    {
-      "op": "delete statement",
-      "fn": "resumed",
-      "code": "escaped = { error }",
-      "from": "escaped = { error }"
     },
     {
       "op": "flip boolean",

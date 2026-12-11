@@ -1880,6 +1880,11 @@ describe("idempotency & idempotency-lane mutation boundaries", () => {
           ),
         ),
       ).toBe('{"a":123456789012345,"b":1}')
+      const adjacentNumbers = "[ 1234567890123,1234567890123 ]"
+      expect(adjacentNumbers[15]).toBe(",")
+      expect(
+        td.decode(canonicalizeIdempotencyBody(te.encode(adjacentNumbers), "application/json")),
+      ).toBe("[1234567890123,1234567890123]")
       const lossy = '{"b" : 1, "a" :9007199254740993}'
       expect(lossy[15]).toBe("9")
       const lossyBytes = te.encode(lossy)
