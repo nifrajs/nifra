@@ -16,9 +16,14 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 import { gzipSync } from "bun"
+import { kitEntries } from "../../scripts/kit-entry.ts"
+import { benchmarkTarget } from "../target.ts"
+
+const selected = benchmarkTarget(process.argv.slice(2))
 
 const here = dirname(Bun.fileURLToPath(import.meta.url))
 const root = resolve(here, "../..")
+const coreCandidate = selected === "core2" ? kitEntries(join(root, "packages/core2")) : undefined
 const tmp = join(here, ".tmp") // inside bench/ so node_modules (workspace @nifrajs/* + hono/elysia) resolve
 const CHECK = process.argv.includes("--check")
 const ATTRIBUTION = process.argv.includes("--attribution")
@@ -64,6 +69,19 @@ async function measure(
   try {
     built = await Bun.build({
       entrypoints: [entry],
+      // Schema and web import core transitively. Resolve those edges against the same candidate.
+      plugins: coreCandidate
+        ? [
+            {
+              name: "core2",
+              setup(build) {
+                build.onResolve({ filter: /^@nifrajs\/core(?:\/|$)/ }, ({ path }) => ({
+                  path: coreCandidate(path.replace("@nifrajs/core", ".")),
+                }))
+              },
+            },
+          ]
+        : [],
       target: opts.target,
       minify: true,
       // Model a real production bundle: vite/esbuild/webpack/next and `bun build --production` all
@@ -513,7 +531,32 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   "nifra-i18n": 4.3,
 }
 
+async function edgeSize(target: "edge" | "edge2") {
+  const entry = kitEntries(join(root, "packages", target))(".")
+  const build = await Bun.build({ entrypoints: [entry], target: "browser", minify: true })
+  if (!build.success || !build.outputs.length) throw new Error(`Missing ${target} browser bundle`)
+  const raw = Buffer.concat(
+    await Promise.all(build.outputs.map(async (file) => Buffer.from(await file.arrayBuffer()))),
+  )
+  const bytes = gzipSync(raw, { level: 9 }).byteLength
+  console.log(`${target} entry: ${raw.length} bytes, ${bytes} bytes gzip`)
+  const source = `import { server } from ${JSON.stringify(entry)}
+const body = { "~standard": { version: 1, vendor: "bench", validate: (value: unknown) => ({ value }) } } as const
+export default server().get("/", () => ({ hello: "world" })).post("/users", { body }, c => c.body)`
+  const row = await measure(`${target}-body`, source, {
+    target: "browser",
+    attribution: ATTRIBUTION,
+  })
+  if (!row) throw new Error(`Missing ${target} body row`)
+  table("Edge JSON and body (target: browser)", [row])
+  if (ATTRIBUTION) attributionTable([row])
+  if (bytes > 10_530 || row.gz > 10_530)
+    throw new Error(`Edge exceeds 10530 bytes gzip: entry ${bytes}, body ${row.gz}`)
+}
+
 const main = async (): Promise<void> => {
+  if (selected === "edge" || selected === "edge2") return edgeSize(selected)
+  if (selected === "core2") console.log("Candidate: core2")
   console.log(`\nBundle size - Bun.build({ minify: true }) + gzip  (Bun ${Bun.version})`)
   console.log("Deterministic: identical app shape per row, same minifier. Lower is better.")
 
@@ -612,7 +655,7 @@ const main = async (): Promise<void> => {
       ...(s.label === "nifra" ? { you: true as const } : {}),
     }))
     .sort((a, b) => a.kb - b.kb)
-  if (!CHECK && bundle.length === Object.keys(SITE_LABELS).length) {
+  if (selected === "core" && !CHECK && bundle.length === Object.keys(SITE_LABELS).length) {
     await writeSiteBench({ bundle })
   } else if (bundle.length !== Object.keys(SITE_LABELS).length) {
     console.error("  ! site bundle slice NOT updated - a framework row failed to build")
