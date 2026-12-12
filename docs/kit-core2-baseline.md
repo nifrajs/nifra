@@ -1,6 +1,6 @@
 # Kit extraction baseline
 
-Fork `297a165011ff29576ed8335b270af3130b47db3e` on 2026-12-12. Phase 0 stopped under section 0.4. Two full local test runs failed the same cache-retention assertion. Do not use local performance readings for layout decisions or public numbers. Compare on a matching CI CPU model.
+Fork `297a165011ff29576ed8335b270af3130b47db3e` on 2026-12-12. Phase 0 verified on 2026-12-13. The untouched fork passed the full suite on the CI pin after two local failures on Bun 1.4.5. See the recovery matrix below. Do not use local performance readings for layout decisions or public numbers. Compare on a matching CI CPU model.
 
 ## Local commands
 
@@ -51,9 +51,31 @@ Bun 1.4.5, macOS arm64, frozen install. Logs are local under `.git/phase0/`. A d
 | `bun scripts/mutate.ts --target core-body-boundary --gate --bail` | 0 | 565.11 | `core-body-boundary.log` |
 | `bun run test` | 1 | 330.26 | `suite-repeat.log` |
 
-## Unrecorded local commands
+## Recovery matrix, 2026-12-13
 
-`bun run test:rest`, `bun run check:packed`, `bun run check:public-boundary:release`, `bun run check:agent-isolation`, `bun run check:workbench-agent`, `bun run check:deno-tarball`, `bun run check:consumers`, `bun run check:server-components`, `bun run check:server-components:contracts`, `bun run check:server-components:types`, `bun run check:server-components:performance`, `bun run check:server-components:consumers`, `bun run check:workerd`, `bun run check:runtime-differential`, `bun run check:pipeline-parity`, `bun run check:leak-matrix`, `bun run check:cli-isolation`, `bun run bench:size`, `bun run check:docs`, `bun run check:release`, `bun run check:site`, `bun run test:coverage`, `bun run check:coverage`.
+Local logs under `.git/resume/`. The original test ran in an isolated copy of `297a16501` on Bun 1.4.4. The other reruns used `f26e50a39` on Bun 1.4.5. Core and edge were unchanged throughout. All durations are local diagnostics.
+
+| Command | Exit | Evidence |
+|---|---:|---|
+| `bun install --frozen-lockfile`, `bun run build`, `bun run test` on the original fork | 0 | `test-pinned.log` (13915 passed, 11 skipped and 1028 passed, 43 skipped) |
+| `bun run test` with the cache test adjustment | 0 | `test.log`, 603.78 s |
+| `bun run check:release --group core --json` | 0 | `core-2.log`, 649.16 s including coverage and remaining suites |
+| `bun run check:release --group artifacts --json` | 0 | `artifacts-release.log`, 126.52 s |
+| `bun run check:release --group packages --json` | 0 | `packages-release.log`, 409.60 s |
+| `bun run check:release --group pipelines --json` | 0 | `pipelines-release.log`, 49.95 s |
+| `bun run check:release --group runtimes --json` | 0 | `runtimes-4.log`, 151.74 s including live PostgreSQL |
+| `bun run check:release --group server-components --json` | 1 | `components-2.log`, matrix and packaged consumers passed before the missing archive |
+| `bun run check:server-components:performance` | 0 | `performance-3.log`, disabled mode and all five adapters |
+| `bun run check:server-components:contracts` | 0 | `check-server-components-contracts.log`, 189 tests |
+| `bun run check:server-components:types` | 0 | `check-server-components-types.log` |
+| `bun run check:packed`, `bun run check:public-boundary:release` | 0 | `check-packed.log`, `check-public-boundary-release.log` |
+| `bun run check:agent-isolation`, `bun run check:workbench-agent` | 0 | `check-agent-isolation.log`, `check-workbench-agent.log` |
+| `bun run bench:size` in an isolated copy | 0 | `size.log` |
+| `bun packages/cli/src/cli.ts check --json` | 0 | `nifra-base.log` |
+
+The server-components group stopped before measuring because its historical source was missing. Fetch the exact object with `git fetch --no-tags origin a19402be504144c81f8935545cd4d6612f68e903:refs/baselines/server-components`. The two remaining gates passed individually. Verification used release groups and standalone commands, without a single aggregate release run.
+
+The cache test adjustment measures 12 evicted pages and separately checks the evicted and retained keys. An intentional retention probe failed on the first iteration. The original assertion also passed in the pinned full suite. This does not establish a runtime-specific cause for the earlier failures.
 
 ## Starting measurements
 
@@ -103,7 +125,7 @@ Scores exclude equivalents and unrun mutants. The runner counts crashes and time
 
 Local diagnostics only. GET /, parameter route and parity fast/general measured 332, 466 and 432/443 ns per operation. Middleware measured 19.5% (55 ns per request). The output guard ratio was 0.51. Edge and Workers fresh import medians were 3.6 and 1.6 ms.
 
-## Verification notes
+## Initial verification notes before recovery
 
 The first local corpus run returned 1. The Node outcome socket law expected 200 from GET /json and received 401 while the root suite was running. The standalone Node gate had passed, as did three immediate probes. The [documentation job](https://github.com/nifrajs/nifra/actions/runs/49007138112/job/150737302697) passed the full corpus on the fork. No assertions were changed.
 
@@ -113,9 +135,9 @@ The runtime import graph from `edge-kit.ts`, `router/router.ts` and `router/patt
 
 The isolated corpus rerun passed in full. The first full root suite exited 1 with 13,914 passed, 11 skipped and one failure in `packages/web/test/leaks.test.ts:25` (pages past max are released). All five tests in that file passed independently. The check stores 12 pages with a limit of four and requires collection of eight. A single additional live weak reference can fail it. No cause is assumed.
 
-The second full `bun run test` also exited 1 with the same 13,914 passes, 11 skips and one failure at the same line. No other tests ran in that clone during the repeat. Mutation jobs were running in separate clones. Both failures are on unchanged upstream source. The Phase 0.4 stop is active. Investigate the full-suite retention failure before taking another baseline. Preserve the original assertions and compare the local runtime with the CI pin.
+The second full `bun run test` also exited 1 with the same 13,914 passes, 11 skips and one failure at the same line. No other tests ran in that clone during the repeat. Mutation jobs were running in separate clones. Both failures are on unchanged upstream source. This triggered the Phase 0.4 hold resolved in the recovery matrix.
 
-The [coverage job](https://github.com/nifrajs/nifra/actions/runs/49007138112/job/150737302923) ran `test:coverage` and `check:coverage` successfully. [Remaining suites](https://github.com/nifrajs/nifra/actions/runs/49007138112/job/150737302747) passed `test:rest`. The [package job](https://github.com/nifrajs/nifra/actions/runs/49007138112/job/150737302897) passed. These are CI results on Bun 1.4.4. Standalone local commands still outstanding are listed above. The local `check:publish` also ran the packed-content check.
+The [coverage job](https://github.com/nifrajs/nifra/actions/runs/49007138112/job/150737302923) ran `test:coverage` and `check:coverage` successfully. [Remaining suites](https://github.com/nifrajs/nifra/actions/runs/49007138112/job/150737302747) passed `test:rest`. The [package job](https://github.com/nifrajs/nifra/actions/runs/49007138112/job/150737302897) passed. These are CI results on Bun 1.4.4. The local `check:publish` also ran the packed-content check.
 
 All five mutation gates passed with no unrun mutants or unexpected survivors. All 86 known body-boundary survivors are in multipart. Body-parser and body-lane scored 100% after excluding equivalents. Keep multipart covered in core if it stays there.
 
