@@ -1,6 +1,6 @@
 # Plan: build `@nifrajs/kit` + `core2` + `edge2` side by side, then one flat cutover
 
-Status: Phase 0 verification on the 2026-12-12 fork. Replaces the in-place extraction draft and the earlier core2/edge2 draft.
+Status: Phases 0 and 1 complete on 2026-12-13. Next is Phase 2.1. See [baseline](kit-core2-baseline.md) and [verification results](core2-port-log.md). Replaces the in-place extraction draft and the earlier core2/edge2 draft.
 Executor: follow phases in order. Every phase ends on a green gate matrix. If a stop condition fires, stop and report; do not improvise.
 
 ## 0. Goal, shape, decisions
