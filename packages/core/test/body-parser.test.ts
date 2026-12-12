@@ -4,6 +4,7 @@ import { server } from "../src/index.ts"
 import { nodeDirect } from "../src/node-direct.ts"
 import { reflectRoutes } from "../src/reflection.ts"
 import type { StandardSchemaV1, StandardTypes } from "../src/schema/standard.ts"
+import { SCHEMA_BODY_READER } from "../src/server/body-lane.ts"
 import { bodyParser } from "../src/server/body-parser.ts"
 import { multipartBody } from "../src/server/multipart.ts"
 
@@ -195,6 +196,20 @@ describe("bodyParser media type", () => {
       expect(calls).toBe(0)
     })
   }
+
+  test("ignores non-callable reader metadata for unregistered media types", async () => {
+    const schema = { ...anyBody, [SCHEMA_BODY_READER]: {} }
+    for (const body of [
+      bodyParser(schema, { types: [YAML], parse: lines }),
+      multipartBody(schema),
+    ]) {
+      const app = server().post("/in", { body }, (c) => c.body)
+      expect(await errorOf(await app.fetch(post("name: build", "text/plain")))).toEqual([
+        415,
+        { ok: false, error: "unsupported_media_type" },
+      ])
+    }
+  })
 
   test("JSON and urlencoded bodies still reach the schema through their own lanes", async () => {
     let calls = 0
@@ -492,6 +507,78 @@ describe("bodyParser prototype poisoning", () => {
     expect((await app.fetch(post("x"))).status).toBe(400)
   })
 
+  test("applies prototype-key policy to named properties on arrays from a custom parser", async () => {
+    const array = () =>
+      Object.defineProperty([1], "__proto__", {
+        value: null,
+        enumerable: true,
+        configurable: true,
+      })
+    const rejected = appOf(array, { protoPoisoning: "reject" })
+    expect(await errorOf(await rejected.fetch(post("x")))).toEqual([
+      400,
+      { ok: false, error: "invalid_body" },
+    ])
+    const stripped = await run(array, "strip")
+    expect(stripped.status).toBe(200)
+    expect(stripped.seen).toEqual([1])
+    expect(Object.hasOwn(Object(stripped.seen), "__proto__")).toBe(false)
+    const ignored = await run(array, "ignore")
+    expect(ignored.status).toBe(200)
+    expect(Object.hasOwn(Object(ignored.seen), "__proto__")).toBe(true)
+  })
+
+  test("walks hidden array indices without traversing hidden properties on ordinary objects", async () => {
+    const hiddenIndex = () => {
+      const array: unknown[] = []
+      return Object.defineProperty(array, "0", { value: array })
+    }
+    const hiddenProperty = () => {
+      const object = { value: 1 }
+      return Object.defineProperties(object, {
+        hidden: { value: object },
+        length: {
+          get() {
+            throw new Error("ordinary objects have no array bounds")
+          },
+        },
+      })
+    }
+    expect((await run(hiddenIndex, "reject")).status).toBe(400)
+    expect((await run(hiddenProperty, "reject")).status).toBe(200)
+  })
+
+  test("checks inherited array elements within length and visits each own element once", async () => {
+    const element = () =>
+      Object.defineProperty({ label: "sample" }, "__proto__", {
+        value: null,
+        enumerable: true,
+        configurable: true,
+      })
+    const decode = (inherited: ReturnType<typeof element>) => {
+      const array = Array.from({ length: 2 }, () => ({ label: "own" }))
+      Reflect.deleteProperty(array, "0")
+      const prototype = Object.create(Array.prototype)
+      Object.defineProperties(prototype, {
+        "0": { value: inherited },
+        "2": {
+          get() {
+            throw new Error("read beyond array length")
+          },
+        },
+      })
+      return Object.setPrototypeOf(array, prototype)
+    }
+    const rejected = element()
+    expect((await run(() => decode(rejected), "reject")).status).toBe(400)
+    expect(Object.hasOwn(rejected, "__proto__")).toBe(true)
+
+    const stripped = element()
+    expect((await run(() => decode(stripped), "strip")).status).toBe(200)
+    expect(Object.hasOwn(stripped, "__proto__")).toBe(false)
+    expect(stripped.label).toBe("sample")
+  })
+
   test("strip removes an own __proto__ key", async () => {
     const { status, seen } = await run(ownProto, "strip")
     expect(status).toBe(200)
@@ -635,9 +722,60 @@ describe("bodyParser composition", () => {
       { body: bodyParser(anyBody, { types: [YAML], parse: lines }) },
       () => ({ ok: true }),
     )
-    const types = reflectRoutes(app)[0]?.schema?.body?.mediaTypes as string[]
+    const types = reflectRoutes(app)[0]?.schema?.body?.mediaTypes
     expect(Object.isFrozen(types)).toBe(true)
-    expect(() => types.push("text/plain")).toThrow(TypeError)
+    expect(() => Array.prototype.push.call(types, "text/plain")).toThrow(TypeError)
+  })
+
+  test("preserves own keys on object schemas, delegates for function schemas, respects protoPoisoning ignore, and leaves class instances as leaves", async () => {
+    const wrappedObj = bodyParser(anyBody, { types: [YAML], parse: lines })
+    expect(Object.keys(wrappedObj)).toContain("~standard")
+
+    const fnSchema: StandardSchemaV1<unknown, unknown> = Object.assign(() => {}, {
+      "~standard": anyBody["~standard"],
+    })
+    const wrappedFn = bodyParser(fnSchema, { types: [YAML], parse: lines })
+    expect(Object.getPrototypeOf(wrappedFn)).toBe(fnSchema)
+    expect(typeof wrappedFn).toBe("object")
+
+    // protoPoisoning: "ignore" allows __proto__ keys through bodyParser
+    const ignoreApp = server({ protoPoisoning: "ignore" }).post(
+      "/in",
+      {
+        body: bodyParser(anyBody, {
+          types: [YAML],
+          parse: () => JSON.parse('{"__proto__":{"polluted":true}}'),
+        }),
+      },
+      (c) => ({
+        hasOwnProto:
+          typeof c.body === "object" && c.body !== null && Object.hasOwn(c.body, "__proto__"),
+      }),
+    )
+    const ignored = await ignoreApp.fetch(post("x"))
+    expect(ignored.status).toBe(200)
+    expect(await ignored.json()).toEqual({ hasOwnProto: true })
+
+    // A class instance (non-null grandparent prototype) is treated as a leaf even if cyclic
+    class Box {
+      self?: Box
+    }
+    const cyclicBox = new Box()
+    cyclicBox.self = cyclicBox
+    const leafApp = server().post(
+      "/in",
+      { body: bodyParser(anyBody, { types: [YAML], parse: () => ({ box: cyclicBox }) }) },
+      (c) => ({
+        same:
+          typeof c.body === "object" &&
+          c.body !== null &&
+          "box" in c.body &&
+          c.body.box === cyclicBox,
+      }),
+    )
+    const leafRes = await leafApp.fetch(post("x"))
+    expect(leafRes.status).toBe(200)
+    expect(await leafRes.json()).toEqual({ same: true })
   })
 })
 
@@ -710,4 +848,25 @@ describe("bodyParser on every lane", () => {
       }
     })
   }
+
+  test("rejects non-string mediaTypes and accepts framed JSON at exact maxBodyBytes limit", async () => {
+    expect(() =>
+      bodyParser(anyBody, {
+        // @ts-expect-error testing non-string mediaType guard
+        types: [123],
+        parse: () => ({}),
+      }),
+    ).toThrow("bodyParser: a media type must be a string")
+
+    const exactApp = server({ maxBodyBytes: 7 }).post("/exact", { body: anyBody }, (c) => c.body)
+    const exactRes = await exactApp.fetch(
+      new Request("http://test/exact", {
+        method: "POST",
+        headers: { "content-type": "application/json", "content-length": "7" },
+        body: '{"a":1}',
+      }),
+    )
+    expect(exactRes.status).toBe(200)
+    expect(await exactRes.json()).toEqual({ a: 1 })
+  })
 })

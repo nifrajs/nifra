@@ -79,6 +79,8 @@ test("documentEpoch reads the cookies once per synchronous run", async () => {
 
 test("epochOf reads the cookie value and prefers the host cookie", () => {
   expect(epochOf("theme=dark; nifra-epoch=local%2Fvalue")).toBe("local%2Fvalue")
+  expect(epochOf("nifra-epoch=local1; theme=dark")).toBe("local1")
+  expect(epochOf("nifra-epochX; __Host-nifra-epoch=host%2Fvalue")).toBe("host%2Fvalue")
   expect(epochOf("nifra-epoch=local; __Host-nifra-epoch=host%2Fvalue")).toBe("host%2Fvalue")
 })
 
@@ -604,6 +606,7 @@ describe("createWebApp and the identity epoch", () => {
     const cookies = response.headers.getSetCookie()
     expect(cookies).toHaveLength(2)
     expect(cookies[1]).toMatch(EPOCH)
+    expect(cookies[1]).toStartWith("__Host-nifra-epoch=")
     expect(cookies[1]).toEndWith("; Max-Age=300")
   })
 
@@ -656,5 +659,35 @@ describe("createWebApp and the identity epoch", () => {
     expect(response.headers.getSetCookie()[0]).toMatch(
       /^__Host-nifra-epoch=[0-9a-f]{32}; Path=\/; Secure; SameSite=Lax$/,
     )
+  })
+
+  test("parseSetCookies and identityEpochHook boundary cases (deleted same-value, empty Max-Age, Expires=now, http vs https secure prefix)", () => {
+    const hook = identityEpochHook({ identityCookies: ["sid"] }, false)
+    // Same value as incoming Cookie, but Max-Age=0 marks it deleted -> epoch rotates
+    expect(run(["sid=abc; Max-Age=0"], { cookie: "sid=abc", hook })).toMatch(EPOCH)
+    // Max-Age with no '=' defaults value to '' -> Number('') === 0 -> deleted
+    expect(run(["sid=abc; Max-Age"], { cookie: "sid=abc", hook })).toMatch(EPOCH)
+    // Expires === now marks cookie deleted (<= vs <)
+    const nowSpy = spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 0, 1, 0, 0, 0))
+    try {
+      expect(
+        run(["sid=abc; Expires=Thu, 01 Jan 2026 00:00:00 GMT"], { cookie: "sid=abc", hook }),
+      ).toMatch(EPOCH)
+    } finally {
+      nowSpy.mockRestore()
+    }
+    // Over http without ; Secure, epoch uses unprefixed nifra-epoch=
+    expect(run(["sid=fresh; Path=/"], { url: "http://localhost/login", hook })).toMatch(LOCAL_EPOCH)
+    // Renewed session over https without ; Secure and without prior epoch uses __Host-nifra-epoch=
+    expect(
+      run(["sid=same; Max-Age=300"], {
+        url: "https://app.test/refresh",
+        cookie: "sid=same",
+        hook,
+      }),
+    ).toMatch(EPOCH)
+    // epochOf ignores malformed cookies without '=' and stops at exact LOCAL_EPOCH_COOKIE match without trailing cookies overwriting it
+    expect(epochOf("nifra-epochX")).toBe("")
+    expect(epochOf("nifra-epoch=localval; theme=dark; other=1")).toBe("localval")
   })
 })

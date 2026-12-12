@@ -471,3 +471,118 @@ describe("AgentAppClient.send resumes a broken turn", () => {
     expect(() => new AgentAppClient(transport, { resumeDelayMs: 0.5 })).toThrow("resumeDelayMs")
   })
 })
+
+describe("AgentAppClient boundaries, runSnapshot, cancel, command, and decodeResume edges", () => {
+  test("covers inspectBoundary, runSnapshot, cancel, command, and malformed snapshots", async () => {
+    const transport = new FakeTransport((req) => {
+      if (req.method === "session.create") {
+        return {
+          ok: true,
+          status: 200,
+          value: snapshot({ capabilities: ["inbox", "resume", "handoff"] }),
+        }
+      }
+      if (req.method === "boundary.inspect") {
+        return {
+          ok: true,
+          status: 200,
+          value: {
+            item: {
+              kind: "handoff",
+              runId: "r1",
+              nodeId: "n1",
+              capability: "delegate",
+              requestId: "req-1",
+              vector: 0,
+              expiresAt: 1000,
+              state: "pending",
+            },
+          },
+        }
+      }
+      if (req.method === "run.snapshot") {
+        return {
+          ok: true,
+          status: 200,
+          value: {
+            snapshot: {
+              version: 1,
+              runId: "r1",
+              plan: { id: "plan-1", digest: "a".repeat(64), nodeCount: 1 },
+              state: "running",
+              cursor: 0,
+              counters: {
+                total: 1,
+                completed: 1,
+                failed: 0,
+              },
+              updatedAt: 2,
+            },
+          },
+        }
+      }
+      if (req.method === "handoff.resolve") {
+        return {
+          ok: true,
+          status: 200,
+          value: {
+            handoff: {
+              version: 1,
+              runId: "r1",
+              nodeId: "n1",
+              seq: 1,
+              from: "planner",
+              to: "reviewer",
+              status: "accepted",
+            },
+          },
+        }
+      }
+      if (req.method === "session.events") {
+        return {
+          ok: true,
+          status: 200,
+          value: {
+            cursor: 5,
+            entries: [null, { seq: "bad" }, { seq: 5, at: 50, type: "assistant.delta" }],
+          },
+        }
+      }
+      if (req.method === "custom.ping") return { ok: true, status: 200, value: { pong: true } }
+      return { ok: true, status: 200, value: {} }
+    })
+
+    const client = new AgentAppClient(transport)
+    await client.createSession({ cwd: "/x" })
+    const inspected = await client.inspectBoundary("req-1")
+    expect(inspected?.requestId).toBe("req-1")
+
+    const resolved = await client.resolveHandoff({
+      runId: "r1",
+      nodeId: "n1",
+      accept: true,
+    })
+    expect(resolved?.nodeId).toBe("n1")
+
+    const run = await client.runSnapshot("r1")
+    expect(run.runId).toBe("r1")
+
+    await client.cancel("user stopped")
+    await client.cancel()
+
+    const custom = await client.command<{ pong: boolean }>("custom.ping", { a: 1 })
+    expect(custom.ok).toBe(true)
+
+    const resumed = await client.resume({ cursor: 0 })
+    expect(resumed.status).toBe("ok")
+    if (resumed.status === "ok") {
+      expect(resumed.nextCursor).toBe(5)
+      expect(resumed.entries).toEqual([{ seq: 5, at: 50, type: "assistant.delta" }])
+    }
+
+    const badClient = new AgentAppClient(
+      new FakeTransport(() => ({ ok: true, status: 200, value: { id: 123 } })),
+    )
+    await expect(badClient.createSession({ cwd: "/x" })).rejects.toThrow(AgentAppError)
+  })
+})

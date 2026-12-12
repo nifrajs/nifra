@@ -196,16 +196,28 @@ export async function dispatchLines(
   lines: AsyncIterable<string>,
   handlers: LineHandlers,
 ): Promise<void> {
-  let queue: Promise<void> = Promise.resolve()
-  for await (const line of lines) {
-    const message = line.trim()
-    if (message.length === 0) continue
-    if (message === "/quit" || message === "/exit") break
-    if (await handlers.answerApproval(message)) continue
-    queue = queue.then(() => handlers.run(message))
-    queue.catch(handlers.stopReading)
+  const failure = Promise.withResolvers<never>()
+  let stopped = false
+  const read = async (): Promise<void> => {
+    let queue = Promise.resolve()
+    for await (const line of lines) {
+      if (stopped) break
+      const message = line.trim()
+      if (message.length === 0) continue
+      if (message === "/quit" || message === "/exit") break
+      if (await handlers.answerApproval(message)) continue
+      queue = queue.then(() => handlers.run(message))
+      void queue.catch(failure.reject)
+    }
+    await queue
   }
-  await queue
+  try {
+    await Promise.race([read(), failure.promise])
+  } catch (error) {
+    stopped = true
+    handlers.stopReading()
+    throw error
+  }
 }
 
 export function printEvent(event: AgentEvent, json: boolean): void {
@@ -226,8 +238,36 @@ export function printEvent(event: AgentEvent, json: boolean): void {
   else if (event.type === "session.failed") console.error(`[agent] ${JSON.stringify(event.error)}`)
 }
 
-async function main(): Promise<void> {
-  const options = parseArgs(Bun.argv.slice(2))
+export interface CliRunOptions {
+  readonly lines?: AsyncIterable<string>
+  readonly signal?: AbortSignal
+  readonly runVerification?: typeof runNifraVerification
+  readonly runContext?: typeof runNifraContext
+  readonly exit?: (code: number) => void
+}
+
+export function registerExitSignals(
+  stop: () => Promise<void>,
+  exit: (code: number) => void = process.exit,
+): () => void {
+  const handlers: Array<readonly ["SIGINT" | "SIGTERM", () => void]> = [
+    ["SIGINT", () => void stop().finally(() => exit(130))],
+    ["SIGTERM", () => void stop().finally(() => exit(143))],
+  ]
+  for (const [sig, fn] of handlers) process.once(sig, fn)
+  return () => {
+    for (const [sig, fn] of handlers) process.off(sig, fn)
+  }
+}
+
+export async function runCli(
+  argv: readonly string[] = Bun.argv.slice(2),
+  io: CliRunOptions = {},
+): Promise<void> {
+  const options = parseArgs(argv)
+  const verify = io.runVerification ?? runNifraVerification
+  const context = io.runContext ?? runNifraContext
+  const exit = io.exit ?? process.exit
   if (options.migrateSession !== undefined) {
     const report = await migrateLegacySession({
       sessionId: options.migrateSession,
@@ -279,13 +319,21 @@ async function main(): Promise<void> {
     const ready = { type: "rpc.ready", url: handle.url, token: handle.token, protocol: 1 }
     if (options.json) console.log(JSON.stringify(ready))
     else console.error(`nifra-agent RPC listening at ${handle.url} (token: ${handle.token})`)
-    const stopRpc = async (code: number): Promise<void> => {
+    if (io.signal !== undefined) {
+      if (!io.signal.aborted) {
+        await new Promise<void>((resolve) => {
+          io.signal?.addEventListener("abort", () => resolve(), { once: true })
+        })
+      }
       await rpc.stop()
-      process.exit(code)
+      return
     }
-    process.once("SIGINT", () => void stopRpc(130))
-    process.once("SIGTERM", () => void stopRpc(143))
-    await new Promise<void>(() => {})
+    const unregister = registerExitSignals(() => rpc.stop(), exit)
+    try {
+      await new Promise<void>(() => {})
+    } finally {
+      unregister()
+    }
     return
   }
 
@@ -313,26 +361,12 @@ async function main(): Promise<void> {
   const stop = async (): Promise<void> => {
     await host.stop("process exit")
   }
-  process.once("SIGINT", () => void stop().finally(() => process.exit(130)))
-  process.once("SIGTERM", () => void stop().finally(() => process.exit(143)))
+  const unregisterSignals = io.lines === undefined ? registerExitSignals(stop, exit) : undefined
 
   const send = async (message: string): Promise<void> => {
     for await (const event of host.prompt(message)) printEvent(event, options.json)
   }
 
-  if (options.once !== undefined) {
-    await send(options.once)
-    await stop()
-    return
-  }
-
-  if (!options.json) {
-    console.log("nifra-agent connected to Pi. Type a prompt, /reload, /check, or /quit.")
-  }
-  const readline = createInterface({
-    input: process.stdin,
-    output: options.json ? undefined : process.stdout,
-  })
   const run = async (message: string): Promise<void> => {
     if (message === "/reload") {
       const result = await host.reload()
@@ -369,7 +403,7 @@ async function main(): Promise<void> {
       return
     }
     if (message === "/check") {
-      const result = await runNifraVerification("check", { cwd: options.cwd })
+      const result = await verify("check", { cwd: options.cwd })
       if (options.json) console.log(JSON.stringify({ type: "verification.completed", ...result }))
       else
         console.error(
@@ -378,7 +412,7 @@ async function main(): Promise<void> {
       return
     }
     if (message === "/assure") {
-      const result = await runNifraVerification("assure", { cwd: options.cwd })
+      const result = await verify("assure", { cwd: options.cwd })
       if (options.json) console.log(JSON.stringify({ type: "verification.completed", ...result }))
       else
         console.error(
@@ -387,7 +421,7 @@ async function main(): Promise<void> {
       return
     }
     if (message === "/context") {
-      const result = await runNifraContext({ cwd: options.cwd })
+      const result = await context({ cwd: options.cwd })
       if (options.json) console.log(JSON.stringify({ type: "context.completed", ...result }))
       else console.log(result.output ?? JSON.stringify(result.report ?? result))
       return
@@ -431,15 +465,37 @@ async function main(): Promise<void> {
   }
 
   try {
-    await dispatchLines(readline, { answerApproval, run, stopReading: () => readline.close() })
+    if (options.once !== undefined) {
+      await send(options.once)
+      return
+    }
+    if (!options.json) {
+      console.log("nifra-agent connected to Pi. Type a prompt, /reload, /check, or /quit.")
+    }
+    if (io.lines !== undefined) {
+      await dispatchLines(io.lines, { answerApproval, run, stopReading: () => {} })
+      return
+    }
+    const readline = createInterface({
+      input: process.stdin,
+      output: options.json ? undefined : process.stdout,
+    })
+    try {
+      await dispatchLines(readline, { answerApproval, run, stopReading: () => readline.close() })
+    } finally {
+      readline.close()
+    }
   } finally {
-    readline.close()
-    await stop()
+    try {
+      await stop()
+    } finally {
+      unregisterSignals?.()
+    }
   }
 }
 
 if (import.meta.main) {
-  main().catch((error) => {
+  runCli(Bun.argv.slice(2)).catch((error) => {
     console.error(error instanceof Error ? error.message : String(error))
     process.exitCode = 1
   })

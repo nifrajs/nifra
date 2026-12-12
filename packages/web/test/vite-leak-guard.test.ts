@@ -12,6 +12,7 @@ import {
   viteAssetUrlGuard,
   viteBareBuiltinExternal,
   viteLeakGuard,
+  viteServerZoneGuard,
 } from "../src/plugins/vite-leak-guard.ts"
 
 /**
@@ -372,3 +373,382 @@ test("real vite build PASSES for frontend files a new URL() and a url() name", a
   expect(result.error).toBeUndefined()
   expect(result.ok).toBe(true)
 }, 60_000)
+
+test("viteServerZoneGuard, viteLeakGuard, viteBareBuiltinExternal, and viteAssetUrlGuard unit edges", async () => {
+  const root = mkdtempSync(TMP_BASE)
+  tmpDirs.push(root)
+  mkdirSync(join(root, "backend"), { recursive: true })
+  mkdirSync(join(root, "frontend"), { recursive: true })
+  mkdirSync(join(root, "shared"), { recursive: true })
+  mkdirSync(join(root, "public"), { recursive: true })
+  mkdirSync(join(root, "node_modules/dual-pkg"), { recursive: true })
+
+  writeFileSync(join(root, "backend/db.ts"), "export const q = 1\n")
+  writeFileSync(join(root, "frontend/app.ts"), "export const x = 1\n")
+  writeFileSync(join(root, "frontend/unused.ts"), "export const u = 1\n")
+  writeFileSync(join(root, "frontend/style.css"), "body{}\n")
+  writeFileSync(join(root, "public/robots.txt"), "User-agent: *\n")
+  writeFileSync(
+    join(root, "node_modules/dual-pkg/package.json"),
+    JSON.stringify({
+      name: "dual-pkg",
+      exports: { ".": "./index.js", "./server": "./shared.js", "./browser": "./shared.js" },
+      nifra: { environment: { ".": "shared", "./server": "backend", "./browser": "frontend" } },
+    }),
+  )
+  writeFileSync(join(root, "node_modules/dual-pkg/shared.js"), "export const s = 1\n")
+
+  // viteServerZoneGuard pass & fail (backend importing frontend)
+  const srvGuard = viteServerZoneGuard({ appRoot: root, publicEnvPrefix: "" })
+  const makeCtx = (
+    infos: Record<
+      string,
+      { importedIds?: string[]; dynamicallyImportedIds?: string[]; isExternal?: boolean }
+    >,
+    extraIds: string[] = [],
+  ) => ({
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: empty Rollup error buffer for mock context
+    errors: [] as Error[],
+    getModuleInfo(id: string) {
+      return infos[id] ?? null
+    },
+    getModuleIds: () => [...Object.keys(infos), ...extraIds],
+    error(err: Error): never {
+      this.errors.push(err)
+      throw err
+    },
+  })
+
+  const okCtx = makeCtx({
+    [join(root, "backend/db.ts")]: { importedIds: [] },
+    [join(root, "frontend/app.ts")]: { importedIds: [] },
+  })
+  srvGuard.generateBundle.call(
+    okCtx,
+    {},
+    {
+      "server.js": {
+        type: "chunk",
+        facadeModuleId: join(root, "backend/db.ts"),
+        moduleIds: [join(root, "backend/db.ts")],
+      },
+    },
+  )
+  expect(srvGuard.leak).toBeUndefined()
+
+  const badCtx = makeCtx({
+    [join(root, "backend/db.ts")]: { importedIds: [join(root, "frontend/app.ts")] },
+    [join(root, "frontend/app.ts")]: { importedIds: [] },
+  })
+  expect(() =>
+    srvGuard.generateBundle.call(
+      badCtx,
+      {},
+      {
+        "server.js": {
+          type: "chunk",
+          facadeModuleId: join(root, "backend/db.ts"),
+          moduleIds: [join(root, "backend/db.ts"), join(root, "frontend/app.ts")],
+        },
+      },
+    ),
+  ).toThrow()
+  expect(srvGuard.leak).toBeString()
+
+  // The server and browser specifiers resolve to the same source file.
+  const verified = new Set<string>(["preverified.txt"])
+  const leakPlugin = viteLeakGuard({
+    appRoot: root,
+    verified,
+    secrets: { env: {}, publicDir: join(root, "public"), exemptions: [] },
+  })
+  leakPlugin.buildStart()
+  const dualShared = join(root, "node_modules/dual-pkg/shared.js")
+  const resolver = {
+    resolve: async () => ({ id: dualShared }),
+  }
+  expect(await leakPlugin.resolveId.handler.call(resolver, "dual-pkg/server", undefined)).toBeNull()
+  expect(
+    await leakPlugin.resolveId.handler.call(
+      resolver,
+      "dual-pkg/server",
+      join(root, "frontend/app.ts"),
+    ),
+  ).toBeNull()
+
+  const entryClientCtx = makeCtx({
+    [join(root, "frontend/app.ts")]: { importedIds: [dualShared] },
+    [dualShared]: { importedIds: [] },
+  })
+  expect(() =>
+    leakPlugin.generateBundle.call(
+      entryClientCtx,
+      {},
+      {
+        "app.js": {
+          type: "chunk",
+          fileName: "app.js",
+          facadeModuleId: join(root, "frontend/app.ts"),
+          moduleIds: [join(root, "frontend/app.ts"), dualShared],
+          code: "export const a = 1",
+        },
+      },
+    ),
+  ).toThrow('package "dual-pkg" declares its "./server" entry backend-only')
+
+  delete leakPlugin.leak
+  leakPlugin.buildStart()
+  const externalCtx = makeCtx({
+    [join(root, "frontend/app.ts")]: { importedIds: ["some-external"] },
+    "some-external": { isExternal: true },
+  })
+  expect(() =>
+    leakPlugin.generateBundle.call(
+      externalCtx,
+      {},
+      {
+        "app.js": {
+          type: "chunk",
+          fileName: "app.js",
+          facadeModuleId: join(root, "frontend/app.ts"),
+          moduleIds: [join(root, "frontend/app.ts")],
+          code: 'import "some-external"',
+        },
+      },
+    ),
+  ).toThrow(/some-external.*left external/)
+
+  // buildStart resets written specifiers so a clean bundle now passes
+  delete leakPlugin.leak
+  leakPlugin.buildStart()
+  const cleanCtx = makeCtx({
+    [join(root, "frontend/app.ts")]: { importedIds: [join(root, "frontend/style.css")] },
+    [join(root, "frontend/style.css")]: { importedIds: [] },
+  })
+  leakPlugin.generateBundle.call(
+    cleanCtx,
+    {},
+    {
+      ".vite/manifest.json": { type: "asset", fileName: ".vite/manifest.json", source: "{}" },
+      "app.js": {
+        type: "chunk",
+        fileName: "app.js",
+        facadeModuleId: join(root, "frontend/app.ts"),
+        moduleIds: [join(root, "frontend/app.ts")],
+        code: "console.log('ok')\n",
+        map: { version: 3, sources: [], mappings: "" },
+        viteMetadata: {
+          importedCss: new Set(["app.css"]),
+          importedAssets: new Set(["preverified.txt"]),
+        },
+      },
+      "app.js.map": { type: "asset", fileName: "app.js.map", source: '{"version":3}' },
+      "app.css": { type: "asset", fileName: "app.css", source: "body{}" },
+      "preverified.txt": {
+        type: "asset",
+        fileName: "preverified.txt",
+        source: new Uint8Array([97, 98]),
+      },
+    },
+  )
+  expect(verified.has("app.js")).toBe(true)
+  expect(leakPlugin.leak).toBeUndefined()
+
+  // Public dir secret detection
+  writeFileSync(
+    join(root, "public/secret.txt"),
+    "postgres://admin:Zq8vR2nLx4Tw@db.internal:5432/app\n",
+  )
+  const publicLeakPlugin = viteLeakGuard({
+    appRoot: root,
+    secrets: { env: {}, publicDir: join(root, "public") },
+  })
+  expect(() =>
+    publicLeakPlugin.generateBundle.call(
+      cleanCtx,
+      {},
+      {
+        "app.js": {
+          type: "chunk",
+          fileName: "app.js",
+          facadeModuleId: join(root, "frontend/app.ts"),
+          moduleIds: [join(root, "frontend/app.ts")],
+          code: "export const ok = 1",
+        },
+      },
+    ),
+  ).toThrow()
+  expect(publicLeakPlugin.leak).toContain("public/secret.txt")
+
+  // viteBareBuiltinExternal
+  const barePlugin = viteBareBuiltinExternal()
+  expect(
+    await barePlugin.resolveId.call(
+      { resolve: async () => ({ id: "node_modules/events/index.js" }) },
+      "not-a-builtin-xyz",
+      join(root, "frontend/app.ts"),
+    ),
+  ).toBeNull()
+  expect(
+    await barePlugin.resolveId.call(
+      { resolve: async () => ({ id: "__vite-browser-external:fs" }) },
+      "fs",
+      join(root, "frontend/app.ts"),
+    ),
+  ).toEqual({ id: "node:fs", external: true })
+  expect(
+    await barePlugin.resolveId.call(
+      {
+        resolve: async () => ({
+          id: join(root, "node_modules/events/index.js"),
+          external: false,
+        }),
+      },
+      "events",
+      join(root, "frontend/app.ts"),
+    ),
+  ).toEqual({ id: join(root, "node_modules/events/index.js"), external: false })
+
+  // viteAssetUrlGuard config() and transform() unit checks
+  const urlGuard = viteAssetUrlGuard({ appRoot: root })
+  const inlineDefault = urlGuard.config({}).build.assetsInlineLimit
+  expect(typeof inlineDefault).toBe("function")
+  if (typeof inlineDefault === "function") {
+    expect(inlineDefault(join(root, "backend/db.ts"), new Uint8Array(10))).toBe(false)
+    expect(inlineDefault(join(root, "frontend/app.ts"), new Uint8Array(10))).toBeUndefined()
+  }
+  const inlineNum = urlGuard.config({ build: { assetsInlineLimit: 100 } }).build.assetsInlineLimit
+  if (typeof inlineNum === "function") {
+    expect(inlineNum(join(root, "frontend/app.ts"), new Uint8Array(99))).toBe(true)
+    expect(inlineNum(join(root, "frontend/app.ts"), new Uint8Array(100))).toBe(false)
+  }
+  const inlineFn = urlGuard.config({
+    build: { assetsInlineLimit: (_f, c) => c.length > 5 },
+  }).build.assetsInlineLimit
+  if (typeof inlineFn === "function") {
+    expect(inlineFn(join(root, "frontend/app.ts"), new Uint8Array(10))).toBe(true)
+  }
+
+  const txCtx = {
+    parse: () => {
+      throw new Error("syntax error")
+    },
+    resolve: async () => {
+      throw new Error("unresolved")
+    },
+    error: (err: Error): never => {
+      throw err
+    },
+  }
+  expect(
+    await urlGuard.transform.call(
+      txCtx,
+      "new URL('./a', import.meta.url)",
+      join(root, "frontend/app.ts"),
+      { ssr: true },
+    ),
+  ).toBeNull()
+  expect(
+    await urlGuard.transform.call(txCtx, "const a = 1", join(root, "frontend/app.ts")),
+  ).toBeNull()
+  expect(
+    await urlGuard.transform.call(
+      txCtx,
+      "new URL('./a', import.meta.url)",
+      join(root, "node_modules/x/index.js"),
+    ),
+  ).toBeNull()
+  expect(
+    await urlGuard.transform.call(
+      txCtx,
+      "bad syntax import.meta.url",
+      join(root, "frontend/app.ts"),
+    ),
+  ).toBeNull()
+
+  const astCtx = {
+    parse: () => ({
+      type: "Program",
+      body: [
+        {
+          type: "NewExpression",
+          callee: { type: "Identifier", name: "URL" },
+          arguments: [
+            { type: "Literal", value: "https://example.com/a" },
+            {
+              type: "MemberExpression",
+              computed: false,
+              object: { meta: { name: "import" } },
+              property: { name: "url" },
+            },
+          ],
+        },
+        {
+          type: "NewExpression",
+          callee: { type: "Identifier", name: "URL" },
+          arguments: [
+            { type: "Literal", value: 123 },
+            {
+              type: "MemberExpression",
+              computed: false,
+              object: { meta: { name: "import" } },
+              property: { name: "url" },
+            },
+          ],
+        },
+        {
+          type: "NewExpression",
+          callee: { type: "Identifier", name: "URL" },
+          arguments: [
+            {
+              type: "TemplateLiteral",
+              expressions: [{ type: "Identifier", name: "x" }],
+              quasis: [],
+            },
+            {
+              type: "MemberExpression",
+              computed: false,
+              object: { meta: { name: "import" } },
+              property: { name: "url" },
+            },
+          ],
+        },
+        {
+          type: "NewExpression",
+          callee: { type: "Identifier", name: "URL" },
+          arguments: [
+            { type: "Literal", value: "./missing.txt" },
+            {
+              type: "MemberExpression",
+              computed: false,
+              object: { meta: { name: "new" } },
+              property: { name: "url" },
+            },
+          ],
+        },
+        {
+          type: "NewExpression",
+          callee: { type: "Identifier", name: "URL" },
+          arguments: [
+            { type: "Literal", value: "/does-not-exist.ts" },
+            {
+              type: "MemberExpression",
+              computed: false,
+              object: { meta: { name: "import" } },
+              property: { name: "url" },
+            },
+          ],
+        },
+      ],
+    }),
+    resolve: async () => {
+      throw new Error("cannot resolve")
+    },
+    error: (err: Error): never => {
+      throw err
+    },
+  }
+  expect(
+    await urlGuard.transform.call(astCtx, "import.meta.url", join(root, "frontend/app.ts")),
+  ).toBeNull()
+})

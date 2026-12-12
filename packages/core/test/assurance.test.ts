@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import {
+  applyInvariantSetup,
   assure,
   defineAssuranceConfig,
   defineAssurancePolicy,
@@ -1016,5 +1017,177 @@ describe("defineAssuranceConfig invariants", () => {
       { executor, maxMutationsPerInput: 1.5 },
       /maxMutationsPerInput must be a positive integer/,
     )
+  })
+})
+
+describe("assurance validation and config edges", () => {
+  test("assure() accepts an array and rejects invalid scope or non-server target", () => {
+    const app = server().get("/ok", () => ({ ok: true }))
+    assure(app, [
+      { id: "test.one", source: "gateway" },
+      { id: "test.two", source: "gateway", scope: "subsequent" },
+    ])
+    app.get("/later", () => ({ ok: true }))
+    expect(evidence(app, "/ok")).toEqual(["test.one"])
+    expect(evidence(app, "/later")).toEqual(["test.two", "test.one"])
+    expect(() => assure(app, { id: "test.bad", source: "gw", scope: "plugin" })).toThrow(
+      /scope "plugin" may only annotate/,
+    )
+    expect(() => assure({}, { id: "test.bad", source: "gw" })).toThrow(/expected a nifra server/)
+  })
+
+  test("defineAssurancePolicy rejects invalid selectors and overlapping require/forbid", () => {
+    const bad = (rule: Record<string, unknown>, pattern: RegExp) =>
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing runtime validation on malformed policy rules.
+      expect(() => defineAssurancePolicy({ rules: [rule as never] })).toThrow(pattern)
+
+    bad({ name: "x", match: { bodyLimit: "huge" } }, /bodyLimit selector/)
+    bad({ name: "x", match: { methods: [] } }, /methods selector must be a non-empty/)
+    bad({ name: "x", match: { exceptMethods: [] } }, /exceptMethods selector must be a non-empty/)
+    bad({ name: "x", match: { paths: [] } }, /paths selector must be a non-empty/)
+    bad({ name: "x", match: { capabilities: [] } }, /capabilities selector must be a non-empty/)
+    bad({ name: "x", match: { capabilities: ["BAD SPACE"] } }, /selects invalid capability/)
+    bad({ name: "x", match: { access: "delete" } }, /access selector/)
+    bad({ name: "x", match: { zone: "public" } }, /zone selector/)
+    bad({ name: "x", match: { classificationAtLeast: "top" } }, /classificationAtLeast/)
+    bad({ name: "x", match: {}, requireProvenance: "guess" }, /requireProvenance/)
+    bad(
+      { name: "x", match: {}, requireCsrfWithAuthenticated: "yes" },
+      /requireCsrfWithAuthenticated must be boolean/,
+    )
+    bad(
+      { name: "x", match: {}, require: ["test.a"], forbid: ["test.a"] },
+      /both requires and forbids/,
+    )
+  })
+
+  test("applyInvariantSetup merges setup results and rejects malformed outputs", () => {
+    const staticExec = () => new Response("static")
+    const setupExec = () => new Response("setup")
+    const prep = (req: Request) => req
+    const baseInv = {
+      executor: staticExec,
+      witnesses: { "GET /a": { auth: "unauthenticated" as const } },
+    }
+    expect(applyInvariantSetup(baseInv, undefined)).toEqual({
+      invariants: baseInv,
+      setupWitnesses: [],
+    })
+    const applied = applyInvariantSetup(baseInv, {
+      executor: setupExec,
+      prepareRequest: prep,
+      witnesses: { "POST /b": { body: { ok: true } } },
+    })
+    expect(applied.setupWitnesses).toEqual(["POST /b"])
+    expect(applied.invariants.executor).toBe(setupExec)
+    expect(applied.invariants.prepareRequest).toBe(prep)
+    expect(applied.invariants.witnesses).toEqual({
+      "GET /a": { auth: "unauthenticated" },
+      "POST /b": { body: { ok: true } },
+    })
+
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing runtime validation on malformed setup return values.
+    expect(() => applyInvariantSetup(baseInv, null as never)).toThrow(/must resolve to an object/)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing runtime validation on malformed setup fields.
+    expect(() => applyInvariantSetup(baseInv, { teardown: "no" } as never)).toThrow(
+      /invariants.setup\(\).teardown must be a function/,
+    )
+  })
+
+  test("defineAssuranceConfig validates manifest, rulePacks, assureSink, idempotency, size, and definitions", () => {
+    const base = { source: server(), policy: { rules: [{ name: "all", match: {} }] } }
+    expect(() => defineAssuranceConfig({ ...base, manifest: { path: "  " } })).toThrow(
+      /manifest path must be non-empty/,
+    )
+    expect(() =>
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing invalid signer validation.
+      defineAssuranceConfig({ ...base, manifest: { signer: "nope" as never } }),
+    ).toThrow(/manifest signer must be a function/)
+    expect(() =>
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing invalid rulePacks validation.
+      defineAssuranceConfig({ ...base, rulePacks: "nope" as never }),
+    ).toThrow(/rulePacks must be an array/)
+    expect(() =>
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing invalid rule pack name.
+      defineAssuranceConfig({ ...base, rulePacks: [{ name: "", rules: [] }] as never }),
+    ).toThrow(/rule pack name must be non-empty/)
+    expect(() =>
+      defineAssuranceConfig({
+        ...base,
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing duplicate rule pack detection.
+        rulePacks: [
+          { name: "p", rules: [] },
+          { name: "p", rules: [] },
+        ] as never,
+      }),
+    ).toThrow(/duplicate rule pack/)
+    expect(() =>
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing invalid assureSink.
+      defineAssuranceConfig({ ...base, assureSink: [] as never }),
+    ).toThrow(/assureSink must be an object/)
+    expect(() =>
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing assureSink missing record fn.
+      defineAssuranceConfig({ ...base, assureSink: {} as never }),
+    ).toThrow(/assureSink.record must be a function/)
+    expect(() =>
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing invalid idempotency workloads.
+      defineAssuranceConfig({ ...base, idempotency: "bad" as never }),
+    ).toThrow(/idempotency must be an array/)
+    expect(() =>
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing invalid idempotency workload item.
+      defineAssuranceConfig({ ...base, idempotency: [{ name: "", run: () => {} }] as never }),
+    ).toThrow(/idempotency workloads require name and run/)
+    expect(() =>
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing invalid size config.
+      defineAssuranceConfig({ ...base, size: [] as never }),
+    ).toThrow(/size must be an object/)
+    expect(() =>
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing unknown size key.
+      defineAssuranceConfig({ ...base, size: { extra: 1 } as never }),
+    ).toThrow(/unknown size key/)
+    expect(() =>
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: testing non-string size.outDir.
+      defineAssuranceConfig({ ...base, size: { outDir: 123 } as never }),
+    ).toThrow(/size.outDir must be a string/)
+    expect(() => defineAssuranceConfig({ ...base, size: { maxBytes: -1 } })).toThrow(
+      /size.maxBytes must be a non-negative number/,
+    )
+
+    const okConfig = defineAssuranceConfig({
+      ...base,
+      manifest: {
+        path: "dist/manifest.json",
+        signer: () => ({
+          algorithm: "Ed25519",
+          keyId: "k1",
+          sign: () => new Uint8Array(64),
+        }),
+      },
+      rulePacks: [{ name: "pack", rules: [] }],
+      assureSink: { record: () => {} },
+      idempotency: [
+        { name: "w", run: async () => ({ method: "POST", path: "/w", entries: [], declared: [] }) },
+      ],
+      size: { outDir: "dist", maxBytes: 100, maxGzipBytes: 50 },
+    })
+    expect(okConfig.size?.maxBytes).toBe(100)
+    expect(okConfig.rulePacks).toHaveLength(1)
+
+    expect(() =>
+      evaluateRouteAssurance(
+        server().get("/x", () => ({ ok: true })),
+        {
+          rules: [{ name: "need-def", match: { access: "write" } }],
+        },
+      ),
+    ).toThrow(/no capability definitions were supplied/)
+    const flagged = evaluateRouteAssurance(
+      server().get("/x", () => ({ ok: true })),
+      {
+        rules: [{ name: "label-only", match: {} }],
+        flagClassifiedWithoutEvidence: true,
+      },
+    )
+    expect(flagged.findings[0]?.code).toBe("classified-no-evidence")
   })
 })
