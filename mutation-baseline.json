@@ -1,30 +1,4 @@
 {
-  "packages/core/src/durable-approval.ts": [
-    {
-      "op": "binary *->/",
-      "fn": "base64UrlToBytes",
-      "code": ".padEnd(Math.ceil(value.length / 4) * 4, \"=\")",
-      "from": "*"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "verify",
-      "code": "if (typeof token !== \"string\" || token.length > 2048) throw new ApprovalTokenInvalidError()",
-      "from": ">"
-    },
-    {
-      "op": "condition->false",
-      "fn": "MemoryApprovalStore.get",
-      "code": "return record === undefined ? undefined : Object.freeze(cloneValue(record))",
-      "from": "record === undefined"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "createApprovalCoordinator",
-      "code": "const key = crypto.subtle.importKey(\"raw\", secret, { name: \"HMAC\", hash: \"SHA-256\" }, false, [",
-      "from": "false"
-    }
-  ],
   "packages/core/src/durable-effect.ts": [
     {
       "op": "binary ===->!==",
@@ -38,18 +12,6 @@
       "code": "...(errorCode === undefined ? {} : { errorCode }),",
       "from": "===",
       "nth": 1
-    },
-    {
-      "op": "condition->false",
-      "fn": "MemoryDurableEffectStore.get",
-      "code": "return record === undefined ? undefined : Object.freeze(cloneValue(record))",
-      "from": "record === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "MemoryDurableEffectStore.transition",
-      "code": "if (current === undefined) return false",
-      "from": "current === undefined"
     },
     {
       "op": "condition->false",
@@ -100,18 +62,6 @@
       "fn": "current",
       "code": "assertToken(effectId, \"durable effect id\", 64)",
       "from": "assertToken(effectId, \"durable effect id\", 64)"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "MemoryDurableEffectStore.transition",
-      "code": "if (current === undefined) return false",
-      "from": "false"
-    },
-    {
-      "op": "return undefined",
-      "fn": "MemoryDurableEffectStore.transition",
-      "code": "if (current === undefined) return false",
-      "from": "return false"
     }
   ],
   "packages/core/src/durable-saga.ts": [
@@ -138,12 +88,6 @@
       "fn": "step",
       "code": "if (existing.state === \"executing\" || existing.state === \"ambiguous\") {",
       "from": "||"
-    },
-    {
-      "op": "condition->false",
-      "fn": "MemorySagaStore.get",
-      "code": "return record === undefined ? undefined : Object.freeze(cloneValue(record))",
-      "from": "record === undefined"
     },
     {
       "op": "condition->false",
@@ -441,106 +385,6 @@
       "from": "throwIfAborted(signal)"
     }
   ],
-  "packages/core/src/idempotency.ts": [
-    {
-      "op": "binary -->+",
-      "fn": "mayHoldLossyNumber",
-      "code": "if (end - start >= 16) return true",
-      "from": "-"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "base64ToBytes",
-      "code": "for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "bytesToBase64",
-      "code": "for (let i = 0; i < bytes.length; i += BASE64_CHUNK) {",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "mayHoldLossyNumber",
-      "code": "for (let i = 15; i < text.length; i += 16) {",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "validIdempotencyKey",
-      "code": "for (let i = 0; i < key.length; i++) {",
-      "from": "<"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "serializeResponse",
-      "code": "body: bytes.length > 0 ? bytesToBase64(bytes) : \"\",",
-      "from": ">"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "keepLossyNumberText",
-      "code": "if (source === undefined || rawJson === undefined) {",
-      "from": "||"
-    },
-    {
-      "op": "condition->false",
-      "fn": "base64DecodedLength",
-      "code": "if (value === \"\") return 0",
-      "from": "value === \"\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "keepLossyNumberText",
-      "code": "if (source === undefined || rawJson === undefined) {",
-      "from": "source === undefined || rawJson === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "mayHoldLossyNumber",
-      "code": "if ((text.charCodeAt(i - 1) | 32) !== 101) continue",
-      "from": "(text.charCodeAt(i - 1) | 32) !== 101"
-    },
-    {
-      "op": "condition->true",
-      "fn": "mayHoldLossyNumber",
-      "code": "if (end - start >= 16) return true",
-      "from": "end - start >= 16"
-    },
-    {
-      "op": "condition->true",
-      "fn": "serializeResponse",
-      "code": "body: bytes.length > 0 ? bytesToBase64(bytes) : \"\",",
-      "from": "bytes.length > 0"
-    },
-    {
-      "op": "delete statement",
-      "fn": "boundedResponseBytes",
-      "code": "reader.releaseLock()",
-      "from": "reader.releaseLock()"
-    },
-    {
-      "op": "return undefined",
-      "fn": "base64DecodedLength",
-      "code": "if (value === \"\") return 0",
-      "from": "return 0"
-    },
-    {
-      "op": "return undefined",
-      "fn": "mayHoldLossyNumber",
-      "code": "return false",
-      "from": "return false"
-    }
-  ],
-  "packages/core/src/server/body-parser.ts": [
-    {
-      "op": "condition->true",
-      "fn": "bodyParser",
-      "code": "const inner = typeof carried === \"function\" ? carried : undefined",
-      "from": "typeof carried === \"function\""
-    }
-  ],
   "packages/core/src/server/idempotency-lane.ts": [
     {
       "op": "binary /->*",
@@ -586,18 +430,6 @@
     },
     {
       "op": "condition->false",
-      "fn": "finishRequest",
-      "code": "if (state === undefined) return",
-      "from": "state === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "gateCopy",
-      "code": "method: body === null ? \"GET\" : \"POST\",",
-      "from": "body === null"
-    },
-    {
-      "op": "condition->false",
       "fn": "pull",
       "code": "if (ended) return",
       "from": "ended"
@@ -613,24 +445,6 @@
       "fn": "admit",
       "code": "if (pendingTtlMs !== undefined) {",
       "from": "pendingTtlMs !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "pastGate",
-      "code": "if (past === undefined) {",
-      "from": "past === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "prepareRequest",
-      "code": "if (cap !== undefined) markTransportCap(prepared, cap)",
-      "from": "cap !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "prepareRequest",
-      "code": "if (decoded !== undefined) Object.defineProperty(prepared, PRE_DECODED_BODY, { value: decoded })",
-      "from": "decoded !== undefined"
     },
     {
       "op": "delete statement",
@@ -673,12 +487,6 @@
       "fn": "finishRequest",
       "code": "releaseGateHalf(state.route)",
       "from": "releaseGateHalf(state.route)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "pastGate",
-      "code": "PAST_GATE.set(entry, past)",
-      "from": "PAST_GATE.set(entry, past)"
     },
     {
       "op": "delete statement",
@@ -767,12 +575,6 @@
       "from": "-"
     },
     {
-      "op": "binary -->+",
-      "fn": "textOf",
-      "code": "if (end - start <= SHORT_TEXT) {",
-      "from": "-"
-    },
-    {
       "op": "binary <-><=",
       "fn": "boundaryOf",
       "code": "while (close < end && contentType.charCodeAt(close) !== QUOTE) {",
@@ -849,12 +651,6 @@
       "op": "binary <=-><",
       "fn": "scanDelimiters",
       "code": "while (i <= last) {",
-      "from": "<="
-    },
-    {
-      "op": "binary <=-><",
-      "fn": "textOf",
-      "code": "if (end - start <= SHORT_TEXT) {",
       "from": "<="
     },
     {
@@ -979,12 +775,6 @@
     },
     {
       "op": "condition->false",
-      "fn": "fileOf",
-      "code": "return file.type === wanted ? file : new File([content], name, { type: wanted.toUpperCase() })",
-      "from": "file.type === wanted"
-    },
-    {
-      "op": "condition->false",
       "fn": "multipartBody",
       "code": "if (typeof schema === \"function\") {",
       "from": "typeof schema === \"function\""
@@ -1086,12 +876,6 @@
       "from": "at + prefix.length > bytes.length"
     },
     {
-      "op": "condition->false",
-      "fn": "textOf",
-      "code": "if (end - start <= SHORT_TEXT) {",
-      "from": "end - start <= SHORT_TEXT"
-    },
-    {
       "op": "condition->true",
       "fn": "boundaryOf",
       "code": "while (i < end) {",
@@ -1102,18 +886,6 @@
       "fn": "failureTable",
       "code": "if (pattern[i] === pattern[k]) k++",
       "from": "pattern[i] === pattern[k]"
-    },
-    {
-      "op": "condition->true",
-      "fn": "fileOf",
-      "code": "const wanted = PRINTABLE.test(type) ? type.toLowerCase() : \"\"",
-      "from": "PRINTABLE.test(type)"
-    },
-    {
-      "op": "condition->true",
-      "fn": "multipartBody",
-      "code": "value: createReader(limits, typeof carried === \"function\" ? carried : undefined),",
-      "from": "typeof carried === \"function\""
     },
     {
       "op": "condition->true",
@@ -1174,12 +946,6 @@
       "fn": "textOf",
       "code": "if (byte >= 0x80) return UTF8.decode(bytes.subarray(start, end))",
       "from": "byte >= 0x80"
-    },
-    {
-      "op": "condition->true",
-      "fn": "textOf",
-      "code": "if (end - start <= SHORT_TEXT) {",
-      "from": "end - start <= SHORT_TEXT"
     },
     {
       "op": "delete statement",
@@ -2906,20 +2672,6 @@
       "from": "'USAGE'"
     }
   ],
-  "packages/web/src/identity.ts": [
-    {
-      "op": "condition->false",
-      "fn": "epochOf",
-      "code": "if (at === -1) continue",
-      "from": "at === -1"
-    },
-    {
-      "op": "condition->true",
-      "fn": "epochOf",
-      "code": "if (name === LOCAL_EPOCH_COOKIE) local = part.slice(at + 1).trim()",
-      "from": "name === LOCAL_EPOCH_COOKIE"
-    }
-  ],
   "packages/web/src/internal/identity-epoch.ts": [
     {
       "op": "binary <=-><",
@@ -2933,18 +2685,6 @@
       "fn": "parseSetCookies",
       "code": "if (at <= 0) continue",
       "from": "<="
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "identityEpochHook",
-      "code": "epochCookie(renewed.secure || servedOverHttps(request, sent), randomEpoch(), lifetime),",
-      "from": "||"
-    },
-    {
-      "op": "condition->false",
-      "fn": "identityEpochHook",
-      "code": "const now = cookie.deleted ? \"\" : cookie.value",
-      "from": "cookie.deleted"
     },
     {
       "op": "condition->false",
@@ -2969,12 +2709,6 @@
       "fn": "parseSetCookies",
       "code": "if (at <= 0) continue",
       "from": "at <= 0"
-    },
-    {
-      "op": "condition->true",
-      "fn": "parseSetCookies",
-      "code": "else if (key === \"secure\") secure = true",
-      "from": "key === \"secure\""
     }
   ],
   "packages/web/src/internal/secret-scan.ts": [
@@ -3042,12 +2776,6 @@
     },
     {
       "op": "binary &&->||",
-      "fn": "originName",
-      "code": "if (!rel.startsWith(\"../\") && !isAbsolute(rel)) return rel",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
       "fn": "scan",
       "code": "if (text !== undefined && index !== -1) {",
       "from": "&&"
@@ -3101,12 +2829,6 @@
       "from": "+"
     },
     {
-      "op": "binary +->-",
-      "fn": "originName",
-      "code": "return at === -1 ? file : file.replaceAll(\"\\\\\", \"/\").slice(at + 1)",
-      "from": "+"
-    },
-    {
       "op": "binary -->+",
       "fn": "catalogSpans",
       "code": "const word = /([\\w$]+)\\s*$/.exec(text.slice(Math.max(0, i - 16), i))?.[1]",
@@ -3138,20 +2860,8 @@
     },
     {
       "op": "binary <-><=",
-      "fn": "createRedactor",
-      "code": "if (text.length < 8) return text",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
       "fn": "lineOf",
       "code": "for (let i = text.indexOf(\"\\n\"); i !== -1 && i < index; i = text.indexOf(\"\\n\", i + 1)) line++",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "looksRandom",
-      "code": "if (value.length < minLength || /\\s/.test(value)) return false",
       "from": "<"
     },
     {
@@ -3189,12 +2899,6 @@
       "op": "binary ===->!==",
       "fn": "catalogSpans",
       "code": "if (d === \"[\") inClass = true",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "originName",
-      "code": "return at === -1 ? file : file.replaceAll(\"\\\\\", \"/\").slice(at + 1)",
       "from": "==="
     },
     {
@@ -3256,12 +2960,6 @@
       "op": "binary ??->&&",
       "fn": "buildEnvironment",
       "code": "(typeof Bun !== \"undefined\" ? Bun.env : undefined) ?? process.env",
-      "from": "??"
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "originsOf",
-      "code": "return { sources, originsOf: (outputName) => byOutput.get(basename(outputName)) ?? [] }",
       "from": "??"
     },
     {
@@ -3369,12 +3067,6 @@
     },
     {
       "op": "condition->false",
-      "fn": "emittedScanFiles",
-      "code": "const files: SecretScanFile[] = [{ name, text, ...(origins ? { origins } : {}) }]",
-      "from": "origins"
-    },
-    {
-      "op": "condition->false",
       "fn": "envNeedles",
       "code": "if (!named && !credentialUrl && !looksRandom(value, 20)) continue",
       "from": "!named && !credentialUrl && !looksRandom(value, 20)"
@@ -3408,18 +3100,6 @@
       "fn": "publicScanFiles",
       "code": "if (!statSync(path).isFile()) continue",
       "from": "!statSync(path).isFile()"
-    },
-    {
-      "op": "condition->false",
-      "fn": "textOf",
-      "code": "if (bytes.subarray(0, 8192).includes(0)) return undefined",
-      "from": "bytes.subarray(0, 8192).includes(0)"
-    },
-    {
-      "op": "condition->true",
-      "fn": "assertNoSecrets",
-      "code": "if (message !== undefined) throw new SecretScanError(message)",
-      "from": "message !== undefined"
     },
     {
       "op": "condition->true",
@@ -3496,12 +3176,6 @@
     {
       "op": "condition->true",
       "fn": "emittedScanFiles",
-      "code": "const files: SecretScanFile[] = [{ name, text, ...(origins ? { origins } : {}) }]",
-      "from": "origins"
-    },
-    {
-      "op": "condition->true",
-      "fn": "emittedScanFiles",
       "code": "if (inline !== undefined) {",
       "from": "inline !== undefined"
     },
@@ -3519,39 +3193,15 @@
     },
     {
       "op": "condition->true",
-      "fn": "originName",
-      "code": "if (!rel.startsWith(\"../\") && !isAbsolute(rel)) return rel",
-      "from": "!rel.startsWith(\"../\") && !isAbsolute(rel)"
-    },
-    {
-      "op": "condition->true",
-      "fn": "originName",
-      "code": "return at === -1 ? file : file.replaceAll(\"\\\\\", \"/\").slice(at + 1)",
-      "from": "at === -1"
-    },
-    {
-      "op": "condition->true",
       "fn": "originText",
       "code": "if (!originTexts.has(origin.path)) {",
       "from": "!originTexts.has(origin.path)"
     },
     {
       "op": "condition->true",
-      "fn": "publicScanFiles",
-      "code": "if (text !== undefined) {",
-      "from": "text !== undefined"
-    },
-    {
-      "op": "condition->true",
       "fn": "scan",
       "code": "if (text !== undefined && index !== -1) {",
       "from": "text !== undefined && index !== -1"
-    },
-    {
-      "op": "delete statement",
-      "fn": "SecretScanError.constructor",
-      "code": "this.name = \"SecretScanError\"",
-      "from": "this.name = \"SecretScanError\""
     },
     {
       "op": "delete statement",
@@ -3600,18 +3250,6 @@
       "fn": "catalogSpans",
       "code": "values = 0",
       "from": "values = 0"
-    },
-    {
-      "op": "delete statement",
-      "fn": "createRedactor",
-      "code": "out = out.replace(AUTH_SCHEME, \"$1 [redacted]\")",
-      "from": "out = out.replace(AUTH_SCHEME, \"$1 [redacted]\")"
-    },
-    {
-      "op": "delete statement",
-      "fn": "graphScanInput",
-      "code": "byOutput.set(basename(output), origins)",
-      "from": "byOutput.set(basename(output), origins)"
     },
     {
       "op": "delete statement",
@@ -3674,12 +3312,6 @@
       "from": "false"
     },
     {
-      "op": "flip boolean",
-      "fn": "publicScanFiles",
-      "code": "for (const entry of readdirSync(dir, { recursive: true }) as string[]) {",
-      "from": "true"
-    },
-    {
       "op": "return undefined",
       "fn": "catalogLabel",
       "code": "if (!LABEL.test(value)) return false",
@@ -3710,12 +3342,6 @@
       "from": "return false"
     },
     {
-      "op": "return undefined",
-      "fn": "originName",
-      "code": "return at === -1 ? file : file.replaceAll(\"\\\\\", \"/\").slice(at + 1)",
-      "from": "return at === -1 ? file : file.replaceAll(\"\\\\\", \"/\").slice(at + 1)"
-    },
-    {
       "op": "x++->x--",
       "fn": "catalogSpans",
       "code": "j++",
@@ -3724,46 +3350,10 @@
   ],
   "packages/web/src/internal/server-boundary.ts": [
     {
-      "op": "binary +->-",
-      "fn": "stripComments",
-      "code": "const close = source.indexOf(\"*/\", i + 2)",
-      "from": "+"
-    },
-    {
-      "op": "binary +->-",
-      "fn": "stripComments",
-      "code": "i = close === -1 ? source.length : close + 2",
-      "from": "+"
-    },
-    {
-      "op": "binary -->+",
-      "fn": "stripComments",
-      "code": "} else if (source.startsWith(\"//\", i) && source[i - 1] !== \":\") {",
-      "from": "-"
-    },
-    {
       "op": "binary <-><=",
       "fn": "stringEnd",
       "code": "while (i < source.length) {",
       "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "stripComments",
-      "code": "while (i < source.length) {",
-      "from": "<"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "stripComments",
-      "code": "if (char === '\"' || char === \"'\" || char === \"`\") {",
-      "from": "||"
-    },
-    {
-      "op": "condition->false",
-      "fn": "stringEnd",
-      "code": "else if (char === quote) return i + 1",
-      "from": "char === quote"
     },
     {
       "op": "return undefined",
@@ -3778,12 +3368,6 @@
       "fn": "newInstance",
       "code": "const newInstance = (): string => `${++sequence}:${DOCUMENT}`",
       "from": "++sequence"
-    },
-    {
-      "op": "binary !==->===",
-      "fn": "breaksAround",
-      "code": "(prefix === \"\" || matches(parent, prefix) || parent.closest(prefix) !== null)",
-      "from": "!=="
     },
     {
       "op": "binary !==->===",
@@ -4056,12 +3640,6 @@
       "op": "binary ||->&&",
       "fn": "breaksAround",
       "code": "(prefix === \"\" || matches(parent, prefix) || parent.closest(prefix) !== null)",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "breaksAround",
-      "code": "(prefix === \"\" || matches(parent, prefix) || parent.closest(prefix) !== null)",
       "from": "||",
       "nth": 1
     },
@@ -4318,12 +3896,6 @@
       "fn": "rememberView",
       "code": "focused !== null && elements.some((element) => element.contains(focused)) ? focused : undefined",
       "from": "focused !== null && elements.some((element) => element.contains(focused))"
-    },
-    {
-      "op": "condition->false",
-      "fn": "restore",
-      "code": "if (!element.isConnected) continue",
-      "from": "!element.isConnected"
     },
     {
       "op": "condition->false",
@@ -4670,20 +4242,8 @@
     {
       "op": "condition->true",
       "fn": "restore",
-      "code": "if (!element.isConnected) continue",
-      "from": "!element.isConnected"
-    },
-    {
-      "op": "condition->true",
-      "fn": "restore",
       "code": "if (!leftGone) keep(active)",
       "from": "!leftGone"
-    },
-    {
-      "op": "condition->true",
-      "fn": "restore",
-      "code": "if (focus?.isConnected)",
-      "from": "focus?.isConnected"
     },
     {
       "op": "condition->true",
@@ -4941,18 +4501,6 @@
     {
       "op": "delete statement",
       "fn": "restore",
-      "code": "element.scrollLeft = left",
-      "from": "element.scrollLeft = left"
-    },
-    {
-      "op": "delete statement",
-      "fn": "restore",
-      "code": "element.scrollTop = top",
-      "from": "element.scrollTop = top"
-    },
-    {
-      "op": "delete statement",
-      "fn": "restore",
       "code": "endRestore()",
       "from": "endRestore()"
     },
@@ -5073,12 +4621,6 @@
       "from": "!leaving"
     },
     {
-      "op": "drop !",
-      "fn": "restore",
-      "code": "if (!element.isConnected) continue",
-      "from": "!element.isConnected"
-    },
-    {
       "op": "flip boolean",
       "fn": "after",
       "code": "(focus as HTMLElement).focus?.({ preventScroll: true })",
@@ -5175,12 +4717,6 @@
       "from": "return false"
     },
     {
-      "op": "return undefined",
-      "fn": "rememberView",
-      "code": "return {",
-      "from": "return { restore() { for (const [element, top, left] of offsets) { if (!element.isConnected) continue element.scrollTop "
-    },
-    {
       "op": "x++->x--",
       "fn": "compoundsOf",
       "code": "if (char === \"(\" || char === \"[\") depth++",
@@ -5220,12 +4756,6 @@
     },
     {
       "op": "binary !==->===",
-      "fn": "completeGraph",
-      "code": "im.path !== undefined && !im.path.startsWith(\"node:\") && external(im.path)",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
       "fn": "emittedFiles",
       "code": "if (output.type !== \"chunk\") continue",
       "from": "!=="
@@ -5235,13 +4765,6 @@
       "fn": "secretLeak",
       "code": "if (text !== undefined) artifacts.push({ name, text })",
       "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
-      "fn": "viteLeakGuard",
-      "code": "if (output.type !== \"asset\" && output.fileName !== undefined)",
-      "from": "!==",
-      "nth": 1
     },
     {
       "op": "binary &&->||",
@@ -5292,37 +4815,6 @@
       "from": "&&"
     },
     {
-      "op": "binary <-><=",
-      "fn": "assetsInlineLimit",
-      "code": ": content.length < own,",
-      "from": "<"
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "assetsInlineLimit",
-      "code": ": own === undefined",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "literalTexts",
-      "code": "return typeof raw === \"string\" ? [value, raw.slice(1, -1)] : [value]",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "moduleFiles",
-      "code": "return source.kind === \"builtin\" || source.file === undefined ? [] : [source.file]",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "moduleFiles",
-      "code": "return source.kind === \"builtin\" || source.file === undefined ? [] : [source.file]",
-      "from": "===",
-      "nth": 1
-    },
-    {
       "op": "binary ===->!==",
       "fn": "secretLeak",
       "code": ": output.source === undefined",
@@ -5339,24 +4831,6 @@
       "fn": "emittedFiles",
       "code": ": referenced.length > 0",
       "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "emittedFiles",
-      "code": "original.length > 0",
-      "from": ">"
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "emittedFiles",
-      "code": "...(output.viteMetadata?.importedAssets ?? []),",
-      "from": "??"
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "emittedFiles",
-      "code": "...(output.viteMetadata?.importedCss ?? []),",
-      "from": "??"
     },
     {
       "op": "binary ??->&&",
@@ -5403,12 +4877,6 @@
     {
       "op": "binary ??->&&",
       "fn": "viteServerZoneGuard",
-      "code": "const appRoot = resolve(options.appRoot ?? process.cwd())",
-      "from": "??"
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "viteServerZoneGuard",
       "code": "privateEnv: privateEnvCheck(options.publicEnvPrefix ?? \"PUBLIC_\"),",
       "from": "??"
     },
@@ -5441,12 +4909,6 @@
       "op": "binary ||->&&",
       "fn": "completeGraph",
       "code": "if (modules[id] !== undefined || external(id)) continue",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "emittedFiles",
-      "code": "if (name === undefined || name.startsWith(\".vite/\")) continue",
       "from": "||"
     },
     {
@@ -5550,18 +5012,6 @@
     },
     {
       "op": "condition->false",
-      "fn": "assetsInlineLimit",
-      "code": ": own === undefined",
-      "from": "own === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "assetsInlineLimit",
-      "code": ": typeof own === \"function\"",
-      "from": "typeof own === \"function\""
-    },
-    {
-      "op": "condition->false",
       "fn": "classifierFor",
       "code": "...(options.generatedFiles !== undefined ? { generatedFiles: options.generatedFiles } : {}),",
       "from": "options.generatedFiles !== undefined"
@@ -5581,12 +5031,6 @@
     {
       "op": "condition->false",
       "fn": "completeGraph",
-      "code": "im.path !== undefined && !im.path.startsWith(\"node:\") && external(im.path)",
-      "from": "im.path !== undefined && !im.path.startsWith(\"node:\") && external(im.path)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "completeGraph",
       "code": "imports: importsOf(id).map((path) => (external(path) ? { path, external: true } : { path })),",
       "from": "external(path)"
     },
@@ -5601,12 +5045,6 @@
       "fn": "emittedFiles",
       "code": ": referenced.length > 0",
       "from": "referenced.length > 0"
-    },
-    {
-      "op": "condition->false",
-      "fn": "emittedFiles",
-      "code": "if (name === undefined || name.startsWith(\".vite/\")) continue",
-      "from": "name === undefined || name.startsWith(\".vite/\")"
     },
     {
       "op": "condition->false",
@@ -5647,12 +5085,6 @@
     {
       "op": "condition->false",
       "fn": "literalTexts",
-      "code": "if (typeof value !== \"string\") return []",
-      "from": "typeof value !== \"string\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "literalTexts",
       "code": "return typeof raw === \"string\" ? [value, raw.slice(1, -1)] : [value]",
       "from": "typeof raw === \"string\""
     },
@@ -5667,12 +5099,6 @@
       "fn": "newUrlLiterals",
       "code": "if (typeof node !== \"object\" || node === null) continue",
       "from": "typeof node !== \"object\" || node === null"
-    },
-    {
-      "op": "condition->false",
-      "fn": "resolveId",
-      "code": "if (!isBareNodeBuiltin(source)) return null",
-      "from": "!isBareNodeBuiltin(source)"
     },
     {
       "op": "condition->false",
@@ -5742,12 +5168,6 @@
     },
     {
       "op": "condition->false",
-      "fn": "viteLeakGuard",
-      "code": "if (output.type !== \"asset\" && output.fileName !== undefined)",
-      "from": "output.type !== \"asset\" && output.fileName !== undefined"
-    },
-    {
-      "op": "condition->false",
       "fn": "viteServerZoneGuard",
       "code": "...(options.componentModules === undefined",
       "from": "options.componentModules === undefined"
@@ -5769,18 +5189,6 @@
       "fn": "assetUrlFiles",
       "code": "if (!url.startsWith(\"/\")) add(resolve(dirname(importer), withoutQuery(url)))",
       "from": "!url.startsWith(\"/\")"
-    },
-    {
-      "op": "condition->true",
-      "fn": "assetsInlineLimit",
-      "code": ": own === undefined",
-      "from": "own === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "assetsInlineLimit",
-      "code": "denial(file) !== undefined",
-      "from": "denial(file) !== undefined"
     },
     {
       "op": "condition->true",
@@ -5832,27 +5240,9 @@
     },
     {
       "op": "condition->true",
-      "fn": "emittedFiles",
-      "code": "original.length > 0",
-      "from": "original.length > 0"
-    },
-    {
-      "op": "condition->true",
       "fn": "field",
       "code": "typeof node === \"object\" && node !== null ? Reflect.get(node, key) : undefined",
       "from": "typeof node === \"object\" && node !== null"
-    },
-    {
-      "op": "condition->true",
-      "fn": "literalTexts",
-      "code": "return typeof raw === \"string\" ? [value, raw.slice(1, -1)] : [value]",
-      "from": "typeof raw === \"string\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "moduleFiles",
-      "code": "return source.kind === \"builtin\" || source.file === undefined ? [] : [source.file]",
-      "from": "source.kind === \"builtin\" || source.file === undefined"
     },
     {
       "op": "condition->true",
@@ -5865,12 +5255,6 @@
       "fn": "secretLeak",
       "code": ": output.source === undefined",
       "from": "output.source === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "secretLeak",
-      "code": "if (output.map) artifacts.push({ name: `${name}.map`, text: JSON.stringify(output.map) })",
-      "from": "output.map"
     },
     {
       "op": "condition->true",
@@ -5928,12 +5312,6 @@
     },
     {
       "op": "delete statement",
-      "fn": "generateBundle",
-      "code": "plugin.leak = leak",
-      "from": "plugin.leak = leak"
-    },
-    {
-      "op": "delete statement",
       "fn": "reset",
       "code": "classifier = undefined",
       "from": "classifier = undefined"
@@ -5969,22 +5347,10 @@
       "from": "plugin.leak = leak"
     },
     {
-      "op": "delete statement",
-      "fn": "viteLeakGuard",
-      "code": "options.verified?.add(output.fileName)",
-      "from": "options.verified?.add(output.fileName)"
-    },
-    {
       "op": "drop !",
       "fn": "assetUrlFiles",
       "code": "if (!url.startsWith(\"/\")) add(resolve(dirname(importer), withoutQuery(url)))",
       "from": "!url.startsWith(\"/\")"
-    },
-    {
-      "op": "drop !",
-      "fn": "completeGraph",
-      "code": "im.path !== undefined && !im.path.startsWith(\"node:\") && external(im.path)",
-      "from": "!im.path.startsWith(\"node:\")"
     },
     {
       "op": "flip boolean",
@@ -6001,56 +5367,14 @@
     {
       "op": "flip boolean",
       "fn": "completeGraph",
-      "code": "? { ...im, external: true }",
-      "from": "true"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "completeGraph",
       "code": "imports: importsOf(id).map((path) => (external(path) ? { path, external: true } : { path })),",
       "from": "true"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "external",
-      "code": "const external = (id: string): boolean => context.getModuleInfo(id)?.isExternal === true",
-      "from": "true"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "resolveId",
-      "code": "return { id: `node:${source}`, external: true }",
-      "from": "true"
-    },
-    {
-      "op": "return undefined",
-      "fn": "literalTexts",
-      "code": "if (!Array.isArray(holes) || holes.length > 0 || !Array.isArray(quasis)) return []",
-      "from": "return []"
     },
     {
       "op": "return undefined",
       "fn": "literalTexts",
       "code": "if (type !== \"TemplateLiteral\") return []",
       "from": "return []"
-    },
-    {
-      "op": "return undefined",
-      "fn": "literalTexts",
-      "code": "if (typeof value !== \"string\") return []",
-      "from": "return []"
-    },
-    {
-      "op": "return undefined",
-      "fn": "moduleFiles",
-      "code": "return source.kind === \"builtin\" || source.file === undefined ? [] : [source.file]",
-      "from": "return source.kind === \"builtin\" || source.file === undefined ? [] : [source.file]"
-    },
-    {
-      "op": "return undefined",
-      "fn": "resolveId",
-      "code": "if (!isBareNodeBuiltin(source)) return null",
-      "from": "return null"
     },
     {
       "op": "return undefined",
@@ -6069,50 +5393,6 @@
       "fn": "resolveId",
       "code": "if (resolved === null) return null",
       "from": "return null"
-    },
-    {
-      "op": "return undefined",
-      "fn": "resolveId",
-      "code": "return null",
-      "from": "return null"
-    },
-    {
-      "op": "return undefined",
-      "fn": "resolveId",
-      "code": "return null",
-      "from": "return null",
-      "nth": 1
-    },
-    {
-      "op": "return undefined",
-      "fn": "transform",
-      "code": "if (problems.length === 0) return null",
-      "from": "return null"
-    },
-    {
-      "op": "return undefined",
-      "fn": "transform",
-      "code": "if (transformOptions?.ssr === true || !code.includes(\"import.meta.url\")) return null",
-      "from": "return null"
-    },
-    {
-      "op": "return undefined",
-      "fn": "transform",
-      "code": "return null",
-      "from": "return null"
-    },
-    {
-      "op": "return undefined",
-      "fn": "transform",
-      "code": "return null",
-      "from": "return null",
-      "nth": 1
-    },
-    {
-      "op": "return undefined",
-      "fn": "viteServerZoneGuard",
-      "code": "return graphGuard(\"nifra:server-zone-guard\", appRoot, options, (graph, _bundle, classifier) =>",
-      "from": "return graphGuard(\"nifra:server-zone-guard\", appRoot, options, (graph, _bundle, classifier) => formatServerGraphVerdict("
     }
   ],
   "packages/web/src/query.ts": [
@@ -6143,94 +5423,16 @@
       "nth": 1
     },
     {
-      "op": "binary &&->||",
-      "fn": "hasPreviousPage",
-      "code": "return p !== undefined && p !== null",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "seed",
-      "code": "if (state.status === \"success\" && state.updatedAt >= updatedAt) return",
-      "from": "&&"
-    },
-    {
       "op": "binary *->/",
       "fn": "createQueryClient",
       "code": "const gcTime = options.gcTime ?? 5 * 60_000",
       "from": "*"
     },
     {
-      "op": "binary -->+",
-      "fn": "isStale",
-      "code": "invalidated || now() - state.updatedAt >= (opts.staleTime ?? defaultStaleTime)",
-      "from": "-"
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "seed",
-      "code": "if (state.status === \"success\" && state.updatedAt >= updatedAt) return",
-      "from": "==="
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "hydrate",
-      "code": "if (entry.state.status !== \"success\" || q.updatedAt > entry.state.updatedAt) {",
-      "from": ">"
-    },
-    {
-      "op": "binary >=->>",
-      "fn": "isStale",
-      "code": "entry.invalidated || now() - entry.state.updatedAt >= entry.staleTime",
-      "from": ">="
-    },
-    {
-      "op": "binary >=->>",
-      "fn": "isStale",
-      "code": "invalidated || now() - state.updatedAt >= (opts.staleTime ?? defaultStaleTime)",
-      "from": ">="
-    },
-    {
-      "op": "binary >=->>",
-      "fn": "seed",
-      "code": "if (state.status === \"success\" && state.updatedAt >= updatedAt) return",
-      "from": ">="
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "hydrate",
-      "code": "cache.get(h)?.fn ??",
-      "from": "??"
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "isStale",
-      "code": "invalidated || now() - state.updatedAt >= (opts.staleTime ?? defaultStaleTime)",
-      "from": "??"
-    },
-    {
       "op": "binary ??->&&",
       "fn": "prefetchQuery",
       "code": "opts?.staleTime ?? defaultStaleTime,",
       "from": "??"
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "setQueryData",
-      "code": "existing?.fn ??",
-      "from": "??"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "fetchPreviousPage",
-      "code": "if (param === undefined || param === null) return Promise.resolve(current)",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "prevParam",
-      "code": "if (opts.getPreviousPageParam === undefined || data.pages.length === 0) return undefined",
-      "from": "||"
     },
     {
       "op": "condition->false",
@@ -6246,18 +5448,6 @@
     },
     {
       "op": "condition->false",
-      "fn": "fetchPreviousPage",
-      "code": "if (param === undefined || param === null) return Promise.resolve(current)",
-      "from": "param === undefined || param === null"
-    },
-    {
-      "op": "condition->false",
-      "fn": "hasPreviousPage",
-      "code": "const p = state.data === undefined ? undefined : prevParam(state.data)",
-      "from": "state.data === undefined"
-    },
-    {
-      "op": "condition->false",
       "fn": "landed",
       "code": "if (forChange && seen === lastFor) epoch = documentEpoch()",
       "from": "forChange && seen === lastFor"
@@ -6267,18 +5457,6 @@
       "fn": "nextParam",
       "code": "if (last === undefined) return undefined",
       "from": "last === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "prevParam",
-      "code": "if (opts.getPreviousPageParam === undefined || data.pages.length === 0) return undefined",
-      "from": "opts.getPreviousPageParam === undefined || data.pages.length === 0"
-    },
-    {
-      "op": "condition->false",
-      "fn": "seed",
-      "code": "if (state.status === \"success\" && state.updatedAt >= updatedAt) return",
-      "from": "state.status === \"success\" && state.updatedAt >= updatedAt"
     },
     {
       "op": "condition->true",
@@ -6605,12 +5783,6 @@
       "from": "return Promise.resolve(state.data)"
     },
     {
-      "op": "return undefined",
-      "fn": "fetchPreviousPage",
-      "code": "if (param === undefined || param === null) return Promise.resolve(current)",
-      "from": "return Promise.resolve(current)"
-    },
-    {
       "op": "x++->x--",
       "fn": "again",
       "code": "generation++",
@@ -6692,22 +5864,10 @@
       "from": "&&"
     },
     {
-      "op": "binary -->+",
-      "fn": "trimTrailingSlashes",
-      "code": "while (end > 0 && path.charCodeAt(end - 1) === 47 /* '/' */) end--",
-      "from": "-"
-    },
-    {
       "op": "binary <-><=",
       "fn": "fetchRouteData",
       "code": "if (query === -1 || (hash !== -1 && hash < query)) {",
       "from": "<"
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "invalidate",
-      "code": "if (paths === undefined) dropPrefetched()",
-      "from": "==="
     },
     {
       "op": "binary ===->!==",
@@ -6751,12 +5911,6 @@
       "op": "binary >->>=",
       "fn": "fEmit",
       "code": "if (fListeners.size > 0) for (const l of [...fListeners]) l() // snapshot for defensiveness",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "interceptionFor",
-      "code": "pattern.length > 2048 ||",
       "from": ">"
     },
     {
@@ -6873,12 +6027,6 @@
       "fn": "interceptionFor",
       "code": "if (typeof boundary.mode === \"string\") continue",
       "from": "typeof boundary.mode === \"string\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "invalidate",
-      "code": "if (paths === undefined) dropPrefetched()",
-      "from": "paths === undefined"
     },
     {
       "op": "condition->false",
@@ -7054,12 +6202,6 @@
       "code": "if (mine !== generation) return",
       "from": "mine !== generation",
       "nth": 1
-    },
-    {
-      "op": "condition->false",
-      "fn": "trimTrailingSlashes",
-      "code": "while (end > 0 && path.charCodeAt(end - 1) === 47 /* '/' */) end--",
-      "from": "end > 0 && path.charCodeAt(end - 1) === 47"
     },
     {
       "op": "condition->false",
@@ -7251,12 +6393,6 @@
     },
     {
       "op": "delete statement",
-      "fn": "invalidate",
-      "code": "if (paths === undefined) dropPrefetched()",
-      "from": "dropPrefetched()"
-    },
-    {
-      "op": "delete statement",
       "fn": "navigate",
       "code": "if (mine === generation) reloadIfStale()",
       "from": "reloadIfStale()"
@@ -7383,12 +6519,6 @@
       "from": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))"
     },
     {
-      "op": "delete statement",
-      "fn": "trimTrailingSlashes",
-      "code": "while (end > 0 && path.charCodeAt(end - 1) === 47 /* '/' */) end--",
-      "from": "end--"
-    },
-    {
       "op": "drop !",
       "fn": "submit",
       "code": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))",
@@ -7430,12 +6560,6 @@
       "fn": "reloadActive",
       "code": "if (held === undefined) return { fields }",
       "from": "return { fields }"
-    },
-    {
-      "op": "x--->x++",
-      "fn": "trimTrailingSlashes",
-      "code": "while (end > 0 && path.charCodeAt(end - 1) === 47 /* '/' */) end--",
-      "from": "end--"
     }
   ]
 }

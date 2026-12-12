@@ -154,9 +154,15 @@ function settle(root: unknown, policy: ProtoPoisoning): void {
       for (const value of node) push(value)
       continue
     }
+    const isArray = Array.isArray(node)
+    if (isArray) {
+      // Own indices are visited below, along with the decoder's other own properties.
+      for (let index = 0; index < node.length; index++) {
+        if (!Object.hasOwn(node, index)) push(node[index])
+      }
+    }
     const record = node as Record<string, unknown>
-    // A custom decoder may return an array with hidden indices or its own named properties.
-    const keys = Array.isArray(node) ? Object.getOwnPropertyNames(record) : Object.keys(record)
+    const keys = isArray ? Object.getOwnPropertyNames(record) : Object.keys(record)
     for (const key of keys) {
       const value = record[key]
       if (policy !== "ignore") {

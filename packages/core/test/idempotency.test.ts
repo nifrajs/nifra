@@ -277,6 +277,10 @@ describe("MemoryIdempotencyStore", () => {
 })
 
 describe("effect-aware idempotency fallback", () => {
+  const routeEntry = (config: ResolvedIdempotency) =>
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the gate reads the entry's idempotency and body limit, and a replay spreads its absent program.
+    ({ idempotent: config, bodyLimit: 1024 }) as RouteEntry
+
   const configFor = (store: MemoryIdempotencyStore) => {
     const runtime = createIdempotencyRuntime({ store })
     const config = runtime.resolve(
@@ -300,6 +304,7 @@ describe("effect-aware idempotency fallback", () => {
     fail: (error: unknown) => Response | Promise<Response> = (error) => {
       throw error
     },
+    entry = routeEntry(config),
   ) => {
     return runtime.run(request, undefined, (prepared) => {
       // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the gate reads only the request and the deadline signal from its context.
@@ -307,8 +312,6 @@ describe("effect-aware idempotency fallback", () => {
         [CONTEXT_REQUEST]: prepared,
         signal: new AbortController().signal,
       } as RawContext
-      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the gate reads the entry's idempotency and body limit, and a replay spreads its absent program.
-      const entry = { idempotent: config, bodyLimit: 1024 } as RouteEntry
       return runtime.gate(
         entry,
         ctx,
@@ -318,6 +321,24 @@ describe("effect-aware idempotency fallback", () => {
       )
     })
   }
+
+  test("fresh requests reuse the same resumed route entry", async () => {
+    const { runtime, config } = configFor(new MemoryIdempotencyStore())
+    const entry = routeEntry(config)
+    const resumed: RouteEntry[] = []
+    const resume = async (next: RouteEntry) => {
+      resumed.push(next)
+      return new Response("ok")
+    }
+    for (const key of ["first", "second"]) {
+      const response = await gate(runtime, config, post({}, key), resume, undefined, entry)
+      expect(await response.text()).toBe("ok")
+    }
+    expect(resumed).toHaveLength(2)
+    expect(resumed[0]).not.toBe(entry)
+    expect(resumed[0]?.idempotent).toBeUndefined()
+    expect(resumed[1]).toBe(resumed[0])
+  })
 
   test("a resumed error bypasses the already-run error boundary", async () => {
     const { runtime, config } = configFor(new MemoryIdempotencyStore())
@@ -1865,6 +1886,14 @@ describe("idempotency & idempotency-lane mutation boundaries", () => {
     const rawDesc = Object.getOwnPropertyDescriptor(JSON, "rawJSON")
     Object.defineProperty(JSON, "rawJSON", { value: undefined, configurable: true })
     try {
+      // A short run crossing the sample point and a minus sign outside an exponent are safe.
+      for (const n of ["1234567890", "-123"]) {
+        const bytes = te.encode(`{"n": ${n}}`)
+        expect(td.decode(canonicalizeIdempotencyBody(bytes, "application/json"))).toBe(`{"n":${n}}`)
+      }
+      // Digits in a string can trigger the reviver even when the only numeric token is safe.
+      const conservative = te.encode('{"n": 123, "note": "1234567890123456"}')
+      expect(canonicalizeIdempotencyBody(conservative, "application/json")).toBe(conservative)
       // Non-lossy 2-digit exponent followed by `}` must NOT trigger the lossy parser (`isDigit` `&& -> ||` guard)
       expect(
         td.decode(
@@ -1902,6 +1931,7 @@ describe("idempotency & idempotency-lane mutation boundaries", () => {
       ).toBe('{"b" : 1, "a" : 1e-100}')
     } finally {
       if (rawDesc) Object.defineProperty(JSON, "rawJSON", rawDesc)
+      else Reflect.deleteProperty(JSON, "rawJSON")
     }
 
     // Corrupt base64 length (not divisible by 4 despite matching regex) and 204 null-body status replay

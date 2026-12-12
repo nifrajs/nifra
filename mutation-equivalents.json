@@ -1604,49 +1604,14 @@
       "fn": "mayHoldLossyNumber",
       "code": "for (let i = 15; i < text.length; i += 16) {",
       "from": "<",
-      "reason": "mayHoldLossyNumber is a pre-filter optimization: returning true only sends safe JSON through JSON.parse(..., keepLossyNumberText) which produces bit-identical output."
-    },
-    {
-      "op": "condition->true",
-      "fn": "mayHoldLossyNumber",
-      "code": "if (end - start >= 16) return true",
-      "from": "end - start >= 16",
-      "reason": "mayHoldLossyNumber is a pre-filter optimization: returning true only sends safe JSON through JSON.parse(..., keepLossyNumberText) which produces bit-identical output."
-    },
-    {
-      "op": "binary -->+",
-      "fn": "mayHoldLossyNumber",
-      "code": "if (end - start >= 16) return true",
-      "from": "-",
-      "reason": "mayHoldLossyNumber is a pre-filter optimization: returning true only sends safe JSON through JSON.parse(..., keepLossyNumberText) which produces bit-identical output."
-    },
-    {
-      "op": "condition->false",
-      "fn": "mayHoldLossyNumber",
-      "code": "if ((text.charCodeAt(i - 1) | 32) !== 101) continue",
-      "from": "(text.charCodeAt(i - 1) | 32) !== 101",
-      "reason": "mayHoldLossyNumber is a pre-filter optimization: returning true only sends safe JSON through JSON.parse(..., keepLossyNumberText) which produces bit-identical output."
+      "reason": "The extra probe at text.length reads NaN from charCodeAt, so the digit-or-dot check skips it."
     },
     {
       "op": "return undefined",
       "fn": "mayHoldLossyNumber",
       "code": "return false",
       "from": "return false",
-      "reason": "mayHoldLossyNumber is a pre-filter optimization: returning true only sends safe JSON through JSON.parse(..., keepLossyNumberText) which produces bit-identical output."
-    },
-    {
-      "op": "condition->false",
-      "fn": "keepLossyNumberText",
-      "code": "if (source === undefined || rawJson === undefined) {",
-      "from": "source === undefined || rawJson === undefined",
-      "reason": "Inside JSON.parse reviver, falling through with missing source/rawJson throws TypeError into the exact same catch block returning raw bytes."
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "keepLossyNumberText",
-      "code": "if (source === undefined || rawJson === undefined) {",
-      "from": "||",
-      "reason": "Inside JSON.parse reviver, falling through with missing source/rawJson throws TypeError into the exact same catch block returning raw bytes."
+      "reason": "Both callers use the result as a condition. Falling through with undefined selects the same branch as false."
     },
     {
       "op": "binary <-><=",
@@ -1674,7 +1639,7 @@
       "fn": "base64DecodedLength",
       "code": "if (value === \"\") return 0",
       "from": "return 0",
-      "reason": "Empty string evaluates to (0 / 4) * 3 - 0 === 0 via the main path anyway."
+      "reason": "The only use is decodedLength > maxBytes. Both undefined and 0 fail that comparison for every allowed non-negative limit, and an empty body replays as null."
     },
     {
       "op": "delete statement",
@@ -1783,15 +1748,6 @@
       "reason": "At i === source.length, source[i] is undefined which matches no comment/quote/escape branch and advances past the condition."
     }
   ],
-  "packages/core/src/server/body-parser.ts": [
-    {
-      "op": "condition->true",
-      "fn": "bodyParser",
-      "code": "const inner = typeof carried === \"function\" ? carried : undefined",
-      "from": "typeof carried === \"function\"",
-      "reason": "carried on SCHEMA_BODY_READER is only ever undefined or a function created by bodyParser/multipartBody."
-    }
-  ],
   "packages/core/src/server/multipart.ts": [
     {
       "op": "condition->true",
@@ -1834,13 +1790,6 @@
       "code": "if (end - start <= SHORT_TEXT) {",
       "from": "-",
       "reason": "The SHORT_TEXT branch is an ASCII fast path that falls back to UTF8.decode for >= 0x80 and produces the identical string."
-    },
-    {
-      "op": "condition->true",
-      "fn": "multipartBody",
-      "code": "value: createReader(limits, typeof carried === \"function\" ? carried : undefined),",
-      "from": "typeof carried === \"function\"",
-      "reason": "carried is only ever undefined or a function created by bodyParser/multipartBody."
     }
   ],
   "packages/core/src/durable-approval.ts": [
@@ -1940,20 +1889,6 @@
       "code": "method: body === null ? \"GET\" : \"POST\",",
       "from": "body === null",
       "reason": "The sentinel method is never read. POST accepts a null body on the supported Fetch implementations."
-    },
-    {
-      "op": "condition->true",
-      "fn": "pastGate",
-      "code": "if (past === undefined) {",
-      "from": "past === undefined",
-      "reason": "PAST_GATE is a pure memoization cache; recomputing the stateless route copy produces the identical object."
-    },
-    {
-      "op": "delete statement",
-      "fn": "pastGate",
-      "code": "PAST_GATE.set(entry, past)",
-      "from": "PAST_GATE.set(entry, past)",
-      "reason": "PAST_GATE is a pure memoization cache; recomputing the stateless route copy produces the identical object."
     }
   ]
 }

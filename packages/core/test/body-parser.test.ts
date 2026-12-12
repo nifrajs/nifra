@@ -4,6 +4,7 @@ import { server } from "../src/index.ts"
 import { nodeDirect } from "../src/node-direct.ts"
 import { reflectRoutes } from "../src/reflection.ts"
 import type { StandardSchemaV1, StandardTypes } from "../src/schema/standard.ts"
+import { SCHEMA_BODY_READER } from "../src/server/body-lane.ts"
 import { bodyParser } from "../src/server/body-parser.ts"
 import { multipartBody } from "../src/server/multipart.ts"
 
@@ -195,6 +196,20 @@ describe("bodyParser media type", () => {
       expect(calls).toBe(0)
     })
   }
+
+  test("ignores non-callable reader metadata for unregistered media types", async () => {
+    const schema = { ...anyBody, [SCHEMA_BODY_READER]: {} }
+    for (const body of [
+      bodyParser(schema, { types: [YAML], parse: lines }),
+      multipartBody(schema),
+    ]) {
+      const app = server().post("/in", { body }, (c) => c.body)
+      expect(await errorOf(await app.fetch(post("name: build", "text/plain")))).toEqual([
+        415,
+        { ok: false, error: "unsupported_media_type" },
+      ])
+    }
+  })
 
   test("JSON and urlencoded bodies still reach the schema through their own lanes", async () => {
     let calls = 0
@@ -520,10 +535,48 @@ describe("bodyParser prototype poisoning", () => {
     }
     const hiddenProperty = () => {
       const object = { value: 1 }
-      return Object.defineProperty(object, "hidden", { value: object })
+      return Object.defineProperties(object, {
+        hidden: { value: object },
+        length: {
+          get() {
+            throw new Error("ordinary objects have no array bounds")
+          },
+        },
+      })
     }
     expect((await run(hiddenIndex, "reject")).status).toBe(400)
     expect((await run(hiddenProperty, "reject")).status).toBe(200)
+  })
+
+  test("checks inherited array elements within length and visits each own element once", async () => {
+    const element = () =>
+      Object.defineProperty({ label: "sample" }, "__proto__", {
+        value: null,
+        enumerable: true,
+        configurable: true,
+      })
+    const decode = (inherited: ReturnType<typeof element>) => {
+      const array = Array.from({ length: 2 }, () => ({ label: "own" }))
+      Reflect.deleteProperty(array, "0")
+      const prototype = Object.create(Array.prototype)
+      Object.defineProperties(prototype, {
+        "0": { value: inherited },
+        "2": {
+          get() {
+            throw new Error("read beyond array length")
+          },
+        },
+      })
+      return Object.setPrototypeOf(array, prototype)
+    }
+    const rejected = element()
+    expect((await run(() => decode(rejected), "reject")).status).toBe(400)
+    expect(Object.hasOwn(rejected, "__proto__")).toBe(true)
+
+    const stripped = element()
+    expect((await run(() => decode(stripped), "strip")).status).toBe(200)
+    expect(Object.hasOwn(stripped, "__proto__")).toBe(false)
+    expect(stripped.label).toBe("sample")
   })
 
   test("strip removes an own __proto__ key", async () => {
