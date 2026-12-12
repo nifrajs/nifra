@@ -1195,3 +1195,108 @@ describe("createMutation callbacks that throw", () => {
     expect(order).toEqual(["settled"])
   })
 })
+
+describe("query & infiniteQuery mutation boundaries", () => {
+  test("enforces exact staleTime equality, hydrate updatedAt equality, and placeholder fetchers", async () => {
+    let time = 1_000
+    const client = createQueryClient({ now: () => time, staleTime: 100 })
+
+    // Plain query exact staleTime equality: now() - updatedAt === staleTime is stale
+    let plainCalls = 0
+    const q = client.query(["plain"], async () => `v${++plainCalls}`)
+    await q.fetch()
+    expect(plainCalls).toBe(1)
+    time = 1_099
+    expect(await q.fetch()).toBe("v1")
+    expect(plainCalls).toBe(1)
+    time = 1_100
+    expect(await q.fetch()).toBe("v2")
+    expect(plainCalls).toBe(2)
+
+    // Hydrate with equal updatedAt does NOT overwrite existing success data; newer updatedAt does
+    client.hydrate({ queries: [{ key: ["plain"], data: "stale-hydrate", updatedAt: 1_100 }] })
+    expect(q.snapshot().data).toBe("v2")
+    client.hydrate({ queries: [{ key: ["plain"], data: "newer-hydrate", updatedAt: 1_101 }] })
+    expect(q.snapshot().data).toBe("newer-hydrate")
+
+    // setQueryData and hydrate on an existing query preserve its bound fetcher (`existing?.fn ??`)
+    const plainKey = queryKey<string>(["plain"])
+    client.setQueryData(plainKey, "manual-v")
+    expect(await q.refetch()).toBe("v3")
+    client.hydrate({ queries: [{ key: ["plain"], data: "hydrated-v", updatedAt: 9_999 }] })
+    expect(await q.refetch()).toBe("v4")
+
+    const client2 = createQueryClient({ now: () => time, staleTime: 50 })
+    const setOnlyKey = queryKey<number>(["set-only"])
+    client2.setQueryData(setOnlyKey, 42)
+    expect(client2.getQueryData(setOnlyKey)).toBe(42)
+    const preKey = queryKey<string>(["pre"])
+    await client2.prefetchQuery(preKey, async () => "p1")
+    time += 50
+    expect(client2.getQueryData(preKey)).toBe("p1")
+  })
+
+  test("enforces infiniteQuery staleTime, hasPreviousPage, fetchPreviousPage, and seed updatedAt equality", async () => {
+    let time = 2_000
+    const client = createQueryClient({ now: () => time, staleTime: 100 })
+    const noPrev = client.infiniteQuery<number, number>(["inf-noprev"], async (p) => p, {
+      initialPageParam: 1,
+      getNextPageParam: () => undefined,
+    })
+    expect(noPrev.hasPreviousPage()).toBe(false)
+    expect(await noPrev.fetchPreviousPage()).toEqual({ pages: [1], pageParams: [1] })
+    // With data, still no getPreviousPageParam -> hasPreviousPage false and fetchPreviousPage is a no-op
+    expect(noPrev.hasPreviousPage()).toBe(false)
+    expect(await noPrev.fetchPreviousPage()).toEqual({ pages: [1], pageParams: [1] })
+
+    let prevReturn: number | null | undefined = null
+    let fetches = 0
+    const bidir = client.infiniteQuery<number, number>(
+      ["inf-bidir"],
+      async (p) => {
+        fetches++
+        return p * 10
+      },
+      {
+        initialPageParam: 2,
+        getNextPageParam: () => undefined,
+        getPreviousPageParam: () => prevReturn,
+      },
+    )
+    expect(bidir.hasPreviousPage()).toBe(false)
+    await bidir.fetch()
+    expect(fetches).toBe(1)
+    expect(bidir.hasPreviousPage()).toBe(false)
+    await bidir.fetchPreviousPage()
+    expect(fetches).toBe(1)
+
+    prevReturn = 1
+    expect(bidir.hasPreviousPage()).toBe(true)
+    await bidir.fetchPreviousPage()
+    expect(bidir.snapshot().data).toEqual({ pages: [10, 20], pageParams: [1, 2] })
+
+    // Exact staleTime equality on infinite query
+    time = 2_099
+    await bidir.fetch()
+    expect(fetches).toBe(2)
+    time = 2_100
+    await bidir.fetch()
+    expect(fetches).toBe(3)
+
+    // Hydrate infinite with equal updatedAt does NOT clobber, greater DOES
+    client.hydrate({
+      queries: [],
+      infiniteQueries: [
+        { key: ["inf-bidir"], data: { pages: [999], pageParams: [99] }, updatedAt: 2_100 },
+      ],
+    })
+    expect(bidir.snapshot().data?.pages).toEqual([20])
+    client.hydrate({
+      queries: [],
+      infiniteQueries: [
+        { key: ["inf-bidir"], data: { pages: [888], pageParams: [88] }, updatedAt: 2_101 },
+      ],
+    })
+    expect(bidir.snapshot().data?.pages).toEqual([888])
+  })
+})

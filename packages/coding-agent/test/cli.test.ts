@@ -155,6 +155,36 @@ describe("dispatchLines", () => {
     expect(ran).toEqual(["boom"])
     expect(stopped).toBeGreaterThan(0)
   })
+
+  test("a failed command rejects even if the input has not produced its next line", async () => {
+    const release = Promise.withResolvers<void>()
+    const reading = Promise.withResolvers<void>()
+    const failure = new Error("command failed")
+    let stopped = 0
+    async function* pendingInput() {
+      yield "/check"
+      reading.resolve()
+      await release.promise
+      yield "never run"
+    }
+    try {
+      await expect(
+        dispatchLines(pendingInput(), {
+          answerApproval: approvalsOnly,
+          run: async () => {
+            await reading.promise
+            throw failure
+          },
+          stopReading: () => {
+            stopped++
+          },
+        }),
+      ).rejects.toBe(failure)
+      expect(stopped).toBe(1)
+    } finally {
+      release.resolve()
+    }
+  })
 })
 
 describe("project extensions load only on request", () => {

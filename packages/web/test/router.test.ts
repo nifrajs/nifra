@@ -4067,3 +4067,124 @@ test("a successful submit publishes what the action answered", async () => {
     spy.mockRestore()
   }
 })
+
+describe("router mutation boundary edges", () => {
+  test("unscoped invalidate drops prefetched cache and fetcher notifies direct subscribers on load/submit", async () => {
+    const calls: string[] = []
+    const r = createClientRouter({
+      patterns: userPatterns,
+      initial: atIndex,
+      fetchData: async (path) => {
+        calls.push(path)
+        return { v: 1, data: { path } }
+      },
+    })
+    await r.prefetch("/users/7")
+    await r.invalidate()
+    const beforeNav = calls.length
+    await r.navigate("/users/7")
+    expect(calls.slice(beforeNav)).toContain("/users/7")
+
+    const f = r.fetcher("f1")
+    const events: boolean[] = []
+    const unsub = f.subscribe(() => events.push(f.snapshot().pending))
+    await f.load("/users/8")
+    expect(events).toEqual([true, false])
+
+    const spy = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () =>
+          new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "x-nifra-revalidate": "/users/8, , /unknown, /about",
+            },
+          }),
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+    )
+    try {
+      await f.submit("/users/8", new URLSearchParams({ a: "1" }))
+      expect(events.length).toBeGreaterThan(2)
+    } finally {
+      spy.mockRestore()
+      unsub()
+    }
+  })
+
+  test("interceptionFor rejects invalid or >2048 patterns and allows exact 2048-char patterns", async () => {
+    const p2048 = `/${"a".repeat(2047)}`
+    const p2049 = `/${"a".repeat(2048)}`
+    const hooks = {
+      index: {
+        boundaries: [
+          { name: "b-bad", mode: { intercept: "no-slash" } },
+          { name: "b-over", mode: { intercept: p2049 } },
+          { name: "b-max", mode: { intercept: p2048 } },
+        ],
+      },
+    }
+    const initBoundaries = {
+      "b-bad": { name: "b-bad", mode: { intercept: "no-slash" }, status: "unresolved" as const },
+      "b-over": { name: "b-over", mode: { intercept: p2049 }, status: "unresolved" as const },
+      "b-max": { name: "b-max", mode: { intercept: p2048 }, status: "unresolved" as const },
+    }
+    const r = createClientRouter({
+      patterns: [
+        { routeId: "index", pattern: "/" },
+        { routeId: "max", pattern: p2048 },
+        { routeId: "over", pattern: p2049 },
+        { routeId: "other", pattern: "/no-slash" },
+      ],
+      initial: { ...atIndex, boundaries: initBoundaries },
+      routeHooks: hooks,
+      fetchData: async () => ({ v: 1, data: {} }),
+    })
+    await r.navigate(p2049)
+    expect(r.snapshot().intercepted).toBeUndefined()
+    const r2 = createClientRouter({
+      patterns: [
+        { routeId: "index", pattern: "/" },
+        { routeId: "max", pattern: p2048 },
+      ],
+      initial: { ...atIndex, boundaries: initBoundaries },
+      routeHooks: hooks,
+      fetchData: async () => ({ v: 1, data: {} }),
+    })
+    await r2.navigate(p2048)
+    expect(r2.snapshot().intercepted?.boundary).toBe("b-max")
+
+    const match = createMatcher([{ routeId: "index", pattern: "/" }])
+    expect(match("not-leading-slash")).toBeNull()
+  })
+
+  test("prerendered _data.json URL trims multiple trailing slashes", async () => {
+    const urls: string[] = []
+    const prev = Reflect.get(globalThis, "__NIFRA_PRERENDERED__")
+    Reflect.set(globalThis, "__NIFRA_PRERENDERED__", ["/about///"])
+    const spy = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (input: RequestInfo | URL) => {
+          urls.push(String(input))
+          return Response.json({ ok: true })
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+    )
+    try {
+      const r = createClientRouter({
+        patterns: [
+          { routeId: "index", pattern: "/" },
+          { routeId: "wild", pattern: "/*" },
+        ],
+        initial: atIndex,
+      })
+      await r.navigate("/about///")
+      expect(urls.some((u) => u.endsWith("/about/_data.json"))).toBe(true)
+    } finally {
+      spy.mockRestore()
+      Reflect.set(globalThis, "__NIFRA_PRERENDERED__", prev)
+    }
+  })
+})

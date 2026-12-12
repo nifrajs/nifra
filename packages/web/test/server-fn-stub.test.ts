@@ -88,6 +88,26 @@ describe("scanServerFnExports", () => {
       "// export const ghost = serverFn({}, async (input) => input)",
     ].join("\n")
     expect(scanServerFnExports(source)).toEqual(["upload", "remove", "rename", "last", "after"])
+
+    // Each quote kind skips `/*` when closed later, unterminated `/*/` does not match itself as closed,
+    // empty `/**/` advances past `*/`, `https://` is not treated as a `//` comment, and an unclosed
+    // template at EOF reaches `source.length`.
+    const quotesAndEdges = [
+      `const sq = '/*'`,
+      `export const q1 = serverFn({}, () => 1)`,
+      `const dq = "/*"`,
+      `export const q2 = serverFn({}, () => 2)`,
+      "const tq = `/*`",
+      `export const q3 = serverFn({}, () => 3)`,
+      `/* close any unskipped block comment */`,
+      `/**/ export const afterEmpty = serverFn({}, () => 4)`,
+    ].join("\n")
+    expect(scanServerFnExports(quotesAndEdges)).toEqual(["q1", "q2", "q3", "afterEmpty"])
+
+    expect(scanServerFnExports("/*/\nexport const inside = serverFn({}, () => 1)")).toEqual([])
+    expect(() =>
+      scanServerFnExports("const url = https://example.com/serverFn(() => 1)\n"),
+    ).toThrow(/cannot read/)
   })
 
   test("explicit type arguments are part of the declaration form", () => {

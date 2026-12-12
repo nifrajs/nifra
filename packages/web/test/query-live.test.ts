@@ -1,5 +1,6 @@
 /** Queries with live keys: registration while mounted, refresh, the tick a fetch asked at, and clear. */
 import { afterEach, beforeEach, expect, test } from "bun:test"
+import { fileURLToPath } from "node:url"
 import { IDENTITY_CHANNEL, identityChanged } from "../src/identity.ts"
 import {
   advanceLiveTick,
@@ -10,7 +11,12 @@ import {
   registeredAt,
   watchLiveQueries,
 } from "../src/internal/live-queries.ts"
-import { installQuerySeam, queryClients, querySeam } from "../src/internal/query-seam.ts"
+import {
+  adoptClient,
+  installQuerySeam,
+  queryClients,
+  querySeam,
+} from "../src/internal/query-seam.ts"
 import { createMutation, createQueryClient, queryKey } from "../src/query.ts"
 
 function gated() {
@@ -52,6 +58,49 @@ beforeEach(() => {
 afterEach(() => {
   if (!hadWindow) Reflect.deleteProperty(globalThis, "window")
   expect([...liveQueries()].length).toBe(0)
+})
+
+test("two copies of the query module share one identity-change cleanup", async () => {
+  const clients = Symbol.for("nifra.web.queryClients")
+  const listeners = Symbol.for("nifra.identity.listeners")
+  const beforeClients = Object.getOwnPropertyDescriptor(globalThis, clients)
+  const beforeListeners = Object.getOwnPropertyDescriptor(globalThis, listeners)
+  const path = fileURLToPath(new URL("../src/internal/query-seam.ts", import.meta.url))
+  const second: typeof import("../src/internal/query-seam.ts") = await import(`${path}?copy=second`)
+  expect(second.adoptClient).not.toBe(adoptClient)
+  Reflect.deleteProperty(globalThis, clients)
+  Reflect.deleteProperty(globalThis, listeners)
+  try {
+    const calls: string[] = []
+    const firstClient = createQueryClient({ now: () => 0 })
+    firstClient.clear = () => {
+      calls.push("first")
+    }
+    identityChanged()
+    expect(calls).toEqual(["first"])
+    calls.length = 0
+    // Register the second client only through the other module copy.
+    const savedWindow = Reflect.get(globalThis, "window")
+    const secondClient = (() => {
+      Reflect.set(globalThis, "window", undefined)
+      try {
+        return createQueryClient({ now: () => 0 })
+      } finally {
+        Reflect.set(globalThis, "window", savedWindow)
+      }
+    })()
+    secondClient.clear = () => {
+      calls.push("second")
+    }
+    second.adoptClient(secondClient)
+    identityChanged()
+    expect(calls).toEqual(["first", "second"])
+  } finally {
+    if (beforeClients === undefined) Reflect.deleteProperty(globalThis, clients)
+    else Object.defineProperty(globalThis, clients, beforeClients)
+    if (beforeListeners === undefined) Reflect.deleteProperty(globalThis, listeners)
+    else Object.defineProperty(globalThis, listeners, beforeListeners)
+  }
 })
 
 test("a query registers while mounted with live keys, and only then", () => {
@@ -800,4 +849,11 @@ test("a server-side client made before the live client loaded is never held", as
   })
   clearQueryClients()
   expect(serverSide?.getQueryData(queryKey(["k"]))).toBe("request-scoped")
+})
+
+test("installQuerySeam preserves the first seam installed on the page", () => {
+  const first = querySeam()
+  expect(first).toBeDefined()
+  installQuerySeam({ tick: () => 999_999, track: () => {} })
+  expect(querySeam()).toBe(first)
 })

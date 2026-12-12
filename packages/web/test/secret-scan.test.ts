@@ -4,12 +4,22 @@ import { dirname, join } from "node:path"
 import { buildClient, prerenderRoutes } from "../src/build.ts"
 import { buildClientVite } from "../src/build-vite.ts"
 import {
+  assertNoSecrets,
+  buildEnvironment,
+  createRedactor,
+  emittedScanFiles,
   formatSecretFindings,
+  graphScanInput,
+  originName,
+  publicScanFiles,
   type SecretExemption,
+  SecretScanError,
   type SecretScanInput,
   scanForSecrets,
+  textOf,
 } from "../src/internal/secret-scan.ts"
 import type { RouteEntry } from "../src/manifest.ts"
+import { createZoneClassifier } from "../src/zones.ts"
 
 // Every credential below is assembled at runtime, so this file never carries one a scanner (ours, or a
 // host's push protection) would flag.
@@ -633,5 +643,144 @@ describe("secret-scan boundary and encoding edge cases", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  test("covers createRedactor, assertNoSecrets, SecretScanError, textOf, emittedScanFiles, originName, publicScanFiles, graphScanInput, and catalogSpans", () => {
+    const redact = createRedactor({
+      LONG_SECRET: "Zq8mW2vX9pLr4TbN7yKc3HdF",
+      EXACT8_SECRET: "Ab3!x9Zq",
+    })
+    expect(redact("1234567")).toBe("1234567")
+    expect(redact("Ab3!x9Zq")).toBe("[redacted:EXACT8_SECRET]")
+    expect(redact("Bearer AbcDefGhIjKlMnOpQrSt")).toBe("Bearer [redacted]")
+    expect(redact("https://alice:s3cr3tPass@db.internal/app")).toBe(
+      "https://alice:[redacted]@db.internal/app",
+    )
+    expect(redact("https://alice:alice@db.internal/app")).toBe(
+      "https://alice:alice@db.internal/app",
+    )
+
+    expect(() => assertNoSecrets({ artifacts: [] })).not.toThrow()
+    let caught: unknown
+    try {
+      assertNoSecrets({ artifacts: [{ name: "a.js", text: STRIPE }] })
+    } catch (e) {
+      caught = e
+    }
+    expect(caught).toBeInstanceOf(SecretScanError)
+    if (caught instanceof SecretScanError) expect(caught.name).toBe("SecretScanError")
+
+    expect(textOf(new Uint8Array([0x41, 0x00, 0x42]))).toBeUndefined()
+    expect(textOf(new Uint8Array([0x41, 0x42]))).toBe("AB")
+
+    const noOrigins = emittedScanFiles("app.js", "console.log(1)")
+    expect(noOrigins).toHaveLength(1)
+    expect("origins" in noOrigins[0]!).toBe(false)
+
+    const withMap = emittedScanFiles(
+      "app.js",
+      `console.log(1)\n//# sourceMappingURL=data:application/json;base64,${btoa('{"sources":[]}')}`,
+      [{ name: "src/a.ts", path: "/app/src/a.ts" }],
+    )
+    expect(withMap).toHaveLength(2)
+    expect(withMap[0]?.origins).toHaveLength(1)
+    expect(withMap[1]?.name).toBe("app.js (inline source map)")
+
+    expect(originName("/app", "/app/src/a.ts")).toBe("src/a.ts")
+    expect(originName("/app", "/repo/node_modules/pkg/index.js")).toBe("node_modules/pkg/index.js")
+    expect(originName("/app", "/other/lib.ts")).toBe("/other/lib.ts")
+    expect(typeof buildEnvironment()).toBe("object")
+
+    // publicScanFiles reads nested subdirectories and skips binary files
+    const pubDir = mkdtempSync(`${import.meta.dir}/.tmp-pub-scan-`)
+    try {
+      mkdirSync(join(pubDir, "sub"), { recursive: true })
+      writeFileSync(join(pubDir, "sub", "hello.txt"), "hi")
+      writeFileSync(join(pubDir, "bin.dat"), new Uint8Array([0, 1, 2]))
+      const scanned = publicScanFiles(pubDir, "public")
+      expect(scanned).toEqual([{ name: "public/sub/hello.txt", text: "hi" }])
+    } finally {
+      rmSync(pubDir, { recursive: true, force: true })
+    }
+
+    // graphScanInput filters zones and maps chunk origins by basename
+    const gDir = mkdtempSync(`${import.meta.dir}/.tmp-graph-scan-`)
+    try {
+      const feFile = join(gDir, "frontend", "app.ts")
+      const beFile = join(gDir, "backend", "db.ts")
+      mkdirSync(join(gDir, "frontend"), { recursive: true })
+      mkdirSync(join(gDir, "backend"), { recursive: true })
+      writeFileSync(feFile, "export const x = 1")
+      writeFileSync(beFile, "export const secret = 'x'")
+      const classifier = createZoneClassifier({
+        appRoot: gDir,
+        routesDir: join(gDir, "routes"),
+      })
+      const gOut = graphScanInput(
+        {
+          modules: {
+            [feFile]: { imports: [] },
+            [beFile]: { imports: [] },
+            "virtual:mod": { imports: [] },
+          },
+          chunks: {
+            "dist/main-123.js": { modules: [feFile] },
+          },
+        },
+        (id) => (id.startsWith("virtual:") ? { kind: "virtual", id } : { kind: "file", file: id }),
+        classifier,
+      )
+      expect(gOut.sources.map((s) => s.name)).toEqual(["frontend/app.ts"])
+      expect(gOut.originsOf("assets/main-123.js")).toEqual([
+        { name: "frontend/app.ts", path: feFile },
+      ])
+    } finally {
+      rmSync(gDir, { recursive: true, force: true })
+    }
+
+    // catalogSpans skips comments, regexes with [/] char classes, and requires >= 10 values & > 50% prose
+    const catalogSource = [
+      "// { password: 'Lykilorð' }",
+      "/* { password: 'Lykilorð' } */",
+      "const re = /[/]/",
+      "const messages = {",
+      "  a: 'Hello world', b: 'Second line', c: 'Third line', d: 'Fourth line', e: 'Fifth line',",
+      "  f: 'Sixth line', g: 'Seventh line', h: 'Eighth line', i: 'Ninth line',",
+      "  password: 'Lykilorðwordonly',",
+      "}",
+    ].join("\n")
+    const randomPass = "Zq8mW2vX9pLr4TbN"
+    expect(
+      scanForSecrets({
+        sources: [{ name: "src/i18n.ts", text: catalogSource, firstParty: true }],
+      }),
+    ).toEqual([])
+    const catalog10 = [
+      "const re = /[\\/]/",
+      "export default {",
+      "  a: 'Hello world', b: 'Second line', c: 'Third line', d: 'Fourth line', e: 'Fifth line',",
+      "  f: 'Sixth line', g: 'Seventh line', h: 'Eighth line', i: 'Ninth line',",
+      `  password: 'Passwordwordhere',`,
+      "}",
+    ].join("\n")
+    expect(
+      scanForSecrets({
+        sources: [{ name: "src/i18n-10.ts", text: catalog10, firstParty: true }],
+      }),
+    ).toEqual([])
+    // Non-catalog (only 9 prose values) flags assigned-secret for non-label value, while path/URL values are ignored by looksRandom
+    const nineOnly = [
+      "const obj = {",
+      "  a: '1 2', b: '1 2', c: '1 2', d: '1 2', e: '1 2', f: '1 2', g: '1 2', h: '1 2', i: '1 2',",
+      `  apiKey: '${randomPass}',`,
+      "  tokenPath: '/etc/ssl/private/very-long-path-name',",
+      "  secretUrl: 'https://example.com/very-long-public-url',",
+      "}",
+    ].join("\n")
+    expect(
+      scanForSecrets({
+        sources: [{ name: "src/cfg.ts", text: nineOnly, firstParty: true }],
+      }).map((f) => f.what),
+    ).toEqual(['literal assigned to "apiKey"'])
   })
 })

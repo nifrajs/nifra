@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { fileURLToPath } from "node:url"
 import { server } from "../src/index.ts"
 import { nodeDirect } from "../src/node-direct.ts"
 import type { StandardSchemaV1, StandardTypes } from "../src/schema/standard.ts"
@@ -507,6 +508,13 @@ describe("multipartBody size and count bounds", () => {
 })
 
 describe("multipartBody malformed bodies", () => {
+  test("a dash inside the preamble cannot stand in for the opening delimiter", async () => {
+    const response = await echo().fetch(
+      upload(ENCODER.encode("x-B--"), "multipart/form-data; boundary=B"),
+    )
+    expect(await errorOf(response)).toEqual([400, { ok: false, error: "invalid_multipart" }])
+  })
+
   test("an empty body, a missing closing delimiter, and a wrong boundary answer 400", async () => {
     const open = ENCODER.encode(
       `--${BOUNDARY}\r\nContent-Disposition: form-data; name="a"\r\n\r\n1\r\n`,
@@ -524,6 +532,47 @@ describe("multipartBody malformed bodies", () => {
       expect(await errorOf(response)).toEqual([400, { ok: false, error: "invalid_multipart" }])
     }
   })
+})
+
+test("multipart scanning selects the byte search available in the runtime", async () => {
+  const buffer = Object.getOwnPropertyDescriptor(globalThis, "Buffer")
+  const deno = Object.getOwnPropertyDescriptor(globalThis, "Deno")
+  const nativeIndexOf = Buffer.prototype.indexOf
+  let bufferSearches = 0
+  function BufferWithSpy() {}
+  Object.defineProperty(BufferWithSpy.prototype, "indexOf", {
+    value(this: Uint8Array, byte: number, offset: number) {
+      bufferSearches++
+      return Reflect.apply(nativeIndexOf, this, [byte, offset])
+    },
+  })
+  for (const [mode, runtimeBuffer, runtimeDeno] of [
+    ["buffer", BufferWithSpy, undefined],
+    ["web", undefined, undefined],
+    ["deno", BufferWithSpy, {}],
+  ] as const) {
+    let scanner: typeof multipartBody
+    try {
+      Object.defineProperty(globalThis, "Deno", { value: runtimeDeno, configurable: true })
+      Object.defineProperty(globalThis, "Buffer", { value: runtimeBuffer, configurable: true })
+      const path = fileURLToPath(new URL("../src/server/multipart.ts", import.meta.url))
+      const imported: typeof import("../src/server/multipart.ts") = await import(
+        `${path}?runtime=${mode}`
+      )
+      scanner = imported.multipartBody
+    } finally {
+      if (buffer === undefined) Reflect.deleteProperty(globalThis, "Buffer")
+      else Object.defineProperty(globalThis, "Buffer", buffer)
+      if (deno === undefined) Reflect.deleteProperty(globalThis, "Deno")
+      else Object.defineProperty(globalThis, "Deno", deno)
+    }
+    bufferSearches = 0
+    const app = server().post("/upload", { body: scanner(anyBody) }, (c) => c.body)
+    const response = await app.fetch(upload(encode([{ name: "value", value: "text" }])))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ value: "text" })
+    expect(bufferSearches > 0).toBe(mode === "buffer")
+  }
 })
 
 // The runtimes' own parsers part ways on every case below, so one body was a different form, or
@@ -875,5 +924,193 @@ describe("multipartBody KMP and empty-part edge cases", () => {
     )
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ a: "\r", b: "\n" })
+  })
+
+  test("enforces exact empty-part limits, repeated Content-Disposition reset, header whitespace, and KMP fallback limits", async () => {
+    // Boundary quotes followed by whitespace + extra param; also missing '=' returns 400 not 415
+    const app = echo({ maxFields: 1, maxFiles: 1 })
+    const rawOk = ENCODER.encode(
+      `--${BOUNDARY}\r\n Content-Disposition : form-data; name="a"; filename="f.txt"\r\n\tContent-Disposition\t: form-data; name="field"\r\n  Content-Type :  text/plain  \r\n\r\nhello\r\n--${BOUNDARY}--\r\n`,
+    )
+    const okRes = await app.fetch(
+      upload(rawOk, `multipart/form-data; boundary="${BOUNDARY}"   ; foo=bar`),
+    )
+    expect(okRes.status).toBe(200)
+    // Repeated Content-Disposition clears previous filename -> string field, not File
+    expect(await okRes.json()).toEqual({ field: "hello" })
+
+    const noEqRes = await app.fetch(upload(rawOk, "multipart/form-data; malformedparam"))
+    expect(noEqRes.status).toBe(400)
+
+    // Repeated Content-Disposition where second is invalid clears `name = null` -> 400
+    const clearedName = ENCODER.encode(
+      `--${BOUNDARY}\r\nContent-Disposition: form-data; name="a"\r\nContent-Disposition: bogus\r\n\r\nhi\r\n--${BOUNDARY}--\r\n`,
+    )
+    expect((await app.fetch(upload(clearedName))).status).toBe(400)
+
+    // Exact empty-part budget: empty limit = maxFields + maxFiles = 2
+    const twoEmpty = encode([
+      { name: "f1", filename: "1.txt", value: "" },
+      { name: "f2", filename: "2.txt", value: "" },
+      { name: "x", value: "1" },
+    ])
+    expect((await app.fetch(upload(twoEmpty))).status).toBe(200)
+    const threeEmpty = encode([
+      { name: "f1", filename: "1.txt", value: "" },
+      { name: "f2", filename: "2.txt", value: "" },
+      { name: "f3", filename: "3.txt", value: "" },
+    ])
+    expect((await app.fetch(upload(threeEmpty))).status).toBe(413)
+
+    // KMP fallback (`scanFrom`) handles empty parts + over-limit + boundary partial mismatches (`--abababac`)
+    const kmpBoundary = "----------abababac"
+    const noise = "----------abababx".repeat(400)
+    const kmpBody = encode(
+      [
+        { name: "noise", filename: "noise.bin", value: noise },
+        { name: "e1", filename: "e1.txt", value: "" },
+        { name: "e2", filename: "e2.txt", value: "" },
+        { name: "v", value: "ok" },
+      ],
+      kmpBoundary,
+    )
+    expect(
+      (await app.fetch(upload(kmpBody, `multipart/form-data; boundary=${kmpBoundary}`))).status,
+    ).toBe(200)
+    const kmpFlood = encode(
+      [
+        { name: "noise", value: noise },
+        { name: "e1", filename: "e1.txt", value: "" },
+        { name: "e2", filename: "e2.txt", value: "" },
+        { name: "e3", filename: "e3.txt", value: "" },
+      ],
+      kmpBoundary,
+    )
+    expect(
+      (await app.fetch(upload(kmpFlood, `multipart/form-data; boundary=${kmpBoundary}`))).status,
+    ).toBe(413)
+
+    // safeFileName: dirty char before '/', exact 255-char length vs surrogate pair truncation
+    const cleanAfterSlash = await echo({ maxFiles: 3 }).fetch(
+      upload(
+        encode([
+          { name: "f1", filename: "dir\x07/clean.txt", value: "a" },
+          { name: "f2", filename: "a".repeat(255), value: "b" },
+        ]),
+      ),
+    )
+    expect(cleanAfterSlash.status).toBe(200)
+    const jsonFiles = JSON.parse(await cleanAfterSlash.text())
+    expect(jsonFiles.f1.file).toBe("clean.txt")
+    expect(jsonFiles.f2.file.length).toBe(255)
+
+    // Custom header carrying `form-data; name=...` must NOT confuse spells(); invalid/excess Content-Type ignored
+    const xHeaderBody = ENCODER.encode(
+      `--${BOUNDARY}\r\nX-Disposition: form-data; name="bogus"\r\nContent-Disposition: form-data; name="real"\r\nContent-Type: image/png\r\nX-Type-Ignore: text/html\r\n\r\nhi\r\n--${BOUNDARY}--\r\n`,
+    )
+    const xRes = await echo({ maxFields: 2 }).fetch(upload(xHeaderBody))
+    expect(xRes.status).toBe(200)
+    expect(await xRes.json()).toEqual({ real: "hi" })
+
+    // Wrapping a bodyParser schema that declares mediaTypes preserves its mediaTypes property on multipartBody
+    const { bodyParser } = await import("../src/server/body-parser.ts")
+    const customSchema = bodyParser(anyBody, {
+      types: ["application/x-custom"],
+      parse: (bytes) => ({ custom: new TextDecoder().decode(bytes) }),
+    })
+    const combinedApp = server().post("/c", { body: multipartBody(customSchema) }, (c) => c.body)
+    const customRes = await combinedApp.fetch(
+      new Request("http://x/c", {
+        method: "POST",
+        headers: { "content-type": "application/x-custom" },
+        body: "abc",
+      }),
+    )
+    expect(customRes.status).toBe(200)
+    expect(await customRes.json()).toEqual({ custom: "abc" })
+
+    // safeFileName exact 0xd800 / 0xdbff high-surrogate boundary vs 0xd7ff non-surrogate at index 254
+    const nonSurrogate = await echo({ maxFiles: 3 }).fetch(
+      upload(
+        encode([
+          { name: "f1", filename: `${"a".repeat(254)}\ud7fftail`, value: "x" },
+          { name: "f2", filename: `${"a".repeat(254)}\udbff\udfff`, value: "y" },
+          { name: "f3", filename: `${"a".repeat(254)}\ud800\udc00`, value: "z" },
+        ]),
+      ),
+    )
+    const surrJson = JSON.parse(await nonSurrogate.text())
+    expect(surrJson.f1.file.length).toBe(255)
+    expect(surrJson.f2.file.length).toBe(254)
+    expect(surrJson.f3.file.length).toBe(254)
+
+    // Short text part containing raw 0x80 byte decodes via UTF-8 replacement character U+FFFD
+    const raw80 = new Uint8Array([
+      ...new TextEncoder().encode(
+        `--${BOUNDARY}\r\nContent-Disposition: form-data; name="b"\r\n\r\n`,
+      ),
+      0x80,
+      ...new TextEncoder().encode(`\r\n--${BOUNDARY}--\r\n`),
+    ])
+    const raw80Res = await echo().fetch(upload(raw80))
+    expect(raw80Res.status).toBe(200)
+    expect(await raw80Res.json()).toEqual({ b: "\ufffd" })
+
+    // KMP fallback on self-overlapping pattern after work > bytes.length (kills failureTable mutations)
+    const overlapBoundary = "-x--x-y"
+    const overlapBody = [
+      `--${overlapBoundary}\r\nContent-Disposition: form-data; name="a"\r\n\r\n`,
+      // Exceed work > bytes.length with repeated partial "---x-" matches before an overlap "---x---x-y"
+      `${"---x-".repeat(20)}---x-${overlapBoundary.slice(1)}`,
+      `\r\n--${overlapBoundary}--\r\n`,
+    ].join("")
+    const overlapRes = await echo().fetch(
+      upload(
+        new TextEncoder().encode(overlapBody),
+        `multipart/form-data; boundary=${overlapBoundary}`,
+      ),
+    )
+    expect(overlapRes.status).toBe(200)
+    expect(JSON.parse(await overlapRes.text()).a.endsWith(overlapBoundary.slice(1))).toBe(true)
+
+    // File with non-printable Content-Type falls back to empty type, uppercase normalized to lowercase
+    const weirdTypeBody = [
+      `--${BOUNDARY}\r\nContent-Disposition: form-data; name="f1"; filename="a.bin"\r\nContent-Type: bad\x01/type\r\n\r\nhi\r\n`,
+      `--${BOUNDARY}\r\nContent-Disposition: form-data; name="f2"; filename="b.txt"\r\nContent-Type: TEXT/PLAIN\r\n\r\nho\r\n`,
+      `--${BOUNDARY}--\r\n`,
+    ].join("")
+    const typeApp = server().post(
+      "/upload",
+      { body: multipartBody(anyBody, { maxFiles: 2 }) },
+      (c) => ({
+        f1:
+          typeof c.body === "object" &&
+          c.body !== null &&
+          "f1" in c.body &&
+          c.body.f1 instanceof File
+            ? c.body.f1.type
+            : null,
+        f2:
+          typeof c.body === "object" &&
+          c.body !== null &&
+          "f2" in c.body &&
+          c.body.f2 instanceof File
+            ? c.body.f2.type
+            : null,
+      }),
+    )
+    const typeRes = await typeApp.fetch(upload(new TextEncoder().encode(weirdTypeBody)))
+    expect(typeRes.status).toBe(200)
+    expect(await typeRes.json()).toEqual({ f1: "", f2: "text/plain" })
+
+    // Escaped quote inside an earlier quoted parameter does not prematurely end the quote scan before real boundary
+    const escRes = await echo().fetch(
+      upload(
+        encode([{ name: "k", value: "v" }]),
+        `multipart/form-data; note="x\\"; boundary=evil"; boundary=${BOUNDARY}`,
+      ),
+    )
+    expect(escRes.status).toBe(200)
+    expect(await escRes.json()).toEqual({ k: "v" })
   })
 })

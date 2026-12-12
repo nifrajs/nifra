@@ -1591,6 +1591,76 @@
       "code": "if (liveBody !== null) cancellations.push(liveBody.cancel())",
       "from": "liveBody !== null",
       "reason": "The original response body was checked non-null before cloning and remains the live tee branch during the oversize read."
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "validIdempotencyKey",
+      "code": "for (let i = 0; i < key.length; i++) {",
+      "from": "<",
+      "reason": "charCodeAt(key.length) is NaN which fails < 33 || > 126, so <= exits cleanly without returning false."
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "mayHoldLossyNumber",
+      "code": "for (let i = 15; i < text.length; i += 16) {",
+      "from": "<",
+      "reason": "The extra probe at text.length reads NaN from charCodeAt, so the digit-or-dot check skips it."
+    },
+    {
+      "op": "return undefined",
+      "fn": "mayHoldLossyNumber",
+      "code": "return false",
+      "from": "return false",
+      "reason": "Both callers use the result as a condition. Falling through with undefined selects the same branch as false."
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "bytesToBase64",
+      "code": "for (let i = 0; i < bytes.length; i += BASE64_CHUNK) {",
+      "from": "<",
+      "reason": "At exact length, empty subarray slice or out-of-bounds write on fixed Uint8Array is a silent no-op."
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "base64ToBytes",
+      "code": "for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)",
+      "from": "<",
+      "reason": "At exact length, empty subarray slice or out-of-bounds write on fixed Uint8Array is a silent no-op."
+    },
+    {
+      "op": "condition->false",
+      "fn": "base64DecodedLength",
+      "code": "if (value === \"\") return 0",
+      "from": "value === \"\"",
+      "reason": "Empty string evaluates to (0 / 4) * 3 - 0 === 0 via the main path anyway."
+    },
+    {
+      "op": "return undefined",
+      "fn": "base64DecodedLength",
+      "code": "if (value === \"\") return 0",
+      "from": "return 0",
+      "reason": "The only use is decodedLength > maxBytes. Both undefined and 0 fail that comparison for every allowed non-negative limit, and an empty body replays as null."
+    },
+    {
+      "op": "delete statement",
+      "fn": "boundedResponseBytes",
+      "code": "reader.releaseLock()",
+      "from": "reader.releaseLock()",
+      "reason": "Releasing the reader lock in finally on the discarded cloned stream is unobservable."
+    },
+    {
+      "op": "condition->true",
+      "fn": "serializeResponse",
+      "code": "body: bytes.length > 0 ? bytesToBase64(bytes) : \"\",",
+      "from": "bytes.length > 0",
+      "reason": "bytesToBase64(new Uint8Array(0)) returns btoa(\"\") === \"\" identically."
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "serializeResponse",
+      "code": "body: bytes.length > 0 ? bytesToBase64(bytes) : \"\",",
+      "from": ">",
+      "reason": "bytesToBase64(new Uint8Array(0)) returns btoa(\"\") === \"\" identically."
     }
   ],
   "packages/web/src/prerender.ts": [
@@ -1600,6 +1670,225 @@
       "code": "replay === undefined",
       "from": "replay === undefined",
       "reason": "An exchange registered as undefined is no exchange: the app answers the data request exactly as a plain fetch does."
+    }
+  ],
+  "packages/core/src/ledger.ts": [
+    {
+      "op": "binary <-><=",
+      "fn": "printableToken",
+      "code": "for (let index = 0; index < value.length; index++) {",
+      "from": "<",
+      "reason": "At index === value.length, charCodeAt returns NaN which fails both < 33 and > 126, so the loop exits equivalently."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "computeEffectDigest",
+      "code": "false,",
+      "from": "false",
+      "reason": "The imported HMAC WebCrypto key stays closure-local and is never exported; extractable true vs false is unobservable."
+    },
+    {
+      "op": "return undefined",
+      "fn": "printableToken",
+      "code": "if (code < 33 || code > 126) return false",
+      "from": "return false",
+      "reason": "Returning undefined is falsy, and every caller checks !printableToken(...) equivalently to false."
+    },
+    {
+      "op": "return undefined",
+      "fn": "printableToken",
+      "code": "if (typeof value !== \"string\" || value.length === 0 || value.length > maxLength) return false",
+      "from": "return false",
+      "reason": "Returning undefined is falsy, and every caller checks !printableToken(...) equivalently to false."
+    }
+  ],
+  "packages/core/src/capabilities.ts": [
+    {
+      "op": "binary >->>=",
+      "fn": "admit",
+      "code": "if (guard.interceptors.length > 0) {",
+      "from": ">",
+      "reason": "Empty runCapabilityInterceptors([]) immediately returns without running anything, making the length check an optimization."
+    },
+    {
+      "op": "condition->true",
+      "fn": "admit",
+      "code": "if (guard.interceptors.length > 0) {",
+      "from": "guard.interceptors.length > 0",
+      "reason": "Empty runCapabilityInterceptors([]) immediately returns without running anything, making the length check an optimization."
+    },
+    {
+      "op": "condition->true",
+      "fn": "signalFor",
+      "code": "if (signal !== undefined) return signal",
+      "from": "signal !== undefined",
+      "reason": "createEffectScope supplies its own fallback AbortSignal when context.signal is undefined."
+    },
+    {
+      "op": "delete statement",
+      "fn": "signalFor",
+      "code": "unboundedCapabilitySignal ??= new AbortController().signal",
+      "from": "unboundedCapabilitySignal ??= new AbortController().signal",
+      "reason": "createEffectScope supplies its own fallback AbortSignal when context.signal is undefined."
+    },
+    {
+      "op": "condition->false",
+      "fn": "executeCapability",
+      "code": "...(trace === undefined ? {} : { trace }),",
+      "from": "trace === undefined",
+      "reason": "emitEffectLifecycle omits undefined trace properties, making trace: undefined equivalent to omitting the key."
+    }
+  ],
+  "packages/web/src/internal/server-boundary.ts": [
+    {
+      "op": "binary <-><=",
+      "fn": "stripComments",
+      "code": "while (i < source.length) {",
+      "from": "<",
+      "reason": "At i === source.length, source[i] is undefined which matches no comment/quote/escape branch and advances past the condition."
+    }
+  ],
+  "packages/core/src/server/multipart.ts": [
+    {
+      "op": "condition->true",
+      "fn": "fileOf",
+      "code": "const wanted = PRINTABLE.test(type) ? type.toLowerCase() : \"\"",
+      "from": "PRINTABLE.test(type)",
+      "reason": "Web File constructor already ignores non-printable types and lowercases valid MIME types, returning the identical file.type."
+    },
+    {
+      "op": "condition->false",
+      "fn": "fileOf",
+      "code": "return file.type === wanted ? file : new File([content], name, { type: wanted.toUpperCase() })",
+      "from": "file.type === wanted",
+      "reason": "Web File constructor already ignores non-printable types and lowercases valid MIME types, returning the identical file.type."
+    },
+    {
+      "op": "condition->true",
+      "fn": "textOf",
+      "code": "if (end - start <= SHORT_TEXT) {",
+      "from": "end - start <= SHORT_TEXT",
+      "reason": "The SHORT_TEXT branch is an ASCII fast path that falls back to UTF8.decode for >= 0x80 and produces the identical string."
+    },
+    {
+      "op": "condition->false",
+      "fn": "textOf",
+      "code": "if (end - start <= SHORT_TEXT) {",
+      "from": "end - start <= SHORT_TEXT",
+      "reason": "The SHORT_TEXT branch is an ASCII fast path that falls back to UTF8.decode for >= 0x80 and produces the identical string."
+    },
+    {
+      "op": "binary <=-><",
+      "fn": "textOf",
+      "code": "if (end - start <= SHORT_TEXT) {",
+      "from": "<=",
+      "reason": "The SHORT_TEXT branch is an ASCII fast path that falls back to UTF8.decode for >= 0x80 and produces the identical string."
+    },
+    {
+      "op": "binary -->+",
+      "fn": "textOf",
+      "code": "if (end - start <= SHORT_TEXT) {",
+      "from": "-",
+      "reason": "The SHORT_TEXT branch is an ASCII fast path that falls back to UTF8.decode for >= 0x80 and produces the identical string."
+    }
+  ],
+  "packages/core/src/durable-approval.ts": [
+    {
+      "op": "binary *->/",
+      "fn": "base64UrlToBytes",
+      "code": ".padEnd(Math.ceil(value.length / 4) * 4, \"=\")",
+      "from": "*",
+      "reason": "atob accepts unpadded base64url payloads identically to padded payloads for all valid lengths."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "createApprovalCoordinator",
+      "code": "const key = crypto.subtle.importKey(\"raw\", secret, { name: \"HMAC\", hash: \"SHA-256\" }, false, [",
+      "from": "false",
+      "reason": "The imported HMAC WebCrypto key is closure-local and never exported; extractable is unobservable."
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "verify",
+      "code": "if (typeof token !== \"string\" || token.length > 2048) throw new ApprovalTokenInvalidError()",
+      "from": ">",
+      "reason": "Every v1.<payload>.<43-char-sha256-hmac> token has length 47 + payload.length; hitting 2048 requires payload.length = 2001 ≡ 1 (mod 4), which is impossible for valid unpadded base64url."
+    },
+    {
+      "op": "condition->false",
+      "fn": "MemoryApprovalStore.get",
+      "code": "return record === undefined ? undefined : Object.freeze(cloneValue(record))",
+      "from": "record === undefined",
+      "reason": "cloneValue(undefined) returns undefined and Object.freeze(undefined) returns undefined."
+    }
+  ],
+  "packages/core/src/durable-effect.ts": [
+    {
+      "op": "condition->false",
+      "fn": "MemoryDurableEffectStore.get",
+      "code": "return record === undefined ? undefined : Object.freeze(cloneValue(record))",
+      "from": "record === undefined",
+      "reason": "cloneValue(undefined) returns undefined and Object.freeze(undefined) returns undefined."
+    },
+    {
+      "op": "condition->false",
+      "fn": "MemoryDurableEffectStore.transition",
+      "code": "if (current === undefined) return false",
+      "from": "current === undefined",
+      "reason": "durableEffectProtocol.transition(undefined, input) already returns undefined on the preceding line, making current === undefined unreachable."
+    },
+    {
+      "op": "return undefined",
+      "fn": "MemoryDurableEffectStore.transition",
+      "code": "if (current === undefined) return false",
+      "from": "return false",
+      "reason": "durableEffectProtocol.transition(undefined, input) already returns undefined on the preceding line, making current === undefined unreachable."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "MemoryDurableEffectStore.transition",
+      "code": "if (current === undefined) return false",
+      "from": "false",
+      "reason": "durableEffectProtocol.transition(undefined, input) already returns undefined on the preceding line, making current === undefined unreachable."
+    }
+  ],
+  "packages/core/src/durable-saga.ts": [
+    {
+      "op": "condition->false",
+      "fn": "MemorySagaStore.get",
+      "code": "return record === undefined ? undefined : Object.freeze(cloneValue(record))",
+      "from": "record === undefined",
+      "reason": "cloneValue(undefined) returns undefined and Object.freeze(undefined) returns undefined."
+    }
+  ],
+  "packages/core/src/server/idempotency-lane.ts": [
+    {
+      "op": "condition->true",
+      "fn": "prepareRequest",
+      "code": "if (decoded !== undefined) Object.defineProperty(prepared, PRE_DECODED_BODY, { value: decoded })",
+      "from": "decoded !== undefined",
+      "reason": "Defining PRE_DECODED_BODY / transport cap to undefined reads back identically as undefined."
+    },
+    {
+      "op": "condition->true",
+      "fn": "prepareRequest",
+      "code": "if (cap !== undefined) markTransportCap(prepared, cap)",
+      "from": "cap !== undefined",
+      "reason": "Defining PRE_DECODED_BODY / transport cap to undefined reads back identically as undefined."
+    },
+    {
+      "op": "condition->false",
+      "fn": "finishRequest",
+      "code": "if (state === undefined) return",
+      "from": "state === undefined",
+      "reason": "releaseGateHalf(undefined?.body) safely no-ops via optional chaining."
+    },
+    {
+      "op": "condition->false",
+      "fn": "gateCopy",
+      "code": "method: body === null ? \"GET\" : \"POST\",",
+      "from": "body === null",
+      "reason": "The sentinel method is never read. POST accepts a null body on the supported Fetch implementations."
     }
   ]
 }

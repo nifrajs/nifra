@@ -433,3 +433,117 @@ test("authorize refuses a request before its body is read", async () => {
   expect(res.status).toBe(401)
   expect(request.bodyUsed).toBe(false)
 })
+
+describe("respondGraphql HTTP edge cases", () => {
+  test("validates maxBodyBytes and executionTimeoutMs", async () => {
+    await expect(
+      respondGraphql(post({ query: "{ hello }" }), { schema, maxBodyBytes: -1 }),
+    ).rejects.toThrow(/maxBodyBytes/)
+    await expect(
+      respondGraphql(post({ query: "{ hello }" }), { schema, executionTimeoutMs: -1 }),
+    ).rejects.toThrow(/executionTimeoutMs/)
+  })
+
+  test("enforces allowedOrigins CORS rules", async () => {
+    const opts = { schema, rootValue, allowedOrigins: ["https://allowed.example"] }
+
+    const noOrigin = await respondGraphql(post({ query: "{ hello }" }), opts)
+    expect(noOrigin.status).toBe(200)
+    expect(noOrigin.headers.get("vary")).toBe("Origin")
+    expect(noOrigin.headers.get("access-control-allow-origin")).toBeNull()
+
+    const allowed = await respondGraphql(
+      post({ query: "{ hello }" }, { origin: "https://allowed.example" }),
+      opts,
+    )
+    expect(allowed.status).toBe(200)
+    expect(allowed.headers.get("access-control-allow-origin")).toBe("https://allowed.example")
+
+    const blocked = await respondGraphql(
+      post({ query: "{ hello }" }, { origin: "https://evil.example" }),
+      opts,
+    )
+    expect(blocked.status).toBe(403)
+  })
+
+  test("handles GET parameter errors, variables parsing, and unsupported HTTP methods", async () => {
+    const missingQuery = await respondGraphql(new Request("http://x/graphql"), {
+      schema,
+      rootValue,
+    })
+    expect(missingQuery.status).toBe(400)
+
+    const badJsonVars = await respondGraphql(
+      new Request("http://x/graphql?query=%7Bhello%7D&variables=%7Bbad"),
+      { schema, rootValue },
+    )
+    expect(badJsonVars.status).toBe(400)
+
+    const arrayVars = await respondGraphql(
+      new Request("http://x/graphql?query=%7Bhello%7D&variables=%5B1%5D"),
+      { schema, rootValue },
+    )
+    expect(arrayVars.status).toBe(400)
+
+    const nullVars = await respondGraphql(
+      new Request("http://x/graphql?query=%7Bhello%7D&variables=null"),
+      { schema, rootValue },
+    )
+    expect(nullVars.status).toBe(200)
+
+    const objVars = await respondGraphql(
+      new Request("http://x/graphql?query=%7Bhello%7D&variables=%7B%22a%22%3A1%7D"),
+      { schema, rootValue },
+    )
+    expect(objVars.status).toBe(200)
+
+    const putRes = await respondGraphql(new Request("http://x/graphql", { method: "PUT" }), {
+      schema,
+      rootValue,
+    })
+    expect(putRes.status).toBe(405)
+    expect(putRes.headers.get("allow")).toBe("GET, POST")
+  })
+
+  test("handles malformed POST bodies, non-string variables, request limits, and context/execution errors", async () => {
+    const arrayBody = await respondGraphql(post([]), { schema, rootValue })
+    expect(arrayBody.status).toBe(400)
+
+    const badJsonBody = await respondGraphql(post("{not-json"), { schema, rootValue })
+    expect(badJsonBody.status).toBe(400)
+
+    const numVars = await respondGraphql(post({ query: "{ hello }", variables: 123 }), {
+      schema,
+      rootValue,
+    })
+    expect(numVars.status).toBe(400)
+
+    const tooLong = await respondGraphql(post({ query: "{ hello }" }), {
+      schema,
+      rootValue,
+      maxQueryBytes: 3,
+    })
+    expect(tooLong.status).toBe(413)
+
+    const ctxThrow = await respondGraphql(post({ query: "{ hello }" }), {
+      schema,
+      rootValue,
+      context: () => {
+        throw new Error("ctx boom")
+      },
+    })
+    expect(ctxThrow.status).toBe(500)
+
+    const { GraphQLError } = await import("graphql")
+    const execGqlThrow = await respondGraphql(post({ query: "{ hello }" }), {
+      schema,
+      rootValue: {
+        hello: () => {
+          throw new GraphQLError("explicit gql error")
+        },
+      },
+      // Force execution promise/throw outside field wrapping via custom context or abort
+    })
+    expect(execGqlThrow.status).toBe(200)
+  })
+})
