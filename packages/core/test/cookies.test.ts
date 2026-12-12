@@ -5,8 +5,10 @@ import {
   parseCookies,
   serializeCookie,
   server,
+  signCookie,
   signValue,
   silentLogger,
+  unsignCookie,
   unsignValue,
 } from "../src/index.ts"
 import { indexOfScanned } from "./fixtures/index-of-scan.ts"
@@ -196,6 +198,58 @@ describe("__Secure- / __Host- prefix contract (RFC 6265bis)", () => {
     })
     const sc = (await app.fetch(request("GET", "/logout"))).headers.getSetCookie()
     expect(sc[0]).not.toContain("Secure")
+  })
+})
+
+describe("signCookie / unsignCookie", () => {
+  const secret = "cookie-name-binding-secret-0123456789"
+  const other = "cookie-name-binding-other-0123456789!"
+
+  test("round-trips as value.signature, dots and empty value included", async () => {
+    for (const value of ["user-1", "a.b.c", "", "line\nbreak"]) {
+      const signed = await signCookie("sid", value, secret)
+      expect(signed.slice(0, signed.lastIndexOf("."))).toBe(value)
+      expect(await unsignCookie("sid", signed, secret)).toBe(value)
+    }
+  })
+
+  test("a signature made for one cookie name fails under another", async () => {
+    const signed = await signCookie("theme", "admin", secret)
+    expect(await unsignCookie("role", signed, secret)).toBeNull()
+  })
+
+  test("the name/value boundary cannot be shifted", async () => {
+    const signed = await signCookie("a", "b\nc", secret)
+    expect(await unsignCookie("a\nb", signed.slice(2), secret)).toBeNull()
+  })
+
+  test("signValue and signCookie signatures are not interchangeable", async () => {
+    for (const joined of ["role\nadmin", "role\u0000admin", "role\u00ffadmin", "roleadmin"]) {
+      const forged = await signValue(joined, secret)
+      const signature = forged.slice(forged.lastIndexOf("."))
+      expect(await unsignCookie("role", `admin${signature}`, secret)).toBeNull()
+    }
+    const named = await signCookie("role", "admin", secret)
+    expect(await unsignValue(named, secret)).toBeNull()
+  })
+
+  test("rotation: the first secret signs, any listed secret verifies", async () => {
+    const old = await signCookie("sid", "v", other)
+    expect(await unsignCookie("sid", old, [secret, other])).toBe("v")
+    const fresh = await signCookie("sid", "v", [secret, other])
+    expect(await unsignCookie("sid", fresh, secret)).toBe("v")
+    expect(await unsignCookie("sid", old, [secret])).toBeNull()
+  })
+
+  test("fails closed on malformed input and rejects weak or empty secrets", async () => {
+    for (const bad of ["", "novalue", ".sig", "v.", "v.!!!"]) {
+      expect(await unsignCookie("sid", bad, secret)).toBeNull()
+    }
+    const signed = await signCookie("sid", "v", secret)
+    await expect(signCookie("sid", "v", "short")).rejects.toThrow()
+    await expect(signCookie("sid", "v", [])).rejects.toThrow("cannot be empty")
+    await expect(unsignCookie("sid", signed, [])).rejects.toThrow("cannot be empty")
+    await expect(unsignCookie("sid", signed, [secret, "short"])).rejects.toThrow()
   })
 })
 

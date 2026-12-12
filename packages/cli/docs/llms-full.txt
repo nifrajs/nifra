@@ -1622,7 +1622,9 @@ open: a browser sends every cookie the site has set (analytics, consent, other r
 sessions), so the ones a route does not declare pass through rather than failing the request.
 A strict `t.object` here would reject real traffic. A signed cookie arrives as its raw
 `value.signature` text - declare it as `t.string()` and verify it with
-`unsignValue`; when a session must not be ambiguous, reject a repeated name with
+`unsignCookie(name, raw, secret)`, the pair of
+`signCookie(name, value, secret)`. The signature covers the cookie name, so one
+cookie's value is refused under another; when a session must not be ambiguous, reject a repeated name with
 `hasDuplicateCookie`. The OpenAPI document lists each declared field as an
 `in: cookie` parameter.
 
@@ -19510,6 +19512,37 @@ Run `nifra check --incremental --timings` while editing. TypeScript 5 and 6 reus
 in `.nifra/check/`. The report includes elapsed milliseconds for the typecheck, source reads,
 lint and diagnostic phases. Pass `--json` for the same timings as structured data.
 
+## `nifra browse` - use the app in a real browser
+
+```bash
+bun add -d @nifrajs/e2e playwright
+bunx playwright install chromium
+nifra browse /login --steps '[
+  {"fill": {"label": "Email"}, "value": "ada@example.test"},
+  {"tap": {"role": "button", "name": "Sign in"}},
+  {"expectUrl": "/dashboard"},
+  {"expect": {"role": "heading"}, "contains": "Welcome"}
+]'
+```
+
+It builds the client into a temporary directory, serves the app on a loopback port, runs the steps and
+shuts everything down, so no dev server is needed. The result lists each step, the final page as an
+accessibility outline, browser errors and failed requests, and server errors. The MCP tool is
+`nifra_browse`.
+
+- A step is `goto`, `tap`, `fill` (with `value`), `press` (with `key`), `expect` (with `hidden` or
+  `contains`) or `expectUrl`. An element is `role` (with `name`), `label`, `text` or `testId`, narrowed
+  by `exact` and `nth`.
+- The first failing step ends the run. Cookies last for the run, so a sign-in carries to later steps.
+- A value typed with `fill` is replaced by `[typed value]` in step errors and in the outline: anywhere
+  it appears when it has 4 or more characters, and only in its own field when it is shorter. At most 50
+  browser problems are listed; `droppedProblems` counts the rest.
+- `ok` reports the steps. A 404 or 500 does not fail one by itself: it is listed in the result, so
+  `expect` what the page should show.
+- A tap does not wait for its request: follow it with `expect` or `expectUrl`.
+- The backend is the real one: a submit writes to the database the app is configured with.
+- Apps that build with Vite are not supported, and WebSockets are not served.
+
 ## `nifra i18n check` - the catalog gate
 
 `nifra i18n check [entry]` imports the module that exports your `locales` (from `defineLocales`) and
@@ -20435,6 +20468,11 @@ console.log(formatReport(t.agent.report()))                    // Cache: 1 repla
   that refuses a write is counted in the cache, not thrown. `cache: false` turns the whole thing off.
 - Replay needs no model: in CI `model` can be left out and a stale recording then fails with
   `MODEL_MISSING`. `assert`, `waitFor` and `extract` always ask the model.
+
+## Browser errors
+
+`playwrightEngine({ onProblem })` reports console errors, uncaught errors, failed requests and 4xx/5xx
+answers. To drive an app without writing a test file, use `nifra browse`.
 
 ## Engines
 
@@ -23713,7 +23751,7 @@ done-gate, or `nifra mcp` to give the agent live project tools.
 
 ## @nifrajs/core
 
-`AdmissionController`, `AdmissionDecision`, `AnyServer`, `AuthHeaders`, `AuthMaybePromise`, `AuthenticationFailure`, `AuthenticationFailureReason`, `AuthenticationInput`, `AuthenticationResult`, `AuthenticationStage`, `AuthenticationSuccess`, `Context`, `ContextPlugin`, `CookieOptions`, `CookieSecret`, `DeclaredMountRoute`, `DefinePluginResult`, `DurableObjectNamespaceLike`, `ExecutionContext`, `FRAMEWORK_NAME`, `FetchApp`, `FrameworkError`, `FrameworkName`, `Handler`, `IdentityPlugin`, `InferInput`, `InferOutput`, `JoinRoutePath`, `LambdaEvent`, `LambdaHandler`, `LambdaResponse`, `LambdaV1Event`, `LambdaV2Event`, `ListenTlsOptions`, `LogFields`, `Logger`, `METHODS`, `McpPromptDescriptor`, `McpResourceDescriptor`, `Method`, `Middleware`, `MountFetchOptions`, `MountOptions`, `MountableApp`, `NetlifyEvent`, `NetlifyHandler`, `NifraFeatureVersion`, `NifraPlugin`, `NifraWebSocket`, `NodeRequestContext`, `NodeRequestHook`, `NodeResponseBodyHook`, `NodeResponseContext`, `NodeResponseHook`, `NodeServeOutcome`, `OnRequestResult`, `OpaqueMountDeclaration`, `Params`, `PlainRender`, `Platform`, `PlatformResponse`, `PluginTypeCollapsed`, `PrefixRegistry`, `Prettify`, `PromptArgument`, `PromptMessage`, `ROUTE_PATTERN_OVERLAP_MAX_STATES`, `RedactOptions`, `Registry`, `RequestLocal`, `RequestPath`, `ResponseBodyHook`, `ResponseBodyReplacement`, `ResponseControls`, `ResponseFinalization`, `ResponseHeadersHook`, `ResponseHeadersView`, `ResponseMapFor`, `ResponseResult`, `RouteConfigError`, `RouteConfigErrorCode`, `RouteDescriptor`, `RouteInfo`, `RouteInfoFor`, `RouteMethod`, `RoutePatternOverlapLimitError`, `RouteSchema`, `Router`, `RouterMatch`, `RunningServer`, `SSEContext`, `SSEInit`, `SSEMessage`, `SSEStream`, `ScheduledController`, `ScheduledHandler`, `Server`, `ServerOptions`, `StandardIssue`, `StandardResult`, `StandardSchemaV1`, `StandardTypes`, `StandardWebSocket`, `StatusResponse`, `ToolAnnotations`, `TopicAdapter`, `TypedSSEStream`, `UrlParts`, `VERSION`, `ValidationOutcome`, `VercelHandler`, `Version`, `WebSocketContext`, `WebSocketData`, `WebSocketHandler`, `WebSocketUpgradeOutcome`, `authenticated`, `beforeHandler`, `carryRequestLocals`, `commonSecretPatterns`, `cookieNamePrefix`, `defineContextPlugin`, `defineIdentityPlugin`, `definePlugin`, `defineRouterPlugin`, `echoParam`, `hasDuplicateCookie`, `isAuthenticatedRequest`, `isSameOriginForm`, `isSameOriginPath`, `isSameOriginRequest`, `jsonLogger`, `markAuthenticatedRequest`, `parseCookies`, `pathnameOf`, `redactLogFields`, `rejected`, `replacedRequestOf`, `requestLocal`, `routePatternOverlap`, `routeTemplateOf`, `serializeCookie`, `server`, `sharedResponseCacheBypass`, `signValue`, `silentLogger`, `staticResponse`, `status`, `toFetchHandler`, `toLambdaHandler`, `toNetlifyHandler`, `toVercelHandler`, `unsignValue`, `urlPartsOf`, `varyOn`, `writableResponse`
+`AdmissionController`, `AdmissionDecision`, `AnyServer`, `AuthHeaders`, `AuthMaybePromise`, `AuthenticationFailure`, `AuthenticationFailureReason`, `AuthenticationInput`, `AuthenticationResult`, `AuthenticationStage`, `AuthenticationSuccess`, `Context`, `ContextPlugin`, `CookieOptions`, `CookieSecret`, `DeclaredMountRoute`, `DefinePluginResult`, `DurableObjectNamespaceLike`, `ExecutionContext`, `FRAMEWORK_NAME`, `FetchApp`, `FrameworkError`, `FrameworkName`, `Handler`, `IdentityPlugin`, `InferInput`, `InferOutput`, `JoinRoutePath`, `LambdaEvent`, `LambdaHandler`, `LambdaResponse`, `LambdaV1Event`, `LambdaV2Event`, `ListenTlsOptions`, `LogFields`, `Logger`, `METHODS`, `McpPromptDescriptor`, `McpResourceDescriptor`, `Method`, `Middleware`, `MountFetchOptions`, `MountOptions`, `MountableApp`, `NetlifyEvent`, `NetlifyHandler`, `NifraFeatureVersion`, `NifraPlugin`, `NifraWebSocket`, `NodeRequestContext`, `NodeRequestHook`, `NodeResponseBodyHook`, `NodeResponseContext`, `NodeResponseHook`, `NodeServeOutcome`, `OnRequestResult`, `OpaqueMountDeclaration`, `Params`, `PlainRender`, `Platform`, `PlatformResponse`, `PluginTypeCollapsed`, `PrefixRegistry`, `Prettify`, `PromptArgument`, `PromptMessage`, `ROUTE_PATTERN_OVERLAP_MAX_STATES`, `RedactOptions`, `Registry`, `RequestLocal`, `RequestPath`, `ResponseBodyHook`, `ResponseBodyReplacement`, `ResponseControls`, `ResponseFinalization`, `ResponseHeadersHook`, `ResponseHeadersView`, `ResponseMapFor`, `ResponseResult`, `RouteConfigError`, `RouteConfigErrorCode`, `RouteDescriptor`, `RouteInfo`, `RouteInfoFor`, `RouteMethod`, `RoutePatternOverlapLimitError`, `RouteSchema`, `Router`, `RouterMatch`, `RunningServer`, `SSEContext`, `SSEInit`, `SSEMessage`, `SSEStream`, `ScheduledController`, `ScheduledHandler`, `Server`, `ServerOptions`, `StandardIssue`, `StandardResult`, `StandardSchemaV1`, `StandardTypes`, `StandardWebSocket`, `StatusResponse`, `ToolAnnotations`, `TopicAdapter`, `TypedSSEStream`, `UrlParts`, `VERSION`, `ValidationOutcome`, `VercelHandler`, `Version`, `WebSocketContext`, `WebSocketData`, `WebSocketHandler`, `WebSocketUpgradeOutcome`, `authenticated`, `beforeHandler`, `carryRequestLocals`, `commonSecretPatterns`, `cookieNamePrefix`, `defineContextPlugin`, `defineIdentityPlugin`, `definePlugin`, `defineRouterPlugin`, `echoParam`, `hasDuplicateCookie`, `isAuthenticatedRequest`, `isSameOriginForm`, `isSameOriginPath`, `isSameOriginRequest`, `jsonLogger`, `markAuthenticatedRequest`, `parseCookies`, `pathnameOf`, `redactLogFields`, `rejected`, `replacedRequestOf`, `requestLocal`, `routePatternOverlap`, `routeTemplateOf`, `serializeCookie`, `server`, `sharedResponseCacheBypass`, `signCookie`, `signValue`, `silentLogger`, `staticResponse`, `status`, `toFetchHandler`, `toLambdaHandler`, `toNetlifyHandler`, `toVercelHandler`, `unsignCookie`, `unsignValue`, `urlPartsOf`, `varyOn`, `writableResponse`
 
 ## @nifrajs/cron
 

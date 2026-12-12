@@ -97,6 +97,7 @@ const ALL_TOOLS: readonly (readonly [string, string, string])[] = [
   ["nifra_test", "runs project code", "bun test, with bounded structured results."],
   ["nifra_hydrate", "runs project code", "The hydration gate."],
   ["nifra_smoke", "runs project code", "The declared production smoke checks."],
+  ["nifra_browse", "runs project code", "Clicks and fills the built app in a real browser."],
   ["nifra_assure", "runs project code", "Each route's required evidence; bundle builds and checks it."],
   ["nifra_levels", "runs project code", "The L0 to L4 verification ladder, running the invariants."],
   ["nifra_replay", "runs project code", "Replays a verification metadata file against its gate."],

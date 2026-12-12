@@ -1847,8 +1847,10 @@ Every public export of every package and documented subpath - name, kind, signat
   Create a new {@link Server}. Pass an `Env` to type the platform bindings - `server<Env>()` makes `c.env: Env` in every handler + middleware, and types the `env` argument of `app.fetch` / `toFetchHandler`. Omit it and `c.env` is `unknown` (validate/cast before use).
 - **sharedResponseCacheBypass** _(const)_ - `sharedResponseCacheBypass: RequestLocal<(request: Request) => boolean>`
   Early request policy for the shared response cache. The ISR cache applies its own route policy.
+- **signCookie** _(function)_ - `signCookie: (name: string, value: string, secret: CookieSecret) => Promise<string>`
+  Sign a cookie value for the cookie `name` → `value.signature`. The signature covers the name, so a value signed for one cookie does not verify as another that shares the secret. Verify with {@link unsignCookie}; {@link signValue} signatures are not interchangeable with these.
 - **signValue** _(function)_ - `signValue: (value: string, secret: CookieSecret) => Promise<string>`
-  Append an HMAC-SHA256 signature to a value → `value.signature` (base64url). For signed cookies. With a {@link CookieSecret} rotation list, signs with the first secret.
+  Append an HMAC-SHA256 signature to a value → `value.signature` (base64url). With a {@link CookieSecret} rotation list, signs with the first secret. The signature covers the value alone; for a cookie use {@link signCookie}, which also covers the cookie name.
 - **silentLogger** _(const)_ - `silentLogger: Logger`
   Discards everything - for tests, or when log output is handled elsewhere.
 - **staticResponse** _(function)_ - `staticResponse: (init?: ResponseInit) => () => Response`
@@ -1863,6 +1865,8 @@ Every public export of every package and documented subpath - name, kind, signat
   Adapt a Web-standard app to a Netlify Functions event handler.
 - **toVercelHandler** _(function)_ - `toVercelHandler: <Env = unknown>(app: FetchApp<Env>) => VercelHandler`
   Adapt a Web-standard app to a Vercel Edge Function default export.
+- **unsignCookie** _(function)_ - `unsignCookie: (name: string, signed: string, secret: CookieSecret) => Promise<string | null>`
+  Verify a {@link signCookie} result read from the cookie `name` and return the value, or `null` if the signature is missing, malformed, signed for another name, or doesn't match. Secret rotation and constant-time verification behave as in {@link unsignValue}.
 - **unsignValue** _(function)_ - `unsignValue: (signed: string, secret: CookieSecret) => Promise<string | null>`
   Verify a `value.signature` produced by {@link signValue} and return the value, or `null` if the signature is missing, malformed, or doesn't match. Verification is **constant-time** (`crypto.subtle.verify`), so a wrong signature can't be discovered byte-by-byte via timing.
 - **urlPartsOf** _(function)_ - `urlPartsOf: (url: string) => UrlParts`
@@ -2213,8 +2217,12 @@ Every public export of every package and documented subpath - name, kind, signat
   Parse a request `Cookie` header into a name→value map (values URL-decoded). Unparseable pairs are skipped rather than throwing - a junk `Cookie` header shouldn't fail the request.
 - **serializeCookie** _(function)_ - `serializeCookie: (name: string, value: string, options?: CookieOptions) => string`
   Serialize a `Set-Cookie` header value. Pure - applies **no** security defaults (the caller, e.g. `c.set.cookie`, layers `HttpOnly`/`Secure`/`SameSite` on). Throws on an invalid cookie name, a header-injecting `Path`/`Domain`, a non-integer `maxAge`, a `__Secure-`/`__Host-` name whose attributes vio…
+- **signCookie** _(function)_ - `signCookie: (name: string, value: string, secret: CookieSecret) => Promise<string>`
+  Sign a cookie value for the cookie `name` → `value.signature`. The signature covers the name, so a value signed for one cookie does not verify as another that shares the secret. Verify with {@link unsignCookie}; {@link signValue} signatures are not interchangeable with these.
 - **signValue** _(function)_ - `signValue: (value: string, secret: CookieSecret) => Promise<string>`
-  Append an HMAC-SHA256 signature to a value → `value.signature` (base64url). For signed cookies. With a {@link CookieSecret} rotation list, signs with the first secret.
+  Append an HMAC-SHA256 signature to a value → `value.signature` (base64url). With a {@link CookieSecret} rotation list, signs with the first secret. The signature covers the value alone; for a cookie use {@link signCookie}, which also covers the cookie name.
+- **unsignCookie** _(function)_ - `unsignCookie: (name: string, signed: string, secret: CookieSecret) => Promise<string | null>`
+  Verify a {@link signCookie} result read from the cookie `name` and return the value, or `null` if the signature is missing, malformed, signed for another name, or doesn't match. Secret rotation and constant-time verification behave as in {@link unsignValue}.
 - **unsignValue** _(function)_ - `unsignValue: (signed: string, secret: CookieSecret) => Promise<string | null>`
   Verify a `value.signature` produced by {@link signValue} and return the value, or `null` if the signature is missing, malformed, or doesn't match. Verification is **constant-time** (`crypto.subtle.verify`), so a wrong signature can't be discovered byte-by-byte via timing.
 
@@ -3236,8 +3244,10 @@ Every public export of every package and documented subpath - name, kind, signat
   Create a new {@link Server}. Pass an `Env` to type the platform bindings - `server<Env>()` makes `c.env: Env` in every handler + middleware, and types the `env` argument of `app.fetch` / `toFetchHandler`. Omit it and `c.env` is `unknown` (validate/cast before use).
 - **sharedResponseCacheBypass** _(const)_ - `sharedResponseCacheBypass: RequestLocal<(request: Request) => boolean>`
   Early request policy for the shared response cache. The ISR cache applies its own route policy.
+- **signCookie** _(function)_ - `signCookie: (name: string, value: string, secret: CookieSecret) => Promise<string>`
+  Sign a cookie value for the cookie `name` → `value.signature`. The signature covers the name, so a value signed for one cookie does not verify as another that shares the secret. Verify with {@link unsignCookie}; {@link signValue} signatures are not interchangeable with these.
 - **signValue** _(function)_ - `signValue: (value: string, secret: CookieSecret) => Promise<string>`
-  Append an HMAC-SHA256 signature to a value → `value.signature` (base64url). For signed cookies. With a {@link CookieSecret} rotation list, signs with the first secret.
+  Append an HMAC-SHA256 signature to a value → `value.signature` (base64url). With a {@link CookieSecret} rotation list, signs with the first secret. The signature covers the value alone; for a cookie use {@link signCookie}, which also covers the cookie name.
 - **silentLogger** _(const)_ - `silentLogger: Logger`
   Discards everything - for tests, or when log output is handled elsewhere.
 - **staticResponse** _(function)_ - `staticResponse: (init?: ResponseInit) => () => Response`
@@ -3252,6 +3262,8 @@ Every public export of every package and documented subpath - name, kind, signat
   Adapt a Web-standard app to a Netlify Functions event handler.
 - **toVercelHandler** _(function)_ - `toVercelHandler: <Env = unknown>(app: FetchApp<Env>) => VercelHandler`
   Adapt a Web-standard app to a Vercel Edge Function default export.
+- **unsignCookie** _(function)_ - `unsignCookie: (name: string, signed: string, secret: CookieSecret) => Promise<string | null>`
+  Verify a {@link signCookie} result read from the cookie `name` and return the value, or `null` if the signature is missing, malformed, signed for another name, or doesn't match. Secret rotation and constant-time verification behave as in {@link unsignValue}.
 - **unsignValue** _(function)_ - `unsignValue: (signed: string, secret: CookieSecret) => Promise<string | null>`
   Verify a `value.signature` produced by {@link signValue} and return the value, or `null` if the signature is missing, malformed, or doesn't match. Verification is **constant-time** (`crypto.subtle.verify`), so a wrong signature can't be discovered byte-by-byte via timing.
 - **urlPartsOf** _(function)_ - `urlPartsOf: (url: string) => UrlParts`
@@ -3690,6 +3702,7 @@ _No named exports (side-effect entrypoint)._
   The slice of Playwright this engine calls, so the package carries no Playwright types and tests can stand in for it.
 - **PwLocator** _(interface)_ - `interface PwLocator`
 - **PwPage** _(interface)_ - `interface PwPage`
+- **PwProblem** _(interface)_ - `interface PwProblem`
 - **playwrightEngine** _(function)_ - `playwrightEngine: (options?: PlaywrightEngineOptions) => EngineFactory`
   A browser engine over Playwright (`playwright` is an optional peer, loaded on first use).
 
@@ -8738,8 +8751,10 @@ _No named exports (side-effect entrypoint)._
   Create a new {@link Server}. Pass an `Env` to type the platform bindings - `server<Env>()` makes `c.env: Env` in every handler + middleware, and types the `env` argument of `app.fetch` / `toFetchHandler`. Omit it and `c.env` is `unknown` (validate/cast before use).
 - **sharedResponseCacheBypass** _(const)_ - `sharedResponseCacheBypass: RequestLocal<(request: Request) => boolean>`
   Early request policy for the shared response cache. The ISR cache applies its own route policy.
+- **signCookie** _(function)_ - `signCookie: (name: string, value: string, secret: CookieSecret) => Promise<string>`
+  Sign a cookie value for the cookie `name` → `value.signature`. The signature covers the name, so a value signed for one cookie does not verify as another that shares the secret. Verify with {@link unsignCookie}; {@link signValue} signatures are not interchangeable with these.
 - **signValue** _(function)_ - `signValue: (value: string, secret: CookieSecret) => Promise<string>`
-  Append an HMAC-SHA256 signature to a value → `value.signature` (base64url). For signed cookies. With a {@link CookieSecret} rotation list, signs with the first secret.
+  Append an HMAC-SHA256 signature to a value → `value.signature` (base64url). With a {@link CookieSecret} rotation list, signs with the first secret. The signature covers the value alone; for a cookie use {@link signCookie}, which also covers the cookie name.
 - **silentLogger** _(const)_ - `silentLogger: Logger`
   Discards everything - for tests, or when log output is handled elsewhere.
 - **staticResponse** _(function)_ - `staticResponse: (init?: ResponseInit) => () => Response`
@@ -8754,6 +8769,8 @@ _No named exports (side-effect entrypoint)._
   Adapt a Web-standard app to a Netlify Functions event handler.
 - **toVercelHandler** _(function)_ - `toVercelHandler: <Env = unknown>(app: FetchApp<Env>) => VercelHandler`
   Adapt a Web-standard app to a Vercel Edge Function default export.
+- **unsignCookie** _(function)_ - `unsignCookie: (name: string, signed: string, secret: CookieSecret) => Promise<string | null>`
+  Verify a {@link signCookie} result read from the cookie `name` and return the value, or `null` if the signature is missing, malformed, signed for another name, or doesn't match. Secret rotation and constant-time verification behave as in {@link unsignValue}.
 - **unsignValue** _(function)_ - `unsignValue: (signed: string, secret: CookieSecret) => Promise<string | null>`
   Verify a `value.signature` produced by {@link signValue} and return the value, or `null` if the signature is missing, malformed, or doesn't match. Verification is **constant-time** (`crypto.subtle.verify`), so a wrong signature can't be discovered byte-by-byte via timing.
 - **urlPartsOf** _(function)_ - `urlPartsOf: (url: string) => UrlParts`

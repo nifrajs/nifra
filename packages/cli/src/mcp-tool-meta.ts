@@ -194,6 +194,15 @@ export const PROJECT_TOOL_META: Readonly<Record<string, ToolMeta>> = {
     annotations: EXECUTE,
     fields: { file: "The project-relative verification metadata file to replay.", dir: DIR },
   },
+  nifra_browse: {
+    annotations: EXECUTE,
+    fields: {
+      path: "The app path to open first. Default /.",
+      steps: "Up to 50 steps, run in order; the first failure stops the run.",
+      json: JSON_RESULT,
+      dir: DIR,
+    },
+  },
   nifra_smoke: {
     annotations: EXECUTE,
     fields: {

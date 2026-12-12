@@ -7,8 +7,9 @@
  */
 
 import { type Dirent, realpathSync } from "node:fs"
-import { readdir, stat } from "node:fs/promises"
-import { isAbsolute, relative, resolve } from "node:path"
+import { mkdtemp, readdir, rm, stat } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { isAbsolute, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { BACKEND_APP_FILE, CONFIG_FILE, FRAMEWORK_FILE } from "./app-files.ts"
 import {
@@ -25,6 +26,7 @@ import { collectContractProof } from "./contract-proof.ts"
 import { loadDocsCorpus } from "./docs-search.ts"
 import { loadExamplesCorpus } from "./examples.ts"
 import type { AppLoader, IntrospectedApp, LoadAppOptions, LoadedApp } from "./load.ts"
+import type { BrowseReport } from "./mcp-browse.ts"
 import {
   type CommandMcpToolOptions,
   dirError,
@@ -756,7 +758,9 @@ export function projectTools(
   return [...catalogTools, ...legacyTools].map(withToolMeta)
 }
 
-function childPath(name: "mcp-run" | "mcp-render" | "mcp-ws"): string {
+type ChildName = "mcp-run" | "mcp-render" | "mcp-ws" | "mcp-browse"
+
+function childPath(name: ChildName): string {
   return fileURLToPath(new URL(import.meta.url)).replace(/mcp-exec\.(ts|js)$/, `${name}.$1`)
 }
 
@@ -774,11 +778,12 @@ function childPath(name: "mcp-run" | "mcp-render" | "mcp-ws"): string {
  * within one attention span rather than after minutes of polling.
  */
 export async function spawnChild(
-  child: "mcp-run" | "mcp-render" | "mcp-ws",
+  child: ChildName,
   cwd: string,
   input: unknown,
   label: string,
   signal?: AbortSignal,
+  timeoutMs = CHILD_TIMEOUT_MS,
 ): Promise<string> {
   if (signal?.aborted) return `${label} cancelled before it started.`
   let encodedInput: string
@@ -813,7 +818,7 @@ export async function spawnChild(
   const timer = setTimeout(() => {
     timedOut = true
     kill()
-  }, CHILD_TIMEOUT_MS)
+  }, timeoutMs)
   let outputExceeded = false
   try {
     if (signal?.aborted) kill()
@@ -842,13 +847,47 @@ export async function spawnChild(
     // A killed child may still have flushed a complete result before the timer fired; prefer real
     // output over the timeout message so a slow-but-successful render is not reported as a failure.
     const text = out.text.trim()
-    if (timedOut && text === "") return timeoutMessage(label, CHILD_TIMEOUT_MS)
+    if (timedOut && text === "") return timeoutMessage(label, timeoutMs)
     return text || `${label} failed:\n${err.text.trim() || "(no output)"}`
   } finally {
     clearTimeout(timer)
     stopper.dispose()
     signal?.removeEventListener("abort", abort)
   }
+}
+
+// A client build, a browser launch and up to 50 steps outlast the default child deadline.
+const BROWSE_TIMEOUT_MS = 180_000
+
+export async function runBrowseChild(
+  cwd: string,
+  input: unknown,
+  signal?: AbortSignal,
+): Promise<BrowseReport | { readonly ok: false; readonly error: string }> {
+  // This process owns the build directory: a cancelled or timed-out child is killed without cleaning up.
+  const workDir = await mkdtemp(join(tmpdir(), "nifra-browse-run-"))
+  let text: string
+  try {
+    text = await spawnChild(
+      "mcp-browse",
+      cwd,
+      { browse: input, workDir },
+      "browse",
+      signal,
+      BROWSE_TIMEOUT_MS,
+    )
+  } finally {
+    await rm(workDir, { recursive: true, force: true })
+  }
+  let parsed: BrowseReport | { error: string }
+  try {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: our own child prints only these two shapes; other text throws here.
+    parsed = JSON.parse(text) as BrowseReport | { error: string }
+  } catch {
+    // Not the child's JSON: a timeout or crash message from the parent.
+    return { ok: false, error: text }
+  }
+  return "error" in parsed ? { ok: false, error: parsed.error } : parsed
 }
 
 const WARM_RUN_SOURCE = /\.(?:[cm]?[jt]sx?|json)$/

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync, realpathSync } from "node:fs"
-import { isAbsolute, join, relative, resolve, sep } from "node:path"
+import { isAbsolute, posix, relative, resolve, sep } from "node:path"
 import {
   type WorkflowEvent,
   type WorkflowResult,
@@ -92,7 +92,10 @@ export async function discoverExtensions(cwd: string): Promise<readonly string[]
   if (!existsSync(directory)) return Object.freeze([])
   const roots: string[] = []
   for await (const path of new Bun.Glob("**/*").scan({ cwd: directory, dot: false })) {
-    if (/\.(?:ts|tsx|js|jsx)$/.test(path)) roots.push(join(".nifra/extensions", path))
+    // Windows scans return backslashes; the roots are project-relative names, so they keep forward slashes.
+    if (/\.(?:ts|tsx|js|jsx)$/.test(path)) {
+      roots.push(posix.join(".nifra/extensions", path.split(sep).join("/")))
+    }
   }
   return Object.freeze(roots.sort())
 }

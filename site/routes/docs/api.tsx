@@ -576,7 +576,9 @@ export default function Api() {
         sessions), so the ones a route does not declare pass through rather than failing the request.
         A strict <code>t.object</code> here would reject real traffic. A signed cookie arrives as its raw{" "}
         <code>value.signature</code> text - declare it as <code>t.string()</code> and verify it with{" "}
-        <code>unsignValue</code>; when a session must not be ambiguous, reject a repeated name with{" "}
+        <code>unsignCookie(name, raw, secret)</code>, the pair of{" "}
+        <code>signCookie(name, value, secret)</code>. The signature covers the cookie name, so one
+        cookie's value is refused under another; when a session must not be ambiguous, reject a repeated name with{" "}
         <code>hasDuplicateCookie</code>. The OpenAPI document lists each declared field as an{" "}
         <code>in: cookie</code> parameter.
       </p>

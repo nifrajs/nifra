@@ -25,6 +25,7 @@ import { type I18nCheckOutput, i18nCheckPassed, renderI18nCheck } from "./i18n-c
 import type { VerificationLevelsResult } from "./levels-tool.ts"
 import type { AppLoader, IntrospectedApp } from "./load.ts"
 import type { ManifestEmitCommandResult } from "./manifest-tool.ts"
+import type { BrowseReport } from "./mcp-browse.ts"
 import type { LayoutMigrationResult } from "./migrate-layout.ts"
 import type { OutputSchemaStatus, OutputSchemasReport } from "./output-schemas.ts"
 import { collectPortResult, type PortResult, renderReport } from "./port.ts"
@@ -503,6 +504,15 @@ interface SmokeInput {
   readonly json?: boolean | undefined
   readonly dir?: string | undefined
 }
+
+interface BrowseCommandInput {
+  readonly path?: string | undefined
+  readonly steps?: readonly unknown[] | undefined
+  readonly json?: boolean | undefined
+  readonly dir?: string | undefined
+}
+
+type BrowseCommandOutput = BrowseReport | { readonly ok: false; readonly error: string }
 
 interface I18nInput {
   readonly action: "check"
@@ -1090,6 +1100,40 @@ const SMOKE_SCHEMA = input<SmokeInput>(
     return {
       fixture: optionalString(raw.fixture, "fixture"),
       ...parseBooleanFlags(raw, ["inProcess", "json"]),
+      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
+    }
+  },
+)
+
+// argv carries the steps as JSON text; `browse.ts` validates each one.
+function browseSteps(value: unknown): readonly unknown[] | undefined {
+  if (value === undefined) return undefined
+  let steps = value
+  if (typeof value === "string") {
+    try {
+      steps = JSON.parse(value)
+    } catch {
+      throw new TypeError("steps must be a JSON array")
+    }
+  }
+  if (!Array.isArray(steps)) throw new TypeError("steps must be a JSON array")
+  return steps
+}
+
+const BROWSE_SCHEMA = input<BrowseCommandInput>(
+  objectSchema({
+    path: { type: "string" },
+    steps: { type: "array", items: { type: "object" } },
+    json: { type: "boolean" },
+    dir: { type: "string" },
+  }),
+  (value) => {
+    const raw = withDir(record(value))
+    return {
+      path: optionalString(raw.path, "path"),
+      steps: browseSteps(raw.steps),
+      ...parseBooleanFlags(raw, ["json"]),
+      // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: an unset dir must stay absent, as in every schema here.
       ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
   },
@@ -2273,6 +2317,45 @@ const smokeSpec: CommandSpec<SmokeInput, SmokeCommandOutput> = {
   success: (out) => out.ok,
 }
 
+const browseSpec: CommandSpec<BrowseCommandInput, BrowseCommandOutput> = {
+  name: "browse",
+  summary:
+    "Use the app in a real browser with no dev server: build the client, serve it on a loopback port, open `path`, run `steps` and report each result, the final page outline, browser problems and server errors. A step is one of {goto}, {tap}, {fill, value}, {press, key}, {expect, hidden?, contains?} or {expectUrl}; an element is {role, name?}, {label}, {text} or {testId}. Runs the real backend, so a submit writes to the app's database. Needs @nifrajs/e2e and playwright in the project.",
+  input: BROWSE_SCHEMA,
+  output: output({ type: "object" }),
+  transports: ["cli", "mcp"],
+  stability: "stable",
+  argv: {
+    positionals: ["path"],
+    flags: [
+      { name: "steps", field: "steps", type: "string" },
+      { name: "json", field: "json", type: "boolean" },
+    ],
+  },
+  async run(value, ctx) {
+    const { runBrowseChild } = await import("./mcp-exec.ts")
+    return runBrowseChild(ctx.cwd, { path: value.path, steps: value.steps }, ctx.signal)
+  },
+  render: (out) => {
+    if ("error" in out) return [`[nifra] ${out.error}`]
+    return [
+      ...out.steps.map(
+        (step) =>
+          `${step.ok ? "✓" : "✖"} ${step.step}${step.error === undefined ? "" : ` - ${step.error}`}`,
+      ),
+      "",
+      `at ${out.url}`,
+      out.outline,
+      ...out.problems.map((problem) => `${problem.kind}: ${problem.message}`),
+      ...(out.droppedProblems === undefined
+        ? []
+        : [`${out.droppedProblems} more browser problems were not kept`]),
+      ...out.serverErrors.map((error) => `server: ${error.message}`),
+    ]
+  },
+  success: (out) => out.ok,
+}
+
 const portSpec: CommandSpec<PortInput, PortResult> = {
   name: "port",
   summary:
@@ -2367,6 +2450,7 @@ export const commandSpecs = Object.freeze([
   proveSpec,
   replaySpec,
   smokeSpec,
+  browseSpec,
   portSpec,
   i18nSpec,
   errorsSpec,

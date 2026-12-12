@@ -141,7 +141,13 @@ project + the installed version, so they beat training-data recall:
 - \`nifra_types\` - the EXACT TypeScript of any \`@nifrajs/*\` symbol (interface/type/function). Call it for a
   precise type; **never read \`@nifrajs\` \`.d.ts\` files** - this is the authoritative, complete source.
 - \`nifra_check\` - the done-gate (typecheck + drift lints). Run it before calling work complete; a
-  failing check means it isn't done. (\`nifra check --json\` in a terminal does the same.)`
+  failing check means it isn't done. (\`nifra check --json\` in a terminal does the same.)
+- \`nifra_run\` / \`nifra_render\` - send requests to the backend, or SSR a page route, to verify an edit.
+- \`nifra_browse\` - click and fill the app in a real browser (needs \`@nifrajs/e2e\` and \`playwright\`).
+
+**You do not need a dev server to verify a change**, so do not start one for that: these tools load the
+current code in their own process. Without MCP, call the app's \`fetch(new Request(...))\` in a
+\`bun test\`. Never stop a server or process you did not start.`
 }
 
 /**
