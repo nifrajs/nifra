@@ -2334,7 +2334,7 @@ const browseSpec: CommandSpec<BrowseCommandInput, BrowseCommandOutput> = {
   },
   async run(value, ctx) {
     const { runBrowseChild } = await import("./mcp-exec.ts")
-    return runBrowseChild(ctx.cwd, { path: value.path, steps: value.steps })
+    return runBrowseChild(ctx.cwd, { path: value.path, steps: value.steps }, ctx.signal)
   },
   render: (out) => {
     if ("error" in out) return [`[nifra] ${out.error}`]
@@ -2347,6 +2347,9 @@ const browseSpec: CommandSpec<BrowseCommandInput, BrowseCommandOutput> = {
       `at ${out.url}`,
       out.outline,
       ...out.problems.map((problem) => `${problem.kind}: ${problem.message}`),
+      ...(out.droppedProblems === undefined
+        ? []
+        : [`${out.droppedProblems} more browser problems were not kept`]),
       ...out.serverErrors.map((error) => `server: ${error.message}`),
     ]
   },

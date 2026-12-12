@@ -81,6 +81,7 @@ const STEP_EXTRAS: Record<(typeof STEP_KEYS)[number], readonly string[]> = {
   expect: ["hidden", "contains"],
   expectUrl: [],
 }
+const INPUT_LINE = /^\s*- (?:textbox|searchbox|combobox|spinbutton)\b/
 const FINDERS = ["role", "label", "text", "testId"] as const
 
 class InputError extends Error {}
@@ -233,10 +234,11 @@ function describe(entry: BrowseStep): string {
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
-const bounded = (outline: string): string =>
-  outline.length <= MAX_OUTLINE
-    ? outline
-    : `${outline.slice(0, outline.lastIndexOf("\n", MAX_OUTLINE))}\n[outline truncated]`
+const bounded = (outline: string): string => {
+  if (outline.length <= MAX_OUTLINE) return outline
+  const line = outline.lastIndexOf("\n", MAX_OUTLINE)
+  return `${outline.slice(0, line > 0 ? line : MAX_OUTLINE)}\n[outline truncated]`
+}
 
 /** Run `input` against a served app. Stops at the first step that fails. */
 export async function runBrowse(
@@ -265,9 +267,10 @@ export async function runBrowse(
     }
   }
 
-  const perform = async (entry: BrowseStep): Promise<void> => {
+  const perform = async (entry: BrowseStep, first: boolean): Promise<void> => {
+    // Only the opening navigation may start from a page that is not the app's.
+    if (!first) await assertOnApp()
     if (entry.kind === "goto") return engine.goto(new URL(entry.path, origin).href)
-    await assertOnApp()
     if (entry.kind === "act") return engine.act(entry.selector, entry.action, timeout)
     if (entry.kind === "expectUrl") {
       const wanted = new URL(entry.path, origin)
@@ -296,13 +299,39 @@ export async function runBrowse(
     )
   }
 
+  // Playwright's timeout text repeats the value of a fill that never took, so it is cut from errors.
+  const typed: string[] = []
+  const scrub = (text: string): string =>
+    typed.reduce((out, value) => out.replaceAll(JSON.stringify(value), '"[typed value]"'), text)
+
+  // The page outline prints a field's value after its name, so a typed password would come back in it.
+  const scrubOutline = (outline: string): string =>
+    outline
+      .split("\n")
+      .map((line) => {
+        if (!INPUT_LINE.test(line)) return line
+        for (const value of typed) {
+          for (const shown of [value, JSON.stringify(value), `'${value.replaceAll("'", "''")}'`]) {
+            if (line.endsWith(`: ${shown}`)) {
+              return `${line.slice(0, line.length - shown.length)}[typed value]`
+            }
+          }
+        }
+        return line
+      })
+      .join("\n")
+
   const results: BrowseStepResult[] = []
-  for (const entry of [{ kind: "goto", path: input.path } as const, ...input.steps]) {
+  const steps = [{ kind: "goto", path: input.path } as const, ...input.steps]
+  for (const [index, entry] of steps.entries()) {
+    if (entry.kind === "act" && entry.action.kind === "fill" && entry.action.value !== "") {
+      typed.push(entry.action.value)
+    }
     try {
-      await perform(entry)
+      await perform(entry, index === 0)
       results.push({ step: describe(entry), ok: true })
     } catch (error) {
-      results.push({ step: describe(entry), ok: false, error: message(error) })
+      results.push({ step: describe(entry), ok: false, error: scrub(message(error)) })
       break
     }
   }
@@ -311,7 +340,7 @@ export async function runBrowse(
   let outline = ""
   if (ended.origin === origin) {
     try {
-      outline = bounded(await engine.snapshot())
+      outline = bounded(scrubOutline(await engine.snapshot()))
     } catch (error) {
       outline = `[no outline: ${message(error)}]`
     }

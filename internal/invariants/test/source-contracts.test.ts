@@ -35,6 +35,7 @@ const RULES: readonly Rule[] = [
     scope: SHIPPED,
     allowed: {
       "packages/cli/src/assure-hydration.ts": { count: 3, reason: "a mkdtemp work directory" },
+      "packages/cli/src/mcp-browse.ts": { count: 1, reason: "a mkdtemp work directory" },
       "packages/cli/src/release-verification.ts": { count: 1, reason: "a mkdtemp fixture root" },
       "packages/cli/src/openapi-types.ts": { count: 1, reason: "a mkdtemp scratch directory" },
       "packages/cli/src/output-schemas.ts": { count: 1, reason: "a mkdtemp scratch directory" },

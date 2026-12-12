@@ -861,8 +861,9 @@ const BROWSE_TIMEOUT_MS = 180_000
 export async function runBrowseChild(
   cwd: string,
   input: unknown,
+  signal?: AbortSignal,
 ): Promise<BrowseReport | { readonly ok: false; readonly error: string }> {
-  const text = await spawnChild("mcp-browse", cwd, input, "browse", undefined, BROWSE_TIMEOUT_MS)
+  const text = await spawnChild("mcp-browse", cwd, input, "browse", signal, BROWSE_TIMEOUT_MS)
   let parsed: BrowseReport | { error: string }
   try {
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: our own child prints only these two shapes; other text throws here.

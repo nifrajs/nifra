@@ -43,6 +43,8 @@ export interface BrowseProblem {
 export interface BrowseReport extends BrowseRun {
   /** Console errors, uncaught errors, failed requests and 4xx/5xx answers the page saw. */
   readonly problems: readonly BrowseProblem[]
+  /** How many later problems were not kept once `problems` was full; absent when none were lost. */
+  readonly droppedProblems?: number
   /** What failed on the server while the steps ran, secrets redacted. */
   readonly serverErrors: readonly Diagnostic[]
   readonly buildMs: number
@@ -121,7 +123,10 @@ async function serveBuilt(
     adapter: fw.adapter as RenderAdapter,
     manifest: discoverRoutes(routesDir),
     ...frameworkWebAppOptions(fw, backend),
-    ...builtClientOptions(client),
+    // The Bun build reports no CSS loading mode; `nifra build` restores the configured one the same way.
+    ...builtClientOptions(
+      fw.cssLoading === undefined ? client : { ...client, cssLoading: fw.cssLoading },
+    ),
     onLoaderError: (error, { route }) => {
       feed.recordError(error, { category: "page", route })
     },
@@ -170,14 +175,18 @@ async function browse(
   const app = await loadApp(cwd, "dist")
   const vite =
     app.framework.componentPipeline !== undefined ||
+    app.framework.cssCodeSplit === false ||
     chooseBuildPipeline(app.resolvedPlugins, undefined, "build").pipeline === "vite"
   if (vite) throw new Error("browse builds with Bun's bundler; this app builds with Vite")
 
   const problems: BrowseProblem[] = []
+  let dropped = 0
   // Loaded before the build, so a missing browser is reported without waiting for one.
   const factory = await loadEngine(cwd, ({ kind, message }) => {
     if (problems.length < MAX_PROBLEMS) {
       problems.push({ kind, message: message.slice(0, MAX_PROBLEM_CHARS) })
+    } else {
+      dropped += 1
     }
   })
 
@@ -196,7 +205,13 @@ async function browse(
           .errors()
           .errors.slice(0, MAX_SERVER_ERRORS)
           .map((entry) => entry.diagnostic)
-        return { ...run, problems, serverErrors, buildMs }
+        return {
+          ...run,
+          problems,
+          ...(dropped > 0 ? { droppedProblems: dropped } : {}),
+          serverErrors,
+          buildMs,
+        }
       } finally {
         await engine.close()
       }

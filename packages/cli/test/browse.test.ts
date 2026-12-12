@@ -91,6 +91,92 @@ describe("runBrowse", () => {
     expect(shown.result.steps[1]?.error).toBe("it is still visible")
   })
 
+  test("a fill that never takes does not repeat the value from the call log", async () => {
+    const result = await runBrowse(
+      {
+        goto: async () => {},
+        url: async () => `${BASE}/login`,
+        resolve: async () => [],
+        snapshot: async () => "- textbox",
+        act: async () => {
+          throw new Error(
+            'Timeout 5000ms exceeded.\nCall log:\n  - fill("hun\\"ter2-secret")\n  - element is not editable',
+          )
+        },
+        close: async () => {},
+      },
+      BASE,
+      parsed({
+        path: "/login",
+        steps: [{ fill: { label: "Email" }, value: 'hun"ter2-secret' }],
+      }),
+    )
+    expect(result.ok).toBe(false)
+    expect(JSON.stringify(result)).not.toContain("ter2-secret")
+    expect(result.steps[1]?.error).toContain('fill("[typed value]")')
+    expect(result.steps[1]?.error).toContain("element is not editable")
+  })
+
+  test("a typed value is not repeated in the page outline", async () => {
+    const result = await runBrowse(
+      {
+        goto: async () => {},
+        url: async () => `${BASE}/login`,
+        resolve: async () => [],
+        snapshot: async () =>
+          [
+            '- textbox "Password": hunter2-secret',
+            '- textbox "Note": "a: b, \\"quoted\\""',
+            "- textbox \"Other\": 'it''s: ok'",
+            '- textbox "Prefilled": ada',
+            "- paragraph: hunter2-secret",
+          ].join("\n"),
+        act: async () => {},
+        close: async () => {},
+      },
+      BASE,
+      parsed({
+        path: "/login",
+        steps: [
+          { fill: { label: "Password" }, value: "hunter2-secret" },
+          { fill: { label: "Note" }, value: 'a: b, "quoted"' },
+          { fill: { label: "Other" }, value: "it's: ok" },
+        ],
+      }),
+    )
+    expect(result.outline.split("\n")).toEqual([
+      '- textbox "Password": [typed value]',
+      '- textbox "Note": [typed value]',
+      '- textbox "Other": [typed value]',
+      '- textbox "Prefilled": ada',
+      "- paragraph: hunter2-secret",
+    ])
+  })
+
+  test("a goto after the page left the app fails instead of running", async () => {
+    let at = `${BASE}/login`
+    const went: string[] = []
+    const result = await runBrowse(
+      {
+        goto: async (url) => {
+          went.push(url)
+        },
+        url: async () => at,
+        resolve: async () => [],
+        snapshot: async () => "",
+        act: async () => {
+          at = "https://elsewhere.example/page"
+        },
+        close: async () => {},
+      },
+      BASE,
+      parsed({ path: "/login", steps: [{ tap: { text: "Docs" } }, { goto: "/dashboard" }] }),
+    )
+    expect(result.ok).toBe(false)
+    expect(result.steps[2]?.error).toBe("the page left the app for https://elsewhere.example")
+    expect(went).toEqual([`${BASE}/login`])
+  })
+
   test("a navigation off the app stops the run and reads nothing there", async () => {
     let at = `${BASE}/login`
     let snapshots = 0
@@ -119,6 +205,23 @@ describe("runBrowse", () => {
     expect(result.url).toBe("https://elsewhere.example")
     expect(result.outline).toBe("")
     expect(snapshots).toBe(0)
+  })
+
+  test("an outline with no line break is cut at the limit", async () => {
+    const result = await runBrowse(
+      {
+        goto: async () => {},
+        url: async () => `${BASE}/`,
+        resolve: async () => [],
+        snapshot: async () => `- text: ${"x".repeat(20_000)}`,
+        act: async () => {},
+        close: async () => {},
+      },
+      BASE,
+      parsed({}),
+    )
+    expect(result.outline.length).toBeLessThan(12_100)
+    expect(result.outline.endsWith("\n[outline truncated]")).toBe(true)
   })
 
   test("a long outline is cut at a line", async () => {

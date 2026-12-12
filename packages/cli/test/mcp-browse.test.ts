@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test"
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { findCommandSpec } from "../src/command-catalog.ts"
 import { type BrowserEngineLoader, browseApp, loadProjectEngine } from "../src/mcp-browse.ts"
+import { createFixtureRoot } from "./fixture-root.ts"
 
 const APP = join(import.meta.dir, "../../../examples/cli-react")
 
@@ -43,6 +44,7 @@ describe("browseApp", () => {
     expect(seen.closed).toBe(true)
     expect(report.problems).toHaveLength(50)
     expect(report.problems[0]?.message).toHaveLength(1_000)
+    expect(report.droppedProblems).toBe(10)
     expect(report.serverErrors).toEqual([])
   }, 60_000)
 
@@ -64,6 +66,41 @@ describe("browseApp", () => {
       await rm(dir, { recursive: true, force: true })
     }
     expect(typeof (await loadProjectEngine(APP, () => {}))).toBe("function")
+  })
+
+  test("renders the stylesheet loading mode the app asks for", async () => {
+    const dir = createFixtureRoot("tmp-browse-css-")
+    try {
+      for (const name of ["routes", "backend", "frontend"]) {
+        await cp(join(APP, name), join(dir, name), { recursive: true })
+      }
+      const config = await Bun.file(join(APP, "nifra.config.ts")).text()
+      await writeFile(
+        join(dir, "nifra.config.ts"),
+        `${config}\nexport const cssLoading = "deferred"\n`,
+      )
+      const seen: { page?: string } = {}
+      const report = await browseApp(dir, {}, httpEngine(seen))
+      if ("error" in report) throw new Error(report.error)
+      expect(seen.page).toMatch(/<link[^>]*rel="stylesheet"[^>]*media="print"/)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  test("refuses an app that asks for one stylesheet, which only Vite writes", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "nifra-browse-split-"))
+    try {
+      await mkdir(join(dir, "routes"))
+      await writeFile(
+        join(dir, "nifra.config.ts"),
+        'export const adapter = {}\nexport const clientModule = "@x/client"\nexport const cssCodeSplit = false\n',
+      )
+      const report = await browseApp(dir, {})
+      expect("error" in report ? report.error : "").toContain("this app builds with Vite")
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 
   test("refuses an app that builds with Vite", async () => {
@@ -105,6 +142,7 @@ describe("nifra browse command", () => {
       ],
       outline: "- main",
       problems: [{ kind: "console", message: "bad" }],
+      droppedProblems: 3,
       serverErrors: [{ message: "Error: boom" }],
       buildMs: 1,
     } as never)
@@ -115,10 +153,19 @@ describe("nifra browse command", () => {
       "at /a",
       "- main",
       "console: bad",
+      "3 more browser problems were not kept",
       "server: Error: boom",
     ])
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: render reads only error.
     expect(spec?.render({ ok: false, error: "nope" } as never)).toEqual(["[nifra] nope"])
+  })
+
+  test("a cancelled call does not start the browser", async () => {
+    const controller = new AbortController()
+    controller.abort()
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: run reads only cwd and signal.
+    const out = await spec?.run({ path: "/" }, { cwd: APP, signal: controller.signal } as never)
+    expect(out).toEqual({ ok: false, error: "browse cancelled before it started." })
   })
 
   test("runs in a child process and reports its refusal", async () => {
