@@ -171,6 +171,7 @@ async function browse(
   cwd: string,
   input: BrowseInput,
   loadEngine: BrowserEngineLoader,
+  ownedDir: string | undefined,
 ): Promise<BrowseReport> {
   const app = await loadApp(cwd, "dist")
   const vite =
@@ -190,7 +191,8 @@ async function browse(
     }
   })
 
-  const workDir = await mkdtemp(join(tmpdir(), "nifra-browse-"))
+  // A directory the caller owns is removed by the caller, which still can when this process is killed.
+  const workDir = ownedDir ?? (await mkdtemp(join(tmpdir(), "nifra-browse-")))
   const feed = createDevFeed({ root: cwd, persist: false })
   const detach = captureInto(feed)
   try {
@@ -220,7 +222,7 @@ async function browse(
     }
   } finally {
     detach()
-    await rm(workDir, { recursive: true, force: true })
+    if (ownedDir === undefined) await rm(workDir, { recursive: true, force: true })
   }
 }
 
@@ -229,11 +231,12 @@ export async function browseApp(
   cwd: string,
   value: unknown,
   loadEngine: BrowserEngineLoader = loadProjectEngine,
+  ownedDir?: string,
 ): Promise<BrowseReport | { error: string }> {
   const parsed = parseBrowseInput(value)
   if ("error" in parsed) return parsed
   try {
-    return await browse(cwd, parsed.input, loadEngine)
+    return await browse(cwd, parsed.input, loadEngine, ownedDir)
   } catch (err) {
     return { error: errString(err) }
   }
@@ -251,7 +254,19 @@ if (import.meta.main) {
     output = { error: `input exceeded ${CHILD_INPUT_MAX_BYTES} bytes` }
   } else {
     try {
-      output = await browseApp(cwd, JSON.parse(input.text))
+      // The parent sends `{ browse, workDir }`; it owns `workDir` and removes it after this process ends.
+      const request: unknown = JSON.parse(input.text)
+      const { browse: value, workDir } =
+        typeof request === "object" && request !== null
+          ? // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: an object is checked just above; both fields are read as unknown.
+            (request as { browse?: unknown; workDir?: unknown })
+          : {}
+      output = await browseApp(
+        cwd,
+        value,
+        loadProjectEngine,
+        typeof workDir === "string" ? workDir : undefined,
+      )
     } catch {
       output = { error: "invalid input: expected a JSON object" }
     }

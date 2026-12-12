@@ -127,7 +127,8 @@ accessibility outline, browser errors and failed requests, and server errors. Th
   `contains`) or `expectUrl`. An element is `role` (with `name`), `label`, `text` or `testId`, narrowed
   by `exact` and `nth`.
 - The first failing step ends the run. Cookies last for the run, so a sign-in carries to later steps.
-- A value typed with `fill` is replaced by `[typed value]` in step errors and in the outline. At most 50
+- A value typed with `fill` is replaced by `[typed value]` in step errors and in the outline: anywhere
+  it appears when it has 4 or more characters, and only in its own field when it is shorter. At most 50
   browser problems are listed; `droppedProblems` counts the rest.
 - `ok` reports the steps. A 404 or 500 does not fail one by itself: it is listed in the result, so
   `expect` what the page should show.

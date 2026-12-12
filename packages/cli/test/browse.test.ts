@@ -126,10 +126,14 @@ describe("runBrowse", () => {
         snapshot: async () =>
           [
             '- textbox "Password": hunter2-secret',
-            '- textbox "Note": "a: b, \\"quoted\\""',
+            '- \'textbox "Note: x"\': "a: b, \\"quoted\\""',
             "- textbox \"Other\": 'it''s: ok'",
+            '- textbox "Pin":',
+            "  - /placeholder: PIN",
+            "  - text: ab",
+            "- paragraph: ab",
+            "- paragraph: you typed hunter2-secret",
             '- textbox "Prefilled": ada',
-            "- paragraph: hunter2-secret",
           ].join("\n"),
         act: async () => {},
         close: async () => {},
@@ -141,16 +145,44 @@ describe("runBrowse", () => {
           { fill: { label: "Password" }, value: "hunter2-secret" },
           { fill: { label: "Note" }, value: 'a: b, "quoted"' },
           { fill: { label: "Other" }, value: "it's: ok" },
+          { fill: { label: "Pin" }, value: "ab" },
         ],
       }),
     )
     expect(result.outline.split("\n")).toEqual([
       '- textbox "Password": [typed value]',
-      '- textbox "Note": [typed value]',
+      "- 'textbox \"Note: x\"': [typed value]",
       '- textbox "Other": [typed value]',
+      '- textbox "Pin":',
+      "  - /placeholder: PIN",
+      "  - text: [typed value]",
+      "- paragraph: ab",
+      "- paragraph: you typed [typed value]",
       '- textbox "Prefilled": ada',
-      "- paragraph: hunter2-secret",
     ])
+  })
+
+  test("an expectation stops when the page leaves the app between two polls", async () => {
+    let at = `${BASE}/login`
+    const result = await runBrowse(
+      {
+        goto: async () => {},
+        url: async () => at,
+        resolve: async () => (at === `${BASE}/login` ? [] : [{ visible: true, text: "Welcome" }]),
+        snapshot: async () => "",
+        act: async () => {},
+        close: async () => {},
+      },
+      BASE,
+      parsed({ path: "/login", steps: [{ expect: { text: "Welcome" } }] }),
+      {
+        sleep: async () => {
+          at = "https://elsewhere.example/page"
+        },
+      },
+    )
+    expect(result.ok).toBe(false)
+    expect(result.steps[1]?.error).toBe("the page left the app for https://elsewhere.example")
   })
 
   test("a goto after the page left the app fails instead of running", async () => {

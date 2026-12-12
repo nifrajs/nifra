@@ -7,8 +7,9 @@
  */
 
 import { type Dirent, realpathSync } from "node:fs"
-import { readdir, stat } from "node:fs/promises"
-import { isAbsolute, relative, resolve } from "node:path"
+import { mkdtemp, readdir, rm, stat } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { isAbsolute, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { BACKEND_APP_FILE, CONFIG_FILE, FRAMEWORK_FILE } from "./app-files.ts"
 import {
@@ -863,7 +864,21 @@ export async function runBrowseChild(
   input: unknown,
   signal?: AbortSignal,
 ): Promise<BrowseReport | { readonly ok: false; readonly error: string }> {
-  const text = await spawnChild("mcp-browse", cwd, input, "browse", signal, BROWSE_TIMEOUT_MS)
+  // This process owns the build directory: a cancelled or timed-out child is killed without cleaning up.
+  const workDir = await mkdtemp(join(tmpdir(), "nifra-browse-run-"))
+  let text: string
+  try {
+    text = await spawnChild(
+      "mcp-browse",
+      cwd,
+      { browse: input, workDir },
+      "browse",
+      signal,
+      BROWSE_TIMEOUT_MS,
+    )
+  } finally {
+    await rm(workDir, { recursive: true, force: true })
+  }
   let parsed: BrowseReport | { error: string }
   try {
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: our own child prints only these two shapes; other text throws here.

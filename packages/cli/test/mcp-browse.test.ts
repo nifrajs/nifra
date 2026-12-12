@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { readdirSync } from "node:fs"
 import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -167,6 +168,30 @@ describe("nifra browse command", () => {
     const out = await spec?.run({ path: "/" }, { cwd: APP, signal: controller.signal } as never)
     expect(out).toEqual({ ok: false, error: "browse cancelled before it started." })
   })
+
+  test("a cancelled run leaves no build directory behind", async () => {
+    const parents = () =>
+      readdirSync(tmpdir()).filter((name) => name.startsWith("nifra-browse-run-"))
+    const before = new Set(parents())
+    const fresh = () => parents().filter((name) => !before.has(name))
+    const controller = new AbortController()
+    let seen = 0
+    // Cancel as soon as the parent has made the directory the child builds into.
+    const watcher = setInterval(() => {
+      if (fresh().length > 0) {
+        seen += 1
+        controller.abort()
+      }
+    }, 2)
+    try {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: run reads only cwd and signal.
+      await spec?.run({ path: "/" }, { cwd: APP, signal: controller.signal } as never)
+    } finally {
+      clearInterval(watcher)
+    }
+    expect(seen).toBeGreaterThan(0)
+    expect(fresh()).toEqual([])
+  }, 60_000)
 
   test("runs in a child process and reports its refusal", async () => {
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: run reads only cwd.

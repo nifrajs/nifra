@@ -81,7 +81,10 @@ const STEP_EXTRAS: Record<(typeof STEP_KEYS)[number], readonly string[]> = {
   expect: ["hidden", "contains"],
   expectUrl: [],
 }
-const INPUT_LINE = /^\s*- (?:textbox|searchbox|combobox|spinbutton)\b/
+// A field's line, with its role bare or inside a quoted YAML key.
+const INPUT_LINE = /^\s*- '?(?:textbox|searchbox|combobox|spinbutton)\b/
+const HIDE_ANYWHERE_FROM = 4
+const HIDDEN = "[typed value]"
 const FINDERS = ["role", "label", "text", "testId"] as const
 
 class InputError extends Error {}
@@ -288,6 +291,8 @@ export async function runBrowse(
     }
     return until(
       async () => {
+        // The page can leave the app between two polls; the next read must not be of that page.
+        await assertOnApp()
         const shown = (await engine.resolve(entry.selector)).filter((found) => found.visible)
         if (entry.hidden) return shown.length === 0
         const { contains } = entry
@@ -299,27 +304,38 @@ export async function runBrowse(
     )
   }
 
-  // Playwright's timeout text repeats the value of a fill that never took, so it is cut from errors.
+  // What a typed value may leave behind. Playwright's timeout text repeats a fill that never took, and
+  // the outline prints a field's value after its name. A value of HIDE_ANYWHERE_FROM characters or more
+  // is hidden wherever it appears; a shorter one is likely page text too, so only the field's own lines.
   const typed: string[] = []
+  const hide = (text: string, value: string, inField: boolean): string => {
+    const spellings = [JSON.stringify(value), `'${value.replaceAll("'", "''")}'`, value]
+    let out = text
+    for (const shown of spellings) {
+      if (value.length >= HIDE_ANYWHERE_FROM) out = out.replaceAll(shown, HIDDEN)
+      else if (inField && out.endsWith(`: ${shown}`)) {
+        out = `${out.slice(0, out.length - shown.length)}${HIDDEN}`
+      }
+    }
+    return out
+  }
   const scrub = (text: string): string =>
-    typed.reduce((out, value) => out.replaceAll(JSON.stringify(value), '"[typed value]"'), text)
-
-  // The page outline prints a field's value after its name, so a typed password would come back in it.
-  const scrubOutline = (outline: string): string =>
-    outline
+    typed.reduce((out, value) => {
+      const quoted = out.replaceAll(JSON.stringify(value), `"${HIDDEN}"`)
+      return value.length >= HIDE_ANYWHERE_FROM ? hide(quoted, value, true) : quoted
+    }, text)
+  const scrubOutline = (outline: string): string => {
+    let fieldIndent = -1
+    return outline
       .split("\n")
       .map((line) => {
-        if (!INPUT_LINE.test(line)) return line
-        for (const value of typed) {
-          for (const shown of [value, JSON.stringify(value), `'${value.replaceAll("'", "''")}'`]) {
-            if (line.endsWith(`: ${shown}`)) {
-              return `${line.slice(0, line.length - shown.length)}[typed value]`
-            }
-          }
-        }
-        return line
+        const indent = line.length - line.trimStart().length
+        if (INPUT_LINE.test(line)) fieldIndent = indent
+        else if (line.trim() !== "" && indent <= fieldIndent) fieldIndent = -1
+        return typed.reduce((out, value) => hide(out, value, fieldIndent >= 0), line)
       })
       .join("\n")
+  }
 
   const results: BrowseStepResult[] = []
   const steps = [{ kind: "goto", path: input.path } as const, ...input.steps]
