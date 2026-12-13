@@ -12,6 +12,7 @@ Compact fetch-handler server for edge and serverless runtimes (Cloudflare Worker
 
 - **server** _(function)_ - `server: (options?: EdgeOptions) => EdgeServer`
 - **notFound** _(function)_ - `notFound: (handler: NotFoundHandler) => EdgeNotFound`
+- **toFetchHandler** _(function)_ - `toFetchHandler: <Env = unknown>(app: { fetch(request: Request, platform?: Platform<Env>): MaybePromise<Response>; resolveWebSocketUpgrade?(…`
 - **EdgeServer** _(class)_ - `class EdgeServer`
 - **EdgeContext** _(interface)_ - `interface EdgeContext<Path extends string = string, Body = unknown>`
 - **EdgeOptions** _(interface)_ - `interface EdgeOptions`

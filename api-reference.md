@@ -1080,6 +1080,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **BoundedSubagentRunner** _(class)_ - `class BoundedSubagentRunner`
   Explicitly bounded child execution. Recursive fan-out is impossible without a caller budget.
 - **BoundedText** _(interface)_ - `interface BoundedText`
+- **CapabilityDescriptor** _(interface)_ - `interface CapabilityDescriptor`
 - **CiDeploymentAdapter** _(class)_ - `class CiDeploymentAdapter`
 - **CodingAgentExtension** _(interface)_ - `interface CodingAgentExtension`
 - **CodingAgentHost** _(class)_ - `class CodingAgentHost`
@@ -1292,6 +1293,12 @@ Every public export of every package and documented subpath - name, kind, signat
 - **Admission** _(type)_ - `type Admission = | { readonly ok: true } | { readonly ok: false; readonly code: AdmissionRejection }`
 - **AdmissionRejection** _(type)_ - `type AdmissionRejection = | "kind_not_allowed" | "capability_not_allowed" | "isolation_too_weak" | "approval_downgrade"`
   Stable, content-free reasons the host refuses to admit a capability.
+- **ArtifactContext** _(interface)_ - `interface ArtifactContext`
+  What a payload is and where it came from, handed to the port at `put` time.
+- **ArtifactPort** _(interface)_ - `interface ArtifactPort`
+  Caller-owned sink for raw payloads - the ONLY place payload bytes leave transient execution. The public repo ships only a discarding no-op and a disposable in-memory test port. No public implementation persists.
+- **ArtifactRef** _(interface)_ - `interface ArtifactRef`
+  A content-free pointer to a payload the caller chose to retain out of band.
 - **CatalogError** _(class)_ - `class CatalogError`
   Thrown on a catalog construction fault: a key collision across merged catalogs.
 - **CatalogStep** _(interface)_ - `interface CatalogStep`
@@ -1314,6 +1321,8 @@ Every public export of every package and documented subpath - name, kind, signat
 - **DurableDispatchAdapter** _(interface)_ - `interface DurableDispatchAdapter<OpaqueContext = unknown>`
   Optional operated-depth handoff. The context is intentionally opaque: the public package does not model tenants, rows, RLS policy text, retention periods, credentials, workers, or fleet topology. A private adapter supplies those controls and still implements the evidence-only store port above.
 - **DurableJobsStoreOptions** _(interface)_ - `interface DurableJobsStoreOptions`
+- **EVIDENCE_MAX_BYTES** _(const)_ - `EVIDENCE_MAX_BYTES: 4096`
+  Hard cap on a single serialized evidence record. A content-free record never approaches this.
 - **EffectKeyMaterial** _(interface)_ - `interface EffectKeyMaterial`
   Inputs to the effect-key derivation. `selector` is the step's content-free identity projection.
 - **EffectRejectedError** _(class)_ - `class EffectRejectedError`
@@ -1322,6 +1331,8 @@ Every public export of every package and documented subpath - name, kind, signat
   Terminal tally of a run's evidence stream. Counts only; no payloads.
 - **EvidenceStore** _(interface)_ - `interface EvidenceStore`
   A bounded, evidence-only run store. Append is fail-closed; reads are content-free aggregates.
+- **FORBIDDEN_CONTENT_KEYS** _(const)_ - `FORBIDDEN_CONTENT_KEYS: readonly string[]`
+  Keys that would carry payload content. They are never valid on evidence or artifact records and are rejected by the strict parsers even if they would otherwise fit the size cap.
 - **FileEvidenceStore** _(class)_ - `class FileEvidenceStore`
   A bounded store that also appends each parsed record as one canonical-JSON line to a file, in deterministic append order. The record is normalized (and so a forbidden-content record is rejected) BEFORE the line is written, so the file never receives a payload. The append uses the `a` flag, so each …
 - **FileEvidenceStoreOptions** _(interface)_ - `interface FileEvidenceStoreOptions`
@@ -1338,6 +1349,8 @@ Every public export of every package and documented subpath - name, kind, signat
 - **MemoryEvidenceStoreOptions** _(interface)_ - `interface MemoryEvidenceStoreOptions`
 - **MemoryIdempotencyProofStore** _(class)_ - `class MemoryIdempotencyProofStore`
   Disposable proof reference for tests and one-process local runs.
+- **NodeEffectKey** _(interface)_ - `interface NodeEffectKey`
+  The stable, content-free identity of one side-effecting node attempt-boundary.
 - **OrchestrationHost** _(class)_ - `class OrchestrationHost`
   Owns run lifecycle and evidence projection over the kernel WorkflowRunner.
 - **OrchestrationHostOptions** _(interface)_ - `interface OrchestrationHostOptions`
@@ -1348,12 +1361,18 @@ Every public export of every package and documented subpath - name, kind, signat
 - **PolicyError** _(class)_ - `class PolicyError`
   Thrown when the host refuses admission and the caller wants an exception rather than a result.
 - **RUN_DISPATCH_VERSION** _(const)_ - `RUN_DISPATCH_VERSION: 1`
+- **RUN_PLAN_VERSION** _(const)_ - `RUN_PLAN_VERSION: 1`
+  Orchestration contract version. Additive to the session `AGENT_PROTOCOL_VERSION`.
 - **RecoveryCrashError** _(class)_ - `class RecoveryCrashError`
   Simulates worker loss at a named boundary; the lease is intentionally left unresolved.
 - **RecoveryMachineOptions** _(interface)_ - `interface RecoveryMachineOptions`
 - **RecoveryProcessResult** _(interface)_ - `interface RecoveryProcessResult`
+- **RunBranchNode** _(interface)_ - `interface RunBranchNode`
+  A conditional. `step` names a predicate catalog handler selecting `then` or `otherwise`.
 - **RunCheckpoint** _(interface)_ - `interface RunCheckpoint`
   A safe boundary checkpoint. It never contains a result or effect payload.
+- **RunContractError** _(class)_ - `class RunContractError`
+  Thrown by every parser in this module on malformed or content-bearing input. Fails closed.
 - **RunDispatch** _(interface)_ - `interface RunDispatch`
   A queued node identity. It is safe to persist and safe to show in evidence.
 - **RunDispatchEvidence** _(interface)_ - `interface RunDispatchEvidence`
@@ -1361,15 +1380,37 @@ Every public export of every package and documented subpath - name, kind, signat
 - **RunDispatchStore** _(interface)_ - `interface RunDispatchStore`
 - **RunEffect** _(type)_ - `type RunEffect = (context: RunEffectContext) => Promise<CommittedEffect> | CommittedEffect`
 - **RunEffectContext** _(interface)_ - `interface RunEffectContext`
+- **RunEvidence** _(interface)_ - `interface RunEvidence`
+  The content-free projection of one run transition. Every field is id/hash/counter/status/timing.
+- **RunEvidenceStatus** _(type)_ - `type RunEvidenceStatus = "started" | "completed" | "failed"`
+- **RunLeafKind** _(type)_ - `type RunLeafKind = "task" | "verify" | "approve" | "checkpoint" | "handoff" | "subagent"`
+  Leaf kinds resolve a StepCatalog handler; structural kinds compose child nodes.
+- **RunLeafNode** _(interface)_ - `interface RunLeafNode`
+  A leaf plan node. `step` names a handler resolved locally through a StepCatalog.
 - **RunLease** _(interface)_ - `interface RunLease`
   A lease with a generation. A completion from any older generation is rejected.
+- **RunNode** _(type)_ - `type RunNode = RunLeafNode | RunSequenceNode | RunParallelNode | RunRetryNode | RunBranchNode`
+  A serializable, closure-free plan node. Structural kinds nest into a tree.
+- **RunNodeKind** _(type)_ - `type RunNodeKind = RunLeafKind | RunStructuralKind`
+  Declarative node kinds. Each maps to an existing workflow primitive at compile time.
+- **RunParallelNode** _(interface)_ - `interface RunParallelNode`
+  A bounded fan-out. Effective concurrency is the lower of this, the host, and the child count.
+- **RunPlan** _(interface)_ - `interface RunPlan`
+  A serializable, closure-free run plan. Top-level nodes form a DAG; each node may nest a tree.
 - **RunRecoveryMachine** _(class)_ - `class RunRecoveryMachine`
   Drives leases through safe checkpoints and terminal transitions. The caller owns the effect and any real idempotency ledger; this class stores only opaque proof keys in the reference adapter.
 - **RunResult** _(interface)_ - `interface RunResult`
   Deterministic terminal result. Outcome identity only - no step output, prompt, or payload.
+- **RunRetryNode** _(interface)_ - `interface RunRetryNode`
+  A bounded retry wrapping a single child node.
+- **RunRetryPolicy** _(interface)_ - `interface RunRetryPolicy`
+  Bounded retry policy for a leaf node. Attempts map to the kernel's retry step.
+- **RunSequenceNode** _(interface)_ - `interface RunSequenceNode`
+  An ordered composite. Children run in declaration order.
 - **RunState** _(type)_ - `type RunState = "submitted" | "running" | "paused" | "succeeded" | "failed" | "cancelled"`
 - **RunStatus** _(interface)_ - `interface RunStatus`
   Content-free progress view of a run.
+- **RunStructuralKind** _(type)_ - `type RunStructuralKind = "sequence" | "parallel" | "retry" | "branch"`
 - **RunTraceOptions** _(interface)_ - `interface RunTraceOptions`
 - **RunTraceResult** _(interface)_ - `interface RunTraceResult`
 - **StepCatalog** _(interface)_ - `interface StepCatalog`
@@ -1387,6 +1428,8 @@ Every public export of every package and documented subpath - name, kind, signat
   Admit a capability descriptor against the host policy. The policy is the floor; the descriptor can only meet or exceed it. Returns the first failing reason, or `{ ok: true }` when every gate passes.
 - **assertAdmitted** _(function)_ - `assertAdmitted: (policy: HostPolicy, descriptor: CapabilityDescriptor) => void`
   Admit or throw {@link PolicyError}. Use at the host boundary where a refusal must stop the run.
+- **assertEvidenceSize** _(function)_ - `assertEvidenceSize: (evidence: RunEvidence) => void`
+  Assert a record serializes within the hard cap. Public reference records are content-free.
 - **canonicalJson** _(function)_ - `canonicalJson: (value: unknown) => string`
   The canonical JSON text of `value`. Throws a `TypeError` on a value JSON cannot carry.
 - **compileRunPlan** _(function)_ - `compileRunPlan: (source: RunPlan | unknown, options: CompileOptions) => WorkflowStep`
@@ -1413,13 +1456,21 @@ Every public export of every package and documented subpath - name, kind, signat
   Merge catalogs into one. Throws {@link CatalogError} on any duplicate step key (collision).
 - **noopArtifactPort** _(function)_ - `noopArtifactPort: () => ArtifactPort`
   Hashes the payload for a content-free {@link ArtifactRef}, then discards the bytes. The default port: public code sees only the digest, size, and coordinates - never the payload.
+- **parseArtifactRef** _(function)_ - `parseArtifactRef: (value: unknown) => ArtifactRef`
+  Parse a content-free artifact reference. Rejects any non-schema or content key.
 - **parseRunCheckpoint** _(function)_ - `parseRunCheckpoint: (value: unknown) => RunCheckpoint`
 - **parseRunDispatch** _(function)_ - `parseRunDispatch: (value: unknown) => RunDispatch`
   Parse a dispatch identity and reject content or undeclared fields.
 - **parseRunDispatchEvidence** _(function)_ - `parseRunDispatchEvidence: (value: unknown) => RunDispatchEvidence`
+- **parseRunEvidence** _(function)_ - `parseRunEvidence: (value: unknown) => RunEvidence`
+  Parse a content-free evidence record. Rejects content keys and any record over the size cap.
 - **parseRunLease** _(function)_ - `parseRunLease: (value: unknown) => RunLease`
+- **parseRunPlan** _(function)_ - `parseRunPlan: (value: unknown) => RunPlan`
+  Parse a declarative run plan. Rejects closures, unknown keys, and structural errors.
 - **runTrace** _(function)_ - `runTrace: (source: RunPlan | unknown, options: RunTraceOptions) => Promise<RunTraceResult>`
   Run a plan and return its content-free evidence stream plus a deterministic terminal digest.
+- **sha256Hex** _(function)_ - `sha256Hex: (input: string | Uint8Array) => Promise<string>`
+  SHA-256 of UTF-8 text or a stable copy of bytes, as lowercase hex. Collision-resistant so a digest cannot be forged from content.
 - **sha256HexOf** _(function)_ - `sha256HexOf: (text: string) => Promise<string>`
   SHA-256 hex of a UTF-8 string.
 - **stepVersion** _(function)_ - `stepVersion: (step: CatalogStep) => number`
@@ -1428,6 +1479,7 @@ Every public export of every package and documented subpath - name, kind, signat
 
 ### `@nifrajs/coding-agent/registry`
 
+- **CapabilityDescriptor** _(interface)_ - `interface CapabilityDescriptor`
 - **ExtensionDescriptorOptions** _(interface)_ - `interface ExtensionDescriptorOptions`
 - **ExtensionDescriptorSource** _(interface)_ - `interface ExtensionDescriptorSource`
   The minimal shape an extension exposes for projection: an identity and an explicit capability grant.
@@ -3680,6 +3732,8 @@ _No named exports (side-effect entrypoint)._
   Answer requests no route matched with a handler of your own: `server({ notFound: notFound(handler) })`.
 - **server** _(function)_ - `server: (options?: EdgeOptions) => EdgeServer`
   Create a compact edge server.
+- **toFetchHandler** _(function)_ - `toFetchHandler: <Env = unknown>(app: { fetch(request: Request, platform?: Platform<Env>): MaybePromise<Response>; resolveWebSocketUpgrade?(request: Request, platform?: Platform<Env>): MaybePromise<WebSocketUpgradeOutcom…`
+  Adapt a nifra app to an edge "ExportedHandler" - use it as a Cloudflare Workers (or any `fetch(request, env, ctx)` runtime) default export. It threads `env` + `ctx.waitUntil` into the nifra Context, so handlers read `c.env` and schedule background work via `c.waitUntil`:
 
 ## @nifrajs/env
 
@@ -4229,6 +4283,9 @@ _No named exports (side-effect entrypoint)._
 
 ### `@nifrajs/mcp/agent-descriptor`
 
+- **CapabilityDescriptor** _(interface)_ - `interface CapabilityDescriptor`
+- **IsolationClass** _(type)_ - `type IsolationClass = "inherit" | "process" | "sandbox"`
+  Isolation the host must provide to invoke the capability.
 - **McpDescriptorOptions** _(interface)_ - `interface McpDescriptorOptions`
 - **mcpToolDescriptor** _(function)_ - `mcpToolDescriptor: <Input, Output>(tool: ToolContract<Input, Output>, options?: McpDescriptorOptions) => Promise<CapabilityDescriptor>`
   Project one MCP-facing tool contract into a `mcp-tool` capability descriptor. The digest is taken over the tool's own input schema, so it matches the core tool descriptor for the same contract.
@@ -6688,7 +6745,7 @@ _No named exports (side-effect entrypoint)._
   Optional teardown an enhancer returns (remove listeners/observers); run on `dispose()`.
 - **IslandEnhancer** _(type)_ - `type IslandEnhancer<P = unknown> = (el: HTMLElement, props: P) => IslandCleanup | void`
   Enhances one island element with its (typed) props. Return a cleanup function to tear down on `dispose()` (listeners, observers) - optional; an enhancer with nothing to clean up returns nothing. The `void` member is the no-cleanup case, the same shape as React's `EffectCallback`.
-- **IslandStrategy** _(type)_ - `type IslandStrategy = | "load" | "idle" | "visible" | "interaction" | { readonly media: string }`
+- **IslandStrategy** _(type)_ - `type IslandStrategy = "load" | "idle" | "visible" | "interaction" | { readonly media: string; }`
   When an island's enhancer runs. `interaction` waits for the first hover, press, focus or click on the island's own element. A click mounts during capture on the host. Listeners attached during mount can receive the click at a descendant target or in the host's non-capture phase. An object strategy …
 - **ListContainer** _(interface)_ - `interface ListContainer<E extends ListNode>`
   The container surface `bindList` uses; an `Element` has it.
@@ -7475,15 +7532,29 @@ _No named exports (side-effect entrypoint)._
 
 ### `@nifrajs/web-preact/router`
 
-- **RenderPropsContext** _(const)_ - `RenderPropsContext: import("preact").Context<any>`
+- **Blocker** _(interface)_ - `interface Blocker`
+  A navigation guard, mirroring react-router's shape. When `state` is `blocked`, `proceed()` lets the held navigation through and `reset()` cancels it (staying put); both are `undefined` otherwise. The pair is what a boolean `when` can't express - the app shows its OWN async confirmation UI, then cal…
+- **BlockerFunction** _(type)_ - `type BlockerFunction = (args: { readonly currentLocation: BlockerLocation; readonly nextLocation: BlockerLocation; }) => boolean`
+  Decide whether a navigation should be halted. Receives where the app is (`currentLocation`) and where it's heading (`nextLocation`), so a guard can allow same-section moves and block only real exits. A boolean form (`useBlocker(isDirty)`) is sugar for `() => isDirty`. Runs synchronously at navigati…
+- **BlockerState** _(type)_ - `type BlockerState = "unblocked" | "blocked" | "proceeding"`
+  The blocker's lifecycle. `unblocked` - idle, nothing intercepted. `blocked` - a navigation was halted and is awaiting the app's decision (`proceed`/`reset` are live). `proceeding` - the app called `proceed`; the held navigation is being replayed.
+- **NavigateFunction** _(type)_ - `type NavigateFunction = (to: Href | number, options?: NavigateOptions) => void`
+  A programmatic navigate, shared by every adapter's `useNavigate`. It takes an {@link Href}, built by `href({ to, params, search, hash })` or `rawHref(path)` (push, or replace with `{ replace: true }`), or a history delta (`-1` back, `1` forward). A plain string or a template literal is a compile er…
+- **RenderPropsContext** _(const)_ - `RenderPropsContext: import("preact").Context<RenderProps | undefined>`
 - **RouteSlot** _(function)_ - `RouteSlot: ({ name, fallback, error }: RouteSlotProps) => VNode | null`
 - **RouteSlotController** _(interface)_ - `interface RouteSlotController`
 - **RouteSlotProps** _(interface)_ - `interface RouteSlotProps`
 - **SearchContext** _(const)_ - `SearchContext: import("preact").Context<Record<string, unknown>>`
+- **UIMatch** _(interface)_ - `interface UIMatch`
+  One module of the rendered chain, as `useMatches` returns it.
+- **href** _(function)_ - `href: <K extends Pattern>(options: HrefOptions<K>) => Href<K>`
+  The in-app URL for a route: the pattern filled with `params` (each value encoded as one path segment), then `search` serialized as the router reads it, then the `hash`. `to` is a key of the generated route table, so a misspelt route, a missing or misspelt param and a `search` that breaks the route'…
 - **onPageHide** _(function)_ - `onPageHide: (callback: () => void) => void`
   Run `callback` each time the `keepAlive` page this component renders in is hidden behind another page, before it leaves the document. The page keeps running while it is hidden: pause its timers, sockets and media here. A hook: call it unconditionally while rendering. A no-op outside a kept page.
 - **onPageShow** _(function)_ - `onPageShow: (callback: () => void) => void`
   Run `callback` each time the `keepAlive` page this component renders in is shown again. A hook.
+- **rawHref** _(function)_ - `rawHref: (path: string) => Href`
+  An {@link Href} for a same-origin path built elsewhere: a CMS link, a `@nifrajs/content` page, a public file such as `/llms.txt`. The path is returned as written, never encoded, after `isSameOriginPath` (the check `redirect()` makes) accepts it: one leading `/`, not `//`, no backslash and no contro…
 - **useBlocker** _(function)_ - `useBlocker: (shouldBlock: boolean | BlockerFunction) => Blocker`
   Guard navigation away from a page with unsaved work, confirming with your OWN async UI. Mirrors react-router's `useBlocker`: pass a boolean (`useBlocker(isDirty)`) or a predicate `({ currentLocation, nextLocation }) => boolean`, and get back a {@link Blocker}. When a navigation (an anchor click, `u…
 - **useMatches** _(function)_ - `useMatches: () => readonly UIMatch[]`
@@ -7504,11 +7575,11 @@ _No named exports (side-effect entrypoint)._
 
 ### `@nifrajs/web-preact/server-components/client`
 
-- **preactComponentClient** _(function)_ - `preactComponentClient: (options: Omit<NativeRangeOptions, "adapter" | "runtime">) => any`
+- **preactComponentClient** _(function)_ - `preactComponentClient: (options: Omit<NativeRangeOptions, "adapter" | "runtime">) => import("@nifrajs/web/server-components/client").ComponentClientAdapter`
 
 ### `@nifrajs/web-preact/server-components/outlet`
 
-- **ServerComponent** _(function)_ - `ServerComponent: <Input, Props, View>(props: ServerComponentProps<Input, Props, View>) => import("preact").VNode<import("preact").Attributes & { key: any; state: ComponentState; record: any; controller: any; clientAdapt…`
+- **ServerComponent** _(function)_ - `ServerComponent: <Input, Props, View>(props: ServerComponentProps<Input, Props, View>) => import("preact").VNode<import("preact").Attributes & { key: string; state: ComponentState; record: import("@nifrajs/web/server-co…`
 - **ServerComponentProps** _(interface)_ - `interface ServerComponentProps<Input, Props, View>`
 
 ## @nifrajs/web-react
@@ -7613,6 +7684,8 @@ _No named exports (side-effect entrypoint)._
 
 ### `@nifrajs/web-react/query`
 
+- **DehydratedState** _(interface)_ - `interface DehydratedState`
+  A serializable snapshot of the cache's successful queries - the SSR→client bridge payload.
 - **HydrationBoundary** _(function)_ - `HydrationBoundary: (props: { readonly state: DehydratedState | undefined; readonly children?: ReactNode; }) => ReactNode`
   Seed the context's {@link QueryClient} from a server {@link dehydrate} snapshot - the SSR data bridge. Wrap the app (inside `QueryClientProvider`) so server-prefetched queries are in the cache before the first client render, avoiding a loading flash. Hydration runs during render (idempotent, freshe…
 - **QueryClientProvider** _(function)_ - `QueryClientProvider: (props: { readonly client: QueryClient; readonly children?: ReactNode; }) => ReactNode`
@@ -7638,6 +7711,12 @@ _No named exports (side-effect entrypoint)._
 
 ### `@nifrajs/web-react/router`
 
+- **Blocker** _(interface)_ - `interface Blocker`
+  A navigation guard, mirroring react-router's shape. When `state` is `blocked`, `proceed()` lets the held navigation through and `reset()` cancels it (staying put); both are `undefined` otherwise. The pair is what a boolean `when` can't express - the app shows its OWN async confirmation UI, then cal…
+- **BlockerFunction** _(type)_ - `type BlockerFunction = (args: { readonly currentLocation: BlockerLocation; readonly nextLocation: BlockerLocation; }) => boolean`
+  Decide whether a navigation should be halted. Receives where the app is (`currentLocation`) and where it's heading (`nextLocation`), so a guard can allow same-section moves and block only real exits. A boolean form (`useBlocker(isDirty)`) is sugar for `() => isDirty`. Runs synchronously at navigati…
+- **BlockerState** _(type)_ - `type BlockerState = "unblocked" | "blocked" | "proceeding"`
+  The blocker's lifecycle. `unblocked` - idle, nothing intercepted. `blocked` - a navigation was halted and is awaiting the app's decision (`proceed`/`reset` are live). `proceeding` - the app called `proceed`; the held navigation is being replayed.
 - **Link** _(const)_ - `Link: import("react").ForwardRefExoticComponent<LinkProps & import("react").RefAttributes<HTMLAnchorElement>>`
   A client-navigating anchor. Renders a real `<a href={to}>` (so it's a working link before hydration and for right-click / open-in-new-tab), and on a plain left-click navigates through the router instead of a full reload. Calling `navigate` + `preventDefault` here means `installHistory`'s document-l…
 - **LinkProps** _(interface)_ - `interface LinkProps`
@@ -7652,10 +7731,14 @@ _No named exports (side-effect entrypoint)._
   The state a {@link NavLink}'s function-form `className`/`style`/`children` receive.
 - **Navigate** _(function)_ - `Navigate: ({ to, replace }: NavigateProps) => null`
   Declaratively navigate on mount - the component analogue of `useNavigate` (e.g. a guard that renders `<Navigate to={href({ to: "/login" })} replace />`). Navigates in an effect, so it's a safe no-op during SSR (renders `null`); the redirect happens once on the client after hydration.
+- **NavigateFunction** _(type)_ - `type NavigateFunction = (to: Href | number, options?: NavigateOptions) => void`
+  A programmatic navigate, shared by every adapter's `useNavigate`. It takes an {@link Href}, built by `href({ to, params, search, hash })` or `rawHref(path)` (push, or replace with `{ replace: true }`), or a history delta (`-1` back, `1` forward). A plain string or a template literal is a compile er…
 - **NavigateProps** _(interface)_ - `interface NavigateProps`
   {@link Navigate} props: the destination `to` and whether to `replace` the history entry.
 - **Navigation** _(interface)_ - `interface Navigation`
   The current navigation state, mirroring the Remix `useNavigation()` shape for familiarity.
+- **PrefetchMode** _(type)_ - `type PrefetchMode = "intent" | "viewport" | "render" | "none"`
+  When a link warms its route's chunk and loader data ahead of a click. Set it with the `data-nifra-prefetch` attribute on the link or on any ancestor (the nearest wins): - `intent` (the default) - on hover or keyboard focus. - `viewport` - once the link scrolls into view. - `render` - as soon as a p…
 - **RouteSlot** _(function)_ - `RouteSlot: ({ name, fallback, error }: RouteSlotProps) => ReactNode`
   Render the registered route's complete layout and page chain in this independently navigable region.
 - **RouteSlotController** _(interface)_ - `interface RouteSlotController`
@@ -7667,6 +7750,12 @@ _No named exports (side-effect entrypoint)._
   The value forms `setSearchParams` accepts.
 - **SetSearchParams** _(type)_ - `type SetSearchParams = ( next: SearchParamsInit | ((prev: URLSearchParams) => SearchParamsInit), options?: NavigateOptions, ) => void`
   Set the query string. Accepts a `URLSearchParams`, a record, a raw string, or an updater of the current params; navigates to the same pathname with the new query (push, or replace via options).
+- **UIMatch** _(interface)_ - `interface UIMatch`
+  One module of the rendered chain, as `useMatches` returns it.
+- **href** _(function)_ - `href: <K extends Pattern>(options: HrefOptions<K>) => Href<K>`
+  The in-app URL for a route: the pattern filled with `params` (each value encoded as one path segment), then `search` serialized as the router reads it, then the `hash`. `to` is a key of the generated route table, so a misspelt route, a missing or misspelt param and a `search` that breaks the route'…
+- **rawHref** _(function)_ - `rawHref: (path: string) => Href`
+  An {@link Href} for a same-origin path built elsewhere: a CMS link, a `@nifrajs/content` page, a public file such as `/llms.txt`. The path is returned as written, never encoded, after `isSameOriginPath` (the check `redirect()` makes) accepts it: one leading `/`, not `//`, no backslash and no contro…
 - **useBlocker** _(function)_ - `useBlocker: (shouldBlock: boolean | BlockerFunction) => Blocker`
   Guard navigation away from a page with unsaved work, confirming with your OWN async UI. Mirrors react-router's `useBlocker`: pass a boolean (`useBlocker(isDirty)`) or a predicate `({ currentLocation, nextLocation }) => boolean`, and get back a {@link Blocker}. When a navigation (a `<Link>`/anchor c…
 - **useLocation** _(function)_ - `useLocation: () => Location`
@@ -7865,12 +7954,26 @@ _No named exports (side-effect entrypoint)._
 
 ### `@nifrajs/web-solid/router`
 
-- **RenderPropsContext** _(const)_ - `RenderPropsContext: Context<any>`
+- **Blocker** _(interface)_ - `interface Blocker`
+  A navigation guard, mirroring react-router's shape. When `state` is `blocked`, `proceed()` lets the held navigation through and `reset()` cancels it (staying put); both are `undefined` otherwise. The pair is what a boolean `when` can't express - the app shows its OWN async confirmation UI, then cal…
+- **BlockerFunction** _(type)_ - `type BlockerFunction = (args: { readonly currentLocation: BlockerLocation; readonly nextLocation: BlockerLocation; }) => boolean`
+  Decide whether a navigation should be halted. Receives where the app is (`currentLocation`) and where it's heading (`nextLocation`), so a guard can allow same-section moves and block only real exits. A boolean form (`useBlocker(isDirty)`) is sugar for `() => isDirty`. Runs synchronously at navigati…
+- **BlockerState** _(type)_ - `type BlockerState = "unblocked" | "blocked" | "proceeding"`
+  The blocker's lifecycle. `unblocked` - idle, nothing intercepted. `blocked` - a navigation was halted and is awaiting the app's decision (`proceed`/`reset` are live). `proceeding` - the app called `proceed`; the held navigation is being replayed.
+- **NavigateFunction** _(type)_ - `type NavigateFunction = (to: Href | number, options?: NavigateOptions) => void`
+  A programmatic navigate, shared by every adapter's `useNavigate`. It takes an {@link Href}, built by `href({ to, params, search, hash })` or `rawHref(path)` (push, or replace with `{ replace: true }`), or a history delta (`-1` back, `1` forward). A plain string or a template literal is a compile er…
+- **RenderPropsContext** _(const)_ - `RenderPropsContext: Context<RenderProps | null>`
 - **SearchContext** _(const)_ - `SearchContext: Context<Accessor<Record<string, unknown>> | null>`
+- **UIMatch** _(interface)_ - `interface UIMatch`
+  One module of the rendered chain, as `useMatches` returns it.
+- **href** _(function)_ - `href: <K extends Pattern>(options: HrefOptions<K>) => Href<K>`
+  The in-app URL for a route: the pattern filled with `params` (each value encoded as one path segment), then `search` serialized as the router reads it, then the `hash`. `to` is a key of the generated route table, so a misspelt route, a missing or misspelt param and a `search` that breaks the route'…
 - **onPageHide** _(function)_ - `onPageHide: (callback: () => void) => void`
   Run `callback` each time the `keepAlive` page this component renders in is hidden behind another page, before it leaves the document. The page keeps running while it is hidden: pause its timers, sockets and media here. Call it while the component sets up; it is removed with the component. A no-op o…
 - **onPageShow** _(function)_ - `onPageShow: (callback: () => void) => void`
   Run `callback` each time the `keepAlive` page this component renders in is shown again.
+- **rawHref** _(function)_ - `rawHref: (path: string) => Href`
+  An {@link Href} for a same-origin path built elsewhere: a CMS link, a `@nifrajs/content` page, a public file such as `/llms.txt`. The path is returned as written, never encoded, after `isSameOriginPath` (the check `redirect()` makes) accepts it: one leading `/`, not `//`, no backslash and no contro…
 - **useBlocker** _(function)_ - `useBlocker: (shouldBlock: boolean | BlockerFunction) => Accessor<Blocker>`
   Guard navigation away from a page with unsaved work, confirming with your OWN async UI. Mirrors react-router's `useBlocker`: pass a boolean or a `({ currentLocation, nextLocation }) => boolean` predicate, and get back a reactive {@link Blocker} accessor. When a navigation (an anchor click, `useNavi…
 - **useMatches** _(function)_ - `useMatches: () => Accessor<readonly UIMatch[]>`
@@ -7890,7 +7993,7 @@ _No named exports (side-effect entrypoint)._
 
 ### `@nifrajs/web-solid/server-components/client`
 
-- **solidComponentClient** _(function)_ - `solidComponentClient: (options: Omit<NativeRangeOptions, "adapter" | "runtime">) => any`
+- **solidComponentClient** _(function)_ - `solidComponentClient: (options: Omit<NativeRangeOptions, "adapter" | "runtime">) => import("@nifrajs/web/server-components/client").ComponentClientAdapter`
 
 ### `@nifrajs/web-solid/server-components/outlet`
 
@@ -7944,8 +8047,14 @@ _No named exports (side-effect entrypoint)._
 - **I18nProviderProps** _(interface)_ - `interface I18nProviderProps`
   Hand-written types for `I18nProvider.svelte` (consumers resolve these via the `./i18n` re-export).
 - **Rich** _(const)_ - `Rich: Component<RichProps, {}, string>`
+- **RichChunks** _(type)_ - `type RichChunks<R> = readonly (string | R)[]`
+  A tag's content, or a whole rich message: text, and whatever the tag handlers returned, in order. Adjacent text is merged.
 - **RichProps** _(interface)_ - `interface RichProps`
   Hand-written types for `Rich.svelte` (consumers resolve these via the `./i18n` re-export).
+- **RichTags** _(type)_ - `type RichTags<R> = Readonly<Record<string, (chunks: RichChunks<R>) => R>>`
+  Handlers by tag name. Only own properties count, so `<constructor>` is never `Object.prototype`'s.
+- **rich** _(function)_ - `rich: <R, M extends object = import("./format.js").MessageTree>(formatter: Formatter<M>, key: MessageKey<M>, tags: RichTags<R>, vars?: Readonly<Record<string, unknown>>) => (string | R)[]`
+  The message at `key` as rich chunks: text, and what `tags` returned for each tag in it. Resolution, `fallback` catalogs, `onMissing` and number formatting are the formatter's, as for `t()`; a key no catalog has returns `[key]`.
 - **useLocale** _(function)_ - `useLocale: () => () => string`
   The page's locale key (`ur`, the URL segment) as an accessor, in an app that registers its locale routing (`i18n` in `backend/framework.ts`): from the request on the server, from the URL after each navigation. Without one, the nearest `<I18nProvider>`'s locale; with neither, calling it throws. Call…
 - **useT** _(function)_ - `useT: () => Formatter`
@@ -8017,11 +8126,25 @@ _No named exports (side-effect entrypoint)._
 
 ### `@nifrajs/web-svelte/router`
 
+- **Blocker** _(interface)_ - `interface Blocker`
+  A navigation guard, mirroring react-router's shape. When `state` is `blocked`, `proceed()` lets the held navigation through and `reset()` cancels it (staying put); both are `undefined` otherwise. The pair is what a boolean `when` can't express - the app shows its OWN async confirmation UI, then cal…
+- **BlockerFunction** _(type)_ - `type BlockerFunction = (args: { readonly currentLocation: BlockerLocation; readonly nextLocation: BlockerLocation; }) => boolean`
+  Decide whether a navigation should be halted. Receives where the app is (`currentLocation`) and where it's heading (`nextLocation`), so a guard can allow same-section moves and block only real exits. A boolean form (`useBlocker(isDirty)`) is sugar for `() => isDirty`. Runs synchronously at navigati…
+- **BlockerState** _(type)_ - `type BlockerState = "unblocked" | "blocked" | "proceeding"`
+  The blocker's lifecycle. `unblocked` - idle, nothing intercepted. `blocked` - a navigation was halted and is awaiting the app's decision (`proceed`/`reset` are live). `proceeding` - the app called `proceed`; the held navigation is being replayed.
+- **NavigateFunction** _(type)_ - `type NavigateFunction = (to: Href | number, options?: NavigateOptions) => void`
+  A programmatic navigate, shared by every adapter's `useNavigate`. It takes an {@link Href}, built by `href({ to, params, search, hash })` or `rawHref(path)` (push, or replace with `{ replace: true }`), or a history delta (`-1` back, `1` forward). A plain string or a template literal is a compile er…
 - **RouteSlotController** _(interface)_ - `interface RouteSlotController`
+- **UIMatch** _(interface)_ - `interface UIMatch`
+  One module of the rendered chain, as `useMatches` returns it.
+- **href** _(function)_ - `href: <K extends Pattern>(options: HrefOptions<K>) => Href<K>`
+  The in-app URL for a route: the pattern filled with `params` (each value encoded as one path segment), then `search` serialized as the router reads it, then the `hash`. `to` is a key of the generated route table, so a misspelt route, a missing or misspelt param and a `search` that breaks the route'…
 - **onPageHide** _(function)_ - `onPageHide: (callback: () => void) => () => void`
   Run `callback` each time the `keepAlive` page this component renders in is hidden behind another page. The page keeps running while it is hidden: pause its timers, sockets and media here. Call it while the component initializes; returns its removal. A no-op outside a kept page.
 - **onPageShow** _(function)_ - `onPageShow: (callback: () => void) => () => void`
   Run `callback` each time the `keepAlive` page this component renders in is shown again.
+- **rawHref** _(function)_ - `rawHref: (path: string) => Href`
+  An {@link Href} for a same-origin path built elsewhere: a CMS link, a `@nifrajs/content` page, a public file such as `/llms.txt`. The path is returned as written, never encoded, after `isSameOriginPath` (the check `redirect()` makes) accepts it: one leading `/`, not `//`, no backslash and no contro…
 - **useBlocker** _(function)_ - `useBlocker: (shouldBlock: boolean | BlockerFunction) => Readable<Blocker>`
   Guard navigation away from a page with unsaved work, confirming with your OWN async UI. Mirrors react-router's `useBlocker`: pass a boolean or a `({ currentLocation, nextLocation }) => boolean` predicate, and get back a {@link Blocker} store (read with `$blocker`). When a navigation (an anchor clic…
 - **useMatches** _(function)_ - `useMatches: () => () => readonly UIMatch[]`
@@ -8043,7 +8166,7 @@ _No named exports (side-effect entrypoint)._
 
 ### `@nifrajs/web-svelte/server-components/client`
 
-- **svelteComponentClient** _(function)_ - `svelteComponentClient: (options: Omit<NativeRangeOptions, "adapter" | "runtime">) => any`
+- **svelteComponentClient** _(function)_ - `svelteComponentClient: (options: Omit<NativeRangeOptions, "adapter" | "runtime">) => import("@nifrajs/web/server-components/client").ComponentClientAdapter`
 
 ### `@nifrajs/web-svelte/svg`
 
@@ -8197,16 +8320,30 @@ _No named exports (side-effect entrypoint)._
 
 ### `@nifrajs/web-vue/router`
 
+- **Blocker** _(interface)_ - `interface Blocker`
+  A navigation guard, mirroring react-router's shape. When `state` is `blocked`, `proceed()` lets the held navigation through and `reset()` cancels it (staying put); both are `undefined` otherwise. The pair is what a boolean `when` can't express - the app shows its OWN async confirmation UI, then cal…
+- **BlockerFunction** _(type)_ - `type BlockerFunction = (args: { readonly currentLocation: BlockerLocation; readonly nextLocation: BlockerLocation; }) => boolean`
+  Decide whether a navigation should be halted. Receives where the app is (`currentLocation`) and where it's heading (`nextLocation`), so a guard can allow same-section moves and block only real exits. A boolean form (`useBlocker(isDirty)`) is sugar for `() => isDirty`. Runs synchronously at navigati…
+- **BlockerState** _(type)_ - `type BlockerState = "unblocked" | "blocked" | "proceeding"`
+  The blocker's lifecycle. `unblocked` - idle, nothing intercepted. `blocked` - a navigation was halted and is awaiting the app's decision (`proceed`/`reset` are live). `proceeding` - the app called `proceed`; the held navigation is being replayed.
+- **NavigateFunction** _(type)_ - `type NavigateFunction = (to: Href | number, options?: NavigateOptions) => void`
+  A programmatic navigate, shared by every adapter's `useNavigate`. It takes an {@link Href}, built by `href({ to, params, search, hash })` or `rawHref(path)` (push, or replace with `{ replace: true }`), or a history delta (`-1` back, `1` forward). A plain string or a template literal is a compile er…
 - **RenderPropsProvider** _(const)_ - `RenderPropsProvider: import("vue").DefineComponent<import("vue").ExtractPropTypes<{ value: { type: ObjectConstructor; required: true; }; }>, () => import("vue").VNode<import("vue").RendererNode, import("vue").RendererEl…`
   Provides {@link useMatches}' render props to its subtree: a `computed` view of its `value` prop, so the injected ref follows each navigation's props. Renders its default slot. `compose` provides the same key through its single route-context component.
 - **RouteSlot** _(const)_ - `RouteSlot: import("vue").DefineComponent<import("vue").ExtractPropTypes<{ name: { type: PropType<RouteSlotName>; required: true; }; }>, () => import("vue").VNode<import("vue").RendererNode, import("vue").RendererElement…`
 - **RouteSlotController** _(interface)_ - `interface RouteSlotController`
 - **SearchProvider** _(const)_ - `SearchProvider: import("vue").DefineComponent<import("vue").ExtractPropTypes<{ value: { type: ObjectConstructor; required: true; }; }>, () => import("vue").VNode<import("vue").RendererNode, import("vue").RendererElement…`
   Provides `useSearch`'s value to its subtree. It `provide`s a `computed` view of its `value` prop, so as the mount re-renders with each navigation's search the injected ref updates reactively (setup runs once, but the computed keeps tracking the prop). Renders its default slot. `compose` provides th…
+- **UIMatch** _(interface)_ - `interface UIMatch`
+  One module of the rendered chain, as `useMatches` returns it.
+- **href** _(function)_ - `href: <K extends Pattern>(options: HrefOptions<K>) => Href<K>`
+  The in-app URL for a route: the pattern filled with `params` (each value encoded as one path segment), then `search` serialized as the router reads it, then the `hash`. `to` is a key of the generated route table, so a misspelt route, a missing or misspelt param and a `search` that breaks the route'…
 - **onPageHide** _(function)_ - `onPageHide: (callback: () => void) => void`
   Run `callback` each time the `keepAlive` page this component renders in is hidden behind another page, before it leaves the document (Vue's `onDeactivated` runs after). The page keeps running while it is hidden: pause its timers, sockets and media here. Call it in `setup`; it is removed with the co…
 - **onPageShow** _(function)_ - `onPageShow: (callback: () => void) => void`
   Run `callback` each time the `keepAlive` page this component renders in is shown again, once it is back in the document with its scroll and focus. Unlike Vue's `onActivated`, not when it first mounts.
+- **rawHref** _(function)_ - `rawHref: (path: string) => Href`
+  An {@link Href} for a same-origin path built elsewhere: a CMS link, a `@nifrajs/content` page, a public file such as `/llms.txt`. The path is returned as written, never encoded, after `isSameOriginPath` (the check `redirect()` makes) accepts it: one leading `/`, not `//`, no backslash and no contro…
 - **useBlocker** _(function)_ - `useBlocker: (shouldBlock: boolean | BlockerFunction) => Readonly<ShallowRef<Blocker>>`
   Guard navigation away from a page with unsaved work, confirming with your OWN async UI. Mirrors react-router's `useBlocker`: pass a boolean or a `({ currentLocation, nextLocation }) => boolean` predicate, and get back a reactive {@link Blocker} ref. When a navigation (an anchor click, `useNavigate`…
 - **useMatches** _(function)_ - `useMatches: () => Readonly<Ref<readonly UIMatch[]>>`
@@ -8228,7 +8365,7 @@ _No named exports (side-effect entrypoint)._
 
 ### `@nifrajs/web-vue/server-components/client`
 
-- **vueComponentClient** _(function)_ - `vueComponentClient: (options: Omit<NativeRangeOptions, "adapter" | "runtime">) => any`
+- **vueComponentClient** _(function)_ - `vueComponentClient: (options: Omit<NativeRangeOptions, "adapter" | "runtime">) => import("@nifrajs/web/server-components/client").ComponentClientAdapter`
 
 ### `@nifrajs/web-vue/server-components/outlet`
 
