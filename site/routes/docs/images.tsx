@@ -29,6 +29,57 @@ createImageHandler({
   }),
 })`
 
+const NODE_BACKEND = `// doc-check: skip - install the optional purejsimage package to run this example.
+import { CONTENT_TYPE, type ImageBackend, ImageProcessingError } from "@nifrajs/image/backends"
+import { createImageHandler } from "@nifrajs/image/server"
+import { createImageLibrary, ImageError } from "purejsimage/browser"
+import { jpegCodec } from "purejsimage/codecs/jpeg"
+import { pngCodec } from "purejsimage/codecs/png"
+import { webpCodec } from "purejsimage/codecs/webp"
+
+const images = createImageLibrary([jpegCodec, pngCodec, webpCodec])
+const limits = { maxInputBytes: 2_000_000, maxPixels: 4_000_000, maxFrames: 1 }
+
+async function openPhoto(bytes: Uint8Array) {
+  const image = await images.open(bytes, { limits, tolerantDecoding: false })
+  return image.autoOrient()
+}
+
+function fail(error: unknown): never {
+  if (!(error instanceof ImageError)) throw error
+  const kind = error.code === "LIMIT_EXCEEDED" ? "too_large" : "decode"
+  throw new ImageProcessingError(kind, "Cannot process this image")
+}
+
+const backend: ImageBackend = {
+  async probe(bytes) {
+    try {
+      const photo = await openPhoto(bytes)
+      const { width, height, format } = await photo.metadata()
+      if (format !== "jpeg" && format !== "png")
+        throw new ImageProcessingError("unsupported", "Expected JPEG or PNG")
+      return { width, height, format }
+    } catch (error) {
+      fail(error)
+    }
+  },
+  async transform({ bytes, width, quality, format }) {
+    try {
+      const photo = await openPhoto(bytes)
+      const resized = photo.resize({ width, withoutEnlargement: true })
+      const output = format === "png" ? resized.png() : resized[format]({ quality })
+      return { bytes: await output.toUint8Array(), format, contentType: CONTENT_TYPE[format] }
+    } catch (error) {
+      fail(error)
+    }
+  },
+}
+
+export const image = createImageHandler({
+  backend, root: "./photos", maxSourceBytes: limits.maxInputBytes,
+  maxSourcePixels: limits.maxPixels, maxWidth: 1600, concurrency: 1,
+})`
+
 const SIGNING = `// Lock the endpoint to URLs YOU minted - kills resize-bombing (w/q enumeration).
 // SAME secret on loader + handler; it's server-only (inject from env, like a session secret).
 import { selfHostedLoader, signImageUrl } from "@nifrajs/image"
@@ -287,6 +338,21 @@ export default function Images() {
       <p>
         Prefer not to run a codec on the edge at all? <code>cloudflareLoader</code> still resizes at the
         CDN - same <code>&lt;Image&gt;</code>, swap the loader.
+      </p>
+
+      <h3>A custom JavaScript backend on Node</h3>
+      <p>
+        To resize phone photos without a native addon, install <code>purejsimage@0.22.0</code>.
+        This example reads local JPEG and PNG files and can return WebP. Nifra caps the requested
+        width at the width reported by <code>probe()</code>. Apply EXIF orientation in both methods
+        so a rotated photo has the same dimensions when you measure it and when you resize it.
+      </p>
+      <CodeBlock code={NODE_BACKEND} />
+      <p>
+        Put public photos in <code>./photos</code> and pass requests to <code>image</code> as in the
+        self-hosted example above. The{" "}
+        <a href="https://purejsimage.com/guides/nifra/">working example</a> includes a rotated JPEG
+        and an ETag check.
       </p>
 
       <h2>Signed URLs</h2>
