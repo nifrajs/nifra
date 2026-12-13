@@ -9692,6 +9692,13 @@
     "signature": "export type MaybePromise<T> = T | Promise<T>;"
   },
   {
+    "name": "MaybePromise",
+    "kind": "type",
+    "package": "@nifrajs/kit",
+    "signature": "export type MaybePromise<T> = T | Promise<T>;",
+    "doc": "/** A handler result available immediately or through a promise. */"
+  },
+  {
     "name": "McpAppBridge",
     "kind": "interface",
     "package": "@nifrajs/mcp",

@@ -4208,6 +4208,18 @@ _No named exports (side-effect entrypoint)._
 - **toQueueHealth** _(function)_ - `toQueueHealth: (counts: { readonly pending: number; readonly active: number; readonly dead: number; }) => QueueHealth`
   Project store counts to a health snapshot. Non-negative integers only; anything else throws.
 
+## @nifrajs/kit
+
+### `@nifrajs/kit`
+
+- **MaybePromise** _(type)_ - `type MaybePromise<T> = T | Promise<T>`
+  A handler result available immediately or through a promise.
+
+### `@nifrajs/kit/types`
+
+- **MaybePromise** _(type)_ - `type MaybePromise<T> = T | Promise<T>`
+  A handler result available immediately or through a promise.
+
 ## @nifrajs/mcp
 
 ### `@nifrajs/mcp`

@@ -14,6 +14,7 @@ const ROOT = resolve(import.meta.dir, "..")
 
 const groups: ReadonlyArray<readonly string[]> = [
   [
+    "packages/kit/test",
     "packages/core/test",
     "packages/client/test",
     "packages/schema/test",

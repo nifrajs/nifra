@@ -21215,6 +21215,23 @@ one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
 done-gate, or `nifra mcp` to give the agent live project tools.
 
+## @nifrajs/kit
+
+Shared HTTP primitives for Nifra servers. This package has no runtime dependencies.
+
+Use `MaybePromise<T>` for a callback that can return a value synchronously or asynchronously.
+
+```ts
+import type { MaybePromise } from "@nifrajs/kit/types"
+
+type LoadName = (id: string) => MaybePromise<string>
+```
+
+The package root also exports `MaybePromise`. Both imports are type-only.
+
+See the [package contract](./LLM.md) for the export list and the
+[framework reference](https://github.com/nifrajs/nifra/blob/main/llms-full.txt) for the full Nifra documentation.
+
 ## @nifrajs/mcp
 
 Build transport-agnostic MCP servers and interactive MCP Apps for Nifra applications.
@@ -23804,6 +23821,10 @@ done-gate, or `nifra mcp` to give the agent live project tools.
 ## @nifrajs/jobs
 
 `Backoff`, `CapabilityBeacon`, `DeadLetterRecord`, `DeadLetterView`, `EnqueueOptions`, `ExponentialOptions`, `JobContext`, `JobCounts`, `JobDefinition`, `JobEnqueueInfo`, `JobError`, `JobHandle`, `JobHandler`, `JobRunInfo`, `JobRunOutcome`, `JobStore`, `JobTimeoutError`, `JobTraceContext`, `JobValidationError`, `MemoryJobStore`, `Queue`, `QueueHealth`, `QueueInstrument`, `QueueOptions`, `RetryPolicy`, `StandardResult`, `StandardSchemaV1`, `StoredJob`, `Worker`, `WorkerOptions`, `createQueue`, `exponentialBackoff`, `fixedBackoff`, `noBackoff`, `toDeadLetterView`, `toQueueHealth`
+
+## @nifrajs/kit
+
+`MaybePromise`
 
 ## @nifrajs/mcp
 

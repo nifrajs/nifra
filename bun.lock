@@ -533,6 +533,10 @@
         "@nifrajs/testing": "workspace:*",
       },
     },
+    "packages/kit": {
+      "name": "@nifrajs/kit",
+      "version": "5.19.0",
+    },
     "packages/mcp": {
       "name": "@nifrajs/mcp",
       "version": "5.19.0",
@@ -1488,6 +1492,8 @@
     "@nifrajs/island-trigger": ["@nifrajs/island-trigger@workspace:packages/island-trigger"],
 
     "@nifrajs/jobs": ["@nifrajs/jobs@workspace:packages/jobs"],
+
+    "@nifrajs/kit": ["@nifrajs/kit@workspace:packages/kit"],
 
     "@nifrajs/mcp": ["@nifrajs/mcp@workspace:packages/mcp"],
 
