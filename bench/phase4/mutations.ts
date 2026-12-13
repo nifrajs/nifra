@@ -20,7 +20,14 @@ export function relocate<T extends BaselineEntry>(
   parts: ReadonlyMap<string, readonly Mutant[]>,
 ) {
   const moved: Record<string, T[]> = {}
-  for (const entry of entries) {
+  for (const original of entries) {
+    // Both empty spreads omit trace. Keep the same function, operator, expression and occurrence.
+    const entry =
+      original.fn === "executeCapability" &&
+      original.code === "...(trace === undefined ? {} : { trace })," &&
+      "reason" in original
+        ? { ...original, code: "...(trace === undefined ? undefined : { trace })," }
+        : original
     const matches = [...parts].filter(
       ([, mutants]) => matchEntries(mutants, [entry]).matched.size === 1,
     )
