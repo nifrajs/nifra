@@ -309,14 +309,14 @@ export function createCache(options: CacheOptions = {}): Cache {
     const entry = read instanceof Promise ? await read : read
     if (entry !== undefined) {
       if (now() < entry.staleAt) {
-        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the store keeps values untyped; a wrap of this key stored what a loader of the caller's T returned.
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the store keeps values untyped; callers must use a consistent type T for each key.
         return entry.value as Awaited<T> // fresh hit
       }
       revalidate(key, loader, opts, undefined) // stale-but-live → serve stale, refresh in background
-      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the store keeps values untyped; a wrap of this key stored what a loader of the caller's T returned.
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the store keeps values untyped; callers must use a consistent type T for each key.
       return entry.value as Awaited<T>
     }
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: load() resolves to what this loader returned, or what a concurrent wrap of the same key loaded for the same T.
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: load() resolves from the active loader for this key; callers must use a consistent type T for each key.
     return load(key, loader, opts) as Promise<Awaited<T>> // miss → load (single-flight)
   }
 

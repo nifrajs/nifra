@@ -206,6 +206,13 @@ interface SqlToken {
   readonly bare: boolean
 }
 
+/** Advance `start` past all SQL word-part characters and return the end offset. */
+export function readWordEnd(sql: string, start: number): number {
+  let end = start
+  while (end < sql.length && WORD_PART.test(sql.charAt(end))) end++
+  return end
+}
+
 /**
  * Tokenize far enough to name every relation. A regex cannot do this job: SQLite needs no separator
  * between a keyword and a quoted identifier (`FROM"users"` is legal), and it accepts four identifier
@@ -271,7 +278,7 @@ function tokenizeSql(sql: string): SqlToken[] {
       readQuoted("]", false) // MSSQL-style bracket quoting: no escape form
     } else if (WORD_START.test(char)) {
       const start = i
-      while (i < sql.length && WORD_PART.test(sql.charAt(i))) i++
+      i = readWordEnd(sql, start)
       tokens.push({ kind: "word", value: sql.slice(start, i), bare: true })
     } else if (char >= "0" && char <= "9") {
       while (i < sql.length && /[0-9A-Za-z._]/.test(sql.charAt(i))) i++

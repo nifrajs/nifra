@@ -403,7 +403,7 @@ export function generateMockValue(
 
     case "array": {
       const items = raw.items
-      if (!items || typeof items !== "object") return []
+      if (items !== true && (!items || typeof items !== "object")) return []
       const minItems = typeof raw.minItems === "number" ? raw.minItems : 1
       const maxItems = typeof raw.maxItems === "number" ? raw.maxItems : Math.max(minItems, 3)
       if (minItems > maxItems) {

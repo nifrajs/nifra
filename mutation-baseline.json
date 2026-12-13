@@ -1167,12 +1167,6 @@
     {
       "op": "binary <-><=",
       "fn": "lexPostgres",
-      "code": "while (i < sql.length && WORD_PART.test(sql.charAt(i))) i++",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "lexPostgres",
       "code": "while (i < sql.length && depth > 0) {",
       "from": "<"
     },
@@ -1762,8 +1756,8 @@
     },
     {
       "op": "binary <-><=",
-      "fn": "tokenizeSql",
-      "code": "while (i < sql.length && WORD_PART.test(sql.charAt(i))) i++",
+      "fn": "readWordEnd",
+      "code": "while (end < sql.length && WORD_PART.test(sql.charAt(end))) end++",
       "from": "<"
     },
     {
