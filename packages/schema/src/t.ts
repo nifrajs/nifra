@@ -39,8 +39,7 @@ const isDeferredValue = (_: unknown, value: unknown): boolean => {
   if (Reflect.get(value, "__nifra_deferred") !== true) return false
   const promise: unknown = Reflect.get(value, "promise")
   return (
-    typeof promise === "object" &&
-    promise !== null &&
+    ((typeof promise === "object" && promise !== null) || typeof promise === "function") &&
     typeof Reflect.get(promise, "then") === "function"
   )
 }
