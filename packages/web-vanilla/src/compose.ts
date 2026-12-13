@@ -15,11 +15,13 @@ export type VanillaComponent = (props: RenderProps & { children?: Template }) =>
  */
 export function compose(chain: readonly unknown[], props: RenderProps): Template {
   const last = chain.length - 1
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: web adapter contract guarantees every entry in chain is a VanillaComponent
   let node = (chain[last] as VanillaComponent)(props)
   for (let i = last - 1; i >= 0; i--) {
     // Each layout receives its own loader data at its own index. Layouts are the chain's leading
     // prefix, so `layoutData[i]` belongs to `chain[i]`; anything past that end (a client-only `_error`
     // boundary marker, the page) reads `undefined` and is unaffected.
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: web adapter contract guarantees every entry in chain is a VanillaComponent
     node = (chain[i] as VanillaComponent)({
       ...props,
       data: props.layoutData?.[i] ?? null,

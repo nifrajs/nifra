@@ -201,6 +201,7 @@ function workerSession(filename: string): QuerySession {
     spawned.onerror = () => discard(new Error("query failed in worker"))
     // An in-flight query holds its own deadline timer on the loop, so an IDLE worker must not be
     // what keeps the process alive.
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Bun's Worker exposes unref() at runtime; optional chaining guards non-Bun runtimes.
     ;(spawned as { unref?: () => void }).unref?.()
     worker = spawned
     return spawned

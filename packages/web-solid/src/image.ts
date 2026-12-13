@@ -62,16 +62,23 @@ export function Image(props: ImageComponentProps | StaticImageComponentProps): J
     "loading",
   )
   const attrs = (): ReturnType<typeof toHtmlAttrs> => {
-    // Build ImageProps via conditional spreads (exactOptionalPropertyTypes: an unset optional is
-    // absent, not `undefined`). resolveImage validates width/height > 0 (CLS contract).
-    const common = {
+    // Build ImageProps without undefined optional properties (exactOptionalPropertyTypes).
+    // resolveImage validates width/height > 0 (CLS contract).
+    const common: {
+      alt: typeof props.alt
+      sizes?: Exclude<typeof props.sizes, undefined>
+      widths?: Exclude<typeof props.widths, undefined>
+      quality?: Exclude<typeof props.quality, undefined>
+      loading?: Exclude<typeof props.loading, undefined>
+      priority?: Exclude<typeof props.priority, undefined>
+    } = {
       alt: props.alt,
-      ...(props.sizes !== undefined ? { sizes: props.sizes } : {}),
-      ...(props.widths !== undefined ? { widths: props.widths } : {}),
-      ...(props.quality !== undefined ? { quality: props.quality } : {}),
-      ...(props.loading !== undefined ? { loading: props.loading } : {}),
-      ...(props.priority !== undefined ? { priority: props.priority } : {}),
     }
+    if (props.sizes !== undefined) common.sizes = props.sizes
+    if (props.widths !== undefined) common.widths = props.widths
+    if (props.quality !== undefined) common.quality = props.quality
+    if (props.loading !== undefined) common.loading = props.loading
+    if (props.priority !== undefined) common.priority = props.priority
     const input: ImageInputProps =
       typeof props.src === "string"
         ? {

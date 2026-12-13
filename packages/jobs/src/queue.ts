@@ -332,6 +332,7 @@ export function createQueue(options: QueueOptions = {}): Queue {
       defaultBackoff,
     )
     defs.set(name, {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: handler is stored type-erased per job name and only invoked after definition.input validates the payload.
       handler: definition.handler as JobHandler<unknown>,
       input: definition.input,
       attempts,

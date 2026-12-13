@@ -132,7 +132,11 @@ export function defineEventContract<Schema extends StandardSchemaV1>(spec: {
       )
     }
     return outcome.ok
-      ? { ok: true, value: outcome.value as InferOutput<Schema> }
+      ? {
+          ok: true,
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: validateStandard verified outcome.value against payload Schema.
+          value: outcome.value as InferOutput<Schema>,
+        }
       : { ok: false, issues: outcome.issues }
   }
 
@@ -162,19 +166,28 @@ export function defineEventContract<Schema extends StandardSchemaV1>(spec: {
         }
         causality = parsed.context
       }
-      return Object.freeze({
+      const envelope: {
+        id: string
+        type: string
+        version: number
+        occurredAt: string
+        causality?: CausalityContext
+        payload: InferOutput<Schema>
+      } = {
         id,
         type,
         version,
         occurredAt: options?.occurredAt ?? new Date().toISOString(),
-        ...(causality === undefined ? {} : { causality }),
         payload: validated.value,
-      })
+      }
+      if (causality !== undefined) envelope.causality = causality
+      return Object.freeze(envelope)
     },
     parse(input): EventParseResult<InferOutput<Schema>> {
       if (typeof input !== "object" || input === null) {
         return { success: false, issues: [structuralIssue("event envelope must be an object")] }
       }
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: input was checked as a non-null object immediately above.
       const env = input as Record<string, unknown>
       const issues: StandardIssue[] = []
       if (typeof env.id !== "string" || env.id === "")
@@ -213,7 +226,9 @@ export function defineEventContract<Schema extends StandardSchemaV1>(spec: {
           causality = parsed.context
         }
       }
-      if (issues.length > 0) return { success: false, issues }
+      if (issues.length > 0 || typeof env.id !== "string" || typeof env.occurredAt !== "string") {
+        return { success: false, issues }
+      }
 
       const validated = validateSync(env.payload)
       if (!validated.ok) {
@@ -226,16 +241,24 @@ export function defineEventContract<Schema extends StandardSchemaV1>(spec: {
           })),
         }
       }
+      const envelope: {
+        id: string
+        type: string
+        version: number
+        occurredAt: string
+        causality?: CausalityContext
+        payload: InferOutput<Schema>
+      } = {
+        id: env.id,
+        type,
+        version,
+        occurredAt: env.occurredAt,
+        payload: validated.value,
+      }
+      if (causality !== undefined) envelope.causality = causality
       return {
         success: true,
-        envelope: {
-          id: env.id as string,
-          type,
-          version,
-          occurredAt: env.occurredAt as string,
-          ...(causality === undefined ? {} : { causality }),
-          payload: validated.value,
-        },
+        envelope,
       }
     },
     // Bound to the contract, so `events.filter(contract.is)` works.

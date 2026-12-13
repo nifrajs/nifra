@@ -521,8 +521,7 @@ function sendEvidence(
   openToolCallId?: string,
 ): void {
   const events = evidenceEvents(evidence, turnId, openToolCallId)
-  for (let index = 0; index < events.length; index += 1) {
-    const event = events[index] as Record<string, unknown>
+  for (const [index, event] of events.entries()) {
     if (withIds && index === events.length - 1) send(event, evidence.seq)
     else send(event)
   }
@@ -615,10 +614,9 @@ function createDeltaProjector(send: SseSend, turnId: string): DeltaProjector {
         const key = `${delta.provider ?? ""}\u0000${delta.model ?? ""}`
         let entry = usage.get(key)
         if (entry === undefined) {
-          entry = {
-            ...(delta.provider === undefined ? {} : { provider: delta.provider }),
-            ...(delta.model === undefined ? {} : { model: delta.model }),
-          }
+          entry = {}
+          if (delta.provider !== undefined) entry.provider = delta.provider
+          if (delta.model !== undefined) entry.model = delta.model
           usage.set(key, entry)
         }
         for (const field of USAGE_TOKEN_FIELDS) {
@@ -694,7 +692,9 @@ function createDeltaProjector(send: SseSend, turnId: string): DeltaProjector {
       closeCall()
       closeReasoning()
       closeText()
-      return { streamedText, ...(usage === undefined ? {} : { usage: [...usage.values()] }) }
+      const summary: { streamedText: boolean; usage?: UsageEntry[] } = { streamedText }
+      if (usage !== undefined) summary.usage = [...usage.values()]
+      return summary
     },
   }
 }
@@ -773,13 +773,16 @@ function terminalEvents(
         outcome: {
           type: "interrupt",
           interrupts: [
-            {
-              id: identity.turnId,
-              reason: result.reason,
-              ...(result.pending.tool === undefined ? {} : { toolCallId: result.pending.effectId }),
-              responseSchema: RESUME_RESPONSE_SCHEMA,
-              metadata: { turnId: identity.turnId, continuation: result.pending },
-            },
+            (() => {
+              const interrupt: Record<string, unknown> = {
+                id: identity.turnId,
+                reason: result.reason,
+                responseSchema: RESUME_RESPONSE_SCHEMA,
+                metadata: { turnId: identity.turnId, continuation: result.pending },
+              }
+              if (result.pending.tool !== undefined) interrupt.toolCallId = result.pending.effectId
+              return interrupt
+            })(),
           ],
         },
         ...withUsage,
@@ -876,10 +879,11 @@ function evidenceEvents(
         messageId: `${turnId}:tool:${evidence.seq}`,
         toolCallId,
         role: "tool",
-        content: JSON.stringify({
-          outcome: evidence.outcome,
-          ...(evidence.code === undefined ? {} : { code: evidence.code }),
-        }),
+        content: JSON.stringify(
+          evidence.code === undefined
+            ? { outcome: evidence.outcome }
+            : { outcome: evidence.outcome, code: evidence.code },
+        ),
         timestamp,
       },
     ]
@@ -926,6 +930,7 @@ function parseResumeEntry(
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: value was checked as a non-null, non-array object immediately above.
   return value as Record<string, unknown>
 }
 

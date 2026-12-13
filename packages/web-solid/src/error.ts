@@ -13,6 +13,7 @@ import { createComponent, Errored } from "solid-js"
  * DOM-transparent (renders its children directly - no wrapper element), so it never disturbs hydration.
  */
 export function errorBoundary(fallback: unknown): unknown {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: nifra's client codegen passes the route's _error Solid component typed as unknown.
   const Fallback = fallback as (props: { data: { name: string; message: string } }) => JSX.Element
   return (props: { children?: JSX.Element }): JSX.Element =>
     createComponent(Errored, {

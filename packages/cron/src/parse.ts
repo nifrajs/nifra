@@ -33,14 +33,14 @@ interface Range {
   /** Where `*` and a bare `n/step` stop, when that is short of `max`. */
   readonly last?: number
 }
-const RANGES: readonly [keyof Omit<CronFields, "domRestricted" | "dowRestricted">, Range][] = [
-  ["minute", { min: 0, max: 59 }],
-  ["hour", { min: 0, max: 23 }],
-  ["dom", { min: 1, max: 31 }],
-  ["month", { min: 1, max: 12 }],
+const RANGES = {
+  minute: { min: 0, max: 59 },
+  hour: { min: 0, max: 23 },
+  dom: { min: 1, max: 31 },
+  month: { min: 1, max: 12 },
   // 7 is Sunday as well as 0. Stars and bare steps still stop at 6, so `1/2` keeps meaning 1,3,5.
-  ["dow", { min: 0, max: 7, last: 6 }],
-]
+  dow: { min: 0, max: 7, last: 6 },
+} as const satisfies Record<keyof Omit<CronFields, "domRestricted" | "dowRestricted">, Range>
 
 const CRON_TERM = /^(?:\*|(\d{1,2})(?:-(\d{1,2}))?)(?:\/(\d{1,2}))?$/
 
@@ -95,12 +95,22 @@ export function parseCron(expression: string): CronFields {
   const expr = expression.trim()
   const normalized = MACROS[expr] ?? expr
   const parts = normalized.split(/\s+/)
-  if (parts.length !== 5) {
+  const [minPart, hourPart, domPart, monthPart, dowPart] = parts
+  if (
+    parts.length !== 5 ||
+    minPart === undefined ||
+    hourPart === undefined ||
+    domPart === undefined ||
+    monthPart === undefined ||
+    dowPart === undefined
+  ) {
     throw new CronError(`expected 5 space-separated fields (got ${parts.length})`, expression)
   }
-  const [minute, hour, dom, month, dow] = RANGES.map(([name, range], i) =>
-    parseField(parts[i] as string, range, name, expression),
-  ) as [Set<number>, Set<number>, Set<number>, Set<number>, Set<number>]
+  const minute = parseField(minPart, RANGES.minute, "minute", expression)
+  const hour = parseField(hourPart, RANGES.hour, "hour", expression)
+  const dom = parseField(domPart, RANGES.dom, "dom", expression)
+  const month = parseField(monthPart, RANGES.month, "month", expression)
+  const dow = parseField(dowPart, RANGES.dow, "dow", expression)
   if (dow.delete(7)) dow.add(0)
   return {
     minute,
@@ -110,8 +120,8 @@ export function parseCron(expression: string): CronFields {
     dow,
     // A field led by `*` is unrestricted for the OR rule in `matches`, as in Vixie cron and its
     // descendants: `*/2 * 1` is an odd day that is a Monday, not either one.
-    domRestricted: !(parts[2] as string).startsWith("*"),
-    dowRestricted: !(parts[4] as string).startsWith("*"),
+    domRestricted: !domPart.startsWith("*"),
+    dowRestricted: !dowPart.startsWith("*"),
   }
 }
 
