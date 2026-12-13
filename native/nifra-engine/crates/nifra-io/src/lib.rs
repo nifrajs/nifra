@@ -1,3 +1,6 @@
+// Legacy C-FFI crate wrapping libuv/libc raw pointers; workspace enforces `unsafe_op_in_unsafe_fn`
+// on all non-FFI and new UI crates.
+#![allow(unsafe_op_in_unsafe_fn)]
 //! Zero-hop socket and event-loop primitives for Nifra's native engine.
 //!
 //! - Uses `socket2` for non-blocking TCP sockets (`SO_REUSEPORT`, `TCP_NODELAY`).

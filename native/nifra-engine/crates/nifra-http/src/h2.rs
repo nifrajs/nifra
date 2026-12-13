@@ -893,14 +893,14 @@ impl H2Conn {
                             self.hpack.limit_table(self.cfg.header_table_size);
                         }
                     } else {
-                        if payload.len() % 6 != 0 {
+                        if !payload.len().is_multiple_of(6) {
                             self.send_goaway_internal(ERR_FRAME_SIZE_ERROR, write_buf);
                             res.consumed = pos;
                             res.close_after_write = true;
                             return res;
                         }
                         let mut window_opened = false;
-                        for chunk in payload.chunks_exact(6) {
+                        for chunk in payload.as_chunks::<6>().0 {
                             let id = u16::from_be_bytes([chunk[0], chunk[1]]);
                             let val = u32::from_be_bytes([chunk[2], chunk[3], chunk[4], chunk[5]]);
                             match id {

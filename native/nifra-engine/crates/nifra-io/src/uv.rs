@@ -1094,12 +1094,13 @@ unsafe extern "C" fn on_client_event(handle: *mut c_void, status: c_int, events:
     let now;
     let mut fire_writable = false;
     let mut negotiated_h2 = false;
-    let mut dispatch_state: Option<(
+    type DispatchState = (
         Option<Box<dyn UvCallbacks>>,
         Vec<u8>,
         Vec<u8>,
         Vec<MaybeUninit<u8>>,
-    )> = None;
+    );
+    let mut dispatch_state: Option<DispatchState> = None;
 
     {
         let mut st = state_rc.borrow_mut();

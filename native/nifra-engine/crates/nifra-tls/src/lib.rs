@@ -271,11 +271,11 @@ impl SharedKeyTicketer {
     }
 
     fn from_bytes_with_policy(raw: &[u8], policy_digest: [u8; 32]) -> Result<Self, TlsError> {
-        if raw.is_empty() || raw.len() % 48 != 0 {
+        if raw.is_empty() || !raw.len().is_multiple_of(48) {
             return Err(TlsError::InvalidTicketKeys);
         }
         let mut keys: Vec<TicketKey> = Vec::with_capacity(raw.len() / 48);
-        for entry in raw.chunks_exact(48) {
+        for entry in raw.as_chunks::<48>().0 {
             let mut name = [0u8; 16];
             name.copy_from_slice(&entry[..16]);
             // Two keys under one name could not be told apart when a ticket comes back.

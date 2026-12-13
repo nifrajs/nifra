@@ -9,6 +9,7 @@ import {
 import type { ReflectedRoute, SchemaReflection } from "@nifrajs/core/reflection"
 import { BACKEND_APP_FILE } from "./app-files.ts"
 import { codeUnitOrder } from "./internal/code-unit-order.ts"
+import { refreshRustContractsFromEvidence } from "./rust-contracts.ts"
 
 /** One declared part of a route's contract: `body`, `query`, `params`, `headers`, `cookies`,
  * `response`, `sse` or `errors.<status>`. */
@@ -338,6 +339,7 @@ export async function snapshotContractsReport(
   const evidence = snapshotProjectEvidence(await loadBackend(cwd))
   const lock = await buildContractsLock(undefined, evidence)
   await Bun.write(resolve(cwd, out), `${JSON.stringify(lock, null, 2)}\n`)
+  refreshRustContractsFromEvidence(cwd, evidence)
   const unreflected = reflectedRoutesFromEvidence(evidence)
     .map((route) => ({ route: `${route.method} ${route.path}`, parts: unreflectedParts(route) }))
     .filter((entry) => entry.parts.length > 0)
@@ -522,6 +524,7 @@ export async function checkContractsLock(
   if (!existsSync(path)) return { present: false, vacuous: false, diagnostics: [] }
   const parsed = parseContractsLock(JSON.parse(await Bun.file(path).text()))
   const evidence = snapshotProjectEvidence(await loadBackend(cwd))
+  refreshRustContractsFromEvidence(cwd, evidence)
   const current = await buildContractsLock(undefined, evidence)
   const vacuous = await isVacuousLock(current)
   const served = Object.keys(current.routes)

@@ -1,3 +1,6 @@
+// Legacy N-API C-FFI bridge crate; workspace enforces `unsafe_op_in_unsafe_fn` on all non-FFI
+// and new UI crates.
+#![allow(unsafe_op_in_unsafe_fn)]
 //! Thin NAPI-RS bridge exposing Nifra's zero-hop `libuv` HTTP/1.1 server, zero-copy batched
 //! shared-memory ABI, lazy header/body accessors, and streaming responses.
 
@@ -321,18 +324,13 @@ unsafe fn call_js_req_body(
         sys::napi_get_null(raw_env, &mut arg1) == sys::Status::napi_ok
     } else {
         let mut ptr = std::ptr::null_mut();
-        if sys::napi_create_buffer_copy(
+        sys::napi_create_buffer_copy(
             raw_env,
             chunk.len(),
             chunk.as_ptr().cast(),
             &mut ptr,
             &mut arg1,
         ) == sys::Status::napi_ok
-        {
-            true
-        } else {
-            false
-        }
     };
     if ok_buf
         && sys::napi_get_reference_value(raw_env, cb_ref, &mut cb) == sys::Status::napi_ok
@@ -859,9 +857,17 @@ fn field_separator(name: &str) -> &'static str {
     }
 }
 
+type ClearedConn = (
+    Option<Box<WsConnState>>,
+    Vec<(u32, Box<WsConnState>)>,
+    Vec<u32>,
+);
+
 fn header_from_head(fields: &[String], name: &str) -> Option<String> {
     let mut values = fields
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .filter(|pair| pair[0].eq_ignore_ascii_case(name))
         .map(|pair| pair[1].as_str());
     let mut value = values.next()?.to_owned();
@@ -1078,14 +1084,7 @@ impl ConnMetaTable {
         }
     }
 
-    fn clear_conn(
-        &mut self,
-        conn_id: u32,
-    ) -> (
-        Option<Box<WsConnState>>,
-        Vec<(u32, Box<WsConnState>)>,
-        Vec<u32>,
-    ) {
+    fn clear_conn(&mut self, conn_id: u32) -> ClearedConn {
         let Some(slot) = self.slots.get_mut(conn_slot(conn_id)) else {
             return (None, Vec::new(), Vec::new());
         };
@@ -1589,13 +1588,15 @@ fn with_flat_header_pairs<R>(hdr_vec: &[String], f: impl FnOnce(&[(&str, &str)])
     let count = hdr_vec.len() / 2;
     if count <= 16 {
         let mut stack = [("", ""); 16];
-        for (i, c) in hdr_vec.chunks_exact(2).enumerate() {
+        for (i, c) in hdr_vec.as_chunks::<2>().0.iter().enumerate() {
             stack[i] = (c[0].as_str(), c[1].as_str());
         }
         f(&stack[..count])
     } else {
         let pairs: Vec<(&str, &str)> = hdr_vec
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| (c[0].as_str(), c[1].as_str()))
             .collect();
         f(&pairs)
@@ -4031,7 +4032,9 @@ impl UvHttpServer {
             return false;
         };
         let pairs: Vec<(&str, &str)> = flat_trailers
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| (c[0].as_str(), c[1].as_str()))
             .collect();
         st.conn_meta
@@ -4169,7 +4172,7 @@ impl UvHttpServer {
             return None;
         }
         let hdr_vec = flat_headers.unwrap_or_default();
-        if hdr_vec.len() % 2 != 0 {
+        if !hdr_vec.len().is_multiple_of(2) {
             return None;
         }
         let mut st = self.shared.borrow_mut();
@@ -4442,7 +4445,9 @@ impl UvHttpServer {
         body: Buffer,
     ) {
         let pairs: Vec<(&str, &str)> = flat_headers
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| (c[0].as_str(), c[1].as_str()))
             .collect();
         self.shared
@@ -4460,7 +4465,9 @@ impl UvHttpServer {
         body: Buffer,
     ) {
         let pairs: Vec<(&str, &str)> = flat_headers
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| (c[0].as_str(), c[1].as_str()))
             .collect();
         self.shared
@@ -4478,7 +4485,9 @@ impl UvHttpServer {
         flat_headers: Vec<String>,
     ) {
         let pairs: Vec<(&str, &str)> = flat_headers
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| (c[0].as_str(), c[1].as_str()))
             .collect();
         self.shared
@@ -4492,7 +4501,9 @@ impl UvHttpServer {
         #[cfg(feature = "fault-injection")]
         assert_ne!(status, 299, "injected fault");
         let pairs: Vec<(&str, &str)> = flat_headers
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| (c[0].as_str(), c[1].as_str()))
             .collect();
         let owned: Vec<(String, String)> = pairs
@@ -4597,7 +4608,7 @@ impl UvHttpServer {
             return false;
         }
         let hdr_vec = flat_headers.unwrap_or_default();
-        if hdr_vec.len() % 2 != 0 {
+        if !hdr_vec.len().is_multiple_of(2) {
             return false;
         }
         let mut st = self.shared.borrow_mut();
@@ -5979,7 +5990,6 @@ fn publish_ws_topic(
 }
 
 impl UvHttpServer {
-    #[allow(clippy::too_many_arguments)]
     /// Answer a reply that negotiation applies to: on the worker pool when it can wait there, else now.
     #[allow(clippy::too_many_arguments)]
     fn finish_planned(
@@ -6731,7 +6741,9 @@ impl NifraEngine {
     #[napi(catch_unwind)]
     pub fn prepare_response(&mut self, status: u16, flat_headers: Vec<String>) -> u32 {
         let pairs: Vec<(&str, &str)> = flat_headers
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| (c[0].as_str(), c[1].as_str()))
             .collect();
         self.templates.register(status, &pairs)

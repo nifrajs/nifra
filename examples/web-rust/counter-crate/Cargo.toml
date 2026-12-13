@@ -1,0 +1,20 @@
+[package]
+name = "nifra-web-rust-counter"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+nifra-ui-reactive = { path = "../../../native/nifra-engine/crates/nifra-ui-reactive" }
+nifra-ui-dom = { path = "../../../native/nifra-engine/crates/nifra-ui-dom" }
+nifra-ui-macro = { path = "../../../native/nifra-engine/crates/nifra-ui-macro" }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
