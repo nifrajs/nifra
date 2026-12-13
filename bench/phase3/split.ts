@@ -3,7 +3,7 @@ import { dirname, join } from "node:path"
 import ts from "typescript"
 
 const lanes: Record<string, string[]> = {
-  registration: ["route", "register", "registerBatch", "prefixed", "prepareRoute"],
+  registration: ["route", "prefixed", "prepareRoute"],
   binding: ["bindFusedRuntime"],
   dispatch: [
     "fetchSource",
@@ -116,7 +116,14 @@ function bindings(source: ts.SourceFile, facade: ts.ClassDeclaration) {
   const exposed: string[] = []
   for (const statement of source.statements) {
     if (statement === facade) break
-    const text = statement.getText()
+    let text = statement.getText()
+    // The original stack probe knew only server.ts. Route registration now spans three modules.
+    if (text.startsWith("const captureCallerSite =")) {
+      text = text.replace(
+        /frame\.startsWith\(`\$\{SERVER_MODULE_PATH\}:`\)/,
+        '[SERVER_MODULE_PATH, SERVER_MODULE_PATH.replace(/kernel([.][tj]s)$/, "server$1"), SERVER_MODULE_PATH.replace(/kernel([.][tj]s)$/, "registration$1")].some(path => frame.startsWith(path + ":"))',
+      )
+    }
     if (
       ts.isExportDeclaration(statement) ||
       /^(let wsChanges|let resolvedTargets|function mountLeadsBack)\b/.test(text)
