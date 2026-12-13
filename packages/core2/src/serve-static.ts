@@ -161,7 +161,9 @@ async function readStatic(
     const stream = opened.createReadStream({ start, end: start + length - 1 })
     // createReadStream owns closing the descriptor after EOF or abort.
     handle = undefined
-    const body = Readable.toWeb(stream)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: File streams emit bytes and toWeb returns the host Web stream despite divergent BYOB declarations.
+    const body = Readable.toWeb(stream) as ReturnType<typeof Readable.toWeb> &
+      ReadableStream<Uint8Array>
     return new Response(body, { status: plan.status, headers })
   } catch {
     // Unreadable under the prefix: a 404 (not an SSR 404 page), unless the mount falls through.

@@ -1,14 +1,11 @@
 const COPY_VERSION = "5.19.0"
-const COPIES = Symbol.for("nifra.kit.copies")
+
+/** Guard process.env on hosts without Node globals or with permission-gated environment access. */
+export const canCheckCopies = typeof process !== "undefined" && !("Deno" in globalThis)
 
 /** Warn once for each physical kit installation, ignoring reloads with a fresh query. */
 export function recordKitCopy(): void {
-  if (
-    typeof process === "undefined" ||
-    "Deno" in globalThis ||
-    process.env.NODE_ENV === "production"
-  )
-    return
+  const COPIES = Symbol.for("nifra.kit.copies")
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: only kit writes the versioned module URLs at this registry key.
   const registry = globalThis as typeof globalThis & { [COPIES]?: string[] }
   registry[COPIES] ??= []

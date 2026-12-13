@@ -1,4 +1,4 @@
-import { recordKitCopy } from "./copies.ts"
+import { canCheckCopies, recordKitCopy } from "./copies.ts"
 
 export {
   type ErrorLogDetail,
@@ -28,4 +28,4 @@ export { EMPTY_RESPONSE_CONTROLS } from "./server/runtime-core.ts"
 export { plainValidationError } from "./server/validation.ts"
 export type { CtxSet, MaybePromise, RequestSource } from "./types.ts"
 
-recordKitCopy()
+if (canCheckCopies && process.env.NODE_ENV !== "production") recordKitCopy()

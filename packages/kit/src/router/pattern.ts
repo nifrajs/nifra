@@ -1,4 +1,4 @@
-import { recordKitCopy } from "../copies.ts"
+import { canCheckCopies, recordKitCopy } from "../copies.ts"
 import { escapeRegex } from "./constraint.ts"
 import type { MixedSegmentShape } from "./mixed.ts"
 import { constrainedParts, matchMixedSegment, mixedSegmentShape } from "./mixed.ts"
@@ -104,4 +104,4 @@ export function matchRoutePattern(
     : { matched: true, params: decoded }
 }
 
-recordKitCopy()
+if (canCheckCopies && process.env.NODE_ENV !== "production") recordKitCopy()

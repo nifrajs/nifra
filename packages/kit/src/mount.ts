@@ -1,4 +1,4 @@
-import { recordKitCopy } from "./copies.ts"
+import { canCheckCopies, recordKitCopy } from "./copies.ts"
 /** Global symbol so independently bundled copies of core/client/web still agree on the mount seam. */
 export const NIFRA_BACKEND_MOUNT = Symbol.for("@nifrajs/backend-mount")
 
@@ -49,4 +49,4 @@ export function hasResidentBody(response: Response): boolean {
   return RESIDENT_BODIES.has(response)
 }
 
-recordKitCopy()
+if (canCheckCopies && process.env.NODE_ENV !== "production") recordKitCopy()

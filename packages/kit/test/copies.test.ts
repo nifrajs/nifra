@@ -58,3 +58,18 @@ test("duplicate diagnostics identify both versions and remain idempotent", () =>
     Reflect.set(globalThis, key, previous)
   }
 })
+
+test("production browser routing drops the installation registry and environment checks", async () => {
+  const bundle = await Bun.build({
+    entrypoints: [join(import.meta.dir, "../src/router/router.ts")],
+    target: "browser",
+    minify: true,
+    define: { "process.env.NODE_ENV": '"production"' },
+  })
+  expect(bundle.success).toBe(true)
+  expect(bundle.outputs).toHaveLength(1)
+  const code = await bundle.outputs[0]?.text()
+  expect(code).toBeDefined()
+  expect(code).not.toContain("nifra.kit.copies")
+  expect(code).not.toContain('"Deno"')
+})

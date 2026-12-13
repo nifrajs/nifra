@@ -1,5 +1,5 @@
-import { recordKitCopy } from "./copies.ts"
+import { canCheckCopies, recordKitCopy } from "./copies.ts"
 
 export type { CtxSet, MaybePromise, Platform, RawContext, RequestSource } from "./types.ts"
 
-recordKitCopy()
+if (canCheckCopies && process.env.NODE_ENV !== "production") recordKitCopy()

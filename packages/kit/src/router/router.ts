@@ -1,4 +1,4 @@
-import { recordKitCopy } from "../copies.ts"
+import { canCheckCopies, recordKitCopy } from "../copies.ts"
 import { RouteConfigError } from "../errors.ts"
 import type { CompiledRoutePattern } from "./pattern.ts"
 import {
@@ -214,4 +214,4 @@ export class Router<T> {
   }
 }
 
-recordKitCopy()
+if (canCheckCopies && process.env.NODE_ENV !== "production") recordKitCopy()

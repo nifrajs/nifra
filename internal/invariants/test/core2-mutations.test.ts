@@ -35,9 +35,11 @@ test("the omitted trace field keeps exactly its original equivalent mutation", (
       "packages/core/src/capabilities.ts"
     ]?.filter((e) => e.fn === "executeCapability") ?? []
   expect(entries).toHaveLength(1)
+  const [entry] = entries
+  if (!entry) throw Error("Missing trace equivalent")
   const moved = relocate(entries, new Map([[path, mutants]]))
   expect(moved[path]).toEqual([
-    { ...entries[0], code: "...(trace === undefined ? undefined : { trace })," },
+    { ...entry, code: "...(trace === undefined ? undefined : { trace })," },
   ])
   expect(() =>
     relocate(

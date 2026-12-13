@@ -4,6 +4,8 @@
     // No `baseUrl` (deprecated in TS 6.0): since TS 5.0 `paths` resolve relative to
     // this tsconfig, and these entries are already `./packages/...`. Resolve workspace
     // packages to their TS source so typecheck/dev needs no build step.
+    // Match the partial Phase 4 overlay until core2 owns every source file.
+    "rootDirs": ["./packages/core2/src", "./packages/core/src"],
     "paths": {
       "@nifrajs/kit": ["./packages/kit/src/index.ts"],
       "@nifrajs/kit/pattern": ["./packages/kit/src/router/pattern.ts"],
