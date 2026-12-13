@@ -2,8 +2,13 @@ import { describe, expect, test } from "bun:test"
 import type { MountRouterOptions, RenderProps, RouterState } from "../../web/src/index.ts"
 import { errorBoundary, hydrate, mountRouter, type RustClientEntry } from "../src/client.ts"
 
+function testCast<T>(value: unknown): T {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test mock satisfies expected DOM/router interface
+  return value as T
+}
+
 function makeFakeElement(): Element & { textContent: string } {
-  return { textContent: "" } as unknown as Element & { textContent: string }
+  return testCast<Element & { textContent: string }>({ textContent: "" })
 }
 
 describe("@nifrajs/web-rust/client", () => {
@@ -34,26 +39,26 @@ describe("@nifrajs/web-rust/client", () => {
       },
     })
 
-    let state: RouterState = {
+    let state = testCast<RouterState>({
       routeId: "users",
       path: "/users?q=init",
       params: { id: "1" },
       data: "v1",
       layoutData: [],
       pending: false,
-    } as unknown as RouterState
+    })
 
     const listeners = new Set<() => void>()
-    const router = {
+    const router = testCast<MountRouterOptions["router"]>({
       snapshot: () => state,
       subscribe: (fn: () => void) => {
         listeners.add(fn)
         return () => listeners.delete(fn)
       },
-    } as unknown as MountRouterOptions["router"]
+    })
 
     const emit = (next: Partial<RouterState>) => {
-      state = { ...state, ...next } as RouterState
+      state = testCast<RouterState>({ ...state, ...next })
       for (const fn of listeners) fn()
     }
 
@@ -104,6 +109,7 @@ describe("@nifrajs/web-rust/client", () => {
     const fallback = ({ data }: { data: { name: string; message: string } }) =>
       `Fallback: ${data.name} - ${data.message}`
 
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: minimal RenderProps fixture for errorBoundary test
     hydrate([errorBoundary(fallback), failingEntry], { data: null } as RenderProps, container)
     expect(container.textContent).toBe("Fallback: TypeError - boom on hydrate")
   })

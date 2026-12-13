@@ -8710,7 +8710,7 @@
     "name": "JsonSchemaNode",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
-    "signature": "export interface JsonSchemaNode {\n    readonly type?: string | readonly string[];\n    readonly properties?: Readonly<Record<string, JsonSchemaNode>>;\n    readonly required?: readonly string[];\n    readonly items?: JsonSchemaNode;\n    readonly enum?: readonly unknown[];\n    readonly const?: unknown;\n    readonly anyOf?: readonly JsonSchemaNode[];\n    readonly oneOf?: readonly JsonSchemaNode[];\n    readonly additionalProperties?: boolean | JsonSchemaNode;\n    readonly description?: string;\n}"
+    "signature": "export interface JsonSchemaNode {\n    readonly type?: string | readonly string[];\n    readonly properties?: Readonly<Record<string, JsonSchemaNode>>;\n    readonly required?: readonly string[];\n    readonly items?: JsonSchemaNode;\n    readonly enum?: readonly unknown[];\n    readonly const?: unknown;\n    readonly anyOf?: readonly JsonSchemaNode[];\n    readonly oneOf?: readonly JsonSchemaNode[];\n    readonly additionalProperties?: boolean | JsonSchemaNode | undefined;\n    readonly description?: string;\n}"
   },
   {
     "name": "JsonValue",

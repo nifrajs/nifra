@@ -224,12 +224,17 @@ class MockTemplate extends MockElement {
   }
 }
 
+function testCast<T>(value: unknown): T {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: mock DOM node/document in bridge unit tests
+  return value as T
+}
+
 const mockDoc: BridgeDocument = {
   createElement(_tag: "template"): HTMLTemplateElement {
-    return new MockTemplate() as unknown as HTMLTemplateElement
+    return testCast<HTMLTemplateElement>(new MockTemplate())
   },
   createDocumentFragment(): DocumentFragment {
-    return new MockFragment() as unknown as DocumentFragment
+    return testCast<DocumentFragment>(new MockFragment())
   },
 }
 
@@ -259,7 +264,7 @@ class WireHarness {
         return this.preventNext
       },
     }
-    this.bridge = createBridge(this.root as unknown as Element, this.memory, exports, mockDoc)
+    this.bridge = createBridge(testCast<Element>(this.root), this.memory, exports, mockDoc)
   }
 
   initStrings(list: string[]): void {
@@ -372,14 +377,12 @@ describe("@nifrajs/web-rust 3-lane binary DOM bridge", () => {
       [3.5],
     )
 
-    expect((h.bridge.nodes[base + 1] as unknown as MockText).data).toBe("-7")
-    expect((h.bridge.nodes[base + 2] as unknown as MockText).data).toBe("active")
-    expect((h.bridge.nodes[base + 999 * stride + 1] as unknown as MockText).data).toBe("999")
-    expect((h.bridge.nodes[base + 999 * stride + 2] as unknown as MockText).data).toBe(
-      "Row #999 — 🚀",
-    )
-    expect((h.bridge.nodes[base + 2 * stride + 1] as unknown as MockText).data).toBe("3.5")
-    expect((h.bridge.nodes[base + 2 * stride + 2] as unknown as MockText).data).toBe("A".repeat(60))
+    expect(testCast<MockText>(h.bridge.nodes[base + 1]).data).toBe("-7")
+    expect(testCast<MockText>(h.bridge.nodes[base + 2]).data).toBe("active")
+    expect(testCast<MockText>(h.bridge.nodes[base + 999 * stride + 1]).data).toBe("999")
+    expect(testCast<MockText>(h.bridge.nodes[base + 999 * stride + 2]).data).toBe("Row #999 — 🚀")
+    expect(testCast<MockText>(h.bridge.nodes[base + 2 * stride + 1]).data).toBe("3.5")
+    expect(testCast<MockText>(h.bridge.nodes[base + 2 * stride + 2]).data).toBe("A".repeat(60))
   })
 
   test("OP_HYDRATE binds existing SSR DOM nodes without recreating them", () => {
@@ -417,8 +420,8 @@ describe("@nifrajs/web-rust 3-lane binary DOM bridge", () => {
     )
 
     // Must point to the exact original SSR DOM instances.
-    expect(h.bridge.nodes[2]).toBe(ssrBtn as unknown as Node)
-    expect(h.bridge.nodes[3]).toBe(ssrText as unknown as Node)
+    expect(h.bridge.nodes[2]).toBe(testCast<Node>(ssrBtn))
+    expect(h.bridge.nodes[3]).toBe(testCast<Node>(ssrText))
     expect(ssrText.data).toBe("1")
   })
 
@@ -492,8 +495,8 @@ describe("@nifrajs/web-rust 3-lane binary DOM bridge", () => {
       dynBuf,
     )
 
-    const b2 = h.bridge.nodes[2] as unknown as MockElement
-    const b3 = h.bridge.nodes[3] as unknown as MockElement
+    const b2 = testCast<MockElement>(h.bridge.nodes[2])
+    const b3 = testCast<MockElement>(h.bridge.nodes[3])
     expect(b2.attrs.get("aria-expanded")).toBe("dialog-1")
     expect(b2.styles.get("color")).toBe("red")
     expect(b2.className).toBe("custom-btn danger")
@@ -519,7 +522,7 @@ describe("@nifrajs/web-rust 3-lane binary DOM bridge", () => {
     const span = new MockElement("span")
     input.appendChild(span)
     h.root.appendChild(input)
-    h.bridge.nodes[2] = input as unknown as Node
+    h.bridge.nodes[2] = testCast<Node>(input)
 
     h.flush([
       packHeader(2, OP_BIND_EVENT),
@@ -566,7 +569,7 @@ describe("@nifrajs/web-rust 3-lane binary DOM bridge", () => {
     const h = new WireHarness()
     const t = new MockText("old")
     h.root.appendChild(t)
-    h.bridge.nodes[2] = t as unknown as Node
+    h.bridge.nodes[2] = testCast<Node>(t)
 
     // Detach underlying ArrayBuffer by growing WASM memory.
     h.memory.grow(1)

@@ -66,18 +66,24 @@ describe("@nifrajs/web-rust/islands", () => {
       "data-props": JSON.stringify({ series: [1, 2, 3] }),
     })
 
-    const fakeRoot = {
-      querySelectorAll() {
-        return [immediateHost, lazyHost]
-      },
+    function toParentNode(value: unknown): ParentNode {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test mock provides querySelectorAll for ParentNode
+      return value as ParentNode
     }
 
     const loaded: Array<{ name: string; wasmUrl: string; props: unknown }> = []
-    const stop = hydrateRustIslands(fakeRoot as unknown as ParentNode, {
-      load(_host, meta) {
-        loaded.push({ ...meta })
+    const stop = hydrateRustIslands(
+      toParentNode({
+        querySelectorAll() {
+          return [immediateHost, lazyHost]
+        },
+      }),
+      {
+        load(_host, meta) {
+          loaded.push({ ...meta })
+        },
       },
-    })
+    )
 
     // "load" island hydrates immediately; "interaction" waits for user event.
     expect(loaded).toEqual([{ name: "counter", wasmUrl: "/counter.wasm", props: { initial: 7 } }])

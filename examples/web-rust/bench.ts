@@ -90,6 +90,16 @@ function makeNode(isFragment = false): FakeNode {
   return node
 }
 
+function toBridgeDocument(doc: unknown): BridgeDocument {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: lightweight DOM harness implements BridgeDocument
+  return doc as BridgeDocument
+}
+
+function toElement(node: unknown): Element {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: lightweight DOM harness implements Element
+  return node as Element
+}
+
 function makeFakeDoc(): BridgeDocument {
   const raw = {
     createElement(_tag: "template") {
@@ -107,8 +117,7 @@ function makeFakeDoc(): BridgeDocument {
       return makeNode(true)
     },
   }
-  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: lightweight DOM harness implements BridgeDocument
-  return raw as unknown as BridgeDocument
+  return toBridgeDocument(raw)
 }
 
 const noopExports: WasmBridgeExports = {
@@ -169,8 +178,7 @@ export function runJsBridgeBenchmark(rowCount = 1000, iterations = 100) {
 
   for (let iter = 0; iter < iterations; iter++) {
     const rootNode = makeNode(false)
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: lightweight Element root for benchmark harness
-    const root = rootNode as unknown as Element
+    const root = toElement(rootNode)
     const bridge = createBridge(root, mem, noopExports, doc)
 
     const t0 = performance.now()

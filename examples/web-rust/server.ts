@@ -69,6 +69,7 @@ export const Layout: RustComponent = ({ children }) => html`
 `
 
 export const HomePage: RustComponent = ({ data }) => {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route loader returns HomeData for HomePage
   const d = data as HomeData
   return html`
     <section aria-labelledby="hero-heading">
@@ -92,6 +93,7 @@ export const HomePage: RustComponent = ({ data }) => {
 }
 
 export const MarketPage: RustComponent = ({ data }) => {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route loader returns MarketData for MarketPage
   const d = data as MarketData
   return html`
     <section aria-labelledby="market-heading">

@@ -16,6 +16,8 @@ const sampleRoutes: readonly ReflectedRoute[] = [
     path: "/users/:id",
     schema: {
       params: {
+        standard: undefined,
+        fields: undefined,
         jsonSchema: {
           type: "object",
           required: ["id"],
@@ -23,6 +25,8 @@ const sampleRoutes: readonly ReflectedRoute[] = [
         },
       },
       response: {
+        standard: undefined,
+        fields: undefined,
         jsonSchema: {
           type: "object",
           required: ["displayName", "age"],
@@ -77,6 +81,8 @@ describe("nifra check Rust contract codegen integration", () => {
           path: "/users/:id",
           schema: {
             response: {
+              standard: undefined,
+              fields: undefined,
               jsonSchema: {
                 type: "object",
                 required: ["displayName", "role"],

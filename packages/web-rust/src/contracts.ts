@@ -14,7 +14,7 @@ export interface JsonSchemaNode {
   readonly const?: unknown
   readonly anyOf?: readonly JsonSchemaNode[]
   readonly oneOf?: readonly JsonSchemaNode[]
-  readonly additionalProperties?: boolean | JsonSchemaNode
+  readonly additionalProperties?: boolean | JsonSchemaNode | undefined
   readonly description?: string
 }
 

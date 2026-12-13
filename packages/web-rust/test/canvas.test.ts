@@ -146,15 +146,17 @@ describe("@nifrajs/web-rust/canvas", () => {
     })
 
     const loaded: Array<{ name: string; backend: string; props: unknown }> = []
-    const stop = hydrateRustCanvases(
-      { querySelectorAll: () => [eager, lazy] } as unknown as ParentNode,
-      {
-        load(_el, meta) {
-          loaded.push({ name: meta.name, backend: meta.backend, props: meta.props })
-          return undefined
-        },
+    function toParentNode(value: unknown): ParentNode {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test mock provides querySelectorAll for ParentNode
+      return value as ParentNode
+    }
+
+    const stop = hydrateRustCanvases(toParentNode({ querySelectorAll: () => [eager, lazy] }), {
+      load(_el, meta) {
+        loaded.push({ name: meta.name, backend: meta.backend, props: meta.props })
+        return undefined
       },
-    )
+    })
 
     expect(loaded).toEqual([{ name: "sparkline", backend: "2d", props: undefined }])
     for (const fn of listeners.get("pointerdown") ?? []) fn()

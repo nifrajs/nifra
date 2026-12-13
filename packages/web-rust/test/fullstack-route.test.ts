@@ -31,6 +31,7 @@ describe("@nifrajs/web-rust full-stack route integration", () => {
     `
 
     const MarketPage: RustComponent = ({ data }) => {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route loader provides MarketData
       const d = data as MarketData
       return html`
         <section aria-labelledby="market-h1">
@@ -200,7 +201,12 @@ describe("@nifrajs/web-rust full-stack route integration", () => {
       }
     }
 
-    const doc = {
+    function testCast<T>(value: unknown): T {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test harness / compiled wasm exports match expected shape
+      return value as T
+    }
+
+    const doc = testCast<BridgeDocument>({
       createElement() {
         const frag = makeNode(true)
         const row = makeNode(false)
@@ -216,7 +222,7 @@ describe("@nifrajs/web-rust full-stack route integration", () => {
         }
       },
       createDocumentFragment: () => makeNode(true),
-    } as unknown as BridgeDocument
+    })
 
     const noopExports: WasmBridgeExports = {
       scratch_ptr: () => 0,
@@ -226,7 +232,7 @@ describe("@nifrajs/web-rust full-stack route integration", () => {
 
     const wasmBytes = readFileSync(WASM_PATH)
     const { instance } = await WebAssembly.instantiate(wasmBytes, {})
-    const w = instance.exports as unknown as {
+    const w = testCast<{
       memory: WebAssembly.Memory
       nifra_app_init(vh: number): number
       nifra_app_query(
@@ -245,10 +251,10 @@ describe("@nifrajs/web-rust full-stack route integration", () => {
       nifra_app_strs_ptr(): number
       nifra_app_strings_ptr(): number
       nifra_app_strings_len(): number
-    }
+    }>(instance.exports)
 
     const rootRaw = makeNode(false)
-    const bridge = createBridge(rootRaw as unknown as Element, w.memory, noopExports, doc)
+    const bridge = createBridge(testCast<Element>(rootRaw), w.memory, noopExports, doc)
 
     const total = w.nifra_app_init(440)
     expect(total).toBe(100_000)

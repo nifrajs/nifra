@@ -138,8 +138,22 @@ function makeFakeDoc(): BridgeDocument {
       return makeNode(true)
     },
   }
+  return toBridgeDocument(raw)
+}
+
+function toBridgeDocument(doc: unknown): BridgeDocument {
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: lightweight DOM harness implements BridgeDocument
-  return raw as unknown as BridgeDocument
+  return doc as BridgeDocument
+}
+
+function toElement(node: unknown): Element {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: lightweight DOM harness implements Element
+  return node as Element
+}
+
+function toCounterExports(exports: unknown): CounterWasmExports {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: compiled counter-crate wasm exports match CounterWasmExports
+  return exports as CounterWasmExports
 }
 
 const noopExports: WasmBridgeExports = {
@@ -218,7 +232,7 @@ async function main() {
   )
   const wasmBytes = readFileSync(wasmPath)
   const { instance } = await WebAssembly.instantiate(wasmBytes, {})
-  const exports = instance.exports as unknown as CounterWasmExports
+  const exports = toCounterExports(instance.exports)
   const doc = makeFakeDoc()
 
   const threshold = 16_384
@@ -229,7 +243,7 @@ async function main() {
   for (let i = 0; i < warmup; i++) {
     runVanillaFilterSort50k(threshold, makeNode(false), makeRowTemplateFragment())
     exports.nifra_bench_filter_sort_50k(threshold)
-    const root = makeNode(false) as unknown as Element
+    const root = toElement(makeNode(false))
     const bridge = createBridge(root, exports.memory, noopExports, doc)
     bridge.flush(
       exports.nifra_ops_ptr(),
@@ -259,7 +273,7 @@ async function main() {
 
     // Real Rust WASM + 3-lane bridge
     const wasmRootRaw = makeNode(false)
-    const wasmRoot = wasmRootRaw as unknown as Element
+    const wasmRoot = toElement(wasmRootRaw)
     const bridge = createBridge(wasmRoot, exports.memory, noopExports, doc)
 
     const t0 = performance.now()
@@ -297,7 +311,7 @@ async function main() {
 
   // --- Benchmark 2: 100,000-row VirtualList O(1) Scroll Step ---
   const vlRootRaw = makeNode(false)
-  const vlRoot = vlRootRaw as unknown as Element
+  const vlRoot = toElement(vlRootRaw)
   const vlBridge = createBridge(vlRoot, exports.memory, noopExports, doc)
 
   const poolSize = exports.nifra_bench_virtual_mount_100k()

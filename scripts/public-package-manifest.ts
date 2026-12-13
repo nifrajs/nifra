@@ -68,6 +68,7 @@ const LIBRARY_PACKAGE_DIRS = [
   "web-vue",
   "web-preact",
   "web-vanilla",
+  "web-rust",
   "island-trigger",
   "utils",
   "graphql",
