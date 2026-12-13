@@ -15,6 +15,7 @@ pub const PATH_NEXT_SIBLING: u8 = 1;
 pub const PATH_PARENT: u8 = 2;
 pub const PATH_SAVE_SLOT: u8 = 3;
 
+// Variants are populated by the RSX compiler for codegen and future view! expansion.
 #[allow(dead_code)]
 pub enum BindingKind {
     Text,
@@ -34,8 +35,10 @@ pub enum BindingKind {
 }
 
 pub struct DynamicBinding {
+    // Exposed to downstream macro codegen passes.
     #[allow(dead_code)]
     pub slot: u16,
+    // Exposed to downstream macro codegen passes.
     #[allow(dead_code)]
     pub kind: BindingKind,
     pub expr: Expr,
@@ -207,22 +210,22 @@ impl Compiler {
                 self.html.push_str(&el.tag);
 
                 for attr in &el.attrs {
+                    let require_slot = || {
+                        el_slot.ok_or_else(|| {
+                            Error::new(
+                                attr.span,
+                                "internal compiler error: dynamic attribute element missing slot",
+                            )
+                        })
+                    };
                     match (&attr.kind, &attr.value) {
-                        (AttrKind::Standard(name), AttrValue::BoolTrue) => {
-                            self.html.push(' ');
-                            self.html.push_str(name);
-                        }
-                        (AttrKind::Standard(name), AttrValue::Static(lit)) => {
-                            self.html.push(' ');
-                            self.html.push_str(name);
-                            self.html.push_str("=\"");
-                            escape_html_attr(&lit.value(), &mut self.html);
-                            self.html.push('"');
+                        (AttrKind::Standard(name), AttrValue::BoolTrue | AttrValue::Static(_)) => {
+                            self.emit_static_attr(name, &attr.value);
                         }
                         (AttrKind::Standard(name), AttrValue::Dynamic(expr)) => {
                             self.intern(name);
                             self.bindings.push(DynamicBinding {
-                                slot: el_slot.expect("dynamic attr element has slot"),
+                                slot: require_slot()?,
                                 kind: BindingKind::Attr(name.clone()),
                                 expr: expr.clone(),
                             });
@@ -230,7 +233,7 @@ impl Compiler {
                         (AttrKind::Prop(name), AttrValue::Dynamic(expr)) => {
                             self.intern(name);
                             self.bindings.push(DynamicBinding {
-                                slot: el_slot.expect("prop element has slot"),
+                                slot: require_slot()?,
                                 kind: BindingKind::BoolProp(name.clone()),
                                 expr: expr.clone(),
                             });
@@ -238,7 +241,7 @@ impl Compiler {
                         (AttrKind::ClassToggle(cls), AttrValue::Dynamic(expr)) => {
                             self.intern(cls);
                             self.bindings.push(DynamicBinding {
-                                slot: el_slot.expect("class toggle element has slot"),
+                                slot: require_slot()?,
                                 kind: BindingKind::ClassToggle(cls.clone()),
                                 expr: expr.clone(),
                             });
@@ -246,7 +249,7 @@ impl Compiler {
                         (AttrKind::Style(prop), AttrValue::Dynamic(expr)) => {
                             self.intern(prop);
                             self.bindings.push(DynamicBinding {
-                                slot: el_slot.expect("style element has slot"),
+                                slot: require_slot()?,
                                 kind: BindingKind::Style(prop.clone()),
                                 expr: expr.clone(),
                             });
@@ -261,7 +264,7 @@ impl Compiler {
                                 )
                             })?;
                             self.bindings.push(DynamicBinding {
-                                slot: el_slot.expect("event element has slot"),
+                                slot: require_slot()?,
                                 kind: BindingKind::Event(ev_id),
                                 expr: expr.clone(),
                             });
@@ -324,19 +327,8 @@ impl Compiler {
                 self.html.push('<');
                 self.html.push_str(&el.tag);
                 for attr in &el.attrs {
-                    match (&attr.kind, &attr.value) {
-                        (AttrKind::Standard(name), AttrValue::BoolTrue) => {
-                            self.html.push(' ');
-                            self.html.push_str(name);
-                        }
-                        (AttrKind::Standard(name), AttrValue::Static(lit)) => {
-                            self.html.push(' ');
-                            self.html.push_str(name);
-                            self.html.push_str("=\"");
-                            escape_html_attr(&lit.value(), &mut self.html);
-                            self.html.push('"');
-                        }
-                        _ => {}
+                    if let AttrKind::Standard(name) = &attr.kind {
+                        self.emit_static_attr(name, &attr.value);
                     }
                 }
                 self.html.push('>');
@@ -349,6 +341,23 @@ impl Compiler {
                     self.html.push('>');
                 }
             }
+        }
+    }
+
+    fn emit_static_attr(&mut self, name: &str, value: &AttrValue) {
+        match value {
+            AttrValue::BoolTrue => {
+                self.html.push(' ');
+                self.html.push_str(name);
+            }
+            AttrValue::Static(lit) => {
+                self.html.push(' ');
+                self.html.push_str(name);
+                self.html.push_str("=\"");
+                escape_html_attr(&lit.value(), &mut self.html);
+                self.html.push('"');
+            }
+            AttrValue::Dynamic(_) => {}
         }
     }
 }

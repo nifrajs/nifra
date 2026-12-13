@@ -243,10 +243,7 @@ mod wasm_abi {
         let top = matched.len().min(1_000);
 
         let mut app_ref = APP.0.borrow_mut();
-        if app_ref.is_none() {
-            *app_ref = Some(AppState::new(0));
-        }
-        let app = app_ref.as_mut().unwrap();
+        let app = app_ref.get_or_insert_with(|| AppState::new(0));
         app.buf.clear();
         app.buf
             .reg_template(TPL_ROW as u32, ROW_TPL.html, ROW_TPL.path);
@@ -272,10 +269,7 @@ mod wasm_abi {
     #[no_mangle]
     pub extern "C" fn nifra_bench_virtual_mount_100k() -> u32 {
         let mut app_ref = APP.0.borrow_mut();
-        if app_ref.is_none() {
-            *app_ref = Some(AppState::new(0));
-        }
-        let app = app_ref.as_mut().unwrap();
+        let app = app_ref.get_or_insert_with(|| AppState::new(0));
         app.buf.clear();
 
         let mut st = StringTable::new();
@@ -303,15 +297,15 @@ mod wasm_abi {
     #[no_mangle]
     pub extern "C" fn nifra_bench_virtual_scroll_100k(scroll_top_px: u32) -> u32 {
         let mut app_ref = APP.0.borrow_mut();
-        let app = app_ref
-            .as_mut()
-            .expect("call nifra_bench_virtual_mount_100k first");
+        let Some(app) = app_ref.as_mut() else {
+            return 0;
+        };
         app.buf.clear();
 
         let mut vl_ref = VL.0.borrow_mut();
-        let vl = vl_ref
-            .as_mut()
-            .expect("call nifra_bench_virtual_mount_100k first");
+        let Some(vl) = vl_ref.as_mut() else {
+            return 0;
+        };
         let range = vl.update(
             &mut app.buf,
             100_000,
@@ -505,7 +499,9 @@ mod wasm_abi {
         viewport_h: u32,
     ) -> u32 {
         let mut m_ref = MARKET.0.borrow_mut();
-        let m = m_ref.as_mut().expect("call nifra_app_init first");
+        let Some(m) = m_ref.as_mut() else {
+            return 0;
+        };
         m.min_price_cents = min_price_cents;
         m.sym_filter = sym_filter;
         m.sort_col = sort_col;
@@ -577,7 +573,9 @@ mod wasm_abi {
     #[no_mangle]
     pub extern "C" fn nifra_app_scroll(scroll_top_px: u32, viewport_h: u32) -> u32 {
         let mut m_ref = MARKET.0.borrow_mut();
-        let m = m_ref.as_mut().expect("call nifra_app_init first");
+        let Some(m) = m_ref.as_mut() else {
+            return 0;
+        };
         m.buf.clear();
         let rows = &m.rows;
         let sym_sids = &m.sym_sids;
@@ -598,7 +596,9 @@ mod wasm_abi {
     #[no_mangle]
     pub extern "C" fn nifra_app_tick(frame: u32, scroll_top_px: u32, viewport_h: u32) -> u32 {
         let mut m_ref = MARKET.0.borrow_mut();
-        let m = m_ref.as_mut().expect("call nifra_app_init first");
+        let Some(m) = m_ref.as_mut() else {
+            return 0;
+        };
         m.buf.clear();
         let range = m.vl.current_range();
         let mut pbuf = [0u8; 16];

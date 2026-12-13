@@ -288,12 +288,7 @@ impl Runtime {
     /// `Memo` or `Effect`.
     pub fn get<T: Clone + 'static>(&mut self, signal: Signal<T>) -> T {
         self.track(signal.id);
-        self.nodes[signal.id as usize]
-            .value
-            .as_ref()
-            .and_then(|v| v.downcast_ref::<T>())
-            .expect("signal value missing or wrong type")
-            .clone()
+        self.get_untracked(signal)
     }
 
     /// Reads a signal's current value without tracking a dependency.
@@ -302,6 +297,7 @@ impl Runtime {
             .value
             .as_ref()
             .and_then(|v| v.downcast_ref::<T>())
+            // nifra-allow(noUnwrapOrExpectInProd): Signal<T> PhantomData guarantees stored Any matches T
             .expect("signal value missing or wrong type")
             .clone()
     }
@@ -399,6 +395,7 @@ impl Runtime {
             .value
             .as_ref()
             .and_then(|v| v.downcast_ref::<T>())
+            // nifra-allow(noUnwrapOrExpectInProd): Memo<T> PhantomData guarantees stored Any matches T
             .expect("memo value missing or wrong type")
             .clone()
     }

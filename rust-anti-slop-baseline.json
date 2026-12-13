@@ -1,17 +1,1 @@
-{
-  "examples/web-rust/counter-crate/src/lib.rs#noUnwrapOrExpectInProd": 7,
-  "native/nifra-engine/crates/nifra-io/src/epoll.rs#undocumentedUnsafe": 13,
-  "native/nifra-engine/crates/nifra-io/src/sys.rs#noUnwrapOrExpectInProd": 2,
-  "native/nifra-engine/crates/nifra-io/src/sys.rs#undocumentedUnsafe": 13,
-  "native/nifra-engine/crates/nifra-io/src/sys.rs#unjustifiedAllow": 3,
-  "native/nifra-engine/crates/nifra-io/src/uring.rs#undocumentedUnsafe": 11,
-  "native/nifra-engine/crates/nifra-io/src/uv.rs#undocumentedUnsafe": 9,
-  "native/nifra-engine/crates/nifra-napi/src/compression_work.rs#undocumentedUnsafe": 1,
-  "native/nifra-engine/crates/nifra-napi/src/lib.rs#noUnwrapOrExpectInProd": 2,
-  "native/nifra-engine/crates/nifra-napi/src/lib.rs#undocumentedUnsafe": 61,
-  "native/nifra-engine/crates/nifra-napi/src/lib.rs#unjustifiedAllow": 5,
-  "native/nifra-engine/crates/nifra-ui-macro/src/ast.rs#unjustifiedAllow": 1,
-  "native/nifra-engine/crates/nifra-ui-macro/src/compile.rs#noUnwrapOrExpectInProd": 5,
-  "native/nifra-engine/crates/nifra-ui-macro/src/compile.rs#unjustifiedAllow": 3,
-  "native/nifra-engine/crates/nifra-ui-reactive/src/lib.rs#noUnwrapOrExpectInProd": 3
-}
+{}

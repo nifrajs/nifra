@@ -53,13 +53,14 @@ impl HtmlWriter {
         self.buf.extend_from_slice(html.as_bytes());
     }
 
-    /// Appends HTML-escaped text content (`&`, `<`, `>`), copying clean spans in bulk.
-    pub fn write_text(&mut self, text: &str) {
-        let bytes = text.as_bytes();
+    #[inline(always)]
+    fn write_escaped<const ESCAPE_QUOTE: bool>(&mut self, input: &str) {
+        let bytes = input.as_bytes();
         let mut last = 0usize;
         for (i, &b) in bytes.iter().enumerate() {
             let esc: &[u8] = match b {
                 b'&' => b"&amp;",
+                b'"' if ESCAPE_QUOTE => b"&quot;",
                 b'<' => b"&lt;",
                 b'>' => b"&gt;",
                 _ => continue,
@@ -75,27 +76,16 @@ impl HtmlWriter {
         }
     }
 
+    /// Appends HTML-escaped text content (`&`, `<`, `>`), copying clean spans in bulk.
+    #[inline]
+    pub fn write_text(&mut self, text: &str) {
+        self.write_escaped::<false>(text);
+    }
+
     /// Appends an HTML-escaped attribute value (`&`, `"`, `<`, `>`), copying clean spans in bulk.
+    #[inline]
     pub fn write_attr_value(&mut self, val: &str) {
-        let bytes = val.as_bytes();
-        let mut last = 0usize;
-        for (i, &b) in bytes.iter().enumerate() {
-            let esc: &[u8] = match b {
-                b'&' => b"&amp;",
-                b'"' => b"&quot;",
-                b'<' => b"&lt;",
-                b'>' => b"&gt;",
-                _ => continue,
-            };
-            if i > last {
-                self.buf.extend_from_slice(&bytes[last..i]);
-            }
-            self.buf.extend_from_slice(esc);
-            last = i + 1;
-        }
-        if last < bytes.len() {
-            self.buf.extend_from_slice(&bytes[last..]);
-        }
+        self.write_escaped::<true>(val);
     }
 
     /// Writes a `u32` directly as ASCII decimal bytes without `core::fmt` overhead.

@@ -49,6 +49,7 @@ pub struct RsxFor {
 
 pub struct RsxExpr {
     pub expr: Expr,
+    // Retained for diagnostic span reporting in future RSX error messages.
     #[allow(dead_code)]
     pub span: Span,
 }

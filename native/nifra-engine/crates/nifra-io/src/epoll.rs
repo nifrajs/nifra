@@ -87,6 +87,7 @@ unsafe fn epoll_ctl_del_and_close(epfd: RawFd, fd: RawFd) {
 
 #[inline]
 fn apply_epoll_flush_action(epfd: RawFd, core: &mut ConnCore, conn_id: u32, action: FlushAction) {
+    // SAFETY: `epfd` and `core.fd` are valid open descriptors owned by this epoll reactor.
     unsafe {
         match action {
             FlushAction::ArmWritable => {
@@ -176,6 +177,7 @@ impl EpollState {
 
     fn arm_check(&mut self) {
         if !self.check_armed && !self.closed && !self.check_handle.is_null() {
+            // SAFETY: `check_handle` is a non-null, initialized libuv check handle on the loop thread.
             unsafe {
                 if (self.uv.check_start)(self.check_handle, on_epoll_check) == 0 {
                     self.check_armed = true;
@@ -191,6 +193,7 @@ impl EpollState {
             && self.pending_writable.is_empty()
             && !self.check_handle.is_null()
         {
+            // SAFETY: `check_handle` is a non-null, initialized libuv check handle on the loop thread.
             unsafe {
                 (self.uv.check_stop)(self.check_handle);
             }
@@ -202,6 +205,7 @@ impl EpollState {
         let Some(conn) = self.conns.remove(conn_id) else {
             return false;
         };
+        // SAFETY: `conn` was just removed from `self.conns`, so this reactor owns and closes `conn.fd` once.
         unsafe { epoll_ctl_del_and_close(self.epfd, conn.fd) };
         if conn.read_ended {
             if let Some(pos) = self.read_ended.iter().position(|&id| id == conn_id) {
@@ -473,6 +477,7 @@ impl EpollServer {
         let now = if st.in_poll_loop {
             st.clock.now()
         } else {
+            // SAFETY: `st.uv_loop` is the live libuv event loop pointer for this reactor.
             let uv_ms = unsafe { (uv.now)(st.uv_loop) };
             st.clock.tick(uv_ms)
         };
@@ -641,6 +646,7 @@ impl EpollServer {
         } else {
             libc::EPOLLIN as u32
         });
+        // SAFETY: `epfd` and `conn.fd` are valid open descriptors owned by this epoll reactor.
         let applied = unsafe {
             if events == 0 {
                 if epfd >= 0 {
@@ -664,6 +670,7 @@ impl EpollServer {
         if st.listener_fd >= 0 {
             let lfd = st.listener_fd;
             st.listener_fd = -1;
+            // SAFETY: `lfd` was owned by this reactor and cleared to `-1` before closing.
             unsafe { epoll_ctl_del_and_close(st.epfd, lfd) };
         }
         if let Some(mut guard) = st.unix_guard.take() {
@@ -683,6 +690,7 @@ impl EpollServer {
         let epfd = st.epfd;
         let drained = st.conns.drain();
         for c in drained {
+            // SAFETY: Each drained connection is removed from `st.conns` and closed once.
             unsafe { epoll_ctl_del_and_close(epfd, c.fd) };
         }
         st.read_ended.clear();
@@ -693,6 +701,7 @@ impl EpollServer {
         if !st.epoll_handle.is_null() {
             let h = st.epoll_handle;
             st.epoll_handle = std::ptr::null_mut();
+            // SAFETY: `h` is an initialized libuv poll handle owned by this reactor and nulled out above.
             unsafe {
                 if (uv.is_closing)(h) == 0 {
                     (uv.poll_stop)(h);
@@ -700,12 +709,14 @@ impl EpollServer {
                 }
             }
         } else if epfd >= 0 {
+            // SAFETY: `epfd` is owned by this reactor and no poll handle remains to close it.
             unsafe { libc::close(epfd) };
         }
 
         if !st.check_handle.is_null() {
             let h = st.check_handle;
             st.check_handle = std::ptr::null_mut();
+            // SAFETY: `h` is an initialized libuv check handle owned by this reactor and nulled out above.
             unsafe {
                 if (uv.is_closing)(h) == 0 {
                     if st.check_armed {
@@ -720,6 +731,7 @@ impl EpollServer {
         if !st.timer_handle.is_null() {
             let h = st.timer_handle;
             st.timer_handle = std::ptr::null_mut();
+            // SAFETY: `h` is an initialized libuv timer handle owned by this reactor and nulled out above.
             unsafe {
                 if (uv.is_closing)(h) == 0 {
                     (uv.timer_stop)(h);
@@ -729,6 +741,7 @@ impl EpollServer {
         }
         st.callbacks = None;
         if st.spare_fd >= 0 {
+            // SAFETY: `st.spare_fd` is a valid descriptor owned by this reactor and reset to `-1` below.
             unsafe { libc::close(st.spare_fd) };
             st.spare_fd = -1;
         }
