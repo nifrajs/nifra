@@ -232,6 +232,7 @@ const RULES: readonly Rule[] = [
       "packages/i18n/src/cookie.ts": { count: 1, reason: "a cookie value" },
       "packages/web/src/internal/progressive-cookies.ts": { count: 1, reason: "a cookie value" },
       "packages/core/src/binary.ts": { count: 2, reason: "a Content-Disposition filename*" },
+      "packages/core2/src/binary.ts": { count: 2, reason: "a Content-Disposition filename*" },
       "packages/content/src/index.ts": { count: 1, reason: "a cursor, a query-string value" },
       "packages/storage/src/gcs.ts": {
         count: 1,

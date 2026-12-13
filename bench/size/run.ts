@@ -108,7 +108,10 @@ async function measure(
   if (!opts.attribution)
     return {
       label,
-      min: process.argv.includes("--bare-bytes") ? Buffer.byteLength(src) : src.length,
+      min:
+        process.argv.includes("--bare-bytes") || process.argv.includes("--feature-bytes")
+          ? Buffer.byteLength(src)
+          : src.length,
       gz: gzipSync(Buffer.from(src)).length,
     }
 
@@ -638,6 +641,11 @@ const main = async (): Promise<void> => {
   ]
   if (drift.length > 0) {
     throw new Error(`Bundle size budgets drifted from the feature matrix:\n  ${drift.join("\n  ")}`)
+  }
+
+  if (process.argv.includes("--feature-bytes")) {
+    if (!CHECK) throw Error("--feature-bytes requires --check")
+    console.log(JSON.stringify(features))
   }
 
   const budgetFailures = features.flatMap((row) => {
