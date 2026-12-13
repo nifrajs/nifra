@@ -521,8 +521,11 @@ function sendEvidence(
   openToolCallId?: string,
 ): void {
   const events = evidenceEvents(evidence, turnId, openToolCallId)
-  for (const [index, event] of events.entries()) {
-    if (withIds && index === events.length - 1) send(event, evidence.seq)
+  const lastIndex = events.length - 1
+  for (let index = 0; index < events.length; index += 1) {
+    const event = events[index]
+    if (event === undefined) continue
+    if (withIds && index === lastIndex) send(event, evidence.seq)
     else send(event)
   }
 }

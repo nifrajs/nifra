@@ -1053,11 +1053,14 @@ function contentText(value: unknown): string {
   const content = value.content
   if (typeof content === "string") return content
   if (!Array.isArray(content)) return ""
-  return content
-    .flatMap((item) =>
-      isRecord(item) && item.type === "text" && typeof item.text === "string" ? [item.text] : [],
-    )
-    .join("")
+  let text = ""
+  for (let index = 0; index < content.length; index += 1) {
+    const item = content[index]
+    if (isRecord(item) && item.type === "text" && typeof item.text === "string") {
+      text += item.text
+    }
+  }
+  return text
 }
 
 function numberOrZero(value: unknown): number {
