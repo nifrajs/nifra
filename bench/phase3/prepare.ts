@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process"
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import ts from "typescript"
 import { kitClosure } from "../../scripts/kit-closure.ts"
@@ -13,18 +13,18 @@ export function prepare(root: string, layout: "A" | "B") {
   const next = join(root, "packages/core2")
   const kit = join(root, "packages/kit")
   const partial = existsSync(join(next, "PORTING.md"))
-  if (existsSync(next) && (!partial || existsSync(join(next, "package.json"))))
-    throw Error("Candidate already exists")
+  if (!partial) throw Error("Expected a partial core2 port")
+  if (existsSync(join(next, "package.json"))) throw Error("Candidate already exists")
   const files = kitClosure(root)
   const manifest = JSON.parse(readFileSync(join(core, "package.json"), "utf8"))
   manifest.name = "@nifrajs/core2"
   manifest.private = true
   manifest.repository.directory = "packages/core2"
   manifest.dependencies = { ...manifest.dependencies, "@nifrajs/kit": "workspace:*" }
-  mkdirSync(next, { recursive: true })
   writeFileSync(join(next, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`)
-  // Only unported files come from the oracle. Both layouts exercise the same independent modules.
-  cpSync(join(core, "src"), join(next, "src"), { recursive: true, force: false })
+  // A missing port must fail the build instead of silently inheriting its oracle implementation.
+  const server = join(next, "src/server/server.ts")
+  cpSync(join(core, "src/server/server.ts"), server, { errorOnExist: true, force: false })
   const config = JSON.parse(readFileSync(join(core, "tsconfig.build.json"), "utf8"))
   config.compilerOptions.incremental = false
   if (layout === "A") config.compilerOptions.stripInternal = true
@@ -48,7 +48,7 @@ export function prepare(root: string, layout: "A" | "B") {
     if (file === "mount.ts") {
       const original = ts.createSourceFile(
         path,
-        readFileSync(path, "utf8"),
+        readFileSync(join(core, "src", file), "utf8"),
         ts.ScriptTarget.Latest,
         true,
       )
@@ -70,23 +70,14 @@ export function prepare(root: string, layout: "A" | "B") {
       )
     } else writeFileSync(path, source)
   }
-  const server = join(next, "src/server/server.ts")
   const code = readFileSync(server, "utf8").replace(
     /export type CtxSet = ResponseControls & \{[\s\S]*?\n\}/,
     'export type CtxSet = import("@nifrajs/kit/types").CtxSet',
   )
   writeFileSync(server, code)
-  const ctx = join(next, "src/server/request-context.ts")
-  writeFileSync(
-    ctx,
-    readFileSync(ctx, "utf8")
-      .replace("setValue: CtxSet", "setValue: LazyResponseControls")
-      .replace("get set(): CtxSet", "get set(): LazyResponseControls"),
-  )
   if (layout === "A") splitServer(server)
-  if (partial)
-    execFileSync("git", ["diff", "--exit-code", "HEAD", "--", "packages/core2/src"], {
-      cwd: root,
-      stdio: "inherit",
-    })
+  execFileSync("git", ["diff", "--exit-code", "HEAD", "--", "packages/core2/src"], {
+    cwd: root,
+    stdio: "inherit",
+  })
 }

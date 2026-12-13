@@ -127,8 +127,7 @@ export interface PluginTypeCollapsed {
  * True when `S`'s route registry is `any` - i.e. nothing pinned the plugin's input server type, so
  * every route type flowing through it is about to be widened away.
  */
-// biome-ignore lint/suspicious/noExplicitAny: matches any Server shape to inspect its Registry alone
-export type ServerTypeUnpinned<S> = [S] extends [Server<infer R, any>]
+export type ServerTypeUnpinned<S> = [S] extends [Server<infer R, infer _Ctx>]
   ? 0 extends 1 & R
     ? true
     : false

@@ -213,6 +213,15 @@ function rehearseKit(cwd: string) {
 
 function checkTypeBudgets(cwd: string) {
   const config = join(cwd, ".git", "core2-types.json")
+  writeFileSync(
+    config,
+    JSON.stringify({
+      extends: "../tsconfig.json",
+      include: ["../packages/core/test/**/*.test-d.ts"],
+      compilerOptions: { incremental: false, tsBuildInfoFile: null },
+    }),
+  )
+  run(cwd, "node_modules/typescript/bin/tsc", "-p", config)
   const baselines = { "many-routes": 155189, plugins: 78801, "server.registry": 74425 }
   for (const [name, baseline] of Object.entries(baselines)) {
     writeFileSync(

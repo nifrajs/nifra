@@ -309,6 +309,10 @@ for (const integration of INTEGRATIONS) {
 
 // Files that match the registry's patterns without being a server-side integration.
 const NOT_INTEGRATIONS: Readonly<Record<string, string>> = {
+  "packages/core2/src/index.ts": "re-exports the MountableApp type",
+  "packages/core2/src/server.ts": "re-exports the MountableApp type",
+  "packages/core2/src/server/server-types.ts": "re-exports the MountableApp type",
+  "packages/core2/src/server/server-types/mount.ts": "mount option types without request handling",
   "packages/core/src/index.ts": "re-exports",
   "packages/core/src/server.ts": "re-exports",
   "packages/core/src/server/server-types.ts":

@@ -16,6 +16,7 @@ import { devtools } from "@nifrajs/devtools"
 import { createPubSub } from "@nifrajs/graphql"
 import { defineMcpTool, respondMcpHttp } from "@nifrajs/mcp"
 import { t } from "@nifrajs/schema"
+import { loadPortedLane } from "./core2-lanes.ts"
 
 /** Read until the stream ends, errors, or passes `ceiling` units; returns what was delivered. */
 async function drain(body: ReadableStream<Uint8Array> | null, ceiling: number): Promise<number> {
@@ -62,16 +63,16 @@ const agent: AgentDefinition<
 
 const CHUNK = "x".repeat(200)
 
-const PRODUCERS: readonly Producer[] = [
-  {
-    name: "core sse()",
-    file: "packages/core/src/server/sse.ts",
+function sseProducer(name: string, file: string, produce: typeof sse): Producer {
+  return {
+    name,
+    file,
     unit: "bytes",
     cap: 4096,
     frame: 256,
     flood: async (cap, total) => {
       const app = server().get("/s", (c) =>
-        sse(
+        produce(
           c,
           (stream) => {
             for (let sent = 0; sent < total && !stream.signal.aborted; sent += CHUNK.length + 8)
@@ -84,7 +85,16 @@ const PRODUCERS: readonly Producer[] = [
       const res = await app.fetch(new Request("http://x/s"))
       return drain(res.body, total)
     },
-  },
+  }
+}
+
+const PRODUCERS: readonly Producer[] = [
+  sseProducer("core sse()", "packages/core/src/server/sse.ts", sse),
+  sseProducer(
+    "core2 sse()",
+    "packages/core2/src/server/sse/stream.ts",
+    (await loadPortedLane("sse")).sse,
+  ),
   {
     name: "mountAgUI",
     file: "packages/ag-ui/src/index.ts",

@@ -6,9 +6,6 @@
  * primitive without being enrolled here or listed as not a layer.
  */
 import { describe, expect, test } from "bun:test"
-import { cpSync, mkdtempSync, rmSync, symlinkSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
 import { type AnyServer, authenticated, rejected, server } from "@nifrajs/core"
 import { idempotency as coreIdempotency } from "@nifrajs/core/idempotency-plugin"
 import {
@@ -27,32 +24,9 @@ import {
   serverComponentInstance,
 } from "@nifrajs/web/server-components"
 
-// Use the running server's private context symbol while the candidate has no standalone kernel.
-async function loadPortedLane(): Promise<typeof coreIdempotency> {
-  const root = resolve(import.meta.dir, "../../../packages")
-  const dir = mkdtempSync(join(tmpdir(), "nifra-stored-"))
-  try {
-    const lane = "server/idempotency-lane"
-    for (const file of [lane, `${lane}.ts`, "server/install.ts", "idempotency-plugin.ts"])
-      cpSync(join(root, "core2/src", file), join(dir, file), { recursive: true })
-    for (const file of ["idempotency.ts", "internal"])
-      symlinkSync(join(root, "core2/src", file), join(dir, file))
-    for (const name of [
-      "errors",
-      "server/body",
-      "server/bridge-markers",
-      "server/http",
-      "server/runtime-core",
-      "server/request-local",
-    ]) {
-      symlinkSync(join(root, "core/src", `${name}.ts`), join(dir, `${name}.ts`))
-    }
-    return (await import(join(dir, "idempotency-plugin.ts"))).idempotency
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-}
-const portedIdempotency = await loadPortedLane()
+import { loadPortedLane } from "./core2-lanes.ts"
+
+const portedIdempotency: typeof coreIdempotency = (await loadPortedLane("idempotency")).idempotency
 
 const SERVICE_KEY = "s".repeat(40)
 const SECOND_KEY = "t".repeat(40)
