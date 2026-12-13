@@ -9,7 +9,11 @@ export const ONE_DAY = "public, max-age=86400"
 /** Which files {@link ServeStaticOptions.hashedFiles} names: paths, patterns, or a predicate. */
 export type HashedFiles = Iterable<string> | readonly RegExp[] | ((pathname: string) => boolean)
 
-/** One directory `serveStatic()` serves under a URL prefix: the same options on Bun (`@nifrajs/core/serve-static`), `@nifrajs/node` and `@nifrajs/deno`. */
+/**
+ * One directory `serveStatic()` serves under a URL prefix: the same options on Bun
+ * (`@nifrajs/core/serve-static`), `@nifrajs/node` and `@nifrajs/deno`. Each runtime reads the files
+ * with its own fastest file API; which request a mount takes, and how it answers, is decided here.
+ */
 export interface ServeStaticOptions {
   /** Directory to read files from - an absolute path or a `file://` URL (`new URL("./assets/", import.meta.url)`). */
   readonly dir: string | URL

@@ -31,7 +31,12 @@ function fixture(): string {
   const root = mkdtempSync(join(tmpdir(), "vendored-"))
   roots.push(root)
   for (const copy of VENDORED)
-    for (const file of [copy.source, ...copy.targets]) cpSync(join(ROOT, file), join(root, file))
+    for (const file of [
+      copy.source,
+      ...(copy.parts ?? []).map((part) => part.source),
+      ...copy.targets,
+    ])
+      cpSync(join(ROOT, file), join(root, file))
   return root
 }
 
@@ -53,7 +58,11 @@ test("control: the committed copies are current and none is orphaned", () => {
 test("a CRLF checkout of the committed copies and sources is current", () => {
   const root = fixture()
   for (const copy of VENDORED)
-    for (const file of [copy.source, ...copy.targets]) {
+    for (const file of [
+      copy.source,
+      ...(copy.parts ?? []).map((part) => part.source),
+      ...copy.targets,
+    ]) {
       const path = join(root, file)
       writeFileSync(path, readText(path).replaceAll("\n", "\r\n"))
     }
@@ -184,4 +193,28 @@ test("a generated file with no manifest entry is an orphan", () => {
   expect(
     orphanCopies(root, [...VENDORED, { ...copy, targets: ["packages/deno/src/kept.ts"] }]),
   ).toEqual([])
+})
+
+test("a change in any split declaration source invalidates all adapters that use it", () => {
+  for (const copy of VENDORED) {
+    for (const part of copy.parts ?? []) {
+      const root = fixture()
+      const path = join(root, part.source)
+      const [name] = part.symbols
+      if (!name) throw Error("Missing declarations")
+      const before = readText(path)
+      const after = before.replace(` ${name} `, ` ${name} /* changed */ `)
+      expect(after).not.toBe(before)
+      writeFileSync(path, after)
+      expect(targetsOf(root)).toEqual([...copy.targets])
+    }
+  }
+})
+
+test("assembled static file copies preserve the public options documentation", () => {
+  for (const adapter of ["node", "deno"]) {
+    const text = readText(join(ROOT, "packages", adapter, "src/generated/static-file.ts"))
+    expect(text).toContain("Which files {@link ServeStaticOptions.hashedFiles}")
+    expect(text).toContain("One directory `serveStatic()` serves")
+  }
 })
