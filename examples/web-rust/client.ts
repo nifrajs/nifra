@@ -118,6 +118,7 @@ hydrateRustIslands(document, {
             exports.nifra_app_ops_ptr(),
             exports.nifra_app_ops_len(),
             exports.nifra_app_strs_ptr(),
+            0,
           )
         }
         return 0
@@ -146,6 +147,7 @@ hydrateRustIslands(document, {
         exports.nifra_app_ops_ptr(),
         exports.nifra_app_ops_len(),
         exports.nifra_app_strs_ptr(),
+        0,
       )
     }
 

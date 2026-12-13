@@ -58,7 +58,7 @@ describe("@nifrajs/web-rust/plugin", () => {
     const domPlugin = rustBunPlugin("dom", opts)
     const ssrPlugin = rustBunPlugin("ssr", opts)
 
-    let resolved: { path: string; namespace: string } | undefined
+    let resolved: { readonly path: string; readonly namespace?: string } | undefined
     let domLoaded = ""
     domPlugin.setup({
       onResolve(_opts, cb) {

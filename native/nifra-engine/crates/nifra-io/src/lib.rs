@@ -100,14 +100,15 @@ pub fn detect_transport() -> TransportKind {
     #[cfg(target_os = "linux")]
     {
         match std::env::var("NIFRA_ENGINE_TRANSPORT").as_deref() {
-            Ok("uv") => return TransportKind::LibuvPoll,
+            Ok("uv") => TransportKind::LibuvPoll,
             Ok("uring") => {
                 if uring::probe_uring_support(uring::UringConfig::default()).unwrap_or(false) {
-                    return TransportKind::IoUring;
+                    TransportKind::IoUring
+                } else {
+                    TransportKind::Epoll
                 }
-                return TransportKind::Epoll;
             }
-            _ => return TransportKind::Epoll,
+            _ => TransportKind::Epoll,
         }
     }
     #[cfg(not(target_os = "linux"))]

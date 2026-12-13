@@ -1396,10 +1396,9 @@ fn flush_turn_end(state_rc: &Rc<RefCell<UringState>>) {
                 if let Some(conn) = st_ref.conns.get_mut(id) {
                     conn.core.close_after_write = true;
                     let fa = flush_write_buf_core(&mut conn.core);
-                    if fa == FlushAction::Close {
-                        st_ref.remove_and_close_conn(id);
-                    } else if fa != FlushAction::None
-                        && !sync_conn_poll(st_ref.ring.as_mut(), conn, id, false)
+                    if fa == FlushAction::Close
+                        || (fa != FlushAction::None
+                            && !sync_conn_poll(st_ref.ring.as_mut(), conn, id, false))
                     {
                         st_ref.remove_and_close_conn(id);
                     }
@@ -1472,10 +1471,9 @@ unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
             if let Some(conn) = st_ref.conns.get_mut(id) {
                 conn.core.last_activity = now;
                 let fa = write_bytes_or_queue(&mut conn.core, &WS_PING_FRAME, max_write);
-                if fa == FlushAction::Close {
-                    close.push(id);
-                } else if fa != FlushAction::None
-                    && !sync_conn_poll(st_ref.ring.as_mut(), conn, id, false)
+                if fa == FlushAction::Close
+                    || (fa != FlushAction::None
+                        && !sync_conn_poll(st_ref.ring.as_mut(), conn, id, false))
                 {
                     close.push(id);
                 }
