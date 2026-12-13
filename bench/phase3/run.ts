@@ -13,6 +13,14 @@ function declarations(dir: string, layout: "A" | "B") {
   const dist = join(dir, "packages/core2/dist")
   const facade = readFileSync(join(dist, "server/server.d.ts"), "utf8")
   if (layout === "A") {
+    const server = readFileSync(join(dist, "server/server.js"), "utf8")
+    const dispatch = readFileSync(join(dist, "server/dispatch.js"), "utf8")
+    if (
+      !server.includes("kernelFetchSource(this,") ||
+      !dispatch.includes("kernelDispatch(state,") ||
+      !dispatch.includes("kernelRouteAndRun(state,")
+    )
+      throw Error("Expected direct receiver calls on the web dispatch path")
     const fused = readFileSync(join(dist, "server/fused-body.js"), "utf8")
     if (
       !fused.includes('bodySchema["~standard"].validate(parsed)') ||

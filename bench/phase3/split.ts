@@ -19,7 +19,8 @@ const lanes: Record<string, string[]> = {
   admission: ["admitGated", "runAdmitted", "firstMountUnder"],
   routing: ["routeAndRun", "fetchMount", "runFetchMount", "callFetchMount"],
   "matched-runner": ["runMatched", "runMatchedLanes"],
-  "bare-runner": ["runContextlessBare", "contextlessBareError", "runBare"],
+  // The route execution compiler calls runBare and runContextlessBare on the instance.
+  "bare-runner": ["contextlessBareError"],
   "fused-runners": ["buildFusedWeb", "respondFused", "buildFusedBodyWeb"],
   "fused-body": ["buildFusedBodyRunner", "buildFusedQueryWeb"],
   "fused-stages": ["fusedWebStages"],
@@ -75,37 +76,64 @@ function sourceOf(file: string) {
   return ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true)
 }
 
-function extract(method: ts.MethodDeclaration, source: ts.SourceFile) {
-  const body = method.body
-  if (!body || !method.type) throw Error(method.getText().slice(0, 100))
-  const name = method.name.getText()
+const moved = new Set(Object.values(lanes).flat())
+
+function binding(name: string) {
+  return `kernel${name.charAt(0).toUpperCase()}${name.slice(1)}`
+}
+
+// A direct call preserves the receiver without a second method frame or a bound closure.
+function rewrite(node: ts.Node, receiver: "state" | "this") {
+  const edits: { start: number; end: number; text: string }[] = []
+  const base = node.getStart()
+  let usesState = false
+  function visit(child: ts.Node) {
+    if (child.kind === ts.SyntaxKind.ThisKeyword) {
+      usesState = true
+      const access = child.parent
+      if (ts.isPropertyAccessExpression(access) && moved.has(access.name.text)) {
+        const call = access.parent
+        if (
+          !ts.isCallExpression(call) ||
+          call.expression !== access ||
+          call.questionDotToken ||
+          access.questionDotToken
+        )
+          throw Error(`Expected direct private call: ${access.getText()}`)
+        const types = call.typeArguments?.map((type) => type.getText())
+        const generics = types ? `<R,Ctx,HookOutput,${types.join(",")}>` : ""
+        edits.push({
+          start: child.getStart() - base,
+          end: call.arguments.pos - base,
+          text: `${binding(access.name.text)}${generics}(${receiver}${call.arguments.length ? "," : ""}`,
+        })
+      } else if (receiver === "state")
+        edits.push({ start: child.getStart() - base, end: child.end - base, text: receiver })
+    }
+    ts.forEachChild(child, visit)
+  }
+  visit(node)
+  let code = node.getText()
+  for (const { start, end, text } of edits.reverse())
+    code = code.slice(0, start) + text + code.slice(end)
+  return { code, usesState }
+}
+
+function extract(method: ts.MethodDeclaration) {
+  if (!method.body || !method.type) throw Error(method.getText().slice(0, 100))
+  const { code, usesState } = rewrite(method.body, "state")
   const types = method.typeParameters?.map((t) => t.getText()) ?? []
   const params = method.parameters.map((p) => p.getText())
-  const args = method.parameters.map((p) => p.name.getText())
-  const begin = body.getStart()
-  let code = body.getText()
-  const edits: number[] = []
-  function visit(node: ts.Node) {
-    if (node.kind === ts.SyntaxKind.ThisKeyword) edits.push(node.getStart(source) - begin)
-    ts.forEachChild(node, visit)
-  }
-  visit(body)
-  for (const pos of edits.reverse()) code = `${code.slice(0, pos)}state${code.slice(pos + 4)}`
   const generics = ["R extends Registry", "Ctx", "HookOutput", ...types]
-  const inputs = [`${edits.length ? "state" : "_state"}: Server<R,Ctx,HookOutput>`, ...params]
-  const signature =
-    "export function " +
-    name +
-    "<" +
-    generics.join(",") +
-    ">(" +
-    inputs.join(",") +
-    "):" +
-    method.type.getText()
-  return {
-    fn: signature + code,
-    delegate: `{ return ${name}(${["this", ...args].join(",")}) }`,
-  }
+  const inputs = [`${usesState ? "state" : "_state"}: Server<R,Ctx,HookOutput>`, ...params]
+  return `export function ${binding(method.name.getText())}<${generics.join(",")}>(${inputs.join(",")}):${method.type.getText()}${code}`
+}
+
+function importsExcept(current?: string) {
+  return Object.entries(lanes)
+    .filter(([lane]) => lane !== current)
+    .map(([lane, names]) => `import {${names.map(binding).join(",")}} from "./${lane}.ts"`)
+    .join("\n")
 }
 
 // Only share lexical bindings. Moving mutable bindings across an assignment changes ESM semantics.
@@ -182,30 +210,26 @@ export function splitServer(path: string) {
   const { kernel, keep, header } = bindings(source, facade)
   const files = [path]
   writeFileSync(join(dirname(path), "kernel.ts"), kernel)
-  const imports = [header]
-  const replacements = new Map<string, string>()
+  const imports = [header, importsExcept()]
   for (const [lane, names] of Object.entries(lanes)) {
-    const parts = [header, 'import type { Server } from "./server.ts"']
+    const parts = [header, importsExcept(lane), 'import type { Server } from "./server.ts"']
     for (const name of names) {
       const method = facade.members.find(
         (m): m is ts.MethodDeclaration => ts.isMethodDeclaration(m) && m.name.getText() === name,
       )
       if (!method) throw Error(`Missing method ${name}`)
-      const { fn, delegate } = extract(method, source)
-      parts.push(fn)
-      replacements.set(name, delegate)
+      if (!method.modifiers?.some((m) => m.kind === ts.SyntaxKind.PrivateKeyword))
+        throw Error(`Cannot remove public method ${name}`)
+      parts.push(extract(method))
     }
-    imports.push(`import {${names.join(",")}} from "./${lane}.ts"`)
     const file = join(dirname(path), `${lane}.ts`)
     files.push(file)
     writeFileSync(file, parts.join("\n"))
   }
   const members = ["declare private readonly serverIdentity: void"]
   for (const member of facade.members) {
-    let code = member.getText()
-    const replacement = replacements.get(member.name?.getText() ?? "")
-    if (replacement && ts.isMethodDeclaration(member) && member.body)
-      code = code.slice(0, member.body.getStart() - member.getStart()) + replacement
+    if (ts.isMethodDeclaration(member) && moved.has(member.name.getText())) continue
+    const { code } = rewrite(member, "this")
     members.push(code.replace(/^(declare )?private /, "/** @internal */\n$1"))
   }
   const intro = facade.getText().slice(0, facade.members.pos - facade.getStart())
