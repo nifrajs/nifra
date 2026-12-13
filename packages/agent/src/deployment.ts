@@ -203,6 +203,7 @@ const ISOLATIONS: ReadonlySet<string> = new Set(["none", "os"])
 function member<T extends string>(value: unknown, values: ReadonlySet<string>): T {
   if (typeof value !== "string" || !values.has(value))
     throw new DeploymentError("invalid_capabilities")
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: value is validated against the closed ReadonlySet of T members above
   return value as T
 }
 
@@ -297,12 +298,16 @@ export function parseDeploymentPlan(value: unknown): AgentDeploymentPlan {
     (deadlineAt !== undefined && (!Number.isSafeInteger(deadlineAt) || deadlineAt <= 0))
   )
     throw new DeploymentError("invalid_plan")
-  return Object.freeze({
-    deploymentId,
-    ...(value.hostileCode === undefined ? {} : { hostileCode: value.hostileCode }),
-    ...(workspaceMaxBytes === undefined ? {} : { workspaceMaxBytes }),
-    ...(deadlineAt === undefined ? {} : { deadlineAt }),
-  })
+  const out: {
+    deploymentId: string
+    hostileCode?: boolean
+    workspaceMaxBytes?: number
+    deadlineAt?: number
+  } = { deploymentId }
+  if (value.hostileCode !== undefined) out.hostileCode = value.hostileCode
+  if (workspaceMaxBytes !== undefined) out.workspaceMaxBytes = workspaceMaxBytes
+  if (deadlineAt !== undefined) out.deadlineAt = deadlineAt
+  return Object.freeze(out)
 }
 
 function parseRef(value: unknown): string {
@@ -345,11 +350,14 @@ function parseInspection(value: unknown, deploymentId: string): DeploymentInspec
   if (!["prepared", "running", "cancelled", "disposed"].includes(value.state))
     throw new DeploymentError("malformed_callback")
   const handleRef = value.handleRef === undefined ? undefined : parseRef(value.handleRef)
-  return Object.freeze({
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: value.state was validated against DEPLOYMENT_STATES above
+  const state = value.state as DeploymentState
+  const out: { deploymentId: string; state: DeploymentState; handleRef?: string } = {
     deploymentId,
-    state: value.state as DeploymentState,
-    ...(handleRef === undefined ? {} : { handleRef }),
-  })
+    state,
+  }
+  if (handleRef !== undefined) out.handleRef = handleRef
+  return Object.freeze(out)
 }
 
 function parseTerminal<State extends "cancelled" | "disposed">(
@@ -433,12 +441,13 @@ export function createDeploymentAuthority(input: {
   readonly cancellation?: DeploymentCancellation
   readonly hostileCodeIsolation?: HostileCodeIsolation
 }): DeploymentAuthority {
-  return validateAuthority({
+  const auth: { -readonly [K in keyof DeploymentAuthority]: DeploymentAuthority[K] } = {
     workspaceMaxBytes: input.workspaceMaxBytes,
-    ...(input.deadlineAt === undefined ? {} : { deadlineAt: input.deadlineAt }),
     cancellation: input.cancellation ?? "cooperative",
     hostileCodeIsolation: input.hostileCodeIsolation ?? "none",
-  })
+  }
+  if (input.deadlineAt !== undefined) auth.deadlineAt = input.deadlineAt
+  return validateAuthority(auth)
 }
 
 /** Host-owned deterministic lifecycle wrapper for an adapter. */
@@ -564,11 +573,11 @@ export class AgentDeployment {
       return this.fail("invalid_transition")
     try {
       const result = parseInspection(
-        await this.adapter.inspect({
-          deploymentId: this.deploymentId,
-          ...(this.handleRef === undefined ? {} : { handleRef: this.handleRef }),
-          signal: this.signal,
-        }),
+        await this.adapter.inspect(
+          this.handleRef === undefined
+            ? { deploymentId: this.deploymentId, signal: this.signal }
+            : { deploymentId: this.deploymentId, handleRef: this.handleRef, signal: this.signal },
+        ),
         this.deploymentId,
       )
       this.evidence.push({
@@ -596,12 +605,19 @@ export class AgentDeployment {
       return this.fail("invalid_transition")
     try {
       const result = parseTerminal(
-        await this.adapter.cancel({
-          deploymentId: this.deploymentId,
-          ...(this.preparedRef === undefined ? {} : { preparedRef: this.preparedRef }),
-          ...(this.handleRef === undefined ? {} : { handleRef: this.handleRef }),
-          signal: this.signal,
-        }),
+        await this.adapter.cancel(
+          (() => {
+            const req: {
+              deploymentId: string
+              preparedRef?: string
+              handleRef?: string
+              signal: AbortSignal
+            } = { deploymentId: this.deploymentId, signal: this.signal }
+            if (this.preparedRef !== undefined) req.preparedRef = this.preparedRef
+            if (this.handleRef !== undefined) req.handleRef = this.handleRef
+            return req
+          })(),
+        ),
         this.deploymentId,
         "cancelled",
       )
@@ -624,12 +640,19 @@ export class AgentDeployment {
       return { deploymentId: this.deploymentId ?? this.id, state: "disposed" }
     try {
       const result = parseTerminal(
-        await this.adapter.dispose({
-          deploymentId: this.deploymentId ?? this.id,
-          ...(this.preparedRef === undefined ? {} : { preparedRef: this.preparedRef }),
-          ...(this.handleRef === undefined ? {} : { handleRef: this.handleRef }),
-          signal: this.signal,
-        }),
+        await this.adapter.dispose(
+          (() => {
+            const req: {
+              deploymentId: string
+              preparedRef?: string
+              handleRef?: string
+              signal: AbortSignal
+            } = { deploymentId: this.deploymentId ?? this.id, signal: this.signal }
+            if (this.preparedRef !== undefined) req.preparedRef = this.preparedRef
+            if (this.handleRef !== undefined) req.handleRef = this.handleRef
+            return req
+          })(),
+        ),
         this.deploymentId ?? this.id,
         "disposed",
       )

@@ -27,6 +27,7 @@ export function parseTraceparent(header: string | null | undefined): ParsedTrace
   if (!header) return null
   const parts = header.trim().split("-")
   if (parts.length !== 4) return null
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: parts.length === 4 is checked above so all 4 segments are strings
   const [version, traceId, spanId, flags] = parts as [string, string, string, string]
   if (version !== "00") return null
   if (traceId.length !== 32 || !HEX.test(traceId) || traceId === ZERO_TRACE) return null

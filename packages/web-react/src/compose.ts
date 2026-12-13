@@ -22,20 +22,24 @@ const EMPTY_SEARCH: Readonly<Record<string, unknown>> = Object.freeze({})
  */
 export function compose(chain: readonly unknown[], props: RenderProps): ReactNode {
   const last = chain.length - 1
-  let node: ReactNode = createElement(chain[last] as FunctionComponent<RenderProps>, props)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route chain entries are React function components erased to unknown by web-core
+  const page = chain[last] as FunctionComponent<RenderProps>
+  let node: ReactNode = createElement(page, props)
   for (let i = last - 1; i >= 0; i--) {
     // children passed as the 3rd arg (not a `children` prop) - React's canonical form.
     // Each layout receives its own loader data at its own index. Layouts are the chain's leading
     // prefix, so `layoutData[i]` belongs to `chain[i]`; anything past that end (a client-only `_error`
     // boundary marker, the page) reads `undefined` and is unaffected.
-    node = createElement(
-      chain[i] as FunctionComponent<{ data: unknown }>,
-      {
-        data: props.layoutData?.[i] ?? null,
-        ...(props.boundaries !== undefined ? { boundaries: props.boundaries } : {}),
-      },
-      node,
-    )
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route chain entries are React function components erased to unknown by web-core
+    const layout = chain[i] as FunctionComponent<{
+      data: unknown
+      boundaries?: RenderProps["boundaries"]
+    }>
+    const layoutProps: { data: unknown; boundaries?: RenderProps["boundaries"] } = {
+      data: props.layoutData?.[i] ?? null,
+    }
+    if (props.boundaries !== undefined) layoutProps.boundaries = props.boundaries
+    node = createElement(layout, layoutProps, node)
   }
   return withRouterContext(props, node)
 }

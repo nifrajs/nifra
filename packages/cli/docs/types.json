@@ -3954,7 +3954,7 @@
     "name": "Content",
     "kind": "const",
     "package": "@nifrajs/web-vue",
-    "signature": "export declare const Content: import(\"vue\").DefineComponent<import(\"vue\").ExtractPropTypes<{\n    /** Trusted, pre-rendered HTML (e.g. `entry.html`). */\n    html: {\n        type: () => TrustedHtml;\n        required: true;\n    };\n    /** Wrapper element (default `\"div\"`). */\n    as: {\n        type: StringConstructor;\n        default: string;\n    };\n}>, () => import(\"vue\").VNode<import(\"vue\").RendererNode, import(\"vue\").RendererElement, {\n    [key: string]: any;\n}>, {}, {}, {}, import(\"vue\").ComponentOptionsMixin, import(\"vue\").ComponentOptionsMixin, {}, string, import(\"vue\").PublicProps, Readonly<import(\"vue\").ExtractPropTypes<{\n    /** Trusted, pre-rendered HTML (e.g. `entry.html`). */\n    html: {\n        type: () => TrustedHtml;\n        required: true;\n    };\n    /** Wrapper element (default `\"div\"`). */\n    as: {\n        type: StringConstructor;\n        default: string;\n    };\n}>> & Readonly<{}>, {\n    as: string;\n}, {}, {}, {}, string, import(\"vue\").ComponentProvideOptions, true, {}, any>;",
+    "signature": "export declare const Content: import(\"vue\").DefineComponent<import(\"vue\").ExtractPropTypes<{\n    /** Trusted, pre-rendered HTML (e.g. `entry.html`). */\n    html: {\n        type: PropType<TrustedHtml>;\n        required: true;\n    };\n    /** Wrapper element (default `\"div\"`). */\n    as: {\n        type: StringConstructor;\n        default: string;\n    };\n}>, () => import(\"vue\").VNode<import(\"vue\").RendererNode, import(\"vue\").RendererElement, {\n    [key: string]: any;\n}>, {}, {}, {}, import(\"vue\").ComponentOptionsMixin, import(\"vue\").ComponentOptionsMixin, {}, string, import(\"vue\").PublicProps, Readonly<import(\"vue\").ExtractPropTypes<{\n    /** Trusted, pre-rendered HTML (e.g. `entry.html`). */\n    html: {\n        type: PropType<TrustedHtml>;\n        required: true;\n    };\n    /** Wrapper element (default `\"div\"`). */\n    as: {\n        type: StringConstructor;\n        default: string;\n    };\n}>> & Readonly<{}>, {\n    as: string;\n}, {}, {}, {}, string, import(\"vue\").ComponentProvideOptions, true, {}, any>;",
     "doc": "/** Render trusted HTML into a wrapper element. `inheritAttrs: false` + manual attr spread so passthrough\n * (`class`, `id`, `style`, …) lands on the wrapper exactly once. */"
   },
   {
@@ -6491,14 +6491,14 @@
     "kind": "const",
     "package": "@nifrajs/agent-protocol",
     "signature": "export declare const FORBIDDEN_CONTENT_KEYS: readonly string[];",
-    "doc": "/**\n * Keys that would carry payload content. They are never valid on evidence or artifact records and\n * are rejected by the strict parsers even if they would otherwise fit the size cap.\n */"
+    "doc": "/**\n * Keys that represent raw model, prompt, or tool payload content. Any record carrying one of these\n * is rejected by the strict parsers even if it would otherwise fit the size cap.\n */"
   },
   {
     "name": "FORBIDDEN_CONTENT_KEYS",
     "kind": "const",
     "package": "@nifrajs/coding-agent",
     "signature": "export declare const FORBIDDEN_CONTENT_KEYS: readonly string[];",
-    "doc": "/**\n * Keys that would carry payload content. They are never valid on evidence or artifact records and\n * are rejected by the strict parsers even if they would otherwise fit the size cap.\n */"
+    "doc": "/**\n * Keys that represent raw model, prompt, or tool payload content. Any record carrying one of these\n * is rejected by the strict parsers even if it would otherwise fit the size cap.\n */"
   },
   {
     "name": "FRAMEWORK_NAME",
@@ -14906,14 +14906,14 @@
     "kind": "class",
     "package": "@nifrajs/agent-protocol",
     "signature": "export declare class RunContractError extends Error {\n    readonly reason: string;\n    constructor(reason: string);\n}",
-    "doc": "/** Thrown by every parser in this module on malformed or content-bearing input. Fails closed. */"
+    "doc": "/** Thrown by every parser in orchestration and run-lifecycle on malformed or content-bearing input. Fails closed. */"
   },
   {
     "name": "RunContractError",
     "kind": "class",
     "package": "@nifrajs/coding-agent",
     "signature": "export declare class RunContractError extends Error {\n    readonly reason: string;\n    constructor(reason: string);\n}",
-    "doc": "/** Thrown by every parser in this module on malformed or content-bearing input. Fails closed. */"
+    "doc": "/** Thrown by every parser in orchestration and run-lifecycle on malformed or content-bearing input. Fails closed. */"
   },
   {
     "name": "RunCounters",

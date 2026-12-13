@@ -366,6 +366,7 @@ export function defineI18nRouting<K extends string>(
         )
       }
       // Registry order, not caller order, so every page of the cluster emits the same list.
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: every entry in wanted was validated against locales above
       listed = [...wanted].sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0)) as K[]
     }
     // An alternate of nothing but itself says nothing.
@@ -373,7 +374,8 @@ export function defineI18nRouting<K extends string>(
     const links: HreflangLink[] = []
     let hasDefault = false
     for (const locale of listed) {
-      links.push({ hreflang: (infos.get(locale) as LocaleInfo<K>).hreflang, href: urlFor(locale) })
+      const info = infos.get(locale)
+      if (info !== undefined) links.push({ hreflang: info.hreflang, href: urlFor(locale) })
       if (locale === defaultLocale) hasDefault = true
     }
     if (hasDefault) links.push({ hreflang: "x-default", href: urlFor(defaultLocale) })

@@ -48,7 +48,9 @@ export function hydrate(
   const warning = options?.onWarning ?? assuranceHook("onWarning")
   const app = createSSRApp(rootFor(() => compose(chain, props)))
   if (warning !== undefined) app.config.warnHandler = (message) => warning(message)
-  app.mount(container as Element)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: framework adapter contract passes the DOM mount Element as unknown
+  const element = container as Element
+  app.mount(element)
 }
 
 /** Testing hook used by verification runners to observe Vue warnings and identity. */
@@ -158,5 +160,7 @@ export function mountRouter(options: MountRouterOptions): void {
   const app = createSSRApp(Root)
   const warning = assuranceHook("onWarning")
   if (warning !== undefined) app.config.warnHandler = (message) => warning(message)
-  app.mount(container as Element)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: framework adapter contract passes the DOM mount Element as unknown
+  const element = container as Element
+  app.mount(element)
 }

@@ -40,8 +40,10 @@ export function hydrate(
   options?: HydrationAssuranceOptions,
 ): void {
   const onRecoverableError = options?.onRecoverableError ?? assuranceHook("onRecoverableError")
-  if (onRecoverableError === undefined) hydrateRoot(container as Element, compose(chain, props))
-  else hydrateRoot(container as Element, compose(chain, props), { onRecoverableError })
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: framework adapter contract passes the DOM mount Element as unknown
+  const element = container as Element
+  if (onRecoverableError === undefined) hydrateRoot(element, compose(chain, props))
+  else hydrateRoot(element, compose(chain, props), { onRecoverableError })
 }
 
 /** Testing hook used by verification runners to observe React's recoverable errors and identity. */
@@ -116,8 +118,10 @@ export function mountRouter(options: MountRouterOptions): void {
     )
   }
   const onRecoverableError = assuranceHook("onRecoverableError")
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: framework adapter contract passes the DOM mount Element as unknown
+  const element = container as Element
   hydrateRoot(
-    container as Element,
+    element,
     createElement(Router),
     ...(onRecoverableError === undefined ? [] : [{ onRecoverableError }]),
   )

@@ -115,9 +115,9 @@ function asText(data: string | Uint8Array): string {
 }
 
 function recordOf(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: value was verified as a non-null, non-array object immediately above.
+  return value as Record<string, unknown>
 }
 
 function graphqlWsLimits(options: GraphqlWsOptions): GraphqlLimits {
@@ -174,11 +174,10 @@ function subscriptionFrameError(
 function maskWsError(error: unknown): unknown {
   const record = recordOf(error)
   if (record === undefined) return { message: "Internal server error." }
-  return {
-    message: "Internal server error.",
-    ...(record.locations === undefined ? {} : { locations: record.locations }),
-    ...(Array.isArray(record.path) ? { path: record.path } : {}),
-  }
+  const masked: Record<string, unknown> = { message: "Internal server error." }
+  if (record.locations !== undefined) masked.locations = record.locations
+  if (Array.isArray(record.path)) masked.path = record.path
+  return masked
 }
 
 /**
@@ -333,6 +332,7 @@ export function graphqlWebSocket<Context extends Record<string, unknown> = Recor
                 return false
               return (
                 (await options.onConnect?.(
+                  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: graphql-ws validates connection_init payload as Record<string, unknown> | undefined.
                   ctx.connectionParams as ConnectionInitMessage["payload"],
                   ctx.extra.request,
                 )) ?? true
@@ -370,6 +370,7 @@ export function graphqlWebSocket<Context extends Record<string, unknown> = Recor
 
     open(ws: NifraWebSocket<GraphqlWsConnection>): void {
       const protocol =
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: reads optional WebSocket subprotocol from the underlying runtime socket when present.
         (ws.raw as { protocol?: string } | undefined)?.protocol ?? GRAPHQL_TRANSPORT_WS_PROTOCOL
       let onFrame: ((message: string) => void | Promise<void>) | undefined
       const operations = new Map<string, AbortController>()

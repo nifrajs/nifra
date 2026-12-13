@@ -161,6 +161,7 @@ const CONTENT_KEYS: ReadonlySet<string> = new Set([
 function parseKind(value: unknown): CapabilityKind {
   if (typeof value !== "string" || !CAPABILITY_KINDS.has(value))
     throw new RegistryError("unsupported_kind")
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: value is validated against the closed CAPABILITY_KINDS set above
   return value as CapabilityKind
 }
 
@@ -209,6 +210,7 @@ function parseMember<T extends string>(
 ): T {
   if (value === undefined) return fallback
   if (typeof value !== "string" || !members.has(value)) throw new RegistryError(code)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: value is validated against the closed members set for T above
   return value as T
 }
 
@@ -337,17 +339,22 @@ export function descriptorFromTool<Input, Output>(
   tool: ToolContract<Input, Output>,
   options: ToolDescriptorOptions = {},
 ): Promise<CapabilityDescriptor> {
-  return composeDescriptor({
+  const input: {
+    -readonly [K in keyof Parameters<typeof composeDescriptor>[0]]: Parameters<
+      typeof composeDescriptor
+    >[0][K]
+  } = {
     kind: options.kind ?? "tool",
     name: tool.name,
-    ...(options.version === undefined ? {} : { version: options.version }),
     inputSchema: toolInputJsonSchema(tool),
     requiredCapabilities: [tool.capability],
     approval: tool.approval,
     retry: tool.idempotency === undefined ? "none" : "idempotent",
     idempotency: tool.idempotency === undefined ? "none" : tool.idempotency.scope,
     isolation: options.isolation ?? "inherit",
-  })
+  }
+  if (options.version !== undefined) input.version = options.version
+  return composeDescriptor(input)
 }
 
 function identityKey(descriptor: CapabilityDescriptor): string {

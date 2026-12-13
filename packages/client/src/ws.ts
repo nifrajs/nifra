@@ -54,7 +54,9 @@ export function openWebSocket(
       "the in-process client cannot open WebSockets (app.fetch has no socket) - listen() the app and connect with client(baseUrl)",
     )
   }
-  const WebSocketImpl = (globalThis as { WebSocket?: typeof WebSocket }).WebSocket
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: probe runtime WebSocket constructor on globalThis
+  const wsGlobal = globalThis as { WebSocket?: typeof WebSocket }
+  const WebSocketImpl = wsGlobal.WebSocket
   if (WebSocketImpl === undefined) {
     throw new Error(
       "no global WebSocket in this runtime - .ws() needs one (browser, Bun, Node 22+)",
@@ -174,9 +176,11 @@ export function openWebSocket(
       parsed =
         transport === undefined
           ? JSON.parse(event.data)
-          : decodeTransportFrame(event.data, registry, {
-              ...(transport.maxBytes === undefined ? {} : { maxBytes: transport.maxBytes }),
-            })
+          : decodeTransportFrame(
+              event.data,
+              registry,
+              transport.maxBytes === undefined ? {} : { maxBytes: transport.maxBytes },
+            )
     } catch {
       return // a non-JSON text frame is outside the contract too
     }

@@ -51,6 +51,7 @@ export async function buildContext<Context, Env>(
   builder: GraphqlContextBuilder<Context, Env> | undefined,
   input: GraphqlContextInput<Env>,
 ): Promise<Context> {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: when no context builder is configured, Context defaults to an empty object.
   if (builder === undefined) return {} as Context
   return await builder(input)
 }

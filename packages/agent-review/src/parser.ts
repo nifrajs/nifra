@@ -299,8 +299,9 @@ function enumValue<T extends string>(
   path: string,
 ): T {
   const value = requiredString(record, key, guard, path, REVIEW_MAX_ID_BYTES)
-  if (!values.includes(value as T)) fail("invalid-enum", `${path}.${key}`)
-  return value as T
+  const matched = values.find((candidate) => candidate === value)
+  if (matched === undefined) fail("invalid-enum", `${path}.${key}`)
+  return matched
 }
 
 function optionalEnum<T extends string>(
@@ -312,8 +313,9 @@ function optionalEnum<T extends string>(
 ): T | undefined {
   const value = optionalString(record, key, guard, path, REVIEW_MAX_ID_BYTES)
   if (value === undefined) return undefined
-  if (!values.includes(value as T)) fail("invalid-enum", `${path}.${key}`)
-  return value as T
+  const matched = values.find((candidate) => candidate === value)
+  if (matched === undefined) fail("invalid-enum", `${path}.${key}`)
+  return matched
 }
 
 function digestValue(
@@ -432,12 +434,13 @@ function parseEvidence(
   const token = tokenValue(record, "token", guard, path)
   const digest = digestValue(record, "digest", guard, path)
   const evidencePath = optionalPath(record, "path", guard, path)
-  return {
+  const out: { -readonly [K in keyof ReviewEvidenceRef]: ReviewEvidenceRef[K] } = {
     source,
     token,
     digest,
-    ...(evidencePath === undefined ? {} : { path: evidencePath }),
   }
+  if (evidencePath !== undefined) out.path = evidencePath
+  return out
 }
 
 function parseEvidenceList(
@@ -484,11 +487,10 @@ function parseLocation(
         ? columnValue
         : fail("invalid-type", `${path}.column`)
   const locationPath = pathValue(record, "path", guard, path)
-  return {
-    path: locationPath,
-    ...(line === undefined ? {} : { line }),
-    ...(column === undefined ? {} : { column }),
-  }
+  const out: { path: string; line?: number; column?: number } = { path: locationPath }
+  if (line !== undefined) out.line = line
+  if (column !== undefined) out.column = column
+  return out
 }
 
 function parseFixRef(value: unknown, guard: ParseGuard, depth: number, path: string): ReviewFixRef {
@@ -531,16 +533,17 @@ function parseFinding(
   const fixValue = optionalValue(record, "fix", path)
   const fix =
     fixValue === undefined ? undefined : parseFixRef(fixValue, guard, depth + 1, `${path}.fix`)
-  return {
+  const out: { -readonly [K in keyof ReviewFinding]: ReviewFinding[K] } = {
     id,
     check,
     code,
     severity,
     category,
-    ...(location === undefined ? {} : { location }),
     evidence,
-    ...(fix === undefined ? {} : { fix }),
   }
+  if (location !== undefined) out.location = location
+  if (fix !== undefined) out.fix = fix
+  return out
 }
 
 function parseCounts(value: unknown, guard: ParseGuard, depth: number, path: string): ReviewCounts {
@@ -628,7 +631,7 @@ function parseCheck(
     fail("missing-required", `${path}.reasonCode`)
   if ((status === "pass" || status === "fail") && reasonCode !== undefined)
     fail("derived-field-mismatch", path)
-  return {
+  const out: { -readonly [K in keyof ReviewCheckResult]: ReviewCheckResult[K] } = {
     id,
     required,
     status,
@@ -636,8 +639,9 @@ function parseCheck(
     counts,
     findingIds,
     evidence,
-    ...(reasonCode === undefined ? {} : { reasonCode }),
   }
+  if (reasonCode !== undefined) out.reasonCode = reasonCode
+  return out
 }
 
 function parsePaths(
@@ -675,15 +679,16 @@ function parseScope(value: unknown, guard: ParseGuard, depth: number, path: stri
   if (state === "invalid" && reasonCode === undefined)
     fail("missing-required", `${path}.reasonCode`)
   if (state === "valid" && reasonCode !== undefined) fail("derived-field-mismatch", path)
-  return {
+  const out: { -readonly [K in keyof ReviewScope]: ReviewScope[K] } = {
     kind,
     state,
-    ...(gitRef === undefined ? {} : { gitRef }),
     changedPaths,
     pathDigest,
     outOfScopeCount,
-    ...(reasonCode === undefined ? {} : { reasonCode }),
   }
+  if (gitRef !== undefined) out.gitRef = gitRef
+  if (reasonCode !== undefined) out.reasonCode = reasonCode
+  return out
 }
 
 function parseFixResult(
@@ -706,12 +711,13 @@ function parseFixResult(
     fail("missing-required", `${path}.reasonCode`)
   if ((status === "planned" || status === "changed") && reasonCode !== undefined)
     fail("derived-field-mismatch", path)
-  return {
+  const out: { -readonly [K in keyof ReviewFixResult]: ReviewFixResult[K] } = {
     recipe,
     status,
-    ...(changedPaths === undefined ? {} : { changedPaths }),
-    ...(reasonCode === undefined ? {} : { reasonCode }),
   }
+  if (changedPaths !== undefined) out.changedPaths = changedPaths
+  if (reasonCode !== undefined) out.reasonCode = reasonCode
+  return out
 }
 
 function assertSortedUnique<T>(
@@ -824,11 +830,12 @@ export function deriveReportOutcome(
 
 function deepFreeze<T>(value: T, seen = new WeakSet<object>()): T {
   if (typeof value !== "object" || value === null) return value
-  const object = value as object
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: value is narrowed to non-null object above
+  const object = value as Record<PropertyKey, unknown>
   if (seen.has(object)) return value
   seen.add(object)
   for (const key of Reflect.ownKeys(object)) {
-    deepFreeze((object as Record<PropertyKey, unknown>)[key], seen)
+    deepFreeze(object[key], seen)
   }
   return Object.freeze(value)
 }
@@ -879,18 +886,18 @@ function parseObjectReport(value: unknown, guard: ParseGuard): ReviewReport {
   const outcome = deriveReportOutcome(strict, scope, checks, findings, fixes)
   if (blocking !== outcome.blocking || ok !== outcome.ok || status !== outcome.status)
     fail("derived-field-mismatch", "$")
-  const report: ReviewReport = {
+  const report: { -readonly [K in keyof ReviewReport]: ReviewReport[K] } = {
     version: REVIEW_REPORT_VERSION,
     strict,
     scope,
     checks,
     findings,
-    ...(fixes === undefined ? {} : { fixes }),
     blocking,
     ok,
     status,
     digest,
   }
+  if (fixes !== undefined) report.fixes = fixes
   return report
 }
 
@@ -901,7 +908,7 @@ export async function parseReviewReport(input: unknown): Promise<ReviewReport> {
     const bytes = UTF8_ENCODER.encode(input).byteLength
     if (bytes > REVIEW_MAX_BYTES) fail("oversized", "$")
     try {
-      value = JSON.parse(input) as unknown
+      value = JSON.parse(input)
     } catch {
       fail("invalid-root", "$")
     }

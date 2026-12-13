@@ -9,32 +9,23 @@
  * these contracts. Raw payloads travel only through an {@link ArtifactPort} the caller owns.
  */
 
+import {
+  assertNoForbiddenKeys,
+  FORBIDDEN_CONTENT_KEYS,
+  HEX64,
+  readNonNegInt as int,
+  RunContractError,
+  readNonEmptyString as str,
+} from "./internal/decode.ts"
 import { isRecord } from "./internal/record.ts"
+
+export { FORBIDDEN_CONTENT_KEYS, RunContractError }
 
 /** Orchestration contract version. Additive to the session `AGENT_PROTOCOL_VERSION`. */
 export const RUN_PLAN_VERSION = 1 as const
 
 /** Hard cap on a single serialized evidence record. A content-free record never approaches this. */
 export const EVIDENCE_MAX_BYTES = 4096
-
-/**
- * Keys that would carry payload content. They are never valid on evidence or artifact records and
- * are rejected by the strict parsers even if they would otherwise fit the size cap.
- */
-export const FORBIDDEN_CONTENT_KEYS: readonly string[] = Object.freeze([
-  "prompt",
-  "text",
-  "input",
-  "output",
-  "report",
-  "message",
-  "payload",
-  "body",
-  "args",
-  "content",
-  "response",
-  "completion",
-])
 
 // ── Artifact references ─────────────────────────────────────────────────────────────────────────
 
@@ -179,20 +170,6 @@ export interface RunEvidence {
 
 // ── Strict parsers ──────────────────────────────────────────────────────────────────────────────
 
-/** Thrown by every parser in this module on malformed or content-bearing input. Fails closed. */
-export class RunContractError extends Error {
-  constructor(readonly reason: string) {
-    super(`orchestration contract: ${reason}`)
-    this.name = "RunContractError"
-  }
-}
-
-function assertNoForbiddenKeys(record: Record<string, unknown>, where: string): void {
-  for (const key of FORBIDDEN_CONTENT_KEYS) {
-    if (key in record) throw new RunContractError(`${where} carries forbidden content key '${key}'`)
-  }
-}
-
 function assertOnlyKeys(
   record: Record<string, unknown>,
   allowed: readonly string[],
@@ -201,22 +178,6 @@ function assertOnlyKeys(
   for (const key of Object.keys(record)) {
     if (!allowed.includes(key)) throw new RunContractError(`${where} has unknown key '${key}'`)
   }
-}
-
-const HEX64 = /^[0-9a-f]{64}$/
-
-function str(record: Record<string, unknown>, key: string, where: string): string {
-  const value = record[key]
-  if (typeof value !== "string" || value.length === 0)
-    throw new RunContractError(`${where}.${key} must be a non-empty string`)
-  return value
-}
-
-function int(record: Record<string, unknown>, key: string, where: string): number {
-  const value = record[key]
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
-    throw new RunContractError(`${where}.${key} must be a non-negative integer`)
-  return value
 }
 
 /** Parse a content-free artifact reference. Rejects any non-schema or content key. */
@@ -264,9 +225,16 @@ function parseDependsOn(
 ): readonly string[] | undefined {
   if (raw.dependsOn === undefined) return undefined
   if (!allowDepends) throw new RunContractError(`${where} is nested and may not declare dependsOn`)
-  if (!Array.isArray(raw.dependsOn) || raw.dependsOn.some((d) => typeof d !== "string"))
+  if (!Array.isArray(raw.dependsOn))
     throw new RunContractError(`${where}.dependsOn must be a string array`)
-  return [...(raw.dependsOn as readonly string[])]
+  const deps: string[] = []
+  for (let i = 0; i < raw.dependsOn.length; i++) {
+    const dep = raw.dependsOn[i]
+    if (typeof dep !== "string")
+      throw new RunContractError(`${where}.dependsOn must be a string array`)
+    deps.push(dep)
+  }
+  return deps
 }
 
 function parseRetryPolicy(value: unknown, where: string): RunRetryPolicy {
@@ -283,8 +251,8 @@ function parseNode(raw: unknown, where: string, allowDepends: boolean, ids: Set<
   if (!isRecord(raw)) throw new RunContractError(`${where} must be an object`)
   const kind = raw.kind
   if (typeof kind !== "string") throw new RunContractError(`${where}.kind must be a string`)
-  const isLeaf = LEAF_KINDS.includes(kind as RunLeafKind)
-  if (!isLeaf && !STRUCTURAL_KINDS.includes(kind as RunStructuralKind))
+  const leafKind = LEAF_KINDS.find((k) => k === kind)
+  if (leafKind === undefined && !STRUCTURAL_KINDS.some((k) => k === kind))
     throw new RunContractError(`${where}.kind '${kind}' is invalid`)
 
   const allowed =
@@ -307,8 +275,8 @@ function parseNode(raw: unknown, where: string, allowDepends: boolean, ids: Set<
   const withDeps = <T extends { readonly kind: RunNodeKind }>(node: T): T =>
     dependsOn === undefined ? node : { ...node, dependsOn }
 
-  if (isLeaf) {
-    const leaf: RunLeafNode = { id, kind: kind as RunLeafKind, step: str(raw, "step", where) }
+  if (leafKind !== undefined) {
+    const leaf: RunLeafNode = { id, kind: leafKind, step: str(raw, "step", where) }
     let out = leaf
     if (raw.reason !== undefined) {
       if (typeof raw.reason !== "string")
@@ -407,7 +375,7 @@ export function parseRunEvidence(value: unknown): RunEvidence {
     throw new RunContractError("evidence.status is invalid")
   if (typeof value.idempotent !== "boolean")
     throw new RunContractError("evidence.idempotent must be a boolean")
-  const evidence: RunEvidence = {
+  const evidence: { -readonly [K in keyof RunEvidence]: RunEvidence[K] } = {
     version: RUN_PLAN_VERSION,
     runId: str(value, "runId", "evidence"),
     planDigest: str(value, "planDigest", "evidence"),
@@ -415,13 +383,11 @@ export function parseRunEvidence(value: unknown): RunEvidence {
     status,
     seq: int(value, "seq", "evidence"),
     idempotent: value.idempotent,
-    ...(value.effectKey !== undefined
-      ? { effectKey: parseDigest(value.effectKey, "effectKey") }
-      : {}),
-    ...(value.errorCode !== undefined ? { errorCode: str(value, "errorCode", "evidence") } : {}),
-    ...(value.durationMs !== undefined ? { durationMs: int(value, "durationMs", "evidence") } : {}),
-    ...(value.artifacts !== undefined ? { artifacts: parseArtifacts(value.artifacts) } : {}),
   }
+  if (value.effectKey !== undefined) evidence.effectKey = parseDigest(value.effectKey, "effectKey")
+  if (value.errorCode !== undefined) evidence.errorCode = str(value, "errorCode", "evidence")
+  if (value.durationMs !== undefined) evidence.durationMs = int(value, "durationMs", "evidence")
+  if (value.artifacts !== undefined) evidence.artifacts = parseArtifacts(value.artifacts)
   assertEvidenceSize(evidence)
   return evidence
 }

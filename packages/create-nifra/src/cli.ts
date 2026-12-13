@@ -114,6 +114,7 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     help,
   } = values
   // `--framework`/`--target`/`--docker`/`--ci` imply the site template unless one was named explicitly.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: scaffold validates template against TEMPLATES and rejects unknown names
   const template = (templateFlag ??
     (framework !== undefined ||
     deployTarget !== undefined ||
@@ -122,20 +123,20 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     shell !== undefined
       ? "site"
       : undefined)) as TemplateName | undefined
-  return {
-    ...(target !== undefined ? { target } : {}),
-    ...(template !== undefined ? { template } : {}),
-    ...(framework !== undefined ? { framework } : {}),
-    ...(deployTarget !== undefined ? { deployTarget } : {}),
-    ...(docker ? { docker } : {}),
-    ...(ci !== undefined ? { ci } : {}),
-    ...(shell !== undefined ? { shell } : {}),
-    ...(db !== undefined ? { db } : {}),
-    ...(auth !== undefined ? { auth } : {}),
-    ...(link !== undefined ? { link } : {}),
-    ...(force ? { force } : {}),
-    ...(help ? { help } : {}),
-  }
+  const parsed: { -readonly [K in keyof ParsedArgs]: ParsedArgs[K] } = {}
+  if (target !== undefined) parsed.target = target
+  if (template !== undefined) parsed.template = template
+  if (framework !== undefined) parsed.framework = framework
+  if (deployTarget !== undefined) parsed.deployTarget = deployTarget
+  if (docker) parsed.docker = docker
+  if (ci !== undefined) parsed.ci = ci
+  if (shell !== undefined) parsed.shell = shell
+  if (db !== undefined) parsed.db = db
+  if (auth !== undefined) parsed.auth = auth
+  if (link !== undefined) parsed.link = link
+  if (force) parsed.force = force
+  if (help) parsed.help = help
+  return parsed
 }
 
 const USAGE = `usage: bun create nifra <directory> [--template api|site|isr|batteries] [--framework react|preact|vue|solid|svelte] [--target bun|node|deno|cloudflare|vercel] [--docker] [--ci github] [--shell tauri] [--db ${DB_CHOICES.join("|")}] [--auth ${AUTH_CHOICES.join("|")}] [--force] [--link <path-to-nifra-repo>]`
@@ -227,7 +228,9 @@ export async function run(argv: readonly string[]): Promise<{ code: 0 | 1; messa
  * `npx create-nifra` / `npm create nifra` would silently no-op (the block below never runs).
  */
 function isMainModule(): boolean {
-  const metaMain = (import.meta as { main?: boolean }).main
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: import.meta.main is a runtime boolean on Bun/Deno/Node 24+ and undefined elsewhere
+  const meta = import.meta as { main?: boolean }
+  const metaMain = meta.main
   if (metaMain !== undefined) return metaMain
   const entry = process.argv[1]
   if (entry === undefined) return false

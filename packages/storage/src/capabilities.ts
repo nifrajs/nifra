@@ -104,7 +104,9 @@ export function withCapabilityBeacon<A extends StorageAdapter>(
    * write and call still delegates to the real instance (including `#private` brands).
    */
   const facade = (read: (prop: PropertyKey) => unknown, hasFor: boolean): A => {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Object.create returns any; facade target is an extensible object sharing adapter's prototype
     const target = Object.create(Object.getPrototypeOf(adapter)) as object
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Proxy delegates every property read, write, and call to adapter while preserving its prototype
     return new Proxy(target, {
       get: (_target, prop) => read(prop),
       has: (_target, prop) => (hasFor && prop === "for") || Reflect.has(adapter, prop),
@@ -142,7 +144,9 @@ export function withCapabilityBeacon<A extends StorageAdapter>(
         } catch (error) {
           return Promise.reject(error)
         }
-        return Reflect.apply(value as (...a: unknown[]) => unknown, adapter, args)
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: value was narrowed to function above
+        const fn = value as (...a: unknown[]) => unknown
+        return Reflect.apply(fn, adapter, args)
       }
       methods.set(prop, wrapped)
       return wrapped
@@ -159,6 +163,7 @@ export function withCapabilityBeacon<A extends StorageAdapter>(
   // collision, and `for` is the name the sibling beacons already use, so it stays consistent rather
   // than novel.
   const methods = new Map<PropertyKey, unknown>()
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: facade adds the 'for' binding method onto adapter's proxied surface
   return facade((prop) => {
     if (prop === "for") return bind
     const value = Reflect.get(adapter, prop, adapter)

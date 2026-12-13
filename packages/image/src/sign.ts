@@ -46,24 +46,24 @@ function sha256(data: Uint8Array): Uint8Array {
   for (let off = 0; off < total; off += 64) {
     for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4)
     for (let i = 16; i < 64; i++) {
-      const a = w[i - 15] as number
-      const b = w[i - 2] as number
+      const a = w[i - 15] ?? 0
+      const b = w[i - 2] ?? 0
       const s0 = (rotr(a, 7) ^ rotr(a, 18) ^ (a >>> 3)) >>> 0
       const s1 = (rotr(b, 17) ^ rotr(b, 19) ^ (b >>> 10)) >>> 0
-      w[i] = ((w[i - 16] as number) + s0 + (w[i - 7] as number) + s1) >>> 0
+      w[i] = ((w[i - 16] ?? 0) + s0 + (w[i - 7] ?? 0) + s1) >>> 0
     }
-    let a = h[0] as number
-    let b = h[1] as number
-    let c = h[2] as number
-    let d = h[3] as number
-    let e = h[4] as number
-    let f = h[5] as number
-    let g = h[6] as number
-    let hh = h[7] as number
+    let a = h[0] ?? 0
+    let b = h[1] ?? 0
+    let c = h[2] ?? 0
+    let d = h[3] ?? 0
+    let e = h[4] ?? 0
+    let f = h[5] ?? 0
+    let g = h[6] ?? 0
+    let hh = h[7] ?? 0
     for (let i = 0; i < 64; i++) {
       const s1 = (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) >>> 0
       const ch = ((e & f) ^ (~e & g)) >>> 0
-      const t1 = (hh + s1 + ch + (K[i] as number) + (w[i] as number)) >>> 0
+      const t1 = (hh + s1 + ch + (K[i] ?? 0) + (w[i] ?? 0)) >>> 0
       const s0 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) >>> 0
       const maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0
       const t2 = (s0 + maj) >>> 0
@@ -76,18 +76,18 @@ function sha256(data: Uint8Array): Uint8Array {
       b = a
       a = (t1 + t2) >>> 0
     }
-    h[0] = ((h[0] as number) + a) >>> 0
-    h[1] = ((h[1] as number) + b) >>> 0
-    h[2] = ((h[2] as number) + c) >>> 0
-    h[3] = ((h[3] as number) + d) >>> 0
-    h[4] = ((h[4] as number) + e) >>> 0
-    h[5] = ((h[5] as number) + f) >>> 0
-    h[6] = ((h[6] as number) + g) >>> 0
-    h[7] = ((h[7] as number) + hh) >>> 0
+    h[0] = ((h[0] ?? 0) + a) >>> 0
+    h[1] = ((h[1] ?? 0) + b) >>> 0
+    h[2] = ((h[2] ?? 0) + c) >>> 0
+    h[3] = ((h[3] ?? 0) + d) >>> 0
+    h[4] = ((h[4] ?? 0) + e) >>> 0
+    h[5] = ((h[5] ?? 0) + f) >>> 0
+    h[6] = ((h[6] ?? 0) + g) >>> 0
+    h[7] = ((h[7] ?? 0) + hh) >>> 0
   }
   const out = new Uint8Array(32)
   const odv = new DataView(out.buffer)
-  for (let i = 0; i < 8; i++) odv.setUint32(i * 4, h[i] as number)
+  for (let i = 0; i < 8; i++) odv.setUint32(i * 4, h[i] ?? 0)
   return out
 }
 
@@ -104,8 +104,8 @@ function hmacSha256(key: Uint8Array, message: Uint8Array): Uint8Array {
   const inner = new Uint8Array(BLOCK + message.length)
   const outer = new Uint8Array(BLOCK + 32)
   for (let i = 0; i < BLOCK; i++) {
-    inner[i] = (k[i] as number) ^ 0x36
-    outer[i] = (k[i] as number) ^ 0x5c
+    inner[i] = (k[i] ?? 0) ^ 0x36
+    outer[i] = (k[i] ?? 0) ^ 0x5c
   }
   inner.set(message, BLOCK)
   outer.set(sha256(inner), BLOCK)

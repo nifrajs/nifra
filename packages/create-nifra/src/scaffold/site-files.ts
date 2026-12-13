@@ -53,15 +53,18 @@ export function renderPackageJson(framework: FrameworkSpec, site: SiteTarget): s
     version: "0.0.0",
     type: "module",
     private: true,
-    scripts: {
-      dev: "nifra dev",
-      // The gate is part of the default build, not an extra command the user has to remember.
-      // Keep these commands identical to the `check` script below so build and check agree.
-      build: "nifra check && nifra assure && nifra build",
-      ...(spec.start === undefined ? {} : { start: spec.start }),
-      ...(deploy === undefined ? {} : { deploy }),
-      check: "nifra check && nifra assure",
-    },
+    scripts: (() => {
+      const scripts: Record<string, string> = {
+        dev: "nifra dev",
+        // The gate is part of the default build, not an extra command the user has to remember.
+        // Keep these commands identical to the `check` script below so build and check agree.
+        build: "nifra check && nifra assure && nifra build",
+      }
+      if (spec.start !== undefined) scripts.start = spec.start
+      if (deploy !== undefined) scripts.deploy = deploy
+      scripts.check = "nifra check && nifra assure"
+      return scripts
+    })(),
     dependencies,
     devDependencies: {
       "@nifrajs/cli": NIFRA_DEP_RANGE,
@@ -79,24 +82,27 @@ const EXCLUDE = ["node_modules", "dist", ".nifra", ".nifra-build", ".vercel", ".
 export function renderTsconfig(framework: FrameworkSpec): string {
   const ts = framework.typescript
   return json({
-    compilerOptions: {
-      target: "ES2022",
-      module: "ESNext",
-      moduleResolution: "bundler",
-      lib: ["ES2022", "DOM", "DOM.Iterable"],
-      ...(ts.jsx === undefined ? {} : { jsx: ts.jsx }),
-      ...(ts.jsxImportSource === undefined ? {} : { jsxImportSource: ts.jsxImportSource }),
-      strict: true,
-      noUncheckedIndexedAccess: true,
-      skipLibCheck: true,
-      noEmit: true,
-      verbatimModuleSyntax: true,
+    compilerOptions: (() => {
+      const opts: Record<string, unknown> = {
+        target: "ES2022",
+        module: "ESNext",
+        moduleResolution: "bundler",
+        lib: ["ES2022", "DOM", "DOM.Iterable"],
+      }
+      if (ts.jsx !== undefined) opts.jsx = ts.jsx
+      if (ts.jsxImportSource !== undefined) opts.jsxImportSource = ts.jsxImportSource
+      opts.strict = true
+      opts.noUncheckedIndexedAccess = true
+      opts.skipLibCheck = true
+      opts.noEmit = true
+      opts.verbatimModuleSyntax = true
       // The `--db` modules import their siblings as `./schema.ts`, the way Bun runs them.
-      allowImportingTsExtensions: true,
-      types: ["bun", ...(ts.types ?? [])],
+      opts.allowImportingTsExtensions = true
+      opts.types = ["bun", ...(ts.types ?? [])]
       // Merges the generated `.nifra/types` tree in, so a route imports its types as `./+types/<name>`.
-      rootDirs: [".", "./.nifra/types"],
-    },
+      opts.rootDirs = [".", "./.nifra/types"]
+      return opts
+    })(),
     include: ts.include ?? ["**/*.ts", "**/*.tsx"],
     exclude: EXCLUDE,
   })

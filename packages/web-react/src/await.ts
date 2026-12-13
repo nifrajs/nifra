@@ -42,9 +42,7 @@ class AwaitBoundary extends Component<
 
 function isDeferred<T>(value: Deferred<T> | T): value is Deferred<T> {
   return (
-    typeof value === "object" &&
-    value !== null &&
-    (value as { __nifra_deferred?: unknown }).__nifra_deferred === true
+    typeof value === "object" && value !== null && Reflect.get(value, "__nifra_deferred") === true
   )
 }
 
@@ -68,7 +66,7 @@ export function Await<T>(props: AwaitProps<T>): ReactNode {
     { fallback: props.fallback },
     createElement(Resolved, {
       marker: props.resolve,
-      // safe: the registry promise resolves to T; Resolved is type-erased to satisfy createElement.
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the registry promise resolves to T; Resolved is type-erased to satisfy createElement
       render: props.children as (value: unknown) => ReactNode,
     }),
   )

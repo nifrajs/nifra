@@ -214,7 +214,7 @@ const readToken = (s: string, i: number): { value: string; end: number } => {
   let j = i
   // a case name may be `=N`; otherwise an identifier run
   if (s[j] === "=") j++
-  while (j < s.length && isIdentChar(s[j] as string)) j++
+  while (j < s.length && isIdentChar(s[j] ?? "")) j++
   return { value: s.slice(i, j), end: j }
 }
 
@@ -225,7 +225,7 @@ function parseMessage(s: string, start: number, pound: boolean): { parts: Part[]
   let literal = ""
   let i = start
   while (i < s.length && s[i] !== "}") {
-    const ch = s[i] as string
+    const ch = s[i] ?? ""
     if (ch === "{" || (pound && ch === "#")) {
       if (literal !== "") {
         parts.push(literal)
@@ -350,12 +350,14 @@ export function lookup(catalog: object, key: string): unknown {
   let rest = key
   for (;;) {
     if (node === null || typeof node !== "object") return undefined
-    if (Object.hasOwn(node, rest)) return (node as Record<string, unknown>)[rest]
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: node is verified non-null object above and keys are checked with Object.hasOwn
+    const record = node as Record<string, unknown>
+    if (Object.hasOwn(record, rest)) return record[rest]
     const dot = rest.indexOf(".")
     if (dot === -1) return undefined
     const head = rest.slice(0, dot)
-    if (!Object.hasOwn(node, head)) return undefined
-    node = (node as Record<string, unknown>)[head]
+    if (!Object.hasOwn(record, head)) return undefined
+    node = record[head]
     rest = rest.slice(dot + 1)
   }
 }
@@ -502,6 +504,7 @@ export function createFormatter<M extends object = RegisteredMessages>(
   options?: NoInfer<FormatterOptions<M>>,
 ): Formatter<M> {
   if (!isCatalog(messages)) invalid("messages", "a catalog object")
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: widens typed FormatterOptions<M> to the internal MessageTree representation
   const catalogOptions = options as FormatterOptions<MessageTree> | undefined
   const configured = optionsCacheKey(locale, catalogOptions)
   let cached = FORMATTERS.get(messages)
@@ -670,6 +673,7 @@ function buildFormatter<M extends object = MessageTree>(
       const path = String(key)
       for (const catalog of catalogs) {
         const value = lookup(catalog, path)
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: catalog entries conform to MessageValue by contract
         if (value !== undefined) return value as MessageValue
       }
       missing(path)

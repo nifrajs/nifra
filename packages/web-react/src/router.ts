@@ -100,6 +100,7 @@ const EMPTY_SEARCH: Readonly<Record<string, unknown>> = Object.freeze({})
  * itself is deduped to one copy (`resolve.dedupe` in dev, `reactDedupePlugin` in builds), so the one
  * shared context object is read by the one shared React. */
 const ROUTER_CONTEXT_SLOT = Symbol.for("nifra.web-react.router-context")
+// biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: store shared React context on globalThis under a package-private symbol
 const contextSlot = globalThis as {
   [ROUTER_CONTEXT_SLOT]?: ReturnType<typeof createContext<RouterContextValue>>
 }
@@ -304,7 +305,7 @@ function toSearchParams(init: SearchParamsInit): URLSearchParams {
   const usp = new URLSearchParams()
   for (const [key, value] of Object.entries(init)) {
     if (Array.isArray(value)) for (const item of value) usp.append(key, item)
-    else usp.set(key, value as string)
+    else if (typeof value === "string") usp.set(key, value)
   }
   return usp
 }

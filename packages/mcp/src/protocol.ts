@@ -205,18 +205,17 @@ function record(value: unknown): value is Record<string, unknown> {
 
 /** Validate a JSON-RPC request/notification before any transport or method-specific access. */
 export function isJsonRpcRequest(value: unknown): value is JsonRpcRequest {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return false
-  const record = value as Record<string, unknown>
-  if (Object.hasOwn(record, "result") || Object.hasOwn(record, "error")) return false
-  if (Object.hasOwn(record, "jsonrpc") && record.jsonrpc !== "2.0") return false
+  if (!record(value)) return false
+  if (Object.hasOwn(value, "result") || Object.hasOwn(value, "error")) return false
+  if (Object.hasOwn(value, "jsonrpc") && value.jsonrpc !== "2.0") return false
   if (
-    typeof record.method !== "string" ||
-    record.method.length === 0 ||
-    record.method.length > MAX_RPC_METHOD_LENGTH
+    typeof value.method !== "string" ||
+    value.method.length === 0 ||
+    value.method.length > MAX_RPC_METHOD_LENGTH
   )
     return false
-  if (Object.hasOwn(record, "id")) {
-    const id = record.id
+  if (Object.hasOwn(value, "id")) {
+    const id = value.id
     if (
       id !== null &&
       typeof id !== "string" &&
@@ -225,40 +224,35 @@ export function isJsonRpcRequest(value: unknown): value is JsonRpcRequest {
       return false
     if (typeof id === "string" && id.length > MAX_RPC_ID_LENGTH) return false
   }
-  return (
-    !Object.hasOwn(record, "params") ||
-    (record.params !== null && typeof record.params === "object" && !Array.isArray(record.params))
-  )
+  return !Object.hasOwn(value, "params") || record(value.params)
 }
 
 /** Validate a JSON-RPC response received by a transport-side client hook. Responses are not accepted
  * by {@link handleRpc}; this guard exists for the stdio roots/list answer, which is the one server-
  * initiated request response the CLI consumes itself. */
 export function isJsonRpcResponse(value: unknown): value is JsonRpcResponse {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return false
-  const record = value as Record<string, unknown>
-  if (record.jsonrpc !== "2.0") return false
-  if (Object.hasOwn(record, "method") || Object.hasOwn(record, "params")) return false
+  if (!record(value)) return false
+  if (value.jsonrpc !== "2.0") return false
+  if (Object.hasOwn(value, "method") || Object.hasOwn(value, "params")) return false
   if (
-    record.id !== null &&
-    typeof record.id !== "string" &&
-    !(typeof record.id === "number" && Number.isSafeInteger(record.id))
+    value.id !== null &&
+    typeof value.id !== "string" &&
+    !(typeof value.id === "number" && Number.isSafeInteger(value.id))
   )
     return false
-  if (typeof record.id === "string" && record.id.length > MAX_RPC_ID_LENGTH) return false
-  const hasResult = Object.hasOwn(record, "result")
-  const hasError = Object.hasOwn(record, "error")
+  if (typeof value.id === "string" && value.id.length > MAX_RPC_ID_LENGTH) return false
+  const hasResult = Object.hasOwn(value, "result")
+  const hasError = Object.hasOwn(value, "error")
   if (hasResult === hasError) return false
   if (!hasError) return true
-  const error = record.error
-  if (error === null || typeof error !== "object" || Array.isArray(error)) return false
-  const errorRecord = error as Record<string, unknown>
+  const error = value.error
+  if (!record(error)) return false
   return (
-    typeof errorRecord.code === "number" &&
-    Number.isSafeInteger(errorRecord.code) &&
-    typeof errorRecord.message === "string" &&
-    errorRecord.message.length > 0 &&
-    errorRecord.message.length <= MAX_RPC_METHOD_LENGTH
+    typeof error.code === "number" &&
+    Number.isSafeInteger(error.code) &&
+    typeof error.message === "string" &&
+    error.message.length > 0 &&
+    error.message.length <= MAX_RPC_METHOD_LENGTH
   )
 }
 
@@ -266,9 +260,7 @@ function metaObject(
   params: Record<string, unknown> | undefined,
 ): Record<string, unknown> | undefined {
   const meta = params?._meta
-  return typeof meta === "object" && meta !== null && !Array.isArray(meta)
-    ? (meta as Record<string, unknown>)
-    : undefined
+  return record(meta) ? meta : undefined
 }
 
 /** The protocol version a modern (2026-07-28+) request declares in `_meta`, or `undefined` for a legacy
@@ -328,16 +320,17 @@ function withEnvelope(
   serverInfo: { name: string; version: string },
   cacheable: boolean,
 ): Record<string, unknown> {
-  const existingMeta =
-    typeof value._meta === "object" && value._meta !== null && !Array.isArray(value._meta)
-      ? (value._meta as Record<string, unknown>)
-      : undefined
-  return {
+  const existingMeta = record(value._meta) ? value._meta : undefined
+  const enveloped: Record<string, unknown> = {
     ...value,
     resultType: "complete",
     _meta: { ...(existingMeta ?? {}), [META_SERVER_INFO]: serverInfo },
-    ...(cacheable ? { ttlMs: DEFAULT_CACHE_TTL_MS, cacheScope: "public" } : {}),
   }
+  if (cacheable) {
+    enveloped.ttlMs = DEFAULT_CACHE_TTL_MS
+    enveloped.cacheScope = "public"
+  }
+  return enveloped
 }
 
 /** Normalize a handler's return into the `tools/call` result object. A `string` becomes a single text
@@ -349,14 +342,13 @@ function toolCallResult(result: string | McpToolResult, tool: McpTool): Record<s
     tool._meta !== undefined || result._meta !== undefined
       ? { ...(tool._meta ?? {}), ...(result._meta ?? {}) }
       : undefined
-  return {
+  const out: Record<string, unknown> = {
     content: result.content ?? [],
-    ...(result.structuredContent !== undefined
-      ? { structuredContent: result.structuredContent }
-      : {}),
-    ...(meta !== undefined ? { _meta: meta } : {}),
-    ...(result.isError === true ? { isError: true } : {}),
   }
+  if (result.structuredContent !== undefined) out.structuredContent = result.structuredContent
+  if (meta !== undefined) out._meta = meta
+  if (result.isError === true) out.isError = true
+  return out
 }
 
 /** What the server advertises at the handshake: tools, resources and prompts when it has any, and its UI. */
@@ -365,14 +357,15 @@ function serverCapabilities(
   prompts: readonly McpPrompt[],
   features: McpServerFeatures,
 ): Record<string, unknown> {
-  return {
-    tools: {},
-    ...(resources.length > 0 ? { resources: {} } : {}),
-    ...(prompts.length > 0 ? { prompts: {} } : {}),
-    ...(features.ui !== undefined
-      ? { extensions: { [UI_EXTENSION_KEY]: { mimeTypes: features.ui.mimeTypes ?? [UI_MIME] } } }
-      : {}),
+  const capabilities: Record<string, unknown> = { tools: {} }
+  if (resources.length > 0) capabilities.resources = {}
+  if (prompts.length > 0) capabilities.prompts = {}
+  if (features.ui !== undefined) {
+    capabilities.extensions = {
+      [UI_EXTENSION_KEY]: { mimeTypes: features.ui.mimeTypes ?? [UI_MIME] },
+    }
   }
+  return capabilities
 }
 
 /**
@@ -418,28 +411,24 @@ export async function handleRpc(
         typeof requested === "string" && SUPPORTED_PROTOCOL_VERSIONS.has(requested)
           ? requested
           : PROTOCOL_VERSION
-      return rpcResult(rid, {
+      const initResult: Record<string, unknown> = {
         protocolVersion,
         capabilities: serverCapabilities(resources, prompts, features),
         serverInfo,
-        ...(features.instructions !== undefined ? { instructions: features.instructions } : {}),
-      })
+      }
+      if (features.instructions !== undefined) initResult.instructions = features.instructions
+      return rpcResult(rid, initResult)
     }
-    case "server/discover":
+    case "server/discover": {
       // The modern capability/identity probe (replaces `initialize` for 2026-07-28 clients). Always
       // enveloped and cacheable - it is a modern-only RPC.
-      return rpcResult(
-        rid,
-        withEnvelope(
-          {
-            supportedVersions: [MODERN_PROTOCOL_VERSION],
-            capabilities: serverCapabilities(resources, prompts, features),
-            ...(features.instructions !== undefined ? { instructions: features.instructions } : {}),
-          },
-          serverInfo,
-          true,
-        ),
-      )
+      const discoverValue: Record<string, unknown> = {
+        supportedVersions: [MODERN_PROTOCOL_VERSION],
+        capabilities: serverCapabilities(resources, prompts, features),
+      }
+      if (features.instructions !== undefined) discoverValue.instructions = features.instructions
+      return rpcResult(rid, withEnvelope(discoverValue, serverInfo, true))
+    }
     case "notifications/initialized":
       return null
     case "notifications/cancelled": {
@@ -459,13 +448,16 @@ export async function handleRpc(
               })),
             }
           : {
-              tools: tools.map((t) => ({
-                name: t.name,
-                description: t.description,
-                inputSchema: t.inputSchema,
-                ...(t.annotations !== undefined ? { annotations: t.annotations } : {}),
-                ...(t._meta !== undefined ? { _meta: t._meta } : {}),
-              })),
+              tools: tools.map((t) => {
+                const item: Record<string, unknown> = {
+                  name: t.name,
+                  description: t.description,
+                  inputSchema: t.inputSchema,
+                }
+                if (t.annotations !== undefined) item.annotations = t.annotations
+                if (t._meta !== undefined) item._meta = t._meta
+                return item
+              }),
             },
         true,
       )
@@ -473,15 +465,14 @@ export async function handleRpc(
       const name = params?.name
       const tool = tools.find((t) => t.name === name)
       if (!tool) return rpcError(rid, -32602, `unknown tool: ${String(name)}`)
-      return reply({
-        tool: {
-          name: tool.name,
-          description: tool.description,
-          inputSchema: tool.inputSchema,
-          ...(tool.annotations !== undefined ? { annotations: tool.annotations } : {}),
-          ...(tool._meta !== undefined ? { _meta: tool._meta } : {}),
-        },
-      })
+      const described: Record<string, unknown> = {
+        name: tool.name,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+      }
+      if (tool.annotations !== undefined) described.annotations = tool.annotations
+      if (tool._meta !== undefined) described._meta = tool._meta
+      return reply({ tool: described })
     }
     case "tools/call": {
       const name = params?.name
@@ -510,25 +501,32 @@ export async function handleRpc(
           return
         }
         lastProgress = progress
+        const progressParams: Record<string, unknown> = {
+          progressToken,
+          progress,
+        }
+        if (total !== undefined) progressParams.total = total
         options.sendNotification?.({
           jsonrpc: "2.0",
           method: "notifications/progress",
-          params: {
-            progressToken,
-            progress,
-            ...(total !== undefined ? { total } : {}),
-          },
+          params: progressParams,
         })
       }
       try {
         reportProgress(0, 1)
         if (controller.signal.aborted) throw new DOMException("cancelled", "AbortError")
-        const result = await tool.handler(args, {
+        const toolContext: {
+          signal: AbortSignal
+          requestId: JsonRpcId
+          progressToken?: ProgressToken
+          reportProgress: (progress: number, total?: number) => void
+        } = {
           signal: controller.signal,
           requestId: rid,
-          ...(progressToken !== undefined ? { progressToken } : {}),
           reportProgress,
-        })
+        }
+        if (progressToken !== undefined) toolContext.progressToken = progressToken
+        const result = await tool.handler(args, toolContext)
         if (controller.signal.aborted) throw new DOMException("cancelled", "AbortError")
         reportProgress(1, 1)
         return reply(toolCallResult(result, tool))
@@ -559,13 +557,16 @@ export async function handleRpc(
     case "resources/list":
       return reply(
         {
-          resources: resources.map((r) => ({
-            uri: r.uri,
-            name: r.name,
-            ...(r.description !== undefined ? { description: r.description } : {}),
-            ...(r.mimeType !== undefined ? { mimeType: r.mimeType } : {}),
-            ...(r._meta !== undefined ? { _meta: r._meta } : {}),
-          })),
+          resources: resources.map((r) => {
+            const item: Record<string, unknown> = {
+              uri: r.uri,
+              name: r.name,
+            }
+            if (r.description !== undefined) item.description = r.description
+            if (r.mimeType !== undefined) item.mimeType = r.mimeType
+            if (r._meta !== undefined) item._meta = r._meta
+            return item
+          }),
         },
         true,
       )
@@ -575,19 +576,13 @@ export async function handleRpc(
       if (!resource) return rpcError(rid, -32602, `unknown resource: ${String(uri)}`)
       try {
         const content = await resource.read()
-        return reply(
-          {
-            contents: [
-              {
-                uri: resource.uri,
-                mimeType: content.mimeType ?? resource.mimeType ?? "text/plain",
-                text: content.text,
-                ...(resource._meta !== undefined ? { _meta: resource._meta } : {}),
-              },
-            ],
-          },
-          true,
-        )
+        const entry: Record<string, unknown> = {
+          uri: resource.uri,
+          mimeType: content.mimeType ?? resource.mimeType ?? "text/plain",
+          text: content.text,
+        }
+        if (resource._meta !== undefined) entry._meta = resource._meta
+        return reply({ contents: [entry] }, true)
       } catch {
         // Don't surface the raw read error - it can leak a filesystem path. Return a generic message.
         return rpcError(rid, -32000, `failed to read resource: ${String(uri)}`)
@@ -596,11 +591,14 @@ export async function handleRpc(
     case "prompts/list":
       return reply(
         {
-          prompts: prompts.map((p) => ({
-            name: p.name,
-            description: p.description,
-            ...(p.arguments !== undefined ? { arguments: p.arguments } : {}),
-          })),
+          prompts: prompts.map((p) => {
+            const item: Record<string, unknown> = {
+              name: p.name,
+              description: p.description,
+            }
+            if (p.arguments !== undefined) item.arguments = p.arguments
+            return item
+          }),
         },
         true,
       )

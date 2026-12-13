@@ -44,13 +44,15 @@ const WITHHELD = "is invalid (the validator's message is withheld, since it may 
 export function defineEnv<S extends EnvShape>(shape: S, options?: DefineEnvOptions): EnvResult<S> {
   const source =
     options?.source ??
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: reads Node/Bun globalThis.process.env when present; falls back to {} on edge runtimes.
     (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ??
     {}
   const out: Record<string, unknown> = {}
   const problems: string[] = []
 
   for (const key of Object.keys(shape)) {
-    const schema = shape[key] as StandardSchemaV1
+    const schema = shape[key]
+    if (schema === undefined) continue
     const result = schema["~standard"].validate(source[key])
     if (result instanceof Promise) {
       // Env validation must be synchronous (it runs once, at import) - an async validator is a
@@ -79,5 +81,6 @@ export function defineEnv<S extends EnvShape>(shape: S, options?: DefineEnvOptio
       `[nifra/env] invalid environment - ${problems.length} problem(s):\n${problems.join("\n")}\n\nSet the variable(s) above and restart.`,
     )
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: every key in shape was validated into out via its StandardSchemaV1 above with zero problems.
   return Object.freeze(out) as EnvResult<S>
 }

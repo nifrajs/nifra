@@ -51,7 +51,9 @@ export type { DehydratedState }
 // A no-op client for the server / pre-hydration (all reads empty, all writes ignored). Stable ref so a
 // hook's `useSyncExternalStore` server snapshot is consistent.
 const NOOP_CLIENT: QueryClient = {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: type-erased idle handle for server/pre-hydration no-op client
   query: () => IDLE_HANDLE as QueryHandle<never>,
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: type-erased idle infinite handle for server/pre-hydration no-op client
   infiniteQuery: () => IDLE_INFINITE_HANDLE as never,
   invalidateQueries: () => {},
   getQueryData: () => undefined,
@@ -82,6 +84,7 @@ export function useQueryClient(): QueryClient {
 
 // Stable idle snapshots + handles for the server / pre-fetch render (stable refs → no loop, no mismatch).
 const idleSnapshot = (): QueryState<never> => IDLE_QUERY_STATE
+// biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: IDLE_QUERY_STATE has data: undefined so it is a valid idle snapshot for InfiniteData
 const IDLE_INFINITE: QueryState<InfiniteData<never, never>> = IDLE_QUERY_STATE as QueryState<
   InfiniteData<never, never>
 >

@@ -13,6 +13,7 @@ export type Thenable<T> = Promise<T> & {
 }
 
 export function readDeferred<T>(promise: Thenable<T>): T {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: promise.value is populated with T before promise.status is set to "fulfilled"
   if (promise.status === "fulfilled") return promise.value as T
   if (promise.status === "rejected") throw promise.reason
   if (promise.status === undefined) {

@@ -252,6 +252,39 @@ async function execute<InputSchema extends StandardSchemaV1, OutputSchema extend
   return sseResponse(turnId, start, log, maxOutputBytes)
 }
 
+function createSseStream(
+  turnId: string,
+  maxOutputBytes: number,
+  onDetach: () => void,
+  drive: (send: SseSend) => Promise<void>,
+): Response {
+  let detached = false
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const deliver = sseSender(controller, maxOutputBytes)
+      const send: SseSend = (event, data, id) => {
+        if (detached) return
+        try {
+          deliver(event, data, id)
+        } catch (error) {
+          if (!(error instanceof SseOutputLimitError)) throw error
+          // The budget belongs to this response, not to the logged run's authoritative result.
+          detached = true
+          onDetach()
+          endOverBudget(deliver, controller, turnId)
+        }
+      }
+      await drive(send)
+      if (!detached) controller.close()
+    },
+    cancel() {
+      detached = true
+      onDetach()
+    },
+  })
+  return sseHeaders(body)
+}
+
 function sseResponse<Output>(
   turnId: string,
   start: (
@@ -267,22 +300,11 @@ function sseResponse<Output>(
   // A disconnect detaches the client. With a log the run keeps recording for a reconnect to replay;
   // without one nothing can rejoin it, so the run is cancelled.
   const disconnect = log === undefined ? new AbortController() : undefined
-  let detached = false
-  const body = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const deliver = sseSender(controller, maxOutputBytes)
-      const send: typeof deliver = (event, data, id) => {
-        if (detached) return
-        try {
-          deliver(event, data, id)
-        } catch (error) {
-          if (!(error instanceof SseOutputLimitError)) throw error
-          // The budget belongs to this response, not to the logged run's authoritative result.
-          detached = true
-          disconnect?.abort()
-          endOverBudget(deliver, controller, turnId)
-        }
-      }
+  return createSseStream(
+    turnId,
+    maxOutputBytes,
+    () => disconnect?.abort(),
+    async (send) => {
       const run = start(stream, disconnect?.signal)
       // The evidence stream must terminate whether the run resolves or throws, or the `for await`
       // below would hang; the run result (or the error) is still reported in-band after it drains.
@@ -303,16 +325,9 @@ function sseResponse<Output>(
         const frame = { event: "error", data: { turnId, error: "run_failed" } }
         await finishQuietly(log, turnId, frame)
         send(frame.event, frame.data)
-      } finally {
-        if (!detached) controller.close()
       }
     },
-    cancel() {
-      detached = true
-      disconnect?.abort()
-    },
-  })
-  return sseHeaders(body)
+  )
 }
 
 function withDisconnect(
@@ -328,41 +343,22 @@ function sseReplayResponse(
   replay: AgentEvidenceReplay,
   maxOutputBytes: number,
 ): Response {
-  let detached = false
-  const body = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const deliver = sseSender(controller, maxOutputBytes)
-      const send: typeof deliver = (event, data, id) => {
-        if (detached) return
-        try {
-          deliver(event, data, id)
-        } catch (error) {
-          if (!(error instanceof SseOutputLimitError)) throw error
-          detached = true
-          void replay.live?.return?.()
-          endOverBudget(deliver, controller, turnId)
-        }
-      }
-      try {
-        for (const evidence of replay.evidence) send("step", evidence, evidence.seq)
-        if (replay.live !== undefined)
-          for await (const evidence of replay.live) send("step", evidence, evidence.seq)
-        const frame = asTerminalFrame(await replay.result)
-        if (frame === undefined) send("error", { turnId, error: "run_failed" })
-        else send(frame.event, frame.data)
-      } catch {
-        send("error", { turnId, error: "run_failed" })
-      } finally {
-        if (!detached) controller.close()
-      }
-    },
-    cancel() {
-      detached = true
-      // Only this view detaches; the logged run keeps recording for the next reconnect.
-      void replay.live?.return?.()
-    },
+  // Only this view detaches; the logged run keeps recording for the next reconnect.
+  const detach = (): void => {
+    void replay.live?.return?.()
+  }
+  return createSseStream(turnId, maxOutputBytes, detach, async (send) => {
+    try {
+      for (const evidence of replay.evidence) send("step", evidence, evidence.seq)
+      if (replay.live !== undefined)
+        for await (const evidence of replay.live) send("step", evidence, evidence.seq)
+      const frame = asTerminalFrame(await replay.result)
+      if (frame === undefined) send("error", { turnId, error: "run_failed" })
+      else send(frame.event, frame.data)
+    } catch {
+      send("error", { turnId, error: "run_failed" })
+    }
   })
-  return sseHeaders(body)
 }
 
 type SseSend = (event: string, data: unknown, id?: number) => void

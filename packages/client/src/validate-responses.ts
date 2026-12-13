@@ -74,7 +74,9 @@ export class ResponseContractViolation extends Error {
  * Throws at wrap time when the app cannot enumerate routes - a misconfiguration, not a soft skip.
  */
 export function withResponseValidation(app: unknown, bridge: PlatformFetchFn): PlatformFetchFn {
-  const routesOf = (app as Partial<RouteIntrospectable>).routes
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: probe optional .routes() method on app before validating typeof === "function"
+  const introspectable = app as Partial<RouteIntrospectable>
+  const routesOf = introspectable.routes
   if (typeof routesOf !== "function") {
     throw new Error(
       "validateResponses needs an app that exposes .routes() (a nifra server); this app does not",
@@ -83,7 +85,9 @@ export function withResponseValidation(app: unknown, bridge: PlatformFetchFn): P
   // One router per client, built once: match by the server's own engine, payload = the schema.
   const router = new Router<RouteSchemaLike | undefined>()
   for (const route of routesOf.call(app)) {
-    router.add(route.method as Method, route.path, route.schema)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route.method comes from the nifra server's own registered HTTP methods
+    const method = route.method as Method
+    router.add(method, route.path, route.schema)
   }
 
   return async (url, init, platform) => {

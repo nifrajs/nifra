@@ -212,6 +212,7 @@ function requestError(
 /** Coerce a `?variables=<json>` string (GET) into an object, or throw a GraphQLError on bad JSON. */
 function parseVariables(raw: unknown): Record<string, unknown> | null {
   if (raw === undefined || raw === null || raw === "") return null
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: raw was checked !== null above and typeof === "object" here.
   if (typeof raw === "object") return raw as Record<string, unknown>
   if (typeof raw !== "string") throw new GraphQLError("Variables must be a JSON object.")
   let parsed: unknown
@@ -224,6 +225,7 @@ function parseVariables(raw: unknown): Record<string, unknown> | null {
   if (typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new GraphQLError("Variables must be a JSON object.")
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: parsed was verified as a non-null, non-array object immediately above.
   return parsed as Record<string, unknown>
 }
 
@@ -238,6 +240,7 @@ function paramsFromBody(body: unknown): GraphqlParams {
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
     throw new GraphQLError("POST body must be a JSON object.")
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: body was verified as a non-null, non-array object immediately above.
   const b = body as Record<string, unknown>
   if (typeof b.query !== "string" || b.query.length === 0) {
     throw new GraphQLError("A `query` string is required.")
@@ -467,7 +470,7 @@ export async function respondGraphql<Context = unknown, Env = unknown>(
   if (request.method === "GET") {
     let params: GraphqlParams
     try {
-      params = paramsFromQuery(queryObjectOf(searchOf(request.url)) as Record<string, unknown>)
+      params = paramsFromQuery(queryObjectOf(searchOf(request.url)))
     } catch (err) {
       const gqlErr = err instanceof GraphQLError ? err : new GraphQLError(String(err))
       return requestError("", 400, legacy, cors, [gqlErr], options.formatError)

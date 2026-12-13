@@ -193,19 +193,34 @@ export function resolveImage(
   const entries = widths.map((w) => ({ url: at(w), w }))
   const allSame = entries.every((entry) => entry.url === entries[0]?.url)
   const srcSet = allSame ? undefined : entries.map((entry) => `${entry.url} ${entry.w}w`).join(", ")
-  const sources =
-    image !== undefined && loader === identityLoader
-      ? staticImageSources(image, width, props.widths)
-      : { src: at(width), ...(srcSet !== undefined ? { srcSet } : {}) }
-  const base: ResolvedImage = {
-    ...sources,
+  let sources: { readonly src: string; readonly srcSet?: string }
+  if (image !== undefined && loader === identityLoader) {
+    sources = staticImageSources(image, width, props.widths)
+  } else {
+    const built: { src: string; srcSet?: string } = { src: at(width) }
+    if (srcSet !== undefined) built.srcSet = srcSet
+    sources = built
+  }
+  const base: {
+    src: string
+    srcSet?: string
+    sizes?: string
+    width: number
+    height: number
+    alt: string
+    loading: "lazy" | "eager"
+    decoding: "async"
+    fetchPriority?: "high"
+  } = {
+    src: sources.src,
     width,
     height,
     alt: props.alt,
     loading: eager ? "eager" : "lazy",
     decoding: "async",
-    ...(props.sizes !== undefined ? { sizes: props.sizes } : {}),
-    ...(props.priority === true ? { fetchPriority: "high" as const } : {}),
   }
+  if (sources.srcSet !== undefined) base.srcSet = sources.srcSet
+  if (props.sizes !== undefined) base.sizes = props.sizes
+  if (props.priority === true) base.fetchPriority = "high"
   return base
 }
