@@ -26,6 +26,7 @@ const entries = [
   "guard-deny",
   "replay",
   "schema/standard",
+  "server/contract",
   "security/baseline",
   "serve-static",
   "internal/secret",
