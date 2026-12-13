@@ -18,7 +18,8 @@ export { evaluateRouteAssurance, matchesAssuranceSelector } from "./assurance/ev
 export { type AppliedInvariantSetup, applyInvariantSetup } from "./assurance/invariants.ts"
 export { defineAssurancePolicy } from "./assurance/policy.ts"
 
-export type { AssuranceEvaluationOptions, AssuranceRouteSelector } from "./assurance/selectors.ts"
+export type { AssuranceRouteSelector } from "./assurance/route-selector.ts"
+export type { AssuranceEvaluationOptions } from "./assurance/selectors.ts"
 
 export type {
   AssuranceConfig,

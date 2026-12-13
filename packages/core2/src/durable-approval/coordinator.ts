@@ -151,8 +151,8 @@ export function createApprovalCoordinator(
     if (typeof token !== "string" || token.length > 2048) throw new ApprovalTokenInvalidError()
     const parts = token.split(".")
     if (parts.length !== 3 || parts[0] !== "v1") throw new ApprovalTokenInvalidError()
-    const [, payload, signature] = parts
-    if (payload === undefined || signature === undefined) throw new ApprovalTokenInvalidError()
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: split returns strings and the length check guarantees three entries.
+    const [, payload, signature] = parts as [string, string, string]
     const valid = await crypto.subtle.verify(
       "HMAC",
       await key,
@@ -167,9 +167,8 @@ export function createApprovalCoordinator(
       throw new ApprovalTokenInvalidError()
     }
     if (typeof claims !== "object" || claims === null) throw new ApprovalTokenInvalidError()
-    if (!("v" in claims && "id" in claims && "nonce" in claims && "exp" in claims))
-      throw new ApprovalTokenInvalidError()
-    const candidate = claims
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The object check permits property access and each value remains unknown until validated.
+    const candidate = claims as Partial<Record<keyof ResumeClaims, unknown>>
     if (
       candidate.v !== 1 ||
       typeof candidate.id !== "string" ||

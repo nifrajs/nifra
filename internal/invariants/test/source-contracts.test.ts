@@ -145,6 +145,10 @@ const RULES: readonly Rule[] = [
         count: 1,
         reason: "only when the tool's options turn the byte cap off",
       },
+      "packages/core2/src/tool-contract/http.ts": {
+        count: 1,
+        reason: "only when the tool's options turn the byte cap off",
+      },
       "packages/core/src/server/body.ts": {
         count: 1,
         reason: "the bounded body reader itself, past its length check",
@@ -214,6 +218,10 @@ const RULES: readonly Rule[] = [
       "packages/agent/src/events.ts": { count: 1, reason: "a storage key prefix, never a URL" },
       "packages/agent/src/index.ts": { count: 1, reason: "a storage key prefix, never a URL" },
       "packages/core/src/durable-adapters.ts": { count: 3, reason: "storage keys, never URLs" },
+      "packages/core2/src/durable-adapters/objects.ts": {
+        count: 3,
+        reason: "storage keys, never URLs",
+      },
       "packages/web/src/isr.ts": { count: 1, reason: "a KV key" },
       "packages/web/src/internal/ppr/compile-shell.ts": { count: 1, reason: "a bundler entry id" },
       "packages/web/src/live/hub-protocol.ts": {

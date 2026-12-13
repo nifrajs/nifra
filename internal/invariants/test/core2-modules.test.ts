@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { dirname, resolve } from "node:path"
 import ts from "typescript"
 
 const root = resolve(import.meta.dir, "../../..")
@@ -12,6 +12,15 @@ const entries = [
   "reflection",
   "evidence",
   "durable-adapters",
+  "durable-execution",
+  "durable-approval",
+  "durable-effect",
+  "durable-saga",
+  "reconciliation-worker",
+  "execution-policy",
+  "tool-catalog",
+  "tool-cli",
+  "tool-contract",
   "channel",
   "classification",
   "effect-scope",
@@ -32,11 +41,20 @@ const entries = [
   "effect-lifecycle",
 ]
 
-function exportsOf(file: string) {
+function exportsOf(file: string, oracle = false): string[] {
   const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true)
   const names: string[] = []
   for (const node of source.statements) {
     if (ts.isExportDeclaration(node)) {
+      if (
+        oracle &&
+        !node.exportClause &&
+        node.moduleSpecifier &&
+        ts.isStringLiteral(node.moduleSpecifier)
+      ) {
+        names.push(...exportsOf(resolve(dirname(file), node.moduleSpecifier.text), true))
+        continue
+      }
       if (!node.exportClause || !ts.isNamedExports(node.exportClause))
         throw Error(`Expected named exports in ${file}`)
       for (const item of node.exportClause.elements)
@@ -59,8 +77,30 @@ function exportsOf(file: string) {
 
 for (const name of entries) {
   test(`core2 preserves ${name} value and type exports`, () => {
-    const original = exportsOf(resolve(root, "packages/core/src", `${name}.ts`))
+    const original = exportsOf(resolve(root, "packages/core/src", `${name}.ts`), true)
     expect(original.length).toBeGreaterThan(0)
     expect(exportsOf(resolve(root, "packages/core2/src", `${name}.ts`))).toEqual(original)
   })
 }
+
+test("ported modules stay acyclic including type imports and re-exports", () => {
+  const dir = resolve(root, "packages/core2/src")
+  const files = new Set(
+    Array.from(new Bun.Glob("**/*.ts").scanSync({ cwd: dir }), (file) => resolve(dir, file)),
+  )
+  const done = new Set<string>()
+  const stack = new Set<string>()
+  function visit(file: string) {
+    if (done.has(file) || !files.has(file)) return
+    if (stack.has(file)) throw Error([...stack, file].join(" -> "))
+    stack.add(file)
+    const { importedFiles } = ts.preProcessFile(readFileSync(file, "utf8"))
+    for (const { fileName } of importedFiles) {
+      if (fileName.startsWith(".")) visit(resolve(dirname(file), fileName))
+    }
+    stack.delete(file)
+    done.add(file)
+  }
+  for (const file of files) visit(file)
+  expect(done.size).toBeGreaterThan(0)
+})

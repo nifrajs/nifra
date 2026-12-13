@@ -414,6 +414,10 @@ const NOT_LAYERS: Readonly<Record<string, string>> = {
   "packages/cli/src/recipes/5.17.0.ts": "an upgrade note",
   "packages/cli/src/recipes/5.18.0.ts": "an upgrade note",
   "packages/core/src/server/context.ts": "route option types",
+  "packages/core2/src/tool-contract.ts": "public exports for tool reservation types and storage",
+  "packages/core2/src/tool-contract/types.ts": "tool options accept a reservation store",
+  "packages/core2/src/tool-contract/reservations.ts":
+    "tracks reservations without retaining results",
   "packages/core/src/tool-contract.ts":
     "tool idempotency refuses a duplicate call; it replays no result",
   "packages/agent/src/index.ts": "passes a tool idempotency store through",

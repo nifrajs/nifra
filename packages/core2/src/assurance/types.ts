@@ -1,9 +1,9 @@
 import type { CapabilityAssuranceReport, CapabilityPolicy } from "../capabilities.ts"
 import type { AssuranceEvidence } from "../internal/route-assurance.ts"
 import type { SealedEffectLedger } from "../ledger.ts"
-import type { NifraManifestSigner } from "../manifest.ts"
+import type { NifraManifestSigner } from "../manifest/signer.ts"
 import type { InvariantsConfig } from "./contracts.ts"
-import type { AssuranceRouteSelector } from "./selectors.ts"
+import type { AssuranceRouteSelector } from "./route-selector.ts"
 
 /** Bind an assurance selector to required evidence. */
 export interface AssuranceRule {

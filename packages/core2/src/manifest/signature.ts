@@ -2,7 +2,8 @@ import { hasControlCharacter } from "../internal/control-character.ts"
 import { sha256Hex } from "../internal/hex.ts"
 import { base64Url, fromBase64Url } from "./encoding.ts"
 import { canonicalManifest, encoder } from "./format.ts"
-import type { NifraManifest, NifraManifestSignature, NifraManifestSigner } from "./types.ts"
+import type { NifraManifestSigner } from "./signer.ts"
+import type { NifraManifest, NifraManifestSignature } from "./types.ts"
 
 /** Sign without handling private keys: the operator-supplied signer may call KMS/HSM/local WebCrypto. */
 export async function signNifraManifest(

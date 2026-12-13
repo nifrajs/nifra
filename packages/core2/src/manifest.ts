@@ -13,6 +13,7 @@ export {
 export { parseNifraManifest } from "./manifest/parse.ts"
 export { signNifraManifest, verifyNifraManifestSignature } from "./manifest/signature.ts"
 
+export type { NifraManifestSigner } from "./manifest/signer.ts"
 export type {
   BuildNifraManifestInput,
   NifraManifest,
@@ -20,5 +21,4 @@ export type {
   NifraManifestCapabilities,
   NifraManifestRoute,
   NifraManifestSignature,
-  NifraManifestSigner,
 } from "./manifest/types.ts"

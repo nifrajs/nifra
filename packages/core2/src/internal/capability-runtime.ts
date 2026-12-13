@@ -1,6 +1,6 @@
-import type { EffectLifecycleObserver } from "../effect-lifecycle.ts"
-import type { EffectCost } from "../ledger.ts"
+import type { EffectCost } from "../ledger/types.ts"
 import type { Draft } from "./draft.ts"
+import type { EffectLifecycleObserver } from "./lifecycle-types.ts"
 
 /** Key for the capability policy installed on a request context. */
 export const CAPABILITY_GUARD = Symbol("nifra.capability.guard")

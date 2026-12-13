@@ -4,9 +4,9 @@ import type { AssuranceEvidence } from "../internal/route-assurance.ts"
 import { evidenceProvenance, NIFRA_ASSURANCE_IDS, routeGlob } from "../internal/route-assurance.ts"
 import { type ReflectedRoute, reflectRoutes } from "../reflection.ts"
 import { defineAssurancePolicy } from "./policy.ts"
+import type { AssuranceRouteSelector } from "./route-selector.ts"
 import {
   type AssuranceEvaluationOptions,
-  type AssuranceRouteSelector,
   CLASS_SELECTOR_KEYS,
   definitionMap,
   rulesNeedingDefinitions,

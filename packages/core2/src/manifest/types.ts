@@ -36,13 +36,6 @@ export interface NifraManifest {
   readonly contentHash: string
 }
 
-/** Supply signing or verification material for a manifest. */
-export interface NifraManifestSigner {
-  readonly algorithm: "Ed25519"
-  readonly keyId: string
-  sign(payload: Uint8Array): ArrayBuffer | Uint8Array | Promise<ArrayBuffer | Uint8Array>
-}
-
 /** Identify the signature and key used to authenticate a manifest. */
 export interface NifraManifestSignature {
   readonly nifraManifestSignature: 1
