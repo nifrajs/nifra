@@ -7,7 +7,7 @@
  */
 
 import { type IslandStrategy, scheduleTrigger } from "@nifrajs/island-trigger"
-import { escapeAttr, type RustRenderResult, raw, type SafeHtml } from "./adapter.ts"
+import { escapeAttr, html, type RustRenderResult, raw, type SafeHtml } from "./adapter.ts"
 import { loadWasmBridge, type NifraWasmInstance } from "./client.ts"
 
 export interface RustIslandOptions {
@@ -50,12 +50,7 @@ export function rustIsland(options: RustIslandOptions): SafeHtml {
   const strategy = encodeStrategy(options.strategy ?? "visible")
   const propsAttr =
     options.props === undefined ? "" : ` data-props="${escapeAttr(JSON.stringify(options.props))}"`
-  const inner =
-    options.children === undefined || options.children === null
-      ? ""
-      : typeof options.children === "object" && "html" in options.children
-        ? options.children.html
-        : String(options.children)
+  const inner = html`${options.children}`.html
 
   return raw(
     `<nifra-rust-island data-island="${escapeAttr(options.name)}" data-wasm="${escapeAttr(options.wasmUrl)}" data-strategy="${escapeAttr(strategy)}"${propsAttr}>${inner}</nifra-rust-island>`,
@@ -72,7 +67,8 @@ export interface HydrateIslandsOptions {
 
 /**
  * Finds all `<nifra-rust-island>` hosts inside `root` and schedules each one via
- * `@nifrajs/island-trigger`. Returns a disposer cancelling any triggers that have not fired yet.
+ * `@nifrajs/island-trigger`. Returns a disposer cancelling any triggers that have not fired yet
+ * and disposing any mounted WASM bridges.
  */
 export function hydrateRustIslands(
   root: ParentNode = document,
@@ -80,6 +76,16 @@ export function hydrateRustIslands(
 ): () => void {
   const hosts = root.querySelectorAll("nifra-rust-island[data-island][data-wasm]")
   const disposers: Array<() => void> = []
+  let disposed = false
+
+  const registerInstance = (inst: NifraWasmInstance | undefined): void => {
+    if (inst === undefined) return
+    if (disposed) {
+      inst.dispose()
+    } else {
+      disposers.push(() => inst.dispose())
+    }
+  }
 
   for (let i = 0; i < hosts.length; i++) {
     const host = hosts[i]
@@ -102,10 +108,13 @@ export function hydrateRustIslands(
     const stop = scheduleTrigger(
       strategy,
       () => {
+        if (disposed) return
         if (options.load !== undefined) {
-          void options.load(host, { name, wasmUrl, props: parsedProps })
+          void Promise.resolve(options.load(host, { name, wasmUrl, props: parsedProps })).then(
+            registerInstance,
+          )
         } else {
-          void loadWasmBridge(host, fetch(wasmUrl))
+          void loadWasmBridge(host, fetch(wasmUrl), { props: parsedProps }).then(registerInstance)
         }
       },
       { target: host },
@@ -114,6 +123,8 @@ export function hydrateRustIslands(
   }
 
   return () => {
+    if (disposed) return
+    disposed = true
     for (const stop of disposers) stop()
   }
 }

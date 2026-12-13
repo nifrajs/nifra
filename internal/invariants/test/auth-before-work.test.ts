@@ -332,6 +332,8 @@ const NOT_INTEGRATIONS: Readonly<Record<string, string>> = {
   "packages/web-preact/src/keep-alive.ts": "browser hydration of a keep-alive app",
   "packages/web-react/src/client.ts": "browser hydration",
   "packages/web-react/src/keep-alive.ts": "browser hydration of a keep-alive app",
+  "packages/web-rust/src/canvas.ts": "mounts browser canvas islands; no HTTP integration",
+  "packages/web-rust/src/client.ts": "browser hydration",
   "packages/web-solid/src/client.ts": "browser hydration",
   "packages/web-solid/src/keep-alive.ts": "browser hydration of a keep-alive app",
   "packages/web-svelte/src/client.ts": "browser hydration",

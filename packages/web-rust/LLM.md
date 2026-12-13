@@ -26,10 +26,10 @@ High-speed native-DOM Rust/WASM frontend adapter and 3-lane binary DOM bridge fo
 - **hydrate** _(function)_ - `hydrate: (chain: readonly unknown[], props: RenderProps, container: Element) => MountedRustRoute` · from `@nifrajs/web-rust/client`
 - **hydrateRustCanvases** _(function)_ - `hydrateRustCanvases: (root?: ParentNode, options?: HydrateCanvasesOptions) => () => void` · from `@nifrajs/web-rust`
 - **hydrateRustIslands** _(function)_ - `hydrateRustIslands: (root?: ParentNode, options?: HydrateIslandsOptions) => () => void` · from `@nifrajs/web-rust`
-- **loadWasmBridge** _(function)_ - `loadWasmBridge: (root: Element, source: Response | Promise<Response> | BufferSource, doc?: BridgeDocument) => Promise<NifraWasmInstance>` · from `@nifrajs/web-rust/client`
+- **loadWasmBridge** _(function)_ - `loadWasmBridge: (root: Element, source: Response | Promise<Response> | BufferSource, docOrOptions?: BridgeDocument | LoadWasmBridgeOptions)…` · from `@nifrajs/web-rust/client`
 - **mountRouter** _(function)_ - `mountRouter: (options: MountRouterOptions) => () => void` · from `@nifrajs/web-rust/client`
 
-_…and 86 more - see [`api-reference.md`](../../api-reference.md#nifrajswebrust) for the complete list._
+_…and 87 more - see [`api-reference.md`](../../api-reference.md#nifrajswebrust) for the complete list._
 
 ## Footguns
 

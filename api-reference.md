@@ -7909,7 +7909,7 @@ _No named exports (side-effect entrypoint)._
   Creates a `@nifrajs/web` `RenderAdapter` backed by `crates/nifra-ui-ssr` or the built-in composer.
 - **decodeStrategy** _(function)_ - `decodeStrategy: (rawValue: string | null) => IslandStrategy`
 - **escapeAttr** _(function)_ - `escapeAttr: (input: string) => string`
-  Escapes an HTML attribute value (`&`, `"`, `<`, `>`).
+  Escapes an HTML attribute value (`&`, `"`, `'`, `<`, `>`).
 - **escapeHtml** _(function)_ - `escapeHtml: (input: string) => string`
   Escapes HTML text (`&`, `<`, `>`).
 - **generateRouteContracts** _(function)_ - `generateRouteContracts: (routes: readonly RouteContractInput[]) => string`
@@ -7917,9 +7917,8 @@ _No named exports (side-effect entrypoint)._
 - **html** _(function)_ - `html: (strings: TemplateStringsArray, ...values: readonly RustRenderResult[]) => SafeHtml`
   Auto-escaping HTML tagged template for Rust-adapter layouts and hybrid routes.
 - **hydrateRustCanvases** _(function)_ - `hydrateRustCanvases: (root?: ParentNode, options?: HydrateCanvasesOptions) => () => void`
-  Finds all `<nifra-rust-canvas>` hosts inside `root` and schedules lazy hydration via `@nifrajs/island-trigger`. Returns a disposer cancelling pending triggers and mounted loops.
 - **hydrateRustIslands** _(function)_ - `hydrateRustIslands: (root?: ParentNode, options?: HydrateIslandsOptions) => () => void`
-  Finds all `<nifra-rust-island>` hosts inside `root` and schedules each one via `@nifrajs/island-trigger`. Returns a disposer cancelling any triggers that have not fired yet.
+  Finds all `<nifra-rust-island>` hosts inside `root` and schedules each one via `@nifrajs/island-trigger`. Returns a disposer cancelling any triggers that have not fired yet and disposing any mounted WASM bridges.
 - **mountRustCanvas** _(function)_ - `mountRustCanvas: (canvas: CanvasSurfaceLike, exports: RustCanvasExports, options?: MountRustCanvasOptions) => MountedRustCanvas`
   Mounts a Rust/WASM canvas island with DPR scaling, `requestAnimationFrame` loop, and DPR-normalized pointer forwarding.
 - **packHeader** _(function)_ - `packHeader: (arg0: number, op: number) => number`
@@ -7962,7 +7961,6 @@ _No named exports (side-effect entrypoint)._
   Minimal Rust/WASM exports for a high-FPS canvas island.
 - **RustCanvasIslandOptions** _(interface)_ - `interface RustCanvasIslandOptions`
 - **hydrateRustCanvases** _(function)_ - `hydrateRustCanvases: (root?: ParentNode, options?: HydrateCanvasesOptions) => () => void`
-  Finds all `<nifra-rust-canvas>` hosts inside `root` and schedules lazy hydration via `@nifrajs/island-trigger`. Returns a disposer cancelling pending triggers and mounted loops.
 - **mountRustCanvas** _(function)_ - `mountRustCanvas: (canvas: CanvasSurfaceLike, exports: RustCanvasExports, options?: MountRustCanvasOptions) => MountedRustCanvas`
   Mounts a Rust/WASM canvas island with DPR scaling, `requestAnimationFrame` loop, and DPR-normalized pointer forwarding.
 - **resolveCanvasBackend** _(function)_ - `resolveCanvasBackend: (canvas: CanvasSurfaceLike, preferred?: CanvasBackend) => CanvasBackend`
@@ -7973,6 +7971,7 @@ _No named exports (side-effect entrypoint)._
 ### `@nifrajs/web-rust/client`
 
 - **ErrorBoundaryElement** _(interface)_ - `interface ErrorBoundaryElement`
+- **LoadWasmBridgeOptions** _(interface)_ - `interface LoadWasmBridgeOptions`
 - **MountedRustRoute** _(interface)_ - `interface MountedRustRoute`
   Lifecycle handle returned by a mounted or hydrated Rust/WASM route root.
 - **NifraWasmInstance** _(interface)_ - `interface NifraWasmInstance`
@@ -7983,7 +7982,7 @@ _No named exports (side-effect entrypoint)._
   Builds an error-boundary chain element bound to `fallback` (a route's `_error` component). DOM-transparent when no error occurs so SSR hydration markers stay aligned.
 - **hydrate** _(function)_ - `hydrate: (chain: readonly unknown[], props: RenderProps, container: Element) => MountedRustRoute`
   Hydrates a single server-rendered Rust layout `chain` inside `container`.
-- **loadWasmBridge** _(function)_ - `loadWasmBridge: (root: Element, source: Response | Promise<Response> | BufferSource, doc?: BridgeDocument) => Promise<NifraWasmInstance>`
+- **loadWasmBridge** _(function)_ - `loadWasmBridge: (root: Element, source: Response | Promise<Response> | BufferSource, docOrOptions?: BridgeDocument | LoadWasmBridgeOptions) => Promise<NifraWasmInstance>`
   Instantiates a compiled `@nifrajs/web-rust` WASM module (preferring `WebAssembly.instantiateStreaming`) and wires its `nifra_dom` imports to `createBridge`.
 - **mountRouter** _(function)_ - `mountRouter: (options: MountRouterOptions) => () => void`
   Mounts the `@nifrajs/web-rust` client router driven by Nifra's agnostic router store.
@@ -8006,7 +8005,7 @@ _No named exports (side-effect entrypoint)._
 - **RustIslandOptions** _(interface)_ - `interface RustIslandOptions`
 - **decodeStrategy** _(function)_ - `decodeStrategy: (rawValue: string | null) => IslandStrategy`
 - **hydrateRustIslands** _(function)_ - `hydrateRustIslands: (root?: ParentNode, options?: HydrateIslandsOptions) => () => void`
-  Finds all `<nifra-rust-island>` hosts inside `root` and schedules each one via `@nifrajs/island-trigger`. Returns a disposer cancelling any triggers that have not fired yet.
+  Finds all `<nifra-rust-island>` hosts inside `root` and schedules each one via `@nifrajs/island-trigger`. Returns a disposer cancelling any triggers that have not fired yet and disposing any mounted WASM bridges.
 - **rustIsland** _(function)_ - `rustIsland: (options: RustIslandOptions) => SafeHtml`
   Renders a semantic, zero-JS-fallback SSR wrapper for a lazy-hydrated Rust/WASM island.
 

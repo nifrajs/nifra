@@ -81,5 +81,27 @@ describe("@nifrajs/web-rust RenderAdapter conformance", () => {
     expect(adapter.hydrationHead("nonce-xyz")).toBe(
       '<link rel="preload" href="/assets/app.wasm" as="fetch" type="application/wasm" crossorigin nonce="nonce-xyz">',
     )
+    expect(createRustAdapter().hydrationHead()).toBe("")
+
+    // 5. Quoted attribute interpolations escape quotes/apostrophes while SafeHtml stays intact
+    const attrValue = `a"b'c<d>&`
+    const renderedAttr = html`<div data-x="${attrValue}" data-y='${attrValue}'><span title="${attrValue}">${attrValue}</span></div>`
+    expect(renderedAttr.html).toContain('data-x="a&quot;b&#39;c&lt;d&gt;&amp;"')
+    expect(renderedAttr.html).toContain("data-y='a&quot;b&#39;c&lt;d&gt;&amp;'")
+    expect(renderedAttr.html).toContain("&lt;d&gt;&amp;</span>")
+
+    // 6. Custom engine adapter delegates renderChain and renderSlot
+    const engineAdapter = createRustAdapter({
+      engine: {
+        renderChain: () => "<p>from-engine</p>",
+        renderSlot: (_c, _p, name) => `<span>slot:${name}</span>`,
+      },
+    })
+    expect(engineAdapter.renderToString?.([page], { data: null, layoutData: [] })).toBe(
+      "<p>from-engine</p>",
+    )
+    expect(engineAdapter.renderSlot?.([page], { data: null, layoutData: [] }, "s")).toBe(
+      "<span>slot:s</span>",
+    )
   })
 })

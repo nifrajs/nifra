@@ -6,6 +6,8 @@
  */
 
 import type { MountRouterOptions, RenderProps, RouterState } from "@nifrajs/web"
+import { routeProps } from "@nifrajs/web/internal/route-props-runtime"
+import { rustAdapter, SafeHtml } from "./adapter.ts"
 import {
   type BridgeDocument,
   createBridge,
@@ -69,33 +71,11 @@ export function errorBoundary(fallback: unknown): ErrorBoundaryElement {
 
 function snapshotToRenderProps(
   snapshot: RouterState,
+  searchSchemas: MountRouterOptions["searchSchemas"],
   matchChains: MountRouterOptions["matchChains"],
 ): RenderProps {
-  const path = snapshot.intercepted?.pagePath ?? snapshot.path
-  const qIdx = path.indexOf("?")
-  const search: Record<string, unknown> = {}
-  if (qIdx !== -1) {
-    const params = new URLSearchParams(path.slice(qIdx + 1))
-    for (const [k, v] of params) {
-      search[k] = v
-    }
-  }
-  const props: {
-    -readonly [K in keyof RenderProps]: RenderProps[K]
-  } = {
-    data: snapshot.data,
-    pending: snapshot.pending,
-    params: snapshot.params,
-    path,
-    search,
-  }
-  if (snapshot.layoutData !== undefined) props.layoutData = snapshot.layoutData
-  if (snapshot.actionData !== undefined) props.actionData = snapshot.actionData
-  if (snapshot.submission !== undefined) props.submission = snapshot.submission
-  if (snapshot.boundaries !== undefined) props.boundaries = snapshot.boundaries
-  if (snapshot.serverComponents !== undefined) props.serverComponents = snapshot.serverComponents
-  const mc = matchChains?.[snapshot.routeId]
-  if (mc !== undefined) props.matchChain = mc
+  const props = routeProps(snapshot, searchSchemas, matchChains)
+  if (snapshot.pendingPath !== undefined) props.pendingPath = snapshot.pendingPath
   return props
 }
 
@@ -107,6 +87,7 @@ function mountChain(
 ): MountedRustRoute {
   let boundary: ErrorBoundaryElement | undefined
   let leafEntry: RustClientEntry | undefined
+  const fnChain: unknown[] = []
 
   for (let i = 0; i < chain.length; i++) {
     const item = chain[i]
@@ -114,6 +95,8 @@ function mountChain(
       boundary = item
     } else if (isRustClientEntry(item)) {
       leafEntry = item
+    } else if (typeof item === "function") {
+      fnChain.push(item)
     }
   }
 
@@ -124,7 +107,9 @@ function mountChain(
       if (boundary === undefined) throw err
       const e = err instanceof Error ? err : new Error(String(err))
       const rendered = boundary.fallback({ data: { name: e.name, message: e.message } })
-      if (typeof rendered === "string") {
+      if (rendered instanceof SafeHtml) {
+        container.innerHTML = rendered.html
+      } else if (typeof rendered === "string") {
         container.textContent = rendered
       }
       return fallbackReturn
@@ -136,7 +121,28 @@ function mountChain(
     dispose() {},
   }
 
-  if (leafEntry === undefined) return noop
+  if (leafEntry === undefined) {
+    if (fnChain.length === 0) return noop
+    const renderFnChain = (nextProps: RenderProps): void => {
+      const rendered = rustAdapter.renderToString?.(fnChain, nextProps)
+      if (typeof rendered === "string") {
+        container.innerHTML = rendered
+      }
+    }
+    runWithBoundary(() => {
+      if (!isHydrate || container.innerHTML === "") {
+        renderFnChain(props)
+      }
+    }, undefined)
+    return {
+      update(nextProps) {
+        runWithBoundary(() => {
+          renderFnChain(nextProps)
+        }, undefined)
+      },
+      dispose() {},
+    }
+  }
 
   const entry = leafEntry
   const mounted = runWithBoundary(
@@ -174,7 +180,7 @@ export function hydrate(
  * - Route changes dispose the previous Rust `Owner` scope and mount the new chain.
  */
 export function mountRouter(options: MountRouterOptions): () => void {
-  const { router, routes, matchChains, container } = options
+  const { router, routes, searchSchemas, matchChains, container } = options
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: MountRouterOptions.container is always a browser DOM Element at mount time.
   const el = container as Element
 
@@ -183,27 +189,38 @@ export function mountRouter(options: MountRouterOptions): () => void {
 
   const mount = (first: boolean): void => {
     const initial = router.snapshot()
-    mountedRouteId = initial.routeId
     const chain = routes[initial.routeId] ?? []
-    active = mountChain(chain, snapshotToRenderProps(initial, matchChains), el, first)
+    const nextActive = mountChain(
+      chain,
+      snapshotToRenderProps(initial, searchSchemas, matchChains),
+      el,
+      first,
+    )
+    active = nextActive
+    mountedRouteId = initial.routeId
   }
 
   mount(true)
 
   const unsubscribe = router.subscribe(() => {
     const snapshot = router.snapshot()
-    if (snapshot.pending && snapshot.routeId === mountedRouteId) return
-    if (snapshot.routeId === mountedRouteId) {
-      active?.update(snapshotToRenderProps(snapshot, matchChains))
+    if (snapshot.routeId === mountedRouteId && active !== undefined) {
+      active.update(snapshotToRenderProps(snapshot, searchSchemas, matchChains))
     } else {
-      active?.dispose()
+      const prev = active
+      active = undefined
+      mountedRouteId = null
+      prev?.dispose()
       mount(false)
     }
   })
 
   return () => {
     unsubscribe()
-    active?.dispose()
+    const prev = active
+    active = undefined
+    mountedRouteId = null
+    prev?.dispose()
   }
 }
 
@@ -211,7 +228,17 @@ export function mountRouter(options: MountRouterOptions): () => void {
 export interface NifraWasmInstance {
   readonly bridge: DomBridge
   readonly instance: WebAssembly.Instance
+  /** Disposes the DOM bridge and removes its delegated root event listeners. */
+  dispose(): void
 }
+
+export interface LoadWasmBridgeOptions {
+  readonly doc?: BridgeDocument
+  /** Optional initial JSON-serializable props passed to `nifra_init_props(ptr, len)` before `nifra_start()`. */
+  readonly props?: unknown
+}
+
+const PROPS_ENCODER = new TextEncoder()
 
 /**
  * Instantiates a compiled `@nifrajs/web-rust` WASM module (preferring
@@ -220,17 +247,34 @@ export interface NifraWasmInstance {
 export async function loadWasmBridge(
   root: Element,
   source: Response | Promise<Response> | BufferSource,
-  doc?: BridgeDocument,
+  docOrOptions?: BridgeDocument | LoadWasmBridgeOptions,
 ): Promise<NifraWasmInstance> {
+  const doc =
+    docOrOptions !== undefined && "createElement" in docOrOptions ? docOrOptions : docOrOptions?.doc
+  const initialProps =
+    docOrOptions !== undefined && !("createElement" in docOrOptions)
+      ? docOrOptions.props
+      : undefined
+
   let bridge: DomBridge | undefined
 
   const imports: WebAssembly.Imports = {
     nifra_dom: {
       init_strings(ptr: number, len: number) {
-        bridge?.initStrings(ptr, len)
+        if (bridge === undefined) {
+          throw new Error(
+            "@nifrajs/web-rust: `nifra_dom.init_strings` called before bridge is ready; run initialization from the exported `nifra_start` hook instead of the WASM start section",
+          )
+        }
+        bridge.initStrings(ptr, len)
       },
       flush(opsPtr: number, opsLen: number, strPtr: number, f64Ptr: number) {
-        bridge?.flush(opsPtr, opsLen, strPtr, f64Ptr)
+        if (bridge === undefined) {
+          throw new Error(
+            "@nifrajs/web-rust: `nifra_dom.flush` called before bridge is ready; flush mutations from the exported `nifra_start` hook instead of the WASM start section",
+          )
+        }
+        bridge.flush(opsPtr, opsLen, strPtr, f64Ptr)
       },
     },
   }
@@ -260,7 +304,12 @@ export async function loadWasmBridge(
   const wasmExports: WasmBridgeExports = {
     scratch_ptr(byteLen: number): number {
       const fn = rawExports.scratch_ptr
-      return typeof fn === "function" ? Number(Reflect.apply(fn, undefined, [byteLen])) : 0
+      if (typeof fn !== "function") {
+        throw new Error(
+          "@nifrajs/web-rust: WASM module must export `scratch_ptr(byteLen)` to handle string input/change events",
+        )
+      }
+      return Number(Reflect.apply(fn, undefined, [byteLen]))
     },
     on_evt(evtType: number, handlerId: number, keyCode: number, mods: number): number {
       const fn = rawExports.on_evt
@@ -277,10 +326,27 @@ export async function loadWasmBridge(
   }
 
   bridge = createBridge(root, memory, wasmExports, doc)
+
+  if (initialProps !== undefined) {
+    const initPropsFn = rawExports.nifra_init_props
+    if (typeof initPropsFn === "function") {
+      const encoded = PROPS_ENCODER.encode(JSON.stringify(initialProps))
+      const ptr = wasmExports.scratch_ptr(encoded.length)
+      new Uint8Array(memory.buffer, ptr, encoded.length).set(encoded)
+      Reflect.apply(initPropsFn, undefined, [ptr, encoded.length])
+    }
+  }
+
   const start = rawExports.nifra_start
   if (typeof start === "function") {
     Reflect.apply(start, undefined, [])
   }
 
-  return { bridge, instance }
+  return {
+    bridge,
+    instance,
+    dispose() {
+      bridge?.dispose()
+    },
+  }
 }

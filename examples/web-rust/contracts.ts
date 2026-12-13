@@ -4,6 +4,8 @@
  * Run with `bun examples/web-rust/contracts.ts` (or `nifra check` with `rustContracts` enabled)
  * to emit `.nifra/rust-contracts/mod.rs` so Rust UI crates share exact types with Nifra loaders.
  */
+import { mkdirSync, writeFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { t } from "@nifrajs/schema"
 import { generateRouteContracts } from "@nifrajs/web-rust/contracts"
 
@@ -41,5 +43,9 @@ export const rustContractsSource = generateRouteContracts([
 ])
 
 if (import.meta.main) {
-  console.log(rustContractsSource)
+  const outDir = resolve(process.cwd(), ".nifra/rust-contracts")
+  mkdirSync(outDir, { recursive: true })
+  const outFile = resolve(outDir, "mod.rs")
+  writeFileSync(outFile, rustContractsSource, "utf8")
+  console.log(`Wrote ${outFile}`)
 }

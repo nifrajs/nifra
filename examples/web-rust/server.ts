@@ -166,9 +166,34 @@ export function renderHomeRoute() {
 }
 
 if (import.meta.main) {
+  const clientEntryPath = resolve(import.meta.dirname, "client.ts")
+  const clientBuild = await Bun.build({
+    entrypoints: [clientEntryPath],
+    target: "browser",
+    format: "esm",
+    minify: false,
+  })
+  if (!clientBuild.success) {
+    throw new Error(
+      `Failed to bundle examples/web-rust/client.ts: ${clientBuild.logs.map((l) => l.message).join("; ")}`,
+    )
+  }
+  const clientJs = await clientBuild.outputs[0]?.text()
+  if (clientJs === undefined) {
+    throw new Error("Bundling examples/web-rust/client.ts produced no output")
+  }
+
   const app = server()
     .get("/", () => renderHomeRoute())
     .get("/market", () => renderMarketRoute())
+    .get("/client.js", () => {
+      return new Response(clientJs, {
+        headers: {
+          "content-type": "application/javascript; charset=utf-8",
+          "cache-control": "no-store",
+        },
+      })
+    })
     .get("/assets/nifra_web_rust_counter.wasm", () => {
       const bytes = readFileSync(WASM_PATH)
       return new Response(bytes, {

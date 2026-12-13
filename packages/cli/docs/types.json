@@ -2342,7 +2342,8 @@
     "name": "BridgeDocument",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
-    "signature": "export interface BridgeDocument {\n    createElement(tag: \"template\"): HTMLTemplateElement;\n    createDocumentFragment(): DocumentFragment;\n}"
+    "signature": "export interface BridgeDocument {\n    createElement(tag: \"template\"): HTMLTemplateElement;\n    createDocumentFragment(): DocumentFragment;\n}",
+    "doc": "/** Minimal Document factory surface (defaults to browser `document`; injectable for tests). */"
   },
   {
     "name": "BrowserNavigate",
@@ -5718,7 +5719,7 @@
     "name": "DomBridge",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
-    "signature": "export interface DomBridge {\n    readonly nodes: (Node | null)[];\n    readonly strings: string[];\n    initStrings(ptr: number, len: number): void;\n    flush(opsPtr: number, opsLen: number, strPtr: number, f64Ptr: number): void;\n}"
+    "signature": "export interface DomBridge {\n    /** Direct access to the dense node table (`nodes[1]` is the mounted root). */\n    readonly nodes: (Node | null)[];\n    /** Interned static string table (`strings[0] === \"\"`). */\n    readonly strings: string[];\n    /** Decodes the startup `[u16 len_le, utf8...]` string intern blob from WASM linear memory. */\n    initStrings(ptr: number, len: number): void;\n    /** Executes all queued 3-lane opcodes in one tight synchronous loop. */\n    flush(opsPtr: number, opsLen: number, strPtr: number, f64Ptr: number): void;\n    /** Removes all delegated root event listeners installed by this bridge instance. */\n    dispose(): void;\n}"
   },
   {
     "name": "DraftCookieControls",
@@ -7618,13 +7619,13 @@
     "name": "HydrateCanvasesOptions",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
-    "signature": "export interface HydrateCanvasesOptions {\n    readonly load?: (canvas: Element, meta: {\n        readonly name: string;\n        readonly wasmUrl: string;\n        readonly backend: CanvasBackend;\n        readonly props: unknown;\n    }) => Promise<MountedRustCanvas | undefined> | undefined;\n}"
+    "signature": "export interface HydrateCanvasesOptions {\n    /** Custom loader override (defaults to `WebAssembly.instantiateStreaming(fetch(wasmUrl))`). */\n    readonly load?: (canvas: Element, meta: {\n        readonly name: string;\n        readonly wasmUrl: string;\n        readonly backend: CanvasBackend;\n        readonly props: unknown;\n    }) => Promise<MountedRustCanvas | undefined> | undefined;\n}"
   },
   {
     "name": "HydrateIslandsOptions",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
-    "signature": "export interface HydrateIslandsOptions {\n    readonly load?: (host: Element, meta: {\n        readonly name: string;\n        readonly wasmUrl: string;\n        readonly props: unknown;\n    }) => Promise<NifraWasmInstance | undefined> | undefined;\n}"
+    "signature": "export interface HydrateIslandsOptions {\n    /** Custom loader override (defaults to `loadWasmBridge(host, fetch(wasmUrl))`). */\n    readonly load?: (host: Element, meta: {\n        readonly name: string;\n        readonly wasmUrl: string;\n        readonly props: unknown;\n    }) => Promise<NifraWasmInstance | undefined> | undefined;\n}"
   },
   {
     "name": "HydrationAssuranceOptions",
@@ -8710,7 +8711,8 @@
     "name": "JsonSchemaNode",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
-    "signature": "export interface JsonSchemaNode {\n    readonly type?: string | readonly string[];\n    readonly properties?: Readonly<Record<string, JsonSchemaNode>>;\n    readonly required?: readonly string[];\n    readonly items?: JsonSchemaNode;\n    readonly enum?: readonly unknown[];\n    readonly const?: unknown;\n    readonly anyOf?: readonly JsonSchemaNode[];\n    readonly oneOf?: readonly JsonSchemaNode[];\n    readonly additionalProperties?: boolean | JsonSchemaNode | undefined;\n    readonly description?: string;\n}"
+    "signature": "export interface JsonSchemaNode {\n    readonly type?: string | readonly string[];\n    readonly properties?: Readonly<Record<string, JsonSchemaNode>>;\n    readonly required?: readonly string[];\n    readonly items?: JsonSchemaNode;\n    readonly enum?: readonly unknown[];\n    readonly const?: unknown;\n    readonly anyOf?: readonly JsonSchemaNode[];\n    readonly oneOf?: readonly JsonSchemaNode[];\n    readonly additionalProperties?: boolean | JsonSchemaNode | undefined;\n    readonly description?: string;\n}",
+    "doc": "/**\n * `@nifrajs/web-rust/contracts` — `@nifrajs/schema` (JSON Schema) to Rust `serde` struct codegen.\n *\n * Emits deterministic Rust types for route `loader`, `action`, `params`, and `search` contracts so\n * `nifra check` + `cargo check` catch backend-to-Rust-UI drift at compile time.\n */"
   },
   {
     "name": "JsonValue",
@@ -9320,6 +9322,12 @@
     "kind": "interface",
     "package": "@nifrajs/web",
     "signature": "export interface LoadGoogleFontResult {\n    readonly family: string;\n    /** A self-hosted `@font-face` stylesheet (one rule per written file). Import it from your app. */\n    readonly css: string;\n    /** Every file written to `outDir`. */\n    readonly assets: readonly FontAsset[];\n    /** `fontPreload()` link-attribute sets - spread the ones you want into a layout's `meta.link`.\n     * Preloading *every* weight/subset is wasteful; usually preload just the primary subset + weight. */\n    readonly preloads: readonly LinkDescriptor[];\n}"
+  },
+  {
+    "name": "LoadWasmBridgeOptions",
+    "kind": "interface",
+    "package": "@nifrajs/web-rust",
+    "signature": "export interface LoadWasmBridgeOptions {\n    readonly doc?: BridgeDocument;\n    /** Optional initial JSON-serializable props passed to `nifra_init_props(ptr, len)` before `nifra_start()`. */\n    readonly props?: unknown;\n}"
   },
   {
     "name": "LoadedRouteSlot",
@@ -10593,13 +10601,14 @@
     "name": "MountedRustCanvas",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
-    "signature": "export interface MountedRustCanvas {\n    readonly backend: CanvasBackend;\n    readonly widthPx: number;\n    readonly heightPx: number;\n    resize(cssWidth: number, cssHeight: number): void;\n    dispose(): void;\n}"
+    "signature": "export interface MountedRustCanvas {\n    readonly backend: CanvasBackend;\n    readonly widthPx: number;\n    readonly heightPx: number;\n    /** Synchronizes backing store dimensions to CSS size * DPR. */\n    resize(cssWidth: number, cssHeight: number): void;\n    /** Stops the animation loop, detaches listeners, and notifies Rust. */\n    dispose(): void;\n}"
   },
   {
     "name": "MountedRustRoute",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
-    "signature": "export interface MountedRustRoute {\n    update(props: RenderProps): void;\n    dispose(): void;\n}"
+    "signature": "export interface MountedRustRoute {\n    /** Updates reactive root signals in place on same-route navigation/revalidation (preserves focus/scroll). */\n    update(props: RenderProps): void;\n    /** Disposes the Rust `Owner` scope and detaches event handlers on route change. */\n    dispose(): void;\n}",
+    "doc": "/** Lifecycle handle returned by a mounted or hydrated Rust/WASM route root. */"
   },
   {
     "name": "MovableStorageAdapter",
@@ -10795,7 +10804,8 @@
     "name": "NamedSlot",
     "kind": "class",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare class NamedSlot {\n    readonly name: string;\n    readonly content: RustRenderResult;\n    constructor(name: string, content: RustRenderResult);\n}"
+    "signature": "export declare class NamedSlot {\n    readonly name: string;\n    readonly content: RustRenderResult;\n    constructor(name: string, content: RustRenderResult);\n}",
+    "doc": "/** Named `x-nifra-swap` slot wrapper captured by `renderSlot`. */"
   },
   {
     "name": "NativeApprovalPort",
@@ -11058,7 +11068,8 @@
     "name": "NifraBunPlugin",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
-    "signature": "export interface NifraBunPlugin {\n    readonly name: string;\n    setup(build: {\n        onResolve(options: {\n            readonly filter: RegExp;\n        }, callback: (args: {\n            readonly path: string;\n        }) => {\n            readonly path: string;\n            readonly namespace?: string;\n        } | undefined): void;\n        onLoad(options: {\n            readonly filter: RegExp;\n            readonly namespace?: string;\n        }, callback: (args: {\n            readonly path: string;\n        }) => {\n            readonly contents: string;\n            readonly loader: \"ts\";\n        }): void;\n    }): void;\n}"
+    "signature": "export interface NifraBunPlugin {\n    readonly name: string;\n    setup(build: {\n        onResolve(options: {\n            readonly filter: RegExp;\n        }, callback: (args: {\n            readonly path: string;\n        }) => {\n            readonly path: string;\n            readonly namespace?: string;\n        } | undefined): void;\n        onLoad(options: {\n            readonly filter: RegExp;\n            readonly namespace?: string;\n        }, callback: (args: {\n            readonly path: string;\n        }) => {\n            readonly contents: string;\n            readonly loader: \"ts\";\n        }): void;\n    }): void;\n}",
+    "doc": "/** Minimal BunPlugin-compatible shape so this module typechecks without requiring global Bun types. */"
   },
   {
     "name": "NifraContextLike",
@@ -11173,13 +11184,15 @@
     "name": "NifraVitePlugin",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
-    "signature": "export interface NifraVitePlugin {\n    readonly name: string;\n    resolveId(id: string): string | undefined;\n    load(id: string): string | undefined;\n    handleHotUpdate(ctx: {\n        readonly file: string;\n    }): readonly unknown[] | undefined;\n}"
+    "signature": "export interface NifraVitePlugin {\n    readonly name: string;\n    resolveId(id: string): string | undefined;\n    load(id: string): string | undefined;\n    handleHotUpdate(ctx: {\n        readonly file: string;\n    }): readonly unknown[] | undefined;\n}",
+    "doc": "/** Minimal Vite plugin shape compatible with `@nifrajs/web`'s Vite dev/build pipeline. */"
   },
   {
     "name": "NifraWasmInstance",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
-    "signature": "export interface NifraWasmInstance {\n    readonly bridge: DomBridge;\n    readonly instance: WebAssembly.Instance;\n}"
+    "signature": "export interface NifraWasmInstance {\n    readonly bridge: DomBridge;\n    readonly instance: WebAssembly.Instance;\n    /** Disposes the DOM bridge and removes its delegated root event listeners. */\n    dispose(): void;\n}",
+    "doc": "/** Streaming WASM exports expected by `loadWasmBridge`. */"
   },
   {
     "name": "NifraWebSocket",
@@ -11501,7 +11514,8 @@
     "name": "OP_MASK",
     "kind": "const",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare const OP_MASK = 31;"
+    "signature": "export declare const OP_MASK = 31;",
+    "doc": "/**\n * Binary opcode, template path bytecode, and delegated event constants.\n *\n * Kept in lockstep with `native/nifra-engine/crates/nifra-ui-dom/src/opcodes.rs`.\n */"
   },
   {
     "name": "OP_NOOP",
@@ -15632,25 +15646,27 @@
     "name": "RustAdapterOptions",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
-    "signature": "export interface RustAdapterOptions {\n    readonly engine?: RustSsrEngine;\n    readonly wasmUrl?: string;\n}"
+    "signature": "export interface RustAdapterOptions {\n    /** Optional native/WASM Rust SSR engine. When omitted, uses the built-in auto-escaping composer. */\n    readonly engine?: RustSsrEngine;\n    /** Optional WASM module URL preloaded in `<head>` via `hydrationHead()`. */\n    readonly wasmUrl?: string;\n}"
   },
   {
     "name": "RustCanvasExports",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
-    "signature": "export interface RustCanvasExports {\n    nifra_canvas_init?(widthPx: number, heightPx: number, dpr: number): void;\n    nifra_canvas_frame(dtMs: number, widthPx: number, heightPx: number): void;\n    nifra_canvas_pointer?(kind: number, xPx: number, yPx: number, buttons: number): void;\n    nifra_canvas_dispose?(): void;\n}"
+    "signature": "export interface RustCanvasExports {\n    /** Called once when the canvas mounts with physical pixel dimensions. */\n    nifra_canvas_init?(widthPx: number, heightPx: number, dpr: number): void;\n    /** Called on every animation frame with delta time (ms) and physical pixel dimensions. */\n    nifra_canvas_frame(dtMs: number, widthPx: number, heightPx: number): void;\n    /** Optional DPR-scaled pointer handler (`kind`: 0=down, 1=move, 2=up, 3=wheel). */\n    nifra_canvas_pointer?(kind: number, xPx: number, yPx: number, buttons: number): void;\n    /** Optional cleanup hook called on island disposal. */\n    nifra_canvas_dispose?(): void;\n}",
+    "doc": "/** Minimal Rust/WASM exports for a high-FPS canvas island. */"
   },
   {
     "name": "RustCanvasIslandOptions",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
-    "signature": "export interface RustCanvasIslandOptions {\n    readonly name: string;\n    readonly wasmUrl: string;\n    readonly ariaLabel: string;\n    readonly backend?: CanvasBackend;\n    readonly strategy?: IslandStrategy;\n    readonly width?: number;\n    readonly height?: number;\n    readonly props?: unknown;\n    readonly fallback?: RustRenderResult;\n}"
+    "signature": "export interface RustCanvasIslandOptions {\n    /** Stable canvas island identifier (e.g., `\"orderbook-heatmap\"`). */\n    readonly name: string;\n    /** Public URL of the compiled Rust/WASM module. */\n    readonly wasmUrl: string;\n    /** Required accessible label announced by screen readers for the `<canvas>`. */\n    readonly ariaLabel: string;\n    /** Preferred graphics backend (default `\"webgpu\"`, falls back cleanly if unavailable). */\n    readonly backend?: CanvasBackend;\n    /** Lazy hydration strategy via `@nifrajs/island-trigger` (default `\"visible\"`). */\n    readonly strategy?: IslandStrategy;\n    /** Initial CSS width in pixels (default `640`). */\n    readonly width?: number;\n    /** Initial CSS height in pixels (default `360`). */\n    readonly height?: number;\n    /** JSON-serializable initial props passed to the Rust canvas module. */\n    readonly props?: unknown;\n    /** Accessible fallback content rendered inside `<canvas>...</canvas>` before WASM mounts. */\n    readonly fallback?: RustRenderResult;\n}"
   },
   {
     "name": "RustClientEntry",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
-    "signature": "export interface RustClientEntry {\n    hydrate(container: Element, props: RenderProps): MountedRustRoute;\n    mount(container: Element, props: RenderProps): MountedRustRoute;\n}"
+    "signature": "export interface RustClientEntry {\n    hydrate(container: Element, props: RenderProps): MountedRustRoute;\n    mount(container: Element, props: RenderProps): MountedRustRoute;\n}",
+    "doc": "/** Client-side route entry contract produced by `@nifrajs/web-rust/plugin` or handwritten islands. */"
   },
   {
     "name": "RustComponent",
@@ -15668,13 +15684,14 @@
     "name": "RustIslandOptions",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
-    "signature": "export interface RustIslandOptions {\n    readonly name: string;\n    readonly wasmUrl: string;\n    readonly strategy?: IslandStrategy;\n    readonly props?: unknown;\n    readonly children?: RustRenderResult;\n}"
+    "signature": "export interface RustIslandOptions {\n    /** Stable island identifier (e.g., `\"data-grid\"`). */\n    readonly name: string;\n    /** Public URL of the compiled `.wasm` module. */\n    readonly wasmUrl: string;\n    /** When to download and hydrate the Rust island (default `\"visible\"`). */\n    readonly strategy?: IslandStrategy;\n    /** JSON-serializable initial props handed to the Rust island on hydration. */\n    readonly props?: unknown;\n    /** Server-rendered semantic HTML shown immediately before WASM hydrates. */\n    readonly children?: RustRenderResult;\n}"
   },
   {
     "name": "RustPluginOptions",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
-    "signature": "export interface RustPluginOptions {\n    readonly manifestPath: string;\n    readonly crateName: string;\n    readonly profile?: \"debug\" | \"release\";\n    readonly publicBase?: string;\n    readonly optimizeWasm?: boolean;\n}"
+    "signature": "export interface RustPluginOptions {\n    /** Path to the Cargo manifest (`Cargo.toml`) for the Rust UI crate. */\n    readonly manifestPath: string;\n    /** Package name inside the Cargo workspace. */\n    readonly crateName: string;\n    /** Build profile (`\"debug\"` for fast dev rebuilds, `\"release\"` for `wasm-opt -Oz` production). */\n    readonly profile?: \"debug\" | \"release\";\n    /** Public base URL where built `.wasm` assets are served (default `\"/assets\"`). */\n    readonly publicBase?: string;\n    /** Whether to run `wasm-opt -Oz` on release builds (default `true`). */\n    readonly optimizeWasm?: boolean;\n}",
+    "doc": "/**\n * `@nifrajs/web-rust/plugin` — Bun and Vite build/dev plugins for compiling Rust UI crates to\n * `wasm32-unknown-unknown` (client) and native/WASM SSR (server).\n *\n * Kept in its own entry point so build-time code never links into runtime bundles.\n */"
   },
   {
     "name": "RustRenderResult",
@@ -15686,7 +15703,8 @@
     "name": "RustSsrEngine",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
-    "signature": "export interface RustSsrEngine {\n    renderChain(chain: readonly unknown[], props: RenderProps, options?: RenderStreamOptions): Uint8Array | string;\n    renderSlot?(chain: readonly unknown[], props: RenderProps, name: string): string | undefined;\n    renderFragment?(ui: () => unknown, options: {\n        readonly idPrefix?: string;\n        readonly hydrates?: boolean;\n    }): string;\n}"
+    "signature": "export interface RustSsrEngine {\n    renderChain(chain: readonly unknown[], props: RenderProps, options?: RenderStreamOptions): Uint8Array | string;\n    renderSlot?(chain: readonly unknown[], props: RenderProps, name: string): string | undefined;\n    renderFragment?(ui: () => unknown, options: {\n        readonly idPrefix?: string;\n        readonly hydrates?: boolean;\n    }): string;\n}",
+    "doc": "/** Optional native N-API or WASM Rust SSR engine (`crates/nifra-ui-ssr`). */"
   },
   {
     "name": "S3Storage",
@@ -15892,7 +15910,8 @@
     "name": "SafeHtml",
     "kind": "class",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare class SafeHtml {\n    readonly html: string;\n    constructor(html: string);\n}"
+    "signature": "export declare class SafeHtml {\n    readonly html: string;\n    constructor(html: string);\n}",
+    "doc": "/** Trusted pre-escaped HTML fragment produced by Rust SSR or `html` tagged templates. */"
   },
   {
     "name": "SagaAmbiguityResolution",
@@ -16110,7 +16129,8 @@
     "name": "SchemaInput",
     "kind": "type",
     "package": "@nifrajs/web-rust",
-    "signature": "export type SchemaInput = JsonSchemaNode | {\n    readonly jsonSchema: JsonSchemaNode;\n};"
+    "signature": "export type SchemaInput = JsonSchemaNode | {\n    readonly jsonSchema: JsonSchemaNode;\n};",
+    "doc": "/** Accepts either a raw JSON Schema object or a `@nifrajs/schema` wrapper carrying `.jsonSchema`. */"
   },
   {
     "name": "SchemaReflection",
@@ -18896,7 +18916,8 @@
     "name": "WasmBridgeExports",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
-    "signature": "export interface WasmBridgeExports {\n    scratch_ptr(byteLen: number): number;\n    on_evt(evtType: number, handlerId: number, keyCode: number, mods: number): number;\n    on_str_evt(evtType: number, handlerId: number, byteLen: number): number;\n}"
+    "signature": "export interface WasmBridgeExports {\n    /** Returns a writable byte offset in WASM linear memory for incoming JS string payloads. */\n    scratch_ptr(byteLen: number): number;\n    /** Dispatches a scalar delegated event. Returns `1` to call `e.preventDefault()`. */\n    on_evt(evtType: number, handlerId: number, keyCode: number, mods: number): number;\n    /** Dispatches an input/change event whose UTF-8 value was written to `scratch_ptr`. */\n    on_str_evt(evtType: number, handlerId: number, byteLen: number): number;\n}",
+    "doc": "/** Minimal WASM exports required by the root event delegation dispatcher. */"
   },
   {
     "name": "WasmBuildPlan",
@@ -19963,7 +19984,8 @@
     "name": "buildWasmCommand",
     "kind": "function",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare function buildWasmCommand(options: RustPluginOptions): WasmBuildPlan;"
+    "signature": "export declare function buildWasmCommand(options: RustPluginOptions): WasmBuildPlan;",
+    "doc": "/**\n * Pure, deterministic build command planner for `wasm32-unknown-unknown` + optional `wasm-opt`.\n */"
   },
   {
     "name": "buildWithDeploymentAdapter",
@@ -21230,7 +21252,8 @@
     "name": "createRustAdapter",
     "kind": "function",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare function createRustAdapter(config?: RustAdapterOptions): RenderAdapter;"
+    "signature": "export declare function createRustAdapter(config?: RustAdapterOptions): RenderAdapter;",
+    "doc": "/** Creates a `@nifrajs/web` `RenderAdapter` backed by `crates/nifra-ui-ssr` or the built-in composer. */"
   },
   {
     "name": "createSagaEngine",
@@ -22199,7 +22222,8 @@
     "name": "errorBoundary",
     "kind": "function",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare function errorBoundary(fallback: unknown): ErrorBoundaryElement;"
+    "signature": "export declare function errorBoundary(fallback: unknown): ErrorBoundaryElement;",
+    "doc": "/**\n * Builds an error-boundary chain element bound to `fallback` (a route's `_error` component).\n * DOM-transparent when no error occurs so SSR hydration markers stay aligned.\n */"
   },
   {
     "name": "errorBoundary",
@@ -22240,13 +22264,15 @@
     "name": "escapeAttr",
     "kind": "function",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare function escapeAttr(input: string): string;"
+    "signature": "export declare function escapeAttr(input: string): string;",
+    "doc": "/** Escapes an HTML attribute value (`&`, `\"`, `'`, `<`, `>`). */"
   },
   {
     "name": "escapeHtml",
     "kind": "function",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare function escapeHtml(input: string): string;"
+    "signature": "export declare function escapeHtml(input: string): string;",
+    "doc": "/** Escapes HTML text (`&`, `<`, `>`). */"
   },
   {
     "name": "escapeRegExp",
@@ -22682,7 +22708,8 @@
     "name": "generateRouteContracts",
     "kind": "function",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare function generateRouteContracts(routes: readonly RouteContractInput[]): string;"
+    "signature": "export declare function generateRouteContracts(routes: readonly RouteContractInput[]): string;",
+    "doc": "/** Generates a complete `.nifra/rust-contracts/mod.rs` module for a set of Nifra routes. */"
   },
   {
     "name": "generateServerEntry",
@@ -22979,7 +23006,8 @@
     "name": "html",
     "kind": "function",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare function html(strings: TemplateStringsArray, ...values: readonly RustRenderResult[]): SafeHtml;"
+    "signature": "export declare function html(strings: TemplateStringsArray, ...values: readonly RustRenderResult[]): SafeHtml;",
+    "doc": "/** Auto-escaping HTML tagged template for Rust-adapter layouts and hybrid routes. */"
   },
   {
     "name": "html",
@@ -23019,7 +23047,8 @@
     "name": "hydrate",
     "kind": "function",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare function hydrate(chain: readonly unknown[], props: RenderProps, container: Element): MountedRustRoute;"
+    "signature": "export declare function hydrate(chain: readonly unknown[], props: RenderProps, container: Element): MountedRustRoute;",
+    "doc": "/** Hydrates a single server-rendered Rust layout `chain` inside `container`. */"
   },
   {
     "name": "hydrate",
@@ -23050,7 +23079,8 @@
     "name": "hydrateRustIslands",
     "kind": "function",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare function hydrateRustIslands(root?: ParentNode, options?: HydrateIslandsOptions): () => void;"
+    "signature": "export declare function hydrateRustIslands(root?: ParentNode, options?: HydrateIslandsOptions): () => void;",
+    "doc": "/**\n * Finds all `<nifra-rust-island>` hosts inside `root` and schedules each one via\n * `@nifrajs/island-trigger`. Returns a disposer cancelling any triggers that have not fired yet\n * and disposing any mounted WASM bridges.\n */"
   },
   {
     "name": "hydrationAssuranceHook",
@@ -23756,7 +23786,8 @@
     "name": "loadWasmBridge",
     "kind": "function",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare function loadWasmBridge(root: Element, source: Response | Promise<Response> | BufferSource, doc?: BridgeDocument): Promise<NifraWasmInstance>;"
+    "signature": "export declare function loadWasmBridge(root: Element, source: Response | Promise<Response> | BufferSource, docOrOptions?: BridgeDocument | LoadWasmBridgeOptions): Promise<NifraWasmInstance>;",
+    "doc": "/**\n * Instantiates a compiled `@nifrajs/web-rust` WASM module (preferring\n * `WebAssembly.instantiateStreaming`) and wires its `nifra_dom` imports to `createBridge`.\n */"
   },
   {
     "name": "localeCookie",
@@ -24094,7 +24125,8 @@
     "name": "mountRouter",
     "kind": "function",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare function mountRouter(options: MountRouterOptions): () => void;"
+    "signature": "export declare function mountRouter(options: MountRouterOptions): () => void;",
+    "doc": "/**\n * Mounts the `@nifrajs/web-rust` client router driven by Nifra's agnostic router store.\n *\n * - First mount calls `hydrate` to reuse SSR DOM in place.\n * - Same-route settles (revalidation, param/search change, live refresh, optimistic submit)\n *   call `update(nextProps)` in place, preserving layouts, focus, and scroll.\n * - Route changes dispose the previous Rust `Owner` scope and mount the new chain.\n */"
   },
   {
     "name": "mountRouter",
@@ -24121,7 +24153,8 @@
     "name": "mountRustCanvas",
     "kind": "function",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare function mountRustCanvas(canvas: CanvasSurfaceLike, exports: RustCanvasExports, options?: MountRustCanvasOptions): MountedRustCanvas;"
+    "signature": "export declare function mountRustCanvas(canvas: CanvasSurfaceLike, exports: RustCanvasExports, options?: MountRustCanvasOptions): MountedRustCanvas;",
+    "doc": "/**\n * Mounts a Rust/WASM canvas island with DPR scaling, `requestAnimationFrame` loop, and\n * DPR-normalized pointer forwarding.\n */"
   },
   {
     "name": "multipartBody",
@@ -25325,7 +25358,8 @@
     "name": "raw",
     "kind": "function",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare function raw(html: string): SafeHtml;"
+    "signature": "export declare function raw(html: string): SafeHtml;",
+    "doc": "/** Marks a trusted, pre-escaped HTML string (for example output from `crates/nifra-ui-ssr`). */"
   },
   {
     "name": "raw",
@@ -25957,7 +25991,8 @@
     "name": "resolveCanvasBackend",
     "kind": "function",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare function resolveCanvasBackend(canvas: CanvasSurfaceLike, preferred?: CanvasBackend): CanvasBackend;"
+    "signature": "export declare function resolveCanvasBackend(canvas: CanvasSurfaceLike, preferred?: CanvasBackend): CanvasBackend;",
+    "doc": "/** Resolves the best available graphics backend, gracefully degrading WebGPU -> WebGL2 -> 2D. */"
   },
   {
     "name": "resolveChainMeta",
@@ -26512,31 +26547,36 @@
     "name": "rustAdapter",
     "kind": "const",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare const rustAdapter: RenderAdapter;"
+    "signature": "export declare const rustAdapter: RenderAdapter;",
+    "doc": "/** Default `@nifrajs/web-rust` render adapter for `@nifrajs/web`'s `renderPage` / `createWebApp`. */"
   },
   {
     "name": "rustBunPlugin",
     "kind": "function",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare function rustBunPlugin(generate: \"dom\" | \"ssr\", options: RustPluginOptions): NifraBunPlugin;"
+    "signature": "export declare function rustBunPlugin(generate: \"dom\" | \"ssr\", options: RustPluginOptions): NifraBunPlugin;",
+    "doc": "/**\n * Bun build/runtime plugin for `@nifrajs/web-rust`.\n * Pass `\"dom\"` for the browser bundle and `\"ssr\"` for the server bundle.\n */"
   },
   {
     "name": "rustCanvasIsland",
     "kind": "function",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare function rustCanvasIsland(options: RustCanvasIslandOptions): SafeHtml;"
+    "signature": "export declare function rustCanvasIsland(options: RustCanvasIslandOptions): SafeHtml;",
+    "doc": "/**\n * Renders an accessible, zero-JS-fallback SSR `<nifra-rust-canvas>` island wrapper.\n */"
   },
   {
     "name": "rustIsland",
     "kind": "function",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare function rustIsland(options: RustIslandOptions): SafeHtml;"
+    "signature": "export declare function rustIsland(options: RustIslandOptions): SafeHtml;",
+    "doc": "/**\n * Renders a semantic, zero-JS-fallback SSR wrapper for a lazy-hydrated Rust/WASM island.\n */"
   },
   {
     "name": "rustVitePlugin",
     "kind": "function",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare function rustVitePlugin(options: RustPluginOptions, onRustChange?: (file: string) => void): NifraVitePlugin;"
+    "signature": "export declare function rustVitePlugin(options: RustPluginOptions, onRustChange?: (file: string) => void): NifraVitePlugin;",
+    "doc": "/** Vite plugin exposing `nifra-rust:<crate>` virtual modules and `.rs` file hot-update hooks. */"
   },
   {
     "name": "sanitizeHtml",
@@ -26584,7 +26624,8 @@
     "name": "schemaToRust",
     "kind": "function",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare function schemaToRust(name: string, input: SchemaInput): string;"
+    "signature": "export declare function schemaToRust(name: string, input: SchemaInput): string;",
+    "doc": "/** Generates a Rust `serde` struct/type definition for a single schema. */"
   },
   {
     "name": "scopeAgentEvidenceLog",
@@ -27148,7 +27189,8 @@
     "name": "slot",
     "kind": "function",
     "package": "@nifrajs/web-rust",
-    "signature": "export declare function slot(name: string, content: RustRenderResult): NamedSlot;"
+    "signature": "export declare function slot(name: string, content: RustRenderResult): NamedSlot;",
+    "doc": "/** Marks a named `x-nifra-swap` slot inside a component render result. */"
   },
   {
     "name": "slot",

@@ -69,14 +69,25 @@ export function reflectedRoutesToRustInputs(
   return inputs
 }
 
+function readOptionalUtf8(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8")
+  } catch (error) {
+    if (typeof error === "object" && error !== null && Reflect.get(error, "code") === "ENOENT") {
+      return undefined
+    }
+    throw error
+  }
+}
+
 /** Returns true if `cwd` is a Rust/WASM Nifra project that should receive Rust contract codegen. */
 export function hasRustUiProject(cwd: string): boolean {
   if (existsSync(join(cwd, RUST_CONTRACTS_FILE))) return true
   if (existsSync(join(cwd, "Cargo.toml"))) return true
-  const pkgPath = join(cwd, "package.json")
-  if (!existsSync(pkgPath)) return false
   try {
-    const parsed: unknown = JSON.parse(readFileSync(pkgPath, "utf8"))
+    const raw = readOptionalUtf8(join(cwd, "package.json"))
+    if (raw === undefined) return false
+    const parsed: unknown = JSON.parse(raw)
     if (typeof parsed !== "object" || parsed === null) return false
     const deps = Reflect.get(parsed, "dependencies")
     const devDeps = Reflect.get(parsed, "devDependencies")
@@ -102,7 +113,7 @@ export function syncRustContracts(
   const fullPath = join(cwd, relPath)
   const inputs = reflectedRoutesToRustInputs(routes)
   const content = generateRouteContracts(inputs)
-  const existing = existsSync(fullPath) ? readFileSync(fullPath, "utf8") : undefined
+  const existing = readOptionalUtf8(fullPath)
   const stale = existing !== content
 
   if (!stale || options.checkOnly === true) {

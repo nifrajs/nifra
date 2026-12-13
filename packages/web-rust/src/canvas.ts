@@ -7,7 +7,14 @@
  */
 
 import { type IslandStrategy, scheduleTrigger } from "@nifrajs/island-trigger"
-import { escapeAttr, escapeHtml, type RustRenderResult, raw, type SafeHtml } from "./adapter.ts"
+import {
+  escapeAttr,
+  escapeHtml,
+  html,
+  type RustRenderResult,
+  raw,
+  type SafeHtml,
+} from "./adapter.ts"
 import { decodeStrategy } from "./islands.ts"
 
 export type CanvasBackend = "webgpu" | "webgl2" | "2d"
@@ -56,9 +63,7 @@ export function rustCanvasIsland(options: RustCanvasIslandOptions): SafeHtml {
   const fallbackHtml =
     options.fallback === undefined || options.fallback === null
       ? escapeHtml(options.ariaLabel)
-      : typeof options.fallback === "object" && "html" in options.fallback
-        ? options.fallback.html
-        : escapeHtml(String(options.fallback))
+      : html`${options.fallback}`.html
 
   return raw(
     `<nifra-rust-canvas data-canvas="${escapeAttr(options.name)}" data-wasm="${escapeAttr(options.wasmUrl)}" data-backend="${escapeAttr(backend)}" data-strategy="${escapeAttr(strategy)}"${propsAttr}><canvas role="img" aria-label="${escapeAttr(options.ariaLabel)}" width="${width}" height="${height}" style="width:${width}px;height:${height}px;display:block">${fallbackHtml}</canvas></nifra-rust-canvas>`,
@@ -142,19 +147,19 @@ export function mountRustCanvas(
   canvas.height = heightPx
   exports.nifra_canvas_init?.(widthPx, heightPx, dpr)
 
+  const clock = options.now ?? (() => performance.now())
   const raf =
     options.requestFrame ??
     ((cb: (now: number) => void) =>
       typeof requestAnimationFrame === "function"
         ? requestAnimationFrame(cb)
-        : Number(setTimeout(() => cb(Date.now()), 16)))
+        : Number(setTimeout(() => cb(clock()), 16)))
   const caf =
     options.cancelFrame ??
     ((id: number) => {
       if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(id)
       else clearTimeout(id)
     })
-  const clock = options.now ?? (() => performance.now())
 
   let disposed = false
   let lastTime = clock()
@@ -250,12 +255,24 @@ function decodeBackend(value: string | null): CanvasBackend {
  * Finds all `<nifra-rust-canvas>` hosts inside `root` and schedules lazy hydration via
  * `@nifrajs/island-trigger`. Returns a disposer cancelling pending triggers and mounted loops.
  */
+const CANVAS_PROPS_ENCODER = new TextEncoder()
+
 export function hydrateRustCanvases(
   root: ParentNode = document,
   options: HydrateCanvasesOptions = {},
 ): () => void {
   const hosts = root.querySelectorAll("nifra-rust-canvas[data-canvas][data-wasm]")
   const disposers: Array<() => void> = []
+  let disposed = false
+
+  const registerMounted = (mounted: MountedRustCanvas | undefined): void => {
+    if (mounted === undefined) return
+    if (disposed) {
+      mounted.dispose()
+    } else {
+      disposers.push(() => mounted.dispose())
+    }
+  }
 
   for (let i = 0; i < hosts.length; i++) {
     const host = hosts[i]
@@ -280,12 +297,31 @@ export function hydrateRustCanvases(
     const stop = scheduleTrigger(
       strategy,
       () => {
+        if (disposed) return
         if (options.load !== undefined) {
-          void options.load(canvasEl, { name, wasmUrl, backend, props: parsedProps })
+          void Promise.resolve(
+            options.load(canvasEl, { name, wasmUrl, backend, props: parsedProps }),
+          ).then(registerMounted)
         } else {
           void WebAssembly.instantiateStreaming(fetch(wasmUrl)).then(({ instance }) => {
+            if (disposed) return
             const frameFn = Reflect.get(instance.exports, "nifra_canvas_frame")
             if (typeof frameFn !== "function" || !(canvasEl instanceof HTMLCanvasElement)) return
+            if (parsedProps !== undefined) {
+              const initPropsFn = Reflect.get(instance.exports, "nifra_canvas_init_props")
+              const scratchFn = Reflect.get(instance.exports, "scratch_ptr")
+              const mem = Reflect.get(instance.exports, "memory")
+              if (
+                typeof initPropsFn === "function" &&
+                typeof scratchFn === "function" &&
+                mem instanceof WebAssembly.Memory
+              ) {
+                const encoded = CANVAS_PROPS_ENCODER.encode(JSON.stringify(parsedProps))
+                const ptr = Number(Reflect.apply(scratchFn, undefined, [encoded.length]))
+                new Uint8Array(mem.buffer, ptr, encoded.length).set(encoded)
+                Reflect.apply(initPropsFn, undefined, [ptr, encoded.length])
+              }
+            }
             const initFn = Reflect.get(instance.exports, "nifra_canvas_init")
             const ptrFn = Reflect.get(instance.exports, "nifra_canvas_pointer")
             const dispFn = Reflect.get(instance.exports, "nifra_canvas_dispose")
@@ -293,30 +329,23 @@ export function hydrateRustCanvases(
               nifra_canvas_frame: (dt, w, h) => {
                 Reflect.apply(frameFn, undefined, [dt, w, h])
               },
-              ...(typeof initFn === "function"
-                ? {
-                    nifra_canvas_init: (w: number, h: number, dpr: number) => {
-                      Reflect.apply(initFn, undefined, [w, h, dpr])
-                    },
-                  }
-                : {}),
-              ...(typeof ptrFn === "function"
-                ? {
-                    nifra_canvas_pointer: (k: number, x: number, y: number, b: number) => {
-                      Reflect.apply(ptrFn, undefined, [k, x, y, b])
-                    },
-                  }
-                : {}),
-              ...(typeof dispFn === "function"
-                ? {
-                    nifra_canvas_dispose: () => {
-                      Reflect.apply(dispFn, undefined, [])
-                    },
-                  }
-                : {}),
             }
-            const mounted = mountRustCanvas(canvasEl, exports, { backend })
-            disposers.push(() => mounted.dispose())
+            if (typeof initFn === "function") {
+              exports.nifra_canvas_init = (w: number, h: number, dpr: number) => {
+                Reflect.apply(initFn, undefined, [w, h, dpr])
+              }
+            }
+            if (typeof ptrFn === "function") {
+              exports.nifra_canvas_pointer = (k: number, x: number, y: number, b: number) => {
+                Reflect.apply(ptrFn, undefined, [k, x, y, b])
+              }
+            }
+            if (typeof dispFn === "function") {
+              exports.nifra_canvas_dispose = () => {
+                Reflect.apply(dispFn, undefined, [])
+              }
+            }
+            registerMounted(mountRustCanvas(canvasEl, exports, { backend }))
           })
         }
       },
@@ -326,6 +355,8 @@ export function hydrateRustCanvases(
   }
 
   return () => {
+    if (disposed) return
+    disposed = true
     for (const stop of disposers) stop()
   }
 }

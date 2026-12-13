@@ -329,7 +329,7 @@ function readBaseline(path: string): Record<string, number> {
   if (!existsSync(path)) {
     return {}
   }
-  const raw = JSON.parse(readFileSync(path, "utf8")) as unknown
+  const raw: unknown = JSON.parse(readFileSync(path, "utf8"))
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     throw new Error(`Invalid baseline JSON at ${path}`)
   }

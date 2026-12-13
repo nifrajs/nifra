@@ -31,8 +31,18 @@ export interface WasmBuildPlan {
 export function buildWasmCommand(options: RustPluginOptions): WasmBuildPlan {
   const profile = options.profile ?? "release"
   const optimize = options.optimizeWasm ?? profile === "release"
-  const publicBase = (options.publicBase ?? "/assets").replace(/\/+$/, "")
+  let publicBase = options.publicBase ?? "/assets"
+  while (publicBase.endsWith("/")) {
+    publicBase = publicBase.slice(0, -1)
+  }
   const artifactName = options.crateName.replace(/-/g, "_")
+
+  const lastSlash = Math.max(
+    options.manifestPath.lastIndexOf("/"),
+    options.manifestPath.lastIndexOf("\\"),
+  )
+  const manifestDir = lastSlash === -1 ? "" : options.manifestPath.slice(0, lastSlash)
+  const targetRoot = manifestDir.length > 0 ? `${manifestDir}/target` : "target"
 
   const cargoArgs = [
     "build",
@@ -42,11 +52,13 @@ export function buildWasmCommand(options: RustPluginOptions): WasmBuildPlan {
     options.crateName,
     "--target",
     "wasm32-unknown-unknown",
+    "--target-dir",
+    targetRoot,
     ...(profile === "release" ? ["--release"] : []),
   ]
 
   const targetDir = profile === "release" ? "release" : "debug"
-  const outputWasmPath = `target/wasm32-unknown-unknown/${targetDir}/${artifactName}.wasm`
+  const outputWasmPath = `${targetRoot}/wasm32-unknown-unknown/${targetDir}/${artifactName}.wasm`
   const wasmOptArgs = optimize
     ? ["-Oz", "--enable-bulk-memory", "-o", outputWasmPath, outputWasmPath]
     : null

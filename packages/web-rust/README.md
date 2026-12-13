@@ -8,7 +8,7 @@ High-speed, native-HTML Rust/WASM frontend engine and 3-lane binary DOM bridge f
 
 - **Intrusive `#![no_std]` reactive signals (`nifra-ui-reactive`):** Push-pull glitch-free signal arena with O(1) dependency tracking and LIFO owner disposal.
 - **3-lane aligned binary DOM bridge (`nifra-ui-dom` + `@nifrajs/web-rust/bridge`):** Encodes DOM mutations into three zero-copy WASM linear memory lanes (`ops: Uint32Array`, `strs: Uint8Array`, `f64s: Float64Array`) with 5-bit opcodes (`0..23`), `OP_CLONE_N`, path-walk bytecode, LIS keyed reconciliation, and O(1) `VirtualList` DOM recycling.
-- **Compile-time RSX macros with WAI-ARIA validation (`nifra-ui-macro`):** `template!` and `view!` (including reactive `if`/`else` and `for` blocks) split static HTML + path bytecode at compile time and fail the build on missing `alt`, unlabeled icon buttons, clickable `<div>` without role/tabindex, nested interactive elements, or invalid ARIA attributes.
+- **Compile-time RSX macros with WAI-ARIA validation (`nifra-ui-macro`):** `template!` and `view!` (including `if`/`else` and `for` blocks) split static HTML + path bytecode at compile time and fail the build on missing `alt`, unlabeled icon buttons, clickable `<div>` without role/tabindex, nested interactive elements, or invalid ARIA attributes.
 - **Zero-allocation UTF-8 SSR (`nifra-ui-ssr` + `rustAdapter`):** Full `RenderAdapter` conformance for `@nifrajs/web` (`renderPage`, layout chains, `keepAlive`, PPR hydration keys, `x-nifra-swap`).
 - **Schema → Rust contract sync (`@nifrajs/web-rust/contracts`):** Generates Rust `serde` structs directly from `@nifrajs/schema` route loaders and actions, wired into `nifra check`.
 - **Hybrid GPU/Canvas islands (`@nifrajs/web-rust/canvas`):** Optional `<nifra-rust-canvas>` escape hatch (WebGPU → WebGL2 → Canvas 2D fallback) for heatmaps, charts, and 10k+ primitive viewports without giving up native HTML for the rest of the page.
@@ -35,20 +35,20 @@ Measured on the real compiled `examples/web-rust/counter-crate` `.wasm` binary (
 | `@nifrajs/web-rust/islands` | `rustIsland` SSR helper + `hydrateRustIslands` lazy `@nifrajs/island-trigger` loader |
 | `@nifrajs/web-rust/canvas` | `rustCanvasIsland` + `mountRustCanvas` / `hydrateRustCanvases` (WebGPU/WebGL2/2D) |
 | `@nifrajs/web-rust/contracts` | `generateRouteContracts` + `schemaToRust` (`@nifrajs/schema` → Rust `serde`) |
-| `@nifrajs/web-rust/plugin` | `webRustPlugin` Bun/Nifra build plugin for `.wasm` bundling |
-| `@nifrajs/web-rust/client` | Browser entry helper (`mountRustApp`) |
+| `@nifrajs/web-rust/plugin` | `rustBunPlugin` / `rustVitePlugin` build plugins for `.wasm` bundling |
+| `@nifrajs/web-rust/client` | Browser entry helpers (`hydrate`, `mountRouter`, `loadWasmBridge`) |
 
 ## Quick Start
 
 ```ts
 import { server } from "@nifrajs/core/server"
 import { renderPage } from "@nifrajs/web"
-import { html, rustAdapter, slot } from "@nifrajs/web-rust"
+import { html, type RustRenderResult, rustAdapter } from "@nifrajs/web-rust"
 import { rustCanvasIsland } from "@nifrajs/web-rust/canvas"
 import { rustIsland } from "@nifrajs/web-rust/islands"
 
-const Layout = ({ children }: { children?: unknown }) => html`
-  <main id="main-content">${children ?? slot("page")}</main>
+const Layout = ({ children }: { children?: RustRenderResult }) => html`
+  <main id="main-content">${children}</main>
 `
 
 const Page = ({ data }: { data: { totalRows: number } }) => html`

@@ -87,17 +87,42 @@ function toPascalCase(name: string): string {
     .join("")
 }
 
+const NON_RAW_RUST_KEYWORDS = new Set(["self", "Self", "super", "crate"])
+
 function toSnakeCase(name: string): string {
-  const snake = name
+  let snake = name
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
     .replace(/[^a-zA-Z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
     .toLowerCase()
+  while (snake.startsWith("_")) snake = snake.slice(1)
+  while (snake.endsWith("_")) snake = snake.slice(0, -1)
   return snake.length === 0 ? "field" : snake
 }
 
+function rustStringLiteral(value: string): string {
+  let out = '"'
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code === 0x5c) out += "\\\\"
+    else if (code === 0x22) out += '\\"'
+    else if (code === 0x0a) out += "\\n"
+    else if (code === 0x0d) out += "\\r"
+    else if (code === 0x09) out += "\\t"
+    else if (code < 0x20 || code === 0x7f) out += `\\u{${code.toString(16)}}`
+    else out += value[i]!
+  }
+  out += '"'
+  return out
+}
+
 function safeRustIdent(raw: string): { readonly ident: string; readonly needsRename: boolean } {
-  const snake = toSnakeCase(raw)
+  let snake = toSnakeCase(raw)
+  if (snake.charCodeAt(0) >= 48 && snake.charCodeAt(0) <= 57) {
+    snake = `_${snake}`
+  }
+  if (NON_RAW_RUST_KEYWORDS.has(snake)) {
+    return { ident: `${snake}_`, needsRename: true }
+  }
   const ident = RUST_KEYWORDS.has(snake) ? `r#${snake}` : snake
   return { ident, needsRename: snake !== raw }
 }
@@ -106,21 +131,29 @@ class CodegenCtx {
   readonly defs: string[] = []
   private readonly emittedNames = new Set<string>()
 
-  emitType(schema: JsonSchemaNode, hintName: string): string {
+  reserveName(base: string): string {
+    return this.uniqueName(base)
+  }
+
+  emitType(schema: JsonSchemaNode, hintName: string, reservedName?: string): string {
     // Handle `anyOf` / `oneOf` nullable (`T | null`) or string literal unions.
     const variants = schema.anyOf ?? schema.oneOf
     if (variants !== undefined && variants.length > 0) {
       const nonNull = variants.filter((v) => v.type !== "null" && v.const !== null)
       const hasNull = nonNull.length < variants.length
       if (nonNull.length === 1) {
-        const inner = this.emitType(nonNull[0]!, hintName)
+        const inner = this.emitType(nonNull[0]!, hintName, hasNull ? undefined : reservedName)
         return hasNull ? `Option<${inner}>` : inner
       }
       const stringConsts = nonNull
         .map((v) => (typeof v.const === "string" ? v.const : null))
         .filter((v): v is string => v !== null)
       if (stringConsts.length === nonNull.length && stringConsts.length > 0) {
-        const enumName = this.emitStringEnum(hintName, stringConsts)
+        const enumName = this.emitStringEnum(
+          hintName,
+          stringConsts,
+          hasNull ? undefined : reservedName,
+        )
         return hasNull ? `Option<${enumName}>` : enumName
       }
       return "serde_json::Value"
@@ -130,7 +163,7 @@ class CodegenCtx {
     if (schema.enum !== undefined && schema.enum.length > 0) {
       const strs = schema.enum.filter((v): v is string => typeof v === "string")
       if (strs.length === schema.enum.length) {
-        return this.emitStringEnum(hintName, strs)
+        return this.emitStringEnum(hintName, strs, reservedName)
       }
       return "serde_json::Value"
     }
@@ -145,7 +178,11 @@ class CodegenCtx {
       const hasNull = nonNull.length < schema.type.length
       const base =
         nonNull.length === 1
-          ? this.emitType({ ...schema, type: nonNull[0]! }, hintName)
+          ? this.emitType(
+              { ...schema, type: nonNull[0]! },
+              hintName,
+              hasNull ? undefined : reservedName,
+            )
           : "serde_json::Value"
       return hasNull ? `Option<${base}>` : base
     }
@@ -169,7 +206,7 @@ class CodegenCtx {
       }
       case "object": {
         if (schema.properties !== undefined) {
-          return this.emitStruct(hintName, schema)
+          return this.emitStruct(hintName, schema, reservedName)
         }
         if (
           typeof schema.additionalProperties === "object" &&
@@ -198,16 +235,30 @@ class CodegenCtx {
     return next
   }
 
-  private emitStringEnum(hintName: string, values: readonly string[]): string {
-    const name = this.uniqueName(hintName)
+  private emitStringEnum(
+    hintName: string,
+    values: readonly string[],
+    reservedName?: string,
+  ): string {
+    const name = reservedName ?? this.uniqueName(hintName)
+    const usedVariants = new Set<string>()
     const lines = [
       "#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]",
       `pub enum ${name} {`,
     ]
     for (const v of values) {
-      const variant = toPascalCase(v) || "Value"
+      let base = toPascalCase(v) || "Value"
+      if (base.charCodeAt(0) >= 48 && base.charCodeAt(0) <= 57) {
+        base = `V${base}`
+      }
+      let variant = base
+      let idx = 2
+      while (usedVariants.has(variant)) {
+        variant = `${base}${idx++}`
+      }
+      usedVariants.add(variant)
       if (variant !== v) {
-        lines.push(`    #[serde(rename = ${JSON.stringify(v)})]`)
+        lines.push(`    #[serde(rename = ${rustStringLiteral(v)})]`)
       }
       lines.push(`    ${variant},`)
     }
@@ -216,11 +267,12 @@ class CodegenCtx {
     return name
   }
 
-  private emitStruct(hintName: string, schema: JsonSchemaNode): string {
-    const name = this.uniqueName(hintName)
+  private emitStruct(hintName: string, schema: JsonSchemaNode, reservedName?: string): string {
+    const name = reservedName ?? this.uniqueName(hintName)
     const required = new Set(schema.required ?? [])
     const props = schema.properties ?? {}
     const keys = Object.keys(props).sort()
+    const usedFields = new Set<string>()
 
     const lines = [
       "#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]",
@@ -228,12 +280,22 @@ class CodegenCtx {
     ]
     for (const key of keys) {
       const propSchema = props[key]!
-      const { ident, needsRename } = safeRustIdent(key)
+      const baseIdent = safeRustIdent(key)
+      let ident = baseIdent.ident
+      let needsRename = baseIdent.needsRename
+      if (usedFields.has(ident)) {
+        const rawBase = ident.startsWith("r#") ? ident.slice(2) : ident
+        let idx = 2
+        while (usedFields.has(`${rawBase}_${idx}`)) idx++
+        ident = `${rawBase}_${idx}`
+        needsRename = true
+      }
+      usedFields.add(ident)
       const isReq = required.has(key)
       const rawTy = this.emitType(propSchema, `${name}${toPascalCase(key)}`)
       const fieldTy = isReq || rawTy.startsWith("Option<") ? rawTy : `Option<${rawTy}>`
       if (needsRename) {
-        lines.push(`    #[serde(rename = ${JSON.stringify(key)})]`)
+        lines.push(`    #[serde(rename = ${rustStringLiteral(key)})]`)
       }
       if (!isReq) {
         lines.push("    #[serde(default)]")
@@ -250,11 +312,13 @@ class CodegenCtx {
 export function schemaToRust(name: string, input: SchemaInput): string {
   const ctx = new CodegenCtx()
   const schema = unwrapSchema(input)
-  const ty = ctx.emitType(schema, name)
-  if (ctx.defs.length === 0) {
-    return `pub type ${toPascalCase(name)} = ${ty};`
+  const rootName = ctx.reserveName(name)
+  const ty = ctx.emitType(schema, rootName, rootName)
+  const parts = [...ctx.defs]
+  if (ty !== rootName) {
+    parts.push(`pub type ${rootName} = ${ty};`)
   }
-  return ctx.defs.join("\n\n")
+  return parts.join("\n\n")
 }
 
 /** Generates a complete `.nifra/rust-contracts/mod.rs` module for a set of Nifra routes. */
@@ -262,7 +326,9 @@ export function generateRouteContracts(routes: readonly RouteContractInput[]): s
   const ctx = new CodegenCtx()
   const aliases: string[] = []
 
-  const sorted = [...routes].sort((a, b) => a.routeId.localeCompare(b.routeId))
+  const sorted = [...routes].sort((a, b) =>
+    a.routeId < b.routeId ? -1 : a.routeId > b.routeId ? 1 : 0,
+  )
   for (const route of sorted) {
     const prefix = toPascalCase(route.routeId) || "Route"
     const pairs: ReadonlyArray<readonly [string, SchemaInput | undefined]> = [
@@ -273,10 +339,10 @@ export function generateRouteContracts(routes: readonly RouteContractInput[]): s
     ]
     for (const [typeName, schema] of pairs) {
       if (schema === undefined) continue
-      const before = ctx.defs.length
-      const resolved = ctx.emitType(unwrapSchema(schema), typeName)
-      if (ctx.defs.length === before) {
-        aliases.push(`pub type ${typeName} = ${resolved};`)
+      const rootName = ctx.reserveName(typeName)
+      const resolved = ctx.emitType(unwrapSchema(schema), rootName, rootName)
+      if (resolved !== rootName) {
+        aliases.push(`pub type ${rootName} = ${resolved};`)
       }
     }
   }

@@ -65,9 +65,11 @@ export interface DomBridge {
   initStrings(ptr: number, len: number): void
   /** Executes all queued 3-lane opcodes in one tight synchronous loop. */
   flush(opsPtr: number, opsLen: number, strPtr: number, f64Ptr: number): void
+  /** Removes all delegated root event listeners installed by this bridge instance. */
+  dispose(): void
 }
 
-const TD = new TextDecoder()
+const TD = new TextDecoder("utf-8", { ignoreBOM: true })
 const TE = new TextEncoder()
 
 /** Narrow helper to read an optional string/number/boolean property without type assertions. */
@@ -93,10 +95,13 @@ export function createBridge(
   doc: BridgeDocument = document,
 ): DomBridge {
   const nodes: (Node | null)[] = [null, root]
+  const nodeToId = new WeakMap<Node, number>([[root, 1]])
   const strings: string[] = [""]
   const tpls: HTMLTemplateElement[] = []
   const paths: Uint8Array[] = []
   const boundEvts = new Uint8Array(EVT_NAMES.length)
+  const evtHandlers: Array<WeakMap<object, number> | undefined> = []
+  const listeners: Array<readonly [string, (e: Event) => void]> = []
 
   let buf = memory.buffer
   let u8 = new Uint8Array(buf)
@@ -136,18 +141,52 @@ export function createBridge(
       if (cmd === PATH_FIRST_CHILD) cur = cur.firstChild!
       else if (cmd === PATH_NEXT_SIBLING) cur = cur.nextSibling!
       else if (cmd === PATH_PARENT) cur = cur.parentNode!
-      else nodes[base + slot++] = cur
+      else {
+        const slotId = base + slot++
+        nodes[slotId] = cur
+        if (cur) nodeToId.set(cur, slotId)
+      }
     }
   }
 
-  const ensureEvt = (t: number): void => {
-    if (boundEvts[t]) return
+  const releaseSubtree = (node: Node | null | undefined, includeSelf: boolean): void => {
+    if (!node) return
+    const stack: Node[] = []
+    if (includeSelf) {
+      stack.push(node)
+    } else {
+      let child = node.firstChild
+      while (child) {
+        stack.push(child)
+        child = child.nextSibling
+      }
+    }
+    while (stack.length > 0) {
+      const cur = stack.pop()!
+      const savedId = nodeToId.get(cur)
+      if (savedId !== undefined) {
+        if (nodes[savedId] === cur) nodes[savedId] = null
+        nodeToId.delete(cur)
+      }
+      let child = cur.firstChild
+      while (child) {
+        stack.push(child)
+        child = child.nextSibling
+      }
+    }
+  }
+
+  const ensureEvt = (t: number): WeakMap<object, number> => {
+    let map = evtHandlers[t]
+    if (boundEvts[t] && map !== undefined) return map
     boundEvts[t] = 1
-    const key = `__e${t}`
-    root.addEventListener(EVT_NAMES[t]!, (e: Event) => {
+    map = new WeakMap<object, number>()
+    evtHandlers[t] = map
+    const evtMap = map
+    const listener = (e: Event) => {
       let el: object | null = e.target
       while (el) {
-        const hid = propOf(el, key)
+        const hid = evtMap.get(el)
         if (typeof hid === "number") {
           let prevent = 0
           if (t === EVT_INPUT || t === EVT_CHANGE) {
@@ -174,7 +213,11 @@ export function createBridge(
         const parent = propOf(el, "parentNode")
         el = parent && typeof parent === "object" ? parent : null
       }
-    })
+    }
+    const evtName = EVT_NAMES[t]!
+    root.addEventListener(evtName, listener)
+    listeners.push([evtName, listener])
+    return evtMap
   }
 
   return {
@@ -297,9 +340,11 @@ export function createBridge(
           }
           case OP_SET_STYLE_D: {
             const m = u32[p++]!
+            const propName = strings[m >>> 16]!
+            const val = readStr(m & 65535)
             const style = propOf(nodes[id]!, "style")
             if (style && typeof style === "object") {
-              callMethod(style, "setProperty", strings[m >>> 16]!, readStr(m & 65535))
+              callMethod(style, "setProperty", propName, val)
             }
             break
           }
@@ -309,18 +354,29 @@ export function createBridge(
             nodes[id]!.insertBefore(nodes[nodeId]!, anchorId ? nodes[anchorId]! : null)
             break
           }
-          case OP_REMOVE:
-            callMethod(nodes[id]!, "remove")
+          case OP_REMOVE: {
+            const target = nodes[id]
+            if (target) {
+              releaseSubtree(target, true)
+              callMethod(target, "remove")
+            }
             nodes[id] = null
             break
-          case OP_CLEAR_CHILDREN:
-            nodes[id]!.textContent = ""
+          }
+          case OP_CLEAR_CHILDREN: {
+            const parent = nodes[id]
+            if (parent) {
+              releaseSubtree(parent, false)
+              parent.textContent = ""
+            }
             break
+          }
           case OP_BIND_EVENT: {
             const m = u32[p++]!
             const t = m >>> 24
-            ensureEvt(t)
-            setProp(nodes[id]!, `__e${t}`, m & 0xffffff)
+            const evtMap = ensureEvt(t)
+            const target = nodes[id]
+            if (target) evtMap.set(target, m & 0xffffff)
             break
           }
           case OP_FOCUS:
@@ -328,6 +384,15 @@ export function createBridge(
             break
         }
       }
+    },
+    dispose(): void {
+      for (let i = 0; i < listeners.length; i++) {
+        const [evtName, listener] = listeners[i]!
+        root.removeEventListener(evtName, listener)
+      }
+      listeners.length = 0
+      boundEvts.fill(0)
+      evtHandlers.length = 0
     },
   }
 }

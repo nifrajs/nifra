@@ -53,31 +53,44 @@ const VALID_ROLES: &[&str] = &[
     "tree",
     "treegrid",
     "treeitem",
-    // Document structure roles
+    // Document structure roles (WAI-ARIA 1.2)
     "application",
     "article",
+    "blockquote",
+    "caption",
     "cell",
+    "code",
     "columnheader",
     "definition",
+    "deletion",
     "directory",
     "document",
+    "emphasis",
     "feed",
     "figure",
+    "generic",
     "grid",
     "group",
     "heading",
     "img",
+    "insertion",
     "list",
     "listitem",
     "math",
+    "meter",
     "none",
     "note",
+    "paragraph",
     "presentation",
     "row",
     "rowgroup",
     "rowheader",
+    "strong",
+    "subscript",
+    "superscript",
     "table",
     "term",
+    "time",
     "toolbar",
 ];
 
@@ -179,6 +192,11 @@ fn has_accessible_content(children: &[RsxNode]) -> bool {
             }
             RsxNode::For(_) => return true,
             RsxNode::Element(el) => {
+                if static_attr_value(el, "aria-hidden").as_deref() == Some("true")
+                    || find_attr(el, "hidden").is_some()
+                {
+                    continue;
+                }
                 if el.tag == "img" {
                     if let Some(alt) = static_attr_value(el, "alt") {
                         if !alt.trim().is_empty() {
@@ -199,15 +217,50 @@ fn has_accessible_content(children: &[RsxNode]) -> bool {
     false
 }
 
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone)]
 struct CheckCtx<'a> {
     interactive_ancestor: Option<&'a str>,
     inside_label: bool,
+    label_for_ids: &'a [String],
+}
+
+fn collect_label_for_ids(node: &RsxNode, out: &mut Vec<String>) {
+    match node {
+        RsxNode::Element(el) => {
+            if el.tag == "label" {
+                if let Some(target) = static_attr_value(el, "for") {
+                    if !target.trim().is_empty() {
+                        out.push(target);
+                    }
+                }
+            }
+            for child in &el.children {
+                collect_label_for_ids(child, out);
+            }
+        }
+        RsxNode::If(if_node) => {
+            collect_label_for_ids(&if_node.then_branch, out);
+            if let Some(else_branch) = &if_node.else_branch {
+                collect_label_for_ids(else_branch, out);
+            }
+        }
+        RsxNode::For(for_node) => collect_label_for_ids(&for_node.body, out),
+        _ => {}
+    }
 }
 
 /// Validates an RSX node tree against compile-time accessibility invariants.
 pub fn validate_a11y(node: &RsxNode) -> Result<()> {
-    validate_node(node, CheckCtx::default())
+    let mut label_for_ids = Vec::new();
+    collect_label_for_ids(node, &mut label_for_ids);
+    validate_node(
+        node,
+        CheckCtx {
+            interactive_ancestor: None,
+            inside_label: false,
+            label_for_ids: &label_for_ids,
+        },
+    )
 }
 
 fn validate_node(node: &RsxNode, ctx: CheckCtx<'_>) -> Result<()> {
@@ -294,7 +347,8 @@ fn validate_node(node: &RsxNode, ctx: CheckCtx<'_>) -> Result<()> {
         ));
     }
 
-    // 5. Non-hidden/non-button `<input>` must be labeled via enclosing `<label>`, `id`, or `aria-label`/`aria-labelledby`/`title`.
+    // 5. Non-hidden/non-button `<input>` must be labeled via enclosing `<label>`, matching `<label for>`,
+    //    `aria-label`/`aria-labelledby`/`title`, or explicit `data-nifra-external-label` escape hatch.
     if el.tag == "input" {
         let input_type = static_attr_value(el, "type")
             .unwrap_or_else(|| "text".into())
@@ -303,14 +357,18 @@ fn validate_node(node: &RsxNode, ctx: CheckCtx<'_>) -> Result<()> {
             input_type.as_str(),
             "hidden" | "submit" | "reset" | "button" | "image"
         );
+        let has_matching_label = static_attr_value(el, "id")
+            .is_some_and(|id| ctx.label_for_ids.iter().any(|for_id| for_id == &id));
+        let has_external_label = find_attr(el, "data-nifra-external-label").is_some();
         if !self_labeled
             && !ctx.inside_label
-            && find_attr(el, "id").is_none()
+            && !has_matching_label
+            && !has_external_label
             && !has_accessible_name_attr(el)
         {
             return Err(Error::new(
                 el.tag_span,
-                "a11y: `<input>` must have an `id` (for `<label for>`), be wrapped in `<label>`, or set `aria-label`",
+                "a11y: `<input>` must be wrapped in `<label>`, paired with `<label for=...>`, set `aria-label`/`aria-labelledby`/`title`, or mark `data-nifra-external-label`",
             ));
         }
     }
@@ -339,6 +397,7 @@ fn validate_node(node: &RsxNode, ctx: CheckCtx<'_>) -> Result<()> {
             ctx.interactive_ancestor
         },
         inside_label: ctx.inside_label || el.tag == "label",
+        label_for_ids: ctx.label_for_ids,
     };
 
     for child in &el.children {

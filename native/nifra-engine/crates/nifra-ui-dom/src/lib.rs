@@ -14,7 +14,7 @@ pub mod virtual_list;
 
 pub use buffer::MutationBuffer;
 pub use nodes::{NodeAllocator, NODE_NULL, NODE_ROOT};
-pub use reconcile::{reconcile_keyed, KeyedNode};
+pub use reconcile::{reconcile_keyed, reconcile_keyed_exclusive, KeyedNode};
 pub use strings::StringTable;
 pub use virtual_list::{compute_virtual_range, VirtualList, VirtualListStrings, VirtualRange};
 
@@ -135,14 +135,32 @@ mod tests {
     }
 
     #[test]
-    fn reconcile_keyed_clear_emits_single_clear_opcode() {
+    fn reconcile_keyed_clear_preserves_siblings_and_exclusive_uses_bulk_clear() {
         let old = vec![
             KeyedNode { key: 1, node_id: 2 },
             KeyedNode { key: 2, node_id: 3 },
         ];
         let mut buf = MutationBuffer::new();
         reconcile_keyed(&mut buf, NODE_ROOT, NODE_NULL, &old, &[]);
+        assert_eq!(buf.ops().len(), 2);
+        assert_eq!(buf.ops()[0], pack_header(2, OP_REMOVE));
+        assert_eq!(buf.ops()[1], pack_header(3, OP_REMOVE));
+
+        buf.clear();
+        reconcile_keyed_exclusive(&mut buf, NODE_ROOT, NODE_NULL, &old, &[]);
         assert_eq!(buf.ops().len(), 1);
         assert_eq!(buf.ops()[0], pack_header(NODE_ROOT, OP_CLEAR_CHILDREN));
+    }
+
+    #[test]
+    fn reconcile_keyed_replaces_changed_node_id_for_same_key() {
+        let old = vec![KeyedNode { key: 1, node_id: 2 }];
+        let new = vec![KeyedNode { key: 1, node_id: 3 }];
+        let mut buf = MutationBuffer::new();
+        reconcile_keyed(&mut buf, NODE_ROOT, NODE_NULL, &old, &new);
+        assert_eq!(buf.ops()[0], pack_header(2, OP_REMOVE));
+        assert_eq!(buf.ops()[1], pack_header(NODE_ROOT, OP_INSERT_BEFORE));
+        assert_eq!(buf.ops()[2], 3);
+        assert_eq!(buf.ops()[3], NODE_NULL);
     }
 }

@@ -25,6 +25,7 @@ const FLAG_CHECK: u8 = 1 << 0;
 const FLAG_DIRTY: u8 = 1 << 1;
 const FLAG_DISPOSED: u8 = 1 << 2;
 const FLAG_QUEUED: u8 = 1 << 3;
+const FLAG_RUNNING: u8 = 1 << 4;
 
 /// Copyable handle to a reactive source value stored in a [`Runtime`].
 pub struct Signal<T: 'static> {
@@ -369,6 +370,9 @@ impl Runtime {
         let compute: ComputeFn = Box::new(move |rt: &mut Runtime| {
             let next = f(rt);
             let node = &mut rt.nodes[id as usize];
+            if (node.flags & FLAG_DISPOSED) != 0 {
+                return false;
+            }
             let changed = match node.value.as_ref().and_then(|v| v.downcast_ref::<T>()) {
                 Some(prev) => *prev != next,
                 None => true,
@@ -414,6 +418,9 @@ impl Runtime {
             effect: Some(Box::new(f)),
         });
         self.run_effect(id);
+        if self.batch_depth == 0 {
+            self.flush_effects();
+        }
         EffectId(id)
     }
 
@@ -469,11 +476,14 @@ impl Runtime {
         self.clear_deps(id);
         self.clear_subs(id);
         let node = &mut self.nodes[id as usize];
-        node.flags = FLAG_DISPOSED;
+        let running = node.flags & FLAG_RUNNING;
+        node.flags = FLAG_DISPOSED | running;
         node.value = None;
         node.compute = None;
         node.effect = None;
-        self.free_nodes.push(id);
+        if running == 0 {
+            self.free_nodes.push(id);
+        }
     }
 
     fn track(&mut self, dep_id: u32) {
@@ -653,7 +663,8 @@ impl Runtime {
     }
 
     fn update_if_necessary(&mut self, memo_id: u32) {
-        if (self.nodes[memo_id as usize].flags & FLAG_DISPOSED) != 0 {
+        let flags = self.nodes[memo_id as usize].flags;
+        if (flags & (FLAG_DISPOSED | FLAG_RUNNING)) != 0 {
             return;
         }
         if !self.check_dirty(memo_id) {
@@ -665,18 +676,25 @@ impl Runtime {
             Some(c) => c,
             None => return,
         };
+        self.nodes[memo_id as usize].flags =
+            (self.nodes[memo_id as usize].flags & !(FLAG_DIRTY | FLAG_CHECK)) | FLAG_RUNNING;
 
         self.observer_stack.push(memo_id);
         let _changed = compute(self);
         self.observer_stack.pop();
 
         let node = &mut self.nodes[memo_id as usize];
-        node.compute = Some(compute);
-        node.flags &= !(FLAG_DIRTY | FLAG_CHECK);
+        node.flags &= !FLAG_RUNNING;
+        if (node.flags & FLAG_DISPOSED) != 0 {
+            self.free_nodes.push(memo_id);
+        } else {
+            node.compute = Some(compute);
+        }
     }
 
     fn run_effect(&mut self, effect_id: u32) {
-        if (self.nodes[effect_id as usize].flags & FLAG_DISPOSED) != 0 {
+        let flags = self.nodes[effect_id as usize].flags;
+        if (flags & (FLAG_DISPOSED | FLAG_RUNNING)) != 0 {
             return;
         }
         if !self.check_dirty(effect_id) {
@@ -688,15 +706,23 @@ impl Runtime {
             Some(e) => e,
             None => return,
         };
+        self.nodes[effect_id as usize].flags =
+            (self.nodes[effect_id as usize].flags & !(FLAG_DIRTY | FLAG_CHECK)) | FLAG_RUNNING;
 
         self.observer_stack.push(effect_id);
         effect(self);
         self.observer_stack.pop();
 
         let node = &mut self.nodes[effect_id as usize];
-        if (node.flags & FLAG_DISPOSED) == 0 {
-            node.effect = Some(effect);
-            node.flags &= !(FLAG_DIRTY | FLAG_CHECK);
+        node.flags &= !FLAG_RUNNING;
+        if (node.flags & FLAG_DISPOSED) != 0 {
+            self.free_nodes.push(effect_id);
+            return;
+        }
+        node.effect = Some(effect);
+        if (node.flags & (FLAG_DIRTY | FLAG_CHECK)) != 0 && (node.flags & FLAG_QUEUED) == 0 {
+            node.flags |= FLAG_QUEUED;
+            self.effect_queue.push(effect_id);
         }
     }
 

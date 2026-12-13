@@ -98,7 +98,7 @@ pub struct VirtualList {
     pool_size: usize,
     base_node_id: u32,
     mounted: bool,
-    total_items: usize,
+    total_items: Option<usize>,
     last_range: VirtualRange,
     /// Tracks which logical row index is currently bound to each physical DOM pool slot.
     slot_row: Vec<usize>,
@@ -127,7 +127,7 @@ impl VirtualList {
             pool_size,
             base_node_id: 0,
             mounted: false,
-            total_items: 0,
+            total_items: None,
             last_range: VirtualRange {
                 start: 0,
                 end: 0,
@@ -173,6 +173,13 @@ impl VirtualList {
         F: FnMut(&mut MutationBuffer, u32, usize),
     {
         if !self.mounted {
+            let rh = self.row_height_px as usize;
+            let needed =
+                (viewport_height_px as usize).div_ceil(rh) + 1 + self.overscan.saturating_mul(2);
+            if needed > self.pool_size {
+                self.pool_size = needed;
+                self.slot_row.resize(needed, usize::MAX);
+            }
             let total_nodes = (self.pool_size as u32) * (self.stride as u32);
             self.base_node_id = alloc.alloc_range(total_nodes);
             buf.clone_n(
@@ -185,7 +192,7 @@ impl VirtualList {
             );
             self.mounted = true;
         }
-        self.total_items = 0; // force container height + aria-rowcount update
+        self.total_items = None; // force container height + aria-rowcount update even for 0 items
         self.update(
             buf,
             total_items,
@@ -210,16 +217,20 @@ impl VirtualList {
     where
         F: FnMut(&mut MutationBuffer, u32, usize),
     {
-        let range = compute_virtual_range(
+        let mut range = compute_virtual_range(
             total_items,
             self.row_height_px,
             viewport_height_px,
             scroll_top_px,
             self.overscan,
         );
+        // Never bind more rows than the fixed DOM pool can represent without modulo collisions.
+        if range.len() > self.pool_size {
+            range.end = range.start.saturating_add(self.pool_size).min(total_items);
+        }
 
-        if total_items != self.total_items {
-            self.total_items = total_items;
+        if self.total_items != Some(total_items) {
+            self.total_items = Some(total_items);
             let h = format!("{}px", range.total_height_px);
             buf.set_style_d(self.container_id, self.strings.style_height_sid, &h);
             if let Some(rc_sid) = self.strings.aria_rowcount_sid {
@@ -228,7 +239,13 @@ impl VirtualList {
             }
         }
 
-        if range == self.last_range && self.slot_row.iter().any(|&r| r != usize::MAX) {
+        let all_bound = if range.is_empty() {
+            self.slot_row.iter().all(|&r| r == usize::MAX)
+        } else {
+            (range.start..range.end)
+                .all(|row_idx| self.slot_row[row_idx % self.pool_size] == row_idx)
+        };
+        if range == self.last_range && all_bound {
             return range;
         }
 
@@ -239,7 +256,6 @@ impl VirtualList {
             if self.slot_row[slot] == row_idx {
                 continue;
             }
-            self.slot_row[slot] = row_idx;
             let row_base = self.slot_base_node(slot);
             let y_px = (row_idx as u64).saturating_mul(rh);
             let tf = format!("translateY({y_px}px)");
@@ -249,6 +265,8 @@ impl VirtualList {
                 buf.set_attr_d(row_base, ri_sid, &ri);
             }
             bind_row(buf, row_base, row_idx);
+            // Commit the slot only after bind_row succeeds so panics remain retryable.
+            self.slot_row[slot] = row_idx;
         }
 
         if visible_len < self.pool_size {

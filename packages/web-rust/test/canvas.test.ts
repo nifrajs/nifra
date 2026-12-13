@@ -166,4 +166,140 @@ describe("@nifrajs/web-rust/canvas", () => {
     ])
     stop()
   })
+
+  it("escapes plain string fallback, supports webgl2/2d backend fallback, and disposes async loaders", async () => {
+    const escaped = rustCanvasIsland({
+      name: "heat",
+      wasmUrl: "/h.wasm",
+      ariaLabel: "Heat",
+      strategy: { media: "(min-width: 600px)" },
+      fallback: "<script>alert(1)</script>",
+    })
+    expect(escaped.html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;")
+    expect(escaped.html).toContain('data-strategy="media:(min-width: 600px)"')
+
+    const noFallback = rustCanvasIsland({
+      name: "heat2",
+      wasmUrl: "/h.wasm",
+      ariaLabel: "Heat <2>",
+    })
+    expect(noFallback.html).toContain("Heat &lt;2&gt;</canvas>")
+
+    const surface2d = {
+      width: 0,
+      height: 0,
+      getContext: () => null,
+      addEventListener() {},
+      removeEventListener() {},
+    }
+    const mounted2d = mountRustCanvas(surface2d, { nifra_canvas_frame() {} }, { backend: "webgl2" })
+    expect(mounted2d.backend).toBe("2d")
+    mounted2d.dispose()
+    mounted2d.resize(100, 100) // no-op after dispose
+
+    let disposedCount = 0
+    const host = {
+      getAttribute: (k: string) =>
+        ({
+          "data-canvas": "async-c",
+          "data-wasm": "/c.wasm",
+          "data-backend": "invalid",
+          "data-strategy": "load",
+          "data-props": "{bad",
+        })[k] ?? null,
+      querySelector: () => ({ tagName: "CANVAS" }),
+    }
+    function testCast<T>(value: unknown): T {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test fixture satisfies expected interface
+      return value as T
+    }
+
+    const stop = hydrateRustCanvases(testCast<ParentNode>({ querySelectorAll: () => [host] }), {
+      async load() {
+        return {
+          backend: "2d",
+          widthPx: 10,
+          heightPx: 10,
+          resize() {},
+          dispose() {
+            disposedCount++
+          },
+        }
+      },
+    })
+    await Promise.resolve()
+    stop()
+    expect(disposedCount).toBe(1)
+  })
+
+  it("hydrates canvas via default WebAssembly.instantiateStreaming loader with props and disposal", async () => {
+    const origFetch = globalThis.fetch
+    const origInstantiateStreaming = WebAssembly.instantiateStreaming
+    const origCanvasCtor = globalThis.HTMLCanvasElement
+
+    function testCast<T>(value: unknown): T {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub satisfies browser global interface
+      return value as T
+    }
+
+    class FakeCanvasElement {
+      width = 100
+      height = 50
+      clientWidth = 100
+      clientHeight = 50
+      getContext() {
+        return null
+      }
+      addEventListener() {}
+      removeEventListener() {}
+    }
+
+    const mem = new WebAssembly.Memory({ initial: 1 })
+    const log: string[] = []
+    const fakeExports = {
+      memory: mem,
+      scratch_ptr: () => 0,
+      nifra_canvas_init_props: (_ptr: number, len: number) => log.push(`props:${len}`),
+      nifra_canvas_init: (w: number, h: number) => log.push(`init:${w}x${h}`),
+      nifra_canvas_frame: () => log.push("frame"),
+      nifra_canvas_pointer: () => log.push("ptr"),
+      nifra_canvas_dispose: () => log.push("dispose"),
+    }
+
+    try {
+      globalThis.HTMLCanvasElement = testCast<typeof HTMLCanvasElement>(FakeCanvasElement)
+      globalThis.fetch = testCast<typeof fetch>(async () => new Response(new Uint8Array()))
+      WebAssembly.instantiateStreaming = testCast<typeof WebAssembly.instantiateStreaming>(
+        async () => ({
+          instance: testCast<WebAssembly.Instance>({ exports: fakeExports }),
+          module: testCast<WebAssembly.Module>({}),
+        }),
+      )
+
+      const canvasEl = new FakeCanvasElement()
+      const host = {
+        getAttribute: (k: string) =>
+          ({
+            "data-canvas": "def",
+            "data-wasm": "/def.wasm",
+            "data-backend": "2d",
+            "data-strategy": "load",
+            "data-props": JSON.stringify({ k: 1 }),
+          })[k] ?? null,
+        querySelector: () => canvasEl,
+      }
+
+      const stop = hydrateRustCanvases(testCast<ParentNode>({ querySelectorAll: () => [host] }))
+      await new Promise((r) => setTimeout(r, 25))
+      stop()
+
+      expect(log).toContain(`props:${JSON.stringify({ k: 1 }).length}`)
+      expect(log).toContain("init:100x50")
+      expect(log).toContain("dispose")
+    } finally {
+      globalThis.fetch = origFetch
+      WebAssembly.instantiateStreaming = origInstantiateStreaming
+      globalThis.HTMLCanvasElement = origCanvasCtor
+    }
+  })
 })

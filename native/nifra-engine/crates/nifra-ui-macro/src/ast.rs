@@ -90,17 +90,23 @@ pub struct RsxAttr {
     pub span: Span,
 }
 
-/// Parses an HTML tag name or hyphenated identifier (`aria-label`, `data-testid`, `custom-el`).
+/// Parses an HTML tag name or hyphenated identifier (`aria-label`, `data-testid`, `chart-2d`).
 fn parse_html_name(input: ParseStream<'_>) -> Result<(String, Span)> {
     let first = input.call(Ident::parse_any)?;
     let mut name = first.to_string();
     let mut span = first.span();
     while input.peek(Token![-]) {
         let _dash: Token![-] = input.parse()?;
-        let seg = input.call(Ident::parse_any)?;
         name.push('-');
-        name.push_str(&seg.to_string());
-        span = span.join(seg.span()).unwrap_or(span);
+        if input.peek(syn::LitInt) {
+            let lit: syn::LitInt = input.parse()?;
+            name.push_str(&lit.to_string());
+            span = span.join(lit.span()).unwrap_or(span);
+        } else {
+            let seg = input.call(Ident::parse_any)?;
+            name.push_str(&seg.to_string());
+            span = span.join(seg.span()).unwrap_or(span);
+        }
     }
     Ok((name, span))
 }

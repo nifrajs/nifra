@@ -60,3 +60,52 @@ fn view_macro_returns_template_spec_and_evaluated_bindings() {
     assert!(aria_open);
     assert_eq!(text_val, 42);
 }
+
+#[test]
+fn template_preserves_dom_boundaries_between_adjacent_text_children() {
+    const MIXED: TemplateSpec = template! {
+        <p>{a} " and " {b}</p>
+    };
+
+    assert_eq!(MIXED.html, "<p> <!----> and <!----> </p>");
+    assert_eq!(MIXED.stride, 3);
+    assert_eq!(
+        MIXED.path,
+        &[
+            PATH_FIRST_CHILD,  // p
+            PATH_SAVE_SLOT,    // slot 0: p
+            PATH_FIRST_CHILD,  // text(a)
+            PATH_SAVE_SLOT,    // slot 1: a
+            PATH_NEXT_SIBLING, // comment separator
+            PATH_NEXT_SIBLING, // text(" and ")
+            PATH_NEXT_SIBLING, // comment separator
+            PATH_NEXT_SIBLING, // text(b)
+            PATH_SAVE_SLOT,    // slot 2: b
+        ]
+    );
+}
+
+#[test]
+fn view_supports_heterogeneous_conditional_branches_and_custom_elements() {
+    let is_open = true;
+    let status = "Active";
+    let (spec, (branch,)) = view! {
+        <section>
+            if is_open {
+                <p>{status}</p>
+            } else {
+                <p>"Closed"</p>
+            }
+        </section>
+    };
+    assert_eq!(spec.html, "<section><!----></section>");
+    assert!(branch.is_ok());
+
+    const CUSTOM: TemplateSpec = template! {
+        <chart-2d role="strong">"Important"</chart-2d>
+    };
+    assert_eq!(
+        CUSTOM.html,
+        r#"<chart-2d role="strong">Important</chart-2d>"#
+    );
+}

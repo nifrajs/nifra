@@ -660,14 +660,16 @@ const html = `<!doctype html>
           const rsHeatMs = (performance.now() - tRsH0) / hRuns
 
           // 3. 100,000-row VirtualList Scroll (1,000 batched steps for sub-ms precision)
+          // Reset to the unfiltered 100k-row view so the scroll benchmark always measures all 100k rows.
+          wasm.nifra_app_query(0, -1, 0, 0, 0, 440)
           const sSteps = 1000
           const tScroll0 = performance.now()
           for (let s = 1; s <= sSteps; s++) {
             wasm.nifra_app_scroll(s * 72, 440)
           }
           const rsScrollUs = ((performance.now() - tScroll0) * 1000) / sSteps
-          wasm.nifra_app_scroll(viewport.scrollTop, 440)
-          bridge.flush(wasm.nifra_app_ops_ptr(), wasm.nifra_app_ops_len(), wasm.nifra_app_strs_ptr())
+          // Restore the user's active filter, sort, and scroll position.
+          runQuery()
 
           const qSpeedup = jsQueryMs / Math.max(rsQueryMs, 0.001)
           const hSpeedup = jsHeatMs / Math.max(rsHeatMs, 0.001)

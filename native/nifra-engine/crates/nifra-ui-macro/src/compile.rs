@@ -284,14 +284,37 @@ impl Compiler {
                     return Ok(());
                 }
 
+                // Browsers insert an implicit `<tbody>` around direct `<tr>` children of `<table>`,
+                // shifting DOM child paths. Require an explicit `<tbody>` so paths stay exact.
+                if el.tag == "table" {
+                    for child in &el.children {
+                        if let RsxNode::Element(child_el) = child {
+                            if child_el.tag == "tr" {
+                                return Err(Error::new(
+                                    child_el.tag_span,
+                                    "direct `<tr>` inside `<table>` is not allowed because browsers insert an implicit `<tbody>`; wrap rows in an explicit `<tbody>`",
+                                ));
+                            }
+                        }
+                    }
+                }
+
                 // Walk children: only emit DOM navigation instructions up to the LAST child that
                 // contains any dynamic slot, skipping trailing static siblings completely!
                 let last_dyn_child = el.children.iter().rposition(subtree_has_dynamic);
                 let mut walked_down = false;
+                let mut prev_was_text = false;
 
                 for (idx, child) in el.children.iter().enumerate() {
+                    let is_text = matches!(child, RsxNode::Text(_) | RsxNode::Expr(_));
                     let should_walk = last_dyn_child.is_some_and(|last| idx <= last);
                     if should_walk {
+                        if prev_was_text && is_text {
+                            // Insert a comment separator so HTML parsing keeps adjacent text
+                            // children as distinct DOM Text nodes with stable sibling paths.
+                            self.html.push_str("<!---->");
+                            self.path.push(PATH_NEXT_SIBLING);
+                        }
                         if !walked_down {
                             self.path.push(PATH_FIRST_CHILD);
                             walked_down = true;
@@ -303,6 +326,7 @@ impl Compiler {
                         // Static-only child after the last dynamic sibling: emit HTML only.
                         self.emit_static_html(child);
                     }
+                    prev_was_text = is_text;
                 }
 
                 // Step back up to `el` if we descended into children.

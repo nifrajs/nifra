@@ -64,9 +64,9 @@ fn emit_view_expr(compiled: &CompiledTemplate) -> TokenStream2 {
                 match else_tpl {
                     Some(eb) => {
                         let else_view = emit_view_expr(eb);
-                        quote! { if #cond { (#then_view, true) } else { (#else_view, false) } }
+                        quote! { if #cond { ::core::result::Result::Ok(#then_view) } else { ::core::result::Result::Err(#else_view) } }
                     }
-                    None => quote! { if #cond { Some(#then_view) } else { None } },
+                    None => quote! { if #cond { ::core::option::Option::Some(#then_view) } else { ::core::option::Option::None } },
                 }
             }
             crate::compile::BindingKind::Loop { pat, body_tpl } => {
@@ -235,19 +235,34 @@ mod tests {
     }
 
     #[test]
-    fn a11y_rejects_unlabeled_input_and_accepts_label_wrapper_or_id() {
+    fn a11y_rejects_unlabeled_input_and_accepts_label_wrapper_or_matching_for() {
         let err = expand_template(quote! {
             <input type="email" />
         })
         .unwrap_err();
-        assert!(err.to_string().contains("`<input>` must have an `id`"));
+        assert!(err
+            .to_string()
+            .contains("`<input>` must be wrapped in `<label>`"));
+
+        // Bare `id` without a matching `<label for=...>` must be rejected.
+        let err_bare_id = expand_template(quote! {
+            <input id="email" type="email" />
+        })
+        .unwrap_err();
+        assert!(err_bare_id
+            .to_string()
+            .contains("`<input>` must be wrapped in `<label>`"));
 
         assert!(expand_template(quote! {
             <label>"Email"<input type="email" /></label>
         })
         .is_ok());
         assert!(expand_template(quote! {
-            <input id="email" type="email" />
+            <div><label for="email">"Email"</label><input id="email" type="email" /></div>
+        })
+        .is_ok());
+        assert!(expand_template(quote! {
+            <input id="email" type="email" data-nifra-external-label />
         })
         .is_ok());
     }

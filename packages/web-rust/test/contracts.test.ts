@@ -84,4 +84,54 @@ describe("@nifrajs/web-rust/contracts", () => {
     expect(first).toContain("pub struct UsersDetailLoaderData {")
     expect(first).toContain("pub struct UsersDetailParams {")
   })
+
+  it("handles non-raw keywords, control chars, colliding names, maps, unions, and array roots", () => {
+    const schema = {
+      type: "object",
+      required: ["self", "1st", "userId", "user_id", "ctrl\u0001key"],
+      properties: {
+        self: { type: "string" },
+        "1st": { type: "integer" },
+        userId: { type: "string" },
+        user_id: { type: "string" },
+        "ctrl\u0001key": { type: "boolean" },
+        status: { enum: ["read-only", "read_only"] },
+        meta: { type: "object", additionalProperties: { type: "string" } },
+        freeform: { type: "object", additionalProperties: true },
+        multi: { oneOf: [{ type: "string" }, { type: "integer" }] },
+        nothing: { type: "null" },
+      },
+    } as const
+
+    const rust = schemaToRust("EdgeCases", schema)
+    expect(rust).toContain('#[serde(rename = "self")]\n    pub self_: String,')
+    expect(rust).toContain('#[serde(rename = "1st")]\n    pub _1st: i64,')
+    expect(rust).toContain("pub user_id: String,")
+    expect(rust).toContain("pub user_id_2: String,")
+    expect(rust).toContain('#[serde(rename = "ctrl\\u{1}key")]')
+    expect(rust).toContain("ReadOnly,")
+    expect(rust).toContain("ReadOnly2,")
+    expect(rust).toContain("std::collections::BTreeMap<String, String>")
+    expect(rust).toContain("std::collections::BTreeMap<String, serde_json::Value>")
+    expect(rust).toContain("serde_json::Value")
+
+    const arrayRoot = schemaToRust("Users", {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["id"],
+        properties: { id: { type: "string" } },
+      },
+    })
+    expect(arrayRoot).toContain("pub struct UsersItem {")
+    expect(arrayRoot).toContain("pub type Users = Vec<UsersItem>;")
+
+    // Colliding route IDs produce distinct root type names
+    const colliding = generateRouteContracts([
+      { routeId: "foo-bar", loader: { type: "string" } },
+      { routeId: "foo_bar", loader: { type: "integer" } },
+    ])
+    expect(colliding).toContain("pub type FooBarLoaderData = String;")
+    expect(colliding).toContain("pub type FooBarLoaderData2 = i64;")
+  })
 })

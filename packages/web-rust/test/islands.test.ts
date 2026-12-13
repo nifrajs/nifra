@@ -101,4 +101,44 @@ describe("@nifrajs/web-rust/islands", () => {
 
     stop()
   })
+
+  it("escapes plain string children in rustIsland and disposes mounted instances on stop", async () => {
+    const escaped = rustIsland({
+      name: "xss",
+      wasmUrl: "/x.wasm",
+      children: "<img src=x onerror=alert(1)>",
+    })
+    expect(escaped.html).toContain("&lt;img src=x onerror=alert(1)&gt;")
+    expect(escaped.html).not.toContain("<img")
+
+    let disposedCount = 0
+    const host = {
+      getAttribute: (k: string) =>
+        ({
+          "data-island": "c",
+          "data-wasm": "/c.wasm",
+          "data-strategy": "load",
+          "data-props": "{",
+        })[k] ?? null,
+    }
+    function testCast<T>(value: unknown): T {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test fixture satisfies expected interface
+      return value as T
+    }
+
+    const stop = hydrateRustIslands(testCast<ParentNode>({ querySelectorAll: () => [host] }), {
+      async load() {
+        return {
+          instance: testCast<WebAssembly.Instance>({}),
+          bridge: testCast({}),
+          dispose() {
+            disposedCount++
+          },
+        }
+      },
+    })
+    await Promise.resolve()
+    stop()
+    expect(disposedCount).toBe(1)
+  })
 })

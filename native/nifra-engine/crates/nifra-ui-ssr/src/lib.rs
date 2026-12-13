@@ -33,6 +33,7 @@ pub struct SsrContext<'a> {
     pub options: SsrOptions<'a>,
     next_hk: u32,
     capture_slot: Option<&'a str>,
+    capture_start: Option<usize>,
     captured_html: Option<String>,
 }
 
@@ -43,6 +44,7 @@ impl<'a> SsrContext<'a> {
             options,
             next_hk: 0,
             capture_slot: None,
+            capture_start: None,
             captured_html: None,
         }
     }
@@ -53,6 +55,7 @@ impl<'a> SsrContext<'a> {
             options,
             next_hk: 0,
             capture_slot: Some(slot_name),
+            capture_start: None,
             captured_html: None,
         }
     }
@@ -65,12 +68,16 @@ impl<'a> SsrContext<'a> {
         k
     }
 
-    /// Renders a named `x-nifra-swap` slot. When `capture_slot` matches `name`, the inner HTML
-    /// is captured for a partial swap response.
+    /// Renders a named `x-nifra-swap` slot. When `capture_slot` matches `name`, the outermost
+    /// matching slot's inner HTML is captured for a partial swap response.
     pub fn render_named_slot(&mut self, name: &str, body: impl FnOnce(&mut Self)) {
         let start = self.writer.as_bytes().len();
+        let claims_capture = self.capture_slot == Some(name) && self.capture_start.is_none();
+        if claims_capture {
+            self.capture_start = Some(start);
+        }
         body(self);
-        if self.capture_slot == Some(name) && self.captured_html.is_none() {
+        if claims_capture {
             let captured = &self.writer.as_str()[start..];
             self.captured_html = Some(String::from(captured));
         }

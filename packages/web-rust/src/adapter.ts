@@ -80,11 +80,37 @@ export function escapeHtml(input: string): string {
   return input.replace(/[&<>]/g, (ch) => (ch === "&" ? "&amp;" : ch === "<" ? "&lt;" : "&gt;"))
 }
 
-/** Escapes an HTML attribute value (`&`, `"`, `<`, `>`). */
+/** Escapes an HTML attribute value (`&`, `"`, `'`, `<`, `>`). */
 export function escapeAttr(input: string): string {
-  return input.replace(/[&"<>]/g, (ch) =>
-    ch === "&" ? "&amp;" : ch === '"' ? "&quot;" : ch === "<" ? "&lt;" : "&gt;",
+  return input.replace(/[&"'<>]/g, (ch) =>
+    ch === "&"
+      ? "&amp;"
+      : ch === '"'
+        ? "&quot;"
+        : ch === "'"
+          ? "&#39;"
+          : ch === "<"
+            ? "&lt;"
+            : "&gt;",
   )
+}
+
+/** Tracks whether static template text ends inside a quoted HTML attribute (`"..."` or `'...'`). */
+function advanceHtmlQuoteState(
+  chunk: string,
+  state: { inTag: boolean; quote: '"' | "'" | null },
+): void {
+  for (let i = 0; i < chunk.length; i++) {
+    const ch = chunk[i]
+    if (state.quote !== null) {
+      if (ch === state.quote) state.quote = null
+    } else if (state.inTag) {
+      if (ch === '"' || ch === "'") state.quote = ch
+      else if (ch === ">") state.inTag = false
+    } else if (ch === "<") {
+      state.inTag = true
+    }
+  }
 }
 
 /** Auto-escaping HTML tagged template for Rust-adapter layouts and hybrid routes. */
@@ -92,11 +118,14 @@ export function html(
   strings: TemplateStringsArray,
   ...values: readonly RustRenderResult[]
 ): SafeHtml {
+  const state: { inTag: boolean; quote: '"' | "'" | null } = { inTag: false, quote: null }
   let out = ""
   for (let i = 0; i < strings.length; i++) {
-    out += strings[i] ?? ""
+    const chunk = strings[i] ?? ""
+    out += chunk
+    advanceHtmlQuoteState(chunk, state)
     if (i < values.length) {
-      out += serializeValue(values[i], undefined)
+      out += serializeValue(values[i], undefined, state.quote !== null)
     }
   }
   return new SafeHtml(out)
@@ -109,12 +138,12 @@ interface SlotCapture {
 
 let activeSlotCapture: SlotCapture | undefined
 
-function serializeValue(value: unknown, capture: SlotCapture | undefined): string {
+function serializeValue(value: unknown, capture: SlotCapture | undefined, inAttr = false): string {
   if (value === null || value === undefined || value === false || value === true) return ""
   if (value instanceof SafeHtml) return value.html
   if (value instanceof NamedSlot) {
     const targetCapture = capture ?? activeSlotCapture
-    const inner = serializeValue(value.content, targetCapture)
+    const inner = serializeValue(value.content, targetCapture, inAttr)
     if (
       targetCapture !== undefined &&
       targetCapture.target === value.name &&
@@ -124,12 +153,12 @@ function serializeValue(value: unknown, capture: SlotCapture | undefined): strin
     }
     return inner
   }
-  if (typeof value === "string") return escapeHtml(value)
+  if (typeof value === "string") return inAttr ? escapeAttr(value) : escapeHtml(value)
   if (typeof value === "number") return String(value)
   if (Array.isArray(value)) {
     let out = ""
     for (let i = 0; i < value.length; i++) {
-      out += serializeValue(value[i], capture)
+      out += serializeValue(value[i], capture, inAttr)
     }
     return out
   }

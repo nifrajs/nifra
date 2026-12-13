@@ -21,10 +21,11 @@ pub struct KeyedNode<K> {
 /// Reconciles `old` mounted DOM nodes into the target `new` order inside `parent_id`
 /// (before `after_anchor`, or appended if `NODE_NULL`).
 ///
-/// - Any key present in `old` but absent in `new` is removed via `OP_REMOVE`.
-/// - If `new` is empty and `after_anchor == NODE_NULL`, emits a single O(1) `OP_CLEAR_CHILDREN`.
-/// - Surviving nodes whose relative order forms the Longest Increasing Subsequence stay
-///   untouched; only non-LIS or newly created nodes emit `OP_INSERT_BEFORE`.
+/// - Any key present in `old` but absent in `new` (or replaced with a different `node_id`)
+///   is removed via `OP_REMOVE`, preserving any static siblings inside `parent_id`.
+/// - Surviving nodes whose key and `node_id` match and whose relative order forms the
+///   Longest Increasing Subsequence stay untouched; only non-LIS or newly created nodes emit
+///   `OP_INSERT_BEFORE`.
 pub fn reconcile_keyed<K: Ord + Copy>(
     buf: &mut MutationBuffer,
     parent_id: u32,
@@ -32,9 +33,32 @@ pub fn reconcile_keyed<K: Ord + Copy>(
     old: &[KeyedNode<K>],
     new: &[KeyedNode<K>],
 ) {
+    reconcile_keyed_inner(buf, parent_id, after_anchor, old, new, false);
+}
+
+/// Like [`reconcile_keyed`], but declares that the keyed list exclusively owns all children of
+/// `parent_id`, allowing an O(1) `OP_CLEAR_CHILDREN` when `new` becomes empty.
+pub fn reconcile_keyed_exclusive<K: Ord + Copy>(
+    buf: &mut MutationBuffer,
+    parent_id: u32,
+    after_anchor: u32,
+    old: &[KeyedNode<K>],
+    new: &[KeyedNode<K>],
+) {
+    reconcile_keyed_inner(buf, parent_id, after_anchor, old, new, true);
+}
+
+fn reconcile_keyed_inner<K: Ord + Copy>(
+    buf: &mut MutationBuffer,
+    parent_id: u32,
+    after_anchor: u32,
+    old: &[KeyedNode<K>],
+    new: &[KeyedNode<K>],
+    exclusive_parent: bool,
+) {
     if new.is_empty() {
         if !old.is_empty() {
-            if after_anchor == NODE_NULL {
+            if exclusive_parent && after_anchor == NODE_NULL {
                 buf.clear_children(parent_id);
             } else {
                 for item in old {
@@ -45,17 +69,17 @@ pub fn reconcile_keyed<K: Ord + Copy>(
         return;
     }
 
-    // 1. Common prefix trim.
+    // 1. Common prefix trim (both key and node_id must match).
     let mut start = 0usize;
     let mut old_end = old.len();
     let mut new_end = new.len();
 
-    while start < old_end && start < new_end && old[start].key == new[start].key {
+    while start < old_end && start < new_end && old[start] == new[start] {
         start += 1;
     }
 
-    // 2. Common suffix trim.
-    while old_end > start && new_end > start && old[old_end - 1].key == new[new_end - 1].key {
+    // 2. Common suffix trim (both key and node_id must match).
+    while old_end > start && new_end > start && old[old_end - 1] == new[new_end - 1] {
         old_end -= 1;
         new_end -= 1;
     }
@@ -95,11 +119,16 @@ pub fn reconcile_keyed<K: Ord + Copy>(
 
     for (old_offset, old_item) in old[start..old_end].iter().enumerate() {
         if let Some(&new_offset) = new_index_by_key.get(&old_item.key) {
-            sources[new_offset] = start + old_offset + 1;
-            if new_offset < max_new_idx {
-                moved = true;
+            if old_item.node_id == new[start + new_offset].node_id {
+                sources[new_offset] = start + old_offset + 1;
+                if new_offset < max_new_idx {
+                    moved = true;
+                } else {
+                    max_new_idx = new_offset;
+                }
             } else {
-                max_new_idx = new_offset;
+                // Surviving key with a replaced node_id: remove old node and let step 5 insert new.
+                buf.remove(old_item.node_id);
             }
         } else {
             buf.remove(old_item.node_id);
