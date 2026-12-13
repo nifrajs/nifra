@@ -94,10 +94,12 @@ interface BunImageChain {
  * thread). Requires the Bun runtime. The default backend of `createImageHandler`.
  */
 export function bunImageBackend(): ImageBackend {
-  if (typeof (globalThis as { Bun?: unknown }).Bun === "undefined") {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Bun global provides Bun.Image constructor when running under Bun
+  const bunGlobal = globalThis as { Bun?: { Image?: BunImageCtor } }
+  const Image = bunGlobal.Bun?.Image
+  if (Image === undefined) {
     throw new Error("[nifra/image] bunImageBackend() requires the Bun runtime")
   }
-  const Image = (globalThis as { Bun: { Image: BunImageCtor } }).Bun.Image
   return {
     async probe(bytes) {
       try {
@@ -128,7 +130,10 @@ export function bunImageBackend(): ImageBackend {
 /** Map a `Bun.Image` failure to a normalized {@link ImageProcessingError}. */
 function toBunError(err: unknown): ImageProcessingError {
   if (err instanceof ImageProcessingError) return err
-  const code = (err as { code?: string } | null)?.code ?? ""
+  const code =
+    typeof err === "object" && err !== null && "code" in err && typeof err.code === "string"
+      ? err.code
+      : ""
   if (code === "ERR_IMAGE_TOO_MANY_PIXELS") {
     return new ImageProcessingError("too_large", "source image exceeds the codec pixel limit")
   }

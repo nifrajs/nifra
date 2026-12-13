@@ -166,7 +166,11 @@ function delay(ms: number, signal?: AbortSignal, unref = false): Promise<void> {
       resolve()
     }
     const timer = setTimeout(done, ms)
-    if (unref) (timer as { unref?: () => void }).unref?.()
+    if (unref) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Node/Bun timers expose unref() while browser timers return a number
+      const unrefable = timer as { unref?: () => void }
+      unrefable.unref?.()
+    }
     signal?.addEventListener("abort", done, { once: true })
   })
 }
@@ -250,7 +254,9 @@ export function client(
   arg2?: string | ClientOptions,
   arg3?: ClientOptions,
 ): unknown {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: overload guarantees arg2 is string when arg1 is a contract object
   const baseUrl = typeof arg1 === "string" ? arg1 : (arg2 as string)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: overload guarantees arg2 is ClientOptions | undefined when arg1 is baseUrl
   const options = (typeof arg1 === "string" ? (arg2 as ClientOptions | undefined) : arg3) ?? {}
   const base = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl
   // The contract value (decoupled mode) is only a type carrier here; the runtime
@@ -317,9 +323,10 @@ function synthesizedRequest(url: string, init?: RequestInit): Request {
  * gives the app a finished body it can refuse like any other.
  */
 async function framedFormRequest(url: string, init: RequestInit, form: FormData): Promise<Request> {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: FormData is a standard BodyInit accepted by Response across runtimes
   const encoded = new Response(form as ConstructorParameters<typeof Response>[0])
   // Read before the body: Bun derives this header from the body and cannot once it is consumed.
-  const contentType = encoded.headers.get("content-type") as string
+  const contentType = encoded.headers.get("content-type") ?? ""
   const bytes = await encoded.arrayBuffer()
   const headers = new Headers(init.headers)
   headers.set("content-type", contentType)
@@ -347,55 +354,54 @@ function createInProcessClient<
   // own `fetch` takes a `Request`. It is the proxy's per-call transport; the symbol-keyed mount below
   // is the platform-aware auto-mount path. The optional third argument is the calling request's
   // platform, supplied only by a view from the bind seam below; the unbound proxy never passes one.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: app.fetch implements BackendMountHandler (accepts Request and optional platform)
+  const appFetch = app.fetch as BackendMountHandler
   const direct: PlatformFetchFn = (url, init, boundPlatform) => {
     const platform = boundPlatform ?? unboundPlatform
     const body = init?.body
-    if (body instanceof FormData) {
-      return framedFormRequest(url, init as RequestInit, body).then((request) =>
-        (app.fetch as BackendMountHandler)(request, platform),
+    if (body instanceof FormData && init !== undefined) {
+      return framedFormRequest(url, init, body).then((request) =>
+        appFetch.call(app, request, platform),
       )
     }
-    return (app.fetch as BackendMountHandler)(synthesizedRequest(url, init), platform)
+    return appFetch.call(app, synthesizedRequest(url, init), platform)
   }
   const bridge = options?.validateResponses === true ? withResponseValidation(app, direct) : direct
-  const mount: BackendMountHandler = (request, platform) =>
-    (app.fetch as BackendMountHandler)(request, platform)
+  const mount: BackendMountHandler & {
+    [NIFRA_BACKEND_WS_MOUNT]?: BackendWebSocketMountHandler
+    [NIFRA_BACKEND_WS_RUNTIME]?: BackendWebSocketRuntimeProvider
+    [NIFRA_BACKEND_EVIDENCE]?: BackendEvidenceProvider
+  } = (request, platform) => appFetch.call(app, request, platform)
   const evidenceProvider: BackendEvidenceProvider = async () => {
     const { snapshotProjectEvidence } = await import("@nifrajs/core/evidence")
     return snapshotProjectEvidence(app)
   }
-  const resolveWebSocketUpgrade = (
-    app as {
-      resolveWebSocketUpgrade?: BackendWebSocketMountHandler
-    }
-  ).resolveWebSocketUpgrade
-  const getWebSocketRuntime = (app as Record<symbol, unknown>)[CORE_WS_RUNTIME]
-  const runtimeProvider =
-    typeof getWebSocketRuntime === "function"
-      ? (getWebSocketRuntime as () => unknown).bind(app)
-      : undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: probe optional internal WebSocket mount hook on server app instance
+  const appHooks = app as {
+    resolveWebSocketUpgrade?: BackendWebSocketMountHandler
+    [CORE_WS_RUNTIME]?: unknown
+  }
+  const resolveWebSocketUpgrade = appHooks.resolveWebSocketUpgrade
+  const getWebSocketRuntime = appHooks[CORE_WS_RUNTIME]
+  let runtimeProvider: BackendWebSocketRuntimeProvider | undefined
+  if (typeof getWebSocketRuntime === "function") {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: CORE_WS_RUNTIME symbol method is defined by @nifrajs/core as a zero-arg getter
+    const fn = getWebSocketRuntime as () => unknown
+    runtimeProvider = fn.bind(app)
+  }
   if (typeof resolveWebSocketUpgrade === "function") {
-    ;(
-      mount as BackendMountHandler & {
-        [NIFRA_BACKEND_WS_MOUNT]?: BackendWebSocketMountHandler
-      }
-    )[NIFRA_BACKEND_WS_MOUNT] = (request, platform) =>
+    mount[NIFRA_BACKEND_WS_MOUNT] = (request, platform) =>
       resolveWebSocketUpgrade.call(app, request, platform)
   }
   if (runtimeProvider !== undefined) {
-    ;(
-      mount as BackendMountHandler & {
-        [NIFRA_BACKEND_WS_RUNTIME]?: BackendWebSocketRuntimeProvider
-      }
-    )[NIFRA_BACKEND_WS_RUNTIME] = runtimeProvider
+    mount[NIFRA_BACKEND_WS_RUNTIME] = runtimeProvider
   }
-  ;(mount as BackendMountHandler & { [NIFRA_BACKEND_EVIDENCE]?: BackendEvidenceProvider })[
-    NIFRA_BACKEND_EVIDENCE
-  ] = evidenceProvider
+  mount[NIFRA_BACKEND_EVIDENCE] = evidenceProvider
   // NO_SOCKET marks the options so a typed `.ws()` call fails with a real explanation - an
   // in-process app has no socket to upgrade - instead of dialing ws://nifra.internal into the void.
   // LOCAL_FETCH marks the transport as same-process. Resident responses still use the bounded
   // decoded-size contract; handler-owned streams use the same streaming reader as network responses.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: attaches internal NO_SOCKET and LOCAL_FETCH symbol markers onto ClientOptions
   const baseOptions = { ...options, [NO_SOCKET]: true, [LOCAL_FETCH]: true } as ClientOptions
   const proxy = createProxy("http://nifra.internal", "", { ...baseOptions, fetch: bridge })
   // Request scoping: a view whose every call carries one request's platform (clientIp/env/waitUntil),
@@ -409,25 +415,16 @@ function createInProcessClient<
   }
   // An outer Proxy intercepts only the explicit mount symbol, delegating every typed route segment
   // unchanged (`api.users({ id }).get()`).
-  return new Proxy(proxy as object, {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: createProxy returns a callable Proxy function object
+  const proxyTarget = proxy as object
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: outer Proxy delegates all typed route segments while intercepting internal mount symbols
+  return new Proxy(proxyTarget, {
     get(targetProxy, key, receiver) {
       if (key === NIFRA_BACKEND_MOUNT) return mount
       if (key === NIFRA_BACKEND_EVIDENCE) return evidenceProvider
       if (key === NIFRA_BACKEND_BIND_PLATFORM) return bindPlatform
-      if (key === NIFRA_BACKEND_WS_MOUNT) {
-        return (
-          mount as BackendMountHandler & {
-            [NIFRA_BACKEND_WS_MOUNT]?: BackendWebSocketMountHandler
-          }
-        )[NIFRA_BACKEND_WS_MOUNT]
-      }
-      if (key === NIFRA_BACKEND_WS_RUNTIME) {
-        return (
-          mount as BackendMountHandler & {
-            [NIFRA_BACKEND_WS_RUNTIME]?: BackendWebSocketRuntimeProvider
-          }
-        )[NIFRA_BACKEND_WS_RUNTIME]
-      }
+      if (key === NIFRA_BACKEND_WS_MOUNT) return mount[NIFRA_BACKEND_WS_MOUNT]
+      if (key === NIFRA_BACKEND_WS_RUNTIME) return mount[NIFRA_BACKEND_WS_RUNTIME]
       return Reflect.get(targetProxy, key, receiver)
     },
   }) as InProcessClient<App>
@@ -484,10 +481,7 @@ function createProxy(base: string, path: string, options: ProxyOptions, cacheabl
       // to never throw - nor synthesize an `"undefined"` path segment. With no value, fall through
       // to the bare path, which the server resolves as an ordinary `{ ok: false }` (404) Result.
       const first = args[0]
-      const value =
-        first !== null && typeof first === "object"
-          ? Object.values(first as Record<string, unknown>)[0]
-          : first
+      const value = first !== null && typeof first === "object" ? Object.values(first)[0] : first
       if (value === undefined || value === null) return createProxy(base, path, options, false)
       return createProxy(base, `${path}/${encodeSegment(String(value))}`, options, false)
     },
@@ -637,6 +631,7 @@ async function execute(
     return { ok: false, status: 0, data: null, error: { error: "invalid_path" } }
   }
   const isBodyVerb = BODY_VERBS.has(verb)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: typed proxy signature passes CallOptions as args[1] for body verbs and args[0] otherwise
   const callOptions = (isBodyVerb ? args[1] : args[0]) as CallOptions | undefined
   const body = isBodyVerb ? args[0] : verb === "delete" ? callOptions?.body : undefined
 
@@ -1136,7 +1131,9 @@ async function parseBody(
   // arbitrarily large stream, and a framework-resident body must not bypass the client's cap. Keep
   // the resident distinction for transport decoding: the old resident path used lenient text decode,
   // while streamed transport responses must retain the fatal UTF-8 contract of the network path.
-  const local = (options as { readonly [LOCAL_FETCH]?: true })[LOCAL_FETCH] === true
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: probe internal LOCAL_FETCH symbol marker on ClientOptions
+  const localOpts = options as { readonly [LOCAL_FETCH]?: true }
+  const local = localOpts[LOCAL_FETCH] === true
   if (isTransportMedia(contentType)) {
     const registry = transportRegistry(options)
     if (local && hasResidentBody(response)) {
@@ -1177,10 +1174,11 @@ function toApiError(data: unknown): ApiError {
     typeof data.error === "string"
   ) {
     // Trust the server's `{ error, issues }` shape (it's what nifra emits).
-    const issues =
-      "issues" in data && Array.isArray(data.issues)
-        ? (data.issues as ApiError["issues"])
-        : undefined
+    let issues: ApiError["issues"]
+    if ("issues" in data && Array.isArray(data.issues)) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: server validation error issues array matches ApiError["issues"] contract
+      issues = data.issues as ApiError["issues"]
+    }
     return issues !== undefined ? { error: data.error, issues } : { error: data.error }
   }
   return { error: "request_failed" }

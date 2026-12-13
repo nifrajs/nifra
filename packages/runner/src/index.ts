@@ -104,7 +104,7 @@ function buildRequest(spec: RequestSpec, origin: string): Request {
   const method = (spec.method ?? "GET").toUpperCase()
   const url = /^https?:\/\//i.test(spec.path) ? spec.path : new URL(spec.path, origin).toString()
 
-  const headers = new Headers(spec.headers as Record<string, string> | undefined)
+  const headers = new Headers(spec.headers === undefined ? undefined : Object.entries(spec.headers))
   const init: RequestInit & { duplex?: "half" } = { method, headers }
 
   if (spec.body !== undefined && !METHODS_WITHOUT_BODY.has(method)) {
@@ -200,11 +200,8 @@ export async function runRequest(
   const origin = options.origin ?? DEFAULT_ORIGIN
   const maxBody = options.maxBodyChars ?? DEFAULT_MAX_BODY
   const method = (spec.method ?? "GET").toUpperCase()
-  const base = {
-    ...(spec.label === undefined ? {} : { label: spec.label }),
-    method,
-    path: spec.path,
-  }
+  const base: { label?: string; method: string; path: string } = { method, path: spec.path }
+  if (spec.label !== undefined) base.label = spec.label
 
   const start = now()
   // NaN would compare false in every truncation test and read an endless body forever.
@@ -235,7 +232,7 @@ export async function runRequest(
         // Content-Type lied - keep the text form.
       }
     }
-    return {
+    const result: { -readonly [K in keyof RunResult]: RunResult[K] } = {
       ...base,
       ok: res.ok,
       status: res.status,
@@ -244,9 +241,10 @@ export async function runRequest(
       ...setCookieOf(res.headers),
       body,
       bodyText,
-      ...(captured.truncated ? { truncated: true } : {}),
       durationMs: now() - start,
     }
+    if (captured.truncated) result.truncated = true
+    return result
   } catch (err) {
     return { ...base, ok: false, durationMs: now() - start, error: toError(err) }
   }
@@ -254,7 +252,12 @@ export async function runRequest(
 
 function toError(err: unknown): { name: string; message: string; stack?: string } {
   if (err instanceof Error) {
-    return { name: err.name, message: err.message, ...(err.stack ? { stack: err.stack } : {}) }
+    const out: { name: string; message: string; stack?: string } = {
+      name: err.name,
+      message: err.message,
+    }
+    if (err.stack) out.stack = err.stack
+    return out
   }
   return { name: "Error", message: String(err) }
 }

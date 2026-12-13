@@ -42,7 +42,9 @@ export const hotUpdateNeedsReload = true
 
 /** Hydrate a server-rendered Preact layout `chain` (with the loader `props`) inside `container`. */
 export function hydrate(chain: readonly unknown[], props: RenderProps, container: unknown): void {
-  preactHydrate(compose(chain, props), container as Element)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: framework adapter contract passes the DOM mount Element as unknown
+  const element = container as Element
+  preactHydrate(compose(chain, props), element)
 }
 
 /** The chain the mounted router renders, and the props it renders it with. */
@@ -109,5 +111,7 @@ export function mountRouter(options: MountRouterOptions): void {
       ),
     )
   }
-  preactHydrate(h(Router, null), container as Element)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: framework adapter contract passes the DOM mount Element as unknown
+  const element = container as Element
+  preactHydrate(h(Router, null), element)
 }

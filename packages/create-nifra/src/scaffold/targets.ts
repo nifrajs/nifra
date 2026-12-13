@@ -50,7 +50,7 @@ export const TARGETS: Readonly<Record<DeployTarget, TargetSpec>> = {
 }
 
 export function isDeployTarget(value: string): value is DeployTarget {
-  return (DEPLOY_TARGETS as readonly string[]).includes(value)
+  return DEPLOY_TARGETS.some((target) => target === value)
 }
 
 /**

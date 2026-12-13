@@ -73,7 +73,7 @@ export function requireUser<Data extends Record<string, unknown>, K extends keyo
 ): NonNullable<Data[K]> {
   assertUnauthenticated(options, "auth")
   const value = session.get(key)
-  // Narrowed by the runtime check; the generic `Data[K] | undefined` doesn't auto-narrow to NonNullable.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: value was verified !== undefined && !== null immediately above; generic Data[K] does not auto-narrow to NonNullable.
   if (value !== undefined && value !== null) return value as NonNullable<Data[K]>
   throw rejection(options)
 }

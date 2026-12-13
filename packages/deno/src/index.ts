@@ -164,39 +164,45 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<DenoSer
     return result
   }
 
-  const httpServer = Deno.serve(
-    {
-      port: options.port,
-      hostname: options.hostname,
-      signal: controller.signal,
-      onListen() {}, // suppress Deno's default "Listening on …" banner
-      ...(options.tls === undefined
-        ? {}
-        : { cert: pemText(options.tls.cert), key: pemText(options.tls.key) }),
-    },
-    (request, info: DenoRequestInfo) => {
-      // Deno has no separate "stop accepting" primitive: shutdown() starts closing the same
-      // resource that the signal abort listener owns. Calling abort after shutdown began is a
-      // BadResource on current Deno releases, so mark the adapter closed first and reject the tiny
-      // window of requests that can arrive while existing handlers drain. The one abort in stop()
-      // then owns the resource close for every Deno version.
-      if (closed) return serverClosing()
-      // A request counts until Deno has sent its whole response, not until the handler returns: a
-      // streamed body is still in flight then, and once shutdown() starts nothing can force-close it.
-      const completed = info.completed
-      let handled: () => void
-      if (completed !== undefined) {
-        activeRequests += 1
-        completed.then(releaseOne, releaseOne)
-        handled = noop
-      } else {
-        handled = beginRequest()
-      }
-      return first === undefined
-        ? route(request, info, handled)
-        : front(first, request, info, handled)
-    },
-  )
+  const serveOptions: {
+    port: number
+    hostname: string | undefined
+    signal: AbortSignal
+    onListen: () => void
+    cert?: string
+    key?: string
+  } = {
+    port: options.port,
+    hostname: options.hostname,
+    signal: controller.signal,
+    onListen() {}, // suppress Deno's default "Listening on …" banner
+  }
+  if (options.tls !== undefined) {
+    serveOptions.cert = pemText(options.tls.cert)
+    serveOptions.key = pemText(options.tls.key)
+  }
+  const httpServer = Deno.serve(serveOptions, (request, info: DenoRequestInfo) => {
+    // Deno has no separate "stop accepting" primitive: shutdown() starts closing the same
+    // resource that the signal abort listener owns. Calling abort after shutdown began is a
+    // BadResource on current Deno releases, so mark the adapter closed first and reject the tiny
+    // window of requests that can arrive while existing handlers drain. The one abort in stop()
+    // then owns the resource close for every Deno version.
+    if (closed) return serverClosing()
+    // A request counts until Deno has sent its whole response, not until the handler returns: a
+    // streamed body is still in flight then, and once shutdown() starts nothing can force-close it.
+    const completed = info.completed
+    let handled: () => void
+    if (completed !== undefined) {
+      activeRequests += 1
+      completed.then(releaseOne, releaseOne)
+      handled = noop
+    } else {
+      handled = beginRequest()
+    }
+    return first === undefined
+      ? route(request, info, handled)
+      : front(first, request, info, handled)
+  })
 
   /** The app's answer to a request, `handled` once it settles. */
   function route(
@@ -280,7 +286,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<DenoSer
       // the transport frame, not a caller's hint - the same guarantee Bun's native routes carry. The
       // mark lets core's JSON lane keep the runtime's fused parse instead of copying the body out to
       // recount it. Registered symbol because this adapter deliberately never imports core.
-      ;(request as typeof request & Record<symbol, unknown>)[TRUSTED_FRAMING] = true
+      Reflect.set(request, TRUSTED_FRAMING, true)
       // Deno's socket peer (the one address a client can't forge) → `c.clientIp`, unless the app's
       // `clientIp` trust declaration derives it from the forwarding chain instead.
       const response = platform === undefined ? app.fetch(request) : app.fetch(request, platform)
@@ -344,6 +350,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<DenoSer
   }
 
   // `addr` is populated synchronously on the returned server (verified via spike).
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Deno.serve bound to TCP port/hostname always yields a Deno.NetAddr
   const addr = httpServer.addr as Deno.NetAddr
   return Promise.resolve({
     port: addr.port,
@@ -422,6 +429,7 @@ function attachDenoWebSocket(
   socket.addEventListener("open", () => safe(() => handler.open?.(ws)))
   socket.addEventListener("message", (event) => {
     const raw: unknown = event.data
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: socket.binaryType = "arraybuffer" above guarantees non-string WebSocket data is an ArrayBuffer
     const payload: NifraWsData = typeof raw === "string" ? raw : new Uint8Array(raw as ArrayBuffer)
     // `Deno.upgradeWebSocket` takes no size limit: Deno has buffered the whole message (up to its own
     // limit) by now, so this keeps an oversize one from the handler but cannot bound that buffer.

@@ -25,9 +25,7 @@ export interface AwaitProps<T> {
 
 function isDeferred<T>(value: Deferred<T> | T): value is Deferred<T> {
   return (
-    typeof value === "object" &&
-    value !== null &&
-    (value as { __nifra_deferred?: unknown }).__nifra_deferred === true
+    typeof value === "object" && value !== null && Reflect.get(value, "__nifra_deferred") === true
   )
 }
 

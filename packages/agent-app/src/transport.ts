@@ -118,20 +118,21 @@ export class HttpAgentTransport implements AgentTransport {
     const headers = await this.headers(request.method, "application/json")
     let response: Response
     try {
-      response = await this.fetchImpl(this.url, {
-        method: "POST",
-        headers,
-        body,
-        ...(request.signal ? { signal: request.signal } : {}),
-      })
+      const init: RequestInit = { method: "POST", headers, body }
+      if (request.signal !== undefined) init.signal = request.signal
+      response = await this.fetchImpl(this.url, init)
     } catch (error) {
       throw new AgentTransportError(request.method, describe(error))
     }
     const text = await readResponseText(response, request.method, this.maxResponseBytes)
     if (!response.ok)
       return { ok: false, status: response.status, error: text || response.statusText }
-    if (text.length === 0) return { ok: true, status: response.status, value: undefined as T }
+    if (text.length === 0) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: empty 2xx body returns undefined for caller-typed command results.
+      return { ok: true, status: response.status, value: undefined as T }
+    }
     try {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; caller validates or narrows T at the command boundary.
       return { ok: true, status: response.status, value: JSON.parse(text) as T }
     } catch {
       throw new AgentTransportError(request.method, "response body was not JSON")
@@ -142,12 +143,9 @@ export class HttpAgentTransport implements AgentTransport {
     const headers = await this.headers(request.method, "text/event-stream")
     let response: Response
     try {
-      response = await this.fetchImpl(this.url, {
-        method: "POST",
-        headers,
-        body: serialize(request),
-        ...(request.signal ? { signal: request.signal } : {}),
-      })
+      const init: RequestInit = { method: "POST", headers, body: serialize(request) }
+      if (request.signal !== undefined) init.signal = request.signal
+      response = await this.fetchImpl(this.url, init)
     } catch (error) {
       throw new AgentTransportError(request.method, describe(error))
     }
@@ -331,10 +329,9 @@ async function readResponseText(
 }
 
 function serialize(request: AgentTransportRequest): string {
-  return JSON.stringify({
-    method: request.method,
-    ...(request.params === undefined ? {} : { params: request.params }),
-  })
+  const payload: { method: string; params?: unknown } = { method: request.method }
+  if (request.params !== undefined) payload.params = request.params
+  return JSON.stringify(payload)
 }
 
 function describe(error: unknown): string {

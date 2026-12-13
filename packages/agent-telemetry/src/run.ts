@@ -95,15 +95,21 @@ export function traceAgentRun(options: TraceAgentRunOptions): AgentRunTrace {
     ...(options.adapters ?? []),
   ]
   const lifecycle = createObservationLifecycle({ adapters })
-  const run = lifecycle.start({
+  const startOptions: {
+    name: string
+    parent?: Exclude<TraceAgentRunOptions["parent"], undefined>
+    traceparent?: string | null
+    attributes: Record<string, string>
+  } = {
     name: "nifra.agent.run",
-    ...(options.parent === undefined ? {} : { parent: options.parent }),
-    ...(options.traceparent === undefined ? {} : { traceparent: options.traceparent }),
     attributes: {
       "nifra.agent.name": options.agent,
       "nifra.agent.turn_id": options.turnId,
     },
-  })
+  }
+  if (options.parent !== undefined) startOptions.parent = options.parent
+  if (options.traceparent !== undefined) startOptions.traceparent = options.traceparent
+  const run = lifecycle.start(startOptions)
   // The runner is sequential - at most one model call is in flight, so a single slot pairs the
   // `started` item with its terminal twin. Kinds other than "model" emit terminal items only.
   let openModel: ActiveObservation | undefined

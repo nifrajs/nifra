@@ -21,6 +21,7 @@ export { errorBoundary } from "./error.ts"
 
 /** Hydrate a server-rendered Solid layout `chain` (with the loader `props`) inside `container`. */
 export function hydrate(chain: readonly unknown[], props: RenderProps, container: unknown): void {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: @nifrajs/web passes the browser root DOM Element typed as unknown to stay DOM-lib agnostic.
   solidHydrate(compose(chain, props), container as Element)
 }
 
@@ -40,6 +41,7 @@ export function mountRouter(options: MountRouterOptions): void {
   const { router, routes, searchSchemas, matchChains, container } = options
   setRouteSlotRuntime({ router, routes, searchSchemas, matchChains })
   setMountedRouter(router) // expose it to createFetcher/useFetchers (same page, client-only)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: MountRouterOptions.container is the browser root DOM Element typed as unknown to stay DOM-lib agnostic.
   const el = container as Element
 
   let dispose: (() => void) | undefined

@@ -8,6 +8,8 @@
  * connection so the server reads string boundaries exactly as this lexer does.
  */
 
+import { readWordEnd } from "./shared.ts"
+
 /** One lexical unit. Strings, comments and dollar-quoted bodies produce nothing. */
 export interface PgToken {
   readonly kind: "word" | "punct" | "number" | "param"
@@ -28,7 +30,6 @@ export interface PgLexResult {
 }
 
 const WORD_START = /[A-Za-z_\u0080-￿]/
-const WORD_PART = /[A-Za-z0-9_$\u0080-￿]/
 // Sticky over the whole statement: Postgres puts no length limit on a tag.
 const DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-￿][A-Za-z0-9_\u0080-￿]*)?\$/y
 
@@ -143,7 +144,7 @@ export function lexPostgres(sql: string): PgLexResult {
       }
     } else if (WORD_START.test(char)) {
       const start = i
-      while (i < sql.length && WORD_PART.test(sql.charAt(i))) i++
+      i = readWordEnd(sql, start)
       tokens.push({ kind: "word", value: sql.slice(start, i), bare: true, offset: start })
     } else if (
       (char >= "0" && char <= "9") ||

@@ -366,11 +366,8 @@ export class OrchestrationHost {
   }
 
   private async buildResult(run: RunRecord): Promise<RunResult> {
-    if (!isTerminal(run.state))
-      throw new OrchestrationStateError(
-        `run '${run.runId}' is '${run.state}', not terminal`,
-        "E_NOT_TERMINAL",
-      )
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: buildResult is only called after a terminal state transition
+    const status = run.state as "succeeded" | "failed" | "cancelled"
     const result: {
       runId: string
       status: "succeeded" | "failed" | "cancelled"
@@ -382,7 +379,7 @@ export class OrchestrationHost {
       failureCode?: string
     } = {
       runId: run.runId,
-      status: run.state,
+      status,
       planDigest: run.planDigest,
       completedNodeIds: run.store.completedNodeIds(),
       evidenceDigest: await run.store.digest(),

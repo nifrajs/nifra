@@ -237,7 +237,7 @@ export async function scaffold(opts: ScaffoldOptions): Promise<ScaffoldResult> {
   const template = opts.template ?? "api"
   if (TEMPLATES[template] === undefined) {
     // "fullstack" is the one name people guess that means two different things - steer both readings.
-    if ((template as string) === "fullstack") {
+    if (String(template) === "fullstack") {
       throw new Error(
         'no "fullstack" template. For a frontend + backend app use --template site; for the batteries API starter (jobs + cache + storage + pagination) use --template batteries.',
       )
@@ -250,10 +250,11 @@ export async function scaffold(opts: ScaffoldOptions): Promise<ScaffoldResult> {
     if (template !== "site") {
       throw new Error(`--framework requires the site template (got "${template}")`)
     }
-    if (!FRAMEWORKS.includes(opts.framework as Framework)) {
+    const matchedFramework = FRAMEWORKS.find((candidate) => candidate === opts.framework)
+    if (matchedFramework === undefined) {
       throw new Error(`unknown framework "${opts.framework}". options: ${FRAMEWORKS.join(", ")}`)
     }
-    framework = opts.framework as Framework
+    framework = matchedFramework
   }
 
   if (template !== "site") {
@@ -292,16 +293,18 @@ export async function scaffold(opts: ScaffoldOptions): Promise<ScaffoldResult> {
   // DB preset (any template - an API or a site can both want persistence).
   let db: DbChoice | undefined
   if (opts.db !== undefined) {
-    if (!DB_CHOICES.includes(opts.db as DbChoice)) {
+    const matchedDb = DB_CHOICES.find((candidate) => candidate === opts.db)
+    if (matchedDb === undefined) {
       throw new Error(`unknown --db "${opts.db}". options: ${DB_CHOICES.join(", ")}`)
     }
-    db = opts.db as DbChoice
+    db = matchedDb
   }
 
   // Auth preset - needs a database, so it requires `--db` (the auth tables live in your Drizzle DB).
   let auth: AuthChoice | undefined
   if (opts.auth !== undefined) {
-    if (!AUTH_CHOICES.includes(opts.auth as AuthChoice)) {
+    const matchedAuth = AUTH_CHOICES.find((candidate) => candidate === opts.auth)
+    if (matchedAuth === undefined) {
       throw new Error(`unknown --auth "${opts.auth}". options: ${AUTH_CHOICES.join(", ")}`)
     }
     if (db === undefined) {
@@ -310,7 +313,7 @@ export async function scaffold(opts: ScaffoldOptions): Promise<ScaffoldResult> {
       )
     }
     assertAuthableDb(db) // reject --auth + an ORM with no drop-in better-auth adapter (e.g. Kysely)
-    auth = opts.auth as AuthChoice
+    auth = matchedAuth
   }
 
   // An occupied destination is refused before the first write. The template copy alone would refuse
@@ -353,6 +356,7 @@ export async function scaffold(opts: ScaffoldOptions): Promise<ScaffoldResult> {
   }
 
   const pkgPath = join(dir, "package.json")
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: template package.json is shipped in-repo as a JSON object
   const pkg = JSON.parse(await readFile(pkgPath, "utf8")) as {
     name?: string
     scripts?: Record<string, string>
@@ -409,16 +413,20 @@ export async function scaffold(opts: ScaffoldOptions): Promise<ScaffoldResult> {
 
   // Ship agent guidance so a coding agent (Claude Code, Cursor, …) writes correct nifra code from the
   // first prompt - the conventions + the gotchas, tailored to this template.
-  await writeFile(
-    join(dir, "AGENTS.md"),
-    agentsMd({
-      template,
-      framework: framework ?? "react",
-      name,
-      ...(db !== undefined ? { db } : {}),
-      ...(auth !== undefined ? { auth } : {}),
-    }),
-  )
+  const agentsOptions: {
+    template: TemplateName
+    framework: Framework
+    name: string
+    db?: DbChoice
+    auth?: AuthChoice
+  } = {
+    template,
+    framework: framework ?? "react",
+    name,
+  }
+  if (db !== undefined) agentsOptions.db = db
+  if (auth !== undefined) agentsOptions.auth = auth
+  await writeFile(join(dir, "AGENTS.md"), agentsMd(agentsOptions))
 
   // Every agent's own file points at AGENTS.md, and both MCP registries launch the same server - all from
   // agent-files.ts, which `nifra init-agents` shares, so none of them can drift.
@@ -448,17 +456,21 @@ export async function scaffold(opts: ScaffoldOptions): Promise<ScaffoldResult> {
     ciResult = { ci: "github", ciSecrets: CI_DEPLOY[deploy.target].secrets }
   }
 
-  return {
+  const result: { -readonly [K in keyof ScaffoldResult]: ScaffoldResult[K] } = {
     name,
     template,
-    ...(framework !== undefined ? { framework } : {}),
-    ...(deploy !== undefined ? { deploy } : {}),
-    ...(opts.shell === "tauri" ? { shell: "tauri" as const } : {}),
-    ...(ciResult !== undefined ? ciResult : {}),
-    ...(db !== undefined ? { db } : {}),
-    ...(auth !== undefined ? { auth } : {}),
-    ...(opts.link !== undefined ? { link: opts.link } : {}),
   }
+  if (framework !== undefined) result.framework = framework
+  if (deploy !== undefined) result.deploy = deploy
+  if (opts.shell === "tauri") result.shell = "tauri"
+  if (ciResult !== undefined) {
+    result.ci = ciResult.ci
+    result.ciSecrets = ciResult.ciSecrets
+  }
+  if (db !== undefined) result.db = db
+  if (auth !== undefined) result.auth = auth
+  if (opts.link !== undefined) result.link = opts.link
+  return result
 }
 
 const isFile = (path: string): Promise<boolean> =>

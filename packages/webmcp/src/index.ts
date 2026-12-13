@@ -164,7 +164,17 @@ export function defineAgentCapability<
     throw new TypeError("agent surface: reconciliation is invalid")
   if (options.predict !== undefined && options.reconcile === undefined)
     throw new TypeError("agent surface: predict requires reconcile")
-  return Object.freeze({
+  const capability: {
+    tool: typeof tool
+    surface: Readonly<{
+      scope: typeof scope
+      reads: readonly string[]
+      writes: readonly string[]
+      reconciliation: typeof reconciliation
+    }>
+    predict?: Exclude<typeof options.predict, undefined>
+    reconcile?: Exclude<typeof options.reconcile, undefined>
+  } = {
     tool,
     surface: Object.freeze({
       scope,
@@ -172,9 +182,10 @@ export function defineAgentCapability<
       writes: Object.freeze(writes),
       reconciliation,
     }),
-    ...(options.predict === undefined ? {} : { predict: options.predict }),
-    ...(options.reconcile === undefined ? {} : { reconcile: options.reconcile }),
-  })
+  }
+  if (options.predict !== undefined) capability.predict = options.predict
+  if (options.reconcile !== undefined) capability.reconcile = options.reconcile
+  return Object.freeze(capability)
 }
 
 function validateStatePaths(paths: readonly string[], label: string): readonly string[] {
@@ -293,14 +304,22 @@ function toReceipt<Output>(
 ): WebMcpReceipt<Output> {
   if (result.ok) {
     const bounded = boundReceiptOutput(result.output, maxReceiptBytes)
-    return Object.freeze({
+    const receipt: {
+      ok: true
+      outcome: "dry-run" | "committed"
+      dryRun: boolean
+      output?: Output
+      outputTruncated?: true
+      evidence: typeof result.evidence
+    } = {
       ok: true,
       outcome: result.dryRun ? "dry-run" : "committed",
       dryRun: result.dryRun,
-      ...(bounded.output === undefined ? {} : { output: bounded.output }),
-      ...(bounded.truncated ? { outputTruncated: true as const } : {}),
       evidence: result.evidence,
-    })
+    }
+    if (bounded.output !== undefined) receipt.output = bounded.output
+    if (bounded.truncated) receipt.outputTruncated = true
+    return Object.freeze(receipt)
   }
   return Object.freeze({
     ok: false,
@@ -359,6 +378,7 @@ export interface WebMcpRegistrationReport {
 const targetRegistrations = new WeakMap<object, Set<string>>()
 
 function defaultTarget(): WebMcpTarget | undefined {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: reads browser globalThis.document when present; undefined on non-DOM runtimes.
   const page = (globalThis as typeof globalThis & { readonly document?: WebMcpTarget }).document
   return page
 }
@@ -378,11 +398,10 @@ export async function registerWebMcpTools(
       cleanup: async () => {},
     })
 
-  const key = context as object
   // One set per host for as long as the host lives, never evicted when it empties: a caller still
   // in its loop, or a report not yet cleaned up, holds it, and a replacement set would not see them.
-  const existing = targetRegistrations.get(key) ?? new Set<string>()
-  targetRegistrations.set(key, existing)
+  const existing = targetRegistrations.get(context) ?? new Set<string>()
+  targetRegistrations.set(context, existing)
   const registered: string[] = []
   const failed: WebMcpRegistrationFailure[] = []
   for (const capability of capabilities) {
@@ -398,6 +417,7 @@ export async function registerWebMcpTools(
     existing.add(name)
     try {
       await context.registerTool(
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: AgentCapabilityReference erases input/output/state; toWebMcpTool validates inputs through capability.tool.input.
         toWebMcpTool(capability as AgentCapability<unknown, unknown, unknown>, options),
       )
       registered.push(name)
@@ -594,13 +614,18 @@ export function createPredictionStore<State>(
       return { outcome: "expired", predictionId, snapshot: current }
     const candidate = applyPredictionPatch(current.state, prediction.patch)
     // Clone before storing so caller mutation after predict cannot change the overlay.
+    const clonedPrediction: {
+      baseVersion: string
+      patch: readonly PredictionPatchOperation[]
+      expiresAt?: number
+    } = {
+      baseVersion: prediction.baseVersion,
+      patch: Object.freeze(prediction.patch.map((op) => clonePatchOperation(op))),
+    }
+    if (prediction.expiresAt !== undefined) clonedPrediction.expiresAt = prediction.expiresAt
     const stored: StoredPrediction = {
       id: predictionId,
-      prediction: Object.freeze({
-        baseVersion: prediction.baseVersion,
-        patch: Object.freeze(prediction.patch.map((op) => clonePatchOperation(op))),
-        ...(prediction.expiresAt === undefined ? {} : { expiresAt: prediction.expiresAt }),
-      }),
+      prediction: Object.freeze(clonedPrediction),
     }
     active.set(predictionId, stored)
     order.push(predictionId)
@@ -798,6 +823,7 @@ export async function executePredicted<Input, Output, State>(
   try {
     authoritative = await capability.reconcile({
       input: cloneValue(predictionInput, "reconciliation input"),
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: tool succeeded for this capability, so tool.output matches capability's Output type.
       output: cloneValue(tool.output as Output, "reconciliation output"),
       previous: before,
       prediction,
@@ -858,6 +884,7 @@ export async function runAgentSurfaceConformance(
     if (names.has(capability.tool.name))
       throw new Error(`agent surface conformance: duplicate ${capability.tool.name}`)
     names.add(capability.tool.name)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: AgentCapabilityReference erases input/output/state; toWebMcpTool validates inputs through capability.tool.input.
     const tool = toWebMcpTool(capability as AgentCapability<unknown, unknown, unknown>)
     if (tool.name !== capability.tool.name || typeof tool.execute !== "function")
       throw new Error(`agent surface conformance: invalid descriptor ${capability.tool.name}`)
@@ -881,6 +908,7 @@ export async function runAgentSurfaceConformance(
       if (capability === undefined)
         throw new Error(`agent surface conformance: unknown case ${testCase.capability.tool.name}`)
       const result = await toWebMcpTool(
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: AgentCapabilityReference erases input/output/state; toWebMcpTool validates inputs through capability.tool.input.
         capability as AgentCapability<unknown, unknown, unknown>,
         options.registration,
       ).execute(testCase.input)
@@ -989,6 +1017,7 @@ function applyPredictionPatch<State>(
 ): State {
   let current: unknown = cloneValue(state, "prediction state")
   for (const operation of operations) current = applyPredictionOperation(current, operation)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON-Patch operations are applied to a deep clone of State; callers validate the resulting state via reconciliation.
   return current as State
 }
 

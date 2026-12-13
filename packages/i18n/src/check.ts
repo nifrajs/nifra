@@ -328,7 +328,7 @@ function shapeOf(parts: readonly Part[]): Shape {
   const visit = (nodes: readonly Part[]): void => {
     for (const node of nodes) {
       if (typeof node === "string") {
-        for (const match of node.matchAll(tag)) tags.add(match[2] as string)
+        for (const match of node.matchAll(tag)) if (match[2] !== undefined) tags.add(match[2])
         literal += ` ${node.replace(tag, " ")}`
       } else if (node.kind === "interp") {
         args.add(node.arg)
@@ -442,7 +442,9 @@ export function checkCatalogs<K extends string>(
       ancestors.add(node)
       for (const name of Object.keys(node)) {
         const key = prefix === "" ? name : `${prefix}.${name}`
-        const value = (node as Record<string, unknown>)[name]
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: node is a non-null catalog object whose own keys are iterated via Object.keys
+        const record = node as Record<string, unknown>
+        const value = record[name]
         if (typeof value === "string") {
           // A flat key containing a dot is read first, so a nested message it shadows is unreachable.
           if (lookup(catalog, key) !== value) {
@@ -487,7 +489,7 @@ export function checkCatalogs<K extends string>(
         "invalid-message",
         locale,
         key,
-        `${key}: ${(error as Error).message.replace("[nifra/i18n] ", "")} - t() renders it raw`,
+        `${key}: ${(error instanceof Error ? error.message : String(error)).replace("[nifra/i18n] ", "")} - t() renders it raw`,
       )
       return undefined
     }
@@ -620,6 +622,7 @@ export function checkCatalogs<K extends string>(
 
   const declared = new Set<string>(locales.all)
   for (const key of Object.keys(catalogs)) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: key is an own key of catalogs checked via Object.keys
     if (!declared.has(key) && catalogs[key as K] !== undefined) {
       report(
         "warning",

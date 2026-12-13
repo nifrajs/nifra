@@ -558,10 +558,10 @@ const LAB_CASES: readonly LabCase[] = [
         { name: "non-object", input: "add-to-cart" },
       ]
       const mismatches: string[] = []
-      if (!isRecord(webValid) || webValid.ok !== true)
-        mismatches.push("webmcp rejected the valid witness")
-      if (isRecord(mcpValid) && mcpValid.isError === true)
-        mismatches.push("mcp rejected the valid witness")
+      const webOk = isRecord(webValid) && webValid.ok === true
+      if (!webOk) mismatches.push("webmcp rejected the valid witness")
+      const mcpErr = isRecord(mcpValid) && mcpValid.isError === true
+      if (mcpErr) mismatches.push("mcp rejected the valid witness")
       if (webmcp.name !== mcp.name) mismatches.push("projected tool names differ")
       if (webmcp.description !== mcp.description) mismatches.push("projected descriptions differ")
       if (JSON.stringify(webmcp.inputSchema) !== JSON.stringify(mcp.inputSchema))
@@ -580,9 +580,10 @@ const LAB_CASES: readonly LabCase[] = [
           hostile.input as Record<string, unknown>,
           mcpContext,
         )
-        if (!isRecord(web) || web.ok !== false) mismatches.push(`webmcp accepted ${hostile.name}`)
-        if (!isRecord(viaMcp) || viaMcp.isError !== true)
-          mismatches.push(`mcp accepted ${hostile.name}`)
+        const webBad = !isRecord(web) || web.ok !== false
+        if (webBad) mismatches.push(`webmcp accepted ${hostile.name}`)
+        const mcpBad = !isRecord(viaMcp) || viaMcp.isError !== true
+        if (mcpBad) mismatches.push(`mcp accepted ${hostile.name}`)
       }
       const ok = mismatches.length === 0
       return {

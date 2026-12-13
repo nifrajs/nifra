@@ -297,7 +297,7 @@ export function generateMockValue(
   // (zod: `.meta({ examples: ["AB-1234"] })`; TypeBox/raw: the `examples`/`default` keywords), and
   // every consumer - witness synthesis, the mock server - uses it. First example, deterministically:
   // an example is a hand-picked known-good value, so rotating through them adds no coverage.
-  const examples = raw.examples as readonly unknown[] | undefined
+  const examples = raw.examples
   if (Array.isArray(examples) && examples.length > 0) return examples[0]
   if ("default" in raw && raw.default !== undefined) return raw.default
   if (raw.$ref !== undefined) {
@@ -315,7 +315,7 @@ export function generateMockValue(
       "Exclusive union generation requires a schema validator",
     )
   }
-  const alternatives = raw.anyOf as readonly unknown[] | undefined
+  const alternatives = raw.anyOf
   if (Array.isArray(alternatives) && alternatives.length > 0) {
     const first = randomIndex(rand, alternatives.length)
     const { anyOf: _alternatives, ...siblings } = raw
@@ -335,7 +335,7 @@ export function generateMockValue(
     }
     throw refusal
   }
-  const intersections = raw.allOf as readonly unknown[] | undefined
+  const intersections = raw.allOf
   if (Array.isArray(intersections) && intersections.length > 0) {
     // Generated from one merged schema: values generated per branch and then combined satisfy only
     // the branch that happened to win each key.
@@ -344,21 +344,23 @@ export function generateMockValue(
   }
 
   // Enum - pick the first value (deterministic) or random
-  const enumValues = raw.enum as readonly unknown[] | undefined
-  if (enumValues && Array.isArray(enumValues) && enumValues.length > 0) {
+  const enumValues = raw.enum
+  if (Array.isArray(enumValues) && enumValues.length > 0) {
     return enumValues[randomIndex(rand, enumValues.length)]
   }
 
-  const declaredType = raw.type as string | readonly string[] | undefined
+  const declaredType = raw.type
   const type = Array.isArray(declaredType)
     ? (declaredType.find((candidate) => candidate !== "null") ?? "null")
-    : declaredType
+    : typeof declaredType === "string"
+      ? declaredType
+      : undefined
 
   switch (type) {
     case "string": {
       // A `t.bytes()` field: the base64 of "mock", so a client that decodes it gets bytes back.
       if (raw.contentEncoding === "base64") return constrainedString(raw, "bW9jaw==", fieldName)
-      const format = raw.format as string | undefined
+      const format = typeof raw.format === "string" ? raw.format : undefined
       switch (format) {
         case "email":
           return constrainedString(raw, `mock@${fieldName ?? "example"}.com`, fieldName)
@@ -400,8 +402,8 @@ export function generateMockValue(
       return null
 
     case "array": {
-      const items = raw.items as Record<string, unknown> | undefined
-      if (!items) return []
+      const items = raw.items
+      if (items !== true && (!items || typeof items !== "object")) return []
       const minItems = typeof raw.minItems === "number" ? raw.minItems : 1
       const maxItems = typeof raw.maxItems === "number" ? raw.maxItems : Math.max(minItems, 3)
       if (minItems > maxItems) {
@@ -425,7 +427,7 @@ export function generateMockValue(
     }
 
     default: {
-      const properties = raw.properties as Record<string, Record<string, unknown>> | undefined
+      const properties = raw.properties
       if (!properties || typeof properties !== "object") return {}
 
       const result: Record<string, unknown> = {}

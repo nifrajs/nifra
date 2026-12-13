@@ -36,13 +36,7 @@ import {
 } from "@nifrajs/core/edge-kit"
 import { decodeRouteParams, expandOptionalParams } from "@nifrajs/core/pattern"
 import { Router } from "@nifrajs/core/router"
-import type {
-  Method,
-  Params,
-  StandardIssue,
-  StandardResult,
-  StandardSchemaV1,
-} from "@nifrajs/core/server"
+import type { Method, Params, StandardResult, StandardSchemaV1 } from "@nifrajs/core/server"
 
 /** The request handed to a route. Compact by design: no cookies, no response builder - return a
  * value (rendered as JSON) or a `Response` for full control. */
@@ -136,12 +130,15 @@ export class EdgeServer {
 
   // Body-less verbs: handler only.
   get<const Path extends string>(path: Path, handler: EdgeHandler<Path>): this {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route table erases Path; the router only invokes handler with params matched from path.
     return this.#route("GET", path, { handler: handler as EdgeHandler })
   }
   head<const Path extends string>(path: Path, handler: EdgeHandler<Path>): this {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route table erases Path; the router only invokes handler with params matched from path.
     return this.#route("HEAD", path, { handler: handler as EdgeHandler })
   }
   options<const Path extends string>(path: Path, handler: EdgeHandler<Path>): this {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route table erases Path; the router only invokes handler with params matched from path.
     return this.#route("OPTIONS", path, { handler: handler as EdgeHandler })
   }
 
@@ -196,7 +193,8 @@ export class EdgeServer {
     b?: EdgeHandler,
   ): this {
     if (typeof a === "function") return this.#route(method, path, { handler: a, guardForm: true })
-    return this.#route(method, path, { bodySchema: a.body, handler: b as EdgeHandler })
+    if (b === undefined) throw new TypeError("route handler is required")
+    return this.#route(method, path, { bodySchema: a.body, handler: b })
   }
 
   /** The fetch handler. Not bound - use {@link toFetchHandler} (re-exported) or wrap it yourself. */
@@ -267,7 +265,7 @@ export class EdgeServer {
           return failureResponse(err)
         }
         if (result.issues !== undefined || result.value === undefined) {
-          return render(plainValidationError((result.issues ?? []) as ReadonlyArray<StandardIssue>))
+          return render(plainValidationError(result.issues ?? []))
         }
         return dispatch(result.value, false)
       },
@@ -291,6 +289,7 @@ export class EdgeServer {
 export function notFound(handler: NotFoundHandler): EdgeNotFound {
   if (typeof handler !== "function") throw new TypeError("notFound() needs a handler function")
   const failed = (): Response => render(plainError(500, "internal_error"))
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: brands the validated notFound adapter for server({ notFound }).
   return ((request: Request, pathname: string) =>
     answerNotFound(
       handler,

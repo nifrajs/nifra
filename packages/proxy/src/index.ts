@@ -453,7 +453,9 @@ function settleTracked(
     },
     { highWaterMark: 0 },
   )
-  const holder = (body as { readonly [NODE_STREAM_CLAIM]?: StreamClaimHolder })[NODE_STREAM_CLAIM]
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: probe package-private symbol slot attached by Node stream adapter
+  const claimable = body as { readonly [NODE_STREAM_CLAIM]?: StreamClaimHolder }
+  const holder = claimable[NODE_STREAM_CLAIM]
   if (holder !== undefined && typeof holder.claim === "function") {
     const forwarded: StreamClaimHolder = {
       claim() {
@@ -520,6 +522,7 @@ const defaultFetchTransport = fetchTransport()
  * optional `undici` peer falls back to `fetch` rather than failing.
  */
 async function selectDefaultTransport(): Promise<ProxyTransport> {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: probe optional runtime globals without depending on Bun/Deno ambient types
   const runtime = globalThis as { readonly Bun?: unknown; readonly Deno?: unknown }
   const onNode =
     runtime.Bun === undefined &&
@@ -534,6 +537,7 @@ async function selectDefaultTransport(): Promise<ProxyTransport> {
     // enters the graph only for a Node consumer that actually reaches here. The `.js` names the
     // emitted file directly (tsc does not resolve a variable specifier); the cast restores its type.
     const undiciModule = "./undici.js"
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: dynamic specifier loads the emitted ./undici.js matching ./undici.ts
     const mod = (await import(undiciModule)) as typeof import("./undici.ts")
     return mod.undiciTransport()
   } catch {
@@ -544,8 +548,12 @@ async function selectDefaultTransport(): Promise<ProxyTransport> {
 
 function nativeTransportOf(value: unknown): NativeProxyTransport | undefined {
   if (typeof value !== "function") return undefined
-  const candidate = (value as object & { [NODE_NATIVE_TRANSPORT]?: unknown })[NODE_NATIVE_TRANSPORT]
-  return typeof candidate === "function" ? (candidate as NativeProxyTransport) : undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: value is narrowed to function; probe package-private native transport symbol
+  const carrier = value as object & { [NODE_NATIVE_TRANSPORT]?: unknown }
+  const candidate = carrier[NODE_NATIVE_TRANSPORT]
+  if (typeof candidate !== "function") return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: NODE_NATIVE_TRANSPORT is only defined by undiciTransport with a NativeProxyTransport function
+  return candidate as NativeProxyTransport
 }
 
 /** Load the optional client directly for a bundled Node consumer. A variable specifier keeps
@@ -555,6 +563,7 @@ function nativeTransportOf(value: unknown): NativeProxyTransport | undefined {
 async function defaultNativeTransport(): Promise<NativeProxyTransport | undefined> {
   try {
     const packageName = "undici"
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: dynamic import of optional undici peer; request method is checked at runtime
     const mod = (await import(packageName)) as {
       readonly request?: (
         target: URL,
@@ -924,6 +933,7 @@ export function createProxy(options: ProxyOptions): ProxyHandler {
     const transport = await getNativeTransport()
     if (transport === undefined) return false
 
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: native Node lane passes Node IncomingMessage as input.raw
     const raw = input.raw as {
       readonly destroyed?: boolean
       readonly aborted?: boolean
@@ -996,7 +1006,9 @@ export function createProxy(options: ProxyOptions): ProxyHandler {
         return
       }
       response.writeHead(upstream.status)
-      await pipeNativeBody(upstream.body as NativeBodyStream, response, cleanup)
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: undici response.body implements the NativeBodyStream contract
+      const nativeBody = upstream.body as NativeBodyStream
+      await pipeNativeBody(nativeBody, response, cleanup)
       return
     } catch {
       clearTimeout(timer)
@@ -1008,6 +1020,7 @@ export function createProxy(options: ProxyOptions): ProxyHandler {
     }
   }
 
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: probe optional runtime globals without depending on Bun/Deno ambient types
   const runtime = globalThis as { readonly Bun?: unknown; readonly Deno?: unknown }
   const nodeRuntime =
     runtime.Bun === undefined &&

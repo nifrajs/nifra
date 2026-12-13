@@ -76,8 +76,7 @@ function resolveSecret(
 ): string | string[] | undefined {
   if (configured !== undefined) return typeof configured === "string" ? configured : [...configured]
   const name = secretEnv ?? "AUTH_SECRET"
-  const fromEnv =
-    typeof env === "object" && env !== null ? (env as Record<string, unknown>)[name] : undefined
+  const fromEnv = typeof env === "object" && env !== null ? Reflect.get(env, name) : undefined
   if (typeof fromEnv === "string" && fromEnv !== "") return fromEnv
   return readEnvSecret(name)
 }
@@ -372,6 +371,7 @@ export async function getSession(
   })
   const response = await Auth(sessionReq, active)
   if (!response.ok) return null
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Auth.js /session response comes from @auth/core Auth() and is checked for session?.user below
   const session = (await response.json()) as Session | null
   return session?.user ? session : null
 }

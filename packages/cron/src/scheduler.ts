@@ -122,6 +122,7 @@ export function createScheduler(options: SchedulerOptions = {}): Scheduler {
       if (timer !== undefined) return // already started
       timer = setInterval(() => scheduler.tick(), checkIntervalMs)
       // Don't keep the process alive solely for the scheduler (Node/Bun `unref`); harmless if absent.
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Node/Bun timers expose optional unref(), guarded with optional call
       ;(timer as { unref?: () => void }).unref?.()
     },
     stop() {

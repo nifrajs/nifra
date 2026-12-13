@@ -100,10 +100,12 @@ function compileVueModule(
       id,
       ssr,
       ssrCssVars: [], // nifra has no `v-bind()` CSS-var pipeline - empty silences the SSR warning
-      compilerOptions: {
-        ...(bindings !== undefined ? { bindingMetadata: bindings } : {}),
-        ...(scopeAttr !== undefined ? { scopeId: scopeAttr } : {}), // bake `data-v-<id>` onto elements
-      },
+      compilerOptions: (() => {
+        const compilerOptions: NonNullable<SFCTemplateCompileOptions["compilerOptions"]> = {}
+        if (bindings !== undefined) compilerOptions.bindingMetadata = bindings
+        if (scopeAttr !== undefined) compilerOptions.scopeId = scopeAttr // bake `data-v-<id>` onto elements
+        return compilerOptions
+      })(),
     }
     // Through the block's own map, so the template's map names lines of the `.vue` file.
     if (withMap && descriptor.template.map !== undefined) {
@@ -112,6 +114,7 @@ function compileVueModule(
     const template = compileTemplate(templateOptions)
     if (template.errors.length > 0) {
       throw new Error(
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: template.errors.length > 0 is checked above; entries are string | CompilerError
         `[nifra/web-vue] template error in ${filename}: ${templateErrorMessage(template.errors[0] as string | { message?: string })}`,
       )
     }

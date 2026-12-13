@@ -25,7 +25,7 @@ export function errorBoundary(fallback: unknown): unknown {
     override render(): ComponentChildren {
       const { error } = this.state
       if (error === null) return this.props.children
-      // `fallback` is the route's `_error` default export - opaque to the core, a component here.
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: fallback is the route's _error default export, opaque to web-core and a Preact component here
       const Fallback = fallback as FunctionComponent<{ data: { name: string; message: string } }>
       return createElement(Fallback, { data: { name: error.name, message: error.message } })
     }
