@@ -38,3 +38,23 @@ The corpus compares 77 core scenarios and 65 edge scenarios in separate Bun proc
 Logs are local under `.git/resume/phase1-*`. Both benchmark candidates were private copies of the originals in a disposable clone. These checks validate the harness only. Real replacement packages, CI performance decisions and the full release rehearsal remain for later phases.
 
 For a single candidate use `bun scripts/swap-rehearsal.ts --core2` or `--edge2` on a clean local commit. The default requires both. The rehearsal runs parity before renaming, preserves the tracked oracle tests, checks the transformed Git index, regenerates the disposable lockfile, installs frozen dependencies, verifies workspace links and runs both suites. Build the original and selected candidate dist outputs before running `bench/compare.ts`.
+
+## Phase 2.1 verification, 2026-12-13
+
+`665ad4eb6` scaffolded the public kit package. `056eec21c` supplied the changelog that release-note generation reads for every public package. The current version has no kit release entry. The minor changeset describes its first release.
+
+The corpus requires a declaration from every public code package, so the scaffold includes the planned Phase 2.3 `MaybePromise<T>` type at the root and `@nifrajs/kit/types`. Reuse that type in Phase 2.3. No runtime implementation moved. The existing workspace glob, source and test globs in the root TypeScript project, and public workspace link discovery include kit. Its only tsconfig is the build config.
+
+| Local checks | Exit | Evidence |
+|---|---:|---|
+| Frozen install, workspace build, Node links | 0 | 69 packages linked vs 68 at the fork |
+| Package, inventory and changeset tests | 0 | 15 passed. A packed consumer also resolved both entrypoints on Bun, Node and TypeScript |
+| Typecheck, lint, public manifest, changesets, public boundary and public release freshness | 0 | 56 projects, both source files and kit test listed. Same existing CLI lint warning |
+| Corpus | 0 | 69 cards, 4,763 exports vs 4,761 at the fork |
+| Publish validation and final packed check | 0 | 69 packages, 15 files in kit. Release-mode snapshot and private marker checks remain for release preparation |
+| Coverage tests and coverage ratchet | 0 | 14,188 passed, 40 skipped. None of 888 files fell below baseline |
+| Release branch and notes tests, remaining suite | 0 | 36 focused passes. Full rerun after the changelog fix passed 1,033 with 43 skipped |
+| Swap rehearsal self-test | 0 | Both parity lanes and the original 3,007 core and 38 edge tests passed |
+| Drift and `nifra check --json` | 0 | No unported changes. No new checker warnings |
+
+Local evidence is in `.git/kit21/`. Windows batch membership was updated but Windows was not run locally. Next, remeasure the runtime closure and inspect type-only imports under Phase 2.2 before copying implementation files.
