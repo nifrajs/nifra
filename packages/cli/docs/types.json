@@ -3954,7 +3954,7 @@
     "name": "Content",
     "kind": "const",
     "package": "@nifrajs/web-vue",
-    "signature": "export declare const Content: import(\"vue\").DefineComponent<import(\"vue\").ExtractPropTypes<{\n    /** Trusted, pre-rendered HTML (e.g. `entry.html`). */\n    html: {\n        type: () => TrustedHtml;\n        required: true;\n    };\n    /** Wrapper element (default `\"div\"`). */\n    as: {\n        type: StringConstructor;\n        default: string;\n    };\n}>, () => import(\"vue\").VNode<import(\"vue\").RendererNode, import(\"vue\").RendererElement, {\n    [key: string]: any;\n}>, {}, {}, {}, import(\"vue\").ComponentOptionsMixin, import(\"vue\").ComponentOptionsMixin, {}, string, import(\"vue\").PublicProps, Readonly<import(\"vue\").ExtractPropTypes<{\n    /** Trusted, pre-rendered HTML (e.g. `entry.html`). */\n    html: {\n        type: () => TrustedHtml;\n        required: true;\n    };\n    /** Wrapper element (default `\"div\"`). */\n    as: {\n        type: StringConstructor;\n        default: string;\n    };\n}>> & Readonly<{}>, {\n    as: string;\n}, {}, {}, {}, string, import(\"vue\").ComponentProvideOptions, true, {}, any>;",
+    "signature": "export declare const Content: import(\"vue\").DefineComponent<import(\"vue\").ExtractPropTypes<{\n    /** Trusted, pre-rendered HTML (e.g. `entry.html`). */\n    html: {\n        type: PropType<TrustedHtml>;\n        required: true;\n    };\n    /** Wrapper element (default `\"div\"`). */\n    as: {\n        type: StringConstructor;\n        default: string;\n    };\n}>, () => import(\"vue\").VNode<import(\"vue\").RendererNode, import(\"vue\").RendererElement, {\n    [key: string]: any;\n}>, {}, {}, {}, import(\"vue\").ComponentOptionsMixin, import(\"vue\").ComponentOptionsMixin, {}, string, import(\"vue\").PublicProps, Readonly<import(\"vue\").ExtractPropTypes<{\n    /** Trusted, pre-rendered HTML (e.g. `entry.html`). */\n    html: {\n        type: PropType<TrustedHtml>;\n        required: true;\n    };\n    /** Wrapper element (default `\"div\"`). */\n    as: {\n        type: StringConstructor;\n        default: string;\n    };\n}>> & Readonly<{}>, {\n    as: string;\n}, {}, {}, {}, string, import(\"vue\").ComponentProvideOptions, true, {}, any>;",
     "doc": "/** Render trusted HTML into a wrapper element. `inheritAttrs: false` + manual attr spread so passthrough\n * (`class`, `id`, `style`, …) lands on the wrapper exactly once. */"
   },
   {
@@ -6491,14 +6491,14 @@
     "kind": "const",
     "package": "@nifrajs/agent-protocol",
     "signature": "export declare const FORBIDDEN_CONTENT_KEYS: readonly string[];",
-    "doc": "/**\n * Keys that would carry payload content. They are never valid on evidence or artifact records and\n * are rejected by the strict parsers even if they would otherwise fit the size cap.\n */"
+    "doc": "/**\n * Keys that represent raw model, prompt, or tool payload content. Any record carrying one of these\n * is rejected by the strict parsers even if it would otherwise fit the size cap.\n */"
   },
   {
     "name": "FORBIDDEN_CONTENT_KEYS",
     "kind": "const",
     "package": "@nifrajs/coding-agent",
     "signature": "export declare const FORBIDDEN_CONTENT_KEYS: readonly string[];",
-    "doc": "/**\n * Keys that would carry payload content. They are never valid on evidence or artifact records and\n * are rejected by the strict parsers even if they would otherwise fit the size cap.\n */"
+    "doc": "/**\n * Keys that represent raw model, prompt, or tool payload content. Any record carrying one of these\n * is rejected by the strict parsers even if it would otherwise fit the size cap.\n */"
   },
   {
     "name": "FRAMEWORK_NAME",
@@ -10907,7 +10907,7 @@
     "name": "NifraBackend",
     "kind": "class",
     "package": "@nifrajs/coding-agent",
-    "signature": "export declare class NifraBackend implements AgentBackend {\n    readonly info: AgentBackendInfo;\n    private readonly options;\n    private readonly sessions;\n    private readonly pendingApprovals;\n    constructor(options: NifraBackendOptions);\n    createSession(input: CreateSessionInput): Promise<AgentSessionSnapshot>;\n    send(input: SendMessageInput): AsyncIterable<AgentEvent>;\n    cancel(sessionId: string, reason?: string): Promise<void>;\n    snapshot(sessionId: string): Promise<AgentSessionSnapshot>;\n    reload(sessionId: string): Promise<ReloadResult>;\n    resolveApproval(sessionId: string, approvalId: string, approved: boolean, reason?: string): Promise<boolean | undefined>;\n    close(sessionId: string): Promise<void>;\n    private run;\n    private consumeModel;\n    private finish;\n    private requestApproval;\n    /**\n     * Settles on an allow, a deny, or the turn's abort, and on undefined for everything that goes on\n     * to an approval: an ask, a malformed answer, a throw or rejection, and a late answer.\n     */\n    private review;\n    private askApproval;\n    private settleApproval;\n    private cancelTurn;\n    private clearTurnSignal;\n    private clearTurn;\n    private isCurrentTurn;\n    private assertCurrentTurn;\n    private emit;\n    private update;\n    private requireSession;\n    private now;\n    private remember;\n    private trimHistory;\n}",
+    "signature": "export declare class NifraBackend implements AgentBackend {\n    readonly info: AgentBackendInfo;\n    private readonly options;\n    private readonly sessions;\n    private readonly pendingApprovals;\n    constructor(options: NifraBackendOptions);\n    createSession(input: CreateSessionInput): Promise<AgentSessionSnapshot>;\n    send(input: SendMessageInput): AsyncIterable<AgentEvent>;\n    cancel(sessionId: string, reason?: string): Promise<void>;\n    snapshot(sessionId: string): Promise<AgentSessionSnapshot>;\n    reload(sessionId: string): Promise<ReloadResult>;\n    resolveApproval(sessionId: string, approvalId: string, approved: boolean, reason?: string): Promise<boolean | undefined>;\n    close(sessionId: string): Promise<void>;\n    private run;\n    private consumeModel;\n    private finish;\n    private requestApproval;\n    /**\n     * Settles on an allow, a deny, or the turn's abort, and on undefined for everything that goes on\n     * to an approval: an ask, a malformed answer, a throw or rejection, and a late answer.\n     */\n    private review;\n    private askApproval;\n    private settleApproval;\n    private cancelTurn;\n    private clearTurn;\n    private isCurrentTurn;\n    private assertCurrentTurn;\n    private emit;\n    private update;\n    private requireSession;\n    private now;\n    private remember;\n    private trimHistory;\n}",
     "doc": "/**\n * Small provider port for a future Nifra-native backend.\n *\n * It deliberately knows only messages, tools, and the protocol. Provider SDKs, credentials, UI,\n * and framework packages stay outside this module. A model may return one response or stream\n * deltas followed by a final response.\n */"
   },
   {
@@ -13570,7 +13570,7 @@
     "name": "ReplayBackend",
     "kind": "class",
     "package": "@nifrajs/coding-agent",
-    "signature": "export declare class ReplayBackend implements AgentBackend {\n    readonly info: AgentBackendInfo;\n    /** Serialized immutable source records; parsing per replay prevents caller/consumer mutation leaks. */\n    private readonly events;\n    private readonly delayMs;\n    private readonly sessions;\n    constructor(options: ReplayBackendOptions);\n    createSession(input: CreateSessionInput): Promise<AgentSessionSnapshot>;\n    send(input: SendMessageInput): AsyncIterable<AgentEvent>;\n    cancel(sessionId: string, reason?: string): Promise<void>;\n    snapshot(sessionId: string): Promise<AgentSessionSnapshot>;\n    reload(sessionId: string): Promise<ReloadResult>;\n    close(sessionId: string): Promise<void>;\n    private replay;\n    private cancelTurn;\n    private isCurrentTurn;\n    private clearTurn;\n    private push;\n    private requireSession;\n}",
+    "signature": "export declare class ReplayBackend implements AgentBackend {\n    readonly info: AgentBackendInfo;\n    /** Serialized immutable source records; parsing per replay prevents caller/consumer mutation leaks. */\n    private readonly events;\n    private readonly delayMs;\n    private readonly sessions;\n    constructor(options: ReplayBackendOptions);\n    createSession(input: CreateSessionInput): Promise<AgentSessionSnapshot>;\n    send(input: SendMessageInput): AsyncIterable<AgentEvent>;\n    snapshot(sessionId: string): Promise<AgentSessionSnapshot>;\n    cancel(sessionId: string, reason?: string): Promise<void>;\n    reload(sessionId: string): Promise<ReloadResult>;\n    close(sessionId: string): Promise<void>;\n    private replay;\n    private cancelTurn;\n    private isCurrentTurn;\n    private push;\n    private requireSession;\n}",
     "doc": "/** Deterministic protocol backend for demos, CI, and UI regression tests. */"
   },
   {
@@ -14913,14 +14913,14 @@
     "kind": "class",
     "package": "@nifrajs/agent-protocol",
     "signature": "export declare class RunContractError extends Error {\n    readonly reason: string;\n    constructor(reason: string);\n}",
-    "doc": "/** Thrown by every parser in this module on malformed or content-bearing input. Fails closed. */"
+    "doc": "/** Thrown by every parser in orchestration and run-lifecycle on malformed or content-bearing input. Fails closed. */"
   },
   {
     "name": "RunContractError",
     "kind": "class",
     "package": "@nifrajs/coding-agent",
     "signature": "export declare class RunContractError extends Error {\n    readonly reason: string;\n    constructor(reason: string);\n}",
-    "doc": "/** Thrown by every parser in this module on malformed or content-bearing input. Fails closed. */"
+    "doc": "/** Thrown by every parser in orchestration and run-lifecycle on malformed or content-bearing input. Fails closed. */"
   },
   {
     "name": "RunCounters",
@@ -19445,8 +19445,7 @@
     "name": "buildOpenApiDocument",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function buildOpenApiDocument(routes: readonly RouteLike[], options?: OpenApiOptions): Record<string, unknown>;",
-    "doc": "/**\n * Build an OpenAPI 3.1 document from a route list. Delegates to `@nifrajs/schema`'s `toOpenAPI`, so a\n * route validated with `t` (TypeBox) emits full field-level request/query/response schemas plus\n * `$ref`-reused `components.schemas`; a BYO Standard Schema (zod/valibot/arktype) exposes no portable\n * JSON-Schema form, so its body/response is omitted (supply it via `options.operations`). Path params,\n * wildcards, tags, security, and servers always emit. Exported so you can also generate the doc at\n * build time (write it to disk in CI) without booting the server.\n */"
+    "signature": "export declare function buildOpenApiDocument(routes: readonly RouteLike[], options?: OpenApiOptions): Record<string, unknown>;"
   },
   {
     "name": "buildProjectWorkGraph",

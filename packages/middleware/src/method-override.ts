@@ -22,10 +22,7 @@ const DEFAULT_ALLOWED = ["PUT", "PATCH", "DELETE"] as const
 
 function normalizeMethod(value: string): Method | null {
   const method = value.trim().toUpperCase()
-  for (const candidate of METHODS) {
-    if (candidate === method) return candidate
-  }
-  return null
+  return METHODS.find((candidate) => candidate === method) ?? null
 }
 
 function singleQueryValue(req: Request, name: string): string | null | false {

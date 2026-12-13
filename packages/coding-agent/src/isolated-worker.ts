@@ -103,11 +103,11 @@ try {
             })
       },
     })
-  const module = (await import(`${realpathSync(modulePath)}?isolated=${Date.now()}`)) as {
-    default?: (context: ExtensionContext) => unknown | PromiseLike<unknown>
-  }
-  if (typeof module.default !== "function") throw new Error("extension has no default factory")
-  await module.default(context)
+  const imported: unknown = await import(`${realpathSync(modulePath)}?isolated=${Date.now()}`)
+  const defaultExport: unknown =
+    imported !== null && typeof imported === "object" ? Reflect.get(imported, "default") : undefined
+  if (typeof defaultExport !== "function") throw new Error("extension has no default factory")
+  await defaultExport(context)
   ready = true
   post({ type: "ready", port: server?.port })
   if (stdio) await listenOnStdin()
@@ -118,11 +118,12 @@ try {
     "isolated extension worker failed to start",
     exposeErrorStacks,
   )
-  await postAndExit({
+  const fatal: Record<string, unknown> = {
     type: "fatal",
     error: details.message,
-    ...(details.stack === undefined ? {} : { stack: details.stack }),
-  })
+  }
+  if (details.stack !== undefined) fatal.stack = details.stack
+  await postAndExit(fatal)
 }
 
 async function handle(request: WorkerRequest): Promise<WorkerResult | undefined> {
@@ -146,12 +147,18 @@ async function handle(request: WorkerRequest): Promise<WorkerResult | undefined>
     return { type: "result", id: request.id, output }
   } catch (error) {
     const details = publicErrorDetails(error, "tool execution failed", exposeErrorStacks)
-    return {
+    const failed: {
+      type: "result"
+      id: string
+      error: string
+      stack?: string
+    } = {
       type: "result",
       id: request.id,
       error: details.message,
-      ...(details.stack === undefined ? {} : { stack: details.stack }),
     }
+    if (details.stack !== undefined) failed.stack = details.stack
+    return failed
   }
 }
 

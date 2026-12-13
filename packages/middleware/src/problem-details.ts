@@ -63,9 +63,9 @@ function readEnvelope(
   if (!isNonNullObject(parsed) || parsed.ok !== false || typeof parsed.error !== "string") {
     return undefined
   }
-  const detail: { error: string; issues?: unknown } = { error: parsed.error }
-  if (Object.hasOwn(parsed, "issues")) detail.issues = parsed.issues
-  return detail
+  const envelope: { error: string; issues?: unknown } = { error: parsed.error }
+  if (Object.hasOwn(parsed, "issues")) envelope.issues = parsed.issues
+  return envelope
 }
 
 async function readCappedBody(

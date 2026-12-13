@@ -32,9 +32,7 @@ export function envSchema<Output>(
     "~standard": {
       version: 1,
       vendor: "nifra-env",
-      validate: (value) => validate(value as string | undefined),
-      // Phantom: carries the output type for InferOutput; no runtime value.
-      types: undefined as unknown as { readonly output: Output },
+      validate: (value) => validate(typeof value === "string" ? value : undefined),
     },
   }
 }

@@ -9,6 +9,7 @@ import { readProjectDiff } from "./diff.ts"
 import { publicErrorDetails } from "./errors.ts"
 import type { ExtensionHost } from "./extensions.ts"
 import { CodingAgentHost, type CodingAgentHostOptions } from "./host.ts"
+import { isRecord } from "./internal/record.ts"
 import { readBoundedText } from "./process.ts"
 import type { ContextWindowOptions, SessionStore } from "./sessions.ts"
 import { ReplayableTurn, type TurnReplayLimits } from "./turn-replay.ts"
@@ -114,24 +115,32 @@ export class CodingAgentRpcServer {
 
   constructor(options: CodingAgentRpcServerOptions) {
     this.options = Object.freeze({ ...options })
-    this.host = new CodingAgentHost({
+    const hostOptions: {
+      backend: AgentBackend
+      sessionStore?: SessionStore
+      contextWindow?: ContextWindowOptions
+      extensions?: ExtensionHost
+      verifyAfterTurn?: readonly ("check" | "assure" | "test")[]
+      maxRepairAttempts?: number
+      exposeErrorStacks: boolean
+      verification?: NonNullable<CodingAgentHostOptions["verification"]>
+      extensionEvents?: NonNullable<CodingAgentHostOptions["extensionEvents"]>
+      approvals?: NonNullable<CodingAgentHostOptions["approvals"]>
+    } = {
       backend: options.backend,
-      ...(options.sessionStore === undefined ? {} : { sessionStore: options.sessionStore }),
-      ...(options.contextWindow === undefined ? {} : { contextWindow: options.contextWindow }),
-      ...(options.extensions === undefined ? {} : { extensions: options.extensions }),
-      ...(options.verifyAfterTurn === undefined
-        ? {}
-        : { verifyAfterTurn: options.verifyAfterTurn }),
-      ...(options.maxRepairAttempts === undefined
-        ? {}
-        : { maxRepairAttempts: options.maxRepairAttempts }),
       exposeErrorStacks: options.exposeErrorStacks === true,
-      ...(options.verification === undefined ? {} : { verification: options.verification }),
-      ...(options.extensionEvents === undefined
-        ? {}
-        : { extensionEvents: options.extensionEvents }),
-      ...(options.approvals === undefined ? {} : { approvals: options.approvals }),
-    })
+    }
+    if (options.sessionStore !== undefined) hostOptions.sessionStore = options.sessionStore
+    if (options.contextWindow !== undefined) hostOptions.contextWindow = options.contextWindow
+    if (options.extensions !== undefined) hostOptions.extensions = options.extensions
+    if (options.verifyAfterTurn !== undefined) hostOptions.verifyAfterTurn = options.verifyAfterTurn
+    if (options.maxRepairAttempts !== undefined) {
+      hostOptions.maxRepairAttempts = options.maxRepairAttempts
+    }
+    if (options.verification !== undefined) hostOptions.verification = options.verification
+    if (options.extensionEvents !== undefined) hostOptions.extensionEvents = options.extensionEvents
+    if (options.approvals !== undefined) hostOptions.approvals = options.approvals
+    this.host = new CodingAgentHost(hostOptions)
     this.resumable = resumableTurnConfig(options.resumableTurns)
     this.token = options.authToken ?? randomAuthToken()
     if (!/^[A-Za-z0-9._~-]{16,256}$/.test(this.token))
@@ -283,17 +292,19 @@ export class CodingAgentRpcServer {
     switch (request.method) {
       case "session.create": {
         const params = record(request.params)
-        if (params.sessionId !== undefined && !isValidSessionId(params.sessionId))
+        const sessionId = params.sessionId
+        if (sessionId !== undefined && !isValidSessionId(sessionId))
           return json(
             { error: { code: "invalid_session", message: "sessionId is invalid" } },
             422,
             cors,
           )
-        const snapshot = await this.ensureSession({
+        const createInput: { cwd: string; backend: string; sessionId?: string } = {
           cwd: this.options.cwd,
           backend: this.options.backend.info.name,
-          ...(params.sessionId === undefined ? {} : { sessionId: params.sessionId }),
-        })
+        }
+        if (sessionId !== undefined) createInput.sessionId = sessionId
+        const snapshot = await this.ensureSession(createInput)
         return json(this.advertised(snapshot), 200, cors)
       }
       case "session.snapshot": {
@@ -352,13 +363,14 @@ export class CodingAgentRpcServer {
       case "session.fork": {
         this.requireSnapshot()
         const params = record(request.params)
-        if (params.targetSessionId !== undefined && !isValidSessionId(params.targetSessionId))
+        const targetSessionId = params.targetSessionId
+        if (targetSessionId !== undefined && !isValidSessionId(targetSessionId))
           return json(
             { error: { code: "invalid_session", message: "targetSessionId must be a string" } },
             422,
             cors,
           )
-        return json(await this.host.fork(params.targetSessionId as string | undefined), 201, cors)
+        return json(await this.host.fork(targetSessionId), 201, cors)
       }
       case "turn.send": {
         const params = record(request.params)
@@ -502,15 +514,23 @@ export class CodingAgentRpcServer {
             cors,
           )
         this.requireSnapshot()
-        const approval = await this.host.offerApproval({
-          ...(typeof params.approvalId === "string"
-            ? { id: params.approvalId }
-            : { id: crypto.randomUUID().replaceAll("-", "") }),
+        const approvalInput: {
+          id: string
+          action: string
+          capability: string
+          turnId?: string
+          reason?: string
+        } = {
+          id:
+            typeof params.approvalId === "string"
+              ? params.approvalId
+              : crypto.randomUUID().replaceAll("-", ""),
           action: params.action,
           capability: params.capability,
-          ...(typeof params.turnId === "string" ? { turnId: params.turnId } : {}),
-          ...(typeof params.reason === "string" ? { reason: params.reason } : {}),
-        })
+        }
+        if (typeof params.turnId === "string") approvalInput.turnId = params.turnId
+        if (typeof params.reason === "string") approvalInput.reason = params.reason
+        const approval = await this.host.offerApproval(approvalInput)
         if (approval === undefined)
           return json(
             { error: { code: "approval_limit", message: "too many pending approvals" } },
@@ -570,6 +590,7 @@ export class CodingAgentRpcServer {
             422,
             cors,
           )
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Array.isArray(params.manifests) checked above; ui.reload/preview validate every manifest entry
         const manifests = params.manifests as UiExtensionManifest[]
         return json(
           request.method === "ui.reload" ? ui.reload(manifests) : ui.preview(manifests),
@@ -604,20 +625,30 @@ export class CodingAgentRpcServer {
             422,
             cors,
           )
-        const result = await this.options.extensions.runWorkflow(params.name, {
-          ...(httpRequest.signal === undefined ? {} : { signal: httpRequest.signal }),
-          ...(typeof params.maxSteps === "number" &&
+        const workflowOptions: {
+          signal?: AbortSignal
+          maxSteps?: number
+          maxDepth?: number
+          exposeErrorStacks: boolean
+        } = {
+          exposeErrorStacks: this.options.exposeErrorStacks === true,
+        }
+        if (httpRequest.signal !== undefined) workflowOptions.signal = httpRequest.signal
+        if (
+          typeof params.maxSteps === "number" &&
           Number.isSafeInteger(params.maxSteps) &&
           params.maxSteps > 0
-            ? { maxSteps: Math.min(params.maxSteps, 512) }
-            : {}),
-          ...(typeof params.maxDepth === "number" &&
+        ) {
+          workflowOptions.maxSteps = Math.min(params.maxSteps, 512)
+        }
+        if (
+          typeof params.maxDepth === "number" &&
           Number.isSafeInteger(params.maxDepth) &&
           params.maxDepth > 0
-            ? { maxDepth: Math.min(params.maxDepth, 16) }
-            : {}),
-          exposeErrorStacks: this.options.exposeErrorStacks === true,
-        })
+        ) {
+          workflowOptions.maxDepth = Math.min(params.maxDepth, 16)
+        }
+        const result = await this.options.extensions.runWorkflow(params.name, workflowOptions)
         return json(
           // A Map serialises to `{}`; the wire carries the values as a plain object.
           { ...result, values: Object.fromEntries(result.values) },
@@ -672,16 +703,22 @@ export class CodingAgentRpcServer {
             422,
             cors,
           )
-        return json(
-          await runNifraReview({
-            cwd: this.options.cwd,
-            ...(this.options.verification === undefined ? {} : this.options.verification),
-            ...(params.strict === undefined ? {} : { strict: params.strict }),
-            ...(params.diff === undefined ? {} : { diff: params.diff }),
-          }),
-          200,
-          cors,
-        )
+        const reviewOptions: {
+          cwd: string
+          command?: string
+          commandArgs?: readonly string[]
+          timeoutMs?: number
+          maxOutputBytes?: number
+          env?: Readonly<Record<string, string | undefined>>
+          strict?: boolean
+          diff?: string
+        } = {
+          cwd: this.options.cwd,
+          ...this.options.verification,
+        }
+        if (params.strict !== undefined) reviewOptions.strict = params.strict
+        if (params.diff !== undefined) reviewOptions.diff = params.diff
+        return json(await runNifraReview(reviewOptions), 200, cors)
       }
       case "project.diff": {
         this.requireSnapshot()
@@ -877,15 +914,13 @@ function parseRpcRequest(text: string): RpcRequest {
   const object = record(value)
   if (typeof object.method !== "string" || !/^[a-z][a-z0-9._-]{1,63}$/.test(object.method))
     throw new Error("request method is invalid")
-  return {
-    method: object.method,
-    ...(Object.hasOwn(object, "params") ? { params: object.params } : {}),
-  }
+  const parsed: { method: string; params?: unknown } = { method: object.method }
+  if (Object.hasOwn(object, "params")) parsed.params = object.params
+  return parsed
 }
 
 function record(value: unknown): Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return {}
-  return value as Record<string, unknown>
+  return isRecord(value) ? value : {}
 }
 
 function authorized(request: Request, token: string): boolean {

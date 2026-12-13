@@ -1,7 +1,6 @@
 import {
-  type AgentApprovalRequiredEvent,
-  type AgentApprovalResolvedEvent,
   type AgentBackend,
+  type AgentError,
   type AgentEvent,
   type AgentEventPayload,
   type AgentExtensionEvent,
@@ -21,6 +20,7 @@ import {
   type ApprovalRequest,
 } from "./approvals.ts"
 import type { ExtensionHost } from "./extensions.ts"
+import { isRecord } from "./internal/record.ts"
 import {
   type CompactionReport,
   ContextWindow,
@@ -196,11 +196,12 @@ export class CodingAgentHost {
     const raised = new Set<string>()
     try {
       for (;;) {
-        const stream = this.backend.send({
+        const sendInput: { sessionId: string; message: string; signal?: AbortSignal } = {
           sessionId,
           message: nextMessage,
-          ...(signal === undefined ? {} : { signal }),
-        })
+        }
+        if (signal !== undefined) sendInput.signal = signal
+        const stream = this.backend.send(sendInput)
         for await (const rawEvent of stream) {
           const event = this.acceptBackendEvent(rawEvent)
           await this.recordEvent(event)
@@ -237,6 +238,7 @@ export class CodingAgentHost {
       return this.protocolFailure(agentEventProblem(rawEvent) ?? "event is invalid")
     const problem = this.acceptedEventProblem(rawEvent, session.id)
     if (problem !== undefined) return this.protocolFailure(problem)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: rawEvent passed isAgentEvent; overriding sessionId and seq preserves the validated AgentEvent variant
     const event = Object.freeze({
       ...rawEvent,
       sessionId: session.id,
@@ -253,6 +255,7 @@ export class CodingAgentHost {
         updatedAt: event.at,
       })
       this.session = snapshot
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: event is narrowed to session.started/updated/completed and snapshot is AgentSessionSnapshot
       return Object.freeze({ ...event, snapshot }) as AgentEvent
     }
     if (event.type === "session.stopped") {
@@ -330,11 +333,16 @@ export class CodingAgentHost {
       const repairTask = createVerificationRepairTask(result, session.cwd)
       if (repairTask === undefined) continue
       const current = this.requireSession()
-      const repairEvent = this.createEvent({
+      const repairPayload: {
+        type: "repair.required"
+        turnId?: string
+        task: VerificationRepairTask
+      } = {
         type: "repair.required",
-        ...(current.activeTurnId === undefined ? {} : { turnId: current.activeTurnId }),
         task: repairTask,
-      })
+      }
+      if (current.activeTurnId !== undefined) repairPayload.turnId = current.activeTurnId
+      const repairEvent = this.createEvent(repairPayload)
       await this.recordEvent(repairEvent)
       events.push(repairEvent)
       tasks.push(repairTask)
@@ -350,7 +358,7 @@ export class CodingAgentHost {
       seq: this.nextSeq++,
       at: Date.now(),
       ...payload,
-    }) as AgentEvent
+    })
     const event = normalizeHostEvent(candidate)
     if (event === undefined) throw new Error("coding agent: host generated an invalid agent event")
     if (event.type === "session.stopped" || event.type === "session.failed") {
@@ -373,11 +381,9 @@ export class CodingAgentHost {
 
   private async recordEvent(event: AgentEvent): Promise<void> {
     const sessionId = this.requireSession().id
-    if (event.type === "approval.required")
-      await this.approvals.observe(event as AgentApprovalRequiredEvent)
+    if (event.type === "approval.required") await this.approvals.observe(event)
     else if (event.type === "approval.resolved") {
-      const resolved = event as AgentApprovalResolvedEvent
-      this.approvals.resolve(resolved.approvalId, resolved.approved, resolved.reason)
+      this.approvals.resolve(event.approvalId, event.approved, event.reason)
     }
     await this.sessionStore?.append(sessionId, event.type, eventEvidence(event), {
       pinned:
@@ -408,20 +414,20 @@ export class CodingAgentHost {
     await this.sessionStore?.checkpoint(this.session.id, this.session)
     const local = await this.extensions?.reload()
     const backend = await this.backend.reload(this.session.id)
-    const result: ReloadResult = {
+    const result: {
+      revision: string
+      loaded: readonly string[]
+      disabled: readonly string[]
+      rolledBack: boolean
+      error?: AgentError
+    } = {
       revision: backend.revision,
       loaded: Object.freeze([...(local?.loaded ?? []), ...backend.loaded]),
       disabled: Object.freeze([...(local?.disabled ?? []), ...backend.disabled]),
       rolledBack: local?.rolledBack === true || backend.rolledBack,
-      ...(local?.error === undefined && backend.error === undefined
-        ? {}
-        : {
-            error:
-              local?.error === undefined
-                ? backend.error
-                : agentError("EXTENSION_RELOAD", local.error),
-          }),
     }
+    if (local?.error !== undefined) result.error = agentError("EXTENSION_RELOAD", local.error)
+    else if (backend.error !== undefined) result.error = backend.error
     await this.sessionStore?.append(this.session.id, "extension.reloaded", result)
     return result
   }
@@ -444,11 +450,13 @@ export class CodingAgentHost {
 
   async fork(targetSessionId?: string): Promise<ForkSessionResult> {
     if (this.session === undefined) throw new Error("coding agent: start a session first")
-    if (this.backend.fork !== undefined)
-      return this.backend.fork({
+    if (this.backend.fork !== undefined) {
+      const forkInput: { sessionId: string; targetSessionId?: string } = {
         sessionId: this.session.id,
-        ...(targetSessionId === undefined ? {} : { targetSessionId }),
-      })
+      }
+      if (targetSessionId !== undefined) forkInput.targetSessionId = targetSessionId
+      return this.backend.fork(forkInput)
+    }
     if (this.sessionStore === undefined)
       throw new Error("coding agent: no session store is configured")
     const sessionId = await this.sessionStore.fork(this.session.id, targetSessionId)
@@ -570,21 +578,27 @@ function eventText(event: AgentEvent): string {
 /** Keep host-owned diagnostics inside the same wire contract as backend events. */
 function normalizeHostEvent(event: unknown): AgentEvent | undefined {
   if (isAgentEvent(event)) return event
-  if (event === null || typeof event !== "object" || Array.isArray(event)) return undefined
-  const candidate = event as Record<string, unknown>
+  if (!isRecord(event)) return undefined
+  const candidate = event
   if (candidate.type === "verification.completed") {
     // Verification reports are command output. They are useful to the repair prompt, but an
     // arbitrary report must not bypass the protocol's depth/object/string limits on the live stream.
     const { report: _report, ...withoutReport } = candidate
     const fallback = Object.freeze(withoutReport)
-    return isAgentEvent(fallback) ? (fallback as AgentEvent) : undefined
+    return isAgentEvent(fallback) ? fallback : undefined
   }
   if (candidate.type !== "repair.required") return undefined
 
-  const source = candidate.task
-  if (source === null || typeof source !== "object" || Array.isArray(source)) return undefined
-  const taskSource = source as Record<string, unknown>
-  const task = Object.freeze({
+  const taskSource = candidate.task
+  if (!isRecord(taskSource)) return undefined
+  const taskObj: {
+    id: string
+    verification: "check" | "assure" | "test"
+    cwd: string
+    reason: string
+    capabilities: readonly string[]
+    output?: string
+  } = {
     id: boundedHostToken(taskSource.id)
       ? taskSource.id
       : `verification-${typeof candidate.seq === "number" ? candidate.seq : "unknown"}`,
@@ -601,17 +615,16 @@ function normalizeHostEvent(event: unknown): AgentEvent | undefined {
         boundedHostToken,
       ),
     ),
-    ...(typeof taskSource.output === "string"
-      ? { output: boundedHostText(taskSource.output, 256 * 1024) }
-      : {}),
-  })
+  }
+  if (typeof taskSource.output === "string") {
+    taskObj.output = boundedHostText(taskSource.output, 256 * 1024)
+  }
+  const task = Object.freeze(taskObj)
   const { task: _task, turnId, ...base } = candidate
-  const fallback = Object.freeze({
-    ...base,
-    ...(boundedHostToken(turnId) ? { turnId } : {}),
-    task,
-  })
-  return isAgentEvent(fallback) ? (fallback as AgentEvent) : undefined
+  const fallbackObj: Record<string, unknown> = { ...base, task }
+  if (boundedHostToken(turnId)) fallbackObj.turnId = turnId
+  const fallback = Object.freeze(fallbackObj)
+  return isAgentEvent(fallback) ? fallback : undefined
 }
 
 function boundedHostText(value: unknown, max: number): string {
@@ -669,14 +682,22 @@ function eventEvidence(event: AgentEvent): unknown {
       return { turnId: event.turnId, callId: event.callId, name: event.name }
     case "tool.delta":
       return { turnId: event.turnId, callId: event.callId }
-    case "tool.completed":
-      return {
+    case "tool.completed": {
+      const evidence: {
+        turnId: string
+        callId: string
+        name: string
+        ok: boolean
+        errorCode?: string
+      } = {
         turnId: event.turnId,
         callId: event.callId,
         name: event.name,
         ok: event.ok,
-        ...(event.error === undefined ? {} : { errorCode: event.error.code }),
       }
+      if (event.error !== undefined) evidence.errorCode = event.error.code
+      return evidence
+    }
     case "approval.required":
       return {
         turnId: event.turnId,
@@ -684,19 +705,28 @@ function eventEvidence(event: AgentEvent): unknown {
         action: event.action,
         capability: event.capability,
       }
-    case "approval.resolved":
-      return {
-        ...(event.turnId === undefined ? {} : { turnId: event.turnId }),
+    case "approval.resolved": {
+      const evidence: { turnId?: string; approvalId: string; approved: boolean } = {
         approvalId: event.approvalId,
         approved: event.approved,
       }
-    case "repair.required":
-      return {
-        ...(event.turnId === undefined ? {} : { turnId: event.turnId }),
+      if (event.turnId !== undefined) evidence.turnId = event.turnId
+      return evidence
+    }
+    case "repair.required": {
+      const evidence: {
+        turnId?: string
+        taskId: string
+        verification: string
+        capabilities: readonly string[]
+      } = {
         taskId: event.task.id,
         verification: event.task.verification,
         capabilities: event.task.capabilities,
       }
+      if (event.turnId !== undefined) evidence.turnId = event.turnId
+      return evidence
+    }
     case "verification.completed":
       return { name: event.name, ok: event.ok }
     case "memory.compacted":
@@ -760,14 +790,9 @@ function nextSequence(
   let lastPersisted = -1
   for (const entry of history) {
     const payload = entry.payload
-    if (
-      payload !== null &&
-      typeof payload === "object" &&
-      !Array.isArray(payload) &&
-      typeof (payload as { seq?: unknown }).seq === "number" &&
-      Number.isSafeInteger((payload as { seq: number }).seq)
-    )
-      lastPersisted = Math.max(lastPersisted, (payload as { seq: number }).seq)
+    if (isRecord(payload) && typeof payload.seq === "number" && Number.isSafeInteger(payload.seq)) {
+      lastPersisted = Math.max(lastPersisted, payload.seq)
+    }
   }
   if (lastPersisted >= 0) return lastPersisted + 1
   return snapshot.lastSeq > 0 ? snapshot.lastSeq + 1 : 0
@@ -783,9 +808,10 @@ function sessionEntryToContextRecord(
   } catch {
     content = "[unserializable session evidence]"
   }
-  return {
+  const record: { kind: string; content: string; pinned?: boolean } = {
     kind: entry.type,
     content: content.slice(0, 4096),
-    ...(entry.pinned === true ? { pinned: true } : {}),
   }
+  if (entry.pinned === true) record.pinned = true
+  return record
 }

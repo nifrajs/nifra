@@ -4,7 +4,7 @@ import {
   type Middleware,
   type ResponseBodyReplacement,
 } from "@nifrajs/core/server"
-import { concatBytes, readChunksCapped } from "./_chunks.ts"
+import { readBytesCapped } from "./_chunks.ts"
 import { ifNoneMatchIncludes } from "./_entity-tag.ts"
 import { weakFingerprint } from "./_fingerprint.ts"
 
@@ -32,19 +32,6 @@ async function sha256Tag(bytes: Uint8Array): Promise<string> {
   let hex = ""
   for (const byte of digest) hex += byte.toString(16).padStart(2, "0")
   return hex
-}
-
-type ReadBytes = { readonly bytes: Uint8Array } | { readonly response: Response }
-
-/** Read a raw response without losing a streamed body when the cap is exceeded or the upstream
- * fails. The already-read prefix is replayed through the same reader instead of cancelling a clone,
- * which can stall the original body on some runtimes. */
-async function readBytesCapped(res: Response, maxBytes: number): Promise<ReadBytes> {
-  const body = res.body
-  if (body === null) return { bytes: new Uint8Array() }
-  const result = await readChunksCapped(res, body, maxBytes)
-  if ("response" in result) return result
-  return { bytes: concatBytes(result.chunks, result.total) }
 }
 
 /**

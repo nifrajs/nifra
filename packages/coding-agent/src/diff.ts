@@ -41,20 +41,33 @@ export async function readProjectDiff(options: ProjectDiffOptions): Promise<Proj
         maxStderrBytes: Math.min(maxOutputBytes, 64 * 1024),
       },
     )
-    return {
+    const diffResult: {
+      ok: boolean
+      status: number | null
+      output?: string
+      truncated?: boolean
+      error?: string
+    } = {
       ok: !timedOut && status === 0,
       status,
       output: stdout.text.length > 0 ? stdout.text : stderr.text,
-      ...(stdout.truncated ? { truncated: true } : {}),
-      ...(timedOut ? { error: `git diff timed out after ${timeoutMs}ms` } : {}),
     }
+    if (stdout.truncated) diffResult.truncated = true
+    if (timedOut) diffResult.error = `git diff timed out after ${timeoutMs}ms`
+    return diffResult
   } catch (error) {
     const details = publicErrorDetails(error, "git diff failed", options.exposeErrorStacks === true)
-    return {
+    const errResult: {
+      ok: false
+      status: null
+      error: string
+      stack?: string
+    } = {
       ok: false,
       status: null,
       error: details.message,
-      ...(details.stack === undefined ? {} : { stack: details.stack }),
     }
+    if (details.stack !== undefined) errResult.stack = details.stack
+    return errResult
   }
 }

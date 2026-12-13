@@ -93,14 +93,13 @@ export function compose(chain: readonly unknown[], props: RenderProps): VNode {
     // Each layout receives its own loader data at its own index. Layouts are the chain's leading
     // prefix, so `layoutData[i]` belongs to `chain[i]`; anything past that end (a client-only `_error`
     // boundary marker, the page) reads `undefined` and is unaffected.
-    node = h(
-      chain[i] as Component,
-      ownProps(chain[i], {
-        data: props.layoutData?.[i] ?? null,
-        ...(props.boundaries !== undefined ? { boundaries: props.boundaries } : {}),
-      }),
-      { default: () => child },
-    )
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route chain entries are Vue components erased to unknown by web-core
+    const layout = chain[i] as Component
+    const layoutData: { data: unknown; boundaries?: RenderProps["boundaries"] } = {
+      data: props.layoutData?.[i] ?? null,
+    }
+    if (props.boundaries !== undefined) layoutData.boundaries = props.boundaries
+    node = h(layout, ownProps(chain[i], layoutData), { default: () => child })
   }
   const inner = node
   return h(RouteContextProvider, { value: props }, { default: () => inner })
@@ -108,5 +107,7 @@ export function compose(chain: readonly unknown[], props: RenderProps): VNode {
 
 /** The page's vnode: the route props it declares. The provider carries every one to the hooks. */
 export function pageNode(page: unknown, props: RenderProps): VNode {
-  return h(page as Component, ownProps(page, props))
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: page is a Vue component erased to unknown by web-core
+  const component = page as Component
+  return h(component, ownProps(page, props))
 }

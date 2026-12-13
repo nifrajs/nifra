@@ -76,6 +76,7 @@ function sharedWsOptions<Context, Env>(
   options: MountGraphqlOptions<Context, Env>,
 ): GraphqlWsOptions<Record<string, unknown>> {
   const shared: Writable<GraphqlWsOptions<Record<string, unknown>>> = { schema: options.schema }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: graphql-ws stores context erased as Record<string, unknown> and passes the same request input.
   const ctx = options.context as GraphqlContextBuilder<Record<string, unknown>> | undefined
   if (ctx !== undefined) shared.context = ctx
   if (options.authorize !== undefined) shared.authorize = options.authorize

@@ -41,11 +41,7 @@ export class MemoryResponseCache implements ResponseCacheStore {
   private totalBytes = 0
 
   constructor(options: MemoryResponseCacheOptions = {}) {
-    const proc: unknown = Reflect.get(globalThis, "process")
-    const procEnv: unknown =
-      typeof proc === "object" && proc !== null ? Reflect.get(proc, "env") : undefined
-    const env: unknown =
-      typeof procEnv === "object" && procEnv !== null ? Reflect.get(procEnv, "NODE_ENV") : undefined
+    const env = typeof process !== "undefined" ? process.env?.NODE_ENV : undefined
     if (options.allowInProduction !== true && env === "production") {
       throw new Error(
         "MemoryResponseCache is per-instance and unsafe in production. Use a shared cache store, " +

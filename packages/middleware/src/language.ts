@@ -114,7 +114,7 @@ export function language<const L extends readonly string[]>(
           const match = pickLanguage(c.header("accept-language"), supported, defaultLanguage)
           // `pickLanguage` only ever returns a member of `supported` (or `defaultLanguage`), so the
           // narrower literal union is the honest type for handlers to switch on.
-          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: pickLanguage guarantees match.language is an element of supported or defaultLanguage (both L[number])
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: pickLanguage only returns a member of supported or defaultLanguage, both typed as L[number].
           return { language: match.language as L[number], languageMatch: match }
         })
         .use(

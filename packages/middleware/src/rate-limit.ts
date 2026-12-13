@@ -256,7 +256,7 @@ export interface RateLimiter extends Middleware {
  * forwarding chain. `null` (no adapter-observed peer, e.g. a synthetic `app.fetch`) fails closed.
  * Every IP-derived key goes through {@link ipBucket}: an IPv6 caller counts by its /64.
  */
-function resolveBucketKey(
+function resolveDefaultKey(
   req: Request | NodeRequestContext,
   platform: Platform | undefined,
   trustedProxies: number,
@@ -268,12 +268,13 @@ function resolveBucketKey(
     return peer ? ipBucket(peer) : null
   }
   if (header !== undefined) {
-    const ip = "header" in req ? req.header(header) : req.headers.get(header)
+    const ip = "headers" in req ? req.headers.get(header) : req.header(header)
     const key = ip === null ? null : ipBucketForAddress(ip)
     if (key !== null) return key
   }
   if (trustedProxies > 0) {
-    const raw = "header" in req ? req.header("x-forwarded-for") : req.headers.get("x-forwarded-for")
+    const raw =
+      "headers" in req ? req.headers.get("x-forwarded-for") : req.header("x-forwarded-for")
     const ip = forwardedClient(raw, trustedProxies)
     const key = ip === null ? null : ipBucketForAddress(ip)
     if (key !== null) return key
@@ -281,27 +282,6 @@ function resolveBucketKey(
   // No trusted proxy (or XFF absent/too-short): XFF isn't trustworthy, so don't derive a per-client key
   // from it. A shared bucket is only safe when the app deliberately asked for a global throttle.
   return allowGlobalKey ? "global" : null
-}
-
-function defaultKey(
-  req: Request,
-  platform: Platform | undefined,
-  trustedProxies: number,
-  header: string | undefined,
-  allowGlobalKey: boolean,
-): string | null {
-  return resolveBucketKey(req, platform, trustedProxies, header, allowGlobalKey)
-}
-
-/** {@link defaultKey} against the allocation-light native request view - same logic, same order. */
-function nativeKey(
-  req: NodeRequestContext,
-  platform: Platform | undefined,
-  trustedProxies: number,
-  header: string | undefined,
-  allowGlobalKey: boolean,
-): string | null {
-  return resolveBucketKey(req, platform, trustedProxies, header, allowGlobalKey)
 }
 
 interface QuotaInfo {
@@ -358,11 +338,12 @@ function defaultKeys(
   if (header !== undefined && header.trim() === "") throw new Error(`${label}: header is empty`)
   const allowGlobalKey = options.allowGlobalKey === true
   const ipKey = (req: Request, platform?: Platform): string | null =>
-    defaultKey(req, platform, trustedProxies, header, allowGlobalKey)
+    resolveDefaultKey(req, platform, trustedProxies, header, allowGlobalKey)
   if (options.key !== undefined) return { key: options.key, nativeKey: undefined, ipKey }
   return {
     key: ipKey,
-    nativeKey: (req, platform) => nativeKey(req, platform, trustedProxies, header, allowGlobalKey),
+    nativeKey: (req, platform) =>
+      resolveDefaultKey(req, platform, trustedProxies, header, allowGlobalKey),
     ipKey,
   }
 }
@@ -449,7 +430,14 @@ function limiter(
   }
 
   const native = skip === undefined && buckets.every((bucket) => bucket.nativeKey !== undefined)
-  const middleware: { -readonly [K in keyof RateLimiter]: RateLimiter[K] } = {
+  const middleware: {
+    name: string
+    onRequest: NonNullable<Middleware["onRequest"]>
+    keyOf: RateLimiter["keyOf"]
+    onResponse: NonNullable<Middleware["onResponse"]>
+    onNodeRequest?: NonNullable<Middleware["onNodeRequest"]>
+    onNodeResponse?: NonNullable<Middleware["onNodeResponse"]>
+  } = {
     name,
     onRequest(req, platform) {
       if (skip?.(req, platform) === true) return undefined

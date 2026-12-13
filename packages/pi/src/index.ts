@@ -542,6 +542,7 @@ export class PiBackend implements AgentBackend {
         this.failActive(session, agentError("PI_PROTOCOL", "Pi emitted an invalid JSONL record"))
         continue
       }
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: value was verified as a non-null record with a non-empty string type immediately above.
       this.consumeRecord(session, value as PiRpcRecord)
     }
     // The cap is per record: complete lines were each measured above, and what remains is the one
@@ -652,16 +653,23 @@ export class PiBackend implements AgentBackend {
           return
         }
         session.approvals.set(record.id, { method: record.method })
-        this.emit(session, {
+        const reason = boundedPiText(record.message, 4_096)
+        const approval: {
+          type: "approval.required"
+          turnId: string
+          approvalId: string
+          action: string
+          capability: string
+          reason?: string
+        } = {
           type: "approval.required",
           turnId,
           approvalId: record.id,
           action: boundedPiText(record.title, 512) || "confirm extension action",
           capability: "ui.confirm",
-          ...(boundedPiText(record.message, 4_096)
-            ? { reason: boundedPiText(record.message, 4_096) }
-            : {}),
-        })
+        }
+        if (reason) approval.reason = reason
+        this.emit(session, approval)
         return
       }
       case "message_update": {
@@ -713,20 +721,28 @@ export class PiBackend implements AgentBackend {
       case "tool_execution_end": {
         const result = isRecord(record.result) ? record.result : undefined
         const text = contentText(result)
-        if (typeof record.toolCallId === "string" && typeof record.toolName === "string")
-          this.emit(session, {
+        if (typeof record.toolCallId === "string" && typeof record.toolName === "string") {
+          const completed: {
+            type: "tool.completed"
+            turnId: string
+            callId: string
+            name: string
+            ok: boolean
+            output?: string
+            error?: ReturnType<typeof agentError>
+          } = {
             type: "tool.completed",
             turnId,
             callId: record.toolCallId,
             name: record.toolName,
             ok: record.isError !== true,
-            ...(result === undefined
-              ? {}
-              : { output: boundAgentText(text, AGENT_MAX_PAYLOAD_STRING) }),
-            ...(record.isError === true
-              ? { error: agentError("PI_TOOL_FAILED", boundAgentText(text || "Pi tool failed")) }
-              : {}),
-          })
+          }
+          if (result !== undefined)
+            completed.output = boundAgentText(text, AGENT_MAX_PAYLOAD_STRING)
+          if (record.isError === true)
+            completed.error = agentError("PI_TOOL_FAILED", boundAgentText(text || "Pi tool failed"))
+          this.emit(session, completed)
+        }
         return
       }
       case "compaction_end": {
@@ -789,6 +805,7 @@ export class PiBackend implements AgentBackend {
   ): void {
     const seq = session.seq++
     const at = Date.now()
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: assembled envelope is validated by isAgentEvent(event) on the next line before publishing.
     const event = Object.freeze({
       version: 1 as const,
       sessionId: session.id,
@@ -1036,11 +1053,14 @@ function contentText(value: unknown): string {
   const content = value.content
   if (typeof content === "string") return content
   if (!Array.isArray(content)) return ""
-  return content
-    .filter(isRecord)
-    .filter((item) => item.type === "text" && typeof item.text === "string")
-    .map((item) => item.text as string)
-    .join("")
+  let text = ""
+  for (let index = 0; index < content.length; index += 1) {
+    const item = content[index]
+    if (isRecord(item) && item.type === "text" && typeof item.text === "string") {
+      text += item.text
+    }
+  }
+  return text
 }
 
 function numberOrZero(value: unknown): number {
@@ -1134,10 +1154,16 @@ function reloadInfo(value: unknown): PiReloadInfo {
   const record = isRecord(value) ? value : {}
   const list = (candidate: unknown): readonly string[] =>
     Array.isArray(candidate) ? candidate.filter((item): item is string => boundedPiToken(item)) : []
-  return {
-    ...(boundedPiToken(record.revision) ? { revision: record.revision } : {}),
+  const info: {
+    revision?: string
+    loaded: readonly string[]
+    disabled: readonly string[]
+    rolledBack: boolean
+  } = {
     loaded: list(record.loaded ?? record.extensions),
     disabled: list(record.disabled),
     rolledBack: record.rolledBack === true,
   }
+  if (boundedPiToken(record.revision)) info.revision = record.revision
+  return info
 }

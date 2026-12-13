@@ -261,20 +261,29 @@ interface RouteLaboratory {
   readonly resolved: boolean
 }
 
-const recordOf = (value: unknown): Readonly<Record<string, unknown>> | undefined =>
-  value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Readonly<Record<string, unknown>>)
-    : undefined
+const recordOf = (value: unknown): Readonly<Record<string, unknown>> | undefined => {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrowed non-null, non-array object above
+  return value as Readonly<Record<string, unknown>>
+}
+
+const asJsonSchema = (value: unknown): JsonSchema | undefined => {
+  if (typeof value === "boolean") return value
+  const record = recordOf(value)
+  if (record === undefined) return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrowed non-null, non-array object record for JSON Schema inspection
+  return record as JsonSchema
+}
 
 const own = (value: object, key: PropertyKey): boolean => Object.hasOwn(value, key)
 
 const routeKeyOf = (route: ReflectedRoute): string => `${route.method.toUpperCase()} ${route.path}`
 
 const normalizeSeed = (seed: number | undefined): number =>
-  Number.isFinite(seed) ? Math.trunc(seed as number) >>> 0 : DEFAULT_SEED
+  seed !== undefined && Number.isFinite(seed) ? Math.trunc(seed) >>> 0 : DEFAULT_SEED
 
 const positiveInteger = (value: number | undefined, fallback: number): number =>
-  Number.isFinite(value) && (value as number) > 0 ? Math.trunc(value as number) : fallback
+  value !== undefined && Number.isFinite(value) && value > 0 ? Math.trunc(value) : fallback
 
 const seededRandom = (seed: number): (() => number) => {
   let state = seed >>> 0
@@ -296,7 +305,8 @@ const hash = (value: string): number => {
 const jsonClone = (value: unknown): unknown => {
   const serialized = JSON.stringify(value)
   if (serialized === undefined) throw new TypeError("value is not JSON serializable")
-  return JSON.parse(serialized) as unknown
+  const parsed: unknown = JSON.parse(serialized)
+  return parsed
 }
 
 const valueSize = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length
@@ -348,7 +358,7 @@ const replaceAt = (
   }
   const record = recordOf(value)
   if (record === undefined || typeof head !== "string") return value
-  const clone: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+  const clone: Record<string, unknown> = Object.create(null)
   for (const [key, item] of Object.entries(record)) clone[key] = item
   if (tail.length === 0 && remove) delete clone[head]
   else clone[head] = replaceAt(clone[head], tail, replacement, remove)
@@ -456,27 +466,11 @@ function candidateMutations(
         if (!required.includes(key)) {
           add([...path, key], "missing-property", replaceAt(root, [...path, key], undefined, true))
         }
-        const propertySchema = properties?.[key]
-        visit(
-          item,
-          typeof propertySchema === "boolean" || recordOf(propertySchema) !== undefined
-            ? (propertySchema as JsonSchema)
-            : undefined,
-          [...path, key],
-          depth + 1,
-        )
+        visit(item, asJsonSchema(properties?.[key]), [...path, key], depth + 1)
       }
     } else if (Array.isArray(current) && current.length > 0) {
       add(path, "missing-array-item", replaceAt(root, path, current.slice(0, -1)))
-      const itemSchema = raw?.items
-      visit(
-        current[0],
-        typeof itemSchema === "boolean" || recordOf(itemSchema) !== undefined
-          ? (itemSchema as JsonSchema)
-          : undefined,
-        [...path, 0],
-        depth + 1,
-      )
+      visit(current[0], asJsonSchema(raw?.items), [...path, 0], depth + 1)
     }
   }
 
@@ -691,10 +685,7 @@ const queryPairs = (value: unknown): readonly [string, string][] | undefined => 
 const queryInput = (value: unknown): unknown | undefined => {
   const pairs = queryPairs(value)
   if (pairs === undefined) return undefined
-  const result: Record<string, string | string[]> = Object.create(null) as Record<
-    string,
-    string | string[]
-  >
+  const result: Record<string, string | string[]> = Object.create(null)
   for (const [key, value] of pairs) {
     const previous = result[key]
     if (previous === undefined) result[key] = value
@@ -947,7 +938,7 @@ const simplerValues = (value: unknown): readonly unknown[] => {
     return [
       {},
       ...entries.map(([removed]) => {
-        const clone: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+        const clone: Record<string, unknown> = Object.create(null)
         for (const [key, item] of entries) if (key !== removed) clone[key] = item
         return clone
       }),
@@ -995,16 +986,25 @@ async function executeRejection(
   origin: string,
   statuses: ReadonlySet<number>,
 ): Promise<{ readonly rejected: boolean; readonly status?: number; readonly error?: string }> {
-  const context: ContractCaseContext = {
+  const context: {
+    seed: number
+    caseId: string
+    route: ReflectedRoute
+    runtime: string
+    kind: ContractCaseKind
+    target: ContractTarget
+    auth?: ContractAuthContext
+    mutation: string
+  } = {
     seed,
     caseId: id,
     route: laboratory.route,
     runtime: runtime.name,
     kind: "input-rejection",
     target,
-    ...(laboratory.witness.auth === undefined ? {} : { auth: laboratory.witness.auth }),
     mutation: `${displayPath(target, mutation.path)} ${mutation.reason}`,
   }
+  if (laboratory.witness.auth !== undefined) context.auth = laboratory.witness.auth
   try {
     const request = await preparedRequest(
       requestFor(laboratory, origin, inputValues(laboratory, target, mutation.value)),
@@ -1075,7 +1075,9 @@ async function shrinkFailure(
     }
     if (!improved) break
   }
-  return { mutation: current, steps, ...(status === undefined ? {} : { status }) }
+  const out: { mutation: Mutation; steps: number; status?: number } = { mutation: current, steps }
+  if (status !== undefined) out.status = status
+  return out
 }
 
 const resultForFailure = (
@@ -1336,13 +1338,25 @@ export async function runAdversarialContract(
             statuses,
           )
           if (outcome.rejected) {
-            results.push({
+            const passed: {
+              id: string
+              route: string
+              runtime: string
+              kind: "input-rejection"
+              target: InputTarget
+              mutation: string
+              ok: true
+              status?: number
+              message: string
+              replay: ContractReplay
+            } = {
               ...base,
               ok: true,
-              ...(outcome.status === undefined ? {} : { status: outcome.status }),
               message: "hostile input rejected at the request boundary",
               replay: { seed, caseId: id, runtime: runtime.name },
-            })
+            }
+            if (outcome.status !== undefined) passed.status = outcome.status
+            results.push(passed)
             continue
           }
 
@@ -1364,13 +1378,21 @@ export async function runAdversarialContract(
             shrinkSteps = shrunk.steps
             status = shrunk.status ?? status
           }
+          const failureBase: {
+            id: string
+            route: string
+            runtime: string
+            kind: "input-rejection"
+            target: InputTarget
+            mutation: string
+            status?: number
+            shrinkSteps?: number
+          } = { ...base }
+          if (status !== undefined) failureBase.status = status
+          if (shrinkSteps !== 0) failureBase.shrinkSteps = shrinkSteps
           results.push(
             resultForFailure(
-              {
-                ...base,
-                ...(status === undefined ? {} : { status }),
-                ...(shrinkSteps === 0 ? {} : { shrinkSteps }),
-              },
+              failureBase,
               seed,
               outcome.error === undefined
                 ? `expected validation status ${[...statuses].join("/")}, received ${status ?? "no response"}`
@@ -1412,15 +1434,23 @@ export async function runAdversarialContract(
     if (!laboratory.resolved) continue
 
     for (const runtime of runtimes) {
-      const context: ContractCaseContext = {
+      const context: {
+        seed: number
+        caseId: string
+        route: ReflectedRoute
+        runtime: string
+        kind: ContractCaseKind
+        target: ContractTarget
+        auth?: ContractAuthContext
+      } = {
         seed,
         caseId: id,
         route: laboratory.route,
         runtime: runtime.name,
         kind: "response-conformance",
         target: "response",
-        ...(laboratory.witness.auth === undefined ? {} : { auth: laboratory.witness.auth }),
       }
+      if (laboratory.witness.auth !== undefined) context.auth = laboratory.witness.auth
       const base = {
         id,
         route: laboratory.routeKey,
@@ -1458,7 +1488,7 @@ export async function runAdversarialContract(
               ? text
               : text.length === 0
                 ? undefined
-                : (JSON.parse(text) as unknown)
+                : JSON.parse(text)
         } catch {
           results.push(
             resultForFailure(

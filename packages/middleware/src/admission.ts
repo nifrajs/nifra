@@ -135,9 +135,14 @@ export function createEventLoopLagSampler(
     }, resolutionMs)
     // A metrics sampler must never keep a Node/Bun process alive by itself. Browser/Deno numeric timer
     // handles simply do not expose `unref`.
-    const unref =
-      typeof timer === "object" && timer !== null ? Reflect.get(timer, "unref") : undefined
-    if (typeof unref === "function") unref.call(timer)
+    if (
+      typeof timer === "object" &&
+      timer !== null &&
+      "unref" in timer &&
+      typeof timer.unref === "function"
+    ) {
+      timer.unref()
+    }
     let latest = 0
     const stop = (): void => {
       if (timer !== undefined) {

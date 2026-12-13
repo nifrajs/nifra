@@ -126,13 +126,20 @@ export class WorkflowRunner {
         "workflow failed",
         this.options.exposeErrorStacks === true,
       )
-      return {
+      const failed: {
+        ok: false
+        values: ReadonlyMap<string, unknown>
+        completed: readonly string[]
+        error: string
+        stack?: string
+      } = {
         ok: false,
         values: new Map(this.values),
         completed: Object.freeze([...this.completed]),
         error: details.message,
-        ...(details.stack === undefined ? {} : { stack: details.stack }),
       }
+      if (details.stack !== undefined) failed.stack = details.stack
+      return failed
     }
   }
 
@@ -214,7 +221,12 @@ export class WorkflowRunner {
     try {
       const output = await run()
       this.completed.push(id)
-      await this.emit({ type: "step.completed", id, ...(output === undefined ? {} : { output }) })
+      const completedEvent: { type: "step.completed"; id: string; output?: unknown } = {
+        type: "step.completed",
+        id,
+      }
+      if (output !== undefined) completedEvent.output = output
+      await this.emit(completedEvent)
       return output
     } catch (error) {
       const details = publicErrorDetails(
@@ -222,12 +234,13 @@ export class WorkflowRunner {
         "workflow step failed",
         this.options.exposeErrorStacks === true,
       )
-      await this.emit({
+      const failedEvent: { type: "step.failed"; id: string; error: string; stack?: string } = {
         type: "step.failed",
         id,
         error: details.message,
-        ...(details.stack === undefined ? {} : { stack: details.stack }),
-      })
+      }
+      if (details.stack !== undefined) failedEvent.stack = details.stack
+      await this.emit(failedEvent)
       throw error
     }
   }
@@ -300,6 +313,6 @@ function isVerificationResult(
     value !== null &&
     typeof value === "object" &&
     !Array.isArray(value) &&
-    typeof (value as { readonly ok?: unknown }).ok === "boolean"
+    typeof Reflect.get(value, "ok") === "boolean"
   )
 }

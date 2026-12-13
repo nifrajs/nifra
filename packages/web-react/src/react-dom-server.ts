@@ -45,7 +45,10 @@ function dirnamePortable(path: string): string {
 }
 
 function runtimeRealpath(path: string): string {
-  const runtimeProcess = (globalThis as { process?: RuntimeProcess }).process
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: probe optional runtime process global without assuming Node typings
+  const runtimeGlobal = globalThis as { process?: RuntimeProcess }
+  const runtimeProcess = runtimeGlobal.process
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: node:fs builtin exposes optional realpathSync; guarded via optional chaining
   const fs = runtimeProcess?.getBuiltinModule?.("node:fs") as
     | { realpathSync?: (value: string) => string }
     | undefined
@@ -59,7 +62,9 @@ function runtimeRealpath(path: string): string {
 interface BunResolver {
   resolveSync(specifier: string, from: string): string
 }
-const bunResolver = (globalThis as { Bun?: Partial<BunResolver> }).Bun
+// biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: probe optional Bun global without depending on ambient Bun types
+const bunGlobal = globalThis as { Bun?: Partial<BunResolver> }
+const bunResolver = bunGlobal.Bun
 const hasBunResolveSync = typeof bunResolver?.resolveSync === "function"
 
 // Resolve once and cache: the module identity is stable for the process lifetime, and re-resolving per
@@ -178,7 +183,9 @@ export async function loadReactDomServer(
       // instead of leaving it to throw a dispatcher-null error on the first hook render. Runs once (this
       // whole function is cached), dev/unbundled Bun only (the branch `resolve` gates).
       assertSingleReactCore(resolved, resolve)
-      return (await import(resolved)) as ReactDomServer
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: dynamic import of resolved react-dom/server module conforms to ReactDomServer
+      const mod = (await import(resolved)) as ReactDomServer
+      return mod
     } catch (err) {
       // A genuine duplicate is surfaced (re-thrown with both paths); any other failure (react-dom not at
       // the app root, an odd nested layout) falls through to the bundled specifier rather than crashing.
@@ -189,7 +196,9 @@ export async function loadReactDomServer(
   // Built bundle / Node / Deno / edge (or the Bun-resolve fallback above): the static import is
   // bundled+deduped (or is the only react-dom present). A bare-specifier dynamic import here lets the
   // bundler include it (it's a constant), and at runtime resolves the copy visible to this package.
-  return (await import("react-dom/server")) as ReactDomServer
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: react-dom/server module conforms to ReactDomServer
+  const mod = (await import("react-dom/server")) as ReactDomServer
+  return mod
 }
 
 /**

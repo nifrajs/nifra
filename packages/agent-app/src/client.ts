@@ -189,8 +189,7 @@ export class AgentAppClient {
       params: input,
     })
     const snapshot = this.expectSnapshot(outcome, "session.create")
-    this.adoptSnapshot(snapshot)
-    return this.currentSession as SessionView
+    return this.adoptSnapshot(snapshot)
   }
 
   /**
@@ -229,10 +228,13 @@ export class AgentAppClient {
             attempts = 0
           }
           const view = toEventView(event)
-          buffer ??= new OrderedEventBuffer({
-            from: Math.max(cursor, view.seq - 1),
-            ...(this.maxPending === undefined ? {} : { maxPending: this.maxPending }),
-          })
+          if (buffer === undefined) {
+            const bufferOptions: { from: number; maxPending?: number } = {
+              from: Math.max(cursor, view.seq - 1),
+            }
+            if (this.maxPending !== undefined) bufferOptions.maxPending = this.maxPending
+            buffer = new OrderedEventBuffer(bufferOptions)
+          }
           for (const ready of buffer.offer(view)) yield advance(ready)
         }
         break
@@ -293,14 +295,14 @@ export class AgentAppClient {
         typeof capability !== "string"
       )
         continue
-      views.push(
-        Object.freeze({
-          approvalId,
-          action,
-          capability,
-          ...(typeof turnId === "string" ? { turnId } : {}),
-        }),
-      )
+      const approval: {
+        approvalId: string
+        action: string
+        capability: string
+        turnId?: string
+      } = { approvalId, action, capability }
+      if (typeof turnId === "string") approval.turnId = turnId
+      views.push(Object.freeze(approval))
     }
     return views
   }
@@ -308,9 +310,14 @@ export class AgentAppClient {
   /** Approve or decline a pending approval. Returns the host's recorded decision. */
   async resolveApproval(approvalId: string, approved: boolean, reason?: string): Promise<boolean> {
     this.requireFeature("approvals")
+    const params: { approvalId: string; approved: boolean; reason?: string } = {
+      approvalId,
+      approved,
+    }
+    if (reason !== undefined) params.reason = reason
     const outcome = await this.transport.command<unknown>({
       method: "approval.resolve",
-      params: { approvalId, approved, ...(reason === undefined ? {} : { reason }) },
+      params,
     })
     if (!outcome.ok) throw commandError("approval.resolve", outcome)
     return isRecord(outcome.value) && outcome.value.approved === true
@@ -319,14 +326,15 @@ export class AgentAppClient {
   /** Accept or decline a handoff. Returns the resulting handoff view when the host reports one. */
   async resolveHandoff(input: ResolveHandoffInput): Promise<HandoffView | undefined> {
     this.requireFeature("handoff")
+    const params: { runId: string; nodeId: string; accept: boolean; reason?: string } = {
+      runId: input.runId,
+      nodeId: input.nodeId,
+      accept: input.accept,
+    }
+    if (input.reason !== undefined) params.reason = input.reason
     const outcome = await this.transport.command<unknown>({
       method: "handoff.resolve",
-      params: {
-        runId: input.runId,
-        nodeId: input.nodeId,
-        accept: input.accept,
-        ...(input.reason === undefined ? {} : { reason: input.reason }),
-      },
+      params,
     })
     if (!outcome.ok) throw commandError("handoff.resolve", outcome)
     if (!isRecord(outcome.value) || outcome.value.handoff === undefined) return undefined
@@ -378,9 +386,11 @@ export class AgentAppClient {
     options?: { readonly to?: string },
   ): Promise<BoundaryDecisionResult> {
     this.requireFeature("inbox")
+    const params: { coordinate: DecisionCoordinate; to?: string } = { coordinate }
+    if (options?.to !== undefined) params.to = options.to
     const outcome = await this.transport.command<unknown>({
       method: `boundary.${command}`,
-      params: { coordinate, ...(options?.to === undefined ? {} : { to: options.to }) },
+      params,
     })
     if (!outcome.ok) throw commandError(`boundary.${command}`, outcome)
     if (isRecord(outcome.value) && typeof outcome.value.rejected === "string")
@@ -426,16 +436,17 @@ export class AgentAppClient {
     params?: unknown,
     signal?: AbortSignal,
   ): Promise<CommandOutcome<T>> {
-    return this.transport.command<T>({
-      method,
-      ...(params === undefined ? {} : { params }),
-      ...(signal ? { signal } : {}),
-    })
+    const request: { method: string; params?: unknown; signal?: AbortSignal } = { method }
+    if (params !== undefined) request.params = params
+    if (signal !== undefined) request.signal = signal
+    return this.transport.command<T>(request)
   }
 
-  private adoptSnapshot(snapshot: AgentSessionSnapshot): void {
-    this.currentSession = toSessionView(snapshot)
+  private adoptSnapshot(snapshot: AgentSessionSnapshot): SessionView {
+    const session = toSessionView(snapshot)
+    this.currentSession = session
     this.granted = new Set(negotiateFeatures(snapshot.capabilities, this.requested).granted)
+    return session
   }
 
   private expectSnapshot(outcome: CommandOutcome<unknown>, method: string): AgentSessionSnapshot {
@@ -452,16 +463,18 @@ export class AgentAppClient {
       !Array.isArray(value.capabilities)
     )
       throw new AgentAppError(`${method} did not return a session snapshot`)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: required AgentSessionSnapshot fields validated above via typeof and Array.isArray.
     return value as AgentSessionSnapshot & Record<string, unknown>
   }
 
   private decodeResume(value: unknown): ReplayResult {
     if (!isRecord(value)) throw new AgentAppError("session.events returned a non-object")
     const resume = isRecord(value.resume) ? value.resume : value
-    const session =
-      isRecord(value.snapshot) && typeof value.snapshot.id === "string"
-        ? toSessionView(value.snapshot as AgentSessionSnapshot & Record<string, unknown>)
-        : undefined
+    let session: SessionView | undefined
+    if (isRecord(value.snapshot) && typeof value.snapshot.id === "string") {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: isRecord and string id checked above; toSessionView projects only validated scalar fields.
+      session = toSessionView(value.snapshot as AgentSessionSnapshot & Record<string, unknown>)
+    }
     if (resume.status === "resync_required") {
       return Object.freeze({
         status: "resync_required",
@@ -493,12 +506,14 @@ export class AgentAppClient {
         : typeof resume.cursor === "number"
           ? resume.cursor
           : (tail?.seq ?? -1)
-    return Object.freeze({
-      status: "ok",
-      nextCursor,
-      entries,
-      ...(session === undefined ? {} : { session }),
-    })
+    const result: {
+      status: "ok"
+      nextCursor: number
+      entries: readonly ReplayEntryView[]
+      session?: SessionView
+    } = { status: "ok", nextCursor, entries }
+    if (session !== undefined) result.session = session
+    return Object.freeze(result)
   }
 }
 
@@ -529,15 +544,17 @@ function toBoundaryItemView(value: unknown): BoundaryItemView | undefined {
     typeof state !== "string"
   )
     return undefined
-  return Object.freeze({
-    kind,
-    requestId,
-    runId,
-    nodeId,
-    capability,
-    vector,
-    expiresAt,
-    state,
-    ...(typeof to === "string" ? { to } : {}),
-  })
+  const view: {
+    kind: "approval" | "handoff"
+    requestId: string
+    runId: string
+    nodeId: string
+    capability: string
+    vector: number
+    expiresAt: number
+    state: string
+    to?: string
+  } = { kind, requestId, runId, nodeId, capability, vector, expiresAt, state }
+  if (typeof to === "string") view.to = to
+  return Object.freeze(view)
 }

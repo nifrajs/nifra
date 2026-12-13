@@ -54,7 +54,7 @@ export function number(opts: Base<number> & Optional = {}): StandardSchemaV1<num
 
 /** A TCP port: an integer in 1-65535. */
 export function port(opts: Base<number> = {}): StandardSchemaV1<number> {
-  return envSchema((raw) => {
+  return envSchema<number>((raw) => {
     if (raw === undefined || isBlank(raw)) {
       if (opts.default !== undefined) return { value: opts.default }
       return issue("is required")
@@ -64,7 +64,7 @@ export function port(opts: Base<number> = {}): StandardSchemaV1<number> {
       return issue("must be an integer port in 1-65535")
     }
     return { value: n }
-  }) as StandardSchemaV1<number>
+  })
 }
 
 const TRUE = new Set(["true", "1", "yes", "on"])
@@ -73,14 +73,14 @@ const FALSE = new Set(["false", "0", "no", "off", ""])
 /** A boolean: `true`/`1`/`yes`/`on` → true; `false`/`0`/`no`/`off` → false (case-insensitive). Set
  * but empty is `default` when there is one, else false. */
 export function boolean(opts: Base<boolean> = {}): StandardSchemaV1<boolean> {
-  return envSchema((raw) => {
+  return envSchema<boolean>((raw) => {
     if (opts.default !== undefined && isBlank(raw)) return { value: opts.default }
     if (raw === undefined) return issue("is required")
     const v = raw.trim().toLowerCase()
     if (TRUE.has(v)) return { value: true }
     if (FALSE.has(v)) return { value: false }
     return issue("must be a boolean (true/false/1/0/yes/no/on/off)")
-  }) as StandardSchemaV1<boolean>
+  })
 }
 
 /** One of a fixed set of string values. */
@@ -89,14 +89,15 @@ export function enumValue<const V extends readonly [string, ...string[]]>(
   opts: Base<V[number]> = {},
 ): StandardSchemaV1<V[number]> {
   const set = new Set<string>(values)
-  return envSchema((raw) => {
+  return envSchema<V[number]>((raw) => {
     if (raw === undefined || raw === "") {
       if (opts.default !== undefined) return { value: opts.default }
       return issue(`is required (one of: ${values.join(", ")})`)
     }
     if (!set.has(raw)) return issue(`must be one of: ${values.join(", ")}`)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: set.has(raw) verified raw is a member of values (V[number]) on the line above.
     return { value: raw as V[number] }
-  }) as StandardSchemaV1<V[number]>
+  })
 }
 
 /** A valid absolute URL (parses with the WHATWG `URL`). Returns the normalized href string. */

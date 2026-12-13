@@ -199,32 +199,34 @@ export function createObservationLifecycle(
       input.startTime !== undefined && Number.isFinite(input.startTime)
         ? input.startTime
         : clock.wallTime()
-    return {
+    const span: { -readonly [K in keyof NifraSpan]: NifraSpan[K] } = {
       traceId,
       spanId,
-      ...(parent === null ? {} : { parentSpanId: parent.spanId }),
       sampled,
       name: input.name,
-      ...(input.kind === undefined ? {} : { kind: input.kind }),
       startTime,
       status: "unset",
       attributes: { ...input.attributes },
-      ...(input.links === undefined
-        ? {}
-        : {
-            links: Object.freeze(
-              input.links.map((link) =>
-                Object.freeze({
-                  traceId: link.traceId,
-                  spanId: link.spanId,
-                  ...(link.attributes === undefined
-                    ? {}
-                    : { attributes: Object.freeze({ ...link.attributes }) }),
-                }),
-              ),
-            ),
-          }),
     }
+    if (parent !== null) span.parentSpanId = parent.spanId
+    if (input.kind !== undefined) span.kind = input.kind
+    if (input.links !== undefined) {
+      span.links = Object.freeze(
+        input.links.map((link) => {
+          const out: {
+            traceId: string
+            spanId: string
+            attributes?: Readonly<Record<string, AttributeValue>>
+          } = {
+            traceId: link.traceId,
+            spanId: link.spanId,
+          }
+          if (link.attributes !== undefined) out.attributes = Object.freeze({ ...link.attributes })
+          return Object.freeze(out)
+        }),
+      )
+    }
+    return span
   }
 
   const finish = (
@@ -262,13 +264,13 @@ export function createObservationLifecycle(
     const span = makeSpan(input)
     const { traceId, spanId, parentSpanId, sampled } = span
     const monotonicStart = clock.monotonicTime()
-    const context: ObservationContext = {
+    const context: { -readonly [K in keyof ObservationContext]: ObservationContext[K] } = {
       traceId,
       spanId,
-      ...(parentSpanId === undefined ? {} : { parentSpanId }),
       sampled,
       traceparent: formatTraceparent(traceId, spanId, sampled),
     }
+    if (parentSpanId !== undefined) context.parentSpanId = parentSpanId
     let recordedError = false
     let ended = false
 

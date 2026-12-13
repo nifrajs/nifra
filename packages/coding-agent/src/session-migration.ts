@@ -98,7 +98,16 @@ export function parseSessionEvidenceRecord(value: unknown): SessionEvidenceRecor
     throw new SessionMigrationError("invalid_record", "digest must be sha256 hex")
   if (value.pinned !== undefined && typeof value.pinned !== "boolean")
     throw new SessionMigrationError("invalid_record", "pinned must be boolean")
-  return {
+  const record: {
+    version: typeof SESSION_EVIDENCE_VERSION
+    sessionId: string
+    seq: number
+    at: number
+    code: string
+    count: 1
+    digest: string
+    pinned?: boolean
+  } = {
     version: SESSION_EVIDENCE_VERSION,
     sessionId,
     seq,
@@ -106,8 +115,9 @@ export function parseSessionEvidenceRecord(value: unknown): SessionEvidenceRecor
     code,
     count: 1,
     digest,
-    ...(value.pinned === true ? { pinned: true } : {}),
   }
+  if (value.pinned === true) record.pinned = true
+  return record
 }
 
 /** Read, project, validate, and atomically commit one legacy local session. */
@@ -129,8 +139,8 @@ export async function migrateLegacySession(
 
   const sourceEntries = await readLegacyEntries(sourceRoot, sessionId, maxSourceBytes)
   const records: SessionEvidenceRecord[] = []
-  const counts: Record<string, number> = Object.create(null) as Record<string, number>
-  const skippedByCode: Record<string, number> = Object.create(null) as Record<string, number>
+  const counts = new Map<string, number>()
+  const skippedByCode = new Map<string, number>()
   let previousSeq = -1
   for (const entry of sourceEntries) {
     assertNotAborted(options.signal)
@@ -138,23 +148,31 @@ export async function migrateLegacySession(
       throw new SessionMigrationError("invalid_source", "legacy sequence must increase strictly")
     previousSeq = entry.seq
     const mapped = await stableSessionEventCode(entry.type)
-    const base = {
+    const base: {
+      version: typeof SESSION_EVIDENCE_VERSION
+      sessionId: string
+      seq: number
+      at: number
+      code: string
+      count: 1
+      pinned?: true
+    } = {
       version: SESSION_EVIDENCE_VERSION,
       sessionId,
       seq: entry.seq,
       at: entry.at,
       code: mapped.code,
-      count: 1 as const,
-      ...(entry.pinned === true ? { pinned: true } : {}),
+      count: 1,
     }
+    if (entry.pinned === true) base.pinned = true
     const record: SessionEvidenceRecord = {
       ...base,
       digest: await sha256HexOf(JSON.stringify(base)),
     }
     parseSessionEvidenceRecord(record)
     records.push(Object.freeze(record))
-    counts[mapped.code] = (counts[mapped.code] ?? 0) + 1
-    if (mapped.replaced) skippedByCode[mapped.code] = (skippedByCode[mapped.code] ?? 0) + 1
+    counts.set(mapped.code, (counts.get(mapped.code) ?? 0) + 1)
+    if (mapped.replaced) skippedByCode.set(mapped.code, (skippedByCode.get(mapped.code) ?? 0) + 1)
   }
 
   const lines = records.map((record) => JSON.stringify(record))
@@ -172,17 +190,31 @@ export async function migrateLegacySession(
     if (canonicalRecord(actual) !== canonicalRecord(expected))
       throw new SessionMigrationError("target_validation", "committed evidence record differs")
   }
-  const report: SessionMigrationReport = {
+  let skipped = 0
+  for (const value of skippedByCode.values()) skipped += value
+  const report: {
+    version: typeof SESSION_EVIDENCE_VERSION
+    sessionId: string
+    records: number
+    skipped: number
+    skippedByCode: Readonly<Record<string, number>>
+    counts: Readonly<Record<string, number>>
+    firstSeq?: number
+    lastSeq?: number
+    digest: string
+  } = {
     version: SESSION_EVIDENCE_VERSION,
     sessionId,
     records: records.length,
-    skipped: Object.values(skippedByCode).reduce((sum, value) => sum + value, 0),
-    skippedByCode: Object.freeze({ ...skippedByCode }),
-    counts: Object.freeze({ ...counts }),
-    ...(records[0] === undefined ? {} : { firstSeq: records[0].seq }),
-    ...(records.at(-1) === undefined ? {} : { lastSeq: records.at(-1)!.seq }),
+    skipped,
+    skippedByCode: Object.freeze(Object.fromEntries(skippedByCode)),
+    counts: Object.freeze(Object.fromEntries(counts)),
     digest,
   }
+  const firstRecord = records[0]
+  const lastRecord = records.at(-1)
+  if (firstRecord !== undefined) report.firstSeq = firstRecord.seq
+  if (lastRecord !== undefined) report.lastSeq = lastRecord.seq
   return Object.freeze(report)
 }
 
@@ -259,13 +291,20 @@ async function readLegacyEntries(
         "invalid_source",
         `legacy line ${index + 1} has invalid pinned flag`,
       )
-    entries.push({
+    const entry: {
+      sessionId: string
+      seq: number
+      at: number
+      type: string
+      pinned?: boolean
+    } = {
       sessionId,
       seq,
       at,
       type: value.type,
-      ...(value.pinned === true ? { pinned: true } : {}),
-    })
+    }
+    if (value.pinned === true) entry.pinned = true
+    entries.push(entry)
   }
   return Object.freeze(entries)
 }
@@ -340,15 +379,23 @@ async function readEvidenceTarget(
     const record = parseSessionEvidenceRecord(JSON.parse(line))
     if (record.sessionId !== sessionId || record.seq <= previousSeq)
       throw new SessionMigrationError("target_validation", "target identity or order is invalid")
-    const base = {
+    const base: {
+      version: typeof SESSION_EVIDENCE_VERSION
+      sessionId: string
+      seq: number
+      at: number
+      code: string
+      count: 1
+      pinned?: true
+    } = {
       version: record.version,
       sessionId: record.sessionId,
       seq: record.seq,
       at: record.at,
       code: record.code,
       count: record.count,
-      ...(record.pinned === true ? { pinned: true } : {}),
     }
+    if (record.pinned === true) base.pinned = true
     if ((await sha256HexOf(JSON.stringify(base))) !== record.digest)
       throw new SessionMigrationError("target_validation", "target record digest is invalid")
     previousSeq = record.seq
@@ -403,14 +450,24 @@ function randomToken(): string {
 }
 
 function canonicalRecord(record: SessionEvidenceRecord): string {
-  return JSON.stringify({
+  const canonical: {
+    version: typeof SESSION_EVIDENCE_VERSION
+    sessionId: string
+    seq: number
+    at: number
+    code: string
+    count: 1
+    pinned?: true
+    digest?: string
+  } = {
     version: record.version,
     sessionId: record.sessionId,
     seq: record.seq,
     at: record.at,
     code: record.code,
     count: record.count,
-    ...(record.pinned === true ? { pinned: true } : {}),
-    digest: record.digest,
-  })
+  }
+  if (record.pinned === true) canonical.pinned = true
+  canonical.digest = record.digest
+  return JSON.stringify(canonical)
 }

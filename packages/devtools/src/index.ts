@@ -129,6 +129,7 @@ export function devtools(options?: DevToolsOptions | undefined) {
   // which would crash the app at construction instead of leaving devtools off.
   const enabled =
     options?.enabled ??
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: optional process.env lookup on globalThis uses optional chaining for non-Node runtimes
     (globalThis as { process?: { env?: { NODE_ENV?: string } } }).process?.env?.NODE_ENV ===
       "development"
   const allowRemote = options?.allowRemote ?? false
@@ -156,6 +157,7 @@ export function devtools(options?: DevToolsOptions | undefined) {
       if (controllers.size === 0) stopPing()
     }, pingIntervalMs)
     // Keep-alive frames must never keep the process alive.
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Node/Bun timers expose optional unref(), guarded with optional call
     ;(pingTimer as { unref?: () => void }).unref?.()
   }
 
@@ -327,6 +329,7 @@ export function devtools(options?: DevToolsOptions | undefined) {
       },
 
       beforeHandle(context) {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: tracing() attaches optional observation to context, guarded with optional chaining
         ;(context as typeof context & { observation?: ActiveObservation }).observation?.addAdapter(
           adapter,
         )

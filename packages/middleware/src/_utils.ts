@@ -166,7 +166,7 @@ export function base64UrlDecode(input: string): Uint8Array<ArrayBuffer> | null {
     .padEnd(Math.ceil(input.length / 4) * 4, "=")
   try {
     const bin = atob(padded)
-    const bytes = new Uint8Array(new ArrayBuffer(bin.length))
+    const bytes = new Uint8Array(bin.length)
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
     return bytes
   } catch {
@@ -177,7 +177,7 @@ export function base64UrlDecode(input: string): Uint8Array<ArrayBuffer> | null {
 export function decodeBase64(input: string): Uint8Array<ArrayBuffer> | null {
   try {
     const bin = atob(input)
-    const bytes = new Uint8Array(new ArrayBuffer(bin.length))
+    const bytes = new Uint8Array(bin.length)
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
     return bytes
   } catch {

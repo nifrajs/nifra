@@ -72,12 +72,18 @@ export function defineMcpWidget(opts: DefineMcpWidgetOptions): McpWidget {
     throw new Error(`defineMcpWidget: uri must use the ui:// scheme (got "${opts.uri}")`)
   }
   const html = widgetDocument(opts)
-  const resource: McpResource = {
+  const resource: {
+    uri: string
+    name: string
+    description?: string
+    mimeType: string
+    read: () => Promise<{ text: string; mimeType: string }>
+  } = {
     uri: opts.uri,
     name: opts.name,
-    ...(opts.description !== undefined ? { description: opts.description } : {}),
     mimeType: UI_MIME,
     read: () => Promise.resolve({ text: html, mimeType: UI_MIME }),
   }
+  if (opts.description !== undefined) resource.description = opts.description
   return { uri: opts.uri, resource, meta: uiResourceMeta(opts.uri) }
 }

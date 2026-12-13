@@ -47,8 +47,11 @@ export function formatIssues(issues: ReadonlyArray<StandardIssue>): string {
  * `inputSchema` alongside `input` for those.
  */
 export function jsonSchemaOf(schema: StandardSchemaV1): Record<string, unknown> | undefined {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: StandardSchemaV1 may carry an optional jsonSchema object extension
   const candidate = (schema as { jsonSchema?: unknown }).jsonSchema
-  return typeof candidate === "object" && candidate !== null && !Array.isArray(candidate)
-    ? (candidate as Record<string, unknown>)
-    : undefined
+  if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) {
+    return undefined
+  }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: candidate is verified as a non-null, non-array object above
+  return candidate as Record<string, unknown>
 }

@@ -438,7 +438,7 @@ export function streamedGzip(
   if (zlib !== undefined && hasSegmentCalls(zlib)) {
     return segmentedGzip(reader, zlib, plan, compare)
   }
-  const source = readerToStream(reader)
+  const source = streamFromReader(reader)
   return zlib === undefined
     ? source.pipeThrough(new CompressionStream("gzip"))
     : syncFlushedGzip(zlib, source)
@@ -635,20 +635,8 @@ function syncFlushedGzip(
   })
 }
 
-function replayRawResponse(
-  response: Response,
-  chunks: readonly Uint8Array[],
-  reader: RawReader,
-): Response {
-  const stream = readerToStream(reader, chunks)
-  return new Response(stream, {
-    status: response.status,
-    statusText: response.statusText,
-    headers: response.headers,
-  })
-}
-
-function readerToStream(reader: RawReader, prefix?: readonly Uint8Array[]) {
+function streamFromReader(reader: RawReader, prefix?: readonly Uint8Array[]) {
+  // No explicit generic: keeps the stream assignable to `CompressionStream` across Bun/DOM lib types.
   return new ReadableStream({
     start(controller) {
       if (prefix !== undefined) {
@@ -665,6 +653,18 @@ function readerToStream(reader: RawReader, prefix?: readonly Uint8Array[]) {
       }
     },
     cancel: (reason) => reader.cancel(reason),
+  })
+}
+
+function replayRawResponse(
+  response: Response,
+  chunks: readonly Uint8Array[],
+  reader: RawReader,
+): Response {
+  return new Response(streamFromReader(reader, chunks), {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
   })
 }
 

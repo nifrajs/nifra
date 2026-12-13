@@ -25,38 +25,59 @@ export const Image = defineComponent({
     height: { type: Number, required: false, default: undefined },
     alt: { type: String, required: true },
     sizes: { type: String, required: false, default: undefined },
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Vue PropType narrows runtime Array prop to readonly number[]
     widths: { type: Array as PropType<readonly number[]>, required: false, default: undefined },
     quality: { type: Number, required: false, default: undefined },
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Vue PropType narrows runtime String prop to loading literal union
     loading: { type: String as PropType<"lazy" | "eager">, required: false, default: undefined },
     priority: { type: Boolean, required: false, default: undefined },
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Vue PropType narrows runtime Function prop to ImageLoader
     loader: { type: Function as PropType<ImageLoader>, required: false, default: undefined },
   },
   setup(props) {
     return () => {
-      // Build ImageProps via conditional spreads so an unset optional is *absent*, not `undefined`
+      // Build ImageProps with explicit assignments so an unset optional is *absent*, not `undefined`
       // (exactOptionalPropertyTypes). resolveImage validates width/height > 0 (CLS contract).
-      const common = {
-        alt: props.alt,
-        ...(props.sizes !== undefined ? { sizes: props.sizes } : {}),
-        ...(props.widths !== undefined ? { widths: props.widths } : {}),
-        ...(props.quality !== undefined ? { quality: props.quality } : {}),
-        ...(props.loading !== undefined ? { loading: props.loading } : {}),
-        ...(props.priority !== undefined ? { priority: props.priority } : {}),
+      const common: {
+        alt: string
+        sizes?: string
+        widths?: readonly number[]
+        quality?: number
+        loading?: "lazy" | "eager"
+        priority?: boolean
+      } = { alt: props.alt }
+      if (props.sizes !== undefined) common.sizes = props.sizes
+      if (props.widths !== undefined) common.widths = props.widths
+      if (props.quality !== undefined) common.quality = props.quality
+      if (props.loading !== undefined) common.loading = props.loading
+      if (props.priority !== undefined) common.priority = props.priority
+      let input: ImageInputProps
+      if (typeof props.src === "string") {
+        input = {
+          ...common,
+          src: props.src,
+          width: props.width ?? Number.NaN,
+          height: props.height ?? Number.NaN,
+        }
+      } else {
+        const assetInput: {
+          src: Exclude<ImageInputProps["src"], string>
+          alt: string
+          sizes?: string
+          widths?: readonly number[]
+          quality?: number
+          loading?: "lazy" | "eager"
+          priority?: boolean
+          width?: number
+          height?: number
+        } = {
+          ...common,
+          src: props.src,
+        }
+        if (props.width !== undefined) assetInput.width = props.width
+        if (props.height !== undefined) assetInput.height = props.height
+        input = assetInput
       }
-      const input: ImageInputProps =
-        typeof props.src === "string"
-          ? {
-              ...common,
-              src: props.src,
-              width: props.width ?? Number.NaN,
-              height: props.height ?? Number.NaN,
-            }
-          : {
-              ...common,
-              src: props.src,
-              ...(props.width !== undefined ? { width: props.width } : {}),
-              ...(props.height !== undefined ? { height: props.height } : {}),
-            }
       return h("img", { ...toHtmlAttrs(resolveImage(input, props.loader)) })
     }
   },

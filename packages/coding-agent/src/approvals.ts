@@ -137,15 +137,23 @@ export class ApprovalManager {
   async observe(event: AgentApprovalRequiredEvent): Promise<ApprovalRequest | undefined> {
     const existing = this.pendingApprovals.get(event.approvalId)
     if (existing !== undefined) return existing.request
-    const pending = await this.create({
+    const input: {
+      id: string
+      sessionId: string
+      turnId: string
+      action: string
+      capability: string
+      reason?: string
+    } = {
       id: event.approvalId,
       sessionId: event.sessionId,
       turnId: event.turnId,
       // The protocol bounds text more loosely; a long label must not fail the backend's turn.
       action: event.action.slice(0, MAX_ACTION_LENGTH),
       capability: event.capability,
-      ...(event.reason === undefined ? {} : { reason: event.reason }),
-    })
+    }
+    if (event.reason !== undefined) input.reason = event.reason
+    const pending = await this.create(input)
     return pending?.request
   }
 
@@ -235,12 +243,18 @@ export class ApprovalManager {
     const granted = approved === true && !late
     const why = late ? "approval timed out" : reason
     pending.settle(granted)
-    const decision: ApprovalDecision = {
+    const decisionObj: {
+      approvalId: string
+      approved: boolean
+      reason?: string
+      at: number
+    } = {
       approvalId,
       approved: granted,
-      ...(why === undefined ? {} : { reason: why.slice(0, 512) }),
       at,
     }
+    if (why !== undefined) decisionObj.reason = why.slice(0, 512)
+    const decision: ApprovalDecision = decisionObj
     // The decision already stands: a broadcast that throws or rejects must not reach the caller, the
     // expiry timer, or close(), nor become an unhandled rejection in the host.
     try {
@@ -262,14 +276,25 @@ export class ApprovalManager {
     // Replacing a pending id would orphan the waiter of the request already holding it.
     if (this.pendingApprovals.has(input.id)) return undefined
     const createdAt = Date.now()
-    const request: ApprovalRequest = Object.freeze({
+    const requestObj: {
+      id: string
+      sessionId: string
+      turnId?: string
+      action: string
+      capability: string
+      reason?: string
+      coordinate?: DecisionCoordinate
+      createdAt: number
+      expiresAt: number
+    } = {
       ...input,
-      ...(input.turnId === undefined ? {} : { turnId: input.turnId }),
-      ...(input.reason === undefined ? {} : { reason: input.reason.slice(0, 512) }),
-      ...(input.coordinate === undefined ? {} : { coordinate: input.coordinate }),
       createdAt,
       expiresAt: approvalExpiresAt(createdAt, this.options.timeoutMs),
-    })
+    }
+    if (input.turnId !== undefined) requestObj.turnId = input.turnId
+    if (input.reason !== undefined) requestObj.reason = input.reason.slice(0, 512)
+    if (input.coordinate !== undefined) requestObj.coordinate = input.coordinate
+    const request: ApprovalRequest = Object.freeze(requestObj)
     const { promise: decided, resolve: settle } = Promise.withResolvers<boolean>()
     const timeoutMs = this.options.timeoutMs
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -277,7 +302,9 @@ export class ApprovalManager {
       timer = setTimeout(() => {
         this.settle(request.id, false, "approval timed out")
       }, timeoutMs)
-      ;(timer as { unref?: () => void }).unref?.()
+      const unref =
+        typeof timer === "object" && timer !== null ? Reflect.get(timer, "unref") : undefined
+      if (typeof unref === "function") unref.call(timer)
     }
     const pending: PendingApproval = { request, decided, settle, timer }
     this.pendingApprovals.set(request.id, pending)
@@ -299,16 +326,26 @@ export function approvalRequestFromEvent(
 ): ApprovalRequest {
   if (!isApprovalTimeout(timeoutMs))
     throw new RangeError('approvals: timeoutMs must be between 1ms and 24h, or "never"')
-  return Object.freeze({
+  const request: {
+    id: string
+    sessionId: string
+    turnId: string
+    action: string
+    capability: string
+    reason?: string
+    createdAt: number
+    expiresAt: number
+  } = {
     id: event.approvalId,
     sessionId: event.sessionId,
     turnId: event.turnId,
     action: event.action,
     capability: event.capability,
-    ...(event.reason === undefined ? {} : { reason: event.reason }),
     createdAt: event.at,
     expiresAt: approvalExpiresAt(event.at, timeoutMs),
-  })
+  }
+  if (event.reason !== undefined) request.reason = event.reason
+  return Object.freeze(request)
 }
 
 export function approvalResolvedEvent(
@@ -317,15 +354,26 @@ export function approvalResolvedEvent(
   decision: ApprovalDecision,
   turnId?: string,
 ): AgentApprovalResolvedEvent {
-  return Object.freeze({
-    version: 1 as const,
+  const event: {
+    version: 1
+    sessionId: string
+    seq: number
+    at: number
+    type: "approval.resolved"
+    turnId?: string
+    approvalId: string
+    approved: boolean
+    reason?: string
+  } = {
+    version: 1,
     sessionId,
     seq,
     at: decision.at,
-    type: "approval.resolved" as const,
-    ...(turnId === undefined ? {} : { turnId }),
+    type: "approval.resolved",
     approvalId: decision.approvalId,
     approved: decision.approved,
-    ...(decision.reason === undefined ? {} : { reason: decision.reason }),
-  })
+  }
+  if (turnId !== undefined) event.turnId = turnId
+  if (decision.reason !== undefined) event.reason = decision.reason
+  return Object.freeze(event)
 }

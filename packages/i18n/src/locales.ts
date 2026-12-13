@@ -180,8 +180,10 @@ function nativeName(tag: string): string {
 export function defineLocales<const K extends string, const D extends K>(
   config: LocalesConfig<K, D>,
 ): Locales<K, D> {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Object.keys of config.locales yields the declared locale key union K
   const all = Object.keys(config.locales) as K[]
   if (all.length === 0) throw new Error("defineLocales: locales must not be empty")
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: widens Record<K, LocaleSpec> to string-indexed lookup for runtime validation
   const specs = config.locales as Readonly<Record<string, LocaleSpec | undefined>>
   const defaultKey = config.default
   if (!Object.hasOwn(specs, defaultKey)) {
@@ -224,14 +226,22 @@ export function defineLocales<const K extends string, const D extends K>(
       }
       byHreflang.set(hreflang.toLowerCase(), key)
     }
-    resolved.set(key, {
+    const entry: {
+      key: K
+      tag: string
+      hreflang: string
+      dir: "ltr" | "rtl"
+      draft: boolean
+      name?: string
+    } = {
       key,
       tag,
       hreflang,
       dir: spec.dir ?? localeDirection(tag),
       draft,
-      ...(spec.name !== undefined ? { name: spec.name } : {}),
-    })
+    }
+    if (spec.name !== undefined) entry.name = spec.name
+    resolved.set(key, entry)
   }
 
   // Arrays stay unfrozen (typed readonly): a frozen array reads several times slower on JSC and V8,
@@ -243,6 +253,7 @@ export function defineLocales<const K extends string, const D extends K>(
   const infos = new Map<string, LocaleInfo<K>>()
   for (const [key, entry] of resolved) {
     let name = entry.name
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: mutable clone of entry before attaching the lazy name getter and freezing
     const info = { ...entry } as { -readonly [F in keyof LocaleInfo<K>]: LocaleInfo<K>[F] }
     Object.defineProperty(info, "name", {
       enumerable: true,
@@ -265,7 +276,7 @@ export function defineLocales<const K extends string, const D extends K>(
     if (cached !== undefined) return cached
     const { tag } = get(key)
     const order: K[] = [key]
-    const language = tag.split("-")[0] as string
+    const language = tag.split("-")[0] ?? tag
     const base = all.find((other) => resolved.get(other)?.tag === language)
     if (base !== undefined && !order.includes(base)) order.push(base)
     if (!order.includes(defaultKey)) order.push(defaultKey)
@@ -275,7 +286,7 @@ export function defineLocales<const K extends string, const D extends K>(
 
   return Object.freeze({
     default: defaultKey,
-    all: [...all] as readonly K[],
+    all: [...all],
     served,
     get,
     isServed: (value: string): value is K => servedSet.has(value),

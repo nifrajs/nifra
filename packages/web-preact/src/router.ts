@@ -46,6 +46,7 @@ const EMPTY_SEARCH: Readonly<Record<string, unknown>> = Object.freeze({})
  * to reader by context object identity - two `createContext` results make `useSearch` SSR-render its
  * empty default in dev. */
 const SEARCH_CONTEXT_SLOT = Symbol.for("nifra.web-preact.search-context")
+// biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: store shared Preact search context on globalThis under a package-private symbol
 const searchContextSlot = globalThis as {
   [SEARCH_CONTEXT_SLOT]?: ReturnType<typeof createContext<Record<string, unknown>>>
 }
@@ -56,6 +57,7 @@ searchContextSlot[SEARCH_CONTEXT_SLOT] = SearchContext
 /** The props `compose` rendered the chain with - what {@link useMatches} reads. A `globalThis`
  * singleton for the same reason as {@link SearchContext}. */
 const PROPS_CONTEXT_SLOT = Symbol.for("nifra.web-preact.props-context")
+// biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: store shared Preact props context on globalThis under a package-private symbol
 const propsContextSlot = globalThis as {
   [PROPS_CONTEXT_SLOT]?: ReturnType<typeof createContext<RenderProps | undefined>>
 }

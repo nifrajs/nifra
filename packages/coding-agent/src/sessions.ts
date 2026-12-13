@@ -97,17 +97,26 @@ export class FileSessionStore implements SessionStore {
     return this.withSessionLock(sessionId, async () => {
       await mkdir(this.root, { recursive: true })
       const nextSeq = await this.nextSequence(sessionId)
-      const entry: SessionLogEntry = Object.freeze({
+      const entryObj: {
+        version: 1
+        sessionId: string
+        seq: number
+        at: number
+        type: string
+        payload?: unknown
+        pinned?: boolean
+      } = {
         version: 1,
         sessionId,
         seq: nextSeq,
         at: Date.now(),
         type,
-        ...(payload === undefined
-          ? {}
-          : { payload: boundValue(redactValue(payload), this.maxEntryBytes) }),
-        ...(options.pinned === true ? { pinned: true } : {}),
-      })
+      }
+      if (payload !== undefined) {
+        entryObj.payload = boundValue(redactValue(payload), this.maxEntryBytes)
+      }
+      if (options.pinned === true) entryObj.pinned = true
+      const entry: SessionLogEntry = Object.freeze(entryObj)
       const line = JSON.stringify(entry)
       if (Buffer.byteLength(line, "utf8") > this.maxEntryBytes)
         throw new RangeError("session store: event exceeds maxEntryBytes")
@@ -387,11 +396,12 @@ export class ContextWindow {
   }
 
   append(record: ContextRecord): CompactionReport | undefined {
-    this.records.push({
+    const next: { kind: string; content: string; pinned?: boolean } = {
       kind: record.kind,
       content: record.content.slice(0, this.maxSummaryChars),
-      ...(record.pinned === true ? { pinned: true } : {}),
-    })
+    }
+    if (record.pinned === true) next.pinned = true
+    this.records.push(next)
     if (this.tokens <= this.maxTokens) return undefined
     return this.compact("threshold")
   }
@@ -487,14 +497,14 @@ function isNotFound(error: unknown): boolean {
 
 function isSessionLogEntry(value: unknown, sessionId: string): value is SessionLogEntry {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false
-  const record = value as Record<string, unknown>
+  const seq: unknown = Reflect.get(value, "seq")
   return (
-    record.version === 1 &&
-    record.sessionId === sessionId &&
-    typeof record.seq === "number" &&
-    Number.isSafeInteger(record.seq) &&
-    typeof record.at === "number" &&
-    typeof record.type === "string"
+    Reflect.get(value, "version") === 1 &&
+    Reflect.get(value, "sessionId") === sessionId &&
+    typeof seq === "number" &&
+    Number.isSafeInteger(seq) &&
+    typeof Reflect.get(value, "at") === "number" &&
+    typeof Reflect.get(value, "type") === "string"
   )
 }
 

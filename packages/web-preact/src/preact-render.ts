@@ -36,7 +36,9 @@ export interface PreactRenderToStream {
 interface BunResolver {
   resolveSync(specifier: string, from: string): string
 }
-const bunResolver = (globalThis as { Bun?: Partial<BunResolver> }).Bun
+// biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: probe optional Bun global without depending on ambient Bun types
+const bunGlobal = globalThis as { Bun?: Partial<BunResolver> }
+const bunResolver = bunGlobal.Bun
 const hasBunResolveSync = typeof bunResolver?.resolveSync === "function"
 
 // Cache the in-flight Promises (not the modules) so concurrent first renders share one import each.
@@ -94,7 +96,9 @@ export async function load<T>(
     // fall through to this module's own (always-present) copy below rather than crashing.
     try {
       const resolved = resolve(specifier, appRoot())
-      return (await import(resolved)) as T
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: dynamic import of resolved preact-render-to-string module conforms to T
+      const mod = (await import(resolved)) as T
+      return mod
     } catch {
       // App-root resolution failed; use the specifier resolved from this module's own location below.
     }
@@ -104,9 +108,13 @@ export async function load<T>(
   // include it; at runtime it resolves the copy visible to this package. Two explicit branches (not a
   // variable specifier) keep the bundler's static analysis intact.
   if (specifier === "preact-render-to-string/stream") {
-    return (await import("preact-render-to-string/stream")) as T
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: preact-render-to-string/stream module conforms to caller's T
+    const mod = (await import("preact-render-to-string/stream")) as T
+    return mod
   }
-  return (await import("preact-render-to-string")) as T
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: preact-render-to-string module conforms to caller's T
+  const mod = (await import("preact-render-to-string")) as T
+  return mod
 }
 
 /**

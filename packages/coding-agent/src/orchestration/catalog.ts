@@ -95,7 +95,8 @@ export function mergeStepCatalogs(...catalogs: readonly StepCatalog[]): StepCata
   for (const catalog of catalogs) {
     for (const key of catalog.keys) {
       if (map.has(key)) throw new CatalogError(`duplicate step key '${key}'`)
-      map.set(key, catalog.get(key) as CatalogStep)
+      const step = catalog.get(key)
+      if (step !== undefined) map.set(key, step)
     }
   }
   return fromMap(map)

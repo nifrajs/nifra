@@ -262,13 +262,16 @@ export class BoundedSubagentRunner {
           }
       }
       if (controller.signal.aborted) throw stopped()
-      const work = Promise.resolve().then(() =>
-        this.executor.run({
-          spec,
-          signal: controller.signal,
-          ...(cwd === undefined ? {} : { cwd }),
-        }),
-      )
+      const runInput: {
+        spec: SubagentSpec
+        signal: AbortSignal
+        cwd?: string
+      } = {
+        spec,
+        signal: controller.signal,
+      }
+      if (cwd !== undefined) runInput.cwd = cwd
+      const work = Promise.resolve().then(() => this.executor.run(runInput))
       // Registered before untilAborted's reaction, so a settled executor is seen as settled below.
       const settle = (): void => {
         executorSettled = true

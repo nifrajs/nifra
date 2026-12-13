@@ -511,11 +511,10 @@ export function documentLimitError(
 }
 
 export function maskExecutionError(error: GraphQLError): Record<string, unknown> {
-  return {
-    message: "Internal server error.",
-    ...(error.locations === undefined ? {} : { locations: error.locations }),
-    ...(error.path === undefined ? {} : { path: error.path }),
-  }
+  const masked: Record<string, unknown> = { message: "Internal server error." }
+  if (error.locations !== undefined) masked.locations = error.locations
+  if (error.path !== undefined) masked.path = error.path
+  return masked
 }
 
 export function safeFormattedError(

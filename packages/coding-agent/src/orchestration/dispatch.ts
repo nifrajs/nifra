@@ -180,6 +180,7 @@ const FORBIDDEN = new Set([
 function record(value: unknown, where: string): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value))
     throw new TypeError(`${where} must be an object`)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrowed non-null, non-array object above
   return value as Record<string, unknown>
 }
 
@@ -334,37 +335,54 @@ const EVIDENCE_KEYS = new Set([
   "code",
 ])
 
-const STATES: ReadonlySet<string> = new Set([
-  "queued",
-  "leased",
-  "checkpointed",
-  "retrying",
-  "succeeded",
-  "failed",
-  "cancelled",
-  "dead-lettered",
-])
+function isDispatchState(value: unknown): value is DispatchState {
+  switch (value) {
+    case "queued":
+    case "leased":
+    case "checkpointed":
+    case "retrying":
+    case "succeeded":
+    case "failed":
+    case "cancelled":
+    case "dead-lettered":
+      return true
+    default:
+      return false
+  }
+}
 
 export function parseRunDispatchEvidence(value: unknown): RunDispatchEvidence {
   const input = record(value, "run dispatch evidence")
   rejectKeys(input, EVIDENCE_KEYS, "run dispatch evidence")
   if (input.version !== RUN_DISPATCH_VERSION)
     throw new TypeError("run dispatch evidence.version is unsupported")
-  if (typeof input.state !== "string" || !STATES.has(input.state))
-    throw new TypeError("run dispatch evidence.state is invalid")
-  return Object.freeze({
+  if (!isDispatchState(input.state)) throw new TypeError("run dispatch evidence.state is invalid")
+  const evidence: {
+    version: typeof RUN_DISPATCH_VERSION
+    dispatchId: string
+    runId: string
+    nodeId: string
+    state: DispatchState
+    attempt: number
+    generation: number
+    at: number
+    scheduleToken: string
+    idempotencyKey: string
+    code?: string
+  } = {
     version: RUN_DISPATCH_VERSION,
     dispatchId: token(input.dispatchId, "dispatchId"),
     runId: token(input.runId, "runId"),
     nodeId: token(input.nodeId, "nodeId"),
-    state: input.state as DispatchState,
+    state: input.state,
     attempt: attempts(input.attempt),
     generation: nonNegative(input.generation, "generation"),
     at: nonNegative(input.at, "at"),
     scheduleToken: token(input.scheduleToken, "scheduleToken"),
     idempotencyKey: token(input.idempotencyKey, "idempotencyKey"),
-    ...(input.code === undefined ? {} : { code: token(input.code, "code") }),
-  })
+  }
+  if (input.code !== undefined) evidence.code = token(input.code, "code")
+  return Object.freeze(evidence)
 }
 
 /** Stable key for one logical node attempt. Duplicate delivery uses the same boundary number. */

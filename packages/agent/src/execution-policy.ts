@@ -113,16 +113,26 @@ export function createLocalProcessAdapter(
       if (policy.filesystem === "cwd" && !isWithin(processCwd, cwd))
         throw new LocalProcessPolicyError("policy_unsatisfied")
       const env = filteredEnv(request.env ?? {})
-      return spawnProcess({
+      const spawnInput: {
+        command: string
+        args: readonly string[]
+        cwd: string
+        env: Readonly<Record<string, string>>
+        policy: ExecutionPolicy
+        signal?: AbortSignal
+        maxOutputBytes: number
+        limitations: readonly string[]
+      } = {
         command: request.command,
         args: request.args ?? [],
         cwd: processCwd,
         env,
         policy,
-        ...(request.signal === undefined ? {} : { signal: request.signal }),
         maxOutputBytes,
         limitations: adapter.limitations(policy),
-      })
+      }
+      if (request.signal !== undefined) spawnInput.signal = request.signal
+      return spawnProcess(spawnInput)
     },
   }
   return Object.freeze(adapter)
@@ -253,16 +263,26 @@ function spawnProcess(input: SpawnInput): Promise<LocalProcessResult> {
       cleanup()
       child.stdout?.destroy()
       child.stderr?.destroy()
-      resolve({
+      const result: {
+        ok: boolean
+        exitCode: number | null
+        signal?: string
+        stdout: string
+        stderr: string
+        timedOut: boolean
+        cancelled: boolean
+        limitations: readonly string[]
+      } = {
         ok: !timedOut && !cancelled && exitCode === 0,
         exitCode,
-        ...(signal === null ? {} : { signal }),
         stdout: new TextDecoder().decode(concat(stdout)),
         stderr: new TextDecoder().decode(concat(stderr)),
         timedOut,
         cancelled,
         limitations: input.limitations,
-      })
+      }
+      if (signal !== null) result.signal = signal
+      resolve(result)
     }
     child.once("close", settle)
     input.signal?.addEventListener("abort", cancel, { once: true })

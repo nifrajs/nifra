@@ -169,8 +169,8 @@ async function formFieldToken(
 }
 
 export async function createCsrfToken(secret: CsrfSecret, nonce?: string): Promise<string> {
-  const [key] = csrfKeys(secret)
-  if (key === undefined) throw new Error("csrf: secret is required")
+  const key = csrfKeys(secret)[0]
+  if (key === undefined) throw new Error("csrf: secret list cannot be empty")
   const tokenNonce = nonce ?? base64UrlEncode(crypto.getRandomValues(new Uint8Array(32)))
   if (!/^[A-Za-z0-9_-]{22,}$/.test(tokenNonce)) {
     throw new Error("csrf: nonce must be base64url-like and at least 22 characters")
@@ -182,20 +182,14 @@ export async function createCsrfToken(secret: CsrfSecret, nonce?: string): Promi
 export async function verifyCsrfToken(token: string, secret: CsrfSecret): Promise<boolean> {
   const keys = csrfKeys(secret)
   const parts = token.split(".")
-  const [prefix, nonce, signature] = parts
   // nifra-expect NF-S002: TOKEN_PREFIX is a public, non-secret format tag; this equality is a shape
   // check that short-circuits malformed input. The secret comparison is the constant-time
   // verifyHmacSha256 over the signature below.
-  if (
-    parts.length !== 3 ||
-    prefix !== TOKEN_PREFIX ||
-    nonce === undefined ||
-    nonce === "" ||
-    signature === undefined ||
-    signature === ""
-  ) {
+  if (parts.length !== 3 || parts[0] !== TOKEN_PREFIX || parts[1] === "" || parts[2] === "") {
     return false
   }
+  const [prefix, nonce, signature] = parts
+  if (prefix === undefined || nonce === undefined || signature === undefined) return false
   // Rotation: accept a token signed by any listed secret. Each comparison is constant-time; which
   // generation matched is not attacker-meaningful, so the early exit between keys leaks nothing.
   for (const key of keys) {

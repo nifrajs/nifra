@@ -409,8 +409,8 @@ const DeferringResponse = /* @__PURE__ */ (() => {
 
     get _real(): Response {
       if (this.#real === undefined) {
-        const view = this.#view
-        if (view === undefined) throw new Error("DeferringResponse missing view")
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: #view is populated at construction and only cleared after #real is assigned
+        const view = this.#view as DeferredBodyView
         const real = new NativeResponse(view.body, { status: view.status, headers: view.headers })
         // Tag the materialized body so a hook that only read `.headers` still writes bytes without a
         // drain - the same mark `nodeOutcomeFromResponse` reads.
@@ -2769,11 +2769,13 @@ const LazyWebRequest = /* @__PURE__ */ (() => {
     /** The real undici Request, built on first demand. Named for the forwarding descriptors below. */
     get _real(): Request {
       if (this.#real === undefined) {
-        const materialize = this.#materialize
-        const headersInit = this.#headersInit
-        if (materialize === undefined || headersInit === undefined) {
-          throw new Error("LazyWebRequest missing materializer")
-        }
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: #materialize is populated at construction and only cleared after #real is assigned
+        const materialize = this.#materialize as (
+          headers: Headers | NodeHeaderInit,
+          signal: AbortSignal,
+        ) => Request
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: #headersInit is populated at construction and only cleared after #real is assigned
+        const headersInit = this.#headersInit as () => Headers | NodeHeaderInit
         // Hand the materializer the SAME Headers a hook may already have observed (and mutated),
         // so the real request reflects it; otherwise let it build from its own cheap record.
         this.#real = materialize(this.#headers ?? headersInit(), this.signal)
