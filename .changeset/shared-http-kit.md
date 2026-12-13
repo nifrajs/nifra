@@ -2,4 +2,4 @@
 "@nifrajs/kit": minor
 ---
 
-Add `@nifrajs/kit` with the `MaybePromise<T>` type for synchronous and asynchronous handler results.
+Add `@nifrajs/kit` with shared HTTP body readers, routing, response rendering, request budgets and server types.
