@@ -139,6 +139,11 @@ const BUILT: Readonly<Record<string, Entry>> = {
     reason:
       "a route: escaped statics, `([^/]+)` per parameter, one final `(.+)`, anchored both ends",
   },
+  "packages/kit/src/router/pattern.ts": {
+    count: 1,
+    reason:
+      "a route: escaped statics, `([^/]+)` per parameter, one final `(.+)`, anchored both ends",
+  },
   "packages/core/src/server/logger.ts": {
     count: 1,
     reason: "the app's own redaction pattern with the global flag",

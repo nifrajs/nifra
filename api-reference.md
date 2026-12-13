@@ -4212,13 +4212,234 @@ _No named exports (side-effect entrypoint)._
 
 ### `@nifrajs/kit`
 
+- **CtxSet** _(interface)_ - `interface CtxSet`
+  Lazy response fields observed by the renderer.
 - **MaybePromise** _(type)_ - `type MaybePromise<T> = T | Promise<T>`
   A handler result available immediately or through a promise.
+- **Platform** _(interface)_ - `interface Platform<Env = unknown>`
+  Runtime bindings and request lifetime supplied by a platform adapter.
+- **RawContext** _(interface)_ - `interface RawContext`
+  Context access used when finalizing a response without forcing the lazy set.
+- **RequestSource** _(interface)_ - `interface RequestSource`
+  The request fields read by the shared HTTP lanes, including lazy transport accessors.
+
+### `@nifrajs/kit/budget`
+
+- **BudgetClock** _(interface)_ - `interface BudgetClock`
+  The only clocks deadline mechanics need. Inject both for deterministic tests.
+- **CreateRequestBudgetOptions** _(interface)_ - `interface CreateRequestBudgetOptions`
+  Absolute deadline, cancellation signal and clocks for a new request.
+- **DeadlineAdmission** _(type)_ - `type DeadlineAdmission`
+  The effective request timeout or the rejection returned before dispatch.
+- **DeadlineAdmissionOptions** _(interface)_ - `interface DeadlineAdmissionOptions`
+  Bounds on local work and on time inherited from an upstream caller.
+- **DeadlineExceededError** _(class)_ - `class DeadlineExceededError`
+  Signals that the remaining budget cannot cover the requested work.
+- **DeadlineHeaderResult** _(type)_ - `type DeadlineHeaderResult = | { readonly ok: true; readonly deadline: number } | { readonly ok: false; readonly reason: "missing" | "malformed" }`
+  An absolute deadline or the reason the wire value could not be used.
+- **DeadlineHeadersInit** _(type)_ - `type DeadlineHeadersInit = | Headers | Readonly<Record<string, string>> | [string, string][] | undefined`
+  DOM-lib-independent subset accepted by the Web `Headers` constructor.
+- **NIFRA_DEADLINE_HEADER** _(const)_ - `NIFRA_DEADLINE_HEADER: "x-nifra-deadline"`
+  Canonical wire header carrying an absolute Unix epoch deadline in milliseconds.
+- **RequestBudget** _(interface)_ - `interface RequestBudget`
+  A time budget shared by one request and every downstream hop it initiates.
+- **UNBOUNDED_DEADLINE** _(const)_ - `UNBOUNDED_DEADLINE: number`
+  Sentinel used only for an unbounded local budget. It is never written to the wire.
+- **admitDeadline** _(function)_ - `admitDeadline: (headers: Headers, options?: DeadlineAdmissionOptions) => DeadlineAdmission`
+  Apply the local timeout and inbound deadline cap before dispatch.
+- **assertBudgetRemaining** _(function)_ - `assertBudgetRemaining: (budget: RequestBudget, requiredMs?: number) => void`
+  Fail before starting work that cannot fit inside the remaining time.
+- **canAttempt** _(function)_ - `canAttempt: (budget: RequestBudget, estimatedAttemptMs: number, reserveMs?: number) => boolean`
+  True only when a new attempt plus a caller-owned reserve can still fit.
+- **createRequestBudget** _(function)_ - `createRequestBudget: (options: CreateRequestBudgetOptions) => RequestBudget`
+  Translate the absolute deadline once so subsequent wall-clock changes cannot extend the request.
+- **createUnboundedRequestBudget** _(function)_ - `createUnboundedRequestBudget: (signal: AbortSignal) => RequestBudget`
+  Create a local no-deadline view. Outbound header propagation deliberately omits it.
+- **parseDeadlineHeader** _(function)_ - `parseDeadlineHeader: (headers: Headers) => DeadlineHeaderResult`
+  Parse the canonical deadline header without trusting or clamping it.
+- **withDeadlineHeader** _(function)_ - `withDeadlineHeader: (input: DeadlineHeadersInit, budget: RequestBudget, reserveMs?: number) => Headers`
+  Add this budget's absolute deadline to an outbound request.
+
+### `@nifrajs/kit/edge-kit`
+
+- **CtxSet** _(interface)_ - `interface CtxSet`
+  Lazy response fields observed by the renderer.
+- **DEFAULT_MAX_BODY_BYTES** _(const)_ - `DEFAULT_MAX_BODY_BYTES: 1000000`
+  Default request-body cap shared by the full Server and the compact edge server.
+- **EMPTY_RESPONSE_CONTROLS** _(const)_ - `EMPTY_RESPONSE_CONTROLS: CtxSet`
+  Frozen controls for requests that never set response overrides.
+- **ErrorLogDetail** _(type)_ - `type ErrorLogDetail = "full" | "message" | "none"`
+  How much of a thrown error's own text reaches the log sink. Mirrors `Server`'s option.
+- **FormOrigins** _(type)_ - `type FormOrigins = ReadonlyArray<string> | ((origin: string) => boolean)`
+  Additional origins allowed to post browser forms.
+- **FramedBodyArgs** _(type)_ - `type FramedBodyArgs<T>`
+  Arguments shared by the synchronous and promise-based framing entrypoints.
+- **JsonByteLimitError** _(class)_ - `class JsonByteLimitError`
+  A JSON value would exceed the caller's UTF-8 byte budget.
+- **MaybePromise** _(type)_ - `type MaybePromise<T> = T | Promise<T>`
+  A handler result available immediately or through a promise.
+- **NotFoundHandler** _(type)_ - `type NotFoundHandler<Env = unknown> = ( input: NotFoundInput<Env>, ) => MaybePromise<Response | undefined>`
+  A handler that may answer a miss or defer to the default 404.
+- **NotFoundInput** _(interface)_ - `interface NotFoundInput<Env = unknown>`
+  What a {@link NotFoundHandler} is given: the request line and headers of a request no route matched.
+- **ProtoPoisoning** _(type)_ - `type ProtoPoisoning = "reject" | "strip" | "ignore"`
+  Policy for prototype-sensitive keys in parsed data.
+- **QueryValue** _(type)_ - `type QueryValue = string | string[]`
+  A single query value or all values of a repeated key.
+- **RequestSource** _(interface)_ - `interface RequestSource`
+  The request fields read by the shared HTTP lanes, including lazy transport accessors.
+- **ResponseResult** _(interface)_ - `interface ResponseResult`
+  A renderable response with optional plain data for direct writers.
+- **answerNotFound** _(function)_ - `answerNotFound: <T, Env>(handler: NotFoundHandler<Env>, input: NotFoundInput<Env>, wrap: (response: Response | ResponseResult) => T, failed: (error: unknown) => T) => MaybePromise<T>`
+  Validate a miss handler's answer and prevent an accidental success status.
+- **assertByteLimit** _(function)_ - `assertByteLimit: (value: number, name?: string) => void`
+  Security/resource limits must be finite byte counts. Invalid values otherwise make `> maxBytes` comparisons fail open (notably for `NaN`) and can re-enable unbounded buffering.
+- **boundedJsonText** _(function)_ - `boundedJsonText: (value: unknown, maxBytes: number) => { readonly text: string; readonly byteLength: number; } | undefined`
+  Serialize a value within an exact UTF-8 byte budget.
+- **capBodyBytes** _(function)_ - `capBodyBytes: (request: Request, maxBytes: number) => Request`
+  Create a stream-capped request while retaining its request-local scope.
+- **crossSiteFormRefused** _(const)_ - `crossSiteFormRefused: (source: RequestSource, formOrigins: FormOrigins | undefined) => boolean`
+  Check whether an unparsed browser submission would bypass the normal form policy.
+- **emitRequestErrorLog** _(function)_ - `emitRequestErrorLog: (logger: Logger, detail: ErrorLogDetail, err: unknown, ctx: { readonly req: { readonly method: string; readonly url: string; }; } | undefined, message?: string) => void`
+  Log an unhandled fault with only the detail allowed by the application.
+- **jsonResponse** _(function)_ - `jsonResponse: (value: unknown, init?: ResponseInit) => Response`
+  `Response.json`, with each `bigint` written as its decimal string, as `jsonText` writes it.
+- **notFoundInput** _(function)_ - `notFoundInput: <Env>(source: RequestSource, pathname: string, platform: Platform<Env> | undefined, signal?: AbortSignal) => NotFoundInput<Env>`
+- **plainError** _(function)_ - `plainError: (status: number, error: string, headers?: Record<string, string>) => ResponseResult`
+  Build the standard failure envelope for either direct or Fetch rendering.
+- **plainValidationError** _(function)_ - `plainValidationError: (issues: ReadonlyArray<StandardIssue>) => ResponseResult`
+  The shared 422 response result used by every body-validation lane.
+- **queryObjectOf** _(function)_ - `queryObjectOf: (search: string) => Record<string, QueryValue>`
+  Parse repeated query keys into arrays on a null-prototype record.
+- **readBodyFramed** _(function)_ - `readBodyFramed: <T>(source: RequestSource, maxBodyBytes: number, protoPoisoning: ProtoPoisoning, onParsed: (parsed: unknown) => MaybePromise<T>, wrapResponse: (response: Response | ResponseResult) => T, onError: (err: u…`
+  Dispatch a request body by media type after enforcing the form origin policy.
+- **renderResult** _(function)_ - `renderResult: (result: ResponseResult) => Response`
+  Render a framework result without request-specific overrides.
+- **resolveErrorLogDetail** _(function)_ - `resolveErrorLogDetail: (detail?: ErrorLogDetail) => ErrorLogDetail`
+  Resolve the app's request error log policy, falling back safely when env access is denied.
+- **searchOf** _(function)_ - `searchOf: (url: string) => string`
+  Return the query portion of a normalized request URL including its leading question mark.
+- **toResponse** _(function)_ - `toResponse: (result: HandlerResult, set: CtxSet, tagResponseBody?: ResponseBodyTagOption, statics?: StaticResponseHeaders, request?: Request, unstamped?: boolean) => Response`
+  Render a handler value, preserving explicit responses and queued response controls.
+
+### `@nifrajs/kit/errors`
+
+- **FrameworkError** _(class)_ - `class FrameworkError`
+  A framework failure with a stable code for programmatic handling.
+- **RouteConfigError** _(class)_ - `class RouteConfigError`
+  A route that cannot be registered because its declaration conflicts with the route grammar or table.
+- **RouteConfigErrorCode** _(type)_ - `type RouteConfigErrorCode`
+  Stable codes for boot-time (L2) route configuration failures.
+
+### `@nifrajs/kit/mount`
+
+- **NIFRA_BACKEND_BIND_PLATFORM** _(const)_ - `NIFRA_BACKEND_BIND_PLATFORM: typeof NIFRA_BACKEND_BIND_PLATFORM`
+  Bind platform fields to an in-process client without forwarding request headers.
+- **NIFRA_BACKEND_EVIDENCE** _(const)_ - `NIFRA_BACKEND_EVIDENCE: typeof NIFRA_BACKEND_EVIDENCE`
+  Optional offline assurance/evidence seam for composed applications.
+- **NIFRA_BACKEND_MOUNT** _(const)_ - `NIFRA_BACKEND_MOUNT: typeof NIFRA_BACKEND_MOUNT`
+  Global symbol so independently bundled copies of core/client/web still agree on the mount seam.
+- **NIFRA_BACKEND_WS_MOUNT** _(const)_ - `NIFRA_BACKEND_WS_MOUNT: typeof NIFRA_BACKEND_WS_MOUNT`
+  Optional symbol-keyed upgrade seam carried by an in-process client mount.
+- **NIFRA_BACKEND_WS_RUNTIME** _(const)_ - `NIFRA_BACKEND_WS_RUNTIME: typeof NIFRA_BACKEND_WS_RUNTIME`
+  Internal runtime-provider seam used when an in-process WebSocket backend is mounted in Bun.
+- **NIFRA_PLATFORM_CLIENT_IP_DERIVED** _(const)_ - `NIFRA_PLATFORM_CLIENT_IP_DERIVED: typeof NIFRA_PLATFORM_CLIENT_IP_DERIVED`
+  Mark a platform address that was derived from the request's forwarding chain.
+- **hasResidentBody** _(function)_ - `hasResidentBody: (response: Response) => boolean`
+  Whether {@link markResidentBody} recorded `response`. Another copy of this module did not.
+- **markResidentBody** _(function)_ - `markResidentBody: (response: Response) => Response`
+  Mark a response whose complete body was serialized in memory.
+- **preRouteMountPaths** _(function)_ - `preRouteMountPaths: (app: unknown) => readonly string[]`
+  List mounts that intercept a path before route matching.
+- **recordResidentBodies** _(function)_ - `recordResidentBodies: () => void`
+  Called by an in-process client: nothing else reads the record, so until then it can be skipped.
+- **residentBodiesRecorded** _(const)_ - `residentBodiesRecorded: boolean`
+  Set once an in-process client exists, so the leanest response lane records its bodies too.
+
+### `@nifrajs/kit/pattern`
+
+- **CompiledRoutePattern** _(interface)_ - `interface CompiledRoutePattern`
+  Frozen route grammar and ordered capture names shared by matching and path generation.
+- **FilledRoutePath** _(type)_ - `type FilledRoutePath = | { readonly ok: true; readonly path: string } | { readonly ok: false; readonly missing: readonly string[]; readonly invalid: readonly string[] }`
+  Encoded path or the names of missing and invalid arguments.
+- **MixedPart** _(type)_ - `type MixedPart = | { readonly t: "lit"; readonly v: string } | { readonly t: "param"; readonly name: string; readonly c?: ParamConstraint | undefined }`
+  One literal or constrained capture in a mixed segment.
+- **MixedSegmentShape** _(type)_ - `type MixedSegmentShape = readonly string[]`
+  Ordered literals and capture positions used by the mixed-segment scanner.
+- **ParamConstraint** _(interface)_ - `interface ParamConstraint`
+  Validated character bounds or a finite list of allowed values.
+- **RoutePatternMatch** _(type)_ - `type RoutePatternMatch = | { readonly matched: true; readonly params: Record<string, string> } | { readonly matched: false; readonly reason: "not-found" | "malformed" }`
+  Decoded captures or the reason a standalone match failed.
+- **RoutePatternSegment** _(type)_ - `type RoutePatternSegment`
+  One static, mixed, parameter or wildcard segment of a compiled path.
+- **browserPathSegment** _(function)_ - `browserPathSegment: (value: string) => string`
+  Apply the browser's path spelling to a single segment.
+- **compareMixedPartsSpecificity** _(function)_ - `compareMixedPartsSpecificity: (left: readonly MixedPart[], right: readonly MixedPart[]) => number`
+  Rank mixed segments by literal weight and constraint specificity.
+- **compareRoutePatternSpecificity** _(function)_ - `compareRoutePatternSpecificity: (left: CompiledRoutePattern, right: CompiledRoutePattern) => number`
+  Core precedence: static > mixed > param > wildcard at the first differing segment, independent of registration order.
+- **compileRoutePattern** _(function)_ - `compileRoutePattern: (path: string) => CompiledRoutePattern`
+  Parse and validate Nifra's strict route grammar once. Trailing slashes remain significant.
+- **constrainedParts** _(function)_ - `constrainedParts: (parts: readonly MixedPart[]) => readonly MixedPart[] | undefined`
+  Return the parts that need a constraint check after capture.
+- **decodePathSegment** _(function)_ - `decodePathSegment: (raw: string) => string | undefined`
+  Decode a single path segment, returning undefined for malformed escapes.
+- **decodeRouteParams** _(function)_ - `decodeRouteParams: (raw: Record<string, string>) => Record<string, string> | null`
+  Decode router captures under one rule. Plain values take the zero-allocation path; malformed escapes return `null`, allowing HTTP to emit 400 while client navigation declines the match.
+- **encodePathSegment** _(function)_ - `encodePathSegment: (value: string) => string`
+  Encode a parameter as a single path segment and reject dot segments.
+- **expandOptionalParams** _(function)_ - `expandOptionalParams: (pattern: string) => readonly string[]`
+  Expand trailing optional parameters into concrete patterns before registration.
+- **fillRoutePath** _(function)_ - `fillRoutePath: (pattern: string | CompiledRoutePattern, params: Readonly<Record<string, string | undefined>>) => FilledRoutePath`
+  Encode route parameters and report values that cannot round-trip through the pattern.
+- **isSameOriginPath** _(function)_ - `isSameOriginPath: (value: string) => boolean`
+  Accept absolute paths that stay on the same origin after browser normalization.
+- **matchMixedSegment** _(function)_ - `matchMixedSegment: (shape: MixedSegmentShape, segment: string, out: string[], checked?: readonly MixedPart[]) => boolean`
+  Capture one mixed segment without compiling user-supplied regular expressions.
+- **matchRoutePattern** _(function)_ - `matchRoutePattern: (compiled: CompiledRoutePattern, pathname: string) => RoutePatternMatch`
+  Match one compiled pattern and return decoded captures. The caller decides cross-pattern order.
+- **mixedSegmentShape** _(function)_ - `mixedSegmentShape: (parts: readonly MixedPart[]) => MixedSegmentShape`
+  Lay a mixed segment's parts out as a {@link MixedSegmentShape}. Done once, at registration.
+- **mixedSegmentSource** _(function)_ - `mixedSegmentSource: (parts: readonly MixedPart[]) => string`
+  Build an escaped matcher source that also identifies equivalent mixed shapes.
+- **paramConstraint** _(function)_ - `paramConstraint: (text: string) => ParamConstraint | undefined`
+  Parse a fixed constraint grammar without compiling arbitrary regular expressions.
+- **sortRoutesBySpecificity** _(function)_ - `sortRoutesBySpecificity: <T extends { readonly pattern: CompiledRoutePattern; }>(routes: T[]) => T[]`
+  Order routes in place using the trie's precedence rules.
+
+### `@nifrajs/kit/router`
+
+- **EMPTY_PARAMS** _(const)_ - `EMPTY_PARAMS: Record<string, string>`
+  Shared immutable result for routes without captures.
+- **METHODS** _(const)_ - `METHODS: readonly ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "QUERY"]`
+  The standard HTTP methods: the ones the typed registry and the typed client know. Each has a server builder except `QUERY` (RFC 9110's safe, idempotent read with a body), which `method()` registers.
+- **Method** _(type)_ - `type Method = (typeof METHODS)[number]`
+  A built-in router method.
+- **RouteMethod** _(type)_ - `type RouteMethod = Method | (string & {})`
+  A built-in or application-defined route method.
+- **Router** _(class)_ - `class Router<T>`
+  Match registered routes by method and encoded path using a segment trie.
+- **RouterMatch** _(type)_ - `type RouterMatch<T>`
+  A method-specific route match or the reason dispatch must continue.
+- **isRegistrableMethod** _(function)_ - `isRegistrableMethod: (method: string) => boolean`
+  Check the route method grammar and exclude methods reserved by the transport.
 
 ### `@nifrajs/kit/types`
 
+- **CtxSet** _(interface)_ - `interface CtxSet`
+  Lazy response fields observed by the renderer.
+- **Logger** _(interface)_ - `interface Logger`
+  The error sink consumed by request error logging.
 - **MaybePromise** _(type)_ - `type MaybePromise<T> = T | Promise<T>`
   A handler result available immediately or through a promise.
+- **Platform** _(interface)_ - `interface Platform<Env = unknown>`
+  Runtime bindings and request lifetime supplied by a platform adapter.
+- **RawContext** _(interface)_ - `interface RawContext`
+  Context access used when finalizing a response without forcing the lazy set.
+- **RequestSource** _(interface)_ - `interface RequestSource`
+  The request fields read by the shared HTTP lanes, including lazy transport accessors.
+- **StandardIssue** _(interface)_ - `interface StandardIssue`
+  A validation issue with an optional path through the input.
 
 ## @nifrajs/mcp
 

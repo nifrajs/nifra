@@ -109,6 +109,24 @@
     ],
     "tests": ["packages/core/test/durable-execution.test.ts", "packages/core/test/recovery.test.ts"]
   },
+  "kit-boundary": {
+    "files": [
+      "packages/kit/src/server/bounded-body.ts",
+      "packages/kit/src/server/body.ts",
+      "packages/kit/src/server/form-origin.ts",
+      "packages/kit/src/server/body-lane.ts",
+      "packages/kit/src/server/proto-guard.ts",
+      "packages/kit/src/server/query.ts",
+      "packages/kit/src/server/not-found-answer.ts",
+      "packages/kit/src/server/http.ts"
+    ],
+    "tests": [
+      "packages/kit/test/realms.test.ts",
+      "packages/kit/test/boundary.test.ts",
+      "packages/kit/test/framing.test.ts",
+      "packages/kit/test/transport.test.ts"
+    ]
+  },
   "core-body-boundary": {
     "files": [
       "packages/core/src/server/body-parser.ts",

@@ -10,8 +10,10 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve, sep } from "node:path"
+import { dirname, join, resolve, sep } from "node:path"
 import { isRecord } from "@nifrajs/utils"
+
+import { kitClosure } from "./kit-closure.ts"
 
 const root = resolve(import.meta.dir, "..")
 const packages = ["core", "edge"] as const
@@ -152,23 +154,78 @@ function install(cwd: string) {
   }
 }
 
+function rehearseKit(cwd: string) {
+  // Static path contracts inspect both real source trees before forwarding replaces the oracle files.
+  run(
+    cwd,
+    "test",
+    "internal/invariants/test/linear-regex.test.ts",
+    "internal/invariants/test/source-contracts.test.ts",
+  )
+  const files = kitClosure(cwd)
+  const capture = (lane: Package) =>
+    execFileSync(process.execPath, ["scripts/kit-worker.ts", lane, join(cwd, "packages", lane)], {
+      cwd,
+      encoding: "utf8",
+    })
+  const original = packages.map(capture)
+  for (const file of files) {
+    const path = join(cwd, "packages/core/src", file)
+    const target = join(cwd, "packages/kit/src", file)
+    if (!existsSync(target)) throw Error(`Missing kit module ${file}`)
+    // A core test copies src elsewhere. Absolute links keep that copy on the same kit instance.
+    const link = target.split(sep).join("/")
+    // Preserve query-based re-evaluation of the body lane's runtime probe.
+    if (file === "server/body-lane.ts") {
+      const code = readFileSync(target, "utf8")
+      writeFileSync(
+        path,
+        code.replaceAll('from "./', `from "${dirname(link).split(sep).join("/")}/`),
+      )
+    } else writeFileSync(path, `export * from "${link}"\n`)
+  }
+  git(cwd, "add", "--", ...files.map((file) => `packages/core/src/${file}`))
+  git(cwd, "diff", "--exit-code", "HEAD", "--", "packages/core/test", "packages/edge/test")
+  packages.forEach((lane, i) => {
+    const output = capture(lane)
+    if (!output.trim() || output !== original[i]) throw Error(`Kit parity failed for ${lane}`)
+    console.log(`kit parity: ${lane} ${output.trim().split("\n").length} rows identical`)
+  })
+  for (const name of packages) run(cwd, "test", `packages/${name}/test`)
+  run(
+    cwd,
+    "test",
+    "packages/middleware/test/attack-replay.test.ts",
+    "packages/web/test/attack-replay.test.ts",
+    "internal/invariants/test/input-scaling.test.ts",
+    "internal/invariants/test/slow-consumers.test.ts",
+  )
+}
+
 function main(args: string[]) {
+  const kit = args.includes("--kit")
+  if (kit && args.length !== 1) throw Error("--kit runs independently of the package swap")
   const mirror = args.includes("--self-test")
   const names = packages.filter((name) => args.includes(`--${name}2`))
   for (const arg of args)
-    if (!["--core2", "--edge2", "--self-test", "--full"].includes(arg))
+    if (!["--kit", "--core2", "--edge2", "--self-test", "--full"].includes(arg))
       throw new Error(`Unknown option: ${arg}`)
   const targets = names.length ? names : packages
   if (git(root, "status", "--porcelain").trim())
     throw new Error("Commit the rehearsal inputs in the isolated clone first")
   for (const name of targets) {
-    if (!mirror && !existsSync(join(root, "packages", `${name}2`, "src")))
+    if (!kit && !mirror && !existsSync(join(root, "packages", `${name}2`, "src")))
       throw new Error(`Missing candidate ${name}2`)
   }
   run(root, "test", "internal/invariants/test/core2-parity.test.ts")
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), "nifra-swap-")))
   try {
     git(root, "clone", "--quiet", "--single-branch", "--no-hardlinks", root, cwd)
+    if (kit) {
+      install(cwd)
+      run(cwd, "run", "build")
+      return rehearseKit(cwd)
+    }
     console.log(
       mirror
         ? "Rehearsal self-test with temporary oracle mirrors"

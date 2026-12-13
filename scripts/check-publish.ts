@@ -270,38 +270,31 @@ if ((await $`bun run check:packed`.nothrow()).exitCode !== 0) failures += 1
       console.log(`✓ ${file}: version constant matches @nifrajs/cli ${cliVersion}`)
     }
   }
-
-  // @nifrajs/core exports a public literal `VERSION` (it runs on the edge - no fs - so it can't derive
-  // its own version). changeset version skips it; version.ts re-syncs it. Checked against core's OWN
-  // package version (not cli's), so it also fails loudly if the `fixed` link between them ever breaks.
-  // It shipped at "0.0.0" through 1.0.0 before this gate existed.
-  {
-    const coreVersion = JSON.parse(await Bun.file("packages/core/package.json").text())
-      .version as string
-    // core-copies.ts carries the same literal so a second copy loaded beside this one is named with
-    // its version.
-    for (const { file, re, name } of [
-      {
-        file: "packages/core/src/index.ts",
-        re: /export const VERSION\s*=\s*"([^"]+)"/,
-        name: "VERSION",
-      },
-      {
-        file: "packages/core/src/server/core-copies.ts",
-        re: /const COPY_VERSION\s*=\s*"([^"]+)"/,
-        name: "COPY_VERSION",
-      },
-    ]) {
-      const found = (await Bun.file(file).text()).match(re)
-      if (found === null) {
-        failures += 1
-        console.error(`✗ ${file}: no ${name} constant`)
-      } else if (found[1] !== coreVersion) {
-        failures += 1
-        console.error(`✗ ${file}: ${name} "${found[1]}" ≠ @nifrajs/core ${coreVersion} - bump it`)
-      } else {
-        console.log(`✓ ${file}: ${name} matches @nifrajs/core ${coreVersion}`)
-      }
+  for (const { file, re, name, pkg } of [
+    {
+      file: "packages/core/src/index.ts",
+      re: /export const VERSION\s*=\s*"([^"]+)"/,
+      name: "VERSION",
+      pkg: "core",
+    },
+    ...["core", "kit"].map((pkg) => ({
+      file:
+        pkg === "core" ? "packages/core/src/server/core-copies.ts" : "packages/kit/src/copies.ts",
+      re: /const COPY_VERSION\s*=\s*"([^"]+)"/,
+      name: "COPY_VERSION",
+      pkg,
+    })),
+  ]) {
+    const { version } = await Bun.file(`packages/${pkg}/package.json`).json()
+    const found = (await Bun.file(file).text()).match(re)
+    if (found === null) {
+      failures += 1
+      console.error(`✗ ${file}: no ${name} constant`)
+    } else if (found[1] !== version) {
+      failures += 1
+      console.error(`✗ ${file}: ${name} "${found[1]}" ≠ @nifrajs/${pkg} ${version} - bump it`)
+    } else {
+      console.log(`✓ ${file}: ${name} matches @nifrajs/${pkg} ${version}`)
     }
   }
 

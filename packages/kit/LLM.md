@@ -10,11 +10,26 @@ Shared HTTP primitives for Nifra servers.
 
 ## Public entrypoints
 
-`@nifrajs/kit` · `@nifrajs/kit/types`
+`@nifrajs/kit` · `@nifrajs/kit/budget` · `@nifrajs/kit/edge-kit` · `@nifrajs/kit/errors` · `@nifrajs/kit/mount` · `@nifrajs/kit/pattern` · `@nifrajs/kit/router` · `@nifrajs/kit/types`
 
 ## Key exports
 
-- **MaybePromise** _(type)_ - `type MaybePromise<T> = T | Promise<T>` · from `@nifrajs/kit`
+- **admitDeadline** _(function)_ - `admitDeadline: (headers: Headers, options?: DeadlineAdmissionOptions) => DeadlineAdmission` · from `@nifrajs/kit/budget`
+- **answerNotFound** _(function)_ - `answerNotFound: <T, Env>(handler: NotFoundHandler<Env>, input: NotFoundInput<Env>, wrap: (response: Response | ResponseResult) => T, failed…` · from `@nifrajs/kit/edge-kit`
+- **assertBudgetRemaining** _(function)_ - `assertBudgetRemaining: (budget: RequestBudget, requiredMs?: number) => void` · from `@nifrajs/kit/budget`
+- **assertByteLimit** _(function)_ - `assertByteLimit: (value: number, name?: string) => void` · from `@nifrajs/kit/edge-kit`
+- **boundedJsonText** _(function)_ - `boundedJsonText: (value: unknown, maxBytes: number) => { readonly text: string; readonly byteLength: number; } | undefined` · from `@nifrajs/kit/edge-kit`
+- **browserPathSegment** _(function)_ - `browserPathSegment: (value: string) => string` · from `@nifrajs/kit/pattern`
+- **canAttempt** _(function)_ - `canAttempt: (budget: RequestBudget, estimatedAttemptMs: number, reserveMs?: number) => boolean` · from `@nifrajs/kit/budget`
+- **capBodyBytes** _(function)_ - `capBodyBytes: (request: Request, maxBytes: number) => Request` · from `@nifrajs/kit/edge-kit`
+- **compareMixedPartsSpecificity** _(function)_ - `compareMixedPartsSpecificity: (left: readonly MixedPart[], right: readonly MixedPart[]) => number` · from `@nifrajs/kit/pattern`
+- **compareRoutePatternSpecificity** _(function)_ - `compareRoutePatternSpecificity: (left: CompiledRoutePattern, right: CompiledRoutePattern) => number` · from `@nifrajs/kit/pattern`
+- **compileRoutePattern** _(function)_ - `compileRoutePattern: (path: string) => CompiledRoutePattern` · from `@nifrajs/kit/pattern`
+- **constrainedParts** _(function)_ - `constrainedParts: (parts: readonly MixedPart[]) => readonly MixedPart[] | undefined` · from `@nifrajs/kit/pattern`
+- **createRequestBudget** _(function)_ - `createRequestBudget: (options: CreateRequestBudgetOptions) => RequestBudget` · from `@nifrajs/kit/budget`
+- **createUnboundedRequestBudget** _(function)_ - `createUnboundedRequestBudget: (signal: AbortSignal) => RequestBudget` · from `@nifrajs/kit/budget`
+
+_…and 82 more - see [`api-reference.md`](../../api-reference.md#nifrajskit) for the complete list._
 
 ## Footguns
 

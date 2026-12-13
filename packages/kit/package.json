@@ -26,6 +26,36 @@
       "bun": "./src/types.ts",
       "types": "./dist/types.d.ts",
       "default": "./dist/types.js"
+    },
+    "./edge-kit": {
+      "bun": "./src/edge-kit.ts",
+      "types": "./dist/edge-kit.d.ts",
+      "default": "./dist/edge-kit.js"
+    },
+    "./router": {
+      "bun": "./src/router/router.ts",
+      "types": "./dist/router/router.d.ts",
+      "default": "./dist/router/router.js"
+    },
+    "./pattern": {
+      "bun": "./src/router/pattern.ts",
+      "types": "./dist/router/pattern.d.ts",
+      "default": "./dist/router/pattern.js"
+    },
+    "./errors": {
+      "bun": "./src/errors.ts",
+      "types": "./dist/errors.d.ts",
+      "default": "./dist/errors.js"
+    },
+    "./budget": {
+      "bun": "./src/budget.ts",
+      "types": "./dist/budget.d.ts",
+      "default": "./dist/budget.js"
+    },
+    "./mount": {
+      "bun": "./src/mount.ts",
+      "types": "./dist/mount.d.ts",
+      "default": "./dist/mount.js"
     }
   },
   "files": [

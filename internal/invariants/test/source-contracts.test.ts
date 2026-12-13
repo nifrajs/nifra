@@ -95,6 +95,10 @@ const RULES: readonly Rule[] = [
         count: 1,
         reason: "walks only the hops the server was told to trust",
       },
+      "packages/kit/src/server/client-ip.ts": {
+        count: 1,
+        reason: "walks only the hops the server was told to trust",
+      },
       "packages/middleware/src/ip-restriction.ts": {
         count: 1,
         reason: "read only when trustedProxies > 0",
@@ -145,6 +149,10 @@ const RULES: readonly Rule[] = [
         count: 1,
         reason: "the bounded body reader itself, past its length check",
       },
+      "packages/kit/src/server/bounded-body.ts": {
+        count: 1,
+        reason: "the bounded body reader itself, past its length check",
+      },
       "packages/core/src/server/server.ts": {
         count: 2,
         reason: "a source that hands the bounded readers the readers of the request it wraps",
@@ -184,7 +192,16 @@ const RULES: readonly Rule[] = [
         count: 1,
         reason: "the codec: the non-ASCII runs of a segment",
       },
+      "packages/kit/src/router/path-codec.ts": {
+        count: 1,
+        reason: "the codec: the non-ASCII runs of a segment",
+      },
       "packages/core/src/router/pattern.ts": {
+        count: 1,
+        reason:
+          "literal text a route author wrote, so it matches the request spelling; only controls, space and non-ASCII",
+      },
+      "packages/kit/src/router/compile.ts": {
         count: 1,
         reason:
           "literal text a route author wrote, so it matches the request spelling; only controls, space and non-ASCII",

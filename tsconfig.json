@@ -6,6 +6,8 @@
     // packages to their TS source so typecheck/dev needs no build step.
     "paths": {
       "@nifrajs/kit": ["./packages/kit/src/index.ts"],
+      "@nifrajs/kit/pattern": ["./packages/kit/src/router/pattern.ts"],
+      "@nifrajs/kit/router": ["./packages/kit/src/router/router.ts"],
       "@nifrajs/kit/*": ["./packages/kit/src/*.ts"],
       "@nifrajs/core": ["./packages/core/src/index.ts"],
       "@nifrajs/core/server": ["./packages/core/src/server.ts"],
