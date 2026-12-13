@@ -194,7 +194,7 @@ async function compressRawBody(
   body: ReadableStream<Uint8Array>,
   threshold: number,
 ): Promise<Response> {
-  const reader = body.getReader() as RawReader
+  const reader: RawReader = body.getReader()
   const buffered: Uint8Array[] = []
   let total = 0
   try {
@@ -438,18 +438,7 @@ export function streamedGzip(
   if (zlib !== undefined && hasSegmentCalls(zlib)) {
     return segmentedGzip(reader, zlib, plan, compare)
   }
-  const source = new ReadableStream({
-    async pull(controller) {
-      try {
-        const { done, value } = await reader.read()
-        if (done || value === undefined) controller.close()
-        else controller.enqueue(value)
-      } catch (error) {
-        controller.error(error)
-      }
-    },
-    cancel: (reason) => reader.cancel(reason),
-  })
+  const source = streamFromReader(reader)
   return zlib === undefined
     ? source.pipeThrough(new CompressionStream("gzip"))
     : syncFlushedGzip(zlib, source)
@@ -646,14 +635,13 @@ function syncFlushedGzip(
   })
 }
 
-function replayRawResponse(
-  response: Response,
-  chunks: readonly Uint8Array[],
-  reader: RawReader,
-): Response {
-  const stream = new ReadableStream<Uint8Array>({
+function streamFromReader(reader: RawReader, prefix?: readonly Uint8Array[]) {
+  // No explicit generic: keeps the stream assignable to `CompressionStream` across Bun/DOM lib types.
+  return new ReadableStream({
     start(controller) {
-      for (const chunk of chunks) controller.enqueue(chunk)
+      if (prefix !== undefined) {
+        for (const chunk of prefix) controller.enqueue(chunk)
+      }
     },
     async pull(controller) {
       try {
@@ -666,7 +654,14 @@ function replayRawResponse(
     },
     cancel: (reason) => reader.cancel(reason),
   })
-  return new Response(stream, {
+}
+
+function replayRawResponse(
+  response: Response,
+  chunks: readonly Uint8Array[],
+  reader: RawReader,
+): Response {
+  return new Response(streamFromReader(reader, chunks), {
     status: response.status,
     statusText: response.statusText,
     headers: response.headers,

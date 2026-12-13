@@ -3,6 +3,7 @@ import { tmpdir } from "node:os"
 import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { childProcessEnv } from "@nifrajs/agent-protocol"
+import { isRecord } from "./internal/record.ts"
 import { readBoundedText } from "./process.ts"
 import { buildSandboxedSpawn, type ExtensionSandboxProfile } from "./sandbox.ts"
 
@@ -36,16 +37,13 @@ export interface IsolatedExtensionSnapshot {
 interface WorkerMessage {
   readonly type?: string
   readonly id?: string
-  readonly port?: number
+  readonly port?: unknown
   readonly name?: string
   readonly description?: string
-  readonly capabilities?: readonly string[]
+  readonly capabilities?: unknown
   readonly error?: string
   readonly stack?: string
   readonly output?: unknown
-  readonly commands?: readonly string[]
-  readonly tools?: readonly IsolatedExtensionTool[]
-  readonly events?: readonly string[]
 }
 
 interface PendingCall {
@@ -215,7 +213,9 @@ export class IsolatedExtensionWorker {
         abort.abort()
         rejectResult(new Error(`isolated extension: tool ${name} timed out`))
       }, this.options.timeoutMs)
-      ;(timer as { unref?: () => void }).unref?.()
+      const unref =
+        typeof timer === "object" && timer !== null ? Reflect.get(timer, "unref") : undefined
+      if (typeof unref === "function") unref.call(timer)
       this.pending.set(id, { resolve: resolveResult, reject: rejectResult, timer, abort })
     })
     void this.sendInvoke(id, name, input, abort.signal).catch((error: unknown) => {
@@ -329,7 +329,7 @@ export class IsolatedExtensionWorker {
       throw new Error(`isolated extension: worker request failed (${response.status})`)
     let message: WorkerMessage
     try {
-      message = JSON.parse(body.text) as WorkerMessage
+      message = toWorkerMessage(JSON.parse(body.text))
     } catch {
       throw new Error("isolated extension: worker returned invalid JSON")
     }
@@ -382,7 +382,7 @@ export class IsolatedExtensionWorker {
       if (line.length === 0) continue
       let message: WorkerMessage
       try {
-        message = JSON.parse(line) as WorkerMessage
+        message = toWorkerMessage(JSON.parse(line))
       } catch {
         this.abort(new Error("isolated extension: worker emitted invalid JSON"))
         return
@@ -394,22 +394,36 @@ export class IsolatedExtensionWorker {
   private handle(message: WorkerMessage): void {
     if (message.type === "ready") {
       const port = message.port
-      if (this.options.sandbox !== undefined && port !== undefined) {
-        this.abort(new Error("isolated extension: expected stdin readiness from sandboxed worker"))
-        return
+      if (this.options.sandbox !== undefined) {
+        if (port !== undefined) {
+          this.abort(
+            new Error("isolated extension: expected stdin readiness from sandboxed worker"),
+          )
+          return
+        }
+        this.port = undefined
+      } else {
+        if (!isValidPort(port)) {
+          this.abort(new Error("isolated extension: worker control endpoint is invalid"))
+          return
+        }
+        this.port = port
       }
-      if (this.options.sandbox === undefined && !isValidPort(port)) {
-        this.abort(new Error("isolated extension: worker control endpoint is invalid"))
-        return
-      }
-      this.port = port
       this.readyResolve?.(this.snapshot)
       this.readyResolve = undefined
       this.readyReject = undefined
       return
     }
     if (message.type === "registration") {
-      const denied = (message.capabilities ?? []).find(
+      const rawCapabilities = message.capabilities ?? []
+      if (
+        !Array.isArray(rawCapabilities) ||
+        !rawCapabilities.every((capability): capability is string => typeof capability === "string")
+      ) {
+        this.abort(new Error("isolated extension: invalid capability list"))
+        return
+      }
+      const denied = rawCapabilities.find(
         (capability) => !(this.options.trustedCapabilities ?? []).includes(capability),
       )
       if (denied !== undefined) {
@@ -422,7 +436,7 @@ export class IsolatedExtensionWorker {
           Object.freeze({
             name: message.name,
             description: message.description ?? "",
-            capabilities: Object.freeze([...(message.capabilities ?? [])]),
+            capabilities: Object.freeze([...rawCapabilities]),
           }),
         )
       return
@@ -463,7 +477,34 @@ function isWithin(root: string, candidate: string): boolean {
 }
 
 function isValidPort(value: unknown): value is number {
-  return Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= 65_535
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1 && value <= 65_535
+}
+
+function toWorkerMessage(value: unknown): WorkerMessage {
+  if (!isRecord(value)) return {}
+  const message: {
+    type?: string
+    id?: string
+    port?: unknown
+    name?: string
+    description?: string
+    capabilities?: unknown
+    error?: string
+    stack?: string
+    output?: unknown
+  } = {}
+  if (typeof value.type === "string") message.type = value.type
+  if (typeof value.id === "string") message.id = value.id
+  if ("port" in value && value.port !== undefined) message.port = value.port
+  if (typeof value.name === "string") message.name = value.name
+  if (typeof value.description === "string") message.description = value.description
+  if ("capabilities" in value && value.capabilities !== undefined) {
+    message.capabilities = value.capabilities
+  }
+  if (typeof value.error === "string") message.error = value.error
+  if (typeof value.stack === "string") message.stack = value.stack
+  if ("output" in value) message.output = value.output
+  return message
 }
 
 function workerError(message: WorkerMessage): Error {

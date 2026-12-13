@@ -29,12 +29,18 @@ export function createCapabilityManifest(
 ): AgentCapabilityManifest {
   const unique = (values: readonly AgentCapability[]): readonly AgentCapability[] =>
     Object.freeze([...new Set(values)])
-  return Object.freeze({
+  const manifest: {
+    version: typeof AGENT_CAPABILITY_MANIFEST_VERSION
+    requested: readonly AgentCapability[]
+    trusted: readonly AgentCapability[]
+    reason?: string
+  } = {
     version: AGENT_CAPABILITY_MANIFEST_VERSION,
     requested: unique(requested),
     trusted: unique(trusted),
-    ...(reason === undefined ? {} : { reason: reason.slice(0, 512) }),
-  })
+  }
+  if (reason !== undefined) manifest.reason = reason.slice(0, 512)
+  return Object.freeze(manifest)
 }
 
 export function deniedCapabilities(manifest: AgentCapabilityManifest): readonly AgentCapability[] {
@@ -45,30 +51,40 @@ export function deniedCapabilities(manifest: AgentCapabilityManifest): readonly 
 export function parseCapabilityManifest(value: unknown): AgentCapabilityManifest {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     throw new TypeError("capability manifest must be an object")
-  const record = value as Record<string, unknown>
-  if (record.version !== AGENT_CAPABILITY_MANIFEST_VERSION)
+  if (Reflect.get(value, "version") !== AGENT_CAPABILITY_MANIFEST_VERSION)
     throw new TypeError("unsupported capability manifest version")
-  const requested = parseCapabilities(record.requested, "requested")
-  const trusted = parseCapabilities(record.trusted, "trusted")
-  if (record.reason !== undefined && typeof record.reason !== "string")
+  const requested = parseCapabilities(Reflect.get(value, "requested"), "requested")
+  const trusted = parseCapabilities(Reflect.get(value, "trusted"), "trusted")
+  const reason: unknown = Reflect.get(value, "reason")
+  if (reason !== undefined && typeof reason !== "string")
     throw new TypeError("capability manifest reason must be a string")
   return createCapabilityManifest(
     requested,
     trusted,
-    typeof record.reason === "string" ? record.reason : undefined,
+    typeof reason === "string" ? reason : undefined,
   )
+}
+
+function isAgentCapability(value: unknown): value is AgentCapability {
+  switch (value) {
+    case "filesystem.read":
+    case "filesystem.write":
+    case "process.exec":
+    case "network.request":
+    case "credentials.read":
+      return true
+    default:
+      return false
+  }
 }
 
 function parseCapabilities(value: unknown, name: string): readonly AgentCapability[] {
   if (!Array.isArray(value)) throw new TypeError(`capability manifest ${name} must be an array`)
-  const allowed = new Set<AgentCapability>([
-    "filesystem.read",
-    "filesystem.write",
-    "process.exec",
-    "network.request",
-    "credentials.read",
-  ])
-  if (value.some((item) => typeof item !== "string" || !allowed.has(item as AgentCapability)))
-    throw new TypeError(`capability manifest ${name} contains an unknown capability`)
-  return value as AgentCapability[]
+  const out: AgentCapability[] = []
+  for (const item of value) {
+    if (!isAgentCapability(item))
+      throw new TypeError(`capability manifest ${name} contains an unknown capability`)
+    out.push(item)
+  }
+  return out
 }

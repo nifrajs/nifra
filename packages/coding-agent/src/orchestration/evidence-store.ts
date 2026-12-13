@@ -100,7 +100,7 @@ class EvidenceAccumulator {
     const hash = sha256Bytes(digestKey(record))
     let carry = 0
     for (let i = 31; i >= 0; i--) {
-      const sum = (this.acc[i] as number) + (hash[i] as number) + carry
+      const sum = (this.acc[i] ?? 0) + (hash[i] ?? 0) + carry
       this.acc[i] = sum & 0xff
       carry = sum >> 8
     }
@@ -142,7 +142,7 @@ class EvidenceAccumulator {
 
   digest(): string {
     let hex = ""
-    for (let i = 0; i < 32; i++) hex += (this.acc[i] as number).toString(16).padStart(2, "0")
+    for (let i = 0; i < 32; i++) hex += (this.acc[i] ?? 0).toString(16).padStart(2, "0")
     return hex
   }
 }

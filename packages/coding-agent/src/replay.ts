@@ -11,6 +11,17 @@ import {
   type ReloadResult,
   type SendMessageInput,
 } from "@nifrajs/agent-protocol"
+import {
+  beginCancelBackendTurn,
+  bindTurnAbortSignal,
+  clearBackendTurn,
+  closeBackendSession,
+  createBackendSessionSnapshot,
+  failedBackendStream,
+  isCurrentBackendTurn,
+  requireBackendSession,
+  updateBackendRevision,
+} from "./internal/backend-session.ts"
 
 export interface ReplayBackendOptions {
   readonly events: readonly AgentEvent[]
@@ -54,7 +65,7 @@ export class ReplayBackend implements AgentBackend {
         // Clone before serializing so a hostile `toJSON`/nested reference cannot mutate the caller's
         // record or make the replay depend on later mutations. The serialized form is the immutable
         // source used for every turn below.
-        const clone = structuredClone(event) as AgentEvent
+        const clone: unknown = structuredClone(event)
         if (!isAgentEvent(clone)) throw new TypeError("replay event clone is invalid")
         line = JSON.stringify(clone)
       } catch {
@@ -73,38 +84,16 @@ export class ReplayBackend implements AgentBackend {
   }
 
   async createSession(input: CreateSessionInput): Promise<AgentSessionSnapshot> {
-    if (
-      typeof input.cwd !== "string" ||
-      input.cwd.length === 0 ||
-      input.cwd.length > 4_096 ||
-      input.cwd.includes("\0")
+    const snapshot = createBackendSessionSnapshot(
+      this.info.name,
+      "replay backend",
+      this.info.capabilities,
+      this.sessions,
+      input,
+      Date.now(),
     )
-      throw new TypeError("replay backend: cwd must be a bounded non-empty path")
-    if (
-      input.capabilities !== undefined &&
-      (!Array.isArray(input.capabilities) ||
-        input.capabilities.length > 256 ||
-        !input.capabilities.every((value) => boundedReplayToken(value)))
-    )
-      throw new TypeError("replay backend: capabilities must be bounded tokens")
-    const id = input.sessionId ?? crypto.randomUUID()
-    if (!/^[a-zA-Z0-9._:-]{1,128}$/.test(id))
-      throw new TypeError("replay backend: invalid sessionId")
-    if (this.sessions.has(id)) throw new Error(`replay backend: session already exists: ${id}`)
-    const now = Date.now()
-    const snapshot: AgentSessionSnapshot = {
-      version: 1,
-      id,
-      backend: this.info.name,
-      cwd: input.cwd,
-      status: "idle",
-      createdAt: now,
-      updatedAt: now,
-      lastSeq: 0,
-      capabilities: Object.freeze([...(input.capabilities ?? this.info.capabilities)]),
-    }
-    this.sessions.set(id, {
-      id,
+    this.sessions.set(snapshot.id, {
+      id: snapshot.id,
       snapshot,
       active: undefined,
       controller: new AbortController(),
@@ -119,63 +108,41 @@ export class ReplayBackend implements AgentBackend {
   send(input: SendMessageInput): AsyncIterable<AgentEvent> {
     const session = this.requireSession(input.sessionId)
     if (session.closed)
-      return failedStream(agentError("SESSION_CLOSED", "replay session is closed"))
+      return failedBackendStream(agentError("SESSION_CLOSED", "replay session is closed"))
     if (session.active !== undefined)
-      return failedStream(agentError("SESSION_BUSY", "replay session is busy"))
+      return failedBackendStream(agentError("SESSION_BUSY", "replay session is busy"))
     const stream = createAgentEventStream()
     session.active = stream
     session.controller = new AbortController()
     session.turnId = crypto.randomUUID()
     const turnId = session.turnId
     const signal = session.controller.signal
-    if (input.signal !== undefined) {
-      const externalSignal = input.signal
-      const onAbort = (): void => {
-        if (session.active !== stream || session.turnId !== turnId) return
-        void this.cancelTurn(session, stream, turnId, "cancelled")
-      }
-      if (externalSignal.aborted) onAbort()
-      else {
-        externalSignal.addEventListener("abort", onAbort, { once: true })
-        session.turnAbortCleanup = () => externalSignal.removeEventListener("abort", onAbort)
-        if (externalSignal.aborted) onAbort()
-      }
-    }
+    bindTurnAbortSignal(session, stream, turnId, signal, input.signal, () => {
+      void this.cancelTurn(session, stream, turnId, "cancelled")
+    })
     if (session.active === stream && session.turnId === turnId)
       void this.replay(session, stream, turnId, signal)
     return stream
   }
 
+  async snapshot(sessionId: string): Promise<AgentSessionSnapshot> {
+    return requireBackendSession(this.sessions, sessionId, "replay backend").snapshot
+  }
+
   async cancel(sessionId: string, reason = "cancelled"): Promise<void> {
-    const session = this.requireSession(sessionId)
+    const session = requireBackendSession(this.sessions, sessionId, "replay backend")
     if (session.active === undefined) return
     await this.cancelTurn(session, session.active, session.turnId, reason)
   }
 
-  async snapshot(sessionId: string): Promise<AgentSessionSnapshot> {
-    return this.requireSession(sessionId).snapshot
-  }
-
   async reload(sessionId: string): Promise<ReloadResult> {
-    const session = this.requireSession(sessionId)
-    const revision = `replay:${this.events.length}`
-    session.snapshot = Object.freeze({
-      ...session.snapshot,
-      extensionRevision: revision,
-      updatedAt: Date.now(),
-    })
-    return { revision, loaded: [], disabled: [], rolledBack: false }
+    const session = requireBackendSession(this.sessions, sessionId, "replay backend")
+    return updateBackendRevision(session, `replay:${this.events.length}`, Date.now())
   }
 
   async close(sessionId: string): Promise<void> {
     const session = this.requireSession(sessionId)
-    session.closed = true
-    session.turnAbortCleanup?.()
-    session.turnAbortCleanup = undefined
-    session.controller.abort("closed")
-    session.active?.complete()
-    session.active = undefined
-    session.turnId = undefined
+    closeBackendSession(session)
     this.sessions.delete(sessionId)
   }
 
@@ -195,7 +162,8 @@ export class ReplayBackend implements AgentBackend {
       for (const encoded of this.events) {
         if (this.delayMs > 0) await delay(this.delayMs, signal)
         if (!this.isCurrentTurn(session, stream, turnId, signal)) return
-        const source = JSON.parse(encoded) as AgentEvent
+        const source: unknown = JSON.parse(encoded)
+        if (!isAgentEvent(source)) throw new Error("replay backend: invalid stored event")
         this.push(session, remap(source, session.id, session.seq))
       }
       if (!this.isCurrentTurn(session, stream, turnId, signal)) return
@@ -215,7 +183,7 @@ export class ReplayBackend implements AgentBackend {
     } finally {
       if (this.isCurrentTurn(session, stream, turnId, signal)) {
         stream.complete()
-        this.clearTurn(session, stream, turnId)
+        clearBackendTurn(session, stream, turnId)
       }
     }
   }
@@ -226,33 +194,20 @@ export class ReplayBackend implements AgentBackend {
     expectedTurnId: string | undefined,
     reason: string,
   ): Promise<void> {
-    if (
-      expectedStream !== undefined &&
-      (session.active !== expectedStream || session.turnId !== expectedTurnId)
-    )
-      return
-    const stream = session.active
-    const turnId = session.turnId
+    const turn = beginCancelBackendTurn(session, expectedStream, expectedTurnId)
+    if (turn === undefined) return
     const stopReason = boundedReplayReason(reason)
-    session.turnAbortCleanup?.()
-    session.turnAbortCleanup = undefined
     session.controller.abort(stopReason)
-    if (stream !== undefined && turnId !== undefined) {
-      session.snapshot = Object.freeze({
-        ...session.snapshot,
-        status: "stopped",
-        updatedAt: Date.now(),
-      })
+    session.snapshot = Object.freeze({
+      ...session.snapshot,
+      status: "stopped",
+      updatedAt: Date.now(),
+    })
+    if (turn.stream !== undefined && turn.turnId !== undefined) {
       this.push(session, { type: "session.stopped", reason: stopReason })
-      stream.complete()
-    } else {
-      session.snapshot = Object.freeze({
-        ...session.snapshot,
-        status: "stopped",
-        updatedAt: Date.now(),
-      })
+      turn.stream.complete()
     }
-    this.clearTurn(session, stream, turnId)
+    clearBackendTurn(session, turn.stream, turn.turnId)
   }
 
   private isCurrentTurn(
@@ -261,40 +216,21 @@ export class ReplayBackend implements AgentBackend {
     turnId: string,
     signal: AbortSignal,
   ): boolean {
-    return (
-      !session.closed &&
-      !signal.aborted &&
-      session.active === stream &&
-      session.turnId === turnId &&
-      session.controller.signal === signal
-    )
-  }
-
-  private clearTurn(
-    session: ReplaySession,
-    stream: AgentEventStream | undefined,
-    turnId: string | undefined,
-  ): void {
-    if (stream !== undefined && session.active !== stream) return
-    if (turnId !== undefined && session.turnId !== turnId) return
-    session.turnAbortCleanup?.()
-    session.turnAbortCleanup = undefined
-    if (stream === undefined || session.active === stream) session.active = undefined
-    if (turnId === undefined || session.turnId === turnId) session.turnId = undefined
+    return !signal.aborted && isCurrentBackendTurn(session, stream, turnId, signal)
   }
 
   private push(
     session: ReplaySession,
     event: AgentEvent | import("@nifrajs/agent-protocol").AgentEventPayload,
   ): void {
-    const next =
+    const next: unknown =
       "version" in event && "sessionId" in event
         ? event
         : { version: 1 as const, sessionId: session.id, seq: session.seq, at: Date.now(), ...event }
     if (!isAgentEvent(next)) throw new Error("replay backend produced an invalid event")
     session.seq = next.seq + 1
     session.snapshot = Object.freeze({ ...session.snapshot, lastSeq: next.seq, updatedAt: next.at })
-    session.active?.push(next as AgentEvent)
+    session.active?.push(next)
   }
 
   private requireSession(id: string): ReplaySession {
@@ -341,10 +277,6 @@ function boundedReplayReason(reason: string): string {
   return `${reason.slice(0, 511)}…`
 }
 
-function boundedReplayToken(value: unknown): value is string {
-  return typeof value === "string" && /^[A-Za-z0-9._:/-]{1,128}$/.test(value)
-}
-
 async function delay(ms: number, signal: AbortSignal): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     let settled = false
@@ -362,10 +294,4 @@ async function delay(ms: number, signal: AbortSignal): Promise<void> {
     if (signal.aborted) onAbort()
     else signal.addEventListener("abort", onAbort, { once: true })
   })
-}
-
-function failedStream(error: unknown): AgentEventStream {
-  const stream = createAgentEventStream()
-  stream.fail(error)
-  return stream
 }

@@ -88,7 +88,7 @@ function evidenceFor(
   idempotencyKey: string,
   codeValue?: string,
 ): RunDispatchEvidence {
-  return parseRunDispatchEvidence({
+  const raw: Record<string, unknown> = {
     version: RUN_DISPATCH_VERSION,
     dispatchId: entry.dispatch.dispatchId,
     runId: entry.dispatch.runId,
@@ -99,8 +99,9 @@ function evidenceFor(
     at,
     scheduleToken,
     idempotencyKey,
-    ...(codeValue === undefined ? {} : { code: code(codeValue) }),
-  })
+  }
+  if (codeValue !== undefined) raw.code = code(codeValue)
+  return parseRunDispatchEvidence(raw)
 }
 
 function appendEvidence(entry: Entry, item: RunDispatchEvidence): void {
@@ -354,14 +355,22 @@ export function createDurableJobsStore(options: DurableJobsStoreOptions = {}): R
   function inspect(dispatchId: string): DispatchInspection | undefined {
     const entry = byDispatchId.get(dispatchId)
     if (entry === undefined) return undefined
-    return Object.freeze({
+    const inspection: {
+      dispatch: RunDispatch
+      state: DispatchState
+      attempt: number
+      generation: number
+      checkpoint?: RunCheckpoint
+      evidence: readonly RunDispatchEvidence[]
+    } = {
       dispatch: entry.dispatch,
       state: entry.state,
       attempt: entry.attempt,
       generation: entry.generation,
-      ...(entry.checkpoint === undefined ? {} : { checkpoint: entry.checkpoint }),
       evidence: Object.freeze([...entry.evidence]),
-    })
+    }
+    if (entry.checkpoint !== undefined) inspection.checkpoint = entry.checkpoint
+    return Object.freeze(inspection)
   }
 
   return {

@@ -90,8 +90,9 @@ export interface CompileOptions {
  */
 export function compileRunPlan(source: RunPlan | unknown, options: CompileOptions): WorkflowStep {
   const layerSteps = compileRunPlanLayers(source, options)
-  return layerSteps.length === 1
-    ? (layerSteps[0] as WorkflowStep)
+  const first = layerSteps[0]
+  return layerSteps.length === 1 && first !== undefined
+    ? first
     : { type: "sequence", steps: layerSteps }
 }
 
@@ -179,11 +180,14 @@ function layerTopLevel(nodes: readonly RunNode[]): readonly (readonly RunNode[])
       .filter((id) => (byId.get(id)?.dependsOn ?? []).every((dep) => emitted.has(dep)))
       .sort()
     if (ready.length === 0) throw new CompileError("run plan has a dependency cycle", "E_CYCLE")
+    const layer: RunNode[] = []
     for (const id of ready) {
       emitted.add(id)
       remaining.delete(id)
+      const node = byId.get(id)
+      if (node !== undefined) layer.push(node)
     }
-    layers.push(ready.map((id) => byId.get(id) as RunNode))
+    layers.push(layer)
   }
   return layers
 }
@@ -193,7 +197,8 @@ function compileLayer(
   options: CompileOptions,
   depth: number,
 ): WorkflowStep {
-  if (layer.length === 1) return compileNode(layer[0] as RunNode, options, depth)
+  const first = layer[0]
+  if (layer.length === 1 && first !== undefined) return compileNode(first, options, depth)
   const steps = layer.map((node) => compileNode(node, options, depth))
   return { type: "parallel", steps, maxConcurrency: concurrency(steps.length, undefined, options) }
 }
@@ -231,12 +236,17 @@ function compileNode(node: RunNode, options: CompileOptions, depth: number): Wor
       }
     }
     case "retry": {
-      const step: WorkflowStep = {
+      const step: {
+        type: "retry"
+        step: WorkflowStep
+        attempts: number
+        backoffMs?: number
+      } = {
         type: "retry",
         step: compileNode(node.child, options, depth + 1),
         attempts: node.attempts,
-        ...(node.backoffMs !== undefined ? { backoffMs: node.backoffMs } : {}),
       }
+      if (node.backoffMs !== undefined) step.backoffMs = node.backoffMs
       return step
     }
     case "branch": {
@@ -246,16 +256,23 @@ function compileNode(node: RunNode, options: CompileOptions, depth: number): Wor
           `branch node '${node.id}' step declares no predicate`,
           "E_MISSING_HANDLER",
         )
-      return {
+      const step: {
+        type: "branch"
+        id: string
+        when: (wf: WorkflowContext) => Promise<boolean>
+        then: WorkflowStep
+        otherwise?: WorkflowStep
+      } = {
         type: "branch",
         id: node.id,
         when: (wf) => Promise.resolve(predicate.when!(makeContext(node, options, wf))),
         // biome-ignore lint/suspicious/noThenProperty: the workflow branch step names its arms then/otherwise.
         then: compileNode(node.then, options, depth + 1),
-        ...(node.otherwise !== undefined
-          ? { otherwise: compileNode(node.otherwise, options, depth + 1) }
-          : {}),
       }
+      if (node.otherwise !== undefined) {
+        step.otherwise = compileNode(node.otherwise, options, depth + 1)
+      }
+      return step
     }
     default:
       return compileLeaf(node, options)
@@ -308,12 +325,18 @@ function compileLeaf(
   const base = buildLeafStep(node, step, options)
   const retry = "retry" in node ? node.retry : undefined
   if (retry === undefined) return base
-  return {
+  const retryStep: {
+    type: "retry"
+    step: WorkflowStep
+    attempts: number
+    backoffMs?: number
+  } = {
     type: "retry",
     step: base,
     attempts: retry.attempts,
-    ...(retry.backoffMs !== undefined ? { backoffMs: retry.backoffMs } : {}),
   }
+  if (retry.backoffMs !== undefined) retryStep.backoffMs = retry.backoffMs
+  return retryStep
 }
 
 function buildLeafStep(node: RunNode, step: CatalogStep, options: CompileOptions): WorkflowStep {
@@ -405,26 +428,36 @@ async function runSubagent(
 ): Promise<unknown> {
   const context = makeContext(node, options, wf)
   await deriveEffect(node, step, options, wf)
-  const runner = new BoundedSubagentRunner(step.executor!, {
+  const runnerOptions: {
+    maxChildren: number
+    signal: AbortSignal
+    allowedCapabilities?: readonly string[]
+    maxAbandoned?: number
+    abandonment?: SubagentAbandonmentLedger
+    children?: SubagentChildLedger
+    onAbandoned?: (abandonment: SubagentAbandonment) => void
+  } = {
     maxChildren: options.limits?.maxChildren ?? DEFAULT_MAX_CHILDREN,
     signal: wf.signal,
-    ...(options.limits?.allowedCapabilities !== undefined
-      ? { allowedCapabilities: options.limits.allowedCapabilities }
-      : {}),
-    ...(options.limits?.maxAbandonedSubagents !== undefined
-      ? { maxAbandoned: options.limits.maxAbandonedSubagents }
-      : {}),
-    ...(options.subagentAbandonment !== undefined
-      ? { abandonment: options.subagentAbandonment }
-      : {}),
-    ...(options.subagentChildren !== undefined ? { children: options.subagentChildren } : {}),
-    ...(options.onSubagentAbandoned !== undefined
-      ? {
-          onAbandoned: (abandonment: SubagentAbandonment) =>
-            options.onSubagentAbandoned?.(node.id, abandonment),
-        }
-      : {}),
-  })
+  }
+  if (options.limits?.allowedCapabilities !== undefined) {
+    runnerOptions.allowedCapabilities = options.limits.allowedCapabilities
+  }
+  if (options.limits?.maxAbandonedSubagents !== undefined) {
+    runnerOptions.maxAbandoned = options.limits.maxAbandonedSubagents
+  }
+  if (options.subagentAbandonment !== undefined) {
+    runnerOptions.abandonment = options.subagentAbandonment
+  }
+  if (options.subagentChildren !== undefined) {
+    runnerOptions.children = options.subagentChildren
+  }
+  if (options.onSubagentAbandoned !== undefined) {
+    const onSubagentAbandoned = options.onSubagentAbandoned
+    runnerOptions.onAbandoned = (abandonment: SubagentAbandonment) =>
+      onSubagentAbandoned(node.id, abandonment)
+  }
+  const runner = new BoundedSubagentRunner(step.executor!, runnerOptions)
   const spec = await step.spec!(context)
   const result = await runner.run(spec)
   if (!result.ok) throw new Error(result.error ?? `subagent '${node.id}' failed`)

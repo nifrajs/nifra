@@ -82,47 +82,92 @@ export async function runTrace(
       // A verify/approve gate reports pass/fail through its output, then the kernel aborts the run on
       // a non-pass. Project that as a failed record so the evidence reflects the gate's verdict.
       if (isGateRejection(kindById.get(event.id), event.output)) {
-        push({
+        const rejected: {
+          version: typeof RUN_PLAN_VERSION
+          runId: string
+          planDigest: string
+          nodeId: string
+          seq: number
+          idempotent: boolean
+          status: "failed"
+          errorCode: string
+          effectKey?: string
+        } = {
           ...base,
           status: "failed",
           errorCode: "GATE_REJECTED",
-          ...(key !== undefined ? { effectKey: key.digest } : {}),
-        })
+        }
+        if (key !== undefined) rejected.effectKey = key.digest
+        push(rejected)
         return
       }
-      push({
+      const completed: {
+        version: typeof RUN_PLAN_VERSION
+        runId: string
+        planDigest: string
+        nodeId: string
+        seq: number
+        idempotent: boolean
+        status: "completed"
+        effectKey?: string
+        artifacts?: readonly import("@nifrajs/agent-protocol").ArtifactRef[]
+      } = {
         ...base,
         status: "completed",
-        ...(key !== undefined ? { effectKey: key.digest } : {}),
-        ...(refs !== undefined && refs.length > 0 ? { artifacts: refs } : {}),
-      })
+      }
+      if (key !== undefined) completed.effectKey = key.digest
+      if (refs !== undefined && refs.length > 0) completed.artifacts = refs
+      push(completed)
       return
     }
     if (event.type === "step.failed") {
       const key = effectKeys.get(event.id)
-      push({
+      const failed: {
+        version: typeof RUN_PLAN_VERSION
+        runId: string
+        planDigest: string
+        nodeId: string
+        seq: number
+        idempotent: boolean
+        status: "failed"
+        errorCode: string
+        effectKey?: string
+      } = {
         ...base,
         status: "failed",
         errorCode: "STEP_FAILED",
-        ...(key !== undefined ? { effectKey: key.digest } : {}),
-      })
+      }
+      if (key !== undefined) failed.effectKey = key.digest
+      push(failed)
     }
   }
 
-  const result = await new WorkflowRunner({
-    onEvent,
-    ...(options.signal !== undefined ? { signal: options.signal } : {}),
-    ...(options.maxSteps !== undefined ? { maxSteps: options.maxSteps } : {}),
-    ...(options.maxDepth !== undefined ? { maxDepth: options.maxDepth } : {}),
-  }).run(step)
+  const runnerOptions: {
+    onEvent: (event: WorkflowEvent) => void
+    signal?: AbortSignal
+    maxSteps?: number
+    maxDepth?: number
+  } = { onEvent }
+  if (options.signal !== undefined) runnerOptions.signal = options.signal
+  if (options.maxSteps !== undefined) runnerOptions.maxSteps = options.maxSteps
+  if (options.maxDepth !== undefined) runnerOptions.maxDepth = options.maxDepth
+  const result = await new WorkflowRunner(runnerOptions).run(step)
 
   const terminalDigest = await sha256HexOf(canonicalJson(evidence))
-  return {
+  const traceResult: {
+    ok: boolean
+    runId: string
+    planDigest: string
+    evidence: readonly RunEvidence[]
+    terminalDigest: string
+    error?: string
+  } = {
     ok: result.ok,
     runId: options.runId,
     planDigest,
     evidence,
     terminalDigest,
-    ...(result.error !== undefined ? { error: result.error } : {}),
   }
+  if (result.error !== undefined) traceResult.error = result.error
+  return traceResult
 }

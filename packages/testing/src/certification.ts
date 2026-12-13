@@ -164,23 +164,32 @@ export async function certifyAdapter<Adapter>(options: {
         key: (suffix) =>
           `nifra-cert:${options.profile.id}:${options.adapterId}:${check.id}:${suffix}`,
       })
-      checks.push({
-        id: check.id,
-        capability: check.capability,
-        ok: true,
-        ...(target === undefined ? {} : { target }),
-      })
+      const passed: { id: string; capability: string; ok: boolean; target?: CertificationTarget } =
+        {
+          id: check.id,
+          capability: check.capability,
+          ok: true,
+        }
+      if (target !== undefined) passed.target = target
+      checks.push(passed)
     } catch (error) {
-      checks.push({
+      const failed: {
+        id: string
+        capability: string
+        ok: boolean
+        target?: CertificationTarget
+        errorName: string
+      } = {
         id: check.id,
         capability: check.capability,
         ok: false,
-        ...(target === undefined ? {} : { target }),
         errorName:
           error instanceof Error && TOKEN.test(error.name.toLowerCase())
             ? error.name
             : "AdapterError",
-      })
+      }
+      if (target !== undefined) failed.target = target
+      checks.push(failed)
     } finally {
       if (adapter !== undefined && options.cleanup !== undefined) {
         try {
@@ -200,15 +209,23 @@ export async function certifyAdapter<Adapter>(options: {
       checks: ids.map((check) => check.id),
     }
   })
-  const body = {
-    schemaVersion: 1 as const,
+  const body: {
+    schemaVersion: 1
+    ok: boolean
+    profile: { readonly id: string; readonly version: number }
+    adapterId: string
+    target?: CertificationTarget
+    checks: readonly CertificationCheckEvidence[]
+    capabilities: readonly CertificationCapabilityEvidence[]
+  } = {
+    schemaVersion: 1,
     ok: checks.every((check) => check.ok),
     profile: { id: options.profile.id, version: options.profile.version },
     adapterId: options.adapterId,
-    ...(options.target === undefined ? {} : { target: options.target }),
     checks,
     capabilities,
   }
+  if (options.target !== undefined) body.target = options.target
   return { ...body, evidenceHash: await sha256Hex(canonicalJson(body)) }
 }
 
@@ -697,12 +714,14 @@ export function runtimeAdapterCertificationProfile(): AdapterCertificationProfil
               headers: { "x-cert": "yes" },
               body: "payload",
             })
-            const value = (await response.json()) as Record<string, unknown>
+            const value: unknown = await response.json()
             if (
-              value.method !== "POST" ||
-              value.path !== "/cert/path" ||
-              value.header !== "yes" ||
-              value.body !== "payload"
+              typeof value !== "object" ||
+              value === null ||
+              Reflect.get(value, "method") !== "POST" ||
+              Reflect.get(value, "path") !== "/cert/path" ||
+              Reflect.get(value, "header") !== "yes" ||
+              Reflect.get(value, "body") !== "payload"
             )
               throw new Error("RuntimeRequestBridge")
           } finally {

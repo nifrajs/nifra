@@ -35,5 +35,6 @@ export function getContext<C extends Context = Context>(): C {
 
 /** Return the current request context, or `undefined` outside a context-storage request. */
 export function tryGetContext<C extends Context = Context>(): C | undefined {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: callers narrow the active request context to their derived C shape.
   return storage?.getStore() as C | undefined
 }
