@@ -44,14 +44,16 @@ const UNSAFE_KEYS = [
 ]
 
 const hasPaging = (storage: StorageAdapter): storage is PagedStorageAdapter =>
-  typeof (storage as PagedStorageAdapter).listPage === "function"
+  "listPage" in storage && typeof storage.listPage === "function"
 
 const hasPresign = (storage: StorageAdapter): storage is PresignableStorageAdapter =>
-  typeof (storage as PresignableStorageAdapter).presign === "function"
+  "presign" in storage && typeof storage.presign === "function"
 
 const hasMove = (storage: StorageAdapter): storage is MovableStorageAdapter =>
-  typeof (storage as MovableStorageAdapter).copy === "function" &&
-  typeof (storage as MovableStorageAdapter).move === "function"
+  "copy" in storage &&
+  typeof storage.copy === "function" &&
+  "move" in storage &&
+  typeof storage.move === "function"
 
 /**
  * Execute the observable {@link StorageAdapter} contract without depending on a test runner.
@@ -133,11 +135,12 @@ export async function assertStorageAdapterConformance(
       const walked: string[] = []
       let cursor: string | undefined
       for (let page = 0; page <= all.length; page++) {
-        const result = await paged.listPage({
+        const pageOptions: { prefix: string; limit: number; cursor?: string } = {
           prefix: "nifra-conformance/",
           limit: 1,
-          ...(cursor !== undefined ? { cursor } : {}),
-        })
+        }
+        if (cursor !== undefined) pageOptions.cursor = cursor
+        const result = await paged.listPage(pageOptions)
         if (result.keys.length > 1) fail("listPage limit", "page exceeded the requested limit")
         walked.push(...result.keys)
         cursor = result.cursor
@@ -187,10 +190,18 @@ export async function assertStorageAdapterConformance(
     if (hasPresign(storage)) {
       const presignable = storage
       for (const operation of ["get", "put"] as const) {
-        const presigned = await presignable.presign(a, operation, {
+        const presignOptions: {
+          expiresInSeconds: number
+          contentType?: string
+          contentLength?: number
+        } = {
           expiresInSeconds: 60,
-          ...(operation === "put" ? { contentType: "text/plain", contentLength: 3 } : {}),
-        })
+        }
+        if (operation === "put") {
+          presignOptions.contentType = "text/plain"
+          presignOptions.contentLength = 3
+        }
+        const presigned = await presignable.presign(a, operation, presignOptions)
         if (typeof presigned.url !== "string" || presigned.url.length === 0) {
           fail("presign", `${operation} presign did not return a URL`)
         }

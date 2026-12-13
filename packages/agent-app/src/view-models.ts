@@ -29,6 +29,16 @@ import { isRecord } from "./internal/record.ts"
 /** Code-unit order, the same in every locale, so a view lists the same ids in the same order everywhere. */
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
+type Mutable<T> = { -readonly [K in keyof T]: T[K] }
+
+function matchLiteral<T extends string>(values: readonly T[], value: unknown): T | undefined {
+  if (typeof value !== "string") return undefined
+  for (const candidate of values) {
+    if (candidate === value) return candidate
+  }
+  return undefined
+}
+
 /** A session reduced to lifecycle and capability facts. The working directory is deliberately omitted. */
 export interface SessionView {
   readonly id: string
@@ -43,19 +53,18 @@ export interface SessionView {
 }
 
 export function toSessionView(snapshot: AgentSessionSnapshot): SessionView {
-  return Object.freeze({
+  const view: Mutable<SessionView> = {
     id: snapshot.id,
     backend: snapshot.backend,
     status: snapshot.status,
     createdAt: snapshot.createdAt,
     updatedAt: snapshot.updatedAt,
     lastSeq: snapshot.lastSeq,
-    ...(snapshot.activeTurnId === undefined ? {} : { activeTurnId: snapshot.activeTurnId }),
-    ...(snapshot.extensionRevision === undefined
-      ? {}
-      : { extensionRevision: snapshot.extensionRevision }),
     capabilities: [...snapshot.capabilities],
-  })
+  }
+  if (snapshot.activeTurnId !== undefined) view.activeTurnId = snapshot.activeTurnId
+  if (snapshot.extensionRevision !== undefined) view.extensionRevision = snapshot.extensionRevision
+  return Object.freeze(view)
 }
 
 interface EventViewBase {
@@ -235,14 +244,16 @@ export function toEventView(event: AgentEvent): AgentEventView {
         turnId: event.turnId,
         chars: event.text.length,
       })
-    case "reasoning.delta":
-      return Object.freeze({
+    case "reasoning.delta": {
+      const view: Mutable<ReasoningDeltaView> = {
         ...base,
         kind: event.type,
         turnId: event.turnId,
-        ...(event.itemId === undefined ? {} : { itemId: event.itemId }),
         chars: event.text.length,
-      })
+      }
+      if (event.itemId !== undefined) view.itemId = event.itemId
+      return Object.freeze(view)
+    }
     case "plan.updated":
       return Object.freeze({
         ...base,
@@ -252,21 +263,21 @@ export function toEventView(event: AgentEvent): AgentEventView {
         inProgress: event.entries.filter((entry) => entry.status === "in_progress").length,
         completed: event.entries.filter((entry) => entry.status === "completed").length,
       })
-    case "context.usage":
-      return Object.freeze({
+    case "context.usage": {
+      const view: Mutable<ContextUsageView> = {
         ...base,
         kind: event.type,
-        ...(event.turnId === undefined ? {} : { turnId: event.turnId }),
         usedTokens: event.usedTokens,
-        ...(event.windowTokens === undefined
-          ? {}
-          : {
-              windowTokens: event.windowTokens,
-              // A zero window cannot hold anything, so any use fills it.
-              fill: event.windowTokens > 0 ? Math.min(1, event.usedTokens / event.windowTokens) : 1,
-            }),
         estimated: event.estimated === true,
-      })
+      }
+      if (event.turnId !== undefined) view.turnId = event.turnId
+      if (event.windowTokens !== undefined) {
+        view.windowTokens = event.windowTokens
+        // A zero window cannot hold anything, so any use fills it.
+        view.fill = event.windowTokens > 0 ? Math.min(1, event.usedTokens / event.windowTokens) : 1
+      }
+      return Object.freeze(view)
+    }
     case "tool.started":
       return Object.freeze({
         ...base,
@@ -284,16 +295,18 @@ export function toEventView(event: AgentEvent): AgentEventView {
         callId: event.callId,
         chars: event.text.length,
       })
-    case "tool.completed":
-      return Object.freeze({
+    case "tool.completed": {
+      const view: Mutable<ToolCompletedView> = {
         ...base,
         kind: event.type,
         turnId: event.turnId,
         callId: event.callId,
         name: event.name,
         ok: event.ok,
-        ...(event.error === undefined ? {} : { errorCode: event.error.code }),
-      })
+      }
+      if (event.error !== undefined) view.errorCode = event.error.code
+      return Object.freeze(view)
+    }
     case "approval.required":
       return Object.freeze({
         ...base,
@@ -303,23 +316,27 @@ export function toEventView(event: AgentEvent): AgentEventView {
         action: event.action,
         capability: event.capability,
       })
-    case "approval.resolved":
-      return Object.freeze({
+    case "approval.resolved": {
+      const view: Mutable<ApprovalResolvedView> = {
         ...base,
         kind: event.type,
         approvalId: event.approvalId,
         approved: event.approved,
-        ...(event.turnId === undefined ? {} : { turnId: event.turnId }),
-      })
-    case "repair.required":
-      return Object.freeze({
+      }
+      if (event.turnId !== undefined) view.turnId = event.turnId
+      return Object.freeze(view)
+    }
+    case "repair.required": {
+      const view: Mutable<RepairRequiredView> = {
         ...base,
         kind: event.type,
         taskId: event.task.id,
         verification: event.task.verification,
         capabilities: [...event.task.capabilities],
-        ...(event.turnId === undefined ? {} : { turnId: event.turnId }),
-      })
+      }
+      if (event.turnId !== undefined) view.turnId = event.turnId
+      return Object.freeze(view)
+    }
     case "verification.completed":
       return Object.freeze({ ...base, kind: event.type, name: event.name, ok: event.ok })
     case "memory.compacted":
@@ -348,13 +365,15 @@ export function toEventView(event: AgentEvent): AgentEventView {
       })
     case "session.stopped":
       return Object.freeze({ ...base, kind: event.type })
-    default:
-      return Object.freeze({
+    default: {
+      const view: Mutable<ExtensionEventView> = {
         ...base,
         kind: event.type,
-        ...(event.turnId === undefined ? {} : { turnId: event.turnId }),
         hasData: event.data !== undefined,
-      })
+      }
+      if (event.turnId !== undefined) view.turnId = event.turnId
+      return Object.freeze(view)
+    }
   }
 }
 
@@ -374,7 +393,7 @@ export interface RunView {
 }
 
 export function toRunView(snapshot: RunSnapshot): RunView {
-  return Object.freeze({
+  const view: Mutable<RunView> = {
     runId: snapshot.runId,
     planId: snapshot.plan.id,
     planDigest: snapshot.plan.digest,
@@ -385,8 +404,9 @@ export function toRunView(snapshot: RunSnapshot): RunView {
     completed: snapshot.counters.completed,
     failed: snapshot.counters.failed,
     updatedAt: snapshot.updatedAt,
-    ...(snapshot.failureCode === undefined ? {} : { failureCode: snapshot.failureCode }),
-  })
+  }
+  if (snapshot.failureCode !== undefined) view.failureCode = snapshot.failureCode
+  return Object.freeze(view)
 }
 
 /** A handoff reduced to routing identifiers and status - the reason string is content and is dropped. */
@@ -433,16 +453,24 @@ export interface RegistryCapabilityView {
   readonly isolation: "inherit" | "process" | "sandbox"
 }
 
-const REGISTRY_KINDS: ReadonlySet<string> = new Set([
+const REGISTRY_KINDS: readonly RegistryCapabilityView["kind"][] = [
   "tool",
   "mcp-tool",
   "extension",
   "model-adapter",
   "deployment-adapter",
-])
-const REGISTRY_RETRY: ReadonlySet<string> = new Set(["none", "idempotent"])
-const REGISTRY_IDEMPOTENCY: ReadonlySet<string> = new Set(["none", "request", "durable"])
-const REGISTRY_ISOLATION: ReadonlySet<string> = new Set(["inherit", "process", "sandbox"])
+]
+const REGISTRY_RETRY: readonly RegistryCapabilityView["retry"][] = ["none", "idempotent"]
+const REGISTRY_IDEMPOTENCY: readonly RegistryCapabilityView["idempotency"][] = [
+  "none",
+  "request",
+  "durable",
+]
+const REGISTRY_ISOLATION: readonly RegistryCapabilityView["isolation"][] = [
+  "inherit",
+  "process",
+  "sandbox",
+]
 const HEX64 = /^[0-9a-f]{64}$/
 
 function readApproval(
@@ -463,11 +491,13 @@ function readApproval(
  */
 export function toRegistryCapabilityView(value: unknown): RegistryCapabilityView | undefined {
   if (!isRecord(value)) return undefined
-  const { kind, name, version, schemaDigest, requiredCapabilities, retry, idempotency, isolation } =
-    value
+  const { name, version, schemaDigest, requiredCapabilities } = value
+  const kind = matchLiteral(REGISTRY_KINDS, value.kind)
+  const retry = matchLiteral(REGISTRY_RETRY, value.retry)
+  const idempotency = matchLiteral(REGISTRY_IDEMPOTENCY, value.idempotency)
+  const isolation = matchLiteral(REGISTRY_ISOLATION, value.isolation)
   if (
-    typeof kind !== "string" ||
-    !REGISTRY_KINDS.has(kind) ||
+    kind === undefined ||
     typeof name !== "string" ||
     name.length === 0 ||
     typeof version !== "string" ||
@@ -476,28 +506,26 @@ export function toRegistryCapabilityView(value: unknown): RegistryCapabilityView
     !HEX64.test(schemaDigest) ||
     !Array.isArray(requiredCapabilities) ||
     !requiredCapabilities.every((entry) => typeof entry === "string") ||
-    typeof retry !== "string" ||
-    !REGISTRY_RETRY.has(retry) ||
-    typeof idempotency !== "string" ||
-    !REGISTRY_IDEMPOTENCY.has(idempotency) ||
-    typeof isolation !== "string" ||
-    !REGISTRY_ISOLATION.has(isolation)
+    retry === undefined ||
+    idempotency === undefined ||
+    isolation === undefined
   )
     return undefined
   const approval = readApproval(value.approval)
   if (approval === undefined) return undefined
-  return Object.freeze({
-    kind: kind as RegistryCapabilityView["kind"],
+  const view: Mutable<RegistryCapabilityView> = {
+    kind,
     name,
     version,
     schemaDigest,
     requiredCapabilities: Object.freeze([...requiredCapabilities]),
     approval: approval.approval,
-    ...(approval.level === undefined ? {} : { approvalLevel: approval.level }),
-    retry: retry as RegistryCapabilityView["retry"],
-    idempotency: idempotency as RegistryCapabilityView["idempotency"],
-    isolation: isolation as RegistryCapabilityView["isolation"],
-  })
+    retry,
+    idempotency,
+    isolation,
+  }
+  if (approval.level !== undefined) view.approvalLevel = approval.level
+  return Object.freeze(view)
 }
 
 /** The minimal boundary facts a decision needs. A `BoundaryItemView` from the client satisfies it. */
@@ -508,14 +536,14 @@ export interface BoundaryStateView {
   readonly expiresAt: number
 }
 
-const APPROVAL_STATES: ReadonlySet<string> = new Set([
+const APPROVAL_STATES: readonly ApprovalLifecycleState[] = [
   "pending",
   "approved",
   "denied",
   "expired",
   "cancelled",
-])
-const HANDOFF_STATES: ReadonlySet<string> = new Set([
+]
+const HANDOFF_STATES: readonly HandoffLifecycleState[] = [
   "pending",
   "assigned",
   "accepted",
@@ -523,7 +551,7 @@ const HANDOFF_STATES: ReadonlySet<string> = new Set([
   "resolved",
   "expired",
   "cancelled",
-])
+]
 /** UI verbs per boundary kind, in display order. `cancel` is shared; a numeric level never appears. */
 const APPROVAL_UI_OPS = ["approve", "deny", "cancel"] as const
 const HANDOFF_UI_OPS = ["assign", "resolve", "cancel"] as const
@@ -548,12 +576,12 @@ export function boundaryCommands(
 ): readonly BoundaryCommand[] {
   if (!options.inbox || boundaryIsStale(item, options.now)) return []
   if (item.kind === "approval") {
-    if (!APPROVAL_STATES.has(item.state)) return []
-    const state = item.state as ApprovalLifecycleState
+    const state = matchLiteral(APPROVAL_STATES, item.state)
+    if (state === undefined) return []
     return Object.freeze(APPROVAL_UI_OPS.filter((op) => nextApprovalState(state, op) !== undefined))
   }
-  if (!HANDOFF_STATES.has(item.state)) return []
-  const state = item.state as HandoffLifecycleState
+  const state = matchLiteral(HANDOFF_STATES, item.state)
+  if (state === undefined) return []
   return Object.freeze(HANDOFF_UI_OPS.filter((op) => nextHandoffState(state, op) !== undefined))
 }
 
@@ -622,22 +650,25 @@ export class OrderedEventBuffer {
   }
 
   private drain(): readonly AgentEventView[] {
+    if (this.next === undefined) return []
     const out: AgentEventView[] = []
+    let next = this.next
     const emitContiguous = () => {
-      for (let held = this.pending.get(this.next as number); held !== undefined; ) {
+      for (let held = this.pending.get(next); held !== undefined; ) {
         out.push(held)
-        this.pending.delete(this.next as number)
-        this.next = (this.next as number) + 1
-        held = this.pending.get(this.next as number)
+        this.pending.delete(next)
+        next += 1
+        held = this.pending.get(next)
       }
     }
     emitContiguous()
     if (this.pending.size > this.maxPending) {
       const lowest = Math.min(...this.pending.keys())
-      this.droppedCount += lowest - (this.next as number)
-      this.next = lowest
+      this.droppedCount += lowest - next
+      next = lowest
       emitContiguous()
     }
+    this.next = next
     return out
   }
 }
@@ -728,7 +759,7 @@ export interface FaultInjectionView {
 
 const STUDIO_TOKEN = /^[-A-Za-z0-9._:/]{1,128}$/
 const STUDIO_DIGEST = /^[0-9a-f]{64}$/
-const STUDIO_STATES: ReadonlySet<string> = new Set([
+const STUDIO_STATES: readonly RunStudioNodeState[] = [
   "pending",
   "running",
   "paused",
@@ -736,8 +767,8 @@ const STUDIO_STATES: ReadonlySet<string> = new Set([
   "failed",
   "cancelled",
   "recovered",
-])
-const STUDIO_STATUSES: ReadonlySet<string> = new Set([
+]
+const STUDIO_STATUSES: readonly EvidenceTimelineView["status"][] = [
   "started",
   "checkpointed",
   "retrying",
@@ -746,15 +777,15 @@ const STUDIO_STATUSES: ReadonlySet<string> = new Set([
   "failed",
   "cancelled",
   "dead-lettered",
-])
-const STUDIO_CODES: ReadonlySet<string> = new Set([
+]
+const STUDIO_CODES: readonly EvalComparisonViewCode[] = [
   "equal",
   "improved",
   "tolerated",
   "regressed",
   "missing",
   "incomparable",
-])
+]
 const STUDIO_FORBIDDEN: ReadonlySet<string> = new Set([
   "prompt",
   "message",
@@ -801,6 +832,7 @@ export function toRunStudioView(value: unknown): RunStudioView | undefined {
     "traceRef",
     "replayRef",
   ])
+  const runState = matchLiteral(STUDIO_STATES, value.state)
   if (
     !studioSafeKeys(value, allowed) ||
     !studioToken(value.runId) ||
@@ -808,8 +840,7 @@ export function toRunStudioView(value: unknown): RunStudioView | undefined {
     typeof value.planDigest !== "string" ||
     !STUDIO_DIGEST.test(value.planDigest) ||
     !studioInt(value.cursor) ||
-    typeof value.state !== "string" ||
-    !STUDIO_STATES.has(value.state) ||
+    runState === undefined ||
     !Array.isArray(value.nodes)
   )
     return undefined
@@ -835,13 +866,13 @@ export function toRunStudioView(value: unknown): RunStudioView | undefined {
       )
     )
       return undefined
+    const nodeState = matchLiteral(STUDIO_STATES, raw.state)
     if (
       !studioToken(raw.nodeId) ||
       seen.has(raw.nodeId) ||
       !Array.isArray(raw.dependsOn) ||
       !raw.dependsOn.every(studioToken) ||
-      typeof raw.state !== "string" ||
-      !STUDIO_STATES.has(raw.state) ||
+      nodeState === undefined ||
       !studioInt(raw.attempt, 1) ||
       !studioInt(raw.retryCount) ||
       typeof raw.checkpointed !== "boolean" ||
@@ -854,7 +885,7 @@ export function toRunStudioView(value: unknown): RunStudioView | undefined {
       Object.freeze({
         nodeId: raw.nodeId,
         dependsOn: Object.freeze([...raw.dependsOn].sort()),
-        state: raw.state as RunStudioNodeState,
+        state: nodeState,
         attempt: raw.attempt,
         retryCount: raw.retryCount,
         checkpointed: raw.checkpointed,
@@ -864,20 +895,21 @@ export function toRunStudioView(value: unknown): RunStudioView | undefined {
     )
   }
   nodes.sort((a, b) => byCodeUnit(a.nodeId, b.nodeId))
-  return Object.freeze({
+  const view: Mutable<RunStudioView> = {
     runId: value.runId,
     planId: value.planId,
     planDigest: value.planDigest,
     cursor: value.cursor,
-    state: value.state as RunStudioNodeState,
+    state: runState,
     nodes: Object.freeze(nodes),
     activeNodes: nodes.filter((node) => node.state === "running" || node.state === "paused").length,
     terminalNodes: nodes.filter(
       (node) => node.state === "succeeded" || node.state === "failed" || node.state === "cancelled",
     ).length,
-    ...(value.traceRef === undefined ? {} : { traceRef: value.traceRef }),
-    ...(value.replayRef === undefined ? {} : { replayRef: value.replayRef }),
-  })
+  }
+  if (value.traceRef !== undefined) view.traceRef = value.traceRef
+  if (value.replayRef !== undefined) view.replayRef = value.replayRef
+  return Object.freeze(view)
 }
 
 /** Drop every field except bounded timeline evidence and sort by sequence. */
@@ -903,32 +935,31 @@ export function toEvidenceTimelineView(value: unknown): readonly EvidenceTimelin
       )
     )
       continue
+    const status = matchLiteral(STUDIO_STATUSES, raw.status)
     if (
       !studioInt(raw.seq) ||
       !studioToken(raw.eventId) ||
       !studioToken(raw.runId) ||
       !studioToken(raw.nodeId) ||
-      typeof raw.status !== "string" ||
-      !STUDIO_STATUSES.has(raw.status) ||
+      status === undefined ||
       !studioInt(raw.attempt, 1)
     )
       continue
     if (raw.traceRef !== undefined && !studioToken(raw.traceRef)) continue
     if (raw.replayRef !== undefined && !studioToken(raw.replayRef)) continue
     if (raw.scheduleToken !== undefined && !studioToken(raw.scheduleToken)) continue
-    rows.push(
-      Object.freeze({
-        seq: raw.seq,
-        eventId: raw.eventId,
-        runId: raw.runId,
-        nodeId: raw.nodeId,
-        status: raw.status as EvidenceTimelineView["status"],
-        attempt: raw.attempt,
-        ...(raw.traceRef === undefined ? {} : { traceRef: raw.traceRef }),
-        ...(raw.replayRef === undefined ? {} : { replayRef: raw.replayRef }),
-        ...(raw.scheduleToken === undefined ? {} : { scheduleToken: raw.scheduleToken }),
-      }),
-    )
+    const row: Mutable<EvidenceTimelineView> = {
+      seq: raw.seq,
+      eventId: raw.eventId,
+      runId: raw.runId,
+      nodeId: raw.nodeId,
+      status,
+      attempt: raw.attempt,
+    }
+    if (raw.traceRef !== undefined) row.traceRef = raw.traceRef
+    if (raw.replayRef !== undefined) row.replayRef = raw.replayRef
+    if (raw.scheduleToken !== undefined) row.scheduleToken = raw.scheduleToken
+    rows.push(Object.freeze(row))
   }
   rows.sort((a, b) => a.seq - b.seq)
   return Object.freeze(rows)
@@ -951,16 +982,16 @@ export function toEvalComparisonView(value: unknown): EvalComparisonView | undef
       !studioSafeKeys(raw, new Set(["caseId", "rubricId", "code", "regressionId"])) ||
       !studioToken(raw.caseId) ||
       !studioToken(raw.rubricId) ||
-      typeof raw.code !== "string" ||
-      !STUDIO_CODES.has(raw.code) ||
       !studioToken(raw.regressionId)
     )
       return undefined
+    const code = matchLiteral(STUDIO_CODES, raw.code)
+    if (code === undefined) return undefined
     comparisons.push(
       Object.freeze({
         caseId: raw.caseId,
         rubricId: raw.rubricId,
-        code: raw.code as EvalComparisonViewCode,
+        code,
         regressionId: raw.regressionId,
       }),
     )
@@ -1107,7 +1138,12 @@ const REVIEW_VIEW_REASONS = new Set([
   "unsupported",
 ])
 const REVIEW_VIEW_FIX_RECIPES = new Set(["manifest.sync", "workspace-dist.rebuild"])
-const REVIEW_VIEW_FIX_STATUSES = new Set(["planned", "changed", "no-op", "failed"])
+const REVIEW_VIEW_FIX_STATUSES: readonly ReviewView["fixes"][number]["status"][] = [
+  "planned",
+  "changed",
+  "no-op",
+  "failed",
+]
 const REVIEW_VIEW_RPC_ERRORS = new Set([
   "timeout",
   "output-truncated",
@@ -1130,8 +1166,18 @@ const REVIEW_VIEW_CHECKS = new Set([
   "hydration",
   "configuration",
 ])
-const REVIEW_VIEW_STATUSES = new Set(["pass", "fail", "skipped", "unavailable", "error"])
-const REVIEW_VIEW_SEVERITIES = new Set(["error", "warning", "info"])
+const REVIEW_VIEW_STATUSES: readonly ReviewViewCheck["status"][] = [
+  "pass",
+  "fail",
+  "skipped",
+  "unavailable",
+  "error",
+]
+const REVIEW_VIEW_SEVERITIES: readonly ReviewViewFinding["severity"][] = [
+  "error",
+  "warning",
+  "info",
+]
 const REVIEW_VIEW_CATEGORIES = new Set([
   "correctness",
   "security",
@@ -1311,13 +1357,16 @@ function parseReviewViewReport(value: Record<string, unknown>): ReviewView | und
           "evidence",
           "reasonCode",
         ]),
-      ) ||
+      )
+    )
+      return undefined
+    const checkStatus = matchLiteral(REVIEW_VIEW_STATUSES, raw.status)
+    if (
       typeof raw.id !== "string" ||
       !REVIEW_VIEW_CHECKS.has(raw.id) ||
       checks.some((check) => check.id === raw.id) ||
       typeof raw.required !== "boolean" ||
-      typeof raw.status !== "string" ||
-      !REVIEW_VIEW_STATUSES.has(raw.status) ||
+      checkStatus === undefined ||
       !isRecord(raw.counts) ||
       !reviewViewSafeKeys(
         raw.counts,
@@ -1337,25 +1386,24 @@ function parseReviewViewReport(value: Record<string, unknown>): ReviewView | und
       !raw.evidence.every(reviewViewEvidence)
     )
       return undefined
-    if (raw.status === "skipped") {
+    if (checkStatus === "skipped") {
       if (raw.required || raw.reasonCode !== "not-configured") return undefined
-    } else if (raw.status === "unavailable" || raw.status === "error") {
+    } else if (checkStatus === "unavailable" || checkStatus === "error") {
       if (!reviewViewReason(raw.reasonCode)) return undefined
     } else if (raw.reasonCode !== undefined) return undefined
     checkFindingIds.set(raw.id, [...raw.findingIds])
-    checks.push(
-      Object.freeze({
-        id: raw.id,
-        required: raw.required,
-        status: raw.status as ReviewViewCheck["status"],
-        findings: raw.counts.findings,
-        errors: raw.counts.errors,
-        warnings: raw.counts.warnings,
-        info: raw.counts.info,
-        outOfScope: raw.counts.outOfScope,
-        ...(raw.reasonCode === undefined ? {} : { reasonCode: raw.reasonCode as string }),
-      }),
-    )
+    const check: Mutable<ReviewViewCheck> = {
+      id: raw.id,
+      required: raw.required,
+      status: checkStatus,
+      findings: raw.counts.findings,
+      errors: raw.counts.errors,
+      warnings: raw.counts.warnings,
+      info: raw.counts.info,
+      outOfScope: raw.counts.outOfScope,
+    }
+    if (typeof raw.reasonCode === "string") check.reasonCode = raw.reasonCode
+    checks.push(Object.freeze(check))
   }
 
   const findings: ReviewViewFinding[] = []
@@ -1366,7 +1414,11 @@ function parseReviewViewReport(value: Record<string, unknown>): ReviewView | und
       !reviewViewSafeKeys(
         raw,
         new Set(["id", "check", "code", "severity", "category", "location", "evidence", "fix"]),
-      ) ||
+      )
+    )
+      return undefined
+    const severity = matchLiteral(REVIEW_VIEW_SEVERITIES, raw.severity)
+    if (
       typeof raw.id !== "string" ||
       !REVIEW_VIEW_ID.test(raw.id) ||
       findingById.has(raw.id) ||
@@ -1374,8 +1426,7 @@ function parseReviewViewReport(value: Record<string, unknown>): ReviewView | und
       !REVIEW_VIEW_CHECKS.has(raw.check) ||
       typeof raw.code !== "string" ||
       !REVIEW_VIEW_CODE.test(raw.code) ||
-      typeof raw.severity !== "string" ||
-      !REVIEW_VIEW_SEVERITIES.has(raw.severity) ||
+      severity === undefined ||
       typeof raw.category !== "string" ||
       !REVIEW_VIEW_CATEGORIES.has(raw.category) ||
       !Array.isArray(raw.evidence) ||
@@ -1393,22 +1444,20 @@ function parseReviewViewReport(value: Record<string, unknown>): ReviewView | und
         (raw.location.column !== undefined && !reviewViewInt(raw.location.column, 1))
       )
         return undefined
-      location = Object.freeze({
-        path: raw.location.path,
-        ...(raw.location.line === undefined ? {} : { line: raw.location.line }),
-      })
+      const loc: { path: string; line?: number } = { path: raw.location.path }
+      if (raw.location.line !== undefined) loc.line = raw.location.line
+      location = Object.freeze(loc)
     }
     const evidence: ReviewViewEvidence[] = []
     for (const rawEvidence of raw.evidence) {
       if (!reviewViewEvidence(rawEvidence)) return undefined
-      evidence.push(
-        Object.freeze({
-          source: rawEvidence.source,
-          token: rawEvidence.token,
-          digest: rawEvidence.digest,
-          ...(rawEvidence.path === undefined ? {} : { path: rawEvidence.path }),
-        }),
-      )
+      const ev: Mutable<ReviewViewEvidence> = {
+        source: rawEvidence.source,
+        token: rawEvidence.token,
+        digest: rawEvidence.digest,
+      }
+      if (rawEvidence.path !== undefined) ev.path = rawEvidence.path
+      evidence.push(Object.freeze(ev))
     }
     let fix: ReviewViewFinding["fix"]
     if (raw.fix !== undefined) {
@@ -1421,16 +1470,17 @@ function parseReviewViewReport(value: Record<string, unknown>): ReviewView | und
         return undefined
       fix = Object.freeze({ recipe: raw.fix.recipe })
     }
-    const finding: ReviewViewFinding = Object.freeze({
+    const findingDraft: Mutable<ReviewViewFinding> = {
       id: raw.id,
       check: raw.check,
       code: raw.code,
-      severity: raw.severity as ReviewViewFinding["severity"],
+      severity,
       category: raw.category,
-      ...(location === undefined ? {} : { location }),
       evidence: Object.freeze(evidence),
-      ...(fix === undefined ? {} : { fix }),
-    })
+    }
+    if (location !== undefined) findingDraft.location = location
+    if (fix !== undefined) findingDraft.fix = fix
+    const finding: ReviewViewFinding = Object.freeze(findingDraft)
     findings.push(finding)
     findingById.set(finding.id, finding)
   }
@@ -1441,24 +1491,22 @@ function parseReviewViewReport(value: Record<string, unknown>): ReviewView | und
     for (const raw of value.fixes) {
       if (
         !isRecord(raw) ||
-        !reviewViewSafeKeys(raw, new Set(["recipe", "status", "changedPaths", "reasonCode"])) ||
+        !reviewViewSafeKeys(raw, new Set(["recipe", "status", "changedPaths", "reasonCode"]))
+      )
+        return undefined
+      const fixStatus = matchLiteral(REVIEW_VIEW_FIX_STATUSES, raw.status)
+      if (
         typeof raw.recipe !== "string" ||
         !REVIEW_VIEW_FIX_RECIPES.has(raw.recipe) ||
-        typeof raw.status !== "string" ||
-        !REVIEW_VIEW_FIX_STATUSES.has(raw.status) ||
+        fixStatus === undefined ||
         (raw.changedPaths !== undefined &&
           (!Array.isArray(raw.changedPaths) || !raw.changedPaths.every(reviewViewPath)))
       )
         return undefined
-      if (raw.status === "no-op" || raw.status === "failed") {
+      if (fixStatus === "no-op" || fixStatus === "failed") {
         if (!reviewViewReason(raw.reasonCode)) return undefined
       } else if (raw.reasonCode !== undefined) return undefined
-      fixes.push(
-        Object.freeze({
-          recipe: raw.recipe,
-          status: raw.status as (typeof fixes)[number]["status"],
-        }),
-      )
+      fixes.push(Object.freeze({ recipe: raw.recipe, status: fixStatus }))
     }
   }
 
@@ -1503,18 +1551,19 @@ function parseReviewViewReport(value: Record<string, unknown>): ReviewView | und
 
   checks.sort((left, right) => byCodeUnit(left.id, right.id))
   findings.sort((left, right) => byCodeUnit(left.id, right.id))
-  return Object.freeze({
+  const result: Mutable<ReviewView> = {
     version: 1,
     status: value.status,
     ok: value.ok,
     strict: value.strict,
     blocking: value.blocking,
     digest: value.digest,
-    ...(scope === undefined ? {} : { scope }),
     checks: Object.freeze(checks),
     findings: Object.freeze(findings),
     fixes: Object.freeze(fixes),
-  })
+  }
+  if (scope !== undefined) result.scope = scope
+  return Object.freeze(result)
 }
 
 /** Project a review report or host RPC result into a bounded, content-free browser view. */
@@ -1526,10 +1575,12 @@ export function toReviewView(value: unknown): ReviewView | undefined {
     Object.hasOwn(value, "status") &&
     (value.status === null || typeof value.status === "number")
   ) {
+    const processStatus =
+      value.status === null ? null : reviewViewInt(value.status) ? value.status : undefined
     if (
       !reviewViewSafeKeys(value, new Set(["ok", "status", "errorCode"])) ||
       typeof value.ok !== "boolean" ||
-      (value.status !== null && !reviewViewInt(value.status)) ||
+      processStatus === undefined ||
       (value.errorCode !== undefined &&
         (typeof value.errorCode !== "string" || !REVIEW_VIEW_RPC_ERRORS.has(value.errorCode)))
     )
@@ -1542,12 +1593,14 @@ export function toReviewView(value: unknown): ReviewView | undefined {
             ? "invalid-report"
             : "unavailable"
           : "process-failed"
-    return reviewUnavailableView(value.status as number | null, reason)
+    return reviewUnavailableView(processStatus, reason)
   }
   if (Object.hasOwn(value, "report")) {
+    const processStatus =
+      value.status === null ? null : reviewViewInt(value.status) ? value.status : undefined
     if (
       !reviewViewSafeKeys(value, new Set(["ok", "status", "report", "errorCode"])) ||
-      (value.status !== null && !reviewViewInt(value.status)) ||
+      processStatus === undefined ||
       typeof value.ok !== "boolean" ||
       (value.errorCode !== undefined &&
         (typeof value.errorCode !== "string" || !REVIEW_VIEW_RPC_ERRORS.has(value.errorCode))) ||
@@ -1555,17 +1608,11 @@ export function toReviewView(value: unknown): ReviewView | undefined {
     )
       return reviewUnavailableView(null, "invalid-report")
     if (value.report === undefined)
-      return reviewUnavailableView(
-        value.status as number | null,
-        value.ok ? "invalid-report" : "unavailable",
-      )
+      return reviewUnavailableView(processStatus, value.ok ? "invalid-report" : "unavailable")
     const report = isRecord(value.report) ? parseReviewViewReport(value.report) : undefined
     return report === undefined
-      ? reviewUnavailableView(value.status as number | null, "invalid-report")
-      : Object.freeze({
-          ...report,
-          ...(value.status === undefined ? {} : { processStatus: value.status as number | null }),
-        })
+      ? reviewUnavailableView(processStatus, "invalid-report")
+      : Object.freeze({ ...report, processStatus })
   }
   return parseReviewViewReport(value)
 }

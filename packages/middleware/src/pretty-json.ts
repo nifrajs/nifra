@@ -1,6 +1,6 @@
 import { withResponseObserver } from "@nifrajs/core/response-observer"
 import { defineRouterPlugin, type Middleware, type NodeRequestContext } from "@nifrajs/core/server"
-import { type ChunkReader, concatBytes, replayFrom } from "./_chunks.ts"
+import { readBytesCapped } from "./_chunks.ts"
 
 export interface PrettyJsonOptions {
   /** JSON indentation spaces. Default `2`. */
@@ -28,27 +28,20 @@ type Peeked =
   | { readonly response: Response }
 
 async function peekText(res: Response, maxBytes: number): Promise<Peeked> {
-  const body = res.body
-  if (body === null) return { response: res }
-  const reader = body.getReader() as ChunkReader
-  const chunks: Uint8Array[] = []
-  let total = 0
+  if (res.body === null) return { response: res }
+  const read = await readBytesCapped(res, maxBytes)
+  if ("response" in read) return read
   try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) {
-        const decoder = new TextDecoder("utf-8", { fatal: true })
-        let text = ""
-        for (const chunk of chunks) text += decoder.decode(chunk, { stream: true })
-        return { text: text + decoder.decode(), bytes: concatBytes(chunks, total) }
-      }
-      if (value === undefined) return { response: replayFrom(res, chunks, reader) }
-      chunks.push(value)
-      total += value.byteLength
-      if (total > maxBytes) return { response: replayFrom(res, chunks, reader) }
-    }
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(read.bytes)
+    return { text, bytes: read.bytes }
   } catch {
-    return { response: replayFrom(res, chunks, reader) }
+    return {
+      response: new Response(read.bytes.slice(), {
+        status: res.status,
+        statusText: res.statusText,
+        headers: res.headers,
+      }),
+    }
   }
 }
 

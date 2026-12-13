@@ -27,7 +27,9 @@ export function parseTraceparent(header: string | null | undefined): ParsedTrace
   if (!header) return null
   const parts = header.trim().split("-")
   if (parts.length !== 4) return null
-  const [version, traceId, spanId, flags] = parts as [string, string, string, string]
+  const [version, traceId, spanId, flags] = parts
+  if (version === undefined || traceId === undefined || spanId === undefined || flags === undefined)
+    return null
   if (version !== "00") return null
   if (traceId.length !== 32 || !HEX.test(traceId) || traceId === ZERO_TRACE) return null
   if (spanId.length !== 16 || !HEX.test(spanId) || spanId === ZERO_SPAN) return null

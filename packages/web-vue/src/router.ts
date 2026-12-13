@@ -60,6 +60,7 @@ export const SearchProvider = defineComponent({
   setup(props, { slots }) {
     provide(
       SEARCH_KEY,
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Vue Object prop provides the search record object from compose()
       computed(() => (props.value ?? EMPTY_SEARCH) as Record<string, unknown>),
     )
     return () => slots.default?.()
@@ -75,6 +76,7 @@ export const RenderPropsProvider = defineComponent({
   setup(props, { slots }) {
     provide(
       PROPS_KEY,
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Vue Object prop provides the RenderProps object from compose()
       computed(() => props.value as RenderProps),
     )
     return () => slots.default?.()

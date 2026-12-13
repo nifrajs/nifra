@@ -123,6 +123,7 @@ export function useQuery<T>(
   return {
     ...state,
     isPending: state.status === "pending",
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: noopAsync always rejects when no QueryClient is mounted, valid for any Promise<T>
     refetch: handle ? handle.refetch : (noopAsync as () => Promise<T>),
   }
 }

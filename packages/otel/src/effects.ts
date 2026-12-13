@@ -100,7 +100,7 @@ export function effectTracing(options: EffectTracingOptions = {}): EffectTracing
     if (event.phase === "started") {
       if (active.has(key)) return
       while (active.size >= maxActive) {
-        const oldest = active.keys().next().value as string | undefined
+        const oldest = active.keys().next().value
         if (oldest === undefined) break
         evict(oldest, "observation_evicted")
       }
@@ -141,6 +141,7 @@ export function effectTracing(options: EffectTracingOptions = {}): EffectTracing
     app.observeCapability(observer)
     return app
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Object.assign attaches pluginName and observer to apply, matching EffectTracingPlugin
   return Object.assign(apply, {
     pluginName: "nifra:effect-tracing",
     observer,

@@ -89,26 +89,28 @@ const MS_TO_NANOS = 1_000_000
 
 function toOtlpSpan(span: NifraSpan): Record<string, unknown> {
   const end = span.endTime ?? span.startTime
-  return {
+  const out: Record<string, unknown> = {
     traceId: span.traceId,
     spanId: span.spanId,
-    ...(span.parentSpanId !== undefined ? { parentSpanId: span.parentSpanId } : {}),
-    name: span.name,
-    kind: kindCode(span.kind),
-    startTimeUnixNano: String(span.startTime * MS_TO_NANOS),
-    endTimeUnixNano: String(end * MS_TO_NANOS),
-    attributes: keyValues(span.attributes),
-    status: { code: STATUS_CODE[span.status] },
-    ...(span.links !== undefined && span.links.length > 0
-      ? {
-          links: span.links.map((link) => ({
-            traceId: link.traceId,
-            spanId: link.spanId,
-            ...(link.attributes !== undefined ? { attributes: keyValues(link.attributes) } : {}),
-          })),
-        }
-      : {}),
   }
+  if (span.parentSpanId !== undefined) out.parentSpanId = span.parentSpanId
+  out.name = span.name
+  out.kind = kindCode(span.kind)
+  out.startTimeUnixNano = String(span.startTime * MS_TO_NANOS)
+  out.endTimeUnixNano = String(end * MS_TO_NANOS)
+  out.attributes = keyValues(span.attributes)
+  out.status = { code: STATUS_CODE[span.status] }
+  if (span.links !== undefined && span.links.length > 0) {
+    out.links = span.links.map((link) => {
+      const linkOut: Record<string, unknown> = {
+        traceId: link.traceId,
+        spanId: link.spanId,
+      }
+      if (link.attributes !== undefined) linkOut.attributes = keyValues(link.attributes)
+      return linkOut
+    })
+  }
+  return out
 }
 
 export function otlpExporter(options: OtlpExporterOptions): OtlpExporter {
@@ -120,7 +122,9 @@ export function otlpExporter(options: OtlpExporterOptions): OtlpExporter {
   assertPositiveSafeInteger(maxQueue, "batch.maxQueue")
   assertPositiveSafeInteger(flushIntervalMs, "batch.flushIntervalMs")
   assertPositiveSafeInteger(timeoutMs, "timeoutMs")
-  const doFetch = options.fetch ?? (globalThis.fetch as OtlpExporterOptions["fetch"])
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: globalThis.fetch matches the narrow OtlpExporterOptions["fetch"] subset
+  const fallbackFetch = globalThis.fetch as OtlpExporterOptions["fetch"]
+  const doFetch = options.fetch ?? fallbackFetch
   const resourceAttributes = keyValues({ "service.name": options.serviceName ?? "nifra" })
 
   let queue: (NifraSpan | undefined)[] = []
@@ -252,7 +256,9 @@ export function otlpExporter(options: OtlpExporterOptions): OtlpExporter {
   const ensureTimer = (): void => {
     if (timer !== undefined) return
     timer = setInterval(kick, flushIntervalMs)
-    ;(timer as { unref?: () => void }).unref?.() // never keep the process alive for the exporter
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Node/Bun interval timers expose unref() while browser timers return a number
+    const unrefable = timer as { unref?: () => void }
+    unrefable.unref?.() // never keep the process alive for the exporter
   }
 
   return {

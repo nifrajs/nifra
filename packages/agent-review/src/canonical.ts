@@ -66,35 +66,38 @@ function canonicalValue(value: unknown): string {
 
 export function sortedEvidence(value: readonly ReviewEvidenceRef[]): readonly ReviewEvidenceRef[] {
   return [...value]
-    .map((entry) => ({
-      source: entry.source,
-      token: entry.token,
-      digest: entry.digest,
-      ...(entry.path === undefined ? {} : { path: entry.path }),
-    }))
+    .map((entry) => {
+      const out: { -readonly [K in keyof ReviewEvidenceRef]: ReviewEvidenceRef[K] } = {
+        source: entry.source,
+        token: entry.token,
+        digest: entry.digest,
+      }
+      if (entry.path !== undefined) out.path = entry.path
+      return out
+    })
     .sort(compareEvidence)
 }
 
 function sortedFindings(value: readonly ReviewFinding[]): readonly ReviewFinding[] {
   return [...value]
-    .map((entry) => ({
-      id: entry.id,
-      check: entry.check,
-      code: entry.code,
-      severity: entry.severity,
-      category: entry.category,
-      ...(entry.location === undefined
-        ? {}
-        : {
-            location: {
-              path: entry.location.path,
-              ...(entry.location.line === undefined ? {} : { line: entry.location.line }),
-              ...(entry.location.column === undefined ? {} : { column: entry.location.column }),
-            },
-          }),
-      evidence: sortedEvidence(entry.evidence),
-      ...(entry.fix === undefined ? {} : { fix: { recipe: entry.fix.recipe } }),
-    }))
+    .map((entry) => {
+      const out: { -readonly [K in keyof ReviewFinding]: ReviewFinding[K] } = {
+        id: entry.id,
+        check: entry.check,
+        code: entry.code,
+        severity: entry.severity,
+        category: entry.category,
+        evidence: sortedEvidence(entry.evidence),
+      }
+      if (entry.location !== undefined) {
+        const loc: { path: string; line?: number; column?: number } = { path: entry.location.path }
+        if (entry.location.line !== undefined) loc.line = entry.location.line
+        if (entry.location.column !== undefined) loc.column = entry.location.column
+        out.location = loc
+      }
+      if (entry.fix !== undefined) out.fix = { recipe: entry.fix.recipe }
+      return out
+    })
     .sort(compareFinding)
 }
 
@@ -102,35 +105,45 @@ function sortedChecks(
   value: readonly ReviewCheckResult[],
 ): readonly Omit<ReviewCheckResult, "duration">[] {
   return [...value]
-    .map((entry) => ({
-      id: entry.id,
-      required: entry.required,
-      status: entry.status,
-      // Duration is intentionally display-only and must not enter the digest.
-      counts: {
-        findings: entry.counts.findings,
-        errors: entry.counts.errors,
-        warnings: entry.counts.warnings,
-        info: entry.counts.info,
-        outOfScope: entry.counts.outOfScope,
-      },
-      findingIds: [...entry.findingIds].sort(codeUnitOrder),
-      evidence: sortedEvidence(entry.evidence),
-      ...(entry.reasonCode === undefined ? {} : { reasonCode: entry.reasonCode }),
-    }))
+    .map((entry) => {
+      const out: {
+        -readonly [K in keyof Omit<ReviewCheckResult, "duration">]: Omit<
+          ReviewCheckResult,
+          "duration"
+        >[K]
+      } = {
+        id: entry.id,
+        required: entry.required,
+        status: entry.status,
+        // Duration is intentionally display-only and must not enter the digest.
+        counts: {
+          findings: entry.counts.findings,
+          errors: entry.counts.errors,
+          warnings: entry.counts.warnings,
+          info: entry.counts.info,
+          outOfScope: entry.counts.outOfScope,
+        },
+        findingIds: [...entry.findingIds].sort(codeUnitOrder),
+        evidence: sortedEvidence(entry.evidence),
+      }
+      if (entry.reasonCode !== undefined) out.reasonCode = entry.reasonCode
+      return out
+    })
     .sort(compareCheck)
 }
 
 function sortedFixes(value: readonly ReviewFixResult[]): readonly ReviewFixResult[] {
   return [...value]
-    .map((entry) => ({
-      recipe: entry.recipe,
-      status: entry.status,
-      ...(entry.changedPaths === undefined
-        ? {}
-        : { changedPaths: [...entry.changedPaths].sort(codeUnitOrder) }),
-      ...(entry.reasonCode === undefined ? {} : { reasonCode: entry.reasonCode }),
-    }))
+    .map((entry) => {
+      const out: { -readonly [K in keyof ReviewFixResult]: ReviewFixResult[K] } = {
+        recipe: entry.recipe,
+        status: entry.status,
+      }
+      if (entry.changedPaths !== undefined)
+        out.changedPaths = [...entry.changedPaths].sort(codeUnitOrder)
+      if (entry.reasonCode !== undefined) out.reasonCode = entry.reasonCode
+      return out
+    })
     .sort(compareFix)
 }
 
@@ -141,25 +154,36 @@ function sortedFixes(value: readonly ReviewFixResult[]): readonly ReviewFixResul
  * order, while object keys are sorted recursively. No caller-owned object is mutated.
  */
 export function canonicalizeReviewReport(report: ReviewReport): string {
-  const value = {
+  const scope: { -readonly [K in keyof ReviewReport["scope"]]: ReviewReport["scope"][K] } = {
+    kind: report.scope.kind,
+    state: report.scope.state,
+    changedPaths: [...report.scope.changedPaths].sort(codeUnitOrder),
+    pathDigest: report.scope.pathDigest,
+    outOfScopeCount: report.scope.outOfScopeCount,
+  }
+  if (report.scope.gitRef !== undefined) scope.gitRef = report.scope.gitRef
+  if (report.scope.reasonCode !== undefined) scope.reasonCode = report.scope.reasonCode
+  const value: {
+    version: ReviewReport["version"]
+    strict: boolean
+    scope: ReviewReport["scope"]
+    checks: readonly Omit<ReviewCheckResult, "duration">[]
+    findings: readonly ReviewFinding[]
+    blocking: number
+    ok: boolean
+    status: ReviewReport["status"]
+    fixes?: readonly ReviewFixResult[]
+  } = {
     version: report.version,
     strict: report.strict,
-    scope: {
-      kind: report.scope.kind,
-      state: report.scope.state,
-      ...(report.scope.gitRef === undefined ? {} : { gitRef: report.scope.gitRef }),
-      changedPaths: [...report.scope.changedPaths].sort(codeUnitOrder),
-      pathDigest: report.scope.pathDigest,
-      outOfScopeCount: report.scope.outOfScopeCount,
-      ...(report.scope.reasonCode === undefined ? {} : { reasonCode: report.scope.reasonCode }),
-    },
+    scope,
     checks: sortedChecks(report.checks),
     findings: sortedFindings(report.findings),
-    ...(report.fixes === undefined ? {} : { fixes: sortedFixes(report.fixes) }),
     blocking: report.blocking,
     ok: report.ok,
     status: report.status,
   }
+  if (report.fixes !== undefined) value.fixes = sortedFixes(report.fixes)
   return canonicalValue(value)
 }
 

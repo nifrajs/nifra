@@ -112,38 +112,55 @@ export function createMcpServer(opts: CreateMcpServerOptions): McpServer {
   // and lets a host fetch it via resources/read).
   const resources: McpResource[] = [...widgets.map((w) => w.resource), ...(opts.resources ?? [])]
   const serverInfo = { name: opts.name, version: opts.version }
-  const features: McpServerFeatures = {
-    ...(resources.length > 0 ? { resources } : {}),
-    ...(opts.prompts !== undefined ? { prompts: opts.prompts } : {}),
-    ...(widgets.length > 0 ? { ui: { mimeTypes: [UI_MIME] } } : {}),
-    ...(opts.instructions !== undefined ? { instructions: opts.instructions } : {}),
-  }
+  const features: {
+    resources?: readonly McpResource[]
+    prompts?: readonly McpPrompt[]
+    ui?: { readonly mimeTypes: readonly string[] }
+    instructions?: string
+  } = {}
+  if (resources.length > 0) features.resources = resources
+  if (opts.prompts !== undefined) features.prompts = opts.prompts
+  if (widgets.length > 0) features.ui = { mimeTypes: [UI_MIME] }
+  if (opts.instructions !== undefined) features.instructions = opts.instructions
   return {
     tools,
     features,
     serverInfo,
-    fetch: (request, overrides) =>
-      respondMcpHttp(request, tools, serverInfo, {
-        features,
-        ...(opts.health !== undefined ? { health: opts.health } : {}),
-        ...(opts.maxBodyBytes !== undefined ? { maxBodyBytes: opts.maxBodyBytes } : {}),
-        ...(opts.maxResponseBytes !== undefined ? { maxResponseBytes: opts.maxResponseBytes } : {}),
-        maxPendingBytes: opts.maxPendingBytes,
-        ...(opts.allowAnyOrigin === true ? { allowAnyOrigin: true } : {}),
-        ...(opts.allowedOrigins !== undefined ? { allowedOrigins: opts.allowedOrigins } : {}),
-        ...(opts.allowedHosts !== undefined ? { allowedHosts: opts.allowedHosts } : {}),
-        ...(opts.state === undefined ? {} : { state: opts.state }),
-        ...(opts.resolveState === undefined ? {} : { resolveState: opts.resolveState }),
-        ...(opts.authorizeMessage !== undefined ? { authorizeMessage: opts.authorizeMessage } : {}),
-        ...(overrides?.authorizeMessage !== undefined
-          ? { authorizeMessage: overrides.authorizeMessage }
-          : {}),
-        ...(overrides?.state === undefined ? {} : { state: overrides.state }),
-        ...(overrides?.resolveState === undefined ? {} : { resolveState: overrides.resolveState }),
-      }),
-    handle: (message) =>
-      handleRpc(message, tools, serverInfo, features, {
-        ...(opts.state === undefined ? {} : { state: opts.state }),
-      }),
+    fetch: (request, overrides) => {
+      const httpOpts: {
+        features: McpServerFeatures
+        health?: string
+        maxBodyBytes?: number
+        maxResponseBytes?: number
+        maxPendingBytes?: number
+        allowAnyOrigin?: boolean
+        allowedOrigins?: readonly string[]
+        allowedHosts?: readonly string[]
+        state?: McpProtocolState
+        resolveState?: NonNullable<McpHttpOptions["resolveState"]>
+        authorizeMessage?: NonNullable<McpHttpOptions["authorizeMessage"]>
+      } = { features }
+      if (opts.health !== undefined) httpOpts.health = opts.health
+      if (opts.maxBodyBytes !== undefined) httpOpts.maxBodyBytes = opts.maxBodyBytes
+      if (opts.maxResponseBytes !== undefined) httpOpts.maxResponseBytes = opts.maxResponseBytes
+      if (opts.maxPendingBytes !== undefined) httpOpts.maxPendingBytes = opts.maxPendingBytes
+      if (opts.allowAnyOrigin === true) httpOpts.allowAnyOrigin = true
+      if (opts.allowedOrigins !== undefined) httpOpts.allowedOrigins = opts.allowedOrigins
+      if (opts.allowedHosts !== undefined) httpOpts.allowedHosts = opts.allowedHosts
+      if (opts.state !== undefined) httpOpts.state = opts.state
+      if (opts.resolveState !== undefined) httpOpts.resolveState = opts.resolveState
+      if (opts.authorizeMessage !== undefined) httpOpts.authorizeMessage = opts.authorizeMessage
+      if (overrides?.authorizeMessage !== undefined) {
+        httpOpts.authorizeMessage = overrides.authorizeMessage
+      }
+      if (overrides?.state !== undefined) httpOpts.state = overrides.state
+      if (overrides?.resolveState !== undefined) httpOpts.resolveState = overrides.resolveState
+      return respondMcpHttp(request, tools, serverInfo, httpOpts)
+    },
+    handle: (message) => {
+      const rpcOpts: { state?: McpProtocolState } = {}
+      if (opts.state !== undefined) rpcOpts.state = opts.state
+      return handleRpc(message, tools, serverInfo, features, rpcOpts)
+    },
   }
 }

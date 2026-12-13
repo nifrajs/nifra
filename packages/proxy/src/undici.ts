@@ -73,14 +73,16 @@ function toHeaders(raw: Readonly<Record<string, string | string[] | undefined>>)
   return out
 }
 
+function toNodeWebStream(stream: unknown): NodeWebReadableStream<Uint8Array<ArrayBufferLike>> {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: bridges Fetch ReadableStream declaration to Node's identical runtime web stream type
+  return stream as NodeWebReadableStream<Uint8Array<ArrayBufferLike>>
+}
+
 function requestBody(body: ReadableStream<Uint8Array> | null): Readable | null {
   if (body === null) return null
   // Node's `fromWeb` declaration is tied to its own stream generic; the runtime value is the
   // Web stream supplied by Fetch, so this adapter boundary deliberately bridges the declarations.
-  return (
-    claimNodeStream(body) ??
-    Readable.fromWeb(body as unknown as NodeWebReadableStream<Uint8Array<ArrayBufferLike>>)
-  )
+  return claimNodeStream(body) ?? Readable.fromWeb(toNodeWebStream(body))
 }
 
 /** Create an undici-backed {@link ProxyTransport}. */
@@ -89,7 +91,9 @@ export function undiciTransport(options: UndiciTransportOptions = {}): ProxyTran
   // `dump()` and whose request bodies undici cannot iterate - every POST and every bodiless status
   // would come back as a flat 502. Fail at construction instead: there is nothing to gain anyway,
   // since Bun's own fetch measures level with a raw client, and the default transport is faster.
-  if (typeof (globalThis as { readonly Bun?: unknown }).Bun !== "undefined") {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: probe optional Bun global without depending on ambient Bun types
+  const runtimeGlobal = globalThis as { readonly Bun?: unknown }
+  if (typeof runtimeGlobal.Bun !== "undefined") {
     throw new Error(
       "[nifra/proxy] undiciTransport() is a Node remedy - under Bun the `undici` specifier resolves to a built-in shim this cannot drive, and Bun's own fetch shows no gap. Leave `transport` unset there.",
     )
@@ -105,8 +109,17 @@ export function undiciTransport(options: UndiciTransportOptions = {}): ProxyTran
     const headers: string[] = []
     for (const [name, value] of request.headers) headers.push(name, value)
 
-    const response = await undiciRequest(target, {
-      method: request.method as Dispatcher.HttpMethod,
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: HTTP request.method from Fetch Request is a valid HTTP method token for undici
+    const method = request.method as Dispatcher.HttpMethod
+    const reqOpts: {
+      method: Dispatcher.HttpMethod
+      headers: string[]
+      body: Readable | null
+      signal: AbortSignal
+      bodyTimeout: number
+      dispatcher?: Dispatcher
+    } = {
+      method,
       headers,
       // Node's own stream type, so undici never has to guess how to consume it. When the adapter
       // upstream of us built that Web stream over a Node one and nothing has read it, take the
@@ -116,8 +129,9 @@ export function undiciTransport(options: UndiciTransportOptions = {}): ProxyTran
       body: requestBody(request.body),
       signal: request.signal,
       bodyTimeout,
-      ...(dispatcher === undefined ? {} : { dispatcher }),
-    })
+    }
+    if (dispatcher !== undefined) reqOpts.dispatcher = dispatcher
+    const response = await undiciRequest(target, reqOpts)
 
     if (NULL_BODY_STATUS.has(response.statusCode) || request.method === "HEAD") {
       await response.body.dump()
@@ -146,20 +160,37 @@ export function undiciTransport(options: UndiciTransportOptions = {}): ProxyTran
   }
 
   const nativeTransport: NativeProxyTransport = async (target, request) => {
-    const response = await undiciRequest(target, {
-      method: request.method as Dispatcher.HttpMethod,
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: HTTP request.method from incoming request is a valid HTTP method token for undici
+    const method = request.method as Dispatcher.HttpMethod
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: original Node IncomingMessage stream is accepted directly by undici's body option
+    const nativeBody = request.body === null ? null : (request.body as never)
+    const reqOpts: {
+      method: Dispatcher.HttpMethod
+      headers: string[]
+      body: never | null
+      signal: AbortSignal
+      headersTimeout: number
+      bodyTimeout: number
+      dispatcher?: Dispatcher
+    } = {
+      method,
       headers: Array.from(request.headers),
       // This is the original IncomingMessage from @nifrajs/node. Keeping it as a Node stream is
       // the point of this lane: no Web stream wrapper is constructed on either side of the proxy.
-      body: request.body === null ? null : (request.body as never),
+      body: nativeBody,
       signal: request.signal,
       headersTimeout: request.headersTimeout,
       bodyTimeout,
-      ...(dispatcher === undefined ? {} : { dispatcher }),
-    })
+    }
+    if (dispatcher !== undefined) reqOpts.dispatcher = dispatcher
+    const response = await undiciRequest(target, reqOpts)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: undici IncomingHttpHeaders values are string | string[] | undefined
+    const responseHeaders = response.headers as Readonly<
+      Record<string, string | readonly string[] | undefined>
+    >
     return {
       status: response.statusCode,
-      headers: response.headers as Readonly<Record<string, string | readonly string[] | undefined>>,
+      headers: responseHeaders,
       body: response.body,
       dump: () => response.body.dump(),
     }

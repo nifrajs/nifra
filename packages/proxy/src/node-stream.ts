@@ -97,6 +97,7 @@ export function claimableWebStream(
           controller.error(error)
           return Promise.reject(error)
         }
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Node Readable yields Buffer or Uint8Array chunks in binary mode
         iterator ??= source[Symbol.asyncIterator]() as AsyncIterator<Buffer | Uint8Array>
         return iterator.next().then(
           ({ done, value }) => {
@@ -208,7 +209,9 @@ export function claimableWebStream(
  */
 export function claimNodeStream(body: ReadableStream<Uint8Array> | null): Readable | null {
   if (body === null || body.locked) return null
-  const holder = (body as ClaimableStream)[NODE_STREAM_CLAIM]
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: probe package-private symbol slot attached by Node stream adapter
+  const claimable = body as ClaimableStream
+  const holder = claimable[NODE_STREAM_CLAIM]
   if (holder === undefined || typeof holder.claim !== "function") return null
   const claimed = holder.claim()
   // A `Symbol.for` key is reachable by anything in the process, so the value is not taken on trust.

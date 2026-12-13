@@ -25,6 +25,7 @@ const I18nContext = createContext<Formatter | null>(null)
 // under `exactOptionalPropertyTypes` - overload resolution drops `value` and infers the props as `{}`.
 // The call is correct at runtime (proven by the tests), so invoke it through a precisely-typed element
 // factory that states the real contract (`{ value }` + children), rather than scatter `any`.
+// biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Preact createElement overloads drop Context.Provider's required value under exactOptionalPropertyTypes
 const createProvider = createElement as (
   type: typeof I18nContext.Provider,
   props: { value: Formatter | null },

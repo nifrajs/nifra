@@ -41,8 +41,11 @@ export const I18nProvider = defineComponent({
     /** The locale to format in. Default: the page's locale tag, in an app that registers its locale
      * routing. */
     locale: { type: String },
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Vue PropType narrows runtime Object prop to Translation
     messages: { type: Object as PropType<Translation>, required: true },
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Vue PropType narrows runtime Array prop to FormatterOptions["fallback"]
     fallback: { type: Array as PropType<NonNullable<FormatterOptions["fallback"]>> },
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Vue PropType narrows runtime Function prop to FormatterOptions["onMissing"]
     onMissing: { type: Function as PropType<NonNullable<FormatterOptions["onMissing"]>> },
     timeZone: { type: String },
     numberingSystem: { type: String },

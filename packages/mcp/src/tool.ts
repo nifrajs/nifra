@@ -101,15 +101,18 @@ function coerce(result: McpToolHandlerResult): string | McpToolResult {
   if (typeof result === "string") return result
   const content =
     result.content ??
-    (result.text !== undefined ? [{ type: "text", text: result.text }] : undefined)
-  return {
-    ...(content !== undefined ? { content } : {}),
-    ...(result.structuredContent !== undefined
-      ? { structuredContent: result.structuredContent }
-      : {}),
-    ...(result._meta !== undefined ? { _meta: result._meta } : {}),
-    ...(result.isError === true ? { isError: true } : {}),
-  }
+    (result.text !== undefined ? [{ type: "text" as const, text: result.text }] : undefined)
+  const out: {
+    content?: readonly McpContentBlock[]
+    structuredContent?: Record<string, unknown>
+    _meta?: Record<string, unknown>
+    isError?: boolean
+  } = {}
+  if (content !== undefined) out.content = content
+  if (result.structuredContent !== undefined) out.structuredContent = result.structuredContent
+  if (result._meta !== undefined) out._meta = result._meta
+  if (result.isError === true) out.isError = true
+  return out
 }
 
 export function defineMcpTool<S extends StandardSchemaV1 = UntypedArgs>(
@@ -117,16 +120,22 @@ export function defineMcpTool<S extends StandardSchemaV1 = UntypedArgs>(
 ): McpTool {
   const meta = toolMeta(opts.widget, opts.intent)
   const input = opts.input
-  return {
+  const tool: {
+    name: string
+    description: string
+    inputSchema: Record<string, unknown>
+    annotations?: McpToolAnnotations
+    _meta?: Record<string, unknown>
+    handler: McpTool["handler"]
+  } = {
     name: opts.name,
     description: opts.description,
     inputSchema:
       opts.inputSchema ??
       (input !== undefined ? jsonSchemaOf(input) : undefined) ??
       EMPTY_OBJECT_SCHEMA,
-    ...(opts.annotations !== undefined ? { annotations: opts.annotations } : {}),
-    ...(meta !== undefined ? { _meta: meta } : {}),
     handler: async (args, context) => {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: when opts.input is omitted, S defaults to UntypedArgs whose InferOutput is Record<string, unknown>
       let validated = args as InferOutput<S>
       if (input !== undefined) {
         const result = await input["~standard"].validate(args)
@@ -137,9 +146,13 @@ export function defineMcpTool<S extends StandardSchemaV1 = UntypedArgs>(
             isError: true,
           }
         }
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: result.value is validated by input["~standard"].validate with no issues above
         validated = result.value as InferOutput<S>
       }
       return coerce(await opts.handler(validated, context))
     },
   }
+  if (opts.annotations !== undefined) tool.annotations = opts.annotations
+  if (meta !== undefined) tool._meta = meta
+  return tool
 }

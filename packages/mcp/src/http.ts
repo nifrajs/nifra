@@ -352,7 +352,14 @@ function eventStreamResponse(
         request.signal.addEventListener("abort", onRequestAbort, { once: true })
         if (keepAliveMs > 0) {
           heartbeat = setInterval(() => stream.comment(), keepAliveMs)
-          ;(heartbeat as { unref?: () => void }).unref?.()
+          if (
+            typeof heartbeat === "object" &&
+            heartbeat !== null &&
+            "unref" in heartbeat &&
+            typeof heartbeat.unref === "function"
+          ) {
+            heartbeat.unref()
+          }
         }
         void (async () => run(stream))().then(
           () => stream.close(),
@@ -413,7 +420,8 @@ async function readJsonBounded(
   const read = await readBoundedTransportBytes(body, maxBytes)
   if (!read.ok) return { ok: false, status: read.reason === "too-large" ? 413 : 400 }
   try {
-    return { ok: true, value: JSON.parse(TEXT_DECODER.decode(read.bytes)) as unknown }
+    const value: unknown = JSON.parse(TEXT_DECODER.decode(read.bytes))
+    return { ok: true, value }
   } catch {
     return { ok: false, status: 400 }
   }
@@ -619,12 +627,18 @@ export async function respondMcpHttp(
     const headerError = modernHeaderMismatch(request, message, bodyVersion)
     if (headerError !== null) return Response.json(headerError, { status: 400, headers })
   }
-  const dispatch = (stream?: EventStreamControl): Promise<JsonRpcResponse | null> =>
-    handleRpc(message, tools, serverInfo, options.features ?? {}, {
-      ...(state === undefined ? {} : { state }),
+  const dispatch = (stream?: EventStreamControl): Promise<JsonRpcResponse | null> => {
+    const rpcOptions: {
+      state?: McpProtocolState
+      signal: AbortSignal
+      sendNotification?: (notification: JsonRpcNotification) => void
+    } = {
       signal: stream?.signal ?? request.signal,
-      ...(stream !== undefined ? { sendNotification: stream.send } : {}),
-    })
+    }
+    if (state !== undefined) rpcOptions.state = state
+    if (stream !== undefined) rpcOptions.sendNotification = stream.send
+    return handleRpc(message, tools, serverInfo, options.features ?? {}, rpcOptions)
+  }
   if (acceptsEventStream(request)) {
     return eventStreamResponse(
       request,

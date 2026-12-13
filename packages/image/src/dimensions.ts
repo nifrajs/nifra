@@ -129,10 +129,10 @@ const webp = (b: Uint8Array, dv: DataView): ImageInfo | null => {
   // 'RIFF' .... 'WEBP' then a VP8 / VP8L / VP8X chunk.
   if (b.length < 30 || b[0] !== 0x52 || b[1] !== 0x49 || b[8] !== 0x57 || b[9] !== 0x45) return null
   const chunk = String.fromCharCode(
-    b[12] as number,
-    b[13] as number,
-    b[14] as number,
-    b[15] as number,
+    dv.getUint8(12),
+    dv.getUint8(13),
+    dv.getUint8(14),
+    dv.getUint8(15),
   )
   if (chunk === "VP8 ") {
     // lossy: 14-bit width/height (little-endian) at @26/@28, masked to 14 bits.
@@ -150,8 +150,8 @@ const webp = (b: Uint8Array, dv: DataView): ImageInfo | null => {
   }
   if (chunk === "VP8X") {
     // extended: 24-bit (width-1) then 24-bit (height-1), little-endian, at @24/@27.
-    const w = (b[24] as number) | ((b[25] as number) << 8) | ((b[26] as number) << 16)
-    const h = (b[27] as number) | ((b[28] as number) << 8) | ((b[29] as number) << 16)
+    const w = dv.getUint8(24) | (dv.getUint8(25) << 8) | (dv.getUint8(26) << 16)
+    const h = dv.getUint8(27) | (dv.getUint8(28) << 8) | (dv.getUint8(29) << 16)
     return { width: w + 1, height: h + 1, format: "webp" }
   }
   return null

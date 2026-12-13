@@ -402,7 +402,7 @@ export class FileStorage implements StreamableStorageAdapter {
       this.assertTrustedDirectory(baseInfo, key, base)
     } catch (error) {
       if (error instanceof StorageKeyError) throw error
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return
+      if (errnoCode(error) === "ENOENT") return
       throw error
     }
     const suffix = path.slice(base.length + sep.length)
@@ -415,7 +415,7 @@ export class FileStorage implements StreamableStorageAdapter {
         this.assertTrustedDirectory(info, key, current)
       } catch (error) {
         if (error instanceof StorageKeyError) throw error
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return
+        if (errnoCode(error) === "ENOENT") return
         throw error
       }
     }
@@ -449,7 +449,7 @@ export class FileStorage implements StreamableStorageAdapter {
     try {
       handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code
+      const code = errnoCode(error)
       if (code === "ENOENT") return null
       if (code === "ELOOP") throw this.symlinkError(key)
       throw error
@@ -487,7 +487,7 @@ export class FileStorage implements StreamableStorageAdapter {
       if (baseChanged || targetChanged || escaped) throw this.symlinkError(key)
       return opened
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") throw this.symlinkError(key)
+      if (errnoCode(error) === "ENOENT") throw this.symlinkError(key)
       throw error
     }
   }
@@ -825,6 +825,7 @@ export class FileStorage implements StreamableStorageAdapter {
       const { handle, info } = opened
       try {
         const bytes = await readSnapshot(handle, info.size, this.maxMetadataBytes, "metadata")
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: metadata sidecar is written exclusively by FileStorage as JSON-serialized StoredMetadata
         return JSON.parse(METADATA_UTF8.decode(bytes)) as StoredMetadata
       } finally {
         await handle.close()
@@ -1009,4 +1010,13 @@ export class FileStorage implements StreamableStorageAdapter {
       throw error
     }
   }
+}
+
+function errnoCode(error: unknown): string | undefined {
+  return typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof error.code === "string"
+    ? error.code
+    : undefined
 }

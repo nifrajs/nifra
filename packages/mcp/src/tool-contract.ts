@@ -14,25 +14,33 @@ export function toMcpTool<Input, Output>(
   options: McpToolContractOptions = {},
 ): McpTool {
   const entry = toCatalogEntry(tool)
+  const annotations: {
+    title?: string
+    readOnlyHint?: boolean
+    destructiveHint?: boolean
+    idempotentHint?: boolean
+    openWorldHint?: boolean
+  } = {
+    idempotentHint:
+      entry.annotations.idempotentHint === undefined
+        ? entry.idempotent
+        : entry.annotations.idempotentHint,
+  }
+  if (entry.annotations.title !== undefined) annotations.title = entry.annotations.title
+  if (entry.annotations.readOnlyHint !== undefined) {
+    annotations.readOnlyHint = entry.annotations.readOnlyHint
+  }
+  if (entry.annotations.destructiveHint !== undefined) {
+    annotations.destructiveHint = entry.annotations.destructiveHint
+  }
+  if (entry.annotations.openWorldHint !== undefined) {
+    annotations.openWorldHint = entry.annotations.openWorldHint
+  }
   return {
     name: entry.name,
     description: entry.description,
     inputSchema: entry.inputSchema,
-    annotations: {
-      ...(entry.annotations.title === undefined ? {} : { title: entry.annotations.title }),
-      ...(entry.annotations.readOnlyHint === undefined
-        ? {}
-        : { readOnlyHint: entry.annotations.readOnlyHint }),
-      ...(entry.annotations.destructiveHint === undefined
-        ? {}
-        : { destructiveHint: entry.annotations.destructiveHint }),
-      ...(entry.annotations.idempotentHint === undefined
-        ? { idempotentHint: entry.idempotent }
-        : { idempotentHint: entry.annotations.idempotentHint }),
-      ...(entry.annotations.openWorldHint === undefined
-        ? {}
-        : { openWorldHint: entry.annotations.openWorldHint }),
-    },
+    annotations,
     handler: async (args, context) =>
       mcpResult(await executeTool(tool, args, { ...options, signal: context.signal })),
   }
@@ -41,18 +49,15 @@ export function toMcpTool<Input, Output>(
 function mcpResult(
   result: Awaited<ReturnType<typeof executeTool>>,
 ): string | { readonly content: readonly McpContentBlock[]; readonly isError?: true } {
-  const value = result.ok
-    ? {
-        ok: true,
-        ...(result.output === undefined ? {} : { output: result.output }),
-        dryRun: result.dryRun,
-        evidence: result.evidence,
-      }
+  const value: Record<string, unknown> = result.ok
+    ? { ok: true, dryRun: result.dryRun, evidence: result.evidence }
     : { ok: false, error: result.error, dryRun: result.dryRun, evidence: result.evidence }
-  return {
+  if (result.ok && result.output !== undefined) value.output = result.output
+  const response: { content: readonly McpContentBlock[]; isError?: true } = {
     content: [{ type: "text", text: JSON.stringify(value) }],
-    ...(result.ok ? {} : { isError: true as const }),
   }
+  if (!result.ok) response.isError = true
+  return response
 }
 
 export type { ToolCallOptions, ToolContract }
