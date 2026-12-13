@@ -216,3 +216,82 @@ Two disposable experiments were discarded. Restoring the inline raw reader looku
 - Both races passed core wire parity (77 cases each for A and B), the edge mirror (65 cases) and cross-copy rejection. The optimized A swap built the workspace and passed the original 3,007 core and 38 edge tests on Bun 1.4.4.
 - Six layout and split tests passed. The dedicated CI workflow now runs both files. The remaining suite passed 1,042 tests with 43 skips. Lint, strict Biome, typecheck (56 projects), API (4,865 exports), size and changeset checks passed.
 - Local evidence is in `.git/phase35/`, including `direct.json` and `repeat.json`. The same-CPU GitHub Actions job still requires an authorized remote run before the Phase 4 decision.
+
+## Phase 4.1 - layout-independent modules, 2026-12-13
+
+Local results below apply to `18249132d` on macOS arm64 with Bun 1.4.4. The same-CPU CI decision remains open. Neither Server layout has been selected for the permanent package.
+
+### Scope
+
+- The partial tree contains 179 TypeScript sources. The largest is the 338-line saga engine. Tests compare value and type export names at 42 entry points and reject cycles between ported modules, including type-only imports.
+- The port covers wire and transport codecs, channels, single-copy resolution, static and binary responses, replay, data and classification, effect tracking, ledger, idempotency, capabilities, assurance, reflection, evidence, manifest, durable execution and storage, reconciliation, tool contracts and CLI, Standard Schema and route contracts.
+- The temporary root `rootDirs` setting models missing files with the original sources. The swap harness builds each layout in a separate checkout, overlays the original test tree and checks the original files for changes. Remove the overlay and `packages/core2/PORTING.md` when the private package is self-contained.
+- One typing exception remains. The public heterogeneous `CliToolContract` alias retains the original `ToolContract<any, any>` and its existing lint annotation. Replacing the input with `unknown` would reject concrete handlers under strict parameter variance. Resolve the conflict between exact public compatibility and the no-any target before cutover.
+
+### Verification
+
+- Both `bun scripts/swap-rehearsal.ts --layout-a` and `--layout-b` passed core parity (77 rows), the edge mirror (65 rows), the workspace build, 3,007 original core tests, four additional ledger tests and 38 edge tests. All 24 original core `.test-d.ts` files compiled in each swapped checkout.
+- The 56-project root typecheck passed in 14.31 seconds with the local incremental cache. The recorded baseline was 27.70 seconds. Cache state can affect this comparison.
+- `bun run test:rest` passed 1,089 tests with 43 skips. Lint, clone and anti-slop checks, API (4,865 exports), changesets, size, vendored sources (25), and `bun packages/cli/dist/cli.js check --json` passed. Biome reports its existing configuration deprecation.
+- `git fetch origin main` and `bun scripts/core2-drift.ts` found zero upstream hunks. Frozen core and edge are unchanged.
+
+| Type instantiations | Baseline | A | B |
+|---|---:|---:|---:|
+| many-routes | 155,189 | 153,219 | 153,373 |
+| plugins | 78,801 | 76,223 | 76,985 |
+| server.registry | 74,425 | 72,455 | 72,609 |
+
+### Mutation testing
+
+`bun bench/phase4/mutations.ts <target>` ran in disposable checkouts as the modules landed. Each recorded survivor and equivalent must match one destination. The key translation covers four exact empty object spreads now using `undefined` for the omitted branch. No baseline changed. Scores count timeouts as kills under the repository rules.
+
+| Target | Direct kills | Timeouts | Known survivors | Equivalents | New survivors |
+|---|---:|---:|---:|---:|---:|
+| core-ledger | 234 | 2 | 0 | 4 | 0 |
+| core-capabilities | 362 | 1 | 0 | 5 | 0 |
+| core-idempotency | 510 | 22 | 23 | 17 | 0 |
+| core-durable-execution | 774 | 0 | 63 | 9 | 0 |
+
+The idempotency target still exercises the original Server lane. The body boundary and the full set of targets must be checked again on the completed Server port.
+
+### Bundles
+
+Run `bun bench/size/run.ts --check --feature-bytes --target core` and repeat with `core2` after materializing each layout and building utils, kit, core and web. The JSON row reports exact minified and gzip bytes. All 11 rows matched or beat the original on both measures. A's bare server dropped from 148,954 to 145,364 minified bytes.
+
+The first browser build grew from 28,921 to 28,967 gzip bytes. Bundle attribution showed the kit installation registry and host probes surviving production minification. The entry modules now guard registration before calling it, and the symbol is created inside the development path. The browser row is 28,916 bytes. The budget is unchanged.
+
+| Gzip bytes | Original | A | B |
+|---|---:|---:|---:|
+| Bare | 43,328 | 43,156 | 43,238 |
+| Idempotency | 48,151 | 47,885 | 48,076 |
+| Effect ledger | 45,322 | 45,092 | 45,177 |
+| SSE | 44,195 | 44,005 | 44,123 |
+| MCP | 43,579 | 43,412 | 43,499 |
+| Valibot | 44,334 | 44,120 | 44,224 |
+| TypeBox t | 72,736 | 72,596 | 72,653 |
+| TypeBox form | 77,649 | 77,460 | 77,597 |
+| Agent review | 5,073 | 5,073 | 5,073 |
+| Web client | 28,921 | 28,916 | 28,916 |
+| i18n | 4,401 | 4,401 | 4,401 |
+
+### Local timing comparison
+
+The first attempt stopped at round four when the unchanged core control failed its own fast-path check (1,096 ns fused versus 443 ns general). A full restart of `bun bench/phase3/run.ts` at the same commit completed six rounds. Both layouts passed all 13 checks. A won by the existing decision rule. Both rejected cross-copy merges. The control variation was large for several metrics, so this does not establish strict timing parity.
+
+Times are ns per operation except the fast/general ratio and percentage overhead. The paired delta compares A to the average of the two core measurements in each round, then takes the median. Positive means slower. The allowance is twice the median absolute difference between those controls.
+
+| Metric | Core | A | B | A paired delta | Allowance |
+|---|---:|---:|---:|---:|---:|
+| GET / | 333.58 | 334.54 | 334.28 | 1.28 | 19.05 |
+| GET /users/:id | 467.45 | 479.12 | 467.35 | 7.92 | 22.44 |
+| fastMedian | 410.89 | 415.37 | 413.92 | 5.17 | 11.85 |
+| generalMedian | 429.55 | 428.67 | 424.87 | -5.32 | 20.19 |
+| fastRatio | 0.9619 | 0.9654 | 0.9657 | 0.0027 | 0.0465 |
+| overheadNs | 59.25 | 59.25 | 56.12 | -0.41 | 12.75 |
+| overheadPct | 16.06 | 19.26 | 21.40 | 3.09 | 8.13 |
+| nativeGet | 171.86 | 166.63 | 169.89 | -7.84 | 4.38 |
+| nativeJson | 1733.51 | 1659.97 | 1728.61 | -104.49 | 305.23 |
+| fetchJson | 1880.66 | 1894.94 | 1832.04 | 8.93 | 169.21 |
+| manyHooks | 516.98 | 511.38 | 499.03 | -5.21 | 62.47 |
+
+Local evidence is under `.git/phase4/`, including `contract-{a,b}.log`, `decl-{a,b}.log`, `step1-*.log`, `step1-nifra.json` and `step1-repeat.json`. Run the existing same-CPU CI workflow before committing to a Server layout. Remaining Phase 4 work includes the permanent Server, optional lanes and the vendored source migration. No remote branch was pushed.
