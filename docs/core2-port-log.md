@@ -117,3 +117,60 @@ Local `bun scripts/bench-kit.ts` and `node scripts/bench-kit.ts` exited 0. Media
 | Node 26.12.1 | +0.5% | -36.6% | 0.0% | -10.9% | -0.6% |
 
 Evidence is local in `.git/phase2/` and `.git/kit2/`. Windows, the full release matrix and the Phase 3 same-CPU CI comparison were not run. No open Phase 2 decisions. Next is the Phase 3.1 Server slice. Keep the edge size check in each rehearsal.
+
+## Phase 3 - local Server comparison, 2026-12-13
+
+**Local result B. CI decision pending.** Layout A was TRIED-and-REJECTED locally on bytes. Its minified bundle grew by 659 B and its gzip bundle grew by 630 B. B reduced those rows by 364 B and 30 B. Neither candidate exceeded the local timing noise thresholds. The plan requires a same-CPU CI result before adopting a layout for Phase 4.
+
+- `b941892c8` - bench(core2): race private split and original Server layouts over kit
+- `acba3c036` - fix(core2): preserve caller sites through the split registration path
+
+### Experiment
+
+The race materializes two private `packages/core2` trees in independent clones. Generating both from the same oracle holds the rest of the framework constant, including the public overloads and code reachable by the bare bundle. Both use kit for the measured closure, with internal kit subpaths exposed only in the disposable manifests. The Deno dispatcher keeps its own runtime probe. Core retains the platform, evidence and WebSocket mount types, and the context getter returns its concrete lazy controls. Phase 4 still needs a permanent package boundary.
+
+A moves the registration, routing, dispatch, matched execution, native compilation and fused methods under test into 15 sibling modules. Free functions receive the existing instance. The class preserves the public registration frames, Bun runtime seam and native-table policy inspected by the original tests. It keeps one private identity marker in its declaration. The generator preserves direct context creation and validation calls and the existing 0/1/N hook specialization. The experiment checks emitted calls and times the respective paths. It does not claim engine-level JIT inlining. B retains the original class layout. The cold portions outside the spike remain oracle code.
+
+### Six rounds on macOS arm64, Bun 1.4.4
+
+`bun bench/phase3/run.ts` exited 0 on `acba3c036`. Each round ran core, both variants in alternating order, then core again in separate processes. For each latency or ratio, the local noise allowance is twice the median absolute difference between the two core measurements. This is an implementation choice because the plan does not quantify noise. The decision compares the median paired difference against this allowance. Reported medians are shown independently, so subtracting the columns can differ from the paired deltas. Both size rows must be deterministic and may grow by zero bytes.
+
+| Metric (ns/op unless marked) | Core | A | B | A paired delta | B paired delta | Allowance |
+|---|---:|---:|---:|---:|---:|---:|
+| GET / | 331.69 | 341.10 | 335.52 | 6.61 | 2.95 | 10.31 |
+| GET /users/:id | 473.36 | 479.22 | 474.32 | 7.19 | -0.07 | 16.84 |
+| Fast | 413.86 | 407.41 | 408.15 | -2.31 | -3.31 | 22.67 |
+| General | 427.15 | 429.60 | 430.06 | -0.51 | 4.27 | 13.69 |
+| Fast/general ratio | 0.9622 | 0.9543 | 0.9478 | 0.0004 | -0.0152 | 0.0332 |
+| Middleware overhead | 58.94 | 62.83 | 58.78 | 4.73 | -0.49 | 5.26 |
+| Middleware overhead (%) | 18.47 | 17.87 | 17.57 | -1.41 | -2.78 | 3.23 |
+| Bun native GET | 171.66 | 174.64 | 173.55 | 2.45 | -0.24 | 4.35 |
+| Bun native JSON | 1707.15 | 1716.14 | 1801.31 | 21.16 | 117.71 | 197.25 |
+| Fetch JSON | 1906.46 | 1889.21 | 1783.57 | 10.21 | -129.81 | 149.88 |
+| Three hooks per stage | 509.01 | 528.21 | 506.86 | 19.26 | -4.21 | 40.44 |
+| Minified B | 148954 | 149613 | 148590 | 659 | -364 | 0 |
+| Gzip B | 43328 | 43958 | 43298 | 630 | -30 | 0 |
+
+Native JSON had the widest absolute timing allowance. B cost 117.71 ns more per operation in the paired comparison, within the observed allowance of 197.25 ns. Recheck this row on the pinned CI CPU. An exploratory middleware invocation under concurrent workspace builds exceeded its absolute budget. The serial race passed the unchanged fetch and middleware budgets in all 24 samples.
+
+### Local verification
+
+| Command | Exit | Result |
+|---|---:|---|
+| `bun scripts/swap-rehearsal.ts --layout-a` | 0 | Bun 1.4.5. Full workspace build, 3,007 core and 38 edge tests passed, matching Phase 0 |
+| `bun scripts/swap-rehearsal.ts --layout-b` | 0 | Bun 1.4.4. Full workspace build, 3,007 core and 38 edge tests passed |
+| `bun bench/phase3/run.ts` | 0 | Both candidates matched all 77 core rows. The 65 edge rows used a mirror. Both rejected cross-copy merge and A rejected it specifically on the private marker |
+| `bun test` on gates, server-layout and core2-parity | 0 | 9 passed, including a one-byte regression, missing metrics, a tie and rejection of both layouts |
+| `bun run lint` and strict Biome on changed files | 0 | Existing CLI warning only. No new anti-slop or clone baseline entries |
+| `bun run typecheck`, `bun run check:api`, `bun run check:changesets`, `bun run check:size` | 0 | 56 projects, 4,865 exports unchanged from Phase 2, original size budgets intact |
+| `bun run test:rest` | 0 | 1,039 passed, 43 skipped vs 1,036 and 43 in Phase 2 |
+| `bun packages/cli/dist/cli.js check --json` | 0 | Typecheck passed |
+| `git fetch origin main`, `bun scripts/core2-drift.ts`, `git diff --exit-code 297a16501 -- packages/core packages/edge` | 0 | Zero unported hunks and no oracle changes |
+
+Exploratory builds caught a mismatch between lazy controls and the public setter, missing mount type exports and an incremental emit that reused the previous candidate's build cache. Early rehearsals failed on the temporary app inheriting the repository preload policy. A also reported internal frames for registration and merge sites. The final rehearsals passed with the original tests unchanged. One launch during the remaining test suite refused a transient dirty tree and was repeated after the suite finished.
+
+### Outstanding decision
+
+The GitHub CLI reported a failed login. No remote branch was authorized or pushed. The workflow in `.github/workflows/core2-layout.yml` is prepared for a dedicated `ci/core2-layout` branch. It runs both rehearsals, pins the serial race to one allowed CPU and saves `layouts.json`. On CI select A only if every row passes, otherwise select B if all its rows pass, otherwise stop. If CI confirms B, record the rejected split in the project memory before the full port. No Phase 4 work, full release matrix or publication was attempted.
+
+Local logs are in `.git/phase3/`. Raw samples are in `.git/phase3-results.json`.
