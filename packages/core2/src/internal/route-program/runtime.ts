@@ -6,7 +6,12 @@ import {
 } from "../../server/runtime-core.ts"
 import type { CtxSet, MaybePromise, RawContext, RequestSource } from "../../server/server.ts"
 import type { RouteEntry } from "../route-execution.ts"
-import type { ProgramValidationKind, RouteProgram, RouteProgramStage } from "./definition.ts"
+import type {
+  ProgramValidationKind,
+  RouteProgram,
+  RouteProgramStage,
+  WrapResponse,
+} from "./definition.ts"
 
 export interface RouteProgramRuntime {
   validateProgramStage(
@@ -95,5 +100,5 @@ export type ProgramResult<T> = MaybePromise<T>
 
 /** Serialize a handler result with its current response controls. */
 export type Finalize<T> = (result: unknown, set: CtxSet, ctx?: RawContext) => T
-/** Adapt a response that has already been rendered. */
-export type WrapResponse<T> = (response: Response | ResponseResult) => T
+
+export type { WrapResponse } from "./definition.ts"

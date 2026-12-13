@@ -11,7 +11,7 @@ import type {
   ResponseContractDefinition,
   ResponseContractRuntime,
 } from "../../server/response-contract-lane.ts"
-import type { HandlerResult } from "../../server/runtime-core.ts"
+import type { HandlerResult, ResponseResult } from "../../server/runtime-core.ts"
 import type {
   CtxSet,
   MaybePromise,
@@ -20,7 +20,10 @@ import type {
   Server,
 } from "../../server/server.ts"
 import type { StaticResponseDefinition } from "../../server/static-response.ts"
-import type { WrapResponse } from "./runtime.ts"
+
+/** Adapt a response that has already been rendered. */
+export type WrapResponse<T> = (response: Response | ResponseResult) => T
+
 export type InternalHandler = (ctx: RawContext) => MaybePromise<HandlerResult>
 
 /** A `derive` computes per-request context extensions; stored path-erased. */

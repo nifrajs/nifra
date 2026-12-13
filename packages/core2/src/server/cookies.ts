@@ -134,7 +134,7 @@ function scanCookies(
     }
     pos = end + 1
   }
-  return found
+  return false
 }
 
 /**
