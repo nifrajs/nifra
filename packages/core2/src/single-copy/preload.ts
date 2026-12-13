@@ -54,13 +54,9 @@ function isSingleCopyRegistrar(entry: string, cwd: string): boolean {
     .replaceAll("\r\n", "\n")
     .split("\n")
     .map((line) => line.trim())
-  const importsRegistrar = lines.some((line) => {
-    const statement = line.endsWith(";") ? line.slice(0, -1) : line
-    return (
-      statement === 'import { registerSingleCopy } from "./single-copy"' ||
-      statement === "import { registerSingleCopy } from './single-copy'"
-    )
-  })
+  const importsRegistrar = lines.some((line) =>
+    /^import \{ registerSingleCopy \} from (["'])\.\/single-copy\1;?$/.test(line),
+  )
   const callsRegistrar = lines.some((line) => {
     const statement = line.endsWith(";") ? line.slice(0, -1) : line
     return statement === "registerSingleCopy()"

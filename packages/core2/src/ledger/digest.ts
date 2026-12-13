@@ -1,6 +1,7 @@
 import { bytesToHex } from "../internal/hex.ts"
 
-function cryptoBytes(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+/** Preserve ordinary byte views and make a local copy of shared memory for Web Crypto. */
+export function cryptoBytes(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   if (!(bytes.buffer instanceof ArrayBuffer)) return new Uint8Array(bytes)
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The buffer check excludes shared memory while preserving the view offset and length.
   return bytes as Uint8Array<ArrayBuffer>
