@@ -1,0 +1,97 @@
+import { execFileSync } from "node:child_process"
+import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+import {
+  type BaselineEntry,
+  generateMutants,
+  loadBaseline,
+  loadEquivalents,
+  loadTargets,
+  type Mutant,
+  matchEntries,
+} from "../../scripts/mutate.ts"
+
+const root = resolve(import.meta.dir, "../..")
+
+/** Move a known result only when the original mutation key identifies one split file. */
+export function relocate<T extends BaselineEntry>(
+  entries: readonly T[],
+  parts: ReadonlyMap<string, readonly Mutant[]>,
+) {
+  const moved: Record<string, T[]> = {}
+  for (const entry of entries) {
+    const matches = [...parts].filter(
+      ([, mutants]) => matchEntries(mutants, [entry]).matched.size === 1,
+    )
+    const dest = matches[0]?.[0]
+    if (!dest || matches.length !== 1)
+      throw Error(
+        `Expected one destination for ${entry.fn}: ${entry.code}, found ${matches.length}`,
+      )
+    moved[dest] ??= []
+    moved[dest].push(entry)
+  }
+  return moved
+}
+
+function run(name: string) {
+  const target = loadTargets(join(root, "mutation-targets.json"))[name]
+  if (!target || !["core-ledger", "core-idempotency", "core-capabilities"].includes(name))
+    throw Error("Expected a ported mutation target")
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", args, { cwd, encoding: "utf8" }).trim()
+  if (git(root, "status", "--porcelain")) throw Error("Commit the port before mutation testing")
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "nifra-core2-mutation-")))
+  const bun = (...args: string[]) =>
+    execFileSync(process.execPath, args, { cwd: dir, stdio: "inherit" })
+  try {
+    git(root, "clone", "--quiet", "--no-hardlinks", "--single-branch", root, dir)
+    bun("install", "--frozen-lockfile")
+    for (const tree of ["src", "test"]) {
+      const from = join(dir, "packages/core2", tree)
+      const into = join(dir, "packages/core", tree)
+      cpSync(from, into, { recursive: true, errorOnExist: tree === "test", force: tree !== "test" })
+    }
+    const baseline = { ...loadBaseline(join(dir, "mutation-baseline.json")) }
+    const equivalents = { ...loadEquivalents(join(dir, "mutation-equivalents.json")) }
+    const files = [...target.files]
+    for (const file of target.files) {
+      const prefix = file.replace(/\.ts$/, "")
+      const parts = new Map<string, Mutant[]>()
+      for (const path of new Bun.Glob(`${prefix}/**/*.ts`).scanSync({ cwd: dir })) {
+        const child = path.replaceAll("\\", "/")
+        parts.set(child, generateMutants(child, readFileSync(join(dir, child), "utf8")))
+      }
+      if (!parts.size) continue
+      files.push(...[...parts.keys()].sort())
+      Object.assign(baseline, relocate(baseline[file] ?? [], parts))
+      Object.assign(equivalents, relocate(equivalents[file] ?? [], parts))
+      delete baseline[file]
+      delete equivalents[file]
+    }
+    const save = (key: string, data: unknown) => {
+      const path = join(dir, ".git", `${key}.json`)
+      writeFileSync(path, JSON.stringify(data))
+      return path
+    }
+    bun(
+      "scripts/mutate.ts",
+      "--target",
+      name,
+      "--gate",
+      "--bail",
+      "--targets",
+      save("targets", { [name]: { ...target, files } }),
+      "--baseline",
+      save("baseline", baseline),
+      "--equivalents",
+      save("equivalents", equivalents),
+      "--out",
+      join(root, ".git", "phase4", name),
+    )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+if (import.meta.main) run(process.argv[2] ?? "")
