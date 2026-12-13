@@ -214,11 +214,7 @@ const readToken = (s: string, i: number): { value: string; end: number } => {
   let j = i
   // a case name may be `=N`; otherwise an identifier run
   if (s[j] === "=") j++
-  while (j < s.length) {
-    const ch = s[j]
-    if (ch === undefined || !isIdentChar(ch)) break
-    j++
-  }
+  while (j < s.length && isIdentChar(s[j] ?? "")) j++
   return { value: s.slice(i, j), end: j }
 }
 
@@ -229,8 +225,7 @@ function parseMessage(s: string, start: number, pound: boolean): { parts: Part[]
   let literal = ""
   let i = start
   while (i < s.length && s[i] !== "}") {
-    const ch = s[i]
-    if (ch === undefined) break
+    const ch = s[i] ?? ""
     if (ch === "{" || (pound && ch === "#")) {
       if (literal !== "") {
         parts.push(literal)

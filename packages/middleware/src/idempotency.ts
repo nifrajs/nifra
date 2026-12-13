@@ -419,7 +419,7 @@ async function captureBody(
 }
 
 function replay(record: IdempotencyRecord): Response {
-  const headers = new Headers(record.headers.map(([k, v]): [string, string] => [k, v]))
+  const headers = new Headers(record.headers as Array<[string, string]>)
   headers.set("idempotent-replayed", "true")
   const body = bodyFor(fromBase64(record.body))
   return new Response(body === null ? null : body.slice(), { status: record.status, headers })

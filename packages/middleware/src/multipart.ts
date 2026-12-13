@@ -32,7 +32,7 @@ const BOUNDARY = /^[A-Za-z0-9'()+_,./:=? -]{1,70}$/
 const TOKEN_BOUNDARY = /^[A-Za-z0-9'+_.-]+$/
 
 interface ActiveReader {
-  current: { cancel(reason?: unknown): Promise<void> } | undefined
+  current: ReadableStreamDefaultReader<Uint8Array> | undefined
 }
 
 function validateBoundary(value: string): string {
@@ -90,7 +90,7 @@ async function* bodyChunks(
     return
   }
   const stream = body instanceof Blob ? body.stream() : body
-  const reader = stream.getReader()
+  const reader = stream.getReader() as ReadableStreamDefaultReader<Uint8Array>
   activeReader.current = reader
   let completed = false
   try {

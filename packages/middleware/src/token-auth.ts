@@ -77,7 +77,7 @@ function createTokenAuth<P>(config: TokenAuthConfig<P>): AuthPlugin<P> {
       if (principal === undefined) throw reject()
       return principal
     },
-  })
+  }) as AuthPlugin<P>
 }
 
 export interface BearerOptions<P> {

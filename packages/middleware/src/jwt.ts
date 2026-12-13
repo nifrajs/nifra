@@ -122,7 +122,6 @@ const HASH: Record<JwtAlgorithm, "SHA-256" | "SHA-384" | "SHA-512"> = {
   RS512: "SHA-512",
 }
 
-const ALL_ALGS: readonly JwtAlgorithm[] = ["HS256", "HS384", "HS512", "RS256", "RS384", "RS512"]
 const HMAC_ALGS = new Set<JwtAlgorithm>(["HS256", "HS384", "HS512"])
 const RSA_ALGS = new Set<JwtAlgorithm>(["RS256", "RS384", "RS512"])
 const JSON_DECODER = new TextDecoder("utf-8", { fatal: true })
@@ -173,17 +172,14 @@ async function importKey(
 ): Promise<CryptoKey> {
   const hash = HASH[alg]
   if (key instanceof CryptoKey) {
-    const algorithm = key.algorithm
+    const algorithm = key.algorithm as {
+      readonly name: string
+      readonly hash?: { readonly name?: string }
+    }
     const expectedName = HMAC_ALGS.has(alg) ? "HMAC" : "RSASSA-PKCS1-v1_5"
     const expectedType = HMAC_ALGS.has(alg) ? "secret" : "public"
     const actualHash =
-      "hash" in algorithm &&
-      typeof algorithm.hash === "object" &&
-      algorithm.hash !== null &&
-      "name" in algorithm.hash &&
-      typeof algorithm.hash.name === "string"
-        ? algorithm.hash.name
-        : undefined
+      "hash" in algorithm && typeof algorithm.hash === "object" ? algorithm.hash.name : undefined
     if (
       key.type !== expectedType ||
       algorithm.name !== expectedName ||
@@ -201,12 +197,17 @@ async function importKey(
     ])
   }
   if (!validateJwkForAlg(key, alg, kid)) throw jwtError("JWK is not usable for this token")
-  const { key_ops, ...rest } = key
-  const jwkData: typeof rest & { key_ops?: string[] } = rest
-  if (key_ops !== undefined) jwkData.key_ops = [...key_ops]
-  return crypto.subtle.importKey(
+  const importJwk = crypto.subtle.importKey as unknown as (
+    format: "jwk",
+    keyData: JwkKey,
+    algorithm: unknown,
+    extractable: boolean,
+    keyUsages: string[],
+  ) => Promise<CryptoKey>
+  return importJwk.call(
+    crypto.subtle,
     "jwk",
-    jwkData,
+    key,
     RSA_ALGS.has(alg) ? { name: "RSASSA-PKCS1-v1_5", hash } : { name: "HMAC", hash },
     false,
     ["verify"],
@@ -215,10 +216,8 @@ async function importKey(
 
 function verifyAlgorithm(alg: string, allowed: Set<JwtAlgorithm>): JwtAlgorithm {
   if (alg === "none") throw jwtError("alg none is not allowed")
-  for (const candidate of allowed) {
-    if (candidate === alg) return candidate
-  }
-  throw jwtError("algorithm is not allowed")
+  if (!allowed.has(alg as JwtAlgorithm)) throw jwtError("algorithm is not allowed")
+  return alg as JwtAlgorithm
 }
 
 function includesString(expected: string | readonly string[] | undefined, actual: string): boolean {
@@ -281,9 +280,7 @@ export async function verifyJwt<C extends JwtClaims = JwtClaims>(
   if (headerRaw.crit !== undefined) throw jwtError("crit headers are not supported")
   if (!isObject(claimsRaw)) throw jwtError("invalid claims")
 
-  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: isObject(headerRaw) && typeof headerRaw.alg === "string" verified directly above.
   const header = headerRaw as JwtHeader
-  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: isObject(claimsRaw) verified directly above; caller narrows custom claim shape C.
   const claims = claimsRaw as C
   const alg = verifyAlgorithm(header.alg, allowed)
 
@@ -383,7 +380,7 @@ export function jwt<C extends JwtClaims = JwtClaims>(options: JwtOptions): JwtPl
       if (claims === undefined) throw reject(realm)
       return claims
     },
-  })
+  }) as JwtPlugin<C>
 }
 
 export function jwk(key: JwtVerificationKey): JwtKeyResolver {
@@ -446,7 +443,6 @@ async function fetchJwks(
     const text = await readTextBounded(res, options.maxBytes)
     const parsed: unknown = JSON.parse(text)
     if (!isObject(parsed) || !Array.isArray(parsed.keys)) throw new Error("jwks: invalid set")
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: filtered to plain objects; validateJwkForAlg checks kty/alg/use/key_ops before any key is used.
     return parsed.keys.filter(isObject) as JwkKey[]
   } finally {
     clearTimeout(timer)
@@ -528,8 +524,7 @@ export function jwks(options: JwksOptions): JwtKeyResolver {
   return async (header) => {
     const kid = header.kid
     if (typeof kid !== "string" || kid === "") return null
-    const alg = ALL_ALGS.find((candidate) => candidate === header.alg)
-    if (alg === undefined) return null
+    const alg = header.alg as JwtAlgorithm
     const find = (keys: readonly JwkKey[]): JwkKey | undefined =>
       keys.find((key) => key.kid === kid && validateJwkForAlg(key, alg, kid))
     const found = find(await load())

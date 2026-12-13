@@ -256,8 +256,8 @@ export interface RateLimiter extends Middleware {
  * forwarding chain. `null` (no adapter-observed peer, e.g. a synthetic `app.fetch`) fails closed.
  * Every IP-derived key goes through {@link ipBucket}: an IPv6 caller counts by its /64.
  */
-function resolveDefaultKey(
-  req: Request | NodeRequestContext,
+function defaultKey(
+  req: Request,
   platform: Platform | undefined,
   trustedProxies: number,
   header: string | undefined,
@@ -268,19 +268,42 @@ function resolveDefaultKey(
     return peer ? ipBucket(peer) : null
   }
   if (header !== undefined) {
-    const ip = "headers" in req ? req.headers.get(header) : req.header(header)
+    const ip = req.headers.get(header)
     const key = ip === null ? null : ipBucketForAddress(ip)
     if (key !== null) return key
   }
   if (trustedProxies > 0) {
-    const raw =
-      "headers" in req ? req.headers.get("x-forwarded-for") : req.header("x-forwarded-for")
-    const ip = forwardedClient(raw, trustedProxies)
+    const ip = forwardedClient(req.headers.get("x-forwarded-for"), trustedProxies)
     const key = ip === null ? null : ipBucketForAddress(ip)
     if (key !== null) return key
   }
   // No trusted proxy (or XFF absent/too-short): XFF isn't trustworthy, so don't derive a per-client key
   // from it. A shared bucket is only safe when the app deliberately asked for a global throttle.
+  return allowGlobalKey ? "global" : null
+}
+
+/** {@link defaultKey} against the allocation-light native request view - same logic, same order. */
+function nativeKey(
+  req: NodeRequestContext,
+  platform: Platform | undefined,
+  trustedProxies: number,
+  header: string | undefined,
+  allowGlobalKey: boolean,
+): string | null {
+  if (header === undefined && trustedProxies === 0 && !allowGlobalKey) {
+    const peer = platform?.clientIp
+    return peer ? ipBucket(peer) : null
+  }
+  if (header !== undefined) {
+    const ip = req.header(header)
+    const key = ip === null ? null : ipBucketForAddress(ip)
+    if (key !== null) return key
+  }
+  if (trustedProxies > 0) {
+    const ip = forwardedClient(req.header("x-forwarded-for"), trustedProxies)
+    const key = ip === null ? null : ipBucketForAddress(ip)
+    if (key !== null) return key
+  }
   return allowGlobalKey ? "global" : null
 }
 
@@ -338,12 +361,11 @@ function defaultKeys(
   if (header !== undefined && header.trim() === "") throw new Error(`${label}: header is empty`)
   const allowGlobalKey = options.allowGlobalKey === true
   const ipKey = (req: Request, platform?: Platform): string | null =>
-    resolveDefaultKey(req, platform, trustedProxies, header, allowGlobalKey)
+    defaultKey(req, platform, trustedProxies, header, allowGlobalKey)
   if (options.key !== undefined) return { key: options.key, nativeKey: undefined, ipKey }
   return {
     key: ipKey,
-    nativeKey: (req, platform) =>
-      resolveDefaultKey(req, platform, trustedProxies, header, allowGlobalKey),
+    nativeKey: (req, platform) => nativeKey(req, platform, trustedProxies, header, allowGlobalKey),
     ipKey,
   }
 }
@@ -430,14 +452,7 @@ function limiter(
   }
 
   const native = skip === undefined && buckets.every((bucket) => bucket.nativeKey !== undefined)
-  const middleware: {
-    name: string
-    onRequest: NonNullable<Middleware["onRequest"]>
-    keyOf: RateLimiter["keyOf"]
-    onResponse: NonNullable<Middleware["onResponse"]>
-    onNodeRequest?: NonNullable<Middleware["onNodeRequest"]>
-    onNodeResponse?: NonNullable<Middleware["onNodeResponse"]>
-  } = {
+  const middleware: RateLimiter = {
     name,
     onRequest(req, platform) {
       if (skip?.(req, platform) === true) return undefined
@@ -475,26 +490,28 @@ function limiter(
         req,
       )
     },
-  }
-  if (native) {
-    middleware.onNodeRequest = (req: NodeRequestContext, platform?: Platform) => {
-      const bucket = bucketFor(pathAware ? pathnameOf(req.url) : "")
-      if (bucket === undefined) return undefined
-      const outcome = charge(bucket, bucket.nativeKey?.(req, platform) ?? null)
-      return outcome instanceof Promise
-        ? outcome.then((resolved) => applyNodeOutcome(req, resolved))
-        : applyNodeOutcome(req, outcome)
-    }
-    middleware.onNodeResponse = (res: NodeResponseContext, req: NodeRequestContext) => {
-      const info = nativeQuota.get(req)
-      if (info === undefined) return
-      nativeQuota.delete(req)
-      // Lowercase on purpose: the Web path's `Headers` lowercases names on the wire, so this
-      // is byte-identical output.
-      setNodeHeader(res, "ratelimit-limit", String(info.limit))
-      setNodeHeader(res, "ratelimit-remaining", String(info.remaining))
-      setNodeHeader(res, "ratelimit-reset", String(info.resetSeconds))
-    }
+    ...(native
+      ? {
+          onNodeRequest: (req: NodeRequestContext, platform?: Platform) => {
+            const bucket = bucketFor(pathAware ? pathnameOf(req.url) : "")
+            if (bucket === undefined) return undefined
+            const outcome = charge(bucket, bucket.nativeKey?.(req, platform) ?? null)
+            return outcome instanceof Promise
+              ? outcome.then((resolved) => applyNodeOutcome(req, resolved))
+              : applyNodeOutcome(req, outcome)
+          },
+          onNodeResponse: (res: NodeResponseContext, req: NodeRequestContext) => {
+            const info = nativeQuota.get(req)
+            if (info === undefined) return
+            nativeQuota.delete(req)
+            // Lowercase on purpose: the Web path's `Headers` lowercases names on the wire, so this
+            // is byte-identical output.
+            setNodeHeader(res, "ratelimit-limit", String(info.limit))
+            setNodeHeader(res, "ratelimit-remaining", String(info.remaining))
+            setNodeHeader(res, "ratelimit-reset", String(info.resetSeconds))
+          },
+        }
+      : {}),
   }
   return middleware
 }

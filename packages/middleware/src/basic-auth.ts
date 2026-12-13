@@ -116,5 +116,5 @@ export function basicAuth<P>(
       if (principal === undefined) throw reject(realm)
       return principal
     },
-  })
+  }) as BasicAuthPlugin<P | string>
 }

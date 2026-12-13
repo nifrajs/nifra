@@ -24,8 +24,7 @@ export function errorBoundary(fallback: unknown): unknown {
         const e = error.value
         if (e === null) return slots.default?.()
         // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: fallback is the route's _error default export, opaque to web-core and a Vue component here
-        const component = fallback as Component
-        return h(component, { data: { name: e.name, message: e.message } })
+        return h(fallback as Component, { data: { name: e.name, message: e.message } })
       }
     },
   })

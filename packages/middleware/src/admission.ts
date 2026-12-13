@@ -135,14 +135,7 @@ export function createEventLoopLagSampler(
     }, resolutionMs)
     // A metrics sampler must never keep a Node/Bun process alive by itself. Browser/Deno numeric timer
     // handles simply do not expose `unref`.
-    if (
-      typeof timer === "object" &&
-      timer !== null &&
-      "unref" in timer &&
-      typeof timer.unref === "function"
-    ) {
-      timer.unref()
-    }
+    ;(timer as ReturnType<typeof setInterval> & { unref?: () => void }).unref?.()
     let latest = 0
     const stop = (): void => {
       if (timer !== undefined) {
@@ -268,8 +261,7 @@ export function createAdmissionController(options: AdmissionOptions): AdmissionC
         released = true
         inFlight--
         while (inFlight < maxInFlight && queue.size > 0) {
-          const next = queue.values().next().value
-          if (next === undefined) break
+          const next = queue.values().next().value as Waiter
           queue.delete(next)
           if (next.settled) continue
           next.settled = true
