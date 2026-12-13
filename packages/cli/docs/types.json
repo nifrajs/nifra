@@ -12242,6 +12242,13 @@
     "doc": "/** The argument Bun passes to a plugin's `setup` - Bun doesn't export the type, so derive it. */"
   },
   {
+    "name": "PluginHost",
+    "kind": "interface",
+    "package": "@nifrajs/kit",
+    "signature": "export interface PluginHost {\n    fetch(request: Request): MaybePromise<Response>;\n}",
+    "doc": "/** A request handler that a plugin can wrap while retaining its concrete host type. */"
+  },
+  {
     "name": "PluginTypeCollapsed",
     "kind": "interface",
     "package": "@nifrajs/core",

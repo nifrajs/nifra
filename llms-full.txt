@@ -23839,7 +23839,7 @@ done-gate, or `nifra mcp` to give the agent live project tools.
 
 ## @nifrajs/kit
 
-`CtxSet`, `MaybePromise`, `Platform`, `RawContext`, `RequestSource`
+`CtxSet`, `MaybePromise`, `Platform`, `PluginHost`, `RawContext`, `RequestSource`
 
 ## @nifrajs/mcp
 

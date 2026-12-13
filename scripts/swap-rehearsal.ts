@@ -245,15 +245,62 @@ function checkTypeBudgets(cwd: string) {
   }
 }
 
+const pluginConsumers = [
+  "middleware",
+  "auth",
+  "authjs",
+  "better-auth",
+  "web",
+  "graphql",
+  "mcp",
+  "testing",
+]
+
+function verifyPluginConsumers(cwd: string) {
+  const directories = pluginConsumers.map((name) => `packages/${name}`)
+  const checkSources = () =>
+    git(
+      cwd,
+      "diff",
+      "--exit-code",
+      "HEAD",
+      "--",
+      ...directories.flatMap((dir) => [`${dir}/src`, `${dir}/test`]),
+    )
+  checkSources()
+  const config = join(cwd, ".git", "plugin-consumers.json")
+  writeFileSync(
+    config,
+    JSON.stringify({
+      extends: "../tsconfig.json",
+      files: ["../scripts/fixtures/core2-plugin/contract.test-d.ts"],
+      include: directories.flatMap((dir) => [`../${dir}/src/**/*`, `../${dir}/test/**/*`]),
+      compilerOptions: { incremental: false, tsBuildInfoFile: null },
+    }),
+  )
+  const tsc = "node_modules/typescript/bin/tsc"
+  run(cwd, tsc, "-p", config)
+  run(cwd, tsc, "-p", "packages/web/tsconfig.json")
+  run(cwd, "scripts/tolerant-test.ts", ...directories.map((dir) => `${dir}/test/`))
+  checkSources()
+}
+
 function main(args: string[]) {
   const layout = args[0] === "--layout-a" ? "A" : args[0] === "--layout-b" ? "B" : undefined
-  if (layout && args.length !== 1) throw Error("Layout rehearsal takes one argument")
+  const plugins = args.includes("--plugins")
+  if (plugins && !layout && !args.includes("--core2"))
+    throw Error("--plugins requires a core2 swap")
+  if (layout && args.length !== (plugins ? 2 : 1))
+    throw Error("Specify one layout and optionally --plugins")
   const kit = args.includes("--kit")
   if (kit && args.length !== 1) throw Error("--kit runs independently of the package swap")
   const mirror = args.includes("--self-test")
   const names = packages.filter((name) => args.includes(`--${name}2`))
   for (const arg of args)
-    if (!layout && !["--kit", "--core2", "--edge2", "--self-test", "--full"].includes(arg))
+    if (
+      !layout &&
+      !["--kit", "--core2", "--edge2", "--self-test", "--full", "--plugins"].includes(arg)
+    )
       throw new Error(`Unknown option: ${arg}`)
   const targets: readonly Package[] = layout ? ["core"] : names.length ? names : packages
   if (git(root, "status", "--porcelain").trim())
@@ -304,7 +351,8 @@ function main(args: string[]) {
       }
     } else run(cwd, "test", "packages/core/test")
     run(cwd, "test", "packages/edge/test")
-    if (layout) checkTypeBudgets(cwd)
+    if (layout || plugins) checkTypeBudgets(cwd)
+    if (plugins) verifyPluginConsumers(cwd)
     if (args.includes("--full")) {
       execFileSync("cargo", ["build", "--release", "--locked", "-p", "nifra-napi"], {
         cwd: join(cwd, "native/nifra-engine"),

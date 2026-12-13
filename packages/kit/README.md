@@ -25,6 +25,17 @@ import type { MaybePromise } from "@nifrajs/kit/types"
 type LoadName = (id: string) => MaybePromise<string>
 ```
 
+A plugin that only needs to handle requests can accept a `PluginHost`. Keep the
+host generic so callers retain their server's route and context types.
+
+```ts
+import type { PluginHost } from "@nifrajs/kit"
+
+function identity<Host extends PluginHost>(app: Host): Host {
+  return app
+}
+```
+
 Keep one installation per application so request readers and response hooks
 share the same state. See the [package contract](./LLM.md) for the export list
 and the [framework reference](https://github.com/nifrajs/nifra/blob/main/llms-full.txt)

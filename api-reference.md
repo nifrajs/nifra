@@ -4218,6 +4218,8 @@ _No named exports (side-effect entrypoint)._
   A handler result available immediately or through a promise.
 - **Platform** _(interface)_ - `interface Platform<Env = unknown>`
   Runtime bindings and request lifetime supplied by a platform adapter.
+- **PluginHost** _(interface)_ - `interface PluginHost`
+  A request handler that a plugin can wrap while retaining its concrete host type.
 - **RawContext** _(interface)_ - `interface RawContext`
   Context access used when finalizing a response without forcing the lazy set.
 - **RequestSource** _(interface)_ - `interface RequestSource`
@@ -4434,6 +4436,8 @@ _No named exports (side-effect entrypoint)._
   A handler result available immediately or through a promise.
 - **Platform** _(interface)_ - `interface Platform<Env = unknown>`
   Runtime bindings and request lifetime supplied by a platform adapter.
+- **PluginHost** _(interface)_ - `interface PluginHost`
+  A request handler that a plugin can wrap while retaining its concrete host type.
 - **RawContext** _(interface)_ - `interface RawContext`
   Context access used when finalizing a response without forcing the lazy set.
 - **RequestSource** _(interface)_ - `interface RequestSource`

@@ -1,3 +1,4 @@
+import type { PluginHost } from "@nifrajs/kit/types"
 import type { Method } from "../router/router.ts"
 import type { RouteSchema } from "./context.ts"
 import type { AddRoute, Registry, RouteInfoFor } from "./registry.ts"
@@ -11,7 +12,7 @@ import type { AnyServer, Server } from "./server.ts"
  * attach a name for idempotent dedupe (applying the same named plugin twice - e.g. transitively - is
  * a no-op).
  */
-export type NifraPlugin<In extends AnyServer = AnyServer, Out extends AnyServer = In> = ((
+export type NifraPlugin<In extends PluginHost = AnyServer, Out extends PluginHost = In> = ((
   app: In,
 ) => Out) & { readonly pluginName?: string }
 
@@ -133,7 +134,7 @@ export type ServerTypeUnpinned<S> = [S] extends [Server<infer R, infer _Ctx>]
     : false
   : false
 
-export type DefinePluginResult<In extends AnyServer, Out extends AnyServer> =
+export type DefinePluginResult<In extends PluginHost, Out extends PluginHost> =
   ServerTypeUnpinned<In> extends true ? PluginTypeCollapsed : NifraPlugin<In, Out>
 
 /**
@@ -157,14 +158,25 @@ export type DefinePluginResult<In extends AnyServer, Out extends AnyServer> =
  * - adds context via `derive`/`decorate` -> {@link defineContextPlugin}
  * - mounts routes/hooks and adds NO context -> {@link defineRouterPlugin} ({@link defineIdentityPlugin})
  */
-export function definePlugin<In extends AnyServer, Out extends AnyServer>(
+export function definePlugin<
+  In extends AnyServer,
+  Out extends AnyServer,
+  // Retain a generic identity callback while the core overload contextually types inline arrows.
+  Apply extends (app: In) => Out = (app: In) => Out,
+>(
+  name: string,
+  apply: Apply & ((app: In) => Out),
+): Apply extends <Host extends PluginHost>(app: Host) => Host
+  ? Apply & { readonly pluginName?: string }
+  : DefinePluginResult<In, Out>
+export function definePlugin<In extends PluginHost, Out extends PluginHost>(
   name: string,
   apply: (app: In) => Out,
 ): DefinePluginResult<In, Out>
-export function definePlugin(
+export function definePlugin<In extends PluginHost, Out extends PluginHost>(
   name: string,
-  apply: (app: AnyServer) => AnyServer,
-): NifraPlugin<AnyServer, AnyServer> {
+  apply: (app: In) => Out,
+): NifraPlugin<In, Out> {
   return Object.assign(apply, { pluginName: name })
 }
 

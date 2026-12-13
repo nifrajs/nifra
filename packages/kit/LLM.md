@@ -29,7 +29,7 @@ Shared HTTP primitives for Nifra servers.
 - **createRequestBudget** _(function)_ - `createRequestBudget: (options: CreateRequestBudgetOptions) => RequestBudget` · from `@nifrajs/kit/budget`
 - **createUnboundedRequestBudget** _(function)_ - `createUnboundedRequestBudget: (signal: AbortSignal) => RequestBudget` · from `@nifrajs/kit/budget`
 
-_…and 82 more - see [`api-reference.md`](../../api-reference.md#nifrajskit) for the complete list._
+_…and 83 more - see [`api-reference.md`](../../api-reference.md#nifrajskit) for the complete list._
 
 ## Footguns
 

@@ -46,3 +46,8 @@ export interface StandardIssue {
   readonly message: string
   readonly path?: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }> | undefined
 }
+
+/** A request handler that a plugin can wrap while retaining its concrete host type. */
+export interface PluginHost {
+  fetch(request: Request): MaybePromise<Response>
+}
