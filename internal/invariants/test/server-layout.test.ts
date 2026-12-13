@@ -1,15 +1,35 @@
 import { expect, test } from "bun:test"
 import { compare, type Sample, sample } from "../../../bench/phase3/decision.ts"
-import decision from "../../../bench/phase3/results/49125404886.json" with { type: "json" }
+import initial from "../../../bench/phase3/results/49125404886.json" with { type: "json" }
+import plugins from "../../../bench/phase3/results/49127190039.json" with { type: "json" }
+import stopped from "../../../bench/phase3/results/49127360003.json" with { type: "json" }
 
-test("the pinned Linux comparison selects A from six complete rounds", () => {
-  expect(decision.commit).toBe("1b745720cdd48b820327ed84a9b2fa2dbc138a9e")
-  expect(decision.rounds).toHaveLength(6)
-  for (const { first, last, A, B } of decision.rounds) {
-    for (const measurement of [first, last, A, B]) sample(measurement)
-  }
-  expect(decision.layout).toBe("A")
-  expect({ layout: decision.layout, rows: decision.rows }).toEqual(compare(decision.rounds))
+const reports = [
+  [initial, "1b745720cdd48b820327ed84a9b2fa2dbc138a9e", "A"],
+  [plugins, "f5f7f09d64ac03a4c635db593ea4a88714643dc4", "A"],
+  [stopped, "31520a0a6f5827904dc84c7dbe9565b10ea1da28", "STOP"],
+] as const
+
+for (const [report, commit, expected] of reports) {
+  test(`six pinned Linux rounds for ${commit.slice(0, 9)} reproduce ${expected}`, () => {
+    expect(report.commit).toBe(commit)
+    expect(report.platform).toBe("linux")
+    expect(report.arch).toBe("x64")
+    expect(report.bun).toBe("1.4.4")
+    expect(report.rounds).toHaveLength(6)
+    for (const { first, last, A, B } of report.rounds) {
+      for (const measurement of [first, last, A, B]) sample(measurement)
+    }
+    expect(report.layout).toBe(expected)
+    expect({ layout: report.layout, rows: report.rows }).toEqual(compare(report.rounds))
+  })
+}
+
+test("a timing miss in each layout blocks adoption even when different metrics fail", () => {
+  const { rows, layout } = compare(stopped.rounds)
+  expect(rows.filter((row) => !row.A.pass).map((row) => row.key)).toEqual(["GET /"])
+  expect(rows.filter((row) => !row.B.pass).map((row) => row.key)).toEqual(["nativeJson"])
+  expect(layout).toBe("STOP")
 })
 
 const core: Sample = {
