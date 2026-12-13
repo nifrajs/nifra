@@ -108,6 +108,12 @@ function rekey(cwd: string, targets: readonly Package[]) {
         new RegExp(`(@nifrajs/|packages/)${name}2(?=[/"'\\s]|$)`, "g"),
         `$1${name}`,
       )
+    if (file === "package.json") {
+      for (const name of targets) {
+        const suite = `packages/${name}/test`
+        after = after.replaceAll(`${suite} ${suite} `, `${suite} `)
+      }
+    }
     if (after === before) continue
     writeFileSync(path, after)
     paths.add(file)

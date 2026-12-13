@@ -419,6 +419,35 @@ const NOT_LAYERS: Readonly<Record<string, string>> = {
   "packages/agent/src/index.ts": "passes a tool idempotency store through",
 }
 
+const replayModules = [
+  "packages/core2/src/idempotency.ts",
+  "packages/core2/src/idempotency/contract.ts",
+  "packages/core2/src/idempotency/response.ts",
+  "packages/core2/src/idempotency/store.ts",
+]
+
+test("the split idempotency store replays only the owning namespace and strips cookies", async () => {
+  const { createMemoryIdempotencyStore, serializeResponse, responseFromStored } = await import(
+    "../../../packages/core2/src/idempotency.ts"
+  )
+  const store = createMemoryIdempotencyStore()
+  const request = { namespace: "orders", key: "same", fingerprint: "first", ttlMs: 60000 }
+  const first = store.begin(request)
+  if (first.state !== "new") throw Error("Expected a new reservation")
+  const response = await serializeResponse(
+    new Response("receipt", { headers: { "set-cookie": "private=value", "x-order": "one" } }),
+  )
+  expect(store.complete({ ...request, reservation: first.reservation, response })).toBe(true)
+  expect(store.begin({ ...request, namespace: "another" }).state).toBe("new")
+  expect(store.begin({ ...request, fingerprint: "other" }).state).toBe("mismatch")
+  const replay = store.begin(request)
+  if (replay.state !== "replay") throw Error("Expected a replay")
+  const answer = responseFromStored(replay.response)
+  expect(answer.headers.has("set-cookie")).toBe(false)
+  expect(answer.headers.get("x-order")).toBe("one")
+  expect(await answer.text()).toBe("receipt")
+})
+
 test("every source file that uses a storing primitive is enrolled or named as not a layer", async () => {
   const root = new URL("../../../", import.meta.url).pathname
   const glob = new Bun.Glob("packages/*/src/**/*.{ts,tsx}")
@@ -432,7 +461,8 @@ test("every source file that uses a storing primitive is enrolled or named as no
     )
       users.push(file)
   }
-  const enrolled = new Set(LAYERS.map((layer) => layer.file))
+  for (const file of replayModules) expect(users).toContain(file)
+  const enrolled = new Set([...LAYERS.map((layer) => layer.file), ...replayModules])
   const unknown = users.filter((file) => !enrolled.has(file) && NOT_LAYERS[file] === undefined)
   const stale = Object.keys(NOT_LAYERS).filter((file) => !users.includes(file))
   expect({ unknown: unknown.sort(), stale }).toEqual({ unknown: [], stale: [] })

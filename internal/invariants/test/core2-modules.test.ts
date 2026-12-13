@@ -5,6 +5,13 @@ import ts from "typescript"
 
 const root = resolve(import.meta.dir, "../../..")
 const entries = [
+  "channel",
+  "file-type",
+  "open-resolved",
+  "range",
+  "seo",
+  "transport-codec",
+  "transport-codec-rich",
   "wire",
   "single-copy",
   "static-file",
