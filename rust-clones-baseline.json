@@ -1,0 +1,8 @@
+{
+  "nifra-http": 1487,
+  "nifra-io": 9245,
+  "nifra-napi": 3491,
+  "nifra-tls": 128,
+  "nifra-ui-macro": 290,
+  "nifra-ui-ssr": 158
+}
