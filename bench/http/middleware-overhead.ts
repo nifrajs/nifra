@@ -5,7 +5,14 @@
  * derive + beforeHandle + afterHandle stack: the delta is the middleware overhead
  * and a check that the "compiled per-route chain" stays cheap.
  */
-import { server } from "@nifrajs/core/server"
+import { benchmarkTarget } from "../target.ts"
+
+const target = benchmarkTarget(process.argv.slice(2))
+if (target !== "core" && target !== "core2") throw Error("Expected a Server target")
+const { server }: typeof import("@nifrajs/core/server") =
+  process.argv.includes("--target") || process.argv.some((a) => a.startsWith("--target="))
+    ? await import(`../../packages/${target}/src/server.ts`)
+    : await import("@nifrajs/core/server")
 
 type FetchApp = { fetch: (req: Request) => Response | Promise<Response> }
 
@@ -104,3 +111,5 @@ if (CHECK) {
     `middleware performance gate passed (limits ${MAX_OVERHEAD_PERCENT}% / ${MAX_OVERHEAD_NS} ns/req)`,
   )
 }
+
+if (process.argv.includes("--metrics")) console.log(JSON.stringify({ overheadNs, overheadPct }))

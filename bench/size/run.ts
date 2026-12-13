@@ -105,7 +105,12 @@ async function measure(
   }
   let src = ""
   for (const o of built.outputs) src += await o.text()
-  if (!opts.attribution) return { label, min: src.length, gz: gzipSync(Buffer.from(src)).length }
+  if (!opts.attribution)
+    return {
+      label,
+      min: process.argv.includes("--bare-bytes") ? Buffer.byteLength(src) : src.length,
+      gz: gzipSync(Buffer.from(src)).length,
+    }
 
   const metafile = (built as typeof built & { metafile?: Metafile }).metafile
   if (!metafile)
@@ -556,6 +561,13 @@ export default server().get("/", () => ({ hello: "world" })).post("/users", { bo
 
 const main = async (): Promise<void> => {
   if (selected === "edge" || selected === "edge2") return edgeSize(selected)
+  if (process.argv.includes("--bare-bytes")) {
+    if (CHECK || ATTRIBUTION) throw Error("--bare-bytes runs independently of the full size gate")
+    const bare = await measure("nifra-bare", NIFRA_FEATURES["nifra-bare"]!, { target: "bun" })
+    if (!bare) throw new Error("Missing bare server bundle")
+    console.log(JSON.stringify({ minified: bare.min, gzip: bare.gz }))
+    return
+  }
   if (selected === "core2") console.log("Candidate: core2")
   console.log(`\nBundle size - Bun.build({ minify: true }) + gzip  (Bun ${Bun.version})`)
   console.log("Deterministic: identical app shape per row, same minifier. Lower is better.")

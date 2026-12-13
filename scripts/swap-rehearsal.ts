@@ -2,17 +2,20 @@ import { execFileSync } from "node:child_process"
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve, sep } from "node:path"
 import { isRecord } from "@nifrajs/utils"
 
+import { prepare } from "../bench/phase3/prepare.ts"
 import { kitClosure } from "./kit-closure.ts"
 
 const root = resolve(import.meta.dir, "..")
@@ -203,24 +206,31 @@ function rehearseKit(cwd: string) {
 }
 
 function main(args: string[]) {
+  const layout = args[0] === "--layout-a" ? "A" : args[0] === "--layout-b" ? "B" : undefined
+  if (layout && args.length !== 1) throw Error("Layout rehearsal takes one argument")
   const kit = args.includes("--kit")
   if (kit && args.length !== 1) throw Error("--kit runs independently of the package swap")
   const mirror = args.includes("--self-test")
   const names = packages.filter((name) => args.includes(`--${name}2`))
   for (const arg of args)
-    if (!["--kit", "--core2", "--edge2", "--self-test", "--full"].includes(arg))
+    if (!layout && !["--kit", "--core2", "--edge2", "--self-test", "--full"].includes(arg))
       throw new Error(`Unknown option: ${arg}`)
-  const targets = names.length ? names : packages
+  const targets: readonly Package[] = layout ? ["core"] : names.length ? names : packages
   if (git(root, "status", "--porcelain").trim())
     throw new Error("Commit the rehearsal inputs in the isolated clone first")
   for (const name of targets) {
-    if (!kit && !mirror && !existsSync(join(root, "packages", `${name}2`, "src")))
+    if (!layout && !kit && !mirror && !existsSync(join(root, "packages", `${name}2`, "src")))
       throw new Error(`Missing candidate ${name}2`)
   }
   run(root, "test", "internal/invariants/test/core2-parity.test.ts")
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), "nifra-swap-")))
   try {
     git(root, "clone", "--quiet", "--single-branch", "--no-hardlinks", root, cwd)
+    if (layout) {
+      run(cwd, "install", "--frozen-lockfile")
+      prepare(cwd, layout)
+      run(cwd, "test", "internal/invariants/test/core2-parity.test.ts")
+    }
     if (kit) {
       install(cwd)
       run(cwd, "run", "build")
@@ -237,7 +247,22 @@ function main(args: string[]) {
     install(cwd)
     run(cwd, "run", "build")
     git(cwd, "diff", "--exit-code", "--", "packages/core/test", "packages/edge/test")
-    run(cwd, "test", "packages/core/test")
+    if (layout) {
+      // The physical-copy test installs a second core under tmpdir. Both copies resolve one kit.
+      const tmp = realpathSync(mkdtempSync(join(tmpdir(), "nifra-layout-tests-")))
+      try {
+        const scope = join(tmp, "node_modules", "@nifrajs")
+        mkdirSync(scope, { recursive: true })
+        symlinkSync(join(cwd, "packages/kit"), join(scope, "kit"), "junction")
+        execFileSync(process.execPath, ["test", "packages/core/test"], {
+          cwd,
+          stdio: "inherit",
+          env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp },
+        })
+      } finally {
+        rmSync(tmp, { recursive: true, force: true })
+      }
+    } else run(cwd, "test", "packages/core/test")
     run(cwd, "test", "packages/edge/test")
     if (args.includes("--full")) {
       execFileSync("cargo", ["build", "--release", "--locked", "-p", "nifra-napi"], {

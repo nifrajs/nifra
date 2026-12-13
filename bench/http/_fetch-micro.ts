@@ -53,8 +53,10 @@ async function medianNsPerOp(
   }
 }
 
+const metrics: Record<string, number> = {}
 for (const { name, make } of cases) {
   const { median, min } = await medianNsPerOp(app, make)
+  metrics[name.trim()] = median
   console.log(`${name} median ${median.toFixed(0)} / min ${min.toFixed(0)} ns/op`)
   if (CHECK && median > MAX_NS_PER_OP) {
     throw new Error(
@@ -75,6 +77,7 @@ if (server) {
   console.log(
     `GET /parity fast ${fastMedian.toFixed(0)} / general ${generalMedian.toFixed(0)} ns/op`,
   )
+  Object.assign(metrics, { fastMedian, generalMedian, fastRatio: fastMedian / generalMedian })
   if (CHECK && fastMedian > generalMedian * MAX_FAST_PATH_RATIO) {
     throw new Error(
       `fast-path performance gate failed: fused ${fastMedian.toFixed(0)} ns/op > ${MAX_FAST_PATH_RATIO}× general ${generalMedian.toFixed(0)} ns/op`,
@@ -82,3 +85,5 @@ if (server) {
   }
 }
 if (CHECK) console.log(`${target} hot-path performance gate passed (budget ${MAX_NS_PER_OP} ns/op)`)
+
+if (process.argv.includes("--metrics")) console.log(JSON.stringify(metrics))

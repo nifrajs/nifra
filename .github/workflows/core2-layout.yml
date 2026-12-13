@@ -1,0 +1,38 @@
+name: Server layout comparison
+on:
+  push:
+    branches: [ci/core2-layout]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 26.13.0
+      - run: bun install --frozen-lockfile
+      - run: bun test internal/invariants/test/server-layout.test.ts
+      - run: bun scripts/swap-rehearsal.ts --layout-a
+      - run: bun scripts/swap-rehearsal.ts --layout-b
+      - name: Race on the same CPU
+        env:
+          NIFRA_LAYOUT_REPORT: ${{ runner.temp }}/layouts.json
+        run: |
+          cpu=$(awk '/Cpus_allowed_list/ {split($2, a, /[-,]/); print a[1]}' /proc/self/status)
+          lscpu
+          taskset -c "$cpu" bun bench/phase3/run.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: server-layouts
+          path: ${{ runner.temp }}/layouts.json
+          if-no-files-found: error

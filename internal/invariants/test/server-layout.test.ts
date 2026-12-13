@@ -1,0 +1,52 @@
+import { expect, test } from "bun:test"
+import { compare, type Sample, sample } from "../../../bench/phase3/decision.ts"
+
+const core: Sample = {
+  "GET /": 120,
+  "GET /users/:id": 150,
+  fastMedian: 125,
+  generalMedian: 210,
+  fastRatio: 0.6,
+  overheadNs: 113,
+  overheadPct: 36,
+  nativeGet: 116,
+  nativeJson: 1011,
+  fetchJson: 1512,
+  manyHooks: 420,
+  minified: 150000,
+  gzip: 43000,
+}
+const rounds = () =>
+  Array.from({ length: 6 }, () => ({ first: core, last: core, A: core, B: core }))
+
+test("a tie selects A, a single extra byte selects B, and two misses stop the race", () => {
+  const input = rounds()
+  expect(compare(input).layout).toBe("A")
+  for (const row of input) row.A = { ...core, gzip: core.gzip + 1 }
+  expect(compare(input).layout).toBe("B")
+  for (const row of input) row.B = { ...core, fastRatio: core.fastRatio + 0.1 }
+  expect(compare(input).layout).toBe("STOP")
+})
+
+test("only oracle repeats set timing noise and bytes must be deterministic", () => {
+  const input = rounds()
+  for (const row of input) {
+    row.first = { ...core, nativeGet: core.nativeGet - 1 }
+    row.last = { ...core, nativeGet: core.nativeGet + 1 }
+    row.A = { ...core, nativeGet: core.nativeGet + 4 }
+  }
+  expect(compare(input).layout).toBe("A")
+  for (const row of input) row.A = { ...row.A, nativeGet: core.nativeGet + 5 }
+  expect(compare(input).layout).toBe("B")
+  input[0]!.A = { ...core, minified: core.minified - 1 }
+  expect(() => compare(input)).toThrow("Unstable candidate bytes")
+  input[0]!.last = { ...core, minified: core.minified - 1 }
+  expect(() => compare(input)).toThrow("Unstable oracle bytes")
+})
+
+test("incomplete or non-finite results cannot win", () => {
+  expect(() => sample({})).toThrow()
+  expect(() => sample({ ...core, fastMedian: NaN })).toThrow()
+  expect(() => compare(rounds().slice(1))).toThrow()
+  expect(() => compare([])).toThrow()
+})
