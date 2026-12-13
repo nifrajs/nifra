@@ -295,3 +295,77 @@ Times are ns per operation except the fast/general ratio and percentage overhead
 | manyHooks | 516.98 | 511.38 | 499.03 | -5.21 | 62.47 |
 
 Local evidence is under `.git/phase4/`, including `contract-{a,b}.log`, `decl-{a,b}.log`, `step1-*.log`, `step1-nifra.json` and `step1-repeat.json`. Run the existing same-CPU CI workflow before committing to a Server layout. Remaining Phase 4 work includes the permanent Server, optional lanes and the vendored source migration. No remote branch was pushed.
+
+## Phase 4 - Server dependencies and optional lanes, 2026-12-13
+
+Local source through `6a93f10bf`. The permanent Server and private package manifest still await the same-CPU CI decision. Both rehearsals use the original Server as the input to the comparison. A applies the benchmark splitter and B retains the original layout.
+
+- Ported the request context, route compiler and runners, body parsers, plugin definitions, optional lanes and remaining independent modules. The candidate has 281 TypeScript source files. The largest has 394 lines. All 101 checked entries retain their value and type exports. The imports including type edges are acyclic within these files.
+- The layout harness copies only the Server implementation from frozen core. It takes mount declarations from the original and generates 29 kit entries. It no longer fills missing implementations with original files. Both swaps compile all original declaration tests before measuring the three type budgets.
+- The original tests caught two cached runtime probes and a duplicate-cookie regression. WebSocket and multipart now select the current runtime's byte operations at their reloadable entries. Duplicate detection requires a second match. The SSE producer and idempotency lane run the same slow-reader and replay tests as core.
+- The adapter generator now draws from kit and core2. It assembles the static file declarations from five sources and preserves the public option documentation. All 25 copies match. All 12 generator tests pass, including edits to secondary sources.
+- The public `CliToolContract` exception from Phase 4.1 remains. The plugin registry check now infers its context type. Neither the original core and edge trees nor the mutation baselines changed.
+
+### Verification
+
+Both `bun scripts/swap-rehearsal.ts --layout-a` and `--layout-b` passed the workspace build, the 77 core and 65 edge transcript rows, 3,007 original core tests plus four candidate tests, 38 edge tests and 24 original core declaration files.
+
+| Type instantiations | Baseline | A | B |
+|---|---:|---:|---:|
+| many-routes | 155,189 | 153,356 | 153,510 |
+| plugins | 78,801 | 76,414 | 77,176 |
+| server.registry | 74,425 | 72,592 | 72,746 |
+
+The 56-project typecheck took 52.03 seconds alongside mutation tests and 28.31 seconds on a separate rerun, within 10% of the 27.70-second baseline. Incremental cache state and machine load affect this result. Lint, clone, API, changeset, size, vendored, security invariant and Nifra JSON checks passed. The remaining suite passed 1,157 tests with 49 skips. The upstream drift check found zero hunks.
+
+Bun 1.4.4 ran 287 Node adapter tests. Deno tests require Deno globals. The native Deno 2.9.9 run passed 64 tests. Node 26.15.0 passed 553 with three skips after building the missing Rust addon. The local Rust toolchain warned that it could not strip debug info. The adapter runs used the installed Node and Deno versions, which differ from the CI pins.
+
+### Size and mutation results
+
+All 11 minified and gzip rows matched or improved on core for both layouts. Bare minified sizes were 148,954 bytes for core, 145,154 for A and 148,268 for B. The mutation gate counts timeouts as kills. All five targets passed with no new survivors. Body and idempotency used four shards each at `667a42733`. The other three targets ran at `6a93f10bf`.
+
+| Bundle | Original gzip | A gzip | B gzip |
+|---|---:|---:|---:|
+| nifra-bare | 43,328 | 43,179 | 43,255 |
+| nifra-idempotency | 48,151 | 47,942 | 48,112 |
+| nifra-effect-ledger | 45,322 | 45,133 | 45,255 |
+| nifra-sse | 44,195 | 44,017 | 44,121 |
+| nifra-mcp | 43,579 | 43,431 | 43,515 |
+| nifra-valibot | 44,334 | 44,167 | 44,242 |
+| nifra-typebox-t | 72,736 | 72,612 | 72,718 |
+| nifra-typebox-form | 77,649 | 77,509 | 77,633 |
+| nifra-agent-review | 5,073 | 5,073 | 5,073 |
+| nifra-web-client | 28,921 | 28,916 | 28,916 |
+| nifra-i18n | 4,401 | 4,401 | 4,401 |
+
+| Mutation target | Direct kills | Timeouts | Known survivors | Equivalents |
+|---|---:|---:|---:|---:|
+| core-body-boundary | 808 | 46 | 86 | 10 |
+| core-idempotency | 510 | 22 | 23 | 17 |
+| core-ledger | 234 | 2 | 0 | 4 |
+| core-durable-execution | 774 | 0 | 63 | 9 |
+| core-capabilities | 362 | 1 | 0 | 5 |
+
+### Local layout comparison
+
+The six-round run on Bun 1.4.4 selected A. Both layouts passed 13 of 13 metrics and rejected cross-copy merges. The run does not establish strict parity. For example, the paired allowance for GET / reached 174.67 ns. A's middleware overhead increased by 3.57 percentage points in the paired comparison and its many-hooks case increased by 7.93 ns. Keep the same-CPU CI prerequisite for the permanent choice.
+
+Timing values are ns per operation except the ratio and percent rows. Size values are bytes. The paired delta uses the average of each round's bracketing core measurements as the control. Positive values mean higher cost. The allowance is twice the median absolute difference between controls for time and zero for size.
+
+| Metric | Core | A | B | A paired delta | B paired delta | Allowance |
+|---|---:|---:|---:|---:|---:|---:|
+| GET / | 454.23 | 401.14 | 425.13 | -58.29 | -34.89 | 174.67 |
+| GET /users/:id | 587.63 | 544.24 | 563.99 | -26.15 | -27.74 | 116.30 |
+| fastMedian | 504.01 | 491.75 | 477.01 | -32.21 | -29.14 | 110.85 |
+| generalMedian | 579.18 | 515.04 | 504.05 | -43.09 | -28.70 | 181.72 |
+| fastRatio | 0.9536 | 0.9653 | 0.9596 | 0.0291 | -0.0352 | 0.4910 |
+| overheadNs | 76.03 | 74.00 | 68.04 | -2.16 | -2.50 | 16.96 |
+| overheadPct | 17.29 | 21.00 | 14.69 | 3.57 | -1.89 | 5.60 |
+| nativeGet | 222.16 | 202.65 | 200.41 | -16.70 | -12.82 | 44.57 |
+| nativeJson | 2180.18 | 2034.92 | 2093.51 | -177.12 | -53.30 | 535.83 |
+| fetchJson | 2357.88 | 2320.50 | 2357.79 | -51.95 | -47.65 | 618.61 |
+| manyHooks | 669.18 | 656.06 | 660.61 | 7.93 | -20.22 | 58.06 |
+| minified | 148954.00 | 145154.00 | 148268.00 | -3800.00 | -686.00 | 0.00 |
+| gzip | 43328.00 | 43179.00 | 43255.00 | -149.00 | -73.00 | 0.00 |
+
+Local evidence is under `.git/p42/`, including `strict-{a,b}`, `strict-size-*`, `strict-test:rest`, `isolated-types`, `strict-nifra.json` and `race.json`. Mutation matrices are under `.git/phase4/`. The permanent Server, private manifest and final standalone package verification remain open. No push or deployment occurred.

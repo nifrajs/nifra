@@ -1,6 +1,6 @@
 # Plan: build `@nifrajs/kit` + `core2` + `edge2` side by side, then one flat cutover
 
-Status: Phase 4.1 local rehearsals finished on 2026-12-13. The optimized split A passed the local comparison. The permanent Server layout awaits the Phase 3 same-CPU CI decision. See [baseline](kit-core2-baseline.md) and [verification results](core2-port-log.md). Replaces the in-place extraction draft and the earlier core2/edge2 draft.
+Status: Phase 4 Server dependencies, optional lanes and adapter generation passed local rehearsals on 2026-12-13. The six-round local comparison selected A. The permanent Server layout and standalone package await the Phase 3 same-CPU CI decision. See [baseline](kit-core2-baseline.md) and [verification results](core2-port-log.md). Replaces the in-place extraction draft and the earlier core2/edge2 draft.
 Executor: follow phases in order. Every phase ends on a green gate matrix. If a stop condition fires, stop and report; do not improvise.
 
 ## 0. Goal, shape, decisions
