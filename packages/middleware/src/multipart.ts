@@ -90,7 +90,7 @@ async function* bodyChunks(
     return
   }
   const stream = body instanceof Blob ? body.stream() : body
-  const reader = stream.getReader() as ReadableStreamDefaultReader<Uint8Array>
+  const reader: ReadableStreamDefaultReader<Uint8Array> = stream.getReader()
   activeReader.current = reader
   let completed = false
   try {

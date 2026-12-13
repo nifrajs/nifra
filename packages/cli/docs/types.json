@@ -11418,6 +11418,13 @@
     "doc": "/**\n * OpenAPI 3.1 generation. We model a practical slice of the spec - enough to feed Swagger UI / codegen\n * and to validate structurally: paths, parameters, request bodies, responses (incl. non-200 and\n * non-JSON), tags, security, servers, and `$ref` reuse via `components.schemas`.\n *\n * Schemas carry full detail for `t`/TypeBox schemas and for a Standard Schema that also implements\n * Standard JSON Schema (`~standard.jsonSchema`, as zod 4 does): requests are described by its input\n * side, responses by its output side. One that exposes neither validates at runtime but is emitted\n * without body/response detail. A **contract** is richest - its operations carry `response`, `tags`,\n * `security`, additional `responses`, etc.; an **app** emits request shapes + a generic `200` (an\n * inline handler has no response *schema* to serialize), enrichable via `options.operations`.\n *\n * Every operation also lists the errors the framework answers itself, as the shared `NifraError` /\n * `NifraValidationError` components: 400, 413 and 415 for a body, 422 for any request schema (left out\n * when an `onValidationError` hook writes that body), 404 for a path whose parameter has a pattern a\n * value can miss, 429 where `rateLimit()` covers the route, and 500 for a handler that throws. A\n * declared response wins.\n *\n * A query list is read from repeated keys (`?tag=a&tag=b`), declared as `style: form, explode: true`;\n * `?tag=a,b` is the one value `\"a,b\"`. A boolean read by `t.query`, `t.headers` or `t.cookies` also\n * accepts `1`/`0` and either case, which `x-nifra-boolean-literals` lists.\n * A union whose members all pin one required property to distinct values becomes a `oneOf` with a\n * `discriminator`, so a generator can emit a tagged union instead of trying each member in turn.\n *\n * A typed SSE route (`app.sse()`) answers `text/event-stream`, and its event payload becomes a named\n * component (`<OperationId>Event`, or one named after the path) so a client generator emits a type\n * for it. With `openapiVersion: \"3.2.0\"` the media type carries the standard `itemSchema` describing\n * each event; a 3.1 document has no field for that, so it carries the same schema as `x-itemSchema`.\n */"
   },
   {
+    "name": "OpenAPIRouteSource",
+    "kind": "interface",
+    "package": "@nifrajs/schema",
+    "signature": "export interface OpenAPIRouteSource {\n    readonly routes: () => readonly unknown[];\n}",
+    "doc": "/** Minimal structural route source accepted by {@link toOpenAPI} alongside a live {@link Server}. */"
+  },
+  {
     "name": "OpenAPIServer",
     "kind": "interface",
     "package": "@nifrajs/schema",
@@ -27185,7 +27192,7 @@
     "name": "toOpenAPI",
     "kind": "function",
     "package": "@nifrajs/schema",
-    "signature": "export declare function toOpenAPI(input: ContractShape | Server, options?: ToOpenAPIOptions): OpenAPIDocument;",
+    "signature": "export declare function toOpenAPI(input: ContractShape | Server | OpenAPIRouteSource, options?: ToOpenAPIOptions): OpenAPIDocument;",
     "doc": "/** Generate an OpenAPI 3.1 document from a contract or a running app. See the module doc for the detail model. */"
   },
   {

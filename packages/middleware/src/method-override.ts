@@ -18,13 +18,14 @@ export interface MethodOverrideOptions {
   readonly allowed?: readonly Method[]
 }
 
-const SUPPORTED = new Set<string>(METHODS)
 const DEFAULT_ALLOWED = ["PUT", "PATCH", "DELETE"] as const
 
 function normalizeMethod(value: string): Method | null {
   const method = value.trim().toUpperCase()
-  if (!SUPPORTED.has(method)) return null
-  return method as Method
+  for (const candidate of METHODS) {
+    if (candidate === method) return candidate
+  }
+  return null
 }
 
 function singleQueryValue(req: Request, name: string): string | null | false {

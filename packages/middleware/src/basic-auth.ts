@@ -109,6 +109,7 @@ export function basicAuth<P>(
         source: "basicAuth",
         scope: "subsequent",
       })
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Object.assign attaches principal/requirePrincipal to the RouterPlugin returned by withRouteAssurance
   return Object.assign(instrumented, {
     principal: (request: Request): P | string | null => store.get(request) ?? null,
     requirePrincipal: (request: Request): P | string => {

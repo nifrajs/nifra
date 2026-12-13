@@ -41,7 +41,11 @@ export class MemoryResponseCache implements ResponseCacheStore {
   private totalBytes = 0
 
   constructor(options: MemoryResponseCacheOptions = {}) {
-    const env = (globalThis as { process?: { env?: { NODE_ENV?: string } } }).process?.env?.NODE_ENV
+    const proc: unknown = Reflect.get(globalThis, "process")
+    const procEnv: unknown =
+      typeof proc === "object" && proc !== null ? Reflect.get(proc, "env") : undefined
+    const env: unknown =
+      typeof procEnv === "object" && procEnv !== null ? Reflect.get(procEnv, "NODE_ENV") : undefined
     if (options.allowInProduction !== true && env === "production") {
       throw new Error(
         "MemoryResponseCache is per-instance and unsafe in production. Use a shared cache store, " +
@@ -259,7 +263,7 @@ async function readBytesCapped(res: Response, maxBytes: number): Promise<ReadByt
       }),
     }
   }
-  const reader = body.getReader() as ChunkReader
+  const reader: ChunkReader = body.getReader()
   const chunks: Uint8Array[] = []
   let total = 0
   let timer: ReturnType<typeof setTimeout> | undefined

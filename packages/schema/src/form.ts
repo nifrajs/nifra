@@ -33,12 +33,11 @@ import {
   FILE_TYPE_PREFIX_BYTES,
 } from "@nifrajs/core/file-type"
 import { type MultipartLimits, multipartBody } from "@nifrajs/core/multipart"
-import type { StandardIssue, StandardResult, StandardTypes } from "@nifrajs/core/schema"
+import type { StandardIssue, StandardResult } from "@nifrajs/core/schema"
 import {
   type ArrayOptions,
   Kind,
   OptionalKind,
-  type Static,
   type TObject,
   type TSchema,
   type TUnsafe,
@@ -47,6 +46,7 @@ import {
 import { fromTypeBox, type NifraSchema } from "./adapter.ts"
 import { markAnswerStep } from "./answer-step.ts"
 import { FILE, FILE_OPS, type FileOps, isFileSchema } from "./file-kind.ts"
+import { isRecord } from "./internal/record.ts"
 import { t as base } from "./t.ts"
 
 type Validate = (value: unknown) => StandardResult<unknown> | Promise<StandardResult<unknown>>
@@ -86,9 +86,8 @@ function custom<T extends TSchema>(jsonSchema: T, validate: Validate): NifraSche
     "~standard": {
       version: 1,
       vendor: "nifra",
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: callers pair `validate` with the matching `jsonSchema: T` whose checked output is `Static<T>`.
       validate: validate as NifraSchema<T>["~standard"]["validate"],
-      // Phantom, as in `fromTypeBox`: read by `InferOutput` at compile time only.
-      types: undefined as unknown as StandardTypes<Static<T>, Static<T>>,
     },
     jsonSchema,
   }
@@ -139,16 +138,9 @@ function typedFile(file: File, type: string): File {
   return typed
 }
 
-/**
- * The part of a file the signature check reads, named structurally: the global `Blob` does not
- * declare `slice` under every lib config.
- */
-type Sliceable = { slice(start: number, end: number): { arrayBuffer(): Promise<ArrayBuffer> } }
-
 async function sniff(file: File, accept: readonly string[]): Promise<StandardResult<File>> {
   // Only the leading bytes are read, whatever the file's size.
-  const source = file as Sliceable
-  const head = new Uint8Array(await source.slice(0, FILE_TYPE_PREFIX_BYTES).arrayBuffer())
+  const head = new Uint8Array(await file.slice(0, FILE_TYPE_PREFIX_BYTES).arrayBuffer())
   const detected = detectFileType(head)
   if (detected === null) return fail("File type could not be recognized")
   if (!accept.some((pattern) => matches(detected.mime, pattern))) {
@@ -207,7 +199,8 @@ function validateEach(
   }
   const report = (): void => {
     for (let index = 0; index < count; index++) {
-      const result = results[index] as StandardResult<unknown>
+      const result = results[index]
+      if (result === undefined) continue
       if (result.issues === undefined) {
         keep(index, result.value)
         continue
@@ -227,7 +220,7 @@ function validateEach(
 const UNSUPPORTED_ARRAY_OPTIONS = ["uniqueItems", "contains", "minContains", "maxContains"] as const
 
 function fileArray(item: NifraSchema, options?: ArrayOptions): NifraSchema {
-  if ((item.jsonSchema as { readonly [FILE]?: true })[FILE] !== true) {
+  if (Reflect.get(item.jsonSchema, FILE) !== true) {
     throw new TypeError("t.array: a list of files cannot be nested inside another list")
   }
   for (const name of UNSUPPORTED_ARRAY_OPTIONS) {
@@ -301,9 +294,8 @@ function form<P extends Props>(props: P, options?: FormOptions): NifraSchema<For
     // Assigning this key to an ordinary object would replace its prototype instead of adding a field.
     if (key === "__proto__") throw new TypeError('t.form: "__proto__" cannot be a field name')
     const node = schema.jsonSchema
-    const marks = node as { readonly [Kind]?: string; readonly [OptionalKind]?: string }
-    const list = marks[Kind] === "Array"
-    const required = marks[OptionalKind] !== "Optional"
+    const list = Reflect.get(node, Kind) === "Array"
+    const required = Reflect.get(node, OptionalKind) !== "Optional"
     all[key] = node
     if (isFileSchema(node)) {
       files.push({ key, validate: schema["~standard"].validate, list, required })
@@ -313,20 +305,25 @@ function form<P extends Props>(props: P, options?: FormOptions): NifraSchema<For
       if (list && required) lists.push(key)
     }
   }
-  const objectOptions = {
-    ...(options?.title === undefined ? {} : { title: options.title }),
-    ...(options?.description === undefined ? {} : { description: options.description }),
+  const objectOptions: {
+    title?: string
+    description?: string
+    additionalProperties: boolean
+  } = {
     additionalProperties: options?.additionalProperties === true,
   }
+  if (options?.title !== undefined) objectOptions.title = options.title
+  if (options?.description !== undefined) objectOptions.description = options.description
   // `fromTypeBox` validates synchronously; only a file with bytes to read makes a form asynchronous.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: `fromTypeBox` always returns a synchronous validator for TypeBox object schemas.
   const validateText = fromTypeBox(Type.Object(text, objectOptions), { coerce: true })["~standard"]
     .validate as (value: unknown) => StandardResult<Record<string, unknown>>
 
   const validate: Validate = (value) => {
-    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    if (!isRecord(value)) {
       return fail("Expected form fields")
     }
-    const input = value as Record<string, unknown>
+    const input = value
     // Validated on a copy with no prototype: coercion writes into the object it is given, and a
     // field named like an `Object.prototype` member has to be an ordinary field here.
     const fields: Record<string, unknown> = Object.create(null)
@@ -347,23 +344,26 @@ function form<P extends Props>(props: P, options?: FormOptions): NifraSchema<For
     const pending = validateEach(
       files.length,
       (index) => {
-        const field = files[index] as FileField
+        const field = files[index]
+        if (field === undefined) return fail("Expected file field")
         const entry = Object.hasOwn(input, field.key) ? given(input[field.key]) : undefined
         if (!field.list) return field.validate(entry)
         // One file under a repeatable name is a list of one; none at all is an empty list.
         if (entry === undefined) return field.validate(field.required ? [] : undefined)
         return field.validate(Array.isArray(entry) ? entry : [entry])
       },
-      (index) => (files[index] as FileField).key,
+      (index) => files[index]?.key ?? "",
       issues,
       (index, entry) => {
-        if (entry !== undefined) output[(files[index] as FileField).key] = entry
+        const field = files[index]
+        if (field !== undefined && entry !== undefined) output[field.key] = entry
       },
     )
     return pending === undefined ? finish() : pending.then(finish)
   }
   // Branded here, so the schema is a route's `body` as is: a form that did not read multipart
   // bodies would refuse every request it exists to accept.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: `all` was populated with every key of `props` mapped to its exact `jsonSchema`, so `Type.Object(all, ...)` matches `FormShape<P>`.
   return multipartBody(custom(Type.Object(all, objectOptions) as FormShape<P>, validate), options)
 }
 

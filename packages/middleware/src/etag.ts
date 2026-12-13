@@ -4,7 +4,7 @@ import {
   type Middleware,
   type ResponseBodyReplacement,
 } from "@nifrajs/core/server"
-import { type ChunkReader, concatBytes, replayFrom } from "./_chunks.ts"
+import { concatBytes, readChunksCapped } from "./_chunks.ts"
 import { ifNoneMatchIncludes } from "./_entity-tag.ts"
 import { weakFingerprint } from "./_fingerprint.ts"
 
@@ -42,21 +42,9 @@ type ReadBytes = { readonly bytes: Uint8Array } | { readonly response: Response 
 async function readBytesCapped(res: Response, maxBytes: number): Promise<ReadBytes> {
   const body = res.body
   if (body === null) return { bytes: new Uint8Array() }
-  const reader = body.getReader() as ChunkReader
-  const chunks: Uint8Array[] = []
-  let total = 0
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) return { bytes: concatBytes(chunks, total) }
-      if (value === undefined) return { response: replayFrom(res, chunks, reader) }
-      chunks.push(value)
-      total += value.byteLength
-      if (total > maxBytes) return { response: replayFrom(res, chunks, reader) }
-    }
-  } catch {
-    return { response: replayFrom(res, chunks, reader) }
-  }
+  const result = await readChunksCapped(res, body, maxBytes)
+  if ("response" in result) return result
+  return { bytes: concatBytes(result.chunks, result.total) }
 }
 
 /**
