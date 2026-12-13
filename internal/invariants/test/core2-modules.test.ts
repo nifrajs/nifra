@@ -6,6 +6,9 @@ import ts from "typescript"
 const root = resolve(import.meta.dir, "../../..")
 const entries = [
   "channel",
+  "classification",
+  "effect-scope",
+  "data",
   "file-type",
   "open-resolved",
   "range",
