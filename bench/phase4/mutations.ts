@@ -12,6 +12,8 @@ import {
   matchEntries,
 } from "../../scripts/mutate.ts"
 
+import { prepare } from "../phase3/prepare.ts"
+
 const root = resolve(import.meta.dir, "../..")
 
 // Spreading undefined omits the same fields. Leave the operator, expression and occurrence intact.
@@ -51,9 +53,13 @@ function run(name: string) {
   const target = loadTargets(join(root, "mutation-targets.json"))[name]
   if (
     !target ||
-    !["core-ledger", "core-idempotency", "core-capabilities", "core-durable-execution"].includes(
-      name,
-    )
+    ![
+      "core-ledger",
+      "core-idempotency",
+      "core-body-boundary",
+      "core-capabilities",
+      "core-durable-execution",
+    ].includes(name)
   )
     throw Error("Expected a ported mutation target")
   const git = (cwd: string, ...args: string[]) =>
@@ -65,6 +71,7 @@ function run(name: string) {
   try {
     git(root, "clone", "--quiet", "--no-hardlinks", "--single-branch", root, dir)
     bun("install", "--frozen-lockfile")
+    if (name === "core-body-boundary") prepare(dir, "B")
     for (const tree of ["src", "test"]) {
       const from = join(dir, "packages/core2", tree)
       const into = join(dir, "packages/core", tree)
@@ -81,20 +88,30 @@ function run(name: string) {
         const child = path.replaceAll("\\", "/")
         parts.set(child, generateMutants(child, readFileSync(join(dir, child), "utf8")))
       }
+      if (file === "packages/core/src/server/body-lane.ts") {
+        for (const source of [file, "packages/kit/src/server/form-origin.ts"]) {
+          parts.set(source, generateMutants(source, readFileSync(join(dir, source), "utf8")))
+        }
+      }
       if (!parts.size) continue
-      files.push(...[...parts.keys()].sort())
-      Object.assign(baseline, relocate(baseline[file] ?? [], parts))
-      Object.assign(equivalents, relocate(equivalents[file] ?? [], parts))
+      files.push(...[...parts.keys()].filter((path) => path !== file).sort())
+      const moved = relocate(baseline[file] ?? [], parts)
+      const matching = relocate(equivalents[file] ?? [], parts)
       delete baseline[file]
       delete equivalents[file]
+      Object.assign(baseline, moved)
+      Object.assign(equivalents, matching)
     }
     const save = (key: string, data: unknown) => {
       const path = join(dir, ".git", `${key}.json`)
       writeFileSync(path, JSON.stringify(data))
       return path
     }
+    const shard = process.argv[3]
+    if (shard && !/^\d+\/\d+$/.test(shard)) throw Error("Expected a shard i/n")
     bun(
       "scripts/mutate.ts",
+      ...(shard ? ["--shard", shard] : []),
       "--target",
       name,
       "--gate",
@@ -106,7 +123,7 @@ function run(name: string) {
       "--equivalents",
       save("equivalents", equivalents),
       "--out",
-      join(root, ".git", "phase4", name),
+      join(root, ".git", "phase4", shard ? `${name}-${shard.replace("/", "-")}` : name),
     )
   } finally {
     rmSync(dir, { recursive: true, force: true })

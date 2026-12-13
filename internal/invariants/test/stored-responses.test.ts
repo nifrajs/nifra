@@ -437,6 +437,10 @@ test("a personalized server component owner document bypasses the shared respons
 // Source files that use a storing primitive but decide nothing about what is stored or replayed.
 const NOT_LAYERS: Readonly<Record<string, string>> = {
   "packages/core/src/idempotency.ts": "stores and the serialized record; the lane decides",
+  "packages/core2/src/index.ts": "re-exports the request mark and store types",
+  "packages/core2/src/server.ts": "re-exports the request mark and store types",
+  "packages/core2/src/server/auth.ts": "defines the mark, stores no responses",
+  "packages/core2/src/server/context/handler.ts": "declares the route options for a store",
   "packages/core/src/index.ts": "re-exports",
   "packages/core/src/server.ts": "re-exports",
   "packages/core/src/server/auth.ts": "defines the authenticated-request mark the layers read",
@@ -468,6 +472,7 @@ const NOT_LAYERS: Readonly<Record<string, string>> = {
 
 const replayModules = [
   "packages/core2/src/server/idempotency-lane/runtime.ts",
+  "packages/core2/src/server/idempotency-lane/resolved.ts",
   "packages/core2/src/idempotency.ts",
   "packages/core2/src/idempotency/contract.ts",
   "packages/core2/src/idempotency/response.ts",

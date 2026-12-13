@@ -15,17 +15,7 @@ import { INSTALL_IDEMPOTENCY } from "../install.ts"
 import type { IdentityPlugin, RawContext, RequestSource } from "../server.ts"
 import { admit } from "./admit.ts"
 import { finishRequest, HANDLER_ENTERED, prepareRequest } from "./request.ts"
-
-/** Registration-resolved idempotency for a route: the config with its store + defaults pinned. */
-export interface ResolvedIdempotency {
-  readonly store: IdempotencyStore
-  readonly ttlMs: number
-  /** The lease renewed while a handler runs; unset when the store cannot renew. */
-  readonly pendingTtlMs: number | undefined
-  readonly headerName: string
-  readonly namespace: NonNullable<RouteSchema["idempotency"]>["namespace"]
-  readonly maxResponseBytes: number
-}
+import type { ResolvedIdempotency } from "./resolved.ts"
 
 /** The injected idempotency implementation the kernel calls through when the plugin is installed. */
 export interface IdempotencyRuntime {

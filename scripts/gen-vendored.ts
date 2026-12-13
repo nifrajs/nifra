@@ -58,7 +58,7 @@ export const VENDORED: readonly VendoredCopy[] = [
     why: "Copied so @nifrajs/node layers a plain render's headers as core does, without depending on it.",
   },
   {
-    source: "packages/core2/src/server/websocket/limits.ts",
+    source: "packages/core2/src/server/websocket.ts",
     targets: [
       "packages/deno/src/generated/ws-close.ts",
       "packages/node/src/generated/ws-close.ts",

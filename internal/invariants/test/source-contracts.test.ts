@@ -210,6 +210,14 @@ const RULES: readonly Rule[] = [
         reason:
           "literal text a route author wrote, so it matches the request spelling; only controls, space and non-ASCII",
       },
+      "packages/core2/src/server/echo-param.ts": {
+        count: 1,
+        reason: "same literal route prefix as the original matcher",
+      },
+      "packages/core2/src/server/cookies.ts": {
+        count: 1,
+        reason: "same cookie value encoding as the original serializer",
+      },
       "packages/core/src/server/echo-param.ts": {
         count: 1,
         reason:
@@ -354,4 +362,14 @@ test("every rule matches what it is meant to match", () => {
     "const to = value as unknown as Href<'/a'>".match(RULES[10]?.pattern ?? /$^/),
   ).not.toBeNull()
   expect("import type { Href } from './navigation.ts'".match(RULES[10]?.pattern ?? /$^/)).toBeNull()
+})
+
+test("the port preserves the two original component encodings", () => {
+  for (const name of ["cookies", "echo-param"]) {
+    const lines = (pkg: string) =>
+      readFileSync(join(ROOT, "packages", pkg, "src/server", `${name}.ts`), "utf8")
+        .split("\n")
+        .filter((line) => line.includes("encodeURIComponent"))
+    expect(lines("core2")).toEqual(lines("core"))
+  }
 })

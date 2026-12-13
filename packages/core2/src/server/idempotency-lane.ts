@@ -1,7 +1,7 @@
+export type { ResolvedIdempotency } from "./idempotency-lane/resolved.ts"
 export {
   createIdempotencyRuntime,
   type IdempotencyPluginOptions,
   type IdempotencyRuntime,
   idempotency,
-  type ResolvedIdempotency,
 } from "./idempotency-lane/runtime.ts"
