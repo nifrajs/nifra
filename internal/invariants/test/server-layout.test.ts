@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test"
 import { compare, type Sample, sample } from "../../../bench/phase3/decision.ts"
-
 import decision from "../../../bench/phase3/results/49125404886.json" with { type: "json" }
 
 test("the pinned Linux comparison selects A from six complete rounds", () => {
@@ -10,7 +9,7 @@ test("the pinned Linux comparison selects A from six complete rounds", () => {
     for (const measurement of [first, last, A, B]) sample(measurement)
   }
   expect(decision.layout).toBe("A")
-  expect(compare(decision.rounds)).toEqual({ layout: decision.layout, rows: decision.rows })
+  expect({ layout: decision.layout, rows: decision.rows }).toEqual(compare(decision.rounds))
 })
 
 const core: Sample = {

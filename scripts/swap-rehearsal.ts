@@ -217,6 +217,7 @@ function checkTypeBudgets(cwd: string) {
     config,
     JSON.stringify({
       extends: "../tsconfig.json",
+      files: ["../internal/invariants/test/server-layout.test.ts"],
       include: ["../packages/core/test/**/*.test-d.ts"],
       compilerOptions: { incremental: false, tsBuildInfoFile: null },
     }),
