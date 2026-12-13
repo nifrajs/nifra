@@ -51,8 +51,9 @@ function run(name: string) {
     for (const tree of ["src", "test"]) {
       const from = join(dir, "packages/core2", tree)
       const into = join(dir, "packages/core", tree)
-      cpSync(from, into, { recursive: true, errorOnExist: tree === "test", force: tree !== "test" })
+      cpSync(from, into, { recursive: true })
     }
+    git(dir, "diff", "--exit-code", "HEAD", "--", "packages/core/test")
     const baseline = { ...loadBaseline(join(dir, "mutation-baseline.json")) }
     const equivalents = { ...loadEquivalents(join(dir, "mutation-equivalents.json")) }
     const files = [...target.files]
