@@ -5,6 +5,13 @@ import ts from "typescript"
 
 const root = resolve(import.meta.dir, "../../..")
 const entries = [
+  "capabilities",
+  "assurance",
+  "diff",
+  "manifest",
+  "reflection",
+  "evidence",
+  "durable-adapters",
   "channel",
   "classification",
   "effect-scope",

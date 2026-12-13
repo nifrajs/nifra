@@ -1,0 +1,47 @@
+export { assure, NIFRA_ASSURANCE } from "./assurance/attachment.ts"
+export { defineAssuranceConfig } from "./assurance/config.ts"
+
+export type {
+  ContractAuthContext,
+  ContractCaseContext,
+  ContractCaseKind,
+  ContractExpectedResponse,
+  ContractTarget,
+  ContractWitness,
+  InvariantExecutor,
+  InvariantRunOptions,
+  InvariantSetup,
+  InvariantSetupResult,
+  InvariantsConfig,
+} from "./assurance/contracts.ts"
+export { evaluateRouteAssurance, matchesAssuranceSelector } from "./assurance/evaluate.ts"
+export { type AppliedInvariantSetup, applyInvariantSetup } from "./assurance/invariants.ts"
+export { defineAssurancePolicy } from "./assurance/policy.ts"
+
+export type { AssuranceEvaluationOptions, AssuranceRouteSelector } from "./assurance/selectors.ts"
+
+export type {
+  AssuranceConfig,
+  AssuranceFinding,
+  AssuranceFindingCode,
+  AssurancePolicy,
+  AssuranceReport,
+  AssuranceRule,
+  AssuranceRulePack,
+  AssuranceSizeBudget,
+  AssuredRoute,
+  IdempotencyWorkload,
+} from "./assurance/types.ts"
+
+export type {
+  AssuranceAttachment,
+  AssuranceDeclaration,
+  AssuranceEvidence,
+  AssuranceScope,
+} from "./internal/route-assurance.ts"
+export { withRouteAssurance } from "./internal/route-assurance.ts"
+export {
+  type SecurityBaselineLevel,
+  type SecurityBaselineOptions,
+  securityBaseline,
+} from "./security/baseline.ts"

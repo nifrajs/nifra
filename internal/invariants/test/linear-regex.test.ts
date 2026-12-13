@@ -328,6 +328,7 @@ test("runtime-regex: a RegExp built at runtime cannot be analysed, so each file 
         BUILT,
         {
           "single-copy/plugin": "single-copy",
+          "internal/route-assurance": "internal/route-assurance",
           "static-file/mount": "static-file",
           "wire/decode": "wire",
         },
