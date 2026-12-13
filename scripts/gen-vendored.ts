@@ -34,31 +34,31 @@ export const VENDORED: readonly VendoredCopy[] = [
     why: "Copied so the dependency-free job store snapshots data as shared agent state does.",
   },
   {
-    source: "packages/core/src/server/node-outcome.ts",
+    source: "packages/core2/src/server/node-outcome.ts",
     targets: ["packages/node/src/generated/node-outcome.ts"],
     symbols: ["NodeServeOutcome"],
     why: "This file is type-only so @nifrajs/node stays free of a runtime @nifrajs/core dependency.",
   },
   {
-    source: "packages/core/src/server/bridge-markers.ts",
+    source: "packages/kit/src/server/bridge-markers.ts",
     targets: ["packages/node/src/generated/bridge-markers.ts"],
     symbols: ["NODE_BRIDGE_MARKER_KEYS"],
     why: "The marker strings ARE the wire protocol; copied so @nifrajs/node reads the identical keys.",
   },
   {
-    source: "packages/core/src/server/respond.ts",
+    source: "packages/kit/src/server/render-headers.ts",
     targets: ["packages/node/src/generated/response-owned-headers.ts"],
     symbols: ["RESPONSE_OWNED_HEADERS"],
     why: "Copied so @nifrajs/node keeps the body and framing headers core keeps, without depending on it.",
   },
   {
-    source: "packages/core/src/server/runtime-core.ts",
+    source: "packages/kit/src/server/runtime-core.ts",
     targets: ["packages/node/src/generated/render-headers.ts"],
     symbols: ["plainRenderHeaders"],
     why: "Copied so @nifrajs/node layers a plain render's headers as core does, without depending on it.",
   },
   {
-    source: "packages/core/src/server/websocket.ts",
+    source: "packages/core2/src/server/websocket/limits.ts",
     targets: [
       "packages/deno/src/generated/ws-close.ts",
       "packages/node/src/generated/ws-close.ts",
@@ -68,7 +68,7 @@ export const VENDORED: readonly VendoredCopy[] = [
     why: "Copied so each adapter refuses the closes and messages core refuses, without depending on it.",
   },
   {
-    source: "packages/core/src/server/ws-adapter-view.ts",
+    source: "packages/core2/src/server/websocket/adapter.ts",
     targets: [
       "packages/deno/src/generated/ws-types.ts",
       "packages/node/src/generated/ws-types.ts",
@@ -104,7 +104,7 @@ export const VENDORED: readonly VendoredCopy[] = [
     why: "Copied so each adapter parses byte ranges exactly as core does, without depending on it.",
   },
   {
-    source: "packages/core/src/server/json-text.ts",
+    source: "packages/kit/src/server/json-text.ts",
     targets: ["packages/node/src/generated/json-text.ts"],
     why: "Copied so @nifrajs/node writes JSON exactly as core does, without depending on it.",
   },

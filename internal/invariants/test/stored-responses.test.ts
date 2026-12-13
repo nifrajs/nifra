@@ -6,6 +6,9 @@
  * primitive without being enrolled here or listed as not a layer.
  */
 import { describe, expect, test } from "bun:test"
+import { cpSync, mkdtempSync, rmSync, symlinkSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
 import { type AnyServer, authenticated, rejected, server } from "@nifrajs/core"
 import { idempotency as coreIdempotency } from "@nifrajs/core/idempotency-plugin"
 import {
@@ -23,6 +26,33 @@ import {
   defineServerComponent,
   serverComponentInstance,
 } from "@nifrajs/web/server-components"
+
+// Use the running server's private context symbol while the candidate has no standalone kernel.
+async function loadPortedLane(): Promise<typeof coreIdempotency> {
+  const root = resolve(import.meta.dir, "../../../packages")
+  const dir = mkdtempSync(join(tmpdir(), "nifra-stored-"))
+  try {
+    const lane = "server/idempotency-lane"
+    for (const file of [lane, `${lane}.ts`, "server/install.ts", "idempotency-plugin.ts"])
+      cpSync(join(root, "core2/src", file), join(dir, file), { recursive: true })
+    for (const file of ["idempotency.ts", "internal"])
+      symlinkSync(join(root, "core2/src", file), join(dir, file))
+    for (const name of [
+      "errors",
+      "server/body",
+      "server/bridge-markers",
+      "server/http",
+      "server/runtime-core",
+      "server/request-local",
+    ]) {
+      symlinkSync(join(root, "core/src", `${name}.ts`), join(dir, `${name}.ts`))
+    }
+    return (await import(join(dir, "idempotency-plugin.ts"))).idempotency
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+const portedIdempotency = await loadPortedLane()
 
 const SERVICE_KEY = "s".repeat(40)
 const SECOND_KEY = "t".repeat(40)
@@ -122,34 +152,47 @@ const LAYERS: readonly Layer[] = [
       ),
     exempt: { private: IDEMPOTENT_REPLAY },
   },
-  {
-    name: "core idempotency lane",
-    file: "packages/core/src/server/idempotency-lane.ts",
-    build: (handle, stage) =>
-      idempotent(
-        withStage(server().use(coreIdempotency()), stage).post(
-          "/r",
-          {
-            idempotency: {
-              scope: "request",
-              namespace: stage
-                ? (req) => `key-${req.headers.get("x-service-key") ?? "none"}`
-                : "shared",
-            },
-          },
-          (c) => handle(c.req),
-        ),
-      ),
-    exempt: {
-      private: IDEMPOTENT_REPLAY,
-      authorization: STAGE_ONLY,
-      cookie: STAGE_ONLY,
-      "second-authorization": STAGE_ONLY,
-      "second-cookie": STAGE_ONLY,
-      "read-side":
-        "an anonymous request never reaches a stage-protected route, so nothing is stored for it",
+  ...[
+    {
+      name: "core idempotency lane",
+      file: "packages/core/src/server/idempotency-lane.ts",
+      plugin: coreIdempotency,
     },
-  },
+    {
+      name: "core2 idempotency lane",
+      file: "packages/core2/src/server/idempotency-lane/admit.ts",
+      plugin: portedIdempotency,
+    },
+  ].map(
+    ({ name, file, plugin }): Layer => ({
+      name,
+      file,
+      build: (handle, stage) =>
+        idempotent(
+          withStage(server().use(plugin()), stage).post(
+            "/r",
+            {
+              idempotency: {
+                scope: "request",
+                namespace: stage
+                  ? (req) => `key-${req.headers.get("x-service-key") ?? "none"}`
+                  : "shared",
+              },
+            },
+            (c) => handle(c.req),
+          ),
+        ),
+      exempt: {
+        private: IDEMPOTENT_REPLAY,
+        authorization: STAGE_ONLY,
+        cookie: STAGE_ONLY,
+        "second-authorization": STAGE_ONLY,
+        "second-cookie": STAGE_ONLY,
+        "read-side":
+          "an anonymous request never reaches a stage-protected route, so nothing is stored for it",
+      },
+    }),
+  ),
   {
     name: "withISR",
     file: "packages/web/src/isr.ts",
@@ -424,6 +467,7 @@ const NOT_LAYERS: Readonly<Record<string, string>> = {
 }
 
 const replayModules = [
+  "packages/core2/src/server/idempotency-lane/runtime.ts",
   "packages/core2/src/idempotency.ts",
   "packages/core2/src/idempotency/contract.ts",
   "packages/core2/src/idempotency/response.ts",
