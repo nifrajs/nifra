@@ -180,6 +180,7 @@ function build<Input, Output>(state: PromptState): Prompt<Input, Output> {
       let raw = await options.complete(request)
 
       // No output contract → the raw text IS the result.
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: outputSchema is only undefined when Output is string (the default from prompt())
       if (state.outputSchema === undefined) return raw as Output
 
       const healAttempts = Math.max(0, options.healAttempts ?? 1)
@@ -189,6 +190,7 @@ function build<Input, Output>(state: PromptState): Prompt<Input, Output> {
         try {
           parsed = JSON.parse(unfence(raw))
           const outcome = await validateStandard(state.outputSchema, parsed)
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: outcome.value was validated by state.outputSchema whose InferOutput is Output
           if (outcome.ok) return outcome.value as Output
           issues = outcome.issues
         } catch {

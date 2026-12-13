@@ -81,15 +81,15 @@ function typeScriptProgramPath(
   program: ts.Program,
   fileName: string,
 ): ts.Path | undefined {
-  const toPath = (
-    tsm as {
-      toPath?: (
-        fileName: string,
-        currentDirectory: string,
-        getCanonicalFileName: (fileName: string) => string,
-      ) => ts.Path
-    }
-  ).toPath
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: ts.toPath is an internal compiler API; typeof check below guards its absence.
+  const internalTs = tsm as {
+    toPath?: (
+      fileName: string,
+      currentDirectory: string,
+      getCanonicalFileName: (fileName: string) => string,
+    ) => ts.Path
+  }
+  const toPath = internalTs.toPath
   if (typeof toPath !== "function") return undefined
   const getCanonicalFileName = tsm.sys.useCaseSensitiveFileNames
     ? (value: string): string => value
@@ -165,11 +165,11 @@ function hostSourceFile(
   if (snapshot === undefined) return undefined
   const text = snapshot.getText(0, snapshot.getLength())
   const options = program?.getCompilerOptions()
-  const getScriptKindFromFileName = (
-    tsm as {
-      getScriptKindFromFileName?: (fileName: string) => ts.ScriptKind
-    }
-  ).getScriptKindFromFileName
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: ts.getScriptKindFromFileName is an internal compiler API; typeof check below guards its absence.
+  const internalTs = tsm as {
+    getScriptKindFromFileName?: (fileName: string) => ts.ScriptKind
+  }
+  const getScriptKindFromFileName = internalTs.getScriptKindFromFileName
   return tsm.createSourceFile(
     fileName,
     text,
@@ -194,11 +194,11 @@ function diskSourceFile(
   } catch {
     return undefined
   }
-  const getScriptKindFromFileName = (
-    tsm as {
-      getScriptKindFromFileName?: (fileName: string) => ts.ScriptKind
-    }
-  ).getScriptKindFromFileName
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: ts.getScriptKindFromFileName is an internal compiler API; typeof check below guards its absence.
+  const internalTs = tsm as {
+    getScriptKindFromFileName?: (fileName: string) => ts.ScriptKind
+  }
+  const getScriptKindFromFileName = internalTs.getScriptKindFromFileName
   return tsm.createSourceFile(
     fileName,
     text,
@@ -293,11 +293,11 @@ function init(modules: { typescript: typeof ts }): ts.server.PluginModule {
       // Proxy the language service, delegating every method to the real one except the one we augment.
       // Plain ASSIGNMENT (not Object.defineProperty) so each property stays writable - the override
       // below reassigns one, which a non-writable property would reject at runtime.
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Object.create(null) is populated below with every own property of ls before returning.
       const proxy = Object.create(null) as ts.LanguageService
-      const writable = proxy as unknown as Record<string, unknown>
-      for (const key of Object.keys(ls) as Array<keyof ts.LanguageService>) {
-        const member = ls[key]
-        writable[key] =
+      for (const key of Object.keys(ls)) {
+        const member: unknown = Reflect.get(ls, key)
+        const value =
           typeof member === "function"
             ? (...args: unknown[]) => {
                 // TypeScript's public methods generally take the source file name first. Map an
@@ -310,11 +310,12 @@ function init(modules: { typescript: typeof ts }): ts.server.PluginModule {
                   typeof fileName === "string" && isAbsolute(fileName)
                     ? programSourceFile(tsm, ls.getProgram(), fileName)
                     : undefined
-                return (member as (...args: unknown[]) => unknown).apply(ls, [
+                return Reflect.apply(member, ls, [
                   ...(source === undefined ? args : [source.fileName, ...args.slice(1)]),
                 ])
               }
             : member
+        Reflect.set(proxy, key, value)
       }
       proxy.getDefinitionAndBoundSpan = (fileName, position) =>
         routeDefinitionAt(tsm, ls, info.languageServiceHost, fileName, position) ??

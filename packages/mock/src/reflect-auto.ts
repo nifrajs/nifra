@@ -93,9 +93,13 @@ function reflectStandardJsonSchema(standard: unknown, vendor: unknown): AutoRefl
   if (vendor === "zod") options.libraryOptions = ZOD_LIBRARY_OPTIONS
   try {
     const json: unknown = Reflect.apply(input, converter, [options])
-    return json !== null && typeof json === "object"
-      ? { jsonSchema: json as JsonSchema }
-      : { reason: `the ${String(vendor)} schema's ~standard.jsonSchema.input returned no schema` }
+    if (json !== null && typeof json === "object") {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: json was verified as a non-null object returned by ~standard.jsonSchema.input.
+      return { jsonSchema: json as JsonSchema }
+    }
+    return {
+      reason: `the ${String(vendor)} schema's ~standard.jsonSchema.input returned no schema`,
+    }
   } catch (error) {
     return {
       reason: `the ${String(vendor)} schema's ~standard.jsonSchema.input threw: ${error instanceof Error ? error.message : String(error)}`,
@@ -113,9 +117,11 @@ function reflectAuto(schema: unknown): AutoReflection | undefined {
   if ("reason" in probe) return probe
   try {
     const json = probe.toJSONSchema(schema, ZOD_TO_JSON_SCHEMA_OPTIONS)
-    return json === null || json === undefined
-      ? { reason: "zod's toJSONSchema returned nothing" }
-      : { jsonSchema: json as JsonSchema }
+    if (json === null || json === undefined) {
+      return { reason: "zod's toJSONSchema returned nothing" }
+    }
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: json was verified non-null/non-undefined from zod's toJSONSchema().
+    return { jsonSchema: json as JsonSchema }
   } catch (error) {
     return {
       reason: `zod's toJSONSchema threw: ${error instanceof Error ? error.message : String(error)}`,

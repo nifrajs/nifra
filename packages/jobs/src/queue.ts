@@ -332,6 +332,7 @@ export function createQueue(options: QueueOptions = {}): Queue {
       defaultBackoff,
     )
     defs.set(name, {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: handler is stored type-erased per job name; enqueue() validates against definition.input when provided, though definition.input is optional and direct store inserts bypass enqueue validation.
       handler: definition.handler as JobHandler<unknown>,
       input: definition.input,
       attempts,

@@ -73,7 +73,8 @@ const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/
 export function parseFrontmatter(raw: string): { data: unknown; body: string } {
   const match = FRONTMATTER.exec(raw)
   if (match === null) return { data: {}, body: raw }
-  const data = (parseYaml(match[1] ?? "") as unknown) ?? {}
+  const parsed: unknown = parseYaml(match[1] ?? "")
+  const data = parsed ?? {}
   return { data, body: raw.slice(match[0].length) }
 }
 
@@ -103,6 +104,7 @@ export async function parseEntry<S extends StandardSchemaV1>(
   // author-controlled (your own files), so raw HTML in Markdown is passed through (standard SSG
   // behavior); sanitize yourself if a collection ever holds untrusted input.
   const html = await marked.parse(body)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: result.issues === undefined above guarantees result.value matches the schema's Output
   return { slug: options.slug, frontmatter: result.value as InferSchema<S>, html, body }
 }
 
@@ -687,6 +689,7 @@ const buildJoin = <
     const matches = key === undefined ? undefined : rightByKey.get(key)
     rows.push({
       left: entry,
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: cardinality branch matches the conditional JoinedRow["right"] type
       right: (cardinality === "one-to-one"
         ? (matches?.[0] ?? null)
         : [...(matches ?? [])]) as JoinedRow<Left, Right, Cardinality>["right"],

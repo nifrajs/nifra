@@ -72,10 +72,15 @@ const loadChain = (): Component<ChainProps> | Promise<Component<ChainProps>> => 
           load(`${import.meta.dirname}/Chain.svelte`),
           load("svelte/server"),
         ]).then(([mod, server]) => {
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the dev server loaded `svelte/server`, whose `render` is the runtime's
           render = (server as { render: typeof runtimeRender }).render
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the dev server compiled Chain.svelte, whose default export is the component
           return (mod as { default: Component<ChainProps> }).default
         })
-      : import("./Chain.svelte").then((m) => m.default as Component<ChainProps>)
+      : import("./Chain.svelte").then(
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Chain.svelte declares exactly these props
+          (m) => m.default as Component<ChainProps>,
+        )
   ).then((c) => {
     chainComponent = c
     return c
