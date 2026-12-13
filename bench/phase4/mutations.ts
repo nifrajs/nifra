@@ -14,6 +14,14 @@ import {
 
 const root = resolve(import.meta.dir, "../..")
 
+// Spreading undefined omits the same fields. Leave the operator, expression and occurrence intact.
+const omittedFields = new Map([
+  ["executeCapability", "...(trace === undefined ? {} : { trace }),"],
+  ["transition", "...(errorCode === undefined ? {} : { errorCode }),"],
+  ["createSagaEngine", "...(observer === undefined ? {} : { observers: [observer] }),"],
+  ["reconcileSagasPage", "...(options.cursor === undefined ? {} : { cursor: options.cursor }),"],
+])
+
 /** Move a known result only when the original mutation key identifies one split file. */
 export function relocate<T extends BaselineEntry>(
   entries: readonly T[],
@@ -21,12 +29,9 @@ export function relocate<T extends BaselineEntry>(
 ) {
   const moved: Record<string, T[]> = {}
   for (const original of entries) {
-    // Both empty spreads omit trace. Keep the same function, operator, expression and occurrence.
     const entry =
-      original.fn === "executeCapability" &&
-      original.code === "...(trace === undefined ? {} : { trace })," &&
-      "reason" in original
-        ? { ...original, code: "...(trace === undefined ? undefined : { trace })," }
+      omittedFields.get(original.fn) === original.code
+        ? { ...original, code: original.code.replace("? {} :", "? undefined :") }
         : original
     const matches = [...parts].filter(
       ([, mutants]) => matchEntries(mutants, [entry]).matched.size === 1,
@@ -44,7 +49,12 @@ export function relocate<T extends BaselineEntry>(
 
 function run(name: string) {
   const target = loadTargets(join(root, "mutation-targets.json"))[name]
-  if (!target || !["core-ledger", "core-idempotency", "core-capabilities"].includes(name))
+  if (
+    !target ||
+    !["core-ledger", "core-idempotency", "core-capabilities", "core-durable-execution"].includes(
+      name,
+    )
+  )
     throw Error("Expected a ported mutation target")
   const git = (cwd: string, ...args: string[]) =>
     execFileSync("git", args, { cwd, encoding: "utf8" }).trim()

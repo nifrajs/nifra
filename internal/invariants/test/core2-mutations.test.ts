@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { relocate } from "../../../bench/phase4/mutations.ts"
-import { generateMutants, loadEquivalents } from "../../../scripts/mutate.ts"
+import { generateMutants, loadBaseline, loadEquivalents } from "../../../scripts/mutate.ts"
 
 test("split mutation keys cannot disappear or match two files", () => {
   const root = resolve(import.meta.dir, "../../..")
@@ -43,6 +43,30 @@ test("the omitted trace field keeps exactly its original equivalent mutation", (
     relocate(
       entries.map((e) => ({ ...e, from: "different" })),
       new Map([[path, mutants]]),
+    ),
+  ).toThrow("found 0")
+})
+
+test("durable transitions keep both occurrences of each error code mutation", () => {
+  const root = resolve(import.meta.dir, "../../..")
+  const path = "packages/core2/src/durable-effect/journal.ts"
+  const mutants = generateMutants(path, readFileSync(resolve(root, path), "utf8"))
+  const entries =
+    loadBaseline(resolve(root, "mutation-baseline.json"))[
+      "packages/core/src/durable-effect.ts"
+    ]?.filter((e) => e.fn === "transition" && e.code.includes("...(errorCode")) ?? []
+  expect(entries).toHaveLength(6)
+  const parts = new Map([[path, mutants]])
+  expect(relocate(entries, parts)[path]).toEqual(
+    entries.map((e) => ({
+      ...e,
+      code: "...(errorCode === undefined ? undefined : { errorCode }),",
+    })),
+  )
+  expect(() =>
+    relocate(
+      entries.map((e) => ({ ...e, nth: 2 })),
+      parts,
     ),
   ).toThrow("found 0")
 })
