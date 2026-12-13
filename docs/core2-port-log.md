@@ -58,3 +58,62 @@ The corpus requires a declaration from every public code package, so the scaffol
 | Drift and `nifra check --json` | 0 | No unported changes. No new checker warnings |
 
 Local evidence is in `.git/kit21/`. Windows batch membership was updated but Windows was not run locally. Next, remeasure the runtime closure and inspect type-only imports under Phase 2.2 before copying implementation files.
+
+## Phase 2.2-2.7 verification, 2026-12-13
+
+`9c90660d4` - feat(kit): extract shared HTTP and router primitives with parity and boundary checks
+
+`0b5265103` - fix(cli): prioritize distinct declarations in type search
+
+`837d0223c` - test(kit): register leaf dependency checks in the gate inventory
+
+The original three entries still reach 29 runtime files and 5,795 lines. The new structural types fit in 48 lines without importing Server. The port splits the closure into 46 modules including the types, public root and development copy detector. The largest implementation is 330 lines. The existing single-copy wildcard covers kit. Tests compare the shared symbol bindings and the bridge key table with the oracle.
+
+| Local command | Exit | Evidence |
+|---|---:|---|
+| `bun test packages/kit/test` | 0 | 60 passed in 9 files |
+| `bun test --coverage packages/kit/test` | 1 | All 60 passed. Two core preload files missed the per-file floor in isolation |
+| `bun test --coverage packages/kit/test packages/core/test/single-copy.test.ts` | 0 | 95 passed. All 45 instrumented kit files reached at least 90% functions and 92.86% lines |
+| `bun test` on the eight Phase 2.7 suites plus kit-leaf | 0 | 245 passed across 11 files, including attack replay in core, web and middleware |
+| `bun scripts/swap-rehearsal.ts --kit` | 0 | 77 core and 65 edge rows identical. Original 3,007 core and 38 edge tests passed, plus 15 source checks and 59 further tests |
+| `bun scripts/swap-rehearsal.ts --self-test` | 0 | Disposable oracle copies passed both suites again |
+| `bun run lint`, `bun run check:security-invariants` | 0 | 46 modules with no external imports or cycles. Anti-slop 4,587 vs 4,594 at fork, clones unchanged at 6,397, 10 invariants. Same CLI warning |
+| `bunx biome check --diagnostic-level=warn --error-on-warnings` on kit and harness files | 0 | 60 files clean |
+| `bun run typecheck`, `bun run check:changesets`, `bun run check:corpus` | 0 | 56 projects, 69 package cards and 4,865 exports |
+| `bun run check:publish` | 0 | Build, package and packed checks passed. Kit copy version matches 5.19.0 |
+| `npm pack`, isolated Bun and Node imports, `tsc --strict` | 0 | All 8 entrypoints resolved. README example and route value type checks passed |
+| `git fetch origin main`, `bun scripts/core2-drift.ts`, `git diff --exit-code 297a16501 -- packages/core packages/edge` | 0 | Zero upstream hunks and unchanged oracle trees |
+| `bun packages/cli/dist/cli.js check --json` | 0 | 104 warnings, same counts by code as Phase 1 |
+| `bun run test:coverage` | 1 then 0 | Duplicate declarations displaced RouteEntry for "route params". After the CLI fix, 14,247 passed and 40 skipped vs 14,188 and 40 at Phase 2.1 |
+| `bun test` on types-search, types-search-collapse and retrieval-golden | 0 | Regression test failed before the fix. All 16 passed afterward. Exact lookup still lists every package |
+| `bun run check:coverage` | 0 | 932 files vs 888 at Phase 2.1. No regressions |
+| `bun run test:rest` | 1 then 0 | The inventory lacked the new leaf test. After registration 1,036 passed and 43 skipped vs 1,033 and 43 at Phase 2.1 |
+
+### Mutation comparison
+
+`bun scripts/mutate.ts --target kit-boundary --gate --bail` exited 0 in a fresh clone. The gate counts timeouts as kills. There were 842 direct kills, 27 timeouts and no equivalent, skipped or surviving mutants. No baseline changed.
+
+| Scope | Original | Kit |
+|---|---:|---:|
+| Body including bounded reads | 162/252 | 250/250 |
+| Body lane including form origin | 234/234 | 238/238 |
+| Prototype guard | 102/164 | 160/160 |
+| Query | 76/151 | 97/97 |
+| Not found | 33/35 | 35/35 |
+| HTTP | 72/96 | 89/89 |
+| Same responsibilities | 679/932 (72.9%) | 869/869 (100%) |
+
+The pre-port measurement in `.git/kit2/before` excluded four equivalent mutants from the denominator and found 253 survivors. The prior session saved the matrix but no exit status for that exploratory run. Refactoring changed the number of mutation sites. Phase 0's separate `core-body-boundary` gate scored 90.9% overall, including multipart. The shared body lane scored 100% in both. The original target and its evidence remain in place.
+
+### Size and timing
+
+The untouched edge size test passed. With the workspace tsconfig and built dependencies, Bun 1.4.4 and 1.4.5 each measured 10,466 B gzip before forwarding and 10,528 B after, leaving 2 B under 10,530. The initial standalone measurement lacked the workspace aliases and built core adapter and failed resolution. The measurement uses today's edge with kit, not a projection for edge2. The adapter `toFetchHandler` is outside the 29-file closure and remains in core.
+
+Local `bun scripts/bench-kit.ts` and `node scripts/bench-kit.ts` exited 0. Median change in ns/op across three rounds after the suites finished, eight interleaved process pairs per round. Negative means faster. Earlier exploratory results, including rounds overlapping tests, are separate in the local logs.
+
+| Runtime | Router | Guard | Query | JSON | Respond |
+|---|---:|---:|---:|---:|---:|
+| Bun 1.4.5 | +0.4% | +0.2% | -0.7% | +0.3% | -5.3% |
+| Node 26.12.1 | +0.5% | -36.6% | 0.0% | -10.9% | -0.6% |
+
+Evidence is local in `.git/phase2/` and `.git/kit2/`. Windows, the full release matrix and the Phase 3 same-CPU CI comparison were not run. No open Phase 2 decisions. Next is the Phase 3.1 Server slice. Keep the edge size check in each rehearsal.
