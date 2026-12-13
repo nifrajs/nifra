@@ -1,0 +1,578 @@
+{
+  "commit": "31520a0a6f5827904dc84c7dbe9565b10ea1da28",
+  "bun": "1.4.4",
+  "platform": "linux",
+  "arch": "x64",
+  "rounds": [
+    {
+      "first": {
+        "GET /": 420.1944125,
+        "GET /users/:id": 610.3867975,
+        "fastMedian": 524.2464575,
+        "generalMedian": 538.774085,
+        "fastRatio": 0.9730357715701935,
+        "overheadNs": 179.49259999999998,
+        "overheadPct": 43.20039756366885,
+        "nativeGet": 163.16404,
+        "nativeJson": 1859.7173333333333,
+        "fetchJson": 2114.9595833333333,
+        "manyHooks": 684.74692,
+        "minified": 148954,
+        "gzip": 43328
+      },
+      "A": {
+        "GET /": 429.32152,
+        "GET /users/:id": 604.2679425,
+        "fastMedian": 531.078475,
+        "generalMedian": 543.0001825,
+        "fastRatio": 0.978044744948129,
+        "overheadNs": 174.66140000000007,
+        "overheadPct": 40.53157229096313,
+        "nativeGet": 165.59436,
+        "nativeJson": 1841.56275,
+        "fetchJson": 2122.8141666666666,
+        "manyHooks": 683.41192,
+        "minified": 145154,
+        "gzip": 43179
+      },
+      "B": {
+        "GET /": 424.073915,
+        "GET /users/:id": 612.1200825,
+        "fastMedian": 524.877605,
+        "generalMedian": 548.17444,
+        "fastRatio": 0.9575010556858506,
+        "overheadNs": 164.38759999999996,
+        "overheadPct": 39.75664232574022,
+        "nativeGet": 165.22333,
+        "nativeJson": 1865.0938333333334,
+        "fetchJson": 2107.3670833333335,
+        "manyHooks": 701.01694,
+        "minified": 148268,
+        "gzip": 43255
+      },
+      "last": {
+        "GET /": 426.2773475,
+        "GET /users/:id": 602.1441025,
+        "fastMedian": 509.898895,
+        "generalMedian": 529.70305,
+        "fastRatio": 0.9626127223545343,
+        "overheadNs": 169.90220000000005,
+        "overheadPct": 40.63998472422751,
+        "nativeGet": 169.23551,
+        "nativeJson": 1854.3816666666667,
+        "fetchJson": 2163.684333333333,
+        "manyHooks": 698.68154,
+        "minified": 148954,
+        "gzip": 43328
+      }
+    },
+    {
+      "first": {
+        "GET /": 416.5919775,
+        "GET /users/:id": 591.21865,
+        "fastMedian": 521.51387,
+        "generalMedian": 534.5753,
+        "fastRatio": 0.9755667162324934,
+        "overheadNs": 176.68239999999997,
+        "overheadPct": 44.04882572087297,
+        "nativeGet": 165.9845,
+        "nativeJson": 1842.2483333333332,
+        "fetchJson": 2109.74975,
+        "manyHooks": 668.2897,
+        "minified": 148954,
+        "gzip": 43328
+      },
+      "B": {
+        "GET /": 422.18582,
+        "GET /users/:id": 593.4175625,
+        "fastMedian": 531.200685,
+        "generalMedian": 541.1464275,
+        "fastRatio": 0.9816209772538876,
+        "overheadNs": 165.32920000000001,
+        "overheadPct": 37.25652201423386,
+        "nativeGet": 163.11005,
+        "nativeJson": 1882.4055833333334,
+        "fetchJson": 2227.4365,
+        "manyHooks": 695.7659,
+        "minified": 148268,
+        "gzip": 43255
+      },
+      "A": {
+        "GET /": 431.2773425,
+        "GET /users/:id": 591.98945,
+        "fastMedian": 507.86668,
+        "generalMedian": 534.454205,
+        "fastRatio": 0.9502529407547649,
+        "overheadNs": 184.53019999999998,
+        "overheadPct": 45.62676982225586,
+        "nativeGet": 162.60548,
+        "nativeJson": 1883.2568333333334,
+        "fetchJson": 2124.392,
+        "manyHooks": 690.94344,
+        "minified": 145154,
+        "gzip": 43179
+      },
+      "last": {
+        "GET /": 428.41133,
+        "GET /users/:id": 603.702665,
+        "fastMedian": 519.2490475,
+        "generalMedian": 555.5331575,
+        "fastRatio": 0.9346859687668597,
+        "overheadNs": 171.52059999999994,
+        "overheadPct": 41.99791081427459,
+        "nativeGet": 170.38482,
+        "nativeJson": 1862.959,
+        "fetchJson": 2121.87275,
+        "manyHooks": 673.88892,
+        "minified": 148954,
+        "gzip": 43328
+      }
+    },
+    {
+      "first": {
+        "GET /": 417.5717725,
+        "GET /users/:id": 629.4760175,
+        "fastMedian": 534.8664125,
+        "generalMedian": 535.43204,
+        "fastRatio": 0.998943605429365,
+        "overheadNs": 152.03919999999994,
+        "overheadPct": 36.32041343669252,
+        "nativeGet": 163.30645,
+        "nativeJson": 1855.1864166666667,
+        "fetchJson": 2082.26025,
+        "manyHooks": 680.84466,
+        "minified": 148954,
+        "gzip": 43328
+      },
+      "A": {
+        "GET /": 449.07023,
+        "GET /users/:id": 601.4769725,
+        "fastMedian": 520.1103325,
+        "generalMedian": 541.8492975,
+        "fastRatio": 0.9598800531802849,
+        "overheadNs": 156.72619999999995,
+        "overheadPct": 36.987299267151805,
+        "nativeGet": 162.74119,
+        "nativeJson": 1892.80625,
+        "fetchJson": 2137.37325,
+        "manyHooks": 704.27652,
+        "minified": 145154,
+        "gzip": 43179
+      },
+      "B": {
+        "GET /": 405.5162125,
+        "GET /users/:id": 596.481885,
+        "fastMedian": 525.8130875,
+        "generalMedian": 540.3281925,
+        "fastRatio": 0.9731365025895813,
+        "overheadNs": 168.9146,
+        "overheadPct": 41.93950693992232,
+        "nativeGet": 162.74151,
+        "nativeJson": 1874.2910833333333,
+        "fetchJson": 2154.2146666666667,
+        "manyHooks": 705.49342,
+        "minified": 148268,
+        "gzip": 43255
+      },
+      "last": {
+        "GET /": 414.65338,
+        "GET /users/:id": 590.762415,
+        "fastMedian": 516.5703475,
+        "generalMedian": 541.2299125,
+        "fastRatio": 0.9544379118181131,
+        "overheadNs": 163.31600000000003,
+        "overheadPct": 37.25205401931224,
+        "nativeGet": 164.36633,
+        "nativeJson": 1860.555,
+        "fetchJson": 2128.5755833333333,
+        "manyHooks": 697.43614,
+        "minified": 148954,
+        "gzip": 43328
+      }
+    },
+    {
+      "first": {
+        "GET /": 421.7601275,
+        "GET /users/:id": 637.0668925,
+        "fastMedian": 536.953585,
+        "generalMedian": 539.0829675,
+        "fastRatio": 0.9960499911361046,
+        "overheadNs": 154.10640000000006,
+        "overheadPct": 37.2129554530479,
+        "nativeGet": 175.57115,
+        "nativeJson": 1867.1853333333333,
+        "fetchJson": 2114.7435,
+        "manyHooks": 695.19712,
+        "minified": 148954,
+        "gzip": 43328
+      },
+      "B": {
+        "GET /": 413.5858975,
+        "GET /users/:id": 604.56673,
+        "fastMedian": 531.9628425,
+        "generalMedian": 526.4201375,
+        "fastRatio": 1.0105290519969896,
+        "overheadNs": 173.83799999999997,
+        "overheadPct": 40.80411338682693,
+        "nativeGet": 167.21094,
+        "nativeJson": 1883.0809166666666,
+        "fetchJson": 2112.84225,
+        "manyHooks": 665.46928,
+        "minified": 148268,
+        "gzip": 43255
+      },
+      "A": {
+        "GET /": 419.0410075,
+        "GET /users/:id": 602.808885,
+        "fastMedian": 532.5259225,
+        "generalMedian": 546.397205,
+        "fastRatio": 0.9746131891359144,
+        "overheadNs": 172.1476,
+        "overheadPct": 40.49673508599964,
+        "nativeGet": 157.79875,
+        "nativeJson": 1847.2735,
+        "fetchJson": 2135.697416666667,
+        "manyHooks": 706.71784,
+        "minified": 145154,
+        "gzip": 43179
+      },
+      "last": {
+        "GET /": 424.9850025,
+        "GET /users/:id": 598.22142,
+        "fastMedian": 527.634105,
+        "generalMedian": 527.86776,
+        "fastRatio": 0.9995573607298919,
+        "overheadNs": 154.35260000000005,
+        "overheadPct": 36.39920874764029,
+        "nativeGet": 162.7366,
+        "nativeJson": 1863.6790833333334,
+        "fetchJson": 2110.5670833333334,
+        "manyHooks": 675.6428,
+        "minified": 148954,
+        "gzip": 43328
+      }
+    },
+    {
+      "first": {
+        "GET /": 417.60804,
+        "GET /users/:id": 591.5019,
+        "fastMedian": 537.117545,
+        "generalMedian": 534.8500025,
+        "fastRatio": 1.0042395858453792,
+        "overheadNs": 151.296,
+        "overheadPct": 36.750622534183805,
+        "nativeGet": 164.81653,
+        "nativeJson": 1900.8801666666666,
+        "fetchJson": 2135.51475,
+        "manyHooks": 680.72466,
+        "minified": 148954,
+        "gzip": 43328
+      },
+      "A": {
+        "GET /": 438.856385,
+        "GET /users/:id": 594.879585,
+        "fastMedian": 535.4962775,
+        "generalMedian": 539.92769,
+        "fastRatio": 0.9917925815214257,
+        "overheadNs": 166.00600000000003,
+        "overheadPct": 40.53434905699086,
+        "nativeGet": 165.46751,
+        "nativeJson": 1940.2228333333333,
+        "fetchJson": 2090.64875,
+        "manyHooks": 694.9581,
+        "minified": 145154,
+        "gzip": 43179
+      },
+      "B": {
+        "GET /": 417.84685,
+        "GET /users/:id": 597.6961625,
+        "fastMedian": 518.497485,
+        "generalMedian": 535.32012,
+        "fastRatio": 0.9685746259639934,
+        "overheadNs": 159.3582,
+        "overheadPct": 37.84726989903452,
+        "nativeGet": 162.62603,
+        "nativeJson": 1866.097,
+        "fetchJson": 2158.3825833333335,
+        "manyHooks": 695.43344,
+        "minified": 148268,
+        "gzip": 43255
+      },
+      "last": {
+        "GET /": 415.47062,
+        "GET /users/:id": 591.755985,
+        "fastMedian": 512.3005325,
+        "generalMedian": 538.1580425,
+        "fastRatio": 0.9519518283516131,
+        "overheadNs": 174.87160000000006,
+        "overheadPct": 43.249313713693596,
+        "nativeGet": 175.56412,
+        "nativeJson": 1866.0559166666667,
+        "fetchJson": 2104.098916666667,
+        "manyHooks": 678.83198,
+        "minified": 148954,
+        "gzip": 43328
+      }
+    },
+    {
+      "first": {
+        "GET /": 428.83389,
+        "GET /users/:id": 594.0167875,
+        "fastMedian": 531.395675,
+        "generalMedian": 538.98078,
+        "fastRatio": 0.9859269471538484,
+        "overheadNs": 154.80319999999995,
+        "overheadPct": 36.19127144392205,
+        "nativeGet": 164.18327,
+        "nativeJson": 1857.7894166666667,
+        "fetchJson": 2159.9264166666667,
+        "manyHooks": 702.23668,
+        "minified": 148954,
+        "gzip": 43328
+      },
+      "B": {
+        "GET /": 409.08739,
+        "GET /users/:id": 593.190165,
+        "fastMedian": 527.5155475,
+        "generalMedian": 528.796485,
+        "fastRatio": 0.9975776361297107,
+        "overheadNs": 159.13180000000006,
+        "overheadPct": 37.44066908175982,
+        "nativeGet": 163.78936,
+        "nativeJson": 1867.5738333333334,
+        "fetchJson": 2102.0021666666667,
+        "manyHooks": 689.45272,
+        "minified": 148268,
+        "gzip": 43255
+      },
+      "A": {
+        "GET /": 415.396195,
+        "GET /users/:id": 599.60861,
+        "fastMedian": 531.8760225,
+        "generalMedian": 541.2299475,
+        "fastRatio": 0.9827172811792718,
+        "overheadNs": 153.49940000000004,
+        "overheadPct": 36.10967903592234,
+        "nativeGet": 162.50443,
+        "nativeJson": 1843.769,
+        "fetchJson": 2103.7875833333333,
+        "manyHooks": 686.69022,
+        "minified": 145154,
+        "gzip": 43179
+      },
+      "last": {
+        "GET /": 424.947625,
+        "GET /users/:id": 590.5245425,
+        "fastMedian": 523.4248325,
+        "generalMedian": 519.97353,
+        "fastRatio": 1.006637458064452,
+        "overheadNs": 162.76940000000008,
+        "overheadPct": 38.48674319112838,
+        "nativeGet": 164.34291,
+        "nativeJson": 1864.4201666666668,
+        "fetchJson": 2258.6945,
+        "manyHooks": 682.55218,
+        "minified": 148954,
+        "gzip": 43328
+      }
+    }
+  ],
+  "rows": [
+    {
+      "key": "GET /",
+      "core": 422.868766875,
+      "noise": 7.111139999999978,
+      "A": {
+        "median": 430.29943125,
+        "delta": 7.430664374999992,
+        "pass": false
+      },
+      "B": {
+        "median": 415.71637375,
+        "delta": -5.051250625000023,
+        "pass": true
+      }
+    },
+    {
+      "key": "GET /users/:id",
+      "core": 601.8630537500001,
+      "noise": 20.726709999999912,
+      "A": {
+        "median": 600.5427912499999,
+        "delta": -3.7343574999999873,
+        "pass": true
+      },
+      "B": {
+        "median": 597.08902375,
+        "delta": -1.5617975000000115,
+        "pass": true
+      }
+    },
+    {
+      "key": "fastMedian",
+      "core": 525.213709375,
+      "noise": 23.667042500000036,
+      "A": {
+        "median": 531.47724875,
+        "delta": 2.348923124999999,
+        "pass": true
+      },
+      "B": {
+        "median": 526.6643175,
+        "delta": 0.10000062500000695,
+        "pass": true
+      }
+    },
+    {
+      "key": "generalMedian",
+      "core": 535.371295,
+      "noise": 20.28624250000007,
+      "A": {
+        "median": 541.5396225,
+        "delta": 6.139968124999996,
+        "pass": true
+      },
+      "B": {
+        "median": 537.82415625,
+        "delta": -0.932286250000061,
+        "pass": true
+      }
+    },
+    {
+      "key": "fastRatio",
+      "core": 0.9773932328611176,
+      "noise": 0.061591258376237135,
+      "A": {
+        "median": 0.9763289670420217,
+        "delta": -0.009219161587395053,
+        "pass": true
+      },
+      "B": {
+        "median": 0.9773787399217344,
+        "delta": -0.001129411256798607,
+        "pass": true
+      }
+    },
+    {
+      "key": "overheadNs",
+      "core": 160.93505000000002,
+      "noise": 17.55660000000006,
+      "A": {
+        "median": 169.07680000000002,
+        "delta": 1.4431000000000296,
+        "pass": true
+      },
+      "B": {
+        "median": 164.8584,
+        "delta": -1.6900499999999852,
+        "pass": true
+      }
+    },
+    {
+      "key": "overheadPct",
+      "core": 38.66948772073196,
+      "noise": 4.346386653804714,
+      "A": {
+        "median": 40.514153688481386,
+        "delta": 0.3677232361007938,
+        "pass": true
+      },
+      "B": {
+        "median": 38.80195611238737,
+        "delta": -1.0255182303347858,
+        "pass": true
+      }
+    },
+    {
+      "key": "nativeGet",
+      "core": 167.1922175,
+      "noise": 10.471789999999999,
+      "A": {
+        "median": 162.673335,
+        "delta": -3.2407374999999803,
+        "pass": true
+      },
+      "B": {
+        "median": 163.449705,
+        "delta": -1.5189074999999974,
+        "pass": true
+      }
+    },
+    {
+      "key": "nativeJson",
+      "core": 1859.48775,
+      "noise": 11.999333333333425,
+      "A": {
+        "median": 1865.2651666666666,
+        "delta": 7.583208333333346,
+        "pass": true
+      },
+      "B": {
+        "median": 1870.9324583333332,
+        "delta": 12.232354166666596,
+        "pass": false
+      }
+    },
+    {
+      "key": "fetchJson",
+      "core": 2117.8090416666664,
+      "noise": 77.73116666666647,
+      "A": {
+        "median": 2123.6030833333334,
+        "delta": -3.9635208333331775,
+        "pass": true
+      },
+      "B": {
+        "median": 2133.528458333333,
+        "delta": 19.381354166666824,
+        "pass": true
+      }
+    },
+    {
+      "key": "manyHooks",
+      "core": 687.28018,
+      "noise": 30.526100000000042,
+      "A": {
+        "median": 692.9507699999999,
+        "delta": 15.157949999999971,
+        "pass": true
+      },
+      "B": {
+        "median": 695.5996700000001,
+        "delta": 12.478914999999972,
+        "pass": true
+      }
+    },
+    {
+      "key": "minified",
+      "core": 148954,
+      "noise": 0,
+      "A": {
+        "median": 145154,
+        "delta": -3800,
+        "pass": true
+      },
+      "B": {
+        "median": 148268,
+        "delta": -686,
+        "pass": true
+      }
+    },
+    {
+      "key": "gzip",
+      "core": 43328,
+      "noise": 0,
+      "A": {
+        "median": 43179,
+        "delta": -149,
+        "pass": true
+      },
+      "B": {
+        "median": 43255,
+        "delta": -73,
+        "pass": true
+      }
+    }
+  ],
+  "layout": "STOP"
+}

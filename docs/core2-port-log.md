@@ -393,3 +393,19 @@ Local evidence is under `.git/p42/`, including `strict-{a,b}`, `strict-size-*`, 
 | gzip | 43328.00 | 43179.00 | 43255.00 | -149.00 | -73.00 | 0.00 |
 
 The comparison establishes the layout choice. The temporary generator still consumes the frozen Server source. Moving its output into the standalone candidate requires resolving its import cycles, duplicated code and oversized modules before removing the rehearsal overlay.
+
+## Phase 5 plugin rehearsal and layout stop, 2026-12-13
+
+**STOP under section 3.5.** The latest comparison supersedes the earlier selection of A. Recomputing each six-round report from the raw samples with the unchanged decision function reproduced all 13 rows and the recorded decision.
+
+| CI run | Commit | A | B | Decision |
+|---|---|---|---|---|
+| [49125404886](https://github.com/nifrajs/nifra/actions/runs/49125404886) | [1b745720c](../bench/phase3/results/49125404886.json) | 13/13 | 13/13 | A |
+| [49127190039](https://github.com/nifrajs/nifra/actions/runs/49127190039) | [f5f7f09d6](../bench/phase3/results/49127190039.json) | 13/13 | 13/13 | A |
+| [49127360003](https://github.com/nifrajs/nifra/actions/runs/49127360003) | [31520a0a6](../bench/phase3/results/49127360003.json) | 12/13 | 12/13 | STOP |
+
+The last two commits differ only in the report test and its inclusion in the rehearsal typecheck. The last run used an AMD EPYC 9V45. A's GET / paired delta was +7.431 ns/op against an allowance of 7.111. B's native JSON delta was +12.232 ns/op against 11.999. Both candidates still reduced both bundle rows. No threshold changed and no repeat was requested after the stop.
+
+Both layouts passed 3,011 core and 38 edge tests and all three instantiation budgets. Layout A also typechecked all eight unchanged plugin consumers and passed 5,102 consumer tests with 10 skips. This evidence covers the generated swap at `31520a0a6`. The local follow-up at `da7e040b7` restores the original exported overload count and adds explicit host and registry checks. It has no hosted result. The standalone Server remains incomplete.
+
+The fetched upstream `58a986f37` also introduced 49 unported hunks relative to the fork, five in edge and 44 in middleware. Core has no drift. No hunk has been approved for cutover.

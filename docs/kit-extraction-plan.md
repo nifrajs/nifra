@@ -1,6 +1,6 @@
 # Plan: build `@nifrajs/kit` + `core2` + `edge2` side by side, then one flat cutover
 
-Status: [CI run 49125404886](https://github.com/nifrajs/nifra/actions/runs/49125404886) selected split A on 2026-12-13. Both layouts passed the full comparison. A is the target for the permanent Server. Phase 5 plugin checks run against A in the swap harness while the private standalone package remains in progress. See the [baseline](kit-core2-baseline.md) and [port log](core2-port-log.md).
+Status - **STOP under section 3.5**. [CI run 49127360003](https://github.com/nifrajs/nifra/actions/runs/49127360003) on 2026-12-13 found one timing miss in each layout. The earlier comparisons selected A. Hold permanent Server adoption and Phase 6 pending a resolution. See the [baseline](kit-core2-baseline.md) and [port log](core2-port-log.md).
 Executor: follow phases in order. Every phase ends on a green gate matrix. If a stop condition fires, stop and report; do not improvise.
 
 ## 0. Goal, shape, decisions
