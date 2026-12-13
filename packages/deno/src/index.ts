@@ -164,7 +164,14 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<DenoSer
     return result
   }
 
-  const serveOptions: Deno.ServeTcpOptions & { cert?: string; key?: string } = {
+  const serveOptions: {
+    port: number
+    hostname: string | undefined
+    signal: AbortSignal
+    onListen: () => void
+    cert?: string
+    key?: string
+  } = {
     port: options.port,
     hostname: options.hostname,
     signal: controller.signal,

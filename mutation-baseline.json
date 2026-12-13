@@ -1757,13 +1757,13 @@
     {
       "op": "binary <-><=",
       "fn": "tokenizeSql",
-      "code": "while (i < sql.length && /[0-9A-Za-z._]/.test(sql[i] as string)) i++",
+      "code": "while (i < sql.length && /[0-9A-Za-z._]/.test(sql.charAt(i))) i++",
       "from": "<"
     },
     {
       "op": "binary <-><=",
       "fn": "tokenizeSql",
-      "code": "while (i < sql.length && WORD_PART.test(sql[i] as string)) i++",
+      "code": "while (i < sql.length && WORD_PART.test(sql.charAt(i))) i++",
       "from": "<"
     },
     {

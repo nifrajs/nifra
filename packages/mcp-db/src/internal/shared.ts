@@ -299,12 +299,8 @@ function relationNames(sql: string): string[] {
   const ctes = new Set<string>()
   for (let i = 1; i < tokens.length - 1; i++) {
     const name = tokens[i - 1]
-    if (
-      name !== undefined &&
-      isKeyword(tokens[i], "as") &&
-      tokens[i + 1]?.value === "(" &&
-      name.kind === "word"
-    ) {
+    if (name === undefined) continue
+    if (isKeyword(tokens[i], "as") && tokens[i + 1]?.value === "(" && name.kind === "word") {
       ctes.add(name.value.toLowerCase())
     }
   }
