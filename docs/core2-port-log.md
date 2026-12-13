@@ -409,3 +409,21 @@ The last two commits differ only in the report test and its inclusion in the reh
 Both layouts passed 3,011 core and 38 edge tests and all three instantiation budgets. Layout A also typechecked all eight unchanged plugin consumers and passed 5,102 consumer tests with 10 skips. This evidence covers the generated swap at `31520a0a6`. The local follow-up at `da7e040b7` restores the original exported overload count and adds explicit host and registry checks. It has no hosted result. The standalone Server remains incomplete.
 
 The fetched upstream `58a986f37` also introduced 49 unported hunks relative to the fork, five in edge and 44 in middleware. Core has no drift. No hunk has been approved for cutover.
+
+## Phase 4 and plugin verification during the layout hold, 2026-12-14
+
+The pinned report tests at `ac8458853` recompute every metric for all three six-round CI reports. They verify the commit, Bun version, Linux x64 target and decision of each report. The latest result remains **STOP** under section 3.5. No new performance race was run.
+
+Across these reports A's GET / exceeded its bracketed core average in 14 of 18 rounds. Its paired median cost increased by 14.60, 4.27 and 7.43 ns/op respectively. B's native JSON paired deltas were -23.26, -10.26 and +12.23 ns/op. These comparisons are diagnostic only. The decision still uses the unchanged per-run control allowance. Between the first CI commit and this verification, the only kit and core2 source changes were in the plugin definition and kit's type and index modules. TypeScript transpilation to ESNext with comments removed produced identical JavaScript for each file at all four revisions.
+
+Both disposable swaps ran with `--plugins` on Bun 1.4.4. A ran on `42d9c7b78` and B on `ac8458853`, which changed only the report tests. Each passed core and edge parity, the build, 3,011 core tests, 38 edge tests, the original declaration checks and 5,112 tests across the eight unchanged plugin consumers. Both exercised the single-overload plugin revision at `da7e040b7`.
+
+| Type instantiations | Baseline | A | B |
+|---|---:|---:|---:|
+| many-routes | 155,189 | 153,381 | 153,535 |
+| plugins | 78,801 | 76,501 | 77,263 |
+| server.registry | 74,425 | 72,617 | 72,771 |
+
+The local workspace typecheck passed 56 projects in 11.55 seconds with the existing cache. The remaining suite passed 1,161 tests with 49 skips. The focused comparison and generator suite passed 129 tests. Lint passed with an existing unused suppression warning in the CLI catalog. API, changeset, size, 25 vendored copies and `nifra check --json` passed. Evidence is in `.git/p44/`.
+
+Frozen core and edge match the fork. Against `origin/main` at `58a986f37`, the drift check still reports five unported edge hunks and 44 middleware hunks. No adoption, standalone package or cutover is implied by these local checks.
