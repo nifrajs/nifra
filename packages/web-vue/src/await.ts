@@ -15,10 +15,7 @@ import { defineComponent, shallowRef, type VNode, watch } from "vue"
 
 function isDeferred(value: unknown): value is Deferred<unknown> {
   return (
-    typeof value === "object" &&
-    value !== null &&
-    "__nifra_deferred" in value &&
-    value.__nifra_deferred === true
+    typeof value === "object" && value !== null && Reflect.get(value, "__nifra_deferred") === true
   )
 }
 

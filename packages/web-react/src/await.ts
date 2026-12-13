@@ -42,10 +42,7 @@ class AwaitBoundary extends Component<
 
 function isDeferred<T>(value: Deferred<T> | T): value is Deferred<T> {
   return (
-    typeof value === "object" &&
-    value !== null &&
-    "__nifra_deferred" in value &&
-    value.__nifra_deferred === true
+    typeof value === "object" && value !== null && Reflect.get(value, "__nifra_deferred") === true
   )
 }
 

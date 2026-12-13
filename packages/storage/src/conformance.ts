@@ -44,16 +44,14 @@ const UNSAFE_KEYS = [
 ]
 
 const hasPaging = (storage: StorageAdapter): storage is PagedStorageAdapter =>
-  "listPage" in storage && typeof storage.listPage === "function"
+  typeof Reflect.get(storage, "listPage") === "function"
 
 const hasPresign = (storage: StorageAdapter): storage is PresignableStorageAdapter =>
-  "presign" in storage && typeof storage.presign === "function"
+  typeof Reflect.get(storage, "presign") === "function"
 
 const hasMove = (storage: StorageAdapter): storage is MovableStorageAdapter =>
-  "copy" in storage &&
-  typeof storage.copy === "function" &&
-  "move" in storage &&
-  typeof storage.move === "function"
+  typeof Reflect.get(storage, "copy") === "function" &&
+  typeof Reflect.get(storage, "move") === "function"
 
 /**
  * Execute the observable {@link StorageAdapter} contract without depending on a test runner.

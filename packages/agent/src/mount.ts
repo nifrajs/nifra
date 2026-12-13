@@ -274,11 +274,8 @@ function createSseStream(
           endOverBudget(deliver, controller, turnId)
         }
       }
-      try {
-        await drive(send)
-      } finally {
-        if (!detached) controller.close()
-      }
+      await drive(send)
+      if (!detached) controller.close()
     },
     cancel() {
       detached = true
