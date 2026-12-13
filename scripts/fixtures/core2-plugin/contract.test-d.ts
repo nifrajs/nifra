@@ -43,3 +43,8 @@ if (profile.ok) {
   const numeric: number = profile.data.name
   void numeric
 }
+
+const installed = base.use(portable)
+export type RegistryPreserved = Expect<Equal<typeof installed, typeof base>>
+const explicit = definePlugin<typeof base, typeof base>("explicit", (app) => app)
+export type Explicit = Expect<Equal<ReturnType<typeof explicit>, typeof base>>

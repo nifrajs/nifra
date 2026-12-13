@@ -159,8 +159,8 @@ export type DefinePluginResult<In extends PluginHost, Out extends PluginHost> =
  * - mounts routes/hooks and adds NO context -> {@link defineRouterPlugin} ({@link defineIdentityPlugin})
  */
 export function definePlugin<
-  In extends AnyServer,
-  Out extends AnyServer,
+  In extends PluginHost = AnyServer,
+  Out extends PluginHost = In,
   // Retain a generic identity callback while the core overload contextually types inline arrows.
   Apply extends (app: In) => Out = (app: In) => Out,
 >(
@@ -169,10 +169,6 @@ export function definePlugin<
 ): Apply extends <Host extends PluginHost>(app: Host) => Host
   ? Apply & { readonly pluginName?: string }
   : DefinePluginResult<In, Out>
-export function definePlugin<In extends PluginHost, Out extends PluginHost>(
-  name: string,
-  apply: (app: In) => Out,
-): DefinePluginResult<In, Out>
 export function definePlugin<In extends PluginHost, Out extends PluginHost>(
   name: string,
   apply: (app: In) => Out,
