@@ -205,6 +205,31 @@ function rehearseKit(cwd: string) {
   )
 }
 
+function checkTypeBudgets(cwd: string) {
+  const config = join(cwd, ".git", "core2-types.json")
+  const baselines = { "many-routes": 155189, plugins: 78801, "server.registry": 74425 }
+  for (const [name, baseline] of Object.entries(baselines)) {
+    writeFileSync(
+      config,
+      JSON.stringify({
+        extends: "../tsconfig.json",
+        files: [`../packages/core/test/${name}.test-d.ts`],
+        include: [],
+        compilerOptions: { incremental: false, tsBuildInfoFile: null },
+      }),
+    )
+    const output = execFileSync(
+      process.execPath,
+      ["node_modules/typescript/bin/tsc", "--extendedDiagnostics", "-p", config],
+      { cwd, encoding: "utf8" },
+    )
+    const count = /^Instantiations:\s+(\d+)$/m.exec(output)?.[1]
+    if (!count) throw Error(`Missing TypeScript instantiations for ${name}`)
+    console.log(`${name}: ${count} instantiations (baseline ${baseline})`)
+    if (parseInt(count, 10) * 100 > baseline * 105) throw Error(`Exceeded type budget for ${name}`)
+  }
+}
+
 function main(args: string[]) {
   const layout = args[0] === "--layout-a" ? "A" : args[0] === "--layout-b" ? "B" : undefined
   if (layout && args.length !== 1) throw Error("Layout rehearsal takes one argument")
@@ -264,6 +289,7 @@ function main(args: string[]) {
       }
     } else run(cwd, "test", "packages/core/test")
     run(cwd, "test", "packages/edge/test")
+    if (layout) checkTypeBudgets(cwd)
     if (args.includes("--full")) {
       execFileSync("cargo", ["build", "--release", "--locked", "-p", "nifra-napi"], {
         cwd: join(cwd, "native/nifra-engine"),

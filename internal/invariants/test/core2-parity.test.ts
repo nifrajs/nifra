@@ -49,8 +49,12 @@ function mirror(lane: Lane, dir: string) {
 
 for (const lane of ["core", "edge"] as const) {
   const candidate = join(root, "packages", `${lane}2`)
-  const available = existsSync(candidate)
-  test(`${lane} wire parity against ${available ? `${lane}2` : "disposable oracle mirror"}`, () => {
+  const partial =
+    lane === "core" &&
+    existsSync(join(candidate, "PORTING.md")) &&
+    !existsSync(join(candidate, "package.json"))
+  const available = existsSync(candidate) && !partial
+  test(`${lane} wire parity against ${partial ? "core2 modules with oracle Server" : available ? `${lane}2` : "disposable oracle mirror"}`, () => {
     const expected = transcript(lane, join(root, "packages", lane))
     expect(expected).toHaveLength(lane === "core" ? 77 : 65)
     for (const status of [200, 400, 403, 404, 405, 410, 413, 415, 422, 500])
@@ -79,6 +83,7 @@ for (const lane of ["core", "edge"] as const) {
     try {
       const copy = join(temp, `${lane}2`)
       if (!available || lane === "core") mirror(lane, copy)
+      if (partial) cpSync(join(candidate, "src"), join(copy, "src"), { recursive: true })
       compare(expected, transcript(lane, available ? candidate : copy))
       if (lane === "core") {
         // Corrupt only the response bytes through a public export, independent of the Server layout.

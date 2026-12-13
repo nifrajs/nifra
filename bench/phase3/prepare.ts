@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process"
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import ts from "typescript"
@@ -11,16 +12,19 @@ export function prepare(root: string, layout: "A" | "B") {
   const core = join(root, "packages/core")
   const next = join(root, "packages/core2")
   const kit = join(root, "packages/kit")
-  if (existsSync(next)) throw Error("Candidate already exists")
+  const partial = existsSync(join(next, "PORTING.md"))
+  if (existsSync(next) && (!partial || existsSync(join(next, "package.json"))))
+    throw Error("Candidate already exists")
   const files = kitClosure(root)
   const manifest = JSON.parse(readFileSync(join(core, "package.json"), "utf8"))
   manifest.name = "@nifrajs/core2"
   manifest.private = true
   manifest.repository.directory = "packages/core2"
   manifest.dependencies = { ...manifest.dependencies, "@nifrajs/kit": "workspace:*" }
-  mkdirSync(next)
+  mkdirSync(next, { recursive: true })
   writeFileSync(join(next, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`)
-  cpSync(join(core, "src"), join(next, "src"), { recursive: true })
+  // Only unported files come from the oracle. Both layouts exercise the same independent modules.
+  cpSync(join(core, "src"), join(next, "src"), { recursive: true, force: false })
   const config = JSON.parse(readFileSync(join(core, "tsconfig.build.json"), "utf8"))
   config.compilerOptions.incremental = false
   if (layout === "A") config.compilerOptions.stripInternal = true
@@ -80,4 +84,9 @@ export function prepare(root: string, layout: "A" | "B") {
       .replace("get set(): CtxSet", "get set(): LazyResponseControls"),
   )
   if (layout === "A") splitServer(server)
+  if (partial)
+    execFileSync("git", ["diff", "--exit-code", "HEAD", "--", "packages/core2/src"], {
+      cwd: root,
+      stdio: "inherit",
+    })
 }
