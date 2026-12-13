@@ -130,15 +130,15 @@ const addInputSchema: LabSchema<AddInput> = {
       output: { sku: "example", quantity: 1 },
     },
     validate(value: unknown) {
-      if (typeof value !== "object" || value === null) return issue("input must be an object")
-      const record = value as Record<string, unknown>
-      const keys = Object.keys(record).sort()
+      if (!isRecord(value)) return issue("input must be an object")
+      const keys = Object.keys(value).sort()
       if (keys.join(",") !== "quantity,sku") return issue("input must be exactly { sku, quantity }")
-      if (typeof record.sku !== "string" || record.sku === "")
-        return issue("sku must be a non-empty string")
-      if (!Number.isSafeInteger(record.quantity) || (record.quantity as number) <= 0)
+      const sku = value.sku
+      const quantity = value.quantity
+      if (typeof sku !== "string" || sku === "") return issue("sku must be a non-empty string")
+      if (typeof quantity !== "number" || !Number.isSafeInteger(quantity) || quantity <= 0)
         return issue("quantity must be a positive safe integer")
-      return { value: { sku: record.sku as string, quantity: record.quantity as number } }
+      return { value: { sku, quantity } }
     },
   },
 }
@@ -158,13 +158,9 @@ const addOutputSchema: LabSchema<AddOutput> = {
       output: { cartVersion: "example" },
     },
     validate(value: unknown) {
-      if (
-        typeof value !== "object" ||
-        value === null ||
-        typeof (value as Record<string, unknown>).cartVersion !== "string"
-      )
+      if (!isRecord(value) || typeof value.cartVersion !== "string")
         return issue("output must carry cartVersion")
-      return { value: { cartVersion: (value as Record<string, unknown>).cartVersion as string } }
+      return { value: { cartVersion: value.cartVersion } }
     },
   },
 }
@@ -193,9 +189,11 @@ function labCapability(options: {
       options.onReconcile?.()
       if (options.reconcileThrows === true) throw new Error("lab reconcile failure")
       void input
+      if (!isRecord(output) || typeof output.cartVersion !== "string")
+        throw new TypeError("prediction lab: output missing cartVersion")
       return {
         state: { items: [{ sku: "server-item", quantity: 1 }] },
-        version: (output as AddOutput).cartVersion,
+        version: output.cartVersion,
       }
     },
   })
@@ -364,7 +362,7 @@ const LAB_CASES: readonly LabCase[] = [
         allThrew &&
         after.activePredictionIds.length === 0 &&
         snapshotItems(after).length === 0 &&
-        (Object.prototype as Record<string, unknown>).polluted === undefined
+        Reflect.get(Object.prototype, "polluted") === undefined
       return {
         ok,
         message: ok
@@ -550,8 +548,8 @@ const LAB_CASES: readonly LabCase[] = [
         clock: () => now,
       })
       const valid = { sku: "lab-sku", quantity: 2 }
-      const webValid = (await webmcp.execute(valid)) as { readonly ok: boolean }
-      const mcpValid = (await mcp.handler(valid, mcpContext)) as { readonly isError?: true }
+      const webValid: unknown = await webmcp.execute(valid)
+      const mcpValid: unknown = await mcp.handler(valid, mcpContext)
       const hostiles: readonly { readonly name: string; readonly input: unknown }[] = [
         { name: "wrong-type", input: { sku: "lab-sku", quantity: "two" } },
         { name: "missing-field", input: { sku: "lab-sku" } },
@@ -560,8 +558,10 @@ const LAB_CASES: readonly LabCase[] = [
         { name: "non-object", input: "add-to-cart" },
       ]
       const mismatches: string[] = []
-      if (webValid.ok !== true) mismatches.push("webmcp rejected the valid witness")
-      if (mcpValid.isError === true) mismatches.push("mcp rejected the valid witness")
+      if (!isRecord(webValid) || webValid.ok !== true)
+        mismatches.push("webmcp rejected the valid witness")
+      if (isRecord(mcpValid) && mcpValid.isError === true)
+        mismatches.push("mcp rejected the valid witness")
       if (webmcp.name !== mcp.name) mismatches.push("projected tool names differ")
       if (webmcp.description !== mcp.description) mismatches.push("projected descriptions differ")
       if (JSON.stringify(webmcp.inputSchema) !== JSON.stringify(mcp.inputSchema))
@@ -574,13 +574,15 @@ const LAB_CASES: readonly LabCase[] = [
       )
         mismatches.push("projected input schema omits the valid witness fields")
       for (const hostile of hostiles) {
-        const web = (await webmcp.execute(hostile.input)) as { readonly ok: boolean }
-        const viaMcp = (await mcp.handler(
+        const web: unknown = await webmcp.execute(hostile.input)
+        const viaMcp: unknown = await mcp.handler(
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: intentionally sends hostile non-object input to prove MCP boundary rejection
           hostile.input as Record<string, unknown>,
           mcpContext,
-        )) as { readonly isError?: true }
-        if (web.ok !== false) mismatches.push(`webmcp accepted ${hostile.name}`)
-        if (viaMcp.isError !== true) mismatches.push(`mcp accepted ${hostile.name}`)
+        )
+        if (!isRecord(web) || web.ok !== false) mismatches.push(`webmcp accepted ${hostile.name}`)
+        if (!isRecord(viaMcp) || viaMcp.isError !== true)
+          mismatches.push(`mcp accepted ${hostile.name}`)
       }
       const ok = mismatches.length === 0
       return {
@@ -627,16 +629,22 @@ export async function runPredictionLab(
         message: error instanceof Error ? `threw: ${error.message}` : "threw an unknown value",
       }
     }
-    results.push(
-      Object.freeze({
-        id: labCase.id,
-        target: labCase.target,
-        ...(labCase.mutation === undefined ? {} : { mutation: labCase.mutation }),
-        ok: outcome.ok,
-        message: outcome.message,
-        replay: Object.freeze({ seed, caseId: labCase.id }),
-      }),
-    )
+    const entry: {
+      id: string
+      target: PredictionLabTarget
+      mutation?: string
+      ok: boolean
+      message: string
+      replay: PredictionLabReplay
+    } = {
+      id: labCase.id,
+      target: labCase.target,
+      ok: outcome.ok,
+      message: outcome.message,
+      replay: Object.freeze({ seed, caseId: labCase.id }),
+    }
+    if (labCase.mutation !== undefined) entry.mutation = labCase.mutation
+    results.push(Object.freeze(entry))
   }
   const failures = Object.freeze(results.filter((result) => !result.ok))
   return Object.freeze({
@@ -674,10 +682,16 @@ export function toPredictionLabContext(
     readonly mutation?: string
   },
 ): PredictionLabContext {
-  return {
+  const ctx: {
+    seed: number
+    caseId: string
+    target: PredictionLabTarget
+    mutation?: string
+  } = {
     seed,
     caseId: labCase.id,
     target: labCase.target,
-    ...(labCase.mutation === undefined ? {} : { mutation: labCase.mutation }),
   }
+  if (labCase.mutation !== undefined) ctx.mutation = labCase.mutation
+  return ctx
 }

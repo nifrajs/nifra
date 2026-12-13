@@ -114,12 +114,12 @@ export function secretBytes(secret: string | Uint8Array, label: string): Uint8Ar
   if (bytes.byteLength < 32) {
     throw new Error(`${label}: secret must be at least 32 bytes`)
   }
-  return bytes as Uint8Array<ArrayBuffer>
+  return bytes
 }
 
 export async function sha256(input: string | Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
   const bytes = typeof input === "string" ? utf8Bytes(input) : new Uint8Array(input)
-  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)) as Uint8Array<ArrayBuffer>
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))
 }
 
 export function timingSafeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -168,7 +168,7 @@ export function base64UrlDecode(input: string): Uint8Array<ArrayBuffer> | null {
     const bin = atob(padded)
     const bytes = new Uint8Array(bin.length)
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
-    return bytes as Uint8Array<ArrayBuffer>
+    return bytes
   } catch {
     return null
   }
@@ -179,7 +179,7 @@ export function decodeBase64(input: string): Uint8Array<ArrayBuffer> | null {
     const bin = atob(input)
     const bytes = new Uint8Array(bin.length)
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
-    return bytes as Uint8Array<ArrayBuffer>
+    return bytes
   } catch {
     return null
   }

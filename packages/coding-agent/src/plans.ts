@@ -52,12 +52,20 @@ export class PlanRunner {
   async run(plan: AgentPlan): Promise<PlanResult> {
     validatePlan(plan)
     await this.emit({ type: "plan.started", planId: plan.id, message: plan.goal })
-    const workflow = new WorkflowRunner({
-      ...(this.options.signal === undefined ? {} : { signal: this.options.signal }),
-      ...(plan.maxSteps === undefined ? {} : { maxSteps: plan.maxSteps }),
-      ...(plan.maxDepth === undefined ? {} : { maxDepth: plan.maxDepth }),
-      onEvent: async (event) => this.options.onEvent?.(event),
-    })
+    const runnerOptions: {
+      signal?: AbortSignal
+      maxSteps?: number
+      maxDepth?: number
+      onEvent: (event: WorkflowEvent) => Promise<void>
+    } = {
+      onEvent: async (event) => {
+        await this.options.onEvent?.(event)
+      },
+    }
+    if (this.options.signal !== undefined) runnerOptions.signal = this.options.signal
+    if (plan.maxSteps !== undefined) runnerOptions.maxSteps = plan.maxSteps
+    if (plan.maxDepth !== undefined) runnerOptions.maxDepth = plan.maxDepth
+    const workflow = new WorkflowRunner(runnerOptions)
     const step: WorkflowStep = {
       type: "sequence",
       steps: plan.phases.map((phase) => ({
@@ -77,11 +85,16 @@ export class PlanRunner {
       })),
     }
     const result = await workflow.run(step)
-    await this.emit({
+    const terminalEvent: {
+      type: "plan.completed" | "plan.failed"
+      planId: string
+      message?: string
+    } = {
       type: result.ok ? "plan.completed" : "plan.failed",
       planId: plan.id,
-      ...(result.error === undefined ? {} : { message: result.error }),
-    })
+    }
+    if (result.error !== undefined) terminalEvent.message = result.error
+    await this.emit(terminalEvent)
     return { ...result, planId: plan.id, goal: plan.goal }
   }
 

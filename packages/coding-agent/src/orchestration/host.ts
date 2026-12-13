@@ -33,10 +33,8 @@ import { admitCapability, ChildVectorTracker, type HostPolicy } from "./policy.t
 
 export type RunState = "submitted" | "running" | "paused" | "succeeded" | "failed" | "cancelled"
 
-const TERMINAL: ReadonlySet<RunState> = new Set(["succeeded", "failed", "cancelled"])
-
-function isTerminal(state: RunState): boolean {
-  return TERMINAL.has(state)
+function isTerminal(state: RunState): state is "succeeded" | "failed" | "cancelled" {
+  return state === "succeeded" || state === "failed" || state === "cancelled"
 }
 
 /** Thrown on an illegal lifecycle transition or an unknown run. `code` is stable. */
@@ -231,16 +229,19 @@ export class OrchestrationHost {
 
     const artifactPort = options.artifactPort ?? noopArtifactPort()
     const { effectKeys, artifacts, hooks } = nodeRecords()
-    const layers = compileRunPlanLayers(plan, {
+    const compileOptions: Parameters<typeof compileRunPlanLayers>[1] & {
+      limits?: OrchestrationLimits
+    } = {
       catalog: this.catalog,
       planDigest,
       artifactPort,
-      ...(this.limits !== undefined ? { limits: this.limits } : {}),
       subagentAbandonment: this.subagentAbandonment,
       onSubagentAbandoned: (nodeId, abandonment) =>
         this.onSubagentAbandoned?.(runId, nodeId, abandonment),
       ...hooks,
-    })
+    }
+    if (this.limits !== undefined) compileOptions.limits = this.limits
+    const layers = compileRunPlanLayers(plan, compileOptions)
 
     const { kindById, idempotentById, nodeIds } = indexPlan(plan, this.catalog)
     let finish!: () => void
@@ -365,17 +366,31 @@ export class OrchestrationHost {
   }
 
   private async buildResult(run: RunRecord): Promise<RunResult> {
-    const status = run.state as "succeeded" | "failed" | "cancelled"
-    return {
+    if (!isTerminal(run.state))
+      throw new OrchestrationStateError(
+        `run '${run.runId}' is '${run.state}', not terminal`,
+        "E_NOT_TERMINAL",
+      )
+    const result: {
+      runId: string
+      status: "succeeded" | "failed" | "cancelled"
+      planDigest: string
+      completedNodeIds: readonly string[]
+      evidenceDigest: string
+      artifacts: readonly ArtifactRef[]
+      counters: EvidenceCounters
+      failureCode?: string
+    } = {
       runId: run.runId,
-      status,
+      status: run.state,
       planDigest: run.planDigest,
       completedNodeIds: run.store.completedNodeIds(),
       evidenceDigest: await run.store.digest(),
       artifacts: run.store.artifacts(),
       counters: run.store.counters(),
-      ...(run.failureCode !== undefined ? { failureCode: run.failureCode } : {}),
     }
+    if (run.failureCode !== undefined) result.failureCode = run.failureCode
+    return result
   }
 
   private async drive(run: RunRecord): Promise<void> {
@@ -386,7 +401,8 @@ export class OrchestrationHost {
       for (; run.layerIndex < run.layers.length; run.layerIndex++) {
         while (run.state === "paused") await run.gate?.promise
         if (isTerminal(run.state)) return // cancelled while paused
-        const layer = run.layers[run.layerIndex] as WorkflowStep
+        const layer = run.layers[run.layerIndex]
+        if (layer === undefined) break
         const result = await new WorkflowRunner({
           signal: run.controller.signal,
           values,
@@ -436,12 +452,23 @@ export class OrchestrationHost {
         return
       }
       const refs = run.artifacts.get(event.id)
-      await run.store.append({
+      const completed: {
+        version: typeof RUN_PLAN_VERSION
+        runId: string
+        planDigest: string
+        nodeId: string
+        seq: number
+        idempotent: boolean
+        status: "completed"
+        effectKey?: string
+        artifacts?: readonly ArtifactRef[]
+      } = {
         ...base,
         status: "completed",
-        ...effect,
-        ...(refs !== undefined && refs.length > 0 ? { artifacts: refs } : {}),
-      })
+      }
+      if (key !== undefined) completed.effectKey = key.digest
+      if (refs !== undefined && refs.length > 0) completed.artifacts = refs
+      await run.store.append(completed)
       return
     }
     if (event.type === "step.failed") {

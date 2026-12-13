@@ -22,6 +22,18 @@ import {
   splitAgentText,
 } from "@nifrajs/agent-protocol"
 import { type ApprovalTimeout, isApprovalTimeout } from "./approvals.ts"
+import {
+  beginCancelBackendTurn,
+  bindTurnAbortSignal,
+  clearBackendTurn,
+  closeBackendSession,
+  createBackendSessionSnapshot,
+  failedBackendStream,
+  isBoundedBackendToken,
+  isCurrentBackendTurn,
+  requireBackendSession,
+  updateBackendRevision,
+} from "./internal/backend-session.ts"
 
 export interface NativeMessage {
   readonly role: "user" | "assistant" | "tool"
@@ -89,16 +101,18 @@ export function createNativeGatewayModelPort(
   )
   return {
     complete(request) {
-      return runModelGateway(
-        options.gateway,
-        {
-          input: request,
-          ...(options.routeId === undefined ? {} : { routeId: options.routeId }),
-          parser,
-          signal: request.signal,
-        },
-        options.policy,
-      ).then((result) => {
+      const gatewayRequest: {
+        input: NativeModelRequest
+        routeId?: string
+        parser: typeof parser
+        signal: AbortSignal
+      } = {
+        input: request,
+        parser,
+        signal: request.signal,
+      }
+      if (options.routeId !== undefined) gatewayRequest.routeId = options.routeId
+      return runModelGateway(options.gateway, gatewayRequest, options.policy).then((result) => {
         if (!result.ok) throw new Error(`native gateway failed: ${result.error.code}`)
         return result.output
       })
@@ -109,11 +123,12 @@ export function createNativeGatewayModelPort(
 function parseNativeModelResponse(value: unknown): NativeModelResponse {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     throw new TypeError("native model response is invalid")
-  const record = value as Record<string, unknown>
-  if (record.type === "text" && typeof record.text === "string")
-    return Object.freeze({ type: "text", text: record.text })
-  if (record.type === "tool" && typeof record.name === "string" && Object.hasOwn(record, "input"))
-    return Object.freeze({ type: "tool", name: record.name, input: record.input })
+  const type: unknown = Reflect.get(value, "type")
+  const text: unknown = Reflect.get(value, "text")
+  if (type === "text" && typeof text === "string") return Object.freeze({ type: "text", text })
+  const name: unknown = Reflect.get(value, "name")
+  if (type === "tool" && typeof name === "string" && Object.hasOwn(value, "input"))
+    return Object.freeze({ type: "tool", name, input: Reflect.get(value, "input") })
   throw new TypeError("native model response is invalid")
 }
 
@@ -296,38 +311,16 @@ export class NifraBackend implements AgentBackend {
   }
 
   async createSession(input: CreateSessionInput): Promise<AgentSessionSnapshot> {
-    if (
-      typeof input.cwd !== "string" ||
-      input.cwd.length === 0 ||
-      input.cwd.length > 4_096 ||
-      input.cwd.includes("\0")
+    const snapshot = createBackendSessionSnapshot(
+      this.info.name,
+      "nifra backend",
+      this.info.capabilities,
+      this.sessions,
+      input,
+      this.now(),
     )
-      throw new TypeError("nifra backend: cwd must be a bounded non-empty path")
-    if (
-      input.capabilities !== undefined &&
-      (!Array.isArray(input.capabilities) ||
-        input.capabilities.length > 256 ||
-        !input.capabilities.every((value) => boundedApprovalToken(value)))
-    )
-      throw new TypeError("nifra backend: capabilities must be bounded tokens")
-    const id = input.sessionId ?? crypto.randomUUID()
-    if (!/^[a-zA-Z0-9._:-]{1,128}$/.test(id))
-      throw new TypeError("nifra backend: sessionId must be a bounded token")
-    if (this.sessions.has(id)) throw new Error(`nifra backend: session already exists: ${id}`)
-    const now = this.now()
-    const snapshot: AgentSessionSnapshot = {
-      version: 1,
-      id,
-      backend: this.info.name,
-      cwd: input.cwd,
-      status: "idle",
-      createdAt: now,
-      updatedAt: now,
-      lastSeq: 0,
-      capabilities: Object.freeze([...(input.capabilities ?? this.info.capabilities)]),
-    }
     const session: NativeSession = {
-      id,
+      id: snapshot.id,
       cwd: input.cwd,
       messages: [],
       historyChars: 0,
@@ -341,17 +334,18 @@ export class NifraBackend implements AgentBackend {
       closed: false,
       cancelled: false,
     }
-    this.sessions.set(id, session)
+    this.sessions.set(snapshot.id, session)
     return snapshot
   }
 
   send(input: SendMessageInput): AsyncIterable<AgentEvent> {
     const session = this.requireSession(input.sessionId)
-    if (session.closed) return failedStream(agentError("SESSION_CLOSED", "Nifra session is closed"))
+    if (session.closed)
+      return failedBackendStream(agentError("SESSION_CLOSED", "Nifra session is closed"))
     if (session.active !== undefined)
-      return failedStream(agentError("SESSION_BUSY", "Nifra session is busy"))
+      return failedBackendStream(agentError("SESSION_BUSY", "Nifra session is busy"))
     if (input.message.length === 0 || input.message.length > this.options.maxMessageChars)
-      return failedStream(
+      return failedBackendStream(
         agentError("MESSAGE_BOUNDED", "message is empty or exceeds the configured limit"),
       )
     const stream = createAgentEventStream()
@@ -361,35 +355,16 @@ export class NifraBackend implements AgentBackend {
     const signal = session.controller.signal
     const turnId = crypto.randomUUID()
     session.turnId = turnId
-    if (input.signal !== undefined) {
-      const externalSignal = input.signal
-      const onAbort = (): void => {
-        // Capture the turn identity. A request signal must never abort a later turn that reused
-        // this session after the original stream settled.
-        if (
-          session.active !== stream ||
-          session.turnId !== turnId ||
-          session.controller.signal !== signal
-        )
-          return
-        void this.cancelTurn(session, stream, turnId, "cancelled")
-      }
-      if (externalSignal.aborted) onAbort()
-      else {
-        externalSignal.addEventListener("abort", onAbort, { once: true })
-        session.turnAbortCleanup = () => externalSignal.removeEventListener("abort", onAbort)
-        // Abort can race the registration between the check above and addEventListener.
-        if (externalSignal.aborted) onAbort()
-      }
-    }
+    bindTurnAbortSignal(session, stream, turnId, signal, input.signal, () => {
+      void this.cancelTurn(session, stream, turnId, "cancelled")
+    })
     void this.run(session, input.message, stream, signal, turnId)
     return stream
   }
 
   async cancel(sessionId: string, reason = "cancelled"): Promise<void> {
-    const session = this.requireSession(sessionId)
-    if (session.closed) return
-    if (session.active === undefined) return
+    const session = requireBackendSession(this.sessions, sessionId, "nifra backend")
+    if (session.closed || session.active === undefined) return
     await this.cancelTurn(session, session.active, session.turnId, reason)
   }
 
@@ -408,13 +383,7 @@ export class NifraBackend implements AgentBackend {
         error: agentError("SESSION_BUSY", "Nifra session is busy"),
       }
     session.extensionRevision += 1
-    const revision = `nifra:${session.extensionRevision}`
-    session.snapshot = Object.freeze({
-      ...session.snapshot,
-      extensionRevision: revision,
-      updatedAt: this.now(),
-    })
-    return { revision, loaded: [], disabled: [], rolledBack: false }
+    return updateBackendRevision(session, `nifra:${session.extensionRevision}`, this.now())
   }
 
   async resolveApproval(
@@ -440,14 +409,8 @@ export class NifraBackend implements AgentBackend {
   async close(sessionId: string): Promise<void> {
     const session = this.requireSession(sessionId)
     if (session.closed) return
-    session.closed = true
     session.cancelled = true
-    session.turnAbortCleanup?.()
-    session.turnAbortCleanup = undefined
-    session.controller.abort("closed")
-    session.active?.complete()
-    session.active = undefined
-    session.turnId = undefined
+    closeBackendSession(session)
     this.sessions.delete(sessionId)
   }
 
@@ -475,11 +438,15 @@ export class NifraBackend implements AgentBackend {
           cwd: session.cwd,
           messages: Object.freeze(session.messages.slice()),
           tools: Object.freeze(
-            this.options.tools!.map((tool) => ({
-              name: tool.name,
-              description: tool.description,
-              ...(tool.capabilities === undefined ? {} : { capabilities: tool.capabilities }),
-            })),
+            this.options.tools!.map((tool) => {
+              const descriptor: {
+                name: string
+                description: string
+                capabilities?: readonly string[]
+              } = { name: tool.name, description: tool.description }
+              if (tool.capabilities !== undefined) descriptor.capabilities = tool.capabilities
+              return descriptor
+            }),
           ),
           signal,
         })
@@ -836,18 +803,28 @@ export class NifraBackend implements AgentBackend {
     // A blank reason is no reason; bounding it would put the "native tool" placeholder in its place.
     const boundedReason =
       reason === undefined || reason.trim() === "" ? undefined : boundedApprovalText(reason, 512)
-    const resolution: NativeApprovalResolution = Object.freeze({
-      approved,
-      ...(boundedReason === undefined ? {} : { reason: boundedReason }),
-      ...(errorCode === undefined ? {} : { errorCode }),
-    })
-    this.emit(session, {
+    const resolutionObj: {
+      approved: boolean
+      reason?: string
+      errorCode?: NativeApprovalFailureCode
+    } = { approved }
+    if (boundedReason !== undefined) resolutionObj.reason = boundedReason
+    if (errorCode !== undefined) resolutionObj.errorCode = errorCode
+    const resolution: NativeApprovalResolution = Object.freeze(resolutionObj)
+    const resolvedPayload: {
+      type: "approval.resolved"
+      turnId: string
+      approvalId: string
+      approved: boolean
+      reason?: string
+    } = {
       type: "approval.resolved",
       turnId: pending.turnId,
       approvalId,
       approved,
-      ...(boundedReason === undefined ? {} : { reason: boundedReason }),
-    })
+    }
+    if (boundedReason !== undefined) resolvedPayload.reason = boundedReason
+    this.emit(session, resolvedPayload)
     pending.resolve(resolution)
     return resolution
   }
@@ -858,16 +835,10 @@ export class NifraBackend implements AgentBackend {
     expectedTurnId: string | undefined,
     reason: string,
   ): Promise<void> {
-    if (
-      expectedStream !== undefined &&
-      (session.active !== expectedStream || session.turnId !== expectedTurnId)
-    )
-      return
-    const stream = session.active
-    const turnId = session.turnId
+    const turn = beginCancelBackendTurn(session, expectedStream, expectedTurnId)
+    if (turn === undefined) return
     const stopReason = boundAgentText(boundedText(reason, 512) || "cancelled")
     session.cancelled = true
-    this.clearTurnSignal(session)
     try {
       session.controller.abort(stopReason)
     } catch {
@@ -876,13 +847,8 @@ export class NifraBackend implements AgentBackend {
     }
     this.update(session, "stopped")
     this.emit(session, { type: "session.stopped", reason: stopReason })
-    stream?.complete()
-    this.clearTurn(session, stream, turnId)
-  }
-
-  private clearTurnSignal(session: NativeSession): void {
-    session.turnAbortCleanup?.()
-    session.turnAbortCleanup = undefined
+    turn.stream?.complete()
+    clearBackendTurn(session, turn.stream, turn.turnId)
   }
 
   private clearTurn(
@@ -890,11 +856,7 @@ export class NifraBackend implements AgentBackend {
     stream: AgentEventStream | undefined,
     turnId: string | undefined,
   ): void {
-    if (stream !== undefined && session.active !== stream) return
-    if (turnId !== undefined && session.turnId !== turnId) return
-    this.clearTurnSignal(session)
-    if (stream === undefined || session.active === stream) session.active = undefined
-    if (turnId === undefined || session.turnId === turnId) session.turnId = undefined
+    clearBackendTurn(session, stream, turnId)
   }
 
   private isCurrentTurn(
@@ -903,13 +865,7 @@ export class NifraBackend implements AgentBackend {
     turnId: string,
     signal: AbortSignal,
   ): boolean {
-    return (
-      !session.closed &&
-      !session.cancelled &&
-      session.active === stream &&
-      session.turnId === turnId &&
-      session.controller.signal === signal
-    )
+    return !session.cancelled && isCurrentBackendTurn(session, stream, turnId, signal)
   }
 
   private assertCurrentTurn(
@@ -926,13 +882,13 @@ export class NifraBackend implements AgentBackend {
     session: NativeSession,
     payload: import("@nifrajs/agent-protocol").AgentEventPayload,
   ): void {
-    const event = Object.freeze({
+    const event: unknown = Object.freeze({
       version: 1 as const,
       sessionId: session.id,
       seq: session.seq++,
       at: this.now(),
       ...payload,
-    }) as AgentEvent
+    })
     if (!isAgentEvent(event))
       throw new Error("nifra backend emitted an event outside protocol bounds")
     session.snapshot = Object.freeze({
@@ -1014,9 +970,7 @@ function boundedText(value: unknown, maxChars = 64 * 1024): string {
   }
 }
 
-function boundedApprovalToken(value: unknown): value is string {
-  return typeof value === "string" && /^[A-Za-z0-9._:/-]{1,128}$/.test(value)
-}
+const boundedApprovalToken = isBoundedBackendToken
 
 function boundedApprovalText(value: string, maxChars: number): string {
   const text = value.trim()
@@ -1060,13 +1014,10 @@ function reviewResolution(answer: unknown): NativeApprovalResolution | undefined
 }
 
 function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
-  ;(timer as { unref?: () => void }).unref?.()
-}
-
-function failedStream(error: unknown): AgentEventStream {
-  const stream = createAgentEventStream()
-  stream.fail(error)
-  return stream
+  if (typeof timer === "object" && timer !== null) {
+    const unref: unknown = Reflect.get(timer, "unref")
+    if (typeof unref === "function") unref.call(timer)
+  }
 }
 
 function removeActiveTurn(

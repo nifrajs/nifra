@@ -21,8 +21,7 @@ import * as z from "zod"
 
 // Accessed defensively so a zod build without `toJSONSchema` degrades to today's behavior rather than
 // crashing at import. Present since zod 4.
-const toJSONSchema = (z as { toJSONSchema?: (schema: unknown, options?: unknown) => unknown })
-  .toJSONSchema
+const toJSONSchema: unknown = Reflect.get(z, "toJSONSchema")
 
 /**
  * Convert a zod schema to a JSON Schema the mock/mutation generators understand, or `undefined` when the
@@ -37,8 +36,13 @@ const toJSONSchema = (z as { toJSONSchema?: (schema: unknown, options?: unknown)
 export function zodJsonSchema(schema: unknown): JsonSchema | undefined {
   if (typeof toJSONSchema !== "function") return undefined
   try {
-    const json = toJSONSchema(schema, { target: "draft-7", io: "input", reused: "inline" })
-    return json === null || json === undefined ? undefined : (json as JsonSchema)
+    const json: unknown = Reflect.apply(toJSONSchema, z, [
+      schema,
+      { target: "draft-7", io: "input", reused: "inline" },
+    ])
+    if (typeof json !== "object" || json === null || Array.isArray(json)) return undefined
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: z.toJSONSchema(draft-7) returns a plain JSON Schema object, verified non-null non-array above.
+    return json as JsonSchema
   } catch {
     return undefined
   }

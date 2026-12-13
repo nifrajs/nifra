@@ -89,11 +89,10 @@ export const contractLabWitnesses: readonly ContractLabWitness[] = Object.freeze
 ])
 
 function witnessRequest(origin: string, witness: ContractLabWitness): Request {
-  return new Request(`${origin}${witness.request.path}`, {
-    method: witness.request.method,
-    ...(witness.request.headers === undefined ? {} : { headers: witness.request.headers }),
-    ...(witness.request.body === undefined ? {} : { body: witness.request.body }),
-  })
+  const init: RequestInit = { method: witness.request.method }
+  if (witness.request.headers !== undefined) init.headers = witness.request.headers
+  if (witness.request.body !== undefined) init.body = witness.request.body
+  return new Request(`${origin}${witness.request.path}`, init)
 }
 
 async function assertWitnessResponse(

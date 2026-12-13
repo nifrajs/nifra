@@ -114,14 +114,22 @@ function validateProfile(profile: FaultProfile): FaultProfile {
       description: scenario.description.trim(),
     })
   })
-  return Object.freeze({
+  const checkedProfile: {
+    name: string
+    scenarios: readonly FaultProfileScenario[]
+    faults?: readonly FaultProfileFault[]
+    schedule?: readonly FailureDirective[]
+  } = {
     name: profile.name,
     scenarios: Object.freeze(scenarios),
-    ...(profile.faults === undefined
-      ? {}
-      : { faults: Object.freeze(profile.faults.map((fault) => Object.freeze({ ...fault }))) }),
-    ...(profile.schedule === undefined ? {} : { schedule: Object.freeze([...profile.schedule]) }),
-  })
+  }
+  if (profile.faults !== undefined) {
+    checkedProfile.faults = Object.freeze(
+      profile.faults.map((fault) => Object.freeze({ ...fault })),
+    )
+  }
+  if (profile.schedule !== undefined) checkedProfile.schedule = Object.freeze([...profile.schedule])
+  return Object.freeze(checkedProfile)
 }
 
 /** Validate and freeze a reusable fault profile. */
@@ -137,18 +145,27 @@ export async function runFaultProfile(
   const checked = validateProfile(profile)
   const scenarios: FaultProfileScenarioReport[] = []
   for (const scenario of checked.scenarios) {
-    const result = await runFailureScenario(scenario, {
-      ...(options.seed === undefined ? {} : { seed: options.seed }),
+    const labOptions: { seed?: number; schedule: readonly FailureDirective[] } = {
       schedule: options.schedule ?? [],
-    })
-    scenarios.push({
+    }
+    if (options.seed !== undefined) labOptions.seed = options.seed
+    const result = await runFailureScenario(scenario, labOptions)
+    const entry: {
+      id: string
+      description: string
+      ok: boolean
+      replay: FailureReplay
+      evidence: readonly FailureEvidence[]
+      error?: { readonly name: string; readonly kind?: string }
+    } = {
       id: scenario.id,
       description: scenario.description,
       ok: result.ok,
       replay: result.replay,
       evidence: result.evidence,
-      ...(result.error === undefined ? {} : { error: result.error }),
-    })
+    }
+    if (result.error !== undefined) entry.error = result.error
+    scenarios.push(entry)
   }
   return Object.freeze({
     name: checked.name,

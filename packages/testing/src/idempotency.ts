@@ -29,14 +29,14 @@ function canonicalize(ledger: EffectLedger): CanonicalLedger {
     entries: ledger.entries.map((entry) => {
       const value: Record<string, unknown> = {
         seq: entry.seq,
-        ...(entry.effectId === undefined ? {} : { effectId: entry.effectId }),
         capability: entry.capability,
         phase: entry.phase,
-        ...(entry.target === undefined ? {} : { target: entry.target }),
-        ...(entry.cost === undefined ? {} : { cost: entry.cost }),
-        ...(entry.digest === undefined ? {} : { digest: entry.digest }),
-        ...(entry.error === undefined ? {} : { error: entry.error }),
       }
+      if (entry.effectId !== undefined) value.effectId = entry.effectId
+      if (entry.target !== undefined) value.target = entry.target
+      if (entry.cost !== undefined) value.cost = entry.cost
+      if (entry.digest !== undefined) value.digest = entry.digest
+      if (entry.error !== undefined) value.error = entry.error
       return value
     }),
   }

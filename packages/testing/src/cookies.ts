@@ -20,8 +20,7 @@ export interface CookieJar {
 
 /** Read `Set-Cookie` values portably: `getSetCookie()` (Bun/Node/edge) with a single-header fallback. */
 function setCookies(headers: Headers): string[] {
-  const withGetter = headers as Headers & { getSetCookie?: () => string[] }
-  if (typeof withGetter.getSetCookie === "function") return withGetter.getSetCookie()
+  if (typeof headers.getSetCookie === "function") return headers.getSetCookie()
   const single = headers.get("set-cookie")
   return single === null ? [] : [single]
 }
@@ -31,8 +30,9 @@ function isRemoval(attributes: string): boolean {
   const maxAge = /(?:^|;)\s*max-age=(-?\d+)\s*(?:;|$)/.exec(attributes)
   if (maxAge !== null) return Number(maxAge[1]) <= 0
   const expires = /expires=([^;]+)/.exec(attributes)
-  if (expires === null) return false
-  const at = Date.parse(expires[1] as string)
+  const rawExpires = expires?.[1]
+  if (rawExpires === undefined) return false
+  const at = Date.parse(rawExpires)
   return !Number.isNaN(at) && at < Date.now()
 }
 

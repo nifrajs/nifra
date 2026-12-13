@@ -62,12 +62,18 @@ export function mcpToolAdapter<Input, Output>(
           evidence: evidenceOf(record?.evidence),
         }
       }
-      return {
+      const okResult: {
+        ok: true
+        dryRun: boolean
+        output?: unknown
+        evidence: readonly ToolEvidence[]
+      } = {
         ok: true,
         dryRun: record?.dryRun === true,
-        ...(record?.output === undefined ? {} : { output: record.output }),
         evidence: evidenceOf(record?.evidence),
       }
+      if (record?.output !== undefined) okResult.output = record.output
+      return okResult
     },
   }
 }
@@ -86,15 +92,21 @@ export function httpToolAdapter<Input, Output>(
         body: JSON.stringify(input),
       })
       const response = await handler(request)
-      const body = (await response.json()) as unknown
+      const body: unknown = await response.json()
       if (response.status >= 200 && response.status < 300) {
         const record = recordOf(body)
-        return {
+        const okResult: {
+          ok: true
+          dryRun: boolean
+          output?: unknown
+          evidence: readonly ToolEvidence[]
+        } = {
           ok: true,
           dryRun: record?.dryRun === true,
-          ...(record?.output === undefined ? {} : { output: record.output }),
           evidence: Array.isArray(record?.evidence) ? record.evidence : [],
-        } satisfies ToolAdapterResult
+        }
+        if (record?.output !== undefined) okResult.output = record.output
+        return okResult satisfies ToolAdapterResult
       }
       const record = recordOf(body)
       const error = toolErrorOf(record?.error)
@@ -109,9 +121,9 @@ export function httpToolAdapter<Input, Output>(
 }
 
 function recordOf(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrowed non-null, non-array object above
+  return value as Record<string, unknown>
 }
 
 function toolErrorOf(value: unknown): ToolError {
@@ -132,12 +144,18 @@ function evidenceOf(value: unknown): readonly ToolEvidence[] {
     if (record === undefined || typeof record.seq !== "number" || !Number.isSafeInteger(record.seq))
       continue
     if (!isToolEvidenceStage(record.stage) || !isToolEvidenceOutcome(record.outcome)) continue
-    evidence.push({
+    const entry: {
+      seq: number
+      stage: ToolEvidence["stage"]
+      outcome: ToolEvidence["outcome"]
+      code?: string
+    } = {
       seq: record.seq,
       stage: record.stage,
       outcome: record.outcome,
-      ...(typeof record.code === "string" ? { code: record.code } : {}),
-    })
+    }
+    if (typeof record.code === "string") entry.code = record.code
+    evidence.push(entry)
   }
   return evidence
 }

@@ -237,7 +237,10 @@ export interface AgentFailureMatrixOptions {
 export async function runAgentFailureMatrix(
   options: AgentFailureMatrixOptions = {},
 ): Promise<AgentFailureMatrixReport> {
-  const seed = Number.isFinite(options.seed) ? Math.trunc(options.seed as number) >>> 0 : 0x4e494652
+  const seed =
+    options.seed !== undefined && Number.isFinite(options.seed)
+      ? Math.trunc(options.seed) >>> 0
+      : 0x4e494652
   const cases: AgentFailureMatrixCase[] = []
   for (const entry of MATRIX_CASES) {
     const caseId = entry.id
@@ -324,12 +327,15 @@ export async function runAgentEvalComposition(
     lab: NonNullable<AgentEvalCompositionOptions["certification"]>,
   ): Promise<void> => {
     const result = await lab()
-    components.push({
-      id,
-      ok: result.ok,
-      ...(result.digest === undefined ? {} : { digest: result.digest }),
-      ...(result.code === undefined ? {} : { code: result.code }),
-    })
+    const entry: {
+      id: "contract-lab" | "certification"
+      ok: boolean
+      digest?: string
+      code?: string
+    } = { id, ok: result.ok }
+    if (result.digest !== undefined) entry.digest = result.digest
+    if (result.code !== undefined) entry.code = result.code
+    components.push(entry)
     if (!result.ok) regressionIds.push(`${id}/${result.code ?? "failed"}`)
   }
   if (options.trajectory !== undefined) {
@@ -448,12 +454,18 @@ export function parseRubricVerdict(rubric: RubricSpec, value: unknown): RubricVe
     }
     metrics = out
   }
-  return Object.freeze({
+  const verdict: {
+    rubricId: string
+    outcome: string
+    score: number
+    metrics?: Readonly<Record<string, number>>
+  } = {
     rubricId: rubric.id,
     outcome: value.outcome,
     score: value.score,
-    ...(metrics !== undefined ? { metrics: Object.freeze(metrics) } : {}),
-  })
+  }
+  if (metrics !== undefined) verdict.metrics = Object.freeze(metrics)
+  return Object.freeze(verdict)
 }
 
 // ── Suite construction and execution ──────────────────────────────────────────────────────────
@@ -483,8 +495,10 @@ export function defineAgentEvalSuite(spec: AgentEvalSuiteSpec): AgentEvalSuite {
     caseById.set(testCase.id, testCase)
   }
 
-  const caseIds = [...caseById.keys()].sort()
-  const rubricIds = [...rubricById.keys()].sort()
+  const sortedCases = [...caseById.values()].sort((a, b) => byCodeUnit(a.id, b.id))
+  const sortedRubrics = [...rubricById.values()].sort((a, b) => byCodeUnit(a.id, b.id))
+  const caseIds = sortedCases.map((c) => c.id)
+  const rubricIds = sortedRubrics.map((r) => r.id)
 
   return Object.freeze({
     id: spec.id,
@@ -492,12 +506,11 @@ export function defineAgentEvalSuite(spec: AgentEvalSuiteSpec): AgentEvalSuite {
     caseIds: Object.freeze(caseIds),
     rubricIds: Object.freeze(rubricIds),
     async run(): Promise<AgentEvalReport> {
-      const rubricShapes = await Promise.all(
-        rubricIds.map((id) => shapeOf(rubricById.get(id) as RubricSpec)),
-      )
+      const rubricShapes = await Promise.all(sortedRubrics.map((rubric) => shapeOf(rubric)))
       const cases: CaseResult[] = []
-      for (const caseId of caseIds) {
-        const produced = await (caseById.get(caseId) as AgentEvalCase).evaluate()
+      for (const testCase of sortedCases) {
+        const caseId = testCase.id
+        const produced = await testCase.evaluate()
         const perRubric = new Map<string, RubricVerdict>()
         for (const raw of produced) {
           if (!isRecord(raw) || typeof raw.rubricId !== "string")
@@ -568,7 +581,9 @@ export async function compareAgentEvalBaseline(
   const keys = new Set<string>([...baseVerdicts.keys(), ...curVerdicts.keys()])
   const comparisons: CaseComparison[] = []
   for (const key of [...keys].sort()) {
-    const [caseId, rubricId] = key.split(" ") as [string, string]
+    const sep = key.indexOf("\u0000")
+    const caseId = key.slice(0, sep)
+    const rubricId = key.slice(sep + 1)
     const regressionId = `${current.suiteId}/${caseId}/${rubricId}`
     const base = baseVerdicts.get(key)
     const cur = curVerdicts.get(key)
@@ -580,16 +595,17 @@ export async function compareAgentEvalBaseline(
       rubricId,
       options,
     )
-    comparisons.push(
-      Object.freeze({
-        caseId,
-        rubricId,
-        code,
-        regressionId,
-        ...(base !== undefined ? { baselineScore: base.score } : {}),
-        ...(cur !== undefined ? { currentScore: cur.score } : {}),
-      }),
-    )
+    const comparison: {
+      caseId: string
+      rubricId: string
+      code: ComparisonCode
+      regressionId: string
+      baselineScore?: number
+      currentScore?: number
+    } = { caseId, rubricId, code, regressionId }
+    if (base !== undefined) comparison.baselineScore = base.score
+    if (cur !== undefined) comparison.currentScore = cur.score
+    comparisons.push(Object.freeze(comparison))
   }
   const failOn = new Set(options.failOn ?? ["regressed", "missing", "incomparable"])
   const regressions = comparisons

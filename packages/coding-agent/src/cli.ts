@@ -142,28 +142,50 @@ export function parseArgs(args: readonly string[]): CliOptions {
     (migrationSource === undefined || migrationTarget === undefined)
   )
     throw new Error("--migrate-session requires --migrate-from and --migrate-to")
-  return {
+  const parsed: {
+    backend: string
+    cwd: string
+    once?: string
+    json: boolean
+    noSession: boolean
+    extensions: boolean
+    piCommand: string
+    replayFile?: string
+    sessionDir?: string
+    rpc: boolean
+    host: string
+    port: number
+    authToken?: string
+    exposeErrorStacks: boolean
+    sessionId?: string
+    migrateSession?: string
+    migrationSource?: string
+    migrationTarget?: string
+    verifyAfterTurn: readonly ("check" | "assure" | "test")[]
+    maxRepairAttempts: number
+  } = {
     backend,
     cwd,
-    ...(once === undefined ? {} : { once }),
     json,
     noSession,
     extensions,
     piCommand,
-    ...(replayFile === undefined ? {} : { replayFile }),
-    ...(sessionDir === undefined ? {} : { sessionDir }),
     rpc,
     host,
     port,
-    ...(authToken === undefined ? {} : { authToken }),
     exposeErrorStacks,
-    ...(sessionId === undefined ? {} : { sessionId }),
-    ...(migrateSession === undefined ? {} : { migrateSession }),
-    ...(migrationSource === undefined ? {} : { migrationSource }),
-    ...(migrationTarget === undefined ? {} : { migrationTarget }),
     verifyAfterTurn,
     maxRepairAttempts,
   }
+  if (once !== undefined) parsed.once = once
+  if (replayFile !== undefined) parsed.replayFile = replayFile
+  if (sessionDir !== undefined) parsed.sessionDir = sessionDir
+  if (authToken !== undefined) parsed.authToken = authToken
+  if (sessionId !== undefined) parsed.sessionId = sessionId
+  if (migrateSession !== undefined) parsed.migrateSession = migrateSession
+  if (migrationSource !== undefined) parsed.migrationSource = migrationSource
+  if (migrationTarget !== undefined) parsed.migrationTarget = migrationTarget
+  return parsed
 }
 
 function parseVerificationNames(value: string): readonly ("check" | "assure" | "test")[] {
@@ -171,12 +193,15 @@ function parseVerificationNames(value: string): readonly ("check" | "assure" | "
     .split(",")
     .map((name) => name.trim())
     .filter(Boolean)
-  if (
-    names.length === 0 ||
-    names.some((name) => name !== "check" && name !== "assure" && name !== "test")
-  )
+  const validated: ("check" | "assure" | "test")[] = []
+  for (const name of names) {
+    if (name !== "check" && name !== "assure" && name !== "test")
+      throw new Error("--verify-after-turn must contain only check, assure, or test")
+    if (!validated.includes(name)) validated.push(name)
+  }
+  if (validated.length === 0)
     throw new Error("--verify-after-turn must contain only check, assure, or test")
-  return Object.freeze([...new Set(names)] as ("check" | "assure" | "test")[])
+  return Object.freeze(validated)
 }
 
 export interface LineHandlers {
@@ -281,16 +306,25 @@ export async function runCli(
       )
     return
   }
-  const backend =
-    options.backend === "replay"
-      ? new ReplayBackend({ events: await readReplayEvents(options.replayFile!) })
-      : new PiBackend({
-          command: options.piCommand,
-          noSession: options.noSession,
-          appendSystemPrompt: NIFRA_AGENT_INSTRUCTIONS,
-          enableNifraTools: true,
-          ...(options.sessionDir === undefined ? {} : { sessionDir: options.sessionDir }),
-        })
+  let backend: ReplayBackend | PiBackend
+  if (options.backend === "replay") {
+    backend = new ReplayBackend({ events: await readReplayEvents(options.replayFile!) })
+  } else {
+    const piOptions: {
+      command: string
+      noSession: boolean
+      appendSystemPrompt: string
+      enableNifraTools: boolean
+      sessionDir?: string
+    } = {
+      command: options.piCommand,
+      noSession: options.noSession,
+      appendSystemPrompt: NIFRA_AGENT_INSTRUCTIONS,
+      enableNifraTools: true,
+    }
+    if (options.sessionDir !== undefined) piOptions.sessionDir = options.sessionDir
+    backend = new PiBackend(piOptions)
+  }
   // A module's top-level code runs as soon as it is imported, before any capability check can refuse
   // it, so a cloned repository's extensions load only when the user asks.
   const extensionRoots = options.extensions ? await discoverExtensions(options.cwd) : []
@@ -301,20 +335,32 @@ export async function runCli(
   })
 
   if (options.rpc) {
-    const rpc = new CodingAgentRpcServer({
+    const rpcOptions: {
+      backend: ReplayBackend | PiBackend
+      cwd: string
+      hostname: string
+      port: number
+      authToken?: string
+      exposeErrorStacks: boolean
+      sessionStore?: FileSessionStore
+      extensions: ExtensionHost
+      maxRepairAttempts: number
+      verifyAfterTurn: readonly ("check" | "assure" | "test")[]
+    } = {
       backend,
       cwd: options.cwd,
       hostname: options.host,
       port: options.port,
-      ...(options.authToken === undefined ? {} : { authToken: options.authToken }),
       exposeErrorStacks: options.exposeErrorStacks,
-      ...(options.sessionDir === undefined
-        ? {}
-        : { sessionStore: new FileSessionStore({ root: join(options.sessionDir, "events") }) }),
       extensions,
       maxRepairAttempts: options.maxRepairAttempts,
       verifyAfterTurn: options.verifyAfterTurn,
-    })
+    }
+    if (options.authToken !== undefined) rpcOptions.authToken = options.authToken
+    if (options.sessionDir !== undefined) {
+      rpcOptions.sessionStore = new FileSessionStore({ root: join(options.sessionDir, "events") })
+    }
+    const rpc = new CodingAgentRpcServer(rpcOptions)
     const handle = await rpc.start()
     const ready = { type: "rpc.ready", url: handle.url, token: handle.token, protocol: 1 }
     if (options.json) console.log(JSON.stringify(ready))
@@ -353,11 +399,12 @@ export async function runCli(
           verifyAfterTurn: options.verifyAfterTurn,
         }
   const host = new CodingAgentHost(hostOptions)
-  await host.start({
+  const startOptions: { cwd: string; backend: string; sessionId?: string } = {
     cwd: options.cwd,
     backend: options.backend,
-    ...(options.sessionId === undefined ? {} : { sessionId: options.sessionId }),
-  })
+  }
+  if (options.sessionId !== undefined) startOptions.sessionId = options.sessionId
+  await host.start(startOptions)
   const stop = async (): Promise<void> => {
     await host.stop("process exit")
   }

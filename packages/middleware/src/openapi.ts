@@ -90,6 +90,11 @@ export interface OpenApiOptions {
  * wildcards, tags, security, and servers always emit. Exported so you can also generate the doc at
  * build time (write it to disk in CI) without booting the server.
  */
+function asOpenApiInput(value: unknown): Parameters<typeof toOpenAPI>[0] {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: toOpenAPI duck-types an app by its routes() method; the shim satisfies it structurally.
+  return value as Parameters<typeof toOpenAPI>[0]
+}
+
 export function buildOpenApiDocument(
   routes: readonly RouteLike[],
   options: OpenApiOptions = {},
@@ -102,22 +107,28 @@ export function buildOpenApiDocument(
       route.path !== docPath &&
       options.exclude?.({ method: route.method, path: route.path }) !== true,
   )
-  // toOpenAPI duck-types an "app" by a `routes()` method (its `isApp`); this shim lets the runtime
-  // plugin reuse the rich generator over a plain route list without holding a live Server reference.
-  // The cast is required because toOpenAPI's parameter is a nominal `ContractShape | Server` union,
-  // and the shim only satisfies it structurally.
-  const appShim = { routes: () => included } as unknown as Parameters<typeof toOpenAPI>[0]
-  return toOpenAPI(appShim, {
-    ...(options.openapiVersion !== undefined ? { openapiVersion: options.openapiVersion } : {}),
+  const openApiOptions: NonNullable<Parameters<typeof toOpenAPI>[1]> & {
+    openapiVersion?: OpenApiOptions["openapiVersion"]
+    description?: string
+    servers?: readonly OpenApiServer[]
+    tags?: readonly OpenApiTag[]
+    security?: readonly SecurityRequirement[]
+    securitySchemes?: Readonly<Record<string, Record<string, unknown>>>
+    operations?: Readonly<Record<string, Record<string, unknown>>>
+  } = {
     title: options.info?.title ?? "nifra API",
     version: options.info?.version ?? "0.0.0",
-    ...(options.info?.description !== undefined ? { description: options.info.description } : {}),
-    ...(options.servers !== undefined ? { servers: options.servers } : {}),
-    ...(options.tags !== undefined ? { tags: options.tags } : {}),
-    ...(options.security !== undefined ? { security: options.security } : {}),
-    ...(options.securitySchemes !== undefined ? { securitySchemes: options.securitySchemes } : {}),
-    ...(options.operations !== undefined ? { operations: options.operations } : {}),
-  }) as unknown as Record<string, unknown>
+  }
+  if (options.openapiVersion !== undefined) openApiOptions.openapiVersion = options.openapiVersion
+  if (options.info?.description !== undefined) openApiOptions.description = options.info.description
+  if (options.servers !== undefined) openApiOptions.servers = options.servers
+  if (options.tags !== undefined) openApiOptions.tags = options.tags
+  if (options.security !== undefined) openApiOptions.security = options.security
+  if (options.securitySchemes !== undefined) {
+    openApiOptions.securitySchemes = options.securitySchemes
+  }
+  if (options.operations !== undefined) openApiOptions.operations = options.operations
+  return { ...toOpenAPI(asOpenApiInput({ routes: () => included }), openApiOptions) }
 }
 
 // An exact version, so the page always loads the bytes SCALAR_INTEGRITY names: a bare package URL
