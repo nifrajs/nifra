@@ -94,6 +94,8 @@ function run(name: string) {
         }
       }
       if (!parts.size) continue
+      if (!parts.has(file))
+        parts.set(file, generateMutants(file, readFileSync(join(dir, file), "utf8")))
       files.push(...[...parts.keys()].filter((path) => path !== file).sort())
       const moved = relocate(baseline[file] ?? [], parts)
       const matching = relocate(equivalents[file] ?? [], parts)
