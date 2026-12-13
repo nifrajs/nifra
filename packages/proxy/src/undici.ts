@@ -73,16 +73,14 @@ function toHeaders(raw: Readonly<Record<string, string | string[] | undefined>>)
   return out
 }
 
-function toNodeWebStream(stream: unknown): NodeWebReadableStream<Uint8Array<ArrayBufferLike>> {
-  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: bridges Fetch ReadableStream declaration to Node's identical runtime web stream type
-  return stream as NodeWebReadableStream<Uint8Array<ArrayBufferLike>>
-}
-
 function requestBody(body: ReadableStream<Uint8Array> | null): Readable | null {
   if (body === null) return null
   // Node's `fromWeb` declaration is tied to its own stream generic; the runtime value is the
   // Web stream supplied by Fetch, so this adapter boundary deliberately bridges the declarations.
-  return claimNodeStream(body) ?? Readable.fromWeb(toNodeWebStream(body))
+  const webBody: unknown = body
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: bridges Fetch ReadableStream declaration to Node's identical runtime web stream type
+  const nodeStream = webBody as NodeWebReadableStream<Uint8Array<ArrayBufferLike>>
+  return claimNodeStream(body) ?? Readable.fromWeb(nodeStream)
 }
 
 /** Create an undici-backed {@link ProxyTransport}. */

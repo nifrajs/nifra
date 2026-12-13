@@ -38,6 +38,7 @@ type StoreHost = typeof globalThis & {
 }
 
 function store(moduleUrl: string): Record<string, unknown> {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: attaches a private Symbol.for("nifra.solid-refresh.stores") slot on globalThis for HMR state.
   const host = globalThis as StoreHost
   host[STORES] ??= new Map<string, Record<string, unknown>>()
   const stores = host[STORES]

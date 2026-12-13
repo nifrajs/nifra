@@ -52,6 +52,7 @@ export function createEventRegistry(contracts: readonly EventContract[]): EventR
           message: "event envelope must be an object",
         }
       }
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: input was checked as a non-null object immediately above.
       const env = input as Record<string, unknown>
       const type = typeof env.type === "string" ? env.type : ""
       const version = typeof env.version === "number" ? env.version : 0

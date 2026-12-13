@@ -318,6 +318,7 @@ export function serveDatabaseAsMcp(
           let total: number | null = limitedRows.length
           if (wasLimited && options.runQuery?.exactTotal === true) {
             try {
+              // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: countSqliteQuery always projects a single __nifra_total column, validated as a safe integer immediately below.
               const countRows = (await session.run(countSqliteQuery(query), deadline)) as Array<{
                 __nifra_total?: unknown
               }>
@@ -339,10 +340,14 @@ export function serveDatabaseAsMcp(
           }
           const fit = fitToBytes(
             Math.min(limitedRows.length, maxRows),
-            (shown): Record<string, unknown> => ({
-              rows: limitedRows.slice(0, shown),
-              ...(wasLimited || shown < limitedRows.length ? { truncated: true, total } : {}),
-            }),
+            (shown): Record<string, unknown> => {
+              const page: Record<string, unknown> = { rows: limitedRows.slice(0, shown) }
+              if (wasLimited || shown < limitedRows.length) {
+                page.truncated = true
+                page.total = total
+              }
+              return page
+            },
             maxResultBytes,
           )
           if (fit === undefined) {
@@ -357,12 +362,18 @@ export function serveDatabaseAsMcp(
     tools.push(runQuery)
   }
 
-  const server = createMcpServer({
+  const mcpConfig: {
+    name: string
+    version: string
+    tools: typeof tools
+    allowedHosts?: typeof options.allowedHosts
+  } = {
     name: options.name ?? "nifra-db",
     version: options.version ?? "1.0.0",
     tools,
-    ...(options.allowedHosts !== undefined ? { allowedHosts: options.allowedHosts } : {}),
-  })
+  }
+  if (options.allowedHosts !== undefined) mcpConfig.allowedHosts = options.allowedHosts
+  const server = createMcpServer(mcpConfig)
 
   const runQueryOptions = options.runQuery
   if (runQueryOptions === undefined) return { ...server, close: () => session.close() }
@@ -384,6 +395,7 @@ export function serveDatabaseAsMcp(
       }),
     async handle(message) {
       if (message.method === "tools/call" && message.params?.name === "run_query") {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: constructs a valid JSON-RPC 2.0 error-result response matching JsonRpcResponse.
         return {
           jsonrpc: "2.0",
           id: typeof message.id === "string" || typeof message.id === "number" ? message.id : null,

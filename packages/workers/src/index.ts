@@ -102,6 +102,7 @@ export function createWebSocketHub<Env = unknown>(
             ? new Response("Upgrade Required", { status: 426 })
             : app.fetch(request, platform)
         }
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: optional Workers WebSocketPair global is checked for undefined immediately below
         const Pair = (globalThis as { WebSocketPair?: WebSocketPairCtor }).WebSocketPair
         if (Pair === undefined) {
           return new Response("WebSocketPair unavailable (not a Workers runtime)", { status: 500 })
@@ -111,14 +112,20 @@ export function createWebSocketHub<Env = unknown>(
         server.accept()
         // The socket + the app's pub/sub registry both live in this DO isolate, so a broadcast from any
         // connection's `message`/`open` (via `app.publish`) reaches every client held here.
-        attachWebSocket(server, outcome.handler, outcome.data, {
+        const wsOptions: {
+          openNow: true
+          pubsub: typeof outcome.pubsub
+          maxPayloadBytes?: number
+        } = {
           openNow: true,
           pubsub: outcome.pubsub,
-          ...(outcome.maxPayloadBytes === undefined
-            ? {}
-            : { maxPayloadBytes: outcome.maxPayloadBytes }),
-        })
+        }
+        if (outcome.maxPayloadBytes !== undefined) {
+          wsOptions.maxPayloadBytes = outcome.maxPayloadBytes
+        }
+        attachWebSocket(server, outcome.handler, outcome.data, wsOptions)
         // `webSocket` is a Workers-only `ResponseInit` field, and 101 is only valid on Workers.
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Workers ResponseInit accepts webSocket for 101 upgrades outside standard DOM lib types
         return new Response(null, { status: 101, webSocket: pair[0] } as ResponseInit)
       }
       try {

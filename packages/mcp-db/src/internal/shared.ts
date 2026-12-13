@@ -206,6 +206,13 @@ interface SqlToken {
   readonly bare: boolean
 }
 
+/** Advance `start` past all SQL word-part characters and return the end offset. */
+export function readWordEnd(sql: string, start: number): number {
+  let end = start
+  while (end < sql.length && WORD_PART.test(sql.charAt(end))) end++
+  return end
+}
+
 /**
  * Tokenize far enough to name every relation. A regex cannot do this job: SQLite needs no separator
  * between a keyword and a quoted identifier (`FROM"users"` is legal), and it accepts four identifier
@@ -271,10 +278,10 @@ function tokenizeSql(sql: string): SqlToken[] {
       readQuoted("]", false) // MSSQL-style bracket quoting: no escape form
     } else if (WORD_START.test(char)) {
       const start = i
-      while (i < sql.length && WORD_PART.test(sql[i] as string)) i++
+      i = readWordEnd(sql, start)
       tokens.push({ kind: "word", value: sql.slice(start, i), bare: true })
     } else if (char >= "0" && char <= "9") {
-      while (i < sql.length && /[0-9A-Za-z._]/.test(sql[i] as string)) i++
+      while (i < sql.length && /[0-9A-Za-z._]/.test(sql.charAt(i))) i++
     } else {
       tokens.push({ kind: "punct", value: char, bare: false })
       i++
@@ -298,7 +305,8 @@ function relationNames(sql: string): string[] {
   // needs no `WITH` tracking to be exact.
   const ctes = new Set<string>()
   for (let i = 1; i < tokens.length - 1; i++) {
-    const name = tokens[i - 1] as SqlToken
+    const name = tokens[i - 1]
+    if (name === undefined) continue
     if (isKeyword(tokens[i], "as") && tokens[i + 1]?.value === "(" && name.kind === "word") {
       ctes.add(name.value.toLowerCase())
     }
@@ -310,8 +318,9 @@ function relationNames(sql: string): string[] {
     const first = tokens[index]
     if (first === undefined || first.kind !== "word") return undefined // `FROM (subquery)` - nothing to name here
     // A qualified reference names the table second; an unqualified one names it first.
-    const qualified = tokens[index + 1]?.value === "." && tokens[index + 2]?.kind === "word"
-    const table = qualified ? (tokens[index + 2] as SqlToken).value : first.value
+    const second = tokens[index + 2]
+    const qualified = tokens[index + 1]?.value === "." && second?.kind === "word"
+    const table = qualified && second !== undefined ? second.value : first.value
     return { name: table.toLowerCase(), qualified, next: qualified ? index + 3 : index + 1 }
   }
   const addRelation = (index: number): number | undefined => {

@@ -51,6 +51,7 @@ function fingerprintError(error: string): string {
 function assertRecord(record: unknown, index: number): asserts record is DeadLetterRecord {
   if (record === null || typeof record !== "object")
     throw new TypeError(`dead-letter-view: record at index ${index} must be an object`)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: record was checked as a non-null object above and each property is validated below.
   const value = record as {
     readonly id?: unknown
     readonly name?: unknown
@@ -106,22 +107,22 @@ export function toQueueHealth(counts: {
 }): QueueHealth {
   if (counts === null || typeof counts !== "object" || Array.isArray(counts))
     throw new TypeError("dead-letter-view: counts must be an object")
-  const source = counts as Record<string, unknown>
   const keys = ["pending", "active", "dead"] as const
+  const allowed: ReadonlySet<string> = new Set(keys)
   for (const key of keys) {
-    if (!Object.hasOwn(source, key))
+    if (!Object.hasOwn(counts, key))
       throw new TypeError(`dead-letter-view: counts.${key} is required`)
-    const value = source[key]
-    if (!Number.isSafeInteger(value) || (value as number) < 0)
+    const value: unknown = Reflect.get(counts, key)
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
       throw new TypeError(`dead-letter-view: counts.${key} must be a non-negative safe integer`)
   }
-  for (const key of Object.keys(source)) {
-    if (!keys.includes(key as (typeof keys)[number]))
+  for (const key of Object.keys(counts)) {
+    if (!allowed.has(key))
       throw new TypeError(`dead-letter-view: counts.${key} is an unknown counter`)
   }
   return Object.freeze({
-    pending: source.pending as number,
-    active: source.active as number,
-    dead: source.dead as number,
+    pending: counts.pending,
+    active: counts.active,
+    dead: counts.dead,
   })
 }

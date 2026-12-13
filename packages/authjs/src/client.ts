@@ -118,16 +118,19 @@ export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
   const base = options.basePath ?? "/api/auth"
   const impl = options.fetch ?? fetch
   const csrfToken = async (action: string): Promise<string> => {
-    const csrf = (await (await impl(`${base}/csrf`)).json()) as { csrfToken?: unknown }
-    if (typeof csrf.csrfToken !== "string" || csrf.csrfToken === "") {
+    const csrf: unknown = await (await impl(`${base}/csrf`)).json()
+    const token =
+      typeof csrf === "object" && csrf !== null ? Reflect.get(csrf, "csrfToken") : undefined
+    if (typeof token !== "string" || token === "") {
       throw new Error(`[nifra/authjs] ${action}: CSRF token endpoint did not answer`)
     }
-    return csrf.csrfToken
+    return token
   }
   return {
     async getSession(init?: RequestInit): Promise<Session | null> {
       const response = await impl(`${base}/session`, init)
       if (!response.ok) return null
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Auth.js /session endpoint returns JSON matching Session | null, checked for session?.user below
       const session = (await response.json()) as Session | null
       return session?.user ? session : null
     },

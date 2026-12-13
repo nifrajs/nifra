@@ -157,6 +157,7 @@ export function createCache(options: CacheOptions = {}): Cache {
 
   async function get<T = unknown>(key: string): Promise<T | undefined> {
     const entry = memory === undefined ? await store.get(key) : memory.get(key)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the store keeps values untyped; T is the caller's claim for this key.
     return entry === undefined ? undefined : (entry.value as T)
   }
 
@@ -307,11 +308,16 @@ export function createCache(options: CacheOptions = {}): Cache {
     const read = readEntry(key)
     const entry = read instanceof Promise ? await read : read
     if (entry !== undefined) {
-      if (now() < entry.staleAt) return entry.value as Awaited<T> // fresh hit
-      revalidate(key, loader as () => unknown, opts, undefined) // stale-but-live → serve stale, refresh in background
+      if (now() < entry.staleAt) {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the store keeps values untyped; callers must use a consistent type T for each key.
+        return entry.value as Awaited<T> // fresh hit
+      }
+      revalidate(key, loader, opts, undefined) // stale-but-live → serve stale, refresh in background
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the store keeps values untyped; callers must use a consistent type T for each key.
       return entry.value as Awaited<T>
     }
-    return load(key, loader as () => unknown, opts) as Promise<Awaited<T>> // miss → load (single-flight)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: load() resolves from the active loader for this key; callers must use a consistent type T for each key.
+    return load(key, loader, opts) as Promise<Awaited<T>> // miss → load (single-flight)
   }
 
   const readOutcome = (entry: StoredEntry | undefined): CacheOutcome =>

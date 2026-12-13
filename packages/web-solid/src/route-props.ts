@@ -18,6 +18,7 @@ export function routeProps(
 ): RenderProps {
   const data = derive(() => snapshot().data)
   const layoutData = derive(() => snapshot().layoutData)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: getter-backed RenderProps object exposes reactive snapshot() properties matching the SSR RenderProps contract.
   return {
     get data() {
       return data()

@@ -66,6 +66,7 @@ export function mdxBunPlugin(options: MdxPluginOptions = {}): BunPlugin {
     async setup(build) {
       let compile: MdxCompiler["compile"]
       try {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: optional peer @mdx-js/mdx exports compile(source, options); missing module is caught below
         const mod = (await import(options.moduleName ?? MDX_MODULE)) as MdxCompiler
         compile = mod.compile
       } catch {

@@ -94,20 +94,12 @@ interface BunImageChain {
  * thread). Requires the Bun runtime. The default backend of `createImageHandler`.
  */
 export function bunImageBackend(): ImageBackend {
-  if (!("Bun" in globalThis)) {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Bun global provides Bun.Image constructor when running under Bun
+  const bunGlobal = globalThis as { Bun?: { Image?: BunImageCtor } }
+  const Image = bunGlobal.Bun?.Image
+  if (Image === undefined) {
     throw new Error("[nifra/image] bunImageBackend() requires the Bun runtime")
   }
-  const bunRuntime = globalThis.Bun
-  if (
-    typeof bunRuntime !== "object" ||
-    bunRuntime === null ||
-    !("Image" in bunRuntime) ||
-    typeof bunRuntime.Image !== "function"
-  ) {
-    throw new Error("[nifra/image] bunImageBackend() requires the Bun runtime")
-  }
-  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: globalThis.Bun.Image is verified as a constructor function above
-  const Image = bunRuntime.Image as BunImageCtor
   return {
     async probe(bytes) {
       try {

@@ -451,17 +451,14 @@ function streamingResponse(
           )
         }
         const task = projectTask(turnId, result, maxOutputBytes)
-        send(
-          rpcResult(id, {
-            statusUpdate: {
-              taskId: turnId,
-              contextId: turnId,
-              status: task.status,
-              final: true,
-              ...(task.metadata === undefined ? {} : { metadata: task.metadata }),
-            },
-          }),
-        )
+        const statusUpdate: Record<string, unknown> = {
+          taskId: turnId,
+          contextId: turnId,
+          status: task.status,
+          final: true,
+        }
+        if (task.metadata !== undefined) statusUpdate.metadata = task.metadata
+        send(rpcResult(id, { statusUpdate }))
       } catch (error) {
         // Nothing past the output budget reaches the client, so the run stops as on a disconnect
         // rather than spending model calls nobody reads.
@@ -560,14 +557,13 @@ function projectStoredTask(state: AgentTurnState): ProjectedTask {
       : state.status === "suspended"
         ? "TASK_STATE_INPUT_REQUIRED"
         : "TASK_STATE_WORKING"
+  const metadata: Record<string, unknown> = { evidence: state.evidence }
+  if (state.pending !== undefined) metadata.continuation = state.pending
   return {
     id: state.turnId,
     contextId: state.turnId,
     status: { state: taskState },
-    metadata: {
-      evidence: state.evidence,
-      ...(state.pending === undefined ? {} : { continuation: state.pending }),
-    },
+    metadata,
   }
 }
 
@@ -625,6 +621,7 @@ function hasControlCharacters(value: string): boolean {
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: non-null non-array object check above guarantees a record shape
   return value as Record<string, unknown>
 }
 

@@ -154,6 +154,7 @@ interface BufferLike {
   from(data: Uint8Array): { toString(encoding: string): string }
 }
 
+// biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: optional Buffer lookup on globalThis is checked for undefined before use
 const nodeBuffer = (globalThis as { Buffer?: BufferLike }).Buffer
 
 const fromBase64 = (data: string): Uint8Array => {
@@ -357,6 +358,7 @@ export function streamHandle(
   app: FetchHandler,
   options: LambdaOptions = {},
 ): (event: LambdaEvent, responseStream: ResponseStream, context?: LambdaContext) => Promise<void> {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: optional awslambda runtime global is checked for undefined immediately below
   const awslambda = (globalThis as { awslambda?: AwsLambdaGlobal }).awslambda
   if (awslambda === undefined) {
     throw new Error(
