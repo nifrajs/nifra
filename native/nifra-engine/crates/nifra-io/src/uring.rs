@@ -914,12 +914,13 @@ unsafe fn drive_uring_conn(
     let mut scratch;
     let mut fire_writable = false;
     let mut negotiated_h2 = false;
-    let mut dispatch_state: Option<(
+    type DispatchState = Option<(
         Option<Box<dyn UvCallbacks>>,
         Vec<u8>,
         Vec<u8>,
         Vec<MaybeUninit<u8>>,
-    )> = None;
+    )>;
+    let mut dispatch_state: DispatchState = None;
 
     {
         let mut st = state_rc.borrow_mut();

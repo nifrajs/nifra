@@ -846,7 +846,8 @@ unsafe fn handle_client_readable(
     let mut has_buf_plaintext = false;
     let mut scratch;
     let mut negotiated_h2 = false;
-    let mut dispatch_state: Option<(Option<Box<dyn UvCallbacks>>, Vec<u8>, Vec<u8>)> = None;
+    type DispatchState = Option<(Option<Box<dyn UvCallbacks>>, Vec<u8>, Vec<u8>)>;
+    let mut dispatch_state: DispatchState = None;
 
     {
         let mut st = state_rc.borrow_mut();
