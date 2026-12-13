@@ -21,7 +21,7 @@ jobs:
           node-version: 26.13.0
       - run: bun install --frozen-lockfile
       - run: bun test internal/invariants/test/server-layout.test.ts internal/invariants/test/server-split.test.ts
-      - run: bun scripts/swap-rehearsal.ts --layout-a
+      - run: bun scripts/swap-rehearsal.ts --layout-a --plugins
       - run: bun scripts/swap-rehearsal.ts --layout-b
       - name: Race on the same CPU
         env:

@@ -369,3 +369,27 @@ Timing values are ns per operation except the ratio and percent rows. Size value
 | gzip | 43328.00 | 43179.00 | 43255.00 | -149.00 | -73.00 | 0.00 |
 
 Local evidence is under `.git/p42/`, including `strict-{a,b}`, `strict-size-*`, `strict-test:rest`, `isolated-types`, `strict-nifra.json` and `race.json`. Mutation matrices are under `.git/phase4/`. The permanent Server, private manifest and final standalone package verification remain open. No push or deployment occurred.
+
+## Same-CPU CI decision, 2026-12-13
+
+[GitHub Actions run 49125404886](https://github.com/nifrajs/nifra/actions/runs/49125404886) tested `1b745720c` on Linux x64 with Bun 1.4.4, Node 26.13.0 and an Intel Xeon Platinum 8573C. Both swaps passed 3,011 core tests, 38 edge tests, the declaration checks and the three instantiation budgets. Both rejected cross-copy merges.
+
+**Decision - A.** Recomputing the rule from the [six raw rounds](../bench/phase3/results/49125404886.json) reproduces all 13 rows and the selected layout. Both candidates passed every row. The rule chooses A when both pass. This permits timing variation within the measured control allowance. It does not show a speedup on every route.
+
+| Metric | Core | A | B | A paired delta | B paired delta | Allowance |
+|---|---:|---:|---:|---:|---:|---:|
+| GET / | 682.91 | 705.85 | 679.32 | 14.60 | 0.66 | 35.83 |
+| GET /users/:id | 905.91 | 920.80 | 918.82 | 19.18 | 12.76 | 44.88 |
+| fastMedian | 813.83 | 811.75 | 817.44 | 0.82 | 1.13 | 46.78 |
+| generalMedian | 847.35 | 844.71 | 845.49 | 7.80 | 0.99 | 26.31 |
+| fastRatio | 0.9695 | 0.9613 | 0.9658 | -0.0124 | 0.0025 | 0.0250 |
+| overheadNs | 168.07 | 176.35 | 165.86 | 2.77 | 0.53 | 14.22 |
+| overheadPct | 26.38 | 26.35 | 23.87 | -0.55 | -2.67 | 3.44 |
+| nativeGet | 300.13 | 294.62 | 295.90 | -3.20 | -2.45 | 10.14 |
+| nativeJson | 3375.66 | 3383.77 | 3367.84 | 6.57 | -23.26 | 82.30 |
+| fetchJson | 3836.08 | 3869.39 | 3821.97 | 45.94 | -27.79 | 180.82 |
+| manyHooks | 1015.65 | 1025.17 | 1024.89 | 13.45 | 13.04 | 39.70 |
+| minified | 148954.00 | 145154.00 | 148268.00 | -3800.00 | -686.00 | 0.00 |
+| gzip | 43328.00 | 43179.00 | 43255.00 | -149.00 | -73.00 | 0.00 |
+
+The comparison establishes the layout choice. The temporary generator still consumes the frozen Server source. Moving its output into the standalone candidate requires resolving its import cycles, duplicated code and oversized modules before removing the rehearsal overlay.

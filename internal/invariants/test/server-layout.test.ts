@@ -1,6 +1,18 @@
 import { expect, test } from "bun:test"
 import { compare, type Sample, sample } from "../../../bench/phase3/decision.ts"
 
+import decision from "../../../bench/phase3/results/49125404886.json" with { type: "json" }
+
+test("the pinned Linux comparison selects A from six complete rounds", () => {
+  expect(decision.commit).toBe("1b745720cdd48b820327ed84a9b2fa2dbc138a9e")
+  expect(decision.rounds).toHaveLength(6)
+  for (const { first, last, A, B } of decision.rounds) {
+    for (const measurement of [first, last, A, B]) sample(measurement)
+  }
+  expect(decision.layout).toBe("A")
+  expect(compare(decision.rounds)).toEqual({ layout: decision.layout, rows: decision.rows })
+})
+
 const core: Sample = {
   "GET /": 120,
   "GET /users/:id": 150,
