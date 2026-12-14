@@ -1401,7 +1401,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
   }
 
   /**
-   * Register a **typed SSE route** - an endpoint streaming `text/event-stream` whose event
+   * Register a typed server-sent event stream whose event
    * payloads are contracted by `schema.sse`. It is a GET route, or a POST route when the schema
    * declares a `body` (a GET carries none): the body validates as on any POST, and the client sends
    * it with `.subscribe(onEvent, { body })` - the shape of a chat stream that posts its prompt. The handler receives the validated context plus a

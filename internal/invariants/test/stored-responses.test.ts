@@ -445,6 +445,8 @@ const NOT_LAYERS: Readonly<Record<string, string>> = {
 }
 
 const replayModules = [
+  "packages/core2/src/server/server.ts",
+  "packages/core2/src/server/mount-prefix.ts",
   "packages/core2/src/server/idempotency-lane/runtime.ts",
   "packages/core2/src/server/idempotency-lane/resolved.ts",
   "packages/core2/src/idempotency.ts",
@@ -452,6 +454,22 @@ const replayModules = [
   "packages/core2/src/idempotency/response.ts",
   "packages/core2/src/idempotency/store.ts",
 ]
+
+test("core2 prefix stripping preserves the caller mark without marking a later public request", async () => {
+  const { server, authenticated, isAuthenticatedRequest } = await import(
+    "../../../packages/core2/src/server.ts"
+  )
+  const child = (request: Request) =>
+    Response.json({ private: isAuthenticatedRequest(request), path: new URL(request.url).pathname })
+  const app = server()
+    .mountFetch("/public", child, { stripPrefix: true })
+    .authenticate({ id: "service", run: () => authenticated("service") })
+    .mountFetch("/private", child, { stripPrefix: true })
+  for (const prefix of ["private", "public"]) {
+    const response = await app.fetch(new Request(`http://localhost/${prefix}/orders`))
+    expect(await response.json()).toEqual({ private: prefix === "private", path: "/orders" })
+  }
+})
 
 test("the split idempotency store replays only the owning namespace and strips cookies", async () => {
   const { createMemoryIdempotencyStore, serializeResponse, responseFromStored } = await import(

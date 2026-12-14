@@ -9,24 +9,28 @@ import type { CatalogRoute } from "../internal/route-catalog.ts"
 import type { RawAuthStage } from "../internal/route-execution.ts"
 import type { MaybePromise } from "./request-types.ts"
 export const hookAuditRuntime = typeof Reflect.get(globalThis, "Deno") === "undefined"
-export const SERVER_MODULE_PATH = /* @__PURE__ */ ((): string | undefined => {
-  const frame = new Error().stack?.split("\n")[1]
-  return frame?.match(/\(?([^()\s]+):\d+:\d+\)?\s*$/)?.[1]
+function frameLocation(line: string) {
+  const text = line.trimEnd()
+  const end = text.endsWith(")") ? text.length - 1 : text.length
+  const start = Math.max(text.lastIndexOf("("), text.lastIndexOf(" ")) + 1
+  const column = text.lastIndexOf(":", end - 1)
+  const row = text.lastIndexOf(":", column - 1)
+  if (
+    row <= start ||
+    !/^\d+$/.test(text.slice(row + 1, column)) ||
+    !/^\d+$/.test(text.slice(column + 1, end))
+  )
+    return
+  return { file: text.slice(start, row), location: text.slice(start, end) }
+}
+const internalFrames = /* @__PURE__ */ (() => {
+  const file = frameLocation(new Error().stack?.split("\n")[1] ?? "")?.file
+  return new Set([file, file?.replace(/hook-audit([.][tj]s)$/, "server$1")])
 })()
-export const captureCallerSite = (): string | undefined => {
-  const stack = new Error().stack
-  if (stack === undefined) return undefined
-  for (const line of stack.split("\n").slice(1)) {
-    const frame = line.match(/\(?([^()\s]+:\d+:\d+)\)?\s*$/)?.[1]
-    if (frame === undefined) continue
-    if (
-      SERVER_MODULE_PATH !== undefined &&
-      [SERVER_MODULE_PATH, SERVER_MODULE_PATH.replace(/hook-audit([.][tj]s)$/, "server$1")].some(
-        (path) => frame.startsWith(`${path}:`),
-      )
-    )
-      continue
-    return frame
+export function captureCallerSite(): string | undefined {
+  for (const line of new Error().stack?.split("\n").slice(1) ?? []) {
+    const frame = frameLocation(line)
+    if (frame && !internalFrames.has(frame.file)) return frame.location
   }
   return undefined
 }

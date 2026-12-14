@@ -44,8 +44,12 @@ export function resolvedSource(req: Request, url: string): RequestSource {
     get body() {
       return req.body
     },
-    arrayBuffer: () => req.arrayBuffer(),
-    json: () => req.json(),
+    get arrayBuffer() {
+      return req.arrayBuffer.bind(req)
+    },
+    get json() {
+      return req.json.bind(req)
+    },
     bytes: () => req.bytes(),
     request: req,
   }

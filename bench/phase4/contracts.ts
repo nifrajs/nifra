@@ -1,15 +1,25 @@
 import { deepStrictEqual, ok } from "node:assert"
+import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
+import { isRecord } from "@nifrajs/utils"
 import ts from "typescript"
-import core from "../../packages/core/package.json" with { type: "json" }
-import candidate from "../../packages/core2/package.json" with { type: "json" }
-
 /** Check emitted declarations too, since a source export can disappear during emit. */
 export function checkDeclarations(root: string) {
-  deepStrictEqual(candidate.exports, core.exports)
-  const entries = Object.values(core.exports)
+  function manifest(name: string) {
+    const path = resolve(root, "packages", name, "package.json")
+    const pkg: unknown = JSON.parse(readFileSync(path, "utf8"))
+    ok(isRecord(pkg) && isRecord(pkg.exports), path)
+    return pkg.exports
+  }
+  const core = manifest("core")
+  deepStrictEqual(manifest("core2"), core)
+  const entries = Object.values(core)
+  ok(entries.length > 0)
   const files = (name: string) =>
-    entries.map((entry) => resolve(root, "packages", name, entry.types))
+    entries.map((entry) => {
+      ok(isRecord(entry) && typeof entry.types === "string")
+      return resolve(root, "packages", name, entry.types)
+    })
   const original = files("core")
   const next = files("core2")
   const program = ts.createProgram([...original, ...next], {
