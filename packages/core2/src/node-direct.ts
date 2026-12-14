@@ -1,11 +1,11 @@
-import type { NodeOutcomeRuntime } from "./server/node-outcome-hook.ts"
 import {
   nodeOutcomeFromResponse,
   nodeOutcomeToResponse,
   toNodeOutcome,
-} from "./server/node-response.ts"
-import type { IdentityPlugin } from "./server/runtime-config.ts"
+} from "./server/node-outcome.ts"
+import type { NodeOutcomeRuntime } from "./server/node-outcome-hook.ts"
 import { INSTALL_NODE_DIRECT } from "./server/runtime-config.ts"
+import type { IdentityPlugin } from "./server/server.ts"
 
 const NODE_OUTCOME_RUNTIME: NodeOutcomeRuntime = {
   toOutcome: toNodeOutcome,
@@ -33,4 +33,4 @@ export function nodeDirect(): IdentityPlugin {
   return Object.assign(apply, { pluginName: "nifra:node-direct" })
 }
 
-export type { NodeServeOutcome } from "./server/node-response.ts"
+export type { NodeServeOutcome } from "./server/node-outcome.ts"

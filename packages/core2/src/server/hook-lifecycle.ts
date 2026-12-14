@@ -10,7 +10,7 @@ import { type ResponseResult, requestOf } from "@nifrajs/kit/server/runtime-core
 import { tagAdoption, tagMergeAuthGap, tagScoped } from "../internal/hook-origins.ts"
 import type { CatalogRoute } from "../internal/route-catalog.ts"
 import type { RawAuthStage } from "../internal/route-execution.ts"
-import type { FetchMount } from "./native.ts"
+import type { FetchMount } from "./mount-types.ts"
 import type { MaybePromise, RequestSource } from "./request-types.ts"
 import { withTimeout } from "./route-lanes.ts"
 import type { RunnerHost } from "./runner-host.ts"

@@ -8,10 +8,9 @@ import {
   REQUEST_HOOK_TIMEOUT,
   requestHookDeadline,
 } from "./hook-lifecycle.ts"
-import { routeAndRun, type Wrap } from "./hot-runner.ts"
 import type { NodeRequestContext } from "./node-outcome-hook.ts"
 import type { MaybePromise, RequestSource } from "./request-types.ts"
-import { onRequestFailure } from "./route-lanes.ts"
+import { onRequestFailure, type Wrap } from "./route-lanes.ts"
 import type { RouteFinalize, RunnerHost } from "./runner-host.ts"
 import type { EnvOf } from "./runtime-config.ts"
 
@@ -94,6 +93,7 @@ export function runWithNodeRequest<Ctx, T>(
   finalize: RouteFinalize<T>,
   wrapResponse: Wrap<T>,
   onTimeout: () => T,
+  runRoute: (deadline: HookDeadline | undefined) => MaybePromise<T>,
 ): MaybePromise<T> {
   const deadline = requestHookDeadline(state)
   const hooks = state.onNodeRequestHooks
@@ -122,6 +122,7 @@ export function runWithNodeRequest<Ctx, T>(
                 wrapResponse,
                 onTimeout,
                 deadline,
+                runRoute,
               ),
         (err) => onRequestFailure(state, err, source, platform, finalize, wrapResponse),
       )
@@ -129,17 +130,7 @@ export function runWithNodeRequest<Ctx, T>(
     if (hookDeadlineExpired(deadline)) return onTimeout()
     if (outcome !== undefined) return earlyAnswer(outcome, wrapResponse)
   }
-  return routeAndRun(
-    state,
-    source,
-    platform,
-    finalize,
-    wrapResponse,
-    onTimeout,
-    false,
-    undefined,
-    deadline,
-  )
+  return runRoute(deadline)
 }
 
 export async function continueNodeRequest<Ctx, T>(
@@ -153,6 +144,7 @@ export async function continueNodeRequest<Ctx, T>(
   wrapResponse: Wrap<T>,
   onTimeout: () => T,
   deadline: HookDeadline | undefined,
+  runRoute: (deadline: HookDeadline | undefined) => MaybePromise<T>,
 ): Promise<T> {
   if (hookDeadlineExpired(deadline)) return onTimeout()
   if (first !== undefined) return earlyAnswer(first, wrapResponse)
@@ -168,17 +160,7 @@ export async function continueNodeRequest<Ctx, T>(
     if (early === REQUEST_HOOK_TIMEOUT || hookDeadlineExpired(deadline)) return onTimeout()
     if (early !== undefined) return earlyAnswer(early, wrapResponse)
   }
-  return routeAndRun(
-    state,
-    source,
-    platform,
-    finalize,
-    wrapResponse,
-    onTimeout,
-    false,
-    undefined,
-    deadline,
-  )
+  return runRoute(deadline)
 }
 
 export function canUseNodeRequestHooks<Ctx>(state: RunnerHost<Ctx>): boolean {

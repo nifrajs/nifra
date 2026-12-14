@@ -54,7 +54,7 @@ export type PeerPlatform = Platform & {
 
 const EPOCH = new Date(0)
 
-export class LazyResponseControls implements CtxSet {
+class LazyResponseControls implements CtxSet {
   status?: number
   _headers?: Record<string, string>
   _cookies?: string[]
@@ -103,7 +103,7 @@ export class LazyResponseControls implements CtxSet {
 /** Backs `c.boundedBody`: bounded byte read that throws a flat 413/400 plain render (caught by
  * `runLifecycle` as control flow, like `throw redirect(...)`), so a handler can't ignore the cap.
  * The byte-cap itself lives in `./body.ts` (shared with the schema path and `verifyWebhook`). */
-export async function readBoundedBodyOrThrow(
+async function readBoundedBodyOrThrow(
   req: RequestSource,
   maxBodyBytes: number,
   maxBytes?: number,
@@ -114,7 +114,7 @@ export async function readBoundedBodyOrThrow(
 }
 
 /** Backs `c.boundedJson`: `readBoundedJsonSource`, throwing its flat 400/413 on failure. */
-export async function readBoundedJsonBodyOrThrow<T>(
+async function readBoundedJsonBodyOrThrow<T>(
   req: RequestSource,
   maxBodyBytes: number,
   protoPoisoning: ProtoPoisoning,
@@ -129,7 +129,7 @@ export async function readBoundedJsonBodyOrThrow<T>(
 }
 
 /** Coerce `c.json`/`c.text`'s second arg - a status number (the common case) or a full `ResponseInit`. */
-export function statusInit(init?: ResponseInit | number): ResponseInit | undefined {
+function statusInit(init?: ResponseInit | number): ResponseInit | undefined {
   return typeof init === "number" ? { status: init } : init
 }
 
@@ -141,7 +141,7 @@ export function statusInit(init?: ResponseInit | number): ResponseInit | undefin
  * request budget on a small text response) was pure loss. Bun and Deno hand the `Response` to their
  * native server, where nothing reads the deferral. Probed once at module load, not per response.
  */
-export const DEFERS_RESPONSE =
+const DEFERS_RESPONSE =
   typeof Reflect.get(globalThis, "Deno") === "undefined" &&
   typeof globalThis.Bun === "undefined" &&
   typeof globalThis.process?.versions?.node === "string"
@@ -162,7 +162,7 @@ type DeferredResponder = (body: string, status: number, headers: Record<string, 
 
 let deferredResponder: DeferredResponder | undefined
 
-export function deferredResponderFor(): DeferredResponder | undefined {
+function deferredResponderFor(): DeferredResponder | undefined {
   if (deferredResponder === undefined) {
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Only the Node bridge installs this symbol with its response factory.
     deferredResponder = (globalThis as Record<symbol, DeferredResponder | undefined>)[
@@ -177,7 +177,7 @@ export function deferredResponderFor(): DeferredResponder | undefined {
  * the Node writer mutates it in place to declare `content-length`. `undefined` means the caller's
  * shape (a `Headers`, an entries array) is not worth walking here: those take the `Response` path.
  */
-export function ownHeaderRecord(
+function ownHeaderRecord(
   // `unknown`: the lib's `ResponseInit.headers` is a runtime-specific `HeadersInit` (Bun's vs
   // undici's differ), and this only needs to recognize the plain-record case anyway.
   headers: unknown,
@@ -202,7 +202,7 @@ export function ownHeaderRecord(
  * text response fills it in itself, so it must fill in exactly what the `Response` would have. */
 let stringBodyContentType: string | undefined
 
-export function responseTextContentType(): string {
+function responseTextContentType(): string {
   stringBodyContentType ??=
     new Response("").headers.get("content-type") ?? "text/plain;charset=UTF-8"
   return stringBodyContentType
@@ -210,11 +210,11 @@ export function responseTextContentType(): string {
 
 /** `c.text`'s own default, unchanged: the explicit one nifra has always declared when the caller
  * passes no headers of their own. */
-export const TEXT_CONTENT_TYPE = "text/plain; charset=utf-8"
+const TEXT_CONTENT_TYPE = "text/plain; charset=utf-8"
 
-export const TEXT_RESPONSE_HEADERS = { "content-type": TEXT_CONTENT_TYPE }
+const TEXT_RESPONSE_HEADERS = { "content-type": TEXT_CONTENT_TYPE }
 
-export const TEXT_RESPONSE_INIT: ResponseInit = { headers: TEXT_RESPONSE_HEADERS }
+const TEXT_RESPONSE_INIT: ResponseInit = { headers: TEXT_RESPONSE_HEADERS }
 
 const EMPTY_TRAILERS: Readonly<Record<string, string>> = Object.freeze(Object.create(null))
 

@@ -102,7 +102,7 @@ import {
   tagAdopted,
   unsealedHookAudits,
 } from "./hook-lifecycle.ts"
-import { bareError, dispatch, fetchSource, responseSet, type Wrap } from "./hot-runner.ts"
+import { bareError, dispatch, fetchSource } from "./hot-runner.ts"
 import type { IdempotencyRuntime } from "./idempotency-lane/types.ts"
 import type { EffectLedgerRuntime } from "./ledger-types.ts"
 import { jsonLogger, type Logger } from "./logger.ts"
@@ -125,6 +125,7 @@ import {
   type WsEntry,
   withResolvedTarget,
 } from "./native.ts"
+import { type NodeServeOutcome, withStaticNodeHeaders } from "./node-outcome.ts"
 import type {
   NodeOutcomeRuntime,
   NodeRequestContext,
@@ -142,8 +143,6 @@ import {
   canUseNodeResponseHooks,
   finishNodeResponse,
   finishNodeWebResponse,
-  type NodeServeOutcome,
-  withStaticNodeHeaders,
 } from "./node-response.ts"
 import {
   bindFusedRuntime,
@@ -191,6 +190,8 @@ import {
   handleLifecycleError,
   LAST_BEFORE_HANDLE,
   readProgramBody,
+  responseSet,
+  type Wrap,
 } from "./route-lanes.ts"
 import type { RouteFinalize } from "./runner-host.ts"
 import {
@@ -3282,3 +3283,20 @@ export type ResponseObserverServer<S extends AnyServer> = S &
 export type ResponseObserverPlugin = (<S extends AnyServer>(
   app: S,
 ) => ResponseObserverServer<S>) & { readonly pluginName?: string }
+
+export function definePlugin<
+  In extends PluginHost = AnyServer,
+  Out extends PluginHost = In,
+  Apply extends (app: In) => Out = (app: In) => Out,
+>(
+  name: string,
+  apply: Apply & ((app: In) => Out),
+): Apply extends <Host extends PluginHost>(app: Host) => Host
+  ? Apply & { readonly pluginName?: string }
+  : DefinePluginResult<In, Out>
+export function definePlugin<In extends PluginHost, Out extends PluginHost>(
+  name: string,
+  apply: (app: In) => Out,
+): NifraPlugin<In, Out> {
+  return Object.assign(apply, { pluginName: name })
+}

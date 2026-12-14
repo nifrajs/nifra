@@ -1,8 +1,8 @@
 /** Original Date serializer used to detect customized JSON behavior. */
-export const DATE_TO_JSON = Date.prototype.toJSON
+export const DATE_TO_JSON = /* @__PURE__ */ (() => Date.prototype.toJSON)()
 // What `Date.prototype.toJSON` reads a `Date`'s time value through.
-const DATE_TO_PRIMITIVE = Date.prototype[Symbol.toPrimitive]
-const DATE_VALUE_OF = Date.prototype.valueOf
+const DATE_TO_PRIMITIVE = /* @__PURE__ */ (() => Date.prototype[Symbol.toPrimitive])()
+const DATE_VALUE_OF = /* @__PURE__ */ (() => Date.prototype.valueOf)()
 
 /** Check whether Date serialization still reads the built-in time value. */
 export const readsShippedTime = (date: Date): boolean =>
@@ -16,9 +16,9 @@ export function define(out: Record<string, unknown>, key: string, value: unknown
 }
 
 /** The runtime's optional predicate for pre-serialized JSON. */
-// biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the member is optional, so an engine without JSON.rawJSON leaves it undefined.
-export const isRawJson = (JSON as JSON & { readonly isRawJSON?: (value: unknown) => boolean })
-  .isRawJSON
+export const isRawJson = /* @__PURE__ */ (() =>
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the member is optional, so an engine without JSON.rawJSON leaves it undefined.
+  (JSON as JSON & { readonly isRawJSON?: (value: unknown) => boolean }).isRawJSON)()
 
 /** Identify plain object prototypes across realms. */
 export const isPlainPrototype = (proto: unknown): boolean =>
@@ -56,7 +56,7 @@ export class JsonByteLimitError extends RangeError {
   }
 }
 
-const OMIT_JSON_VALUE = Symbol("nifra.omitJsonValue")
+const OMIT_JSON_VALUE = /* @__PURE__ */ Symbol("nifra.omitJsonValue")
 
 interface JsonBudget {
   readonly maxBytes: number

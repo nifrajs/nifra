@@ -10,8 +10,8 @@ import type { ResponseResult } from "@nifrajs/kit/server/runtime-core"
 import type { Platform } from "./context.ts"
 import type { Logger } from "./logger.ts"
 import type { MaybePromise, RequestSource } from "./request-types.ts"
-import type { IdentityPlugin } from "./runtime-config.ts"
 import { INSTALL_NOT_FOUND } from "./runtime-config.ts"
+import type { IdentityPlugin } from "./server.ts"
 
 export type { NotFoundHandler, NotFoundInput } from "@nifrajs/kit/server/not-found-answer"
 

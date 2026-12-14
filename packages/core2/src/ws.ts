@@ -1,5 +1,5 @@
-import type { IdentityPlugin } from "./server/runtime-config.ts"
 import { INSTALL_WS } from "./server/runtime-config.ts"
+import type { IdentityPlugin } from "./server/server.ts"
 import {
   acceptedHandshake,
   attachWebSocket,

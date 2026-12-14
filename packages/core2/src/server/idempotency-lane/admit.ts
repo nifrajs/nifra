@@ -16,7 +16,7 @@ import {
   requestIsSafeToRetry,
 } from "../../internal/effect-execution.ts"
 import type { InternalHandler, RouteEntry } from "../../internal/route-execution.ts"
-import type { IdempotencyResume } from "../../internal/route-program.ts"
+import type { IdempotencyResume } from "../../internal/route-program/runtime.ts"
 import type { RawContext } from "../request-types.ts"
 import { gateCopy, HANDLER_ENTERED, PREPARED, releaseGateHalf } from "./request.ts"
 

@@ -1,5 +1,5 @@
 import type { ResponseResult } from "@nifrajs/kit/server/runtime-core"
-import type { NodeServeOutcome } from "./node-response.ts"
+import type { NodeServeOutcome } from "./node-outcome.ts"
 import type { CtxSet } from "./request-types.ts"
 
 export {

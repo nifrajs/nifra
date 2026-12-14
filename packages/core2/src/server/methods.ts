@@ -3,10 +3,10 @@ import { isRegistrableMethod, METHODS, type Method } from "@nifrajs/kit/router/r
 import type { RouteSchema } from "./context.ts"
 import type { Handler } from "./handler-types.ts"
 import type { OutputOf } from "./registry.ts"
-import type { MethodRoutesPlugin } from "./runtime-config.ts"
+import type { MethodRoutesPlugin } from "./server.ts"
 
 export { isRegistrableMethod } from "@nifrajs/kit/router/router"
-export type { MethodRoutesPlugin } from "./runtime-config.ts"
+export type { MethodRoutesPlugin } from "./server.ts"
 
 /** The part of a server these plugins use: one atomic batch registration. */
 interface RouteHost {

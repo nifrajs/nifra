@@ -1,5 +1,5 @@
-import type { IdentityPlugin } from "../runtime-config.ts"
 import { INSTALL_RESPONSE_CONTRACT } from "../runtime-config.ts"
+import type { IdentityPlugin } from "../server.ts"
 import { checkContract, KEEP, STRIP, schemaFor } from "./check.ts"
 import { jsonSchemaOf } from "./projection.ts"
 import { firstReport, strippedMessage } from "./report.ts"

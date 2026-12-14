@@ -8,11 +8,9 @@ import {
   type ResponseResult,
 } from "@nifrajs/kit/server/runtime-core"
 import type { StandardSchemaV1 } from "@nifrajs/kit/standard"
-import type { PluginHost } from "@nifrajs/kit/types"
 import type { McpRuntime } from "./mcp-hook.ts"
-import type { FetchMount } from "./native.ts"
+import type { FetchMount } from "./mount-types.ts"
 import type { MaybePromise } from "./request-types.ts"
-import type { AnyServer, DefinePluginResult, NifraPlugin } from "./server.ts"
 import type { SseRuntime } from "./sse-hook.ts"
 import type { WebSocketUpgradeOutcome } from "./websocket.ts"
 import type { WsRuntime } from "./ws-hook.ts"
@@ -25,17 +23,6 @@ export {
   type RawOnResponseFinalized,
   TRUSTED_ORIGINS,
 } from "@nifrajs/kit/web-hooks"
-
-export type {
-  ContextPlugin,
-  DefinePluginResult,
-  IdentityPlugin,
-  MethodRoutesPlugin,
-  NifraPlugin,
-  PluginTypeCollapsed,
-  ServerTypeUnpinned,
-  WithMethodRoutes,
-} from "./server.ts"
 
 export const BODY_RESPONSE = (response: Response | ResponseResult): Response | ResponseResult =>
   response
@@ -119,45 +106,6 @@ export function stripMountPrefix(request: Request, prefix: string): Request {
   if (isAuthenticatedRequest(request)) markAuthenticatedRequest(childRequest)
   carryToCopy(request, childRequest)
   return childRequest
-}
-
-/**
- * Name + ergonomics for a plugin that **adds typed context** (`derive`/`decorate`). `app.use(myPlugin)`
- * applies it once; a second `use` of the same name is skipped (idempotent), so plugins can depend on each
- * other without double-registering hooks.
- *
- * ```ts
- * export const requestId = definePlugin("requestId", (app: typeof api) =>
- *   app.derive(() => ({ requestId: uuid() })),
- * )
- * app.use(requestId)   // downstream handlers see c.requestId
- * ```
- *
- * This helper only threads types when the caller pins the input server type - by annotating the
- * parameter as above, or with explicit type arguments. With a bare `(app) => ...` arrow `app` infers as
- * `AnyServer`, which would widen the caller's whole route registry to `any`; that case now returns
- * {@link PluginTypeCollapsed}, so `.use()` fails to compile with one error at the call site rather than
- * producing a typed client full of `any`. Prefer a definer that cannot collapse at all:
- *
- * - adds context via `derive`/`decorate` -> {@link defineContextPlugin}
- * - mounts routes/hooks and adds NO context -> {@link defineRouterPlugin} ({@link defineIdentityPlugin})
- */
-export function definePlugin<
-  In extends PluginHost = AnyServer,
-  Out extends PluginHost = In,
-  // Retain a generic identity callback while the core overload contextually types inline arrows.
-  Apply extends (app: In) => Out = (app: In) => Out,
->(
-  name: string,
-  apply: Apply & ((app: In) => Out),
-): Apply extends <Host extends PluginHost>(app: Host) => Host
-  ? Apply & { readonly pluginName?: string }
-  : DefinePluginResult<In, Out>
-export function definePlugin<In extends PluginHost, Out extends PluginHost>(
-  name: string,
-  apply: (app: In) => Out,
-): NifraPlugin<In, Out> {
-  return Object.assign(apply, { pluginName: name })
 }
 
 /** Install the idempotency runtime on a server (called by the `idempotency()` plugin). */

@@ -90,7 +90,7 @@ export {
   unsignCookie,
   unsignValue,
 } from "./server/cookies.ts"
-export { echoParam, routeTemplateOf, staticResponse } from "./server/declarative-routes.ts"
+export { echoParam, routeTemplateOf, staticResponse } from "./server/declarative-routes-core.ts"
 export {
   type DurableObjectNamespaceLike,
   type ExecutionContext,
@@ -132,7 +132,6 @@ export type {
   RouteInfoFor,
 } from "./server/registry.ts"
 export { beforeHandler } from "./server/route-lanes.ts"
-export { definePlugin } from "./server/runtime-config.ts"
 export {
   type AdmissionController,
   type AdmissionDecision,
@@ -142,6 +141,7 @@ export {
   type DefinePluginResult,
   defineContextPlugin,
   defineIdentityPlugin,
+  definePlugin,
   defineRouterPlugin,
   type Handler,
   type IdentityPlugin,

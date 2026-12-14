@@ -12,8 +12,7 @@ import {
   type TransportCodec,
   type TransportCodecRegistry,
 } from "../transport-codec.ts"
-import type { IdentityPlugin } from "./runtime-config.ts"
-import type { AnyServer } from "./server.ts"
+import type { AnyServer, IdentityPlugin } from "./server.ts"
 
 interface TransportBodySource {
   readonly headers: Pick<Headers, "get">

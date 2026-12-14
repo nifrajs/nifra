@@ -1,7 +1,7 @@
 import { define } from "@nifrajs/kit/server/json-response"
 import { isResponseResult, status } from "@nifrajs/kit/server/runtime-core"
 import { tagStandIn } from "../internal/hook-origins.ts"
-import type { AnswerStages, JsonReplyContext } from "./declarative-routes.ts"
+import type { AnswerStages, JsonReplyContext } from "./declarative-routes-core.ts"
 
 // Deeper than any real payload.
 const MAX_DEPTH = 64

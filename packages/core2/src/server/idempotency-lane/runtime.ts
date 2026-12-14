@@ -14,9 +14,9 @@ import {
 
 import { markEffect } from "../../internal/effect-execution.ts"
 
-import type { IdempotencyResume } from "../../internal/route-program.ts"
-import type { IdentityPlugin } from "../runtime-config.ts"
+import type { IdempotencyResume } from "../../internal/route-program/runtime.ts"
 import { INSTALL_IDEMPOTENCY } from "../runtime-config.ts"
+import type { IdentityPlugin } from "../server.ts"
 
 import { admit } from "./admit.ts"
 

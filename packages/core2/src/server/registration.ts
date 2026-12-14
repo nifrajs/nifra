@@ -13,7 +13,11 @@ import {
 import { compileRouteProgram } from "../internal/route-program.ts"
 import { guardsBodylessForm } from "./body-lane.ts"
 import type { RouteSchema } from "./context.ts"
-import { staticResponseDefinition, withAnswerSteps, withTextSlots } from "./declarative-routes.ts"
+import {
+  staticResponseDefinition,
+  withAnswerSteps,
+  withTextSlots,
+} from "./declarative-routes-core.ts"
 import { captureCallerSite, hookAuditRuntime } from "./hook-lifecycle.ts"
 import {
   buildFusedBodyRunner,

@@ -16,14 +16,11 @@ import { queryObjectOf } from "@nifrajs/kit/server/query"
 import { fusedRespond, fusedRespondNoSet, toResponse } from "@nifrajs/kit/server/respond"
 import {
   CONTEXT_SEARCH,
-  CONTEXT_SET,
-  EMPTY_RESPONSE_CONTROLS,
   getNeverAbortSignal,
   getUnboundedRequestBudget,
   type HandlerResult,
   headerOf,
   isResponseResult,
-  type ResponseResult,
   requestOf,
 } from "@nifrajs/kit/server/runtime-core"
 import { plainValidationError } from "@nifrajs/kit/server/validation"
@@ -56,7 +53,7 @@ import {
   thenMaybe,
   unsealedHookAudits,
 } from "./hook-lifecycle.ts"
-import type { FetchMount, MatchedRoute } from "./native.ts"
+import type { FetchMount, MatchedRoute } from "./mount-types.ts"
 import { canUseNodeRequestHooks, runWithNodeRequest, takeResponseRequest } from "./node-request.ts"
 import { RequestContext, readBodyFramedNow } from "./request-context.ts"
 import type {
@@ -70,7 +67,9 @@ import {
   contextlessBareError,
   logRequestError,
   onRequestFailure,
+  responseSet,
   runErrorHooks,
+  type Wrap,
   withTimeout,
 } from "./route-lanes.ts"
 import type { RouteFinalize, RunnerHost } from "./runner-host.ts"
@@ -83,11 +82,7 @@ import {
   underMountPrefix,
 } from "./runtime-config.ts"
 
-export function responseSet(ctx: RawContext): CtxSet {
-  return ctx[CONTEXT_SET]() ?? EMPTY_RESPONSE_CONTROLS
-}
 export type Finalize<T> = (result: unknown, set: CtxSet, ctx: RawContext) => T
-export type Wrap<T> = (response: Response | ResponseResult) => T
 export interface FusedHooks {
   readonly handler: InternalHandler
   readonly derives: readonly RawDerive[]
@@ -894,6 +889,22 @@ export function fusedWebStages<Ctx>(
       }
     }
   }
+  const applyDerived = (
+    value: unknown,
+    ctx: RawContext,
+    route: FusedHooks,
+    nextIndex: number,
+  ): MaybePromise<Response> => {
+    if (isResponseResult(value) || value instanceof Response) {
+      return respondHooks(state, value, ctx, route)
+    }
+    try {
+      Object.assign(ctx, value)
+    } catch (err) {
+      return fusedWebRouteFail(state, err, ctx, route)
+    }
+    return nextIndex < 0 ? runBefore(ctx, route, 0) : runDerive(ctx, route, nextIndex)
+  }
   let runDerive: Stage
   if (deriveCount === 0) {
     runDerive = runBefore
@@ -907,29 +918,11 @@ export function fusedWebStages<Ctx>(
       }
       if (derived instanceof Promise) {
         return derived.then(
-          (settled) => {
-            if (isResponseResult(settled) || settled instanceof Response) {
-              return respondHooks(state, settled, ctx, route)
-            }
-            try {
-              Object.assign(ctx, settled)
-            } catch (err) {
-              return fusedWebRouteFail(state, err, ctx, route)
-            }
-            return runBefore(ctx, route, 0)
-          },
+          (settled) => applyDerived(settled, ctx, route, -1),
           (err) => fusedWebRouteFail(state, err, ctx, route),
         )
       }
-      if (isResponseResult(derived) || derived instanceof Response) {
-        return respondHooks(state, derived, ctx, route)
-      }
-      try {
-        Object.assign(ctx, derived)
-      } catch (err) {
-        return fusedWebRouteFail(state, err, ctx, route)
-      }
-      return runBefore(ctx, route, 0)
+      return applyDerived(derived, ctx, route, -1)
     }
   } else {
     runDerive = (ctx, route, index) => {
@@ -942,20 +935,9 @@ export function fusedWebStages<Ctx>(
           return fusedWebRouteFail(state, err, ctx, route)
         }
         if (derived instanceof Promise) {
+          const next = index < lastDerive ? index + 1 : -1
           return derived.then(
-            (settled) => {
-              if (isResponseResult(settled) || settled instanceof Response) {
-                return respondHooks(state, settled, ctx, route)
-              }
-              try {
-                Object.assign(ctx, settled)
-              } catch (err) {
-                return fusedWebRouteFail(state, err, ctx, route)
-              }
-              return index < lastDerive
-                ? runDerive(ctx, route, index + 1)
-                : runBefore(ctx, route, 0)
-            },
+            (settled) => applyDerived(settled, ctx, route, next),
             (err) => fusedWebRouteFail(state, err, ctx, route),
           )
         }
@@ -1131,6 +1113,26 @@ export function fusedNodeStages<Ctx>(
     }
   }
 
+  const applyDerived = <T>(
+    value: unknown,
+    ctx: RawContext,
+    route: FusedHooks,
+    finalize: Finalize<T>,
+    wrapResponse: Wrap<T>,
+    nextIndex: number,
+  ): MaybePromise<T> => {
+    if (isResponseResult(value) || value instanceof Response) {
+      return finishResult(value, ctx, route, finalize, wrapResponse)
+    }
+    try {
+      Object.assign(ctx, value)
+    } catch (err) {
+      return fusedFail(state, err, ctx, route, finalize, wrapResponse)
+    }
+    return nextIndex < 0
+      ? runBefore(ctx, route, finalize, wrapResponse, 0)
+      : runDerive(ctx, route, finalize, wrapResponse, nextIndex)
+  }
   let runDerive: Stage
   if (deriveCount === 0) {
     runDerive = runBefore
@@ -1144,29 +1146,11 @@ export function fusedNodeStages<Ctx>(
       }
       if (derived instanceof Promise) {
         return derived.then(
-          (settled) => {
-            if (isResponseResult(settled) || settled instanceof Response) {
-              return finishResult(settled, ctx, route, finalize, wrapResponse)
-            }
-            try {
-              Object.assign(ctx, settled)
-            } catch (err) {
-              return fusedFail(state, err, ctx, route, finalize, wrapResponse)
-            }
-            return runBefore(ctx, route, finalize, wrapResponse, 0)
-          },
+          (settled) => applyDerived(settled, ctx, route, finalize, wrapResponse, -1),
           (err) => fusedFail(state, err, ctx, route, finalize, wrapResponse),
         )
       }
-      if (isResponseResult(derived) || derived instanceof Response) {
-        return finishResult(derived, ctx, route, finalize, wrapResponse)
-      }
-      try {
-        Object.assign(ctx, derived)
-      } catch (err) {
-        return fusedFail(state, err, ctx, route, finalize, wrapResponse)
-      }
-      return runBefore(ctx, route, finalize, wrapResponse, 0)
+      return applyDerived(derived, ctx, route, finalize, wrapResponse, -1)
     }
   } else {
     runDerive = (ctx, route, finalize, wrapResponse, index) => {
@@ -1179,20 +1163,9 @@ export function fusedNodeStages<Ctx>(
           return fusedFail(state, err, ctx, route, finalize, wrapResponse)
         }
         if (derived instanceof Promise) {
+          const next = index < lastDerive ? index + 1 : -1
           return derived.then(
-            (settled) => {
-              if (isResponseResult(settled) || settled instanceof Response) {
-                return finishResult(settled, ctx, route, finalize, wrapResponse)
-              }
-              try {
-                Object.assign(ctx, settled)
-              } catch (err) {
-                return fusedFail(state, err, ctx, route, finalize, wrapResponse)
-              }
-              return index < lastDerive
-                ? runDerive(ctx, route, finalize, wrapResponse, index + 1)
-                : runBefore(ctx, route, finalize, wrapResponse, 0)
-            },
+            (settled) => applyDerived(settled, ctx, route, finalize, wrapResponse, next),
             (err) => fusedFail(state, err, ctx, route, finalize, wrapResponse),
           )
         }
@@ -1377,63 +1350,6 @@ export function buildFusedLifecycleWeb<Ctx>(
         route.afters[0],
         maxBodyBytes,
       )
-    }
-  }
-  if (
-    validationStages.length === 0 &&
-    route.errors.length === 0 &&
-    route.decorations === undefined &&
-    route.derives.length === 0 &&
-    route.befores.length === 0 &&
-    route.afters.length === 1
-  ) {
-    const after = route.afters[0]!
-    const handler = route.handler
-    const finishAfter = (transformed: unknown, ctx: RawContext): MaybePromise<Response> => {
-      if (transformed instanceof Promise) {
-        return transformed.then(
-          (value) => respondFused(state, value, ctx, state.onResponseHooks.length === 0),
-          (err) => fusedWebFail(state, err, ctx),
-        )
-      }
-      return respondFused(state, transformed, ctx, state.onResponseHooks.length === 0)
-    }
-    const runAfter = (result: unknown, ctx: RawContext): MaybePromise<Response> => {
-      let transformed: unknown
-      try {
-        transformed = after(result, ctx)
-      } catch (err) {
-        return fusedWebFail(state, err, ctx)
-      }
-      return finishAfter(transformed, ctx)
-    }
-    return (source, params, search, signal, budget, platform, nativeContext) => {
-      const ctx = fusedContext(
-        state,
-        source,
-        params,
-        search,
-        signal,
-        budget,
-        platform,
-        nativeContext,
-        maxBodyBytes,
-      )
-      let result: unknown
-      let transformed: unknown
-      try {
-        result = handler(ctx)
-        if (!(result instanceof Promise)) transformed = after(result, ctx)
-      } catch (err) {
-        return fusedWebFail(state, err, ctx)
-      }
-      if (result instanceof Promise) {
-        return result.then(
-          (value) => runAfter(value, ctx),
-          (err) => fusedWebFail(state, err, ctx),
-        )
-      }
-      return finishAfter(transformed, ctx)
     }
   }
   const runDerive = sharedStages(WEB_STAGES, state, route, (d, b, a) =>
@@ -2316,7 +2232,9 @@ export function dispatch<Ctx, T>(
     return routeAndRun(state, hooked, resolved, finalize, wrapResponse, onTimeout, webFast)
   }
   if (!webFast && canUseNodeRequestHooks(state)) {
-    return runWithNodeRequest(state, source, resolved, finalize, wrapResponse, onTimeout)
+    return runWithNodeRequest(state, source, resolved, finalize, wrapResponse, onTimeout, (dl) =>
+      routeAndRun(state, source, resolved, finalize, wrapResponse, onTimeout, false, undefined, dl),
+    )
   }
   return runWithOnRequest(state, source, resolved, finalize, wrapResponse, onTimeout, webFast)
 }

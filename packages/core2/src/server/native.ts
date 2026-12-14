@@ -1,3 +1,12 @@
+export type {
+  FetchMount,
+  MatchedRoute,
+  MountedFetchHandler,
+  NativeMountHandler,
+  NativeMountSelection,
+  WsEntry,
+} from "./mount-types.ts"
+
 import { NIFRA_DEADLINE_HEADER, type RequestBudget } from "@nifrajs/kit/budget"
 import { compileRoutePattern, type RoutePatternSegment } from "@nifrajs/kit/pattern"
 import { EMPTY_PARAMS, METHODS, type Method } from "@nifrajs/kit/router/router"
@@ -15,21 +24,18 @@ import {
 } from "@nifrajs/kit/server/runtime-core"
 import { applyOnResponseAndFinalize } from "@nifrajs/kit/web-hooks"
 import type { CatalogRoute } from "../internal/route-catalog.ts"
-import type { FusedWebRunner, RawAuthStage, RouteEntry } from "../internal/route-execution.ts"
+import type { FusedWebRunner, RouteEntry } from "../internal/route-execution.ts"
 import { crossSiteFormRefused } from "./body-lane.ts"
 import type { Platform } from "./context.ts"
-import { createStaticResponse, plainStaticResponse } from "./declarative-routes.ts"
+import { createStaticResponse, plainStaticResponse } from "./declarative-routes-core.ts"
 import { fetchMatched, fetchMatchedHooked } from "./hot-runner.ts"
 import { type PeerPlatform, PLATFORM_IDLE_TIMEOUT, PLATFORM_REQUEST } from "./request-context.ts"
+import { needsResolving, resolveDotSegments } from "./request-target.ts"
 import type { MaybePromise, RequestSource } from "./request-types.ts"
 import { contextlessBareError } from "./route-lanes.ts"
 import type { RunnerHost } from "./runner-host.ts"
 import { type EnvOf, underMountPrefix } from "./runtime-config.ts"
-import type { OpaqueMountDeclaration } from "./server-types.ts"
-import { needsResolving, resolveDotSegments } from "./upgrade.ts"
-import type { WebSocketHandler, WebSocketUpgradeOutcome } from "./websocket.ts"
 import type { BunWsData } from "./ws-bun.ts"
-import type { WsRuntime } from "./ws-hook.ts"
 
 export const UNROUTED_CHAR = /[^!$%&'()*+,\-./0-9:;=?@A-Z[\]_a-z|~]/
 export const unroutedParam = (value: string | undefined): boolean =>
@@ -128,59 +134,12 @@ export const requestTarget = (
   )
 }
 
-export interface WsEntry {
-  readonly handler: WebSocketHandler
-  readonly chain: RouteEntry
-}
 export interface BunPeerServer {
   requestIP(request: Request): { readonly address: string } | null
   timeout(request: Request, seconds: number): void
 }
 export interface BunUpgradeServer extends BunPeerServer {
   upgrade(request: Request, options?: { data?: BunWsData }): boolean
-}
-export type MountedFetchHandler<Env = unknown> = (
-  request: Request,
-  platform?: Platform<Env>,
-) => MaybePromise<Response>
-export type NativeMountHandler = (
-  request: unknown,
-  response: unknown,
-  platform?: Platform,
-) => MaybePromise<undefined | false>
-export interface NativeMountSelection {
-  readonly handler: NativeMountHandler
-  readonly path: string
-  readonly stripPrefix: boolean
-}
-export interface FetchMount<Env = unknown> {
-  readonly path: string
-  readonly handler: MountedFetchHandler<Env>
-  readonly resolveWebSocketUpgrade?: (
-    request: Request,
-    platform?: Platform<Env>,
-  ) => MaybePromise<WebSocketUpgradeOutcome>
-  /** Set with the resolver: the runtime the child's WebSocket upgrades need (see `[GET_WS_RUNTIME]`). */
-  readonly wsRuntime?: (seen: Set<unknown>) => WsRuntime | null | undefined
-  readonly stripPrefix: boolean
-  readonly priority: number
-  readonly fallbackOn404: boolean
-  readonly beforeRoutes: boolean
-  readonly order: number
-  /** The `authenticate()` stages registered before this mount, which gate it as they gate a route. */
-  readonly authStages: readonly RawAuthStage[]
-  /** Why this child is not analyzed (`MountOptions.opaque`), checked by reflection. */
-  readonly opaque: string | OpaqueMountDeclaration | undefined
-  /** The mounted app (`mount()` only), for reflection to tell a composed child from an opaque one. */
-  readonly app?: object
-  /** Parent request → the stripped copy a handshake check handed this child. On a pass the HTTP
-   * dispatch hands over that same copy, which the child's own pass record knows, so its onRequest
-   * hooks do not run a second time. */
-  wsPassed?: WeakMap<Request, Request>
-}
-export interface MatchedRoute {
-  readonly entry: RouteEntry
-  readonly params: Record<string, string>
 }
 export type IdleTimeoutSetter = NonNullable<PeerPlatform[typeof PLATFORM_IDLE_TIMEOUT]>
 export class BunPeerPlatform implements PeerPlatform {

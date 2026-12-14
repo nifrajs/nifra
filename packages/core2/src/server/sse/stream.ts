@@ -1,6 +1,6 @@
 import { jsonText } from "@nifrajs/kit/server/json-response"
-import type { IdentityPlugin } from "../runtime-config.ts"
 import { INSTALL_SSE } from "../runtime-config.ts"
+import type { IdentityPlugin } from "../server.ts"
 import type { SseRuntime } from "../sse-hook.ts"
 import {
   DEFAULT_MAX_BUFFERED_BYTES,

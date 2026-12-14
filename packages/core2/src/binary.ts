@@ -20,7 +20,11 @@ export type Base64BytesBrand = typeof NIFRA_BASE64
 export type Base64Bytes = Uint8Array & { readonly [NIFRA_BASE64]?: true }
 
 export { withBase64Bytes } from "./server/base64-answers.ts"
-export type { AnswerStages, AnswerStep, JsonReplyContext } from "./server/declarative-routes.ts"
+export type {
+  AnswerStages,
+  AnswerStep,
+  JsonReplyContext,
+} from "./server/declarative-routes-core.ts"
 
 /** What can be sent as bytes without being re-encoded on the way out. */
 export type BinaryBody = ArrayBuffer | ArrayBufferView | Blob | ReadableStream<Uint8Array>

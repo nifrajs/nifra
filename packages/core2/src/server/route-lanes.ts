@@ -4,6 +4,8 @@ import { emitRequestErrorLog } from "@nifrajs/kit/server/bare-error-lane"
 import { clientBodyErrorCode, UNLIMITED_BODY_BYTES } from "@nifrajs/kit/server/body"
 import { pathnameOf, plainError } from "@nifrajs/kit/server/http"
 import {
+  CONTEXT_SET,
+  EMPTY_RESPONSE_CONTROLS,
   getNeverAbortSignal,
   getUnboundedRequestBudget,
   isResponseResult,
@@ -14,13 +16,17 @@ import type { StandardIssue, StandardResult, StandardSchemaV1 } from "@nifrajs/k
 import type { RawErrorHandler, RouteEntry } from "../internal/route-execution.ts"
 import type { ProgramValidationKind } from "../internal/route-program.ts"
 import type { Context, Platform } from "./context.ts"
-import { responseSet, type Wrap } from "./hot-runner.ts"
 import { RequestContext, readBodyFramedNow } from "./request-context.ts"
-import type { MaybePromise, RawContext, RequestSource } from "./request-types.ts"
+import type { CtxSet, MaybePromise, RawContext, RequestSource } from "./request-types.ts"
 import type { RouteFinalize, RunnerHost } from "./runner-host.ts"
 import { BODY_ERROR, BODY_RESPONSE } from "./runtime-config.ts"
 
 /** Hooks {@link beforeHandler} marked; the kernel keeps them after guards registered later. */
+export type Wrap<T> = (response: Response | ResponseResult) => T
+export function responseSet(ctx: RawContext): CtxSet {
+  return ctx[CONTEXT_SET]() ?? EMPTY_RESPONSE_CONTROLS
+}
+
 export const LAST_BEFORE_HANDLE = new WeakSet<object>()
 
 /**

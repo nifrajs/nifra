@@ -1,6 +1,6 @@
 import type { RouteEntry } from "../../internal/route-execution.ts"
 
-import type { IdempotencyResume } from "../../internal/route-program.ts"
+import type { IdempotencyResume } from "../../internal/route-program/runtime.ts"
 
 import type { Platform, RouteSchema } from "../context.ts"
 
