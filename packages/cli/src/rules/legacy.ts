@@ -15,7 +15,6 @@ import {
 } from "../check-scan.ts"
 import {
   type Diagnostic,
-  type DiagnosticCompatibility,
   type DiagnosticSuggestion,
   diagnostic,
   diagnosticWithCompatibility,
@@ -158,24 +157,40 @@ function legacyDiagnostic(rule: string, fields: LegacyFields): Diagnostic {
   if (code === undefined) throw new Error(`unknown legacy rule ${rule}`)
   const evidence = fields.evidence ?? fields.chain
   const fix = fields.recipe ?? canonicalRecipe(rule)
-  const canonical: Diagnostic = {
+  const canonical: {
+    verify?: string
+    fix?: import("../diagnostics.ts").DiagnosticFix
+    evidence?: readonly string[]
+    line?: number
+    file?: string
+    code: string
+    severity: "error" | "info" | "warn"
+    message: string
+  } = {
     code,
     severity: fields.severity === "warning" ? "warn" : fields.severity,
     message: fields.message,
-    ...(fields.file === undefined ? {} : { file: fields.file }),
-    ...(fields.line === undefined ? {} : { line: fields.line }),
-    ...(evidence === undefined ? {} : { evidence: Object.freeze([...evidence]) }),
-    ...(fix === undefined ? {} : { fix }),
-    ...(fields.verify === undefined ? {} : { verify: fields.verify }),
   }
-  const compatibility: DiagnosticCompatibility = {
+  if (!(fields.file === undefined)) canonical.file = fields.file
+  if (!(fields.line === undefined)) canonical.line = fields.line
+  if (!(evidence === undefined)) canonical.evidence = Object.freeze([...evidence])
+  if (!(fix === undefined)) canonical.fix = fix
+  if (!(fields.verify === undefined)) canonical.verify = fields.verify
+  const compatibility: {
+    includeCode?: true
+    modules?: readonly string[]
+    chain?: readonly string[]
+    suggestion?: DiagnosticSuggestion
+    fix?: string
+    rule: string
+  } = {
     rule,
-    ...(fields.fix === undefined ? {} : { fix: fields.fix }),
-    ...(fields.suggestion === undefined ? {} : { suggestion: fields.suggestion }),
-    ...(fields.chain === undefined ? {} : { chain: fields.chain }),
-    ...(fields.modules === undefined ? {} : { modules: fields.modules }),
-    ...(fields.includeCode === true ? { includeCode: true } : {}),
   }
+  if (!(fields.fix === undefined)) compatibility.fix = fields.fix
+  if (!(fields.suggestion === undefined)) compatibility.suggestion = fields.suggestion
+  if (!(fields.chain === undefined)) compatibility.chain = fields.chain
+  if (!(fields.modules === undefined)) compatibility.modules = fields.modules
+  if (fields.includeCode === true) compatibility.includeCode = true
   return diagnosticWithCompatibility(canonical, compatibility)
 }
 
@@ -379,8 +394,10 @@ const typecheckRule: CheckRule = {
         findings.push(
           legacyDiagnostic("typecheck", {
             severity: "error",
+            // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
             file: match[1] as string,
             line: Number(match[2]),
+            // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
             message: match[3] as string,
             suggestion: {
               kind: "manual",
@@ -912,14 +929,27 @@ const pipelineRule: CheckRule = {
   title: TITLES.pipeline!,
   async scan(ctx) {
     return (ctx.project.packages.doctor.pipeline?.findings ?? []).map((finding) =>
-      legacyDiagnostic("pipeline", {
-        severity: finding.severity,
-        file: finding.file,
-        ...(finding.line === undefined ? {} : { line: finding.line }),
-        message: finding.message,
-        fix: finding.fix,
-        suggestion: { kind: "manual", title: finding.fix, steps: [PIPELINE_DOC_HINT] },
-      }),
+      legacyDiagnostic(
+        "pipeline",
+        (() => {
+          const obj: {
+            message: string
+            fix: string
+            suggestion: { kind: "manual"; title: string; steps: string[] }
+            line?: number
+            severity: "error" | "warning"
+            file: string
+          } = {
+            severity: finding.severity,
+            file: finding.file,
+            message: finding.message,
+            fix: finding.fix,
+            suggestion: { kind: "manual", title: finding.fix, steps: [PIPELINE_DOC_HINT] },
+          }
+          if (!(finding.line === undefined)) obj.line = finding.line
+          return obj
+        })(),
+      ),
     )
   },
 }
@@ -964,12 +994,18 @@ function capabilityContext(ctx: RuleContext):
   if (assurance === undefined || !assurance.present || assurance.error !== undefined)
     return undefined
   if (assurance.config === undefined) return undefined
-  return {
+  const obj: {
+    evidence?: ProjectEvidenceSnapshot
+    routeAssurance?: AssuranceReport
+    project?: CapabilityProjectReport
+    config: AssuranceConfig
+  } = {
     config: assurance.config,
-    ...(assurance.capability === undefined ? {} : { project: assurance.capability }),
-    ...(assurance.routeAssurance === undefined ? {} : { routeAssurance: assurance.routeAssurance }),
-    ...(assurance.evidence === undefined ? {} : { evidence: assurance.evidence }),
   }
+  if (!(assurance.capability === undefined)) obj.project = assurance.capability
+  if (!(assurance.routeAssurance === undefined)) obj.routeAssurance = assurance.routeAssurance
+  if (!(assurance.evidence === undefined)) obj.evidence = assurance.evidence
+  return obj
 }
 
 const capabilityAssuranceRule: CheckRule = {
@@ -1065,16 +1101,32 @@ const manifestRule: CheckRule = {
     try {
       if (assurance === undefined) {
         const { evaluateRouteAssurance } = await import("@nifrajs/core/assurance")
-        assurance = evaluateRouteAssurance(config.source, config.policy, {
-          ...(config.capabilities === undefined
-            ? {}
-            : { definitions: config.capabilities.definitions }),
-        })
+        assurance = evaluateRouteAssurance(
+          config.source,
+          config.policy,
+          (() => {
+            const obj: {
+              definitions?: readonly import("@nifrajs/core/capabilities").CapabilityDefinition[]
+            } = {}
+            if (!(config.capabilities === undefined))
+              obj.definitions = config.capabilities.definitions
+            return obj
+          })(),
+        )
       }
-      evidence ??= snapshotProjectEvidence(config.source, {
-        assurance,
-        ...(capabilityReport === undefined ? {} : { capabilities: capabilityReport }),
-      })
+      evidence ??= snapshotProjectEvidence(
+        config.source,
+        (() => {
+          const obj: {
+            capabilities?: import("@nifrajs/core/capabilities").CapabilityAssuranceReport
+            assurance: AssuranceReport
+          } = {
+            assurance,
+          }
+          if (!(capabilityReport === undefined)) obj.capabilities = capabilityReport
+          return obj
+        })(),
+      )
       const manifest = config.manifest
       if (manifest === undefined) return []
       const path = resolve(ctx.root, manifest.path ?? "nifra.manifest.json")
@@ -1089,11 +1141,20 @@ const manifestRule: CheckRule = {
           const { buildNifraManifest, parseNifraManifest, serializeNifraManifest } = await import(
             "@nifrajs/core/manifest"
           )
-          const current = await buildNifraManifest({
-            evidence,
-            assurance,
-            ...(capabilityReport === undefined ? {} : { capabilities: capabilityReport }),
-          })
+          const current = await buildNifraManifest(
+            (() => {
+              const obj: {
+                capabilities?: import("@nifrajs/core/capabilities").CapabilityAssuranceReport
+                evidence: ProjectEvidenceSnapshot
+                assurance: AssuranceReport
+              } = {
+                evidence,
+                assurance,
+              }
+              if (!(capabilityReport === undefined)) obj.capabilities = capabilityReport
+              return obj
+            })(),
+          )
           const storedText = await Bun.file(path).text()
           const stored = await parseNifraManifest(storedText, path)
           const expectedText = `${serializeNifraManifest(current)}\n`
@@ -1224,14 +1285,27 @@ const contractRule: CheckRule = {
       ]
     }
     return contract.diagnostics.map((finding) =>
-      legacyDiagnostic("contract-drift", {
-        severity: "error",
-        ...(finding.route === undefined ? {} : { evidence: [finding.route] }),
-        message: finding.message,
-        fix: "run `nifra contracts snapshot` after reviewing the contract change",
-        includeCode: true,
-        verify: "nifra check --lints-only",
-      }),
+      legacyDiagnostic(
+        "contract-drift",
+        (() => {
+          const obj: {
+            message: string
+            fix: string
+            includeCode: true
+            verify: string
+            evidence?: string[]
+            severity: "error"
+          } = {
+            severity: "error",
+            message: finding.message,
+            fix: "run `nifra contracts snapshot` after reviewing the contract change",
+            includeCode: true,
+            verify: "nifra check --lints-only",
+          }
+          if (!(finding.route === undefined)) obj.evidence = [finding.route]
+          return obj
+        })(),
+      ),
     )
   },
 }

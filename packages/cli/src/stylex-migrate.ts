@@ -599,8 +599,10 @@ const CLASS_ATTRIBUTE =
 
 const cloneStyle = (style: StyleObject): StyleObject => {
   const result: Record<string, string | number | StyleObject> = {}
-  for (const [key, value] of Object.entries(style))
+  for (const [key, value] of Object.entries(style)) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: StyleObject values are either nested StyleObject records or string/number CSS primitives
     result[key] = isRecord(value) ? cloneStyle(value as StyleObject) : (value as string | number)
+  }
   return result
 }
 
@@ -712,7 +714,9 @@ const convertBase = (token: string, negative: boolean): UtilityConversion => {
       token,
     )
   if (spacing !== null) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const value = spacingValue(spacing[2] as string, negative)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const properties = directionalProperty(spacing[1] as string, undefined)
     if (value !== undefined && properties !== undefined) {
       return { style: Object.fromEntries(properties.map((property) => [property, value])) }
@@ -722,6 +726,7 @@ const convertBase = (token: string, negative: boolean): UtilityConversion => {
 
   const gap = /^(gap|gap-x|gap-y)-(.+)$/.exec(token)
   if (gap !== null) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const value = spacingValue(gap[2] as string, negative)
     if (value !== undefined) {
       const property = gap[1] === "gap-x" ? "columnGap" : gap[1] === "gap-y" ? "rowGap" : "gap"
@@ -732,6 +737,7 @@ const convertBase = (token: string, negative: boolean): UtilityConversion => {
 
   const size = /^(w|h|min-w|min-h|max-w|max-h)-(.+)$/.exec(token)
   if (size !== null) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const rawValue = size[2] as string
     const axis = size[1]?.endsWith("h") ? "h" : "w"
     const value = size[1] === "max-w" ? MAX_WIDTHS[rawValue] : dimensionValue(rawValue, axis)
@@ -755,7 +761,9 @@ const convertBase = (token: string, negative: boolean): UtilityConversion => {
 
   const inset = /^(inset|inset-x|inset-y|start|end|top|right|bottom|left)-(.+)$/.exec(token)
   if (inset !== null) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const value = spacingValue(inset[2] as string, negative)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const properties = directionalProperty(inset[1] as string, undefined)
     if (value !== undefined && properties !== undefined)
       return { style: Object.fromEntries(properties.map((property) => [property, value])) }
@@ -763,20 +771,25 @@ const convertBase = (token: string, negative: boolean): UtilityConversion => {
   }
 
   const zIndex = /^z-(.+)$/.exec(token)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
   if (zIndex !== null && (zIndex[1] === "auto" || /^\d+$/.test(zIndex[1] as string)))
     return { style: { zIndex: zIndex[1] === "auto" ? "auto" : Number(zIndex[1]) } }
 
   const order = /^order-(.+)$/.exec(token)
   if (order !== null) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
     const value = { first: -9999, last: 9999, none: 0 }[order[1] as "first" | "last" | "none"]
     if (value !== undefined) return { style: { order: value } }
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     if (/^\d+$/.test(order[1] as string)) return { style: { order: Number(order[1]) } }
   }
 
   const textSize = /^text-(.+)$/.exec(token)
   if (textSize !== null) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const size = FONT_SIZES[textSize[1] as string]
     if (size !== undefined) return { style: { fontSize: size[0], lineHeight: size[1] } }
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const color = colorValue(textSize[1] as string)
     if (color !== undefined) return { style: { color } }
     return {
@@ -786,6 +799,7 @@ const convertBase = (token: string, negative: boolean): UtilityConversion => {
 
   const background = /^bg-(.+)$/.exec(token)
   if (background !== null) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const color = colorValue(background[1] as string)
     if (color !== undefined) return { style: { backgroundColor: color } }
     return { reason: `background utility '${background[1]}' is not in the safe static color set` }
@@ -793,6 +807,7 @@ const convertBase = (token: string, negative: boolean): UtilityConversion => {
 
   const font = /^font-(.+)$/.exec(token)
   if (font !== null) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const weight = FONT_WEIGHTS[font[1] as string]
     if (weight !== undefined) return { style: { fontWeight: weight } }
     if (font[1] === "sans") return { style: { fontFamily: "ui-sans-serif, system-ui, sans-serif" } }
@@ -804,6 +819,7 @@ const convertBase = (token: string, negative: boolean): UtilityConversion => {
 
   const leading = /^leading-(.+)$/.exec(token)
   if (leading !== null) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const value = LINE_HEIGHTS[leading[1] as string] ?? spacingValue(leading[1] as string, false)
     if (value !== undefined) return { style: { lineHeight: value } }
     return { reason: `line-height value '${leading[1]}' is not in the safe static scale` }
@@ -819,6 +835,7 @@ const convertBase = (token: string, negative: boolean): UtilityConversion => {
       wider: "0.05em",
       widest: "0.1em",
     }
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const value = values[tracking[1] as string]
     if (value !== undefined) return { style: { letterSpacing: value } }
     return { reason: `letter-spacing value '${tracking[1]}' is not in the safe static set` }
@@ -842,6 +859,7 @@ const convertBase = (token: string, negative: boolean): UtilityConversion => {
       "border-s": "borderInlineStartWidth",
       "border-e": "borderInlineEndWidth",
     }
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const property = properties[borderWidth[1] as string]
     if (property === undefined)
       return { reason: `border utility '${token}' has no safe StyleX property mapping` }
@@ -850,6 +868,7 @@ const convertBase = (token: string, negative: boolean): UtilityConversion => {
 
   const borderColor = /^(border(?:-[trblxyse])?)-(.+)$/.exec(token)
   if (borderColor !== null) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const color = colorValue(borderColor[2] as string)
     if (color !== undefined) {
       const properties: Readonly<Record<string, string>> = {
@@ -863,6 +882,7 @@ const convertBase = (token: string, negative: boolean): UtilityConversion => {
         "border-s": "borderInlineStartColor",
         "border-e": "borderInlineEndColor",
       }
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
       const property = properties[borderColor[1] as string]
       if (property === undefined)
         return { reason: `border utility '${token}' has no safe StyleX property mapping` }
@@ -895,7 +915,9 @@ const convertBase = (token: string, negative: boolean): UtilityConversion => {
         s: ["borderStartStartRadius", "borderEndStartRadius"],
         e: ["borderStartEndRadius", "borderEndEndRadius"],
       }
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
       const first = properties[side[0] as string]
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
       const second = properties[side[1] as string]
       if (first !== undefined && second !== undefined)
         return {

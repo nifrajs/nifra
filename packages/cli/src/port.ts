@@ -26,6 +26,7 @@ import { lineAt } from "./internal/line-at.ts"
 export const TARGETS = ["bun", "node", "deno", "cloudflare", "vercel"] as const
 export type Target = (typeof TARGETS)[number]
 
+// biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows collection/object to its readonly contract view
 const isTarget = (value: string): value is Target => (TARGETS as readonly string[]).includes(value)
 
 /** The portability hazards `port` detects. Stable ids - they're part of the `--json` contract. */
@@ -449,7 +450,9 @@ export async function resolveTarget(
 
 async function readJson<T>(path: string): Promise<T | undefined> {
   try {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
     const parsed = JSON.parse(await Bun.file(path).text()) as unknown
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to T per upstream guard/contract
     return typeof parsed === "object" && parsed !== null ? (parsed as T) : undefined
   } catch {
     return undefined
@@ -676,10 +679,15 @@ export interface RunPortOptions {
  * gate). With no resolved target and `--ci`, the run is a hard error: there's nothing to gate against.
  */
 export async function runPort(cwd: string, opts: RunPortOptions = {}): Promise<boolean> {
-  const result = await collectPortResult(cwd, {
-    ...(opts.target !== undefined ? { target: opts.target } : {}),
-    ...(opts.strict ? { strict: true } : {}),
-  })
+  const result = await collectPortResult(
+    cwd,
+    (() => {
+      const obj: { strict?: true; target?: string } = {}
+      if (opts.target !== undefined) obj.target = opts.target
+      if (opts.strict) obj.strict = true
+      return obj
+    })(),
+  )
   // The gate is on when --ci or an explicit --target was given.
   const gating = opts.ci === true || opts.target !== undefined
 

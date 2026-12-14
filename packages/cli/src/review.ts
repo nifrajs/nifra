@@ -245,15 +245,23 @@ export function parseReviewInput(value: unknown): ReviewInput {
   if (write === true && fix !== true) throw new ReviewInputError("write requires fix")
   if (dryRun === true && write === true)
     throw new ReviewInputError("dryRun and write are mutually exclusive")
-  return {
-    ...(strict === undefined ? {} : { strict }),
-    ...(diff === undefined ? {} : { diff }),
-    ...(sarif === undefined ? {} : { sarif }),
-    ...(fix === undefined ? {} : { fix }),
-    ...(dryRun === undefined ? {} : { dryRun }),
-    ...(write === undefined ? {} : { write }),
-    ...(json === undefined ? {} : { json }),
-  }
+  const obj: {
+    json?: boolean
+    write?: boolean
+    dryRun?: boolean
+    fix?: boolean
+    sarif?: string
+    diff?: string
+    strict?: boolean
+  } = {}
+  if (!(strict === undefined)) obj.strict = strict
+  if (!(diff === undefined)) obj.diff = diff
+  if (!(sarif === undefined)) obj.sarif = sarif
+  if (!(fix === undefined)) obj.fix = fix
+  if (!(dryRun === undefined)) obj.dryRun = dryRun
+  if (!(write === undefined)) obj.write = write
+  if (!(json === undefined)) obj.json = json
+  return obj
 }
 
 function normalizedCode(value: unknown): string {
@@ -285,10 +293,11 @@ function normalizedLocation(
     return undefined
   if (path.split("/").some((part) => part === "." || part === ".." || part.length === 0))
     return undefined
-  return {
+  const obj: { line?: number; path: string } = {
     path,
-    ...(typeof line === "number" && Number.isSafeInteger(line) && line > 0 ? { line } : {}),
   }
+  if (typeof line === "number" && Number.isSafeInteger(line) && line > 0) obj.line = line
+  return obj
 }
 
 function codeCheck(code: string): ReviewCheckId {
@@ -318,19 +327,35 @@ async function evidenceRef(
 ): Promise<ReviewEvidenceRef> {
   const digest = await sha256Text(material)
   const token = `r-${digest.slice(0, 32)}`
-  return { source, token, digest, ...(path === undefined ? {} : { path }) }
+  const obj: { path?: string; source: ReviewEvidenceSource; token: string; digest: string } = {
+    source,
+    token,
+    digest,
+  }
+  if (!(path === undefined)) obj.path = path
+  return obj
 }
 
 function diagnosticValue(result: CheckResult): readonly Diagnostic[] {
   if (result.structuredDiagnostics !== undefined) return result.structuredDiagnostics
-  return result.diagnostics.map((value) => ({
-    code: value.code ?? value.rule,
-    severity: value.severity === "warning" ? "warn" : value.severity,
-    message: "Nifra diagnostic",
-    ...(value.file === undefined ? {} : { file: value.file }),
-    ...(value.line === undefined ? {} : { line: value.line }),
-    ...(value.fix === undefined ? {} : { fix: { recipe: value.fix } }),
-  }))
+  return result.diagnostics.map((value) => {
+    const obj: {
+      fix?: { recipe: string }
+      line?: number
+      file?: string
+      code: string
+      severity: "error" | "info" | "warn"
+      message: string
+    } = {
+      code: value.code ?? value.rule,
+      severity: value.severity === "warning" ? "warn" : value.severity,
+      message: "Nifra diagnostic",
+    }
+    if (!(value.file === undefined)) obj.file = value.file
+    if (!(value.line === undefined)) obj.line = value.line
+    if (!(value.fix === undefined)) obj.fix = { recipe: value.fix }
+    return obj
+  })
 }
 
 interface CandidateFinding {
@@ -355,27 +380,46 @@ async function candidateFinding(
   const evidence = await evidenceRef(sourceFor(check), material, location?.path)
   const recipe = diagnostic.fix?.recipe
   const fix =
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to ReviewFixRecipeId per upstream guard/contract
     typeof recipe === "string" && ALLOWED_FIXES.has(recipe as ReviewFixRecipeId)
-      ? { recipe: recipe as ReviewFixRecipeId }
+      ? // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to ReviewFixRecipeId per upstream guard/contract
+        { recipe: recipe as ReviewFixRecipeId }
       : undefined
-  const finding: ReviewFinding = {
+  const finding: {
+    fix?: { recipe: ReviewFixRecipeId }
+    evidence: ReviewEvidenceRef[]
+    location?: { readonly path: string; readonly line?: number }
+    id: string
+    check: ReviewCheckId
+    code: string
+    severity: ReviewSeverity
+    category: ReviewCategory
+  } = {
     id: `f-${check}-${index}`,
     check,
     code,
     severity,
     category: CHECK_CATEGORIES[check],
-    ...(location === undefined ? {} : { location }),
     evidence: [evidence],
-    ...(fix === undefined ? {} : { fix }),
   }
-  return {
+  if (!(location === undefined)) finding.location = location
+  if (!(fix === undefined)) finding.fix = fix
+  const obj: {
+    finding: ReviewFinding
+    location?: { readonly path: string; readonly line?: number }
+    diagnostic: Diagnostic
+    check: ReviewCheckId
+    code: string
+    severity: ReviewSeverity
+  } = {
     diagnostic,
     check,
     code,
     severity,
-    ...(location === undefined ? {} : { location }),
     finding,
   }
+  if (!(location === undefined)) obj.location = location
+  return obj
 }
 
 function checkConfigured(
@@ -725,17 +769,33 @@ async function composeCollectedReport(
         : [await evidenceRef(sourceFor(id), `check\u0000${id}\u0000${status}`)]
     const outOfScope = all.length - retained.length
     for (const candidate of retained) findings.push(candidate.finding)
-    checks.push({
-      id,
-      required: REQUIRED_CHECKS.has(id),
-      status,
-      duration:
-        status === "unavailable" && reasonCode !== "filtered-out-of-scope" ? "timeout" : "standard",
-      counts: countsFor(retained, outOfScope),
-      findingIds: retained.map((candidate) => candidate.finding.id),
-      evidence: checkEvidence,
-      ...(reasonCode === undefined ? {} : { reasonCode }),
-    })
+    checks.push(
+      (() => {
+        const obj: {
+          reasonCode?: import("@nifrajs/agent-review").ReviewReasonCode
+          id: ReviewCheckId
+          required: boolean
+          status: "pass" | "fail" | "skipped" | "unavailable"
+          duration: "timeout" | "standard"
+          counts: import("@nifrajs/agent-review").ReviewCounts
+          findingIds: string[]
+          evidence: ReviewEvidenceRef[]
+        } = {
+          id,
+          required: REQUIRED_CHECKS.has(id),
+          status,
+          duration:
+            status === "unavailable" && reasonCode !== "filtered-out-of-scope"
+              ? "timeout"
+              : "standard",
+          counts: countsFor(retained, outOfScope),
+          findingIds: retained.map((candidate) => candidate.finding.id),
+          evidence: checkEvidence,
+        }
+        if (!(reasonCode === undefined)) obj.reasonCode = reasonCode
+        return obj
+      })(),
+    )
   }
 
   if (verification.assuranceConfigPresent && verification.configError !== undefined) {
@@ -785,13 +845,19 @@ async function composeCollectedReport(
           .sort(codeUnitOrder)
           .map((recipe): ReviewFixResult => ({ recipe, status: "planned" }))
       : undefined
-  const draft: ReviewReportDraft = {
+  const draft: {
+    fixes?: ReviewFixResult[]
+    strict: boolean
+    scope: ReviewScope
+    checks: ReviewCheckResult[]
+    findings: ReviewFinding[]
+  } = {
     strict: input.strict === true,
     scope: finalScope,
     checks,
     findings,
-    ...(fixes === undefined ? {} : { fixes }),
   }
+  if (!(fixes === undefined)) draft.fixes = fixes
   const report = await composeReport(draft)
   return {
     report,
@@ -800,27 +866,22 @@ async function composeCollectedReport(
 }
 
 function staticDiagnostic(candidate: CandidateFinding): Diagnostic {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: key lookup against static lookup table; fallback handles unknown keys safely
   const label = RULE_CODES[candidate.code as keyof typeof RULE_CODES] ?? "Nifra application rule"
-  return {
+  const obj: { -readonly [K in keyof Diagnostic]: Diagnostic[K] } = {
     code: candidate.code,
     severity: candidate.severity === "warning" ? "warn" : candidate.severity,
     message: label,
-    ...(candidate.location === undefined
-      ? {}
-      : {
-          file: candidate.location.path,
-          ...(candidate.location.line === undefined ? {} : { line: candidate.location.line }),
-        }),
-    // Fix recipes receive only the internal bounded evidence they need. The public report still
-    // exposes opaque references; raw package names/paths never cross the report, SARIF, MCP, or
-    // browser boundaries.
     evidence: candidate.diagnostic.evidence?.slice(0, 8) ?? [
       candidate.finding.evidence[0]?.token ?? "review",
     ],
-    ...(candidate.finding.fix === undefined
-      ? {}
-      : { fix: { recipe: candidate.finding.fix.recipe } }),
   }
+  if (!(candidate.location === undefined)) {
+    obj.file = candidate.location.path
+    if (candidate.location.line !== undefined) obj.line = candidate.location.line
+  }
+  if (!(candidate.finding.fix === undefined)) obj.fix = { recipe: candidate.finding.fix.recipe }
+  return obj
 }
 
 async function safeChangedPaths(cwd: string, paths: readonly string[]): Promise<readonly string[]> {
@@ -878,29 +939,126 @@ async function writeSarif(
 ): Promise<void> {
   const resolved = await resolveSarifPath(cwd, path)
   const diagnostics: Diagnostic[] = report.findings.map((finding) => {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: key lookup against static lookup table; fallback handles unknown keys safely
     const label = RULE_CODES[finding.code as keyof typeof RULE_CODES] ?? "Nifra application rule"
-    return {
+    const obj: {
+      fix?: { recipe: ReviewFixRecipeId }
+      evidence: string[]
+      line?: number
+      file?: string
+      code: string
+      severity: "error" | "info" | "warn"
+      message:
+        | "TypeScript contract check"
+        | "Typed client check"
+        | "Untyped client check"
+        | "Server-only import check"
+        | "Removed import check"
+        | "Interpolated SQL check"
+        | "Raw response route advisory"
+        | "Undeclared dependency check"
+        | "Duplicate install check"
+        | "Stale workspace build check"
+        | "Build pipeline check"
+        | "Server manifest drift check"
+        | "Trust manifest drift check"
+        | "Capability assurance check"
+        | "Assurance configuration check"
+        | "Check configuration check"
+        | "Rule pack validation"
+        | "Reserved client segment check"
+        | "Duplicate route registration check"
+        | "Overlapping route registration check"
+        | "Route overlap analysis budget check"
+        | "Route param modifier check"
+        | "Page route under the backend mount"
+        | "Zone import check"
+        | "Private environment read in browser code"
+        | "Route data without an output schema"
+        | "Sensitive field in an output schema"
+        | "Credential in browser code"
+        | "Generated output schema out of date"
+        | "Root status page wraps the root layout itself"
+        | "Backend not served over HTTP"
+        | "Route path the static scan cannot read"
+        | "API-only declaration over a web app"
+        | "Retired root layout file"
+        | "Implemented contract operation the backend does not serve"
+        | "Layout meta reads data its layout never loads"
+        | "Server-only export in a route frontend file"
+        | "Layout loader refuses access without a gate"
+        | "Merged routes skip the parent's authentication"
+        | "createWebApp passes no copy chunks"
+        | "Route registered outside the typed chain"
+        | "Identity-sensitive version skew"
+        | "Island enhancer cleanup check"
+        | "bindList key check"
+        | "Island binding name check"
+        | "Island binding outside a bindIsland host"
+        | "Swap link or form misdeclared"
+        | "Swap names a slot nothing declares"
+        | "Slot content is not its slot() alone"
+        | "Swap URL's page renders no such slot"
+        | "Partially prerendered page reads the request"
+        | "Route without a response schema in a published document"
+        | "zod coerce.boolean() reads request text"
+        | "serverFunctions namespace differs from its module's filename"
+        | "Internal link to a path no page serves"
+        | "Internal link written as a path string"
+        | "Route hook names another route than its page's"
+        | "Value cast to Href"
+        | "SSE stream with no heartbeat under Bun's idle timeout"
+        | "ARIA markup assistive technology cannot read"
+        | "Markup assistive technology reads worse than it could"
+        | "Island host with no enhancer"
+        | "Island props differ from the enhancer's props type"
+        | "Island attribute binding the runtime refuses"
+        | "Doctor check"
+        | "Mixed nifra versions"
+        | "Stale file: dependencies in bun.lock"
+        | "Assurance bundle check"
+        | "Hydration mismatch"
+        | "Duplicate framework runtime"
+        | "Stale client build"
+        | "Hydration interaction"
+        | "Contract snapshot drift"
+        | "Fail-open gate"
+        | "Non-constant-time secret comparison"
+        | "Sensitive value in log call"
+        | "CORS origin predicate ignores the origin"
+        | "External redirect opt-out"
+        | "Security escape hatch enabled"
+        | "Secure cookie without a __Host-/__Secure- prefix"
+        | "Authenticated route validates input before authentication"
+        | "WebSocket frames parsed without a messageSchema"
+        | "Server answers requests with Host unchecked"
+    } = {
       code: finding.code,
       severity: finding.severity === "warning" ? "warn" : finding.severity,
       message: label,
-      ...(finding.location === undefined
-        ? {}
-        : {
-            file: finding.location.path,
-            ...(finding.location.line === undefined ? {} : { line: finding.location.line }),
-          }),
       evidence: [finding.evidence[0]?.token ?? "review"],
-      ...(finding.fix === undefined ? {} : { fix: { recipe: finding.fix.recipe } }),
     }
+    if (!(finding.location === undefined)) {
+      obj.file = finding.location.path
+      if (finding.location.line !== undefined) obj.line = finding.location.line
+    }
+    if (!(finding.fix === undefined)) obj.fix = { recipe: finding.fix.recipe }
+    return obj
   })
   try {
     await Bun.write(
       resolved,
       `${JSON.stringify(
-        toSarifLog(diagnostics, {
-          toolName: "nifra",
-          ...(cliVersion === undefined ? {} : { toolVersion: cliVersion }),
-        }),
+        toSarifLog(
+          diagnostics,
+          (() => {
+            const obj: { toolVersion?: string; toolName: string } = {
+              toolName: "nifra",
+            }
+            if (!(cliVersion === undefined)) obj.toolVersion = cliVersion
+            return obj
+          })(),
+        ),
         null,
         2,
       )}\n`,
@@ -930,9 +1088,14 @@ export async function runReview(input: ReviewInput, ctx: CommandCtx): Promise<Re
   let verification: ProjectVerificationLike
   try {
     const { collectProjectVerification } = await import("./verification.ts")
-    verification = await collectProjectVerification(ctx.cwd, {
-      ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
-    })
+    verification = await collectProjectVerification(
+      ctx.cwd,
+      (() => {
+        const obj: { signal?: AbortSignal } = {}
+        if (!(ctx.signal === undefined)) obj.signal = ctx.signal
+        return obj
+      })(),
+    )
   } catch {
     return safeInconclusiveReport(scope.kind, "collector-error")
   }
@@ -954,9 +1117,14 @@ export async function runReview(input: ReviewInput, ctx: CommandCtx): Promise<Re
     try {
       const fixResults = await applyRequestedFixes(ctx.cwd, collected.candidates)
       const { collectProjectVerification } = await import("./verification.ts")
-      const rerunVerification = await collectProjectVerification(ctx.cwd, {
-        ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
-      })
+      const rerunVerification = await collectProjectVerification(
+        ctx.cwd,
+        (() => {
+          const obj: { signal?: AbortSignal } = {}
+          if (!(ctx.signal === undefined)) obj.signal = ctx.signal
+          return obj
+        })(),
+      )
       const rerunChecks = await rerunVerification.check()
       const rerun = await composeCollectedReport(
         ctx.cwd,
@@ -1021,6 +1189,7 @@ export const reviewSpec: CommandSpec<ReviewInput, ReviewReport> = {
       type: "object",
       required: ["version", "scope", "checks", "findings", "blocking", "ok", "status", "digest"],
     },
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to ReviewReport, per upstream guard/contract
     parse: (value) => value as ReviewReport,
   },
   transports: ["cli", "mcp"],

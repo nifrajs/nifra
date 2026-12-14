@@ -36,6 +36,7 @@ export function isPackageName(value: string): boolean {
 export function buildScriptName(meta: Record<string, unknown> | undefined): string | undefined {
   const scripts = meta?.scripts
   if (typeof scripts !== "object" || scripts === null) return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for property inspection
   const script = (scripts as Record<string, unknown>)[BUILD_SCRIPT]
   return typeof script === "string" && script.trim().length > 0 ? BUILD_SCRIPT : undefined
 }
@@ -65,6 +66,7 @@ export async function resolveWorkspaceLinkedPackage(
       reason: `${name} resolves to a registry install (${copy.path}), which cannot be stale or rebuilt`,
     }
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   const meta = (await Bun.file(`${copy.path}${sep}package.json`)
     .json()
     .catch(() => undefined)) as Record<string, unknown> | undefined

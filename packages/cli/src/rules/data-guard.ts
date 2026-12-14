@@ -213,6 +213,7 @@ function sensitiveKeys(
       while (keyStart > start && /[\w$]/.test(mask[keyStart - 1] ?? "")) keyStart--
       key = mask.slice(keyStart, k + 1)
     } else if (src[k] === '"' || src[k] === "'") {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
       keyStart = src.lastIndexOf(src[k] as string, k - 1)
       if (keyStart < start) continue
       key = src.slice(keyStart + 1, k)

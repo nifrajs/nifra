@@ -91,13 +91,19 @@ function parseSummary(output: string): TestSummary {
   const skipped = firstNumber(/(\d+)\s+skip(?:ped)?\b/i, output)
   const expectations = firstNumber(/(\d+)\s+expect(?:ation)?s?\b/i, output)
   const files = firstNumber(/(\d+)\s+files?\b/i, output)
-  return {
-    ...(passed !== undefined ? { passed } : {}),
-    ...(failed !== undefined ? { failed } : {}),
-    ...(skipped !== undefined ? { skipped } : {}),
-    ...(expectations !== undefined ? { expectations } : {}),
-    ...(files !== undefined ? { files } : {}),
-  }
+  const obj: {
+    files?: number
+    expectations?: number
+    skipped?: number
+    failed?: number
+    passed?: number
+  } = {}
+  if (passed !== undefined) obj.passed = passed
+  if (failed !== undefined) obj.failed = failed
+  if (skipped !== undefined) obj.skipped = skipped
+  if (expectations !== undefined) obj.expectations = expectations
+  if (files !== undefined) obj.files = files
+  return obj
 }
 
 /** Run `bun test` in a project with bounded runtime and bounded output. Arguments are argv entries,
@@ -189,23 +195,32 @@ export async function collectTestResult(
   const stdout = clean(stdoutRaw)
   const stderr = clean(stderrRaw)
   const combined = `${stdout}\n${stderr}`
-  return {
+  const obj: {
+    error?: string
+    summary: TestSummary
+    stdout: string
+    stderr: string
+    cancelled?: true
+    ok: boolean
+    command: string[]
+    durationMs: number
+    exitCode: number
+    timedOut: false
+  } = {
     ok: exitCode === 0 && !timedOut && !cancelled,
     command,
     durationMs: Date.now() - started,
     exitCode,
     timedOut,
-    ...(cancelled ? { cancelled: true } : {}),
     summary: parseSummary(combined),
     stdout,
     stderr,
-    ...(cancelled
-      ? {
-          error:
-            typeof opts.signal?.reason === "string" && opts.signal.reason.length > 0
-              ? `cancelled: ${opts.signal.reason}`
-              : "cancelled",
-        }
-      : {}),
   }
+  if (cancelled) obj.cancelled = true
+  if (cancelled)
+    obj.error =
+      typeof opts.signal?.reason === "string" && opts.signal.reason.length > 0
+        ? `cancelled: ${opts.signal.reason}`
+        : "cancelled"
+  return obj
 }

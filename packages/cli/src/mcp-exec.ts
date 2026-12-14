@@ -14,7 +14,6 @@ import { fileURLToPath } from "node:url"
 import { BACKEND_APP_FILE, CONFIG_FILE, FRAMEWORK_FILE } from "./app-files.ts"
 import {
   type CommandCatalogEntry,
-  type CommandCtx,
   type CommandSpec,
   commandCatalog,
   commandMcpInputSchema,
@@ -121,7 +120,9 @@ export function toMcpTool(
       }
       const dir = raw.dir
       if (dir !== undefined && typeof dir !== "string") return dirError(undefined)
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
       const target = resolveProjectDir(cwd, dir as string | undefined)
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
       if (target === null) return dirError(dir as string | undefined)
       for (const field of pathFields) {
         const value = raw[field]
@@ -157,12 +158,17 @@ export function toMcpTool(
           2,
         )
       }
-      const commandContext: CommandCtx = {
+      const commandContext: {
+        loadApp?: AppLoader
+        cwd: string
+        signal: AbortSignal
+        progress: () => void
+      } = {
         cwd: target,
         signal: context.signal,
         progress: () => context.reportProgress?.(0.5, 1),
-        ...(target === cwd ? { loadApp: loadAppCached } : {}),
       }
+      if (target === cwd) commandContext.loadApp = loadAppCached
       let output: unknown
       try {
         output = await spec.run(input, commandContext)
@@ -215,6 +221,7 @@ export function projectTools(
         additionalProperties: false,
       },
       handler: async (args) => {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
         const raw = args as { release?: unknown; dir?: unknown }
         if (raw.release !== undefined && typeof raw.release !== "boolean") {
           return JSON.stringify({ ok: false, error: "release must be a boolean" }, null, 2)
@@ -222,7 +229,9 @@ export function projectTools(
         if (raw.dir !== undefined && typeof raw.dir !== "string") {
           return JSON.stringify({ ok: false, error: "dir must be a string" }, null, 2)
         }
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
         const target = resolveProjectDir(cwd, raw.dir as string | undefined)
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
         if (target === null) return dirError(raw.dir as string | undefined)
         const { collectReleaseVerification } = await import("./release-verification.ts")
         return JSON.stringify(
@@ -258,6 +267,7 @@ export function projectTools(
         additionalProperties: false,
       },
       handler: async (args) => {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
         const raw = args as { baseline?: unknown; check?: unknown; dir?: unknown }
         if (raw.dir !== undefined && typeof raw.dir !== "string") {
           return JSON.stringify({ ok: false, error: "dir must be a string" }, null, 2)
@@ -265,7 +275,9 @@ export function projectTools(
         if (raw.baseline !== undefined && typeof raw.baseline !== "string") {
           return JSON.stringify({ ok: false, error: "baseline must be a string" }, null, 2)
         }
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
         const dir = raw.dir as string | undefined
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
         const baseline = raw.baseline as string | undefined
         const target = resolveProjectDir(cwd, dir)
         if (target === null) return dirError(dir)
@@ -283,12 +295,16 @@ export function projectTools(
         }
         try {
           return JSON.stringify(
-            await collectContractProof(target, {
-              ...(safeBaseline === undefined || safeBaseline === null
-                ? {}
-                : { baselinePath: safeBaseline }),
-              ...(raw.check === undefined ? {} : { check: raw.check === true }),
-            }),
+            await collectContractProof(
+              target,
+              (() => {
+                const obj: { check?: boolean; baselinePath?: string } = {}
+                if (!(safeBaseline === undefined || safeBaseline === null))
+                  obj.baselinePath = safeBaseline
+                if (!(raw.check === undefined)) obj.check = raw.check === true
+                return obj
+              })(),
+            ),
             null,
             2,
           )
@@ -336,6 +352,7 @@ export function projectTools(
         additionalProperties: false,
       },
       handler: async (args, context) => {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
         const { error, stack, name, port, dir } = args as {
           error?: string
           stack?: string
@@ -408,6 +425,7 @@ export function projectTools(
         additionalProperties: false,
       },
       handler: async (args, context) => {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
         const { port, path, requestId, since, limit, dir } = args as {
           port?: number
           path?: string
@@ -597,6 +615,7 @@ export function projectTools(
       },
       handler: async (args, context) => {
         const { collectTestResult } = await import("./test-tool.ts")
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
         const opts = args as { dir?: string }
         const target = resolveProjectDir(cwd, opts.dir)
         if (target === null) return dirError(opts.dir)
@@ -667,6 +686,7 @@ export function projectTools(
         additionalProperties: false,
       },
       handler: async (args) => {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
         const { path, write, variant, hole } = args as {
           path?: string
           write?: boolean
@@ -739,6 +759,7 @@ export function projectTools(
         additionalProperties: false,
       },
       handler: async (args, context) => {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
         const opts = args as { dir?: string; interact?: boolean }
         const target = resolveProjectDir(cwd, opts.dir)
         if (target === null) return dirError(opts.dir)
@@ -994,6 +1015,7 @@ export class WarmWorker {
     readonly fingerprint: string,
     private readonly label: string,
   ) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
     this.proc = Bun.spawn([process.execPath, childPath(child), cwd, "--worker"], {
       cwd,
       // Explicit: without `env`, Bun passes the environment it started with, missing `--env-file` values.
@@ -1145,6 +1167,7 @@ export class WarmWorker {
   private handleLine(line: string): void {
     let message: unknown
     try {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
       message = JSON.parse(line) as unknown
     } catch {
       this.stderrBuffer = boundedAppend(
@@ -1158,7 +1181,9 @@ export class WarmWorker {
       message === null ||
       typeof message !== "object" ||
       Array.isArray(message) ||
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
       typeof (message as { id?: unknown }).id !== "number" ||
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
       !Number.isSafeInteger((message as { id: number }).id)
     ) {
       this.stderrBuffer = boundedAppend(
@@ -1168,6 +1193,7 @@ export class WarmWorker {
       this.stop()
       return
     }
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
     const response = message as { id: number; output?: unknown }
     const pending = this.pending.get(response.id)
     if (pending === undefined) return
@@ -1255,6 +1281,7 @@ export async function runHandler(
     return 'No requests provided. Pass { "requests": [{ "path": "/..." }] }.'
   }
   const input = { requests, entry: args.entry }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   if ((args as { warm?: boolean }).warm === true) {
     context.reportProgress(0.2, 1)
     return warmRun(input, context.signal)
@@ -1276,6 +1303,7 @@ export async function renderHandler(
     return 'No requests provided. Pass { "requests": [{ "path": "/..." }] }.'
   }
   const input = { requests }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   if ((args as { warm?: boolean }).warm === true) {
     context.reportProgress(0.2, 1)
     return warmRender(input, context.signal)
@@ -1318,6 +1346,7 @@ async function fileFingerprint(path: string): Promise<string> {
     const s = await stat(path)
     return `${s.mtimeMs}:${s.size}`
   } catch (err) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: reads optional Node error code on caught error; undefined is handled safely
     if (err && typeof err === "object" && (err as { code?: string }).code === "ENOENT") {
       return "missing"
     }

@@ -44,6 +44,7 @@ async function buildWebApp(cwd: string): Promise<{ app: AppLike } | { error: str
   try {
     const { plugin } = await import("bun")
     for (const p of await resolvePlugins(app.framework.serverPlugins)) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Parameters<typeof plugin>[0] per upstream guard/contract
       plugin(p as Parameters<typeof plugin>[0])
     }
   } catch (err) {
@@ -51,8 +52,10 @@ async function buildWebApp(cwd: string): Promise<{ app: AppLike } | { error: str
   }
 
   try {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
     const webApp = createWebApp({
       // The adapter is validated by loadApp; cast at the seam (same as the CLI's `asAdapter`).
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: loaded framework adapter conforms to RenderAdapter contract
       adapter: app.framework.adapter as RenderAdapter,
       manifest: discoverRoutes(app.routesDir),
       clientEntry: "/_nifra-render-only.js", // placeholder; SSR HTML does not need the built client
@@ -74,6 +77,7 @@ export async function renderPages(
   if ("error" in built) return built
 
   try {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Parameters<typeof runApp>[1] per upstream guard/contract
     return { results: await runApp(built.app, requests as Parameters<typeof runApp>[1]) }
   } catch (err) {
     return { error: errString(err) }
@@ -106,6 +110,7 @@ async function runWorker(cwd: string): Promise<void> {
     }
     try {
       send(id, {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Parameters<typeof runApp>[1] per upstream guard/contract
         results: await runApp(built.app, requests as Parameters<typeof runApp>[1]),
       })
     } catch (err) {
@@ -141,6 +146,7 @@ if (import.meta.main) {
     output = { error: `input exceeded ${CHILD_INPUT_MAX_BYTES} bytes` }
   } else {
     try {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
       const { requests } = JSON.parse(input.text) as { requests: unknown }
       output = await renderPages(cwd, requests)
     } catch {

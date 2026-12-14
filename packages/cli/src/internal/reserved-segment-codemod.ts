@@ -40,12 +40,15 @@ export function parseCollisionSites(tscOutput: string): readonly CollisionSite[]
   for (const raw of tscOutput.split("\n")) {
     const position = TSC_POSITION.exec(raw.trim())
     if (position === null) continue
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const segment = COLLISION_TYPE.exec(position[4] as string)
     if (segment === null) continue
     sites.push({
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
       file: position[1] as string,
       line: Number(position[2]),
       column: Number(position[3]),
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
       segment: segment[1] as string,
     })
   }
@@ -66,6 +69,7 @@ const offsetOf = (source: string, line: number, column: number): number | undefi
 
 const skipSpaceBack = (source: string, from: number): number => {
   let index = from
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
   while (index >= 0 && /\s/.test(source[index] as string)) index -= 1
   return index
 }

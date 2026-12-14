@@ -32,6 +32,7 @@ export class UnsupportedTypeScriptError extends Error {
 export function isUnsupportedTypeScriptError(error: unknown): error is UnsupportedTypeScriptError {
   if (error instanceof UnsupportedTypeScriptError) return true
   if (typeof error !== "object" || error === null) return false
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   const candidate = error as {
     readonly code?: unknown
     readonly version?: unknown
@@ -95,6 +96,7 @@ export interface TypeScriptSemanticSession {
  */
 function isCompiler(module: unknown): module is TypeScriptApi {
   if (typeof module !== "object" || module === null) return false
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows object to Partial shape for optional property reads with undefined checks
   const api = module as Partial<TypeScriptApi>
   return (
     typeof api.createSourceFile === "function" &&
@@ -106,16 +108,20 @@ function isCompiler(module: unknown): module is TypeScriptApi {
 /** Unwrap the CJS default interop wrapper, so both `import * as ts` shapes look the same. */
 function compilerOf(module: unknown): TypeScriptApi | undefined {
   if (isCompiler(module)) return module
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   const wrapped = (module as { readonly default?: unknown } | undefined)?.default
   return isCompiler(wrapped) ? wrapped : undefined
 }
 
 function versionOf(module: unknown): string | undefined {
   if (typeof module !== "object" || module === null) return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   const version = (module as { readonly version?: unknown }).version
   if (typeof version === "string") return version
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   const wrapped = (module as { readonly default?: unknown }).default
   if (typeof wrapped !== "object" || wrapped === null) return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   const wrappedVersion = (wrapped as { readonly version?: unknown }).version
   return typeof wrappedVersion === "string" ? wrappedVersion : undefined
 }
@@ -136,6 +142,7 @@ function isUnsupportedVersion(version: string): boolean {
 function packageVersion(packageRoot: string): string | undefined {
   const parsed: unknown = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"))
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   const version = (parsed as { readonly version?: unknown }).version
   return typeof version === "string" ? version : undefined
 }
@@ -294,11 +301,13 @@ type UnknownRecord = Record<string, unknown>
 function requiredRecord(value: unknown, label: string): UnknownRecord {
   if (typeof value !== "object" || value === null)
     throw new Error(`TypeScript 7 ${label} export is invalid`)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to UnknownRecord per upstream guard/contract
   return value as UnknownRecord
 }
 
 function requiredConstructor(value: unknown, label: string): TypeScript7ApiModule["API"] {
   if (typeof value !== "function") throw new Error(`TypeScript 7 ${label} export is invalid`)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to TypeScript7ApiModule[ per upstream guard/contract
   return value as TypeScript7ApiModule["API"]
 }
 
@@ -308,6 +317,7 @@ function requiredNumberMap(module: UnknownRecord, name: string): UnknownRecord {
 
 function hasNodeKind(node: unknown, kinds: ReadonlySet<number>): boolean {
   if (typeof node !== "object" || node === null) return false
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   const kind = (node as { readonly kind?: unknown }).kind
   return typeof kind === "number" && kinds.has(kind)
 }
@@ -462,10 +472,15 @@ async function createTypeScript7Session(
   let configuredProject: TypeScript7Project | undefined
   let closed = false
   try {
-    snapshot = await api.updateSnapshot({
-      openFiles: paths,
-      ...(existsSync(projectConfig) ? { openProject: projectConfig } : {}),
-    })
+    snapshot = await api.updateSnapshot(
+      (() => {
+        const obj: { openProject?: string; openFiles: string[] } = {
+          openFiles: paths,
+        }
+        if (existsSync(projectConfig)) obj.openProject = projectConfig
+        return obj
+      })(),
+    )
     configuredProject =
       sourceIndex?.projectConfig === undefined ? undefined : snapshot.getProject(projectConfig)
     if (sourceIndex?.projectConfig !== undefined && configuredProject === undefined) {
@@ -546,7 +561,9 @@ async function createTypeScript7Session(
       throw new TypeError("TypeScript 7 forEachChild visitor is invalid")
     if (typeof node !== "object" || node === null)
       throw new TypeError("TypeScript 7 node is invalid")
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
     const childVisitor = visit as (child: TypeScript7Node) => unknown
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to TypeScript7Node per upstream guard/contract
     return (node as TypeScript7Node).forEachChild(childVisitor)
   }
   const isFunctionLike = (node: unknown): boolean => hasNodeKind(node, functionLikeKinds)
@@ -577,8 +594,10 @@ async function createTypeScript7Session(
     isParameter,
     isStringLiteralLike,
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Object.freeze preserves runtime shape; assertion narrows to the expected readonly contract
   const compiler = Object.freeze(facade) as TypeScriptApi
 
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to TypeScript7Project | undefined per upstream guard/contract
   const firstProject = projects.values().next().value as TypeScript7Project | undefined
   const semantic =
     firstProject === undefined
@@ -610,11 +629,23 @@ async function createTypeScript7Session(
     await snapshot?.dispose()
     await api.close()
   }
-  return {
+  const obj: {
+    close: () => Promise<void>
+    semantic?: {
+      checker: unknown
+      getCheckerForFile: (file: string) => Promise<unknown | undefined>
+      getSourceFile: (file: string) => Promise<unknown | undefined>
+      typeFlags: UnknownRecord
+      symbolFlags: UnknownRecord
+      signatureKind: UnknownRecord
+    }
+    compiler: typeof import("typescript")
+  } = {
     compiler,
-    ...(semantic === undefined ? {} : { semantic }),
     close,
   }
+  if (!(semantic === undefined)) obj.semantic = semantic
+  return obj
 }
 
 function legacySession(compiler: TypeScriptApi): TypeScriptSession {

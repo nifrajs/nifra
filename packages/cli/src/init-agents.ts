@@ -101,6 +101,7 @@ async function lstatOrMissing(path: string): Promise<Stats | undefined> {
   try {
     return await lstat(path)
   } catch (error) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: reads optional Node error code on caught error; undefined is handled safely
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
     throw error
   }
@@ -351,6 +352,7 @@ async function readPin(
   } catch (error) {
     return {
       kind: "skip",
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows caught/guarded error value to Error instance
       note: `left alone - ${(error as Error).message.replace(/^\[nifra\] /, "")}`,
     }
   }
@@ -611,6 +613,7 @@ export async function initAgents(
   // the command that fixes only that. Advisory: a file it cannot read costs the hint, not the run.
   const { target, files: stale } = await collectStaleMcpPins(cwd).catch(() => ({
     target: "",
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows collection/object to its readonly contract view
     files: [] as readonly StaleMcpPin[],
   }))
   const fix =

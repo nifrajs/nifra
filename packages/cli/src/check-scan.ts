@@ -1272,13 +1272,18 @@ const staticImportRegex = (): RegExp => new RegExp(STATIC_IMPORT.source, STATIC_
  * each with the match index (for line attribution). Mirrors {@link STATIC_IMPORT}, so `import type` +
  * dynamic `import()` are already excluded. Uses a fresh regex instance, so it's safe under the reentrant
  * transitive walk. Pure. */
+interface ImportEdge {
+  readonly specifier: string
+  readonly index: number
+}
+
 function staticImportEdges(
   content: string,
   facts?: SourceFacts,
   file?: string,
   positions: string = codePositionMask(content),
-): Array<{ specifier: string; index: number }> {
-  const edges: Array<{ specifier: string; index: number }> = []
+): ImportEdge[] {
+  const edges: ImportEdge[] = []
   const re = staticImportRegex()
   const code = stripComments(content)
   for (let m = re.exec(code); m !== null; m = re.exec(code)) {
@@ -1307,8 +1312,8 @@ function dynamicImportEdges(
   facts?: SourceFacts,
   file?: string,
   positions: string = codePositionMask(content),
-): Array<{ specifier: string; index: number }> {
-  const edges: Array<{ specifier: string; index: number }> = []
+): ImportEdge[] {
+  const edges: ImportEdge[] = []
   const re = new RegExp(DYNAMIC_IMPORT.source, DYNAMIC_IMPORT.flags)
   for (let m = re.exec(content); m !== null; m = re.exec(content)) {
     if (positions[m.index] === " ") continue // inside a comment or a string

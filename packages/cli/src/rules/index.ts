@@ -119,29 +119,40 @@ export function parseRulePacks(value: unknown): readonly RulePack[] {
               typeof finding.fix === "object" && finding.fix !== null && !Array.isArray(finding.fix)
                 ? Object.fromEntries(Object.entries(finding.fix))
                 : undefined
-            findings.push({
-              code,
-              severity,
-              message,
-              ...(typeof finding.file === "string" ? { file: finding.file } : {}),
-              ...(typeof finding.line === "number" ? { line: finding.line } : {}),
-              ...(Array.isArray(finding.evidence)
-                ? {
-                    evidence: finding.evidence.filter(
-                      (item): item is string => typeof item === "string",
-                    ),
-                  }
-                : {}),
-              ...(typeof rawFix?.recipe === "string"
-                ? {
-                    fix: {
+            findings.push(
+              (() => {
+                const obj: {
+                  verify?: string
+                  fix?: { command?: string; recipe: string }
+                  evidence?: string[]
+                  line?: number
+                  file?: string
+                  code: string
+                  severity: "error" | "info" | "warn"
+                  message: string
+                } = {
+                  code,
+                  severity,
+                  message,
+                }
+                if (typeof finding.file === "string") obj.file = finding.file
+                if (typeof finding.line === "number") obj.line = finding.line
+                if (Array.isArray(finding.evidence))
+                  obj.evidence = finding.evidence.filter(
+                    (item): item is string => typeof item === "string",
+                  )
+                if (typeof rawFix?.recipe === "string")
+                  obj.fix = (() => {
+                    const obj: { command?: string; recipe: string } = {
                       recipe: rawFix.recipe,
-                      ...(typeof rawFix.command === "string" ? { command: rawFix.command } : {}),
-                    },
-                  }
-                : {}),
-              ...(typeof finding.verify === "string" ? { verify: finding.verify } : {}),
-            })
+                    }
+                    if (typeof rawFix.command === "string") obj.command = rawFix.command
+                    return obj
+                  })()
+                if (typeof finding.verify === "string") obj.verify = finding.verify
+                return obj
+              })(),
+            )
           }
           return findings
         },

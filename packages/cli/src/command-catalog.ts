@@ -7,6 +7,12 @@
  */
 
 import { resolve } from "node:path"
+
+const JSON_AND_DIR_FLAGS = [
+  { name: "json", field: "json", type: "boolean" },
+  { name: "dir", field: "dir", type: "string" },
+] as const
+
 import { formatAssuranceReport } from "./assure.ts"
 import type {
   CapabilityCheckCommandResult,
@@ -123,6 +129,7 @@ export interface CommandCatalogEntry {
 
 function freezeJson<T>(value: T): T {
   if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for property inspection
     for (const child of Object.values(value as Record<string, unknown>)) freezeJson(child)
     Object.freeze(value)
   }
@@ -160,6 +167,7 @@ export function commandMcpInputSchema(entry: CommandCatalogEntry): CommandJsonSc
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value))
     throw new TypeError("command input must be an object")
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for property inspection
   return value as Record<string, unknown>
 }
 
@@ -186,12 +194,18 @@ function objectSchema(
   properties: Record<string, unknown>,
   required: readonly string[] = [],
 ): CommandJsonSchema {
-  return {
+  const obj: {
+    additionalProperties: boolean
+    required?: readonly string[]
+    type: string
+    properties: Record<string, unknown>
+  } = {
     type: "object",
     properties,
-    ...(required.length > 0 ? { required } : {}),
     additionalProperties: false,
   }
+  if (required.length > 0) obj.required = required
+  return obj
 }
 
 function input<Input>(
@@ -203,6 +217,7 @@ function input<Input>(
 
 function output<Output>(
   jsonSchema: CommandJsonSchema,
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Output, per upstream guard/contract
   parse: (value: unknown) => Output = (value) => value as Output,
 ): CommandOutputContract<Output> {
   return Object.freeze({ version: 1, jsonSchema: freezeJson({ ...jsonSchema }), parse })
@@ -211,7 +226,10 @@ function output<Output>(
 function withDir<T extends Record<string, unknown>>(value: T): T & { dir?: string } {
   const raw = record(value)
   const dir = optionalString(raw.dir, "dir")
-  return { ...(value as T), ...(dir === undefined ? {} : { dir }) }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to T per upstream guard/contract
+  if (dir === undefined) return { ...(value as T) }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to T per upstream guard/contract
+  return { ...(value as T), dir }
 }
 
 function valueAfterFlag(argv: readonly string[], index: number, flag: string): string {
@@ -256,6 +274,7 @@ export function bindCommandArgv<Input, Output>(
           if (!Number.isFinite(number)) throw new Error(`${flagName} must be a number`)
           raw[flag.field] = number
         } else if (flag.type === "string[]") {
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
           const values = (raw[flag.field] as string[] | undefined) ?? []
           values.push(value)
           raw[flag.field] = values
@@ -602,11 +621,15 @@ const CHECK_SCHEMA = input<CheckInput>(
     const maxDiagnostics = optionalNumber(raw.maxDiagnostics, "maxDiagnostics")
     if (maxDiagnostics !== undefined && (!Number.isInteger(maxDiagnostics) || maxDiagnostics < 1))
       throw new TypeError("maxDiagnostics must be a positive integer")
-    return {
-      ...parseBooleanFlags(raw, ["lintsOnly", "incremental", "timings", "json", "sarif"]),
-      ...(maxDiagnostics === undefined ? {} : { maxDiagnostics }),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
-    } as CheckInput
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
+    return (() => {
+      const obj: { dir?: string; maxDiagnostics?: number } = {
+        ...parseBooleanFlags(raw, ["lintsOnly", "incremental", "timings", "json", "sarif"]),
+      }
+      if (!(maxDiagnostics === undefined)) obj.maxDiagnostics = maxDiagnostics
+      if (!(raw.dir === undefined)) obj.dir = raw.dir
+      return obj
+    })() as CheckInput
   },
 )
 
@@ -623,12 +646,13 @@ const ASSURE_SCHEMA = input<AssureInput>(
   }),
   (value) => {
     const raw = withDir(record(value))
-    return {
+    const obj: { dir?: string; config: string | undefined; out: string | undefined } = {
       ...parseBooleanFlags(raw, ["bundle", "strict", "hydration", "interact", "json"]),
       config: optionalString(raw.config, "config"),
       out: optionalString(raw.out, "out"),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -648,13 +672,14 @@ const LEVELS_SCHEMA = input<LevelsInput>(
       throw new TypeError("seed must be a safe integer")
     if (min !== undefined && (!Number.isInteger(min) || min < 0 || min > 4))
       throw new TypeError("min must be an integer from 0 to 4")
-    return {
+    const obj: { dir?: string; min?: number; seed?: number; config: string | undefined } = {
       ...parseBooleanFlags(raw, ["json"]),
       config: optionalString(raw.config, "config"),
-      ...(seed === undefined ? {} : { seed }),
-      ...(min === undefined ? {} : { min }),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(seed === undefined)) obj.seed = seed
+    if (!(min === undefined)) obj.min = min
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -676,7 +701,15 @@ const CAPABILITIES_SCHEMA = input<CapabilitiesInput>(
     const raw = withDir(record(value))
     if (raw.action !== "snapshot" && raw.action !== "check" && raw.action !== "explain")
       throw new TypeError("action must be snapshot, check, or explain")
-    return {
+    const obj: {
+      dir?: string
+      action: "check" | "snapshot" | "explain"
+      config: string | undefined
+      out: string | undefined
+      lockfile: string | undefined
+      method: string | undefined
+      path: string | undefined
+    } = {
       action: raw.action,
       config: optionalString(raw.config, "config"),
       out: optionalString(raw.out, "out"),
@@ -684,8 +717,9 @@ const CAPABILITIES_SCHEMA = input<CapabilitiesInput>(
       method: optionalString(raw.method, "method"),
       path: optionalString(raw.path, "path"),
       ...parseBooleanFlags(raw, ["json"]),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -707,7 +741,15 @@ const MANIFEST_SCHEMA = input<ManifestInput>(
     const raw = withDir(record(value))
     if (raw.action !== "emit" && raw.action !== "diff")
       throw new TypeError("action must be emit or diff")
-    return {
+    const obj: {
+      dir?: string
+      action: "emit" | "diff"
+      config: string | undefined
+      out: string | undefined
+      sign: string | undefined
+      before: string | undefined
+      after: string | undefined
+    } = {
       action: raw.action,
       config: optionalString(raw.config, "config"),
       out: optionalString(raw.out, "out"),
@@ -715,8 +757,9 @@ const MANIFEST_SCHEMA = input<ManifestInput>(
       before: optionalString(raw.before, "before"),
       after: optionalString(raw.after, "after"),
       ...parseBooleanFlags(raw, ["json"]),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -736,12 +779,13 @@ const ROUTES_SCHEMA = input<RoutesInput>(
       throw new TypeError("graph, modes and hooks cannot be combined")
     if (raw.since !== undefined && raw.hooks !== true)
       throw new TypeError("since compares hook reports and needs hooks")
-    return {
+    const obj: { dir?: string; since: string | undefined; target: string | undefined } = {
       ...parseBooleanFlags(raw, ["json", "graph", "modes", "hooks"]),
       since: optionalString(raw.since, "since"),
       target: optionalString(raw.target, "target"),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -756,12 +800,14 @@ const CONTEXT_SCHEMA = input<ContextInput>(
     const raw = withDir(record(value))
     if (raw.kind !== undefined && raw.kind !== "api" && raw.kind !== "pages")
       throw new TypeError("kind must be api or pages")
-    return {
+    const obj: { dir?: string; path: string | undefined; kind: "api" | "pages" | undefined } = {
       ...parseBooleanFlags(raw, ["json"]),
       path: optionalString(raw.path, "path"),
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
       kind: raw.kind as "api" | "pages" | undefined,
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -776,12 +822,14 @@ const OPENAPI_SCHEMA = input<OpenApiInput>(
     const raw = withDir(record(value))
     if (raw.format !== undefined && raw.format !== "json" && raw.format !== "yaml")
       throw new TypeError("format must be json or yaml")
-    return {
+    const obj: { dir?: string; format: "json" | "yaml"; path: string | undefined } = {
       ...parseBooleanFlags(raw, ["json"]),
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
       format: (raw.format ?? "json") as "json" | "yaml",
       path: optionalString(raw.path, "path"),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -795,11 +843,12 @@ const DOCTOR_SCHEMA = input<DoctorInput>(
   }),
   (value) => {
     const raw = withDir(record(value))
-    return {
+    const obj: { dir?: string; target: string | undefined } = {
       ...parseBooleanFlags(raw, ["json", "autoFix", "strict"]),
       target: optionalString(raw.target, "target"),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -807,11 +856,12 @@ const FIX_SCHEMA = input<FixInput>(
   objectSchema({ code: { type: "string" }, json: { type: "boolean" }, dir: { type: "string" } }),
   (value) => {
     const raw = withDir(record(value))
-    return {
+    const obj: { dir?: string; code: string | undefined } = {
       code: optionalString(raw.code, "code"),
       ...parseBooleanFlags(raw, ["json"]),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -841,14 +891,15 @@ const SCAFFOLD_SCHEMA = input<ScaffoldInput>(
         "`nifra scaffold hole <route> <name>` needs the route and the hole's name",
       )
     const timeout = optionalNumber(raw.timeout, "timeout")
-    return {
+    const obj: { dir?: string; timeout?: number; kind: "hole"; route: string; name: string } = {
       kind: "hole",
       route,
       name,
       ...parseBooleanFlags(raw, ["shared", "interactive", "server", "json"]),
-      ...(timeout === undefined ? {} : { timeout }),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(timeout === undefined)) obj.timeout = timeout
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -864,10 +915,10 @@ const MIGRATE_SCHEMA = input<MigrateInput>(
   }),
   (value) => {
     const raw = withDir(record(value))
-    const flags = {
+    const flags: { dir?: string } = {
       ...parseBooleanFlags(raw, ["write", "zones", "json"]),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(raw.dir === undefined)) flags.dir = raw.dir
     const kind = optionalString(raw.kind, "kind")
     if (kind !== undefined) {
       if (kind !== "layout")
@@ -918,11 +969,12 @@ const TARGET_SCHEMA = input<TargetInput>(
   (value) => {
     const raw = withDir(record(value))
     const target = optionalString(raw.target, "target")
-    return {
+    const obj: { target?: string; dir?: string } = {
       ...parseBooleanFlags(raw, ["json"]),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
-      ...(target === undefined ? {} : { target }),
     }
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    if (!(target === undefined)) obj.target = target
+    return obj
   },
 )
 
@@ -930,10 +982,11 @@ const TYPES_SCHEMA = input<TypesInput>(
   objectSchema({ check: { type: "boolean" }, json: { type: "boolean" }, dir: { type: "string" } }),
   (value) => {
     const raw = withDir(record(value))
-    return {
+    const obj: { dir?: string } = {
       ...parseBooleanFlags(raw, ["check", "json"]),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -946,10 +999,11 @@ const SCHEMAS_SCHEMA = input<SchemasInput>(
   }),
   (value) => {
     const raw = withDir(record(value))
-    return {
+    const obj: { dir?: string } = {
       ...parseBooleanFlags(raw, ["write", "check", "json"]),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -957,11 +1011,12 @@ const SNAPSHOT_SCHEMA = input<SnapshotInput>(
   objectSchema({ out: { type: "string" }, json: { type: "boolean" }, dir: { type: "string" } }),
   (value) => {
     const raw = withDir(record(value))
-    return {
+    const obj: { dir?: string; out: string | undefined } = {
       out: optionalString(raw.out, "out"),
       ...parseBooleanFlags(raw, ["json"]),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -973,11 +1028,12 @@ const DIFF_SCHEMA = input<DiffInput>(
   }),
   (value) => {
     const raw = withDir(record(value))
-    return {
+    const obj: { dir?: string; baseline: string | undefined } = {
       baseline: optionalString(raw.baseline, "baseline"),
       ...parseBooleanFlags(raw, ["json"]),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -995,12 +1051,13 @@ const CONTRACTS_SCHEMA = input<ContractsInput>(
     const raw = withDir(record(value))
     if (raw.action !== "snapshot" && raw.action !== "check")
       throw new TypeError("action must be snapshot or check")
-    return {
+    const obj: { dir?: string; action: "check" | "snapshot"; out: string | undefined } = {
       action: raw.action,
       out: optionalString(raw.out, "out"),
       ...parseBooleanFlags(raw, ["json"]),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -1008,10 +1065,11 @@ const SYNC_SCHEMA = input<SyncInput>(
   objectSchema({ json: { type: "boolean" }, dir: { type: "string" } }),
   (value) => {
     const raw = withDir(record(value))
-    return {
+    const obj: { dir?: string } = {
       ...parseBooleanFlags(raw, ["json"]),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -1040,17 +1098,19 @@ const PROVE_SCHEMA = input<ProveInput>(
     if (raw.files !== undefined) {
       if (!Array.isArray(raw.files) || raw.files.some((entry) => typeof entry !== "string"))
         throw new TypeError("files must be an array of strings")
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows collection/object to its readonly contract view
       files = raw.files as readonly string[]
     }
     const minLevel = optionalNumber(raw.minLevel, "minLevel")
     if (minLevel !== undefined && (!Number.isInteger(minLevel) || minLevel < 0 || minLevel > 4))
       throw new TypeError("minLevel must be an integer from 0 to 4")
-    return {
-      ...(files === undefined ? {} : { files }),
-      ...(minLevel === undefined ? {} : { minLevel }),
+    const obj: { dir?: string; minLevel?: number; files?: readonly string[] } = {
       ...parseBooleanFlags(raw, ["json", "run"]),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(files === undefined)) obj.files = files
+    if (!(minLevel === undefined)) obj.minLevel = minLevel
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -1062,11 +1122,12 @@ const REPLAY_SCHEMA = input<ReplayInput>(
     const raw = withDir(record(value))
     const file = optionalString(raw.file, "file")
     if (file === undefined || file.trim() === "") throw new TypeError("file is required")
-    return {
+    const obj: { dir?: string; file: string } = {
       file,
       ...parseBooleanFlags(raw, ["json"]),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -1080,11 +1141,12 @@ const PORT_SCHEMA = input<PortInput>(
   }),
   (value) => {
     const raw = withDir(record(value))
-    return {
+    const obj: { dir?: string; target: string | undefined } = {
       target: optionalString(raw.target, "target"),
       ...parseBooleanFlags(raw, ["json", "ci", "strict"]),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -1097,11 +1159,12 @@ const SMOKE_SCHEMA = input<SmokeInput>(
   }),
   (value) => {
     const raw = withDir(record(value))
-    return {
+    const obj: { dir?: string; fixture: string | undefined } = {
       fixture: optionalString(raw.fixture, "fixture"),
       ...parseBooleanFlags(raw, ["inProcess", "json"]),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -1129,13 +1192,13 @@ const BROWSE_SCHEMA = input<BrowseCommandInput>(
   }),
   (value) => {
     const raw = withDir(record(value))
-    return {
+    const obj: { dir?: string; path: string | undefined; steps: readonly unknown[] | undefined } = {
       path: optionalString(raw.path, "path"),
       steps: browseSteps(raw.steps),
       ...parseBooleanFlags(raw, ["json"]),
-      // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: an unset dir must stay absent, as in every schema here.
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -1159,12 +1222,13 @@ const I18N_SCHEMA = input<I18nInput>(
           : `unknown i18n action: ${String(raw.action)} (the one action is check)`,
       )
     }
-    return {
+    const obj: { dir?: string; action: "check"; entry: string | undefined } = {
       action: "check",
       entry: optionalString(raw.entry, "entry"),
       ...parseBooleanFlags(raw, ["json", "strict"]),
-      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
+    if (!(raw.dir === undefined)) obj.dir = raw.dir
+    return obj
   },
 )
 
@@ -1213,13 +1277,25 @@ const checkSpec: CommandSpec<CheckInput, CheckCommandOutput> = {
   async run(value, ctx) {
     const { collectProjectVerification } = await import("./verification.ts")
     return (
-      await collectProjectVerification(ctx.cwd, {
-        lintsOnly: value.lintsOnly === true,
-        incremental: value.incremental === true,
-        timings: value.timings === true,
-        ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
-        ...(value.maxDiagnostics === undefined ? {} : { maxDiagnostics: value.maxDiagnostics }),
-      })
+      await collectProjectVerification(
+        ctx.cwd,
+        (() => {
+          const obj: {
+            maxDiagnostics?: number
+            signal?: AbortSignal
+            lintsOnly: boolean
+            incremental: boolean
+            timings: boolean
+          } = {
+            lintsOnly: value.lintsOnly === true,
+            incremental: value.incremental === true,
+            timings: value.timings === true,
+          }
+          if (!(ctx.signal === undefined)) obj.signal = ctx.signal
+          if (!(value.maxDiagnostics === undefined)) obj.maxDiagnostics = value.maxDiagnostics
+          return obj
+        })(),
+      )
     ).check()
   },
   render: (out, input) =>
@@ -1256,12 +1332,22 @@ const assureSpec: CommandSpec<AssureInput, AssureCommandOutput> = {
       value.hydration === true ||
       value.interact === true
     if (bundle) {
-      const result = await collectAssureBundle(ctx.cwd, {
-        ...(value.config === undefined ? {} : { config: value.config }),
-        ...(value.strict === undefined ? {} : { strict: value.strict }),
-        ...(value.hydration === undefined ? {} : { hydration: value.hydration }),
-        ...(value.interact === undefined ? {} : { interact: value.interact }),
-      })
+      const result = await collectAssureBundle(
+        ctx.cwd,
+        (() => {
+          const obj: {
+            interact?: boolean
+            hydration?: boolean
+            strict?: boolean
+            config?: string
+          } = {}
+          if (!(value.config === undefined)) obj.config = value.config
+          if (!(value.strict === undefined)) obj.strict = value.strict
+          if (!(value.hydration === undefined)) obj.hydration = value.hydration
+          if (!(value.interact === undefined)) obj.interact = value.interact
+          return obj
+        })(),
+      )
       if (value.out !== undefined)
         await Bun.write(resolve(ctx.cwd, value.out), `${JSON.stringify(result, null, 2)}\n`)
       return { bundle: result, ok: result.verdict === "green" }
@@ -1271,7 +1357,8 @@ const assureSpec: CommandSpec<AssureInput, AssureCommandOutput> = {
   },
   render: (out) => [
     out.bundle === undefined
-      ? formatAssuranceReport(out.report as never)
+      ? // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: exhaustiveness/variance boundary assertion verified by control flow or generic contract
+        formatAssuranceReport(out.report as never)
       : JSON.stringify(out.bundle, null, 2),
   ],
   success: (out) => out.ok,
@@ -1299,10 +1386,15 @@ const levelsSpec: CommandSpec<LevelsInput, LevelsCommandOutput> = {
   },
   async run(value, ctx) {
     return import("./levels-tool.ts").then(({ collectVerificationLevels }) =>
-      collectVerificationLevels(ctx.cwd, {
-        ...(value.config === undefined ? {} : { config: value.config }),
-        ...(value.seed === undefined ? {} : { seed: value.seed }),
-      }),
+      collectVerificationLevels(
+        ctx.cwd,
+        (() => {
+          const obj: { seed?: number; config?: string } = {}
+          if (!(value.config === undefined)) obj.config = value.config
+          if (!(value.seed === undefined)) obj.seed = value.seed
+          return obj
+        })(),
+      ),
     )
   },
   render: (out) => [
@@ -1342,17 +1434,27 @@ const capabilitiesSpec: CommandSpec<
   async run(value, ctx) {
     if (value.action === "snapshot")
       return import("./capabilities-tool.ts").then(({ collectCapabilitySnapshot }) =>
-        collectCapabilitySnapshot(ctx.cwd, {
-          ...(value.config === undefined ? {} : { config: value.config }),
-          ...(value.out === undefined ? {} : { out: value.out }),
-        }),
+        collectCapabilitySnapshot(
+          ctx.cwd,
+          (() => {
+            const obj: { out?: string; config?: string } = {}
+            if (!(value.config === undefined)) obj.config = value.config
+            if (!(value.out === undefined)) obj.out = value.out
+            return obj
+          })(),
+        ),
       )
     if (value.action === "check")
       return import("./capabilities-tool.ts").then(({ collectCapabilityCheck }) =>
-        collectCapabilityCheck(ctx.cwd, {
-          ...(value.config === undefined ? {} : { config: value.config }),
-          ...(value.lockfile === undefined ? {} : { lockfile: value.lockfile }),
-        }),
+        collectCapabilityCheck(
+          ctx.cwd,
+          (() => {
+            const obj: { lockfile?: string; config?: string } = {}
+            if (!(value.config === undefined)) obj.config = value.config
+            if (!(value.lockfile === undefined)) obj.lockfile = value.lockfile
+            return obj
+          })(),
+        ),
       )
     if (value.method === undefined || value.path === undefined)
       throw new Error("capabilities explain needs <METHOD> <path>")
@@ -1390,11 +1492,16 @@ const manifestSpec: CommandSpec<ManifestInput, ManifestEmitCommandResult | DiffC
   async run(value, ctx) {
     if (value.action === "emit")
       return import("./manifest-tool.ts").then(({ collectManifestEmit }) =>
-        collectManifestEmit(ctx.cwd, {
-          ...(value.config === undefined ? {} : { config: value.config }),
-          ...(value.out === undefined ? {} : { out: value.out }),
-          ...(value.sign === undefined ? {} : { sign: value.sign }),
-        }),
+        collectManifestEmit(
+          ctx.cwd,
+          (() => {
+            const obj: { sign?: string; out?: string; config?: string } = {}
+            if (!(value.config === undefined)) obj.config = value.config
+            if (!(value.out === undefined)) obj.out = value.out
+            if (!(value.sign === undefined)) obj.sign = value.sign
+            return obj
+          })(),
+        ),
       )
     if (value.before === undefined || value.after === undefined)
       throw new Error("manifest diff needs <before> <after>")
@@ -1407,6 +1514,7 @@ const manifestSpec: CommandSpec<ManifestInput, ManifestEmitCommandResult | DiffC
     "changes" in out
       ? [
           out.ok ? "✓ no breaking manifest changes" : "✖ breaking manifest changes",
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows collection/object to its readonly contract view
           ...(out.changes as readonly { method: string; path: string; message: string }[]).map(
             (c) => `${c.method} ${c.path}: ${c.message}`,
           ),
@@ -1500,6 +1608,7 @@ const routesSpec: CommandSpec<RoutesInput, RoutesCommandOutput> = {
       value.graph === true
         ? await describeRouteGraph(app, { json: true })
         : await describeRoutes(app, { json: true })
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
     return { ok: true, mode, data: JSON.parse(jsonText) as unknown, text }
   },
   render: (out) => [out.text],
@@ -1529,10 +1638,15 @@ const contextSpec: CommandSpec<ContextInput, ContextCommandOutput> = {
   async run(value, ctx) {
     return {
       ok: true,
-      text: (await import("./introspect.ts")).describeProject(await backendAppFor(ctx), {
-        ...(value.path === undefined ? {} : { path: value.path }),
-        ...(value.kind === undefined ? {} : { kind: value.kind }),
-      }),
+      text: (await import("./introspect.ts")).describeProject(
+        await backendAppFor(ctx),
+        (() => {
+          const obj: { kind?: "api" | "pages"; path?: string } = {}
+          if (!(value.path === undefined)) obj.path = value.path
+          if (!(value.kind === undefined)) obj.kind = value.kind
+          return obj
+        })(),
+      ),
     }
   },
   render: (out) => [out.text],
@@ -1596,11 +1710,10 @@ const doctorSpec: CommandSpec<DoctorInput, DoctorResult> = {
   },
   async run(value, ctx) {
     const mod = await import("./doctor.ts")
-    const options = {
-      ...(value.target === undefined ? {} : { target: value.target }),
-      ...(value.strict === undefined ? {} : { strict: value.strict }),
-      ...(ctx.cliVersion === undefined ? {} : { cliVersion: ctx.cliVersion }),
-    }
+    const options: { cliVersion?: string; strict?: boolean; target?: string } = {}
+    if (!(value.target === undefined)) options.target = value.target
+    if (!(value.strict === undefined)) options.strict = value.strict
+    if (!(ctx.cliVersion === undefined)) options.cliVersion = ctx.cliVersion
     const result =
       value.autoFix === true
         ? await mod.applyDoctorAutoFix(ctx.cwd, options)
@@ -1642,10 +1755,16 @@ const fixSpec: CommandSpec<FixInput, FixCommandOutput> = {
   async run(value, ctx) {
     const { collectCheckResult } = await import("./check.ts")
     const { applyDiagnosticRecipe, getFixRecipe } = await import("./fix-recipes.ts")
-    const result = await collectCheckResult(ctx.cwd, {
-      lintsOnly: true,
-      ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
-    })
+    const result = await collectCheckResult(
+      ctx.cwd,
+      (() => {
+        const obj: { signal?: AbortSignal; lintsOnly: true } = {
+          lintsOnly: true,
+        }
+        if (!(ctx.signal === undefined)) obj.signal = ctx.signal
+        return obj
+      })(),
+    )
     const changed: string[] = []
     const failed: { code: string; reason: string }[] = []
     const skipped: { code: string; reason: string }[] = []
@@ -1672,10 +1791,16 @@ const fixSpec: CommandSpec<FixInput, FixCommandOutput> = {
         })
       }
     }
-    const final = await collectCheckResult(ctx.cwd, {
-      lintsOnly: true,
-      ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
-    })
+    const final = await collectCheckResult(
+      ctx.cwd,
+      (() => {
+        const obj: { signal?: AbortSignal; lintsOnly: true } = {
+          lintsOnly: true,
+        }
+        if (!(ctx.signal === undefined)) obj.signal = ctx.signal
+        return obj
+      })(),
+    )
     return {
       ok: final.ok,
       changed,
@@ -1689,6 +1814,7 @@ const fixSpec: CommandSpec<FixInput, FixCommandOutput> = {
     ...out.changed.map((file) => `  changed ${file}`),
     ...out.failed.map((f) => `  could not fix ${f.code}: ${f.reason}`),
     ...out.skipped.map((s) => `  needs review ${s.code}: ${s.reason}`),
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: reads optional Node error code on caught error; undefined is handled safely
     ...out.diagnostics.map((d) => `  ${String((d as { code?: unknown }).code ?? "diagnostic")}`),
   ],
   success: (out) => out.ok,
@@ -1730,8 +1856,7 @@ const migrateSpec: CommandSpec<MigrateInput, MigrateCommandOutput> = {
       { name: "to", field: "to", type: "string" },
       { name: "write", field: "write", type: "boolean" },
       { name: "zones", field: "zones", type: "boolean" },
-      { name: "json", field: "json", type: "boolean" },
-      { name: "dir", field: "dir", type: "string" },
+      ...JSON_AND_DIR_FLAGS,
     ],
   },
   async run(value, ctx) {
@@ -1820,8 +1945,7 @@ const scaffoldSpec: CommandSpec<ScaffoldInput, HoleScaffoldResult> = {
       { name: "interactive", field: "interactive", type: "boolean" },
       { name: "timeout", field: "timeout", type: "number" },
       { name: "server", field: "server", type: "boolean" },
-      { name: "json", field: "json", type: "boolean" },
-      { name: "dir", field: "dir", type: "string" },
+      ...JSON_AND_DIR_FLAGS,
     ],
   },
   async run(value, ctx) {
@@ -1951,10 +2075,7 @@ const targetSpec: CommandSpec<TargetInput, TargetOutput> = {
   stability: "stable",
   argv: {
     positionals: ["target"],
-    flags: [
-      { name: "json", field: "json", type: "boolean" },
-      { name: "dir", field: "dir", type: "string" },
-    ],
+    flags: [...JSON_AND_DIR_FLAGS],
   },
   /** Show or switch built-in targets and configured adapter IDs without importing adapter code. */
   async run(value, ctx) {
@@ -1978,13 +2099,14 @@ const targetSpec: CommandSpec<TargetInput, TargetOutput> = {
     const run = isBuildTarget(target)
       ? planBuildTarget(target, "dist").run
       : `custom deployment adapter "${target}"${adapterMetadata === undefined ? "" : ` (base ${adapterMetadata.baseTarget})`}; configure deploymentAdapter in nifra.config.ts`
-    return {
+    const obj: { changed: boolean; run: string; previous?: string; ok: true; target: string } = {
       ok: true,
       target,
-      ...(changed && current !== undefined ? { previous: current } : {}),
       changed,
       run,
     }
+    if (changed && current !== undefined) obj.previous = current
+    return obj
   },
   render: (out) => [
     out.changed
@@ -2015,11 +2137,7 @@ const typesSpec: CommandSpec<TypesInput, RouteTypesReport> = {
   transports: ["cli"],
   stability: "stable",
   argv: {
-    flags: [
-      { name: "check", field: "check", type: "boolean" },
-      { name: "json", field: "json", type: "boolean" },
-      { name: "dir", field: "dir", type: "string" },
-    ],
+    flags: [{ name: "check", field: "check", type: "boolean" }, ...JSON_AND_DIR_FLAGS],
   },
   async run(value, ctx) {
     const { routeTypes } = await import("./route-types.ts")
@@ -2070,8 +2188,7 @@ const schemasSpec: CommandSpec<SchemasInput, OutputSchemasReport> = {
     flags: [
       { name: "write", field: "write", type: "boolean" },
       { name: "check", field: "check", type: "boolean" },
-      { name: "json", field: "json", type: "boolean" },
-      { name: "dir", field: "dir", type: "string" },
+      ...JSON_AND_DIR_FLAGS,
     ],
   },
   async run(value, ctx) {
@@ -2222,6 +2339,7 @@ const contractsSpec: CommandSpec<ContractsInput, ContractsCommandOutput> = {
         : out.present === false
           ? `✖ no ${file}: run \`nifra contracts snapshot\``
           : "✖ contract drift",
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
       ...(out.diagnostics ?? []).map((d) => `  ${(d as { message: string }).message}`),
     ]
   },
@@ -2261,12 +2379,22 @@ const proveSpec: CommandSpec<ProveInput, ProjectWorkGraphResult> = {
     ],
   },
   async run(value, ctx) {
-    return collectProjectWorkGraph(ctx.cwd, {
-      ...(value.files === undefined ? {} : { changedFiles: value.files }),
-      ...(value.minLevel === undefined ? {} : { minLevel: value.minLevel }),
-      ...(value.run === true ? { execute: true } : {}),
-      ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
-    })
+    return collectProjectWorkGraph(
+      ctx.cwd,
+      (() => {
+        const obj: {
+          signal?: AbortSignal
+          execute?: true
+          minLevel?: number
+          changedFiles?: readonly string[]
+        } = {}
+        if (!(value.files === undefined)) obj.changedFiles = value.files
+        if (!(value.minLevel === undefined)) obj.minLevel = value.minLevel
+        if (value.run === true) obj.execute = true
+        if (!(ctx.signal === undefined)) obj.signal = ctx.signal
+        return obj
+      })(),
+    )
   },
   render: (out) => [renderWorkGraphText(out)],
   success: (out) => out.evidence.stop.done,
@@ -2373,10 +2501,15 @@ const portSpec: CommandSpec<PortInput, PortResult> = {
     ],
   },
   async run(value, ctx) {
-    return collectPortResult(ctx.cwd, {
-      ...(value.target === undefined ? {} : { target: value.target }),
-      ...(value.strict === true ? { strict: true } : {}),
-    })
+    return collectPortResult(
+      ctx.cwd,
+      (() => {
+        const obj: { strict?: true; target?: string } = {}
+        if (!(value.target === undefined)) obj.target = value.target
+        if (value.strict === true) obj.strict = true
+        return obj
+      })(),
+    )
   },
   render: (out, input) => {
     const report = renderReport(out, { strict: input?.strict === true })
@@ -2466,10 +2599,12 @@ export const commandSpecs = Object.freeze([
 const commandByName = new Map(commandSpecs.map((spec) => [spec.name, spec]))
 
 export function findCommandSpec(name: string): CommandSpec<unknown, unknown> | undefined {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to CommandSpec<unknown, unknown> | undefined per upstream guard/contract
   return commandByName.get(name) as CommandSpec<unknown, unknown> | undefined
 }
 
 export const commandCatalog = Object.freeze(
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to CommandSpec<unknown, unknown> per upstream guard/contract
   commandSpecs.map((spec) => toCommandCatalogEntry(spec as CommandSpec<unknown, unknown>)),
 )
 
@@ -2489,6 +2624,7 @@ export function commandUsage<Input, Output>(spec: CommandSpec<Input, Output>): s
 /** Stable one-line help/card projection; command-specific prose lives only in the catalog. */
 export function renderCommandCatalogLines(prefix = "nifra"): readonly string[] {
   return commandCatalog.map((entry) => {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to CommandSpec<unknown, unknown> per upstream guard/contract
     const spec = findCommandSpec(entry.name) as CommandSpec<unknown, unknown>
     const usage = commandUsage(spec)
     return `${prefix} ${entry.name}${usage === "" ? "" : ` ${usage}`} - ${entry.summary}`

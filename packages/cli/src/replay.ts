@@ -31,16 +31,28 @@ export async function runReplay(cwd: string, file: string): Promise<ReplayResult
   }
   const replay = parseCompatibleReplayFile(JSON.parse(await Bun.file(path).text()))
   if ("gate" in replay && replay.gate === "hydration") {
-    const hydration = await runHydrationAssurance(cwd, {
-      seed: replay.seed,
-      ...(replay.case.startsWith("/") ? { routes: [replay.case] } : {}),
-    })
-    return {
+    const hydration = await runHydrationAssurance(
+      cwd,
+      (() => {
+        const obj: { routes?: string[]; seed: string } = {
+          seed: replay.seed,
+        }
+        if (replay.case.startsWith("/")) obj.routes = [replay.case]
+        return obj
+      })(),
+    )
+    const obj: {
+      replays?: readonly string[]
+      ok: boolean
+      replay: import("@nifrajs/core/replay").ReplayFile
+      diagnostics: readonly import("./diagnostics.ts").Diagnostic[]
+    } = {
       ok: hydration.diagnostics.length === 0,
       replay,
       diagnostics: hydration.diagnostics,
-      ...(hydration.replays === undefined ? {} : { replays: hydration.replays }),
     }
+    if (!(hydration.replays === undefined)) obj.replays = hydration.replays
+    return obj
   }
   if ("gate" in replay && replay.gate === "contracts") {
     const contracts = await checkContractsLock(cwd)

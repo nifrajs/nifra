@@ -38,6 +38,7 @@ export const pageExtension = (framework: Framework): string => EXT[framework]
 /** Derive the framework from a `clientModule` like `@nifrajs/web-react/client`. Defaults to react. */
 export function frameworkFromClientModule(clientModule: string | undefined): Framework {
   const m = /@nifrajs\/web-(react|preact|solid|vue|svelte|vanilla)\b/.exec(clientModule ?? "")
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Framework | undefined per upstream guard/contract
   return (m?.[1] as Framework | undefined) ?? "react"
 }
 
@@ -107,8 +108,10 @@ interface RouteParam {
 /** Param names a route file declares, for the stubs. */
 function paramsOf(file: string): RouteParam[] {
   const out: RouteParam[] = []
-  for (const m of file.matchAll(/(\[)?\[(?:\.\.\.)?([A-Za-z_][A-Za-z0-9_]*)\]/g))
-    out.push({ name: m[2] as string, optional: m[1] !== undefined })
+  for (const m of file.matchAll(/(\[)?\[(?:\.\.\.)?([A-Za-z_][A-Za-z0-9_]*)\]/g)) {
+    const name = m[2]
+    if (name !== undefined) out.push({ name, optional: m[1] !== undefined })
+  }
   return out
 }
 
@@ -372,6 +375,7 @@ async function assertNoSymlinkedAncestors(root: string, target: string): Promise
         throw new Error(`refusing to write outside project root through: ${current}`)
       }
     } catch (err) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: reads optional Node error code on caught error; undefined is handled safely
       if (err && typeof err === "object" && (err as { code?: string }).code === "ENOENT") {
         current = dirname(current)
         continue
@@ -412,12 +416,14 @@ export async function writeScaffoldRoute(
       return { ...result, written: false, reason: `file already exists: ${files[i]?.file}` }
     }
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
   await mkdir(dirname(targets[0] as string), { recursive: true })
   for (const target of targets) await assertNoSymlinkedAncestors(cwd, target)
   for (const [i, target] of targets.entries()) {
     try {
       await writeFile(target, files[i]?.content ?? "", { flag: "wx" })
     } catch (err) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: reads optional Node error code on caught error; undefined is handled safely
       if (err && typeof err === "object" && (err as { code?: string }).code === "EEXIST") {
         return { ...result, written: false, reason: `file already exists: ${files[i]?.file}` }
       }

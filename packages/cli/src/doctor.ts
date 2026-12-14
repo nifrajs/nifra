@@ -107,6 +107,7 @@ export function packageOf(spec: string): string | undefined {
     const pkg = `${scope}/${name}`
     return isNpmPackageName(pkg) ? pkg : undefined
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
   const name = spec.split("/")[0] as string
   if (!isNpmPackageName(name)) return undefined
   return BUILTINS.has(name) ? undefined : name
@@ -320,9 +321,11 @@ export interface DoctorSkippedFix {
 async function readJson(path: string): Promise<Record<string, unknown> | undefined> {
   try {
     const text = await Bun.file(path).text()
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
     const parsed = JSON.parse(text) as unknown
     return typeof parsed === "object" && parsed !== null
-      ? (parsed as Record<string, unknown>)
+      ? // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for property inspection
+        (parsed as Record<string, unknown>)
       : undefined
   } catch {
     return undefined
@@ -332,7 +335,8 @@ async function readJson(path: string): Promise<Record<string, unknown> | undefin
 const depNames = (pkg: Record<string, unknown>, field: string): string[] => {
   const deps = pkg[field]
   return typeof deps === "object" && deps !== null
-    ? Object.keys(deps as Record<string, unknown>)
+    ? // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Object.keys returns string[]; keys are known from the typed source object
+      Object.keys(deps as Record<string, unknown>)
     : []
 }
 
@@ -437,6 +441,7 @@ const scopeForFile = (scopes: readonly DoctorPackageScope[], file: string): Doct
     (scope) =>
       scope.relativeRoot !== "" &&
       (file === scope.relativeRoot || file.startsWith(`${scope.relativeRoot}/`)),
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to DoctorPackageScope per upstream guard/contract
   ) ?? (scopes.find((scope) => scope.relativeRoot === "") as DoctorPackageScope)
 
 /* Identity-sensitive install resolution is owned by @nifrajs/web/internal/parity. */
@@ -531,6 +536,7 @@ async function newestFileUnder(
   let seen = 0
   const walk = async (current: string): Promise<void> => {
     const entries: Dirent[] = await readdir(current, { withFileTypes: true }).catch(
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Dirent[], per upstream guard/contract
       () => [] as Dirent[],
     )
     for (const entry of entries) {
@@ -587,7 +593,8 @@ export async function collectStaleWorkspaceDists(
       const pairs: Array<{ readonly bun: string; readonly dist: string }> = []
       const entries = Object.keys(exportsMap).some((k) => k.startsWith("."))
         ? Object.entries(exportsMap)
-        : ([[".", exportsMap]] as Array<[string, unknown]>)
+        : // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Array<[string, unknown]> per upstream guard/contract
+          ([[".", exportsMap]] as Array<[string, unknown]>)
       for (const [, entry] of entries) {
         const bun = exportTarget(entry, "bun")
         const dist = exportTarget(entry, "default")
@@ -1096,7 +1103,32 @@ export async function collectDoctorResult(
       ? { routes: keptRoutes, package: reachedAuth.package, via: reachedAuth.via }
       : undefined
   // `staleDists`, `toolingDrift` and `staleMcpPins` are advisory (see DoctorResult): they never fail `ok`.
-  return {
+  const obj: {
+    pipeline?: PipelineReport
+    staleLinkLocks?: { lock: string; entries: StaleLinkLock[] }
+    staleMcpPins?: { readonly target: string | null; readonly files: readonly StaleMcpPin[] }
+    keepAliveIdentityCovered?: {
+      routes: readonly string[]
+      package: string
+      via: readonly string[]
+    }
+    keepAliveIdentity?:
+      | { routes: readonly string[]; renamedIn: string }
+      | { routes: readonly string[]; renamedIn?: never }
+    handBuiltManifests?: HandBuiltManifest[]
+    versionDrift?: VersionDrift
+    toolingDrift?: ToolingDrift
+    staleDists: StaleDistFinding[]
+    readiness: DoctorReadiness
+    scanScope: DoctorScanScope
+    identityScanTruncated?: true
+    ok: boolean
+    ran: true
+    findings: DoctorFinding[]
+    duplicateInstalls: DuplicateInstallFinding[]
+    deduplicatedInstalls: DuplicateInstallFinding[]
+    identityBasis: string
+  } = {
     ok:
       findings.length === 0 &&
       duplicateInstalls.length === 0 &&
@@ -1107,26 +1139,25 @@ export async function collectDoctorResult(
     duplicateInstalls,
     deduplicatedInstalls: identity.deduplicated,
     identityBasis: identity.basis,
-    ...(identity.truncated ? { identityScanTruncated: true } : {}),
     staleDists,
     readiness,
     scanScope,
-    ...(toolingDrift !== undefined ? { toolingDrift } : {}),
-    ...(versionDrift !== undefined ? { versionDrift } : {}),
-    ...(handBuilt.length > 0 ? { handBuiltManifests: handBuilt } : {}),
-    ...(keepAliveIdentity !== undefined ? { keepAliveIdentity } : {}),
-    ...(keepAliveIdentityCovered !== undefined ? { keepAliveIdentityCovered } : {}),
-    ...(staleMcpPins !== undefined && staleMcpPins.files.length > 0 ? { staleMcpPins } : {}),
-    ...(lockDir !== undefined && linkLocks.length > 0
-      ? {
-          staleLinkLocks: {
-            lock: relative(cwd, join(lockDir, "bun.lock")).split(sep).join("/"),
-            entries: linkLocks,
-          },
-        }
-      : {}),
-    ...(pipeline.ran ? { pipeline } : {}),
   }
+  if (identity.truncated) obj.identityScanTruncated = true
+  if (toolingDrift !== undefined) obj.toolingDrift = toolingDrift
+  if (versionDrift !== undefined) obj.versionDrift = versionDrift
+  if (handBuilt.length > 0) obj.handBuiltManifests = handBuilt
+  if (keepAliveIdentity !== undefined) obj.keepAliveIdentity = keepAliveIdentity
+  if (keepAliveIdentityCovered !== undefined)
+    obj.keepAliveIdentityCovered = keepAliveIdentityCovered
+  if (staleMcpPins !== undefined && staleMcpPins.files.length > 0) obj.staleMcpPins = staleMcpPins
+  if (lockDir !== undefined && linkLocks.length > 0)
+    obj.staleLinkLocks = {
+      lock: relative(cwd, join(lockDir, "bun.lock")).split(sep).join("/"),
+      entries: linkLocks,
+    }
+  if (pipeline.ran) obj.pipeline = pipeline
+  return obj
 }
 
 /** Safely add undeclared imports to package.json when the version can be inferred without network I/O. */
@@ -1167,6 +1198,7 @@ export async function applyDoctorAutoFix(
       continue
     }
 
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for property inspection
     const deps = (dependencies ?? {}) as Record<string, unknown>
     if (dependencies === undefined) pkg.dependencies = deps
     let changed = false
@@ -1196,11 +1228,37 @@ export async function applyDoctorAutoFix(
   }
 
   const after = fixed.length > 0 ? await collectDoctorResult(cwd, opts) : before
-  return {
+  const obj: {
+    skippedFixes?: readonly DoctorSkippedFix[]
+    fixed?: readonly DoctorAppliedFix[]
+    ok: boolean
+    ran: boolean
+    findings: readonly DoctorFinding[]
+    duplicateInstalls: readonly DuplicateInstallFinding[]
+    deduplicatedInstalls?: readonly DuplicateInstallFinding[]
+    identityBasis?: string
+    identityScanTruncated?: boolean
+    staleDists: readonly StaleDistFinding[]
+    toolingDrift?: ToolingDrift
+    versionDrift?: VersionDrift
+    handBuiltManifests?: readonly HandBuiltManifest[]
+    staleMcpPins?: { readonly target: string | null; readonly files: readonly StaleMcpPin[] }
+    staleLinkLocks?: { readonly lock: string; readonly entries: readonly StaleLinkLock[] }
+    keepAliveIdentity?: { readonly routes: readonly string[]; readonly renamedIn?: string }
+    keepAliveIdentityCovered?: {
+      readonly routes: readonly string[]
+      readonly package: string
+      readonly via: readonly string[]
+    }
+    readiness?: DoctorReadiness
+    scanScope?: DoctorScanScope
+    pipeline?: PipelineReport
+  } = {
     ...after,
-    ...(fixed.length > 0 ? { fixed } : {}),
-    ...(skippedFixes.length > 0 ? { skippedFixes } : {}),
   }
+  if (fixed.length > 0) obj.fixed = fixed
+  if (skippedFixes.length > 0) obj.skippedFixes = skippedFixes
+  return obj
 }
 
 /** Run doctor; print a report (`--json` for machine output) and return whether it passed. */

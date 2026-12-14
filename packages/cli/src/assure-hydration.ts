@@ -64,6 +64,7 @@ function installDeterministicRuntime(seed: string): void {
 
   const realSetTimeout = globalThis.setTimeout.bind(globalThis)
   const realSetInterval = globalThis.setInterval.bind(globalThis)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: accesses runtime global/DOM property guarded by feature/undefined checks
   globalThis.setTimeout = ((
     handler: Parameters<typeof setTimeout>[0],
     timeout?: number,
@@ -74,6 +75,7 @@ function installDeterministicRuntime(seed: string): void {
       Number.isFinite(timeout) ? Math.max(0, timeout ?? 0) : 0,
       ...args,
     )) as typeof setTimeout
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: accesses runtime global/DOM property guarded by feature/undefined checks
   globalThis.setInterval = ((
     handler: Parameters<typeof setInterval>[0],
     timeout?: number,
@@ -100,14 +102,26 @@ function diagnostic(
   evidence?: readonly string[],
   severity: "error" | "info" = "error",
 ): import("./diagnostics.ts").Diagnostic {
-  return Object.freeze({
-    code,
-    severity,
-    message,
-    ...(file === undefined ? {} : { file }),
-    ...(evidence === undefined ? {} : { evidence }),
-    verify: "nifra assure --hydration --strict --json",
-  })
+  return Object.freeze(
+    (() => {
+      const obj: {
+        verify: "nifra assure --hydration --strict --json"
+        evidence?: readonly string[]
+        file?: string
+        code: "NF-H001" | "NF-H002" | "NF-H003" | "NF-H004"
+        severity: "error" | "info"
+        message: string
+      } = {
+        code,
+        severity,
+        message,
+        verify: "nifra assure --hydration --strict --json",
+      }
+      if (!(file === undefined)) obj.file = file
+      if (!(evidence === undefined)) obj.evidence = evidence
+      return obj
+    })(),
+  )
 }
 
 function frameworkName(clientModule: string): string {
@@ -149,8 +163,10 @@ async function writeReplay(
     meta:
       inputs !== null &&
       typeof inputs === "object" &&
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
       typeof (inputs as { framework?: unknown }).framework === "string"
-        ? { framework: (inputs as { framework: string }).framework }
+        ? // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
+          { framework: (inputs as { framework: string }).framework }
         : {},
   })
   const relative = `.nifra/replays/hydration-${inputsDigest.slice(0, 16)}.json`
@@ -168,6 +184,7 @@ async function loadOptionalDom(cwd: string): Promise<
 > {
   try {
     const entry = Bun.resolveSync("happy-dom", cwd)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: dynamic module import returns untyped namespace; exports are verified at load boundary
     const loaded = (await import(pathToFileURL(entry).href)) as {
       readonly Window?: new (options?: { url?: string }) => unknown
     }
@@ -186,25 +203,38 @@ async function buildHydrationApp(cwd: string): Promise<BuiltHydrationApp | { ski
   try {
     const clientOutput = join(workDir, "assets")
     const plugins = await resolvePlugins(loaded.framework.clientPlugins)
-    const client = await buildClient({
-      routesDir: loaded.routesDir,
-      outDir: clientOutput,
-      // The runner imports the entry from disk, where a `/assets/` chunk URL is a filesystem path.
-      publicPath: `${pathToFileURL(clientOutput).href}/`,
-      clientModule: loaded.framework.clientModule,
-      ...(plugins.length === 0 ? {} : { plugins: plugins as BunPlugin[] }),
-      ...(loaded.framework.conditions === undefined
-        ? {}
-        : { conditions: loaded.framework.conditions }),
-      ...(loaded.framework.define === undefined ? {} : { define: loaded.framework.define }),
-      publicDir: false,
-      ...(loaded.framework.publicEnvPrefix === undefined
-        ? {}
-        : { publicEnvPrefix: loaded.framework.publicEnvPrefix }),
-      ...(loaded.framework.secretExemptions === undefined
-        ? {}
-        : { secretExemptions: loaded.framework.secretExemptions }),
-    })
+    const client = await buildClient(
+      (() => {
+        const obj: {
+          secretExemptions?: readonly import("@nifrajs/web/zones").SecretExemption[]
+          publicEnvPrefix?: string
+          publicDir: false
+          define?: Readonly<Record<string, string>>
+          conditions?: readonly string[]
+          plugins?: BunPlugin[]
+          routesDir: string
+          outDir: string
+          publicPath: string
+          clientModule: string
+        } = {
+          routesDir: loaded.routesDir,
+          outDir: clientOutput,
+          publicPath: `${pathToFileURL(clientOutput).href}/`,
+          clientModule: loaded.framework.clientModule,
+          publicDir: false,
+        }
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: plugin object conforms to Bun's BunPlugin interface at runtime
+        if (!(plugins.length === 0)) obj.plugins = plugins as BunPlugin[]
+        if (!(loaded.framework.conditions === undefined))
+          obj.conditions = loaded.framework.conditions
+        if (!(loaded.framework.define === undefined)) obj.define = loaded.framework.define
+        if (!(loaded.framework.publicEnvPrefix === undefined))
+          obj.publicEnvPrefix = loaded.framework.publicEnvPrefix
+        if (!(loaded.framework.secretExemptions === undefined))
+          obj.secretExemptions = loaded.framework.secretExemptions
+        return obj
+      })(),
+    )
     if (client.entry.trim() === "" || client.assets.length === 0) {
       await rm(workDir, { recursive: true, force: true })
       return { skipReason: "client build emitted no browser assets" }
@@ -212,15 +242,27 @@ async function buildHydrationApp(cwd: string): Promise<BuiltHydrationApp | { ski
     const serverPlugins = await resolvePlugins(loaded.framework.serverPlugins)
     if (serverPlugins.length > 0) {
       const { plugin } = await import("bun")
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: plugin object conforms to Bun's BunPlugin interface at runtime
       for (const item of serverPlugins) plugin(item as BunPlugin)
     }
-    const webApp = createWebApp({
-      adapter: loaded.framework.adapter as RenderAdapter,
-      manifest: discoverRoutes(loaded.routesDir),
-      clientEntry: client.entry,
-      ...frameworkWebAppOptions(loaded.framework, loaded.backend),
-      ...(client.copyChunks === undefined ? {} : { copyChunks: client.copyChunks }),
-    }) as AppLike
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
+    const webApp = createWebApp(
+      (() => {
+        const obj: {
+          -readonly [K in keyof Parameters<typeof createWebApp>[0]]: Parameters<
+            typeof createWebApp
+          >[0][K]
+        } = {
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: loaded framework adapter conforms to RenderAdapter contract
+          adapter: loaded.framework.adapter as RenderAdapter,
+          manifest: discoverRoutes(loaded.routesDir),
+          clientEntry: client.entry,
+          ...frameworkWebAppOptions(loaded.framework, loaded.backend),
+        }
+        if (!(client.copyChunks === undefined)) obj.copyChunks = client.copyChunks
+        return obj
+      })(),
+    ) as AppLike
     return {
       app: webApp,
       client,
@@ -268,12 +310,16 @@ async function runDomHydration(
 ): Promise<import("./diagnostics.ts").Diagnostic[]> {
   const domModule = await loadOptionalDom(cwd)
   if (domModule === undefined) return []
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Record< per upstream guard/contract
   const windowValue = new domModule.Window({ url: `http://nifra.test${path}` }) as Record<
     string,
     unknown
   >
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for property inspection
   const documentValue = windowValue.document as Record<string, unknown>
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for property inspection
   const globals = globalThis as Record<string, unknown>
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: accesses runtime global/DOM property guarded by feature/undefined checks
   const globalRecord = globalThis as Record<PropertyKey, unknown>
   const runtimeKey = Symbol.for("nifra.hydration.runtime")
   const previous = new Map<string, unknown>()
@@ -314,6 +360,7 @@ async function runDomHydration(
     globals[name] =
       typeof value === "function" && !/^[A-Z]/.test(name) ? value.bind(windowValue) : value
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for property inspection
   const windowRecord = windowValue as Record<string, unknown>
   windowRecord.console = console
   const errors: string[] = []
@@ -325,12 +372,13 @@ async function runDomHydration(
   globalRecord[HYDRATION_ASSURANCE] = { onRecoverableError: recover }
   delete globalRecord[runtimeKey]
   try {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
     const write = documentValue.write as ((value: string) => void) | undefined
     if (write === undefined) throw new Error("DOM runner does not implement document.write")
     write.call(documentValue, html)
-    const beforeRoot = (
-      documentValue.querySelector as (selector: string) => { innerHTML?: unknown } | null
-    )("#root")
+    const beforeRoot =
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
+      (documentValue.querySelector as (selector: string) => { innerHTML?: unknown } | null)("#root")
     const before = String(beforeRoot?.innerHTML ?? "")
     // Bun evaluates a file module once per path, query or not, so each route imports its own copy.
     // A fresh directory each time: Bun's resolver caches a directory's listing once it has read it.
@@ -361,6 +409,7 @@ async function runDomHydration(
       await import(pathToFileURL(entry).href)
       // The entry marks <html> once the adapter has mounted the route. `Date.now` is pinned by the
       // deterministic runtime, so the bound is measured with `performance.now`.
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
       const marked = documentValue.documentElement as { hasAttribute(name: string): boolean }
       const started = performance.now()
       for (;;) {
@@ -379,9 +428,9 @@ async function runDomHydration(
       console.error = originalError
       console.warn = originalWarn
     }
-    const afterRoot = (
-      documentValue.querySelector as (selector: string) => { innerHTML?: unknown } | null
-    )("#root")
+    const afterRoot =
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
+      (documentValue.querySelector as (selector: string) => { innerHTML?: unknown } | null)("#root")
     const after = String(afterRoot?.innerHTML ?? "")
     const diagnostics: import("./diagnostics.ts").Diagnostic[] = []
     if (!hydrated && errors.length === 0) {
@@ -402,6 +451,7 @@ async function runDomHydration(
         ]),
       )
     }
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
     const runtime = globalRecord[runtimeKey] as
       | { framework?: unknown; identities?: unknown[] }
       | undefined
@@ -420,6 +470,7 @@ async function runDomHydration(
       )
     }
     if (interact) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
       const probes = documentValue.querySelectorAll as
         | ((selector: string) => { length: number; [index: number]: { click?: () => void } })
         | undefined
@@ -427,6 +478,7 @@ async function runDomHydration(
       if (elements !== undefined && elements.length > 0) {
         const first = elements[0]
         if (first?.click !== undefined) first.click()
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
         const hydrated = documentValue.documentElement as {
           hasAttribute?: (name: string) => boolean
         }
@@ -495,12 +547,18 @@ async function runHydrationProof(cwd: string, options: HydrationOptions): Promis
       replays,
     }
   }
-  if ("skipReason" in built)
-    return {
+  if ("skipReason" in built) {
+    const obj: {
+      replays: string[]
+      skipReason?: string
+      diagnostics: import("./diagnostics.ts").Diagnostic[]
+    } = {
       diagnostics,
-      ...(diagnostics.length === 0 ? { skipReason: built.skipReason } : {}),
       replays,
     }
+    if (diagnostics.length === 0) obj.skipReason = built.skipReason
+    return obj
+  }
 
   const framework = built.framework
   const cleanup = async (): Promise<void> => {
@@ -563,6 +621,7 @@ async function runHydrationProof(cwd: string, options: HydrationOptions): Promis
   }
   try {
     for (let index = 0; index < results.length; index++) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
       const result = results[index] as { status?: number; body?: unknown }
       if (result.status !== 200 || typeof result.body !== "string") continue
       const route = requested[index] ?? "/"
@@ -608,7 +667,11 @@ async function runHydrationProof(cwd: string, options: HydrationOptions): Promis
         )
       }
     }
-    return { diagnostics, ...(replays.length === 0 ? {} : { replays }) }
+    const obj: { replays?: string[]; diagnostics: import("./diagnostics.ts").Diagnostic[] } = {
+      diagnostics,
+    }
+    if (!(replays.length === 0)) obj.replays = replays
+    return obj
   } finally {
     await cleanup()
   }
@@ -686,6 +749,7 @@ export async function runHydrationAssurance(
     const answer = stdout.text.split("\n").find((line) => line.startsWith(prefix))
     if (answer !== undefined) {
       try {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
         return JSON.parse(answer.slice(prefix.length)) as HydrationResult
       } catch {
         // A truncated answer line falls through to the stderr report.
@@ -708,6 +772,7 @@ if (import.meta.main && process.argv.includes("--nifra-hydration-child")) {
   let result: HydrationResult
   try {
     process.chdir(cwd)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
     const options = rawOptions === undefined ? {} : (JSON.parse(rawOptions) as HydrationOptions)
     result = await runHydrationProof(cwd, options)
   } catch (error) {

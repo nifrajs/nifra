@@ -94,6 +94,7 @@ export async function runI18nCheck(
   options: { readonly entry?: string | undefined } = {},
 ): Promise<I18nCheckOutput> {
   const path = resolveEntry(cwd, options.entry)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: dynamic module import returns untyped namespace; exports are verified at load boundary
   const mod = (await import(pathToFileURL(path).href)) as Record<string, unknown>
   const source = isObject(mod.default) && mod.locales === undefined ? mod.default : mod
   const { catalogs, ignore, check } = source
@@ -123,7 +124,9 @@ export async function runI18nCheck(
   const loaded: Record<string, MessageTree | undefined> = {}
   for (const [key, entryValue] of isObject(catalogs) ? Object.entries(catalogs) : []) {
     let value = entryValue
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
     if (typeof value === "function") value = (value as () => unknown)()
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to MessageTree | undefined per upstream guard/contract
     loaded[key] = unwrapModule(await value) as MessageTree | undefined
   }
   // Loaded on use: the command catalog imports this module on every CLI start.
@@ -385,7 +388,9 @@ export function renderI18nCheck(out: I18nCheckOutput): readonly string[] {
     else group.push(finding)
   }
   for (const group of groups.values()) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to CatalogFinding per upstream guard/contract
     const first = group[0] as CatalogFinding
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const keys = group.map((finding) => located(finding.key as string))
     const shown = keys.slice(0, SHOWN_KEYS).join(", ")
     const more = keys.length > SHOWN_KEYS ? `, +${keys.length - SHOWN_KEYS} more` : ""

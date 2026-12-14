@@ -92,9 +92,11 @@ function schemaForType(
   if (hasFlag(type, ts.TypeFlags.Never)) return undefined
   if (hasFlag(type, ts.TypeFlags.Undefined) || hasFlag(type, ts.TypeFlags.Void)) return undefined
   if (hasFlag(type, ts.TypeFlags.StringLiteral)) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to TSApi.StringLiteralType per upstream guard/contract
     return { const: (type as TSApi.StringLiteralType).value }
   }
   if (hasFlag(type, ts.TypeFlags.NumberLiteral)) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to TSApi.NumberLiteralType per upstream guard/contract
     return { const: (type as TSApi.NumberLiteralType).value }
   }
   if (hasFlag(type, ts.TypeFlags.BooleanLiteral)) {
@@ -117,12 +119,14 @@ function schemaForType(
 
   if (checker.isTupleType(type)) {
     const elements = checker
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to TSApi.TypeReference per upstream guard/contract
       .getTypeArguments(type as TSApi.TypeReference)
       .map((member) => schemaForType(ts, checker, member, seen, depth + 1))
       .filter((schema): schema is JsonSchema => schema !== undefined)
     return elements.length === 0 ? undefined : { type: "array", prefixItems: elements }
   }
   if (checker.isArrayType(type)) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to TSApi.TypeReference per upstream guard/contract
     const [element] = checker.getTypeArguments(type as TSApi.TypeReference)
     const items =
       element === undefined ? undefined : schemaForType(ts, checker, element, seen, depth + 1)
@@ -151,15 +155,20 @@ function schemaForType(
       properties[property.name] = propertySchema
       if ((property.flags & ts.SymbolFlags.Optional) === 0) required.push(property.name)
     }
-    if (Object.keys(properties).length === 0) return { type: "object" }
-    return {
-      type: "object",
-      properties,
-      ...(required.length > 0 ? { required } : {}),
-    }
+    return buildObjectSchema(properties, required)
   } finally {
     seen.delete(type)
   }
+}
+
+function buildObjectSchema(properties: Record<string, JsonSchema>, required: string[]): JsonSchema {
+  if (Object.keys(properties).length === 0) return { type: "object" }
+  const obj: { type: string; properties: Record<string, JsonSchema>; required?: string[] } = {
+    type: "object",
+    properties,
+  }
+  if (required.length > 0) obj.required = required
+  return obj
 }
 
 function symbolNamed(
@@ -228,12 +237,14 @@ const semanticChecker = async (
   semantic: TypeScriptSemanticSession,
   file: string,
 ): Promise<TypeScript7Checker> =>
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to TypeScript7Checker per upstream guard/contract
   ((await semantic.getCheckerForFile(file)) ?? semantic.checker) as TypeScript7Checker
 
 const semanticSource = async (
   semantic: TypeScriptSemanticSession,
   file: string,
 ): Promise<TypeScript7SourceFile | undefined> =>
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to TypeScript7SourceFile | undefined per upstream guard/contract
   (await semantic.getSourceFile(file)) as TypeScript7SourceFile | undefined
 
 function semanticFlag(semantic: TypeScriptSemanticSession, name: string): number {
@@ -353,12 +364,7 @@ async function schemaForType7(
         required.push(property.name)
       }
     }
-    if (Object.keys(properties).length === 0) return { type: "object" }
-    return {
-      type: "object",
-      properties,
-      ...(required.length > 0 ? { required } : {}),
-    }
+    return buildObjectSchema(properties, required)
   } finally {
     seen.delete(input)
   }

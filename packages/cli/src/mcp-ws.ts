@@ -63,7 +63,17 @@ function fail(
   error: string,
   extra: Partial<Pick<WebSocketVerificationResult, "opened" | "received" | "url" | "close">> = {},
 ): WebSocketVerificationResult {
-  return {
+  const obj: {
+    close?: CloseInfo
+    url?: string
+    ok: false
+    opened: boolean
+    path: string
+    sent: readonly string[]
+    received: readonly string[]
+    durationMs: number
+    error: string
+  } = {
     ok: false,
     opened: extra.opened ?? false,
     path,
@@ -71,15 +81,17 @@ function fail(
     received: extra.received ?? [],
     durationMs: Math.round(performance.now() - startedAt),
     error,
-    ...(extra.url === undefined ? {} : { url: extra.url }),
-    ...(extra.close === undefined ? {} : { close: extra.close }),
   }
+  if (!(extra.url === undefined)) obj.url = extra.url
+  if (!(extra.close === undefined)) obj.close = extra.close
+  return obj
 }
 
 function normalizeInput(args: unknown): NormalizedInput | { error: string; path: string } {
   if (args === null || typeof args !== "object") {
     return { error: 'expected JSON { "path": "/..." }', path: "" }
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for property inspection
   const input = args as Record<string, unknown>
   const path = input.path
   if (typeof path !== "string" || path.length === 0) {
@@ -143,13 +155,20 @@ function normalizeInput(args: unknown): NormalizedInput | { error: string; path:
     return { error: '"entry" must be a string when provided', path }
   }
 
-  return {
+  const obj: {
+    entry?: string
+    path: string
+    messages: string[]
+    expectMessages: number
+    timeoutMs: number
+  } = {
     path,
     messages: strings,
     expectMessages,
     timeoutMs: Math.min(Math.max(timeoutMs, 250), MAX_TIMEOUT_MS),
-    ...(entry === undefined || entry.length === 0 ? {} : { entry }),
   }
+  if (!(entry === undefined || entry.length === 0)) obj.entry = entry
+  return obj
 }
 
 async function dataToString(data: unknown): Promise<string> {
@@ -177,6 +196,7 @@ export async function runWebSocket(
   const loaded = await loadBackend(cwd, normalized.entry)
   if ("error" in loaded) return fail(normalized.path, [], startedAt, loaded.error)
 
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to typeof loaded.app & Partial<ListenableApp> per upstream guard/contract
   const app = loaded.app as typeof loaded.app & Partial<ListenableApp>
   if (typeof app.listen !== "function") {
     return fail(
@@ -213,17 +233,32 @@ export async function runWebSocket(
         settled = true
         clearTimeout(timer)
         if (extra.close !== undefined) close = extra.close
-        resolve({
-          ok,
-          opened,
-          path: normalized.path,
-          url,
-          sent,
-          received,
-          durationMs: Math.round(performance.now() - startedAt),
-          ...(close === undefined ? {} : { close }),
-          ...(error === undefined ? {} : { error }),
-        })
+        resolve(
+          (() => {
+            const obj: {
+              error?: string
+              close?: CloseInfo
+              ok: boolean
+              opened: boolean
+              path: string
+              url: string
+              sent: string[]
+              received: string[]
+              durationMs: number
+            } = {
+              ok,
+              opened,
+              path: normalized.path,
+              url,
+              sent,
+              received,
+              durationMs: Math.round(performance.now() - startedAt),
+            }
+            if (!(close === undefined)) obj.close = close
+            if (!(error === undefined)) obj.error = error
+            return obj
+          })(),
+        )
       }
 
       timer = setTimeout(() => {

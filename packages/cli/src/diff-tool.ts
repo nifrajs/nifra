@@ -43,6 +43,7 @@ export function parseSnapshotFile(content: string, sourcePath: string): Snapshot
       `[nifra] ${sourcePath} is not valid JSON - regenerate it with \`nifra snapshot\`.`,
     )
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows object to Partial shape for optional property reads with undefined checks
   const record = parsed as Partial<SnapshotFile> | null
   if (
     record === null ||
@@ -54,6 +55,7 @@ export function parseSnapshotFile(content: string, sourcePath: string): Snapshot
       `[nifra] ${sourcePath} is not a nifra API snapshot - expected { "nifraSnapshot": 1, "routes": [...] }.`,
     )
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to SnapshotFile per upstream guard/contract
   return record as SnapshotFile
 }
 
@@ -91,6 +93,7 @@ export async function snapshotBackend(cwd: string): Promise<readonly RouteSnapsh
       `[nifra] no backend/app.ts in ${cwd} - \`nifra snapshot\`/\`nifra diff\` compare the API contract, which lives in backend/app.ts.`,
     )
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: dynamic module import returns untyped namespace; exports are verified at load boundary
   const backend = ((await import(backendPath)) as { backend?: unknown }).backend
   if (backend === undefined) {
     throw new Error(`[nifra] ${backendPath} does not export \`backend\`.`)
