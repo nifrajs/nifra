@@ -30,7 +30,7 @@ function dependencies(file: string): string[] {
 }
 
 /** Check every source file including unreachable modules and erased TypeScript edges. */
-export function checkKitLeaf(directory: string): number {
+export function checkKitLeaf(directory: string, allowKit = false): number {
   const root = realpathSync(directory)
   const completed = new Set<string>()
   const pending = new Set<string>()
@@ -42,6 +42,7 @@ export function checkKitLeaf(directory: string): number {
       throw Error(`Kit cycle: ${[...pending, file].map((p) => relative(root, p)).join(" -> ")}`)
     pending.add(file)
     for (const spec of dependencies(file)) {
+      if (allowKit && /^@nifrajs\/kit(?:\/[a-z0-9-]+)*$/.test(spec)) continue
       if (!/^\.{1,2}\//.test(spec))
         throw Error(`External import in ${relative(root, file)}: ${spec}`)
       walk(resolve(dirname(file), spec))
@@ -60,7 +61,11 @@ export function checkKitLeaf(directory: string): number {
   return completed.size
 }
 
-if (import.meta.main)
+if (import.meta.main) {
   console.log(
     `kit leaf: ${checkKitLeaf(resolve(import.meta.dir, "../packages/kit/src"))} modules, no external imports or cycles`,
   )
+  console.log(
+    `edge2: ${checkKitLeaf(resolve(import.meta.dir, "../packages/edge2/src"), true)} modules, imports restricted to kit and local files`,
+  )
+}

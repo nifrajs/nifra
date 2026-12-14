@@ -477,6 +477,13 @@
         "@nifrajs/core": "workspace:^",
       },
     },
+    "packages/edge2": {
+      "name": "@nifrajs/edge2",
+      "version": "5.19.0",
+      "dependencies": {
+        "@nifrajs/kit": "workspace:^",
+      },
+    },
     "packages/env": {
       "name": "@nifrajs/env",
       "version": "5.19.0",
@@ -1486,6 +1493,8 @@
     "@nifrajs/e2e": ["@nifrajs/e2e@workspace:packages/e2e"],
 
     "@nifrajs/edge": ["@nifrajs/edge@workspace:packages/edge"],
+
+    "@nifrajs/edge2": ["@nifrajs/edge2@workspace:packages/edge2"],
 
     "@nifrajs/env": ["@nifrajs/env@workspace:packages/env"],
 

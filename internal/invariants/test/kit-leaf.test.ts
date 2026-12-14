@@ -33,6 +33,13 @@ test("leaf check rejects runtime, type-only, computed and cyclic dependencies", 
     const b = join(dir, "b.ts")
     writeFileSync(b, "export type A = string")
     expect(checkKitLeaf(dir)).toBe(2)
+    writeFileSync(b, 'export type { Method } from "@nifrajs/kit/router"')
+    expect(checkKitLeaf(dir, true)).toBe(2)
+    expect(() => checkKitLeaf(dir)).toThrow("External import")
+    for (const source of ["@nifrajs/core", "@nifrajs/core2/server", "@nifrajs/kit/../core"]) {
+      writeFileSync(b, `import "${source}"`)
+      expect(() => checkKitLeaf(dir, true)).toThrow("External import")
+    }
     for (const source of [
       'import "@nifrajs/core"',
       'export type { A } from "@nifrajs/web"',

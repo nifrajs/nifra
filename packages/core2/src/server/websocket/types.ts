@@ -1,3 +1,7 @@
+import type { StandardWebSocket } from "@nifrajs/kit/edge"
+
+export type { StandardWebSocket } from "@nifrajs/kit/edge"
+
 import type { InferOutput, StandardIssue, StandardSchemaV1 } from "../../schema/standard.ts"
 import type { TransportCodecRegistry } from "../../transport-codec.ts"
 import type { StatusResponse } from "../runtime-core.ts"
@@ -197,16 +201,3 @@ export type WsAttach = (
   data: unknown,
   options: { openNow: boolean; pubsub: TopicAdapter; maxPayloadBytes?: number | undefined },
 ) => NifraWebSocket
-
-/**
- * A standard server-side `WebSocket` - the half returned by Deno's `Deno.upgradeWebSocket` and the
- * Workers `WebSocketPair`. {@link attachWebSocket} wires one to a nifra handler, so the Deno and Workers
- * bridges share all the dispatch/normalization/error-isolation logic (only the upgrade call differs).
- */
-export interface StandardWebSocket {
-  send(data: string | ArrayBufferView | ArrayBuffer): void
-  close(code?: number, reason?: string): void
-  readonly readyState: number
-  binaryType?: string
-  addEventListener(type: string, listener: (event: never) => void): void
-}
