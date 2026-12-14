@@ -18,7 +18,6 @@ import {
   type ResponseResult,
   readBodyFramed,
   renderResult,
-  searchOf,
 } from "@nifrajs/kit/edge-kit"
 import type { Params } from "@nifrajs/kit/paths"
 import { decodeRouteParams, expandOptionalParams } from "@nifrajs/kit/pattern"
@@ -110,6 +109,11 @@ export class EdgeServer<Env = unknown> {
   readonly #protoPoisoning: ProtoPoisoning
   readonly #formOrigins: FormOrigins | undefined
   readonly #notFound: EdgeNotFound | undefined
+
+  /** Apply an optional edge feature once during registration. */
+  use<Out>(plugin: (app: this) => Out): Out {
+    return plugin(this)
+  }
 
   constructor(options: EdgeOptions = {}) {
     this.#maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
@@ -236,7 +240,8 @@ export class EdgeServer<Env = unknown> {
 
   /** The fetch handler. Not bound - use {@link toFetchHandler} (re-exported) or wrap it yourself. */
   fetch = async (request: Request, platform?: Platform<Env>): Promise<Response> => {
-    const { pathname } = new URL(request.url)
+    const url = new URL(request.url)
+    const pathname = url.pathname
     const match = this.#router.find(request.method, pathname)
     if (!match.found) {
       // Distinguish a wrong method (405 + `Allow`) from a missing route (404), exactly as the full
@@ -266,7 +271,7 @@ export class EdgeServer<Env = unknown> {
         },
         params,
         body,
-        query: () => queryObjectOf(searchOf(request.url)),
+        query: () => queryObjectOf(url.search),
         header: (name) => request.headers.get(name),
       }
       // Serializing the handler's value is inside the boundary: a cycle is a 500 too. A `bigint` is

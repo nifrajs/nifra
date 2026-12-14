@@ -31,7 +31,7 @@ export function buildBunNativeRoutes<Ctx>(
   fallback: BunNativeHandler,
   peer: PeerPlatform,
   platformFor?: (request: Request, server: BunPeerServer) => Platform<EnvOf<Ctx>>,
-  allowStaticResponses = true,
+  mayUseStaticResponse = false,
 ): BunNativeRoutes | undefined {
   const hooked = state.onRequestHooks.length > 0 && !state.bunNativeRequestHooksSafe
   if (
@@ -52,21 +52,6 @@ export function buildBunNativeRoutes<Ctx>(
     // The capacity gate must wrap every request; the fused lane bypasses fetchMatched, so enabling
     // admission drops fusion (native matching stays) and routes through the gated matched lane.
     state.capacityGate === undefined
-  // A response value skips every request callback, so every policy that could inspect it must be
-  // absent. `transportMayAnswer` (declarative-routes.ts) states the same gate for uWS; a test keeps
-  // the two equal. It is repeated here because sharing it adds bytes to every app's bundle.
-  const mayUseStaticResponse =
-    allowStaticResponses &&
-    !state.validateHost &&
-    !state.normalizeTarget &&
-    state.requestTimeoutMs === 0 &&
-    !state.acceptInboundDeadlines &&
-    state.capacityGate === undefined &&
-    state.onRequestHooks.length === 0 &&
-    state.onResponseHooks.length === 0 &&
-    state.onResponseFinalizedHooks.length === 0 &&
-    state.staticResponseHeaders === undefined &&
-    state.responseBodyTag === undefined
   const unboundedSignal = mayUseFusedNative ? getNeverAbortSignal() : undefined
   const unboundedBudget = mayUseFusedNative ? getUnboundedRequestBudget() : undefined
   let count = 0

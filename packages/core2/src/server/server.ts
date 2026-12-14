@@ -2763,7 +2763,22 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     platformFor?: (request: Request, server: BunPeerServer) => Platform<EnvOf<Ctx>>,
     allowStaticResponses = true,
   ): BunNativeRoutes | undefined {
-    return buildBunNativeRoutes(this, fallback, peer, platformFor, allowStaticResponses)
+    // A response value skips every request callback, so every policy that could inspect it must be
+    // absent. `transportMayAnswer` (declarative-routes.ts) states the same gate for uWS; a test keeps
+    // the two equal. It is repeated here because sharing it adds bytes to every app's bundle.
+    const mayUseStaticResponse =
+      allowStaticResponses &&
+      !this.validateHost &&
+      !this.normalizeTarget &&
+      this.requestTimeoutMs === 0 &&
+      !this.acceptInboundDeadlines &&
+      this.capacityGate === undefined &&
+      this.onRequestHooks.length === 0 &&
+      this.onResponseHooks.length === 0 &&
+      this.onResponseFinalizedHooks.length === 0 &&
+      this.staticResponseHeaders === undefined &&
+      this.responseBodyTag === undefined
+    return buildBunNativeRoutes(this, fallback, peer, platformFor, mayUseStaticResponse)
   }
 
   /**
