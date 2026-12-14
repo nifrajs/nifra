@@ -464,3 +464,17 @@ The first CLI check flagged repeated root registrations in separate fixture apps
 The separate workspace typecheck passed 56 projects in 21.38 seconds with the existing cache against a 27.70-second baseline. The remaining suite passed 1,163 tests with 49 skips. API, changeset, size, all 25 vendored copies and `nifra check --json` passed. Lint retained the existing unused suppression warning in the CLI catalog. No mutation target changed in this pass. Raw comparisons, focused probes and swap logs are in the clone's `.git/p45/` directory.
 
 Core and edge still match the fork. At `origin/main` revision `f3626f843`, drift remains at five unported edge hunks and 44 middleware hunks. The hosted layout comparison must be resolved before adopting a Server and completing the standalone package.
+
+## Hosted middleware gate, 2026-12-14
+
+**The section 3.5 hold remains.** [Run 49227142991](https://github.com/nifrajs/nifra/actions/runs/49227142991/job/151442151527) tested `1ea91c9f3` on Linux x64, Bun 1.4.4 and an AMD EPYC 7763. Both generated swaps passed wire parity, 3,011 core tests, 38 edge tests and all three type budgets. A also passed 5,102 plugin consumer tests. The hosted B job did not include plugin consumers.
+
+The first control measured 239.86 ns of middleware overhead. A measured 257 ns (28.4%) and exceeded the absolute 250 ns limit. The process exited before B and the second control. There was no complete round, no relative verdict and no JSON artifact. The upload failure followed from the missing report. This does not show a paired slowdown or establish B as the winner.
+
+Local follow-up `714fa6045` retains the metrics from a middleware limit failure and records the round and slot. All six rounds still run for that failure, and the report must say STOP and exit nonzero even if the relative comparison passes. Unrecognized subprocess failures still abort. The thresholds and comparison math are unchanged. The focused suite passed 117 tests, including replays of all three complete CI reports. A synthetic Bun subprocess reproduced the failed measurement format. No second hosted run was launched.
+
+### Standalone experiment outside the decision branch
+
+A disposable copy split the kernel, extracted request types and a structural runner interface, and separated plugin installation from runtime contracts. The build and 104 module and wire tests passed, including the type-import cycle check. Its first original-test swap identified two source attribution failures. Resolving the internal frame paths relative to the extracted hook audit module fixed both. The next swap passed 3,006 core tests with five 5-second hook timeouts under heavy host load. It stopped before the later gates.
+
+The prototype still has 3,668 cloned tokens, type assertion findings and a 4,189-line Server with implementation bodies. No baseline changed. It has no hosted timing result. A verified local Git bundle at `.git/p46/prototype.bundle` preserves the experiment at `aef1a4fcd` on top of `1ea91c9f3`. The prototype is excluded from the CI branch and the rewrite branch. Logs are in `.git/p46/`.
