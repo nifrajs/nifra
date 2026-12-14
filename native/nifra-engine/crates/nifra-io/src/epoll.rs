@@ -11,23 +11,22 @@
 use std::cell::RefCell;
 use std::ffi::{c_int, c_void};
 use std::io;
-use std::mem::MaybeUninit;
 use std::net::TcpListener as StdTcpListener;
 use std::os::fd::{AsRawFd, IntoRawFd, OwnedFd, RawFd};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use nifra_tls::{feed_ciphertext, TlsError, TlsInput, TlsStore};
+use nifra_tls::TlsStore;
 
 use crate::sys::{
-    alloc_handle, alloc_read_scratch, collect_timeouts, ensure_read_scratch, flush_write_buf_core,
-    free_handle, open_spare_fd, peer_ip_from_storage, recv_nonblock, set_tcp_nodelay,
-    socket_incoming_cpu, uv_api, write_buf_limit, write_bytes_or_queue, ConnCore, ConnSlab,
-    FlushAction, LoopClock, UvApi, DATE_TICK_INTERVAL_MS, MAX_READ_PER_EVENT, MAX_WRITE_BUF_BYTES,
-    READ_SCRATCH_SIZE, SHRINK_THRESHOLD, UV_READABLE, WS_PING_FRAME,
+    alloc_handle, flush_write_buf_core, free_handle, free_raw_poll_handle, handle_ctx,
+    impl_reactor_server_common, init_timer_handle, open_spare_fd, peer_ip_from_storage,
+    poll_handle_ctx, read_into_conn, restore_callbacks, set_tcp_nodelay, socket_incoming_cpu,
+    uv_api, write_buf_limit, ConnCore, ConnSlab, FlushAction, PreparedDispatch, ReactorCore,
+    UV_READABLE,
 };
 use crate::uv::{UvCallbacks, WriteResult};
-use crate::{ConnAction, SocketConfig};
+use crate::SocketConfig;
 
 const LISTENER_EVENT_ID: u64 = 0;
 const MAX_EPOLL_EVENTS: usize = 512;
@@ -127,44 +126,25 @@ struct TimerCtx {
     state: Rc<RefCell<EpollState>>,
 }
 
-struct EpollState {
-    uv: &'static UvApi,
-    uv_loop: *mut c_void,
-    is_tcp: bool,
-    cfg: SocketConfig,
-    tls: Option<Arc<TlsStore>>,
-    clock: LoopClock,
+pub(crate) struct EpollState {
+    pub(crate) core: ReactorCore,
     epfd: RawFd,
     listener_fd: RawFd,
-    unix_guard: Option<crate::UnixSocketGuard>,
     epoll_handle: *mut c_void,
-    check_handle: *mut c_void,
     check_armed: bool,
-    timer_handle: *mut c_void,
-    conns: ConnSlab<ConnCore>,
+    pub(crate) conns: ConnSlab<ConnCore>,
     read_ended: Vec<u32>,
     pending_disconnects: Vec<u32>,
-    pending_writable: Vec<u32>,
-    turn_dirty: bool,
     in_poll_loop: bool,
-    closed: bool,
     listener_tcp_nodelay_inherited: bool,
-    read_scratch: Vec<MaybeUninit<u8>>,
-    scratch_write: Vec<u8>,
     events_scratch: Vec<libc::epoll_event>,
     ready_scratch: Vec<ReadyEvent>,
-    spare_fd: RawFd,
-    dispatching: Option<u32>,
-    deferred: Vec<u8>,
-    deferred_close: bool,
-    deferred_bp: bool,
     flush_chunk: usize,
     max_drain_rounds: usize,
     cpu_order: bool,
     cpu_flush_min: usize,
     cpu_round: u32,
     max_incoming_cpus: u32,
-    callbacks: Option<Box<dyn UvCallbacks>>,
 }
 
 impl EpollState {
@@ -176,10 +156,10 @@ impl EpollState {
     }
 
     fn arm_check(&mut self) {
-        if !self.check_armed && !self.closed && !self.check_handle.is_null() {
+        if !self.check_armed && !self.core.closed && !self.core.check_handle.is_null() {
             // SAFETY: `check_handle` is a non-null, initialized libuv check handle on the loop thread.
             unsafe {
-                if (self.uv.check_start)(self.check_handle, on_epoll_check) == 0 {
+                if (self.core.uv.check_start)(self.core.check_handle, on_epoll_check) == 0 {
                     self.check_armed = true;
                 }
             }
@@ -188,14 +168,14 @@ impl EpollState {
 
     fn disarm_check_if_idle(&mut self) {
         if self.check_armed
-            && !self.turn_dirty
+            && !self.core.turn_dirty
             && self.pending_disconnects.is_empty()
-            && self.pending_writable.is_empty()
-            && !self.check_handle.is_null()
+            && self.core.pending_writable.is_empty()
+            && !self.core.check_handle.is_null()
         {
             // SAFETY: `check_handle` is a non-null, initialized libuv check handle on the loop thread.
             unsafe {
-                (self.uv.check_stop)(self.check_handle);
+                (self.core.uv.check_stop)(self.core.check_handle);
             }
             self.check_armed = false;
         }
@@ -220,8 +200,10 @@ impl EpollState {
 /// Linux `epoll`-backed server handle matching `UvServer` method signatures.
 #[derive(Clone)]
 pub struct EpollServer {
-    state: Rc<RefCell<EpollState>>,
+    pub(crate) state: Rc<RefCell<EpollState>>,
 }
+
+impl_reactor_server_common!(EpollServer);
 
 impl EpollServer {
     /// # Safety
@@ -299,74 +281,46 @@ impl EpollServer {
         let rc = (uv.check_init)(uv_loop, check_handle);
         if rc != 0 {
             free_handle(check_handle, uv.check_size);
-            (uv.close)(epoll_handle, on_raw_epoll_close);
+            (uv.close)(epoll_handle, free_raw_poll_handle);
             libc::close(epfd);
             return Err(io::Error::other(format!("uv_check_init failed: {rc}")));
         }
 
-        let initial_uv_ms = (uv.now)(uv_loop);
         let (flush_chunk, max_drain_rounds, cpu_order, cpu_flush_min) = epoll_tuning();
         let owned_listener_fd = listener.into_raw_fd();
+        let mut core = ReactorCore::new(uv, uv_loop, is_tcp, cfg, tls, unix_guard, callbacks);
+        core.check_handle = check_handle;
 
         let state = Rc::new(RefCell::new(EpollState {
-            uv,
-            uv_loop,
-            is_tcp,
-            cfg,
-            tls,
-            clock: LoopClock::new(initial_uv_ms),
+            core,
             epfd,
             listener_fd: owned_listener_fd,
-            unix_guard,
             epoll_handle,
-            check_handle,
             check_armed: false,
-            timer_handle: std::ptr::null_mut(),
             conns: ConnSlab::with_capacity(256),
             read_ended: Vec::new(),
             pending_disconnects: Vec::new(),
-            pending_writable: Vec::new(),
-            turn_dirty: false,
             in_poll_loop: false,
-            closed: false,
             listener_tcp_nodelay_inherited: nodelay_inherited,
-            read_scratch: alloc_read_scratch(),
-            scratch_write: Vec::with_capacity(16 * 1024),
             events_scratch: vec![libc::epoll_event { events: 0, u64: 0 }; MAX_EPOLL_EVENTS],
             ready_scratch: Vec::with_capacity(MAX_EPOLL_EVENTS),
-            spare_fd: open_spare_fd(),
-            dispatching: None,
-            deferred: Vec::new(),
-            deferred_close: false,
-            deferred_bp: false,
             flush_chunk,
             max_drain_rounds,
             cpu_order,
             cpu_flush_min,
             cpu_round: 0,
             max_incoming_cpus: 1,
-            callbacks: Some(callbacks),
         }));
 
-        let th = alloc_handle(uv.timer_size);
-        let timer_handle = if (uv.timer_init)(uv_loop, th) == 0 {
-            let t_ctx = Box::into_raw(Box::new(TimerCtx {
+        let timer_handle = init_timer_handle(
+            uv,
+            uv_loop,
+            TimerCtx {
                 state: Rc::clone(&state),
-            }));
-            (uv.handle_set_data)(th, t_ctx.cast());
-            (uv.unref)(th);
-            let _ = (uv.timer_start)(
-                th,
-                on_timer_event,
-                DATE_TICK_INTERVAL_MS,
-                DATE_TICK_INTERVAL_MS,
-            );
-            th
-        } else {
-            free_handle(th, uv.timer_size);
-            std::ptr::null_mut()
-        };
-        state.borrow_mut().timer_handle = timer_handle;
+            },
+            on_timer_event,
+        );
+        state.borrow_mut().core.timer_handle = timer_handle;
 
         let e_ctx = Box::into_raw(Box::new(EpollCtx {
             state: Rc::clone(&state),
@@ -391,80 +345,6 @@ impl EpollServer {
         Ok(Self { state })
     }
 
-    pub fn reload_tls(&self, input: &TlsInput) -> Result<(), TlsError> {
-        let store = {
-            let st = self.state.borrow();
-            if st.closed {
-                return Err(TlsError::MissingMaterial);
-            }
-            st.tls.clone()
-        };
-        let Some(store) = store else {
-            return Err(TlsError::MissingMaterial);
-        };
-        store.reload_input(input)
-    }
-
-    pub fn add_server_name(&self, entry: nifra_tls::SniCertInput) -> Result<(), TlsError> {
-        let store = {
-            let st = self.state.borrow();
-            if st.closed {
-                return Err(TlsError::MissingMaterial);
-            }
-            st.tls.clone()
-        };
-        let Some(store) = store else {
-            return Err(TlsError::MissingMaterial);
-        };
-        store.add_server_name(entry)
-    }
-
-    pub fn remove_server_name(&self, server_name: &str) -> Result<bool, TlsError> {
-        let store = {
-            let st = self.state.borrow();
-            if st.closed {
-                return Err(TlsError::MissingMaterial);
-            }
-            st.tls.clone()
-        };
-        let Some(store) = store else {
-            return Ok(false);
-        };
-        store.remove_server_name(server_name)
-    }
-
-    pub fn remote_addr(&self, conn_id: u32) -> Option<String> {
-        self.state
-            .borrow()
-            .conns
-            .get(conn_id)
-            .map(|c| c.peer_ip.map_or_else(String::new, |ip| ip.to_string()))
-    }
-
-    pub fn has_read_ended(&self, conn_id: u32) -> bool {
-        self.state
-            .borrow()
-            .conns
-            .get(conn_id)
-            .is_some_and(|conn| conn.read_ended && !conn.dispatching)
-    }
-
-    pub fn alpn_protocol(&self, conn_id: u32) -> Option<Vec<u8>> {
-        self.state
-            .borrow()
-            .conns
-            .get(conn_id)
-            .and_then(|c| c.alpn_protocol())
-    }
-
-    pub fn peer_certs_der(&self, conn_id: u32) -> Option<Vec<Vec<u8>>> {
-        self.state
-            .borrow()
-            .conns
-            .get(conn_id)
-            .and_then(|c| c.peer_certs_der())
-    }
-
     pub fn write_to_conn(
         &self,
         conn_id: u32,
@@ -473,157 +353,51 @@ impl EpollServer {
         close_if_read_ended: bool,
     ) -> WriteResult {
         let mut st = self.state.borrow_mut();
-        let uv = st.uv;
-        let now = if st.in_poll_loop {
-            st.clock.now()
-        } else {
-            // SAFETY: `st.uv_loop` is the live libuv event loop pointer for this reactor.
-            let uv_ms = unsafe { (uv.now)(st.uv_loop) };
-            st.clock.tick(uv_ms)
-        };
-        let max_write = write_buf_limit(st.cfg);
-        if st.dispatching == Some(conn_id) {
-            if let Some(conn) = st.conns.get(conn_id) {
-                let effective_close =
-                    close_after || (close_if_read_ended && conn.read_ended && !conn.dispatching);
-                let next_len = st.deferred.len().saturating_add(bytes.len());
-                if next_len > max_write.max(MAX_WRITE_BUF_BYTES) {
-                    st.remove_and_close_conn(conn_id);
-                    return WriteResult::Closed;
-                }
-                st.deferred.extend_from_slice(bytes);
-                st.deferred_close |= effective_close;
-                if next_len > (max_write / 2).max(1) {
-                    st.deferred_bp = true;
-                    return WriteResult::Backpressured;
-                }
-                return WriteResult::Written;
+        let st_ref = &mut *st;
+        let now = st_ref.core.tick_now(st_ref.in_poll_loop);
+        let max_write = write_buf_limit(st_ref.core.cfg);
+        if let Some(res) = st_ref.core.try_queue_deferred_write(
+            &st_ref.conns,
+            conn_id,
+            bytes,
+            close_after,
+            close_if_read_ended,
+            max_write,
+        ) {
+            if res == WriteResult::Closed {
+                st_ref.remove_and_close_conn(conn_id);
             }
+            return res;
         }
-        let epfd = st.epfd;
-        let Some(conn) = st.conns.get_mut(conn_id) else {
+        let Some(conn) = st_ref.conns.get_mut(conn_id) else {
             return WriteResult::Closed;
         };
-        conn.last_activity = now;
         let read_ended = conn.read_ended;
-        let effective_close =
-            close_after || (close_if_read_ended && read_ended && !conn.dispatching);
-        if conn.queued_bytes() >= max_write && (conn.cork_depth == 0 || conn.writable_armed) {
-            st.remove_and_close_conn(conn_id);
-            return WriteResult::Closed;
-        }
-        if effective_close {
-            conn.close_after_write = true;
-        }
-        let fa = write_bytes_or_queue(conn, bytes, max_write);
-        if fa == FlushAction::Close || conn.queued_bytes() > max_write {
-            st.remove_and_close_conn(conn_id);
-            return WriteResult::Closed;
-        }
-        let armed = conn.writable_armed;
-        apply_epoll_flush_action(epfd, conn, conn_id, fa);
-        if fa == FlushAction::DisarmWritable {
-            // A producer waiting for the queue to drain is woken at the turn's end.
-            st.pending_writable.push(conn_id);
-            if !st.in_poll_loop {
-                st.arm_check();
+        let (fa, overflow) =
+            conn.write_direct_or_queue(bytes, now, max_write, close_after, close_if_read_ended);
+        let result = finish_epoll_write_action(st_ref, conn_id, fa, overflow);
+        if result != WriteResult::Closed && read_ended {
+            st_ref.core.turn_dirty = true;
+            if !st_ref.in_poll_loop {
+                st_ref.arm_check();
             }
         }
-        if read_ended {
-            st.turn_dirty = true;
-            if !st.in_poll_loop {
-                st.arm_check();
-            }
-        }
-        if armed {
-            WriteResult::Backpressured
-        } else {
-            WriteResult::Written
-        }
+        result
     }
 
     pub fn close_conn(&self, conn_id: u32) -> bool {
         self.state.borrow_mut().remove_and_close_conn(conn_id)
     }
 
-    pub fn cork_begin(&self, conn_id: u32) -> bool {
-        let mut st = self.state.borrow_mut();
-        let Some(conn) = st.conns.get_mut(conn_id) else {
-            return false;
-        };
-        conn.cork_depth = conn.cork_depth.saturating_add(1);
-        true
-    }
-
     pub fn cork_end(&self, conn_id: u32) -> WriteResult {
         let mut st = self.state.borrow_mut();
-        let epfd = st.epfd;
         let Some(conn) = st.conns.get_mut(conn_id) else {
             return WriteResult::Closed;
         };
-        conn.cork_depth = conn.cork_depth.saturating_sub(1);
-        if conn.cork_depth > 0 {
-            return if conn.writable_armed {
-                WriteResult::Backpressured
-            } else {
-                WriteResult::Written
-            };
-        }
-        if conn.queued_bytes() == 0 && !conn.close_after_write {
-            return if conn.writable_armed {
-                WriteResult::Backpressured
-            } else {
-                WriteResult::Written
-            };
-        }
-        let fa = flush_write_buf_core(conn);
-        if fa == FlushAction::Close {
-            st.remove_and_close_conn(conn_id);
-            return WriteResult::Closed;
-        }
-        let armed = conn.writable_armed;
-        apply_epoll_flush_action(epfd, conn, conn_id, fa);
-        if fa == FlushAction::DisarmWritable {
-            st.pending_writable.push(conn_id);
-            if !st.in_poll_loop {
-                st.arm_check();
-            }
-        }
-        if armed {
-            WriteResult::Backpressured
-        } else {
-            WriteResult::Written
-        }
-    }
-
-    pub fn close_within(&self, conn_id: u32, wait: std::time::Duration) {
-        let mut st = self.state.borrow_mut();
-        let at = st.clock.now() + wait;
-        if let Some(conn) = st.conns.get_mut(conn_id) {
-            conn.close_deadline = Some(at);
-        }
-    }
-
-    pub fn any_queued(&self) -> bool {
-        let st = self.state.borrow();
-        // `deferred` holds what a handler wrote during its own dispatch, not yet on any queue.
-        !st.deferred.is_empty() || st.conns.iter().any(|(_, c)| c.queued_bytes() > 0)
-    }
-
-    pub fn queued_bytes(&self, conn_id: u32) -> usize {
-        self.queued_bytes_for(conn_id, true)
-    }
-
-    pub(crate) fn queued_bytes_for(&self, conn_id: u32, include_corked: bool) -> usize {
-        let st = self.state.borrow();
-        let deferred = if st.dispatching == Some(conn_id) {
-            st.deferred.len()
-        } else {
-            0
+        let Some(fa) = conn.end_cork() else {
+            return conn.write_result();
         };
-        st.conns.get(conn_id).map_or(deferred, |c| {
-            c.queued_output(deferred, st.deferred_bp, include_corked)
-        })
+        finish_epoll_write_action(&mut st, conn_id, fa, false)
     }
 
     pub fn set_read_paused(&self, conn_id: u32, paused: bool) -> bool {
@@ -673,20 +447,16 @@ impl EpollServer {
             // SAFETY: `lfd` was owned by this reactor and cleared to `-1` before closing.
             unsafe { epoll_ctl_del_and_close(st.epfd, lfd) };
         }
-        if let Some(mut guard) = st.unix_guard.take() {
-            guard.cleanup_now();
-        }
+        st.core.cleanup_unix_guard();
     }
 
     pub fn close_all(&self) {
         self.stop_listening();
         let mut st = self.state.borrow_mut();
-        if st.closed {
+        if !st.core.begin_close() {
             return;
         }
-        st.closed = true;
-        st.clock.release_date_lease();
-        let uv = st.uv;
+        let uv = st.core.uv;
         let epfd = st.epfd;
         let drained = st.conns.drain();
         for c in drained {
@@ -695,7 +465,7 @@ impl EpollServer {
         }
         st.read_ended.clear();
         st.pending_disconnects.clear();
-        st.pending_writable.clear();
+        st.core.pending_writable.clear();
         st.epfd = -1;
 
         if !st.epoll_handle.is_null() {
@@ -713,39 +483,61 @@ impl EpollServer {
             unsafe { libc::close(epfd) };
         }
 
-        if !st.check_handle.is_null() {
-            let h = st.check_handle;
-            st.check_handle = std::ptr::null_mut();
-            // SAFETY: `h` is an initialized libuv check handle owned by this reactor and nulled out above.
-            unsafe {
-                if (uv.is_closing)(h) == 0 {
-                    if st.check_armed {
-                        (uv.check_stop)(h);
-                    }
-                    (uv.close)(h, on_check_close);
-                }
-            }
-        }
+        let stop_check = st.check_armed;
         st.check_armed = false;
+        // SAFETY: `check_handle`, `timer_handle`, and `spare_fd` are owned by this reactor.
+        unsafe { st.core.close_handles::<CheckCtx, TimerCtx>(stop_check) };
+    }
+}
 
-        if !st.timer_handle.is_null() {
-            let h = st.timer_handle;
-            st.timer_handle = std::ptr::null_mut();
-            // SAFETY: `h` is an initialized libuv timer handle owned by this reactor and nulled out above.
-            unsafe {
-                if (uv.is_closing)(h) == 0 {
-                    (uv.timer_stop)(h);
-                    (uv.close)(h, on_timer_close);
-                }
-            }
-        }
-        st.callbacks = None;
-        if st.spare_fd >= 0 {
-            // SAFETY: `st.spare_fd` is a valid descriptor owned by this reactor and reset to `-1` below.
-            unsafe { libc::close(st.spare_fd) };
-            st.spare_fd = -1;
+#[inline]
+fn finish_epoll_write_action(
+    st: &mut EpollState,
+    conn_id: u32,
+    fa: FlushAction,
+    overflow: bool,
+) -> WriteResult {
+    if fa == FlushAction::Close || overflow {
+        st.remove_and_close_conn(conn_id);
+        return WriteResult::Closed;
+    }
+    let epfd = st.epfd;
+    let Some(conn) = st.conns.get_mut(conn_id) else {
+        return WriteResult::Closed;
+    };
+    let result = conn.write_result();
+    apply_epoll_flush_action(epfd, conn, conn_id, fa);
+    if fa == FlushAction::DisarmWritable {
+        st.core.pending_writable.push(conn_id);
+        if !st.in_poll_loop {
+            st.arm_check();
         }
     }
+    result
+}
+
+#[inline]
+fn flush_epoll_if_needed(
+    epfd: RawFd,
+    conn: &mut ConnCore,
+    conn_id: u32,
+    events: u32,
+    pending_writable: &mut Vec<u32>,
+) -> bool {
+    if conn.close_after_write
+        || conn.write_pos < conn.write_buf.len()
+        || (events & libc::EPOLLOUT as u32) != 0
+    {
+        let fa = flush_write_buf_core(conn);
+        if fa == FlushAction::Close {
+            return true;
+        }
+        apply_epoll_flush_action(epfd, conn, conn_id, fa);
+        if fa == FlushAction::DisarmWritable {
+            pending_writable.push(conn_id);
+        }
+    }
+    false
 }
 
 unsafe fn accept_pending(st: &mut EpollState, now: std::time::Instant) {
@@ -753,7 +545,7 @@ unsafe fn accept_pending(st: &mut EpollState, now: std::time::Instant) {
     if lfd < 0 || st.epfd < 0 {
         return;
     }
-    let nodelay = st.is_tcp && st.cfg.tcp_nodelay && !st.listener_tcp_nodelay_inherited;
+    let nodelay = st.core.is_tcp && st.core.cfg.tcp_nodelay && !st.listener_tcp_nodelay_inherited;
 
     loop {
         let mut storage: libc::sockaddr_storage = std::mem::zeroed();
@@ -767,8 +559,8 @@ unsafe fn accept_pending(st: &mut EpollState, now: std::time::Instant) {
         if client_fd < 0 {
             let err = io::Error::last_os_error();
             match err.raw_os_error() {
-                Some(libc::EMFILE | libc::ENFILE) if st.spare_fd >= 0 => {
-                    libc::close(st.spare_fd);
+                Some(libc::EMFILE | libc::ENFILE) if st.core.spare_fd >= 0 => {
+                    libc::close(st.core.spare_fd);
                     let shed = libc::accept4(
                         lfd,
                         std::ptr::null_mut(),
@@ -778,19 +570,19 @@ unsafe fn accept_pending(st: &mut EpollState, now: std::time::Instant) {
                     if shed >= 0 {
                         libc::close(shed);
                     }
-                    st.spare_fd = open_spare_fd();
+                    st.core.spare_fd = open_spare_fd();
                     continue;
                 }
                 Some(libc::ECONNABORTED | libc::EPROTO | libc::EINTR) => continue,
                 _ => break,
             }
         }
-        if st.cfg.max_connections > 0 && st.conns.len() >= st.cfg.max_connections {
+        if st.core.cfg.max_connections > 0 && st.conns.len() >= st.core.cfg.max_connections {
             libc::close(client_fd);
             continue;
         }
 
-        let tls_conn = match &st.tls {
+        let tls_conn = match &st.core.tls {
             Some(store) => match store.new_connection() {
                 Ok(c) => Some(c),
                 Err(_) => {
@@ -843,155 +635,37 @@ unsafe fn handle_client_readable(
     let mut remove = false;
     let mut read_ended = false;
     let mut direct_len = 0usize;
-    let mut has_buf_plaintext = false;
     let mut scratch;
-    let mut negotiated_h2 = false;
-    type DispatchState = Option<(Option<Box<dyn UvCallbacks>>, Vec<u8>, Vec<u8>)>;
-    let mut dispatch_state: DispatchState = None;
+    let mut dispatch_state: Option<PreparedDispatch> = None;
 
     {
         let mut st = state_rc.borrow_mut();
-        if st.closed {
+        if st.core.closed {
             return false;
         }
-        scratch = std::mem::take(&mut st.read_scratch);
-        ensure_read_scratch(&mut scratch);
+        scratch = st.core.take_read_scratch();
 
-        let epfd = st.epfd;
-        let mut max_cpus = st.max_incoming_cpus;
-        if let Some(conn) = st.conns.get_mut(conn_id) {
-            if conn.tls.is_none() && conn.read_buf.is_empty() {
-                loop {
-                    let n = recv_nonblock(conn.fd, scratch.as_mut_ptr(), scratch.len());
-                    if n > 0 {
-                        let n = n as usize;
-                        conn.last_activity = now;
-                        conn.recv_count = conn.recv_count.wrapping_add(1);
-                        if conn.incoming_cpu < 0 || (conn.recv_count & 0x3ff) == 0 {
-                            let cpu = socket_incoming_cpu(conn.fd);
-                            if cpu >= 0 {
-                                conn.incoming_cpu = cpu;
-                                max_cpus = max_cpus
-                                    .max((cpu as u32).saturating_add(1).min(MAX_INCOMING_CPUS));
-                            }
-                        }
-                        if n < scratch.len() {
-                            direct_len = n;
-                            conn.dispatching = true;
-                        } else {
-                            let filled =
-                                std::slice::from_raw_parts(scratch.as_ptr().cast::<u8>(), n);
-                            conn.read_buf.extend_from_slice(filled);
-                            has_buf_plaintext = true;
-                            let mut read_total = n;
-                            while read_total < MAX_READ_PER_EVENT {
-                                let m = recv_nonblock(conn.fd, scratch.as_mut_ptr(), scratch.len());
-                                if m > 0 {
-                                    let m = m as usize;
-                                    read_total += m;
-                                    let chunk = std::slice::from_raw_parts(
-                                        scratch.as_ptr().cast::<u8>(),
-                                        m,
-                                    );
-                                    conn.read_buf.extend_from_slice(chunk);
-                                    if m < scratch.len() {
-                                        break;
-                                    }
-                                } else if m == 0 {
-                                    read_ended = true;
-                                    break;
-                                } else {
-                                    let err = io::Error::last_os_error();
-                                    if err.kind() == io::ErrorKind::WouldBlock {
-                                        break;
-                                    }
-                                    if err.kind() == io::ErrorKind::Interrupted {
-                                        continue;
-                                    }
-                                    remove = true;
-                                    break;
-                                }
-                            }
-                        }
-                        break;
-                    } else if n == 0 {
-                        read_ended = true;
-                        break;
-                    } else {
-                        let err = io::Error::last_os_error();
-                        if err.kind() == io::ErrorKind::WouldBlock {
-                            break;
-                        }
-                        if err.kind() == io::ErrorKind::Interrupted {
-                            continue;
-                        }
-                        remove = true;
-                        break;
+        let st_ref = &mut *st;
+        let epfd = st_ref.epfd;
+        let mut max_cpus = st_ref.max_incoming_cpus;
+        if let Some(conn) = st_ref.conns.get_mut(conn_id) {
+            let outcome = read_into_conn(conn, &mut scratch, now, |c| {
+                c.recv_count = c.recv_count.wrapping_add(1);
+                if c.incoming_cpu < 0 || (c.recv_count & 0x3ff) == 0 {
+                    // SAFETY: `c.fd` is a valid open socket owned by this epoll reactor.
+                    let cpu = unsafe { socket_incoming_cpu(c.fd) };
+                    if cpu >= 0 {
+                        c.incoming_cpu = cpu;
+                        max_cpus =
+                            max_cpus.max((cpu as u32).saturating_add(1).min(MAX_INCOMING_CPUS));
                     }
                 }
-            } else {
-                let before_len = conn.read_buf.len();
-                let mut read_total = 0usize;
-                while read_total < MAX_READ_PER_EVENT {
-                    let n = recv_nonblock(conn.fd, scratch.as_mut_ptr(), scratch.len());
-                    if n > 0 {
-                        let n = n as usize;
-                        read_total += n;
-                        conn.last_activity = now;
-                        conn.recv_count = conn.recv_count.wrapping_add(1);
-                        if conn.incoming_cpu < 0 || (conn.recv_count & 0x3ff) == 0 {
-                            let cpu = socket_incoming_cpu(conn.fd);
-                            if cpu >= 0 {
-                                conn.incoming_cpu = cpu;
-                                max_cpus = max_cpus
-                                    .max((cpu as u32).saturating_add(1).min(MAX_INCOMING_CPUS));
-                            }
-                        }
-                        let chunk = std::slice::from_raw_parts(scratch.as_ptr().cast::<u8>(), n);
-                        if let Some(ref mut tls_conn) = conn.tls {
-                            match feed_ciphertext(
-                                tls_conn,
-                                chunk,
-                                &mut conn.read_buf,
-                                &mut conn.write_buf,
-                            ) {
-                                Ok(true) => {
-                                    read_ended = true;
-                                    break;
-                                }
-                                Ok(false) => {}
-                                Err(_) => {
-                                    conn.close_after_write = true;
-                                    break;
-                                }
-                            }
-                        } else {
-                            conn.read_buf.extend_from_slice(chunk);
-                        }
-                        if n < scratch.len() {
-                            break;
-                        }
-                    } else if n == 0 {
-                        read_ended = true;
-                        break;
-                    } else {
-                        let err = io::Error::last_os_error();
-                        if err.kind() == io::ErrorKind::WouldBlock {
-                            break;
-                        }
-                        if err.kind() == io::ErrorKind::Interrupted {
-                            continue;
-                        }
-                        remove = true;
-                        break;
-                    }
-                }
-                has_buf_plaintext = conn.read_buf.len() > before_len;
-            }
+            });
+            direct_len = outcome.direct_len;
+            read_ended = outcome.read_ended;
+            remove = outcome.remove;
 
             if read_ended {
-                conn.read_ended = true;
-                conn.eof_at.get_or_insert(now);
                 if conn.writable_armed {
                     if !epoll_ctl_mod(epfd, conn.fd, conn_id, libc::EPOLLOUT as u32) {
                         conn.close_deadline = Some(now);
@@ -1001,195 +675,73 @@ unsafe fn handle_client_readable(
                 }
             }
 
-            if !remove && (direct_len > 0 || has_buf_plaintext) {
-                conn.dispatching = true;
-                negotiated_h2 = conn.negotiated_h2();
-                let taken = if direct_len > 0 {
-                    Vec::new()
-                } else {
-                    std::mem::take(&mut conn.read_buf)
-                };
-                let mut sw = std::mem::take(&mut st.scratch_write);
-                sw.clear();
-                let cb = st.callbacks.take();
-                st.dispatching = Some(conn_id);
-                dispatch_state = Some((cb, taken, sw));
-            } else if !remove
-                && (conn.close_after_write
-                    || conn.write_pos < conn.write_buf.len()
-                    || (events & libc::EPOLLOUT as u32) != 0)
-            {
-                let fa = flush_write_buf_core(conn);
-                if fa == FlushAction::Close {
-                    remove = true;
-                } else {
-                    apply_epoll_flush_action(epfd, conn, conn_id, fa);
-                    if fa == FlushAction::DisarmWritable {
-                        st.pending_writable.push(conn_id);
-                    }
-                }
+            if !remove && (direct_len > 0 || outcome.has_buf_plaintext) {
+                dispatch_state = Some(st_ref.core.prepare_dispatch(conn, direct_len, conn_id));
+            } else if !remove {
+                remove = flush_epoll_if_needed(
+                    epfd,
+                    conn,
+                    conn_id,
+                    events,
+                    &mut st_ref.core.pending_writable,
+                );
             }
         }
-        st.max_incoming_cpus = max_cpus;
+        st_ref.max_incoming_cpus = max_cpus;
         if read_ended {
-            if !st.read_ended.contains(&conn_id) {
-                st.read_ended.push(conn_id);
+            if !st_ref.read_ended.contains(&conn_id) {
+                st_ref.read_ended.push(conn_id);
             }
-            st.turn_dirty = true;
+            st_ref.core.turn_dirty = true;
         }
         if dispatch_state.is_none() {
             if remove {
-                st.remove_and_close_conn(conn_id);
+                st_ref.remove_and_close_conn(conn_id);
             }
-            if st.read_scratch.is_empty() {
-                st.read_scratch = scratch;
-            }
+            st_ref.core.return_read_scratch(scratch);
             return read_ended;
         }
     }
 
-    let Some((mut cb, mut read_buf, mut cleartext_write)) = dispatch_state else {
+    let Some(mut d) = dispatch_state else {
         return read_ended;
     };
-
-    let action = if let Some(ref mut handler) = cb {
-        let input_slice = if direct_len > 0 {
-            std::slice::from_raw_parts(scratch.as_ptr().cast::<u8>(), direct_len)
-        } else {
-            &read_buf
-        };
-        if negotiated_h2 {
-            handler.on_h2_negotiated(conn_id);
-        }
-        handler.on_data(conn_id, input_slice, &mut cleartext_write)
-    } else {
-        ConnAction::CloseNow
-    };
+    let action = d.invoke(conn_id, direct_len, &scratch);
 
     let mut st = state_rc.borrow_mut();
-    st.dispatching = None;
-    let mut deferred = std::mem::take(&mut st.deferred);
-    let deferred_close = std::mem::take(&mut st.deferred_close);
-    let deferred_bp = std::mem::take(&mut st.deferred_bp);
-    if st.closed {
+    let st_ref = &mut *st;
+    let Some((action, deferred_bp)) = st_ref.core.complete_dispatch(&mut d, action) else {
         return false;
-    }
-    cleartext_write.extend_from_slice(&deferred);
-    deferred.clear();
-    st.deferred = deferred;
-    let action = match action {
-        ConnAction::Continue { consumed } if deferred_close => {
-            ConnAction::CloseAfterWrite { consumed }
-        }
-        other => other,
     };
-    st.callbacks = cb;
-    st.turn_dirty = true;
 
-    let epfd = st.epfd;
-    let max_write = write_buf_limit(st.cfg);
+    let epfd = st_ref.epfd;
+    let max_write = write_buf_limit(st_ref.core.cfg);
     let mut drained_from_bp = false;
-    if let Some(conn) = st.conns.get_mut(conn_id) {
-        conn.dispatching = false;
-        conn.linger |= matches!(action, ConnAction::Refuse { .. });
-        if direct_len > 0 {
-            let mut progressed = false;
-            let leftover_start = match action {
-                ConnAction::Continue { consumed } => {
-                    progressed = consumed > 0;
-                    consumed.min(direct_len)
-                }
-                ConnAction::CloseAfterWrite { consumed } | ConnAction::Refuse { consumed } => {
-                    conn.close_after_write = true;
-                    progressed = consumed > 0;
-                    consumed.min(direct_len)
-                }
-                ConnAction::CloseNow => {
-                    remove = true;
-                    direct_len
-                }
-            };
-            if !remove && leftover_start < direct_len {
-                let slice = std::slice::from_raw_parts(scratch.as_ptr().cast::<u8>(), direct_len);
-                conn.read_buf.extend_from_slice(&slice[leftover_start..]);
-                if progressed || conn.partial_since.is_none() {
-                    conn.partial_since = Some(now);
-                }
-            } else {
-                conn.partial_since = None;
-            }
-        } else {
-            let mut progressed = false;
-            match action {
-                ConnAction::Continue { consumed } => {
-                    if consumed > 0 {
-                        read_buf.drain(..consumed);
-                        progressed = true;
-                    }
-                }
-                ConnAction::CloseAfterWrite { consumed } | ConnAction::Refuse { consumed } => {
-                    if consumed > 0 {
-                        read_buf.drain(..consumed);
-                        progressed = true;
-                    }
-                    conn.close_after_write = true;
-                }
-                ConnAction::CloseNow => {
-                    remove = true;
-                }
-            }
-            if read_buf.is_empty() && read_buf.capacity() > SHRINK_THRESHOLD {
-                read_buf.shrink_to(READ_SCRATCH_SIZE);
-            }
-            if read_buf.is_empty() {
-                conn.partial_since = None;
-            } else if progressed || conn.partial_since.is_none() {
-                conn.partial_since = Some(now);
-            }
-            conn.read_buf = read_buf;
-        }
-        if !remove && !cleartext_write.is_empty() {
-            let fa = write_bytes_or_queue(conn, &cleartext_write, max_write);
-            if fa == FlushAction::Close || conn.queued_bytes() > max_write {
-                remove = true;
-            } else if fa != FlushAction::None {
-                apply_epoll_flush_action(epfd, conn, conn_id, fa);
-                if fa == FlushAction::DisarmWritable {
-                    drained_from_bp = true;
-                }
-            }
-        }
-        if !remove
-            && (conn.close_after_write
-                || conn.write_pos < conn.write_buf.len()
-                || (events & libc::EPOLLOUT as u32) != 0)
-        {
-            let fa = flush_write_buf_core(conn);
-            if fa == FlushAction::Close {
-                remove = true;
-            } else {
-                apply_epoll_flush_action(epfd, conn, conn_id, fa);
-                if fa == FlushAction::DisarmWritable {
-                    drained_from_bp = true;
-                }
-            }
-        }
-        if !remove && deferred_bp && !conn.writable_armed {
-            drained_from_bp = true;
-        }
+    if let Some(conn) = st_ref.conns.get_mut(conn_id) {
+        let res = conn.apply_dispatch_output(
+            action,
+            direct_len,
+            &scratch,
+            d.read_buf,
+            &d.cleartext_write,
+            max_write,
+            now,
+            (events & libc::EPOLLOUT as u32) != 0,
+            deferred_bp,
+            |c, fa| apply_epoll_flush_action(epfd, c, conn_id, fa),
+        );
+        remove |= res.remove;
+        drained_from_bp |= res.fire_writable;
     }
     if drained_from_bp {
-        st.pending_writable.push(conn_id);
+        st_ref.core.pending_writable.push(conn_id);
     }
     if remove {
-        st.remove_and_close_conn(conn_id);
+        st_ref.remove_and_close_conn(conn_id);
     }
-    cleartext_write.clear();
-    if cleartext_write.capacity() > SHRINK_THRESHOLD {
-        cleartext_write.shrink_to(READ_SCRATCH_SIZE);
-    }
-    st.scratch_write = cleartext_write;
-    st.read_scratch = scratch;
+    st_ref
+        .core
+        .recycle_dispatch_buffers(d.cleartext_write, scratch);
 
     true
 }
@@ -1198,21 +750,21 @@ unsafe fn drain_turn_and_side_effects(state_rc: &Rc<RefCell<EpollState>>) {
     loop {
         let (writable_ids, run_turn, disconnect_ids, mut cb) = {
             let mut st = state_rc.borrow_mut();
-            if st.closed {
+            if st.core.closed {
                 return;
             }
-            let writable = std::mem::take(&mut st.pending_writable);
-            let run_turn = st.turn_dirty;
-            st.turn_dirty = false;
+            let writable = std::mem::take(&mut st.core.pending_writable);
+            let run_turn = st.core.turn_dirty;
+            st.core.turn_dirty = false;
             let disconnects = std::mem::take(&mut st.pending_disconnects);
             if writable.is_empty() && !run_turn && disconnects.is_empty() {
                 st.disarm_check_if_idle();
                 return;
             }
-            let Some(cb) = st.callbacks.take() else {
-                st.pending_writable = writable;
+            let Some(cb) = st.core.callbacks.take() else {
+                st.core.pending_writable = writable;
                 if run_turn {
-                    st.turn_dirty = true;
+                    st.core.turn_dirty = true;
                 }
                 st.pending_disconnects = disconnects;
                 return;
@@ -1235,7 +787,7 @@ unsafe fn drain_turn_and_side_effects(state_rc: &Rc<RefCell<EpollState>>) {
         }
 
         let mut st = state_rc.borrow_mut();
-        if st.closed {
+        if st.core.closed {
             return;
         }
         if run_turn && !st.read_ended.is_empty() {
@@ -1259,8 +811,11 @@ unsafe fn drain_turn_and_side_effects(state_rc: &Rc<RefCell<EpollState>>) {
                 }
             }
         }
-        st.callbacks = Some(cb);
-        if st.pending_writable.is_empty() && !st.turn_dirty && st.pending_disconnects.is_empty() {
+        st.core.callbacks = Some(cb);
+        if st.core.pending_writable.is_empty()
+            && !st.core.turn_dirty
+            && st.pending_disconnects.is_empty()
+        {
             st.disarm_check_if_idle();
             return;
         }
@@ -1279,25 +834,17 @@ unsafe fn dispatch_epoll_client_event(
         return handle_client_readable(state_rc, conn_id, mask, now);
     }
     let mut st = state_rc.borrow_mut();
-    if st.closed {
+    if st.core.closed {
         return false;
     }
     if (mask & libc::EPOLLERR as u32) != 0 && (mask & (libc::EPOLLIN | libc::EPOLLOUT) as u32) == 0
     {
         st.remove_and_close_conn(conn_id);
-    } else if let Some(conn) = st.conns.get_mut(conn_id) {
-        if conn.close_after_write
-            || conn.write_pos < conn.write_buf.len()
-            || (mask & libc::EPOLLOUT as u32) != 0
-        {
-            let fa = flush_write_buf_core(conn);
-            if fa == FlushAction::Close {
-                st.remove_and_close_conn(conn_id);
-            } else {
-                apply_epoll_flush_action(epfd, conn, conn_id, fa);
-                if fa == FlushAction::DisarmWritable {
-                    st.pending_writable.push(conn_id);
-                }
+    } else {
+        let st_ref = &mut *st;
+        if let Some(conn) = st_ref.conns.get_mut(conn_id) {
+            if flush_epoll_if_needed(epfd, conn, conn_id, mask, &mut st_ref.core.pending_writable) {
+                st_ref.remove_and_close_conn(conn_id);
             }
         }
     }
@@ -1305,26 +852,20 @@ unsafe fn dispatch_epoll_client_event(
 }
 
 unsafe extern "C" fn on_epoll_event(handle: *mut c_void, status: c_int, _events: c_int) {
-    if status < 0 {
+    let Some((uv, ctx)) = poll_handle_ctx::<EpollCtx>(handle, status) else {
         return;
-    }
-    let Ok(uv) = uv_api() else { return };
-    let data = (uv.handle_get_data)(handle);
-    if data.is_null() {
-        return;
-    }
-    let ctx = &*(data as *const EpollCtx);
+    };
     let state_rc = Rc::clone(&ctx.state);
     let epfd = ctx.epfd;
 
     let (max_rounds, flush_chunk, cpu_order, cpu_flush_min, now) = {
         let mut st = state_rc.borrow_mut();
-        if st.closed {
+        if st.core.closed {
             return;
         }
         st.in_poll_loop = true;
-        let uv_ms = (uv.now)(st.uv_loop);
-        let now = st.clock.tick(uv_ms);
+        let uv_ms = (uv.now)(st.core.uv_loop);
+        let now = st.core.clock.tick(uv_ms);
         (
             st.max_drain_rounds,
             st.flush_chunk,
@@ -1337,7 +878,7 @@ unsafe extern "C" fn on_epoll_event(handle: *mut c_void, status: c_int, _events:
     for _round in 0..max_rounds {
         let mut events_buf = {
             let mut st = state_rc.borrow_mut();
-            if st.closed {
+            if st.core.closed {
                 st.in_poll_loop = false;
                 return;
             }
@@ -1362,7 +903,7 @@ unsafe extern "C" fn on_epoll_event(handle: *mut c_void, status: c_int, _events:
         if cpu_order && count > 1 {
             let mut ready = {
                 let mut st = state_rc.borrow_mut();
-                if st.closed {
+                if st.core.closed {
                     if st.events_scratch.is_empty() {
                         st.events_scratch = events_buf;
                     }
@@ -1446,7 +987,7 @@ unsafe extern "C" fn on_epoll_event(handle: *mut c_void, status: c_int, _events:
             for ev in &events_buf[..count] {
                 if ev.u64 == LISTENER_EVENT_ID {
                     let mut st = state_rc.borrow_mut();
-                    if st.closed {
+                    if st.core.closed {
                         break;
                     }
                     accept_pending(&mut st, now);
@@ -1485,24 +1026,15 @@ unsafe extern "C" fn on_epoll_event(handle: *mut c_void, status: c_int, _events:
 
 #[inline]
 fn st_is_closed(state_rc: &Rc<RefCell<EpollState>>) -> bool {
-    state_rc.borrow().closed
+    state_rc.borrow().core.closed
 }
 
 unsafe extern "C" fn on_epoll_check(handle: *mut c_void) {
-    let Ok(uv) = uv_api() else { return };
-    let data = (uv.handle_get_data)(handle);
-    if data.is_null() {
+    let Some((_, ctx)) = handle_ctx::<CheckCtx>(handle) else {
         return;
-    }
-    let ctx = &*(data as *const CheckCtx);
+    };
     let state_rc = Rc::clone(&ctx.state);
     drain_turn_and_side_effects(&state_rc);
-}
-
-unsafe extern "C" fn on_raw_epoll_close(handle: *mut c_void) {
-    if let Ok(uv) = uv_api() {
-        free_handle(handle, uv.poll_size);
-    }
 }
 
 unsafe extern "C" fn on_epoll_handle_close(handle: *mut c_void) {
@@ -1519,65 +1051,41 @@ unsafe extern "C" fn on_epoll_handle_close(handle: *mut c_void) {
     }
 }
 
-unsafe extern "C" fn on_check_close(handle: *mut c_void) {
-    if let Ok(uv) = uv_api() {
-        let data = (uv.handle_get_data)(handle);
-        if !data.is_null() {
-            let ctx = Box::from_raw(data as *mut CheckCtx);
-            drop(ctx);
-        }
-        free_handle(handle, uv.check_size);
-    }
-}
-
 unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
-    let Ok(uv) = uv_api() else { return };
-    let data = (uv.handle_get_data)(handle);
-    if data.is_null() {
+    let Some((_, ctx)) = handle_ctx::<TimerCtx>(handle) else {
         return;
-    }
-    let ctx = &*(data as *const TimerCtx);
+    };
     let state_rc = Rc::clone(&ctx.state);
 
     let (replies, cb) = {
         let mut st = state_rc.borrow_mut();
-        if st.closed {
+        let Some(now) = st.core.on_timer_tick() else {
             return;
-        }
-        let uv_ms = (uv.now)(st.uv_loop);
-        if !st.clock.on_timer_tick(uv_ms) {
-            return;
-        }
+        };
         let st = &mut *st;
-        let now = st.clock.now();
-        let sweep = collect_timeouts(st.conns.iter(), now, st.cfg, st.callbacks.as_deref_mut());
         let epfd = st.epfd;
-        let max_write = write_buf_limit(st.cfg);
-        let mut close = sweep.close;
-        for id in sweep.ping {
-            if let Some(conn) = st.conns.get_mut(id) {
-                conn.last_activity = now;
-                let fa = write_bytes_or_queue(conn, &WS_PING_FRAME, max_write);
-                if fa == FlushAction::Close {
-                    close.push(id);
-                } else {
-                    apply_epoll_flush_action(epfd, conn, id, fa);
-                }
-            }
-        }
+        let (close, replies) = st.conns.run_timeout_sweep(
+            now,
+            st.core.cfg,
+            st.core.callbacks.as_deref_mut(),
+            |conn, id, fa| {
+                apply_epoll_flush_action(epfd, conn, id, fa);
+                true
+            },
+        );
         for id in close {
             st.remove_and_close_conn(id);
         }
-        (sweep.replies, st.callbacks.take())
+        (replies, st.core.callbacks.take())
     };
 
-    if let Some(mut handler) = cb {
-        handler.flush_aborted();
-        let mut st = state_rc.borrow_mut();
-        if !st.closed {
-            st.callbacks = Some(handler);
-        }
-    }
+    restore_callbacks(
+        &state_rc,
+        cb,
+        |h| h.flush_aborted(),
+        |s| s.core.closed,
+        |s, h| s.core.callbacks = Some(h),
+    );
     let server = EpollServer {
         state: Rc::clone(&state_rc),
     };
@@ -1586,16 +1094,5 @@ unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
     }
     if !state_rc.borrow().pending_disconnects.is_empty() {
         drain_turn_and_side_effects(&state_rc);
-    }
-}
-
-unsafe extern "C" fn on_timer_close(handle: *mut c_void) {
-    if let Ok(uv) = uv_api() {
-        let data = (uv.handle_get_data)(handle);
-        if !data.is_null() {
-            let ctx = Box::from_raw(data as *mut TimerCtx);
-            drop(ctx);
-        }
-        free_handle(handle, uv.timer_size);
     }
 }

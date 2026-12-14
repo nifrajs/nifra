@@ -1859,6 +1859,20 @@
       "code": "if (current === undefined) return false",
       "from": "false",
       "reason": "durableEffectProtocol.transition(undefined, input) already returns undefined on the preceding line, making current === undefined unreachable."
+    },
+    {
+      "op": "condition->false",
+      "fn": "failed",
+      "code": "if (next === undefined)",
+      "from": "next === undefined",
+      "reason": "failed() calls durableEffectProtocol.transition with the live record, its exact version, and from: record.state, so transition never returns undefined."
+    },
+    {
+      "op": "condition->true",
+      "fn": "reconcileEffectsPage",
+      "code": "if (options.observer !== undefined) {",
+      "from": "options.observer !== undefined",
+      "reason": "emitEffectLifecycle invokes each observer inside a fail-open try/catch, so passing [undefined] is silently swallowed with no observable effect."
     }
   ],
   "packages/core/src/durable-saga.ts": [

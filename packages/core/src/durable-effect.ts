@@ -92,7 +92,6 @@ export function createDurableEffectJournal(
     effectId: string,
     from: DurableEffectState,
     to: DurableEffectState,
-    errorCode?: string,
   ): Promise<void> => {
     const record = await current(effectId)
     const next = durableEffectProtocol.transition(record, {
@@ -101,7 +100,6 @@ export function createDurableEffectJournal(
       from,
       to,
       updatedAt: now(),
-      ...(errorCode === undefined ? {} : { errorCode }),
     })
     if (next === undefined) throw new DurableEffectTransitionError(effectId, `${from}->${to}`)
     const accepted = await options.store.transition({
@@ -110,7 +108,6 @@ export function createDurableEffectJournal(
       from,
       to,
       updatedAt: next.updatedAt,
-      ...(errorCode === undefined ? {} : { errorCode }),
     })
     if (!accepted) throw new DurableEffectTransitionError(effectId, `${from}->${to}`)
   }

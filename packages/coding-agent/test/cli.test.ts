@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { dispatchLines, parseArgs, printEvent } from "../src/cli.ts"
+import { dispatchLines, parseArgs, printEvent, registerExitSignals, runCli } from "../src/cli.ts"
+import { FileSessionStore } from "../src/index.ts"
 
 describe("nifra-agent CLI arguments", () => {
   test("parses bounded RPC and session options", () => {
@@ -453,6 +454,170 @@ describe("printEvent", () => {
       console.log = origLog
       console.error = origError
       process.stdout.write = origWrite
+    }
+  })
+})
+
+describe("runCli in-process flows", () => {
+  async function* feedLines(items: readonly string[]): AsyncGenerator<string> {
+    for (const item of items) yield item
+  }
+
+  function captureConsole(): {
+    readonly logged: string[]
+    readonly erred: string[]
+    readonly restore: () => void
+  } {
+    const logged: string[] = []
+    const erred: string[] = []
+    const origLog = console.log
+    const origError = console.error
+    console.log = (v?: unknown) => logged.push(String(v))
+    console.error = (v?: unknown) => erred.push(String(v))
+    return {
+      logged,
+      erred,
+      restore: () => {
+        console.log = origLog
+        console.error = origError
+      },
+    }
+  }
+
+  test("registerExitSignals registers and removes SIGINT/SIGTERM listeners", () => {
+    const beforeInt = process.listenerCount("SIGINT")
+    const beforeTerm = process.listenerCount("SIGTERM")
+    const unregister = registerExitSignals(
+      async () => {},
+      () => {},
+    )
+    expect(process.listenerCount("SIGINT")).toBe(beforeInt + 1)
+    expect(process.listenerCount("SIGTERM")).toBe(beforeTerm + 1)
+    unregister()
+    expect(process.listenerCount("SIGINT")).toBe(beforeInt)
+    expect(process.listenerCount("SIGTERM")).toBe(beforeTerm)
+  })
+
+  test("migrates legacy sessions in both JSON and text output modes", async () => {
+    const root = mkdtempSync(join(tmpdir(), "nifra-cli-migrate-"))
+    const src = join(root, "src")
+    const dstJson = join(root, "dst-json")
+    const dstText = join(root, "dst-text")
+    const cap = captureConsole()
+    try {
+      const store = new FileSessionStore({ root: src })
+      await store.append("sess-1", "session.started", {
+        snapshot: {
+          id: "sess-1",
+          backend: "replay",
+          cwd: root,
+          status: "idle",
+          capabilities: ["replay"],
+          createdAt: 1,
+          updatedAt: 1,
+          lastSeq: 0,
+        },
+      })
+      await runCli([
+        "--migrate-session",
+        "sess-1",
+        "--migrate-from",
+        src,
+        "--migrate-to",
+        dstJson,
+        "--json",
+      ])
+      await runCli(["--migrate-session", "sess-1", "--migrate-from", src, "--migrate-to", dstText])
+      expect(cap.logged.some((line) => line.includes('"type":"session.migrated"'))).toBe(true)
+      expect(cap.logged.some((line) => line.includes("[session] migrated"))).toBe(true)
+    } finally {
+      cap.restore()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("runs --once and interactive slash commands in both JSON and text modes", async () => {
+    const root = mkdtempSync(join(tmpdir(), "nifra-cli-interactive-"))
+    const replayPath = join(root, "events.jsonl")
+    const sessionDir = join(root, "sessions")
+    writeFileSync(replayPath, "")
+    const cap = captureConsole()
+    const runVerification = async (name: "check" | "assure" | "test") => ({
+      name,
+      ok: name === "check",
+      status: name === "check" ? 0 : 1,
+    })
+    const runContext = async () => ({
+      ok: true,
+      status: 0,
+      output: "context-ok",
+    })
+    const commands = [
+      "/reload",
+      "/compact",
+      "/checkpoint",
+      "/fork",
+      "/history 5",
+      "/check",
+      "/assure",
+      "/context",
+      "/approvals",
+      "/approve missing-id",
+      "/deny missing-id",
+      "hello",
+      "/quit",
+    ]
+    try {
+      await runCli([
+        "--backend",
+        "replay",
+        "--replay",
+        replayPath,
+        "--cwd",
+        root,
+        "--session-dir",
+        sessionDir,
+        "--session-id",
+        "once-sess",
+        "--once",
+        "ping",
+        "--json",
+      ])
+      await runCli(
+        [
+          "--backend",
+          "replay",
+          "--replay",
+          replayPath,
+          "--cwd",
+          root,
+          "--session-dir",
+          sessionDir,
+          "--json",
+        ],
+        { lines: feedLines(commands), runVerification, runContext },
+      )
+      await runCli(
+        ["--backend", "replay", "--replay", replayPath, "--cwd", root, "--session-dir", sessionDir],
+        { lines: feedLines(commands), runVerification, runContext },
+      )
+      expect(cap.logged.some((line) => line.includes('"type":"extension.reloaded"'))).toBe(true)
+      expect(cap.logged.some((line) => line.includes('"type":"memory.compacted"'))).toBe(true)
+      expect(cap.logged.some((line) => line.includes('"type":"session.checkpoint"'))).toBe(true)
+      expect(cap.logged.some((line) => line.includes('"type":"session.forked"'))).toBe(true)
+      expect(cap.logged.some((line) => line.includes('"type":"session.history"'))).toBe(true)
+      expect(cap.logged.some((line) => line.includes('"type":"verification.completed"'))).toBe(true)
+      expect(cap.logged.some((line) => line.includes('"type":"context.completed"'))).toBe(true)
+      expect(cap.logged.some((line) => line.includes('"type":"approval.list"'))).toBe(true)
+      expect(cap.logged.some((line) => line.includes('"type":"approval.resolved"'))).toBe(true)
+      expect(cap.logged.some((line) => line.includes("No pending approvals"))).toBe(true)
+      expect(cap.logged.some((line) => line.includes("Approval not found"))).toBe(true)
+      expect(cap.logged.some((line) => line.includes("context-ok"))).toBe(true)
+      expect(cap.erred.some((line) => line.includes("[check] passed"))).toBe(true)
+      expect(cap.erred.some((line) => line.includes("[assure] failed"))).toBe(true)
+    } finally {
+      cap.restore()
+      rmSync(root, { recursive: true, force: true })
     }
   })
 })
