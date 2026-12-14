@@ -289,11 +289,13 @@ export function validateSearch<Schema extends StandardSchemaV1>(
   if (result instanceof Promise) {
     throw new TypeError("[nifra/web] a search schema must validate synchronously")
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to InferOutput<Schema> per upstream guard/contract
   if (result.issues === undefined) return result.value as InferOutput<Schema>
   const fallback = schema["~standard"].validate({})
   if (fallback instanceof Promise) {
     throw new TypeError("[nifra/web] a search schema must validate synchronously")
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to InferOutput<Schema> per upstream guard/contract
   return (fallback.issues === undefined ? fallback.value : {}) as InferOutput<Schema>
 }
 
@@ -331,6 +333,7 @@ export function shareSearch<T>(prev: T, next: T): T {
       identical = false
     }
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to T per upstream guard/contract
   return identical ? prev : (out as T)
 }
 

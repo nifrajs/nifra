@@ -652,15 +652,17 @@ impl UvPollState {
         Ok(state)
     }
 
+    #[inline(always)]
+    fn live_tls_store(state: &Rc<RefCell<Self>>) -> Result<Option<Arc<TlsStore>>, TlsError> {
+        let st = state.borrow();
+        if st.closed {
+            return Err(TlsError::MissingMaterial);
+        }
+        Ok(st.tls.clone())
+    }
+
     fn reload_tls(state: &Rc<RefCell<Self>>, input: &TlsInput) -> Result<(), TlsError> {
-        let store = {
-            let st = state.borrow();
-            if st.closed {
-                return Err(TlsError::MissingMaterial);
-            }
-            st.tls.clone()
-        };
-        let Some(store) = store else {
+        let Some(store) = Self::live_tls_store(state)? else {
             return Err(TlsError::MissingMaterial);
         };
         store.reload_input(input)
@@ -670,28 +672,14 @@ impl UvPollState {
         state: &Rc<RefCell<Self>>,
         entry: nifra_tls::SniCertInput,
     ) -> Result<(), TlsError> {
-        let store = {
-            let st = state.borrow();
-            if st.closed {
-                return Err(TlsError::MissingMaterial);
-            }
-            st.tls.clone()
-        };
-        let Some(store) = store else {
+        let Some(store) = Self::live_tls_store(state)? else {
             return Err(TlsError::MissingMaterial);
         };
         store.add_server_name(entry)
     }
 
     fn remove_server_name(state: &Rc<RefCell<Self>>, server_name: &str) -> Result<bool, TlsError> {
-        let store = {
-            let st = state.borrow();
-            if st.closed {
-                return Err(TlsError::MissingMaterial);
-            }
-            st.tls.clone()
-        };
-        let Some(store) = store else {
+        let Some(store) = Self::live_tls_store(state)? else {
             return Ok(false);
         };
         store.remove_server_name(server_name)
@@ -738,6 +726,7 @@ impl UvPollState {
     ) -> WriteResult {
         let mut st = state.borrow_mut();
         let uv = st.uv;
+        // SAFETY: `st.uv_loop` is the live libuv event loop pointer for this reactor.
         let uv_ms = unsafe { (uv.now)(st.uv_loop) };
         let now = st.clock.tick(uv_ms);
         if st.read_ended.contains(&conn_id) {
@@ -782,26 +771,8 @@ impl UvPollState {
             conn.core.close_after_write = true;
         }
         let action = write_bytes_or_queue(&mut conn.core, bytes, max_write);
-        if action == FlushAction::Close || conn.core.queued_bytes() > max_write {
-            if let Some(c) = st.conns.remove(conn_id) {
-                close_client_handle(uv, c.poll_handle);
-            }
-            return WriteResult::Closed;
-        }
-        let armed = conn.core.writable_armed;
-        let poll_handle = conn.poll_handle;
-        let no_read = conn.core.read_ended || conn.core.is_read_paused();
-        apply_uv_flush_action(uv, poll_handle, no_read, action);
-        if action == FlushAction::DisarmWritable {
-            // A producer waiting for the queue to drain is woken at the turn's end.
-            st.pending_writable.push(conn_id);
-            st.turn_dirty = true;
-        }
-        if armed {
-            WriteResult::Backpressured
-        } else {
-            WriteResult::Written
-        }
+        let overflow = conn.core.queued_bytes() > max_write;
+        finish_uv_write_action(&mut st, conn_id, uv, action, overflow)
     }
 
     fn set_read_paused(state: &Rc<RefCell<Self>>, conn_id: u32, paused: bool) -> bool {
@@ -823,6 +794,7 @@ impl UvPollState {
         } else {
             UV_READABLE
         };
+        // SAFETY: `conn.poll_handle` is a live initialized libuv poll handle on the loop thread.
         unsafe {
             if events == 0 {
                 (uv.poll_stop)(conn.poll_handle);
@@ -874,25 +846,7 @@ impl UvPollState {
             };
         }
         let fa = flush_write_buf_core(&mut conn.core);
-        if fa == FlushAction::Close {
-            if let Some(c) = st.conns.remove(conn_id) {
-                close_client_handle(uv, c.poll_handle);
-            }
-            return WriteResult::Closed;
-        }
-        let armed = conn.core.writable_armed;
-        let poll_handle = conn.poll_handle;
-        let no_read = conn.core.read_ended || conn.core.is_read_paused();
-        apply_uv_flush_action(uv, poll_handle, no_read, fa);
-        if fa == FlushAction::DisarmWritable {
-            st.pending_writable.push(conn_id);
-            st.turn_dirty = true;
-        }
-        if armed {
-            WriteResult::Backpressured
-        } else {
-            WriteResult::Written
-        }
+        finish_uv_write_action(&mut st, conn_id, uv, fa, false)
     }
 
     fn stop_listening(state: &Rc<RefCell<Self>>) {
@@ -901,6 +855,7 @@ impl UvPollState {
         if !st.listener_handle.is_null() {
             let h = st.listener_handle;
             st.listener_handle = std::ptr::null_mut();
+            // SAFETY: `h` is an initialized libuv poll handle owned by this reactor and nulled out above.
             unsafe {
                 if (uv.is_closing)(h) == 0 {
                     (uv.poll_stop)(h);
@@ -930,6 +885,7 @@ impl UvPollState {
         if !st.check_handle.is_null() {
             let h = st.check_handle;
             st.check_handle = std::ptr::null_mut();
+            // SAFETY: `h` is an initialized libuv check handle owned by this reactor and nulled out above.
             unsafe {
                 if (uv.is_closing)(h) == 0 {
                     (uv.check_stop)(h);
@@ -940,6 +896,7 @@ impl UvPollState {
         if !st.timer_handle.is_null() {
             let h = st.timer_handle;
             st.timer_handle = std::ptr::null_mut();
+            // SAFETY: `h` is an initialized libuv timer handle owned by this reactor and nulled out above.
             unsafe {
                 if (uv.is_closing)(h) == 0 {
                     (uv.timer_stop)(h);
@@ -949,14 +906,78 @@ impl UvPollState {
         }
         st.callbacks = None;
         if is_valid_sock(st.spare_fd) {
+            // SAFETY: `st.spare_fd` is owned by this reactor and invalidated immediately below.
             unsafe { close_sock(st.spare_fd) };
             st.spare_fd = INVALID_SOCK;
         }
     }
 }
 
+#[inline(always)]
+fn finish_uv_write_action(
+    st: &mut UvPollState,
+    conn_id: u32,
+    uv: &UvApi,
+    action: FlushAction,
+    overflow: bool,
+) -> WriteResult {
+    if action == FlushAction::Close || overflow {
+        if let Some(c) = st.conns.remove(conn_id) {
+            close_client_handle(uv, c.poll_handle);
+        }
+        return WriteResult::Closed;
+    }
+    let Some(conn) = st.conns.get(conn_id) else {
+        return WriteResult::Closed;
+    };
+    let armed = conn.core.writable_armed;
+    let poll_handle = conn.poll_handle;
+    let no_read = conn.core.read_ended || conn.core.is_read_paused();
+    apply_uv_flush_action(uv, poll_handle, no_read, action);
+    if action == FlushAction::DisarmWritable {
+        // A producer waiting for the queue to drain is woken at the turn's end.
+        st.pending_writable.push(conn_id);
+        st.turn_dirty = true;
+    }
+    if armed {
+        WriteResult::Backpressured
+    } else {
+        WriteResult::Written
+    }
+}
+
+#[inline(always)]
+fn flush_uv_poll_write(
+    uv: &UvApi,
+    conn: &mut UvConn,
+    events: c_int,
+    remove: &mut bool,
+    fire_writable: &mut bool,
+) {
+    if conn.core.close_after_write
+        || conn.core.write_pos < conn.core.write_buf.len()
+        || (events & UV_WRITABLE) != 0
+    {
+        let fa = flush_write_buf_core(&mut conn.core);
+        if fa == FlushAction::Close {
+            *remove = true;
+        } else {
+            if fa == FlushAction::DisarmWritable {
+                *fire_writable = true;
+            }
+            apply_uv_flush_action(
+                uv,
+                conn.poll_handle,
+                conn.core.read_ended || conn.core.is_read_paused(),
+                fa,
+            );
+        }
+    }
+}
+
 #[inline]
 fn apply_uv_flush_action(uv: &UvApi, handle: *mut c_void, no_read: bool, action: FlushAction) {
+    // SAFETY: `handle` is a live initialized libuv poll handle on the loop thread.
     unsafe {
         match action {
             FlushAction::ArmWritable => {
@@ -978,12 +999,14 @@ fn apply_uv_flush_action(uv: &UvApi, handle: *mut c_void, no_read: bool, action:
 fn close_spare_fd(state: &Rc<RefCell<UvPollState>>) {
     let mut st = state.borrow_mut();
     if is_valid_sock(st.spare_fd) {
+        // SAFETY: `st.spare_fd` is owned by this reactor and invalidated immediately below.
         unsafe { close_sock(st.spare_fd) };
         st.spare_fd = INVALID_SOCK;
     }
 }
 
 fn close_client_handle(uv: &UvApi, handle: *mut c_void) {
+    // SAFETY: Nullity and closing state are checked before calling libuv poll_stop/close on the loop thread.
     unsafe {
         if !handle.is_null() && (uv.is_closing)(handle) == 0 {
             (uv.poll_stop)(handle);
@@ -1094,12 +1117,13 @@ unsafe extern "C" fn on_client_event(handle: *mut c_void, status: c_int, events:
     let now;
     let mut fire_writable = false;
     let mut negotiated_h2 = false;
-    let mut dispatch_state: Option<(
+    type DispatchState = (
         Option<Box<dyn UvCallbacks>>,
         Vec<u8>,
         Vec<u8>,
         Vec<MaybeUninit<u8>>,
-    )> = None;
+    );
+    let mut dispatch_state: Option<DispatchState> = None;
 
     {
         let mut st = state_rc.borrow_mut();
@@ -1260,25 +1284,7 @@ unsafe extern "C" fn on_client_event(handle: *mut c_void, status: c_int, events:
             }
         } else if !remove {
             if let Some(conn) = st.conns.get_mut(conn_id) {
-                if conn.core.close_after_write
-                    || conn.core.write_pos < conn.core.write_buf.len()
-                    || (events & UV_WRITABLE) != 0
-                {
-                    let fa = flush_write_buf_core(&mut conn.core);
-                    if fa == FlushAction::Close {
-                        remove = true;
-                    } else {
-                        if fa == FlushAction::DisarmWritable {
-                            fire_writable = true;
-                        }
-                        apply_uv_flush_action(
-                            uv,
-                            conn.poll_handle,
-                            conn.core.read_ended || conn.core.is_read_paused(),
-                            fa,
-                        );
-                    }
-                }
+                flush_uv_poll_write(uv, conn, events, &mut remove, &mut fire_writable);
             }
         }
 
@@ -1407,25 +1413,8 @@ unsafe extern "C" fn on_client_event(handle: *mut c_void, status: c_int, events:
                     );
                 }
             }
-            if !remove
-                && (conn.core.close_after_write
-                    || conn.core.write_pos < conn.core.write_buf.len()
-                    || (events & UV_WRITABLE) != 0)
-            {
-                let fa = flush_write_buf_core(&mut conn.core);
-                if fa == FlushAction::Close {
-                    remove = true;
-                } else {
-                    if fa == FlushAction::DisarmWritable {
-                        fire_writable = true;
-                    }
-                    apply_uv_flush_action(
-                        uv,
-                        conn.poll_handle,
-                        conn.core.read_ended || conn.core.is_read_paused(),
-                        fa,
-                    );
-                }
+            if !remove {
+                flush_uv_poll_write(uv, conn, events, &mut remove, &mut fire_writable);
             }
             if !remove && deferred_bp && !conn.core.writable_armed {
                 fire_writable = true;

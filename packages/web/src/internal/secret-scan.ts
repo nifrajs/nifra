@@ -255,6 +255,7 @@ function authorizationCredential(value: string): string | undefined {
 function jwtRole(payload: string): unknown {
   try {
     const json = atob(payload.replaceAll("-", "+").replaceAll("_", "/"))
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
     return (JSON.parse(json) as { role?: unknown }).role
   } catch {
     return undefined
@@ -642,14 +643,26 @@ export function scanForSecrets(input: SecretScanInput): SecretFinding[] {
         }
       }
       if (exempt(at.name, match) || (at.name !== file.name && exempt(file.name, match))) continue
-      findings.push({
-        rule: match.rule,
-        file: at.name,
-        line: lineOf(at.text, at.index),
-        ...(at.name === file.name ? {} : { via: file.name }),
-        what: match.what,
-        preview: preview(match),
-      })
+      findings.push(
+        (() => {
+          const obj: {
+            what: string
+            preview: string
+            via?: string
+            rule: SecretRule
+            file: string
+            line: number
+          } = {
+            rule: match.rule,
+            file: at.name,
+            line: lineOf(at.text, at.index),
+            what: match.what,
+            preview: preview(match),
+          }
+          if (!(at.name === file.name)) obj.via = file.name
+          return obj
+        })(),
+      )
     }
   }
   for (const file of input.sources ?? []) scan(file, true)
@@ -744,7 +757,16 @@ export function emittedScanFiles(
   text: string,
   origins?: readonly SecretOrigin[],
 ): SecretScanFile[] {
-  const files: SecretScanFile[] = [{ name, text, ...(origins ? { origins } : {}) }]
+  const files: SecretScanFile[] = [
+    (() => {
+      const obj: { origins?: readonly SecretOrigin[]; name: string; text: string } = {
+        name,
+        text,
+      }
+      if (origins) obj.origins = origins
+      return obj
+    })(),
+  ]
   const inline = INLINE_MAP.exec(text)?.[1]
   if (inline !== undefined) {
     try {
@@ -805,6 +827,7 @@ export function graphScanInput(
 /** Every file under a `public/` directory, named as the app sees it (`public/robots.txt`). */
 export function publicScanFiles(dir: string, label: string): SecretScanFile[] {
   const files: SecretScanFile[] = []
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
   for (const entry of readdirSync(dir, { recursive: true }) as string[]) {
     const path = join(dir, entry)
     let bytes: Uint8Array

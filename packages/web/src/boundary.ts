@@ -230,6 +230,23 @@ export interface StaticBoundaryRoot {
   readonly module: string
 }
 
+function boundaryBase(boundary: {
+  readonly name: string
+  readonly mode: "static" | "dynamic" | "shared" | { readonly intercept: string }
+  readonly errorId?: string
+}) {
+  const base: {
+    name: string
+    mode: "static" | "dynamic" | "shared" | { readonly intercept: string }
+    errorId?: string
+  } = {
+    name: boundary.name,
+    mode: boundary.mode,
+  }
+  if (boundary.errorId !== undefined) base.errorId = boundary.errorId
+  return base
+}
+
 /**
  * Enforce the second half of the static-boundary safety boundary. A build adapter supplies the
  * transitive module graph and the modules it has classified as request-scoped; a static root that
@@ -300,12 +317,18 @@ export function boundaryDescriptors(
     }
     assertMode(boundary.mode)
     seen.add(boundary.name)
-    return {
+    const obj: {
+      errorId?: string
+      name: string
+      mode: "static" | "dynamic" | "shared" | { readonly intercept: string }
+      hasLoad: boolean
+    } = {
       name: boundary.name,
       mode: boundary.mode,
       hasLoad: boundary.load !== undefined,
-      ...(boundary.errorId !== undefined ? { errorId: boundary.errorId } : {}),
     }
+    if (boundary.errorId !== undefined) obj.errorId = boundary.errorId
+    return obj
   })
 }
 
@@ -371,11 +394,7 @@ export function startDynamicBoundaries(
   const pending: PendingBoundary[] = []
 
   for (const boundary of boundaries) {
-    const base = {
-      name: boundary.name,
-      mode: boundary.mode,
-      ...(boundary.errorId !== undefined ? { errorId: boundary.errorId } : {}),
-    }
+    const base = boundaryBase(boundary)
     if (boundary.mode !== "dynamic") {
       initial[boundary.name] = { ...base, status: "unresolved" }
       continue
@@ -387,22 +406,13 @@ export function startDynamicBoundaries(
     // Promise.resolve().then() converts a synchronous throw into this boundary's rejection, so it
     // cannot abort siblings or escape before the caller attaches the deferred consumer.
     const promise = Promise.resolve().then(() => boundary.load?.(scopedContext(context)))
-    pending.push({
-      name: boundary.name,
-      mode: boundary.mode,
-      ...(boundary.errorId !== undefined ? { errorId: boundary.errorId } : {}),
-      promise,
-    })
+    pending.push({ ...base, mode: boundary.mode, promise })
     initial[boundary.name] = { ...base, status: "pending" }
   }
 
   const complete = Promise.all(
     boundaries.map(async (boundary) => {
-      const base = {
-        name: boundary.name,
-        mode: boundary.mode,
-        ...(boundary.errorId !== undefined ? { errorId: boundary.errorId } : {}),
-      }
+      const base = boundaryBase(boundary)
       if (boundary.mode !== "dynamic") return { ...base, status: "unresolved" as const }
       if (boundary.load === undefined) return { ...base, status: "ready" as const }
       const load = pending.find((entry) => entry.name === boundary.name)
@@ -410,7 +420,18 @@ export function startDynamicBoundaries(
         return { ...base, status: "error" as const, error: boundaryError(undefined) }
       try {
         const data = await load.promise
-        return { ...base, status: "ready" as const, ...(data !== undefined ? { data } : {}) }
+        const obj: {
+          data?: unknown
+          status: "ready"
+          errorId?: string
+          name: string
+          mode: "static" | "dynamic" | "shared" | { readonly intercept: string }
+        } = {
+          ...base,
+          status: "ready" as const,
+        }
+        if (data !== undefined) obj.data = data
+        return obj
       } catch (error) {
         return { ...base, status: "error" as const, error: boundaryError(error, context.signal) }
       }
@@ -436,20 +457,27 @@ export async function resolveStaticBoundaries(
   const states = await Promise.all(
     boundaries.map(async (boundary) => {
       if (boundary.mode !== "static") {
-        return {
+        const obj: {
+          errorId?: string
+          name: string
+          mode: "dynamic" | "shared" | { readonly intercept: string }
+          status: "unresolved"
+        } = {
           name: boundary.name,
           mode: boundary.mode,
           status: "unresolved" as const,
-          ...(boundary.errorId !== undefined ? { errorId: boundary.errorId } : {}),
         }
+        if (boundary.errorId !== undefined) obj.errorId = boundary.errorId
+        return obj
       }
       if (boundary.load === undefined) {
-        return {
+        const obj: { errorId?: string; name: string; mode: "static"; status: "ready" } = {
           name: boundary.name,
           mode: boundary.mode,
           status: "ready" as const,
-          ...(boundary.errorId !== undefined ? { errorId: boundary.errorId } : {}),
         }
+        if (boundary.errorId !== undefined) obj.errorId = boundary.errorId
+        return obj
       }
       let value = cache.get(boundary)
       if (value === undefined) {
@@ -463,21 +491,35 @@ export async function resolveStaticBoundaries(
       }
       try {
         const data = await value
-        return {
+        const obj: {
+          errorId?: string
+          data?: unknown
+          name: string
+          mode: "static"
+          status: "ready"
+        } = {
           name: boundary.name,
           mode: boundary.mode,
           status: "ready" as const,
-          ...(data !== undefined ? { data } : {}),
-          ...(boundary.errorId !== undefined ? { errorId: boundary.errorId } : {}),
         }
+        if (data !== undefined) obj.data = data
+        if (boundary.errorId !== undefined) obj.errorId = boundary.errorId
+        return obj
       } catch (error) {
-        return {
+        const obj: {
+          errorId?: string
+          name: string
+          mode: "static"
+          status: "error"
+          error: BoundaryError
+        } = {
           name: boundary.name,
           mode: boundary.mode,
           status: "error" as const,
           error: boundaryError(error),
-          ...(boundary.errorId !== undefined ? { errorId: boundary.errorId } : {}),
         }
+        if (boundary.errorId !== undefined) obj.errorId = boundary.errorId
+        return obj
       }
     }),
   )

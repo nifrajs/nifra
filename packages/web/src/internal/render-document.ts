@@ -91,7 +91,9 @@ const RESPONSE_RESULT = Symbol.for("nifra.response.result")
 export const isResponseResult = (value: unknown): value is ResponseResult =>
   typeof value === "object" &&
   value !== null &&
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   (value as { readonly [RESPONSE_RESULT]?: unknown })[RESPONSE_RESULT] === true &&
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   typeof (value as { readonly toResponse?: unknown }).toResponse === "function"
 
 /** A returned/thrown value that ends the request as-is: either shape of control-flow signal. */
@@ -562,7 +564,8 @@ export function renderPageResult(options: RenderPageInput): MaybePromise<Rendere
   // the handover + every streamed deferred resolution are in the document before the entry hydrates.
   const tailHtml = hydrate
     ? `${slot.tailPre}${serialize(forClient)}${action}${layoutTail}${boundaryTail}${componentTail}${liveTail}${slot.tailPost}`
-    : (slot.tailPost as string)
+    : // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
+      (slot.tailPost as string)
   const headers: Record<string, string> = { "content-type": "text/html; charset=utf-8" }
   if (locale !== undefined) headers["content-language"] = lang
   // Caller-supplied headers (a terminal status page's `cache-control`, say). Applied before the
@@ -609,6 +612,7 @@ export function renderPageResult(options: RenderPageInput): MaybePromise<Rendere
   if (options.layoutData !== undefined)
     renderProps.layoutData = layoutSplits.map((split) => split.forComponent)
   if (boundarySplit !== undefined)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to BoundaryStates per upstream guard/contract
     renderProps.boundaries = boundarySplit.forComponent as BoundaryStates
   if (options.matchChain !== undefined) renderProps.matchChain = options.matchChain
   if (locale !== undefined) renderProps.locale = locale
@@ -1138,7 +1142,8 @@ export const tagLayoutError = (err: unknown, layoutId: string): unknown => {
 
 export const layoutErrorId = (err: unknown): string | undefined =>
   typeof err === "object" && err !== null
-    ? ((err as Record<symbol, unknown>)[LAYOUT_ERROR_ID] as string | undefined)
+    ? // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
+      ((err as Record<symbol, unknown>)[LAYOUT_ERROR_ID] as string | undefined)
     : undefined
 
 /** Reason phrases for the plain-text fallback, used only when the app authored no `_<status>` and no

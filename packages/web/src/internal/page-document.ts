@@ -107,15 +107,26 @@ export function createDocumentRenderer<Env = unknown>(
       serverComponents === undefined &&
       live === undefined
         ? pageSplit.forClient
-        : {
-            v: 1 as const,
-            data: pageSplit.forClient,
-            layoutData: layoutSplits.map((split) => split.forClient),
-            retained: layoutRetained,
-            ...(boundarySplit === undefined ? {} : { boundaries: boundarySplit.forClient }),
-            ...(serverComponents === undefined ? {} : { serverComponents }),
-            ...(liveSplit === undefined ? {} : { live: liveSplit.forClient }),
-          }
+        : (() => {
+            const obj: {
+              live?: unknown
+              serverComponents?: import("../server-components/types.ts").ComponentState
+              boundaries?: unknown
+              v: 1
+              data: unknown
+              layoutData: unknown[]
+              retained: readonly number[]
+            } = {
+              v: 1 as const,
+              data: pageSplit.forClient,
+              layoutData: layoutSplits.map((split) => split.forClient),
+              retained: layoutRetained,
+            }
+            if (!(boundarySplit === undefined)) obj.boundaries = boundarySplit.forClient
+            if (!(serverComponents === undefined)) obj.serverComponents = serverComponents
+            if (!(liveSplit === undefined)) obj.live = liveSplit.forClient
+            return obj
+          })()
     if (allDeferred.length === 0) {
       return Response.json(payload ?? null, { headers: DATA_RESPONSE_HEADERS })
     }
@@ -230,13 +241,22 @@ export function createDocumentRenderer<Env = unknown>(
         layoutModules,
         layoutData,
         mod,
-        {
-          data,
-          pageData: data,
-          params,
-          origin: originFor(req),
-          ...(nonce === undefined ? {} : { nonce }),
-        },
+        (() => {
+          const obj: {
+            nonce?: string
+            data: unknown
+            pageData: unknown
+            params: Readonly<Record<string, string>>
+            origin: string
+          } = {
+            data,
+            pageData: data,
+            params,
+            origin: originFor(req),
+          }
+          if (!(nonce === undefined)) obj.nonce = nonce
+          return obj
+        })(),
         serverLeafOf(route, mod),
       )
       try {
@@ -281,7 +301,8 @@ export function createDocumentRenderer<Env = unknown>(
             )
           }
         }
-        if (mod.islandScripts !== undefined) page.islandScripts = mod.islandScripts
+        if (mod.islandScripts !== undefined)
+          Object.assign(page, { islandScripts: mod.islandScripts })
         if (nonce !== undefined) page.nonce = nonce
         if (assemblyCache !== undefined) page.assemblyCache = assemblyCache
         if (timing !== undefined) page.timing = timing
@@ -370,7 +391,31 @@ export function createDocumentRenderer<Env = unknown>(
           serverLeafOf(route, mod),
         )
         // Nothing here reads the request beyond its pathname: no origin, search, nonce or headers.
-        const page: DocumentInput = {
+        const page: {
+          slots?: readonly number[]
+          locale?: import("../render-seam.ts").PageLocale
+          locales?: import("../render-seam.ts").PageLocales
+          title?: string
+          csp?: import("../csp.ts").CspPolicy
+          copyChunks?: Readonly<Record<string, string>>
+          prerenderedPaths?: readonly string[]
+          prerenderedListUrl?: string
+          styles?: readonly string[]
+          cssLoading?: import("../css-contract.ts").CssLoadingMode
+          preload?: readonly string[]
+          adapter: import("../render-seam.ts").RenderAdapter
+          chain: unknown[]
+          data: unknown
+          head: import("../manifest.ts").Meta
+          clientEntry: string
+          routeId: string
+          params: Record<string, string>
+          path: string
+          search: Record<string, unknown>
+          matchChain: import("../render-seam.ts").MatchChain
+          hydrate: boolean
+          boundaries: { [x: string]: import("../boundary.ts").BoundaryState }
+        } = {
           adapter,
           chain,
           data: shellData,
@@ -389,10 +434,11 @@ export function createDocumentRenderer<Env = unknown>(
           ...preloadOf(route.id),
           ...stylesOf(route.id),
           ...appDocumentOptions,
-          ...(locale === undefined ? {} : localeFor(locale)),
           ...slotsFor(route.layoutIds, route.id),
         }
-        if (mod.islandScripts !== undefined) page.islandScripts = mod.islandScripts
+        if (!(locale === undefined)) Object.assign(page, localeFor(locale))
+        if (mod.islandScripts !== undefined)
+          Object.assign(page, { islandScripts: mod.islandScripts })
         const result = await renderPageResult(page)
         // A buffered page hands over its string: a Response round trip to read it back cost more.
         const rendered = result.toNodeBody?.() ?? result.toResponse()

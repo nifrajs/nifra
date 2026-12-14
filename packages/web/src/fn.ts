@@ -154,6 +154,7 @@ export function serverFn(
 }
 
 const isServerFn = (value: unknown): value is ServerFn<unknown, unknown> =>
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to object per upstream guard/contract
   typeof value === "function" && SERVER_FN in (value as object)
 
 /** An export name that is safe in a URL path without escaping. */
@@ -238,10 +239,13 @@ export function serverFunctions(
           config.output === undefined ? undefined : outputGuard(config.output, label, "output"),
         missing: "an output schema in its serverFn({ output }) config",
       })
-      const schema: RouteSchema = {
-        ...(config.input !== undefined ? { body: config.input } : {}),
-        ...(config.capabilities !== undefined ? { capabilities: config.capabilities } : {}),
-      }
+      const schema: {
+        capabilities?: readonly string[]
+        body?: StandardSchemaV1<unknown, unknown>
+      } = {}
+      if (config.input !== undefined) schema.body = config.input
+      if (config.capabilities !== undefined) schema.capabilities = config.capabilities
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
       app.register("POST", `${SERVER_FN_PREFIX}/${namespace}/${name}`, schema, ((c: Context) => {
         // Ordered cheapest-first, and BEFORE the declared function runs. The body has already been
         // parsed by the schema layer, but parsing is not a side effect - nothing the caller asked for

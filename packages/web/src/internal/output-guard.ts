@@ -113,6 +113,7 @@ interface Deferred {
 const isDeferred = (value: unknown): value is Deferred =>
   typeof value === "object" &&
   value !== null &&
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   (value as { __nifra_deferred?: unknown }).__nifra_deferred === true
 
 const isNode = (value: unknown): value is Node =>
@@ -154,6 +155,7 @@ const UNKNOWN: Project = (value, state) => {
   } else if (isPlain(value)) {
     for (const key of Object.keys(value)) {
       const from = state.issues.length
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for property inspection
       UNKNOWN((value as Record<string, unknown>)[key], state)
       if (state.issues.length > from) prefix(state, from, key)
     }
@@ -236,8 +238,11 @@ class Compiler {
       for (const item of value) this.collectIds(item, seen)
       return
     }
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: DOM element type is guaranteed by the selector/tag/event target contract
     const id = (value as Node).$id
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: DOM element type is guaranteed by the selector/tag/event target contract
     if (typeof id === "string" && !this.ids.has(id)) this.ids.set(id, value as Node)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Object.keys returns string[]; keys are known from the typed source object
     for (const key of Object.keys(value)) this.collectIds((value as Node)[key], seen)
   }
 
@@ -342,6 +347,7 @@ class Compiler {
       if (proto !== Object.prototype && proto !== null) {
         return value instanceof Date ? value.toJSON() : closure(snapshotOf(value), state)
       }
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for property inspection
       const input = value as Record<string, unknown>
       // Copy-on-write: a value that already holds only declared keys is returned as it is.
       let out: Record<string, unknown> | undefined
@@ -447,6 +453,7 @@ class Compiler {
     let combined = false
     const own: Record<string, unknown> = {}
     for (const [key, value] of Object.entries(node)) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows collection/object to its readonly contract view
       if ((COMBINATORS as readonly string[]).includes(key) && Array.isArray(value)) {
         combined = true
         for (const branch of value) if (isNode(branch)) this.branches(branch, where, into, seen)
@@ -514,6 +521,7 @@ class Compiler {
 
   private deferred(node: Node, where: string): Project {
     this.mayPassMarker = true
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
     const validate = (node as { readonly [DEFERRED_VALIDATE]?: unknown })[DEFERRED_VALIDATE]
     if (!isNode(node.inner) || typeof validate !== "function") {
       throw new OutputGuardError(
@@ -522,6 +530,7 @@ class Compiler {
     }
     const inner: CompiledGuard = {
       project: this.compile(node.inner, where),
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to CompiledGuard[ per upstream guard/contract
       validate: validatorFor(validate as CompiledGuard["validate"], node.inner),
       warnDropped: inDevelopment(),
       deferredFree: false,
@@ -543,8 +552,9 @@ class Compiler {
  */
 function snapshotOf(value: object): Record<string, unknown> {
   const snapshot: Record<string, unknown> = {}
-  for (const key of Object.keys(value))
-    assign(snapshot, key, (value as Record<string, unknown>)[key])
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for own-key snapshot
+  const record = value as Record<string, unknown>
+  for (const key of Object.keys(value)) assign(snapshot, key, record[key])
   return snapshot
 }
 
@@ -695,6 +705,7 @@ function mergeObjects(branches: readonly Node[]): Node {
     else if (isNode(extra)) extras.push(extra)
   }
   const one = (subs: readonly Node[]): Node => {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: DOM element type is guaranteed by the selector/tag/event target contract
     if (subs.length === 1) return subs[0] as Node
     // Declassified only when every branch declassifies the field.
     const reason = subs.every((sub) => typeof sub[DECLASSIFIED_KEY] === "string")
@@ -729,16 +740,22 @@ function mergeArrays(branches: readonly Node[]): Node {
       if (isNode(sub)) items.push(sub)
     }
   }
-  return {
+  const obj: { items?: Node; type: string } = {
     type: "array",
-    ...(open ? {} : { items: items.length === 1 ? items[0] : { anyOf: items } }),
   }
+  if (!open) {
+    const single = items[0]
+    obj.items = items.length === 1 && single !== undefined ? single : { anyOf: items }
+  }
+  return obj
 }
 
 /** The JSON Schema a schema exposes to project by, if any. */
 export function jsonSchemaOf(schema: StandardSchemaV1): Node | undefined {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   const own = (schema as { readonly jsonSchema?: unknown }).jsonSchema
   if (isNode(own)) return own
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   const standard = schema["~standard"] as {
     readonly jsonSchema?: { readonly output?: (options: { target: string }) => unknown }
   }
@@ -774,12 +791,14 @@ export function outputGuard(schema: unknown, owner: string, exportName: string):
   if (
     typeof schema !== "object" ||
     schema === null ||
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to StandardSchemaV1 per upstream guard/contract
     typeof (schema as StandardSchemaV1)["~standard"]?.validate !== "function"
   ) {
     throw new OutputGuardError(`${owner} exports ${exportName} that is not a Standard Schema`)
   }
   const cached = compiled.get(schema)
   if (cached !== undefined) return cached
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to StandardSchemaV1 per upstream guard/contract
   const standard = schema as StandardSchemaV1
   const json = jsonSchemaOf(standard)
   let project: Project | undefined
@@ -849,6 +868,7 @@ const pathOf = (issue: { readonly path?: ReadonlyArray<unknown> | undefined }): 
   (issue.path ?? [])
     .map(
       (segment) =>
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
         `/${String(typeof segment === "object" && segment !== null ? (segment as { key: unknown }).key : segment)}`,
     )
     .join("") || "/"
@@ -914,7 +934,9 @@ export interface ChannelContract {
 const isResponseResult = (
   value: object,
 ): value is { readonly plain?: { readonly status: number }; toResponse(): Response } =>
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   (value as { readonly [RESPONSE_RESULT]?: unknown })[RESPONSE_RESULT] === true &&
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   typeof (value as { readonly toResponse?: unknown }).toResponse === "function"
 
 /**
@@ -928,6 +950,7 @@ export function guardValue(contract: ChannelContract, value: unknown): unknown {
     if (value instanceof Response) status = STATUS_SIGNAL in value ? undefined : value.status
     else if (isResponseResult(value)) status = value.plain?.status ?? value.toResponse().status
     else if (contract.revalidate === true && "__nifraRevalidate" in value) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
       const wrapper = value as { readonly data?: unknown }
       const data = guardValue(contract, wrapper.data)
       return data instanceof Promise

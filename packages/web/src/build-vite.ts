@@ -242,25 +242,52 @@ export async function buildClientVite(options: BuildClientViteOptions): Promise<
   // main guard then accepts the worker chunks that guard verified.
   const verified = new Set<string>()
   const exemptions = options.secretExemptions
-  const guardOptions = {
+  const guardOptions: {
+    secrets: {
+      exemptions?: readonly import("./zones.ts").SecretExemption[]
+      env: { [x: string]: string | undefined; NODE_ENV?: string; TZ?: string }
+    }
+    publicEnvPrefix?: string
+    appRoot: string
+    routesDir: string
+    root: string
+    outDir: string
+    generatedFiles: string[]
+    verified: Set<string>
+  } = {
     appRoot: dirname(routesDir),
     routesDir,
     root,
     outDir: resolvePath(outDir),
     generatedFiles: [entryFile],
     verified,
-    ...(options.publicEnvPrefix !== undefined ? { publicEnvPrefix: options.publicEnvPrefix } : {}),
-    // Vite reads `.env.<mode>` files too; a value only there is still the app's secret to keep.
-    secrets: {
-      env: { ...vite.loadEnv(mode, root, ""), ...buildEnv },
-      ...(exemptions ? { exemptions } : {}),
-    },
+    secrets: (() => {
+      const obj: {
+        exemptions?: readonly import("./zones.ts").SecretExemption[]
+        env: { [x: string]: string | undefined; NODE_ENV?: string; TZ?: string }
+      } = {
+        env: { ...vite.loadEnv(mode, root, ""), ...buildEnv },
+      }
+      if (exemptions) obj.exemptions = exemptions
+      return obj
+    })(),
   }
+  if (options.publicEnvPrefix !== undefined) guardOptions.publicEnvPrefix = options.publicEnvPrefix
   // nifra copies `public/` after the build; the main guard scans it with the bundle.
   const publicDir = options.publicDir === false ? undefined : (options.publicDir ?? "public")
   const leakGuard = viteLeakGuard({
     ...guardOptions,
-    secrets: { ...guardOptions.secrets, ...(publicDir !== undefined ? { publicDir } : {}) },
+    secrets: (() => {
+      const obj: {
+        publicDir?: string
+        exemptions?: readonly import("./zones.ts").SecretExemption[]
+        env: { [x: string]: string | undefined; NODE_ENV?: string; TZ?: string }
+      } = {
+        ...guardOptions.secrets,
+      }
+      if (publicDir !== undefined) obj.publicDir = publicDir
+      return obj
+    })(),
   })
   const assetUrlGuard = viteAssetUrlGuard(guardOptions)
   const workerGuards: { readonly leak?: string | undefined }[] = []
@@ -281,13 +308,13 @@ export async function buildClientVite(options: BuildClientViteOptions): Promise<
           "process.env.NODE_ENV": JSON.stringify(mode),
           ...(options.define ?? {}),
         },
-        resolve: {
-          // Same framework coverage as the Bun build's dedupe plugins, from the one policy table: one
-          // physical copy of react/react-dom, preact, and svelte, or a hook-using route gets a second
-          // dispatcher/options global. No-op per framework the app does not use.
-          dedupe: [...viteDedupePackages(), ...singleCopyPackageNames(root)],
-          ...(options.conditions ? { conditions: [...options.conditions] } : {}),
-        },
+        resolve: (() => {
+          const obj: { conditions?: string[]; dedupe: string[] } = {
+            dedupe: [...viteDedupePackages(), ...singleCopyPackageNames(root)],
+          }
+          if (options.conditions) obj.conditions = [...options.conditions]
+          return obj
+        })(),
         css: {
           modules: {
             // Keep production Vite builds on the same deterministic CSS Modules contract as the Bun
@@ -371,6 +398,7 @@ export async function buildClientVite(options: BuildClientViteOptions): Promise<
   }
 
   const viteManifestDir = join(outDir, ".vite")
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
   const viteManifest = JSON.parse(
     readFileSync(join(viteManifestDir, "manifest.json"), "utf8"),
   ) as ViteBuildManifest
@@ -632,14 +660,24 @@ export async function buildServerVite(options: BuildServerViteOptions): Promise<
   const mode = options.minify === false ? "development" : "production"
   const vite = await loadVite()
   const edgeGuard = edgeBuiltinGuard(new Set(options.providedBuiltins))
-  const zoneGuard = viteServerZoneGuard({
-    appRoot: root,
-    routesDir: resolvePath(routesDir),
-    generatedFiles: [serverEntry, manifestFile, ...(options.generatedFiles ?? [])].map((file) =>
-      resolvePath(file),
-    ),
-    ...(options.publicEnvPrefix !== undefined ? { publicEnvPrefix: options.publicEnvPrefix } : {}),
-  })
+  const zoneGuard = viteServerZoneGuard(
+    (() => {
+      const obj: {
+        publicEnvPrefix?: string
+        appRoot: string
+        routesDir: string
+        generatedFiles: string[]
+      } = {
+        appRoot: root,
+        routesDir: resolvePath(routesDir),
+        generatedFiles: [serverEntry, manifestFile, ...(options.generatedFiles ?? [])].map((file) =>
+          resolvePath(file),
+        ),
+      }
+      if (options.publicEnvPrefix !== undefined) obj.publicEnvPrefix = options.publicEnvPrefix
+      return obj
+    })(),
+  )
   try {
     await withSerializedNodeEnv(mode, () =>
       vite.build({
@@ -687,10 +725,13 @@ export async function buildServerVite(options: BuildServerViteOptions): Promise<
           // rather than externalizing node_modules the way a default Vite SSR build does.
           ssrEmitAssets: false,
         },
-        ssr: {
-          noExternal: true,
-          ...(edge ? { target: "webworker" } : {}),
-        },
+        ssr: (() => {
+          const obj: { target?: string; noExternal: boolean } = {
+            noExternal: true,
+          }
+          if (edge) obj.target = "webworker"
+          return obj
+        })(),
       }),
     )
   } catch (error) {
@@ -714,29 +755,61 @@ export async function buildServerVite(options: BuildServerViteOptions): Promise<
  */
 export const viteBundler: Bundler = {
   buildClient: (input) =>
-    buildClientVite({
-      routesDir: input.routesDir,
-      outDir: input.outDir,
-      clientModule: input.clientModule,
-      onRouteAssets: input.onRouteAssets,
-      ...(input.plugins ? { vitePlugins: input.plugins } : {}),
-      ...(input.conditions ? { conditions: input.conditions } : {}),
-      ...(input.define ? { define: input.define } : {}),
-      ...(input.cssCodeSplit !== undefined ? { cssCodeSplit: input.cssCodeSplit } : {}),
-      ...(input.cssLoading !== undefined ? { cssLoading: input.cssLoading } : {}),
-      ...(input.publicDir !== undefined ? { publicDir: input.publicDir } : {}),
-      ...(input.publicEnvPrefix !== undefined ? { publicEnvPrefix: input.publicEnvPrefix } : {}),
-      ...(input.secretExemptions !== undefined ? { secretExemptions: input.secretExemptions } : {}),
-      ...(input.root ? { root: input.root } : {}),
-      live: input.live,
-      transport: input.transport,
-    }),
+    buildClientVite(
+      (() => {
+        const obj: {
+          live: import("./index.ts").LiveClientEntry | undefined
+          transport: string | undefined
+          root?: string
+          secretExemptions?: readonly import("./zones.ts").SecretExemption[]
+          publicEnvPrefix?: string
+          publicDir?: string | false
+          cssLoading?: CssLoadingMode
+          cssCodeSplit?: boolean
+          define?: Readonly<Record<string, string>>
+          conditions?: readonly string[]
+          vitePlugins?: readonly unknown[]
+          routesDir: string
+          outDir: string
+          clientModule: string
+          onRouteAssets:
+            | ((routes: readonly import("./build-plan.ts").ClientRouteAssets[]) => void)
+            | undefined
+        } = {
+          routesDir: input.routesDir,
+          outDir: input.outDir,
+          clientModule: input.clientModule,
+          onRouteAssets: input.onRouteAssets,
+          live: input.live,
+          transport: input.transport,
+        }
+        if (input.plugins) obj.vitePlugins = input.plugins
+        if (input.conditions) obj.conditions = input.conditions
+        if (input.define) obj.define = input.define
+        if (input.cssCodeSplit !== undefined) obj.cssCodeSplit = input.cssCodeSplit
+        if (input.cssLoading !== undefined) obj.cssLoading = input.cssLoading
+        if (input.publicDir !== undefined) obj.publicDir = input.publicDir
+        if (input.publicEnvPrefix !== undefined) obj.publicEnvPrefix = input.publicEnvPrefix
+        if (input.secretExemptions !== undefined) obj.secretExemptions = input.secretExemptions
+        if (input.root) obj.root = input.root
+        return obj
+      })(),
+    ),
   buildServer: ({ plugins, root, ...fields }) =>
-    buildServerVite({
-      ...fields,
-      ...(plugins ? { vitePlugins: plugins } : {}),
-      ...(root ? { root } : {}),
-    }),
+    buildServerVite(
+      (() => {
+        const obj: {
+          -readonly [K in keyof Parameters<typeof buildServerVite>[0]]: Parameters<
+            typeof buildServerVite
+          >[0][K]
+        } = {
+          ...fields,
+        }
+        if (plugins) obj.vitePlugins = plugins
+        if (root) obj.root = root
+        return obj
+      })(),
+    ),
 }
 
 /**

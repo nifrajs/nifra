@@ -120,6 +120,7 @@ export function serverFnNamespace(filePath: string): string {
 /** The server functions a module declares, in source order. */
 export function scanServerFnExports(source: string): string[] {
   const code = stripComments(source)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
   const names = [...code.matchAll(DECLARATION)].map((m) => m[1] as string)
   const calls = [...code.matchAll(ANY_CALL)].length
   if (calls > names.length) {

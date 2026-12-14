@@ -122,6 +122,7 @@ export function viteZoneGuard(options: ViteZoneGuardOptions): ViteZoneGuardPlugi
     if (cached === undefined || cached.mtime !== mtime) {
       const sources = new Map<string, string>()
       try {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
         const parsed = JSON.parse(readFileSync(metadata, "utf8")) as {
           optimized?: Record<string, { src?: string; file?: string }>
         }

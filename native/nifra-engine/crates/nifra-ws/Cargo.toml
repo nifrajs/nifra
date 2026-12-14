@@ -10,3 +10,6 @@ description = "RFC 6455 WebSocket framing, per-route payload caps, back-pressure
 bytes.workspace = true
 fastwebsockets.workspace = true
 flate2.workspace = true
+
+[lints]
+workspace = true

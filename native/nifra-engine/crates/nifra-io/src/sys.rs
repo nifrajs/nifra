@@ -146,7 +146,7 @@ pub(crate) fn to_uv_os_sock(sock: RawSock) -> UvOsSock {
 pub(crate) struct UvApi {
     pub handle_get_data: unsafe extern "C" fn(*const c_void) -> *mut c_void,
     pub handle_set_data: unsafe extern "C" fn(*mut c_void, *mut c_void),
-    #[allow(dead_code)]
+    #[allow(dead_code)] // Used by Linux epoll/io_uring backends (`cfg(target_os = "linux")`)
     pub poll_init: unsafe extern "C" fn(*mut c_void, *mut c_void, c_int) -> c_int,
     pub poll_init_socket: unsafe extern "C" fn(*mut c_void, *mut c_void, UvOsSock) -> c_int,
     pub poll_start: unsafe extern "C" fn(*mut c_void, c_int, UvPollCb) -> c_int,
@@ -166,7 +166,9 @@ pub(crate) struct UvApi {
     pub timer_size: usize,
 }
 
+// SAFETY: `UvApi` holds only immutable function pointers and handle-size integers resolved once.
 unsafe impl Send for UvApi {}
+// SAFETY: `UvApi` holds only immutable function pointers and handle-size integers resolved once.
 unsafe impl Sync for UvApi {}
 
 static UV_API: OnceLock<Result<UvApi, String>> = OnceLock::new();
@@ -206,6 +208,7 @@ unsafe fn resolve_sym<T>(name: &'static [u8]) -> Result<T, String> {
 }
 
 pub(crate) fn uv_api() -> io::Result<&'static UvApi> {
+    // SAFETY: Each resolved symbol matches the C ABI signature of the host Node.js libuv export.
     let res = UV_API.get_or_init(|| unsafe {
         let handle_size: unsafe extern "C" fn(c_int) -> usize = resolve_sym(b"uv_handle_size\0")?;
         let poll_size = handle_size(UV_POLL);
@@ -244,6 +247,7 @@ pub(crate) fn uv_api() -> io::Result<&'static UvApi> {
 
 pub(crate) unsafe fn alloc_handle(size: usize) -> *mut c_void {
     #[allow(clippy::expect_used)] // `size` is libuv's own handle size
+    // nifra-allow(noUnwrapOrExpectInProd): `size` comes from `uv_handle_size` and `HANDLE_ALIGN` is a power-of-two constant
     let layout = Layout::from_size_align(size, HANDLE_ALIGN).expect("valid handle layout");
     let ptr = alloc_zeroed(layout);
     if ptr.is_null() {
@@ -254,6 +258,7 @@ pub(crate) unsafe fn alloc_handle(size: usize) -> *mut c_void {
 
 pub(crate) unsafe fn free_handle(ptr: *mut c_void, size: usize) {
     #[allow(clippy::expect_used)] // `size` is libuv's own handle size
+    // nifra-allow(noUnwrapOrExpectInProd): `size` comes from `uv_handle_size` and `HANDLE_ALIGN` is a power-of-two constant
     let layout = Layout::from_size_align(size, HANDLE_ALIGN).expect("valid handle layout");
     dealloc(ptr.cast(), layout);
 }
@@ -305,6 +310,7 @@ pub(crate) unsafe fn peer_ip_from_storage(storage: &SockaddrStorage) -> Option<I
 pub(crate) fn open_spare_fd() -> RawSock {
     #[cfg(unix)]
     {
+        // SAFETY: `c"/dev/null"` is a valid static NUL-terminated C string.
         unsafe { libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC) }
     }
     #[cfg(windows)]
@@ -466,6 +472,7 @@ pub(crate) unsafe fn set_tcp_nodelay(sock: RawSock) -> bool {
 
 #[cfg(unix)]
 pub(crate) fn is_sock_nonblocking(sock: RawSock) -> io::Result<bool> {
+    // SAFETY: `fcntl(F_GETFL)` only inspects descriptor flags and returns `-1` on invalid fd.
     let flags = unsafe { libc::fcntl(sock, libc::F_GETFL, 0) };
     if flags < 0 {
         return Err(io::Error::last_os_error());
@@ -474,7 +481,7 @@ pub(crate) fn is_sock_nonblocking(sock: RawSock) -> io::Result<bool> {
 }
 
 #[cfg(windows)]
-#[allow(dead_code)]
+#[allow(dead_code)] // Cross-platform stub matching the Unix helper used in tests
 pub(crate) fn is_sock_nonblocking(_sock: RawSock) -> io::Result<bool> {
     Ok(true)
 }
@@ -488,6 +495,7 @@ pub fn dup_listener_sock(raw_fd: i32) -> io::Result<OwnedSock> {
             "listenerFd must be a non-negative descriptor",
         ));
     }
+    // SAFETY: `raw_fd` was verified non-negative; `fcntl(F_DUPFD_CLOEXEC)` returns `-1` if invalid.
     let duped = unsafe { libc::fcntl(raw_fd, libc::F_DUPFD_CLOEXEC, 0) };
     if duped < 0 {
         return Err(io::Error::last_os_error());
@@ -497,7 +505,7 @@ pub fn dup_listener_sock(raw_fd: i32) -> io::Result<OwnedSock> {
 }
 
 #[cfg(windows)]
-#[allow(dead_code)]
+#[allow(dead_code)] // Cross-platform API parity stub for Unix raw-fd duplication
 pub fn dup_listener_sock(_raw_fd: i32) -> io::Result<OwnedSock> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
@@ -775,11 +783,13 @@ pub(crate) fn ensure_read_scratch(scratch: &mut Vec<MaybeUninit<u8>>) {
 pub(crate) fn recv_nonblock(fd: RawSock, ptr: *mut MaybeUninit<u8>, len: usize) -> isize {
     #[cfg(unix)]
     {
+        // SAFETY: Caller provides a valid writable buffer `(ptr, len)` for this non-blocking recv.
         unsafe { libc::recv(fd, ptr.cast(), len, libc::MSG_DONTWAIT) }
     }
     #[cfg(windows)]
     {
         let max_len = len.min(c_int::MAX as usize) as c_int;
+        // SAFETY: Caller provides a valid writable buffer `(ptr, max_len)` for this socket recv.
         unsafe { WinSock::recv(fd as WinSock::SOCKET, ptr.cast(), max_len, 0) as isize }
     }
 }
@@ -804,6 +814,7 @@ pub(crate) fn last_recv_error() -> RecvErrKind {
     }
     #[cfg(windows)]
     {
+        // SAFETY: `WSAGetLastError` reads thread-local Winsock error state with no pointer arguments.
         match unsafe { WinSock::WSAGetLastError() } {
             WinSock::WSAEWOULDBLOCK => RecvErrKind::WouldBlock,
             WinSock::WSAEINTR => RecvErrKind::Interrupted,
@@ -830,6 +841,7 @@ pub(crate) fn send_nonblock(fd: RawSock, bytes: &[u8]) -> SendOutcome {
         const FLAGS: c_int = libc::MSG_DONTWAIT;
 
         loop {
+            // SAFETY: `bytes` is a valid readable slice for the duration of the non-blocking send.
             let n = unsafe { libc::send(fd, bytes.as_ptr().cast(), bytes.len(), FLAGS) };
             if n > 0 {
                 let written = n as usize;
@@ -853,8 +865,10 @@ pub(crate) fn send_nonblock(fd: RawSock, bytes: &[u8]) -> SendOutcome {
     {
         let max_len = bytes.len().min(c_int::MAX as usize) as c_int;
         loop {
-            let n =
-                unsafe { WinSock::send(fd as WinSock::SOCKET, bytes.as_ptr().cast(), max_len, 0) };
+            let n = {
+                // SAFETY: `bytes` is a valid readable slice of at least `max_len` bytes.
+                unsafe { WinSock::send(fd as WinSock::SOCKET, bytes.as_ptr().cast(), max_len, 0) }
+            };
             if n > 0 {
                 let written = n as usize;
                 if written == bytes.len() {
@@ -865,6 +879,7 @@ pub(crate) fn send_nonblock(fd: RawSock, bytes: &[u8]) -> SendOutcome {
             if n == 0 {
                 return SendOutcome::Closed;
             }
+            // SAFETY: `WSAGetLastError` reads thread-local Winsock error state with no pointer arguments.
             match unsafe { WinSock::WSAGetLastError() } {
                 WinSock::WSAEWOULDBLOCK => return SendOutcome::WouldBlock,
                 WinSock::WSAEINTR => continue,
@@ -1049,6 +1064,7 @@ pub(crate) fn flush_write_buf_core(core: &mut ConnCore) -> FlushAction {
             return FlushAction::Close;
         }
         if core.close_deadline.is_none() {
+            // SAFETY: `core.fd` is a live connected socket owned by this connection.
             unsafe { shutdown_write(core.fd) };
             core.close_deadline = Some(Instant::now() + LINGER);
         }

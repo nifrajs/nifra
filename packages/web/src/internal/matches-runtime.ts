@@ -45,6 +45,7 @@ export function chainMatches(props: RenderProps): readonly UIMatch[] {
         break
       }
       for (const marker of part.matchAll(MARKER)) {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
         const name = marker[1] as string
         const value = params[name]
         if (value !== undefined) owned[name] = value

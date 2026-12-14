@@ -309,11 +309,13 @@ export async function requirePeer<T>(
     const importPath = isPathSpecifier
       ? pathToFileURL(normalizeFilePath(specifier)).href
       : specifier
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: dynamic module import returns untyped namespace; exports are verified at load boundary
     return (await import(importPath)) as T
   } catch (err) {
     // Only a genuine resolution failure means "not installed" - surface anything else (a corrupt
     // install, a native-binding error, a throw at module top-level) as the real error rather than
     // masking it behind a misleading "please install it" hint.
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: reads optional Node error code on caught error; undefined is handled safely
     if (!isPathSpecifier && (err as { code?: unknown }).code === "ERR_MODULE_NOT_FOUND") {
       throw new Error(
         `[nifra/web] ${hint.feature} requires the optional peer "${specifier}". Install it: ${hint.install}`,

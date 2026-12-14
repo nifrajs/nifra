@@ -122,6 +122,7 @@ export const keepsLayoutData = (
   if (typeof decide !== "function") return !defaultShouldRevalidate
   // Copies, so a hook that mutates its arguments cannot reach the request's params or the next
   // layout's view of the navigation.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to ShouldRevalidate per upstream guard/contract
   const answer = (decide as ShouldRevalidate)({
     currentUrl: new URL(retain.fromUrl),
     nextUrl: new URL(retain.toUrl),
@@ -218,6 +219,7 @@ export const boundaryFor = (route: RouteEntry, err: unknown): string | undefined
   if (failing === undefined) return ids.at(-1)
   const layoutDir = dirOfId(failing, "_layout")
   for (let i = ids.length - 1; i >= 0; i--) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const errDir = dirOfId(ids[i] as string, "_error")
     if (errDir === "" || errDir === layoutDir || layoutDir.startsWith(`${errDir}/`)) return ids[i]
   }

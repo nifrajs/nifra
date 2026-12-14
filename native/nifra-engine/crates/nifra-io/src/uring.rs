@@ -95,6 +95,7 @@ fn push_sqe(ring: &mut IoUring, entry: squeue::Entry) -> io::Result<()> {
     // SAFETY: PollAdd/PollRemove hold no user pointers that outlive CQ completion.
     if unsafe { ring.submission().push(&entry) }.is_err() {
         ring.submit()?;
+        // SAFETY: PollAdd/PollRemove hold no user pointers that outlive CQ completion.
         if unsafe { ring.submission().push(&entry) }.is_err() {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
@@ -214,6 +215,7 @@ impl UringState {
     fn arm_check(&mut self) {
         if !self.closed && !self.check_armed && !self.check_handle.is_null() {
             self.check_armed = true;
+            // SAFETY: `check_handle` is a non-null, initialized libuv check handle on the loop thread.
             unsafe { (self.uv.check_start)(self.check_handle, on_check_event) };
         }
     }
@@ -247,6 +249,7 @@ impl UringState {
 
     fn release_listener(&mut self) {
         if is_valid_sock(self.listener_fd) {
+            // SAFETY: `self.listener_fd` is owned by this reactor and invalidated immediately below.
             unsafe { close_sock(self.listener_fd) };
             self.listener_fd = INVALID_SOCK;
         }
@@ -291,6 +294,7 @@ impl UringState {
                 let _ = ring.submit();
             }
         }
+        // SAFETY: `conn` was removed from `self.conns`, so this reactor owns and closes `conn.core.fd` once.
         unsafe { close_sock(conn.core.fd) };
         self.pending_disconnects.push(conn_id);
         if !self.in_poll_loop {
@@ -308,6 +312,7 @@ pub struct UringServer {
 fn init_uring_with_config(cfg: UringConfig) -> io::Result<(IoUring, OwnedFd)> {
     use std::os::fd::FromRawFd;
     let ring = build_ring(cfg, false)?;
+    // SAFETY: `eventfd` takes only integer flags and returns a new fd or `-1` on error.
     let raw_evfd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
     if raw_evfd < 0 {
         return Err(io::Error::last_os_error());
@@ -563,6 +568,7 @@ impl UringServer {
         let now = if st.in_poll_loop {
             st.clock.now()
         } else {
+            // SAFETY: `st.uv_loop` is the live libuv event loop pointer for this reactor.
             let uv_ms = unsafe { (uv.now)(st.uv_loop) };
             st.clock.tick(uv_ms)
         };
@@ -789,6 +795,7 @@ impl UringServer {
         let drained = st.conns.drain();
         st.read_ended.clear();
         for conn in drained {
+            // SAFETY: Each drained connection is removed from `st.conns` and closed once.
             unsafe { close_sock(conn.core.fd) };
         }
         drop(ring);
@@ -797,6 +804,7 @@ impl UringServer {
             let h = st.uring_handle;
             st.uring_handle = std::ptr::null_mut();
             st.evfd = -1;
+            // SAFETY: `h` is an initialized libuv poll handle owned by this reactor and nulled out above.
             unsafe {
                 if (uv.is_closing)(h) == 0 {
                     (uv.poll_stop)(h);
@@ -808,6 +816,7 @@ impl UringServer {
             let h = st.check_handle;
             st.check_handle = std::ptr::null_mut();
             st.check_armed = false;
+            // SAFETY: `h` is an initialized libuv check handle owned by this reactor and nulled out above.
             unsafe {
                 if (uv.is_closing)(h) == 0 {
                     (uv.check_stop)(h);
@@ -818,6 +827,7 @@ impl UringServer {
         if !st.timer_handle.is_null() {
             let h = st.timer_handle;
             st.timer_handle = std::ptr::null_mut();
+            // SAFETY: `h` is an initialized libuv timer handle owned by this reactor and nulled out above.
             unsafe {
                 if (uv.is_closing)(h) == 0 {
                     (uv.timer_stop)(h);
@@ -827,6 +837,7 @@ impl UringServer {
         }
         st.callbacks = None;
         if is_valid_sock(st.spare_fd) {
+            // SAFETY: `st.spare_fd` is owned by this reactor and invalidated immediately below.
             unsafe { close_sock(st.spare_fd) };
             st.spare_fd = INVALID_SOCK;
         }
@@ -903,12 +914,13 @@ unsafe fn drive_uring_conn(
     let mut scratch;
     let mut fire_writable = false;
     let mut negotiated_h2 = false;
-    let mut dispatch_state: Option<(
+    type DispatchState = Option<(
         Option<Box<dyn UvCallbacks>>,
         Vec<u8>,
         Vec<u8>,
         Vec<MaybeUninit<u8>>,
-    )> = None;
+    )>;
+    let mut dispatch_state: DispatchState = None;
 
     {
         let mut st = state_rc.borrow_mut();
@@ -1385,10 +1397,9 @@ fn flush_turn_end(state_rc: &Rc<RefCell<UringState>>) {
                 if let Some(conn) = st_ref.conns.get_mut(id) {
                     conn.core.close_after_write = true;
                     let fa = flush_write_buf_core(&mut conn.core);
-                    if fa == FlushAction::Close {
-                        st_ref.remove_and_close_conn(id);
-                    } else if fa != FlushAction::None
-                        && !sync_conn_poll(st_ref.ring.as_mut(), conn, id, false)
+                    if fa == FlushAction::Close
+                        || (fa != FlushAction::None
+                            && !sync_conn_poll(st_ref.ring.as_mut(), conn, id, false))
                     {
                         st_ref.remove_and_close_conn(id);
                     }
@@ -1461,10 +1472,9 @@ unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
             if let Some(conn) = st_ref.conns.get_mut(id) {
                 conn.core.last_activity = now;
                 let fa = write_bytes_or_queue(&mut conn.core, &WS_PING_FRAME, max_write);
-                if fa == FlushAction::Close {
-                    close.push(id);
-                } else if fa != FlushAction::None
-                    && !sync_conn_poll(st_ref.ring.as_mut(), conn, id, false)
+                if fa == FlushAction::Close
+                    || (fa != FlushAction::None
+                        && !sync_conn_poll(st_ref.ring.as_mut(), conn, id, false))
                 {
                     close.push(id);
                 }

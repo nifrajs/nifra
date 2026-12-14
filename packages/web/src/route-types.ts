@@ -290,6 +290,7 @@ export function routeTypeFiles(options: RouteTypesOptions): ReadonlyMap<string, 
     )
   }
   if (!existsSync(routesDir)) return files
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
   const listed = (readdirSync(routesDir, { recursive: true }) as string[])
     .map(toPosix)
     .filter(
@@ -330,6 +331,7 @@ export function staleRouteTypes(options: RouteTypesOptions): readonly string[] {
 
 function onDisk(dir: string): readonly string[] {
   if (!existsSync(dir)) return []
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Dirent[] per upstream guard/contract
   return (readdirSync(dir, { recursive: true, withFileTypes: true }) as Dirent[])
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name))

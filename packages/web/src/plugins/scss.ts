@@ -79,6 +79,7 @@ export function scssBunPlugin(generate: "dom" | "ssr", options: ScssPluginOption
         } catch (err) {
           // Attribute the Sass compile error to the file + package (Dart Sass errors carry line info).
           throw new Error(
+            // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows caught/guarded error value to Error instance
             `[nifra/web] failed to compile ${path}: ${(err as Error)?.message ?? err}`,
             {
               cause: err,

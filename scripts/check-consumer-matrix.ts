@@ -174,6 +174,20 @@ const TARGETS: readonly Target[] = [
     typeProbe: "type RouterSearchProbe = ReturnType<typeof entry1.useSearch>",
   },
   {
+    name: "@nifrajs/web-rust",
+    entries: [
+      "@nifrajs/web-rust",
+      "@nifrajs/web-rust/bridge",
+      "@nifrajs/web-rust/opcodes",
+      "@nifrajs/web-rust/client",
+      "@nifrajs/web-rust/plugin",
+      "@nifrajs/web-rust/contracts",
+      "@nifrajs/web-rust/islands",
+      "@nifrajs/web-rust/canvas",
+    ],
+    tsconfig: { lib: ["ES2022", "DOM", "DOM.Iterable"] },
+  },
+  {
     name: "@nifrajs/web-svelte",
     entries: ["@nifrajs/web-svelte", "@nifrajs/web-svelte/router"],
     consumerDependencies: {

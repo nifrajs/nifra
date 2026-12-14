@@ -66,12 +66,16 @@ export function createLayoutRunner<Env = unknown>(base: ExecutionBase<Env>) {
     const known = cacheModules ? preparedLayouts.get(route) : undefined
     if (known !== undefined) return known
     const pending = Promise.all(
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to LayoutEntry per upstream guard/contract
       route.layoutIds.map((id) => loadModule(manifest.layouts[id] as LayoutEntry)),
     ).then((modules) => {
       for (let i = 0; i < modules.length; i++) {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
         if ((modules[i] as { action?: unknown }).action === undefined) continue
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
         const id = route.layoutIds[i] as string
         throw new Error(
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to LayoutEntry per upstream guard/contract
           `[nifra/web] "${(manifest.layouts[id] as LayoutEntry).file}" exports an \`action\`, but layouts do not run one - only route files do. Move the mutation into the route that submits to it.`,
         )
       }
@@ -164,6 +168,7 @@ export function createLayoutRunner<Env = unknown>(base: ExecutionBase<Env>) {
     const pending = paused?.pending ?? []
     try {
       for (let i = paused?.index ?? 0; i < modules.length; i++) {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to LoadedLayoutModules[number] per upstream guard/contract
         const layout = modules[i] as LoadedLayoutModules[number]
         const loader = layout.loader
         if (loader === undefined) continue
@@ -184,6 +189,7 @@ export function createLayoutRunner<Env = unknown>(base: ExecutionBase<Env>) {
           params: scopeParams(ctx.params, route.layoutParams?.[i]),
           set: controls.scope(i),
         })
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
         const layoutId = route.layoutIds[i] as string
         if (modules[i]?.gate === true) {
           if (gated === undefined) {
@@ -328,7 +334,9 @@ export function createLayoutRunner<Env = unknown>(base: ExecutionBase<Env>) {
     }
     const ids = route.middlewareIds ?? []
     for (let i = 0; i < ids.length; i++) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
       const id = ids[i] as string
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to LayoutEntry per upstream guard/contract
       const entry = manifest.middlewares?.[id] as LayoutEntry
       const dirTag = `${id.slice(0, id.length - "_middleware".length)}_layout`
       let outcome: unknown

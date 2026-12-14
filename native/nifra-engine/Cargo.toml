@@ -6,6 +6,10 @@ members = [
   "crates/nifra-http",
   "crates/nifra-ws",
   "crates/nifra-napi",
+  "crates/nifra-ui-reactive",
+  "crates/nifra-ui-dom",
+  "crates/nifra-ui-macro",
+  "crates/nifra-ui-ssr",
 ]
 
 [workspace.package]
@@ -13,7 +17,13 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 rust-version = "1.88"
-repository = "https://github.com/nifrajs/nifra"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+perf = { level = "deny", priority = -1 }
 
 [workspace.dependencies]
 arc-swap = "1"

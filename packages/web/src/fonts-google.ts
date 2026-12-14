@@ -308,14 +308,26 @@ export function parseGoogleFontCss(css: string): ParsedFontFace[] {
     const src = parseSrc(body)
     if (src.length === 0) continue
     const unicodeRange = declOf(body, "unicode-range")
-    faces.push({
-      family,
-      style: declOf(body, "font-style") ?? "normal",
-      weight: declOf(body, "font-weight") ?? "400",
-      subset,
-      ...(unicodeRange === undefined ? {} : { unicodeRange }),
-      src,
-    })
+    faces.push(
+      (() => {
+        const obj: {
+          src: { url: string; format?: string }[]
+          unicodeRange?: string
+          family: string
+          style: string
+          weight: string
+          subset: string
+        } = {
+          family,
+          style: declOf(body, "font-style") ?? "normal",
+          weight: declOf(body, "font-weight") ?? "400",
+          subset,
+          src,
+        }
+        if (!(unicodeRange === undefined)) obj.unicodeRange = unicodeRange
+        return obj
+      })(),
+    )
   }
   return faces
 }
@@ -450,22 +462,36 @@ export async function loadGoogleFont(
       style,
     })
     rules.push(
-      fontFace({
-        family,
-        src: [{ url: href, format: "woff2" }],
-        weight: face.weight,
-        style,
-        display: options.display ?? "swap",
-        ...(face.unicodeRange === undefined ? {} : { unicodeRange: face.unicodeRange }),
-        ...(options.sizeAdjust === undefined ? {} : { sizeAdjust: options.sizeAdjust }),
-        ...(options.ascentOverride === undefined ? {} : { ascentOverride: options.ascentOverride }),
-        ...(options.descentOverride === undefined
-          ? {}
-          : { descentOverride: options.descentOverride }),
-        ...(options.lineGapOverride === undefined
-          ? {}
-          : { lineGapOverride: options.lineGapOverride }),
-      }),
+      fontFace(
+        (() => {
+          const obj: {
+            lineGapOverride?: string
+            descentOverride?: string
+            ascentOverride?: string
+            sizeAdjust?: string
+            unicodeRange?: string
+            family: string
+            src: { url: string; format: string }[]
+            weight: string
+            style: "normal" | "italic"
+            display: FontDisplay
+          } = {
+            family,
+            src: [{ url: href, format: "woff2" }],
+            weight: face.weight,
+            style,
+            display: options.display ?? "swap",
+          }
+          if (!(face.unicodeRange === undefined)) obj.unicodeRange = face.unicodeRange
+          if (!(options.sizeAdjust === undefined)) obj.sizeAdjust = options.sizeAdjust
+          if (!(options.ascentOverride === undefined)) obj.ascentOverride = options.ascentOverride
+          if (!(options.descentOverride === undefined))
+            obj.descentOverride = options.descentOverride
+          if (!(options.lineGapOverride === undefined))
+            obj.lineGapOverride = options.lineGapOverride
+          return obj
+        })(),
+      ),
     )
     preloads.push(fontPreload({ href }))
   }

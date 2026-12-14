@@ -8,9 +8,11 @@ description = "Zero-alloc HTTP/1.1 parser, smuggling guards, native fast-path ro
 
 [dependencies]
 brotli.workspace = true
-bytes.workspace = true
 flate2.workspace = true
 httparse.workspace = true
 itoa.workspace = true
 memchr.workspace = true
 zstd = "0.13"
+
+[lints]
+workspace = true

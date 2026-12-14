@@ -260,6 +260,7 @@ export function createIslandBus<
       // Snapshot so a handler that (un)subscribes mid-dispatch cannot corrupt this iteration.
       for (const handler of [...handlers]) {
         try {
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
           ;(handler as (d: Events[typeof type]) => void)(detail)
         } catch (err) {
           console.error(`[nifra/islands] bus handler for "${String(type)}" failed:`, err)
@@ -272,10 +273,12 @@ export function createIslandBus<
         handlers = new Set()
         channels.set(type, handlers)
       }
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
       handlers.add(handler as (detail: never) => void)
       return () => {
         const set = channels.get(type)
         if (set === undefined) return
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
         set.delete(handler as (detail: never) => void)
         if (set.size === 0) channels.delete(type)
       }

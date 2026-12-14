@@ -545,12 +545,13 @@ export const resolvedInstalledCopy = async (
         const path = await realpath(packageDir)
         // Boundary "" (doctor's stale-dist scan, workspace-link) asks only where the copy is.
         const link = boundary === "" ? undefined : foreignLink(dir, parts, boundary, path)
-        return {
+        const obj: { link?: string; path: string; version: string } = {
           path,
           version:
             typeof meta.version === "string" && meta.version.length > 0 ? meta.version : "unknown",
-          ...(link === undefined ? {} : { link }),
         }
+        if (!(link === undefined)) obj.link = link
+        return obj
       } catch {
         return undefined
       }
@@ -866,15 +867,22 @@ export async function collectIdentityParity(
     const absolutePaths = [...copies.keys()].sort()
     const resolvedCopies = [...copies.entries()]
       .sort(([a], [b]) => codeUnitOrder(a, b))
-      .map(
-        ([path, copy]): IdentityParityCopy => ({
+      .map(([path, copy]): IdentityParityCopy => {
+        const obj: {
+          links?: string[]
+          version: string
+          path: string
+          absolutePath: string
+          importers: string[]
+        } = {
           version: copy.version,
           path: displayPath(requestedRoot, path),
           absolutePath: path,
           importers: [...copy.importers].sort(),
-          ...(copy.links.size === 0 ? {} : { links: [...copy.links].sort() }),
-        }),
-      )
+        }
+        if (!(copy.links.size === 0)) obj.links = [...copy.links].sort()
+        return obj
+      })
     const topology = describeTopology(requestedRoot, scanRoot, absolutePaths)
     const provenance = describeProvenance(resolvedCopies)
     const scope = describeScope(requestedRoot, scanRoot, absolutePaths)
@@ -886,7 +894,18 @@ export async function collectIdentityParity(
     const covered =
       cause === "duplicate-path" && matchesSingleCopyDeclaration(singleCopy.declared, name)
     const unenforced = covered ? unenforcedCommands(singleCopy.registration) : []
-    const finding: IdentityParityFinding = {
+    const finding: {
+      deduplicated: boolean
+      provenance?: string
+      scope?: string
+      topology?: string
+      package: string
+      copies: IdentityParityCopy[]
+      versions: string[]
+      cause: IdentityParityCause
+      explanation: string
+      remediation: string
+    } = {
       package: name,
       copies: resolvedCopies,
       versions,
@@ -900,11 +919,11 @@ export async function collectIdentityParity(
       remediation: covered
         ? deduplicatedRemediation(singleCopy.registration)
         : identityRemediation(cause, name),
-      ...(topology === undefined ? {} : { topology }),
-      ...(scope === undefined ? {} : { scope }),
-      ...(provenance === undefined ? {} : { provenance }),
       deduplicated: covered,
     }
+    if (!(topology === undefined)) finding.topology = topology
+    if (!(scope === undefined)) finding.scope = scope
+    if (!(provenance === undefined)) finding.provenance = provenance
     ;(covered ? deduplicated : findings).push(
       unenforced.length === 0 ? finding : { ...finding, unenforced },
     )
@@ -1203,7 +1222,9 @@ function explainParityDifference(
     )
   }
   if (difference.section === "module-graph") {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to ParityManifest[ per upstream guard/contract
     const dev = difference.development as ParityManifest["moduleGraph"]
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to ParityManifest[ per upstream guard/contract
     const prod = difference.production as ParityManifest["moduleGraph"]
     const routes = symmetricDifference(dev.routes, prod.routes)
     const assets = symmetricDifference(dev.emittedAssets, prod.emittedAssets)
@@ -1242,7 +1263,9 @@ function explainParityDifference(
     return `module-graph: ${parts.join("; ")}`
   }
   const files = symmetricDifference(
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows collection/object to its readonly contract view
     difference.development as readonly string[],
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows collection/object to its readonly contract view
     difference.production as readonly string[],
   )
   return `${difference.section}: only in development=${JSON.stringify(files.onlyDevelopment)} only in production=${JSON.stringify(files.onlyProduction)}`

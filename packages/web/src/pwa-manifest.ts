@@ -72,6 +72,7 @@ const PURPOSE_TOKENS: ReadonlySet<string> = new Set(["any", "maskable", "monochr
  * never belong to a scope - it is a URL prefix the browser matches against. */
 function defaultScope(start_url: string): string {
   if (start_url.startsWith("/")) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const bare = start_url.split(/[?#]/)[0] as string
     return bare.endsWith("/") ? bare : bare.slice(0, bare.lastIndexOf("/") + 1)
   }

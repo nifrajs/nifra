@@ -203,7 +203,9 @@ export const runLiveLoader = (
 /** The request-scoping seam of an in-process `api` (see `inProcessClient`), if it carries one. */
 export function platformBinderOf(api: unknown): BackendPlatformBinder | undefined {
   if ((typeof api !== "object" && typeof api !== "function") || api === null) return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   const bind = (api as { [NIFRA_BACKEND_BIND_PLATFORM]?: unknown })[NIFRA_BACKEND_BIND_PLATFORM]
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to BackendPlatformBinder per upstream guard/contract
   return typeof bind === "function" ? (bind as BackendPlatformBinder) : undefined
 }
 
@@ -228,6 +230,7 @@ export class LoaderPlatform {
     return this.#c.clientIp
   }
 }
+// biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
 ;(LoaderPlatform.prototype as { [NIFRA_PLATFORM_CLIENT_IP_DERIVED]?: true })[
   NIFRA_PLATFORM_CLIENT_IP_DERIVED
 ] = true

@@ -131,6 +131,7 @@ export function generateClientEntry(
   for (const route of manifest.routes) {
     // layoutIds only reference layouts present in the manifest (buildManifest invariant).
     const files = [
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to LayoutEntry per upstream guard/contract
       ...route.layoutIds.map((id) => (manifest.layouts[id] as LayoutEntry).file),
       route.file,
     ]

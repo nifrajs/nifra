@@ -86,23 +86,37 @@ export function createExecutionBase<Env = unknown>(options: PageExecutionOptions
         id,
         page,
         names,
-        route: {
-          id,
-          pattern: scope.pattern,
-          layoutIds: page.layoutIds,
-          layoutParams: scope.layoutParams,
-          ...(page.middlewareIds === undefined
-            ? {}
-            : {
-                middlewareIds: page.middlewareIds,
-                ...(scope.middlewareParams === undefined
-                  ? {}
-                  : { middlewareParams: scope.middlewareParams }),
-              }),
-          errorIds: page.errorIds,
-          file: page.file,
-          load: page.load,
-        },
+        route: (() => {
+          const obj: {
+            errorIds: readonly string[]
+            file: string
+            load: () => Promise<import("../manifest.ts").RouteModule>
+            middlewareParams?: readonly (readonly string[])[]
+            middlewareIds?: readonly string[]
+            id: string
+            pattern: string
+            layoutIds: readonly string[]
+            layoutParams: readonly (readonly string[])[]
+          } = {
+            id,
+            pattern: scope.pattern,
+            layoutIds: page.layoutIds,
+            layoutParams: scope.layoutParams,
+            errorIds: page.errorIds,
+            file: page.file,
+            load: page.load,
+          }
+          if (!(page.middlewareIds === undefined)) {
+            obj.middlewareIds = page.middlewareIds
+            Object.assign(
+              obj,
+              scope.middlewareParams === undefined
+                ? {}
+                : { middlewareParams: scope.middlewareParams },
+            )
+          }
+          return obj
+        })(),
       })
     }
   }
@@ -140,10 +154,11 @@ export function createExecutionBase<Env = unknown>(options: PageExecutionOptions
     styles: readonly string[] | undefined,
   ): { styles?: readonly string[]; cssLoading?: CssLoadingMode } => {
     if (styles === undefined || styles.length === 0) return {}
-    return {
+    const obj: { cssLoading?: "deferred"; styles: readonly string[] } = {
       styles,
-      ...(cssLoading === "deferred" ? { cssLoading } : {}),
     }
+    if (cssLoading === "deferred") obj.cssLoading = cssLoading
+    return obj
   }
 
   const stylesOf = (id: string): { styles?: readonly string[]; cssLoading?: CssLoadingMode } =>

@@ -1,0 +1,99 @@
+{
+  "name": "@nifrajs/web-rust",
+  "version": "5.19.0",
+  "description": "High-speed native-DOM Rust/WASM frontend adapter and 3-lane binary DOM bridge for @nifrajs/web.",
+  "keywords": [
+    "bun",
+    "typescript",
+    "rust",
+    "wasm",
+    "nifra",
+    "ssr",
+    "hydration",
+    "render-adapter",
+    "a11y",
+    "full-stack"
+  ],
+  "type": "module",
+  "nifra": {
+    "environment": "library"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "bun": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./bridge": {
+      "bun": "./src/bridge.ts",
+      "types": "./dist/bridge.d.ts",
+      "default": "./dist/bridge.js"
+    },
+    "./opcodes": {
+      "bun": "./src/opcodes.ts",
+      "types": "./dist/opcodes.d.ts",
+      "default": "./dist/opcodes.js"
+    },
+    "./client": {
+      "bun": "./src/client.ts",
+      "types": "./dist/client.d.ts",
+      "default": "./dist/client.js"
+    },
+    "./plugin": {
+      "bun": "./src/plugin.ts",
+      "types": "./dist/plugin.d.ts",
+      "default": "./dist/plugin.js"
+    },
+    "./contracts": {
+      "bun": "./src/contracts.ts",
+      "types": "./dist/contracts.d.ts",
+      "default": "./dist/contracts.js"
+    },
+    "./islands": {
+      "bun": "./src/islands.ts",
+      "types": "./dist/islands.d.ts",
+      "default": "./dist/islands.js"
+    },
+    "./canvas": {
+      "bun": "./src/canvas.ts",
+      "types": "./dist/canvas.d.ts",
+      "default": "./dist/canvas.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "CHANGELOG.md",
+    "LICENSE",
+    "LLM.md",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && bun run ../../scripts/fix-dts.ts dist",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@nifrajs/island-trigger": "workspace:^"
+  },
+  "peerDependencies": {
+    "@nifrajs/web": "workspace:^"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nifrajs/nifra.git",
+    "directory": "packages/web-rust"
+  },
+  "bugs": {
+    "url": "https://github.com/nifrajs/nifra/issues"
+  },
+  "homepage": "https://github.com/nifrajs/nifra#readme"
+}

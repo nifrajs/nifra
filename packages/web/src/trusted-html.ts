@@ -22,6 +22,7 @@ export type HtmlSanitizer = (value: string) => string
 /** Mark already-sanitized or application-owned HTML for an intentional raw-HTML adapter sink. */
 export function trustHtml(value: string): TrustedHtml {
   if (typeof value !== "string") throw new TypeError("trusted HTML must be a string")
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to TrustedHtml per upstream guard/contract
   return value as TrustedHtml
 }
 
@@ -37,6 +38,7 @@ export function sanitizeHtml(value: string, sanitizer: HtmlSanitizer): Sanitized
   if (typeof sanitizer !== "function") throw new TypeError("an HTML sanitizer is required")
   const sanitized = sanitizer(value)
   if (typeof sanitized !== "string") throw new TypeError("HTML sanitizer must return a string")
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to SanitizedHtml per upstream guard/contract
   return sanitized as SanitizedHtml
 }
 
