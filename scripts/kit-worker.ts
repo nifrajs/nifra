@@ -222,6 +222,20 @@ async function core() {
     })
   await capture("hooks", hooks.fetch(request("/hooks")))
   await capture("order", Response.json(order))
+  for (const withAfter of [false, true]) {
+    const pipeline = server({ logger: silent })
+      .derive(() => ({ answer: "handled" }))
+      .beforeHandle((c) => {
+        if (c.query.has("sync")) return false
+        if (c.query.has("async")) return Promise.resolve(0)
+        return undefined
+      })
+    const configured = withAfter ? pipeline.afterHandle(() => "changed") : pipeline
+    const route = configured.get("/early", (c) => c.answer)
+    for (const mode of ["sync", "async", "continue"]) {
+      await capture(`early ${withAfter} ${mode}`, route.fetch(request(`/early?${mode}`)))
+    }
+  }
   for (const stage of ["derive", "before", "handler", "after"]) {
     function settle<T>(at: string, id: string, value: T) {
       if (stage !== at) return value

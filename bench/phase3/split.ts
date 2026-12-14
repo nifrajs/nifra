@@ -166,6 +166,18 @@ function liftContinuations(body: string) {
   let code = file.text
   for (const { start, end, text } of edits.reverse())
     code = code.slice(0, start) + text + code.slice(end)
+  const early = `if (early instanceof Promise) {
+        return resumeEarly(early, ctx)
+      }
+      if (early !== undefined) return kernelRespondFused(state,early, ctx)`
+  if (!code.includes(early)) throw Error("Review the single-hook early return")
+  code = code.replace(
+    early,
+    `if (early !== undefined) {
+        if (early instanceof Promise) return resumeEarly(early, ctx)
+        return kernelRespondFused(state,early, ctx)
+      }`,
+  )
   const at = result.getStart()
   return code.slice(prefix.length, at) + helpers.join("\n") + "\n" + code.slice(at)
 }

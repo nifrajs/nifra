@@ -42,6 +42,7 @@ test("the split emits direct calls, retains execution protocol methods and has n
     expect(start).toBeGreaterThan(0)
     const runner = single.slice(start)
     expect(runner).not.toContain(".then(")
+    expect(runner).toMatch(/if \(early !== undefined\) \{\s+if \(early instanceof Promise\)/)
     for (const name of ["Derived", "Early", "HandlerPromise", "Transformed"]) {
       expect(single.slice(0, start)).toContain(`const resume${name} =`)
       expect(runner).toContain(`return resume${name}(`)
