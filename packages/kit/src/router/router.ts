@@ -1,12 +1,7 @@
 import { canCheckCopies, recordKitCopy } from "../copies.ts"
 import { RouteConfigError } from "../errors.ts"
-import type { CompiledRoutePattern } from "./pattern.ts"
-import {
-  compareMixedPartsSpecificity,
-  compileRoutePattern,
-  constrainedParts,
-  mixedSegmentShape,
-} from "./pattern.ts"
+import { compileRoutePattern } from "./compile.ts"
+import { constrainedParts, mixedSegmentShape } from "./mixed.ts"
 import type {
   DynamicMatchCacheEntry,
   DynamicMatchCacheState,
@@ -28,6 +23,8 @@ import {
   SLASH,
   sameNames,
 } from "./route-tree.ts"
+import type { CompiledRoutePattern } from "./segments.ts"
+import { compareMixedPartsSpecificity } from "./specificity.ts"
 
 export type { Method, RouteMethod, RouterMatch } from "./route-tree.ts"
 export { EMPTY_PARAMS, isRegistrableMethod, METHODS } from "./route-tree.ts"

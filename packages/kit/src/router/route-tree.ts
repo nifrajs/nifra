@@ -1,5 +1,5 @@
-import type { MixedPart, MixedSegmentShape } from "./pattern.ts"
-import { matchMixedSegment } from "./pattern.ts"
+import { type MixedSegmentShape, matchMixedSegment } from "./mixed.ts"
+import type { MixedPart } from "./segments.ts"
 /** The standard HTTP methods: the ones the typed registry and the typed client know. Each has a server
  * builder except `QUERY` (RFC 9110's safe, idempotent read with a body), which `method()` registers. */
 export const METHODS = [

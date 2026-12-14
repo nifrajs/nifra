@@ -139,7 +139,7 @@ const BUILT: Readonly<Record<string, Entry>> = {
     reason:
       "a route: escaped statics, `([^/]+)` per parameter, one final `(.+)`, anchored both ends",
   },
-  "packages/kit/src/router/pattern.ts": {
+  "packages/kit/src/router/matcher.ts": {
     count: 1,
     reason:
       "a route: escaped statics, `([^/]+)` per parameter, one final `(.+)`, anchored both ends",
