@@ -12,7 +12,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpListener as StdTcpListener};
 use std::os::fd::{AsRawFd, IntoRawFd, OwnedFd, RawFd};
 #[cfg(windows)]
 use std::os::windows::io::{AsRawSocket, FromRawSocket, IntoRawSocket, OwnedSocket, RawSocket};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[cfg(windows)]
@@ -25,10 +25,10 @@ use windows_sys::Win32::System::LibraryLoader::{
 };
 
 use nifra_http::date::{self, ClockLeaseGuard};
-use nifra_tls::ServerConnection;
+use nifra_tls::{feed_ciphertext, ServerConnection, SniCertInput, TlsError, TlsInput, TlsStore};
 
-use crate::uv::UvCallbacks;
-use crate::SocketConfig;
+use crate::uv::{UvCallbacks, WriteResult};
+use crate::{ConnAction, SocketConfig};
 
 pub(crate) const UV_CHECK: c_int = 2;
 pub(crate) const UV_POLL: c_int = 8;
@@ -263,6 +263,143 @@ pub(crate) unsafe fn free_handle(ptr: *mut c_void, size: usize) {
     dealloc(ptr.cast(), layout);
 }
 
+/// Allocate, initialize, unref, and start the periodic loop timer handle.
+pub(crate) unsafe fn init_timer_handle<T>(
+    uv: &UvApi,
+    uv_loop: *mut c_void,
+    ctx: T,
+    cb: UvTimerCb,
+) -> *mut c_void {
+    let th = alloc_handle(uv.timer_size);
+    if (uv.timer_init)(uv_loop, th) == 0 {
+        let t_ctx = Box::into_raw(Box::new(ctx));
+        (uv.handle_set_data)(th, t_ctx.cast());
+        (uv.unref)(th);
+        let _ = (uv.timer_start)(th, cb, DATE_TICK_INTERVAL_MS, DATE_TICK_INTERVAL_MS);
+        th
+    } else {
+        free_handle(th, uv.timer_size);
+        std::ptr::null_mut()
+    }
+}
+
+#[inline]
+pub(crate) unsafe fn close_poll_handle(uv: &UvApi, handle: &mut *mut c_void, close_cb: UvCloseCb) {
+    if !handle.is_null() {
+        let h = *handle;
+        *handle = std::ptr::null_mut();
+        if (uv.is_closing)(h) == 0 {
+            (uv.poll_stop)(h);
+            (uv.close)(h, close_cb);
+        }
+    }
+}
+
+#[inline]
+unsafe fn close_check_handle(
+    uv: &UvApi,
+    handle: &mut *mut c_void,
+    stop: bool,
+    close_cb: UvCloseCb,
+) {
+    if !handle.is_null() {
+        let h = *handle;
+        *handle = std::ptr::null_mut();
+        if (uv.is_closing)(h) == 0 {
+            if stop {
+                (uv.check_stop)(h);
+            }
+            (uv.close)(h, close_cb);
+        }
+    }
+}
+
+#[inline]
+unsafe fn close_timer_handle(uv: &UvApi, handle: &mut *mut c_void, close_cb: UvCloseCb) {
+    if !handle.is_null() {
+        let h = *handle;
+        *handle = std::ptr::null_mut();
+        if (uv.is_closing)(h) == 0 {
+            (uv.timer_stop)(h);
+            (uv.close)(h, close_cb);
+        }
+    }
+}
+
+pub(crate) unsafe extern "C" fn free_raw_poll_handle(handle: *mut c_void) {
+    if let Ok(uv) = uv_api() {
+        free_handle(handle, uv.poll_size);
+    }
+}
+
+#[inline]
+unsafe fn free_boxed_handle<T>(handle: *mut c_void, size_of: impl FnOnce(&UvApi) -> usize) {
+    if let Ok(uv) = uv_api() {
+        let data = (uv.handle_get_data)(handle);
+        if !data.is_null() {
+            drop(Box::from_raw(data as *mut T));
+        }
+        free_handle(handle, size_of(uv));
+    }
+}
+
+#[allow(dead_code)] // Used by Linux `io_uring` backend (`cfg(target_os = "linux")`)
+pub(crate) unsafe extern "C" fn free_boxed_poll_handle<T>(handle: *mut c_void) {
+    free_boxed_handle::<T>(handle, |uv| uv.poll_size);
+}
+
+unsafe extern "C" fn free_boxed_check_handle<T>(handle: *mut c_void) {
+    free_boxed_handle::<T>(handle, |uv| uv.check_size);
+}
+
+unsafe extern "C" fn free_boxed_timer_handle<T>(handle: *mut c_void) {
+    free_boxed_handle::<T>(handle, |uv| uv.timer_size);
+}
+
+#[inline]
+unsafe fn close_shared_handles<CheckT, TimerT>(
+    uv: &UvApi,
+    check_handle: &mut *mut c_void,
+    stop_check: bool,
+    timer_handle: &mut *mut c_void,
+    callbacks: &mut Option<Box<dyn UvCallbacks>>,
+    spare_fd: &mut RawSock,
+) {
+    close_check_handle(
+        uv,
+        check_handle,
+        stop_check,
+        free_boxed_check_handle::<CheckT>,
+    );
+    close_timer_handle(uv, timer_handle, free_boxed_timer_handle::<TimerT>);
+    *callbacks = None;
+    if is_valid_sock(*spare_fd) {
+        close_sock(*spare_fd);
+        *spare_fd = INVALID_SOCK;
+    }
+}
+
+#[inline]
+pub(crate) unsafe fn handle_ctx<'a, T>(handle: *mut c_void) -> Option<(&'static UvApi, &'a T)> {
+    let uv = uv_api().ok()?;
+    let data = (uv.handle_get_data)(handle);
+    if data.is_null() {
+        return None;
+    }
+    Some((uv, &*(data as *const T)))
+}
+
+#[inline]
+pub(crate) unsafe fn poll_handle_ctx<'a, T>(
+    handle: *mut c_void,
+    status: c_int,
+) -> Option<(&'static UvApi, &'a T)> {
+    if status < 0 {
+        return None;
+    }
+    handle_ctx(handle)
+}
+
 #[cfg(unix)]
 pub(crate) type SockaddrStorage = libc::sockaddr_storage;
 #[cfg(windows)]
@@ -420,6 +557,61 @@ pub(crate) unsafe fn accept_nonblock(listener: RawSock) -> AcceptOutcome {
             }
             _ => AcceptOutcome::WouldBlock,
         }
+    }
+}
+
+pub(crate) struct AcceptedClient {
+    pub sock: RawSock,
+    pub peer_ip: Option<IpAddr>,
+    pub tls: Option<ServerConnection>,
+}
+
+/// Accept the next client socket from `listener`, shedding on EMFILE via `spare_fd`,
+/// enforcing `max_connections`, initializing TLS, and configuring non-blocking/nodelay flags.
+#[inline]
+pub(crate) unsafe fn accept_next_client(
+    listener: RawSock,
+    spare_fd: &mut RawSock,
+    live_conns: usize,
+    max_connections: usize,
+    tls: &Option<Arc<TlsStore>>,
+    nodelay: bool,
+) -> Option<AcceptedClient> {
+    loop {
+        let (client_fd, peer_ip) = match accept_nonblock(listener) {
+            AcceptOutcome::Accepted { sock, peer_ip } => (sock, peer_ip),
+            AcceptOutcome::Emfile => {
+                if is_valid_sock(*spare_fd) {
+                    close_sock(*spare_fd);
+                    accept_and_discard(listener);
+                    *spare_fd = open_spare_fd();
+                    continue;
+                }
+                return None;
+            }
+            AcceptOutcome::Retry => continue,
+            AcceptOutcome::WouldBlock => return None,
+        };
+        if max_connections > 0 && live_conns >= max_connections {
+            close_sock(client_fd);
+            continue;
+        }
+        let tls_conn = match tls {
+            Some(store) => match store.new_connection() {
+                Ok(c) => Some(c),
+                Err(_) => {
+                    close_sock(client_fd);
+                    continue;
+                }
+            },
+            None => None,
+        };
+        configure_accepted_socket(client_fd, nodelay);
+        return Some(AcceptedClient {
+            sock: client_fd,
+            peer_ip,
+            tls: tls_conn,
+        });
     }
 }
 
@@ -674,6 +866,112 @@ impl<T> ConnSlab<T> {
     }
 }
 
+pub(crate) trait HasConnCore {
+    fn core(&self) -> &ConnCore;
+    fn core_mut(&mut self) -> &mut ConnCore;
+}
+
+impl HasConnCore for ConnCore {
+    #[inline]
+    fn core(&self) -> &ConnCore {
+        self
+    }
+
+    #[inline]
+    fn core_mut(&mut self) -> &mut ConnCore {
+        self
+    }
+}
+
+impl<T: HasConnCore> ConnSlab<T> {
+    #[inline]
+    pub fn remote_addr(&self, conn_id: u32) -> Option<String> {
+        self.get(conn_id).map(|c| c.core().remote_addr())
+    }
+
+    #[inline]
+    pub fn has_read_ended(&self, conn_id: u32) -> bool {
+        self.get(conn_id).is_some_and(|c| c.core().has_read_ended())
+    }
+
+    #[inline]
+    pub fn alpn_protocol(&self, conn_id: u32) -> Option<Vec<u8>> {
+        self.get(conn_id).and_then(|c| c.core().alpn_protocol())
+    }
+
+    #[inline]
+    pub fn peer_certs_der(&self, conn_id: u32) -> Option<Vec<Vec<u8>>> {
+        self.get(conn_id).and_then(|c| c.core().peer_certs_der())
+    }
+
+    #[inline]
+    pub fn cork_begin(&mut self, conn_id: u32) -> bool {
+        let Some(conn) = self.get_mut(conn_id) else {
+            return false;
+        };
+        let core = conn.core_mut();
+        core.cork_depth = core.cork_depth.saturating_add(1);
+        true
+    }
+
+    #[inline]
+    pub fn close_within(&mut self, conn_id: u32, at: Instant) {
+        if let Some(conn) = self.get_mut(conn_id) {
+            conn.core_mut().close_deadline = Some(at);
+        }
+    }
+
+    #[inline]
+    pub fn any_queued(&self, deferred: &DeferredBuf) -> bool {
+        !deferred.bytes.is_empty() || self.iter().any(|(_, c)| c.core().queued_bytes() > 0)
+    }
+
+    #[inline]
+    pub fn queued_bytes_for(
+        &self,
+        conn_id: u32,
+        dispatching: Option<u32>,
+        deferred: &DeferredBuf,
+        include_corked: bool,
+    ) -> usize {
+        let def_len = if dispatching == Some(conn_id) {
+            deferred.bytes.len()
+        } else {
+            0
+        };
+        self.get(conn_id).map_or(def_len, |c| {
+            c.core()
+                .queued_output(def_len, deferred.backpressured, include_corked)
+        })
+    }
+
+    pub fn run_timeout_sweep(
+        &mut self,
+        now: Instant,
+        cfg: SocketConfig,
+        callbacks: Option<&mut (dyn UvCallbacks + 'static)>,
+        mut on_ping_flush: impl FnMut(&mut T, u32, FlushAction) -> bool,
+    ) -> (Vec<u32>, Vec<(u32, Vec<u8>)>) {
+        let sweep = collect_timeouts(
+            self.iter().map(|(id, c)| (id, c.core())),
+            now,
+            cfg,
+            callbacks,
+        );
+        let max_write = write_buf_limit(cfg);
+        let mut close = sweep.close;
+        for id in sweep.ping {
+            if let Some(conn) = self.get_mut(id) {
+                let fa = conn.core_mut().send_ws_ping(now, max_write);
+                if fa == FlushAction::Close || !on_ping_flush(conn, id, fa) {
+                    close.push(id);
+                }
+            }
+        }
+        (close, sweep.replies)
+    }
+}
+
 #[inline]
 fn epoch_millis() -> u64 {
     SystemTime::now()
@@ -763,7 +1061,7 @@ impl LoopClock {
     }
 }
 
-pub(crate) fn alloc_read_scratch() -> Vec<MaybeUninit<u8>> {
+fn alloc_read_scratch() -> Vec<MaybeUninit<u8>> {
     let mut v = Vec::with_capacity(READ_SCRATCH_SIZE);
     // SAFETY: `MaybeUninit<u8>` requires no initialization; callers only read indices written by `recv`.
     unsafe { v.set_len(READ_SCRATCH_SIZE) };
@@ -771,7 +1069,7 @@ pub(crate) fn alloc_read_scratch() -> Vec<MaybeUninit<u8>> {
 }
 
 #[inline]
-pub(crate) fn ensure_read_scratch(scratch: &mut Vec<MaybeUninit<u8>>) {
+fn ensure_read_scratch(scratch: &mut Vec<MaybeUninit<u8>>) {
     if scratch.len() < READ_SCRATCH_SIZE {
         scratch.reserve(READ_SCRATCH_SIZE - scratch.len());
         // SAFETY: elements remain `MaybeUninit<u8>`.
@@ -999,6 +1297,583 @@ impl ConnCore {
             .filter(|certs| !certs.is_empty())
             .map(|certs| certs.iter().map(|c| c.as_ref().to_vec()).collect())
     }
+
+    #[inline]
+    pub fn remote_addr(&self) -> String {
+        self.peer_ip.map_or_else(String::new, |ip| ip.to_string())
+    }
+
+    #[inline]
+    pub fn has_read_ended(&self) -> bool {
+        self.read_ended && !self.dispatching
+    }
+
+    #[inline]
+    pub fn write_result(&self) -> WriteResult {
+        if self.writable_armed {
+            WriteResult::Backpressured
+        } else {
+            WriteResult::Written
+        }
+    }
+
+    #[inline]
+    pub fn write_direct_or_queue(
+        &mut self,
+        bytes: &[u8],
+        now: Instant,
+        max_write: usize,
+        close_after: bool,
+        close_if_read_ended: bool,
+    ) -> (FlushAction, bool) {
+        self.last_activity = now;
+        let effective_close =
+            close_after || (close_if_read_ended && self.read_ended && !self.dispatching);
+        if self.queued_bytes() >= max_write && (self.cork_depth == 0 || self.writable_armed) {
+            return (FlushAction::Close, true);
+        }
+        if effective_close {
+            self.close_after_write = true;
+        }
+        let fa = write_bytes_or_queue(self, bytes, max_write);
+        (fa, self.queued_bytes() > max_write)
+    }
+
+    #[inline]
+    pub fn end_cork(&mut self) -> Option<FlushAction> {
+        self.cork_depth = self.cork_depth.saturating_sub(1);
+        if self.cork_depth > 0 || (self.queued_bytes() == 0 && !self.close_after_write) {
+            return None;
+        }
+        Some(flush_write_buf_core(self))
+    }
+
+    #[inline]
+    pub fn send_ws_ping(&mut self, now: Instant, max_write: usize) -> FlushAction {
+        self.last_activity = now;
+        write_bytes_or_queue(self, &WS_PING_FRAME, max_write)
+    }
+
+    #[inline]
+    #[allow(clippy::too_many_arguments)] // Hot-path helper receives disjoint reactor fields directly to avoid borrow conflicts and extra wrapper structs
+    pub unsafe fn apply_dispatch_output(
+        &mut self,
+        action: ConnAction,
+        direct_len: usize,
+        scratch: &[MaybeUninit<u8>],
+        read_buf: Vec<u8>,
+        cleartext_write: &[u8],
+        max_write: usize,
+        now: Instant,
+        poll_writable: bool,
+        deferred_bp: bool,
+        mut on_flush: impl FnMut(&mut ConnCore, FlushAction),
+    ) -> DispatchFlushResult {
+        let direct_slice = (direct_len > 0)
+            .then(|| std::slice::from_raw_parts(scratch.as_ptr().cast::<u8>(), direct_len));
+        let mut remove = apply_conn_action(self, action, direct_slice, read_buf, now);
+        let mut fire_writable = false;
+        if !remove && !cleartext_write.is_empty() {
+            let fa = write_bytes_or_queue(self, cleartext_write, max_write);
+            if fa == FlushAction::Close || self.queued_bytes() > max_write {
+                remove = true;
+            } else if fa != FlushAction::None {
+                if fa == FlushAction::DisarmWritable {
+                    fire_writable = true;
+                }
+                on_flush(self, fa);
+            }
+        }
+        if !remove
+            && (self.close_after_write || self.write_pos < self.write_buf.len() || poll_writable)
+        {
+            let fa = flush_write_buf_core(self);
+            if fa == FlushAction::Close {
+                remove = true;
+            } else {
+                if fa == FlushAction::DisarmWritable {
+                    fire_writable = true;
+                }
+                if fa != FlushAction::None {
+                    on_flush(self, fa);
+                }
+            }
+        }
+        if !remove && deferred_bp && !self.writable_armed {
+            fire_writable = true;
+        }
+        DispatchFlushResult {
+            remove,
+            fire_writable,
+        }
+    }
+}
+
+pub(crate) struct DispatchFlushResult {
+    pub remove: bool,
+    pub fire_writable: bool,
+}
+
+#[inline]
+pub(crate) fn clone_live_tls(
+    closed: bool,
+    tls: &Option<Arc<TlsStore>>,
+) -> Result<Option<Arc<TlsStore>>, TlsError> {
+    if closed {
+        return Err(TlsError::MissingMaterial);
+    }
+    Ok(tls.clone())
+}
+
+#[inline]
+pub(crate) fn tls_reload(
+    store: Result<Option<Arc<TlsStore>>, TlsError>,
+    input: &TlsInput,
+) -> Result<(), TlsError> {
+    let Some(store) = store? else {
+        return Err(TlsError::MissingMaterial);
+    };
+    store.reload_input(input)
+}
+
+#[inline]
+pub(crate) fn tls_add_sni(
+    store: Result<Option<Arc<TlsStore>>, TlsError>,
+    entry: SniCertInput,
+) -> Result<(), TlsError> {
+    let Some(store) = store? else {
+        return Err(TlsError::MissingMaterial);
+    };
+    store.add_server_name(entry)
+}
+
+#[inline]
+pub(crate) fn tls_remove_sni(
+    store: Result<Option<Arc<TlsStore>>, TlsError>,
+    server_name: &str,
+) -> Result<bool, TlsError> {
+    let Some(store) = store? else {
+        return Ok(false);
+    };
+    store.remove_server_name(server_name)
+}
+
+#[cfg(target_os = "linux")]
+macro_rules! impl_reactor_server_common {
+    ($server:ty) => {
+        impl $server {
+            pub fn reload_tls(
+                &self,
+                input: &nifra_tls::TlsInput,
+            ) -> Result<(), nifra_tls::TlsError> {
+                let store = {
+                    let st = self.state.borrow();
+                    $crate::sys::clone_live_tls(st.core.closed, &st.core.tls)
+                };
+                $crate::sys::tls_reload(store, input)
+            }
+
+            pub fn add_server_name(
+                &self,
+                entry: nifra_tls::SniCertInput,
+            ) -> Result<(), nifra_tls::TlsError> {
+                let store = {
+                    let st = self.state.borrow();
+                    $crate::sys::clone_live_tls(st.core.closed, &st.core.tls)
+                };
+                $crate::sys::tls_add_sni(store, entry)
+            }
+
+            pub fn remove_server_name(
+                &self,
+                server_name: &str,
+            ) -> Result<bool, nifra_tls::TlsError> {
+                let store = {
+                    let st = self.state.borrow();
+                    $crate::sys::clone_live_tls(st.core.closed, &st.core.tls)
+                };
+                $crate::sys::tls_remove_sni(store, server_name)
+            }
+
+            pub fn remote_addr(&self, conn_id: u32) -> Option<String> {
+                self.state.borrow().conns.remote_addr(conn_id)
+            }
+
+            pub fn has_read_ended(&self, conn_id: u32) -> bool {
+                self.state.borrow().conns.has_read_ended(conn_id)
+            }
+
+            pub fn alpn_protocol(&self, conn_id: u32) -> Option<Vec<u8>> {
+                self.state.borrow().conns.alpn_protocol(conn_id)
+            }
+
+            pub fn peer_certs_der(&self, conn_id: u32) -> Option<Vec<Vec<u8>>> {
+                self.state.borrow().conns.peer_certs_der(conn_id)
+            }
+
+            pub fn cork_begin(&self, conn_id: u32) -> bool {
+                self.state.borrow_mut().conns.cork_begin(conn_id)
+            }
+
+            pub fn close_within(&self, conn_id: u32, wait: std::time::Duration) {
+                let mut st = self.state.borrow_mut();
+                let at = st.core.clock.now() + wait;
+                st.conns.close_within(conn_id, at);
+            }
+
+            pub fn any_queued(&self) -> bool {
+                let st = self.state.borrow();
+                st.conns.any_queued(&st.core.deferred)
+            }
+
+            pub fn queued_bytes(&self, conn_id: u32) -> usize {
+                self.queued_bytes_for(conn_id, true)
+            }
+
+            pub(crate) fn queued_bytes_for(&self, conn_id: u32, include_corked: bool) -> usize {
+                let st = self.state.borrow();
+                st.conns.queued_bytes_for(
+                    conn_id,
+                    st.core.dispatching,
+                    &st.core.deferred,
+                    include_corked,
+                )
+            }
+        }
+    };
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) use impl_reactor_server_common;
+
+#[derive(Default)]
+pub(crate) struct DeferredBuf {
+    pub bytes: Vec<u8>,
+    pub close: bool,
+    pub backpressured: bool,
+}
+
+impl DeferredBuf {
+    #[inline]
+    pub fn queue_for_write(
+        &mut self,
+        bytes: &[u8],
+        close_after: bool,
+        close_if_read_ended: bool,
+        read_ended: bool,
+        max_write: usize,
+    ) -> WriteResult {
+        let effective_close = close_after || (close_if_read_ended && read_ended);
+        let next_len = self.bytes.len().saturating_add(bytes.len());
+        if next_len > max_write.max(MAX_WRITE_BUF_BYTES) {
+            return WriteResult::Closed;
+        }
+        self.bytes.extend_from_slice(bytes);
+        self.close |= effective_close;
+        if next_len > (max_write / 2).max(1) {
+            self.backpressured = true;
+            return WriteResult::Backpressured;
+        }
+        WriteResult::Written
+    }
+
+    #[inline]
+    pub fn clear(&mut self) {
+        self.bytes.clear();
+        self.close = false;
+        self.backpressured = false;
+    }
+
+    #[inline]
+    pub fn drain_into_dispatch(
+        &mut self,
+        action: ConnAction,
+        cleartext_write: &mut Vec<u8>,
+    ) -> (ConnAction, bool) {
+        cleartext_write.extend_from_slice(&self.bytes);
+        self.bytes.clear();
+        let close = std::mem::take(&mut self.close);
+        let bp = std::mem::take(&mut self.backpressured);
+        let action = match action {
+            ConnAction::Continue { consumed } if close => ConnAction::CloseAfterWrite { consumed },
+            other => other,
+        };
+        (action, bp)
+    }
+}
+
+pub(crate) struct PreparedDispatch {
+    pub callbacks: Option<Box<dyn UvCallbacks>>,
+    pub read_buf: Vec<u8>,
+    pub cleartext_write: Vec<u8>,
+    pub negotiated_h2: bool,
+}
+
+impl PreparedDispatch {
+    #[inline]
+    pub unsafe fn invoke(
+        &mut self,
+        conn_id: u32,
+        direct_len: usize,
+        scratch: &[MaybeUninit<u8>],
+    ) -> ConnAction {
+        if let Some(ref mut handler) = self.callbacks {
+            let input_slice = if direct_len > 0 {
+                std::slice::from_raw_parts(scratch.as_ptr().cast::<u8>(), direct_len)
+            } else {
+                &self.read_buf
+            };
+            if self.negotiated_h2 {
+                handler.on_h2_negotiated(conn_id);
+            }
+            handler.on_data(conn_id, input_slice, &mut self.cleartext_write)
+        } else {
+            ConnAction::CloseNow
+        }
+    }
+}
+
+/// Shared backend-agnostic reactor state embedded inline inside `EpollState`, `UringState`, and `UvPollState`.
+pub(crate) struct ReactorCore {
+    pub uv: &'static UvApi,
+    pub uv_loop: *mut c_void,
+    pub is_tcp: bool,
+    pub cfg: SocketConfig,
+    pub tls: Option<Arc<TlsStore>>,
+    pub clock: LoopClock,
+    pub unix_guard: Option<crate::UnixSocketGuard>,
+    pub check_handle: *mut c_void,
+    pub timer_handle: *mut c_void,
+    pub pending_writable: Vec<u32>,
+    pub turn_dirty: bool,
+    pub closed: bool,
+    pub read_scratch: Vec<MaybeUninit<u8>>,
+    pub scratch_write: Vec<u8>,
+    pub spare_fd: RawSock,
+    pub dispatching: Option<u32>,
+    pub deferred: DeferredBuf,
+    pub callbacks: Option<Box<dyn UvCallbacks>>,
+}
+
+impl ReactorCore {
+    /// # Safety
+    /// `uv_loop` must point to the live `uv_loop_t` of the calling thread and outlive this reactor.
+    pub unsafe fn new(
+        uv: &'static UvApi,
+        uv_loop: *mut c_void,
+        is_tcp: bool,
+        cfg: SocketConfig,
+        tls: Option<Arc<TlsStore>>,
+        unix_guard: Option<crate::UnixSocketGuard>,
+        callbacks: Box<dyn UvCallbacks>,
+    ) -> Self {
+        let initial_uv_ms = (uv.now)(uv_loop);
+        Self {
+            uv,
+            uv_loop,
+            is_tcp,
+            cfg,
+            tls,
+            clock: LoopClock::new(initial_uv_ms),
+            unix_guard,
+            check_handle: std::ptr::null_mut(),
+            timer_handle: std::ptr::null_mut(),
+            pending_writable: Vec::new(),
+            turn_dirty: false,
+            closed: false,
+            read_scratch: alloc_read_scratch(),
+            scratch_write: Vec::with_capacity(16 * 1024),
+            spare_fd: open_spare_fd(),
+            dispatching: None,
+            deferred: DeferredBuf::default(),
+            callbacks: Some(callbacks),
+        }
+    }
+
+    #[inline]
+    pub fn tick_now(&mut self, in_poll_loop: bool) -> Instant {
+        if in_poll_loop {
+            self.clock.now()
+        } else {
+            // SAFETY: `ReactorCore` is only constructed with a live `uv_loop_t` pointer on the loop thread.
+            let uv_ms = unsafe { (self.uv.now)(self.uv_loop) };
+            self.clock.tick(uv_ms)
+        }
+    }
+
+    #[inline]
+    pub fn on_timer_tick(&mut self) -> Option<Instant> {
+        if self.closed {
+            return None;
+        }
+        // SAFETY: `ReactorCore` is only constructed with a live `uv_loop_t` pointer on the loop thread.
+        let uv_ms = unsafe { (self.uv.now)(self.uv_loop) };
+        if !self.clock.on_timer_tick(uv_ms) {
+            return None;
+        }
+        Some(self.clock.now())
+    }
+
+    #[inline]
+    pub fn try_queue_deferred_write<T: HasConnCore>(
+        &mut self,
+        conns: &ConnSlab<T>,
+        conn_id: u32,
+        bytes: &[u8],
+        close_after: bool,
+        close_if_read_ended: bool,
+        max_write: usize,
+    ) -> Option<WriteResult> {
+        if self.dispatching != Some(conn_id) {
+            return None;
+        }
+        let read_ended = conns.get(conn_id)?.core().has_read_ended();
+        Some(self.deferred.queue_for_write(
+            bytes,
+            close_after,
+            close_if_read_ended,
+            read_ended,
+            max_write,
+        ))
+    }
+
+    #[inline]
+    pub fn take_read_scratch(&mut self) -> Vec<MaybeUninit<u8>> {
+        let mut scratch = std::mem::take(&mut self.read_scratch);
+        ensure_read_scratch(&mut scratch);
+        scratch
+    }
+
+    #[inline]
+    pub fn return_read_scratch(&mut self, scratch: Vec<MaybeUninit<u8>>) {
+        if self.read_scratch.is_empty() {
+            self.read_scratch = scratch;
+        }
+    }
+
+    #[inline]
+    pub fn prepare_dispatch(
+        &mut self,
+        core: &mut ConnCore,
+        direct_len: usize,
+        conn_id: u32,
+    ) -> PreparedDispatch {
+        core.dispatching = true;
+        let negotiated_h2 = core.negotiated_h2();
+        let read_buf = if direct_len > 0 {
+            Vec::new()
+        } else {
+            std::mem::take(&mut core.read_buf)
+        };
+        let mut cleartext_write = std::mem::take(&mut self.scratch_write);
+        cleartext_write.clear();
+        let cb = self.callbacks.take();
+        self.dispatching = Some(conn_id);
+        PreparedDispatch {
+            callbacks: cb,
+            read_buf,
+            cleartext_write,
+            negotiated_h2,
+        }
+    }
+
+    #[inline]
+    pub fn complete_dispatch(
+        &mut self,
+        d: &mut PreparedDispatch,
+        action: ConnAction,
+    ) -> Option<(ConnAction, bool)> {
+        self.dispatching = None;
+        if self.closed {
+            self.deferred.clear();
+            return None;
+        }
+        let out = self
+            .deferred
+            .drain_into_dispatch(action, &mut d.cleartext_write);
+        self.callbacks = d.callbacks.take();
+        self.turn_dirty = true;
+        Some(out)
+    }
+
+    #[inline]
+    pub fn recycle_dispatch_buffers(
+        &mut self,
+        mut cleartext_write: Vec<u8>,
+        scratch: Vec<MaybeUninit<u8>>,
+    ) {
+        cleartext_write.clear();
+        if cleartext_write.capacity() > SHRINK_THRESHOLD {
+            cleartext_write.shrink_to(READ_SCRATCH_SIZE);
+        }
+        self.scratch_write = cleartext_write;
+        self.read_scratch = scratch;
+    }
+
+    #[inline]
+    pub fn cleanup_unix_guard(&mut self) {
+        if let Some(mut guard) = self.unix_guard.take() {
+            guard.cleanup_now();
+        }
+    }
+
+    #[inline]
+    pub fn begin_close(&mut self) -> bool {
+        if self.closed {
+            return false;
+        }
+        self.closed = true;
+        self.clock.release_date_lease();
+        true
+    }
+
+    /// # Safety
+    /// `check_handle`, `timer_handle`, and `spare_fd` must be owned by this reactor on the loop thread.
+    #[inline]
+    pub unsafe fn close_handles<CheckT, TimerT>(&mut self, stop_check: bool) {
+        close_shared_handles::<CheckT, TimerT>(
+            self.uv,
+            &mut self.check_handle,
+            stop_check,
+            &mut self.timer_handle,
+            &mut self.callbacks,
+            &mut self.spare_fd,
+        );
+    }
+}
+
+#[inline]
+pub(crate) fn restore_callbacks<S>(
+    state: &std::cell::RefCell<S>,
+    cb: Option<Box<dyn UvCallbacks>>,
+    f: impl FnOnce(&mut dyn UvCallbacks),
+    is_closed: impl FnOnce(&S) -> bool,
+    put: impl FnOnce(&mut S, Box<dyn UvCallbacks>),
+) {
+    if let Some(mut handler) = cb {
+        f(&mut *handler);
+        let mut st = state.borrow_mut();
+        if !is_closed(&st) {
+            put(&mut st, handler);
+        }
+    }
+}
+
+#[inline]
+pub(crate) fn notify_writable<S>(
+    state: &std::cell::RefCell<S>,
+    conn_id: u32,
+    core_ref: impl FnOnce(&S) -> &ReactorCore,
+    core_mut: impl Fn(&mut S) -> &mut ReactorCore,
+) {
+    let cb = core_mut(&mut state.borrow_mut()).callbacks.take();
+    restore_callbacks(
+        state,
+        cb,
+        |h| h.on_writable(conn_id),
+        |s| core_ref(s).closed,
+        |s, h| core_mut(s).callbacks = Some(h),
+    );
 }
 
 /// How long a refused peer has to read its answer and stop sending.
@@ -1221,6 +2096,224 @@ mod write_tests {
     }
 }
 
+/// Outcome of draining a readable socket into either the direct scratch slice or `ConnCore::read_buf`.
+pub(crate) struct ReadOutcome {
+    pub direct_len: usize,
+    pub has_buf_plaintext: bool,
+    pub read_ended: bool,
+    pub remove: bool,
+}
+
+/// Read available bytes from `core.fd` into `scratch` (direct zero-copy path when plaintext and
+/// `core.read_buf` is empty) or into `core.read_buf` (decrypting via `feed_ciphertext` when TLS is
+/// active). `on_recv` runs on each non-empty recv (zero-cost no-op for `uv` and `io_uring`,
+/// incoming-CPU tracking for `epoll`).
+#[inline]
+pub(crate) fn read_into_conn(
+    core: &mut ConnCore,
+    scratch: &mut [MaybeUninit<u8>],
+    now: Instant,
+    mut on_recv: impl FnMut(&mut ConnCore),
+) -> ReadOutcome {
+    let mut direct_len = 0usize;
+    let mut has_buf_plaintext = false;
+    let mut read_ended = false;
+    let mut remove = false;
+
+    if core.tls.is_none() && core.read_buf.is_empty() {
+        loop {
+            let n = recv_nonblock(core.fd, scratch.as_mut_ptr(), scratch.len());
+            if n > 0 {
+                let n = n as usize;
+                core.last_activity = now;
+                on_recv(core);
+                if n < scratch.len() {
+                    direct_len = n;
+                    core.dispatching = true;
+                } else {
+                    let ptr = scratch.as_ptr().cast::<u8>();
+                    // SAFETY: `recv_nonblock` initialized the first `n` bytes of `scratch`.
+                    let filled = unsafe { std::slice::from_raw_parts(ptr, n) };
+                    core.read_buf.extend_from_slice(filled);
+                    has_buf_plaintext = true;
+                    let mut read_total = n;
+                    while read_total < MAX_READ_PER_EVENT {
+                        let m = recv_nonblock(core.fd, scratch.as_mut_ptr(), scratch.len());
+                        if m > 0 {
+                            let m = m as usize;
+                            read_total += m;
+                            // SAFETY: `recv_nonblock` initialized the first `m` bytes of `scratch`.
+                            let chunk = unsafe {
+                                std::slice::from_raw_parts(scratch.as_ptr().cast::<u8>(), m)
+                            };
+                            core.read_buf.extend_from_slice(chunk);
+                            if m < scratch.len() {
+                                break;
+                            }
+                        } else if m == 0 {
+                            read_ended = true;
+                            break;
+                        } else {
+                            match last_recv_error() {
+                                RecvErrKind::WouldBlock => break,
+                                RecvErrKind::Interrupted => continue,
+                                RecvErrKind::Fatal => {
+                                    remove = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                break;
+            } else if n == 0 {
+                read_ended = true;
+                break;
+            } else {
+                match last_recv_error() {
+                    RecvErrKind::WouldBlock => break,
+                    RecvErrKind::Interrupted => continue,
+                    RecvErrKind::Fatal => {
+                        remove = true;
+                        break;
+                    }
+                }
+            }
+        }
+    } else {
+        let before_len = core.read_buf.len();
+        let mut read_total = 0usize;
+        while read_total < MAX_READ_PER_EVENT {
+            let n = recv_nonblock(core.fd, scratch.as_mut_ptr(), scratch.len());
+            if n > 0 {
+                let n = n as usize;
+                read_total += n;
+                core.last_activity = now;
+                on_recv(core);
+                // SAFETY: `recv_nonblock` initialized the first `n` bytes of `scratch`.
+                let chunk = unsafe { std::slice::from_raw_parts(scratch.as_ptr().cast::<u8>(), n) };
+                if let Some(ref mut tls_conn) = core.tls {
+                    match feed_ciphertext(tls_conn, chunk, &mut core.read_buf, &mut core.write_buf)
+                    {
+                        Ok(true) => {
+                            read_ended = true;
+                            break;
+                        }
+                        Ok(false) => {}
+                        Err(_) => {
+                            core.close_after_write = true;
+                            break;
+                        }
+                    }
+                } else {
+                    core.read_buf.extend_from_slice(chunk);
+                }
+                if n < scratch.len() {
+                    break;
+                }
+            } else if n == 0 {
+                read_ended = true;
+                break;
+            } else {
+                match last_recv_error() {
+                    RecvErrKind::WouldBlock => break,
+                    RecvErrKind::Interrupted => continue,
+                    RecvErrKind::Fatal => {
+                        remove = true;
+                        break;
+                    }
+                }
+            }
+        }
+        has_buf_plaintext = core.read_buf.len() > before_len;
+    }
+
+    if read_ended {
+        core.read_ended = true;
+        core.eof_at.get_or_insert(now);
+    }
+
+    ReadOutcome {
+        direct_len,
+        has_buf_plaintext,
+        read_ended,
+        remove,
+    }
+}
+
+/// Apply a post-dispatch `ConnAction` to `core`, preserving any unconsumed bytes from either the
+/// direct read scratch slice or the owned `read_buf`. Returns `true` if the connection must close
+/// immediately (`ConnAction::CloseNow`).
+#[inline]
+pub(crate) fn apply_conn_action(
+    core: &mut ConnCore,
+    action: ConnAction,
+    direct_slice: Option<&[u8]>,
+    mut read_buf: Vec<u8>,
+    now: Instant,
+) -> bool {
+    let mut remove = false;
+    core.dispatching = false;
+    core.linger |= matches!(action, ConnAction::Refuse { .. });
+    if let Some(slice) = direct_slice {
+        let direct_len = slice.len();
+        let mut progressed = false;
+        let leftover_start = match action {
+            ConnAction::Continue { consumed } => {
+                progressed = consumed > 0;
+                consumed.min(direct_len)
+            }
+            ConnAction::CloseAfterWrite { consumed } | ConnAction::Refuse { consumed } => {
+                core.close_after_write = true;
+                progressed = consumed > 0;
+                consumed.min(direct_len)
+            }
+            ConnAction::CloseNow => {
+                remove = true;
+                direct_len
+            }
+        };
+        if !remove && leftover_start < direct_len {
+            core.read_buf.extend_from_slice(&slice[leftover_start..]);
+            if progressed || core.partial_since.is_none() {
+                core.partial_since = Some(now);
+            }
+        } else {
+            core.partial_since = None;
+        }
+    } else {
+        let mut progressed = false;
+        match action {
+            ConnAction::Continue { consumed } => {
+                if consumed > 0 {
+                    read_buf.drain(..consumed);
+                    progressed = true;
+                }
+            }
+            ConnAction::CloseAfterWrite { consumed } | ConnAction::Refuse { consumed } => {
+                if consumed > 0 {
+                    read_buf.drain(..consumed);
+                    progressed = true;
+                }
+                core.close_after_write = true;
+            }
+            ConnAction::CloseNow => {
+                remove = true;
+            }
+        }
+        if read_buf.is_empty() && read_buf.capacity() > SHRINK_THRESHOLD {
+            read_buf.shrink_to(READ_SCRATCH_SIZE);
+        }
+        if read_buf.is_empty() {
+            core.partial_since = None;
+        } else if progressed || core.partial_since.is_none() {
+            core.partial_since = Some(now);
+        }
+        core.read_buf = read_buf;
+    }
+    remove
+}
+
 /// What one idle sweep decided.
 #[derive(Default)]
 pub(crate) struct Sweep {
@@ -1230,7 +2323,7 @@ pub(crate) struct Sweep {
     pub replies: Vec<(u32, Vec<u8>)>,
 }
 
-pub(crate) fn collect_timeouts<'a>(
+fn collect_timeouts<'a>(
     conns: impl Iterator<Item = (u32, &'a ConnCore)>,
     now: Instant,
     cfg: SocketConfig,

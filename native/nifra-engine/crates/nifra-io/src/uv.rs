@@ -7,24 +7,22 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ffi::{c_int, c_void};
 use std::io;
-use std::mem::MaybeUninit;
 use std::net::TcpListener as StdTcpListener;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use nifra_tls::{feed_ciphertext, TlsError, TlsInput, TlsStore};
+use nifra_tls::{TlsError, TlsInput, TlsStore};
 
 #[cfg(target_os = "linux")]
 use crate::epoll::EpollServer;
 use crate::sys::{
-    accept_and_discard, accept_nonblock, alloc_handle, alloc_read_scratch, as_raw_sock, close_sock,
-    collect_timeouts, configure_accepted_socket, ensure_read_scratch, flush_write_buf_core,
-    free_handle, into_raw_sock, is_valid_sock, last_recv_error, open_spare_fd, recv_nonblock,
-    set_tcp_nodelay, tcp_into_owned_sock, to_uv_os_sock, uv_api, write_buf_limit,
-    write_bytes_or_queue, AcceptOutcome, ConnCore, ConnSlab, FlushAction, LoopClock, OwnedSock,
-    RawSock, RecvErrKind, UvApi, DATE_TICK_INTERVAL_MS, INVALID_SOCK, MAX_READ_PER_EVENT,
-    MAX_WRITE_BUF_BYTES, READ_SCRATCH_SIZE, SHRINK_THRESHOLD, UV_READABLE, UV_WRITABLE,
-    WS_PING_FRAME,
+    accept_next_client, alloc_handle, as_raw_sock, clone_live_tls, close_poll_handle, close_sock,
+    flush_write_buf_core, free_handle, free_raw_poll_handle, handle_ctx, init_timer_handle,
+    into_raw_sock, is_valid_sock, notify_writable, poll_handle_ctx, read_into_conn,
+    restore_callbacks, set_tcp_nodelay, tcp_into_owned_sock, tls_add_sni, tls_reload,
+    tls_remove_sni, to_uv_os_sock, uv_api, write_buf_limit, ConnCore, ConnSlab, FlushAction,
+    HasConnCore, OwnedSock, PreparedDispatch, RawSock, ReactorCore, UvApi, INVALID_SOCK,
+    UV_READABLE, UV_WRITABLE,
 };
 #[cfg(target_os = "linux")]
 use crate::uring::UringServer;
@@ -367,10 +365,8 @@ impl UvServer {
         match &self.backend {
             ServerBackend::Uv(state) => {
                 let mut st = state.borrow_mut();
-                let at = st.clock.now() + wait;
-                if let Some(conn) = st.conns.get_mut(conn_id) {
-                    conn.core.close_deadline = Some(at);
-                }
+                let at = st.core.clock.now() + wait;
+                st.conns.close_within(conn_id, at);
             }
             #[cfg(target_os = "linux")]
             ServerBackend::Epoll(ep) => ep.close_within(conn_id, wait),
@@ -384,8 +380,7 @@ impl UvServer {
         match &self.backend {
             ServerBackend::Uv(state) => {
                 let st = state.borrow();
-                // `deferred` holds what a handler wrote during its own dispatch, not yet on any queue.
-                !st.deferred.is_empty() || st.conns.iter().any(|(_, c)| c.core.queued_bytes() > 0)
+                st.conns.any_queued(&st.core.deferred)
             }
             #[cfg(target_os = "linux")]
             ServerBackend::Epoll(ep) => ep.any_queued(),
@@ -408,15 +403,12 @@ impl UvServer {
         match &self.backend {
             ServerBackend::Uv(state) => {
                 let st = state.borrow();
-                let deferred = if st.dispatching == Some(conn_id) {
-                    st.deferred.len()
-                } else {
-                    0
-                };
-                st.conns.get(conn_id).map_or(deferred, |c| {
-                    c.core
-                        .queued_output(deferred, st.deferred_bp, include_corked)
-                })
+                st.conns.queued_bytes_for(
+                    conn_id,
+                    st.core.dispatching,
+                    &st.core.deferred,
+                    include_corked,
+                )
             }
             #[cfg(target_os = "linux")]
             ServerBackend::Epoll(ep) => ep.queued_bytes_for(conn_id, include_corked),
@@ -484,6 +476,18 @@ struct UvConn {
     poll_handle: *mut c_void,
 }
 
+impl HasConnCore for UvConn {
+    #[inline]
+    fn core(&self) -> &ConnCore {
+        &self.core
+    }
+
+    #[inline]
+    fn core_mut(&mut self) -> &mut ConnCore {
+        &mut self.core
+    }
+}
+
 struct ListenerCtx {
     state: Rc<RefCell<UvPollState>>,
     fd: RawSock,
@@ -504,30 +508,10 @@ struct TimerCtx {
 }
 
 struct UvPollState {
-    uv: &'static UvApi,
-    uv_loop: *mut c_void,
-    is_tcp: bool,
-    cfg: SocketConfig,
-    tls: Option<Arc<TlsStore>>,
-    clock: LoopClock,
+    core: ReactorCore,
     listener_handle: *mut c_void,
-    unix_guard: Option<crate::UnixSocketGuard>,
-    check_handle: *mut c_void,
-    timer_handle: *mut c_void,
     conns: ConnSlab<UvConn>,
     read_ended: HashSet<u32>,
-    turn_dirty: bool,
-    /// Connections an application write drained, owed an `on_writable` once the borrow is released.
-    pending_writable: Vec<u32>,
-    closed: bool,
-    read_scratch: Vec<MaybeUninit<u8>>,
-    scratch_write: Vec<u8>,
-    spare_fd: RawSock,
-    dispatching: Option<u32>,
-    deferred: Vec<u8>,
-    deferred_close: bool,
-    deferred_bp: bool,
-    callbacks: Option<Box<dyn UvCallbacks>>,
 }
 
 impl UvPollState {
@@ -551,32 +535,13 @@ impl UvPollState {
         if is_tcp && cfg.tcp_nodelay {
             set_tcp_nodelay(listener_fd);
         }
-        let initial_uv_ms = (uv.now)(uv_loop);
 
+        let core = ReactorCore::new(uv, uv_loop, is_tcp, cfg, tls, unix_guard, callbacks);
         let state = Rc::new(RefCell::new(Self {
-            uv,
-            uv_loop,
-            is_tcp,
-            cfg,
-            tls,
-            clock: LoopClock::new(initial_uv_ms),
+            core,
             listener_handle: std::ptr::null_mut(),
-            unix_guard,
-            check_handle: std::ptr::null_mut(),
-            timer_handle: std::ptr::null_mut(),
             conns: ConnSlab::with_capacity(256),
             read_ended: HashSet::new(),
-            turn_dirty: false,
-            pending_writable: Vec::new(),
-            closed: false,
-            read_scratch: alloc_read_scratch(),
-            scratch_write: Vec::with_capacity(16 * 1024),
-            spare_fd: open_spare_fd(),
-            dispatching: None,
-            deferred: Vec::new(),
-            deferred_close: false,
-            deferred_bp: false,
-            callbacks: Some(callbacks),
         }));
 
         let poll_handle = alloc_handle(uv.poll_size);
@@ -593,29 +558,19 @@ impl UvPollState {
         let rc = (uv.check_init)(uv_loop, check_handle);
         if rc != 0 {
             free_handle(check_handle, uv.check_size);
-            (uv.close)(poll_handle, on_raw_poll_close);
+            (uv.close)(poll_handle, free_raw_poll_handle);
             close_spare_fd(&state);
             return Err(io::Error::other(format!("uv_check_init failed: {rc}")));
         }
 
-        let th = alloc_handle(uv.timer_size);
-        let timer_handle = if (uv.timer_init)(uv_loop, th) == 0 {
-            let t_ctx = Box::into_raw(Box::new(TimerCtx {
+        let timer_handle = init_timer_handle(
+            uv,
+            uv_loop,
+            TimerCtx {
                 state: Rc::clone(&state),
-            }));
-            (uv.handle_set_data)(th, t_ctx.cast());
-            (uv.unref)(th);
-            let _ = (uv.timer_start)(
-                th,
-                on_timer_event,
-                DATE_TICK_INTERVAL_MS,
-                DATE_TICK_INTERVAL_MS,
-            );
-            th
-        } else {
-            free_handle(th, uv.timer_size);
-            std::ptr::null_mut()
-        };
+            },
+            on_timer_event,
+        );
 
         let fd_owned = into_raw_sock(listener);
         let l_ctx = Box::into_raw(Box::new(ListenerCtx {
@@ -632,8 +587,8 @@ impl UvPollState {
         {
             let mut st = state.borrow_mut();
             st.listener_handle = poll_handle;
-            st.check_handle = check_handle;
-            st.timer_handle = timer_handle;
+            st.core.check_handle = check_handle;
+            st.core.timer_handle = timer_handle;
         }
 
         let rc = (uv.poll_start)(poll_handle, UV_READABLE, on_listener_event);
@@ -652,69 +607,47 @@ impl UvPollState {
         Ok(state)
     }
 
-    #[inline(always)]
-    fn live_tls_store(state: &Rc<RefCell<Self>>) -> Result<Option<Arc<TlsStore>>, TlsError> {
-        let st = state.borrow();
-        if st.closed {
-            return Err(TlsError::MissingMaterial);
-        }
-        Ok(st.tls.clone())
-    }
-
     fn reload_tls(state: &Rc<RefCell<Self>>, input: &TlsInput) -> Result<(), TlsError> {
-        let Some(store) = Self::live_tls_store(state)? else {
-            return Err(TlsError::MissingMaterial);
+        let store = {
+            let st = state.borrow();
+            clone_live_tls(st.core.closed, &st.core.tls)
         };
-        store.reload_input(input)
+        tls_reload(store, input)
     }
 
     fn add_server_name(
         state: &Rc<RefCell<Self>>,
         entry: nifra_tls::SniCertInput,
     ) -> Result<(), TlsError> {
-        let Some(store) = Self::live_tls_store(state)? else {
-            return Err(TlsError::MissingMaterial);
+        let store = {
+            let st = state.borrow();
+            clone_live_tls(st.core.closed, &st.core.tls)
         };
-        store.add_server_name(entry)
+        tls_add_sni(store, entry)
     }
 
     fn remove_server_name(state: &Rc<RefCell<Self>>, server_name: &str) -> Result<bool, TlsError> {
-        let Some(store) = Self::live_tls_store(state)? else {
-            return Ok(false);
+        let store = {
+            let st = state.borrow();
+            clone_live_tls(st.core.closed, &st.core.tls)
         };
-        store.remove_server_name(server_name)
+        tls_remove_sni(store, server_name)
     }
 
     fn remote_addr(state: &Rc<RefCell<Self>>, conn_id: u32) -> Option<String> {
-        state
-            .borrow()
-            .conns
-            .get(conn_id)
-            .map(|c| c.core.peer_ip.map_or_else(String::new, |ip| ip.to_string()))
+        state.borrow().conns.remote_addr(conn_id)
     }
 
     fn has_read_ended(state: &Rc<RefCell<Self>>, conn_id: u32) -> bool {
-        state
-            .borrow()
-            .conns
-            .get(conn_id)
-            .is_some_and(|conn| conn.core.read_ended && !conn.core.dispatching)
+        state.borrow().conns.has_read_ended(conn_id)
     }
 
     fn alpn_protocol(state: &Rc<RefCell<Self>>, conn_id: u32) -> Option<Vec<u8>> {
-        state
-            .borrow()
-            .conns
-            .get(conn_id)
-            .and_then(|c| c.core.alpn_protocol())
+        state.borrow().conns.alpn_protocol(conn_id)
     }
 
     fn peer_certs_der(state: &Rc<RefCell<Self>>, conn_id: u32) -> Option<Vec<Vec<u8>>> {
-        state
-            .borrow()
-            .conns
-            .get(conn_id)
-            .and_then(|c| c.core.peer_certs_der())
+        state.borrow().conns.peer_certs_der(conn_id)
     }
 
     fn write_to_conn(
@@ -725,59 +658,44 @@ impl UvPollState {
         close_if_read_ended: bool,
     ) -> WriteResult {
         let mut st = state.borrow_mut();
-        let uv = st.uv;
-        // SAFETY: `st.uv_loop` is the live libuv event loop pointer for this reactor.
-        let uv_ms = unsafe { (uv.now)(st.uv_loop) };
-        let now = st.clock.tick(uv_ms);
-        if st.read_ended.contains(&conn_id) {
-            st.turn_dirty = true;
+        let st_ref = &mut *st;
+        let uv = st_ref.core.uv;
+        let now = st_ref.core.tick_now(false);
+        if st_ref.read_ended.contains(&conn_id) {
+            st_ref.core.turn_dirty = true;
         }
-        let max_write = write_buf_limit(st.cfg);
-        if st.dispatching == Some(conn_id) {
-            if let Some(conn) = st.conns.get(conn_id) {
-                let effective_close = close_after
-                    || (close_if_read_ended && conn.core.read_ended && !conn.core.dispatching);
-                let next_len = st.deferred.len().saturating_add(bytes.len());
-                if next_len > max_write.max(MAX_WRITE_BUF_BYTES) {
-                    if let Some(c) = st.conns.remove(conn_id) {
-                        close_client_handle(uv, c.poll_handle);
-                    }
-                    return WriteResult::Closed;
+        let max_write = write_buf_limit(st_ref.core.cfg);
+        if let Some(res) = st_ref.core.try_queue_deferred_write(
+            &st_ref.conns,
+            conn_id,
+            bytes,
+            close_after,
+            close_if_read_ended,
+            max_write,
+        ) {
+            if res == WriteResult::Closed {
+                if let Some(c) = st_ref.conns.remove(conn_id) {
+                    close_client_handle(uv, c.poll_handle);
                 }
-                st.deferred.extend_from_slice(bytes);
-                st.deferred_close |= effective_close;
-                if next_len > (max_write / 2).max(1) {
-                    st.deferred_bp = true;
-                    return WriteResult::Backpressured;
-                }
-                return WriteResult::Written;
             }
+            return res;
         }
-        let Some(conn) = st.conns.get_mut(conn_id) else {
+        let Some(conn) = st_ref.conns.get_mut(conn_id) else {
             return WriteResult::Closed;
         };
-        conn.core.last_activity = now;
-        let effective_close =
-            close_after || (close_if_read_ended && conn.core.read_ended && !conn.core.dispatching);
-        if conn.core.queued_bytes() >= max_write
-            && (conn.core.cork_depth == 0 || conn.core.writable_armed)
-        {
-            if let Some(c) = st.conns.remove(conn_id) {
-                close_client_handle(uv, c.poll_handle);
-            }
-            return WriteResult::Closed;
-        }
-        if effective_close {
-            conn.core.close_after_write = true;
-        }
-        let action = write_bytes_or_queue(&mut conn.core, bytes, max_write);
-        let overflow = conn.core.queued_bytes() > max_write;
-        finish_uv_write_action(&mut st, conn_id, uv, action, overflow)
+        let (action, overflow) = conn.core.write_direct_or_queue(
+            bytes,
+            now,
+            max_write,
+            close_after,
+            close_if_read_ended,
+        );
+        finish_uv_write_action(st_ref, conn_id, uv, action, overflow)
     }
 
     fn set_read_paused(state: &Rc<RefCell<Self>>, conn_id: u32, paused: bool) -> bool {
         let mut st = state.borrow_mut();
-        let uv = st.uv;
+        let uv = st.core.uv;
         let Some(conn) = st.conns.get_mut(conn_id) else {
             return false;
         };
@@ -807,7 +725,7 @@ impl UvPollState {
 
     fn close_conn(state: &Rc<RefCell<Self>>, conn_id: u32) -> bool {
         let mut st = state.borrow_mut();
-        let uv = st.uv;
+        let uv = st.core.uv;
         if let Some(c) = st.conns.remove(conn_id) {
             close_client_handle(uv, c.poll_handle);
             return true;
@@ -816,100 +734,43 @@ impl UvPollState {
     }
 
     fn cork_begin(state: &Rc<RefCell<Self>>, conn_id: u32) -> bool {
-        let mut st = state.borrow_mut();
-        let Some(conn) = st.conns.get_mut(conn_id) else {
-            return false;
-        };
-        conn.core.cork_depth = conn.core.cork_depth.saturating_add(1);
-        true
+        state.borrow_mut().conns.cork_begin(conn_id)
     }
 
     fn cork_end(state: &Rc<RefCell<Self>>, conn_id: u32) -> WriteResult {
         let mut st = state.borrow_mut();
-        let uv = st.uv;
+        let uv = st.core.uv;
         let Some(conn) = st.conns.get_mut(conn_id) else {
             return WriteResult::Closed;
         };
-        conn.core.cork_depth = conn.core.cork_depth.saturating_sub(1);
-        if conn.core.cork_depth > 0 {
-            return if conn.core.writable_armed {
-                WriteResult::Backpressured
-            } else {
-                WriteResult::Written
-            };
-        }
-        if conn.core.queued_bytes() == 0 && !conn.core.close_after_write {
-            return if conn.core.writable_armed {
-                WriteResult::Backpressured
-            } else {
-                WriteResult::Written
-            };
-        }
-        let fa = flush_write_buf_core(&mut conn.core);
+        let Some(fa) = conn.core.end_cork() else {
+            return conn.core.write_result();
+        };
         finish_uv_write_action(&mut st, conn_id, uv, fa, false)
     }
 
     fn stop_listening(state: &Rc<RefCell<Self>>) {
         let mut st = state.borrow_mut();
-        let uv = st.uv;
-        if !st.listener_handle.is_null() {
-            let h = st.listener_handle;
-            st.listener_handle = std::ptr::null_mut();
-            // SAFETY: `h` is an initialized libuv poll handle owned by this reactor and nulled out above.
-            unsafe {
-                if (uv.is_closing)(h) == 0 {
-                    (uv.poll_stop)(h);
-                    (uv.close)(h, on_listener_close);
-                }
-            }
-        }
-        if let Some(mut guard) = st.unix_guard.take() {
-            guard.cleanup_now();
-        }
+        let uv = st.core.uv;
+        // SAFETY: `listener_handle` is an initialized libuv poll handle owned by this reactor.
+        unsafe { close_poll_handle(uv, &mut st.listener_handle, on_listener_close) };
+        st.core.cleanup_unix_guard();
     }
 
     fn close_all(state: &Rc<RefCell<Self>>) {
         Self::stop_listening(state);
         let mut st = state.borrow_mut();
-        if st.closed {
+        if !st.core.begin_close() {
             return;
         }
-        st.closed = true;
-        st.clock.release_date_lease();
-        let uv = st.uv;
+        let uv = st.core.uv;
         let drained = st.conns.drain();
         st.read_ended.clear();
         for c in drained {
             close_client_handle(uv, c.poll_handle);
         }
-        if !st.check_handle.is_null() {
-            let h = st.check_handle;
-            st.check_handle = std::ptr::null_mut();
-            // SAFETY: `h` is an initialized libuv check handle owned by this reactor and nulled out above.
-            unsafe {
-                if (uv.is_closing)(h) == 0 {
-                    (uv.check_stop)(h);
-                    (uv.close)(h, on_check_close);
-                }
-            }
-        }
-        if !st.timer_handle.is_null() {
-            let h = st.timer_handle;
-            st.timer_handle = std::ptr::null_mut();
-            // SAFETY: `h` is an initialized libuv timer handle owned by this reactor and nulled out above.
-            unsafe {
-                if (uv.is_closing)(h) == 0 {
-                    (uv.timer_stop)(h);
-                    (uv.close)(h, on_timer_close);
-                }
-            }
-        }
-        st.callbacks = None;
-        if is_valid_sock(st.spare_fd) {
-            // SAFETY: `st.spare_fd` is owned by this reactor and invalidated immediately below.
-            unsafe { close_sock(st.spare_fd) };
-            st.spare_fd = INVALID_SOCK;
-        }
+        // SAFETY: `check_handle`, `timer_handle`, and `spare_fd` are owned by this reactor.
+        unsafe { st.core.close_handles::<CheckCtx, TimerCtx>(true) };
     }
 }
 
@@ -930,20 +791,16 @@ fn finish_uv_write_action(
     let Some(conn) = st.conns.get(conn_id) else {
         return WriteResult::Closed;
     };
-    let armed = conn.core.writable_armed;
+    let result = conn.core.write_result();
     let poll_handle = conn.poll_handle;
     let no_read = conn.core.read_ended || conn.core.is_read_paused();
     apply_uv_flush_action(uv, poll_handle, no_read, action);
     if action == FlushAction::DisarmWritable {
         // A producer waiting for the queue to drain is woken at the turn's end.
-        st.pending_writable.push(conn_id);
-        st.turn_dirty = true;
+        st.core.pending_writable.push(conn_id);
+        st.core.turn_dirty = true;
     }
-    if armed {
-        WriteResult::Backpressured
-    } else {
-        WriteResult::Written
-    }
+    result
 }
 
 #[inline(always)]
@@ -998,10 +855,10 @@ fn apply_uv_flush_action(uv: &UvApi, handle: *mut c_void, no_read: bool, action:
 
 fn close_spare_fd(state: &Rc<RefCell<UvPollState>>) {
     let mut st = state.borrow_mut();
-    if is_valid_sock(st.spare_fd) {
-        // SAFETY: `st.spare_fd` is owned by this reactor and invalidated immediately below.
-        unsafe { close_sock(st.spare_fd) };
-        st.spare_fd = INVALID_SOCK;
+    if is_valid_sock(st.core.spare_fd) {
+        // SAFETY: `st.core.spare_fd` is owned by this reactor and invalidated immediately below.
+        unsafe { close_sock(st.core.spare_fd) };
+        st.core.spare_fd = INVALID_SOCK;
     }
 }
 
@@ -1016,61 +873,36 @@ fn close_client_handle(uv: &UvApi, handle: *mut c_void) {
 }
 
 unsafe extern "C" fn on_listener_event(handle: *mut c_void, status: c_int, _events: c_int) {
-    if status < 0 {
+    let Some((uv, ctx)) = poll_handle_ctx::<ListenerCtx>(handle, status) else {
         return;
-    }
-    let Ok(uv) = uv_api() else { return };
-    let data = (uv.handle_get_data)(handle);
-    if data.is_null() {
-        return;
-    }
-    let ctx = &*(data as *const ListenerCtx);
+    };
     let mut st = ctx.state.borrow_mut();
-    if st.closed {
+    if st.core.closed {
         return;
     }
-    let uv_loop = st.uv_loop;
-    let nodelay = st.is_tcp && st.cfg.tcp_nodelay;
-    let now = st.clock.tick((uv.now)(uv_loop));
+    let uv_loop = st.core.uv_loop;
+    let nodelay = st.core.is_tcp && st.core.cfg.tcp_nodelay;
+    let now = st.core.tick_now(false);
 
-    loop {
-        let (client_fd, peer_ip) = match accept_nonblock(ctx.fd) {
-            AcceptOutcome::Accepted { sock, peer_ip } => (sock, peer_ip),
-            AcceptOutcome::Emfile => {
-                if is_valid_sock(st.spare_fd) {
-                    close_sock(st.spare_fd);
-                    accept_and_discard(ctx.fd);
-                    st.spare_fd = open_spare_fd();
-                    continue;
-                }
-                break;
-            }
-            AcceptOutcome::Retry => continue,
-            AcceptOutcome::WouldBlock => break,
-        };
-        if st.cfg.max_connections > 0 && st.conns.len() >= st.cfg.max_connections {
-            close_sock(client_fd);
-            continue;
-        }
-
-        let tls_conn = match &st.tls {
-            Some(store) => match store.new_connection() {
-                Ok(c) => Some(c),
-                Err(_) => {
-                    close_sock(client_fd);
-                    continue;
-                }
-            },
-            None => None,
-        };
-
-        configure_accepted_socket(client_fd, nodelay);
-
+    while let Some(accepted) = {
+        let live_conns = st.conns.len();
+        let max_conns = st.core.cfg.max_connections;
+        let st_ref = &mut *st;
+        accept_next_client(
+            ctx.fd,
+            &mut st_ref.core.spare_fd,
+            live_conns,
+            max_conns,
+            &st_ref.core.tls,
+            nodelay,
+        )
+    } {
+        let client_fd = accepted.sock;
         // The slot is taken before libuv is handed the handle: a full slab then frees an
         // uninitialised handle, which libuv does not yet own.
         let poll_handle = alloc_handle(uv.poll_size);
         let Some(conn_id) = st.conns.alloc_with(|_| UvConn {
-            core: ConnCore::new(client_fd, peer_ip, tls_conn, now),
+            core: ConnCore::new(client_fd, accepted.peer_ip, accepted.tls, now),
             poll_handle,
         }) else {
             free_handle(poll_handle, uv.poll_size);
@@ -1100,12 +932,9 @@ unsafe extern "C" fn on_listener_event(handle: *mut c_void, status: c_int, _even
 }
 
 unsafe extern "C" fn on_client_event(handle: *mut c_void, status: c_int, events: c_int) {
-    let Ok(uv) = uv_api() else { return };
-    let data = (uv.handle_get_data)(handle);
-    if data.is_null() {
+    let Some((uv, ctx)) = handle_ctx::<ClientCtx>(handle) else {
         return;
-    }
-    let ctx = &*(data as *const ClientCtx);
+    };
     let conn_id = ctx.conn_id;
     let state_rc = Rc::clone(&ctx.state);
 
@@ -1116,143 +945,25 @@ unsafe extern "C" fn on_client_event(handle: *mut c_void, status: c_int, events:
     let mut scratch;
     let now;
     let mut fire_writable = false;
-    let mut negotiated_h2 = false;
-    type DispatchState = (
-        Option<Box<dyn UvCallbacks>>,
-        Vec<u8>,
-        Vec<u8>,
-        Vec<MaybeUninit<u8>>,
-    );
-    let mut dispatch_state: Option<DispatchState> = None;
+    let mut dispatch_state: Option<PreparedDispatch> = None;
 
     {
         let mut st = state_rc.borrow_mut();
-        if st.closed {
+        if st.core.closed {
             return;
         }
-        let uv_ms = (uv.now)(st.uv_loop);
-        now = st.clock.tick(uv_ms);
-        scratch = std::mem::take(&mut st.read_scratch);
-        ensure_read_scratch(&mut scratch);
+        now = st.core.tick_now(false);
+        scratch = st.core.take_read_scratch();
 
         if !remove && (events & UV_READABLE) != 0 {
             if let Some(conn) = st.conns.get_mut(conn_id) {
-                if conn.core.tls.is_none() && conn.core.read_buf.is_empty() {
-                    loop {
-                        let n = recv_nonblock(conn.core.fd, scratch.as_mut_ptr(), scratch.len());
-                        if n > 0 {
-                            let n = n as usize;
-                            conn.core.last_activity = now;
-                            if n < scratch.len() {
-                                direct_len = n;
-                                conn.core.dispatching = true;
-                            } else {
-                                let filled =
-                                    std::slice::from_raw_parts(scratch.as_ptr().cast::<u8>(), n);
-                                conn.core.read_buf.extend_from_slice(filled);
-                                has_buf_plaintext = true;
-                                let mut read_total = n;
-                                while read_total < MAX_READ_PER_EVENT {
-                                    let m = recv_nonblock(
-                                        conn.core.fd,
-                                        scratch.as_mut_ptr(),
-                                        scratch.len(),
-                                    );
-                                    if m > 0 {
-                                        let m = m as usize;
-                                        read_total += m;
-                                        let chunk = std::slice::from_raw_parts(
-                                            scratch.as_ptr().cast::<u8>(),
-                                            m,
-                                        );
-                                        conn.core.read_buf.extend_from_slice(chunk);
-                                        if m < scratch.len() {
-                                            break;
-                                        }
-                                    } else if m == 0 {
-                                        read_ended = true;
-                                        break;
-                                    } else {
-                                        match last_recv_error() {
-                                            RecvErrKind::WouldBlock => break,
-                                            RecvErrKind::Interrupted => continue,
-                                            RecvErrKind::Fatal => {
-                                                remove = true;
-                                                break;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            break;
-                        } else if n == 0 {
-                            read_ended = true;
-                            break;
-                        } else {
-                            match last_recv_error() {
-                                RecvErrKind::WouldBlock => break,
-                                RecvErrKind::Interrupted => continue,
-                                RecvErrKind::Fatal => {
-                                    remove = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    let before_len = conn.core.read_buf.len();
-                    let mut read_total = 0usize;
-                    while read_total < MAX_READ_PER_EVENT {
-                        let n = recv_nonblock(conn.core.fd, scratch.as_mut_ptr(), scratch.len());
-                        if n > 0 {
-                            let n = n as usize;
-                            read_total += n;
-                            conn.core.last_activity = now;
-                            let chunk =
-                                std::slice::from_raw_parts(scratch.as_ptr().cast::<u8>(), n);
-                            if let Some(ref mut tls_conn) = conn.core.tls {
-                                match feed_ciphertext(
-                                    tls_conn,
-                                    chunk,
-                                    &mut conn.core.read_buf,
-                                    &mut conn.core.write_buf,
-                                ) {
-                                    Ok(true) => {
-                                        read_ended = true;
-                                        break;
-                                    }
-                                    Ok(false) => {}
-                                    Err(_) => {
-                                        conn.core.close_after_write = true;
-                                        break;
-                                    }
-                                }
-                            } else {
-                                conn.core.read_buf.extend_from_slice(chunk);
-                            }
-                            if n < scratch.len() {
-                                break;
-                            }
-                        } else if n == 0 {
-                            read_ended = true;
-                            break;
-                        } else {
-                            match last_recv_error() {
-                                RecvErrKind::WouldBlock => break,
-                                RecvErrKind::Interrupted => continue,
-                                RecvErrKind::Fatal => {
-                                    remove = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    has_buf_plaintext = conn.core.read_buf.len() > before_len;
-                }
+                let outcome = read_into_conn(&mut conn.core, &mut scratch, now, |_| {});
+                direct_len = outcome.direct_len;
+                has_buf_plaintext = outcome.has_buf_plaintext;
+                read_ended = outcome.read_ended;
+                remove |= outcome.remove;
 
                 if read_ended {
-                    conn.core.read_ended = true;
-                    conn.core.eof_at.get_or_insert(now);
                     if conn.core.writable_armed {
                         (uv.poll_start)(conn.poll_handle, UV_WRITABLE, on_client_event);
                     } else {
@@ -1263,24 +974,17 @@ unsafe extern "C" fn on_client_event(handle: *mut c_void, status: c_int, events:
         }
         if read_ended {
             st.read_ended.insert(conn_id);
-            st.turn_dirty = true;
+            st.core.turn_dirty = true;
         }
 
         if !remove && (direct_len > 0 || has_buf_plaintext) {
-            if let Some(c) = st.conns.get_mut(conn_id) {
-                c.core.dispatching = true;
-                negotiated_h2 = c.core.negotiated_h2();
-                let taken = if direct_len > 0 {
-                    Vec::new()
-                } else {
-                    std::mem::take(&mut c.core.read_buf)
-                };
-                let mut sw = std::mem::take(&mut st.scratch_write);
-                sw.clear();
-                let cb = st.callbacks.take();
-                st.dispatching = Some(conn_id);
-                let s = std::mem::take(&mut scratch);
-                dispatch_state = Some((cb, taken, sw, s));
+            let st_ref = &mut *st;
+            if let Some(c) = st_ref.conns.get_mut(conn_id) {
+                dispatch_state = Some(st_ref.core.prepare_dispatch(
+                    &mut c.core,
+                    direct_len,
+                    conn_id,
+                ));
             }
         } else if !remove {
             if let Some(conn) = st.conns.get_mut(conn_id) {
@@ -1288,187 +992,79 @@ unsafe extern "C" fn on_client_event(handle: *mut c_void, status: c_int, events:
             }
         }
 
-        if dispatch_state.is_none() {
-            if remove {
-                if let Some(conn) = st.conns.remove(conn_id) {
-                    close_client_handle(uv, conn.poll_handle);
-                }
+        if dispatch_state.is_none() && remove {
+            if let Some(conn) = st.conns.remove(conn_id) {
+                close_client_handle(uv, conn.poll_handle);
             }
-            if st.read_scratch.is_empty() {
-                st.read_scratch = scratch;
-            }
+            st.core.return_read_scratch(scratch);
+            return;
         }
     }
 
-    if let Some((mut cb, mut read_buf, mut cleartext_write, scratch)) = dispatch_state {
-        let action = if let Some(ref mut handler) = cb {
-            let input_slice = if direct_len > 0 {
-                std::slice::from_raw_parts(scratch.as_ptr().cast::<u8>(), direct_len)
-            } else {
-                &read_buf
-            };
-            if negotiated_h2 {
-                handler.on_h2_negotiated(conn_id);
-            }
-            handler.on_data(conn_id, input_slice, &mut cleartext_write)
-        } else {
-            ConnAction::CloseNow
-        };
+    if let Some(mut d) = dispatch_state {
+        let action = d.invoke(conn_id, direct_len, &scratch);
 
         let mut st = state_rc.borrow_mut();
-        st.dispatching = None;
-        let mut deferred = std::mem::take(&mut st.deferred);
-        let deferred_close = std::mem::take(&mut st.deferred_close);
-        let deferred_bp = std::mem::take(&mut st.deferred_bp);
-        if st.closed {
+        let st_ref = &mut *st;
+        let Some((action, deferred_bp)) = st_ref.core.complete_dispatch(&mut d, action) else {
             return;
-        }
-        cleartext_write.extend_from_slice(&deferred);
-        deferred.clear();
-        st.deferred = deferred;
-        let action = match action {
-            ConnAction::Continue { consumed } if deferred_close => {
-                ConnAction::CloseAfterWrite { consumed }
-            }
-            other => other,
         };
-        st.callbacks = cb;
-        st.turn_dirty = true;
-        let max_write = write_buf_limit(st.cfg);
-        if let Some(conn) = st.conns.get_mut(conn_id) {
-            conn.core.dispatching = false;
-            conn.core.linger |= matches!(action, ConnAction::Refuse { .. });
-            if direct_len > 0 {
-                let mut progressed = false;
-                let leftover_start = match action {
-                    ConnAction::Continue { consumed } => {
-                        progressed = consumed > 0;
-                        consumed.min(direct_len)
-                    }
-                    ConnAction::CloseAfterWrite { consumed } | ConnAction::Refuse { consumed } => {
-                        conn.core.close_after_write = true;
-                        progressed = consumed > 0;
-                        consumed.min(direct_len)
-                    }
-                    ConnAction::CloseNow => {
-                        remove = true;
-                        direct_len
-                    }
-                };
-                if !remove && leftover_start < direct_len {
-                    let slice =
-                        std::slice::from_raw_parts(scratch.as_ptr().cast::<u8>(), direct_len);
-                    conn.core
-                        .read_buf
-                        .extend_from_slice(&slice[leftover_start..]);
-                    if progressed || conn.core.partial_since.is_none() {
-                        conn.core.partial_since = Some(now);
-                    }
-                } else {
-                    conn.core.partial_since = None;
-                }
-            } else {
-                let mut progressed = false;
-                match action {
-                    ConnAction::Continue { consumed } => {
-                        if consumed > 0 {
-                            read_buf.drain(..consumed);
-                            progressed = true;
-                        }
-                    }
-                    ConnAction::CloseAfterWrite { consumed } | ConnAction::Refuse { consumed } => {
-                        if consumed > 0 {
-                            read_buf.drain(..consumed);
-                            progressed = true;
-                        }
-                        conn.core.close_after_write = true;
-                    }
-                    ConnAction::CloseNow => {
-                        remove = true;
-                    }
-                }
-                if read_buf.is_empty() && read_buf.capacity() > SHRINK_THRESHOLD {
-                    read_buf.shrink_to(READ_SCRATCH_SIZE);
-                }
-                if read_buf.is_empty() {
-                    conn.core.partial_since = None;
-                } else if progressed || conn.core.partial_since.is_none() {
-                    conn.core.partial_since = Some(now);
-                }
-                conn.core.read_buf = read_buf;
-            }
-            if !remove && !cleartext_write.is_empty() {
-                let fa = write_bytes_or_queue(&mut conn.core, &cleartext_write, max_write);
-                if fa == FlushAction::Close || conn.core.queued_bytes() > max_write {
-                    remove = true;
-                } else if fa != FlushAction::None {
-                    if fa == FlushAction::DisarmWritable {
-                        fire_writable = true;
-                    }
-                    apply_uv_flush_action(
-                        uv,
-                        conn.poll_handle,
-                        conn.core.read_ended || conn.core.is_read_paused(),
-                        fa,
-                    );
-                }
-            }
-            if !remove {
-                flush_uv_poll_write(uv, conn, events, &mut remove, &mut fire_writable);
-            }
-            if !remove && deferred_bp && !conn.core.writable_armed {
-                fire_writable = true;
-            }
+        let max_write = write_buf_limit(st_ref.core.cfg);
+        if let Some(conn) = st_ref.conns.get_mut(conn_id) {
+            let poll_handle = conn.poll_handle;
+            let res = conn.core.apply_dispatch_output(
+                action,
+                direct_len,
+                &scratch,
+                d.read_buf,
+                &d.cleartext_write,
+                max_write,
+                now,
+                (events & UV_WRITABLE) != 0,
+                deferred_bp,
+                |c, fa| {
+                    apply_uv_flush_action(uv, poll_handle, c.read_ended || c.is_read_paused(), fa);
+                },
+            );
+            remove |= res.remove;
+            fire_writable |= res.fire_writable;
         }
-        cleartext_write.clear();
-        if cleartext_write.capacity() > SHRINK_THRESHOLD {
-            cleartext_write.shrink_to(READ_SCRATCH_SIZE);
-        }
-        st.scratch_write = cleartext_write;
-        st.read_scratch = scratch;
+        st_ref
+            .core
+            .recycle_dispatch_buffers(d.cleartext_write, scratch);
         if remove {
-            if let Some(conn) = st.conns.remove(conn_id) {
+            if let Some(conn) = st_ref.conns.remove(conn_id) {
                 close_client_handle(uv, conn.poll_handle);
             }
             return;
         }
-    } else if remove {
-        return;
+    } else {
+        state_rc.borrow_mut().core.return_read_scratch(scratch);
     }
 
     if fire_writable {
-        let cb = state_rc.borrow_mut().callbacks.take();
-        if let Some(mut handler) = cb {
-            handler.on_writable(conn_id);
-            let mut st = state_rc.borrow_mut();
-            if !st.closed {
-                st.callbacks = Some(handler);
-            }
-        }
+        notify_writable(&state_rc, conn_id, |s| &s.core, |s| &mut s.core);
     }
 }
 
 unsafe extern "C" fn on_check_event(handle: *mut c_void) {
-    let Ok(uv) = uv_api() else { return };
-    let data = (uv.handle_get_data)(handle);
-    if data.is_null() {
+    let Some((uv, ctx)) = handle_ctx::<CheckCtx>(handle) else {
         return;
-    }
-    let ctx = &*(data as *const CheckCtx);
+    };
     let state_rc = Rc::clone(&ctx.state);
 
     let cb = {
         let mut st = state_rc.borrow_mut();
-        if st.closed || !st.turn_dirty {
+        if st.core.closed || !st.core.turn_dirty {
             return;
         }
-        st.turn_dirty = false;
-        st.callbacks.take()
+        st.core.turn_dirty = false;
+        st.core.callbacks.take()
     };
 
     if let Some(mut handler) = cb {
         handler.on_turn_end();
-        let writable = std::mem::take(&mut state_rc.borrow_mut().pending_writable);
+        let writable = std::mem::take(&mut state_rc.borrow_mut().core.pending_writable);
         for id in writable {
             if state_rc.borrow().conns.get(id).is_some() {
                 handler.on_writable(id);
@@ -1479,7 +1075,7 @@ unsafe extern "C" fn on_check_event(handle: *mut c_void) {
             handler.on_read_end(id);
         }
         let mut st = state_rc.borrow_mut();
-        if !st.closed {
+        if !st.core.closed {
             let finished: Vec<u32> = st
                 .read_ended
                 .iter()
@@ -1505,14 +1101,8 @@ unsafe extern "C" fn on_check_event(handle: *mut c_void) {
                     }
                 }
             }
-            st.callbacks = Some(handler);
+            st.core.callbacks = Some(handler);
         }
-    }
-}
-
-unsafe extern "C" fn on_raw_poll_close(handle: *mut c_void) {
-    if let Ok(uv) = uv_api() {
-        free_handle(handle, uv.poll_size);
     }
 }
 
@@ -1537,13 +1127,13 @@ unsafe extern "C" fn on_client_close(handle: *mut c_void) {
             let callbacks = {
                 let mut st = ctx.state.borrow_mut();
                 st.read_ended.remove(&ctx.conn_id);
-                st.callbacks.take()
+                st.core.callbacks.take()
             };
             if let Some(mut callbacks) = callbacks {
                 callbacks.on_disconnect(ctx.conn_id);
                 let mut st = ctx.state.borrow_mut();
-                if !st.closed {
-                    st.callbacks = Some(callbacks);
+                if !st.core.closed {
+                    st.core.callbacks = Some(callbacks);
                 }
             }
         }
@@ -1551,84 +1141,42 @@ unsafe extern "C" fn on_client_close(handle: *mut c_void) {
     }
 }
 
-unsafe extern "C" fn on_check_close(handle: *mut c_void) {
-    if let Ok(uv) = uv_api() {
-        let data = (uv.handle_get_data)(handle);
-        if !data.is_null() {
-            let ctx = Box::from_raw(data as *mut CheckCtx);
-            drop(ctx);
-        }
-        free_handle(handle, uv.check_size);
-    }
-}
-
 unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
-    let Ok(uv) = uv_api() else { return };
-    let data = (uv.handle_get_data)(handle);
-    if data.is_null() {
+    let Some((uv, ctx)) = handle_ctx::<TimerCtx>(handle) else {
         return;
-    }
-    let ctx = &*(data as *const TimerCtx);
+    };
     let state_rc = Rc::clone(&ctx.state);
 
     let mut st = state_rc.borrow_mut();
-    if st.closed {
+    let Some(now) = st.core.on_timer_tick() else {
         return;
-    }
-    let uv_ms = (uv.now)(st.uv_loop);
-    if !st.clock.on_timer_tick(uv_ms) {
-        return;
-    }
-    let now = st.clock.now();
-    let sweep = {
-        let st = &mut *st;
-        collect_timeouts(
-            st.conns.iter().map(|(id, c)| (id, &c.core)),
-            now,
-            st.cfg,
-            st.callbacks.as_deref_mut(),
-        )
     };
-    let max_write = write_buf_limit(st.cfg);
-    let mut close = sweep.close;
-    for id in sweep.ping {
-        if let Some(conn) = st.conns.get_mut(id) {
-            conn.core.last_activity = now;
-            let fa = write_bytes_or_queue(&mut conn.core, &WS_PING_FRAME, max_write);
-            if fa == FlushAction::Close {
-                close.push(id);
-            } else {
-                let no_read = conn.core.read_ended || conn.core.is_read_paused();
-                apply_uv_flush_action(uv, conn.poll_handle, no_read, fa);
-            }
-        }
-    }
+    let st_ref = &mut *st;
+    let (close, replies) = st_ref.conns.run_timeout_sweep(
+        now,
+        st_ref.core.cfg,
+        st_ref.core.callbacks.as_deref_mut(),
+        |conn, _id, fa| {
+            let no_read = conn.core.read_ended || conn.core.is_read_paused();
+            apply_uv_flush_action(uv, conn.poll_handle, no_read, fa);
+            true
+        },
+    );
     for id in close {
-        if let Some(conn) = st.conns.remove(id) {
+        if let Some(conn) = st_ref.conns.remove(id) {
             close_client_handle(uv, conn.poll_handle);
         }
     }
-    let cb = st.callbacks.take();
+    let cb = st_ref.core.callbacks.take();
     drop(st);
-    if let Some(mut handler) = cb {
-        handler.flush_aborted();
-        let mut st = state_rc.borrow_mut();
-        if !st.closed {
-            st.callbacks = Some(handler);
-        }
-    }
-    for (id, reply) in sweep.replies {
+    restore_callbacks(
+        &state_rc,
+        cb,
+        |h| h.flush_aborted(),
+        |s| s.core.closed,
+        |s, h| s.core.callbacks = Some(h),
+    );
+    for (id, reply) in replies {
         UvPollState::write_to_conn(&state_rc, id, &reply, false, false);
-    }
-}
-
-unsafe extern "C" fn on_timer_close(handle: *mut c_void) {
-    if let Ok(uv) = uv_api() {
-        let data = (uv.handle_get_data)(handle);
-        if !data.is_null() {
-            let ctx = Box::from_raw(data as *mut TimerCtx);
-            drop(ctx);
-        }
-        free_handle(handle, uv.timer_size);
     }
 }

@@ -162,7 +162,7 @@
     "packages/core/src/diff.ts": 3,
     "packages/core/src/durable-adapters.ts": 8,
     "packages/core/src/durable-approval.ts": 2,
-    "packages/core/src/durable-effect.ts": 5,
+    "packages/core/src/durable-effect.ts": 3,
     "packages/core/src/durable-saga.ts": 3,
     "packages/core/src/effect-lifecycle.ts": 1,
     "packages/core/src/internal/capability-runtime.ts": 1,
