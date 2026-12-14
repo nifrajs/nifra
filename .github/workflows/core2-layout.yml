@@ -24,6 +24,7 @@ jobs:
       - run: bun run check:clones
       - run: bun run check:anti-slop
       - run: bun scripts/swap-rehearsal.ts --core2 --plugins
+      - run: bun run build
       - run: bun bench/phase4/size.ts
       - name: Race on the same CPU
         env:
