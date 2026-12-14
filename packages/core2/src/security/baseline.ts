@@ -1,6 +1,6 @@
+import { NIFRA_ASSURANCE_IDS } from "@nifrajs/kit/assurance"
+import type { Method } from "@nifrajs/kit/router/router"
 import type { AssurancePolicy, AssuranceRule } from "../assurance/types.ts"
-import { NIFRA_ASSURANCE_IDS } from "../internal/route-assurance.ts"
-import type { Method } from "../router/router.ts"
 
 /** Select the minimum evidence required for classified routes. */
 export type SecurityBaselineLevel = "essential" | "standard" | "strict"

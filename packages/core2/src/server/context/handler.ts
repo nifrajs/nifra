@@ -1,6 +1,6 @@
+import type { StandardIssue } from "@nifrajs/kit/standard"
 import type { DataClassification } from "../../classification.ts"
 import type { IdempotencyScope, IdempotencyStore } from "../../idempotency.ts"
-import type { StandardIssue } from "../../schema/standard.ts"
 
 /**
  * Declares a mutating route as idempotent: the server dedupes retries on an `Idempotency-Key` header
@@ -167,10 +167,10 @@ export interface RouteSchema {
   ) => Response | unknown | Promise<Response | unknown>
 }
 
-import type { RequestBudget } from "../../budget.ts"
-import type { InferOutput, StandardSchemaV1 } from "../../schema/standard.ts"
+import type { RequestBudget } from "@nifrajs/kit/budget"
+import type { Params } from "@nifrajs/kit/paths"
+import type { InferOutput, StandardSchemaV1 } from "@nifrajs/kit/standard"
 import type { CookieOptions } from "../cookies.ts"
-import type { Params } from "./paths.ts"
 
 /** The validated body type, or `undefined` when no body schema is declared. */
 type BodyOf<S extends RouteSchema> = S extends { body: infer B extends StandardSchemaV1 }

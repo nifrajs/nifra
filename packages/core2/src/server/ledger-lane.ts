@@ -8,9 +8,8 @@ import type { EffectLedgerRuntime, ResolvedEffectLedger } from "./ledger-types.t
 
 export type { EffectLedgerRuntime, ResolvedEffectLedger }
 
-import { INSTALL_EFFECT_LEDGER } from "./install.ts"
-
-import type { IdentityPlugin } from "./plugin.ts"
+import type { IdentityPlugin } from "./runtime-config.ts"
+import { INSTALL_EFFECT_LEDGER } from "./runtime-config.ts"
 
 /**
  * Build an effect-ledger runtime from the app-wide options. `sink` receives the sealed, token-only

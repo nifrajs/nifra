@@ -1,19 +1,19 @@
-import { type ErrorLogDetail, emitRequestErrorLog } from "./bare-error-lane.ts"
-import type { Platform } from "./context.ts"
-import { plainError } from "./http.ts"
-import { INSTALL_NOT_FOUND } from "./install.ts"
-import type { Logger } from "./logger.ts"
+import { type ErrorLogDetail, emitRequestErrorLog } from "@nifrajs/kit/server/bare-error-lane"
+import { plainError } from "@nifrajs/kit/server/http"
 import {
   answerNotFound,
   type NotFoundHandler,
   type NotFoundLane,
   notFoundInput,
-} from "./not-found-answer.ts"
-import type { IdentityPlugin } from "./plugin.ts"
+} from "@nifrajs/kit/server/not-found-answer"
+import type { ResponseResult } from "@nifrajs/kit/server/runtime-core"
+import type { Platform } from "./context.ts"
+import type { Logger } from "./logger.ts"
 import type { MaybePromise, RequestSource } from "./request-types.ts"
-import type { ResponseResult } from "./runtime-core.ts"
+import type { IdentityPlugin } from "./runtime-config.ts"
+import { INSTALL_NOT_FOUND } from "./runtime-config.ts"
 
-export type { NotFoundHandler, NotFoundInput } from "./not-found-answer.ts"
+export type { NotFoundHandler, NotFoundInput } from "@nifrajs/kit/server/not-found-answer"
 
 /** The kernel state the lane reads. Fixed at construction, so reading it per miss is three loads. */
 interface NotFoundHost {

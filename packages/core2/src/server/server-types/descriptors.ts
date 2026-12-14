@@ -1,5 +1,5 @@
-import type { AssuranceEvidence } from "../../internal/route-assurance.ts"
-import type { RouteMethod } from "../../router/router.ts"
+import type { AssuranceEvidence } from "@nifrajs/kit/assurance"
+import type { RouteMethod } from "@nifrajs/kit/router/router"
 import type { RouteSchema } from "../context.ts"
 import type { MaybePromise } from "../request-types.ts"
 

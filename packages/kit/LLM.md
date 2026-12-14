@@ -10,26 +10,26 @@ Shared HTTP primitives for Nifra servers.
 
 ## Public entrypoints
 
-`@nifrajs/kit` · `@nifrajs/kit/budget` · `@nifrajs/kit/edge-kit` · `@nifrajs/kit/errors` · `@nifrajs/kit/mount` · `@nifrajs/kit/pattern` · `@nifrajs/kit/router` · `@nifrajs/kit/types`
+`@nifrajs/kit` · `@nifrajs/kit/assurance` · `@nifrajs/kit/auth` · `@nifrajs/kit/budget` · `@nifrajs/kit/edge-kit` · `@nifrajs/kit/errors` · `@nifrajs/kit/mount` · `@nifrajs/kit/pattern` · `@nifrajs/kit/response-observer` · `@nifrajs/kit/router` · `@nifrajs/kit/types` · `@nifrajs/kit/web-hooks`
 
 ## Key exports
 
 - **admitDeadline** _(function)_ - `admitDeadline: (headers: Headers, options?: DeadlineAdmissionOptions) => DeadlineAdmission` · from `@nifrajs/kit/budget`
 - **answerNotFound** _(function)_ - `answerNotFound: <T, Env>(handler: NotFoundHandler<Env>, input: NotFoundInput<Env>, wrap: (response: Response | ResponseResult) => T, failed…` · from `@nifrajs/kit/edge-kit`
+- **applyBodyReplacement** _(function)_ - `applyBodyReplacement: (response: NodeResponseContext, replaced: string | Uint8Array | ResponseBodyReplacement | undefined) => void` · from `@nifrajs/kit/response-observer`
+- **applyOnResponse** _(function)_ - `applyOnResponse: (state: WebResponseHookHost, response: Response, req: Request) => MaybePromise<Response>` · from `@nifrajs/kit/web-hooks`
+- **applyOnResponseAndFinalize** _(function)_ - `applyOnResponseAndFinalize: (state: WebResponseHookHost, response: Response, req: Request) => MaybePromise<Response>` · from `@nifrajs/kit/web-hooks`
 - **assertBudgetRemaining** _(function)_ - `assertBudgetRemaining: (budget: RequestBudget, requiredMs?: number) => void` · from `@nifrajs/kit/budget`
 - **assertByteLimit** _(function)_ - `assertByteLimit: (value: number, name?: string) => void` · from `@nifrajs/kit/edge-kit`
+- **assuranceDeclarationsOf** _(function)_ - `assuranceDeclarationsOf: (value: object) => readonly AssuranceDeclaration[]` · from `@nifrajs/kit/assurance`
+- **assuranceEvidenceFor** _(function)_ - `assuranceEvidenceFor: (declarationsToApply: readonly AssuranceDeclaration[], method: string, path: string) => readonly AssuranceEvidence[]` · from `@nifrajs/kit/assurance`
+- **authenticated** _(function)_ - `authenticated: <Principal>(principal: Principal) => AuthenticationSuccess<Principal>` · from `@nifrajs/kit/auth`
 - **boundedJsonText** _(function)_ - `boundedJsonText: (value: unknown, maxBytes: number) => { readonly text: string; readonly byteLength: number; } | undefined` · from `@nifrajs/kit/edge-kit`
 - **browserPathSegment** _(function)_ - `browserPathSegment: (value: string) => string` · from `@nifrajs/kit/pattern`
+- **buildParams** _(function)_ - `buildParams: (names: readonly string[], values: readonly string[]) => Record<string, string>` · from `@nifrajs/kit/router`
 - **canAttempt** _(function)_ - `canAttempt: (budget: RequestBudget, estimatedAttemptMs: number, reserveMs?: number) => boolean` · from `@nifrajs/kit/budget`
-- **capBodyBytes** _(function)_ - `capBodyBytes: (request: Request, maxBytes: number) => Request` · from `@nifrajs/kit/edge-kit`
-- **compareMixedPartsSpecificity** _(function)_ - `compareMixedPartsSpecificity: (left: readonly MixedPart[], right: readonly MixedPart[]) => number` · from `@nifrajs/kit/pattern`
-- **compareRoutePatternSpecificity** _(function)_ - `compareRoutePatternSpecificity: (left: CompiledRoutePattern, right: CompiledRoutePattern) => number` · from `@nifrajs/kit/pattern`
-- **compileRoutePattern** _(function)_ - `compileRoutePattern: (path: string) => CompiledRoutePattern` · from `@nifrajs/kit/pattern`
-- **constrainedParts** _(function)_ - `constrainedParts: (parts: readonly MixedPart[]) => readonly MixedPart[] | undefined` · from `@nifrajs/kit/pattern`
-- **createRequestBudget** _(function)_ - `createRequestBudget: (options: CreateRequestBudgetOptions) => RequestBudget` · from `@nifrajs/kit/budget`
-- **createUnboundedRequestBudget** _(function)_ - `createUnboundedRequestBudget: (signal: AbortSignal) => RequestBudget` · from `@nifrajs/kit/budget`
 
-_…and 83 more - see [`api-reference.md`](../../api-reference.md#nifrajskit) for the complete list._
+_…and 174 more - see [`api-reference.md`](../../api-reference.md#nifrajskit) for the complete list._
 
 ## Footguns
 

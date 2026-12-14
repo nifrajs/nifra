@@ -1,1 +1,1 @@
-export { jsonText, retried } from "@nifrajs/kit/server/json-text"
+export { jsonText, retried } from "@nifrajs/kit/server/json-response"

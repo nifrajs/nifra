@@ -1,6 +1,6 @@
+import { NIFRA_ASSURANCE_IDS } from "@nifrajs/kit/assurance"
 import { validCapabilityId } from "../internal/capability-runtime.ts"
 import { hasControlCharacter } from "../internal/control-character.ts"
-import { NIFRA_ASSURANCE_IDS } from "../internal/route-assurance.ts"
 import { reflectMounts, reflectRoutes } from "../reflection.ts"
 import { defineCapabilityPolicy, SAFE_METHODS } from "./policy.ts"
 import type {

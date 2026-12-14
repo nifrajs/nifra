@@ -1,4 +1,4 @@
-import { residentBodyText } from "@nifrajs/kit/server/resident-body-text"
+import { residentBodyText } from "@nifrajs/kit/server/runtime-core"
 import { DEFAULT_MAX_BYTES, TransportCodecError, type TransportDecodeOptions } from "./contract.ts"
 
 /** Resolve the transport limit and reject invalid budgets. */

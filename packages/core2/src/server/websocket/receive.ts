@@ -1,8 +1,12 @@
-import type { ValidationOutcome } from "../../schema/standard.ts"
-import { validateStandard } from "../../schema/standard.ts"
+import {
+  guardDecodedValue,
+  type ProtoPoisoning,
+  parseJsonGuarded,
+} from "@nifrajs/kit/server/proto-guard"
+import { isResponseResult } from "@nifrajs/kit/server/runtime-core"
+import type { ValidationOutcome } from "@nifrajs/kit/standard"
+import { validateStandard } from "@nifrajs/kit/standard"
 import { decodeTransportFrame } from "../../transport-codec.ts"
-import { guardDecodedValue, type ProtoPoisoning, parseJsonGuarded } from "../proto-guard.ts"
-import { isResponseResult } from "../runtime-core.ts"
 import { WS_MESSAGE_DECODER } from "./decoder.ts"
 import type {
   MaybePromise,

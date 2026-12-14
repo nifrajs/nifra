@@ -1,7 +1,7 @@
-import type { CompiledRoutePattern } from "../router/pattern.ts"
-import { Router, type RouterMatch } from "../router/router.ts"
+import type { AssuranceDeclaration } from "@nifrajs/kit/assurance"
+import type { CompiledRoutePattern } from "@nifrajs/kit/pattern"
+import { Router, type RouterMatch } from "@nifrajs/kit/router/router"
 import type { RouteDescriptor } from "../server/server-types.ts"
-import type { AssuranceDeclaration } from "./route-assurance.ts"
 import type { RouteEntry } from "./route-execution.ts"
 
 /** One canonical runtime route fact. The catalog owns matching, reflection, assurance, tool metadata,

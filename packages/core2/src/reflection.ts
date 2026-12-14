@@ -1,3 +1,4 @@
+export { declaredHeaderNames } from "@nifrajs/kit/server/headers"
 export type { HookKind } from "./internal/hook-origins.ts"
 export { reflectHooks } from "./reflection/hooks.ts"
 export {
@@ -16,7 +17,6 @@ export {
 } from "./reflection/origins.ts"
 export { reflectRoutes } from "./reflection/routes.ts"
 export { reflectSchema } from "./reflection/schema.ts"
-
 export type {
   JsonSchema,
   ReflectedRoute,
@@ -25,4 +25,3 @@ export type {
   SchemaReflection,
   SchemaSide,
 } from "./reflection/types.ts"
-export { declaredHeaderNames } from "./server/headers.ts"

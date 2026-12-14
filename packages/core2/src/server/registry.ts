@@ -1,7 +1,7 @@
+import type { StatusResponse } from "@nifrajs/kit/server/runtime-core"
+import type { InferInput, InferOutput, StandardSchemaV1 } from "@nifrajs/kit/standard"
 import type { BinaryResponse, RawResponse } from "../binary.ts"
-import type { InferInput, InferOutput, StandardSchemaV1 } from "../schema/standard.ts"
 import type { Params, RoutePaths, RouteSchema } from "./context.ts"
-import type { StatusResponse } from "./runtime-core.ts"
 
 /**
  * One route's input/output shape as the **client** will consume it. `query`/`body`

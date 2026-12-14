@@ -1,6 +1,6 @@
+import { define } from "@nifrajs/kit/server/json-response"
+import type { StandardSchemaV1 } from "@nifrajs/kit/standard"
 import { isRecord } from "../../internal/record.ts"
-import type { StandardSchemaV1 } from "../../schema/standard.ts"
-import { define } from "../json-shared.ts"
 import { writtenAt } from "./wire.ts"
 
 /** Rebuilds a value with only what its schema declares; absent when the schema can strip nothing. */

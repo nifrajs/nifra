@@ -1,4 +1,4 @@
-import type { StandardSchemaV1 } from "../../schema/standard.ts"
+import type { StandardSchemaV1 } from "@nifrajs/kit/standard"
 
 /**
  * How hard a declared `response` schema is held.

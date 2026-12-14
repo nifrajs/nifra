@@ -7,7 +7,7 @@
  * `Map` or class instance, a function, a symbol, a bigint. A `JSON.rawJSON` value is written verbatim.
  */
 
-import { isPlainPrototype, isRawJson } from "@nifrajs/kit/server/json-shared"
+import { isPlainPrototype, isRawJson } from "@nifrajs/kit/server/json-response"
 
 /** The canonical JSON text of `value`. Throws a `TypeError` on a value JSON cannot carry. */
 // biome-ignore lint/plugin/noHelperCopy: canonical implementation owned by @nifrajs/core.

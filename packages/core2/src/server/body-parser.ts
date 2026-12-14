@@ -1,9 +1,9 @@
-import type { StandardSchemaV1 } from "../schema/standard.ts"
-import { readBoundedBytes } from "./body.ts"
+import { readBoundedBytes } from "@nifrajs/kit/server/body"
+import { plainError } from "@nifrajs/kit/server/http"
+import type { ProtoPoisoning } from "@nifrajs/kit/server/proto-guard"
+import { isJsonMediaType } from "@nifrajs/kit/server/query"
+import type { StandardSchemaV1 } from "@nifrajs/kit/standard"
 import { SCHEMA_BODY_READER, type SchemaBodyReader } from "./body-lane.ts"
-import { plainError } from "./http.ts"
-import type { ProtoPoisoning } from "./proto-guard.ts"
-import { isJsonMediaType } from "./query.ts"
 
 /** What `parse` is told about the body it is decoding. */
 export interface BodyParserInput {

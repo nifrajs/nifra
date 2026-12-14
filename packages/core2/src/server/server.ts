@@ -1,7 +1,50 @@
+import {
+  type AssuranceDeclaration,
+  assuranceDeclarationsOf,
+  assuranceEvidenceFor,
+} from "@nifrajs/kit/assurance"
+import type { AuthenticationStage } from "@nifrajs/kit/auth"
+import type { DeadlineAdmissionOptions, RequestBudget } from "@nifrajs/kit/budget"
+import { FrameworkError, RouteConfigError } from "@nifrajs/kit/errors"
+import { expandOptionalParams } from "@nifrajs/kit/pattern"
+import type {
+  ResponseObserverMethods,
+  ResponseObserverRuntime,
+} from "@nifrajs/kit/response-observer"
+import { type Method, Router } from "@nifrajs/kit/router/router"
+import { emitRequestErrorLog, resolveErrorLogDetail } from "@nifrajs/kit/server/bare-error-lane"
+import {
+  assertByteLimit,
+  DEFAULT_MAX_BODY_BYTES,
+  markTrustedBodyFraming,
+  UNLIMITED_BODY_BYTES,
+} from "@nifrajs/kit/server/body"
+import { type ClientIpTrust, resolveClientIp } from "@nifrajs/kit/server/client-ip"
+import { declaredHeaders, headerObjectOf } from "@nifrajs/kit/server/headers"
+import { isRoutableMethod, jsonError, urlPartsOf } from "@nifrajs/kit/server/http"
+import type { NotFoundLane } from "@nifrajs/kit/server/not-found-answer"
+import { type QueryValue, queryObjectOf, searchOf } from "@nifrajs/kit/server/query"
+import {
+  applyStaticResponseHeaders,
+  buildStaticResponseHeaders,
+  fusedRespondNoSet,
+  type ResponseBodyOwner,
+  recordResidentTexts,
+  toResponse,
+} from "@nifrajs/kit/server/respond"
+import {
+  CONTEXT_REQUEST,
+  CONTEXT_SEARCH,
+  EMPTY_RESPONSE_CONTROLS,
+  type ResponseResult,
+} from "@nifrajs/kit/server/runtime-core"
+import {
+  normalizeStaticResponseHeaders,
+  type StaticResponseHeaders,
+} from "@nifrajs/kit/server/static-headers"
+import type { InferOutput, StandardSchemaV1 } from "@nifrajs/kit/standard"
 import type { PluginHost } from "@nifrajs/kit/types"
-import type { DeadlineAdmissionOptions, RequestBudget } from "../budget.ts"
 import type { EffectLifecycleObserver } from "../effect-lifecycle.ts"
-import { FrameworkError, RouteConfigError } from "../errors.ts"
 import {
   type AroundCapabilityOptions,
   type CapabilityInterceptor,
@@ -14,13 +57,9 @@ import {
   enterPlugin,
   leavePlugin,
   tagHook,
+  tagSource,
   tagStatic,
 } from "../internal/hook-origins.ts"
-import {
-  type AssuranceDeclaration,
-  assuranceDeclarationsOf,
-  assuranceEvidenceFor,
-} from "../internal/route-assurance.ts"
 import { type CatalogRoute, RouteCatalog } from "../internal/route-catalog.ts"
 import { adoptRouteRuntimes } from "../internal/route-compiler.ts"
 import type {
@@ -39,29 +78,10 @@ import {
   type RouteProgramStage,
 } from "../internal/route-program.ts"
 import { NIFRA_BACKEND_WS_RUNTIME } from "../mount.ts"
-import { expandOptionalParams } from "../router/pattern.ts"
-import { type Method, Router } from "../router/router.ts"
-import type { InferOutput, StandardSchemaV1 } from "../schema/standard.ts"
-import { firstMountUnder } from "./admission.ts"
-import type { AuthenticationStage } from "./auth.ts"
-import { emitRequestErrorLog, resolveErrorLogDetail } from "./bare-error-lane.ts"
-import { contextlessBareError } from "./bare-runner.ts"
-import { LAST_BEFORE_HANDLE } from "./before-handler.ts"
-import { bindFusedRuntime } from "./bind-runners.ts"
-import {
-  assertByteLimit,
-  DEFAULT_MAX_BODY_BYTES,
-  markTrustedBodyFraming,
-  UNLIMITED_BODY_BYTES,
-} from "./body.ts"
 import type { FormOrigins } from "./body-lane.ts"
-import { buildBunNativeRoutes } from "./bun-routes.ts"
-import { type ClientIpTrust, resolveClientIp } from "./client-ip.ts"
 import type { Context, Platform, RouteSchema } from "./context.ts"
 import { mergeRefusal, recordCopyVersion } from "./core-copies.ts"
-import { dispatch, fetchSource } from "./dispatch.ts"
 import type { NifraFeatureVersion } from "./feature-version.ts"
-import { responseSet, type Wrap } from "./fused-validation.ts"
 import type {
   ContextExtensionOf,
   Handler,
@@ -69,9 +89,9 @@ import type {
   MiddlewareOutputOf,
   StatusResponseOf,
 } from "./handler-types.ts"
-import { declaredHeaders, headerObjectOf } from "./headers.ts"
 import {
   beginHookAudit,
+  firstMountUnder,
   hookAuditRuntime,
   noteAuthenticatedMount,
   noteMergeAuthGap,
@@ -81,29 +101,12 @@ import {
   sealHookAudit,
   tagAdopted,
   unsealedHookAudits,
-} from "./hook-audit.ts"
-import { isRoutableMethod, jsonError, urlPartsOf } from "./http.ts"
+} from "./hook-lifecycle.ts"
+import { bareError, dispatch, fetchSource, responseSet, type Wrap } from "./hot-runner.ts"
 import type { IdempotencyRuntime } from "./idempotency-lane/types.ts"
-import {
-  GET_WS_RUNTIME,
-  INSTALL_EFFECT_LEDGER,
-  INSTALL_IDEMPOTENCY,
-  INSTALL_MCP,
-  INSTALL_NODE_DIRECT,
-  INSTALL_NOT_FOUND,
-  INSTALL_RESPONSE_CONTRACT,
-  INSTALL_RESPONSE_OBSERVER,
-  INSTALL_SSE,
-  INSTALL_WS,
-  NODE_NATIVE_MOUNT,
-  REPORT_ERROR,
-  RESOLVE_NODE_MOUNT,
-  SERVER_LIFECYCLE,
-} from "./install.ts"
 import type { EffectLedgerRuntime } from "./ledger-types.ts"
 import { jsonLogger, type Logger } from "./logger.ts"
 import type { McpRuntime } from "./mcp-hook.ts"
-import { compareMounts, mountPriorityOf, normalizeMountPrefix } from "./mount-prefix.ts"
 import {
   BUN_TABLE_METHODS,
   type BunNativeHandler,
@@ -111,19 +114,17 @@ import {
   BunPeerPlatform,
   type BunPeerServer,
   type BunUpgradeServer,
+  buildBunNativeRoutes,
   type FetchMount,
   type IdleTimeoutSetter,
   type NativeMountHandler,
   type NativeMountSelection,
-  type WsEntry,
-} from "./native-table.ts"
-import {
   rawRequestTargets,
   requestTarget,
   resolvedSource,
+  type WsEntry,
   withResolvedTarget,
-} from "./native-target.ts"
-import { type NodeServeOutcome, withStaticNodeHeaders } from "./node-outcome.ts"
+} from "./native.ts"
 import type {
   NodeOutcomeRuntime,
   NodeRequestContext,
@@ -141,10 +142,22 @@ import {
   canUseNodeResponseHooks,
   finishNodeResponse,
   finishNodeWebResponse,
+  type NodeServeOutcome,
+  withStaticNodeHeaders,
 } from "./node-response.ts"
-import type { NotFoundLane } from "./not-found-answer.ts"
-import { type QueryValue, queryObjectOf, searchOf } from "./query.ts"
-import { prepareRoute } from "./registration.ts"
+import {
+  bindFusedRuntime,
+  GROUP_CHAIN,
+  GROUP_PREFIX,
+  IDENTITY_RESPONSE,
+  prepareRoute,
+  RESPONSE_TIMEOUT,
+  SERVER_RUNTIMES,
+  scopeHooks,
+  servedBy,
+  underPrefix,
+  webResponseOf,
+} from "./registration.ts"
 import type {
   AddRoute,
   EmptyRegistry,
@@ -167,63 +180,56 @@ import type {
   RawContext,
   RequestSource,
 } from "./request-types.ts"
-import {
-  applyStaticResponseHeaders,
-  buildStaticResponseHeaders,
-  fusedRespondNoSet,
-  type ResponseBodyOwner,
-  recordResidentTexts,
-  toResponse,
-} from "./respond.ts"
 import type { ResponseContractRuntime } from "./response-contract-lane/types.ts"
-import { finishLifecycleContract, handleLifecycleError } from "./response-errors.ts"
-import type {
-  ResponseObserverMethods,
-  ResponseObserverRuntime,
-} from "./response-observer-runtime.ts"
-import { bareError } from "./route-errors.ts"
 import {
-  GROUP_CHAIN,
-  GROUP_PREFIX,
-  IDENTITY_RESPONSE,
-  RESPONSE_TIMEOUT,
-  SERVER_RUNTIMES,
-  scopeHooks,
-  servedBy,
-  underPrefix,
-  webResponseOf,
-} from "./route-scope.ts"
+  applyLifecycleValidation,
+  applyValidatedInput,
+  awaitValidation,
+  contextlessBareError,
+  finishBodyOnly,
+  finishLifecycleContract,
+  handleLifecycleError,
+  LAST_BEFORE_HANDLE,
+  readProgramBody,
+} from "./route-lanes.ts"
 import type { RouteFinalize } from "./runner-host.ts"
 import {
-  CONTEXT_REQUEST,
-  CONTEXT_SEARCH,
-  EMPTY_RESPONSE_CONTROLS,
-  type ResponseResult,
-} from "./runtime-core.ts"
-import {
   BUN_IDLE_TIMEOUT_SEC,
-  DEFAULT_DRAIN_MS,
-  DRAIN_POLL_MS,
-  STOP_HOOK_TIMEOUT_MS,
-} from "./runtime-defaults.ts"
-import {
   BUN_NATIVE_REQUEST_SAFE,
   type ContextlessHandler,
+  compareMounts,
+  DEFAULT_DRAIN_MS,
+  DEFAULT_WS_UPGRADE_TIMEOUT_MS,
+  DRAIN_POLL_MS,
   type EmptyContext,
   type EnvOf,
   type ErasedHandler,
+  GET_WS_RUNTIME,
+  INSTALL_EFFECT_LEDGER,
+  INSTALL_IDEMPOTENCY,
+  INSTALL_MCP,
+  INSTALL_NODE_DIRECT,
+  INSTALL_NOT_FOUND,
+  INSTALL_RESPONSE_CONTRACT,
+  INSTALL_RESPONSE_OBSERVER,
+  INSTALL_SSE,
+  INSTALL_WS,
+  mountPriorityOf,
+  NODE_NATIVE_MOUNT,
+  normalizeMountPrefix,
   type RawOnRequest,
   type RawOnResponse,
   type RawOnResponseFinalized,
-  TRUSTED_ORIGINS,
-} from "./runtime-flags.ts"
-import {
-  DEFAULT_WS_UPGRADE_TIMEOUT_MS,
+  REPORT_ERROR,
+  RESOLVE_NODE_MOUNT,
   requireMcpRuntime,
   requireSseRuntime,
   requireWsRuntime,
+  SERVER_LIFECYCLE,
   type SseMethodOf,
-} from "./runtime-requirements.ts"
+  STOP_HOOK_TIMEOUT_MS,
+  TRUSTED_ORIGINS,
+} from "./runtime-config.ts"
 import type {
   AdmissionController,
   AdmissionDecision,
@@ -249,15 +255,7 @@ import type {
 } from "./server-types.ts"
 import type { SSEInit, TypedSSEStream } from "./sse/types.ts"
 import type { SseRuntime } from "./sse-hook.ts"
-import { normalizeStaticResponseHeaders, type StaticResponseHeaders } from "./static-headers.ts"
 import { resolveWebSocketUpgrade } from "./upgrade.ts"
-import {
-  applyValidatedInput,
-  awaitValidation,
-  finishBodyOnly,
-  readProgramBody,
-} from "./validated-handler.ts"
-import { applyLifecycleValidation } from "./validation-recovery.ts"
 import type { TopicAdapter, WebSocketHandler, WebSocketUpgradeOutcome } from "./websocket.ts"
 import type { BunWsData } from "./ws-bun.ts"
 import type { WsRuntime } from "./ws-hook.ts"
@@ -277,8 +275,8 @@ export type {
 
 let wsChanges = 0
 
-export { pathnameOf, urlPartsOf } from "./http.ts"
-export { plainValidationError } from "./validation.ts"
+export { pathnameOf, urlPartsOf } from "@nifrajs/kit/server/http"
+export { plainValidationError } from "@nifrajs/kit/server/validation"
 export type {
   AdmissionController,
   AdmissionDecision,
@@ -1840,6 +1838,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
           { req: request },
           "render-time body hook failed; replies fall back to onResponseBody",
         ),
+      tagSource: (web, fn) => tagSource(web, fn),
     })
     Object.assign(this, methods)
     return methods
@@ -3277,7 +3276,7 @@ export const defineRouterPlugin: typeof defineIdentityPlugin = defineIdentityPlu
 
 /** A server shape with the opt-in response observation methods installed. */
 export type ResponseObserverServer<S extends AnyServer> = S &
-  import("./response-observer-runtime.ts").ResponseObserverMethods
+  import("@nifrajs/kit/response-observer").ResponseObserverMethods
 
 /** A plugin that enables response header, body, and raw-response observation methods. */
 export type ResponseObserverPlugin = (<S extends AnyServer>(

@@ -1,1 +1,1 @@
-export { NODE_BRIDGE_MARKER_KEYS } from "@nifrajs/kit/server/bridge-markers"
+export { NODE_BRIDGE_MARKER_KEYS } from "@nifrajs/kit/server/runtime-core"

@@ -1,4 +1,4 @@
-import type { ProtoPoisoning } from "./proto-guard.ts"
+import type { ProtoPoisoning } from "@nifrajs/kit/server/proto-guard"
 import type {
   NifraWebSocket,
   StandardWebSocket,

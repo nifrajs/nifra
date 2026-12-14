@@ -1,4 +1,4 @@
-import { NODE_BRIDGE_MARKER_KEYS } from "./bridge-markers.ts"
+import { NODE_BRIDGE_MARKER_KEYS } from "./runtime-core.ts"
 
 const LOWERCASE_HEADER_KEYS = Symbol.for(NODE_BRIDGE_MARKER_KEYS.lowercaseHeaderKeys)
 

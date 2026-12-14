@@ -73,3 +73,18 @@ test("production browser routing drops the installation registry and environment
   expect(code).not.toContain("nifra.kit.copies")
   expect(code).not.toContain('"Deno"')
 })
+
+test("copies.ts avoids import.meta syntax and handles missing stack frames", async () => {
+  const source = await Bun.file(join(import.meta.dir, "../src/copies.ts")).text()
+  expect(source).not.toContain("import.meta")
+  // Classic-script parse check: `new Function` rejects `import.meta` at parse time.
+  const bundle = await Bun.build({
+    entrypoints: [join(import.meta.dir, "../src/copies.ts")],
+    target: "browser",
+    format: "iife",
+  })
+  expect(bundle.success).toBe(true)
+  const code = await bundle.outputs[0]?.text()
+  expect(code).toBeDefined()
+  expect(() => new Function(code!)).not.toThrow()
+})

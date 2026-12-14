@@ -1,4 +1,4 @@
-import { jsonText } from "@nifrajs/kit/server/json-text"
+import { jsonText } from "@nifrajs/kit/server/json-response"
 import { TOKEN, type TransportCodec, TransportCodecError } from "./contract.ts"
 
 /** Encode ordinary JSON values without transport metadata. */

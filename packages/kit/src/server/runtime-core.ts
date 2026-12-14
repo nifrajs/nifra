@@ -1,7 +1,23 @@
 import { createUnboundedRequestBudget, type RequestBudget } from "../budget.ts"
 import type { CtxSet, RequestSource } from "../types.ts"
-import { NODE_BRIDGE_MARKER_KEYS } from "./bridge-markers.ts"
-import { jsonText } from "./json-text.ts"
+import { jsonText } from "./json-response.ts"
+
+/** Stable registry keys shared with the Node adapter's direct writer. */
+export const NODE_BRIDGE_MARKER_KEYS = {
+  /** A `Response` carrying its already-serialized bytes, so the Node writer emits them without a drain. */
+  responseBody: "nifra.response.body",
+  /** A plain-data response-result carrier the node lane renders without building a `Response`. */
+  responseResult: "nifra.response.result",
+  /** Proof that a header record's names are already the lowercase wire spelling. */
+  lowercaseHeaderKeys: "nifra.headers.lowercase",
+  /** A mounted handler's node-direct resolver entry point. */
+  resolveNodeMount: "@nifrajs/core/resolve-node-mount",
+} as const
+
+// Only the response constructors have the original string. A body marked through the public
+// mount API cannot supply bytes or a length for the in-process client's size check.
+/** Original serialized text for in-process response length checks. */
+export const residentBodyText = new WeakMap<Response, string>()
 
 /** A handler returns a `Response` (used as-is) or any value (serialized to JSON). */
 export type HandlerResult = Response | unknown
@@ -12,7 +28,10 @@ export const JSON_CONTENT_TYPE =
 
 /** Adapter marker for a result that can render its own response. */
 export const RESPONSE_RESULT = Symbol.for(NODE_BRIDGE_MARKER_KEYS.responseResult)
-export { CONTEXT_REQUEST, CONTEXT_SET } from "./context-keys.ts"
+/** Read lazy response controls without allocating them. */
+export const CONTEXT_SET = Symbol("nifra.context.set")
+/** Request owning the context's transient response state. */
+export const CONTEXT_REQUEST = Symbol("nifra.context.request")
 /** Context slot for reading the raw search string. */
 export const CONTEXT_SEARCH = Symbol("nifra.context.search")
 

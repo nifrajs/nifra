@@ -1,6 +1,6 @@
+import type { Method } from "@nifrajs/kit/router/router"
+import type { InferInput, InferOutput, StandardSchemaV1 } from "@nifrajs/kit/standard"
 import type { DataClassification } from "../../classification.ts"
-import type { Method } from "../../router/router.ts"
-import type { InferInput, InferOutput, StandardSchemaV1 } from "../../schema/standard.ts"
 import type { Context, IdempotencyConfig, Params, RoutePaths, RouteSchema } from "../context.ts"
 import type { OutputOf, RouteInfoFor } from "../registry.ts"
 

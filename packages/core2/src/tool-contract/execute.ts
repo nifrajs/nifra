@@ -1,10 +1,10 @@
+import { validateStandard } from "@nifrajs/kit/standard"
 import {
   DEFAULT_IDEMPOTENCY_PENDING_TTL_MS,
   validIdempotencyKey,
   validIdempotencyNamespace,
 } from "../idempotency.ts"
 import { createRequestLedger } from "../ledger.ts"
-import { validateStandard } from "../schema/standard.ts"
 import { checkApproval, hasCapability, isAbortError, reservationInput } from "./admission.ts"
 import type {
   ToolCallOptions,

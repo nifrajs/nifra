@@ -1,13 +1,192 @@
-import { FrameworkError } from "../errors.ts"
-import { tagAdoption, tagMergeAuthGap, tagScoped } from "../internal/hook-origins.ts"
 import {
   type AssuranceDeclaration,
   assuranceEvidenceFor,
   NIFRA_ASSURANCE_IDS,
-} from "../internal/route-assurance.ts"
+} from "@nifrajs/kit/assurance"
+import { FrameworkError } from "@nifrajs/kit/errors"
+import { plainError } from "@nifrajs/kit/server/http"
+import { claimHandedOver } from "@nifrajs/kit/server/respond"
+import { type ResponseResult, requestOf } from "@nifrajs/kit/server/runtime-core"
+import { tagAdoption, tagMergeAuthGap, tagScoped } from "../internal/hook-origins.ts"
 import type { CatalogRoute } from "../internal/route-catalog.ts"
 import type { RawAuthStage } from "../internal/route-execution.ts"
-import type { MaybePromise } from "./request-types.ts"
+import type { FetchMount } from "./native.ts"
+import type { MaybePromise, RequestSource } from "./request-types.ts"
+import { withTimeout } from "./route-lanes.ts"
+import type { RunnerHost } from "./runner-host.ts"
+import { type EnvOf, underMountPrefix } from "./runtime-config.ts"
+import type { AdmissionDecision } from "./server-types.ts"
+
+/** Each request an `onRequest` hook returned in place of the one it was handed, mapped to that one. */
+const REPLACED = new WeakMap<Request, Request>()
+
+export function recordRequestReplacement(replacement: Request, replaced: Request): void {
+  // A hook can return an earlier request. Keep that request's existing ancestry.
+  for (let ancestor: Request | undefined = replaced; ancestor; ancestor = REPLACED.get(ancestor)) {
+    if (ancestor === replacement) return
+  }
+  REPLACED.set(replacement, replaced)
+}
+
+/**
+ * The request an `onRequest` hook returned this one in place of, or `undefined` for the request the
+ * exchange began with. Response hooks receive the request the route ran with, so a middleware that
+ * keyed state on the request its `onRequest` saw walks back from there to find it.
+ */
+export function replacedRequestOf(request: Request): Request | undefined {
+  return REPLACED.get(request)
+}
+
+export const REQUEST_HOOK_TIMEOUT = Symbol("nifra.requestHookTimeout")
+export interface HookDeadline {
+  /** The app that set it: a request can pass through several. */
+  readonly owner: object
+  readonly at: number
+  readonly controller: AbortController
+}
+export function hookDeadlineExpired(deadline: HookDeadline | undefined): boolean {
+  if (deadline === undefined || Date.now() < deadline.at) return false
+  deadline.controller.abort()
+  return true
+}
+export const HOOK_EXPIRY = Symbol()
+export type HookRequest = Request & {
+  [HOOK_EXPIRY]?: {
+    readonly deadline: HookDeadline
+    /** Deadlines of the apps that forwarded this request here. */
+    readonly outer: readonly HookDeadline[] | undefined
+    signal?: AbortSignal
+  }
+}
+export function readHookSignal(this: HookRequest): AbortSignal {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: only `attachHookSignal` installs this getter, after setting the state.
+  const state = this[HOOK_EXPIRY] as NonNullable<HookRequest[typeof HOOK_EXPIRY]>
+  if (state.signal !== undefined) return state.signal
+  const signals = [
+    // The prototype's getter, so a request served twice does not chain its earlier deadline.
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: every Request class declares `signal` on its prototype.
+    Reflect.get(Object.getPrototypeOf(this), "signal", this) as AbortSignal,
+    state.deadline.controller.signal,
+  ]
+  if (state.outer !== undefined)
+    for (const outer of state.outer) signals.push(outer.controller.signal)
+  state.signal = AbortSignal.any(signals)
+  return state.signal
+}
+export function attachHookSignal(request: HookRequest, deadline: HookDeadline): void {
+  const previous = request[HOOK_EXPIRY]
+  // Another app's live deadline still applies. An expired one, or this app's own, is from an
+  // exchange that is over.
+  const outer =
+    previous &&
+    [...(previous.outer ?? []), previous.deadline].filter(
+      (other) => other.owner !== deadline.owner && !other.controller.signal.aborted,
+    )
+  request[HOOK_EXPIRY] = { deadline, outer }
+  Object.defineProperty(request, "signal", { configurable: true, get: readHookSignal })
+}
+export function replaceHookRequest(
+  replacement: Request,
+  seen: Request,
+  original: Request,
+  initial: RequestSource,
+  deadline: HookDeadline | undefined,
+  responseRequests: WeakMap<Request, Request>,
+): RequestSource {
+  // Restoring the original reuses the source that already owns its body.
+  let current = initial
+  if (replacement !== original && replacement !== requestOf(initial)) {
+    recordRequestReplacement(replacement, seen)
+    if (deadline !== undefined) attachHookSignal(replacement, deadline)
+    current = replacement
+  }
+  const next = requestOf(current)
+  if (next === original) responseRequests.delete(original)
+  else responseRequests.set(original, next)
+  return current
+}
+export function earlyAnswer<T>(
+  answer: Response | ResponseResult,
+  wrapResponse: (response: Response | ResponseResult) => T,
+): T {
+  return answer instanceof Response && !claimHandedOver(answer)
+    ? wrapResponse(plainError(500, "internal_error"))
+    : wrapResponse(answer)
+}
+
+export function requestHookDeadline<Ctx>(state: RunnerHost<Ctx>): HookDeadline | undefined {
+  return state.requestTimeoutMs === 0
+    ? undefined
+    : { owner: state, at: Date.now() + state.requestTimeoutMs, controller: new AbortController() }
+}
+
+export function awaitRequestHook<T>(
+  work: Promise<T>,
+  deadline: HookDeadline | undefined,
+): Promise<T | typeof REQUEST_HOOK_TIMEOUT> {
+  if (deadline === undefined) return work
+  return withTimeout<T | typeof REQUEST_HOOK_TIMEOUT>(
+    work,
+    deadline.controller,
+    () => REQUEST_HOOK_TIMEOUT,
+    Math.max(0, Math.ceil(deadline.at - Date.now())),
+  )
+}
+
+/**
+ * Run `produce` under the capacity gate: admit → run → release exactly once when the response is
+ * produced (or the run throws). Only reached when `capacityGate` is set, so the off path pays
+ * nothing. The slot is held for the duration of handler execution, not the streaming of the body -
+ * capacity here bounds concurrent *work*, matching how in-flight is counted.
+ */
+export function admitGated<Ctx>(
+  state: RunnerHost<Ctx>,
+  req: Request,
+  produce: () => MaybePromise<Response>,
+): MaybePromise<Response> {
+  const decision = state.capacityGate!.admit(req)
+  return decision instanceof Promise
+    ? decision.then((settled) => runAdmitted(settled, produce))
+    : runAdmitted(decision, produce)
+}
+
+export function runAdmitted(
+  decision: AdmissionDecision,
+  produce: () => MaybePromise<Response>,
+): MaybePromise<Response> {
+  if (!decision.admitted) return decision.response // shed: ready 429, no slot held
+  let released = false
+  const release = (): void => {
+    if (released) return
+    released = true
+    decision.release()
+  }
+  let outcome: MaybePromise<Response>
+  try {
+    outcome = produce()
+  } catch (error) {
+    release()
+    throw error
+  }
+  // Release the slot once the response settles - on resolve OR reject - via `finally`, which passes
+  // the value/rejection through unchanged. (A single settle hook, rather than separate then-arms: the
+  // request pipeline resolves handler errors to a Response, so a rejection arm would be unreachable.)
+  if (outcome instanceof Promise) return outcome.finally(release)
+  release()
+  return outcome
+}
+
+export function firstMountUnder<Ctx>(
+  state: RunnerHost<Ctx>,
+  pathname: string,
+  beforeRoutes: boolean,
+): FetchMount<EnvOf<Ctx>> | undefined {
+  for (const mount of state.fetchMounts) {
+    if (mount.beforeRoutes === beforeRoutes && underMountPrefix(pathname, mount.path)) return mount
+  }
+  return undefined
+}
+
 export const hookAuditRuntime = typeof Reflect.get(globalThis, "Deno") === "undefined"
 function frameLocation(line: string) {
   const text = line.trimEnd()

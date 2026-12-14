@@ -1,4 +1,4 @@
-import type { ProtoPoisoning } from "../server/proto-guard.ts"
+import type { ProtoPoisoning } from "@nifrajs/kit/server/proto-guard"
 import type { ToolCallOptions, ToolContract } from "../tool-contract.ts"
 
 /** Process exit codes `runToolCli` resolves to. */

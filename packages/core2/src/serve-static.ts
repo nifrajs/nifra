@@ -3,9 +3,9 @@ import { type FileHandle, realpath } from "node:fs/promises"
 import { isAbsolute, relative, resolve, sep } from "node:path"
 import { Readable } from "node:stream"
 import { fileURLToPath } from "node:url"
+import { pathnameOf } from "@nifrajs/kit/server/http"
 import { openResolved } from "./open-resolved.ts"
 import { parseByteRange } from "./range.ts"
-import { pathnameOf } from "./server/http.ts"
 import {
   CONTENT_SNAPSHOT_MAX,
   contentTags,

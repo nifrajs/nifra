@@ -1,20 +1,370 @@
-import type { RequestBudget } from "../../budget.ts"
-import type { StandardSchemaV1 } from "../../schema/standard.ts"
-import type { AuthenticationStage } from "../../server/auth.ts"
-import { UNLIMITED_BODY_BYTES } from "../../server/body.ts"
+import { type AuthenticationStage, markAuthenticatedRequest } from "@nifrajs/kit/auth"
+import type { RequestBudget } from "@nifrajs/kit/budget"
+import { UNLIMITED_BODY_BYTES } from "@nifrajs/kit/server/body"
+import { declaredHeaderNames } from "@nifrajs/kit/server/headers"
+import { pathnameOf } from "@nifrajs/kit/server/http"
+import { queryObjectOf } from "@nifrajs/kit/server/query"
+import { toResponse } from "@nifrajs/kit/server/respond"
+import {
+  CONTEXT_SEARCH,
+  EMPTY_RESPONSE_CONTROLS,
+  type HandlerResult,
+  isResponseResult,
+  type ResponseResult,
+  requestOf,
+  status,
+} from "@nifrajs/kit/server/runtime-core"
+import type { StandardSchemaV1 } from "@nifrajs/kit/standard"
 import type { Platform, RouteSchema } from "../../server/context.ts"
+import type { StaticResponseDefinition } from "../../server/declarative-routes.ts"
 import type { NifraFeatureVersion } from "../../server/feature-version.ts"
-import { declaredHeaderNames } from "../../server/headers.ts"
 import type { ResolvedIdempotency } from "../../server/idempotency-lane/resolved.ts"
 import type { ResolvedEffectLedger } from "../../server/ledger-types.ts"
+import type { Logger } from "../../server/logger.ts"
 import type { Registry } from "../../server/registry.ts"
 import type { CtxSet, MaybePromise, RawContext, RequestSource } from "../../server/request-types.ts"
 import type {
   ResponseContractDefinition,
   ResponseContractRuntime,
 } from "../../server/response-contract-lane/types.ts"
-import type { HandlerResult, ResponseResult } from "../../server/runtime-core.ts"
-import type { StaticResponseDefinition } from "../../server/static-response.ts"
+import {
+  type Finalize,
+  type ProgramResult,
+  type RouteProgramRuntime,
+  responseSet,
+  runFastAuthenticatedHandler,
+  runIdempotencyGate,
+  runSync,
+  validateStages,
+} from "../route-program.ts"
+
+function authHeadersOf(source: RequestSource): import("@nifrajs/kit/auth").AuthHeaders {
+  return Object.freeze({
+    get: (name: string) => source.headers.get(name),
+    has: (name: string) => source.headers.has(name),
+    forEach: (callback: (value: string, name: string) => void) => {
+      source.headers.forEach(callback)
+    },
+  })
+}
+
+/** A fresh parse of `search`, frozen with its arrays, so a stage never holds what validation reads. */
+function frozenQueryOf(search: string): Readonly<Record<string, string | readonly string[]>> {
+  const query = queryObjectOf(search)
+  for (const key in query) {
+    const value = query[key]
+    if (Array.isArray(value)) Object.freeze(value)
+  }
+  return Object.freeze(query)
+}
+
+export function authenticationInputOf(
+  source: RequestSource,
+  ctx: RawContext,
+): import("@nifrajs/kit/auth").AuthenticationInput<unknown> {
+  let query: Readonly<Record<string, string | readonly string[]>> | undefined
+  // Accessors, so a stage that reads neither the query nor the request costs nothing for them; the
+  // search is the context's own, the one `c.query` and its validation parse.
+  return Object.freeze({
+    method: source.method,
+    pathname: pathnameOf(source.url),
+    headers: authHeadersOf(source),
+    params: Object.freeze({ ...ctx.params }),
+    get search() {
+      return ctx[CONTEXT_SEARCH]
+    },
+    get query() {
+      query ??= frozenQueryOf(ctx[CONTEXT_SEARCH])
+      return query
+    },
+    get request() {
+      return ctx.req
+    },
+    env: ctx.env,
+    clientIp: ctx.clientIp,
+    signal: ctx.signal,
+  })
+}
+
+/**
+ * Run the `authenticate()` stages a mount was registered after, in order, against the request the
+ * mount would receive: `undefined` once each one authenticated, else the response that refuses it. A
+ * stage that throws or decides nothing valid answers 503, and its cause goes to `logger`, as a route
+ * error no hook answers does.
+ */
+export function authenticateMount(
+  stages: readonly RawAuthStage[],
+  request: Request,
+  platform: { readonly env?: unknown; readonly clientIp?: string | undefined } | undefined,
+  logger: Logger,
+): MaybePromise<Response | undefined> {
+  let query: Readonly<Record<string, string | readonly string[]>> | undefined
+  const search = (() => {
+    const at = request.url.indexOf("?")
+    return at === -1 ? "" : request.url.slice(at)
+  })()
+  const input = Object.freeze({
+    method: request.method,
+    pathname: pathnameOf(request.url),
+    headers: authHeadersOf(request),
+    params: Object.freeze({}),
+    search,
+    get query() {
+      query ??= frozenQueryOf(search)
+      return query
+    },
+    request,
+    env: platform?.env,
+    clientIp: platform?.clientIp,
+    signal: request.signal,
+  })
+  const unavailable = (error: unknown): Response => {
+    logger.error("authenticate() stage failed before a mount", {
+      method: request.method,
+      path: input.pathname,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return toResponse(defaultAuthenticationResponse("unavailable"), EMPTY_RESPONSE_CONTROLS)
+  }
+  const decide = (
+    index: number,
+    result: import("@nifrajs/kit/auth").AuthenticationResult<unknown>,
+  ): MaybePromise<Response | undefined> => {
+    if (!isAuthenticationDecision(result)) {
+      const id = stages[index]?.id
+      return unavailable(new TypeError(`authenticate() stage "${id}" returned an invalid decision`))
+    }
+    if (result.kind === "rejected") {
+      const refusal = result.response ?? defaultAuthenticationResponse(result.reason)
+      return refusal instanceof Response ? refusal : toResponse(refusal, EMPTY_RESPONSE_CONTROLS)
+    }
+    markAuthenticatedRequest(request)
+    return run(index + 1)
+  }
+  const run = (index: number): MaybePromise<Response | undefined> => {
+    const stage = stages[index]
+    if (stage === undefined) return undefined
+    let outcome: MaybePromise<import("@nifrajs/kit/auth").AuthenticationResult<unknown>>
+    try {
+      outcome = stage.run(input)
+    } catch (error) {
+      return unavailable(error)
+    }
+    return outcome instanceof Promise
+      ? outcome.then((settled) => decide(index, settled), unavailable)
+      : decide(index, outcome)
+  }
+  return run(0)
+}
+
+export function defaultAuthenticationResponse(
+  reason: import("@nifrajs/kit/auth").AuthenticationFailureReason | undefined,
+): ResponseResult {
+  if (reason === "forbidden") return status(403, { ok: false, error: "forbidden" })
+  if (reason === "unavailable") return status(503, { ok: false, error: "auth_unavailable" })
+  return status(401, { ok: false, error: "unauthorized" })
+}
+
+/** Whether a stage returned a decision it may: a rejection with a known reason and a response, if
+ * any, that answers; or a principal. */
+export function isAuthenticationDecision(
+  result: import("@nifrajs/kit/auth").AuthenticationResult<unknown>,
+): boolean {
+  return (
+    result !== null &&
+    typeof result === "object" &&
+    (result.kind === "rejected"
+      ? validAuthenticationFailureReason(result.reason) &&
+        (result.response === undefined ||
+          result.response instanceof Response ||
+          isResponseResult(result.response))
+      : result.kind === "authenticated" &&
+        result.principal !== null &&
+        result.principal !== undefined)
+  )
+}
+
+function validAuthenticationFailureReason(
+  value: unknown,
+): value is import("@nifrajs/kit/auth").AuthenticationFailureReason | undefined {
+  return (
+    value === undefined ||
+    value === "unauthenticated" ||
+    value === "forbidden" ||
+    value === "unavailable"
+  )
+}
+
+/** A failed stage still answers 503, but its cause takes the handler-error path (onError, else the
+ * logger) instead of vanishing. */
+function failAuthentication<T>(
+  host: RouteProgramRuntime,
+  entry: RouteEntry,
+  ctx: RawContext,
+  finalize: Finalize<T>,
+  wrapResponse: WrapResponse<T>,
+  error: unknown,
+): ProgramResult<T> {
+  return host.handleProgramError(entry, error, ctx, finalize, wrapResponse, () =>
+    finalize(defaultAuthenticationResponse("unavailable"), responseSet(ctx), ctx),
+  )
+}
+
+export function runAuthenticationStages<T>(
+  host: RouteProgramRuntime,
+  entry: RouteEntry,
+  program: RouteProgram,
+  source: RequestSource,
+  ctx: RawContext,
+  finalize: Finalize<T>,
+  wrapResponse: WrapResponse<T>,
+  start = 0,
+  validationComplete = false,
+): ProgramResult<T> {
+  if (start >= program.authStages.length) {
+    // Auth-first: the idempotency gate buffers the body, so it waits for every stage to pass. It
+    // resumes on an entry without the gate, so the program does not meet it twice.
+    if (entry.idempotent !== undefined && !validationComplete) {
+      return runIdempotencyGate(host, entry, ctx, finalize, wrapResponse, (e, p) =>
+        runAuthenticationStages(
+          host,
+          e,
+          p,
+          source,
+          ctx,
+          finalize,
+          wrapResponse,
+          p.authStages.length,
+        ),
+      )
+    }
+    if (program.authFastLane) {
+      const validationIndex = validationComplete ? program.validationStages.length : 0
+      return validateStages(
+        host,
+        entry,
+        program,
+        source,
+        ctx,
+        finalize,
+        wrapResponse,
+        runFastAuthenticatedHandler,
+        validationIndex,
+      )
+    }
+    return validationComplete
+      ? runSync(
+          host,
+          entry,
+          program,
+          source,
+          ctx,
+          finalize,
+          wrapResponse,
+          program.validationStages.length,
+          undefined,
+        )
+      : runValidatedProgram(host, entry, program, source, ctx, finalize, wrapResponse)
+  }
+  const input = authenticationInputOf(source, ctx)
+  const stage = program.authStages[start]!
+  let outcome: MaybePromise<import("@nifrajs/kit/auth").AuthenticationResult<unknown>>
+  try {
+    outcome = stage.run(input)
+  } catch (error) {
+    return failAuthentication(host, entry, ctx, finalize, wrapResponse, error)
+  }
+  if (outcome instanceof Promise) {
+    return outcome.then(
+      (settled) => {
+        // The rest of the program runs inside this callback: a derive or handler that throws
+        // synchronously would otherwise reject the request instead of reaching onError.
+        try {
+          return finishAuthentication(
+            host,
+            entry,
+            program,
+            source,
+            ctx,
+            finalize,
+            wrapResponse,
+            settled,
+            start + 1,
+            validationComplete,
+          )
+        } catch (error) {
+          return host.handleProgramError(entry, error, ctx, finalize, wrapResponse)
+        }
+      },
+      (error) => failAuthentication(host, entry, ctx, finalize, wrapResponse, error),
+    )
+  }
+  return finishAuthentication(
+    host,
+    entry,
+    program,
+    source,
+    ctx,
+    finalize,
+    wrapResponse,
+    outcome,
+    start + 1,
+    validationComplete,
+  )
+}
+
+function finishAuthentication<T>(
+  host: RouteProgramRuntime,
+  entry: RouteEntry,
+  program: RouteProgram,
+  source: RequestSource,
+  ctx: RawContext,
+  finalize: Finalize<T>,
+  wrapResponse: WrapResponse<T>,
+  result: import("@nifrajs/kit/auth").AuthenticationResult<unknown>,
+  next: number,
+  validationComplete = false,
+): ProgramResult<T> {
+  if (!isAuthenticationDecision(result)) {
+    const id = program.authStages[next - 1]!.id
+    const error = new TypeError(`authenticate() stage "${id}" returned an invalid decision`)
+    return failAuthentication(host, entry, ctx, finalize, wrapResponse, error)
+  }
+  if (result.kind === "rejected") {
+    const response = result.response ?? defaultAuthenticationResponse(result.reason)
+    return finalize(response, responseSet(ctx), ctx)
+  }
+  Object.defineProperty(ctx, "principal", {
+    value: result.principal,
+    enumerable: true,
+    configurable: true,
+    writable: false,
+  })
+  markAuthenticatedRequest(requestOf(source))
+  return runAuthenticationStages(
+    host,
+    entry,
+    program,
+    source,
+    ctx,
+    finalize,
+    wrapResponse,
+    next,
+    validationComplete,
+  )
+}
+function runValidatedProgram<T>(
+  host: RouteProgramRuntime,
+  entry: RouteEntry,
+  program: RouteProgram,
+  source: RequestSource,
+  ctx: RawContext,
+  finalize: Finalize<T>,
+  wrapResponse: WrapResponse<T>,
+): ProgramResult<T> {
+  if (program.hasDecorations) Object.assign(ctx, program.decorations)
+  return runSync(host, entry, program, source, ctx, finalize, wrapResponse, 0, undefined)
+}
 
 /** Adapt a response that has already been rendered. */
 export type WrapResponse<T> = (response: Response | ResponseResult) => T

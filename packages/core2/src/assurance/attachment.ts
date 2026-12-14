@@ -1,10 +1,10 @@
-import { isList } from "../internal/list.ts"
-import type { AssuranceAttachment } from "../internal/route-assurance.ts"
+import type { AssuranceAttachment } from "@nifrajs/kit/assurance"
 import {
   NIFRA_ASSURANCE_IDS,
   normalizeAssuranceDeclarations,
   withRouteAssurance,
-} from "../internal/route-assurance.ts"
+} from "@nifrajs/kit/assurance"
+import { isList } from "../internal/list.ts"
 
 /** Canonical evidence ids emitted by Nifra's official middleware modules. */
 export const NIFRA_ASSURANCE = NIFRA_ASSURANCE_IDS

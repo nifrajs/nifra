@@ -1,5 +1,52 @@
-import { isRawJson } from "./json-shared.ts"
-import { retried } from "./json-text.ts"
+/** Original Date serializer used to detect customized JSON behavior. */
+export const DATE_TO_JSON = Date.prototype.toJSON
+// What `Date.prototype.toJSON` reads a `Date`'s time value through.
+const DATE_TO_PRIMITIVE = Date.prototype[Symbol.toPrimitive]
+const DATE_VALUE_OF = Date.prototype.valueOf
+
+/** Check whether Date serialization still reads the built-in time value. */
+export const readsShippedTime = (date: Date): boolean =>
+  date[Symbol.toPrimitive] === DATE_TO_PRIMITIVE && date.valueOf === DATE_VALUE_OF
+
+/** Sets `key` on `out` as an own field, `__proto__` included, which an assignment takes as the prototype. */
+export function define(out: Record<string, unknown>, key: string, value: unknown): void {
+  if (key === "__proto__")
+    Object.defineProperty(out, key, { value, enumerable: true, writable: true, configurable: true })
+  else out[key] = value
+}
+
+/** The runtime's optional predicate for pre-serialized JSON. */
+// biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the member is optional, so an engine without JSON.rawJSON leaves it undefined.
+export const isRawJson = (JSON as JSON & { readonly isRawJSON?: (value: unknown) => boolean })
+  .isRawJSON
+
+/** Identify plain object prototypes across realms. */
+export const isPlainPrototype = (proto: unknown): boolean =>
+  proto === null || proto === Object.prototype || Object.getPrototypeOf(proto) === null
+
+const bigintAsText = (_key: string, value: unknown): unknown =>
+  typeof value === "bigint" ? value.toString() : value
+
+/** Serialize JSON with a decimal-string fallback for bigint values. */
+export function jsonText(value: unknown): string {
+  try {
+    return JSON.stringify(value)
+  } catch (error) {
+    return retried(value, error)
+  }
+}
+
+/** Write `value` again, each `bigint` as text, after `JSON.stringify(value)` threw `error`; any other
+ * failure rethrows `error`. */
+export function retried(value: unknown, error: unknown): string {
+  if (!(error instanceof TypeError)) throw error
+  try {
+    return JSON.stringify(value, bigintAsText)
+  } catch {
+    // A cycle or a throwing `toJSON` fails this pass too; the first error is the one to report.
+    throw error
+  }
+}
 
 /** A JSON value would exceed the caller's UTF-8 byte budget. */
 export class JsonByteLimitError extends RangeError {

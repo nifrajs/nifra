@@ -1,8 +1,8 @@
+import type { InferOutput, StandardSchemaV1 } from "@nifrajs/kit/standard"
 import { defineExecutionPolicy } from "../execution-policy.ts"
 import { validCapabilityId } from "../internal/capability-runtime.ts"
 import { normalizeEffectMetadata } from "../ledger.ts"
 import { reflectSchema } from "../reflection.ts"
-import type { InferOutput, StandardSchemaV1 } from "../schema/standard.ts"
 import type {
   ToolApprovalPolicy,
   ToolContract,

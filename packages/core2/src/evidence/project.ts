@@ -1,7 +1,7 @@
+import { evidenceProvenance } from "@nifrajs/kit/assurance"
 import type { AssuranceEvidence, AssuranceReport } from "../assurance.ts"
 import type { CapabilityAssuranceReport, CapabilityEvidence } from "../capabilities.ts"
 import { codeUnitOrder } from "../internal/code-unit-order.ts"
-import { evidenceProvenance } from "../internal/route-assurance.ts"
 import { mapSchemaParts } from "../internal/schema-parts.ts"
 import type { ReflectedRoute, SchemaReflection } from "../reflection.ts"
 import type {

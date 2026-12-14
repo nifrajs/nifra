@@ -1,3 +1,217 @@
+import { RouteConfigError } from "@nifrajs/kit/errors"
+import { type Method, Router } from "@nifrajs/kit/router/router"
+import type { StandardSchemaV1 } from "@nifrajs/kit/standard"
+import type { RouteSchema } from "./context.ts"
+import type { RouteDescriptor } from "./server-types.ts"
+
+// What a schema offers for a slot whose values arrive as text: `@nifrajs/schema` sets it on a
+// `t.object` (and any `t` schema that does not coerce) to the coercing form of the same schema.
+const TEXT_SLOT = Symbol.for("nifra.schema.textSlot")
+
+/**
+ * `schema` with its `query`, `headers` and `cookies` schemas swapped for the text form each offers, or
+ * `schema` itself when none offers one. A query string, header values and a `Cookie` header are
+ * always text, so a schema that reads a boolean or a number there can only validate its coercing form.
+ */
+export function withTextSlots(schema: RouteSchema | undefined): RouteSchema | undefined {
+  let out = schema
+  for (const slot of ["query", "headers", "cookies"] as const) {
+    const validate = out?.[slot]?.["~standard"].validate
+    const form: StandardSchemaV1 | undefined = validate && Reflect.get(validate, TEXT_SLOT)
+    if (form !== undefined) out = { ...out, [slot]: form }
+  }
+  return out
+}
+
+/**
+ * A request's matched route template (`/users/:id`, never `/users/42`), or `undefined` when no route
+ * serves it. The matcher is built on first use: by serving time every route is registered, so
+ * `app.routes()` is complete, where building it when a plugin is applied would miss later routes.
+ */
+export function routeTemplateOf(app: {
+  routes(): ReadonlyArray<RouteDescriptor>
+}): (method: string, path: string) => string | undefined {
+  let matcher: Router<string> | undefined
+  return (method, path) => {
+    if (matcher === undefined) {
+      matcher = new Router<string>()
+      for (const route of app.routes()) {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: every registered route's method is one this router already accepted when the app registered it.
+        matcher.add(route.method as Method, route.path, route.path)
+      }
+    }
+    const found = matcher.find(method, path)
+    return found.found ? found.payload : undefined
+  }
+}
+
+export interface StaticResponseDefinition {
+  readonly status: number
+  readonly statusText: string
+  readonly headers: Headers
+}
+
+const definitions = new WeakMap<object, StaticResponseDefinition>()
+
+/**
+ * Declare a bodyless response with fixed status and headers.
+ * Caller-supplied Content-Length and Transfer-Encoding are rejected.
+ */
+export function staticResponse(init?: ResponseInit): () => Response {
+  const normalized = new Response(null, init)
+  for (const name of ["content-length", "transfer-encoding"]) {
+    if (normalized.headers.has(name)) {
+      throw new TypeError(`staticResponse cannot set the framing header "${name}"`)
+    }
+  }
+  const definition: StaticResponseDefinition = Object.freeze({
+    status: normalized.status,
+    statusText: normalized.statusText,
+    headers: new Headers(normalized.headers),
+  })
+  const handler = (): Response => createStaticResponse(definition)
+  definitions.set(handler, definition)
+  return Object.freeze(handler)
+}
+
+export function staticResponseDefinition(handler: unknown): StaticResponseDefinition | undefined {
+  return typeof handler === "function" ? definitions.get(handler) : undefined
+}
+
+export function createStaticResponse(definition: StaticResponseDefinition): Response {
+  return new Response(null, definition)
+}
+
+const HEADERS = { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" }
+
+/** A static prefix and one final `:name` segment: `/user/:id`, `/:id`. */
+const LAST_PARAM = /^(?:\/[^/:*?]+)*\/:([A-Za-z_][A-Za-z0-9_]*)$/
+
+/** The path of a request URL, query and fragment dropped. */
+const pathOf = (url: string): string => {
+  const start = url.indexOf("/", url.indexOf("//") + 2)
+  const end = url.search(/[?#]/)
+  return url.slice(start === -1 ? url.length : start, end === -1 ? url.length : end)
+}
+
+/**
+ * Answer 200 with the route's final path parameter as plain text, exactly as the request spelled it:
+ * percent-escapes are left in, not decoded. Pass the route's own path:
+ *
+ *     const USER = "/user/:id"
+ *     server().get(USER, echoParam(USER))
+ *
+ * `/user/%41b` answers `%41b`. The path is a static prefix followed by one `:name` segment; anything
+ * else throws, so the parameter is always the last segment. The answer is defined by the path given
+ * here: a request that does not match it (the handler registered elsewhere) answers with the decoded
+ * value, and one that does gets its final segment as sent, whatever route matched it.
+ *
+ * The raw spelling is the contract because a transport can then answer the route itself (uWS fills the
+ * body in from the path without calling into JavaScript) and the bytes stay the same either way. Two
+ * inputs are outside that: a malformed escape such as `%zz` is echoed as sent when the node-uws native
+ * lane answers, and refused with 400 by ordinary routing; and a segment of only dots written as escapes
+ * is read differently by each runtime's URL parser.
+ */
+export function echoParam(
+  path: string,
+): (context: {
+  readonly params: Readonly<Record<string, string>>
+  readonly req: Request
+}) => Response {
+  const name = LAST_PARAM.exec(path)?.[1]
+  if (name === undefined) {
+    throw new TypeError(
+      `echoParam: ${JSON.stringify(path)} must be a static prefix and a final :name segment, like "/user/:id"`,
+    )
+  }
+  // The router registers literal text as a request spells it (NFC, non-ASCII percent-encoded).
+  const shape = path
+    .normalize("NFC")
+    .replace(/[^!-~]/gu, encodeURIComponent)
+    .split("/")
+  const depth = shape.length
+  const handler = (context: {
+    readonly params: Readonly<Record<string, string>>
+    readonly req: Request
+  }): Response => {
+    const segments = pathOf(context.req.url).split("/")
+    // Only a request for the path this handler was given has a raw segment to answer.
+    const matches =
+      segments.length === depth && shape.every((part, i) => i === depth - 1 || part === segments[i])
+    return new Response(matches ? segments[depth - 1] : (context.params[name] ?? ""), {
+      headers: HEADERS,
+    })
+  }
+  Object.defineProperty(handler, Symbol.for("@nifrajs/core/echo-param"), { value: path })
+  return Object.freeze(handler)
+}
+
+/**
+ * A schema's own step around what answers a route, for a schema that changes how the answer it
+ * describes is written: `t.bytes()` has every `Uint8Array` leave as base64. It sits on the schema's
+ * `validate`, so a spread copy keeps it, and is read once, at registration.
+ */
+const ANSWER_STEP = Symbol.for("nifra.schema.answerStep")
+
+/** The part of a request's context a step reads: the `c.json(...)` reply it made, and its value. */
+export interface JsonReplyContext {
+  readonly jsonReply?: Response | undefined
+  readonly jsonBody?: unknown
+  json(body: unknown, init?: ResponseInit): Response
+}
+
+/**
+ * What can answer a route: its handler, and each hook whose return value takes the handler's place -
+ * a `beforeHandle` that answers first, an `afterHandle` that replaces the answer, an `onError` that
+ * answers an error. Each takes the request's context, as a `JsonReplyContext`.
+ */
+export interface AnswerStages {
+  readonly handler: (context: never) => unknown
+  readonly beforeHandle: readonly ((context: never) => unknown)[]
+  readonly afterHandle: readonly ((result: unknown, context: never) => unknown)[]
+  readonly onError: readonly ((error: unknown, context: never) => unknown)[]
+}
+
+export interface AnswerStep {
+  /** Why the schema cannot describe a request or an event stream, and what to use there instead. */
+  readonly misplaced: string
+  /** `stages`, each wrapped so what it answers is written the schema's way. */
+  readonly wrap: <S extends AnswerStages>(stages: S) => S
+}
+
+function stepOf(schema: object | undefined): AnswerStep | undefined {
+  const validate = schema === undefined ? undefined : Reflect.get(schema, "~standard")?.validate
+  return typeof validate === "function" ? Reflect.get(validate, ANSWER_STEP) : undefined
+}
+
+const REQUEST_FIELDS = ["params", "headers", "cookies", "query", "body", "sse"] as const
+
+/** `stages` wrapped by each step its route's `response` and `errors` schemas carry. */
+export function withAnswerSteps<S extends AnswerStages>(
+  schema: RouteSchema | undefined,
+  method: string,
+  path: string,
+  stages: S,
+): S {
+  if (schema === undefined) return stages
+  for (const field of REQUEST_FIELDS) {
+    const step = stepOf(schema[field])
+    if (step !== undefined) {
+      throw new RouteConfigError(
+        "RESPONSE_ONLY_SCHEMA",
+        `route ${method} ${path}, \`${field}\`: ${step.misplaced}`,
+      )
+    }
+  }
+  const steps = new Set<AnswerStep["wrap"]>()
+  for (const answer of [schema.response, ...Object.values(schema.errors ?? {})]) {
+    const step = stepOf(answer)
+    if (step !== undefined) steps.add(step.wrap)
+  }
+  for (const wrap of steps) stages = wrap(stages)
+  return stages
+}
+
 /**
  * Which `staticResponse()` routes a transport may answer on its own, without calling back into the app.
  *

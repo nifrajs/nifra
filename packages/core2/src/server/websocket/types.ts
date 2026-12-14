@@ -2,9 +2,9 @@ import type { StandardWebSocket } from "@nifrajs/kit/edge"
 
 export type { StandardWebSocket } from "@nifrajs/kit/edge"
 
-import type { InferOutput, StandardIssue, StandardSchemaV1 } from "../../schema/standard.ts"
+import type { StatusResponse } from "@nifrajs/kit/server/runtime-core"
+import type { InferOutput, StandardIssue, StandardSchemaV1 } from "@nifrajs/kit/standard"
 import type { TransportCodecRegistry } from "../../transport-codec.ts"
-import type { StatusResponse } from "../runtime-core.ts"
 import type { NifraWs, NifraWsData } from "./adapter.ts"
 
 export type MaybePromise<T> = T | Promise<T>

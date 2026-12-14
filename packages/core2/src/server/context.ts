@@ -1,3 +1,4 @@
+export type { Params, Prettify, RequestPath, RoutePaths } from "@nifrajs/kit/paths"
 export type {
   Context,
   IdempotencyConfig,
@@ -5,4 +6,3 @@ export type {
   ResponseControls,
   RouteSchema,
 } from "./context/handler.ts"
-export type { Params, Prettify, RequestPath, RoutePaths } from "./context/paths.ts"

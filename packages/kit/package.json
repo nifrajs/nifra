@@ -57,6 +57,26 @@
       "types": "./dist/mount.d.ts",
       "default": "./dist/mount.js"
     },
+    "./auth": {
+      "bun": "./src/server/auth.ts",
+      "types": "./dist/server/auth.d.ts",
+      "default": "./dist/server/auth.js"
+    },
+    "./assurance": {
+      "bun": "./src/assurance.ts",
+      "types": "./dist/assurance.d.ts",
+      "default": "./dist/assurance.js"
+    },
+    "./response-observer": {
+      "bun": "./src/response-observer.ts",
+      "types": "./dist/response-observer.d.ts",
+      "default": "./dist/response-observer.js"
+    },
+    "./web-hooks": {
+      "bun": "./src/server/web-hooks.ts",
+      "types": "./dist/server/web-hooks.d.ts",
+      "default": "./dist/server/web-hooks.js"
+    },
     "./*": {
       "bun": "./src/*.ts",
       "types": "./dist/*.d.ts",

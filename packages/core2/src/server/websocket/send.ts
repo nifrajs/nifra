@@ -1,5 +1,5 @@
-import type { StandardSchemaV1, ValidationOutcome } from "../../schema/standard.ts"
-import { validateStandard } from "../../schema/standard.ts"
+import type { StandardSchemaV1, ValidationOutcome } from "@nifrajs/kit/standard"
+import { validateStandard } from "@nifrajs/kit/standard"
 import { decodeTransportFrame } from "../../transport-codec.ts"
 import { WS_MESSAGE_DECODER } from "./decoder.ts"
 import type { WebSocketHandler, WsSender } from "./types.ts"

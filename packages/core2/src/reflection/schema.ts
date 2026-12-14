@@ -1,4 +1,4 @@
-import type { StandardSchemaV1 } from "../schema/standard.ts"
+import type { StandardSchemaV1 } from "@nifrajs/kit/standard"
 import type { JsonSchema, ReflectedSchemaField, SchemaReflection, SchemaSide } from "./types.ts"
 
 /** Read unknown fields only from non-null objects. */

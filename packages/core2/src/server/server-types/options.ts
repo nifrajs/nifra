@@ -1,5 +1,5 @@
+import type { ClientIpTrust } from "@nifrajs/kit/server/client-ip"
 import type { CapabilityUseEvent } from "../../internal/capability-runtime.ts"
-import type { ClientIpTrust } from "../client-ip.ts"
 import type { RouteSchema } from "../context.ts"
 import type { Logger } from "../logger.ts"
 import type { TopicAdapter } from "../websocket.ts"

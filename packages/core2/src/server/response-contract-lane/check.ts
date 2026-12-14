@@ -1,10 +1,10 @@
+import { jsonText } from "@nifrajs/kit/server/json-response"
+import { isResponseResult, status } from "@nifrajs/kit/server/runtime-core"
 import {
   formatStandardIssues,
   type StandardResult,
   type StandardSchemaV1,
-} from "../../schema/standard.ts"
-import { jsonText } from "../json-text.ts"
-import { isResponseResult, status } from "../runtime-core.ts"
+} from "@nifrajs/kit/standard"
 import { jsonSchemaOf, projectorOf } from "./projection.ts"
 import { collectStripped, droppedKeys } from "./report.ts"
 import type {

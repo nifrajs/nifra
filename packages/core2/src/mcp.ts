@@ -1,6 +1,6 @@
-import { INSTALL_MCP } from "./server/install.ts"
 import type { McpRuntime } from "./server/mcp-hook.ts"
-import type { IdentityPlugin } from "./server/plugin.ts"
+import type { IdentityPlugin } from "./server/runtime-config.ts"
+import { INSTALL_MCP } from "./server/runtime-config.ts"
 
 const MCP_RUNTIME: McpRuntime = {
   tool(name, config, handler) {

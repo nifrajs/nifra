@@ -1,12 +1,12 @@
-import type { RawBodyReaders } from "./body.ts"
-import type { ResponseControls } from "./context.ts"
-import type { UrlParts } from "./http.ts"
+import type { RawBodyReaders } from "@nifrajs/kit/server/body"
+import type { UrlParts } from "@nifrajs/kit/server/http"
 import type {
   CONTEXT_REQUEST,
   CONTEXT_SEARCH,
   CONTEXT_SET,
   ResponseResult,
-} from "./runtime-core.ts"
+} from "@nifrajs/kit/server/runtime-core"
+import type { ResponseControls } from "./context.ts"
 export interface RequestSource {
   readonly method: string
   readonly url: string

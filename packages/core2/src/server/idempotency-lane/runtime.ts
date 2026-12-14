@@ -1,4 +1,4 @@
-import { RouteConfigError } from "../../errors.ts"
+import { RouteConfigError } from "@nifrajs/kit/errors"
 import type { IdempotencyRuntime } from "./types.ts"
 
 export type { IdempotencyRuntime }
@@ -15,10 +15,8 @@ import {
 import { markEffect } from "../../internal/effect-execution.ts"
 
 import type { IdempotencyResume } from "../../internal/route-program.ts"
-
-import { INSTALL_IDEMPOTENCY } from "../install.ts"
-
-import type { IdentityPlugin } from "../plugin.ts"
+import type { IdentityPlugin } from "../runtime-config.ts"
+import { INSTALL_IDEMPOTENCY } from "../runtime-config.ts"
 
 import { admit } from "./admit.ts"
 

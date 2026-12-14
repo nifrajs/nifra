@@ -1,10 +1,16 @@
-import type { DeadlineAdmissionOptions } from "../budget.ts"
+import type { AssuranceDeclaration } from "@nifrajs/kit/assurance"
+import type { DeadlineAdmissionOptions } from "@nifrajs/kit/budget"
+import type { Router } from "@nifrajs/kit/router/router"
+import type { ClientIpTrust } from "@nifrajs/kit/server/client-ip"
+import type { NotFoundLane } from "@nifrajs/kit/server/not-found-answer"
+import type { ResponseBodyOwner } from "@nifrajs/kit/server/respond"
+import type { ResponseResult } from "@nifrajs/kit/server/runtime-core"
+import type { StaticResponseHeaders } from "@nifrajs/kit/server/static-headers"
 import type { EffectLifecycleObserver } from "../effect-lifecycle.ts"
 import type {
   CapabilityUseEvent,
   RegisteredCapabilityInterceptor,
 } from "../internal/capability-runtime.ts"
-import type { AssuranceDeclaration } from "../internal/route-assurance.ts"
 import type { RouteCatalog } from "../internal/route-catalog.ts"
 import type {
   RawAfterHandle,
@@ -15,24 +21,23 @@ import type {
   RawErrorHandler,
   RouteEntry,
 } from "../internal/route-execution.ts"
-import type { Router } from "../router/router.ts"
 import type { FormOrigins } from "./body-lane.ts"
-import type { ClientIpTrust } from "./client-ip.ts"
 import type { RouteSchema } from "./context.ts"
 import type { NifraFeatureVersion } from "./feature-version.ts"
 import type { IdempotencyRuntime } from "./idempotency-lane/types.ts"
 import type { EffectLedgerRuntime } from "./ledger-types.ts"
 import type { Logger } from "./logger.ts"
-import type { FetchMount, WsEntry } from "./native-table.ts"
+import type { FetchMount, WsEntry } from "./native.ts"
 import type { NodeRequestContext, NodeRequestHook, NodeResponseHook } from "./node-outcome-hook.ts"
-import type { NotFoundLane } from "./not-found-answer.ts"
 import type { CtxSet, RawContext } from "./request-types.ts"
-import type { ResponseBodyOwner } from "./respond.ts"
 import type { ResponseContractRuntime } from "./response-contract-lane/types.ts"
-import type { ResponseResult } from "./runtime-core.ts"
-import type { EnvOf, RawOnRequest, RawOnResponse, RawOnResponseFinalized } from "./runtime-flags.ts"
+import type {
+  EnvOf,
+  RawOnRequest,
+  RawOnResponse,
+  RawOnResponseFinalized,
+} from "./runtime-config.ts"
 import type { AdmissionController } from "./server-types.ts"
-import type { StaticResponseHeaders } from "./static-headers.ts"
 import type { TopicAdapter } from "./websocket.ts"
 import type { WsRuntime } from "./ws-hook.ts"
 

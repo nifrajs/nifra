@@ -5,12 +5,11 @@ export {
   emitRequestErrorLog,
   resolveErrorLogDetail,
 } from "./server/bare-error-lane.ts"
-export { capBodyBytes } from "./server/body.ts"
+export { assertByteLimit, capBodyBytes, DEFAULT_MAX_BODY_BYTES } from "./server/body.ts"
 export {
   type FramedBodyArgs,
   readBodyFramed,
 } from "./server/body-lane.ts"
-export { assertByteLimit, DEFAULT_MAX_BODY_BYTES } from "./server/bounded-body.ts"
 export { crossSiteFormRefused, type FormOrigins } from "./server/form-origin.ts"
 export { plainError } from "./server/http.ts"
 export { boundedJsonText, JsonByteLimitError, jsonResponse } from "./server/json-response.ts"

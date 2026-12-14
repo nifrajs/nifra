@@ -1,5 +1,5 @@
+import { CONTEXT_IDLE_TIMEOUT, getNeverAbortSignal } from "@nifrajs/kit/server/runtime-core"
 import type { Context } from "./context.ts"
-import { CONTEXT_IDLE_TIMEOUT, getNeverAbortSignal } from "./runtime-core.ts"
 
 type MaybePromise<T> = T | Promise<T>
 

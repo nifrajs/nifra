@@ -1,26 +1,25 @@
-import { INSTALL_RESPONSE_OBSERVER } from "./server/install.ts"
-import { createResponseObserverRuntime } from "./server/response-observer-runtime.ts"
-import type { AnyServer } from "./server/server.ts"
+import {
+  createResponseObserverRuntime,
+  INSTALL_RESPONSE_OBSERVER,
+} from "@nifrajs/kit/response-observer"
+import type { AnyServer, ResponseObserverPlugin, ResponseObserverServer } from "./server/server.ts"
 
 export {
   markRepeatedPrefix,
+  type NodeResponseBodyHook,
+  type RenderBodyHook,
+  type RenderHeadersView,
   type RepeatedPrefix,
+  type ResponseBodyHook,
+  type ResponseHeadersHook,
+  type ResponseObserverMethods,
+  type ResponseObserverRuntime,
   repeatedPrefixOf,
-} from "./server/repeated-prefix.ts"
-
-export type {
-  NodeResponseBodyHook,
-  RenderBodyHook,
-  RenderHeadersView,
-  ResponseBodyHook,
-  ResponseHeadersHook,
-  ResponseObserverMethods,
-  ResponseObserverRuntime,
-} from "./server/response-observer-runtime.ts"
-
-import type { ResponseObserverPlugin, ResponseObserverServer } from "./server/server.ts"
+  withResponseObserver,
+} from "@nifrajs/kit/response-observer"
 
 export type { ResponseObserverPlugin, ResponseObserverServer }
+
 /**
  * Enable the response observation methods on a server.
  *
@@ -49,14 +48,4 @@ export function responseObserver(): ResponseObserverPlugin {
     return app as ResponseObserverServer<S>
   }
   return Object.assign(apply, { pluginName: "nifra:response-observer" })
-}
-
-/** Attach the opt-in observer runtime to a middleware bundle that uses response observation. */
-export function withResponseObserver<T extends object>(middleware: T): T {
-  Object.defineProperty(middleware, INSTALL_RESPONSE_OBSERVER, {
-    value: createResponseObserverRuntime(),
-    enumerable: false,
-    configurable: false,
-  })
-  return middleware
 }

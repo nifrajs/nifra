@@ -1,4 +1,4 @@
-import { type ProtoPoisoning, parseJsonGuarded } from "../server/proto-guard.ts"
+import { type ProtoPoisoning, parseJsonGuarded } from "@nifrajs/kit/server/proto-guard"
 import type { ToolApproval } from "../tool-contract.ts"
 import { type Flag, RESERVED } from "./flags.ts"
 import type { ToolCliStreams } from "./types.ts"

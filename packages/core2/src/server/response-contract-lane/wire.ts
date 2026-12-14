@@ -1,4 +1,4 @@
-import { DATE_TO_JSON, define, readsShippedTime } from "../json-shared.ts"
+import { DATE_TO_JSON, define, readsShippedTime } from "@nifrajs/kit/server/json-response"
 
 /** `__proto__` is a declared name like any other here; plain assignment would set the prototype. */
 const MAX_HOOK_SCAN_DEPTH = 64

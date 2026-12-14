@@ -11,30 +11,6 @@
  * must stay identical to `./server.ts`; `server-entry.test.ts` enforces the parity.
  */
 
-export { FrameworkError, RouteConfigError, type RouteConfigErrorCode } from "./errors.ts"
-export { FRAMEWORK_NAME, type FrameworkName } from "./internal/brand.ts"
-export { isSameOriginForm, isSameOriginRequest } from "./internal/same-origin.ts"
-export {
-  ROUTE_PATTERN_OVERLAP_MAX_STATES,
-  RoutePatternOverlapLimitError,
-  routePatternOverlap,
-} from "./router/overlap.ts"
-export {
-  METHODS,
-  type Method,
-  type RouteMethod,
-  Router,
-  type RouterMatch,
-} from "./router/router.ts"
-export type {
-  InferInput,
-  InferOutput,
-  StandardIssue,
-  StandardResult,
-  StandardSchemaV1,
-  StandardTypes,
-  ValidationOutcome,
-} from "./schema/standard.ts"
 export {
   type AuthenticationFailure,
   type AuthenticationFailureReason,
@@ -48,8 +24,51 @@ export {
   isAuthenticatedRequest,
   markAuthenticatedRequest,
   rejected,
-} from "./server/auth.ts"
-export { beforeHandler } from "./server/before-handler.ts"
+} from "@nifrajs/kit/auth"
+export { FrameworkError, RouteConfigError, type RouteConfigErrorCode } from "@nifrajs/kit/errors"
+export { FRAMEWORK_NAME, type FrameworkName } from "@nifrajs/kit/internal/brand"
+export { isSameOriginForm, isSameOriginRequest } from "@nifrajs/kit/internal/same-origin"
+export {
+  METHODS,
+  type Method,
+  type RouteMethod,
+  Router,
+  type RouterMatch,
+} from "@nifrajs/kit/router/router"
+export {
+  isSameOriginPath,
+  pathnameOf,
+  type UrlParts,
+  urlPartsOf,
+  varyOn,
+} from "@nifrajs/kit/server/http"
+export {
+  carryRequestLocals,
+  type RequestLocal,
+  requestLocal,
+  sharedResponseCacheBypass,
+} from "@nifrajs/kit/server/request-local"
+export { writableResponse } from "@nifrajs/kit/server/respond"
+export {
+  type PlainRender,
+  type ResponseResult,
+  type StatusResponse,
+  status,
+} from "@nifrajs/kit/server/runtime-core"
+export type {
+  InferInput,
+  InferOutput,
+  StandardIssue,
+  StandardResult,
+  StandardSchemaV1,
+  StandardTypes,
+  ValidationOutcome,
+} from "@nifrajs/kit/standard"
+export {
+  ROUTE_PATTERN_OVERLAP_MAX_STATES,
+  RoutePatternOverlapLimitError,
+  routePatternOverlap,
+} from "./router/overlap.ts"
 export type {
   Context,
   Params,
@@ -71,7 +90,7 @@ export {
   unsignCookie,
   unsignValue,
 } from "./server/cookies.ts"
-export { echoParam } from "./server/echo-param.ts"
+export { echoParam, routeTemplateOf, staticResponse } from "./server/declarative-routes.ts"
 export {
   type DurableObjectNamespaceLike,
   type ExecutionContext,
@@ -79,13 +98,7 @@ export {
   type ScheduledHandler,
   toFetchHandler,
 } from "./server/edge.ts"
-export {
-  isSameOriginPath,
-  pathnameOf,
-  type UrlParts,
-  urlPartsOf,
-  varyOn,
-} from "./server/http.ts"
+export { replacedRequestOf } from "./server/hook-lifecycle.ts"
 export {
   commonSecretPatterns,
   jsonLogger,
@@ -110,7 +123,6 @@ export {
   toVercelHandler,
   type VercelHandler,
 } from "./server/platform-adapters.ts"
-export { definePlugin } from "./server/plugin.ts"
 export type {
   JoinRoutePath,
   PrefixRegistry,
@@ -119,21 +131,8 @@ export type {
   RouteInfo,
   RouteInfoFor,
 } from "./server/registry.ts"
-export { replacedRequestOf } from "./server/request-lineage.ts"
-export {
-  carryRequestLocals,
-  type RequestLocal,
-  requestLocal,
-  sharedResponseCacheBypass,
-} from "./server/request-local.ts"
-export { writableResponse } from "./server/respond.ts"
-export { routeTemplateOf } from "./server/route-template.ts"
-export {
-  type PlainRender,
-  type ResponseResult,
-  type StatusResponse,
-  status,
-} from "./server/runtime-core.ts"
+export { beforeHandler } from "./server/route-lanes.ts"
+export { definePlugin } from "./server/runtime-config.ts"
 export {
   type AdmissionController,
   type AdmissionDecision,
@@ -185,7 +184,6 @@ export type {
   SSEStream,
   TypedSSEStream,
 } from "./server/sse.ts"
-export { staticResponse } from "./server/static-response.ts"
 export type {
   NifraWebSocket,
   StandardWebSocket,

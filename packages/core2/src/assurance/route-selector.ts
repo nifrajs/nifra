@@ -1,6 +1,6 @@
+import type { Method } from "@nifrajs/kit/router/router"
 import type { CapabilityAccess, CapabilityZone } from "../capabilities.ts"
 import type { DataClassification } from "../classification.ts"
-import type { Method } from "../router/router.ts"
 /** Select routes by their request and policy metadata. */
 export interface AssuranceRouteSelector {
   /** Omit for every method. `"WS"` selects WebSocket routes. */

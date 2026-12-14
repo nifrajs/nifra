@@ -4,4 +4,4 @@ export {
   isPlainPrototype,
   isRawJson,
   readsShippedTime,
-} from "@nifrajs/kit/server/json-shared"
+} from "@nifrajs/kit/server/json-response"

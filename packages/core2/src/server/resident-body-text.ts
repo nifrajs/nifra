@@ -1,1 +1,1 @@
-export { residentBodyText } from "@nifrajs/kit/server/resident-body-text"
+export { residentBodyText } from "@nifrajs/kit/server/runtime-core"

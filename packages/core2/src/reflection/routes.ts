@@ -1,12 +1,12 @@
-import { isDataClassification, routeClassification } from "../classification.ts"
-import { normalizeRouteCapabilities } from "../internal/capability-runtime.ts"
 import {
   type AssuranceEvidence,
   assuranceEvidenceFor,
   evidenceProvenance,
   NIFRA_ASSURANCE_IDS,
   validEvidence,
-} from "../internal/route-assurance.ts"
+} from "@nifrajs/kit/assurance"
+import { isDataClassification, routeClassification } from "../classification.ts"
+import { normalizeRouteCapabilities } from "../internal/capability-runtime.ts"
 import type { ToolAnnotations } from "../server/server-types/descriptors.ts"
 import { recordOf, reflectSchema } from "./schema.ts"
 import type { ReflectedRoute, ReflectedRouteSchema, SchemaReflection } from "./types.ts"

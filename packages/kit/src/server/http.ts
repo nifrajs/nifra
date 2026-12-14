@@ -1,6 +1,6 @@
 import { type ResponseResult, status as statusResult } from "./runtime-core.ts"
 
-export { isSameOriginPath } from "../router/same-origin-path.ts"
+export { isSameOriginPath } from "../router/pattern.ts"
 
 /** Check the method grammar before a request enters the router. */
 export function isRoutableMethod(method: string): boolean {

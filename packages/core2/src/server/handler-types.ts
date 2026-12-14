@@ -1,8 +1,12 @@
-import type { InferOutput, StandardSchemaV1 } from "../schema/standard.ts"
+import type {
+  HandlerResult,
+  ResponseResult,
+  StatusResponse,
+} from "@nifrajs/kit/server/runtime-core"
+import type { InferOutput, StandardSchemaV1 } from "@nifrajs/kit/standard"
 import type { Context, RouteSchema } from "./context.ts"
 import type { MaybePromise } from "./request-types.ts"
-import type { HandlerResult, ResponseResult, StatusResponse } from "./runtime-core.ts"
-import type { EmptyContext } from "./runtime-flags.ts"
+import type { EmptyContext } from "./runtime-config.ts"
 export type ResponseOf<S extends RouteSchema> = S extends {
   response: infer R extends StandardSchemaV1
 }

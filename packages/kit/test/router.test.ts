@@ -86,7 +86,7 @@ import {
   mixedSegmentSource,
   paramConstraint,
 } from "@nifrajs/kit/pattern"
-import { splitMixed } from "../src/router/mixed.ts"
+import { splitMixed } from "../src/router/pattern.ts"
 
 test("mixed shape registration, validation and ordering remain deterministic", () => {
   for (const bad of ["/:", "/:0", "/:constructor.json", "/:a.:a", "/:__proto__"])

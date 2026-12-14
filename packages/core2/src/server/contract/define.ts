@@ -1,8 +1,8 @@
-import { RouteConfigError } from "../../errors.ts"
+import { RouteConfigError } from "@nifrajs/kit/errors"
+import { expandOptionalParams } from "@nifrajs/kit/pattern"
+import { METHODS } from "@nifrajs/kit/router/router"
+import { assertByteLimit } from "@nifrajs/kit/server/body"
 import { normalizeRouteCapabilities } from "../../internal/capability-runtime.ts"
-import { expandOptionalParams } from "../../router/pattern.ts"
-import { METHODS } from "../../router/router.ts"
-import { assertByteLimit } from "../body.ts"
 import type { ContractShape } from "./types.ts"
 
 const METHOD_SET: ReadonlySet<string> = new Set(METHODS)

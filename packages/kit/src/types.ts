@@ -1,4 +1,4 @@
-import type { CONTEXT_REQUEST, CONTEXT_SET } from "./server/context-keys.ts"
+import type { CONTEXT_REQUEST, CONTEXT_SET } from "./server/runtime-core.ts"
 
 /** A handler result available immediately or through a promise. */
 export type MaybePromise<T> = T | Promise<T>

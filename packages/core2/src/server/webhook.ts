@@ -1,5 +1,5 @@
+import { assertByteLimit, readBoundedBytes } from "@nifrajs/kit/server/body"
 import { requireSecretBytes } from "../internal/secret.ts"
-import { assertByteLimit, readBoundedBytes } from "./body.ts"
 
 const TEXT = new TextEncoder()
 const DEFAULT_MAX_BYTES = 1024 * 1024 // 1 MiB - webhook payloads are small; cap the raw read.

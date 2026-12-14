@@ -14,40 +14,39 @@ import {
   renderBareError,
   resolveErrorLogDetail,
 } from "../src/server/bare-error-lane.ts"
-import { CONTEXT_REQUEST, CONTEXT_SET } from "../src/server/context-keys.ts"
-import { jsonText } from "../src/server/json-text.ts"
+import { jsonText } from "../src/server/json-response.ts"
 import {
   applySetToResponse,
   applyStaticResponseHeaders,
+  bufferedPageResponse,
   buildStaticResponseHeaders,
-  headersInit,
-  withStaticHeaderInit,
-} from "../src/server/render-headers.ts"
-import { denoResponseWithJsonBody } from "../src/server/render-json.ts"
-import { residentBodyText } from "../src/server/resident-body-text.ts"
-import { fusedRespond, fusedRespondNoSet, handedBackResponse } from "../src/server/respond.ts"
-import {
   claimHandedOver,
+  denoResponseWithJsonBody,
+  fusedRespond,
+  fusedRespondNoSet,
+  handedBackResponse,
+  headersInit,
+  markTaggedResponse,
   normalizeBodylessResponse,
   RESPONSE_BODY,
   recordResidentTexts,
+  renderedFor,
   residentText,
   residentTextsOn,
-  writableResponse,
-} from "../src/server/response-ownership.ts"
-import {
-  bufferedPageResponse,
-  markTaggedResponse,
-  renderedFor,
   taggedResponseBody,
   taggedResponseOwner,
   withResidentText,
-} from "../src/server/response-tag.ts"
+  withStaticHeaderInit,
+  writableResponse,
+} from "../src/server/respond.ts"
 import {
+  CONTEXT_REQUEST,
+  CONTEXT_SET,
   denoRequestSlots,
   denoWireHeader,
   fallbackWaitUntil,
   requestOf,
+  residentBodyText,
   status,
 } from "../src/server/runtime-core.ts"
 import {
@@ -266,7 +265,7 @@ test("wire header access stops after materialization", () => {
 })
 
 import { hasLowercaseHeaderKeysMark, headerKeysAllLowercase } from "../src/server/header-case.ts"
-import { define, isPlainPrototype, readsShippedTime } from "../src/server/json-shared.ts"
+import { define, isPlainPrototype, readsShippedTime } from "../src/server/json-response.ts"
 import { RESPONSE_RESULT } from "../src/server/runtime-core.ts"
 
 test("lowercase proof and unusual JSON keys survive merges without mutating object prototypes", () => {

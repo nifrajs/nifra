@@ -4225,6 +4225,64 @@ _No named exports (side-effect entrypoint)._
 - **RequestSource** _(interface)_ - `interface RequestSource`
   The request fields read by the shared HTTP lanes, including lazy transport accessors.
 
+### `@nifrajs/kit/assurance`
+
+- **AssuranceAttachment** _(type)_ - `type AssuranceAttachment = Omit<AssuranceDeclaration, "scope" | "provenance"> & { readonly scope?: AssuranceScope }`
+  Evidence published from OUTSIDE the plugin chain - a deployment shell, a mount site, the call that hands the app to `serve`. `scope` defaults to `global` (retroactive, app-wide) because the shell runs after every route is registered, and `provenance` is always stamped `declared`: nifra did not inst…
+- **AssuranceDeclaration** _(interface)_ - `interface AssuranceDeclaration`
+  Metadata installed on a middleware/plugin by {@link withRouteAssurance}.
+- **AssuranceEvidence** _(interface)_ - `interface AssuranceEvidence`
+  Reflection-safe proof that a named enforcement module covered a route.
+- **AssuranceScope** _(type)_ - `type AssuranceScope = "global" | "subsequent" | "plugin"`
+  Where enforcement evidence follows Nifra's route-registration semantics.
+- **NIFRA_ASSURANCE** _(const)_ - `NIFRA_ASSURANCE: Readonly<{ readonly AUTHENTICATED: "nifra.authenticated"; readonly BODY_BOUNDED: "nifra.body-bounded"; readonly CSRF: "nifra.csrf"; readonly DURABLE_COMMAND: "nifra.durable-command"; readonly IDEMPOTENC…`
+  Canonical evidence ids emitted by Nifra's official middleware modules.
+- **NIFRA_ASSURANCE_IDS** _(const)_ - `NIFRA_ASSURANCE_IDS: Readonly<{ readonly AUTHENTICATED: "nifra.authenticated"; readonly BODY_BOUNDED: "nifra.body-bounded"; readonly CSRF: "nifra.csrf"; readonly DURABLE_COMMAND: "nifra.durable-command"; readonly IDEMPO…`
+  Key assurance evidence shared by route consumers.
+- **assuranceDeclarationsOf** _(function)_ - `assuranceDeclarationsOf: (value: object) => readonly AssuranceDeclaration[]`
+  Read the declarations attached to a target.
+- **assuranceEvidenceFor** _(function)_ - `assuranceEvidenceFor: (declarationsToApply: readonly AssuranceDeclaration[], method: string, path: string) => readonly AssuranceEvidence[]`
+  Collect evidence applicable to a route.
+- **declarationApplies** _(function)_ - `declarationApplies: (declaration: AssuranceDeclaration, method: string, path: string) => boolean`
+  Test a declaration against a route.
+- **evidenceProvenance** _(function)_ - `evidenceProvenance: (value: AssuranceEvidence) => "runtime" | "declared"`
+  Resolve the source of an assurance claim.
+- **evidenceWithProvenance** _(function)_ - `evidenceWithProvenance: (id: string, source: string, provenance: "runtime" | "declared") => AssuranceEvidence`
+  Create evidence with provenance stored non-enumerably so existing route descriptors remain byte-compatible while strict assurance policies can reject author-only assertions.
+- **normalizeAssuranceDeclarations** _(function)_ - `normalizeAssuranceDeclarations: (declaration: AssuranceDeclaration | readonly AssuranceDeclaration[]) => readonly AssuranceDeclaration[]`
+  Validate and freeze declarations, one or many.
+- **routeGlob** _(function)_ - `routeGlob: (pattern: string) => RegExp`
+  Compile an absolute route glob. `*` is one segment; `**` is zero or more segments.
+- **validEvidence** _(function)_ - `validEvidence: (value: unknown) => value is AssuranceEvidence`
+  Recognize a well-formed assurance evidence record.
+- **validEvidenceId** _(function)_ - `validEvidenceId: (value: string) => boolean`
+  Check the accepted evidence identifier syntax.
+- **validMethod** _(function)_ - `validMethod: (value: string) => value is Method`
+  Check whether a method can appear in a route selector.
+- **withRouteAssurance** _(function)_ - `withRouteAssurance: <T extends object>(target: T, declaration: AssuranceDeclaration | readonly AssuranceDeclaration[]) => T`
+  Attach enforcement evidence to the middleware/plugin that installs it.
+
+### `@nifrajs/kit/auth`
+
+- **AuthHeaders** _(interface)_ - `interface AuthHeaders`
+  The deliberately narrow header surface given to an authentication provider.
+- **AuthMaybePromise** _(type)_ - `type AuthMaybePromise<T> = T | Promise<T>`
+  A promise-or-value return used by authentication providers.
+- **AuthenticationFailure** _(interface)_ - `interface AuthenticationFailure`
+- **AuthenticationFailureReason** _(type)_ - `type AuthenticationFailureReason = "unauthenticated" | "forbidden" | "unavailable"`
+- **AuthenticationInput** _(interface)_ - `interface AuthenticationInput<Env = unknown>`
+  The authentication trust boundary. A stage runs before input validation, so everything here is untrusted: route parameters and the query select an identity policy or carry a credential, and stay unvalidated strings until the route's own validation completes.
+- **AuthenticationResult** _(type)_ - `type AuthenticationResult<Principal> = | AuthenticationSuccess<Principal> | AuthenticationFailure`
+- **AuthenticationStage** _(interface)_ - `interface AuthenticationStage<Principal = unknown, Env = unknown>`
+  A dedicated authentication stage. Stages are captured by route scope at registration time and execute before input validation on required protected routes.
+- **AuthenticationSuccess** _(interface)_ - `interface AuthenticationSuccess<Principal>`
+- **authenticated** _(function)_ - `authenticated: <Principal>(principal: Principal) => AuthenticationSuccess<Principal>`
+- **isAuthenticatedRequest** _(function)_ - `isAuthenticatedRequest: (request: Request) => boolean`
+  Whether `request` passed an authentication stage or was marked with {@link markAuthenticatedRequest}. The server records the request object its response hooks receive, including one an `onRequest` hook replaced.
+- **markAuthenticatedRequest** _(function)_ - `markAuthenticatedRequest: (request: Request) => void`
+  Record that `request` carries a verified credential, so a response-side store keyed without it - a response cache, an idempotency replay - treats the response as personalized whichever header carried the credential. The server records every request an authentication stage accepts; call this from an…
+- **rejected** _(function)_ - `rejected: (reason?: AuthenticationFailureReason, response?: Response | ResponseResult) => AuthenticationFailure`
+
 ### `@nifrajs/kit/budget`
 
 - **BudgetClock** _(interface)_ - `interface BudgetClock`
@@ -4360,6 +4418,8 @@ _No named exports (side-effect entrypoint)._
 
 ### `@nifrajs/kit/pattern`
 
+- **COMPILED_ROUTE_PATTERN** _(const)_ - `COMPILED_ROUTE_PATTERN: typeof COMPILED_ROUTE_PATTERN`
+  Private brand for validated, compiled patterns.
 - **CompiledRoutePattern** _(interface)_ - `interface CompiledRoutePattern`
   Frozen route grammar and ordered capture names shared by matching and path generation.
 - **FilledRoutePath** _(type)_ - `type FilledRoutePath = | { readonly ok: true; readonly path: string } | { readonly ok: false; readonly missing: readonly string[]; readonly invalid: readonly string[] }`
@@ -4368,8 +4428,12 @@ _No named exports (side-effect entrypoint)._
   One literal or constrained capture in a mixed segment.
 - **MixedSegmentShape** _(type)_ - `type MixedSegmentShape = readonly string[]`
   Ordered literals and capture positions used by the mixed-segment scanner.
+- **PARAM_NAME** _(const)_ - `PARAM_NAME: RegExp`
+  Grammar for a single named capture.
 - **ParamConstraint** _(interface)_ - `interface ParamConstraint`
   Validated character bounds or a finite list of allowed values.
+- **RESERVED_PARAM_NAMES** _(const)_ - `RESERVED_PARAM_NAMES: Set<string>`
+  Prototype names that cannot safely become route parameter keys.
 - **RoutePatternMatch** _(type)_ - `type RoutePatternMatch = | { readonly matched: true; readonly params: Record<string, string> } | { readonly matched: false; readonly reason: "not-found" | "malformed" }`
   Decoded captures or the reason a standalone match failed.
 - **RoutePatternSegment** _(type)_ - `type RoutePatternSegment`
@@ -4390,6 +4454,8 @@ _No named exports (side-effect entrypoint)._
   Decode router captures under one rule. Plain values take the zero-allocation path; malformed escapes return `null`, allowing HTTP to emit 400 while client navigation declines the match.
 - **encodePathSegment** _(function)_ - `encodePathSegment: (value: string) => string`
   Encode a parameter as a single path segment and reject dot segments.
+- **escapeRegex** _(function)_ - `escapeRegex: (value: string) => string`
+  Quote literal path text for the standalone route matcher.
 - **expandOptionalParams** _(function)_ - `expandOptionalParams: (pattern: string) => readonly string[]`
   Expand trailing optional parameters into concrete patterns before registration.
 - **fillRoutePath** _(function)_ - `fillRoutePath: (pattern: string | CompiledRoutePattern, params: Readonly<Record<string, string | undefined>>) => FilledRoutePath`
@@ -4406,11 +4472,77 @@ _No named exports (side-effect entrypoint)._
   Build an escaped matcher source that also identifies equivalent mixed shapes.
 - **paramConstraint** _(function)_ - `paramConstraint: (text: string) => ParamConstraint | undefined`
   Parse a fixed constraint grammar without compiling arbitrary regular expressions.
+- **paramNameHint** _(function)_ - `paramNameHint: (name: string) => string`
+  Explain why a parameter identifier cannot be registered.
+- **satisfies** _(function)_ - `satisfies: (constraint: ParamConstraint | undefined, value: string) => boolean`
+  Check a raw path capture against its optional constraint.
 - **sortRoutesBySpecificity** _(function)_ - `sortRoutesBySpecificity: <T extends { readonly pattern: CompiledRoutePattern; }>(routes: T[]) => T[]`
   Order routes in place using the trie's precedence rules.
+- **splitMixed** _(function)_ - `splitMixed: (value: string) => MixedPart[] | undefined`
+  Separate literal text and named captures within a mixed segment.
+- **validParamName** _(function)_ - `validParamName: (name: string) => boolean`
+  Accept a parameter identifier only if its name is safe to store.
+
+### `@nifrajs/kit/response-observer`
+
+- **INSTALL_RESPONSE_OBSERVER** _(const)_ - `INSTALL_RESPONSE_OBSERVER: typeof INSTALL_RESPONSE_OBSERVER`
+  Install the response-observer adapters on a server.
+- **NodeRequestContext** _(interface)_ - `interface NodeRequestContext`
+  Allocation-light request view used by portable and Node-native header middleware.
+- **NodeRequestHook** _(type)_ - `type NodeRequestHook = ( request: NodeRequestContext, platform?: Platform, ) => MaybePromise<Response | undefined>`
+  Native equivalent of a paired `onRequest` hook. It may short-circuit, but cannot rewrite a request.
+- **NodeResponseBodyHook** _(type)_ - `type NodeResponseBodyHook = ( body: string | Uint8Array, response: NodeResponseContext, req: NodeRequestContext, status: number, ) => MaybePromise<string | Uint8Array | ResponseBodyReplacement | undefined>`
+  Native equivalent of a paired `onResponseBody` hook.
+- **NodeResponseContext** _(interface)_ - `interface NodeResponseContext`
+  Response view used by Node-direct middleware.
+- **NodeResponseHook** _(type)_ - `type NodeResponseHook = ( response: NodeResponseContext, req: NodeRequestContext, ) => MaybePromise<void>`
+  Native equivalent of a paired `onResponse` hook. It must preserve the Web hook's header semantics.
+- **RENDER_RETRY_AFTER** _(const)_ - `RENDER_RETRY_AFTER: 100000`
+- **RenderBodyHook** _(type)_ - `type RenderBodyHook = ( body: string, headers: RenderHeadersView, req: NodeRequestContext, status: number, ) => Uint8Array | undefined`
+  A synchronous fast path for a body hook, run when the framework renders a returned value.
+- **RenderHeadersView** _(type)_ - `type RenderHeadersView = Pick<ResponseHeadersView, "get" | "has" | "set" | "delete">`
+  The header view a {@link RenderBodyHook} gets: no `append`, as the headers are one plain record.
+- **RepeatedPrefix** _(interface)_ - `interface RepeatedPrefix`
+  What {@link markRepeatedPrefix} recorded for a chunk.
+- **ResponseBodyHook** _(type)_ - `type ResponseBodyHook = ( body: string | Uint8Array, headers: ResponseHeadersView, req: NodeRequestContext, status: number, ) => MaybePromise<string | Uint8Array | ResponseBodyReplacement | undefined>`
+  A portable post-serialization body hook.
+- **ResponseBodyReplacement** _(interface)_ - `interface ResponseBodyReplacement`
+  A body hook's structured replacement: new bytes (or `null` to drop the body) and/or a status.
+- **ResponseHeadersHook** _(type)_ - `type ResponseHeadersHook = ( headers: ResponseHeadersView, req: NodeRequestContext, status: number, ) => MaybePromise<void>`
+  A portable header-only response hook.
+- **ResponseHeadersView** _(interface)_ - `interface ResponseHeadersView`
+  The mutable, case-insensitive header surface a portable {@link ResponseHeadersHook} writes through.
+- **ResponseObserverHost** _(interface)_ - `interface ResponseObserverHost`
+- **ResponseObserverMethods** _(interface)_ - `interface ResponseObserverMethods`
+- **ResponseObserverRuntime** _(interface)_ - `interface ResponseObserverRuntime`
+- **applyBodyReplacement** _(function)_ - `applyBodyReplacement: (response: NodeResponseContext, replaced: string | Uint8Array | ResponseBodyReplacement | undefined) => void`
+  Apply a body hook's return to the native response outcome.
+- **createResponseObserverRuntime** _(function)_ - `createResponseObserverRuntime: () => ResponseObserverRuntime`
+- **isBodylessStatus** _(function)_ - `isBodylessStatus: (status: number) => boolean`
+- **markRepeatedPrefix** _(function)_ - `markRepeatedPrefix: (chunk: Uint8Array, source: Uint8Array, length: number) => void`
+  Record that `chunk` starts with the first `length` bytes of `source`: bytes its producer sends again in later responses and never changes, such as a cached page shell. A response observer that transforms streamed bodies may keep its work on those bytes, keyed by `source`, and reuse it. It must chec…
+- **recordHeadersView** _(function)_ - `recordHeadersView: (target: NodeResponseContext) => ResponseHeadersView`
+- **repeatedPrefixOf** _(const)_ - `repeatedPrefixOf: (chunk: Uint8Array) => RepeatedPrefix | undefined`
+  The repeated prefix {@link markRepeatedPrefix} recorded for `chunk`, if any.
+- **withReplacedBody** _(function)_ - `withReplacedBody: (response: Response, replaced: string | Uint8Array | ResponseBodyReplacement | undefined) => Response`
+  Swap a tagged Response's body for a hook's replacement, re-tagging so later body hooks and the Node fallback's direct writer see the new bytes. Explicit lengths are dropped so framing is re-derived.
+- **withResponseObserver** _(function)_ - `withResponseObserver: <T extends object>(middleware: T) => T`
+  Attach the opt-in observer runtime to a middleware bundle that uses response observation.
 
 ### `@nifrajs/kit/router`
 
+- **DYNAMIC_MATCH_CACHE_CHARS** _(const)_ - `DYNAMIC_MATCH_CACHE_CHARS: number`
+  Total character budget for dynamic cache keys.
+- **DYNAMIC_MATCH_CACHE_MAX** _(const)_ - `DYNAMIC_MATCH_CACHE_MAX: 2048`
+  Maximum number of admitted dynamic path matches per router.
+- **DYNAMIC_MATCH_PENDING_CHARS** _(const)_ - `DYNAMIC_MATCH_PENDING_CHARS: 512`
+  Longest path eligible for dynamic cache admission.
+- **DYNAMIC_MATCH_PENDING_MAX** _(const)_ - `DYNAMIC_MATCH_PENDING_MAX: 256`
+  Maximum number of distinct paths awaiting a repeat hit.
+- **DynamicMatchCacheEntry** _(interface)_ - `interface DynamicMatchCacheEntry<T>`
+  Terminal and raw captures reusable for one dynamic path.
+- **DynamicMatchCacheState** _(interface)_ - `interface DynamicMatchCacheState<T>`
+  Per-router admission window and bounded cache for repeated path matches.
 - **EMPTY_PARAMS** _(const)_ - `EMPTY_PARAMS: Record<string, string>`
   Shared immutable result for routes without captures.
 - **METHODS** _(const)_ - `METHODS: readonly ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "QUERY"]`
@@ -4419,12 +4551,28 @@ _No named exports (side-effect entrypoint)._
   A built-in router method.
 - **RouteMethod** _(type)_ - `type RouteMethod = Method | (string & {})`
   A built-in or application-defined route method.
+- **RouteNode** _(interface)_ - `interface RouteNode<T>`
+  One trie position with separate branches for each segment kind.
 - **Router** _(class)_ - `class Router<T>`
   Match registered routes by method and encoded path using a segment trie.
 - **RouterMatch** _(type)_ - `type RouterMatch<T>`
   A method-specific route match or the reason dispatch must continue.
+- **SLASH** _(const)_ - `SLASH: 47`
+  ASCII path separator used during trie traversal.
+- **Terminal** _(interface)_ - `interface Terminal<T>`
+  Registered method handlers sharing one path and capture order.
+- **buildParams** _(function)_ - `buildParams: (names: readonly string[], values: readonly string[]) => Record<string, string>`
+  Pair captured values with a terminal's ordered names.
+- **createNode** _(function)_ - `createNode: <T>() => RouteNode<T>`
+  Allocate an empty trie position.
 - **isRegistrableMethod** _(function)_ - `isRegistrableMethod: (method: string) => boolean`
   Check the route method grammar and exclude methods reserved by the transport.
+- **matchNode** _(function)_ - `matchNode: <T>(node: RouteNode<T>, path: string, start: number, len: number, paramValues: string[]) => Terminal<T> | undefined`
+  Descend a route trie with backtracking in segment specificity order.
+- **resolve** _(function)_ - `resolve: <T>(terminal: Terminal<T>, method: string, params: Record<string, string>) => RouterMatch<T>`
+  Resolve a method against the handlers registered at a terminal.
+- **sameNames** _(function)_ - `sameNames: (a: readonly string[], b: readonly string[]) => boolean`
+  Check that two handlers sharing a terminal agree on parameter names and order.
 
 ### `@nifrajs/kit/types`
 
@@ -4444,6 +4592,33 @@ _No named exports (side-effect entrypoint)._
   The request fields read by the shared HTTP lanes, including lazy transport accessors.
 - **StandardIssue** _(interface)_ - `interface StandardIssue`
   A validation issue with an optional path through the input.
+
+### `@nifrajs/kit/web-hooks`
+
+- **BUN_NATIVE_REQUEST_SAFE** _(const)_ - `BUN_NATIVE_REQUEST_SAFE: typeof BUN_NATIVE_REQUEST_SAFE`
+  Marks an `onRequest` middleware as safe to skip on Bun's native route table.
+- **OnRequestResult** _(type)_ - `type OnRequestResult = Response | ResponseResult | Request | undefined`
+  Allowed return values of an `onRequest` hook.
+- **RawOnRequest** _(type)_ - `type RawOnRequest = (req: Request, platform?: Platform) => MaybePromise<OnRequestResult>`
+- **RawOnResponse** _(type)_ - `type RawOnResponse = (response: Response, req: Request) => MaybePromise<Response>`
+- **RawOnResponseFinalized** _(type)_ - `type RawOnResponseFinalized = ( outcome: ResponseFinalization, req: Request, ) => MaybePromise<void>`
+- **ResponseFinalization** _(interface)_ - `interface ResponseFinalization`
+  The terminal response-pipeline outcome observed after every transforming `onResponse` hook.
+- **TRUSTED_ORIGINS** _(const)_ - `TRUSTED_ORIGINS: typeof TRUSTED_ORIGINS`
+  Read by `use()`: origins a middleware trusts, merged into the server's `formOrigins`.
+- **WebMiddleware** _(interface)_ - `interface WebMiddleware<Ctx = unknown>`
+  A portable bundle of lifecycle hooks applied together via `.use()`. Parameterized over `Ctx` so both `core2` (`Context`) and `edge2` (`EdgeContext`) share one shape.
+- **WebResponseHookHost** _(interface)_ - `interface WebResponseHookHost`
+  Narrow structural host required by the shared Web response-hook pipeline.
+- **applyOnResponse** _(function)_ - `applyOnResponse: (state: WebResponseHookHost, response: Response, req: Request) => MaybePromise<Response>`
+  Thread the response through each global `onResponse` hook. Stays SYNCHRONOUS until a hook actually returns a Promise.
+- **applyOnResponseAndFinalize** _(function)_ - `applyOnResponseAndFinalize: (state: WebResponseHookHost, response: Response, req: Request) => MaybePromise<Response>`
+- **completeResponseFinalization** _(function)_ - `completeResponseFinalization: (state: WebResponseHookHost, outcome: ResponseFinalization, req: Request) => MaybePromise<Response>`
+- **continueOnResponse** _(function)_ - `continueOnResponse: (state: WebResponseHookHost, response: Response, nextIndex: number, req: Request, handed: Response) => Promise<Response>`
+  Async tail of `applyOnResponse`: runs the remaining hooks once one has gone async.
+- **failResponseFinalization** _(function)_ - `failResponseFinalization: (state: WebResponseHookHost, response: Response, error: unknown, req: Request) => Promise<never>`
+- **notifyResponseFinalized** _(function)_ - `notifyResponseFinalized: (state: WebResponseHookHost, outcome: ResponseFinalization, req: Request) => MaybePromise<void>`
+  Notify terminal observers in order while isolating both sync and async failures.
 
 ## @nifrajs/mcp
 

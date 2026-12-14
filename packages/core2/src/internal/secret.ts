@@ -1,4 +1,4 @@
-import { FRAMEWORK_NAME } from "./brand.ts"
+import { FRAMEWORK_NAME } from "@nifrajs/kit/internal/brand"
 
 const MIN_SECRET_BYTES = 32
 const SECRET_ENCODER = new TextEncoder()

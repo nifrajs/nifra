@@ -1,4 +1,4 @@
-import { type ResponseResult, status } from "./server/runtime-core.ts"
+import { type ResponseResult, status } from "@nifrajs/kit/server/runtime-core"
 
 /** The body a guard sends when the app did not declare its own. */
 const UNAUTHORIZED = { ok: false, error: "unauthorized" } as const
