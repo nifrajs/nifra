@@ -12,8 +12,10 @@ function applyAll<S extends AnyServer>(app: S, items: readonly Composable[]): S 
   for (const item of items) {
     // The public `use` overload accepts both shapes; this helper intentionally preserves runtime
     // composition while leaving advanced context type threading to direct `.use(...)` chains.
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: middleware/plugin union matches runtime use() overload while preserving identity typing.
     current = current.use(item as never)
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: compose preserves the server instance shape when applying identity plugins.
   return current as S
 }
 
