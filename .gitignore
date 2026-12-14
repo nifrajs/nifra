@@ -112,3 +112,6 @@ packages/cli/test/.db-tool-*/
 /bench-logs
 /brag-output
 /brag-output-2026-11-15-194924
+/examples/web-rust/counter-crate/target/
+/examples/web-rust/browser-bench.html
+/examples/web-rust/live-app.html

@@ -1259,6 +1259,15 @@
       "reason": "The loop only runs further past the end, where every iteration meets an undefined token and skips: `qualifier` or `dot` or `column` is undefined."
     }
   ],
+  "packages/mcp-db/src/internal/shared.ts": [
+    {
+      "op": "condition->false",
+      "fn": "relationNames",
+      "code": "if (name === undefined) continue",
+      "from": "name === undefined",
+      "reason": "Loop starts at i = 1 and stops at tokens.length - 2, so tokens[i - 1] is always in bounds and never undefined."
+    }
+  ],
   "packages/cli/src/source-rewrites.ts": [
     {
       "op": "condition->true",

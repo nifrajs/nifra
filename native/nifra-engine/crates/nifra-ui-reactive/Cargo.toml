@@ -1,0 +1,12 @@
+[package]
+name = "nifra-ui-reactive"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Zero-dependency push-pull fine-grained reactive signal arena for @nifrajs/web-rust."
+
+[dependencies]
+
+[lints]
+workspace = true
