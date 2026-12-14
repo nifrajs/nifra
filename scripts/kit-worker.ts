@@ -222,6 +222,26 @@ async function core() {
     })
   await capture("hooks", hooks.fetch(request("/")))
   await capture("order", Response.json(order))
+  for (const stage of ["derive", "before", "handler", "after"]) {
+    function settle<T>(at: string, id: string, value: T) {
+      if (stage !== at) return value
+      return id === "reject" ? Promise.reject(new Error(at)) : Promise.resolve(value)
+    }
+    const concurrent = server({ logger: silent })
+      .derive((c) => {
+        const id = c.query.get("id") ?? ""
+        c.set.headers["x-request-id"] = id
+        return settle("derive", id, { id })
+      })
+      .beforeHandle((c) => settle("before", c.id, undefined))
+      .afterHandle((value, c) => settle("after", c.id, value))
+      .get("/", (c) => settle("handler", c.id, c.id))
+    const ids = ["first", "reject", "last"]
+    const responses = await Promise.all(ids.map((id) => concurrent.fetch(request(`/?id=${id}`))))
+    for (const [i, response] of responses.entries()) {
+      await capture(`overlap ${stage} ${ids[i]}`, response)
+    }
+  }
   const live = server()
     .use(websocket())
     .ws("/echo", {

@@ -56,7 +56,7 @@ for (const lane of ["core", "edge"] as const) {
   const available = existsSync(candidate) && !partial
   test(`${lane} wire parity against ${partial ? "core2 modules with oracle Server" : available ? `${lane}2` : "disposable oracle mirror"}`, () => {
     const expected = transcript(lane, join(root, "packages", lane))
-    expect(expected).toHaveLength(lane === "core" ? 84 : 65)
+    expect(expected).toHaveLength(lane === "core" ? 96 : 65)
     for (const status of [200, 400, 403, 404, 405, 410, 413, 415, 422, 500])
       expect(expected.some((row) => row.includes(`"status":${status},`))).toBe(true)
     if (lane === "core") {
@@ -64,6 +64,16 @@ for (const lane of ["core", "edge"] as const) {
       expect(expected.some((line) => line.startsWith('{"id":"hooks","status":204,'))).toBe(true)
       const order = Buffer.from('["request","derive","before","handler","after"]').toString("hex")
       expect(expected.find((line) => line.startsWith('{"id":"order",'))).toContain(order)
+      for (const stage of ["derive", "before", "handler", "after"]) {
+        const row = (id: string) =>
+          expected.find((line) => line.startsWith(`{"id":"overlap ${stage} ${id}",`))
+        expect(row("reject")).toContain('"status":500,')
+        for (const id of ["first", "last"]) {
+          expect(row(id)).toContain('"status":200,')
+          expect(row(id)).toContain(`["x-request-id","${id}"]`)
+          expect(row(id)).toContain(`"bytes":"${Buffer.from(JSON.stringify(id)).toString("hex")}"`)
+        }
+      }
       for (const id of [
         "/mount/item",
         "/group/one",
