@@ -113,7 +113,8 @@ const parsePackage = (path: string): Record<string, unknown> | undefined => {
   try {
     const value: unknown = JSON.parse(readFileSync(path, "utf8"))
     return value !== null && typeof value === "object" && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
+      ? // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for property inspection
+        (value as Record<string, unknown>)
       : undefined
   } catch {
     return undefined
@@ -125,6 +126,7 @@ const workspacePatterns = (pkg: Record<string, unknown>): readonly string[] => {
   if (Array.isArray(workspaces))
     return workspaces.filter((item): item is string => typeof item === "string")
   if (workspaces !== null && typeof workspaces === "object") {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for property inspection
     const packages = (workspaces as Record<string, unknown>).packages
     if (Array.isArray(packages))
       return packages.filter((item): item is string => typeof item === "string")
@@ -210,14 +212,22 @@ const runGate = async (
       return failed
     }
   }
-  return {
+  const obj: {
+    remediation: string
+    durationMs: number
+    exitCode?: number
+    id: string
+    status: "pass"
+    commands: string[]
+  } = {
     id: gate.id,
     status: "pass",
     commands: gate.commands.map(commandLabel),
-    ...(lastExitCode === undefined ? {} : { exitCode: lastExitCode }),
     remediation: gate.remediation,
     durationMs: performance.now() - started,
   }
+  if (!(lastExitCode === undefined)) obj.exitCode = lastExitCode
+  return obj
 }
 
 const skippedGate = (gate: VerificationGateSpec, failedId: string): ReleaseGateResult => ({

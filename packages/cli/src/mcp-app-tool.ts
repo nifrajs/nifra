@@ -68,6 +68,7 @@ export function examplesAppTool(loadExamples: () => Promise<Example[] | undefine
     widget: examplesWidget,
     handler: async (args) => {
       const all = (await loadExamples()) ?? []
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
       const q = ((args.query as string) ?? "").toLowerCase()
       const matched = (
         q

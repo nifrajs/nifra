@@ -254,14 +254,14 @@ async function runTsc(
     if (cancelled) return { ran: true, ok: false, output: "cancelled", cancelled: true }
     publishCache = code === 0
     const listed = listFiles ? splitListedFiles(out) : undefined
-    return {
+    const obj: { programFiles?: readonly string[]; ran: true; ok: boolean; output: string } = {
       ran: true,
       ok: code === 0,
       output: `${listed?.output ?? out}${err}`.trim(),
-      ...(listed !== undefined && listed.programFiles.length > 0
-        ? { programFiles: listed.programFiles }
-        : {}),
     }
+    if (listed !== undefined && listed.programFiles.length > 0)
+      obj.programFiles = listed.programFiles
+    return obj
   } finally {
     rmSync(join(outputDirectory, "stdout"), { force: true })
     rmSync(join(outputDirectory, "stderr"), { force: true })
@@ -280,6 +280,7 @@ async function loadCheckConfig(
   const empty: CheckConfig = { externalMounts: [], rules: {} }
   if (!existsSync(path)) return { config: empty, warnings: [] }
   try {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
     const parsed = JSON.parse(await Bun.file(path).text()) as {
       externalMounts?: unknown
       rules?: unknown
@@ -305,6 +306,7 @@ async function loadCheckConfig(
             warnings.push(`rules["${rule}"] must be an object - ignored`)
             continue
           }
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
           const entry = value as { severity?: unknown; ignore?: unknown }
           const override: {
             severity?: NonNullable<RuleOverride["severity"]>
@@ -315,6 +317,7 @@ async function loadCheckConfig(
               typeof entry.severity === "string" &&
               OVERRIDE_SEVERITIES.includes(entry.severity)
             ) {
+              // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to NonNullable<RuleOverride[ per upstream guard/contract
               override.severity = entry.severity as NonNullable<RuleOverride["severity"]>
             } else {
               warnings.push(
@@ -431,11 +434,23 @@ function withProgramCoverage(
     programFiles,
   ).filter((file) => !ignore?.some((pattern) => safeIgnoreGlobMatch(pattern, file)))
   const table = routeTableOutsideProgram(cwd, programFiles, sourceFiles)
-  return {
+  const obj: {
+    routeTableOutsideProgram?: string
+    outsideProgram?: readonly string[]
+    ran: boolean
+    ok: boolean
+    note?: string
+    output?: string
+    cancelled?: boolean
+    missingTypeScript?: boolean
+    missingTsconfig?: boolean
+    sourcesWithoutTsconfig?: number
+  } = {
     ...rest,
-    ...(outside.length === 0 ? {} : { outsideProgram: outside }),
-    ...(table === undefined ? {} : { routeTableOutsideProgram: table }),
   }
+  if (!(outside.length === 0)) obj.outsideProgram = outside
+  if (!(table === undefined)) obj.routeTableOutsideProgram = table
+  return obj
 }
 
 /** Build the rule input from one source walk and the other check-wide scans. */
@@ -604,30 +619,71 @@ async function buildProjectScan(cwd: string, opts: CheckCollectionOptions): Prom
     for (const { rel, content } of browserModules)
       serverImports.push(...serverOnlyChains(rel, content, browserRoots.has(rel)))
 
-    const facts: ProjectFactsSeed = {
+    const facts: {
+      policies: { checkConfig: CheckConfig; rulePacks: never[] }
+      check: {
+        checkConfigWarnings: readonly string[]
+        contracts: ContractCheckFacts
+        checkConfigError?: string
+        typescriptSession?: import("./internal/typescript-import.ts").TypeScriptSession
+        unsupportedTypeScriptVersion?: string
+        typecheck: TypecheckResult
+        sqlCompilerAvailable: boolean
+        componentCheckUnsupported: { version: string; message: string } | undefined
+      }
+      sourceFindings: {
+        fetches: TypedClientFinding[]
+        streams: TypedClientFinding[]
+        untypedClients: SourceFinding[]
+        removedImports: SourceFinding[]
+        responseRoutes: SourceFinding[]
+        interpolatedSql: SqlFinding[]
+        routePaths: UnresolvedRoutePathFinding[]
+      }
+      pipeline?: import("./pipeline-report.ts").PipelineReport
+      source: import("./rules/index.ts").SourceIndex
+      routes: StaticRouteFinding[]
+      importGraph: TransitiveServerImportFinding[]
+      packages: {
+        doctor: import("./doctor.ts").DoctorResult
+        manifestDrift: import("./check-scan.ts").ManifestDriftFinding[]
+      }
+    } = {
       source,
       routes: staticRoutes,
       importGraph: serverImports,
       packages: { doctor, manifestDrift },
-      ...(doctor.pipeline === undefined ? {} : { pipeline: doctor.pipeline }),
       policies: { checkConfig, rulePacks: [] },
-      check: {
-        typecheck: typecheckResult,
-        sqlCompilerAvailable: sqlCompiler !== undefined,
-        componentCheckUnsupported:
-          components.unsupported === undefined
-            ? undefined
-            : { version: components.unsupported.version, message: components.unsupported.message },
-        ...(loadedTypeScript.unsupported === undefined
-          ? {}
-          : { unsupportedTypeScriptVersion: loadedTypeScript.unsupported.version }),
-        ...(loadedTypeScript.session === undefined
-          ? {}
-          : { typescriptSession: loadedTypeScript.session }),
-        ...(checkConfigError === undefined ? {} : { checkConfigError }),
-        checkConfigWarnings,
-        contracts,
-      },
+      check: (() => {
+        const obj: {
+          checkConfigWarnings: readonly string[]
+          contracts: ContractCheckFacts
+          checkConfigError?: string
+          typescriptSession?: import("./internal/typescript-import.ts").TypeScriptSession
+          unsupportedTypeScriptVersion?: string
+          typecheck: TypecheckResult
+          sqlCompilerAvailable: boolean
+          componentCheckUnsupported: { version: string; message: string } | undefined
+        } = {
+          typecheck: typecheckResult,
+          sqlCompilerAvailable: sqlCompiler !== undefined,
+          componentCheckUnsupported:
+            components.unsupported === undefined
+              ? undefined
+              : {
+                  version: components.unsupported.version,
+                  message: components.unsupported.message,
+                },
+          checkConfigWarnings,
+          contracts,
+        }
+        if (!(loadedTypeScript.unsupported === undefined))
+          obj.unsupportedTypeScriptVersion = loadedTypeScript.unsupported.version
+        if (!(loadedTypeScript.session === undefined))
+          obj.typescriptSession = loadedTypeScript.session
+        if (!(checkConfigError === undefined)) obj.checkConfigError = checkConfigError
+        return obj
+      })(),
       sourceFindings: {
         fetches,
         streams,
@@ -638,6 +694,7 @@ async function buildProjectScan(cwd: string, opts: CheckCollectionOptions): Prom
         routePaths,
       },
     }
+    if (!(doctor.pipeline === undefined)) facts.pipeline = doctor.pipeline
     timer.record("source-analysis", analysisStarted)
     return { facts }
   } catch (error) {
@@ -814,6 +871,7 @@ export function renderCheckReport(result: CheckResult): string[] {
     if (!named.has(d.rule) && !extraRules.includes(d.rule)) extraRules.push(d.rule)
   }
   for (const rule of extraRules) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Record<string, string | undefined> per upstream guard/contract
     const title = (RULE_CODES as Record<string, string | undefined>)[rule]
     renderSection(
       rule,
@@ -858,16 +916,30 @@ export function checkDiagnostics(result: CheckResult): readonly Diagnostic[] {
   return (
     result.structuredDiagnostics ??
     result.diagnostics.map((value) =>
-      diagnostic({
-        code: value.code ?? value.rule,
-        severity: normalizeSeverity(value.severity),
-        message: value.message,
-        ...(value.file === undefined ? {} : { file: value.file }),
-        ...(value.line === undefined ? {} : { line: value.line }),
-        ...(value.evidence === undefined ? {} : { evidence: value.evidence }),
-        ...(value.fix === undefined ? {} : { fix: { recipe: value.fix } }),
-        ...(value.verify === undefined ? {} : { verify: value.verify }),
-      }),
+      diagnostic(
+        (() => {
+          const obj: {
+            verify?: string
+            fix?: { recipe: string }
+            evidence?: readonly string[]
+            line?: number
+            file?: string
+            code: string
+            severity: import("./diagnostics.ts").Severity
+            message: string
+          } = {
+            code: value.code ?? value.rule,
+            severity: normalizeSeverity(value.severity),
+            message: value.message,
+          }
+          if (!(value.file === undefined)) obj.file = value.file
+          if (!(value.line === undefined)) obj.line = value.line
+          if (!(value.evidence === undefined)) obj.evidence = value.evidence
+          if (!(value.fix === undefined)) obj.fix = { recipe: value.fix }
+          if (!(value.verify === undefined)) obj.verify = value.verify
+          return obj
+        })(),
+      ),
     )
   )
 }

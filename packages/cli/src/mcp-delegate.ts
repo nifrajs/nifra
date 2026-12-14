@@ -55,6 +55,7 @@ export async function findProjectCli(root: string): Promise<ProjectCli | undefin
   for (let depth = 0; depth < MAX_ANCESTOR_DIRS; depth++) {
     const pkg = join(dir, "node_modules", "@nifrajs", "cli")
     try {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
       const meta = JSON.parse(await readFile(join(pkg, "package.json"), "utf8")) as {
         version?: unknown
         bin?: unknown

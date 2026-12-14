@@ -60,6 +60,7 @@ export function parseEnvFile(text: string): Record<string, string> {
     if (line.trim() === "" || line.trimStart().startsWith("#")) continue
     const match = ASSIGNMENT.exec(line)
     if (match === null) continue
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     values[match[1] as string] = unquote(match[2] as string)
   }
   return values
@@ -77,6 +78,7 @@ export function takeEnvFileFlags(argv: readonly string[]): {
   const rest: string[] = []
   const files: string[] = []
   for (let index = 0; index < argv.length; index++) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const arg = argv[index] as string
     if (arg === ENV_FILE_FLAG) {
       const value = argv[index + 1]

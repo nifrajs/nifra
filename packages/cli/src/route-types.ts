@@ -30,6 +30,7 @@ function readTsconfig(
   if (depth > 8 || !existsSync(path)) return undefined
   try {
     const text = stripComments(readFileSync(path, "utf8")).replace(/,(\s*[}\]])/g, "$1")
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
     const config = JSON.parse(text) as {
       extends?: unknown
       compilerOptions?: Record<string, unknown>

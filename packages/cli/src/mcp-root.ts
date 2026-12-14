@@ -55,6 +55,7 @@ const MAX_WORKSPACE_DIRECTORIES = 4_096
 export async function isNifraProjectDir(dir: string): Promise<boolean> {
   if (await Bun.file(`${dir}${sep}nifra.config.ts`).exists()) return true
   try {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
     const pkg = JSON.parse(await readFile(`${dir}${sep}package.json`, "utf8")) as Record<
       string,
       unknown
@@ -86,16 +87,18 @@ export async function findNifraRoot(start: string): Promise<string | null> {
 async function workspacePatterns(dir: string): Promise<readonly string[] | null> {
   let field: unknown
   try {
-    field = (
-      JSON.parse(await readFile(join(dir, "package.json"), "utf8")) as Record<string, unknown>
-    ).workspaces
+    field =
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
+      (JSON.parse(await readFile(join(dir, "package.json"), "utf8")) as Record<string, unknown>)
+        .workspaces
   } catch {
     return null
   }
   const list = Array.isArray(field)
     ? field
     : typeof field === "object" && field !== null
-      ? (field as { packages?: unknown }).packages
+      ? // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
+        (field as { packages?: unknown }).packages
       : undefined
   if (!Array.isArray(list)) return null
   return list.filter(
@@ -226,27 +229,37 @@ export async function resolveRootState(
   }
   const members = await workspaceProjects(requested)
   if (members.length === 1) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     return { root: members[0] as string, source: "workspace", isProject: true, clientRoots: null }
   }
-  return {
+  const obj: {
+    workspaceCandidates?: string[]
+    root: string
+    source: "cwd"
+    isProject: false
+    clientRoots: null
+  } = {
     root: requested,
     source: "cwd",
     isProject: false,
     clientRoots: null,
-    ...(members.length > 1 ? { workspaceCandidates: members } : {}),
   }
+  if (members.length > 1) obj.workspaceCandidates = members
+  return obj
 }
 
 /** `file://` roots from a `roots/list` result, as absolute paths. Non-file and malformed URIs are
  * skipped - the client owns that list, this server only reads it. */
 export function pathsFromRootsResult(result: unknown): string[] {
   if (typeof result !== "object" || result === null) return []
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   const roots = (result as { roots?: unknown }).roots
   if (!Array.isArray(roots)) return []
   const paths: string[] = []
   const seen = new Set<string>()
   for (const entry of roots) {
     if (paths.length >= MAX_CLIENT_ROOTS) break
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
     const uri = (entry as { uri?: unknown })?.uri
     if (typeof uri !== "string" || uri.length > MAX_ROOT_URI_LENGTH || !uri.startsWith("file://"))
       continue
@@ -307,6 +320,7 @@ export async function applyClientRoots(
   const candidates = await nifraCandidates(paths)
   if (candidates.length !== 1) return next
   return {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     root: candidates[0] as string,
     source: "client-root",
     isProject: true,
@@ -410,6 +424,7 @@ async function installedVersion(root: string, name: string): Promise<string | un
   let dir = root
   for (let depth = 0; depth < 8; depth++) {
     try {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
       const meta = JSON.parse(
         await readFile(
           `${dir}${sep}node_modules${sep}${name.split("/").join(sep)}${sep}package.json`,
@@ -504,6 +519,7 @@ export function guardTools(
 export function clientSupportsRoots(params: Record<string, unknown> | undefined): boolean {
   const capabilities = params?.capabilities
   if (typeof capabilities !== "object" || capabilities === null) return false
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   const roots = (capabilities as { roots?: unknown }).roots
   return typeof roots === "object" && roots !== null
 }

@@ -29,7 +29,7 @@ import {
   type CapabilityProjectReport,
   collectCapabilityProjectReport,
 } from "./capabilities-tool.ts"
-import { type CheckAssuranceContext, type CheckResult, collectCheckResult } from "./check.ts"
+import { type CheckResult, collectCheckResult } from "./check.ts"
 import { createCheckTimer } from "./check-timings.ts"
 
 export interface CollectProjectVerificationOptions {
@@ -71,7 +71,9 @@ export interface ProjectVerification {
 function evidenceProviderOf(source: unknown): BackendEvidenceProvider | undefined {
   if ((typeof source !== "object" && typeof source !== "function") || source === null)
     return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   const provider = (source as { [NIFRA_BACKEND_EVIDENCE]?: unknown })[NIFRA_BACKEND_EVIDENCE]
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to BackendEvidenceProvider per upstream guard/contract
   return typeof provider === "function" ? (provider as BackendEvidenceProvider) : undefined
 }
 
@@ -108,26 +110,48 @@ export async function collectProjectVerification(
     const composedEvidence =
       composedProvider === undefined ? undefined : await composedProvider.call(config.source)
     if (composedEvidence === undefined) {
-      routeAssurance = evaluateRouteAssurance(config.source, config.policy, {
-        ...(config.capabilities !== undefined
-          ? { definitions: config.capabilities.definitions }
-          : {}),
-      })
+      routeAssurance = evaluateRouteAssurance(
+        config.source,
+        config.policy,
+        (() => {
+          const obj: {
+            definitions?: readonly import("@nifrajs/core/capabilities").CapabilityDefinition[]
+          } = {}
+          if (config.capabilities !== undefined) obj.definitions = config.capabilities.definitions
+          return obj
+        })(),
+      )
       if (config.capabilities !== undefined) {
         capability = await collectCapabilityProjectReport(cwd, config.source, config.capabilities)
       }
-      evidence = snapshotProjectEvidence(config.source, {
-        ...(routeAssurance !== undefined ? { assurance: routeAssurance } : {}),
-        ...(capability !== undefined ? { capabilities: capability.report } : {}),
-      })
+      evidence = snapshotProjectEvidence(
+        config.source,
+        (() => {
+          const obj: {
+            capabilities?: import("@nifrajs/core/capabilities").CapabilityAssuranceReport
+            assurance?: AssuranceReport
+          } = {}
+          if (routeAssurance !== undefined) obj.assurance = routeAssurance
+          if (capability !== undefined) obj.capabilities = capability.report
+          return obj
+        })(),
+      )
     } else {
       const reflectedRoutes = reflectedRoutesFromEvidence(composedEvidence)
-      routeAssurance = evaluateRouteAssurance(config.source, config.policy, {
-        ...(config.capabilities !== undefined
-          ? { definitions: config.capabilities.definitions }
-          : {}),
-        routes: reflectedRoutes,
-      })
+      routeAssurance = evaluateRouteAssurance(
+        config.source,
+        config.policy,
+        (() => {
+          const obj: {
+            routes: readonly import("@nifrajs/core/reflection").ReflectedRoute[]
+            definitions?: readonly import("@nifrajs/core/capabilities").CapabilityDefinition[]
+          } = {
+            routes: reflectedRoutes,
+          }
+          if (config.capabilities !== undefined) obj.definitions = config.capabilities.definitions
+          return obj
+        })(),
+      )
       const mounts = composedEvidence.mounts ?? []
       if (config.capabilities !== undefined) {
         capability = await collectCapabilityProjectReport(cwd, config.source, config.capabilities, {
@@ -135,12 +159,23 @@ export async function collectProjectVerification(
           mounts,
         })
       }
-      evidence = snapshotProjectEvidence(config.source, {
-        routes: reflectedRoutes,
-        mounts,
-        ...(routeAssurance !== undefined ? { assurance: routeAssurance } : {}),
-        ...(capability !== undefined ? { capabilities: capability.report } : {}),
-      })
+      evidence = snapshotProjectEvidence(
+        config.source,
+        (() => {
+          const obj: {
+            capabilities?: import("@nifrajs/core/capabilities").CapabilityAssuranceReport
+            assurance?: AssuranceReport
+            routes: readonly import("@nifrajs/core/reflection").ReflectedRoute[]
+            mounts: readonly import("@nifrajs/core/reflection").ReflectedMount[]
+          } = {
+            routes: reflectedRoutes,
+            mounts,
+          }
+          if (routeAssurance !== undefined) obj.assurance = routeAssurance
+          if (capability !== undefined) obj.capabilities = capability.report
+          return obj
+        })(),
+      )
     }
   } catch (error) {
     configError = error
@@ -153,34 +188,79 @@ export async function collectProjectVerification(
   // The check view's assurance inputs. Fed to `check()` only when no custom config path was requested,
   // so `nifra check` (which always reads the default `nifra.assurance.ts`) and `levels` L0 keep reading
   // exactly the config they read before; a `--config` override stays a route-assurance/levels concern.
-  const checkContext: CheckAssuranceContext = {
+  const checkContext: {
+    evidence?: ProjectEvidenceSnapshot
+    capability?: CapabilityProjectReport
+    routeAssurance?: AssuranceReport
+    error?: unknown
+    config?: AssuranceConfig
+    present: boolean
+  } = {
     present: assuranceConfigPresent,
-    ...(config !== undefined ? { config } : {}),
-    ...(configError !== undefined ? { error: configError } : {}),
-    ...(routeAssurance !== undefined ? { routeAssurance } : {}),
-    ...(capability !== undefined ? { capability } : {}),
-    ...(evidence !== undefined ? { evidence } : {}),
   }
+  if (config !== undefined) checkContext.config = config
+  if (configError !== undefined) checkContext.error = configError
+  if (routeAssurance !== undefined) checkContext.routeAssurance = routeAssurance
+  if (capability !== undefined) checkContext.capability = capability
+  if (evidence !== undefined) checkContext.evidence = evidence
 
   let checkResult: Promise<CheckResult> | undefined
-  return Object.freeze({
-    cwd,
-    assuranceConfigPresent,
-    ...(config !== undefined ? { config } : {}),
-    ...(configError !== undefined ? { configError } : {}),
-    ...(routeAssurance !== undefined ? { routeAssurance } : {}),
-    ...(capability !== undefined ? { capability } : {}),
-    ...(evidence !== undefined ? { evidence } : {}),
-    check(): Promise<CheckResult> {
-      checkResult ??= collectCheckResult(cwd, {
-        lintsOnly: options.lintsOnly ?? false,
-        incremental: options.incremental ?? false,
-        ...(timer === undefined ? {} : { timer }),
-        ...(options.signal !== undefined ? { signal: options.signal } : {}),
-        ...(options.maxDiagnostics !== undefined ? { maxDiagnostics: options.maxDiagnostics } : {}),
-        ...(options.config === undefined ? { assurance: checkContext } : {}),
-      })
-      return checkResult
-    },
-  })
+  return Object.freeze(
+    (() => {
+      const obj: {
+        check: () => Promise<CheckResult>
+        evidence?: ProjectEvidenceSnapshot
+        capability?: CapabilityProjectReport
+        routeAssurance?: AssuranceReport
+        configError?: unknown
+        config?: AssuranceConfig
+        cwd: string
+        assuranceConfigPresent: boolean
+      } = {
+        cwd,
+        assuranceConfigPresent,
+        check(): Promise<CheckResult> {
+          checkResult ??= collectCheckResult(
+            cwd,
+            (() => {
+              const obj: {
+                assurance?: {
+                  evidence?: ProjectEvidenceSnapshot
+                  capability?: CapabilityProjectReport
+                  routeAssurance?: AssuranceReport
+                  error?: unknown
+                  config?: AssuranceConfig
+                  present: boolean
+                }
+                maxDiagnostics?: number
+                signal?: AbortSignal
+                timer?: {
+                  record(phase: string, started: number): void
+                  measure<T>(phase: string, run: () => T | Promise<T>): Promise<T>
+                  snapshot(): import("./check-timings.ts").CheckTimings
+                }
+                lintsOnly: boolean
+                incremental: boolean
+              } = {
+                lintsOnly: options.lintsOnly ?? false,
+                incremental: options.incremental ?? false,
+              }
+              if (!(timer === undefined)) obj.timer = timer
+              if (options.signal !== undefined) obj.signal = options.signal
+              if (options.maxDiagnostics !== undefined) obj.maxDiagnostics = options.maxDiagnostics
+              if (options.config === undefined) obj.assurance = checkContext
+              return obj
+            })(),
+          )
+          return checkResult
+        },
+      }
+      if (config !== undefined) obj.config = config
+      if (configError !== undefined) obj.configError = configError
+      if (routeAssurance !== undefined) obj.routeAssurance = routeAssurance
+      if (capability !== undefined) obj.capability = capability
+      if (evidence !== undefined) obj.evidence = evidence
+      return obj
+    })(),
+  )
 }

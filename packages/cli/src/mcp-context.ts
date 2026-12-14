@@ -43,6 +43,7 @@ async function readProjectFile(
       ? text
       : `${text.slice(0, maxChars)}\n…(trimmed; read ${relativeFile} directly for the rest)`
   } catch (err) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: reads optional Node error code on caught error; undefined is handled safely
     if (err && typeof err === "object" && (err as { code?: string }).code === "ENOENT") {
       return `No ${relativeFile} found in ${basename(cwd)}.`
     }

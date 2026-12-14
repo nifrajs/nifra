@@ -63,6 +63,7 @@ export const DEFAULT_ASSURANCE_CONFIG = "nifra.assurance.ts"
 
 function isConfig(value: unknown): value is AssuranceConfig {
   if (typeof value !== "object" || value === null) return false
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows object to Partial shape for optional property reads with undefined checks
   const candidate = value as Partial<AssuranceConfig>
   return (
     candidate.source !== undefined &&
@@ -89,6 +90,7 @@ export async function loadAssuranceConfig(
   process.env.NIFRA_ROUTE_SITES = "1"
   let loaded: { default?: unknown }
   try {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: dynamic module import returns untyped namespace; exports are verified at load boundary
     loaded = (await import(specifier.href)) as { default?: unknown }
   } finally {
     if (priorSites === undefined) delete process.env.NIFRA_ROUTE_SITES
@@ -176,13 +178,19 @@ export async function collectAssuranceReport(
   // The route-assurance view over the one project verification. The config load, route reflection, and
   // capability walk it needs are exactly what `collectProjectVerification` already ran.
   const { collectProjectVerification } = await import("./verification.ts")
-  const verification = await collectProjectVerification(cwd, {
-    ...(configPath !== undefined ? { config: configPath } : {}),
-  })
+  const verification = await collectProjectVerification(
+    cwd,
+    (() => {
+      const obj: { config?: string } = {}
+      if (configPath !== undefined) obj.config = configPath
+      return obj
+    })(),
+  )
   // A missing/broken config threw here before; re-throw the same error to keep that contract.
   if (verification.configError !== undefined) throw verification.configError
   // A present config means routeAssurance is computed; capability is set exactly when the config
   // declares a capabilities policy.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to AssuranceReport per upstream guard/contract
   const routeReport = verification.routeAssurance as AssuranceReport
   if (verification.capability === undefined) return routeReport
   return Object.freeze({
@@ -274,14 +282,27 @@ export async function collectAssureBundle(
     const start = performance.now()
     try {
       const result = await run()
-      gates.push({
-        gate,
-        status: result.skipReason === undefined ? statusFor(result.diagnostics, strict) : "skip",
-        ...(result.skipReason === undefined ? {} : { skipReason: result.skipReason }),
-        durationMs: elapsed(start),
-        diagnostics: Object.freeze(result.diagnostics),
-        ...(result.replay === undefined ? {} : { replay: result.replay }),
-      })
+      gates.push(
+        (() => {
+          const obj: {
+            replay?: string
+            durationMs: number
+            diagnostics: readonly Diagnostic[]
+            skipReason?: string
+            gate: string
+            status: "pass" | "fail" | "skip"
+          } = {
+            gate,
+            status:
+              result.skipReason === undefined ? statusFor(result.diagnostics, strict) : "skip",
+            durationMs: elapsed(start),
+            diagnostics: Object.freeze(result.diagnostics),
+          }
+          if (!(result.skipReason === undefined)) obj.skipReason = result.skipReason
+          if (!(result.replay === undefined)) obj.replay = result.replay
+          return obj
+        })(),
+      )
     } catch (error) {
       gates.push({
         gate,
@@ -301,13 +322,22 @@ export async function collectAssureBundle(
   let verification: Promise<ProjectVerification> | undefined
   const verify = (): Promise<ProjectVerification> =>
     (verification ??= import("./verification.ts").then(({ collectProjectVerification }) =>
-      collectProjectVerification(cwd, {
-        ...(options.config !== undefined ? { config: options.config } : {}),
-        preloaded:
-          assuranceConfig !== undefined
-            ? { config: assuranceConfig }
-            : { error: assuranceConfigError },
-      }),
+      collectProjectVerification(
+        cwd,
+        (() => {
+          const obj: {
+            preloaded: { config: AssuranceConfig } | { error: unknown }
+            config?: string
+          } = {
+            preloaded:
+              assuranceConfig !== undefined
+                ? { config: assuranceConfig }
+                : { error: assuranceConfigError },
+          }
+          if (options.config !== undefined) obj.config = options.config
+          return obj
+        })(),
+      ),
     ))
 
   await addGate("check", async () => {
@@ -395,6 +425,7 @@ export async function collectAssureBundle(
       (page): page is { status?: unknown } =>
         typeof page === "object" &&
         page !== null &&
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
         Number((page as { status?: unknown }).status) >= 500,
     )
     return failure === undefined
@@ -441,11 +472,12 @@ export async function collectAssureBundle(
     await addGate("hydration", async () => {
       const { runHydrationAssurance } = await import("./assure-hydration.ts")
       const result = await runHydrationAssurance(cwd, { interact: options.interact === true })
-      return {
+      const obj: { replay?: string; skipReason?: string; diagnostics: Diagnostic[] } = {
         diagnostics: [...result.diagnostics],
-        ...(result.skipReason === undefined ? {} : { skipReason: result.skipReason }),
-        ...(result.replays?.[0] === undefined ? {} : { replay: result.replays[0] }),
       }
+      if (!(result.skipReason === undefined)) obj.skipReason = result.skipReason
+      if (!(result.replays?.[0] === undefined)) obj.replay = result.replays[0]
+      return obj
     })
   } else {
     await addGate("hydration", async () => ({

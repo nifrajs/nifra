@@ -442,11 +442,18 @@ export async function collectCheckDiagnostics(
         const { collectCapabilityProjectReport } = await import("./capabilities-tool.ts")
         capability = await collectCapabilityProjectReport(cwd, config.source, config.capabilities)
       }
-      loadedPolicy = {
-        present: true,
-        config,
-        ...(capability === undefined ? {} : { capability }),
-      }
+      loadedPolicy = (() => {
+        const obj: {
+          capability?: CapabilityProjectReport
+          present: true
+          config: AssuranceConfig
+        } = {
+          present: true,
+          config,
+        }
+        if (!(capability === undefined)) obj.capability = capability
+        return obj
+      })()
       loadedCapability = capability
       applicationRulePacks = parseRulePacks(config.rulePacks)
     } catch (error) {
@@ -468,12 +475,20 @@ export async function collectCheckDiagnostics(
 
   factsSeed = {
     ...factsSeed,
-    policies: {
-      ...factsSeed.policies,
-      ...(loadedPolicy === undefined ? {} : { assurance: loadedPolicy }),
-      ...(loadedCapability === undefined ? {} : { capability: loadedCapability }),
-      rulePacks: applicationRulePacks,
-    },
+    policies: (() => {
+      const obj: {
+        rulePacks: readonly import("./rules/index.ts").RulePack[]
+        capability?: CapabilityProjectReport
+        assurance?: CheckAssuranceContext
+        checkConfig: CheckConfig
+      } = {
+        ...factsSeed.policies,
+        rulePacks: applicationRulePacks,
+      }
+      if (!(loadedPolicy === undefined)) obj.assurance = loadedPolicy
+      if (!(loadedCapability === undefined)) obj.capability = loadedCapability
+      return obj
+    })(),
   }
   const configuredMounts = factsSeed.policies.checkConfig.externalMounts
   const appMounts = (await mountPrefixes(loadedPolicy?.config?.source)).filter(
@@ -501,14 +516,18 @@ export async function collectCheckDiagnostics(
     }
   }
   const projectFacts = freezeProjectFacts(factsSeed)
-  const ruleContext = {
+  const ruleContext: {
+    typescriptSession?: import("./internal/typescript-import.ts").TypeScriptSession
+    root: string
+    sources: import("./rules/index.ts").SourceIndex
+    project: import("./project-facts.ts").ProjectFacts
+  } = {
     root: cwd,
     sources: projectFacts.source,
     project: projectFacts,
-    ...(projectFacts.check.typescriptSession === undefined
-      ? {}
-      : { typescriptSession: projectFacts.check.typescriptSession }),
   }
+  if (!(projectFacts.check.typescriptSession === undefined))
+    ruleContext.typescriptSession = projectFacts.check.typescriptSession
 
   const builtInRules = [
     retiredLayoutRule,
@@ -579,39 +598,55 @@ export async function collectCheckDiagnostics(
   for (const item of registryDiagnostics) {
     const compatibility = diagnosticCompatibilityOf(item)
     if (compatibility !== undefined) {
-      compatibilityRows.push({
-        rule: compatibility.rule,
-        severity: item.severity === "warn" ? "warning" : item.severity,
-        ...(compatibility.includeCode === true ? { code: item.code } : {}),
-        ...(item.file === undefined ? {} : { file: item.file }),
-        ...(item.line === undefined ? {} : { line: item.line }),
-        message: item.message,
-        ...(compatibility.fix === undefined ? {} : { fix: compatibility.fix }),
-        // A legacy chain was a separate field; canonical diagnostics expose the same values as
-        // evidence for structured consumers, so do not leak that projection back into the old view.
-        ...(item.evidence === undefined || compatibility.chain !== undefined
-          ? {}
-          : { evidence: item.evidence }),
-        ...(compatibility.chain === undefined ? {} : { chain: compatibility.chain }),
-        ...(compatibility.suggestion === undefined ? {} : { suggestion: compatibility.suggestion }),
-        ...(item.verify === undefined ? {} : { verify: item.verify }),
-      })
+      compatibilityRows.push(
+        (() => {
+          const obj: { -readonly [K in keyof CheckDiagnostic]?: CheckDiagnostic[K] } & {
+            rule: string
+            severity: "error" | "info" | "warning"
+          } = {
+            rule: compatibility.rule,
+            severity: item.severity === "warn" ? "warning" : item.severity,
+          }
+          if (compatibility.includeCode === true) obj.code = item.code
+          if (item.file !== undefined) obj.file = item.file
+          if (item.line !== undefined) obj.line = item.line
+          obj.message = item.message
+          if (compatibility.fix !== undefined) obj.fix = compatibility.fix
+          if (item.evidence !== undefined && compatibility.chain === undefined)
+            obj.evidence = item.evidence
+          if (compatibility.chain !== undefined) obj.chain = compatibility.chain
+          if (compatibility.suggestion !== undefined) obj.suggestion = compatibility.suggestion
+          if (item.verify !== undefined) obj.verify = item.verify
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: message is assigned unconditionally above before returning
+          return obj as CheckDiagnostic
+        })(),
+      )
       continue
     }
     // A structured informational contract note intentionally has no old human/legacy row. Every
     // other non-legacy rule (security, route, island, or an application pack) retains the
     // existing fallback row keyed by its stable code.
     if (knownLegacyCodes.has(item.code)) continue
-    compatibilityRows.push({
-      rule: item.code,
-      severity: item.severity === "warn" ? "warning" : item.severity,
-      code: item.code,
-      ...(item.file === undefined ? {} : { file: item.file }),
-      ...(item.line === undefined ? {} : { line: item.line }),
-      message: item.message,
-      ...(item.evidence === undefined ? {} : { evidence: item.evidence }),
-      ...(item.verify === undefined ? {} : { verify: item.verify }),
-    })
+    compatibilityRows.push(
+      (() => {
+        const obj: { -readonly [K in keyof CheckDiagnostic]?: CheckDiagnostic[K] } & {
+          rule: string
+          severity: "error" | "info" | "warning"
+          code: string
+        } = {
+          rule: item.code,
+          severity: item.severity === "warn" ? "warning" : item.severity,
+          code: item.code,
+        }
+        if (item.file !== undefined) obj.file = item.file
+        if (item.line !== undefined) obj.line = item.line
+        obj.message = item.message
+        if (item.evidence !== undefined) obj.evidence = item.evidence
+        if (item.verify !== undefined) obj.verify = item.verify
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: message is assigned unconditionally above before returning
+        return obj as CheckDiagnostic
+      })(),
+    )
   }
 
   // Keep the old compatibility order stable even though the canonical registry order is explicit.
@@ -702,7 +737,26 @@ export async function collectCheckDiagnostics(
     hookSource === undefined || opts.maxDiagnostics !== undefined
       ? undefined
       : (await import("@nifrajs/core/reflection")).reflectHooks(hookSource)
-  const result: CheckResult = {
+  const result: {
+    truncated?: { shown: number; total: number }
+    ruleOverrides?: Readonly<Record<string, RuleOverride>>
+    hooks?: ReflectedHookReport
+    knownGaps?: readonly CapabilityGap[]
+    hostTopology?: HostTopology
+    tsconfigs?: readonly string[]
+    externalMounts?: readonly string[]
+    identityPreflight?: {
+      duplicates: readonly DuplicateInstallFinding[]
+      deduplicated: readonly DuplicateInstallFinding[]
+      truncated?: true
+      basis?: string
+    }
+    pipeline?: PipelineReport
+    diagnostics: CheckDiagnostic[]
+    typecheckNote?: string
+    ok: boolean
+    typecheck: "pass" | "fail" | "skipped"
+  } = {
     ok:
       !finalDiagnostics.some((value) => value.severity === "error") &&
       !finalStructured.some((value) => value.severity === "error"),
@@ -719,27 +773,30 @@ export async function collectCheckDiagnostics(
           }
         : {}),
     diagnostics: shown,
-    ...(projectFacts.pipeline !== undefined ? { pipeline: projectFacts.pipeline } : {}),
-    ...(doctor.ran
-      ? {
-          identityPreflight: {
-            ...(doctor.identityBasis === undefined ? {} : { basis: doctor.identityBasis }),
-            ...(doctor.identityScanTruncated === true ? { truncated: true } : {}),
-            duplicates: doctor.duplicateInstalls,
-            deduplicated: doctor.deduplicatedInstalls ?? [],
-          },
-        }
-      : {}),
-    ...(checkConfig.externalMounts.length === 0
-      ? {}
-      : { externalMounts: checkConfig.externalMounts }),
-    ...(checkConfig.tsconfigs === undefined ? {} : { tsconfigs: checkConfig.tsconfigs }),
-    ...(checkConfig.hostTopology === undefined ? {} : { hostTopology: checkConfig.hostTopology }),
-    ...(knownGaps.length === 0 ? {} : { knownGaps }),
-    ...(hooks === undefined ? {} : { hooks }),
-    ...(Object.keys(checkConfig.rules).length === 0 ? {} : { ruleOverrides: checkConfig.rules }),
-    ...(shown.length < total ? { truncated: { shown: shown.length, total } } : {}),
   }
+  if (projectFacts.pipeline !== undefined) result.pipeline = projectFacts.pipeline
+  if (doctor.ran)
+    result.identityPreflight = (() => {
+      const obj: {
+        duplicates: readonly DuplicateInstallFinding[]
+        deduplicated: readonly DuplicateInstallFinding[]
+        truncated?: true
+        basis?: string
+      } = {
+        duplicates: doctor.duplicateInstalls,
+        deduplicated: doctor.deduplicatedInstalls ?? [],
+      }
+      if (!(doctor.identityBasis === undefined)) obj.basis = doctor.identityBasis
+      if (doctor.identityScanTruncated === true) obj.truncated = true
+      return obj
+    })()
+  if (!(checkConfig.externalMounts.length === 0)) result.externalMounts = checkConfig.externalMounts
+  if (!(checkConfig.tsconfigs === undefined)) result.tsconfigs = checkConfig.tsconfigs
+  if (!(checkConfig.hostTopology === undefined)) result.hostTopology = checkConfig.hostTopology
+  if (!(knownGaps.length === 0)) result.knownGaps = knownGaps
+  if (!(hooks === undefined)) result.hooks = hooks
+  if (!(Object.keys(checkConfig.rules).length === 0)) result.ruleOverrides = checkConfig.rules
+  if (shown.length < total) result.truncated = { shown: shown.length, total }
   Object.defineProperty(result, "structuredDiagnostics", {
     value: finalStructured.slice(0, structuredLimit),
     enumerable: false,

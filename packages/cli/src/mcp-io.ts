@@ -265,6 +265,7 @@ export async function* readBoundedLines(
   let totalBytes = 0
   let tooLarge = false
   for await (const raw of stream) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: binary view/buffer conforms to the expected typed-array contract
     const value = raw as Uint8Array
     let start = 0
     while (start < value.byteLength) {

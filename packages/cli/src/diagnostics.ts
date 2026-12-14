@@ -59,12 +59,23 @@ export function diagnosticWithCompatibility(
 ): Diagnostic {
   const result = { ...value }
   Object.defineProperty(result, DIAGNOSTIC_COMPATIBILITY, {
-    value: Object.freeze({
-      ...compatibility,
-      ...(compatibility.chain === undefined
-        ? {}
-        : { chain: Object.freeze([...compatibility.chain]) }),
-    }),
+    value: Object.freeze(
+      (() => {
+        const obj: {
+          chain?: readonly string[]
+          rule: string
+          fix?: string
+          suggestion?: DiagnosticSuggestion
+          modules?: readonly string[]
+          includeCode?: boolean
+        } = {
+          ...compatibility,
+        }
+        if (!(compatibility.chain === undefined))
+          obj.chain = Object.freeze([...compatibility.chain])
+        return obj
+      })(),
+    ),
     enumerable: false,
   })
   return Object.freeze(result)
@@ -72,11 +83,11 @@ export function diagnosticWithCompatibility(
 
 /** Read legacy-only rendering metadata. Undefined means the diagnostic has no compatibility view. */
 export function diagnosticCompatibilityOf(value: Diagnostic): DiagnosticCompatibility | undefined {
-  return (
-    value as Diagnostic & {
-      readonly [DIAGNOSTIC_COMPATIBILITY]?: DiagnosticCompatibility
-    }
-  )[DIAGNOSTIC_COMPATIBILITY]
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: reads internal DIAGNOSTIC_COMPATIBILITY symbol attached by diagnosticWithCompatibility
+  const tagged = value as Diagnostic & {
+    readonly [DIAGNOSTIC_COMPATIBILITY]?: DiagnosticCompatibility
+  }
+  return tagged[DIAGNOSTIC_COMPATIBILITY]
 }
 
 /** The subset of SARIF 2.1.0 emitted by {@link toSarifLog}. */
@@ -171,31 +182,55 @@ export function toSarifLog(
       value.file === undefined
         ? undefined
         : {
-            physicalLocation: {
-              artifactLocation: {
-                uri: value.file.replaceAll("\\", "/"),
-                ...(options.uriBaseId === undefined ? {} : { uriBaseId: options.uriBaseId }),
-              },
-              ...(value.line !== undefined && Number.isInteger(value.line) && value.line >= 1
-                ? { region: { startLine: value.line } }
-                : {}),
-            },
+            physicalLocation: (() => {
+              const obj: {
+                region?: { startLine: number }
+                artifactLocation: { uriBaseId?: string; uri: string }
+              } = {
+                artifactLocation: (() => {
+                  const obj: { uriBaseId?: string; uri: string } = {
+                    uri: value.file.replaceAll("\\", "/"),
+                  }
+                  if (!(options.uriBaseId === undefined)) obj.uriBaseId = options.uriBaseId
+                  return obj
+                })(),
+              }
+              if (value.line !== undefined && Number.isInteger(value.line) && value.line >= 1)
+                obj.region = { startLine: value.line }
+              return obj
+            })(),
           }
     const properties = sarifProperties(value)
-    results.push({
-      ruleId: value.code,
-      level: sarifLevel(value.severity),
-      message: { text: value.message },
-      ...(location === undefined ? {} : { locations: [location] }),
-      ...(properties === undefined ? {} : { properties }),
-    })
+    results.push(
+      (() => {
+        const obj: {
+          properties?: Readonly<Record<string, string | readonly string[]>>
+          locations?: {
+            physicalLocation: {
+              region?: { startLine: number }
+              artifactLocation: { uriBaseId?: string; uri: string }
+            }
+          }[]
+          ruleId: string
+          level: "error" | "warning" | "note"
+          message: { text: string }
+        } = {
+          ruleId: value.code,
+          level: sarifLevel(value.severity),
+          message: { text: value.message },
+        }
+        if (!(location === undefined)) obj.locations = [location]
+        if (!(properties === undefined)) obj.properties = properties
+        return obj
+      })(),
+    )
   }
 
-  const driver = {
+  const driver: { rules: SarifRule[]; version?: string; name: string } = {
     name: options.toolName ?? "nifra",
-    ...(options.toolVersion === undefined ? {} : { version: options.toolVersion }),
     rules: [...rules.values()],
   }
+  if (!(options.toolVersion === undefined)) driver.version = options.toolVersion
   return {
     $schema: "https://json.schemastore.org/sarif-2.1.0.json",
     version: "2.1.0",

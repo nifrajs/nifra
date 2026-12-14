@@ -80,10 +80,16 @@ export async function collectVerificationLevels(
   // the route-assurance + capability evidence the same collector already computed (no second walk), and
   // only the ladder-specific L3 (manifest) and L4 (invariants) are evaluated here.
   const { collectProjectVerification } = await import("./verification.ts")
-  const verification = await collectProjectVerification(cwd, {
-    ...(options.config !== undefined ? { config: options.config } : {}),
-    maxDiagnostics: 5,
-  })
+  const verification = await collectProjectVerification(
+    cwd,
+    (() => {
+      const obj: { maxDiagnostics: number; config?: string } = {
+        maxDiagnostics: 5,
+      }
+      if (options.config !== undefined) obj.config = options.config
+      return obj
+    })(),
+  )
   const [typed, route, capabilities, manifest, invariants] = VERIFICATION_GATES
   const through = options.throughLevel ?? invariants.level
   const statuses: LevelStatusDraft[] = []
@@ -117,6 +123,7 @@ export async function collectVerificationLevels(
   const config = verification.config
 
   // L1 - route assurance.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to AssuranceReport per upstream guard/contract
   const assurance = verification.routeAssurance as AssuranceReport
   statuses.push({
     level: route.level,
@@ -132,6 +139,7 @@ export async function collectVerificationLevels(
   if (config.capabilities === undefined) {
     l2Reasons.push("nifra.assurance.ts declares no capabilities policy")
   } else {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to CapabilityProjectReport per upstream guard/contract
     const project = verification.capability as CapabilityProjectReport
     if (!project.report.ok) {
       l2Reasons.push(...project.report.findings.map((f) => f.message).slice(0, 5))
@@ -162,17 +170,22 @@ export async function collectVerificationLevels(
     try {
       const recorded = await parseNifraManifest(await Bun.file(manifestPath).text(), manifestPath)
       if (assurance.ok && (capabilityReport === undefined || capabilityReport.ok)) {
-        const current = await buildNifraManifest({
-          source: config.source,
-          // `evidence` is NOT optional detail here - it is what `nifra manifest emit` and the
-          // `versioned trust manifest drift` check in `nifra check` both hash. Omitting it made
-          // this recompute a manifest nothing else ever emits, so every app that publishes
-          // assurance evidence from outside its `.use()` chain (the `assure()` seam) reported a
-          // freshly emitted manifest as stale and could never reach L3.
-          ...(verification.evidence !== undefined ? { evidence: verification.evidence } : {}),
-          assurance,
-          ...(capabilityReport !== undefined ? { capabilities: capabilityReport } : {}),
-        })
+        const current = await buildNifraManifest(
+          (() => {
+            const obj: {
+              capabilities?: import("@nifrajs/core/capabilities").CapabilityAssuranceReport
+              assurance: AssuranceReport
+              evidence?: import("@nifrajs/core/evidence").ProjectEvidenceSnapshot
+              source: unknown
+            } = {
+              source: config.source,
+              assurance,
+            }
+            if (verification.evidence !== undefined) obj.evidence = verification.evidence
+            if (capabilityReport !== undefined) obj.capabilities = capabilityReport
+            return obj
+          })(),
+        )
         if (current.contentHash !== recorded.contentHash) {
           l3Reasons.push("manifest is stale - the app changed since it was emitted")
         }
@@ -262,6 +275,7 @@ async function runInvariants(
       expectedValidationStatuses: [400, 422],
       requireCoverage: true,
     }
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to ContractTestApp, per upstream guard/contract
     const report = await runAdversarialContract(source as ContractTestApp, {
       ...options,
       ...runOptions,

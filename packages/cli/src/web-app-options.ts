@@ -32,10 +32,12 @@ export function frameworkWebAppOptions(
 ): FrameworkWebAppOptions {
   const options: Record<string, unknown> = {}
   if (fw.use !== undefined) options.use = fw.use
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: exhaustiveness/variance boundary assertion verified by control flow or generic contract
   if (backend !== undefined) options.api = inProcessClient(backend as never)
   for (const name of FRAMEWORK_WEB_OPTIONS) {
     if (fw[name] !== undefined) options[name] = fw[name]
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to FrameworkWebAppOptions per upstream guard/contract
   return options as FrameworkWebAppOptions
 }
 

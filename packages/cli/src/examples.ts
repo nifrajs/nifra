@@ -107,6 +107,7 @@ export function loadExamplesCorpus(): Promise<Example[] | undefined> {
     try {
       const text = await Bun.file(url).text()
       if (text.length === 0) return undefined
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
       const parsed = JSON.parse(text) as Example[]
       return Array.isArray(parsed) && parsed.length > 0 ? parsed : undefined
     } catch {

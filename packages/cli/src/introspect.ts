@@ -364,14 +364,24 @@ export function buildRouteTable(input: RouteTableInput): RouteTableEntry[] {
     } else existing.methods.add(r.method.toUpperCase())
   }
   for (const [path, info] of byPath) {
-    rows.push({
-      kind: "api",
-      path,
-      methods: [...info.methods].sort(),
-      autoMounted: info.autoMounted,
-      // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: only a route outside apiPrefix carries the flag, so every other row keeps its shape.
-      ...(apiPrefix !== "" && !info.autoMounted ? { inProcessOnly: true } : {}),
-    })
+    rows.push(
+      (() => {
+        const obj: {
+          inProcessOnly?: true
+          kind: "api"
+          path: string
+          methods: string[]
+          autoMounted: boolean
+        } = {
+          kind: "api",
+          path,
+          methods: [...info.methods].sort(),
+          autoMounted: info.autoMounted,
+        }
+        if (apiPrefix !== "" && !info.autoMounted) obj.inProcessOnly = true
+        return obj
+      })(),
+    )
   }
   return rows.sort(
     (a, b) =>
@@ -464,18 +474,28 @@ export function routeTableToJson(rows: readonly RouteTableEntry[]): {
   return {
     routes: rows.map((r) => {
       const client = clientSpellingFor(r.path)
-      return {
+      const obj: {
+        reservedKey?: string
+        clientSpelling?: string
+        inProcessOnly?: true
+        autoMounted?: boolean
+        file?: string
+        kind: RouteKind
+        path: string
+        methods: readonly string[]
+      } = {
         kind: r.kind,
         path: r.path,
         methods: r.methods,
-        ...(r.file !== undefined ? { file: r.file } : {}),
-        ...(r.kind === "api" ? { autoMounted: r.autoMounted === true } : {}),
-        // `--json` rows gain the key only where it is true, so existing consumers see no change.
-        ...(r.inProcessOnly === true ? { inProcessOnly: true } : {}),
-        ...(client === undefined
-          ? {}
-          : { reservedKey: client.reserved, clientSpelling: client.spelling }),
       }
+      if (r.file !== undefined) obj.file = r.file
+      if (r.kind === "api") obj.autoMounted = r.autoMounted === true
+      if (r.inProcessOnly === true) obj.inProcessOnly = true
+      if (!(client === undefined)) {
+        obj.reservedKey = client.reserved
+        obj.clientSpelling = client.spelling
+      }
+      return obj
     }),
   }
 }
@@ -513,14 +533,24 @@ export function buildRouteGraph(rows: readonly RouteTableEntry[]): RouteGraph {
   )
   const nodes: RouteGraphNode[] = [
     { id: "root", kind: "root", path: "/" },
-    ...sorted.map((row) => ({
-      id: `${row.kind}:${row.path}`,
-      kind: row.kind,
-      path: row.path,
-      methods: row.methods,
-      ...(row.file === undefined ? {} : { file: row.file }),
-      ...(row.kind === "api" ? { autoMounted: row.autoMounted === true } : {}),
-    })),
+    ...sorted.map((row) => {
+      const obj: {
+        autoMounted?: boolean
+        file?: string
+        id: string
+        kind: RouteKind
+        path: string
+        methods: readonly string[]
+      } = {
+        id: `${row.kind}:${row.path}`,
+        kind: row.kind,
+        path: row.path,
+        methods: row.methods,
+      }
+      if (!(row.file === undefined)) obj.file = row.file
+      if (row.kind === "api") obj.autoMounted = row.autoMounted === true
+      return obj
+    }),
   ]
   const nodeIds = new Set(nodes.map((node) => node.id))
   const edges: RouteGraphEdge[] = []
@@ -543,10 +573,20 @@ export function buildRouteGraph(rows: readonly RouteTableEntry[]): RouteGraph {
 /** Stable JSON shape for agents and contract explorers. */
 export function routeGraphToJson(graph: RouteGraph): RouteGraph {
   return {
-    nodes: graph.nodes.map((node) => ({
-      ...node,
-      ...(node.methods === undefined ? {} : { methods: [...node.methods] }),
-    })),
+    nodes: graph.nodes.map((node) => {
+      const obj: {
+        methods?: readonly string[]
+        id: string
+        kind: RouteKind | "root"
+        path: string
+        file?: string
+        autoMounted?: boolean
+      } = {
+        ...node,
+      }
+      if (!(node.methods === undefined)) obj.methods = [...node.methods]
+      return obj
+    }),
     edges: graph.edges.map((edge) => ({ ...edge })),
   }
 }
@@ -605,6 +645,7 @@ async function collectRouteTable(app: IntrospectedApp): Promise<RouteTableEntry[
   for (const route of manifest?.routes ?? []) {
     let hasAction = false
     try {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to MaybeActionModule per upstream guard/contract
       const mod = (await route.load()) as MaybeActionModule
       hasAction = typeof mod.action === "function"
     } catch {
@@ -612,12 +653,22 @@ async function collectRouteTable(app: IntrospectedApp): Promise<RouteTableEntry[
     }
     pages.push({ pattern: route.pattern, file: route.file, hasAction })
   }
-  const rows = buildRouteTable({
-    pages,
-    api: backendRoutes(app.backend),
-    ...(framework?.apiPrefix !== undefined ? { apiPrefix: framework.apiPrefix } : {}),
-    ...(framework?.apiStrip !== undefined ? { apiStrip: framework.apiStrip } : {}),
-  })
+  const rows = buildRouteTable(
+    (() => {
+      const obj: {
+        apiStrip?: boolean
+        apiPrefix?: string
+        pages: PageRouteInput[]
+        api: readonly ReflectedRoute[]
+      } = {
+        pages,
+        api: backendRoutes(app.backend),
+      }
+      if (framework?.apiPrefix !== undefined) obj.apiPrefix = framework.apiPrefix
+      if (framework?.apiStrip !== undefined) obj.apiStrip = framework.apiStrip
+      return obj
+    })(),
+  )
   return rows
 }
 

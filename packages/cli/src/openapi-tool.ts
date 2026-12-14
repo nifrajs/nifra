@@ -6,6 +6,7 @@ import { type InferredOpenAPIResponses, inferOpenAPIResponses } from "./openapi-
 export type OpenApiFormat = "json" | "yaml"
 
 function hasRoutesMethod(value: unknown): value is Parameters<typeof toOpenAPI>[0] {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   return typeof (value as { routes?: unknown } | undefined)?.routes === "function"
 }
 
@@ -29,6 +30,7 @@ function toYaml(value: unknown, depth = 0): string {
       })
       .join("\n")
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Object.entries widens key/value types; entries come from the typed source object
   const entries = Object.entries(value as Record<string, unknown>)
   if (entries.length === 0) return "{}"
   return entries
@@ -61,11 +63,26 @@ function renderOpenApiWithResponses(
 ): string {
   const title = `${basename(app.cwd)} API`
   const input = hasRoutesMethod(app.backend) ? app.backend : {}
-  const generated = toOpenAPI(input, {
-    title,
-    version: "1.0.0",
-    ...(inferredResponses === undefined ? {} : { inferredResponses }),
-  })
+  const generated = toOpenAPI(
+    input,
+    (() => {
+      const obj: {
+        inferredResponses?: Readonly<
+          Record<
+            string,
+            Readonly<Record<string, import("./openapi-types.ts").InferredOpenAPIResponse>>
+          >
+        >
+        title: string
+        version: string
+      } = {
+        title,
+        version: "1.0.0",
+      }
+      if (!(inferredResponses === undefined)) obj.inferredResponses = inferredResponses
+      return obj
+    })(),
+  )
   // Narrow to operations under the prefix, rebuilding the doc (its `paths` is readonly). `components`
   // stays - see the doc comment for why the schema set isn't recomputed.
   const document =

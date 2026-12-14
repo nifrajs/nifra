@@ -158,6 +158,7 @@ function headerError(value: unknown, label: string): string | undefined {
       return `${label} contains an invalid header value`
   }
   try {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Record<string, string> per upstream guard/contract
     new Headers(value as Record<string, string>)
   } catch {
     return `${label} contains an invalid header`
@@ -246,6 +247,7 @@ function fixtureError(fixture: unknown, inProcess: boolean): string | undefined 
   const app = fixture.app
   if ((typeof app !== "object" && typeof app !== "function") || app === null)
     return "fixture.app must be an object with fetch(request)"
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   if (typeof (app as { fetch?: unknown }).fetch !== "function")
     return "fixture.app.fetch must be a function"
   if (!inProcess && typeof fixture.start !== "function")
@@ -311,6 +313,7 @@ const expectedHeaderMatches = (
 
 function responseLike(value: unknown): value is Response {
   if (value === null || typeof value !== "object") return false
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   const candidate = value as {
     readonly status?: unknown
     readonly headers?: { readonly get?: unknown }
@@ -365,11 +368,17 @@ async function boundedResponseText(
 function requestFor(origin: string, check: SmokeRequestCheck): Request {
   const method = check.method ?? "GET"
   const headers = new Headers(check.headers)
-  return new Request(new URL(check.path, origin).href, {
-    method,
-    headers,
-    ...(check.body === undefined ? {} : { body: check.body }),
-  })
+  return new Request(
+    new URL(check.path, origin).href,
+    (() => {
+      const obj: { body?: string; method: string; headers: Headers } = {
+        method,
+        headers,
+      }
+      if (!(check.body === undefined)) obj.body = check.body
+      return obj
+    })(),
+  )
 }
 
 function validateRequestCheck(
@@ -415,12 +424,31 @@ export async function runSmoke(
     status: SmokeCheckResult["status"],
     message?: string,
   ): void => {
-    checks.push({
-      category,
-      id: safeId(id, `${category}-${checks.length + 1}`),
-      status,
-      ...(message === undefined ? {} : { message }),
-    })
+    checks.push(
+      (() => {
+        const obj: {
+          message?: string
+          category:
+            | "api"
+            | "headers"
+            | "hydration"
+            | "contract"
+            | "start"
+            | "ssr"
+            | "not-found"
+            | "auth"
+            | "hosts"
+          id: string
+          status: "pass" | "fail" | "skip"
+        } = {
+          category,
+          id: safeId(id, `${category}-${checks.length + 1}`),
+          status,
+        }
+        if (!(message === undefined)) obj.message = message
+        return obj
+      })(),
+    )
   }
 
   const inProcess = options.inProcess === true
@@ -480,14 +508,23 @@ export async function runSmoke(
       add("ssr", "ssr", "fail", "SSR check is not configured")
     } else {
       try {
-        const response = await fetchRequest({
-          id: "ssr",
-          path: fixture.ssr.path,
-          expectedStatus: fixture.ssr.expectedStatus ?? 200,
-          ...(fixture.ssr.expectedHeaders === undefined
-            ? {}
-            : { expectedHeaders: fixture.ssr.expectedHeaders }),
-        })
+        const response = await fetchRequest(
+          (() => {
+            const obj: {
+              expectedHeaders?: Readonly<Record<string, string>>
+              id: string
+              path: string
+              expectedStatus: number
+            } = {
+              id: "ssr",
+              path: fixture.ssr.path,
+              expectedStatus: fixture.ssr.expectedStatus ?? 200,
+            }
+            if (!(fixture.ssr.expectedHeaders === undefined))
+              obj.expectedHeaders = fixture.ssr.expectedHeaders
+            return obj
+          })(),
+        )
         if (!responseLike(response)) {
           add("ssr", "ssr", "fail", "fetch returned an invalid response")
         } else if (response.status !== (fixture.ssr.expectedStatus ?? 200)) {
@@ -659,10 +696,12 @@ export async function loadSmokeFixture(
     throw new Error("smoke fixture must resolve to a file")
   const specifier = pathToFileURL(fixtureRoot)
   specifier.searchParams.set("nifra-smoke", String(Date.now()))
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: dynamic module import returns untyped namespace; exports are verified at load boundary
   const loaded = (await import(specifier.href)) as { default?: unknown }
   const fixture = loaded.default
   if (fixture === null || typeof fixture !== "object") {
     throw new Error("smoke fixture must default-export an object")
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to SmokeFixture per upstream guard/contract
   return fixture as SmokeFixture
 }

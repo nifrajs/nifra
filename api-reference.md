@@ -1332,7 +1332,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **EvidenceStore** _(interface)_ - `interface EvidenceStore`
   A bounded, evidence-only run store. Append is fail-closed; reads are content-free aggregates.
 - **FORBIDDEN_CONTENT_KEYS** _(const)_ - `FORBIDDEN_CONTENT_KEYS: readonly string[]`
-  Keys that represent raw model, prompt, or tool payload content. Any record carrying one of these is rejected by the strict parsers even if it would otherwise fit the size cap.
+  Keys that would carry payload content. They are never valid on evidence or artifact records and are rejected by the strict parsers even if they would otherwise fit the size cap.
 - **FileEvidenceStore** _(class)_ - `class FileEvidenceStore`
   A bounded store that also appends each parsed record as one canonical-JSON line to a file, in deterministic append order. The record is normalized (and so a forbidden-content record is rejected) BEFORE the line is written, so the file never receives a payload. The append uses the `a` flag, so each …
 - **FileEvidenceStoreOptions** _(interface)_ - `interface FileEvidenceStoreOptions`
@@ -1372,7 +1372,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **RunCheckpoint** _(interface)_ - `interface RunCheckpoint`
   A safe boundary checkpoint. It never contains a result or effect payload.
 - **RunContractError** _(class)_ - `class RunContractError`
-  Thrown by every parser in orchestration and run-lifecycle on malformed or content-bearing input. Fails closed.
+  Thrown by every parser in this module on malformed or content-bearing input. Fails closed.
 - **RunDispatch** _(interface)_ - `interface RunDispatch`
   A queued node identity. It is safe to persist and safe to show in evidence.
 - **RunDispatchEvidence** _(interface)_ - `interface RunDispatchEvidence`
