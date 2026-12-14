@@ -171,3 +171,30 @@ test("ported modules stay acyclic including type imports and re-exports", () => 
   for (const file of files) visit(file)
   expect(done.size).toBeGreaterThan(0)
 })
+
+test("Server implements every method invoked by compiled route plans", async () => {
+  const { Server } = await import("../../../packages/core2/src/server/server.ts")
+  for (const [file, name] of [
+    ["route-execution.ts", "RouteExecutionRuntime"],
+    ["route-program/runtime.ts", "RouteProgramRuntime"],
+  ] as const) {
+    const path = resolve(root, "packages/core2/src/internal", file)
+    const source = ts.createSourceFile(
+      path,
+      readFileSync(path, "utf8"),
+      ts.ScriptTarget.Latest,
+      true,
+    )
+    const contract = source.statements.find(
+      (node): node is ts.InterfaceDeclaration =>
+        ts.isInterfaceDeclaration(node) && node.name.text === name,
+    )
+    if (!contract) throw new Error(`Missing ${name}`)
+    const methods = contract.members.filter(ts.isMethodSignature)
+    expect(methods.length).toBeGreaterThan(0)
+    for (const method of methods) {
+      const key = method.name.getText(source)
+      expect(typeof Reflect.get(Server.prototype, key), key).toBe("function")
+    }
+  }
+})

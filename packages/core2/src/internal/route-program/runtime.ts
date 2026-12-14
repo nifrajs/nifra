@@ -24,7 +24,7 @@ export interface RouteProgramRuntime {
     entry: RouteEntry,
     source: RequestSource,
     ctx: RawContext,
-  ): Promise<Response | ResponseResult | undefined>
+  ): MaybePromise<Response | ResponseResult | undefined>
   handleProgramError<T>(
     entry: RouteEntry,
     error: unknown,

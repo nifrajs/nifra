@@ -2641,7 +2641,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     source: RequestSource,
     ctx: RawContext,
   ): MaybePromise<Response | ResponseResult | undefined> {
-    if (stage.kind === "body") return readProgramBody(this, entry, source, ctx)
+    if (stage.kind === "body") return this.readProgramBody(entry, source, ctx)
     const input =
       stage.kind === "headers"
         ? stage.names === undefined
@@ -2657,6 +2657,14 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
   }
 
   /** Keep thrown Response/status and redacted 500 semantics in one existing error boundary. */
+  private readProgramBody(
+    entry: RouteEntry,
+    source: RequestSource,
+    ctx: RawContext,
+  ): MaybePromise<Response | ResponseResult | undefined> {
+    return readProgramBody(this, entry, source, ctx)
+  }
+
   // @ts-expect-error TS6133 -- invoked structurally by the general route program
   private handleProgramError<T>(
     entry: RouteEntry,
