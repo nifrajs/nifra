@@ -33,6 +33,7 @@ test("the split emits direct calls, retains execution protocol methods and has n
     expect(facade).toContain("runBare<T>")
     expect(read("dispatch.ts")).toContain("kernelDispatch<R,Ctx,HookOutput,Response>(state,")
     expect(read("routing.ts")).toContain("kernelRunMatched(state,")
+    expect(read("routing.ts")).toContain("start === rawUrl.length - 1")
 
     const files = new Set(readdirSync(dir))
     const visited = new Set<string>()
@@ -66,4 +67,14 @@ test("a new first-class reference to a moved method stops the split", () => {
 test("the split never removes a method promoted to the public API", () => {
   const input = original.replace("private prepareRoute(", "public prepareRoute(")
   fixture(input, (file) => expect(() => splitServer(file)).toThrow("Cannot remove public method"))
+})
+
+test("a different pathname scan requires review before applying the root shortcut", () => {
+  const input = original.replace(
+    'rawUrl.indexOf("/", schemeEnd + 3)',
+    'rawUrl.indexOf("/", schemeEnd + 4)',
+  )
+  fixture(input, (file) =>
+    expect(() => splitServer(file)).toThrow("Review the routeAndRun URL split"),
+  )
 })

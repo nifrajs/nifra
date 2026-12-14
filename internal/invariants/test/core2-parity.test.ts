@@ -56,7 +56,7 @@ for (const lane of ["core", "edge"] as const) {
   const available = existsSync(candidate) && !partial
   test(`${lane} wire parity against ${partial ? "core2 modules with oracle Server" : available ? `${lane}2` : "disposable oracle mirror"}`, () => {
     const expected = transcript(lane, join(root, "packages", lane))
-    expect(expected).toHaveLength(lane === "core" ? 77 : 65)
+    expect(expected).toHaveLength(lane === "core" ? 84 : 65)
     for (const status of [200, 400, 403, 404, 405, 410, 413, 415, 422, 500])
       expect(expected.some((row) => row.includes(`"status":${status},`))).toBe(true)
     if (lane === "core") {

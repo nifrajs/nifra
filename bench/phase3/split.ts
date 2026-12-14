@@ -119,14 +119,25 @@ function rewrite(node: ts.Node, receiver: "state" | "this") {
   return { code, usesState }
 }
 
+// A terminal first path slash leaves no bytes to scan for a query or fragment.
+function specializeRootPath(body: string) {
+  const branch = "if (start === -1) {"
+  const pathStart =
+    'const start = schemeEnd === -1 ? rawUrl.indexOf("/") : rawUrl.indexOf("/", schemeEnd + 3)'
+  if (!body.includes(pathStart) || body.split(branch).length !== 2)
+    throw Error("Review the routeAndRun URL split before specializing the root path")
+  return body.replace(branch, "if (start === -1 || start === rawUrl.length - 1) {")
+}
+
 function extract(method: ts.MethodDeclaration) {
   if (!method.body || !method.type) throw Error(method.getText().slice(0, 100))
   const { code, usesState } = rewrite(method.body, "state")
+  const body = method.name.getText() === "routeAndRun" ? specializeRootPath(code) : code
   const types = method.typeParameters?.map((t) => t.getText()) ?? []
   const params = method.parameters.map((p) => p.getText())
   const generics = ["R extends Registry", "Ctx", "HookOutput", ...types]
   const inputs = [`${usesState ? "state" : "_state"}: Server<R,Ctx,HookOutput>`, ...params]
-  return `export function ${binding(method.name.getText())}<${generics.join(",")}>(${inputs.join(",")}):${method.type.getText()}${code}`
+  return `export function ${binding(method.name.getText())}<${generics.join(",")}>(${inputs.join(",")}):${method.type.getText()}${body}`
 }
 
 function importsExcept(current?: string) {

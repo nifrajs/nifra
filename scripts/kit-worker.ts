@@ -152,6 +152,12 @@ async function core() {
     (policy) => routes(server({ ...options(policy), logger: silent })),
     server().use(notFound(fallback)),
   )
+  const paths = server()
+    .get("/", (c) => ({ route: "root", search: c.query.toString() }))
+    .get("/users/:id", (c) => ({ route: c.params.id, search: c.query.toString() }))
+  for (const path of ["", "/", "/?next=/", "/#?q=1", "/?x=1#frag", "/users/7/", "/users/7?x=/"]) {
+    await capture(`path ${path}`, paths.fetch(request(path)))
+  }
   let runs = 0
   const app = server<{ label: string }>({ logger: silent })
     .get("/platform", (c) => ({ label: c.env.label }))
