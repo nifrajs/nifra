@@ -1020,7 +1020,7 @@ Every public export of every package and documented subpath - name, kind, signat
   The registered backend (`Register["backend"]`), or `unknown` before one is registered.
 - **RegisteredEnv** _(type)_ - `type RegisteredEnv = Register extends { readonly env: infer Env } ? Env : unknown`
   The registered platform bindings (`Register["env"]`), or `unknown`.
-- **RegistryOf** _(type)_ - `type RegistryOf<App> = App extends Server<infer R, infer _Ctx> ? R : never`
+- **RegistryOf** _(type)_ - `type RegistryOf<App> = App extends Server<infer R, infer _Ctx> ? R : App extends { readonly "~nifraEdgeRoutes": infer Routes } ? Routes : never`
   Extract the accumulated route registry from a server's type (`typeof app`), ignoring its middleware context.
 - **ResponseContractViolation** _(class)_ - `class ResponseContractViolation`
   A response body that broke its route's declared contract. Thrown THROUGH the "never throws" client on purpose: this is a test assertion about the server's honesty, not a call outcome the caller should branch on - swallowing it into a `Result` would let the drift pass the test.

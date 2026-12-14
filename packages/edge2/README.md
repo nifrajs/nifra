@@ -14,3 +14,7 @@ Body-bearing routes accept a Standard Schema and a handler. Registration fails i
 ## Platform bindings
 
 Use `server<Env>()` to type `c.env`. The optional second argument to `app.fetch` supplies `env`, `waitUntil` and `clientIp` for one request. The Workers adapter forwards bindings and background work. Only a trusted adapter can supply the peer address. With no platform, bindings and address are undefined and background rejections are handled locally.
+
+## Typed client
+
+Pass the chained app to `inProcessClient(app)` or use `client<typeof app>(baseUrl)`. The client infers path parameters, the schema input sent on the wire and the resolved handler output. Transformed bodies use the schema output inside the handler. The registry exists only in types.

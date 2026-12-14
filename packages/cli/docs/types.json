@@ -13691,7 +13691,7 @@
     "name": "RegistryOf",
     "kind": "type",
     "package": "@nifrajs/client",
-    "signature": "export type RegistryOf<App> = App extends Server<infer R, infer _Ctx> ? R : never;",
+    "signature": "export type RegistryOf<App> = App extends Server<infer R, infer _Ctx> ? R : App extends {\n    readonly \"~nifraEdgeRoutes\": infer Routes;\n} ? Routes : never;",
     "doc": "/** Extract the accumulated route registry from a server's type (`typeof app`), ignoring its middleware context. */"
   },
   {

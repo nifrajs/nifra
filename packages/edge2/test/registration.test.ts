@@ -7,7 +7,7 @@ test("an incomplete schema route fails at registration and leaves the path avail
     expect(() => Reflect.apply(app[method], app, ["/incomplete", { body: {} }])).toThrow(
       "route handler is required",
     )
-    app[method]("/incomplete", () => "ok")
+    Reflect.apply(app[method], app, ["/incomplete", () => "ok"])
     const response = await app.fetch(
       new Request("https://example.test/incomplete", { method: method.toUpperCase() }),
     )
