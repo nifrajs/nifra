@@ -129,10 +129,54 @@ function specializeRootPath(body: string) {
   return body.replace(branch, "if (start === -1 || start === rawUrl.length - 1) {")
 }
 
+// Keep ctx out of the synchronous runner's closure environment. Each promise still
+// captures its own request when the asynchronous branch is actually taken.
+function liftContinuations(body: string) {
+  const prefix = "function build()"
+  const file = ts.createSourceFile("lifecycle.ts", prefix + body, ts.ScriptTarget.Latest, true)
+  const factory = file.statements[0]
+  const result = factory && ts.isFunctionDeclaration(factory) && factory.body?.statements.at(-1)
+  const runner = result && ts.isReturnStatement(result) && result.expression
+  if (!runner || !ts.isArrowFunction(runner) || !ts.isBlock(runner.body))
+    throw Error("Expected a single-hook runner")
+  const pending = new Set(["derived", "early", "handlerPromise", "transformed"])
+  const helpers: string[] = []
+  const edits: { start: number; end: number; text: string }[] = []
+  for (const branch of runner.body.statements) {
+    if (!ts.isIfStatement(branch) || !ts.isBlock(branch.thenStatement)) continue
+    const [statement] = branch.thenStatement.statements
+    if (!statement || !ts.isReturnStatement(statement)) continue
+    const call = statement.expression
+    if (
+      !call ||
+      !ts.isCallExpression(call) ||
+      !ts.isPropertyAccessExpression(call.expression) ||
+      call.expression.name.text !== "then"
+    )
+      continue
+    const name = call.expression.expression.getText()
+    if (!pending.delete(name)) throw Error("Unexpected single-hook continuation: " + name)
+    const resume = "resume" + name.charAt(0).toUpperCase() + name.slice(1)
+    helpers.push(
+      `const ${resume} = (${name}: Promise<unknown>, ctx: RawContext): Promise<Response> => ${call.getText()}`,
+    )
+    edits.push({ start: call.getStart(), end: call.end, text: `${resume}(${name}, ctx)` })
+  }
+  if (pending.size) throw Error("Missing single-hook continuations: " + [...pending].join(", "))
+  let code = file.text
+  for (const { start, end, text } of edits.reverse())
+    code = code.slice(0, start) + text + code.slice(end)
+  const at = result.getStart()
+  return code.slice(prefix.length, at) + helpers.join("\n") + "\n" + code.slice(at)
+}
+
 function extract(method: ts.MethodDeclaration) {
   if (!method.body || !method.type) throw Error(method.getText().slice(0, 100))
   const { code, usesState } = rewrite(method.body, "state")
-  const body = method.name.getText() === "routeAndRun" ? specializeRootPath(code) : code
+  const name = method.name.getText()
+  let body = code
+  if (name === "routeAndRun") body = specializeRootPath(code)
+  if (name === "buildFusedLifecycleWebSingle") body = liftContinuations(code)
   const types = method.typeParameters?.map((t) => t.getText()) ?? []
   const params = method.parameters.map((p) => p.getText())
   const generics = ["R extends Registry", "Ctx", "HookOutput", ...types]

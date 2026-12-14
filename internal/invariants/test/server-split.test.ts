@@ -35,6 +35,18 @@ test("the split emits direct calls, retains execution protocol methods and has n
     expect(read("routing.ts")).toContain("kernelRunMatched(state,")
     expect(read("routing.ts")).toContain("start === rawUrl.length - 1")
 
+    const single = read("fused-lifecycle.ts").split(
+      "export function kernelBuildFusedLifecycleWeb<",
+    )[0]!
+    const start = single.indexOf("return (source, params")
+    expect(start).toBeGreaterThan(0)
+    const runner = single.slice(start)
+    expect(runner).not.toContain(".then(")
+    for (const name of ["Derived", "Early", "HandlerPromise", "Transformed"]) {
+      expect(single.slice(0, start)).toContain(`const resume${name} =`)
+      expect(runner).toContain(`return resume${name}(`)
+    }
+
     const files = new Set(readdirSync(dir))
     const visited = new Set<string>()
     const pending = new Set<string>()
@@ -77,4 +89,12 @@ test("a different pathname scan requires review before applying the root shortcu
   fixture(input, (file) =>
     expect(() => splitServer(file)).toThrow("Review the routeAndRun URL split"),
   )
+})
+
+test("a changed single-hook continuation must be reviewed before lifting it", () => {
+  const input = original.replace(
+    "return handlerPromise.then(",
+    "return Promise.resolve(handlerPromise).then(",
+  )
+  fixture(input, (file) => expect(() => splitServer(file)).toThrow("single-hook continuation"))
 })
