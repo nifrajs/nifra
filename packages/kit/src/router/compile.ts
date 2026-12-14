@@ -35,29 +35,30 @@ export function compileRoutePattern(path: string): CompiledRoutePattern {
   const raw = pattern === "/" ? [] : pattern.slice(1).split("/")
   const segments: RoutePatternSegment[] = []
   const paramNames: string[] = []
+  const capture = (name: string, wildcard = false) => {
+    if (paramNames.includes(name))
+      throw new RouteConfigError(
+        "DUPLICATE_PARAM",
+        `duplicate parameter "${wildcard ? "" : ":"}${name}" in "${pattern}"`,
+      )
+    paramNames.push(name)
+  }
+  const invalid = (name: string): never => {
+    throw new RouteConfigError(
+      "INVALID_PARAM_NAME",
+      `invalid parameter ":${name}" in "${pattern}"${paramNameHint(name)}`,
+    )
+  }
   for (let i = 0; i < raw.length; i++) {
     const value = raw[i]!
-    if (value.charCodeAt(0) === 58 /* : */ && !validParamName(value.slice(1))) {
-      if (splitMixed(value) === undefined) {
-        const name = value.slice(1)
-        throw new RouteConfigError(
-          "INVALID_PARAM_NAME",
-          `invalid parameter ":${name}" in "${pattern}"${paramNameHint(name)}`,
-        )
-      }
-    } else if (value.charCodeAt(0) === 58 /* : */) {
+    const first = value.charCodeAt(0)
+    if (first === 58 && validParamName(value.slice(1))) {
       const name = value.slice(1)
-      if (paramNames.includes(name)) {
-        throw new RouteConfigError(
-          "DUPLICATE_PARAM",
-          `duplicate parameter ":${name}" in "${pattern}"`,
-        )
-      }
-      paramNames.push(name)
+      capture(name)
       segments.push(Object.freeze({ kind: "param", name }))
       continue
     }
-    if (value.charCodeAt(0) === 42 /* * */) {
+    if (first === 42 /* * */) {
       if (i !== raw.length - 1) {
         throw new RouteConfigError(
           "WILDCARD_NOT_LAST",
@@ -71,42 +72,21 @@ export function compileRoutePattern(path: string): CompiledRoutePattern {
           `invalid wildcard "*${name}" in "${pattern}"`,
         )
       }
-      if (paramNames.includes(name)) {
-        throw new RouteConfigError(
-          "DUPLICATE_PARAM",
-          `duplicate parameter "${name}" in "${pattern}"`,
-        )
-      }
-      paramNames.push(name)
+      capture(name, true)
       segments.push(Object.freeze({ kind: "wildcard", name }))
       continue
     }
-    // A segment holding a `:` anywhere other than the front is part literal, part parameter. Checked
-    // last so the wholly-static and wholly-param fast paths above are untouched.
     const mixed = value.includes(":") ? splitMixed(value) : undefined
     if (mixed !== undefined) {
       for (const part of mixed) {
         if (part.t !== "param") continue
-        if (!validParamName(part.name)) {
-          throw new RouteConfigError(
-            "INVALID_PARAM_NAME",
-            `invalid parameter ":${part.name}" in "${pattern}"${paramNameHint(part.name)}`,
-          )
-        }
-        // Duplicates must be rejected WITHIN a segment (`/:a.:a`) as well as across segments,
-        // or two captures would race for one params key.
-        if (paramNames.includes(part.name)) {
-          throw new RouteConfigError(
-            "DUPLICATE_PARAM",
-            `duplicate parameter ":${part.name}" in "${pattern}"`,
-          )
-        }
-        // Pushed left-to-right so `paramNames` stays aligned with regex capture order.
-        paramNames.push(part.name)
+        if (!validParamName(part.name)) invalid(part.name)
+        capture(part.name)
       }
       segments.push(Object.freeze({ kind: "mixed", parts: Object.freeze(mixed) }))
       continue
     }
+    if (first === 58) invalid(value.slice(1))
     segments.push(Object.freeze({ kind: "static", value }))
   }
   const compiled = Object.freeze<CompiledRoutePattern>({

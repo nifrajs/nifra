@@ -95,7 +95,6 @@ import {
   type Finalize,
   type FusedHooks,
   type FusedNodeStart,
-  type HookCount,
   isContextlessNoArgArrow,
   NO_ERROR_HOOKS,
   NODE_STAGES,
@@ -1934,7 +1933,12 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
           : fusedBody
             ? this.buildFusedBodyWeb(fusedBodyRunner!)
             : fusedHooks !== undefined
-              ? this.buildFusedLifecycleWeb(fusedHooks, schema, bodyLimit ?? UNLIMITED_BODY_BYTES)
+              ? this.buildFusedLifecycleWeb(
+                  fusedHooks,
+                  fusedBodyRunner!,
+                  schema,
+                  bodyLimit ?? UNLIMITED_BODY_BYTES,
+                )
               : undefined
     const program = compileRouteProgram({
       schema,
@@ -2524,6 +2528,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
           : hooks !== undefined
             ? this.buildFusedLifecycleWeb(
                 hooks,
+                fusedBody!,
                 entry.schema,
                 entry.bodyLimit ?? UNLIMITED_BODY_BYTES,
               )
@@ -4745,24 +4750,12 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     }
   }
 
-  /**
-   * The stage chain a hook shape runs - derive, before, handler, after, respond - for the Web lane,
-   * built once per server and shared by every route with the same number of hooks in each phase (none,
-   * one or several). The chain reads a route's handler and hooks from its `FusedHooks` per request, so
-   * a route's own closure (see {@link buildFusedLifecycleWeb}) holds only that record and its schemas,
-   * and memory grows with the number of distinct shapes, not routes or hook functions.
-   */
+  // Cache by the phases present. Synchronous loops stay on one stack even for long chains.
   private fusedWebStages(
-    deriveCount: HookCount,
-    beforeCount: HookCount,
-    afterCount: HookCount,
+    hasDerives: boolean,
+    hasBefores: boolean,
+    hasAfters: boolean,
   ): FusedWebStart {
-    // A shape creates only the stages it uses. Which stage follows which is settled once here, so a
-    // request makes one call per hook and per phase. A phase with a single hook, the common middleware
-    // shape, gets a straight-line closure that reads that hook from the route; a phase with several
-    // loops over the route's array, running synchronous hooks in place so the stack stays flat however
-    // many a phase holds, and only a hook that returns a promise re-enters its stage from a microtask.
-    // Each request supplies its own context and route.
     type Stage = (ctx: RawContext, route: FusedHooks, index: number) => MaybePromise<Response>
     type AfterStage = (
       result: unknown,
@@ -4771,25 +4764,9 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       index: number,
     ) => MaybePromise<Response>
     let runAfter: AfterStage
-    if (afterCount === 0) {
+    if (!hasAfters) {
       runAfter = (result, ctx, route) =>
         this.respondHooks(result, ctx, route, this.onResponseHooks.length === 0)
-    } else if (afterCount === 1) {
-      runAfter = (result, ctx, route) => {
-        let transformed: unknown
-        try {
-          transformed = route.afters[0]!(result, ctx)
-        } catch (err) {
-          return this.fusedWebRouteFail(err, ctx, route)
-        }
-        if (transformed instanceof Promise) {
-          return transformed.then(
-            (value) => this.respondHooks(value, ctx, route, this.onResponseHooks.length === 0),
-            (err) => this.fusedWebRouteFail(err, ctx, route),
-          )
-        }
-        return this.respondHooks(transformed, ctx, route, this.onResponseHooks.length === 0)
-      }
     } else {
       runAfter = (result, ctx, route, index) => {
         const lastAfter = route.afters.length - 1
@@ -4833,28 +4810,8 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       return runAfter(result, ctx, route, 0)
     }
     let runBefore: Stage
-    if (beforeCount === 0) {
+    if (!hasBefores) {
       runBefore = runHandler
-    } else if (beforeCount === 1) {
-      runBefore = (ctx, route) => {
-        let early: unknown
-        try {
-          early = route.befores[0]!(ctx)
-        } catch (err) {
-          return this.fusedWebRouteFail(err, ctx, route)
-        }
-        if (early instanceof Promise) {
-          return early.then(
-            (settled) =>
-              settled === undefined
-                ? runHandler(ctx, route, 0)
-                : this.respondHooks(settled, ctx, route),
-            (err) => this.fusedWebRouteFail(err, ctx, route),
-          )
-        }
-        if (early === undefined) return runHandler(ctx, route, 0)
-        return this.respondHooks(early, ctx, route)
-      }
     } else {
       runBefore = (ctx, route, index) => {
         const lastBefore = route.befores.length - 1
@@ -4883,7 +4840,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       }
     }
     let runDerive: Stage
-    if (deriveCount === 0) {
+    if (!hasDerives) {
       runDerive = runBefore
     } else {
       runDerive = (ctx, route, index) => {
@@ -4929,16 +4886,6 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     return runDerive
   }
 
-  /**
-   * Compile a fused lifecycle route's entry closure: parse (body) → validate → the shared stage chain
-   * of its hook shape (derive → before → handler → after → respond, see {@link fusedWebStages}) in a
-   * single frame, where the generic program walks staged hook loops. `selectRouteLanes` admits ordinary
-   * validation stages and derive/before/after/error hooks, while excluding auth-first ordering, custom
-   * validation recovery, outer wrappers and response contracts. The shared input sequence preserves
-   * the program's validation order around body parsing; the hook chain preserves thrown-value, `c.set`
-   * and response-rendering semantics. The route's closure holds its `FusedHooks` and schemas, so a
-   * request allocates no step closures.
-   */
   /**
    * Keep the common one-derive/one-before shape bound to its hooks. Inline its synchronous path to
    * avoid stage calls; retain helper closures only for promise continuations.
@@ -5076,14 +5023,14 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
 
   private buildFusedLifecycleWeb(
     route: FusedHooks,
+    runner: FusedBodyRunner,
     schema: RouteSchema | undefined,
     maxBodyBytes: number,
   ): FusedWebRunner {
+    if (schema?.body !== undefined) return this.buildFusedBodyWeb(runner)
     const validationStages = compileFusedValidationStages(schema)
-    const bodySchema = schema?.body
     if (
       validationStages.length === 0 &&
-      bodySchema === undefined &&
       route.errors.length === 0 &&
       route.decorations === undefined &&
       route.derives.length === 1 &&
@@ -5106,83 +5053,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       this.fusedWebStages(d, b, a),
     )
     const decorations = route.decorations
-    if (bodySchema === undefined) {
-      return (source, params, search, signal, budget, platform, nativeContext) => {
-        const ctx = this.fusedContext(
-          source,
-          params,
-          search,
-          signal,
-          budget,
-          platform,
-          nativeContext,
-          maxBodyBytes,
-        )
-        if (decorations !== undefined) Object.assign(ctx, decorations)
-        if (validationStages.length === 0) return runDerive(ctx, route, 0)
-        return runFusedValidationStages(
-          validationStages,
-          source,
-          ctx,
-          this.wrapWebResponse,
-          (err) => this.fusedWebRouteFail(err, ctx, route),
-          () => runDerive(ctx, route, 0),
-        )
-      }
-    }
-    const queryIndex =
-      schema?.query === undefined ? validationStages.length : validationStages.length - 1
-    const beforeBodyStages = validationStages.slice(0, queryIndex)
-    const afterBodyStages = validationStages.slice(queryIndex)
-    const runAfterBody = (source: RequestSource, ctx: RawContext): MaybePromise<Response> =>
-      afterBodyStages.length === 0
-        ? runDerive(ctx, route, 0)
-        : runFusedValidationStages(
-            afterBodyStages,
-            source,
-            ctx,
-            this.wrapWebResponse,
-            (err) => this.fusedWebRouteFail(err, ctx, route),
-            () => runDerive(ctx, route, 0),
-          )
-    const onParsed = (
-      parsed: unknown,
-      source: RequestSource,
-      ctx: RawContext,
-    ): MaybePromise<Response> => {
-      let validation: StandardResult<unknown> | Promise<StandardResult<unknown>>
-      try {
-        validation = bodySchema["~standard"].validate(parsed)
-      } catch (err) {
-        return this.fusedWebRouteFail(err, ctx, route)
-      }
-      if (validation instanceof Promise) {
-        return validation.then(
-          (settled) => {
-            if (settled.issues !== undefined)
-              return this.wrapWebResponse(plainValidationError(settled.issues))
-            ctx.body = settled.value
-            return runAfterBody(source, ctx)
-          },
-          (err) => this.fusedWebRouteFail(err, ctx, route),
-        )
-      }
-      if (validation.issues !== undefined)
-        return this.wrapWebResponse(plainValidationError(validation.issues))
-      ctx.body = validation.value
-      return runAfterBody(source, ctx)
-    }
-    const readBody = (source: RequestSource, ctx: RawContext): MaybePromise<Response> =>
-      readBodyFramedNow(
-        source,
-        maxBodyBytes,
-        this.protoPoisoning,
-        (parsed) => onParsed(parsed, source, ctx),
-        this.wrapWebResponse,
-        (err) => this.fusedWebRouteFail(err, ctx, route),
-        bodySchema,
-        this.formOrigins,
-      )
+
     return (source, params, search, signal, budget, platform, nativeContext) => {
       const ctx = this.fusedContext(
         source,
@@ -5195,14 +5066,14 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
         maxBodyBytes,
       )
       if (decorations !== undefined) Object.assign(ctx, decorations)
-      if (beforeBodyStages.length === 0) return readBody(source, ctx)
+      if (validationStages.length === 0) return runDerive(ctx, route, 0)
       return runFusedValidationStages(
-        beforeBodyStages,
+        validationStages,
         source,
         ctx,
         this.wrapWebResponse,
         (err) => this.fusedWebRouteFail(err, ctx, route),
-        () => readBody(source, ctx),
+        () => runDerive(ctx, route, 0),
       )
     }
   }
@@ -5213,9 +5084,9 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
    * unstringifiable handler return on the Node lane) is caught as `finishLifecycleContract` catches it.
    */
   private fusedNodeStages(
-    deriveCount: HookCount,
-    beforeCount: HookCount,
-    afterCount: HookCount,
+    hasDerives: boolean,
+    hasBefores: boolean,
+    hasAfters: boolean,
   ): FusedNodeStart {
     const finishResult = <T>(
       result: unknown,
@@ -5232,8 +5103,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     }
 
     // The stages read the route's hooks, as in the Web builder: a shape creates only the stages it uses,
-    // a phase with one hook gets a straight-line closure, and a phase with several loops over the route's
-    // array. The generic `T` of each stage is the caller's outcome type.
+    // each stage returns the transport-specific outcome type.
     type Stage = <T>(
       ctx: RawContext,
       route: FusedHooks,
@@ -5251,25 +5121,9 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     ) => MaybePromise<T>
 
     let runAfter: AfterStage
-    if (afterCount === 0) {
+    if (!hasAfters) {
       runAfter = (result, ctx, route, finalize, wrapResponse) =>
         finishResult(result, ctx, route, finalize, wrapResponse)
-    } else if (afterCount === 1) {
-      runAfter = (result, ctx, route, finalize, wrapResponse) => {
-        let transformed: unknown
-        try {
-          transformed = route.afters[0]!(result, ctx)
-        } catch (err) {
-          return this.fusedFail(err, ctx, route, finalize, wrapResponse)
-        }
-        if (transformed instanceof Promise) {
-          return transformed.then(
-            (value) => finishResult(value, ctx, route, finalize, wrapResponse),
-            (err) => this.fusedFail(err, ctx, route, finalize, wrapResponse),
-          )
-        }
-        return finishResult(transformed, ctx, route, finalize, wrapResponse)
-      }
     } else {
       runAfter = (result, ctx, route, finalize, wrapResponse, index) => {
         const lastAfter = route.afters.length - 1
@@ -5314,28 +5168,8 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     }
 
     let runBefore: Stage
-    if (beforeCount === 0) {
+    if (!hasBefores) {
       runBefore = runHandler
-    } else if (beforeCount === 1) {
-      runBefore = (ctx, route, finalize, wrapResponse) => {
-        let early: unknown
-        try {
-          early = route.befores[0]!(ctx)
-        } catch (err) {
-          return this.fusedFail(err, ctx, route, finalize, wrapResponse)
-        }
-        if (early instanceof Promise) {
-          return early.then(
-            (settled) =>
-              settled === undefined
-                ? runHandler(ctx, route, finalize, wrapResponse, 0)
-                : finishResult(settled, ctx, route, finalize, wrapResponse),
-            (err) => this.fusedFail(err, ctx, route, finalize, wrapResponse),
-          )
-        }
-        if (early === undefined) return runHandler(ctx, route, finalize, wrapResponse, 0)
-        return finishResult(early, ctx, route, finalize, wrapResponse)
-      }
     } else {
       runBefore = (ctx, route, finalize, wrapResponse, index) => {
         const lastBefore = route.befores.length - 1
@@ -5366,7 +5200,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     }
 
     let runDerive: Stage
-    if (deriveCount === 0) {
+    if (!hasDerives) {
       runDerive = runBefore
     } else {
       runDerive = (ctx, route, finalize, wrapResponse, index) => {

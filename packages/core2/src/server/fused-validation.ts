@@ -130,19 +130,16 @@ export type FusedNodeStart = <T>(
 export const NO_ERROR_HOOKS: readonly RawErrorHandler[] = []
 export const WEB_STAGES = new WeakMap<object, Map<number, FusedWebStart>>()
 export const NODE_STAGES = new WeakMap<object, Map<number, FusedNodeStart>>()
-export type HookCount = 0 | 1 | 2
-export const hookCount = (hooks: readonly object[]): HookCount =>
-  hooks.length === 0 ? 0 : hooks.length === 1 ? 1 : 2
 export function sharedStages<T>(
   cache: WeakMap<object, Map<number, T>>,
   owner: object,
   route: FusedHooks,
-  build: (derives: HookCount, befores: HookCount, afters: HookCount) => T,
+  build: (derives: boolean, befores: boolean, afters: boolean) => T,
 ): T {
-  const derives = hookCount(route.derives)
-  const befores = hookCount(route.befores)
-  const afters = hookCount(route.afters)
-  const key = derives * 9 + befores * 3 + afters
+  const derives = route.derives.length > 0
+  const befores = route.befores.length > 0
+  const afters = route.afters.length > 0
+  const key = (derives ? 4 : 0) | (befores ? 2 : 0) | (afters ? 1 : 0)
   let chains = cache.get(owner)
   if (chains === undefined) {
     chains = new Map()

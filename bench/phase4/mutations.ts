@@ -12,8 +12,6 @@ import {
   matchEntries,
 } from "../../scripts/mutate.ts"
 
-import { prepare } from "../phase3/prepare.ts"
-
 const root = resolve(import.meta.dir, "../..")
 
 // Spreading undefined omits the same fields. Leave the operator, expression and occurrence intact.
@@ -71,7 +69,6 @@ function run(name: string) {
   try {
     git(root, "clone", "--quiet", "--no-hardlinks", "--single-branch", root, dir)
     bun("install", "--frozen-lockfile")
-    if (name === "core-body-boundary") prepare(dir, "B")
     for (const tree of ["src", "test"]) {
       const from = join(dir, "packages/core2", tree)
       const into = join(dir, "packages/core", tree)
@@ -89,7 +86,11 @@ function run(name: string) {
         parts.set(child, generateMutants(child, readFileSync(join(dir, child), "utf8")))
       }
       if (file === "packages/core/src/server/body-lane.ts") {
-        for (const source of [file, "packages/kit/src/server/form-origin.ts"]) {
+        for (const source of [
+          file,
+          "packages/kit/src/server/body-lane.ts",
+          "packages/kit/src/server/form-origin.ts",
+        ]) {
           parts.set(source, generateMutants(source, readFileSync(join(dir, source), "utf8")))
         }
       }

@@ -3,40 +3,20 @@ import type { MixedPart } from "./segments.ts"
 /** Separate literal text and named captures within a mixed segment. */
 export function splitMixed(value: string): MixedPart[] | undefined {
   const parts: MixedPart[] = []
-  let literal = ""
-  let sawParam = false
-  for (let i = 0; i < value.length; i++) {
-    if (value[i] !== ":") {
-      literal += value[i]
-      continue
-    }
-    const rest = value.slice(i + 1)
-    const name = /^[A-Za-z_][A-Za-z0-9_]*/.exec(rest)?.[0]
-    // A `:` not followed by a valid name start is literal text, not a malformed parameter.
-    if (name === undefined) {
-      literal += ":"
-      continue
-    }
-    const paramEnd = i + 1 + name.length
-    const previous = i > 0 ? value[i - 1] : undefined
-    const precededByBoundary = previous === undefined || !/[A-Za-z0-9_]/.test(previous)
-    if (!precededByBoundary && paramEnd === value.length) {
-      literal += `:${name}`
-      i += name.length
-      continue
-    }
-    if (literal !== "") {
-      parts.push({ t: "lit", v: literal })
-      literal = ""
-    }
-    // A constraint belongs to the parameter; braces that are not one stay literal text.
-    const constraint = paramConstraint(value.slice(paramEnd))
-    parts.push({ t: "param", name, c: constraint })
-    sawParam = true
-    i = paramEnd - 1 + (constraint ? constraint.source.length + 2 : 0)
+  let start = 0
+  for (let i = value.indexOf(":"); i !== -1; i = value.indexOf(":", i + 1)) {
+    const name = /^[A-Za-z_]\w*/.exec(value.slice(i + 1))?.[0]
+    if (!name) continue
+    const end = i + 1 + name.length
+    if (end === value.length && i > 0 && /\w/.test(value[i - 1]!)) continue
+    if (start < i) parts.push({ t: "lit", v: value.slice(start, i) })
+    const c = paramConstraint(value.slice(end))
+    parts.push({ t: "param", name, c })
+    start = end + (c ? c.source.length + 2 : 0)
+    i = start - 1
   }
-  if (!sawParam) return undefined
-  if (literal !== "") parts.push({ t: "lit", v: literal })
+  if (!parts.length) return undefined
+  if (start < value.length) parts.push({ t: "lit", v: value.slice(start) })
   return parts
 }
 /** Build an escaped matcher source that also identifies equivalent mixed shapes. */

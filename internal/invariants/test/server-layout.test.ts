@@ -10,10 +10,13 @@ import initial from "../../../bench/phase3/results/49125404886.json" with { type
 import plugins from "../../../bench/phase3/results/49127190039.json" with { type: "json" }
 import stopped from "../../../bench/phase3/results/49127360003.json" with { type: "json" }
 
+import selected from "../../../bench/phase3/results/49237521510.json" with { type: "json" }
+
 const reports = [
   [initial, "1b745720cdd48b820327ed84a9b2fa2dbc138a9e", "A"],
   [plugins, "f5f7f09d64ac03a4c635db593ea4a88714643dc4", "A"],
   [stopped, "31520a0a6f5827904dc84c7dbe9565b10ea1da28", "STOP"],
+  [selected, "4f3085681b7aed266a3db4ea8a3b4eb23fc6dfd6", "B"],
 ] as const
 
 for (const [report, commit, expected] of reports) {
