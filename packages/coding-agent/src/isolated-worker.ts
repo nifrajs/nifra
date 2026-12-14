@@ -97,11 +97,7 @@ try {
         if (!ready) return new Response("", { status: 503 })
         const result = await handle(message)
         if (result === undefined) return new Response("", { status: 400 })
-        const bodyText = serializeResult(result)
-        // Stacks are emitted only when the parent explicitly enables local diagnostics;
-        // the default protocol response contains only the bounded public message.
-        // codeql[js/stack-trace-exposure]
-        return new Response(bodyText, {
+        return new Response(serializeResult(result), {
           headers: { "content-type": "application/json" },
         })
       },
@@ -150,19 +146,17 @@ async function handle(request: WorkerRequest): Promise<WorkerResult | undefined>
     return { type: "result", id: request.id, output }
   } catch (error) {
     const details = publicErrorDetails(error, "tool execution failed", exposeErrorStacks)
-    const failed: {
-      type: "result"
-      id: string
-      error: string
-      stack?: string
-    } = {
+    return {
       type: "result",
       id: request.id,
       error: details.message,
+      ...optionalStack(details.stack),
     }
-    if (details.stack !== undefined) failed.stack = details.stack
-    return failed
   }
+}
+
+function optionalStack(stack: string | undefined): { readonly stack?: string } {
+  return stack === undefined ? {} : { stack }
 }
 
 function isWorkerRequest(message: unknown): message is WorkerRequest {
