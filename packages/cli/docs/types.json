@@ -19100,7 +19100,8 @@
     "name": "assertStaticBoundaryImports",
     "kind": "function",
     "package": "@nifrajs/web",
-    "signature": "export declare function assertStaticBoundaryImports(roots: readonly StaticBoundaryRoot[], edges: readonly StaticBoundaryImportEdge[], requestScopedModules: ReadonlySet<string>): void;"
+    "signature": "export declare function assertStaticBoundaryImports(roots: readonly StaticBoundaryRoot[], edges: readonly StaticBoundaryImportEdge[], requestScopedModules: ReadonlySet<string>): void;",
+    "doc": "/**\n * Enforce the second half of the static-boundary safety boundary. A build adapter supplies the\n * transitive module graph and the modules it has classified as request-scoped; a static root that\n * reaches one fails before any shared shell is emitted. Keeping this check graph-shaped makes it\n * usable by Bun/Vite without making the neutral web runtime depend on either bundler.\n */"
   },
   {
     "name": "assertStorageAdapterConformance",

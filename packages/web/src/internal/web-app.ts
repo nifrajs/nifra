@@ -842,7 +842,7 @@ export function createWebApp<Env = unknown>(
           request: Request,
           context: import("./page-execution.ts").PageRouteContext<Env>,
         ) => Promise<Response>
-        serverComponents?: import("../server-components.ts").ServerComponentRuntime
+        serverComponents?: import("../server-components/types.ts").ServerComponentRuntime
         cacheRouteModules?: boolean
         capturePrerenderData: boolean
       } = {

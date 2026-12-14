@@ -230,12 +230,6 @@ export interface StaticBoundaryRoot {
   readonly module: string
 }
 
-/**
- * Enforce the second half of the static-boundary safety boundary. A build adapter supplies the
- * transitive module graph and the modules it has classified as request-scoped; a static root that
- * reaches one fails before any shared shell is emitted. Keeping this check graph-shaped makes it
- * usable by Bun/Vite without making the neutral web runtime depend on either bundler.
- */
 function boundaryBase(boundary: {
   readonly name: string
   readonly mode: "static" | "dynamic" | "shared" | { readonly intercept: string }
@@ -253,6 +247,12 @@ function boundaryBase(boundary: {
   return base
 }
 
+/**
+ * Enforce the second half of the static-boundary safety boundary. A build adapter supplies the
+ * transitive module graph and the modules it has classified as request-scoped; a static root that
+ * reaches one fails before any shared shell is emitted. Keeping this check graph-shaped makes it
+ * usable by Bun/Vite without making the neutral web runtime depend on either bundler.
+ */
 export function assertStaticBoundaryImports(
   roots: readonly StaticBoundaryRoot[],
   edges: readonly StaticBoundaryImportEdge[],

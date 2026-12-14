@@ -726,7 +726,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
       boundaries?: Readonly<Record<string, BoundaryState>>
       data: unknown
       layoutData: readonly unknown[] | undefined
-      serverComponents: import("./server-components.ts").ComponentState | undefined
+      serverComponents: import("./server-components/types.ts").ComponentState | undefined
       live: unknown
     } = {
       data: value.data,
@@ -855,7 +855,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
       boundaries?: Readonly<Record<string, BoundaryState>>
       data: unknown
       layoutData: readonly unknown[] | undefined
-      serverComponents: import("./server-components.ts").ComponentState | undefined
+      serverComponents: import("./server-components/types.ts").ComponentState | undefined
       live: unknown
     } = {
       data: payload.data,
@@ -883,7 +883,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
       boundaries?: Readonly<Record<string, BoundaryState>>
       data: unknown
       layoutData: readonly unknown[] | undefined
-      serverComponents: import("./server-components.ts").ComponentState | undefined
+      serverComponents: import("./server-components/types.ts").ComponentState | undefined
       terminalRouteId?: string | undefined
       live?: unknown
       text?: string | undefined
@@ -1288,21 +1288,17 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
       intercepted.boundary,
       held.actionData,
     )
-    return {
-      fields: (() => {
-        const obj: {
-          boundaries?: Readonly<Record<string, BoundaryState>>
-          data: unknown
-          layoutData: readonly unknown[] | undefined
-          serverComponents: import("./server-components.ts").ComponentState | undefined
-          live: unknown
-        } = {
-          ...fields,
-        }
-        if (!(boundaries === undefined)) obj.boundaries = boundaries
-        return obj
-      })(),
+    const nextFields: {
+      boundaries?: Readonly<Record<string, BoundaryState>>
+      data: unknown
+      layoutData: readonly unknown[] | undefined
+      serverComponents: import("./server-components/types.ts").ComponentState | undefined
+      live: unknown
+    } = {
+      ...fields,
     }
+    if (boundaries !== undefined) nextFields.boundaries = boundaries
+    return { fields: nextFields }
   }
 
   // Refetch what is on screen + republish, single-flight via the shared `generation`. Shared by
@@ -1755,7 +1751,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
             pendingPath: undefined
             boundaries?: Readonly<Record<string, BoundaryState>>
             path: string
-            serverComponents?: import("./server-components.ts").ComponentState | undefined
+            serverComponents?: import("./server-components/types.ts").ComponentState | undefined
             routeId: string
             params: Record<string, string>
             data: unknown
@@ -1902,7 +1898,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
       const _next3: {
         submission?: Submission
         pending: true
-        serverComponents?: import("./server-components.ts").ComponentState | undefined
+        serverComponents?: import("./server-components/types.ts").ComponentState | undefined
         routeId: string
         params: Record<string, string>
         path: string
@@ -1994,48 +1990,47 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
         // window is over - the real data now drives the view). A reload that names another route (a
         // terminal answer for the page) renders it in the page's place, closing any boundary, and the
         // action's result goes with the page.
-        state =
-          route === undefined
-            ? (() => {
-                const obj: {
-                  intercepted?: Intercepted
-                  pending: false
-                  serverComponents: import("./server-components.ts").ComponentState | undefined
-                  routeId: string
-                  params: Record<string, string>
-                  path: string
-                  data: unknown
-                  layoutData: readonly unknown[] | undefined
-                  boundaries?: Readonly<Record<string, BoundaryState>>
-                  actionData: unknown
-                  pendingPath?: string | undefined
-                  submission?: Submission
-                  live: unknown
-                  instance?: string | undefined
-                  kept?: readonly KeptPage[] | undefined
-                  restored?: boolean | undefined
-                  revalidating?: boolean | undefined
-                  documentLoad?: string | undefined
-                } = {
-                  routeId: state.routeId,
-                  params: state.params,
-                  path: state.path,
-                  ...fields,
-                  actionData: previousActionData,
-                  ...answered(fields, actionData),
-                  pending: false,
-                }
-                if (!(state.intercepted === undefined)) obj.intercepted = state.intercepted
-                return obj
-              })()
-            : {
-                routeId: route.routeId,
-                params: route.params,
-                path: state.path,
-                ...fields,
-                actionData: undefined,
-                pending: false,
-              }
+        if (route === undefined) {
+          const nextState: {
+            intercepted?: Intercepted
+            pending: false
+            serverComponents: import("./server-components/types.ts").ComponentState | undefined
+            routeId: string
+            params: Record<string, string>
+            path: string
+            data: unknown
+            layoutData: readonly unknown[] | undefined
+            boundaries?: Readonly<Record<string, BoundaryState>>
+            actionData: unknown
+            pendingPath?: string | undefined
+            submission?: Submission
+            live: unknown
+            instance?: string | undefined
+            kept?: readonly KeptPage[] | undefined
+            restored?: boolean | undefined
+            revalidating?: boolean | undefined
+            documentLoad?: string | undefined
+          } = {
+            routeId: state.routeId,
+            params: state.params,
+            path: state.path,
+            ...fields,
+            actionData: previousActionData,
+            ...answered(fields, actionData),
+            pending: false,
+          }
+          if (state.intercepted !== undefined) nextState.intercepted = state.intercepted
+          state = nextState
+        } else {
+          state = {
+            routeId: route.routeId,
+            params: route.params,
+            path: state.path,
+            ...fields,
+            actionData: undefined,
+            pending: false,
+          }
+        }
         emit()
         // Refresh any mounted fetcher showing one of the changed routes (the active route was just
         // revalidated inline above, so skip it here). Best-effort - never rejects the submit.
@@ -2047,7 +2042,7 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
           // Revert: clear `submission` (the optimistic view vanishes) leaving the data untouched, so the
           // pre-submit page shows through.
           const _next4: {
-            serverComponents: import("./server-components.ts").ComponentState | undefined
+            serverComponents: import("./server-components/types.ts").ComponentState | undefined
             routeId: string
             params: Record<string, string>
             path: string

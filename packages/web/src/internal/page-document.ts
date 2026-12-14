@@ -110,7 +110,7 @@ export function createDocumentRenderer<Env = unknown>(
         : (() => {
             const obj: {
               live?: unknown
-              serverComponents?: import("../server-components.ts").ComponentState
+              serverComponents?: import("../server-components/types.ts").ComponentState
               boundaries?: unknown
               v: 1
               data: unknown

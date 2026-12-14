@@ -6012,6 +6012,7 @@ _No named exports (side-effect entrypoint)._
 - **assertRenderAdapterConformance** _(function)_ - `assertRenderAdapterConformance: (adapter: RenderAdapter, fixture: RenderAdapterConformanceFixture) => Promise<void>`
   Execute the observable {@link RenderAdapter} interface against a framework-specific fixture.
 - **assertStaticBoundaryImports** _(function)_ - `assertStaticBoundaryImports: (roots: readonly StaticBoundaryRoot[], edges: readonly StaticBoundaryImportEdge[], requestScopedModules: ReadonlySet<string>) => void`
+  Enforce the second half of the static-boundary safety boundary. A build adapter supplies the transitive module graph and the modules it has classified as request-scoped; a static root that reaches one fails before any shared shell is emitted. Keeping this check graph-shaped makes it usable by Bun/V…
 - **boundaryDescriptors** _(function)_ - `boundaryDescriptors: (boundaries: readonly BoundaryRegistration[]) => ReadonlyArray<BoundaryDescriptor>`
   Validate and serialize the neutral boundary manifest. Duplicate names fail closed at startup.
 - **boundaryModeKey** _(function)_ - `boundaryModeKey: (mode: BoundaryMode) => string`

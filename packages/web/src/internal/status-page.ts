@@ -41,7 +41,7 @@ function statusSignal(status: number, options: StatusPageOptions): never {
   // Non-enumerable so the brand never lands in a structured clone or a JSON log of the response.
   Object.defineProperty(response, STATUS_SIGNAL, {
     value: (() => {
-      const obj: { headers?: HeadersInit; status: number } = {
+      const obj: { headers?: HeadersLike; status: number } = {
         status,
       }
       if (options.headers !== undefined) obj.headers = options.headers
