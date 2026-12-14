@@ -335,7 +335,7 @@ function main(args: string[]) {
     install(cwd)
     run(cwd, "run", "build")
     git(cwd, "diff", "--exit-code", "--", "packages/core/test", "packages/edge/test")
-    if (layout) {
+    if (layout || args.includes("--core2")) {
       // The physical-copy test installs a second core under tmpdir. Both copies resolve one kit.
       const tmp = realpathSync(mkdtempSync(join(tmpdir(), "nifra-layout-tests-")))
       try {

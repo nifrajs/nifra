@@ -27,11 +27,11 @@ import type { RequestBudget } from "../budget.ts"
 import type { RequestLedger } from "../ledger.ts"
 import { UNLIMITED_BODY_BYTES } from "../server/body.ts"
 import type { Platform } from "../server/context.ts"
-import type { EffectLedgerRuntime } from "../server/ledger-lane.ts"
+import type { EffectLedgerRuntime } from "../server/ledger-types.ts"
 import type { ProtoPoisoning } from "../server/proto-guard.ts"
 import { RequestContext } from "../server/request-context.ts"
+import type { CtxSet, MaybePromise, RawContext, RequestSource } from "../server/request-types.ts"
 import type { ResponseResult } from "../server/runtime-core.ts"
-import type { CtxSet, MaybePromise, RawContext, RequestSource } from "../server/server.ts"
 
 interface RouteExecutionRuntime {
   runContextlessBare<T>(

@@ -1,8 +1,8 @@
 import { markTransportCap, transportCapOf } from "../body.ts"
 import type { Platform } from "../context.ts"
 import { carryToCopy } from "../request-local.ts"
+import type { RequestSource } from "../request-types.ts"
 import { PRE_DECODED_BODY, preDecodedBody, requestOf } from "../runtime-core.ts"
-import type { RequestSource } from "../server.ts"
 
 /** Requests whose route handler was entered. One rejected before it - by auth, validation, a guard -
  * began no execution, so its key is released rather than stored. */

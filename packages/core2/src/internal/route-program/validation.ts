@@ -1,4 +1,4 @@
-import type { RawContext, RequestSource } from "../../server/server.ts"
+import type { RawContext, RequestSource } from "../../server/request-types.ts"
 import type { RouteEntry } from "../route-execution.ts"
 import { runAuthenticationStages } from "./auth.ts"
 import type { RouteProgram } from "./definition.ts"

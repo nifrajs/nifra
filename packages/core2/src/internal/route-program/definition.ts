@@ -3,22 +3,17 @@ import type { StandardSchemaV1 } from "../../schema/standard.ts"
 import type { AuthenticationStage } from "../../server/auth.ts"
 import { UNLIMITED_BODY_BYTES } from "../../server/body.ts"
 import type { Platform, RouteSchema } from "../../server/context.ts"
+import type { NifraFeatureVersion } from "../../server/feature-version.ts"
 import { declaredHeaderNames } from "../../server/headers.ts"
 import type { ResolvedIdempotency } from "../../server/idempotency-lane/resolved.ts"
-import type { ResolvedEffectLedger } from "../../server/ledger-lane.ts"
+import type { ResolvedEffectLedger } from "../../server/ledger-types.ts"
 import type { Registry } from "../../server/registry.ts"
+import type { CtxSet, MaybePromise, RawContext, RequestSource } from "../../server/request-types.ts"
 import type {
   ResponseContractDefinition,
   ResponseContractRuntime,
-} from "../../server/response-contract-lane.ts"
+} from "../../server/response-contract-lane/types.ts"
 import type { HandlerResult, ResponseResult } from "../../server/runtime-core.ts"
-import type {
-  CtxSet,
-  MaybePromise,
-  RawContext,
-  RequestSource,
-  Server,
-} from "../../server/server.ts"
 import type { StaticResponseDefinition } from "../../server/static-response.ts"
 
 /** Adapt a response that has already been rendered. */
@@ -35,8 +30,8 @@ export type RawAfterHandle = (result: unknown, ctx: RawContext) => MaybePromise<
 export type RawErrorHandler = (error: unknown, ctx: RawContext) => MaybePromise<unknown>
 export type RawAround = <T>(ctx: RawContext, next: () => MaybePromise<T>) => MaybePromise<T>
 
-export type RouteExecutionRunner = <T, R extends Registry, Ctx>(
-  runtime: Pick<Server<R, Ctx>, "__nifraCoreVersion">,
+export type RouteExecutionRunner = <T, _R extends Registry, _Ctx>(
+  runtime: { readonly __nifraCoreVersion: NifraFeatureVersion },
   entry: RouteEntry,
   source: RequestSource,
   params: Record<string, string>,
@@ -49,8 +44,8 @@ export type RouteExecutionRunner = <T, R extends Registry, Ctx>(
   wrapResponse: WrapResponse<T>,
 ) => MaybePromise<T>
 
-export type ContextRouteRunner = <T, R extends Registry, Ctx>(
-  runtime: Pick<Server<R, Ctx>, "__nifraCoreVersion">,
+export type ContextRouteRunner = <T, _R extends Registry, _Ctx>(
+  runtime: { readonly __nifraCoreVersion: NifraFeatureVersion },
   entry: RouteEntry,
   source: RequestSource,
   ctx: RawContext,

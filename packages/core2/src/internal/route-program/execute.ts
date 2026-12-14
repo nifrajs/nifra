@@ -1,5 +1,6 @@
+import type { NifraFeatureVersion } from "../../server/feature-version.ts"
 import type { Registry } from "../../server/registry.ts"
-import type { RawContext, RequestSource, Server } from "../../server/server.ts"
+import type { RawContext, RequestSource } from "../../server/request-types.ts"
 import type { RouteEntry } from "../route-execution.ts"
 import { runAuthenticationStages } from "./auth.ts"
 import type { RouteProgram } from "./definition.ts"
@@ -9,8 +10,8 @@ import { runAuthBeforeValidation, runSync } from "./stages.ts"
 import { runValidationBeforeAuthentication } from "./validation.ts"
 
 /** Execute the general program. The first synchronous stage sequence stays synchronous. */
-export function executeRouteProgram<T, R extends Registry, Ctx>(
-  runtime: Pick<Server<R, Ctx>, "__nifraCoreVersion">,
+export function executeRouteProgram<T, _R extends Registry, _Ctx>(
+  runtime: { readonly __nifraCoreVersion: NifraFeatureVersion },
   entry: RouteEntry,
   program: RouteProgram,
   source: RequestSource,

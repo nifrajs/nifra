@@ -1,4 +1,4 @@
-import { NIFRA_BACKEND_EVIDENCE } from "../mount.ts"
+import { NIFRA_BACKEND_EVIDENCE } from "@nifrajs/kit/mount"
 import { recordOf } from "./schema.ts"
 
 /** A mounted child (`mount()`, `mountFetch()`) whose routes route reflection cannot see. */

@@ -2,6 +2,7 @@ import { markAuthenticatedRequest } from "../../server/auth.ts"
 import { pathnameOf } from "../../server/http.ts"
 import type { Logger } from "../../server/logger.ts"
 import { queryObjectOf } from "../../server/query.ts"
+import type { MaybePromise, RawContext, RequestSource } from "../../server/request-types.ts"
 import { toResponse } from "../../server/respond.ts"
 import {
   CONTEXT_SEARCH,
@@ -10,7 +11,6 @@ import {
   type ResponseResult,
   status,
 } from "../../server/runtime-core.ts"
-import type { MaybePromise, RawContext, RequestSource } from "../../server/server.ts"
 import type { RawAuthStage } from "../route-execution.ts"
 
 function authHeadersOf(source: RequestSource): import("../../server/auth.ts").AuthHeaders {

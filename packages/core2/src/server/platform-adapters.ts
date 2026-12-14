@@ -1,5 +1,5 @@
 import type { Platform } from "./context.ts"
-import type { MaybePromise } from "./server.ts"
+import type { MaybePromise } from "./request-types.ts"
 
 export interface FetchApp<Env = unknown> {
   fetch(request: Request, platform?: Platform<Env>): MaybePromise<Response>

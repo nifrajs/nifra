@@ -7,7 +7,7 @@ import type {
   ResponseBodyHook,
   ResponseHeadersHook,
 } from "../node-outcome-hook.ts"
-import type { MaybePromise, OnRequestResult } from "../server.ts"
+import type { MaybePromise, OnRequestResult } from "../request-types.ts"
 
 /**
  * A bundle of lifecycle hooks applied together via {@link Server.use} - the unit

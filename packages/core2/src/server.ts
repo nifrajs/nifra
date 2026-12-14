@@ -107,6 +107,7 @@ export {
   toVercelHandler,
   type VercelHandler,
 } from "./server/platform-adapters.ts"
+export { definePlugin } from "./server/plugin.ts"
 export type {
   JoinRoutePath,
   PrefixRegistry,
@@ -139,7 +140,6 @@ export {
   type DefinePluginResult,
   defineContextPlugin,
   defineIdentityPlugin,
-  definePlugin,
   defineRouterPlugin,
   type Handler,
   type IdentityPlugin,

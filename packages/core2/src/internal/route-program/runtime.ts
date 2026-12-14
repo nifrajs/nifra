@@ -1,10 +1,10 @@
+import type { CtxSet, MaybePromise, RawContext, RequestSource } from "../../server/request-types.ts"
 import {
   CONTEXT_SET,
   EMPTY_RESPONSE_CONTROLS,
   isResponseResult,
   type ResponseResult,
 } from "../../server/runtime-core.ts"
-import type { CtxSet, MaybePromise, RawContext, RequestSource } from "../../server/server.ts"
 import type { RouteEntry } from "../route-execution.ts"
 import type {
   ProgramValidationKind,

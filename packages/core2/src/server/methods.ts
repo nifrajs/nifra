@@ -1,9 +1,9 @@
 import { RouteConfigError } from "../errors.ts"
 import { isRegistrableMethod, METHODS, type Method } from "../router/router.ts"
 import type { RouteSchema } from "./context.ts"
+import type { Handler } from "./handler-types.ts"
 import type { MethodRoutesPlugin } from "./plugin.ts"
 import type { OutputOf } from "./registry.ts"
-import type { Handler } from "./server.ts"
 
 export { isRegistrableMethod } from "../router/router.ts"
 export type { MethodRoutesPlugin } from "./plugin.ts"

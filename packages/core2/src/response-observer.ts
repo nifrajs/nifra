@@ -18,15 +18,9 @@ export type {
   ResponseObserverRuntime,
 } from "./server/response-observer-runtime.ts"
 
-/** A server shape with the opt-in response observation methods installed. */
-export type ResponseObserverServer<S extends AnyServer> = S &
-  import("./server/response-observer-runtime.ts").ResponseObserverMethods
+import type { ResponseObserverPlugin, ResponseObserverServer } from "./server/server.ts"
 
-/** A plugin that enables response header, body, and raw-response observation methods. */
-export type ResponseObserverPlugin = (<S extends AnyServer>(
-  app: S,
-) => ResponseObserverServer<S>) & { readonly pluginName?: string }
-
+export type { ResponseObserverPlugin, ResponseObserverServer }
 /**
  * Enable the response observation methods on a server.
  *

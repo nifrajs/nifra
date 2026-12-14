@@ -1,4 +1,5 @@
 import { jsonText } from "./json-text.ts"
+import type { CtxSet } from "./request-types.ts"
 import {
   applySetToResponse,
   applyStaticResponseHeaders,
@@ -18,7 +19,6 @@ import {
   plainRenderHeaders,
   type ResponseResult,
 } from "./runtime-core.ts"
-import type { CtxSet } from "./server.ts"
 import {
   mergeStaticHeaderRecord,
   type StaticResponseHeaders,

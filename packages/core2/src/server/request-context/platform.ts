@@ -1,5 +1,5 @@
 import type { Platform } from "../context.ts"
-import type { RequestSource } from "../server.ts"
+import type { RequestSource } from "../request-types.ts"
 
 /** Where a serving adapter that shares one platform across requests leaves its socket-peer lookup.
  * `c.clientIp` calls it with the request when a handler reads the address, so a request whose

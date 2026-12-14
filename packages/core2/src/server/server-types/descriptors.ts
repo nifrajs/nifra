@@ -1,7 +1,7 @@
 import type { AssuranceEvidence } from "../../internal/route-assurance.ts"
 import type { RouteMethod } from "../../router/router.ts"
 import type { RouteSchema } from "../context.ts"
-import type { MaybePromise } from "../server.ts"
+import type { MaybePromise } from "../request-types.ts"
 
 /**
  * MCP tool safety hints, surfaced in `tools/list`, that tell an agent how risky a `.tool()` call is - so it

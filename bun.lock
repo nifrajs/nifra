@@ -396,6 +396,16 @@
         "@nifrajs/test-utils": "workspace:*",
       },
     },
+    "packages/core2": {
+      "name": "@nifrajs/core2",
+      "version": "5.19.0",
+      "dependencies": {
+        "@nifrajs/kit": "workspace:*",
+      },
+      "devDependencies": {
+        "@nifrajs/test-utils": "workspace:*",
+      },
+    },
     "packages/create-nifra": {
       "name": "create-nifra",
       "version": "5.19.0",
@@ -1462,6 +1472,8 @@
     "@nifrajs/content": ["@nifrajs/content@workspace:packages/content"],
 
     "@nifrajs/core": ["@nifrajs/core@workspace:packages/core"],
+
+    "@nifrajs/core2": ["@nifrajs/core2@workspace:packages/core2"],
 
     "@nifrajs/cron": ["@nifrajs/cron@workspace:packages/cron"],
 

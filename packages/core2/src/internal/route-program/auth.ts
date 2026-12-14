@@ -1,6 +1,6 @@
 import { markAuthenticatedRequest } from "../../server/auth.ts"
+import type { MaybePromise, RawContext, RequestSource } from "../../server/request-types.ts"
 import { requestOf } from "../../server/runtime-core.ts"
-import type { MaybePromise, RawContext, RequestSource } from "../../server/server.ts"
 import type { RouteEntry } from "../route-execution.ts"
 import type { RouteProgram } from "./definition.ts"
 import { runFastAuthenticatedHandler, validateStages } from "./fast.ts"

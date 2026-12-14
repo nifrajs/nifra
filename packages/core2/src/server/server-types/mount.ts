@@ -1,5 +1,5 @@
 import type { Platform } from "../context.ts"
-import type { MaybePromise } from "../server.ts"
+import type { MaybePromise } from "../request-types.ts"
 import type { WebSocketUpgradeOutcome } from "../websocket.ts"
 
 /** A fetch-compatible handler used by {@link Server.mountFetch}. */

@@ -10,8 +10,8 @@ import {
   notFoundInput,
 } from "./not-found-answer.ts"
 import type { IdentityPlugin } from "./plugin.ts"
+import type { MaybePromise, RequestSource } from "./request-types.ts"
 import type { ResponseResult } from "./runtime-core.ts"
-import type { MaybePromise, RequestSource } from "./server.ts"
 
 export type { NotFoundHandler, NotFoundInput } from "./not-found-answer.ts"
 

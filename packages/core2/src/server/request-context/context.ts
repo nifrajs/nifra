@@ -8,11 +8,12 @@ import { jsonResponse } from "../json-response.ts"
 import { jsonText } from "../json-text.ts"
 import type { ProtoPoisoning } from "../proto-guard.ts"
 import { searchOf } from "../query.ts"
+import type { CtxSet, RawContext, RequestSource } from "../request-types.ts"
 import { residentText, residentTextsOn, responseJsonContentType } from "../respond.ts"
 import type {
   ResponseContractDefinition,
   ResponseContractRuntime,
-} from "../response-contract-lane.ts"
+} from "../response-contract-lane/types.ts"
 import {
   CONTEXT_IDLE_TIMEOUT,
   CONTEXT_REQUEST,
@@ -24,7 +25,6 @@ import {
   headerOf,
   requestOf,
 } from "../runtime-core.ts"
-import type { CtxSet, RawContext, RequestSource } from "../server.ts"
 import { readBoundedBodyOrThrow, readBoundedJsonBodyOrThrow } from "./body.ts"
 import { LazyResponseControls } from "./controls.ts"
 import {

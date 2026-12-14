@@ -5,10 +5,11 @@ import {
 } from "../transport-codec.ts"
 import { readBoundedBytes } from "./body.ts"
 import { jsonError } from "./http.ts"
+import type { IdentityPlugin } from "./plugin.ts"
 import { guardDecodedValue, type ProtoPoisoning } from "./proto-guard.ts"
 import { carryToCopy } from "./request-local.ts"
 import { isResponseResult, PRE_DECODED_BODY, type PreDecodedBody } from "./runtime-core.ts"
-import type { AnyServer, IdentityPlugin } from "./server.ts"
+import type { AnyServer } from "./server.ts"
 
 interface TransportBodySource {
   readonly headers: Pick<Headers, "get">

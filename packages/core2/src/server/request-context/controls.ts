@@ -1,5 +1,5 @@
 import { type CookieOptions, cookieNamePrefix, serializeCookie } from "../cookies.ts"
-import type { CtxSet } from "../server.ts"
+import type { CtxSet } from "../request-types.ts"
 
 const EPOCH = new Date(0)
 

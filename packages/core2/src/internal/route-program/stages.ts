@@ -1,5 +1,5 @@
+import type { RawContext, RequestSource } from "../../server/request-types.ts"
 import type { ResponseResult } from "../../server/runtime-core.ts"
-import type { RawContext, RequestSource } from "../../server/server.ts"
 import type { RouteEntry } from "../route-execution.ts"
 import type { RouteProgram } from "./definition.ts"
 import type { Finalize, WrapResponse } from "./runtime.ts"

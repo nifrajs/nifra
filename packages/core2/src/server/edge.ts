@@ -1,5 +1,5 @@
 import type { Platform } from "./context.ts"
-import type { MaybePromise } from "./server.ts"
+import type { MaybePromise } from "./request-types.ts"
 import type { StandardWebSocket, WebSocketUpgradeOutcome } from "./websocket.ts"
 
 /** A Cloudflare Workers-style execution context (the `fetch` 3rd arg). Structural - only

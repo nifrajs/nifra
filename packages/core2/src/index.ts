@@ -11,15 +11,6 @@
  * must stay identical to `./server.ts`; `server-entry.test.ts` enforces the parity.
  */
 
-/**
- * Current package version. A hardcoded literal on purpose - core runs on the edge (no fs), so it can't
- * read its own package.json at runtime. `scripts/version.ts` rewrites it on every release bump and
- * `check:publish` asserts it equals `@nifrajs/core`'s package version.
- */
-export const VERSION = "5.19.0" as const
-
-export type Version = typeof VERSION
-
 export { FrameworkError, RouteConfigError, type RouteConfigErrorCode } from "./errors.ts"
 export { FRAMEWORK_NAME, type FrameworkName } from "./internal/brand.ts"
 export { isSameOriginForm, isSameOriginRequest } from "./internal/same-origin.ts"
@@ -119,6 +110,7 @@ export {
   toVercelHandler,
   type VercelHandler,
 } from "./server/platform-adapters.ts"
+export { definePlugin } from "./server/plugin.ts"
 export type {
   JoinRoutePath,
   PrefixRegistry,
@@ -151,7 +143,6 @@ export {
   type DefinePluginResult,
   defineContextPlugin,
   defineIdentityPlugin,
-  definePlugin,
   defineRouterPlugin,
   type Handler,
   type IdentityPlugin,
@@ -204,3 +195,9 @@ export type {
   WebSocketHandler,
   WebSocketUpgradeOutcome,
 } from "./server/websocket.ts"
+/**
+ * Current package version. A hardcoded literal on purpose - core runs on the edge (no fs), so it can't
+ * read its own package.json at runtime. `scripts/version.ts` rewrites it on every release bump and
+ * `check:publish` asserts it equals `@nifrajs/core`'s package version.
+ */
+export { VERSION, type Version } from "./version.ts"

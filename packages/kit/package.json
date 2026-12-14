@@ -56,6 +56,11 @@
       "bun": "./src/mount.ts",
       "types": "./dist/mount.d.ts",
       "default": "./dist/mount.js"
+    },
+    "./*": {
+      "bun": "./src/*.ts",
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
     }
   },
   "files": [

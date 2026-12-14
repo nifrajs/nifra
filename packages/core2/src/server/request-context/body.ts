@@ -2,8 +2,8 @@ import { readBoundedBytes } from "../body.ts"
 import { readBoundedJsonSource } from "../body-lane.ts"
 import { plainError } from "../http.ts"
 import type { ProtoPoisoning } from "../proto-guard.ts"
+import type { RequestSource } from "../request-types.ts"
 import { isResponseResult } from "../runtime-core.ts"
-import type { RequestSource } from "../server.ts"
 
 /** Backs `c.boundedBody`: bounded byte read that throws a flat 413/400 plain render (caught by
  * `runLifecycle` as control flow, like `throw redirect(...)`), so a handler can't ignore the cap.

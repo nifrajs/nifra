@@ -7,7 +7,7 @@ import {
   NIFRA_ASSURANCE_IDS,
   validEvidence,
 } from "../internal/route-assurance.ts"
-import type { ToolAnnotations } from "../server/server.ts"
+import type { ToolAnnotations } from "../server/server-types/descriptors.ts"
 import { recordOf, reflectSchema } from "./schema.ts"
 import type { ReflectedRoute, ReflectedRouteSchema, SchemaReflection } from "./types.ts"
 

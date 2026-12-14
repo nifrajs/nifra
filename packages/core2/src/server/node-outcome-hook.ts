@@ -1,8 +1,8 @@
 import type { Platform } from "./context.ts"
 import { hasLowercaseHeaderKeysMark, hasUpperAscii } from "./header-case.ts"
 import type { NodeServeOutcome } from "./node-outcome.ts"
+import type { CtxSet, MaybePromise } from "./request-types.ts"
 import type { ResponseResult } from "./runtime-core.ts"
-import type { CtxSet, MaybePromise } from "./server.ts"
 
 /**
  * Allocation-light request view used by Node-native header middleware.
