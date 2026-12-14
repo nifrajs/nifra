@@ -501,7 +501,7 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
         entry.state = Object.freeze(next)
         emit()
       },
-      run: (force: boolean, forChange = false): Promise<unknown> => runEntry(force, forChange),
+      run: (force: boolean, forChange?: boolean): Promise<unknown> => runEntry(force, forChange),
       handle: {
         snapshot: () => {
           sync()

@@ -1187,7 +1187,7 @@
       "reason": "Sharing with a status page keeps only parts equal in content, so the published data equals the reload, and a status page carries no response text for the same-text reuse to match."
     },
     {
-      "op": "condition->false",
+      "op": "condition->true",
       "fn": "shareShown",
       "code": "if (!(loaded.boundaries === undefined))",
       "from": "!(loaded.boundaries === undefined)",

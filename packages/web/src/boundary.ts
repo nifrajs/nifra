@@ -406,13 +406,7 @@ export function startDynamicBoundaries(
     // Promise.resolve().then() converts a synchronous throw into this boundary's rejection, so it
     // cannot abort siblings or escape before the caller attaches the deferred consumer.
     const promise = Promise.resolve().then(() => boundary.load?.(scopedContext(context)))
-    const _arg1: { promise: Promise<unknown>; errorId?: string; name: string; mode: "dynamic" } = {
-      name: boundary.name,
-      mode: boundary.mode,
-      promise,
-    }
-    if (boundary.errorId !== undefined) _arg1.errorId = boundary.errorId
-    pending.push(_arg1)
+    pending.push({ ...base, mode: boundary.mode, promise })
     initial[boundary.name] = { ...base, status: "pending" }
   }
 

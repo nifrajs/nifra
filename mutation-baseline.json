@@ -5387,6 +5387,42 @@
       "fn": "resolveId",
       "code": "if (resolved === null) return null",
       "from": "return null"
+    },
+    {
+      "op": "delete statement",
+      "fn": "secretLeak",
+      "code": "if (options.secrets?.exemptions) obj.exemptions = options.secrets.exemptions",
+      "from": "obj.exemptions = options.secrets.exemptions"
+    },
+    {
+      "op": "drop !",
+      "fn": "viteServerZoneGuard",
+      "code": "if (!(options.componentModules === undefined))",
+      "from": "!(options.componentModules === undefined)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "viteServerZoneGuard",
+      "code": "obj.componentModules = options.componentModules",
+      "from": "obj.componentModules = options.componentModules"
+    },
+    {
+      "op": "delete statement",
+      "fn": "classifierFor",
+      "code": "if (options.routesDir !== undefined) obj.routesDir = options.routesDir",
+      "from": "obj.routesDir = options.routesDir"
+    },
+    {
+      "op": "delete statement",
+      "fn": "classifierFor",
+      "code": "if (options.generatedFiles !== undefined) obj.generatedFiles = options.generatedFiles",
+      "from": "obj.generatedFiles = options.generatedFiles"
+    },
+    {
+      "op": "delete statement",
+      "fn": "emittedFiles",
+      "code": "files.push({ name: `${name}.map`, kind: \"map\", text: JSON.stringify(output.map) })",
+      "from": "files.push({ name: `${name}.map`, kind: \"map\", text: JSON.stringify(output.map) })"
     }
   ],
   "packages/web/src/query.ts": [
@@ -5646,7 +5682,8 @@
       "op": "delete statement",
       "fn": "setState",
       "code": "emit()",
-      "from": "emit()"
+      "from": "emit()",
+      "nth": 1
     },
     {
       "op": "delete statement",
@@ -5999,7 +6036,7 @@
       "from": "listeners.size === 0"
     },
     {
-      "op": "condition->false",
+      "op": "condition->true",
       "fn": "holdTarget",
       "code": "if (!(descriptor.errorId === undefined)) base.errorId = descriptor.errorId",
       "from": "!(descriptor.errorId === undefined)"
@@ -6023,7 +6060,7 @@
       "from": "typeof boundary.mode === \"string\""
     },
     {
-      "op": "condition->false",
+      "op": "condition->true",
       "fn": "navigate",
       "code": "if (!(boundary === undefined))",
       "from": "!(boundary === undefined)"
@@ -6153,7 +6190,7 @@
       "from": "state.intercepted !== undefined"
     },
     {
-      "op": "condition->false",
+      "op": "condition->true",
       "fn": "submit",
       "code": "if (!(state.intercepted === undefined)) _next4.intercepted = state.intercepted",
       "from": "!(state.intercepted === undefined)"
@@ -6197,7 +6234,7 @@
       "nth": 1
     },
     {
-      "op": "condition->false",
+      "op": "condition->true",
       "fn": "unresolvedBoundary",
       "code": "if (!(boundary.errorId === undefined)) obj.errorId = boundary.errorId",
       "from": "!(boundary.errorId === undefined)"
