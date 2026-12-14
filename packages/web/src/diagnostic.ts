@@ -173,6 +173,7 @@ export function parseFrames(stack: string): DiagnosticFrame[] {
       frames.push({ raw })
       continue
     }
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const file = cleanFramePath(m[1] as string)
     frames.push(
       file === undefined ? { raw } : { raw, file, line: Number(m[2]), column: Number(m[3]) },

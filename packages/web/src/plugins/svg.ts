@@ -53,6 +53,7 @@ const CAMEL_ATTRS = new Map(
     "flood-color",
     "flood-opacity",
     "vector-effect",
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
   ].map((name) => [name, name.replace(/-([a-z])/g, (_m, c) => (c as string).toUpperCase())]),
 )
 
@@ -66,6 +67,7 @@ function styleToObject(style: string): string {
       const prop = decl
         .slice(0, idx)
         .trim()
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
         .replace(/-([a-z])/g, (_m, c) => (c as string).toUpperCase())
       const value = decl.slice(idx + 1).trim()
       return `${JSON.stringify(prop)}:${JSON.stringify(value)}`
@@ -307,6 +309,7 @@ export function svgComponentBunPlugin(
             xml = svgo.optimize(xml, { path }).data
           } catch (err) {
             throw new Error(
+              // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows caught/guarded error value to Error instance
               `[nifra/web] failed to optimize ${path}: ${(err as Error)?.message ?? err}`,
               { cause: err },
             )

@@ -19,6 +19,7 @@ export function timingSafeEqual(a: string, b: string): boolean {
   const bb = enc.encode(b)
   if (ba.length !== bb.length) return false
   let diff = 0
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
   for (let i = 0; i < ba.length; i++) diff |= (ba[i] as number) ^ (bb[i] as number)
   return diff === 0
 }

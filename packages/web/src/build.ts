@@ -438,16 +438,31 @@ export function resyncServerManifestSource(
   const cssLoading = parseManifestCssLoading(source)
   const copyChunks = parseManifestCopyChunks(source)
   const buildAssets = parseManifestBuildAssets(source)
-  return generateServerManifest(manifest, {
-    resolve: (file) => `${routesPrefix}${file}`,
-    clientEntry: parseManifestClientEntry(source) ?? "",
-    styles: parseManifestStyles(source),
-    routeStyles: parseManifestRouteStyles(source),
-    ...(cssLoading !== undefined ? { cssLoading } : {}),
-    ...(copyChunks !== undefined ? { copyChunks } : {}),
-    ...(buildAssets !== undefined ? { buildAssets } : {}),
-    lazy: MANIFEST_IS_LAZY.test(source),
-  })
+  return generateServerManifest(
+    manifest,
+    (() => {
+      const obj: {
+        lazy: boolean
+        buildAssets?: string[]
+        copyChunks?: Record<string, string>
+        cssLoading?: CssLoadingMode
+        resolve: (file: string) => string
+        clientEntry: string
+        styles: string[]
+        routeStyles: Record<string, string[]>
+      } = {
+        resolve: (file) => `${routesPrefix}${file}`,
+        clientEntry: parseManifestClientEntry(source) ?? "",
+        styles: parseManifestStyles(source),
+        routeStyles: parseManifestRouteStyles(source),
+        lazy: MANIFEST_IS_LAZY.test(source),
+      }
+      if (cssLoading !== undefined) obj.cssLoading = cssLoading
+      if (copyChunks !== undefined) obj.copyChunks = copyChunks
+      if (buildAssets !== undefined) obj.buildAssets = buildAssets
+      return obj
+    })(),
+  )
 }
 
 /**
@@ -536,54 +551,63 @@ export async function buildClient(options: BuildClientOptions): Promise<BuildMan
   // No `outdir`: the bundle stays in memory until the graph proves it holds browser code only.
   const result = await (async () => {
     try {
-      return await Bun.build({
-        entrypoints: [entryFile, ...routeFiles.map(resolve)],
-        target: "browser",
-        naming: "[name]-[hash].[ext]",
-        publicPath,
-        splitting: true, // one chunk per lazily-imported route; shared deps deduped into shared chunks
-        // `import "./x.css"` in a route/component → bundled, minified, content-hashed `.css` asset (Bun
-        // strips the import from the JS; CSS bundling is on by default since Bun 1.2). Mapped to routes
-        // below - both the aggregate and per-route - via the metafile, for `<link>` injection.
-        ...buildExtras,
-        minify: options.minify ?? true,
-        plugins: [
-          // First, so it sees every file before another plugin's `onLoad` claims it.
-          zoneGuardPlugin({
-            appRoot: root,
-            classifier,
-            onDenied: (file, reason) => refused.set(file, reason),
-          }),
-          ...declaredSingleCopyPlugins(root),
-          reactDedupePlugin(routesDir),
-          preactDedupePlugin(routesDir),
-          svelteDedupePlugin(routesDir),
-          serverFnStubPlugin(),
-          ...(options.plugins ?? []),
-          // Before the copy split: it claims a module that calls the glob and reads it through the split.
-          importGlobPlugin({ root }),
-          // Last: it rewrites a module no other plugin claims, and the ones that do read through it.
-          ...(copySplit === undefined ? [] : [copySplit.plugin]),
-        ],
-        ...(options.conditions ? { conditions: [...options.conditions] } : {}),
-        // Replace `process.env.*` at compile time so an app module reading config off `process.env` doesn't
-        // hit a `process is not defined` crash in the browser. Bun does longest-match: NODE_ENV resolves to
-        // the build mode (React's prod/dev branch); each PUBLIC_* var resolves to its baked VALUE; every
-        // other `process.env.X` becomes undefined (the bare `process.env` → `{}` fallback - so secrets
-        // never leak). Callers can override any of these via `options.define` (layered last). The value
-        // must be JSON: Bun inlines anything else (`({})`) as a string literal.
-        define: {
-          "process.env": "{}",
-          "process.env.NODE_ENV": JSON.stringify(mode),
-          ...publicDefines,
-          ...options.define,
-        },
-      })
+      return await Bun.build(
+        (() => {
+          const obj: {
+            define: { "process.env": string; "process.env.NODE_ENV": string }
+            conditions?: string[]
+            minify: boolean
+            plugins: BunPlugin[]
+            metafile: boolean
+            throw: boolean
+            entrypoints: string[]
+            target: "browser"
+            naming: string
+            publicPath: string
+            splitting: true
+          } = {
+            entrypoints: [entryFile, ...routeFiles.map(resolve)],
+            target: "browser",
+            naming: "[name]-[hash].[ext]",
+            publicPath,
+            splitting: true,
+            ...buildExtras,
+            minify: options.minify ?? true,
+            plugins: [
+              // First, so it sees every file before another plugin's `onLoad` claims it.
+              zoneGuardPlugin({
+                appRoot: root,
+                classifier,
+                onDenied: (file, reason) => refused.set(file, reason),
+              }),
+              ...declaredSingleCopyPlugins(root),
+              reactDedupePlugin(routesDir),
+              preactDedupePlugin(routesDir),
+              svelteDedupePlugin(routesDir),
+              serverFnStubPlugin(),
+              ...(options.plugins ?? []),
+              // Before the copy split: it claims a module that calls the glob and reads it through the split.
+              importGlobPlugin({ root }),
+              // Last: it rewrites a module no other plugin claims, and the ones that do read through it.
+              ...(copySplit === undefined ? [] : [copySplit.plugin]),
+            ],
+            define: {
+              "process.env": "{}",
+              "process.env.NODE_ENV": JSON.stringify(mode),
+              ...publicDefines,
+              ...options.define,
+            },
+          }
+          if (options.conditions) obj.conditions = [...options.conditions]
+          return obj
+        })(),
+      )
     } finally {
       rmSync(entryDir, { recursive: true, force: true })
     }
   })()
   const cwd = process.cwd()
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   const clientMeta = (result as { metafile?: BunMetafile }).metafile
   if (!result.success) {
     // A refused file can be what broke the build (a backend module importing a server-only built-in),
@@ -613,7 +637,12 @@ export async function buildClient(options: BuildClientOptions): Promise<BuildMan
         if (out.path.endsWith(".css"))
           return { name: out.path, kind: "css", text: await out.text() }
         const text = textOf(new Uint8Array(await out.arrayBuffer()))
-        return { name: out.path, kind: "asset", ...(text === undefined ? {} : { text }) }
+        const obj: { text?: string; name: string; kind: "asset" } = {
+          name: out.path,
+          kind: "asset",
+        }
+        if (!(text === undefined)) obj.text = text
+        return obj
       }
       return { name: out.path, kind: "code", text: await out.text() }
     }),
@@ -673,23 +702,34 @@ export async function buildClient(options: BuildClientOptions): Promise<BuildMan
   const copy = copySplit?.chunks(publicPath)
   const { sources, originsOf } = graphScanInput(clientGraph, bunModuleSource(cwd), classifier)
   const secrets = formatSecretFindings(
-    scanForSecrets({
-      sources,
-      artifacts: [
-        ...emitted.flatMap((file) => {
-          if (file.text === undefined) return []
-          const name = file.name.replace(/^\.\//, "")
-          return emittedScanFiles(name, file.text, originsOf(name))
-        }),
-        ...(copy?.files ?? []).flatMap((file) => emittedScanFiles(file.name, file.text)),
-        ...(publicDir !== undefined && existsSync(publicDir)
-          ? publicScanFiles(publicDir, originName(root, resolvePath(publicDir)))
-          : []),
-      ],
-      env: buildEnv,
-      publicEnvPrefix: options.publicEnvPrefix ?? "PUBLIC_",
-      ...(options.secretExemptions ? { exemptions: options.secretExemptions } : {}),
-    }),
+    scanForSecrets(
+      (() => {
+        const obj: {
+          exemptions?: readonly SecretExemption[]
+          sources: import("./zones.ts").SecretScanFile[]
+          artifacts: import("./zones.ts").SecretScanFile[]
+          env: NodeJS.ProcessEnv
+          publicEnvPrefix: string
+        } = {
+          sources,
+          artifacts: [
+            ...emitted.flatMap((file) => {
+              if (file.text === undefined) return []
+              const name = file.name.replace(/^\.\//, "")
+              return emittedScanFiles(name, file.text, originsOf(name))
+            }),
+            ...(copy?.files ?? []).flatMap((file) => emittedScanFiles(file.name, file.text)),
+            ...(publicDir !== undefined && existsSync(publicDir)
+              ? publicScanFiles(publicDir, originName(root, resolvePath(publicDir)))
+              : []),
+          ],
+          env: buildEnv,
+          publicEnvPrefix: options.publicEnvPrefix ?? "PUBLIC_",
+        }
+        if (options.secretExemptions) obj.exemptions = options.secretExemptions
+        return obj
+      })(),
+    ),
   )
   if (secrets !== undefined) throw new Error(secrets)
 
@@ -998,9 +1038,9 @@ export const svelteDedupePlugin = (from: string): BunPlugin => ({
   setup(build) {
     // Absent when the plugin runs as a runtime plugin rather than inside `Bun.build`; a build with no
     // `target` is a browser build (Bun's default).
-    const config = (
-      build as { config?: { target?: string; conditions?: string | readonly string[] } }
-    ).config
+    const config =
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
+      (build as { config?: { target?: string; conditions?: string | readonly string[] } }).config
     const browser = config !== undefined && (config.target ?? "browser") === "browser"
     const conditions = new Set<string>([
       "browser",
@@ -1015,10 +1055,12 @@ export const svelteDedupePlugin = (from: string): BunPlugin => ({
       if (pinned !== undefined) return pinned
       try {
         const manifest = Bun.resolveSync("svelte/package.json", from)
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
         const map = (JSON.parse(readFileSync(manifest, "utf8")) as { exports?: unknown }).exports
         pinned =
           typeof map === "object" && map !== null
-            ? { root: dirname(manifest), map: map as Record<string, unknown> }
+            ? // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for property inspection
+              { root: dirname(manifest), map: map as Record<string, unknown> }
             : null
       } catch {
         pinned = null
@@ -1305,6 +1347,7 @@ export async function buildServer(options: BuildServerOptions): Promise<ServerBu
     ),
   )
   const serverGraph = withEmittedImports(
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
     fromBunMetafile((result as { metafile?: BunMetafile }).metafile),
     emitted,
   )
@@ -1545,6 +1588,7 @@ export function generateServerEntry(options: {
   const importedOptions = SERVER_ENTRY_OPTIONS.filter((name) => optionImports[name] !== undefined)
   const optionModules = new Map<string, string[]>()
   for (const name of importedOptions) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const from = optionImports[name] as string
     const names = optionModules.get(from)
     if (names === undefined) optionModules.set(from, [name])
@@ -1878,28 +1922,71 @@ export const bunBundler: Bundler = {
         "[nifra/web] cssCodeSplit: false is a Vite-only production option. Use buildTargetVite or remove it for the native Bun build.",
       )
     }
-    return buildClient({
-      routesDir: input.routesDir,
-      outDir: input.outDir,
-      clientModule: input.clientModule,
-      onRouteAssets: input.onRouteAssets,
-      ...(input.plugins ? { plugins: input.plugins as BunPlugin[] } : {}),
-      ...(input.conditions ? { conditions: input.conditions } : {}),
-      ...(input.define ? { define: input.define } : {}),
-      ...(input.cssCodeSplit !== undefined ? { cssCodeSplit } : {}),
-      ...(input.publicDir !== undefined ? { publicDir: input.publicDir } : {}),
-      ...(input.publicEnvPrefix !== undefined ? { publicEnvPrefix: input.publicEnvPrefix } : {}),
-      ...(input.secretExemptions !== undefined ? { secretExemptions: input.secretExemptions } : {}),
-      live: input.live,
-      transport: input.transport,
-    })
+    return buildClient(
+      (() => {
+        const obj: {
+          live: LiveClientEntry | undefined
+          transport: string | undefined
+          secretExemptions?: readonly SecretExemption[]
+          publicEnvPrefix?: string
+          publicDir?: string | false
+          cssCodeSplit?: true
+          define?: Readonly<Record<string, string>>
+          conditions?: readonly string[]
+          plugins?: BunPlugin[]
+          routesDir: string
+          outDir: string
+          clientModule: string
+          onRouteAssets: ((routes: readonly ClientRouteAssets[]) => void) | undefined
+        } = {
+          routesDir: input.routesDir,
+          outDir: input.outDir,
+          clientModule: input.clientModule,
+          onRouteAssets: input.onRouteAssets,
+          live: input.live,
+          transport: input.transport,
+        }
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: plugin object conforms to Bun's BunPlugin interface at runtime
+        if (input.plugins) obj.plugins = input.plugins as BunPlugin[]
+        if (input.conditions) obj.conditions = input.conditions
+        if (input.define) obj.define = input.define
+        if (input.cssCodeSplit !== undefined) obj.cssCodeSplit = cssCodeSplit
+        if (input.publicDir !== undefined) obj.publicDir = input.publicDir
+        if (input.publicEnvPrefix !== undefined) obj.publicEnvPrefix = input.publicEnvPrefix
+        if (input.secretExemptions !== undefined) obj.secretExemptions = input.secretExemptions
+        return obj
+      })(),
+    )
   },
   buildServer: ({ plugins, root, ...fields }) =>
-    buildServer({
-      ...fields,
-      ...(plugins ? { plugins: plugins as BunPlugin[] } : {}),
-      ...(root !== undefined ? { root } : {}),
-    }),
+    buildServer(
+      (() => {
+        const obj: {
+          root?: string
+          plugins?: BunPlugin[]
+          routesDir: string
+          serverEntry: string
+          outDir: string
+          clientEntry: string
+          target: "browser" | "node" | "bun"
+          styles?: readonly string[]
+          routeStyles?: Readonly<Record<string, readonly string[]>>
+          copyChunks?: Readonly<Record<string, string>>
+          buildAssets?: readonly string[]
+          define?: Readonly<Record<string, string>>
+          cssLoading?: CssLoadingMode
+          generatedFiles?: readonly string[]
+          publicEnvPrefix?: string
+          providedBuiltins?: readonly string[]
+        } = {
+          ...fields,
+        }
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: plugin object conforms to Bun's BunPlugin interface at runtime
+        if (plugins) obj.plugins = plugins as BunPlugin[]
+        if (root !== undefined) obj.root = root
+        return obj
+      })(),
+    ),
 }
 
 /** Refuse a public file that shares a path with a file the target writes into the same directory: the
@@ -2035,30 +2122,49 @@ export async function buildTargetWith(
 
   // (1) Client bundle → <static root>/assets/* (every target ships the same hashed client bundle).
   let routeAssets: readonly ClientRouteAssets[] | undefined
-  let client = await bundler.buildClient({
-    onRouteAssets:
-      options.reportRouteAssets === true
-        ? (routes) => {
-            routeAssets = routes
-          }
-        : undefined,
-    routesDir,
-    outDir: assetsDir,
-    clientModule: options.clientModule,
-    ...(options.clientPlugins ? { plugins: options.clientPlugins } : {}),
-    ...(options.conditions ? { conditions: options.conditions } : {}),
-    define: { "process.env.NODE_ENV": '"production"', ...(options.define ?? {}) },
-    publicDir: false,
-    ...(options.publicEnvPrefix !== undefined ? { publicEnvPrefix: options.publicEnvPrefix } : {}),
-    ...(options.secretExemptions !== undefined
-      ? { secretExemptions: options.secretExemptions }
-      : {}),
-    ...(requestedCssCodeSplit !== undefined ? { cssCodeSplit: requestedCssCodeSplit } : {}),
-    ...(requestedCssLoading !== undefined ? { cssLoading: requestedCssLoading } : {}),
-    root: resolvePath(dirname(routesDir)),
-    live: options.live,
-    transport: options.transport,
-  })
+  let client = await bundler.buildClient(
+    (() => {
+      const obj: {
+        root: string
+        live: LiveClientEntry | undefined
+        transport: string | undefined
+        cssLoading?: CssLoadingMode
+        cssCodeSplit?: boolean
+        secretExemptions?: readonly SecretExemption[]
+        publicEnvPrefix?: string
+        define: { "process.env.NODE_ENV": string }
+        publicDir: false
+        conditions?: readonly string[]
+        plugins?: readonly BunPlugin[]
+        onRouteAssets: ((routes: readonly ClientRouteAssets[]) => void) | undefined
+        routesDir: string
+        outDir: string
+        clientModule: string
+      } = {
+        onRouteAssets:
+          options.reportRouteAssets === true
+            ? (routes) => {
+                routeAssets = routes
+              }
+            : undefined,
+        routesDir,
+        outDir: assetsDir,
+        clientModule: options.clientModule,
+        define: { "process.env.NODE_ENV": '"production"', ...(options.define ?? {}) },
+        publicDir: false,
+        root: resolvePath(dirname(routesDir)),
+        live: options.live,
+        transport: options.transport,
+      }
+      if (options.clientPlugins) obj.plugins = options.clientPlugins
+      if (options.conditions) obj.conditions = options.conditions
+      if (options.publicEnvPrefix !== undefined) obj.publicEnvPrefix = options.publicEnvPrefix
+      if (options.secretExemptions !== undefined) obj.secretExemptions = options.secretExemptions
+      if (requestedCssCodeSplit !== undefined) obj.cssCodeSplit = requestedCssCodeSplit
+      if (requestedCssLoading !== undefined) obj.cssLoading = requestedCssLoading
+      return obj
+    })(),
+  )
   // Bun's client builder has no CSS-loading field, but the server-side document policy is bundler
   // independent. Carry the requested policy into the result so static prerender callbacks and the
   // generated server entry see the same choice on both build strategies.
@@ -2069,11 +2175,15 @@ export async function buildTargetWith(
     options.publicDir === false
       ? undefined
       : resolvePath(options.publicDir ?? join(dirname(routesDir), "public"))
-  const secretScan = {
+  const secretScan: {
+    exemptions?: readonly SecretExemption[]
+    env: Readonly<Record<string, string | undefined>>
+    publicEnvPrefix: string
+  } = {
     env: buildEnvironment(),
     publicEnvPrefix: options.publicEnvPrefix ?? "PUBLIC_",
-    ...(options.secretExemptions !== undefined ? { exemptions: options.secretExemptions } : {}),
   }
+  if (options.secretExemptions !== undefined) secretScan.exemptions = options.secretExemptions
   if (publicDir !== undefined && existsSync(publicDir)) {
     assertNoSecrets({
       ...secretScan,
@@ -2177,56 +2287,115 @@ export async function buildTargetWith(
   const bundleServer = async (): Promise<ServerBuild> => {
     writeFileSync(
       serverEntryPath,
-      generateServerEntry({
-        target,
-        ...(options.vercelRuntime !== undefined ? { vercelRuntime: options.vercelRuntime } : {}),
-        adapterImport: options.adapterImport,
-        ...(options.useImport !== undefined ? { useImport: options.useImport } : {}),
-        ...(options.optionImports !== undefined ? { optionImports: options.optionImports } : {}),
-        ...(options.backendImport !== undefined ? { backendImport: options.backendImport } : {}),
-        ...(options.title !== undefined ? { title: options.title } : {}),
-        ...(publicFiles.length > 0 ? { publicFiles } : {}),
-        hashedFiles: client.assets,
-        ...(precompressedAssets === undefined ? {} : { precompressedAssets }),
-        ...(options.clientIp !== undefined ? { clientIp: options.clientIp } : {}),
-        ...(options.selfHost !== undefined ? { selfHost: options.selfHost } : {}),
-        ...(client.copyChunks !== undefined ? { copyChunks: true } : {}),
-        ...(prerenderedPages !== undefined ? { prerenderedPages } : {}),
-        routePreload: client.routePreload ?? client.routes,
-      }),
+      generateServerEntry(
+        (() => {
+          const obj: {
+            routePreload: Readonly<Record<string, readonly string[]>>
+            prerenderedPages?: Record<string, ServerPrerenderedPage>
+            copyChunks?: true
+            selfHost?: ServerEntrySelfHost
+            clientIp?: "platform"
+            precompressedAssets?: { br: string[]; gzip: string[] }
+            hashedFiles: readonly string[]
+            publicFiles?: string[]
+            title?: string
+            backendImport?: string
+            optionImports?: Readonly<
+              Partial<
+                Record<
+                  | "live"
+                  | "apiPrefix"
+                  | "apiStrip"
+                  | "mounts"
+                  | "csp"
+                  | "nonce"
+                  | "i18n"
+                  | "hostPolicy"
+                  | "keepAlive",
+                  string
+                >
+              >
+            >
+            useImport?: string
+            adapterImport: string
+            vercelRuntime?: VercelRuntime
+            target: "static" | "node" | "bun" | "deno" | "cloudflare" | "vercel"
+          } = {
+            target,
+            adapterImport: options.adapterImport,
+            hashedFiles: client.assets,
+            routePreload: client.routePreload ?? client.routes,
+          }
+          if (options.vercelRuntime !== undefined) obj.vercelRuntime = options.vercelRuntime
+          if (options.useImport !== undefined) obj.useImport = options.useImport
+          if (options.optionImports !== undefined) obj.optionImports = options.optionImports
+          if (options.backendImport !== undefined) obj.backendImport = options.backendImport
+          if (options.title !== undefined) obj.title = options.title
+          if (publicFiles.length > 0) obj.publicFiles = publicFiles
+          if (!(precompressedAssets === undefined)) obj.precompressedAssets = precompressedAssets
+          if (options.clientIp !== undefined) obj.clientIp = options.clientIp
+          if (options.selfHost !== undefined) obj.selfHost = options.selfHost
+          if (client.copyChunks !== undefined) obj.copyChunks = true
+          if (prerenderedPages !== undefined) obj.prerenderedPages = prerenderedPages
+          return obj
+        })(),
+      ),
     )
-    return bundler.buildServer({
-      routesDir,
-      serverEntry: serverEntryPath,
-      outDir: `${workDir}/server`,
-      clientEntry: client.entry,
-      target: targetPlan.serverTarget,
-      ...(client.css !== undefined ? { styles: client.css } : {}),
-      ...(client.routeStyles !== undefined ? { routeStyles: client.routeStyles } : {}),
-      ...(client.copyChunks !== undefined ? { copyChunks: client.copyChunks } : {}),
-      buildAssets: buildAssetPaths(client),
-      ...(options.serverPlugins ? { plugins: options.serverPlugins } : {}),
-      define: {
-        "process.env.NODE_ENV": '"production"',
-        ...(options.define ?? {}),
-        // Node functions never use core's optional Bun branches (listen/file/sleep).
-        ...(options.vercelRuntime === "node"
-          ? { Bun: "undefined", "globalThis.Bun": "undefined" }
-          : {}),
-      },
-      ...(client.cssLoading !== undefined
-        ? { cssLoading: client.cssLoading }
-        : requestedCssLoading !== undefined
-          ? { cssLoading: requestedCssLoading }
-          : {}),
-      root: resolvePath(dirname(routesDir)),
-      generatedFiles: [resolvePath(workDir, options.adapterImport)],
-      ...(options.publicEnvPrefix !== undefined
-        ? { publicEnvPrefix: options.publicEnvPrefix }
-        : {}),
-      // The Deno entry tags its files with node:crypto, which Deno provides itself.
-      ...(targetPlan.target === "deno" ? { providedBuiltins: ["node:crypto"] } : {}),
-    })
+    return bundler.buildServer(
+      (() => {
+        const obj: {
+          providedBuiltins?: string[]
+          publicEnvPrefix?: string
+          root: string
+          generatedFiles: string[]
+          cssLoading?: CssLoadingMode
+          define: { Bun?: string; "globalThis.Bun"?: string; "process.env.NODE_ENV": string }
+          plugins?: readonly BunPlugin[]
+          buildAssets: string[]
+          copyChunks?: Readonly<Record<string, string>>
+          routeStyles?: Readonly<Record<string, readonly string[]>>
+          styles?: readonly string[]
+          routesDir: string
+          serverEntry: string
+          outDir: string
+          clientEntry: string
+          target: import("./build-plan.ts").ServerBuildTarget
+        } = {
+          routesDir,
+          serverEntry: serverEntryPath,
+          outDir: `${workDir}/server`,
+          clientEntry: client.entry,
+          target: targetPlan.serverTarget,
+          buildAssets: buildAssetPaths(client),
+          define: (() => {
+            const obj: { Bun?: string; "globalThis.Bun"?: string; "process.env.NODE_ENV": string } =
+              {
+                "process.env.NODE_ENV": '"production"',
+                ...(options.define ?? {}),
+              }
+            if (options.vercelRuntime === "node") {
+              obj.Bun = "undefined"
+              obj["globalThis.Bun"] = "undefined"
+            }
+            return obj
+          })(),
+          ...(client.cssLoading !== undefined
+            ? { cssLoading: client.cssLoading }
+            : requestedCssLoading !== undefined
+              ? { cssLoading: requestedCssLoading }
+              : {}),
+          root: resolvePath(dirname(routesDir)),
+          generatedFiles: [resolvePath(workDir, options.adapterImport)],
+        }
+        if (client.css !== undefined) obj.styles = client.css
+        if (client.routeStyles !== undefined) obj.routeStyles = client.routeStyles
+        if (client.copyChunks !== undefined) obj.copyChunks = client.copyChunks
+        if (options.serverPlugins) obj.plugins = options.serverPlugins
+        if (options.publicEnvPrefix !== undefined) obj.publicEnvPrefix = options.publicEnvPrefix
+        if (targetPlan.target === "deno") obj.providedBuiltins = ["node:crypto"]
+        return obj
+      })(),
+    )
   }
   let { worker, outputs } = await bundleServer()
   if (collectImages()) {

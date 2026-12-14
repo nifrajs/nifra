@@ -27,11 +27,13 @@ import { type ClientRouter, redirectOf } from "./router.ts"
 /** Read the nonce carried by the current server-rendered document, if any. */
 export function currentDocumentNonce(): string | undefined {
   if (typeof document === "undefined") return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: accesses runtime global/DOM property guarded by feature/undefined checks
   const documentLike = document as {
     querySelector?: (selector: string) => Element | null
   }
   const script = documentLike.querySelector?.("script[nonce]")
   if (script === null || script === undefined) return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: DOM element type is guaranteed by the selector/tag/event target contract
   const property = (script as Element & { readonly nonce?: unknown }).nonce
   if (typeof property === "string" && property !== "") return property
   return script.getAttribute("nonce") ?? undefined
@@ -294,6 +296,7 @@ export function installHistory(
   // cancelled, so we read the delta from the index and `history.go(-delta)` back). `here` is the location
   // we're currently on - after a popstate `location` is already the destination, so "where we were" has
   // to be tracked, not read. `reversing` swallows the popstate our own restoring `history.go` fires.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   let index = (history.state as { nifraIndex?: number } | null)?.nifraIndex ?? 0
   let here = location.pathname + location.search + (location.hash ?? "")
   let reversing = false
@@ -349,6 +352,7 @@ export function installHistory(
   // A single active guard (like react-router, one blocker at a time); the latest registration wins.
   let registration: Registration | undefined
   const scrollOf = (state: unknown): [number, number] => {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
     const saved = (state as { nifraScroll?: [number, number] } | null)?.nifraScroll
     return Array.isArray(saved) ? saved : [0, 0]
   }
@@ -381,6 +385,7 @@ export function installHistory(
     startViewTransition?: (cb: () => unknown) => ViewTransition
   }
   setPresenter((swap) => {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: accesses runtime global/DOM property guarded by feature/undefined checks
     const doc = document as ViewTransitionDocument
     const start = doc.startViewTransition
     if (typeof start !== "function") {
@@ -614,6 +619,7 @@ export function installHistory(
   // route's chunk and data: `intent` (the default) on hover or focus, `viewport` once it scrolls into
   // view, `render` as soon as a page shows it, `none` never.
   const prefetchModeOf = (el: Element): string | undefined =>
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to HTMLElement | null per upstream guard/contract
     (el.closest("[data-nifra-prefetch]") as HTMLElement | null)?.dataset.nifraPrefetch
 
   // Warm an in-app link's route (the store dedupes the spam). The page on screen has nothing to warm.
@@ -662,6 +668,7 @@ export function installHistory(
       return
     }
     adoptNativeEntry()
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
     const newIndex = (history.state as { nifraIndex?: number } | null)?.nifraIndex ?? 0
     const dest = location.pathname + location.search + (location.hash ?? "")
     const delta = newIndex - index

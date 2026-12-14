@@ -138,11 +138,18 @@ export interface FontPreloadInput {
  */
 export function fontPreload(input: FontPreloadInput): LinkDescriptor {
   const type = input.type ?? MIME_BY_EXT[extOf(input.href)]
-  return {
+  const obj: {
+    crossorigin: "anonymous" | "use-credentials"
+    type?: string
+    rel: string
+    as: string
+    href: string
+  } = {
     rel: "preload",
     as: "font",
     href: input.href,
-    ...(type === undefined ? {} : { type }),
     crossorigin: input.crossOrigin ?? "anonymous",
   }
+  if (!(type === undefined)) obj.type = type
+  return obj
 }

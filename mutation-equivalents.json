@@ -1187,10 +1187,10 @@
       "reason": "Sharing with a status page keeps only parts equal in content, so the published data equals the reload, and a status page carries no response text for the same-text reuse to match."
     },
     {
-      "op": "condition->false",
+      "op": "condition->true",
       "fn": "shareShown",
-      "code": "...(loaded.boundaries === undefined",
-      "from": "loaded.boundaries === undefined",
+      "code": "if (!(loaded.boundaries === undefined))",
+      "from": "!(loaded.boundaries === undefined)",
       "reason": "Passes boundaries: undefined instead of no key; dataFields and cachePut both treat an undefined boundaries as absent."
     },
     {
@@ -1210,7 +1210,7 @@
     {
       "op": "condition->true",
       "fn": "loadRouteData",
-      "code": "...(payload.boundaries !== undefined ? { boundaries: payload.boundaries } : {}),",
+      "code": "if (payload.boundaries !== undefined) obj.boundaries = payload.boundaries",
       "from": "payload.boundaries !== undefined",
       "reason": "Passes boundaries: undefined instead of no key; dataFields, cachePut and shareShown all treat an undefined boundaries as absent."
     },

@@ -52,6 +52,7 @@ const IDLE: ServerFnState<never> = { pending: false, data: undefined, error: und
 
 /** The idle state, shared so a server render and the first client render agree by reference. */
 export function idleServerFnState<Output>(): ServerFnState<Output> {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to ServerFnState<Output> per upstream guard/contract
   return IDLE as ServerFnState<Output>
 }
 

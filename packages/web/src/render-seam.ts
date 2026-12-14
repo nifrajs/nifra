@@ -213,6 +213,7 @@ export const SWAP_HEADER = "x-nifra-swap"
 export type SsrModuleLoader = (id: string) => Promise<unknown>
 
 const SSR_MODULE_LOADER_SLOT = Symbol.for("nifra.web.ssr-module-loader")
+// biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: accesses runtime global/DOM property guarded by feature/undefined checks
 const loaderSlot = globalThis as { [SSR_MODULE_LOADER_SLOT]?: SsrModuleLoader | undefined }
 
 /** Publish or clear the dev server's SSR module loader. */

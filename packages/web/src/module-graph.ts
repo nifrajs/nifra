@@ -107,24 +107,27 @@ export function fromBunMetafile(meta: BunMetafileLike | undefined): ClientModule
   for (const [rawId, input] of Object.entries(meta.inputs)) {
     const id = normalizeModuleId(rawId)
     modules[id] = {
-      imports: (input.imports ?? []).map((im) => ({
-        ...(im.path === undefined ? {} : { path: normalizeModuleId(im.path) }),
-        ...(im.original === undefined ? {} : { original: im.original }),
-        ...(im.external === true ? { external: true } : {}),
-        ...(im.kind === "dynamic-import" ? { dynamic: true } : {}),
-      })),
+      imports: (input.imports ?? []).map((im) => {
+        const obj: { dynamic?: true; external?: true; original?: string; path?: string } = {}
+        if (!(im.path === undefined)) obj.path = normalizeModuleId(im.path)
+        if (!(im.original === undefined)) obj.original = im.original
+        if (im.external === true) obj.external = true
+        if (im.kind === "dynamic-import") obj.dynamic = true
+        return obj
+      }),
     }
   }
   const chunks: Record<string, GraphChunk> = {}
   for (const [rawPath, output] of Object.entries(meta.outputs)) {
     const path = normalizeModuleId(rawPath)
-    chunks[path] = {
-      ...(output.entryPoint !== undefined
-        ? { entryPoint: normalizeModuleId(output.entryPoint) }
-        : {}),
-      modules: Object.keys(output.inputs ?? {}).map(normalizeModuleId),
-      ...(output.exports !== undefined ? { exports: output.exports } : {}),
-    }
+    chunks[path] = (() => {
+      const obj: { exports?: readonly string[]; modules: string[]; entryPoint?: string } = {
+        modules: Object.keys(output.inputs ?? {}).map(normalizeModuleId),
+      }
+      if (output.entryPoint !== undefined) obj.entryPoint = normalizeModuleId(output.entryPoint)
+      if (output.exports !== undefined) obj.exports = output.exports
+      return obj
+    })()
   }
   return { modules, chunks }
 }
@@ -191,16 +194,21 @@ export function fromRollupBundle(
         if (modules[im.path] === undefined) modules[im.path] = { imports: [] }
       }
     }
-    chunks[normalizeModuleId(fileName)] = {
-      // `facadeModuleId` is null for a shared/common chunk (no single entry) - omit it then, matching
-      // how a non-entry Bun output omits `entryPoint`, so the guards' entry set stays the real entries.
-      ...(output.facadeModuleId ? { entryPoint: normalizeModuleId(output.facadeModuleId) } : {}),
-      modules: chunkModules,
-      ...(output.exports !== undefined ? { exports: output.exports } : {}),
-      ...(output.imports !== undefined
-        ? { imports: [...output.imports, ...(output.dynamicImports ?? [])] }
-        : {}),
-    }
+    chunks[normalizeModuleId(fileName)] = (() => {
+      const obj: {
+        imports?: string[]
+        exports?: readonly string[]
+        modules: string[]
+        entryPoint?: string
+      } = {
+        modules: chunkModules,
+      }
+      if (output.facadeModuleId) obj.entryPoint = normalizeModuleId(output.facadeModuleId)
+      if (output.exports !== undefined) obj.exports = output.exports
+      if (output.imports !== undefined)
+        obj.imports = [...output.imports, ...(output.dynamicImports ?? [])]
+      return obj
+    })()
   }
   return { modules, chunks }
 }

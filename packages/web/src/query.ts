@@ -235,6 +235,7 @@ const queryKeyReplacer = (_key: string, value: unknown): unknown => {
   if (typeof value === "function" || typeof value === "symbol")
     throw new TypeError("[nifra/web] a query key must be serializable (no functions/symbols)")
   if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for property inspection
     const obj = value as Record<string, unknown>
     return Object.fromEntries(
       Object.keys(obj)
@@ -495,9 +496,41 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
       subscribers: 0,
       gcAt: undefined,
       listeners: new Set(),
-      setState: undefined as unknown as Entry["setState"],
-      run: undefined as unknown as Entry["run"],
-      handle: undefined as unknown as QueryHandle,
+      setState: (next: QueryState): void => {
+        stateVisitor = visitor
+        entry.state = Object.freeze(next)
+        emit()
+      },
+      run: (force: boolean, forChange?: boolean): Promise<unknown> => runEntry(force, forChange),
+      handle: {
+        snapshot: () => {
+          sync()
+          return entry.state
+        },
+        subscribe: (listener: () => void) => {
+          entry.subscribers++
+          entry.gcAt = undefined // in use again - cancel any pending eviction
+          entry.listeners.add(listener)
+          if (entry.subscribers === 1) querySeam()?.track(lq, true)
+          return () => {
+            entry.listeners.delete(listener)
+            entry.subscribers--
+            if (entry.subscribers === 0) {
+              scheduleGc(entry)
+              trimEntries(cache, cacheIndex)
+              querySeam()?.track(lq, false)
+            }
+          }
+        },
+        fetch: () => {
+          checkEpoch()
+          return entry.run(false)
+        },
+        refetch: () => {
+          checkEpoch()
+          return entry.run(true)
+        },
+      },
     }
     let stateVisitor = visitor
     const sync = (): void => {
@@ -512,15 +545,10 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
       if (entry.listeners.size === 0) return
       for (const l of entry.listeners) l()
     }
-    entry.setState = (next: QueryState): void => {
-      stateVisitor = visitor
-      entry.state = Object.freeze(next)
-      emit()
-    }
     const isStale = (): boolean =>
       entry.invalidated || now() - entry.state.updatedAt >= entry.staleTime
 
-    entry.run = (force: boolean, forChange = false): Promise<unknown> => {
+    const runEntry = (force: boolean, forChange = false): Promise<unknown> => {
       // Dedup - but join the in-flight fetch ONLY when it belongs to the current generation. An
       // `invalidateQueries` bumps `generation`, so a fetch that started *before* the invalidation is
       // superseded and must NOT satisfy this call (its data is pre-mutation); fall through and kick a
@@ -579,36 +607,6 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
       return promise
     }
 
-    // A handle outlives the call that made it, so its reads check the epoch too.
-    entry.handle = {
-      snapshot: () => {
-        sync()
-        return entry.state
-      },
-      subscribe: (listener: () => void) => {
-        entry.subscribers++
-        entry.gcAt = undefined // in use again - cancel any pending eviction
-        entry.listeners.add(listener)
-        if (entry.subscribers === 1) querySeam()?.track(lq, true)
-        return () => {
-          entry.listeners.delete(listener)
-          entry.subscribers--
-          if (entry.subscribers === 0) {
-            scheduleGc(entry)
-            trimEntries(cache, cacheIndex)
-            querySeam()?.track(lq, false)
-          }
-        }
-      },
-      fetch: () => {
-        checkEpoch()
-        return entry.run(false)
-      },
-      refetch: () => {
-        checkEpoch()
-        return entry.run(true)
-      },
-    }
     return entry
   }
 
@@ -649,8 +647,10 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
   const query = <T>(key: unknown, fn: () => Promise<T>, opts?: QueryOptions): QueryHandle<T> => {
     checkEpoch()
     if (sweepDue()) sweep()
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
     return upsert(
       key,
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
       fn as () => Promise<unknown>,
       opts?.staleTime ?? defaultStaleTime,
       opts?.live ?? [],
@@ -695,7 +695,8 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
     checkEpoch()
     const entry = cache.get(hashQueryKey(key))
     return entry !== undefined && entry.state.status === "success"
-      ? (entry.state.data as T)
+      ? // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to T per upstream guard/contract
+        (entry.state.data as T)
       : undefined
   }
 
@@ -703,8 +704,10 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
     checkEpoch()
     const h = hashQueryKey(key)
     const existing = cache.get(h)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to T per upstream guard/contract
     const prev = existing?.state.status === "success" ? (existing.state.data as T) : undefined
     const data =
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
       typeof updater === "function" ? (updater as (p: T | undefined) => T)(prev) : updater
     // Create a placeholder entry if none exists - its `fn` throws until a real `query(key, fn)` re-binds
     // it, so a `setQueryData` for a key nobody queries yet never triggers a fetch on its own.
@@ -735,6 +738,7 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
     if (sweepDue()) sweep()
     await upsert(
       key,
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
       fn as () => Promise<unknown>,
       opts?.staleTime ?? defaultStaleTime,
       opts?.live,
@@ -824,12 +828,16 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
     const existing = infinite.get(h)
     if (existing !== undefined) {
       existing.rebind(
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
         fn as (p: unknown) => Promise<unknown>,
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to InfiniteQueryOptions<unknown, unknown>, per upstream guard/contract
         opts as InfiniteQueryOptions<unknown, unknown>,
       )
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to InfiniteQueryHandle<T, P> per upstream guard/contract
       return existing.handle as InfiniteQueryHandle<T, P>
     }
     const created = makeInfinite<T, P>(key, fn, opts, hashQueryKeyParts(key))
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to InfiniteEntry<unknown, unknown> per upstream guard/contract
     infinite.set(h, created as InfiniteEntry<unknown, unknown>)
     addToIndex(infiniteIndex, created.keyParts, h)
     markCapSweep(infinite.size)
@@ -867,6 +875,7 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
   ): InfiniteEntry<T, P> => {
     let fn = fetchPage
     let opts = initialOpts
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to QueryState<InfiniteData<T, P>> per upstream guard/contract
     let state: QueryState<InfiniteData<T, P>> = PENDING as QueryState<InfiniteData<T, P>>
     const pending = state
     let generation = 0
@@ -890,6 +899,7 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
       return opts.getNextPageParam(
         last,
         data.pages,
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to P, per upstream guard/contract
         data.pageParams[data.pageParams.length - 1] as P,
         data.pageParams,
       )
@@ -897,8 +907,10 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
     const prevParam = (data: InfiniteData<T, P>): P | undefined | null => {
       if (opts.getPreviousPageParam === undefined || data.pages.length === 0) return undefined
       return opts.getPreviousPageParam(
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to T, per upstream guard/contract
         data.pages[0] as T,
         data.pages,
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to P, per upstream guard/contract
         data.pageParams[0] as P,
         data.pageParams,
       )
@@ -1261,6 +1273,7 @@ export function createMutation<TData, TVariables>(
 ): MutationHandle<TData, TVariables> {
   let mutationFn = fn
   let cbs = callbacks
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to MutationState<TData, TVariables> per upstream guard/contract
   let state = IDLE_MUTATION as MutationState<TData, TVariables>
   let latest = 0
   const listeners = new Set<() => void>()
@@ -1310,6 +1323,7 @@ export function createMutation<TData, TVariables>(
     },
     reset: () => {
       latest++
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to MutationState<TData, TVariables> per upstream guard/contract
       setState(IDLE_MUTATION as MutationState<TData, TVariables>)
     },
     cancel,

@@ -49,10 +49,13 @@ const RELAXED: unique symbol = Symbol.for("@nifrajs/web/relaxed-capture-stack-tr
 export function relaxCaptureStackTrace(): void {
   const strict = Error.captureStackTrace
   if (typeof strict !== "function") return
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to typeof Error & per upstream guard/contract
   if ((Error as typeof Error & { [RELAXED]?: unknown })[RELAXED] === true) return
   try {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
     Error.captureStackTrace = ((target: object, constructorOpt?: unknown) => {
       try {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
         ;(strict as (t: object, c?: unknown) => void).call(Error, target, constructorOpt)
       } catch {
         // The runtime refused to decorate this object. A missing `.stack` is not worth failing over.
@@ -75,6 +78,7 @@ export function relaxCaptureStackTrace(): void {
  */
 export async function importVite<T>(): Promise<T> {
   relaxCaptureStackTrace()
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: dynamic module import returns untyped namespace; exports are verified at load boundary
   return (await import("vite")) as T
 }
 

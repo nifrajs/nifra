@@ -73,6 +73,7 @@ export function resolveChainMeta(
 export function mergeHeads(heads: readonly Meta[]): Meta {
   // Single-head fast path (a route with no layout `meta`, by far the common case) - return the
   // resolved object by reference so headTags' identity-keyed memo hits across requests for static meta.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Meta per upstream guard/contract
   if (heads.length === 1) return heads[0] as Meta
   let title: string | undefined
   let lang: string | undefined
@@ -110,5 +111,6 @@ export function mergeHeads(heads: readonly Meta[]): Meta {
   if (unsafeScript.length > 0) merged.unsafeScript = unsafeScript
   if (lang !== undefined) merged.lang = lang
   if (dir !== undefined) merged.dir = dir
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Meta per upstream guard/contract
   return merged as Meta
 }

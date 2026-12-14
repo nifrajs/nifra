@@ -251,6 +251,7 @@ export function viteLeakGuard(options: LeakGuardOptions = {}): LeakGuardPlugin {
   return graphGuard("nifra:leak-guard", appRoot, options, (graph, bundle, classifier) => {
     const sources = { classifier, sourceOf: rollupModuleSource }
     const privateEnv = privateEnvCheck(options.publicEnvPrefix ?? "PUBLIC_")
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows collection/object to its readonly contract view
     const outputs = Object.values(bundle as Readonly<Record<string, RollupOutputLike>>)
     for (const output of outputs) {
       if (output.type !== "asset" && output.fileName !== undefined)
@@ -302,14 +303,24 @@ function secretLeak(
     artifacts.push(...publicScanFiles(publicDir, originName(appRoot, resolve(publicDir))))
   }
   return formatSecretFindings(
-    scanForSecrets({
-      sources,
-      artifacts,
-      env: options.secrets?.env ?? process.env,
-      publicEnvPrefix: options.publicEnvPrefix ?? "PUBLIC_",
-      // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: Explicitly configured secret-scan exemptions preserve their absence by default.
-      ...(options.secrets?.exemptions ? { exemptions: options.secrets.exemptions } : {}),
-    }),
+    scanForSecrets(
+      (() => {
+        const obj: {
+          exemptions?: readonly SecretExemption[]
+          sources: SecretScanFile[]
+          artifacts: SecretScanFile[]
+          env: Readonly<Record<string, string | undefined>>
+          publicEnvPrefix: string
+        } = {
+          sources,
+          artifacts,
+          env: options.secrets?.env ?? process.env,
+          publicEnvPrefix: options.publicEnvPrefix ?? "PUBLIC_",
+        }
+        if (options.secrets?.exemptions) obj.exemptions = options.secrets.exemptions
+        return obj
+      })(),
+    ),
   )
 }
 
@@ -329,14 +340,24 @@ export function viteServerZoneGuard(options: ServerZoneGuardOptions = {}): LeakG
   const appRoot = resolve(options.appRoot ?? process.cwd())
   return graphGuard("nifra:server-zone-guard", appRoot, options, (graph, _bundle, classifier) =>
     formatServerGraphVerdict(
-      verifyServerGraph(graph, {
-        classifier,
-        sourceOf: rollupModuleSource,
-        privateEnv: privateEnvCheck(options.publicEnvPrefix ?? "PUBLIC_"),
-        ...(options.componentModules === undefined
-          ? {}
-          : { componentModules: options.componentModules }),
-      }),
+      verifyServerGraph(
+        graph,
+        (() => {
+          const obj: {
+            componentModules?: ReadonlySet<string>
+            classifier: ZoneClassifier
+            sourceOf: (id: string) => import("../internal/zone-graph.ts").ModuleSource
+            privateEnv: (file: string) => string | undefined
+          } = {
+            classifier,
+            sourceOf: rollupModuleSource,
+            privateEnv: privateEnvCheck(options.publicEnvPrefix ?? "PUBLIC_"),
+          }
+          if (!(options.componentModules === undefined))
+            obj.componentModules = options.componentModules
+          return obj
+        })(),
+      ),
     ),
   )
 }
@@ -390,11 +411,16 @@ function graphGuard(
 
 /** The zone classifier for the app `options` names. */
 function classifierFor(appRoot: string, options: ServerZoneGuardOptions): ZoneClassifier {
-  return createZoneClassifier({
-    appRoot,
-    ...(options.routesDir !== undefined ? { routesDir: options.routesDir } : {}),
-    ...(options.generatedFiles !== undefined ? { generatedFiles: options.generatedFiles } : {}),
-  })
+  return createZoneClassifier(
+    (() => {
+      const obj: { generatedFiles?: readonly string[]; routesDir?: string; appRoot: string } = {
+        appRoot,
+      }
+      if (options.routesDir !== undefined) obj.routesDir = options.routesDir
+      if (options.generatedFiles !== undefined) obj.generatedFiles = options.generatedFiles
+      return obj
+    })(),
+  )
 }
 
 /**
@@ -466,7 +492,16 @@ function emittedFiles(
     }
     const text = typeof output.source === "string" ? output.source : undefined
     if (name.endsWith(".map")) {
-      files.push({ name, kind: "map", ...(text !== undefined ? { text } : {}) })
+      files.push(
+        (() => {
+          const obj: { text?: string; name: string; kind: "map" } = {
+            name,
+            kind: "map",
+          }
+          if (text !== undefined) obj.text = text
+          return obj
+        })(),
+      )
       continue
     }
     if (verified?.has(name)) continue

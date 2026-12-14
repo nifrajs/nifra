@@ -229,6 +229,7 @@ const filesUnder = (dir: string, into = new Set<string>()): Set<string> => {
 const readNodeBody = async (req: IncomingMessage): Promise<Buffer | undefined> => {
   if (req.method === "GET" || req.method === "HEAD") return undefined
   const chunks: Buffer[] = []
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: binary view/buffer conforms to the expected typed-array contract
   for await (const chunk of req) chunks.push(chunk as Buffer)
   return Buffer.concat(chunks)
 }
@@ -267,6 +268,7 @@ function toWebRequest(req: IncomingMessage, body: Buffer | undefined): Request {
     headers,
   }
   if (body !== undefined) init.body = body
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to ConstructorParameters<typeof Request>[1] per upstream guard/contract
   return new Request(url, init as ConstructorParameters<typeof Request>[1])
 }
 
@@ -469,12 +471,22 @@ export async function createViteDevServer(options: ViteDevServerOptions): Promis
 
   // Refuses backend code before Vite serves or transforms it; held here so a refused module's request
   // is answered with the refusal rather than falling through to the app.
-  const zoneGuard = viteZoneGuard({
-    appRoot: dirname(routesDir),
-    routesDir,
-    generatedFiles: [resolvePath(root, DEV_ENTRY)],
-    ...(options.publicEnvPrefix !== undefined ? { publicEnvPrefix: options.publicEnvPrefix } : {}),
-  })
+  const zoneGuard = viteZoneGuard(
+    (() => {
+      const obj: {
+        publicEnvPrefix?: string
+        appRoot: string
+        routesDir: string
+        generatedFiles: string[]
+      } = {
+        appRoot: dirname(routesDir),
+        routesDir,
+        generatedFiles: [resolvePath(root, DEV_ENTRY)],
+      }
+      if (options.publicEnvPrefix !== undefined) obj.publicEnvPrefix = options.publicEnvPrefix
+      return obj
+    })(),
+  )
 
   const server: NodeHttpServer = createHttpServer((req, res) => {
     // Keep this before Vite's middleware: the agent endpoints are owned by nifra, not files or routes.
@@ -695,62 +707,61 @@ export async function createViteDevServer(options: ViteDevServerOptions): Promis
     options.plugins ?? [],
     viteModule.rolldownVersion !== undefined,
   )
-  vite = await createServer({
-    root,
-    // Dev must not inherit Vite's default `VITE_*` exposure beside Nifra's documented boundary.
-    envPrefix: vitePublicEnvPrefix(options.publicEnvPrefix),
-    ...(options.publicDir !== undefined ? { publicDir: options.publicDir } : {}),
-    appType: "custom",
-    server: {
-      middlewareMode: true,
-      hmr: { server },
-      watch,
-    },
-    // Ahead of the user's plugins: the zone guard refuses backend code before anything serves or
-    // transforms it, and a `*.fn` module must be replaced before anything else reads it.
-    plugins: [zoneGuard, viteServerFnStub(), ...plugins],
-    // Vite pre-bundles what it finds by crawling `index.html`, and this app has none: every dependency
-    // would be found mid-session instead, each one re-optimizing and reloading the page. The client
-    // entry imports every route's frontend module, so crawling it covers the whole route graph.
-    optimizeDeps: { entries: [DEV_ENTRY] },
-    resolve: {
-      conditions: resolveConditions,
-      // Dedupe each framework runtime to ONE copy. In a multi-root workspace a shared package can pull
-      // react/react-dom (or preact, or svelte) from a SIBLING app's node_modules, so the dev server
-      // loads two cores → a second hook dispatcher/options global → `resolveDispatcher().useState` null
-      // on any hook-using route (the error points at the component, not the resolution - brutal to
-      // diagnose). Same policy table the production builds read, so dev matches prod. No-op per
-      // framework the app does not use (the package simply isn't present to dedupe).
-      // The app's single-copy declaration pins its packages the same way.
-      dedupe: [...viteDedupePackages(), ...singleCopyPackageNames(root)],
-    },
-    ssr: {
-      // Explicit listing forces external even for workspace-LINKED packages (Vite's default keeps
-      // linked deps internal), so a monorepo dev run gets the same single-instance guarantee as an
-      // npm-installed one.
-      external: ssrExternal,
-      resolve: {
-        // Non-externalized deps (a workspace-linked package, say): Vite's runner evaluates them, but
-        // from the same files Bun would pick - `bun`-conditioned source, never a stale `dist`.
-        conditions: ssrConditions,
-        // Externalized deps: Vite resolves the specifier, Bun imports the result. `bun` first so the
-        // resolved file IS the one already in Bun's module cache (one evaluation, shared context).
-        externalConditions: ssrConditions,
-      },
-    },
-    css: {
-      modules: {
-        // Vite ships its own CSS-Modules naming (`_name_<base64>`); the Bun pipeline and every
-        // `nifra build` use `scopedName`. Left alone, one class is called two different things
-        // depending on which pipeline served it, so a selector written against a generated name works
-        // in dev and vanishes in production - and the two dev pipelines disagree with each other. The
-        // name is defined once, in the plugin, and Vite is handed that definition.
-        generateScopedName: (name: string, filename: string): string =>
-          scopedName(reproduciblePath(filename), name),
-      },
-    },
-    ...(options.define ? { define: options.define } : {}),
-  })
+  vite = await createServer(
+    (() => {
+      const obj: NonNullable<Parameters<typeof createServer>[0]> = {
+        root,
+        envPrefix: vitePublicEnvPrefix(options.publicEnvPrefix),
+        appType: "custom",
+        server: {
+          middlewareMode: true,
+          hmr: { server },
+          watch,
+        },
+        plugins: [zoneGuard, viteServerFnStub(), ...plugins],
+        optimizeDeps: { entries: [DEV_ENTRY] },
+        resolve: {
+          conditions: resolveConditions,
+          // Dedupe each framework runtime to ONE copy. In a multi-root workspace a shared package can pull
+          // react/react-dom (or preact, or svelte) from a SIBLING app's node_modules, so the dev server
+          // loads two cores → a second hook dispatcher/options global → `resolveDispatcher().useState` null
+          // on any hook-using route (the error points at the component, not the resolution - brutal to
+          // diagnose). Same policy table the production builds read, so dev matches prod. No-op per
+          // framework the app does not use (the package simply isn't present to dedupe).
+          // The app's single-copy declaration pins its packages the same way.
+          dedupe: [...viteDedupePackages(), ...singleCopyPackageNames(root)],
+        },
+        ssr: {
+          // Explicit listing forces external even for workspace-LINKED packages (Vite's default keeps
+          // linked deps internal), so a monorepo dev run gets the same single-instance guarantee as an
+          // npm-installed one.
+          external: ssrExternal,
+          resolve: {
+            // Non-externalized deps (a workspace-linked package, say): Vite's runner evaluates them, but
+            // from the same files Bun would pick - `bun`-conditioned source, never a stale `dist`.
+            conditions: ssrConditions,
+            // Externalized deps: Vite resolves the specifier, Bun imports the result. `bun` first so the
+            // resolved file IS the one already in Bun's module cache (one evaluation, shared context).
+            externalConditions: ssrConditions,
+          },
+        },
+        css: {
+          modules: {
+            // Vite ships its own CSS-Modules naming (`_name_<base64>`); the Bun pipeline and every
+            // `nifra build` use `scopedName`. Left alone, one class is called two different things
+            // depending on which pipeline served it, so a selector written against a generated name works
+            // in dev and vanishes in production - and the two dev pipelines disagree with each other. The
+            // name is defined once, in the plugin, and Vite is handed that definition.
+            generateScopedName: (name: string, filename: string): string =>
+              scopedName(reproduciblePath(filename), name),
+          },
+        },
+      }
+      if (options.publicDir !== undefined) obj.publicDir = options.publicDir
+      if (options.define) obj.define = options.define
+      return obj
+    })(),
+  )
   // Vite resolves before chokidar necessarily finishes its initial scan. Do not expose the
   // dev server until that scan is complete: a route created immediately after startup must be
   // observed as a change, not folded into the ignored initial snapshot on slower filesystems.

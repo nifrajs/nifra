@@ -24,9 +24,10 @@ async function readAgentsMd(): Promise<string> {
   // Edge bundles define this flag and dead-code-eliminate the filesystem branch. Keeping the import
   // behind a runtime-only `typeof Bun` check is insufficient: Rollup must still emit an unresolved
   // `node:` dependency, which workerd cannot load.
-  const edgeRuntime = (
-    globalThis as typeof globalThis & { readonly __NIFRA_EDGE_RUNTIME__?: boolean }
-  ).__NIFRA_EDGE_RUNTIME__
+  const edgeRuntime =
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: accesses runtime global/DOM property guarded by feature/undefined checks
+    (globalThis as typeof globalThis & { readonly __NIFRA_EDGE_RUNTIME__?: boolean })
+      .__NIFRA_EDGE_RUNTIME__
   if (edgeRuntime === true) return ""
   try {
     if (typeof Bun !== "undefined") return await Bun.file("AGENTS.md").text()

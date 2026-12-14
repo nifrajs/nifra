@@ -44,6 +44,7 @@ function isDeferred(value: unknown): value is Deferred<unknown> {
   return (
     typeof value === "object" &&
     value !== null &&
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
     (value as { __nifra_deferred?: unknown }).__nifra_deferred === true
   )
 }
@@ -119,6 +120,7 @@ export function prepareDeferred(
       return fc === undefined || cl === undefined ? undefined : { fc, cl }
     }
     if (value !== null && typeof value === "object") {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for property inspection
       const input = value as Record<string, unknown>
       let fc: Record<string, unknown> | undefined
       let cl: Record<string, unknown> | undefined
@@ -276,6 +278,7 @@ function markersFromPlaceholders(data: unknown, pending: Pending): unknown {
   // Markers already created in THIS parse, keyed by id - so a repeated id aliases the first marker.
   const byId = new Map<number, Deferred<unknown>>()
   const walk = (value: unknown): unknown => {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
     const id = (value as { __nifra_deferred?: unknown } | null)?.__nifra_deferred
     if (value !== null && typeof value === "object" && typeof id === "number") {
       // The NDJSON stream is a trust boundary; the server assigns unique ids, but a corrupt/crafted
@@ -390,6 +393,7 @@ export async function parseNdjsonData(
         const line = await readLine()
         if (line === null) break
         if (line === "") continue
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
         const msg = decode(line) as { i: number; v?: unknown; e?: string }
         const entry = pending.get(msg.i)
         if (entry === undefined) continue

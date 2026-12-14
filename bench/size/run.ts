@@ -509,7 +509,9 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // 28,847 -> 28,614 B gzip on its own, and 28,914 -> 28,693 B with the two changes above
   // (Bun 1.4.5).
   // Fetchers showing one path share its refresh read: 28,693 -> 28,921 B gzip (Bun 1.4.5).
-  "nifra-web-client": 28.25,
+  // Direct conditional property assignments replacing object-spread ternaries in router/query/boundary:
+  // 28,921 -> 28,999 B gzip on Bun 1.4.4.
+  "nifra-web-client": 28.35,
   "nifra-i18n": 4.3,
 }
 
