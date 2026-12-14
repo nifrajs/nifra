@@ -216,11 +216,11 @@ async function core() {
     .afterHandle(() => {
       order.push("after")
     })
-    .get("/", () => {
+    .get("/hooks", () => {
       order.push("handler")
       return "ok"
     })
-  await capture("hooks", hooks.fetch(request("/")))
+  await capture("hooks", hooks.fetch(request("/hooks")))
   await capture("order", Response.json(order))
   for (const stage of ["derive", "before", "handler", "after"]) {
     function settle<T>(at: string, id: string, value: T) {
@@ -235,9 +235,11 @@ async function core() {
       })
       .beforeHandle((c) => settle("before", c.id, undefined))
       .afterHandle((value, c) => settle("after", c.id, value))
-      .get("/", (c) => settle("handler", c.id, c.id))
+      .get("/overlap", (c) => settle("handler", c.id, c.id))
     const ids = ["first", "reject", "last"]
-    const responses = await Promise.all(ids.map((id) => concurrent.fetch(request(`/?id=${id}`))))
+    const responses = await Promise.all(
+      ids.map((id) => concurrent.fetch(request(`/overlap?id=${id}`))),
+    )
     for (const [i, response] of responses.entries()) {
       await capture(`overlap ${stage} ${ids[i]}`, response)
     }
