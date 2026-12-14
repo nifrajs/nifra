@@ -8,10 +8,17 @@ const median = (values) => {
 }
 const quick = process.env.SMOKE === "1"
 async function run(target) {
+  const only = process.argv[3]
   const edge = target.startsWith("edge")
   const start = performance.now()
-  const { server } = await import(`../../packages/${target}/src/${edge ? "index" : "server"}.ts`)
+  const entry = edge ? "index" : "server"
+  const { server } = await import(
+    only === "dist"
+      ? `../../packages/${target}/dist/${entry}.js`
+      : `../../packages/${target}/src/${entry}.ts`
+  )
   const rows = { import: { ns: (performance.now() - start) * 1e6 } }
+  if (only === "dist" || only === "import") return rows.import
   const schema = {
     "~standard": {
       version: 1,
@@ -30,20 +37,21 @@ async function run(target) {
     .get("/response", () => new Response("ok"))
     .post("/json", { body: schema }, (c) => c.body.name.length)
   const batch = async (name, host, path, status, init) => {
+    if (only && only !== name) return
     const request = () => new Request(base + path, init)
     const req = request()
     const check = await host.fetch(req)
     assert.equal(check.status, status, name)
     const wire = [status, [...check.headers], await check.text()]
-    const count = quick ? 10 : init ? 500 : 2000
+    const count = quick ? 10 : init ? 1200 : 4000
     const samples = []
-    for (let r = 0; r < (quick ? 2 : 9); r++) {
+    for (let r = 0; r < (quick ? 2 : 21); r++) {
       const before = Bun.nanoseconds()
       let total = 0
       for (let i = 0; i < count; i++) total += (await host.fetch(init ? request() : req)).status
       const elapsed = Bun.nanoseconds() - before
       assert.equal(total, count * status)
-      if (r >= (quick ? 1 : 2)) samples.push(elapsed / count)
+      if (r >= (quick ? 1 : 10)) samples.push(elapsed / count)
     }
     rows[name] = { ns: median(samples), wire }
   }
@@ -70,11 +78,13 @@ async function run(target) {
       headers: { "content-type": "application/json" },
       body,
     })
-  const large = server()
-  const t = Bun.nanoseconds()
-  for (let i = 0; i < 1000; i++) large.get("/group" + i + "/:id", (c) => c.params.id)
-  rows.register1000 = { ns: Bun.nanoseconds() - t }
-  await batch("large", large, "/group999/42", 200)
+  if (!only || only === "large" || only === "register1000") {
+    const large = server()
+    const t = Bun.nanoseconds()
+    for (let i = 0; i < 1000; i++) large.get("/group" + i + "/:id", (c) => c.params.id)
+    rows.register1000 = { ns: Bun.nanoseconds() - t }
+    await batch("large", large, "/group999/42", 200)
+  }
   if (!edge) {
     await batch(
       "query",
@@ -105,17 +115,32 @@ async function run(target) {
     ])
       await batch(name, host.get("/users/:id", handler), "/users/42", status)
   }
-  return rows
+  return only ? rows[only] : rows
 }
 if (process.argv[2]) console.log(JSON.stringify(await run(process.argv[2])))
 else {
   const result = {}
   for (const lane of ["core", "edge"]) {
-    const read = (target) =>
-      JSON.parse(execFileSync(process.execPath, [import.meta.path, target], { encoding: "utf8" }))
+    const single = (target, key) =>
+      JSON.parse(
+        execFileSync(process.execPath, [import.meta.path, target, key], { encoding: "utf8" }),
+      )
+    const keys = Object.keys(
+      JSON.parse(
+        execFileSync(process.execPath, [import.meta.path, lane], {
+          env: { ...process.env, SMOKE: "1" },
+          encoding: "utf8",
+        }),
+      ),
+    ).concat("dist")
     const pairs = []
     for (let i = 0; i < (quick ? 1 : 10); i++) {
-      const pair = i % 2 ? [read(lane + "2"), read(lane)].reverse() : [read(lane), read(lane + "2")]
+      const pair = [{}, {}]
+      for (const key of keys) {
+        for (const index of i % 2 ? [1, 0] : [0, 1]) {
+          pair[index][key] = single(index ? lane + "2" : lane, key)
+        }
+      }
       for (const key of Object.keys(pair[0]))
         assert.deepEqual(pair[0][key].wire, pair[1][key].wire, key)
       pairs.push(pair)

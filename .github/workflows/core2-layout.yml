@@ -50,6 +50,10 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
+      - run: |
+          for pkg in utils kit core core2 edge edge2; do
+            bun run --cwd packages/$pkg build
+          done
       - name: Alternate original and candidate on one CPU
         env:
           SCENARIOS: ${{ runner.temp }}/scenarios.json
