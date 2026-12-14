@@ -220,7 +220,8 @@ function validateEach(
 const UNSUPPORTED_ARRAY_OPTIONS = ["uniqueItems", "contains", "minContains", "maxContains"] as const
 
 function fileArray(item: NifraSchema, options?: ArrayOptions): NifraSchema {
-  if (Reflect.get(item.jsonSchema, FILE) !== true) {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: probes optional package-private FILE symbol marker on item.jsonSchema
+  if ((item.jsonSchema as { readonly [FILE]?: true })[FILE] !== true) {
     throw new TypeError("t.array: a list of files cannot be nested inside another list")
   }
   for (const name of UNSUPPORTED_ARRAY_OPTIONS) {
@@ -294,8 +295,10 @@ function form<P extends Props>(props: P, options?: FormOptions): NifraSchema<For
     // Assigning this key to an ordinary object would replace its prototype instead of adding a field.
     if (key === "__proto__") throw new TypeError('t.form: "__proto__" cannot be a field name')
     const node = schema.jsonSchema
-    const list = Reflect.get(node, Kind) === "Array"
-    const required = Reflect.get(node, OptionalKind) !== "Optional"
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: probes TypeBox Kind and OptionalKind symbol markers on the schema node
+    const marks = node as { readonly [Kind]?: string; readonly [OptionalKind]?: string }
+    const list = marks[Kind] === "Array"
+    const required = marks[OptionalKind] !== "Optional"
     all[key] = node
     if (isFileSchema(node)) {
       files.push({ key, validate: schema["~standard"].validate, list, required })
@@ -344,8 +347,8 @@ function form<P extends Props>(props: P, options?: FormOptions): NifraSchema<For
     const pending = validateEach(
       files.length,
       (index) => {
-        const field = files[index]
-        if (field === undefined) return fail("Expected file field")
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: index < files.length is guaranteed by validateEach
+        const field = files[index] as (typeof files)[number]
         const entry = Object.hasOwn(input, field.key) ? given(input[field.key]) : undefined
         if (!field.list) return field.validate(entry)
         // One file under a repeatable name is a list of one; none at all is an empty list.
