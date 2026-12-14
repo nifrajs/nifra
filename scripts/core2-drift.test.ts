@@ -52,6 +52,11 @@ test("each upstream hunk needs a separate record and a reachable port", () => {
     expect(() => checkDrift(dir)).toThrow(ids[1])
     writeFileSync(log, header + records.join(""))
     expect(() => checkDrift(dir)).not.toThrow()
+    git("merge", "--no-edit", upstream)
+    expect(() => checkDrift(dir)).not.toThrow()
+    writeFileSync(join(dir, "packages/core/file"), "local edit")
+    expect(() => checkDrift(dir)).toThrow()
+    git("restore", "packages/core/file")
     writeFileSync(log, header + records.join("").replaceAll(port, fork))
     expect(() => checkDrift(dir)).toThrow("No port changes")
   } finally {

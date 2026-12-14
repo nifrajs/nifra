@@ -37,7 +37,8 @@ export function checkDrift(cwd: string): void {
   const upstream = git(cwd, "rev-parse", "--verify", "origin/main^{commit}").trim()
   for (const ref of [upstream, "HEAD"]) git(cwd, "merge-base", "--is-ancestor", fork, ref)
   const oracle = ["packages/core", "packages/edge"]
-  git(cwd, "diff", "--exit-code", fork, "--", ...oracle)
+  const merged = git(cwd, "merge-base", "HEAD", upstream).trim()
+  git(cwd, "diff", "--exit-code", merged, "--", ...oracle)
   if (git(cwd, "ls-files", "--others", "--exclude-standard", "--", ...oracle))
     throw new Error("Untracked files in the frozen oracle")
   const patch = git(

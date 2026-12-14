@@ -17,7 +17,6 @@ const root = resolve(import.meta.dir, "../..")
 // Spreading undefined omits the same fields. Leave the operator, expression and occurrence intact.
 const omittedFields = new Map([
   ["executeCapability", "...(trace === undefined ? {} : { trace }),"],
-  ["transition", "...(errorCode === undefined ? {} : { errorCode }),"],
   ["createSagaEngine", "...(observer === undefined ? {} : { observers: [observer] }),"],
   ["reconcileSagasPage", "...(options.cursor === undefined ? {} : { cursor: options.cursor }),"],
 ])
