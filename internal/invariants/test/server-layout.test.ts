@@ -118,9 +118,13 @@ test("standalone checks use both controls, preserve the B verdict and fail on ha
   const rounds = selected.rounds.map(({ first, last, B }) => ({ first, last, candidate: B }))
   const report = standaloneVerdict(rounds, [])
   expect(report.pass).toBe(true)
-  expect(report.rows).toEqual(
-    selected.rows.map(({ key, core, noise, B }) => ({ key, core, noise, candidate: B })),
-  )
+  const expected = selected.rows.map(({ key, core, noise, B }) => ({
+    key,
+    core,
+    noise,
+    candidate: B,
+  }))
+  expect(expected).toEqual(report.rows)
   expect(standaloneVerdict(rounds, ["round 1 first: limit exceeded"]).pass).toBe(false)
   expect(
     standaloneVerdict(

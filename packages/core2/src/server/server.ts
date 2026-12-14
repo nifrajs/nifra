@@ -1746,9 +1746,13 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     schemaOrHandler: RouteSchema | ErasedHandler,
     handler?: ErasedHandler,
   ): Server<Registry, Ctx, HookOutput> {
-    if (typeof schemaOrHandler === "function")
-      this.register(method, path, undefined, schemaOrHandler)
-    else this.register(method, path, schemaOrHandler, handler!)
+    if (handler !== undefined) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The three-argument overload accepts a schema even when it is callable.
+      this.register(method, path, schemaOrHandler as RouteSchema, handler)
+    } else {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The two-argument overload always supplies a handler here.
+      this.register(method, path, undefined, schemaOrHandler as ErasedHandler)
+    }
     // The accumulated registry type is compile-time only; the same instance
     // carries every route, so the public methods re-type `this` per call.
     return this
