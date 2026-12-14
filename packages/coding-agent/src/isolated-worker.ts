@@ -96,11 +96,10 @@ try {
           return new Response("", { status: 400 })
         if (!ready) return new Response("", { status: 503 })
         const result = await handle(message)
-        return result === undefined
-          ? new Response("", { status: 400 })
-          : new Response(serializeResult(result), {
-              headers: { "content-type": "application/json" },
-            })
+        if (result === undefined) return new Response("", { status: 400 })
+        return new Response(serializeResult(result), {
+          headers: { "content-type": "application/json" },
+        })
       },
     })
   const imported: unknown = await import(`${realpathSync(modulePath)}?isolated=${Date.now()}`)
@@ -147,19 +146,17 @@ async function handle(request: WorkerRequest): Promise<WorkerResult | undefined>
     return { type: "result", id: request.id, output }
   } catch (error) {
     const details = publicErrorDetails(error, "tool execution failed", exposeErrorStacks)
-    const failed: {
-      type: "result"
-      id: string
-      error: string
-      stack?: string
-    } = {
+    return {
       type: "result",
       id: request.id,
       error: details.message,
+      ...optionalStack(details.stack),
     }
-    if (details.stack !== undefined) failed.stack = details.stack
-    return failed
   }
+}
+
+function optionalStack(stack: string | undefined): { readonly stack?: string } {
+  return stack === undefined ? {} : { stack }
 }
 
 function isWorkerRequest(message: unknown): message is WorkerRequest {
@@ -194,8 +191,6 @@ function serializeResult(message: WorkerResult): string {
   }
   if (Buffer.byteLength(text, "utf8") > maxMessageBytes)
     text = JSON.stringify({ type: "result", id: message.id, error: "tool output is too large" })
-  // lgtm [js/stack-trace-exposure] stacks are emitted only when the parent explicitly enables local
-  // diagnostics; the default protocol response contains only the bounded public message.
   return text
 }
 
