@@ -427,3 +427,40 @@ Both disposable swaps ran with `--plugins` on Bun 1.4.4. A ran on `42d9c7b78` an
 The local workspace typecheck passed 56 projects in 11.55 seconds with the existing cache. The remaining suite passed 1,161 tests with 49 skips. The focused comparison and generator suite passed 129 tests. Lint passed with an existing unused suppression warning in the CLI catalog. API, changeset, size, 25 vendored copies and `nifra check --json` passed. Evidence is in `.git/p44/`.
 
 Frozen core and edge match the fork. Against `origin/main` at `58a986f37`, the drift check still reports five unported edge hunks and 44 middleware hunks. No adoption, standalone package or cutover is implied by these local checks.
+
+## Phase 4 local Server comparison during the CI hold, 2026-12-14
+
+**The section 3.5 hold remains in effect.** The latest hosted decision is [49127360003](https://github.com/nifrajs/nifra/actions/runs/49127360003). The following measurements are local diagnostics on macOS arm64 with Bun 1.4.4. They cannot select a permanent layout.
+
+In A, `a29555a36` skips the query and fragment scans when the first path slash is the final URL character. Seven new wire cases cover the root and neighboring URL shapes. With that change alone, A passed 12 of 13 local rows. Its paired middleware percentage increased by 3.36 points against a 1.98-point allowance. B passed all 13.
+
+At `3899e6a7b`, the single-hook runner hands the request context to four registration-time helpers only when a stage returns a promise. In a focused 32-pair probe the change reduced paired middleware overhead by a median 1.99 ns and 1.20 percentage points. The full comparison used the original six interleaved rounds and unmodified decision rule. Both layouts passed all 13 local rows. The larger control spread in this comparison limits what can be inferred about individual timings.
+
+| Local diagnostic | Core median | A paired delta | B paired delta | Allowance |
+|---|---:|---:|---:|---:|
+| GET / (ns) | 353.01 | -16.34 | +2.69 | 59.88 |
+| GET /users/:id (ns) | 484.34 | +15.70 | +8.50 | 56.89 |
+| Middleware (ns) | 65.40 | -3.50 | -3.75 | 10.36 |
+| Middleware (%, deltas in points) | 18.60 | -1.41 | -3.11 | 5.90 |
+| Native GET (ns) | 178.88 | +0.52 | -2.77 | 17.57 |
+| Native JSON (ns) | 1,760.46 | +3.71 | -85.24 | 199.24 |
+| Fetch JSON (ns) | 1,952.86 | +19.93 | -23.02 | 267.25 |
+| Many hooks (ns) | 544.74 | +3.82 | -4.32 | 76.58 |
+| Bare minified (bytes) | 148,954 | -3,722 | -686 | 0 |
+| Bare gzip (bytes) | 43,328 | -117 | -73 | 0 |
+
+At `432ee8b0f` the wire comparison overlaps three requests at each of derive, beforeHandle, handler and afterHandle. The middle request rejects. The other two must retain their own headers and serialized bodies. Both generated layouts matched the 96 core cases and the 65 edge control cases. Each layout reduced nine of the 11 feature rows and tied two in both minified and gzip bytes. Both rejected a cross-copy merge in the race.
+
+Each swap at `432ee8b0f` passed 3,011 unchanged core tests, 38 edge tests, the declaration checks and 5,112 tests across eight unchanged plugin consumers.
+
+| Type instantiations | Baseline | A | B |
+|---|---:|---:|---:|
+| many-routes | 155,189 | 153,376 | 153,535 |
+| plugins | 78,801 | 76,496 | 77,263 |
+| server.registry | 74,425 | 72,612 | 72,771 |
+
+The first CLI check flagged repeated root registrations in separate fixture apps. At `18fdde9ad`, only the hook fixture URLs changed. Both generated layouts passed the revised wire checks, the focused suite passed 116 tests and the CLI check passed.
+
+The separate workspace typecheck passed 56 projects in 21.38 seconds with the existing cache against a 27.70-second baseline. The remaining suite passed 1,163 tests with 49 skips. API, changeset, size, all 25 vendored copies and `nifra check --json` passed. Lint retained the existing unused suppression warning in the CLI catalog. No mutation target changed in this pass. Raw comparisons, focused probes and swap logs are in the clone's `.git/p45/` directory.
+
+Core and edge still match the fork. At `origin/main` revision `f3626f843`, drift remains at five unported edge hunks and 44 middleware hunks. The hosted layout comparison must be resolved before adopting a Server and completing the standalone package.
