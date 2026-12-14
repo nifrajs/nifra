@@ -1,6 +1,7 @@
 import { client, type RegistryOf } from "@nifrajs/client"
 import type { Equal, Expect } from "@nifrajs/test-utils"
 import { type StandardSchemaV1, server } from "../src/index.ts"
+import { inputs } from "../src/inputs.ts"
 
 declare const schema: StandardSchemaV1<string, number>
 const app = server()
@@ -18,3 +19,13 @@ api.count.post(123)
 api.users({}).get()
 // @ts-expect-error The app has no delete route.
 api.count.delete()
+
+const validated = server().get(
+  "/converted",
+  inputs({ response: schema }, () => "42"),
+)
+export type Converted = Expect<
+  Equal<RegistryOf<typeof validated>["/converted"]["GET"]["output"], number>
+>
+// @ts-expect-error The handler must supply the schema input before the response is transformed.
+inputs({ response: schema }, () => 42)

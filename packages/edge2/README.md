@@ -18,3 +18,7 @@ Use `server<Env>()` to type `c.env`. The optional second argument to `app.fetch`
 ## Typed client
 
 Pass the chained app to `inProcessClient(app)` or use `client<typeof app>(baseUrl)`. The client infers path parameters, the schema input sent on the wire and the resolved handler output. Transformed bodies use the schema output inside the handler. The registry exists only in types.
+
+## Request and response validation
+
+Import `inputs` from `@nifrajs/edge2/inputs` and pass `inputs({ query, params, headers, cookies, response }, handler)` as the route handler. Only declare the Standard Schemas the route needs. Validated fields appear under `c.input`. The route's `{ body }` schema still validates the bounded body before the wrapper runs. Invalid input returns 422. Response validation failures return a generic 500.
