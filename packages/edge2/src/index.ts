@@ -1,4 +1,4 @@
-import { toFetchHandler } from "@nifrajs/kit/edge"
+import { fallbackWaitUntil, toFetchHandler } from "@nifrajs/kit/edge"
 import {
   answerNotFound,
   assertByteLimit,
@@ -25,15 +25,22 @@ import { decodeRouteParams, expandOptionalParams } from "@nifrajs/kit/pattern"
 import type { Method } from "@nifrajs/kit/router"
 import { Router } from "@nifrajs/kit/router"
 import type { StandardResult, StandardSchemaV1 } from "@nifrajs/kit/standard"
+import type { Platform } from "@nifrajs/kit/types"
 
 /** The request handed to a route. Compact by design: no cookies, no response builder - return a
  * value (rendered as JSON) or a `Response` for full control. */
-export interface EdgeContext<Path extends string = string, Body = unknown> {
+export interface EdgeContext<Path extends string = string, Body = unknown, Env = unknown> {
   /**
    * The raw `Request`. On a route with no body schema, reading its body directly is held to
    * `maxBodyBytes` like a schema route's: past it the read throws a `413` response.
    */
   readonly request: Request
+  /** Runtime bindings received for this request. */
+  readonly env: Env | undefined
+  /** Address supplied by the serving adapter. */
+  readonly clientIp: string | undefined
+  /** Retain background work for the lifetime of the platform invocation. */
+  readonly waitUntil: (promise: Promise<unknown>) => void
   /** Path parameters, typed from the route pattern (`/users/:id` -> `{ id: string }`). */
   readonly params: Params<Path>
   /** The parsed, schema-validated body, or `undefined` on a route with no body schema. */
@@ -46,13 +53,13 @@ export interface EdgeContext<Path extends string = string, Body = unknown> {
 
 /** A route handler: returns a value (rendered as JSON), a `Response`, or a promise of either. A
  * thrown `Response` is sent as-is; any other throw becomes a `500`. */
-export type EdgeHandler<Path extends string = string, Body = unknown> = (
-  c: EdgeContext<Path, Body>,
+export type EdgeHandler<Path extends string = string, Body = unknown, Env = unknown> = (
+  c: EdgeContext<Path, Body, Env>,
 ) => unknown | Promise<unknown>
 
-interface RouteEntry {
+interface RouteEntry<Env> {
   readonly bodySchema?: StandardSchemaV1<unknown>
-  readonly handler: EdgeHandler
+  readonly handler: EdgeHandler<string, unknown, Env>
   /** An unsafe route with no body schema: no body reader refuses a cross-site form, so `fetch` does. */
   readonly guardForm?: true
 }
@@ -96,8 +103,8 @@ interface BodySchema<Body> {
 }
 
 /** A compact fetch server using the shared router and body boundary. */
-export class EdgeServer {
-  readonly #router = new Router<RouteEntry>()
+export class EdgeServer<Env = unknown> {
+  readonly #router = new Router<RouteEntry<Env>>()
   readonly #maxBodyBytes: number
   readonly #protoPoisoning: ProtoPoisoning
   readonly #formOrigins: FormOrigins | undefined
@@ -112,63 +119,79 @@ export class EdgeServer {
     this.#notFound = options.notFound
   }
 
-  #route(method: Method, path: string, entry: RouteEntry): this {
+  #route(method: Method, path: string, entry: RouteEntry<Env>): this {
     for (const form of expandOptionalParams(path)) this.#router.add(method, form, entry)
     return this
   }
 
   // Body-less verbs: handler only.
-  get<const Path extends string>(path: Path, handler: EdgeHandler<Path>): this {
+  get<const Path extends string>(path: Path, handler: EdgeHandler<Path, unknown, Env>): this {
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route table erases Path; the router only invokes handler with params matched from path.
-    return this.#route("GET", path, { handler: handler as EdgeHandler })
+    return this.#route("GET", path, { handler: handler as EdgeHandler<string, unknown, Env> })
   }
-  head<const Path extends string>(path: Path, handler: EdgeHandler<Path>): this {
+  head<const Path extends string>(path: Path, handler: EdgeHandler<Path, unknown, Env>): this {
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route table erases Path; the router only invokes handler with params matched from path.
-    return this.#route("HEAD", path, { handler: handler as EdgeHandler })
+    return this.#route("HEAD", path, { handler: handler as EdgeHandler<string, unknown, Env> })
   }
-  options<const Path extends string>(path: Path, handler: EdgeHandler<Path>): this {
+  options<const Path extends string>(path: Path, handler: EdgeHandler<Path, unknown, Env>): this {
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route table erases Path; the router only invokes handler with params matched from path.
-    return this.#route("OPTIONS", path, { handler: handler as EdgeHandler })
+    return this.#route("OPTIONS", path, { handler: handler as EdgeHandler<string, unknown, Env> })
   }
 
   // Body-bearing verbs: `(path, handler)` or `(path, { body }, handler)`, with `c.body` narrowed.
   post<const Path extends string, Body>(
     path: Path,
     schema: BodySchema<Body>,
-    handler: EdgeHandler<Path, Body>,
+    handler: EdgeHandler<Path, Body, Env>,
   ): this
-  post<const Path extends string>(path: Path, handler: EdgeHandler<Path>): this
-  post(path: string, a: BodySchema<unknown> | EdgeHandler, b?: EdgeHandler): this {
+  post<const Path extends string>(path: Path, handler: EdgeHandler<Path, unknown, Env>): this
+  post(
+    path: string,
+    a: BodySchema<unknown> | EdgeHandler<string, unknown, Env>,
+    b?: EdgeHandler<string, unknown, Env>,
+  ): this {
     return this.#bodyRoute("POST", path, a, b)
   }
 
   put<const Path extends string, Body>(
     path: Path,
     schema: BodySchema<Body>,
-    handler: EdgeHandler<Path, Body>,
+    handler: EdgeHandler<Path, Body, Env>,
   ): this
-  put<const Path extends string>(path: Path, handler: EdgeHandler<Path>): this
-  put(path: string, a: BodySchema<unknown> | EdgeHandler, b?: EdgeHandler): this {
+  put<const Path extends string>(path: Path, handler: EdgeHandler<Path, unknown, Env>): this
+  put(
+    path: string,
+    a: BodySchema<unknown> | EdgeHandler<string, unknown, Env>,
+    b?: EdgeHandler<string, unknown, Env>,
+  ): this {
     return this.#bodyRoute("PUT", path, a, b)
   }
 
   patch<const Path extends string, Body>(
     path: Path,
     schema: BodySchema<Body>,
-    handler: EdgeHandler<Path, Body>,
+    handler: EdgeHandler<Path, Body, Env>,
   ): this
-  patch<const Path extends string>(path: Path, handler: EdgeHandler<Path>): this
-  patch(path: string, a: BodySchema<unknown> | EdgeHandler, b?: EdgeHandler): this {
+  patch<const Path extends string>(path: Path, handler: EdgeHandler<Path, unknown, Env>): this
+  patch(
+    path: string,
+    a: BodySchema<unknown> | EdgeHandler<string, unknown, Env>,
+    b?: EdgeHandler<string, unknown, Env>,
+  ): this {
     return this.#bodyRoute("PATCH", path, a, b)
   }
 
   delete<const Path extends string, Body>(
     path: Path,
     schema: BodySchema<Body>,
-    handler: EdgeHandler<Path, Body>,
+    handler: EdgeHandler<Path, Body, Env>,
   ): this
-  delete<const Path extends string>(path: Path, handler: EdgeHandler<Path>): this
-  delete(path: string, a: BodySchema<unknown> | EdgeHandler, b?: EdgeHandler): this {
+  delete<const Path extends string>(path: Path, handler: EdgeHandler<Path, unknown, Env>): this
+  delete(
+    path: string,
+    a: BodySchema<unknown> | EdgeHandler<string, unknown, Env>,
+    b?: EdgeHandler<string, unknown, Env>,
+  ): this {
     return this.#bodyRoute("DELETE", path, a, b)
   }
 
@@ -178,8 +201,8 @@ export class EdgeServer {
   #bodyRoute(
     method: Method,
     path: string,
-    a: BodySchema<unknown> | EdgeHandler,
-    b?: EdgeHandler,
+    a: BodySchema<unknown> | EdgeHandler<string, unknown, Env>,
+    b?: EdgeHandler<string, unknown, Env>,
   ): this {
     if (typeof a === "function") return this.#route(method, path, { handler: a, guardForm: true })
     if (b === undefined) throw new TypeError("route handler is required")
@@ -187,19 +210,16 @@ export class EdgeServer {
   }
 
   /** The fetch handler. Not bound - use {@link toFetchHandler} (re-exported) or wrap it yourself. */
-  fetch = async (request: Request): Promise<Response> => {
-    const url = new URL(request.url)
-    const match = this.#router.find(request.method, url.pathname)
+  fetch = async (request: Request, platform?: Platform<Env>): Promise<Response> => {
+    const { pathname } = new URL(request.url)
+    const match = this.#router.find(request.method, pathname)
     if (!match.found) {
       // Distinguish a wrong method (405 + `Allow`) from a missing route (404), exactly as the full
       // Server does - a naked router would collapse both to 404.
       if (match.reason === "method-not-allowed") {
         return render(plainError(405, "method_not_allowed", { allow: match.allowed.join(", ") }))
       }
-      const notFound = this.#notFound
-      return notFound === undefined
-        ? render(plainError(404, "not_found"))
-        : notFound(request, url.pathname)
+      return this.#notFound?.(request, pathname) ?? render(plainError(404, "not_found"))
     }
     // Decoded as core decodes them, so a route answers the same on both: `a%20b` is `a b`, and a
     // malformed escape is a 400 rather than a raw capture.
@@ -210,7 +230,10 @@ export class EdgeServer {
     const maxBodyBytes = this.#maxBodyBytes
     const dispatch = async (body: unknown, cap: boolean): Promise<Response> => {
       let raw: Request | undefined
-      const c: EdgeContext = {
+      const c: EdgeContext<string, unknown, Env> = {
+        env: platform?.env,
+        waitUntil: platform?.waitUntil ?? fallbackWaitUntil,
+        clientIp: platform?.clientIp,
         // Built on first access, so a handler that never reads the request pays nothing for the cap.
         get request() {
           raw ??= cap ? capBodyBytes(request, maxBodyBytes) : request
@@ -234,7 +257,7 @@ export class EdgeServer {
     }
 
     if (bodySchema === undefined) {
-      return guardForm === true && crossSiteFormRefused(request, this.#formOrigins)
+      return guardForm && crossSiteFormRefused(request, this.#formOrigins)
         ? render(plainError(403, "forbidden_origin"))
         : dispatch(undefined, true)
     }
@@ -244,7 +267,7 @@ export class EdgeServer {
     // only the route's own Standard Schema validation on the guarded value.
     return readBodyFramed<Response>(
       request,
-      this.#maxBodyBytes,
+      maxBodyBytes,
       this.#protoPoisoning,
       async (parsed) => {
         let result: StandardResult<unknown>
@@ -277,7 +300,6 @@ export class EdgeServer {
  */
 export function notFound(handler: NotFoundHandler): EdgeNotFound {
   if (typeof handler !== "function") throw new TypeError("notFound() needs a handler function")
-  const failed = (): Response => render(plainError(500, "internal_error"))
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: brands the validated notFound adapter for server({ notFound }).
   return ((request: Request, pathname: string) =>
     answerNotFound(
@@ -289,13 +311,21 @@ export function notFound(handler: NotFoundHandler): EdgeNotFound {
 }
 
 /** A thrown `Response` is an early exit; any other failure is the flat 500, as on core. */
-const failureResponse = (err: unknown): Response =>
-  err instanceof Response ? err : render(plainError(500, "internal_error"))
+const failed = (): Response => render(plainError(500, "internal_error"))
+const failureResponse = (err: unknown): Response => (err instanceof Response ? err : failed())
 
 /** Create a compact edge server. */
-export function server(options?: EdgeOptions): EdgeServer {
-  return new EdgeServer(options)
+export function server<Env = unknown>(options?: EdgeOptions): EdgeServer<Env> {
+  return new EdgeServer<Env>(options)
 }
 
-export type { Method, NotFoundHandler, NotFoundInput, Params, QueryValue, StandardSchemaV1 }
+export type {
+  Method,
+  NotFoundHandler,
+  NotFoundInput,
+  Params,
+  Platform,
+  QueryValue,
+  StandardSchemaV1,
+}
 export { toFetchHandler }

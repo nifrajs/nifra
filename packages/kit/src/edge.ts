@@ -172,3 +172,4 @@ export function toFetchHandler<Env = unknown, Handler = unknown, Topics = unknow
       : undefined),
   }
 }
+export { fallbackWaitUntil } from "./server/runtime-core.ts"

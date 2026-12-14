@@ -10,3 +10,7 @@ export default toFetchHandler(app)
 ```
 
 Body-bearing routes accept a Standard Schema and a handler. Registration fails immediately if the handler is missing. Use `bun scripts/swap-rehearsal.ts --edge2` to run the original tests in a disposable checkout.
+
+## Platform bindings
+
+Use `server<Env>()` to type `c.env`. The optional second argument to `app.fetch` supplies `env`, `waitUntil` and `clientIp` for one request. The Workers adapter forwards bindings and background work. Only a trusted adapter can supply the peer address. With no platform, bindings and address are undefined and background rejections are handled locally.
