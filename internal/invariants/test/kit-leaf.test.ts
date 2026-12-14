@@ -7,7 +7,7 @@ import {
   IDENTITY_SENSITIVE_PACKAGES,
   matchesSingleCopyDeclaration,
 } from "../../../packages/core/src/single-copy.ts"
-import { NODE_BRIDGE_MARKER_KEYS as candidate } from "../../../packages/kit/src/server/bridge-markers.ts"
+import { NODE_BRIDGE_MARKER_KEYS as candidate } from "../../../packages/kit/src/server/runtime-core.ts"
 import { isIdentitySensitivePackage } from "../../../packages/web/src/internal/identity-policy.ts"
 import { checkKitLeaf } from "../../../scripts/check-kit-leaf.ts"
 import { kitClosure, kitSymbols } from "../../../scripts/kit-closure.ts"
@@ -19,10 +19,21 @@ test("kit is covered by the existing CLI single-copy policy and build deduplicat
 })
 test("the shared symbols retain every original binding and wire spelling", () => {
   const kit = join(root, "packages/kit/src")
-  const symbols = kitSymbols(join(root, "packages/core/src"), kitClosure(root))
+  const core = join(root, "packages/core/src")
+  const symbols = kitSymbols(core, kitClosure(root))
+  const hooks = kitSymbols(core, [
+    "server/auth.ts",
+    "server/install.ts",
+    "server/server.ts",
+  ]).filter((entry) =>
+    /^(AUTHENTICATED|BUN_NATIVE_REQUEST_SAFE|INSTALL_RESPONSE_OBSERVER|TRUSTED_ORIGINS)=/.test(
+      entry,
+    ),
+  )
+  expect(hooks).toHaveLength(4)
   expect(symbols.length).toBeGreaterThan(10)
   expect(kitSymbols(kit, [...new Bun.Glob("**/*.ts").scanSync({ cwd: kit })])).toEqual(
-    [...symbols, 'COPIES="nifra.kit.copies"'].sort(),
+    [...symbols, ...hooks, 'COPIES="nifra.kit.copies"'].sort(),
   )
   expect(candidate).toEqual(original)
 })
