@@ -42,13 +42,13 @@ export const VENDORED: readonly VendoredCopy[] = [
     why: "This file is type-only so @nifrajs/node stays free of a runtime @nifrajs/core dependency.",
   },
   {
-    source: "packages/kit/src/server/bridge-markers.ts",
+    source: "packages/kit/src/server/runtime-core.ts",
     targets: ["packages/node/src/generated/bridge-markers.ts"],
     symbols: ["NODE_BRIDGE_MARKER_KEYS"],
     why: "The marker strings ARE the wire protocol; copied so @nifrajs/node reads the identical keys.",
   },
   {
-    source: "packages/kit/src/server/render-headers.ts",
+    source: "packages/kit/src/server/respond.ts",
     targets: ["packages/node/src/generated/response-owned-headers.ts"],
     symbols: ["RESPONSE_OWNED_HEADERS"],
     why: "Copied so @nifrajs/node keeps the body and framing headers core keeps, without depending on it.",
@@ -80,7 +80,25 @@ export const VENDORED: readonly VendoredCopy[] = [
     why: "This file is type-only so each adapter reads core's WebSocket outcome without depending on it.",
   },
   {
-    source: "packages/core2/src/server/declarative-routes.ts",
+    source: "packages/core2/src/server/declarative-routes-core.ts",
+    symbols: [
+      "StaticReplyView",
+      "SegmentView",
+      "RouteView",
+      "ServerView",
+      "DeclarativeRoute",
+      "isServerView",
+      "transportMayAnswer",
+      "untouched",
+      "plainStaticResponse",
+      "ECHO_PARAM",
+      "ECHO_HEADERS",
+      "plainEchoParam",
+      "dynamic",
+      "pathsMayShare",
+      "mountMayTake",
+      "declarativeRoutes",
+    ],
     targets: [
       "packages/node-uws/src/generated/declarative-routes.ts",
       "packages/node-engine/src/generated/declarative-routes.ts",
@@ -163,8 +181,9 @@ export const VENDORED: readonly VendoredCopy[] = [
     why: "Copied so each adapter parses byte ranges exactly as core does, without depending on it.",
   },
   {
-    source: "packages/kit/src/server/json-text.ts",
+    source: "packages/kit/src/server/json-response.ts",
     targets: ["packages/node/src/generated/json-text.ts"],
+    symbols: ["bigintAsText", "jsonText", "retried"],
     why: "Copied so @nifrajs/node writes JSON exactly as core does, without depending on it.",
   },
   {

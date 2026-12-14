@@ -596,3 +596,12 @@ The local Bun 1.4.5 rehearsal with `--core2 --edge2 --plugins` passed 3,012 core
 All 11 size comparisons passed. Bare core2 saved 444 bytes gzip. Edge2 with platform bindings and the typed registry measured 10,445 bytes gzip. The optional inputs entry measured 3,214 bytes in isolation. Its new 3,250-byte budget is checked separately from the unchanged 10,530-byte entry ceiling.
 
 The comparison workflow now rehearses both replacements together. Before retirement, finish edge lifecycle, composition, response controls, logging, middleware and adapter verification, mutation testing, hosted same-CPU comparisons and the full release rehearsal. Recheck upstream drift at cutover.
+
+## Main merged through cecb3c6fb on 2026-12-15
+
+The original core and edge now track the merged main revision. Core2 removes the unused durable transition error code. The combined rehearsal runs the upstream mutation tests.
+
+ported 440239ca9452f717cd01effc56f853e46f116c908777e95f813cbdf91fc2c54b a44e4277a68e64fd98bed7353112376e2c54b2b3 Durable transition cleanup and upstream regression tests
+ported 5a1023a9ac865badd38aef33c484f8278f296e93684da78a234e3a9ab10266d4 a44e4277a68e64fd98bed7353112376e2c54b2b3 Durable transition cleanup and upstream regression tests
+ported 28a1a07b83f92dae4330c54e10ae7aa51181241aee6d4f201279181895827c26 a44e4277a68e64fd98bed7353112376e2c54b2b3 Durable transition cleanup and upstream regression tests
+ported 0b03e09d0718bb4b6f0f29e57f310a9ea1d0f7f9fb2dfbd5f5ada64cd9e8ca3d a44e4277a68e64fd98bed7353112376e2c54b2b3 Durable transition cleanup and upstream regression tests
