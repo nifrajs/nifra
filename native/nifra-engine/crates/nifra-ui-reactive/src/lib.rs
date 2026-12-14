@@ -293,6 +293,7 @@ impl Runtime {
     }
 
     /// Reads a signal's current value without tracking a dependency.
+    #[allow(clippy::expect_used)]
     pub fn get_untracked<T: Clone + 'static>(&self, signal: Signal<T>) -> T {
         self.nodes[signal.id as usize]
             .value
@@ -392,6 +393,7 @@ impl Runtime {
     }
 
     /// Reads a memo's value, recomputing lazily if dirty or if any upstream dependency changed.
+    #[allow(clippy::expect_used)]
     pub fn get_memo<T: Clone + 'static>(&mut self, memo: Memo<T>) -> T {
         self.update_if_necessary(memo.id);
         self.track(memo.id);

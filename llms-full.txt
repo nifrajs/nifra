@@ -13577,6 +13577,14 @@ Data crossing a boundary did not match its declared schema.
 **Fix:** check the value against the schema at the failing boundary (loader input,
 search params, or request body). Parse, don't cast: the shape must match exactly.
 
+#### NIFRA_WASM_BRIDGE
+
+A WASM DOM import (`nifra_dom.init_strings` or `nifra_dom.flush`)
+ran during module instantiation before the JS bridge was initialized.
+
+**Fix:** trigger initial DOM string registration and flushes from the exported
+`nifra_start` hook instead of the WASM start section.
+
 ### CDN caching
 
 #### NIFRA_CDN_HOST_ROUTED
