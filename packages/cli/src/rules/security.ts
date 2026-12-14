@@ -576,33 +576,44 @@ export const secretComparisonRule: CheckRule = {
         for (const { node, left, right, line } of secretComparisons(ts, tree, browser)) {
           const reviewed = expectedReason(lines, line, "NF-S002") !== undefined
           findings.push(
-            diagnostic({
-              code: "NF-S002",
-              severity: reviewed ? "info" : browser ? "warn" : "error",
-              file,
-              line,
-              message: reviewed
-                ? "secret comparison is expected here"
-                : unexpectedMessage(
-                    "secret-like values must use a length check and timing-safe comparison",
-                    lines,
-                    line,
-                    "NF-S002",
-                  ),
-              evidence: [
-                left ?? right ?? "secret comparison",
-                ...expectationEvidence(lines, line, "NF-S002"),
-              ],
-              ...(reviewed || !canRewrite || !isStrictSecretComparison(ts, node)
-                ? {}
-                : {
-                    fix: {
-                      recipe: "security.timing-safe-equal",
-                      command: "nifra fix --code NF-S002",
-                    },
-                  }),
-              verify: "nifra check --lints-only",
-            }),
+            diagnostic(
+              (() => {
+                const obj: {
+                  verify: string
+                  fix?: { recipe: string; command: string }
+                  code: string
+                  severity: "error" | "info" | "warn"
+                  file: string
+                  line: number
+                  message: string
+                  evidence: string[]
+                } = {
+                  code: "NF-S002",
+                  severity: reviewed ? "info" : browser ? "warn" : "error",
+                  file,
+                  line,
+                  message: reviewed
+                    ? "secret comparison is expected here"
+                    : unexpectedMessage(
+                        "secret-like values must use a length check and timing-safe comparison",
+                        lines,
+                        line,
+                        "NF-S002",
+                      ),
+                  evidence: [
+                    left ?? right ?? "secret comparison",
+                    ...expectationEvidence(lines, line, "NF-S002"),
+                  ],
+                  verify: "nifra check --lints-only",
+                }
+                if (!(reviewed || !canRewrite || !isStrictSecretComparison(ts, node)))
+                  obj.fix = {
+                    recipe: "security.timing-safe-equal",
+                    command: "nifra fix --code NF-S002",
+                  }
+                return obj
+              })(),
+            ),
           )
         }
       },

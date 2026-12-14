@@ -1,0 +1,15 @@
+[package]
+name = "nifra-ui-dom"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Three-lane binary DOM opcode encoder, string interner, and LIS keyed reconciler for @nifrajs/web-rust."
+
+[dependencies]
+
+[dev-dependencies]
+nifra-ui-macro = { path = "../nifra-ui-macro" }
+
+[lints]
+workspace = true

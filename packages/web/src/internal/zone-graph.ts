@@ -566,6 +566,7 @@ function parseMap(text: string | undefined): SourceMapLike | undefined {
   if (text === undefined) return undefined
   try {
     const parsed: unknown = JSON.parse(text)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to SourceMapLike per upstream guard/contract
     return typeof parsed === "object" && parsed !== null ? (parsed as SourceMapLike) : undefined
   } catch {
     return undefined

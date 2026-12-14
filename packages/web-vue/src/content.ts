@@ -8,7 +8,9 @@
  */
 
 import type { TrustedHtml } from "@nifrajs/web"
-import { defineComponent, h } from "vue"
+import { defineComponent, h, type PropType } from "vue"
+
+const stringPropType: unknown = String
 
 /** Render trusted HTML into a wrapper element. `inheritAttrs: false` + manual attr spread so passthrough
  * (`class`, `id`, `style`, …) lands on the wrapper exactly once. */
@@ -17,7 +19,8 @@ export const Content = defineComponent({
   inheritAttrs: false,
   props: {
     /** Trusted, pre-rendered HTML (e.g. `entry.html`). */
-    html: { type: String as unknown as () => TrustedHtml, required: true },
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Vue PropType narrows runtime String constructor to branded TrustedHtml
+    html: { type: stringPropType as PropType<TrustedHtml>, required: true },
     /** Wrapper element (default `"div"`). */
     as: { type: String, default: "div" },
   },

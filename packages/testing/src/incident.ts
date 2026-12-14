@@ -75,8 +75,8 @@ export function shapeOf(value: unknown): unknown {
   if (Array.isArray(value)) return value.length === 0 ? "[]" : [shapeOf(value[0])]
   if (typeof value === "object") {
     const out: Record<string, unknown> = {}
-    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
-      out[key] = shapeOf((value as Record<string, unknown>)[key])
+    for (const key of Object.keys(value).sort()) {
+      out[key] = shapeOf(Reflect.get(value, key))
     }
     return out
   }
@@ -189,16 +189,22 @@ export async function captureIncident(
     responseBody = response.body
   }
 
-  return {
+  const responseOut: { status: number; bodyShape?: unknown } = { status }
+  if (responseBody !== undefined) responseOut.bodyShape = shapeOf(responseBody)
+  const capsule: {
+    id: string
+    capturedAt: string
+    request: CapturedRequest
+    response: { readonly status: number; readonly bodyShape?: unknown }
+    note?: string
+  } = {
     id: options.id ?? newId(),
     capturedAt: options.capturedAt ?? new Date().toISOString(),
     request: req,
-    response: {
-      status,
-      ...(responseBody !== undefined ? { bodyShape: shapeOf(responseBody) } : {}),
-    },
-    ...(options.note !== undefined ? { note: options.note } : {}),
+    response: responseOut,
   }
+  if (options.note !== undefined) capsule.note = options.note
+  return capsule
 }
 
 function buildRequest(capsule: IncidentCapsule, origin: string): Request {
@@ -291,7 +297,7 @@ export function redactForEmission(value: unknown, allow: ReadonlySet<string>, pa
     return value.map((item, i) => redactForEmission(item, allow, `${path}[${i}]`))
   if (value !== null && typeof value === "object") {
     const out: Record<string, unknown> = {}
-    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+    for (const [key, val] of Object.entries(value)) {
       out[key] = redactForEmission(val, allow, path === "" ? key : `${path}.${key}`)
     }
     return out
@@ -366,20 +372,32 @@ export function generateRegressionTest(
     new Set((options.allowHeaders ?? ["content-type"]).map((name) => name.toLowerCase())),
     (name) => name.toLowerCase(),
   )
-  const safeRequest: CapturedRequest = {
-    ...capsule.request,
-    ...(query !== undefined ? { query } : {}),
-    ...(queryPairs !== undefined ? { queryPairs } : {}),
-    ...(headers !== undefined ? { headers } : {}),
-    ...(capsule.request.body !== undefined
-      ? { body: redactForEmission(capsule.request.body, allow) }
-      : {}),
+  const safeRequest: {
+    method: string
+    path: string
+    query?: Record<string, string>
+    queryPairs?: readonly (readonly [string, string])[]
+    headers?: Record<string, string>
+    body?: unknown
+    bodyEncoding?: "text"
+  } = { ...capsule.request }
+  if (query !== undefined) safeRequest.query = query
+  if (queryPairs !== undefined) safeRequest.queryPairs = queryPairs
+  if (headers !== undefined) safeRequest.headers = headers
+  if (capsule.request.body !== undefined) {
+    safeRequest.body = redactForEmission(capsule.request.body, allow)
   }
-  const emitted: IncidentCapsule = {
+  const emitted: {
+    id: string
+    capturedAt: string
+    request: CapturedRequest
+    response: { readonly status: number; readonly bodyShape?: unknown }
+    note?: string
+  } = {
     ...capsule,
     request: safeRequest,
-    ...(capsule.note !== undefined && options.keepNote !== true ? { note: REDACTED } : {}),
   }
+  if (capsule.note !== undefined && options.keepNote !== true) emitted.note = REDACTED
   const redacted = JSON.stringify(emitted, null, 2).includes(REDACTED)
   const verbatim = keepsVerbatim(safeRequest.body)
 

@@ -142,11 +142,15 @@ export async function prerenderRoutes(options: PrerenderOptions): Promise<Preren
   const outRoot = resolve(options.outDir)
   let listUrl: string | undefined
 
-  const secretScan = {
+  const secretScan: {
+    exemptions?: readonly SecretExemption[]
+    env: Readonly<Record<string, string | undefined>>
+    publicEnvPrefix: string
+  } = {
     env: options.secrets?.env ?? buildEnvironment(),
     publicEnvPrefix: options.secrets?.publicEnvPrefix ?? "PUBLIC_",
-    ...(options.secrets?.exemptions ? { exemptions: options.secrets.exemptions } : {}),
   }
+  if (options.secrets?.exemptions) secretScan.exemptions = options.secrets.exemptions
   const assertClean = (name: string, text: string): void =>
     assertNoSecrets({ ...secretScan, artifacts: [{ name, text }] })
 
@@ -217,13 +221,22 @@ export async function prerenderRoutes(options: PrerenderOptions): Promise<Preren
     }
 
     return {
-      entry: {
-        path,
-        file,
-        bytes: html.length,
-        ...(dataFile ? { dataFile } : {}),
-        ...(serveHeaders ? { serveHeaders } : {}),
-      },
+      entry: (() => {
+        const obj: {
+          serveHeaders?: Record<string, string>
+          dataFile?: string
+          path: string
+          file: string
+          bytes: number
+        } = {
+          path,
+          file,
+          bytes: html.length,
+        }
+        if (dataFile) obj.dataFile = dataFile
+        if (serveHeaders) obj.serveHeaders = serveHeaders
+        return obj
+      })(),
       list: PRERENDERED_LIST_URL.exec(html)?.[1],
       reused: replay !== undefined,
     }

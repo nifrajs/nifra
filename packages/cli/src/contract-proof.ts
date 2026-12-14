@@ -102,27 +102,34 @@ function changedRoutes(
       if (first === undefined) throw new Error("contract proof: missing route change")
       const assuredRoute = assured.get(key)
       const capableRoute = capable.get(key)
-      return {
+      const obj: {
+        capability?: { findings: readonly CapabilityFinding[]; route?: AssuredCapabilityRoute }
+        assurance?: { findings: readonly AssuranceFinding[]; route?: AssuredRoute }
+        method: string
+        path: string
+        changes: readonly RouteChange[]
+      } = {
         method: first.method,
         path: first.path,
         changes: Object.freeze([...routeChanges]),
-        ...(assurance === undefined
-          ? {}
-          : {
-              assurance: {
-                ...(assuredRoute === undefined ? {} : { route: assuredRoute }),
-                findings: Object.freeze([...(assuranceFindings.get(key) ?? [])]),
-              },
-            }),
-        ...(capability === undefined
-          ? {}
-          : {
-              capability: {
-                ...(capableRoute === undefined ? {} : { route: capableRoute }),
-                findings: Object.freeze([...(capabilityFindings.get(key) ?? [])]),
-              },
-            }),
       }
+      if (!(assurance === undefined))
+        obj.assurance = (() => {
+          const obj: { findings: readonly AssuranceFinding[]; route?: AssuredRoute } = {
+            findings: Object.freeze([...(assuranceFindings.get(key) ?? [])]),
+          }
+          if (!(assuredRoute === undefined)) obj.route = assuredRoute
+          return obj
+        })()
+      if (!(capability === undefined))
+        obj.capability = (() => {
+          const obj: { findings: readonly CapabilityFinding[]; route?: AssuredCapabilityRoute } = {
+            findings: Object.freeze([...(capabilityFindings.get(key) ?? [])]),
+          }
+          if (!(capableRoute === undefined)) obj.route = capableRoute
+          return obj
+        })()
+      return obj
     }),
   )
 }
@@ -134,34 +141,38 @@ export async function collectContractProof(
 ): Promise<ContractProofReport> {
   const baselinePath = options.baselinePath ?? DEFAULT_SNAPSHOT_FILE
   const diff = await diffAgainstBaseline(cwd, baselinePath, { contain: true })
-  const verification = await collectProjectVerification(cwd, {
-    ...(options.signal === undefined ? {} : { signal: options.signal }),
-  })
-  const proof: ContractProofVerification = {
+  const verification = await collectProjectVerification(
+    cwd,
+    (() => {
+      const obj: { signal?: AbortSignal } = {}
+      if (!(options.signal === undefined)) obj.signal = options.signal
+      return obj
+    })(),
+  )
+  const proof: {
+    check?: CheckResult
+    capability?: { ok: boolean; routeCount: number; findings: readonly CapabilityFinding[] }
+    assurance?: { ok: boolean; routeCount: number; findings: readonly AssuranceFinding[] }
+    configError?: string
+    assuranceConfigPresent: boolean
+  } = {
     assuranceConfigPresent: verification.assuranceConfigPresent,
-    ...(verification.configError === undefined
-      ? {}
-      : { configError: errorMessage(verification.configError) }),
-    ...(verification.routeAssurance === undefined
-      ? {}
-      : {
-          assurance: {
-            ok: verification.routeAssurance.ok,
-            routeCount: verification.routeAssurance.routes.length,
-            findings: verification.routeAssurance.findings,
-          },
-        }),
-    ...(verification.capability === undefined
-      ? {}
-      : {
-          capability: {
-            ok: verification.capability.report.ok,
-            routeCount: verification.capability.report.routes.length,
-            findings: verification.capability.report.findings,
-          },
-        }),
-    ...(options.check === true ? { check: await verification.check() } : {}),
   }
+  if (!(verification.configError === undefined))
+    proof.configError = errorMessage(verification.configError)
+  if (!(verification.routeAssurance === undefined))
+    proof.assurance = {
+      ok: verification.routeAssurance.ok,
+      routeCount: verification.routeAssurance.routes.length,
+      findings: verification.routeAssurance.findings,
+    }
+  if (!(verification.capability === undefined))
+    proof.capability = {
+      ok: verification.capability.report.ok,
+      routeCount: verification.capability.report.routes.length,
+      findings: verification.capability.report.findings,
+    }
+  if (options.check === true) proof.check = await verification.check()
   return Object.freeze({
     baseline: baselinePath,
     hasBreaking: diff.hasBreaking,

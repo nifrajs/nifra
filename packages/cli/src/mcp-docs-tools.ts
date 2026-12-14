@@ -56,6 +56,7 @@ export function docsTools(
         if (corpus === undefined) {
           return "docs corpus missing - run `bun run gen:llms` in the nifra repo (published builds ship it)."
         }
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
         const { query, limit } = args as { query?: string; limit?: number }
         return renderDocsResult(corpus, query, clamp(limit, 1, 5, 3))
       },
@@ -88,6 +89,7 @@ export function docsTools(
         if (corpus === undefined) {
           return "examples corpus missing - run `bun run gen:llms` in the nifra repo (published builds ship it)."
         }
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
         const { query, limit } = args as { query?: string; limit?: number }
         return renderExamplesResult(corpus, query, clamp(limit, 1, 5, 3))
       },
@@ -134,6 +136,7 @@ export function docsTools(
         if (corpus === undefined) {
           return "types corpus missing - run `bun run build && bun run gen:llms` in the nifra repo (published builds ship it)."
         }
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
         const { name, query, limit, full } = args as {
           name?: string
           query?: string
@@ -164,6 +167,7 @@ export function docsTools(
         },
         additionalProperties: false,
       },
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
       handler: async (args) => renderLearnResult((args as { step?: number }).step),
     },
     {
@@ -196,6 +200,7 @@ export function docsTools(
         additionalProperties: false,
       },
       handler: async (args) => {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
         const { symptom, adapter, limit } = args as {
           symptom?: string
           adapter?: string

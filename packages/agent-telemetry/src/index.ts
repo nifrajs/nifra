@@ -324,7 +324,21 @@ function parseOrchestrationEvent(value: unknown): OrchestrationTelemetryEvent | 
     const candidate = value[key]
     if (candidate !== undefined && !boundedTelemetryToken(candidate)) return undefined
   }
-  return Object.freeze({
+  const event: {
+    kind: OrchestrationTelemetryKind
+    runId: string
+    planDigest: string
+    nodeId: string
+    attempt: number
+    evidenceSeq: number
+    at: number
+    evidenceId?: string
+    replayId?: string
+    traceRef?: string
+    scheduleToken?: string
+    statusCode?: string
+  } = {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: value.kind was verified against the OrchestrationTelemetryKind set above.
     kind: value.kind as OrchestrationTelemetryKind,
     runId: value.runId,
     planDigest: value.planDigest,
@@ -332,36 +346,32 @@ function parseOrchestrationEvent(value: unknown): OrchestrationTelemetryEvent | 
     attempt: value.attempt,
     evidenceSeq: value.evidenceSeq,
     at: value.at,
-    ...(value.evidenceId === undefined ? {} : { evidenceId: value.evidenceId as string }),
-    ...(value.replayId === undefined ? {} : { replayId: value.replayId as string }),
-    ...(value.traceRef === undefined ? {} : { traceRef: value.traceRef as string }),
-    ...(value.scheduleToken === undefined ? {} : { scheduleToken: value.scheduleToken as string }),
-    ...(value.statusCode === undefined ? {} : { statusCode: value.statusCode as string }),
-  })
+  }
+  if (typeof value.evidenceId === "string") event.evidenceId = value.evidenceId
+  if (typeof value.replayId === "string") event.replayId = value.replayId
+  if (typeof value.traceRef === "string") event.traceRef = value.traceRef
+  if (typeof value.scheduleToken === "string") event.scheduleToken = value.scheduleToken
+  if (typeof value.statusCode === "string") event.statusCode = value.statusCode
+  return Object.freeze(event)
 }
 
 function orchestrationAttributes(
   event: OrchestrationTelemetryEvent,
 ): Record<string, string | number> {
-  return {
+  const attrs: Record<string, string | number> = {
     "nifra.orchestration.run_id": event.runId,
     "nifra.orchestration.plan_digest": event.planDigest,
     "nifra.orchestration.node_id": event.nodeId,
     "nifra.orchestration.attempt": event.attempt,
     "nifra.orchestration.evidence_seq": event.evidenceSeq,
     "nifra.orchestration.at": event.at,
-    ...(event.evidenceId === undefined
-      ? {}
-      : { "nifra.orchestration.evidence_id": event.evidenceId }),
-    ...(event.replayId === undefined ? {} : { "nifra.orchestration.replay_id": event.replayId }),
-    ...(event.traceRef === undefined ? {} : { "nifra.orchestration.trace_ref": event.traceRef }),
-    ...(event.scheduleToken === undefined
-      ? {}
-      : { "nifra.orchestration.schedule": event.scheduleToken }),
-    ...(event.statusCode === undefined
-      ? {}
-      : { "nifra.orchestration.status_code": event.statusCode }),
   }
+  if (event.evidenceId !== undefined) attrs["nifra.orchestration.evidence_id"] = event.evidenceId
+  if (event.replayId !== undefined) attrs["nifra.orchestration.replay_id"] = event.replayId
+  if (event.traceRef !== undefined) attrs["nifra.orchestration.trace_ref"] = event.traceRef
+  if (event.scheduleToken !== undefined) attrs["nifra.orchestration.schedule"] = event.scheduleToken
+  if (event.statusCode !== undefined) attrs["nifra.orchestration.status_code"] = event.statusCode
+  return attrs
 }
 
 /** Create an opt-in, bounded telemetry bridge for run/retry/recovery correlation. */

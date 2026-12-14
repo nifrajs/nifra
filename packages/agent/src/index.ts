@@ -395,6 +395,7 @@ export function createAgentSharedState<State>(initial: State): AgentSharedState<
   const listeners = new Set<(ops: readonly AgentStatePatchOp[]) => void>()
   return {
     snapshot() {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: document is initialized from cloneData(initial) and maintained as a State snapshot
       return structuredClone(document) as State
     },
     patch(ops) {
@@ -450,9 +451,13 @@ function applyStatePatchOp(document: unknown, op: AgentStatePatchOp): unknown {
     .split("/")
     .map((segment) => segment.replaceAll("~1", "/").replaceAll("~0", "~"))
   let parent: unknown = document
-  for (let index = 0; index < segments.length - 1; index += 1)
-    parent = stateChild(parent, segments[index] as string)
-  const key = segments[segments.length - 1] as string
+  for (let index = 0; index < segments.length - 1; index += 1) {
+    const segment = segments[index]
+    if (segment === undefined) throw new TypeError("agent: patch path does not exist")
+    parent = stateChild(parent, segment)
+  }
+  const key = segments[segments.length - 1]
+  if (key === undefined) throw new TypeError("agent: patch path does not exist")
   if (Array.isArray(parent)) {
     if (op.op === "add" && key === "-") {
       parent.push(op.value)
@@ -495,6 +500,7 @@ function asStateIndex(segment: string, bound: number): number {
 function asStateRecord(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     throw new TypeError("agent: patch path does not exist")
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: value is verified as a non-null, non-array object above
   return value as Record<string, unknown>
 }
 
@@ -560,28 +566,34 @@ export function parseAgentResume(raw: unknown): AgentTurnInput["resume"] | undef
   if (record === undefined) return undefined
   const continuation = asRecord(record.continuation)
   if (continuation === undefined) return undefined
-  const kind = continuation.kind
-  if (typeof kind !== "string" || !PENDING_KINDS.includes(kind as AgentPendingKind))
-    return undefined
+  const kind = PENDING_KINDS.find((candidate) => candidate === continuation.kind)
+  if (kind === undefined) return undefined
   if (typeof continuation.effectId !== "string") return undefined
   if (continuation.tool !== undefined && typeof continuation.tool !== "string") return undefined
-  const approval = asRecord(record.approval)
-  return {
-    continuation: {
-      kind: kind as AgentPendingKind,
-      ...(continuation.tool === undefined ? {} : { tool: continuation.tool as string }),
-      ...(Object.hasOwn(continuation, "input") ? { input: continuation.input } : {}),
-      effectId: continuation.effectId,
-    },
-    ...(approval !== undefined && typeof approval.granted === "boolean"
-      ? {
-          approval: {
-            granted: approval.granted,
-            ...(typeof approval.reason === "string" ? { reason: approval.reason } : {}),
-          },
-        }
-      : {}),
+  const parsedContinuation: {
+    kind: AgentPendingKind
+    tool?: string
+    input?: unknown
+    effectId: string
+  } = {
+    kind,
+    effectId: continuation.effectId,
   }
+  if (continuation.tool !== undefined) parsedContinuation.tool = continuation.tool
+  if (Object.hasOwn(continuation, "input")) parsedContinuation.input = continuation.input
+  const approval = asRecord(record.approval)
+  const parsed: {
+    continuation: AgentPendingContinuation
+    approval?: ToolApproval
+  } = {
+    continuation: parsedContinuation,
+  }
+  if (approval !== undefined && typeof approval.granted === "boolean") {
+    const parsedApproval: { granted: boolean; reason?: string } = { granted: approval.granted }
+    if (typeof approval.reason === "string") parsedApproval.reason = approval.reason
+    parsed.approval = parsedApproval
+  }
+  return parsed
 }
 
 export interface AgentTurnBaseResult {
@@ -705,17 +717,25 @@ export async function turn<
     reason: "approval" | "budget" | "model" | "cancelled",
   ): Promise<AgentTurnResult<NonNullable<OutputSchema["~standard"]["types"]>["output"]>> => {
     await add("state", "suspended", { effectId: pending.effectId, code: reason })
+    const savedPending: {
+      kind: AgentPendingKind
+      tool?: string
+      effectId: string
+      inputDigest?: string
+    } = {
+      kind: pending.kind,
+      effectId: pending.effectId,
+    }
+    if (pending.tool !== undefined) {
+      savedPending.tool = pending.tool
+      if (Object.hasOwn(pending, "input")) {
+        savedPending.inputDigest = await inputDigestOf(pending.input)
+      }
+    }
     const saved = freezeState({
       ...next,
       status: "suspended",
-      pending: {
-        kind: pending.kind,
-        ...(pending.tool === undefined ? {} : { tool: pending.tool }),
-        effectId: pending.effectId,
-        ...(pending.tool !== undefined && Object.hasOwn(pending, "input")
-          ? { inputDigest: await inputDigestOf(pending.input) }
-          : {}),
-      },
+      pending: savedPending,
       evidence,
     })
     await save(saved)
@@ -773,16 +793,14 @@ export async function turn<
     // caller supplies a live signal/budget again, retry the model step from the token-only state.
     // Tool suspensions retain no tool input in state, so they still require an explicit continuation.
     if (state.pending?.tool === undefined) state = readyState(state)
-    else
-      return suspended(
-        state,
-        {
-          kind: state.pending?.kind ?? "cancelled",
-          ...(state.pending?.tool === undefined ? {} : { tool: state.pending.tool }),
-          effectId: state.pending?.effectId ?? newId(),
-        },
-        state.pending?.kind ?? "cancelled",
-      )
+    else {
+      const pendingContinuation: AgentPendingContinuation = {
+        kind: state.pending.kind,
+        tool: state.pending.tool,
+        effectId: state.pending.effectId,
+      }
+      return suspended(state, pendingContinuation, state.pending.kind)
+    }
   }
   const modelMs = costMilliseconds(definition.modelCost)
   if (
@@ -799,20 +817,32 @@ export async function turn<
   await add("model", "started")
   let response: AgentModelResponse | undefined
   try {
-    const rawResponse = await ports.model.complete({
+    const modelRequest: {
+      agent: string
+      instruction: string
+      input: unknown
+      state: AgentTurnState
+      tools: readonly AgentToolDescriptor[]
+      toolResult?: AgentToolResult
+      previousOutput?: unknown
+      signal: AbortSignal
+      deadline?: RequestBudget
+      onDelta?: (delta: AgentModelDelta) => void
+    } = {
       agent: definition.name,
       instruction: definition.instruction,
       input: inputResult.value,
       state,
       tools: toolCatalogOf(definition.tools),
-      ...(input.toolResult === undefined ? {} : { toolResult: input.toolResult }),
-      ...(input.previousOutput === undefined ? {} : { previousOutput: input.previousOutput }),
       signal,
-      ...(ports.deadline === undefined
-        ? {}
-        : { deadline: ports.deadline.child(AGENT_SETTLE_RESERVE_MS) }),
-      ...(ports.deltas === undefined ? {} : { onDelta: guardedDelta(ports.deltas) }),
-    })
+    }
+    if (input.toolResult !== undefined) modelRequest.toolResult = input.toolResult
+    if (input.previousOutput !== undefined) modelRequest.previousOutput = input.previousOutput
+    if (ports.deadline !== undefined) {
+      modelRequest.deadline = ports.deadline.child(AGENT_SETTLE_RESERVE_MS)
+    }
+    if (ports.deltas !== undefined) modelRequest.onDelta = guardedDelta(ports.deltas)
+    const rawResponse = await ports.model.complete(modelRequest)
     response = parseModelResponse(rawResponse)
   } catch {
     await add("model", "failed", { code: signal.aborted ? "cancelled" : "model_failed" })
@@ -1021,59 +1051,78 @@ async function executeToolStep<OutputSchema extends StandardSchemaV1>(
   if (tool.approval.kind !== "none") {
     if (ports.approval === undefined)
       return suspended(state, { kind: "approval", tool: tool.name, input, effectId }, "approval")
-    const result = await ports.approval.request({
+    const approvalRequest: {
+      turnId: string
+      effectId: string
+      tool: string
+      capability: string
+      signal: AbortSignal
+      deadline?: RequestBudget
+    } = {
       turnId: state.turnId,
       effectId,
       tool: tool.name,
       capability: tool.capability,
       signal: ports.signal ?? new AbortController().signal,
-      ...(ports.deadline === undefined
-        ? {}
-        : {
-            deadline: ports.deadline.child(toolMs + AGENT_SETTLE_RESERVE_MS),
-          }),
-    })
+    }
+    if (ports.deadline !== undefined) {
+      approvalRequest.deadline = ports.deadline.child(toolMs + AGENT_SETTLE_RESERVE_MS)
+    }
+    const result = await ports.approval.request(approvalRequest)
     if (result.status === "pending")
       return suspended(
         state,
         { kind: "approval", tool: tool.name, input, effectId: result.effectId },
         "approval",
       )
-    if (result.status === "denied")
-      approval = {
-        granted: false,
-        ...(result.reason === undefined ? {} : { reason: result.reason }),
-      }
-    else approval = result.approval
-    await add("approval", result.status === "approved" ? "passed" : "denied", {
+    if (result.status === "denied") {
+      const deniedApproval: { granted: false; reason?: string } = { granted: false }
+      if (result.reason !== undefined) deniedApproval.reason = result.reason
+      approval = deniedApproval
+    } else approval = result.approval
+    const approvalFields: { name: string; effectId: string; code?: string } = {
       name: tool.name,
       effectId,
-      ...(result.status === "denied" ? { code: "approval_denied" } : {}),
-    })
+    }
+    if (result.status === "denied") approvalFields.code = "approval_denied"
+    await add("approval", result.status === "approved" ? "passed" : "denied", approvalFields)
   }
   const late = await outOfTime()
   if (late !== undefined) return late
-  const result = await executeTool(tool, input, {
+  const toolCallOptions: {
+    effectId: string
+    capabilities: readonly string[]
+    approval?: ToolApproval
+    budget?: ToolBudget
+    idempotency?: ToolIdempotencyStore
+    executionPolicy?: ExecutionPolicyAdapter
+    signal?: AbortSignal
+    deadline?: RequestBudget
+    dryRun?: boolean
+    clock?: () => number
+  } = {
     effectId,
     capabilities: ports.capabilities,
-    ...(approval === undefined ? {} : { approval }),
-    ...(ports.budget === undefined ? {} : { budget: ports.budget }),
-    ...(ports.idempotency === undefined ? {} : { idempotency: ports.idempotency }),
-    ...(ports.executionPolicy === undefined ? {} : { executionPolicy: ports.executionPolicy }),
-    ...(ports.signal === undefined ? {} : { signal: ports.signal }),
-    ...(ports.deadline === undefined
-      ? {}
-      : { deadline: ports.deadline.child(AGENT_SETTLE_RESERVE_MS) }),
-    ...(ports.dryRun === undefined ? {} : { dryRun: ports.dryRun }),
-    ...(ports.clock === undefined ? {} : { clock: ports.clock }),
-  })
+  }
+  if (approval !== undefined) toolCallOptions.approval = approval
+  if (ports.budget !== undefined) toolCallOptions.budget = ports.budget
+  if (ports.idempotency !== undefined) toolCallOptions.idempotency = ports.idempotency
+  if (ports.executionPolicy !== undefined) toolCallOptions.executionPolicy = ports.executionPolicy
+  if (ports.signal !== undefined) toolCallOptions.signal = ports.signal
+  if (ports.deadline !== undefined) {
+    toolCallOptions.deadline = ports.deadline.child(AGENT_SETTLE_RESERVE_MS)
+  }
+  if (ports.dryRun !== undefined) toolCallOptions.dryRun = ports.dryRun
+  if (ports.clock !== undefined) toolCallOptions.clock = ports.clock
+  const result = await executeTool(tool, input, toolCallOptions)
   const toolResult = toolResultOf(tool.name, result)
-  await add("tool", result.ok ? "committed" : "failed", {
+  const toolFields: { name: string; effectId: string; code?: string; ledgerHead?: string } = {
     name: tool.name,
     effectId,
-    ...(result.ok ? {} : { code: result.error.code }),
-    ...(result.ledger.chain?.head === undefined ? {} : { ledgerHead: result.ledger.chain.head }),
-  })
+  }
+  if (!result.ok) toolFields.code = result.error.code
+  if (result.ledger.chain?.head !== undefined) toolFields.ledgerHead = result.ledger.chain.head
+  await add("tool", result.ok ? "committed" : "failed", toolFields)
   if (!result.ok && result.error.code === "budget_exceeded") {
     await add("budget", "denied", { name: tool.name, effectId, code: "budget_exceeded" })
     return suspended(state, { kind: "budget", tool: tool.name, input, effectId }, "budget")
@@ -1182,9 +1231,10 @@ async function continueWithToolError<Output>(
 }
 
 function toolResultOf(name: string, result: ToolCallResult<unknown>): AgentToolResult {
-  return result.ok
-    ? { name, ok: true, ...(result.output === undefined ? {} : { output: result.output }) }
-    : { name, ok: false, error: result.error }
+  if (!result.ok) return { name, ok: false, error: result.error }
+  const out: { name: string; ok: true; output?: unknown } = { name, ok: true }
+  if (result.output !== undefined) out.output = result.output
+  return out
 }
 
 function completedError(

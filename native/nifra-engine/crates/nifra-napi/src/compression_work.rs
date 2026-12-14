@@ -60,7 +60,8 @@ pub(crate) fn queue(
 ) {
     let name = c"Nifra response compression";
     let mut resource = null_mut();
-    // The handle scope belongs to the addon method that is currently on the event loop.
+    // SAFETY: The handle scope belongs to the addon method currently on the event loop,
+    // `name` is a static NUL-terminated C string, and `resource` is a valid out-pointer.
     unsafe {
         if sys::napi_create_string_utf8(env, name.as_ptr(), name.to_bytes().len(), &mut resource)
             != sys::Status::napi_ok

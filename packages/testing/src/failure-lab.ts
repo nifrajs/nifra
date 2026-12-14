@@ -160,7 +160,7 @@ const pointOf = (value: string): string => {
 }
 
 const normalizeSeed = (seed: number | undefined): number =>
-  Number.isFinite(seed) ? Math.trunc(seed as number) >>> 0 : DEFAULT_SEED
+  seed !== undefined && Number.isFinite(seed) ? Math.trunc(seed) >>> 0 : DEFAULT_SEED
 
 const hash = (value: string): number => {
   let result = 2_166_136_261
@@ -322,35 +322,41 @@ export async function runFailureScenario<Output>(
     )
   }
   const lab = createFailureLab(options)
-  let result: Output | undefined
-  let error: unknown
+  let outcome:
+    | { readonly ok: true; readonly result: Output }
+    | { readonly ok: false; readonly error: unknown }
   try {
-    result = await scenario.execute(lab)
+    outcome = { ok: true, result: await scenario.execute(lab) }
   } catch (caught) {
-    error = caught
+    outcome = { ok: false, error: caught }
   }
   let ok = false
   try {
-    ok =
-      (await scenario.verify({
-        lab,
-        ...(error === undefined ? { result: result as Output } : { error }),
-      })) === true
+    const verifyCtx: { lab: FailureLab; result?: Output; error?: unknown } = { lab }
+    if (outcome.ok) verifyCtx.result = outcome.result
+    else verifyCtx.error = outcome.error
+    ok = (await scenario.verify(verifyCtx)) === true
   } catch {
     ok = false
   }
-  const errorSummary =
-    error === undefined
-      ? undefined
-      : Object.freeze({
-          name: error instanceof Error ? error.name : "NonErrorThrown",
-          ...(error instanceof FailureInjectedError ? { kind: error.kind } : {}),
-        })
-  return Object.freeze({
+  const report: {
+    name: string
+    ok: boolean
+    replay: FailureReplay
+    evidence: readonly FailureEvidence[]
+    error?: { readonly name: string; readonly kind?: FailureInjectedError["kind"] }
+  } = {
     name: scenario.name,
     ok,
     replay: lab.replay(),
     evidence: lab.evidence(),
-    ...(errorSummary === undefined ? {} : { error: errorSummary }),
-  })
+  }
+  if (!outcome.ok) {
+    const summary: { name: string; kind?: FailureInjectedError["kind"] } = {
+      name: outcome.error instanceof Error ? outcome.error.name : "NonErrorThrown",
+    }
+    if (outcome.error instanceof FailureInjectedError) summary.kind = outcome.error.kind
+    report.error = Object.freeze(summary)
+  }
+  return Object.freeze(report)
 }

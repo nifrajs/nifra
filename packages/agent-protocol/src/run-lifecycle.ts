@@ -13,13 +13,15 @@
  *    {@link parseRunEvidence}, which accepts only the declared content-free keys.
  */
 
-import { isRecord } from "./internal/record.ts"
 import {
-  FORBIDDEN_CONTENT_KEYS,
-  parseRunEvidence,
+  assertNoForbiddenKeys,
+  HEX64,
+  readNonNegInt as nonNegInt,
   RunContractError,
-  type RunEvidence,
-} from "./orchestration.ts"
+  readNonEmptyString as str,
+} from "./internal/decode.ts"
+import { isRecord } from "./internal/record.ts"
+import { parseRunEvidence, type RunEvidence } from "./orchestration.ts"
 
 /** Run-lifecycle contract version. Additive to the session `AGENT_PROTOCOL_VERSION`. */
 export const RUN_LIFECYCLE_VERSION = 1 as const
@@ -195,15 +197,17 @@ export function resumeFromCursor<T extends { readonly seq: number }>(
   if (!Number.isSafeInteger(from) || from < CURSOR_BEFORE_ALL)
     throw new RunContractError("cursor must be a safe integer >= -1")
 
-  if (window.length === 0)
+  const first = window[0]
+  const last = window[window.length - 1]
+  if (first === undefined || last === undefined)
     return {
       status: "ok",
       events: Object.freeze([]),
       nextCursor: Math.max(from, CURSOR_BEFORE_ALL),
     }
 
-  const earliest = (window[0] as T).seq
-  const latest = (window[window.length - 1] as T).seq
+  const earliest = first.seq
+  const latest = last.seq
 
   // A real cursor whose next record (from + 1) predates our window lost a gap to eviction. A fresh
   // subscriber (CURSOR_BEFORE_ALL) has no continuity expectation and always takes the whole window.
@@ -211,33 +215,12 @@ export function resumeFromCursor<T extends { readonly seq: number }>(
     return { status: "resync_required", reason: "stale_cursor", earliest, latest }
 
   const events = window.filter((entry) => entry.seq > from)
-  const nextCursor = events.length > 0 ? (events[events.length - 1] as T).seq : from
+  const lastEvent = events[events.length - 1]
+  const nextCursor = lastEvent !== undefined ? lastEvent.seq : from
   return { status: "ok", events: Object.freeze(events), nextCursor }
 }
 
 // ── Decoders ──────────────────────────────────────────────────────────────────────────────────
-
-const HEX64 = /^[0-9a-f]{64}$/
-
-function assertNoForbiddenKeys(record: Record<string, unknown>, where: string): void {
-  for (const key of FORBIDDEN_CONTENT_KEYS) {
-    if (key in record) throw new RunContractError(`${where} carries forbidden content key '${key}'`)
-  }
-}
-
-function str(record: Record<string, unknown>, key: string, where: string): string {
-  const value = record[key]
-  if (typeof value !== "string" || value.length === 0)
-    throw new RunContractError(`${where}.${key} must be a non-empty string`)
-  return value
-}
-
-function nonNegInt(record: Record<string, unknown>, key: string, where: string): number {
-  const value = record[key]
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
-    throw new RunContractError(`${where}.${key} must be a non-negative integer`)
-  return value
-}
 
 /** Decode a content-free plan reference. Lenient about unknown additive keys, never content. */
 export function parseRunPlanRef(value: unknown): RunPlanRef {
@@ -271,24 +254,22 @@ export function parseRunSnapshot(value: unknown): RunSnapshot {
   assertNoForbiddenKeys(value, "run snapshot")
   if (value.version !== RUN_LIFECYCLE_VERSION)
     throw new RunContractError(`run snapshot.version must be ${RUN_LIFECYCLE_VERSION}`)
-  const state = value.state
-  if (typeof state !== "string" || !RUN_LIFECYCLE_STATES.includes(state as RunLifecycleState))
-    throw new RunContractError("run snapshot.state is invalid")
+  const state = RUN_LIFECYCLE_STATES.find((candidate) => candidate === value.state)
+  if (state === undefined) throw new RunContractError("run snapshot.state is invalid")
   const cursor = value.cursor
   if (typeof cursor !== "number" || !Number.isSafeInteger(cursor) || cursor < CURSOR_BEFORE_ALL)
     throw new RunContractError("run snapshot.cursor must be a safe integer >= -1")
-  const snapshot: RunSnapshot = {
+  const snapshot: { -readonly [K in keyof RunSnapshot]: RunSnapshot[K] } = {
     version: RUN_LIFECYCLE_VERSION,
     runId: str(value, "runId", "run snapshot"),
     plan: parseRunPlanRef(value.plan),
-    state: state as RunLifecycleState,
+    state,
     cursor,
     counters: parseCounters(value.counters),
     updatedAt: nonNegInt(value, "updatedAt", "run snapshot"),
-    ...(value.failureCode !== undefined
-      ? { failureCode: str(value, "failureCode", "run snapshot") }
-      : {}),
   }
+  if (value.failureCode !== undefined)
+    snapshot.failureCode = str(value, "failureCode", "run snapshot")
   return snapshot
 }
 
@@ -317,19 +298,18 @@ export function parseHandoffSnapshot(value: unknown): HandoffSnapshot {
   assertNoForbiddenKeys(value, "handoff snapshot")
   if (value.version !== RUN_LIFECYCLE_VERSION)
     throw new RunContractError(`handoff snapshot.version must be ${RUN_LIFECYCLE_VERSION}`)
-  const status = value.status
-  if (typeof status !== "string" || !HANDOFF_STATUSES.includes(status as HandoffStatus))
-    throw new RunContractError("handoff snapshot.status is invalid")
-  const snapshot: HandoffSnapshot = {
+  const status = HANDOFF_STATUSES.find((candidate) => candidate === value.status)
+  if (status === undefined) throw new RunContractError("handoff snapshot.status is invalid")
+  const snapshot: { -readonly [K in keyof HandoffSnapshot]: HandoffSnapshot[K] } = {
     version: RUN_LIFECYCLE_VERSION,
     runId: str(value, "runId", "handoff snapshot"),
     nodeId: str(value, "nodeId", "handoff snapshot"),
     seq: nonNegInt(value, "seq", "handoff snapshot"),
     from: str(value, "from", "handoff snapshot"),
     to: str(value, "to", "handoff snapshot"),
-    status: status as HandoffStatus,
-    ...(value.reason !== undefined ? { reason: str(value, "reason", "handoff snapshot") } : {}),
+    status,
   }
+  if (value.reason !== undefined) snapshot.reason = str(value, "reason", "handoff snapshot")
   return snapshot
 }
 

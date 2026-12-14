@@ -113,13 +113,6 @@ export async function validateExtensionModule(path: string): Promise<void> {
   }
 }
 
-type ExtensionFactory = (
-  context: ExtensionContext,
-) =>
-  | void
-  | { readonly dispose?: () => void | PromiseLike<void> }
-  | PromiseLike<void | { readonly dispose?: () => void | PromiseLike<void> }>
-
 function createRegistrations() {
   return {
     commands: new Map<string, ExtensionCommand>(),
@@ -368,14 +361,22 @@ export class ExtensionHost {
   private async loadOne(path: string, digest: string): Promise<ExtensionActivation> {
     // Reused activations never import again. New attempts need isolated module state, and a failed
     // evaluation can stay cached for the URL used by that attempt.
-    const module = (await import(`${path}?revision=${++activationSequence}`)) as {
-      default?: ExtensionFactory
-      id?: string
-      capabilities?: readonly string[]
-    }
-    if (typeof module.default !== "function")
+    const imported: unknown = await import(`${path}?revision=${++activationSequence}`)
+    const defaultExport: unknown =
+      imported !== null && typeof imported === "object"
+        ? Reflect.get(imported, "default")
+        : undefined
+    if (typeof defaultExport !== "function")
       throw new Error(`extension ${path} has no default factory`)
-    const capabilities = Object.freeze([...(module.capabilities ?? [])])
+    const rawCapabilities: unknown =
+      imported !== null && typeof imported === "object"
+        ? Reflect.get(imported, "capabilities")
+        : undefined
+    const capabilities = Object.freeze(
+      Array.isArray(rawCapabilities)
+        ? rawCapabilities.filter((value): value is string => typeof value === "string")
+        : [],
+    )
     const trusted = new Set(this.options.trustedCapabilities ?? [])
     const denied = capabilities.find((capability) => !trusted.has(capability))
     if (denied !== undefined)
@@ -412,15 +413,26 @@ export class ExtensionHost {
         own.on(event, handler)
       },
     }
-    const result = await module.default(context)
-    const extension = Object.freeze({
-      id: module.id ?? path,
+    const result: unknown = await defaultExport(context)
+    const rawId: unknown =
+      imported !== null && typeof imported === "object" ? Reflect.get(imported, "id") : undefined
+    const extObj: {
+      id: string
+      path: string
+      capabilities: readonly string[]
+      dispose?: () => void | PromiseLike<void>
+    } = {
+      id: typeof rawId === "string" ? rawId : path,
       path,
       capabilities,
-      ...(result && typeof result === "object" && typeof result.dispose === "function"
-        ? { dispose: result.dispose }
-        : {}),
-    })
+    }
+    if (result !== null && typeof result === "object") {
+      const dispose: unknown = Reflect.get(result, "dispose")
+      if (typeof dispose === "function") {
+        extObj.dispose = () => dispose.call(result)
+      }
+    }
+    const extension: CodingAgentExtension = Object.freeze(extObj)
     activation = { extension, digest, registrations, context, live: undefined }
     return activation
   }

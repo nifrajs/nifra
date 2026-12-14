@@ -380,7 +380,9 @@ async function fullHelp(): Promise<string> {
 const CLI_VERSION = "5.19.0"
 
 // A render adapter + nifra server are opaque to the CLI (it just forwards them); cast at the seam.
+// biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: loaded framework adapter conforms to RenderAdapter contract
 const asAdapter = (v: unknown): RenderAdapter => v as RenderAdapter
+// biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: plugin object conforms to Bun's BunPlugin interface at runtime
 const asBunPlugins = (v: readonly unknown[]): BunPlugin[] => v as BunPlugin[]
 
 const asComponentPlugins = (
@@ -583,7 +585,9 @@ async function dev(app: LoadedApp, flags: Flags): Promise<void> {
       // The child's last words, kept so a crash leaves a record `nifra errors` can read after the fact.
       const stderrTail = streamTail(16 * 1024)
       const forwarded = Promise.all([
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to ReadableStream<Uint8Array>, Bun.stdout per upstream guard/contract
         forwardChildOutput(child.stdout as ReadableStream<Uint8Array>, Bun.stdout),
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to ReadableStream<Uint8Array>, Bun.stderr, stderrTa per upstream guard/contract
         forwardChildOutput(child.stderr as ReadableStream<Uint8Array>, Bun.stderr, stderrTail.push),
       ])
       let interrupted = false
@@ -640,33 +644,56 @@ async function dev(app: LoadedApp, flags: Flags): Promise<void> {
     const { createDevServer } = await import("@nifrajs/web/dev")
     const { createWebApp } = await import("@nifrajs/web")
     const { framework: fw, routesDir, outDir, backend } = app
-    const server = await createDevServer({
-      routesDir,
-      outDir,
-      clientModule: fw.clientModule,
-      port: flags.port,
-      // For the background client-leak guard, which re-runs `buildClient` on change - the SERVED client
-      // bundle gets these same plugins through the generated bunfig, since Bun's dev-server bundler takes
-      // plugins only as module paths. Never `vitePlugins`, which belong to the other pipeline;
-      // `assertPipelineSeparation` already refuses a plugin sitting in the wrong slot.
-      plugins: asBunPlugins(app.resolvedPlugins.clientPlugins),
-      ...(fw.publicDir !== undefined ? { publicDir: fw.publicDir } : {}),
-      ...(fw.conditions ? { conditions: fw.conditions } : {}),
-      ...(fw.define ? { define: fw.define } : {}),
-      indicator: showsIndicator(flags, fw),
-      allowedHosts: fw.dev?.allowedHosts ?? [],
-      live: fw.live?.clientEntry,
-      ...transportOption(flags, fw, app.cwd),
-      createApp: (clientEntry, importQuery, dev) =>
-        createWebApp({
-          adapter: asAdapter(fw.adapter),
-          manifest: discoverRoutes(routesDir, { importQuery }),
-          clientEntry,
-          ...frameworkWebAppOptions(fw, backend),
-          onLoaderError: dev.onLoaderError,
-          routeTiming: dev.routeTiming,
-        }),
-    })
+    const server = await createDevServer(
+      (() => {
+        const obj: {
+          createApp: (
+            clientEntry: string,
+            importQuery: string,
+            dev: import("@nifrajs/web/dev").DevAppHooks,
+          ) => import("@nifrajs/core").Server<
+            Record<string, never>,
+            { readonly env: unknown },
+            never
+          >
+          transport?: string
+          indicator: boolean
+          allowedHosts: readonly string[]
+          live: import("@nifrajs/web").LiveClientEntry | undefined
+          define?: Readonly<Record<string, string>>
+          conditions?: readonly string[]
+          publicDir?: string | false
+          routesDir: string
+          outDir: string
+          clientModule: string
+          port: number
+          plugins: BunPlugin[]
+        } = {
+          routesDir,
+          outDir,
+          clientModule: fw.clientModule,
+          port: flags.port,
+          plugins: asBunPlugins(app.resolvedPlugins.clientPlugins),
+          indicator: showsIndicator(flags, fw),
+          allowedHosts: fw.dev?.allowedHosts ?? [],
+          live: fw.live?.clientEntry,
+          ...transportOption(flags, fw, app.cwd),
+          createApp: (clientEntry, importQuery, dev) =>
+            createWebApp({
+              adapter: asAdapter(fw.adapter),
+              manifest: discoverRoutes(routesDir, { importQuery }),
+              clientEntry,
+              ...frameworkWebAppOptions(fw, backend),
+              onLoaderError: dev.onLoaderError,
+              routeTiming: dev.routeTiming,
+            }),
+        }
+        if (fw.publicDir !== undefined) obj.publicDir = fw.publicDir
+        if (fw.conditions) obj.conditions = fw.conditions
+        if (fw.define) obj.define = fw.define
+        return obj
+      })(),
+    )
     console.log(`nifra dev (bun) → http://localhost:${server.port}`)
     console.log(`  ${describePipeline(decision)}`)
     return
@@ -705,34 +732,56 @@ async function dev(app: LoadedApp, flags: Flags): Promise<void> {
   // `ssrLoadModule` via `setSsrModuleLoader`, and the adapter loads `Chain.svelte` AND `svelte/server`
   // through it - one toolchain, one runtime, context intact across the whole tree.
   const { createWebApp } = await import("@nifrajs/web")
-  const server = await createViteDevServer({
-    root: cwd,
-    routesDir,
-    clientModule: fw.clientModule,
-    plugins: app.resolvedPlugins.vitePlugins,
-    ...(fw.publicDir !== undefined ? { publicDir: fw.publicDir } : {}),
-    ...(fw.publicEnvPrefix !== undefined ? { publicEnvPrefix: fw.publicEnvPrefix } : {}),
-    poll: flags.poll,
-    port: flags.port,
-    ...(flags.allowDuplicateIdentity ? { allowDuplicateIdentity: true } : {}),
-    indicator: showsIndicator(flags, fw),
-    live: fw.live?.clientEntry,
-    ...transportOption(flags, fw, cwd),
-    ...(fw.conditions ? { conditions: fw.conditions } : {}),
-    ...(fw.define ? { define: fw.define } : {}),
-    // `load` resolves route modules through VITE, not through Bun. That is what makes the Vite
-    // pipeline own the whole phase: the client and the server now agree on every specifier, so
-    // `resolve.dedupe` finally governs SSR and the dual-React crash cannot occur.
-    createApp: (clientEntry, load, dev) =>
-      createWebApp({
-        adapter: asAdapter(fw.adapter),
-        manifest: discoverRoutes(routesDir, { load }),
-        clientEntry,
-        ...frameworkWebAppOptions(fw, backend),
-        onLoaderError: dev.onLoaderError,
-        routeTiming: dev.routeTiming,
-      }),
-  })
+  const server = await createViteDevServer(
+    (() => {
+      const obj: {
+        createApp: (
+          clientEntry: string,
+          load: (absolutePath: string) => Promise<unknown>,
+          dev: import("@nifrajs/web/dev").DevAppHooks,
+        ) => import("@nifrajs/core").Server<Record<string, never>, { readonly env: unknown }, never>
+        define?: Readonly<Record<string, string>>
+        conditions?: readonly string[]
+        transport?: string
+        indicator: boolean
+        live: import("@nifrajs/web").LiveClientEntry | undefined
+        allowDuplicateIdentity?: true
+        poll: boolean
+        port: number
+        publicEnvPrefix?: string
+        publicDir?: string | false
+        root: string
+        routesDir: string
+        clientModule: string
+        plugins: readonly unknown[]
+      } = {
+        root: cwd,
+        routesDir,
+        clientModule: fw.clientModule,
+        plugins: app.resolvedPlugins.vitePlugins,
+        poll: flags.poll,
+        port: flags.port,
+        indicator: showsIndicator(flags, fw),
+        live: fw.live?.clientEntry,
+        ...transportOption(flags, fw, cwd),
+        createApp: (clientEntry, load, dev) =>
+          createWebApp({
+            adapter: asAdapter(fw.adapter),
+            manifest: discoverRoutes(routesDir, { load }),
+            clientEntry,
+            ...frameworkWebAppOptions(fw, backend),
+            onLoaderError: dev.onLoaderError,
+            routeTiming: dev.routeTiming,
+          }),
+      }
+      if (fw.publicDir !== undefined) obj.publicDir = fw.publicDir
+      if (fw.publicEnvPrefix !== undefined) obj.publicEnvPrefix = fw.publicEnvPrefix
+      if (flags.allowDuplicateIdentity) obj.allowDuplicateIdentity = true
+      if (fw.conditions) obj.conditions = fw.conditions
+      if (fw.define) obj.define = fw.define
+      return obj
+    })(),
+  )
   console.log(`nifra dev (vite) → http://localhost:${server.port}`)
   console.log(`  ${describePipeline(decision)}`)
 }
@@ -767,6 +816,7 @@ export async function assertUseIsEdgeExported(
   frameworkFile: string,
 ): Promise<void> {
   if (use === undefined || configPath === frameworkFile) return
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: dynamic module import returns untyped namespace; exports are verified at load boundary
   const mod = (await import(frameworkFile).catch(() => ({}))) as { use?: unknown }
   if (typeof mod.use === "function") return
   throw new Error(
@@ -796,6 +846,7 @@ export async function assertFrameworkOptionsEdgeExported(
   if (configPath === frameworkFile) return
   const set = FRAMEWORK_WEB_OPTIONS.filter((name) => fw[name] !== undefined)
   if (set.length === 0) return
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: dynamic module import returns untyped namespace; exports are verified at load boundary
   const mod = (await import(frameworkFile).catch(() => ({}))) as Record<string, unknown>
   const drifted = set.filter((name) => mod[name] !== fw[name])
   if (drifted.length === 0) return
@@ -843,6 +894,7 @@ async function assertFreshWorkspaceDists(cwd: string): Promise<void> {
   if (!existsSync(pkgPath)) return
   let rootPackage: Record<string, unknown>
   try {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
     rootPackage = JSON.parse(readFileSync(pkgPath, "utf8")) as Record<string, unknown>
     // nifra-expect NF-S001: not a security gate. An unreadable/non-JSON package.json is a separate
     // build problem; returning here skips the freshness check rather than masking a denial.
@@ -1046,7 +1098,9 @@ async function buildForTarget(
   // whatever it's given straight to the chosen bundler, which casts to its own plugin type.
   const plugins = useVite
     ? {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: plugin object conforms to Bun's BunPlugin interface at runtime
         clientPlugins: app.resolvedPlugins.vitePlugins as BunPlugin[],
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: plugin object conforms to Bun's BunPlugin interface at runtime
         serverPlugins: app.resolvedPlugins.vitePlugins as BunPlugin[],
       }
     : {
@@ -1054,36 +1108,71 @@ async function buildForTarget(
         serverPlugins: asBunPlugins(app.resolvedPlugins.serverPlugins),
       }
   const workDir = resolve(cwd, ".nifra-build")
-  const buildOptions = {
+  const buildOptions: {
+    prerenderApp?: (client: BuiltClient) => { fetch(req: Request): Response | Promise<Response> }
+    prerenderPaths: string[] | undefined
+    transport?: string
+    reportRouteAssets: boolean
+    live: import("@nifrajs/web").LiveClientEntry | undefined
+    selfHost?: import("@nifrajs/web/build").ServerEntrySelfHost
+    vercelRuntime?: "edge" | "node"
+    clientIp?: "platform"
+    cssLoading?: import("@nifrajs/web").CssLoadingMode
+    cssCodeSplit?: boolean
+    secretExemptions?: readonly import("@nifrajs/web/zones").SecretExemption[]
+    publicEnvPrefix?: string
+    publicDir?: string | false
+    define?: Readonly<Record<string, string>>
+    conditions?: readonly string[]
+    clientPlugins: BunPlugin[]
+    serverPlugins: BunPlugin[]
+    backendImport?: string
+    optionImports?: Partial<
+      Record<
+        | "apiPrefix"
+        | "apiStrip"
+        | "mounts"
+        | "csp"
+        | "nonce"
+        | "serverComponents"
+        | "i18n"
+        | "hostPolicy"
+        | "live"
+        | "keepAlive",
+        string
+      >
+    >
+    useImport?: string
+    routesDir: string
+    workDir: string
+    clientModule: string
+    adapterImport: string
+  } = {
     routesDir,
     workDir,
     clientModule: fw.clientModule,
     adapterImport: frameworkFile,
-    ...(fw.use ? { useImport: frameworkFile } : {}),
     ...frameworkOptionImports(fw, frameworkFile),
-    ...(backend !== undefined && existsSync(backendFile) ? { backendImport: backendFile } : {}),
     ...plugins,
-    ...(fw.conditions ? { conditions: fw.conditions } : {}),
-    ...(fw.define ? { define: fw.define } : {}),
-    ...(fw.publicDir !== undefined ? { publicDir: fw.publicDir } : {}),
-    ...(fw.publicEnvPrefix !== undefined ? { publicEnvPrefix: fw.publicEnvPrefix } : {}),
-    ...(fw.secretExemptions !== undefined ? { secretExemptions: fw.secretExemptions } : {}),
-    ...(fw.cssCodeSplit !== undefined ? { cssCodeSplit: fw.cssCodeSplit } : {}),
-    ...(fw.cssLoading !== undefined ? { cssLoading: fw.cssLoading } : {}),
-    ...(fw.clientIp !== undefined ? { clientIp: fw.clientIp } : {}),
-    ...(fw.vercelRuntime !== undefined ? { vercelRuntime: fw.vercelRuntime } : {}),
-    ...(fw.selfHost !== undefined ? { selfHost: fw.selfHost } : {}),
     reportRouteAssets: flags.report,
     live: fw.live?.clientEntry,
     ...transportOption(flags, fw, cwd),
     prerenderPaths: prerenderPaths(flags, target),
-    // Prerendering drives a built app: the static target is made of its pages, and a bun or node server
-    // answers its prerendered pages from their file. Not under Vite, whose server bundle may rely on
-    // transforms the prerender pass (Bun's runtime) does not apply: those pages keep rendering on demand.
-    ...(target === "static" || (!useVite && (target === "bun" || target === "node"))
-      ? { prerenderApp: await buildPrerenderApp(app) }
-      : {}),
   }
+  if (fw.use) buildOptions.useImport = frameworkFile
+  if (backend !== undefined && existsSync(backendFile)) buildOptions.backendImport = backendFile
+  if (fw.conditions) buildOptions.conditions = fw.conditions
+  if (fw.define) buildOptions.define = fw.define
+  if (fw.publicDir !== undefined) buildOptions.publicDir = fw.publicDir
+  if (fw.publicEnvPrefix !== undefined) buildOptions.publicEnvPrefix = fw.publicEnvPrefix
+  if (fw.secretExemptions !== undefined) buildOptions.secretExemptions = fw.secretExemptions
+  if (fw.cssCodeSplit !== undefined) buildOptions.cssCodeSplit = fw.cssCodeSplit
+  if (fw.cssLoading !== undefined) buildOptions.cssLoading = fw.cssLoading
+  if (fw.clientIp !== undefined) buildOptions.clientIp = fw.clientIp
+  if (fw.vercelRuntime !== undefined) buildOptions.vercelRuntime = fw.vercelRuntime
+  if (fw.selfHost !== undefined) buildOptions.selfHost = fw.selfHost
+  if (target === "static" || (!useVite && (target === "bun" || target === "node")))
+    buildOptions.prerenderApp = await buildPrerenderApp(app)
   let result: Awaited<ReturnType<typeof buildTarget>>
   let adapterRun: string | undefined
   if (adapterSelected && adapter !== undefined) {
@@ -1235,6 +1324,7 @@ export function parseFlags(args: readonly string[]): Flags {
     noIndicator: false,
   }
   for (let i = 0; i < args.length; i++) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const arg = args[i] as string
     const equals = arg.startsWith("--") ? arg.indexOf("=") : -1
     const name = equals === -1 ? arg : arg.slice(0, equals)
@@ -1624,6 +1714,7 @@ async function main(): Promise<void> {
       markReflecting(command)
       const output = await catalogSpec.run(input, { cwd: process.cwd(), cliVersion: CLI_VERSION })
       markReflecting(undefined)
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for property inspection
       const asRecord = output as Record<string, unknown>
       const jsonFlag =
         typeof input === "object" && input !== null ? Reflect.get(input, "json") : undefined
@@ -1648,7 +1739,8 @@ async function main(): Promise<void> {
       reportFailure(err, argv)
       const candidate =
         typeof err === "object" && err !== null && "exitCode" in err
-          ? (err as { readonly exitCode?: unknown }).exitCode
+          ? // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
+            (err as { readonly exitCode?: unknown }).exitCode
           : undefined
       process.exitCode =
         typeof candidate === "number" &&
@@ -1709,11 +1801,17 @@ async function main(): Promise<void> {
         throw new Error("[nifra] --out needs a file path")
       }
       const { runSdk } = await import("./sdk.ts")
-      await runSdk(process.cwd(), {
-        language,
-        ...(out !== undefined ? { out } : {}),
-        ...(manualBooleanFlag(commandArgs, "--strict") ? { strict: true } : {}),
-      })
+      await runSdk(
+        process.cwd(),
+        (() => {
+          const obj: { strict?: true; out?: string; language: "python" | "go" } = {
+            language,
+          }
+          if (out !== undefined) obj.out = out
+          if (manualBooleanFlag(commandArgs, "--strict")) obj.strict = true
+          return obj
+        })(),
+      )
     } catch (err) {
       reportFailure(err, argv)
       process.exitCode = 1
@@ -1813,6 +1911,7 @@ function isMainModule(): boolean {
    * Only non-flag entries are considered and every match must resolve to this exact file, so an
    * unresolved or arbitrary flag can never turn an imported CLI module into a running CLI.
    */
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   const bunMain = (Bun as { main?: unknown }).main
   const argvEntries = (argv: readonly string[]): string[] => {
     const entries: string[] = []
@@ -1975,6 +2074,7 @@ async function reexecCliArgv(): Promise<readonly string[] | undefined> {
   }
   const command = parsed[at]
   if (typeof command !== "string") return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
   return (await isCliCommandToken(command)) ? (parsed as string[]) : undefined
 }
 

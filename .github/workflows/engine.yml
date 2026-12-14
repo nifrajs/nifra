@@ -7,17 +7,25 @@ on:
     branches: [main]
     paths:
       - "native/**"
+      - "examples/web-rust/**"
       - "packages/node-engine/**"
       - "packages/node/**"
       - "packages/core/**"
+      - "scripts/rust-lexer.ts"
+      - "scripts/check-rust-*.ts"
+      - "rust-*-baseline.json"
       - "bun.lock"
       - ".github/workflows/engine.yml"
   pull_request:
     paths:
       - "native/**"
+      - "examples/web-rust/**"
       - "packages/node-engine/**"
       - "packages/node/**"
       - "packages/core/**"
+      - "scripts/rust-lexer.ts"
+      - "scripts/check-rust-*.ts"
+      - "rust-*-baseline.json"
       - "bun.lock"
       - ".github/workflows/engine.yml"
   workflow_dispatch:
@@ -75,6 +83,22 @@ jobs:
         run: |
           bun run build
           bun run --filter '@nifrajs/node-engine' build
+
+      - name: Check Rust formatting
+        if: matrix.leg == 'linux-epoll'
+        run: cargo fmt --all -- --check
+        working-directory: native/nifra-engine
+
+      - name: Lint Rust workspace
+        if: matrix.leg == 'linux-epoll'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        working-directory: native/nifra-engine
+
+      - name: Check Rust anti-slop & deduplication
+        if: matrix.leg == 'linux-epoll'
+        run: |
+          bun run check:rust-anti-slop
+          bun run check:rust-clones
 
       # A panic site in code a peer can reach is a request that fails; keep them out.
       - name: Refuse panicking calls

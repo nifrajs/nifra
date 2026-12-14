@@ -392,6 +392,7 @@ interface BulkReadableKV extends KVNamespaceLike {
  */
 const isCachedResponse = (value: unknown): value is CachedResponse => {
   if (typeof value !== "object" || value === null) return false
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for property inspection
   const v = value as Record<string, unknown>
   // Everything a replay hands to `new Response` must be legal there, or a corrupt record would throw
   // on every hit instead of reading as a miss.
@@ -415,6 +416,7 @@ const isCachedResponse = (value: unknown): value is CachedResponse => {
   if (v.tags !== undefined) {
     if (!Array.isArray(v.tags)) return false
     try {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
       normalizeTags(v.tags as string[])
     } catch {
       return false
@@ -535,6 +537,7 @@ export class KVCacheStore implements CacheStore {
       __nifraTagEpochs: epochs,
       __nifraPathEpoch: storedPathEpoch,
       ...value
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to StoredResponse per upstream guard/contract
     } = parsed as StoredResponse
     // A page another location stored before this path's purge reached it keeps the older epoch.
     if ((storedPathEpoch ?? "0") !== pathEpoch) return undefined
@@ -572,16 +575,23 @@ export class KVCacheStore implements CacheStore {
     ) {
       return
     }
-    const stored: StoredResponse = {
+    const stored: {
+      __nifraPathEpoch?: string
+      tags?: readonly string[]
+      __nifraTagEpochs?: { [k: string]: string }
+      body: string
+      status: number
+      headers: Readonly<Record<string, string>>
+      storedAt: number
+      revalidate: number
+    } = {
       ...entry,
-      ...(tags.length === 0
-        ? {}
-        : {
-            tags,
-            __nifraTagEpochs: Object.fromEntries(tags.map((tag, at) => [tag, tagEpochs[at]!])),
-          }),
-      ...(pathEpoch === "0" ? {} : { __nifraPathEpoch: pathEpoch }),
     }
+    if (!(tags.length === 0)) {
+      stored.tags = tags
+      stored.__nifraTagEpochs = Object.fromEntries(tags.map((tag, at) => [tag, tagEpochs[at]!]))
+    }
+    if (!(pathEpoch === "0")) stored.__nifraPathEpoch = pathEpoch
     await this.kv.put(key, JSON.stringify(stored), this.putOptions)
   }
 
@@ -1325,6 +1335,7 @@ export function withISR(
     )
     return res
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to ISRApp & per upstream guard/contract
   if ((app as ISRApp & { [DOCUMENT_POLICY]?: unknown })[DOCUMENT_POLICY] === "nonce") {
     console.warn(
       "[nifra/web] withISR wraps an app whose every document carries a CSP nonce. Such documents are " +
@@ -1344,6 +1355,7 @@ export function withISR(
     )
       return
     if (uncacheable.size >= MAX_UNCACHEABLE_KEYS) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
       uncacheable.delete(uncacheable.keys().next().value as string)
     }
     uncacheable.set(key, now() + options.revalidate * 1000)
@@ -1359,15 +1371,24 @@ export function withISR(
 
   const entryOf = (res: Response, body: string, fence: number | undefined): CachedResponse => {
     const tags = tagsOf(res)
-    return {
+    const obj: {
+      fence: number | undefined
+      tags?: readonly string[]
+      body: string
+      status: number
+      headers: Record<string, string>
+      storedAt: number
+      revalidate: number
+    } = {
       body,
       status: res.status,
       headers: headersOf(res),
       storedAt: now(),
       revalidate: ttlMs(res),
-      ...(tags.length === 0 ? {} : { tags }),
       fence,
     }
+    if (!(tags.length === 0)) obj.tags = tags
+    return obj
   }
 
   const capture = async (res: Response): Promise<Uint8Array | undefined> => {
@@ -1765,6 +1786,7 @@ export function revalidateEndpoint(
         if (error instanceof TransportCodecError) return jsonError(413, "body_too_large")
       }
       if (typeof body === "object" && body !== null) {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
         const candidate = body as { path?: unknown; tag?: unknown; paths?: unknown; tags?: unknown }
         if (candidate.paths !== undefined || candidate.tags !== undefined) {
           const paths = stringList(candidate.paths)

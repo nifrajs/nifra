@@ -1,9 +1,4 @@
-import type {
-  StandardIssue,
-  StandardResult,
-  StandardSchemaV1,
-  StandardTypes,
-} from "@nifrajs/core/schema"
+import type { StandardIssue, StandardResult, StandardSchemaV1 } from "@nifrajs/core/schema"
 import { Kind, type Static, type TSchema } from "@sinclair/typebox"
 import { type TypeCheck, TypeCompiler } from "@sinclair/typebox/compiler"
 import { Value } from "@sinclair/typebox/value"
@@ -98,26 +93,28 @@ type ScalarCoercion =
 type CoercionStep = ScalarCoercion | { readonly kind: "array"; readonly item: ScalarCoercion }
 type CoercionPlan = ReadonlyArray<readonly [key: string, step: CoercionStep]>
 
+const isSchemaNode = (value: unknown): value is Record<PropertyKey, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+
 /** One scalar or a same-kind set of primitive literals whose TypeBox conversion is flat. */
 function scalarCoercion(schema: unknown): ScalarCoercion | null {
-  if (schema === null || typeof schema !== "object" || Array.isArray(schema)) return null
-  const node = schema as Record<PropertyKey, unknown>
-  const kind = node[Kind]
+  if (!isSchemaNode(schema)) return null
+  const kind = schema[Kind]
   if (kind === "String" || kind === "Number" || kind === "Integer" || kind === "Boolean") {
     return { kind: "scalar", scalar: kind }
   }
   if (kind === "Literal") {
-    const value = node.const
+    const value = schema.const
     if (typeof value === "string") return { kind: "literal", scalar: "String", values: [value] }
     if (typeof value === "number" && !Number.isNaN(value))
       return { kind: "literal", scalar: "Number", values: [value] }
     return null
   }
-  if (kind === "Union" && Array.isArray(node.anyOf) && node.anyOf.length > 0) {
-    const first = scalarCoercion(node.anyOf[0])
+  if (kind === "Union" && Array.isArray(schema.anyOf) && schema.anyOf.length > 0) {
+    const first = scalarCoercion(schema.anyOf[0])
     if (first?.kind !== "literal") return null
     const values: (string | number)[] = []
-    for (const branch of node.anyOf) {
+    for (const branch of schema.anyOf) {
       const converted = scalarCoercion(branch)
       if (converted?.kind !== "literal" || converted.scalar !== first.scalar) return null
       values.push(...converted.values)
@@ -128,10 +125,9 @@ function scalarCoercion(schema: unknown): ScalarCoercion | null {
 }
 
 function coercionStep(schema: unknown): CoercionStep | null {
-  if (schema === null || typeof schema !== "object" || Array.isArray(schema)) return null
-  const node = schema as Record<PropertyKey, unknown>
-  if (node[Kind] === "Array") {
-    const item = scalarCoercion(node.items)
+  if (!isSchemaNode(schema)) return null
+  if (schema[Kind] === "Array") {
+    const item = scalarCoercion(schema.items)
     return item === null ? null : { kind: "array", item }
   }
   return scalarCoercion(schema)
@@ -139,23 +135,21 @@ function coercionStep(schema: unknown): CoercionStep | null {
 
 /** Extract a flat conversion plan, or `null` when this schema needs the full recursive Convert. */
 function flatCoercionPlan(schema: TSchema): CoercionPlan | null {
-  if ((schema as TSchema & { [Kind]?: unknown })[Kind] !== "Object") return null
-  const props = (schema as { readonly properties?: unknown }).properties
-  if (props === null || typeof props !== "object") return null
-  const record = props as Record<string, unknown>
+  if (Reflect.get(schema, Kind) !== "Object") return null
+  const props: unknown = Reflect.get(schema, "properties")
+  if (!isSchemaNode(props)) return null
   const plan: Array<readonly [string, CoercionStep]> = []
-  for (const key of Object.getOwnPropertyNames(record)) {
-    const step = coercionStep(record[key])
+  for (const key of Object.getOwnPropertyNames(props)) {
+    const step = coercionStep(props[key])
     if (step === null) return null
     plan.push([key, step])
   }
   return plan
 }
 
-// TypeBox's IsStringNumeric: global isNaN (string-coercing) + parseFloat guard, verbatim.
+// TypeBox's IsStringNumeric: ToNumber (equivalent to global isNaN on string) + parseFloat guard.
 const isStringNumeric = (v: string): boolean =>
-  // biome-ignore lint/suspicious/noGlobalIsNan: mirrors TypeBox's own coercing `isNaN` check exactly.
-  !isNaN(v as unknown as number) && !isNaN(parseFloat(v))
+  !Number.isNaN(Number(v)) && !Number.isNaN(parseFloat(v))
 
 const isValueTrue = (v: unknown): boolean =>
   v === true ||
@@ -219,9 +213,9 @@ const UNSAFE_IN_LITERAL = /[\\\n\r\u2028\u2029]/
  * construction over the raw JSON schema tree.
  */
 export function hasCompileHazard(node: unknown): boolean {
-  if (node === null || typeof node !== "object") return false
   if (Array.isArray(node)) return node.some(hasCompileHazard)
-  const record = node as Record<PropertyKey, unknown>
+  if (!isSchemaNode(node)) return false
+  const record = node
   const kind = record[Kind]
   if (typeof kind === "string" && UNSAFE_IN_QUOTES.test(kind)) return true
   // A tuple's length check splices `maxItems` in without TypeBox's usual number guard.
@@ -266,11 +260,10 @@ function convertStep(step: CoercionStep, value: unknown): unknown {
 function convertFlat(plan: CoercionPlan, value: unknown): unknown {
   // Mirrors FromObject's guards: only a non-array object is converted (in place), anything else
   // passes through for the Check to reject.
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return value
-  const record = value as Record<string, unknown>
+  if (!isSchemaNode(value)) return value
   for (const [key, step] of plan) {
-    if (!(key in record)) continue // `in` (not hasOwn) - TypeBox's HasPropertyKey is `key in value`
-    record[key] = convertStep(step, record[key])
+    if (!(key in value)) continue // `in` (not hasOwn) - TypeBox's HasPropertyKey is `key in value`
+    value[key] = convertStep(step, value[key])
   }
   return value
 }
@@ -291,8 +284,6 @@ const VALIDATE_WIRE = Symbol.for("nifra.schema.validateWire")
 
 const unchanged: Decoder = (value) => value
 
-const isSchemaNode = (value: unknown): value is Record<PropertyKey, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
 const isTypeBoxSchema = (value: unknown): value is TSchema =>
   isSchemaNode(value) && typeof value[Kind] === "string"
 
@@ -444,9 +435,11 @@ export function fromTypeBox<T extends TSchema>(
       }
     }
     if (compiled !== undefined) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: `compiled.Check(input)` just verified `input` against `schema`, and `output` is `input` (or the uncoerced original `value` with identical own properties).
       if (compiled.Check(input)) return { value: output as Static<T> }
       return { issues: firstIssues(compiled.Errors(input)) }
     }
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: `Value.Check(schema, input)` just verified `input` against `schema`, and `output` is `input` (or the uncoerced original `value` with identical own properties).
     if (Value.Check(schema, input)) return { value: output as Static<T> }
     return { issues: firstIssues(Value.Errors(schema, input)) }
   }
@@ -456,9 +449,6 @@ export function fromTypeBox<T extends TSchema>(
       vendor: "nifra",
       // A schema without a `t.date()` is validated by the check alone, so it pays nothing for decoding.
       validate: declaresDate(schema) ? decodingAfter(schema, checked) : checked,
-      // Phantom: `types` carries no runtime value; this cast supplies the
-      // compile-time `Static<T>` that nifra's `InferOutput` reads to type `c.body`.
-      types: undefined as unknown as StandardTypes<Static<T>, Static<T>>,
     },
     jsonSchema: schema,
   }

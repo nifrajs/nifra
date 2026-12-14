@@ -199,10 +199,12 @@ const parsePayload = (json: string): Payload | null => {
     return null
   }
   if (typeof value !== "object" || value === null) return null
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: value was checked as a non-null object immediately above.
   const obj = value as Record<string, unknown>
   if (typeof obj.expiresAt !== "number" || !Number.isFinite(obj.expiresAt)) return null
   if (typeof obj.data !== "object" || obj.data === null) return null
   return {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: obj.data was checked as a non-null object immediately above.
     data: obj.data as Record<string, unknown>,
     expiresAt: obj.expiresAt,
     tag: typeof obj.tag === "string" && TAG.test(obj.tag) ? obj.tag : undefined,
@@ -279,7 +281,7 @@ export function createSessions<Data extends Record<string, unknown> = Record<str
   }): Session<Data> => {
     const state: State = {
       id: init.id,
-      // The Map erases per-key value types; the public generic signatures restore them at the edge.
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the Map erases per-key value types; the public generic signatures restore them at the edge.
       data: new Map(Object.entries(init.data ?? {}) as [keyof Data, Data[keyof Data]][]),
       expiresAt: init.expiresAt,
       regenerate: false,
@@ -290,7 +292,9 @@ export function createSessions<Data extends Record<string, unknown> = Record<str
         store === undefined && identity === undefined ? undefined : snapshot(identityOf(init.data)),
     }
     const session: Session<Data> = {
-      get: <K extends keyof Data>(key: K) => state.data.get(key) as Data[K] | undefined,
+      get: <K extends keyof Data>(key: K) =>
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: state.data entries for key K are only written through Session<Data>.set or deserialized session state.
+        state.data.get(key) as Data[K] | undefined,
       set: (key, value) => {
         state.data.set(key, value)
       },
@@ -302,6 +306,7 @@ export function createSessions<Data extends Record<string, unknown> = Record<str
         state.data.clear()
       },
       get data() {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: state.data holds [keyof Data, Data[keyof Data]] pairs, so Object.fromEntries yields Partial<Data>.
         return Object.fromEntries(state.data) as Partial<Data>
       },
       get isEmpty() {
@@ -404,7 +409,7 @@ export function createSessions<Data extends Record<string, unknown> = Record<str
     // Rolling → slide the expiry; absolute → keep the original (set on the first commit).
     const expiresAt =
       rolling || previousExpiry === undefined ? committedAt + maxAge * 1000 : previousExpiry
-    const data = Object.fromEntries(state.data) as Record<string, unknown>
+    const data: Record<string, unknown> = Object.fromEntries(state.data)
 
     if (store !== undefined) {
       if (state.id !== undefined) {
@@ -541,10 +546,11 @@ export function createSessions<Data extends Record<string, unknown> = Record<str
       state.regenerate = false
       state.data.clear()
     }
-    c.set.deleteCookie(cookieName, {
+    const deleteOpts: { path: string; domain?: string } = {
       path: cookieOpts.path ?? "/",
-      ...(cookieOpts.domain !== undefined ? { domain: cookieOpts.domain } : {}),
-    })
+    }
+    if (cookieOpts.domain !== undefined) deleteOpts.domain = cookieOpts.domain
+    c.set.deleteCookie(cookieName, deleteOpts)
   }
 
   const regenerate = (session: Session<Data>): void => {

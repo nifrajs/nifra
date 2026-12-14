@@ -8,13 +8,13 @@ export interface PublicErrorDetails {
 
 /** Return the useful diagnostic without serializing an Error object or its stack. */
 export function publicErrorMessage(error: unknown, fallback: string): string {
-  const message =
+  const message: unknown =
     error instanceof Error
       ? error.message
       : typeof error === "string"
         ? error
         : error !== null && typeof error === "object" && "message" in error
-          ? (error as { readonly message?: unknown }).message
+          ? Reflect.get(error, "message")
           : undefined
   if (typeof message !== "string" || message.length === 0) return fallback
   return message.length > MAX_PUBLIC_ERROR_LENGTH
@@ -32,15 +32,10 @@ export function publicErrorDetails(
   if (!includeStack || !(error instanceof Error) || typeof error.stack !== "string")
     return { message }
   const stack = error.stack
-  return {
-    message,
-    ...(stack.length === 0
-      ? {}
-      : {
-          stack:
-            stack.length > MAX_PUBLIC_STACK_LENGTH
-              ? `${stack.slice(0, MAX_PUBLIC_STACK_LENGTH)}…`
-              : stack,
-        }),
+  const details: { message: string; stack?: string } = { message }
+  if (stack.length > 0) {
+    details.stack =
+      stack.length > MAX_PUBLIC_STACK_LENGTH ? `${stack.slice(0, MAX_PUBLIC_STACK_LENGTH)}…` : stack
   }
+  return details
 }

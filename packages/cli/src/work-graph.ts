@@ -167,29 +167,44 @@ export function evaluateBuildFreshness(input: {
   readonly buildDir?: string
 }): BuildFreshness {
   if (!input.hasArtifact) {
-    return {
+    const obj: {
+      newestSourceMs: number
+      newestBuildMs: number
+      reason: string
+      buildDir?: string
+      ok: false
+    } = {
       ok: false,
-      ...(input.buildDir === undefined ? {} : { buildDir: input.buildDir }),
       newestSourceMs: input.newestSourceMs,
       newestBuildMs: input.newestBuildMs,
       reason: "nifra work graph refused: no built artifact found; run `nifra build` first",
     }
+    if (!(input.buildDir === undefined)) obj.buildDir = input.buildDir
+    return obj
   }
   if (input.newestSourceMs >= input.newestBuildMs) {
-    return {
+    const obj: {
+      newestSourceMs: number
+      newestBuildMs: number
+      reason: string
+      buildDir?: string
+      ok: false
+    } = {
       ok: false,
-      ...(input.buildDir === undefined ? {} : { buildDir: input.buildDir }),
       newestSourceMs: input.newestSourceMs,
       newestBuildMs: input.newestBuildMs,
       reason: "nifra work graph refused: the build is stale; run `nifra build` before graphing",
     }
+    if (!(input.buildDir === undefined)) obj.buildDir = input.buildDir
+    return obj
   }
-  return {
+  const obj: { newestSourceMs: number; newestBuildMs: number; buildDir?: string; ok: true } = {
     ok: true,
-    ...(input.buildDir === undefined ? {} : { buildDir: input.buildDir }),
     newestSourceMs: input.newestSourceMs,
     newestBuildMs: input.newestBuildMs,
   }
+  if (!(input.buildDir === undefined)) obj.buildDir = input.buildDir
+  return obj
 }
 
 export async function inspectBuildFreshness(cwd: string): Promise<BuildFreshness> {
@@ -556,11 +571,16 @@ export function createEvidenceBundle(
     targetLevel: plan.targetLevel,
     plan,
     proofs: Object.freeze(evidence),
-    stop: Object.freeze({
-      done: next === undefined,
-      missing: Object.freeze(pending.map((step) => step.command)),
-      ...(next === undefined ? {} : { next }),
-    }),
+    stop: Object.freeze(
+      (() => {
+        const obj: { next?: ProofStep; done: boolean; missing: readonly string[] } = {
+          done: next === undefined,
+          missing: Object.freeze(pending.map((step) => step.command)),
+        }
+        if (!(next === undefined)) obj.next = next
+        return obj
+      })(),
+    ),
   })
 }
 

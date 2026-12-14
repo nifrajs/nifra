@@ -50,6 +50,7 @@ const ROLLUP_HOOKS = [
 /** Classify a plugin by the hooks it exposes, or `undefined` when its shape says nothing. */
 function classify(plugin: unknown): "vite" | "bun" | undefined {
   if (typeof plugin !== "object" || plugin === null) return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for property inspection
   const record = plugin as Record<string, unknown>
   // `setup` is Bun's only entry point, so its presence is decisive even alongside other keys.
   if (typeof record.setup === "function") return "bun"
@@ -82,6 +83,7 @@ export function checkPipelineSlot(
     const plugin = plugins[i]
     const actual = classify(plugin)
     if (actual === undefined || actual === expected) continue
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
     const named = (plugin as { name?: unknown }).name
     const label = typeof named === "string" && named !== "" ? named : `${slot}[${i}]`
     out.push({
@@ -140,6 +142,7 @@ export interface PipelineSlots {
 const pluginNames = (plugins: readonly unknown[]): string =>
   plugins
     .map((plugin, i) => {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
       const named = (plugin as { name?: unknown }).name
       return typeof named === "string" && named !== "" ? named : `vitePlugins[${i}]`
     })

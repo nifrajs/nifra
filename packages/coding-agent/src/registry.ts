@@ -56,17 +56,28 @@ export function extensionDescriptor(
   for (const capability of requested) {
     if (!trusted.has(capability)) throw new RegistryError("capability_escalation")
   }
-  return composeDescriptor({
+  const descriptorInput: {
+    kind: "extension"
+    name: string
+    version?: string
+    inputSchema: Record<string, unknown>
+    requiredCapabilities: readonly string[]
+    approval: ApprovalClass
+    retry: "none"
+    idempotency: "none"
+    isolation: IsolationClass
+  } = {
     kind: "extension",
     name: extension.name,
-    ...(options.version === undefined ? {} : { version: options.version }),
     inputSchema: EXTENSION_INPUT_SCHEMA,
     requiredCapabilities: requested,
     approval: options.approval ?? { kind: "required" },
     retry: "none",
     idempotency: "none",
     isolation: options.isolation ?? "process",
-  })
+  }
+  if (options.version !== undefined) descriptorInput.version = options.version
+  return composeDescriptor(descriptorInput)
 }
 
 /** Project a set of extensions under a single trusted allowlist, preserving order. */

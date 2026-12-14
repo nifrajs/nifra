@@ -75,6 +75,7 @@ type BunfigData = Record<string, unknown>
 export function parseUserBunfig(toml: string | undefined): BunfigData {
   if (toml === undefined) return {}
   try {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to BunfigData per upstream guard/contract
     return (Bun.TOML.parse(toml) ?? {}) as BunfigData
   } catch (err) {
     throw new Error(

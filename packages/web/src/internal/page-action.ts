@@ -14,7 +14,6 @@ import {
   serverLeafOf,
 } from "./page-execution-helpers.ts"
 import {
-  type DocumentInput,
   type GatedLayouts,
   type LayoutRun,
   NO_LIVE,
@@ -24,7 +23,12 @@ import {
 } from "./page-execution-shared.ts"
 import type { LayoutRunner } from "./page-layouts.ts"
 import type { StatusRenderer } from "./page-status.ts"
-import { isControlFlow, isRevalidateResult, renderPageResult } from "./render-document.ts"
+import {
+  isControlFlow,
+  isRevalidateResult,
+  type RenderPageOptions,
+  renderPageResult,
+} from "./render-document.ts"
 import { originFor } from "./request-url.ts"
 import {
   ACTION_SCOPE,
@@ -270,16 +274,28 @@ export function createActionHandler<Env = unknown>(
         layoutModules,
         layoutData,
         mod,
-        {
-          data,
-          pageData: data,
-          params: c.params,
-          origin: originFor(c.req),
-          ...(nonce === undefined ? {} : { nonce }),
-        },
+        (() => {
+          const obj: {
+            nonce?: string
+            data: unknown
+            pageData: unknown
+            params: Record<string, string>
+            origin: string
+          } = {
+            data,
+            pageData: data,
+            params: c.params,
+            origin: originFor(c.req),
+          }
+          if (!(nonce === undefined)) obj.nonce = nonce
+          return obj
+        })(),
         serverLeafOf(route, mod),
       )
-      const page: DocumentInput = {
+      const page: { -readonly [K in keyof RenderPageOptions]: RenderPageOptions[K] } & {
+        hydrate?: boolean
+        clientEntry: string
+      } = {
         adapter,
         chain,
         data,
@@ -300,14 +316,14 @@ export function createActionHandler<Env = unknown>(
         ...prerenderedHandover,
         ...copyOption,
         ...localeOption(c.req),
-        ...(responseHeaders === undefined ? {} : { headers: responseHeaders }),
-        ...(nonce === undefined ? {} : { nonce }),
         ...cspOption,
         ...titleOption,
         ...swapOption(c.req),
         ...slotsFor(route.layoutIds, route.id),
       }
-      if (mod.islandScripts !== undefined) page.islandScripts = mod.islandScripts
+      if (!(responseHeaders === undefined)) page.headers = responseHeaders
+      if (!(nonce === undefined)) page.nonce = nonce
+      if (mod.islandScripts !== undefined) Object.assign(page, { islandScripts: mod.islandScripts })
       return renderPageResult(page)
     }
 }

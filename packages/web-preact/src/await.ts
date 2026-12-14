@@ -49,7 +49,8 @@ function isDeferred<T>(value: Deferred<T> | T): value is Deferred<T> {
   return (
     typeof value === "object" &&
     value !== null &&
-    (value as { __nifra_deferred?: unknown }).__nifra_deferred === true
+    "__nifra_deferred" in value &&
+    value.__nifra_deferred === true
   )
 }
 
@@ -58,7 +59,9 @@ function Resolved(props: {
   marker: Deferred<unknown>
   render: (value: unknown) => ComponentChildren
 }): ComponentChildren {
-  return props.render(readDeferred(props.marker.promise as Thenable<unknown>))
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Deferred.promise is a standard Promise compatible with Thenable tracking fields
+  const thenable = props.marker.promise as Thenable<unknown>
+  return props.render(readDeferred(thenable))
 }
 
 /**
@@ -73,7 +76,7 @@ export function Await<T>(props: AwaitProps<T>): VNode | ComponentChildren {
     { fallback: props.fallback },
     createElement(Resolved, {
       marker: props.resolve,
-      // safe: the registry promise resolves to T; Resolved is type-erased to satisfy createElement.
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the registry promise resolves to T; Resolved is type-erased to satisfy createElement
       render: props.children as (value: unknown) => ComponentChildren,
     }),
   )

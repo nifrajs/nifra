@@ -271,11 +271,11 @@ impl SharedKeyTicketer {
     }
 
     fn from_bytes_with_policy(raw: &[u8], policy_digest: [u8; 32]) -> Result<Self, TlsError> {
-        if raw.is_empty() || raw.len() % 48 != 0 {
+        if raw.is_empty() || !raw.len().is_multiple_of(48) {
             return Err(TlsError::InvalidTicketKeys);
         }
         let mut keys: Vec<TicketKey> = Vec::with_capacity(raw.len() / 48);
-        for entry in raw.chunks_exact(48) {
+        for entry in raw.as_chunks::<48>().0 {
             let mut name = [0u8; 16];
             name.copy_from_slice(&entry[..16]);
             // Two keys under one name could not be told apart when a ticket comes back.
@@ -441,26 +441,11 @@ impl TlsStore {
         self.reload_input_locked(&next)
     }
 
-    /// Add or replace an SNI certificate entry and atomically reload the store (preserving tickets).
-    pub fn add_server_name(&self, entry: SniCertInput) -> Result<(), TlsError> {
-        let normalized = normalize_server_name(&entry.server_name)?;
-        let _update = self.update_lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut next = {
-            let guard = self.ticket_state.lock().unwrap_or_else(|e| e.into_inner());
-            guard.active_input.clone()
-        };
-        next.sni_certs.retain(|existing| {
-            normalize_server_name(&existing.server_name).ok().as_deref()
-                != Some(normalized.as_str())
-        });
-        let mut normalized_entry = entry;
-        normalized_entry.server_name = normalized;
-        next.sni_certs.push(normalized_entry);
-        self.reload_input_locked(&next)
-    }
-
-    /// Remove an SNI certificate entry and atomically reload the store. Returns `true` if removed.
-    pub fn remove_server_name(&self, server_name: &str) -> Result<bool, TlsError> {
+    fn update_sni_certs(
+        &self,
+        server_name: &str,
+        replacement: Option<SniCertInput>,
+    ) -> Result<bool, TlsError> {
         let normalized = normalize_server_name(server_name)?;
         let _update = self.update_lock.lock().unwrap_or_else(|e| e.into_inner());
         let mut next = {
@@ -472,11 +457,29 @@ impl TlsStore {
             normalize_server_name(&existing.server_name).ok().as_deref()
                 != Some(normalized.as_str())
         });
-        if next.sni_certs.len() == before {
+        let removed = next.sni_certs.len() != before;
+        if let Some(mut entry) = replacement {
+            entry.server_name = normalized;
+            next.sni_certs.push(entry);
+            self.reload_input_locked(&next)?;
+            return Ok(true);
+        }
+        if !removed {
             return Ok(false);
         }
         self.reload_input_locked(&next)?;
         Ok(true)
+    }
+
+    /// Add or replace an SNI certificate entry and atomically reload the store (preserving tickets).
+    pub fn add_server_name(&self, entry: SniCertInput) -> Result<(), TlsError> {
+        let name = entry.server_name.clone();
+        self.update_sni_certs(&name, Some(entry)).map(|_| ())
+    }
+
+    /// Remove an SNI certificate entry and atomically reload the store. Returns `true` if removed.
+    pub fn remove_server_name(&self, server_name: &str) -> Result<bool, TlsError> {
+        self.update_sni_certs(server_name, None)
     }
 
     /// Create a sans-I/O `ServerConnection` for a newly accepted socket.

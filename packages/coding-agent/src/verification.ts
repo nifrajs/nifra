@@ -33,7 +33,16 @@ export function createVerificationRepairTask(
   cwd: string,
 ): VerificationRepairTask | undefined {
   if (result.ok || result.unavailable === true) return undefined
-  return Object.freeze({
+  const task: {
+    id: string
+    verification: VerificationResult["name"]
+    cwd: string
+    reason: string
+    capabilities: readonly string[]
+    output?: string
+    report?: unknown
+    stack?: string
+  } = {
     id: `verification-${result.name}-${Date.now().toString(36)}`,
     verification: result.name,
     cwd,
@@ -41,10 +50,11 @@ export function createVerificationRepairTask(
       result.error ??
       `${result.name} failed${result.status === null ? "" : ` with exit ${result.status}`}`,
     capabilities: Object.freeze(["process", "read", "write"]),
-    ...(result.output === undefined ? {} : { output: result.output.slice(0, 32_768) }),
-    ...(result.report === undefined ? {} : { report: result.report }),
-    ...(result.stack === undefined ? {} : { stack: result.stack }),
-  })
+  }
+  if (result.output !== undefined) task.output = result.output.slice(0, 32_768)
+  if (result.report !== undefined) task.report = result.report
+  if (result.stack !== undefined) task.stack = result.stack
+  return Object.freeze(task)
 }
 
 export interface VerificationOptions {
@@ -131,7 +141,7 @@ export async function runNifraReview(options: ReviewOptions): Promise<ReviewExec
   if (stdout.truncated || stderr.truncated)
     return { name: "review", ok: false, status, errorCode: "output-truncated" }
   try {
-    const raw = JSON.parse(stdout.text) as unknown
+    const raw: unknown = JSON.parse(stdout.text)
     const { parseReviewReport } = await import("@nifrajs/agent-review")
     const report = await parseReviewReport(raw)
     return {
@@ -177,14 +187,22 @@ export async function runNifraVerification(
     } catch {
       report = undefined
     }
-    return {
+    const verificationResult: {
+      name: "check" | "assure" | "test"
+      ok: boolean
+      status: number | null
+      report?: unknown
+      output?: string
+      error?: string
+    } = {
       name,
       ok: !timedOut && status === 0,
       status,
-      ...(report === undefined ? {} : { report }),
-      ...(output.length === 0 ? {} : { output }),
-      ...(timedOut ? { error: `nifra ${name} timed out after ${timeoutMs}ms` } : {}),
     }
+    if (report !== undefined) verificationResult.report = report
+    if (output.length > 0) verificationResult.output = output
+    if (timedOut) verificationResult.error = `nifra ${name} timed out after ${timeoutMs}ms`
+    return verificationResult
   } catch (error) {
     if (commandMissing(error, options.cwd))
       return {
@@ -199,13 +217,20 @@ export async function runNifraVerification(
       "verification failed",
       options.exposeErrorStacks === true,
     )
-    return {
+    const failed: {
+      name: "check" | "assure" | "test"
+      ok: false
+      status: null
+      error: string
+      stack?: string
+    } = {
       name,
       ok: false,
       status: null,
       error: details.message,
-      ...(details.stack === undefined ? {} : { stack: details.stack }),
     }
+    if (details.stack !== undefined) failed.stack = details.stack
+    return failed
   }
 }
 

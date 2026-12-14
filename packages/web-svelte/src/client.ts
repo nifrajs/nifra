@@ -31,6 +31,7 @@ export function hydrate(
 ): void {
   warningsTo(options?.onWarning ?? assuranceHook("onWarning"), () =>
     svelteHydrate(Chain, {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: web hydration contract passes a DOM Element container
       target: container as Element,
       props: { chain, props, data: props.data, layoutData: props.layoutData },
     }),
@@ -55,6 +56,7 @@ export function mountRouter(options: MountRouterOptions): void {
   setMountedRouter(router) // expose it to useFetcher/useFetchers (same page, client-only)
   warningsTo(assuranceHook("onWarning"), () =>
     svelteHydrate(Router, {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: web hydration contract passes a DOM Element container
       target: container as Element,
       props: { router, routes, searchSchemas, matchChains },
     }),

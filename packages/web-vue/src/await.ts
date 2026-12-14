@@ -15,9 +15,7 @@ import { defineComponent, shallowRef, type VNode, watch } from "vue"
 
 function isDeferred(value: unknown): value is Deferred<unknown> {
   return (
-    typeof value === "object" &&
-    value !== null &&
-    (value as { __nifra_deferred?: unknown }).__nifra_deferred === true
+    typeof value === "object" && value !== null && Reflect.get(value, "__nifra_deferred") === true
   )
 }
 
@@ -42,7 +40,7 @@ export const Await = defineComponent({
     // immediately; a deferred renders the fallback now and settles later. On the server the late
     // settle is a no-op (the sync render already produced the fallback); on the client it re-renders.
     watch(
-      () => props.resolve as unknown,
+      (): unknown => props.resolve,
       (resolve) => {
         current = resolve
         if (!isDeferred(resolve)) {
@@ -63,8 +61,11 @@ export const Await = defineComponent({
     )
     return (): VNode | undefined => {
       const s = state.value
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Vue slot render functions return VNode[] | VNode | undefined which Vue's render function accepts
       if (s.phase === 1) return slots.default?.(s.value) as VNode | undefined
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Vue slot render functions return VNode[] | VNode | undefined which Vue's render function accepts
       if (s.phase === 2) return slots.error?.(s.error) as VNode | undefined
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Vue slot render functions return VNode[] | VNode | undefined which Vue's render function accepts
       return slots.fallback?.() as VNode | undefined
     }
   },

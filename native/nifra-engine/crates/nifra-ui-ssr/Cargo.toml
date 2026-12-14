@@ -1,0 +1,12 @@
+[package]
+name = "nifra-ui-ssr"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Zero-allocation UTF-8 HTML SSR renderer for @nifrajs/web-rust (streaming, PPR fragments, keepAlive slots, x-nifra-swap)."
+
+[dependencies]
+
+[lints]
+workspace = true

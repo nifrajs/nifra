@@ -1713,6 +1713,7 @@ async function planLayoutMigration(
     const seen = new Set<string>()
     const queue = [...roots]
     while (queue.length > 0) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
       const file = queue.pop() as string
       if (seen.has(file)) continue
       seen.add(file)

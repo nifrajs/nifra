@@ -68,20 +68,14 @@ export interface TracingOptions {
   }
 }
 
-type ShutdownCapableAdapter = ObservationAdapter & {
-  readonly shutdown?: () => void | Promise<void>
-}
-
 /** Spread into an outgoing `fetch`/`ctx.api` call's headers to continue the trace downstream:
  * `fetch(url, { headers: traceHeaders(c.trace) })`. */
 export function traceHeaders(
   trace: TraceContext,
   causality?: CausalityContext,
 ): { readonly traceparent: string } & Readonly<Record<string, string>> {
-  return {
-    traceparent: trace.traceparent,
-    ...(causality === undefined ? {} : causalityHeaders(causality)),
-  }
+  if (causality === undefined) return { traceparent: trace.traceparent }
+  return { ...causalityHeaders(causality), traceparent: trace.traceparent }
 }
 
 const pathOf = (url: string): string => {
@@ -112,7 +106,7 @@ export function tracing(options: TracingOptions = {}): ContextPlugin<TracingCont
   ]
   const lifecycle = createObservationLifecycle({ adapters })
   const stopHooks = [...new Set(adapters)].flatMap((adapter) => {
-    const shutdown = (adapter as ShutdownCapableAdapter).shutdown
+    const shutdown = "shutdown" in adapter ? adapter.shutdown : undefined
     return typeof shutdown === "function" ? [() => Promise.resolve(shutdown.call(adapter))] : []
   })
   const serviceName = options.serviceName
@@ -134,36 +128,62 @@ export function tracing(options: TracingOptions = {}): ContextPlugin<TracingCont
           name: `${method === "_OTHER" ? "HTTP" : method}${route === undefined ? "" : ` ${route}`}`,
           kind: "server",
           traceparent: c.req.headers.get("traceparent"),
-          attributes: {
-            "http.request.method": method,
-            ...(method === "_OTHER" ? { "http.request.method_original": c.req.method } : {}),
-            ...(route === undefined ? {} : { "http.route": route }),
-            "url.path": rawUrlPath || route === undefined ? path : route,
-            ...(serviceName === undefined ? {} : { "service.name": serviceName }),
-          },
+          attributes: (() => {
+            const attrs: Record<string, string> = { "http.request.method": method }
+            if (method === "_OTHER") attrs["http.request.method_original"] = c.req.method
+            if (route !== undefined) attrs["http.route"] = route
+            attrs["url.path"] = rawUrlPath || route === undefined ? path : route
+            if (serviceName !== undefined) attrs["service.name"] = serviceName
+            return attrs
+          })(),
         })
         inFlight.set(c.req, observation)
         const causalAt = options.causality?.now?.()
         const derive = (parent?: CausalityContext) => {
           const causal =
             parent === undefined
-              ? startCausality("request", `req_${observation.context.spanId}`, {
-                  // `traceparent` is untrusted. The server-generated span id keeps graph identity fresh.
-                  executionId: `exec_${observation.context.traceId}_${observation.context.spanId}`,
-                  ...(causalAt === undefined ? {} : { at: causalAt }),
-                  trace: {
-                    traceId: observation.context.traceId,
-                    spanId: observation.context.spanId,
-                  },
-                })
-              : continueCausality(parent, "request", `req_${observation.context.spanId}`, {
-                  relation: "called",
-                  ...(causalAt === undefined ? {} : { at: causalAt }),
-                  trace: {
-                    traceId: observation.context.traceId,
-                    spanId: observation.context.spanId,
-                  },
-                })
+              ? startCausality(
+                  "request",
+                  `req_${observation.context.spanId}`,
+                  causalAt === undefined
+                    ? {
+                        // `traceparent` is untrusted. The server-generated span id keeps graph identity fresh.
+                        executionId: `exec_${observation.context.traceId}_${observation.context.spanId}`,
+                        trace: {
+                          traceId: observation.context.traceId,
+                          spanId: observation.context.spanId,
+                        },
+                      }
+                    : {
+                        executionId: `exec_${observation.context.traceId}_${observation.context.spanId}`,
+                        at: causalAt,
+                        trace: {
+                          traceId: observation.context.traceId,
+                          spanId: observation.context.spanId,
+                        },
+                      },
+                )
+              : continueCausality(
+                  parent,
+                  "request",
+                  `req_${observation.context.spanId}`,
+                  causalAt === undefined
+                    ? {
+                        relation: "called",
+                        trace: {
+                          traceId: observation.context.traceId,
+                          spanId: observation.context.spanId,
+                        },
+                      }
+                    : {
+                        relation: "called",
+                        at: causalAt,
+                        trace: {
+                          traceId: observation.context.traceId,
+                          spanId: observation.context.spanId,
+                        },
+                      },
+                )
           const derived = { trace: observation.context, observation, causality: causal.context }
           if (options.responseHeader) c.set.headers.traceparent = observation.context.traceparent
           const recorder = options.causality?.recorder
@@ -204,15 +224,21 @@ export function tracing(options: TracingOptions = {}): ContextPlugin<TracingCont
           const res = outcome.response
           const bodySize = Number(res.headers.get("content-length") ?? "0") || 0
           const isrStatus = res.headers.get("x-nifra-isr")
-          observation.end({
+          const endAttrs: Record<string, string | number> = {
+            "http.response.status_code": res.status,
+            "http.response.body.size": bodySize,
+          }
+          if (isrStatus !== null) endAttrs["nifra.isr.status"] = isrStatus
+          const endInput: {
+            statusCode: number
+            status?: "error"
+            attributes: Record<string, string | number>
+          } = {
             statusCode: res.status,
-            ...(outcome.error === undefined ? {} : { status: "error" as const }),
-            attributes: {
-              "http.response.status_code": res.status,
-              "http.response.body.size": bodySize,
-              ...(isrStatus === null ? {} : { "nifra.isr.status": isrStatus }),
-            },
-          })
+            attributes: endAttrs,
+          }
+          if (outcome.error !== undefined) endInput.status = "error"
+          observation.end(endInput)
         },
       })
   })

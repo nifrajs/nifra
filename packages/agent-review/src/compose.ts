@@ -12,40 +12,39 @@ import {
 } from "./types.ts"
 
 function copyScope(value: ReviewScope): ReviewScope {
-  return {
+  const out: { -readonly [K in keyof ReviewScope]: ReviewScope[K] } = {
     kind: value.kind,
     state: value.state,
-    ...(value.gitRef === undefined ? {} : { gitRef: value.gitRef }),
     changedPaths: [...value.changedPaths].sort(codeUnitOrder),
     pathDigest: value.pathDigest,
     outOfScopeCount: value.outOfScopeCount,
-    ...(value.reasonCode === undefined ? {} : { reasonCode: value.reasonCode }),
   }
+  if (value.gitRef !== undefined) out.gitRef = value.gitRef
+  if (value.reasonCode !== undefined) out.reasonCode = value.reasonCode
+  return out
 }
 
 function copyFinding(value: ReviewFinding): ReviewFinding {
-  return {
+  const out: { -readonly [K in keyof ReviewFinding]: ReviewFinding[K] } = {
     id: value.id,
     check: value.check,
     code: value.code,
     severity: value.severity,
     category: value.category,
-    ...(value.location === undefined
-      ? {}
-      : {
-          location: {
-            path: value.location.path,
-            ...(value.location.line === undefined ? {} : { line: value.location.line }),
-            ...(value.location.column === undefined ? {} : { column: value.location.column }),
-          },
-        }),
     evidence: sortedEvidence(value.evidence),
-    ...(value.fix === undefined ? {} : { fix: { recipe: value.fix.recipe } }),
   }
+  if (value.location !== undefined) {
+    const loc: { path: string; line?: number; column?: number } = { path: value.location.path }
+    if (value.location.line !== undefined) loc.line = value.location.line
+    if (value.location.column !== undefined) loc.column = value.location.column
+    out.location = loc
+  }
+  if (value.fix !== undefined) out.fix = { recipe: value.fix.recipe }
+  return out
 }
 
 function copyCheck(value: ReviewCheckResult): ReviewCheckResult {
-  return {
+  const out: { -readonly [K in keyof ReviewCheckResult]: ReviewCheckResult[K] } = {
     id: value.id,
     required: value.required,
     status: value.status,
@@ -59,19 +58,20 @@ function copyCheck(value: ReviewCheckResult): ReviewCheckResult {
     },
     findingIds: [...value.findingIds].sort(codeUnitOrder),
     evidence: sortedEvidence(value.evidence),
-    ...(value.reasonCode === undefined ? {} : { reasonCode: value.reasonCode }),
   }
+  if (value.reasonCode !== undefined) out.reasonCode = value.reasonCode
+  return out
 }
 
 function copyFix(value: ReviewFixResult): ReviewFixResult {
-  return {
+  const out: { -readonly [K in keyof ReviewFixResult]: ReviewFixResult[K] } = {
     recipe: value.recipe,
     status: value.status,
-    ...(value.changedPaths === undefined
-      ? {}
-      : { changedPaths: [...value.changedPaths].sort(codeUnitOrder) }),
-    ...(value.reasonCode === undefined ? {} : { reasonCode: value.reasonCode }),
   }
+  if (value.changedPaths !== undefined)
+    out.changedPaths = [...value.changedPaths].sort(codeUnitOrder)
+  if (value.reasonCode !== undefined) out.reasonCode = value.reasonCode
+  return out
 }
 
 /**
@@ -96,16 +96,16 @@ export async function composeReviewReport(input: ReviewReportDraft): Promise<Rev
           return codeUnitOrder(leftKey, rightKey)
         })
   const outcome = deriveReportOutcome(input.strict, scope, checks, findings, fixes)
-  const unsigned: ReviewReport = {
+  const unsigned: { -readonly [K in keyof ReviewReport]: ReviewReport[K] } = {
     version: REVIEW_REPORT_VERSION,
     strict: input.strict,
     scope,
     checks,
     findings,
-    ...(fixes === undefined ? {} : { fixes }),
     ...outcome,
     digest: "0".repeat(64),
   }
+  if (fixes !== undefined) unsigned.fixes = fixes
   const digest = await digestReviewReport(unsigned)
   return parseReviewReport({ ...unsigned, digest })
 }

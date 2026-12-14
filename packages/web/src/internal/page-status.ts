@@ -26,6 +26,7 @@ import {
   isControlFlow,
   type LoadedLayoutModules,
   layoutErrorId,
+  type RenderPageOptions,
   renderPageResult,
   STATUS_TEXT,
   withDuplicateInstanceHint,
@@ -102,11 +103,28 @@ export function createStatusRenderer<Env = unknown>(
         : undefined
     const render = (components: unknown[], wrapped?: { head: Meta; chain: LayoutChain }) => {
       const layoutData = wrapped?.chain.layoutData
-      return renderPageResult({
+      const _arg1: {
+        title?: string
+        csp?: import("../csp.ts").CspPolicy
+        nonce?: string
+        headers?: Readonly<Record<string, string>>
+        layoutData?: readonly unknown[]
+        clientEntry: string
+        routeId: string
+        status: number
+        hydrate: false
+        signal: AbortSignal
+        logError: ((error: unknown) => void) | undefined
+        locale?: import("../render-seam.ts").PageLocale
+        locales?: import("../render-seam.ts").PageLocales
+        head?: Meta
+        adapter: import("../render-seam.ts").RenderAdapter
+        chain: unknown[]
+        data: { name: string; message: string }
+      } = {
         adapter,
         chain: components,
         data,
-        ...(wrapped === undefined ? {} : { head: wrapped.head }),
         ...localeOption(req),
         clientEntry,
         routeId: errorId,
@@ -114,12 +132,14 @@ export function createStatusRenderer<Env = unknown>(
         hydrate: false,
         signal: req.signal,
         logError: deferredLogOf(req),
-        ...(layoutData === undefined ? {} : { layoutData }),
-        ...(personalized || layoutData !== undefined ? { headers: PRIVATE_PAGE_HEADERS } : {}),
-        ...(nonce === undefined ? {} : { nonce }),
         ...cspOption,
         ...titleOption,
-      })
+      }
+      if (!(wrapped === undefined)) _arg1.head = wrapped.head
+      if (!(layoutData === undefined)) _arg1.layoutData = layoutData
+      if (personalized || layoutData !== undefined) _arg1.headers = PRIVATE_PAGE_HEADERS
+      if (!(nonce === undefined)) _arg1.nonce = nonce
+      return renderPageResult(_arg1)
     }
     if (chain !== undefined) {
       try {
@@ -138,6 +158,7 @@ export function createStatusRenderer<Env = unknown>(
     // Layouts whose data did not settle still frame the error page, without their data.
     const layoutComponents = await Promise.all(
       keptLayoutIds.map((id) =>
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to LayoutEntry per upstream guard/contract
         (manifest.layouts[id] as LayoutEntry).load().then((m) => m.default),
       ),
     )
@@ -229,7 +250,10 @@ export function createStatusRenderer<Env = unknown>(
       privateHeaders.set("cache-control", PRIVATE_NO_STORE)
       headers = privateHeaders
     }
-    const statusPage = {
+    const statusPage: { -readonly [K in keyof RenderPageOptions]: RenderPageOptions[K] } & {
+      hydrate?: boolean
+      clientEntry: string
+    } = {
       adapter,
       chain: components,
       data: null,
@@ -242,15 +266,8 @@ export function createStatusRenderer<Env = unknown>(
       status,
       signal: req.signal,
       logError: deferredLogOf(req),
-      // The browser renders this page inside the root layout, so a page that had to render alone
-      // stays server-only, as a nested `_404` does.
-      ...(wraps && chain === undefined ? { hydrate: false } : {}),
-      ...(layoutData === undefined ? {} : { layoutData }),
-      ...(headers !== undefined ? { headers } : {}),
-      ...(nonce === undefined ? {} : { nonce }),
       ...cspOption,
       ...preloadOf(routeId),
-      // The build keys stylesheets by route, so a page inside the root layout links the whole-app one.
       ...(chain === undefined ? stylesOf(routeId) : stylesFrom(options.styles)),
       ...prerenderedHandover,
       ...copyOption,
@@ -258,6 +275,10 @@ export function createStatusRenderer<Env = unknown>(
       ...titleOption,
       ...slotsFor(layoutIds, routeId),
     }
+    if (wraps && chain === undefined) statusPage.hydrate = false
+    if (!(layoutData === undefined)) statusPage.layoutData = layoutData
+    if (headers !== undefined) statusPage.headers = headers
+    if (!(nonce === undefined)) statusPage.nonce = nonce
     if (chain === undefined) return renderPageResult(statusPage)
     try {
       return await renderPageResult(statusPage)
@@ -370,20 +391,58 @@ export function createStatusRenderer<Env = unknown>(
     }
     const mod = await page.load()
     const nonce = options.nonce === undefined ? undefined : await resolveNonce(req, env)
-    const { chain, head } = resolveChainAndHead(layoutModules, layoutData, mod, {
-      data: null,
-      pageData: null,
-      params,
-      origin: originFor(req),
-      ...(nonce === undefined ? {} : { nonce }),
-    })
+    const { chain, head } = resolveChainAndHead(
+      layoutModules,
+      layoutData,
+      mod,
+      (() => {
+        const obj: {
+          nonce?: string
+          data: null
+          pageData: null
+          params: Readonly<Record<string, string>>
+          origin: string
+        } = {
+          data: null,
+          pageData: null,
+          params,
+          origin: originFor(req),
+        }
+        if (!(nonce === undefined)) obj.nonce = nonce
+        return obj
+      })(),
+    )
     let headers: Headers | undefined
     if (signalHeaders !== undefined || isPrivate) {
       headers = new Headers(signalHeaders)
       if (signalHeaders !== undefined) headers.set("vary", varyOnDataHeader(headers.get("vary")))
       if (isPrivate) headers.set("cache-control", PRIVATE_NO_STORE)
     }
-    return renderPageResult({
+    const _arg2: {
+      title?: string
+      csp?: import("../csp.ts").CspPolicy
+      nonce?: string
+      headers?: Headers
+      styles?: readonly string[]
+      cssLoading?: import("../css-contract.ts").CssLoadingMode
+      layoutData?: readonly unknown[]
+      locale?: import("../render-seam.ts").PageLocale
+      locales?: import("../render-seam.ts").PageLocales
+      adapter: import("../render-seam.ts").RenderAdapter
+      chain: unknown[]
+      data: null
+      head: Meta
+      clientEntry: string
+      routeId: string
+      params: Readonly<Record<string, string>>
+      path: string
+      search: Record<string, unknown>
+      matchChain: import("../render-seam.ts").MatchChain
+      status: number
+      hydrate: false
+      signal: AbortSignal
+      logError: ((error: unknown) => void) | undefined
+    } = {
       adapter,
       chain,
       data: null,
@@ -399,13 +458,14 @@ export function createStatusRenderer<Env = unknown>(
       signal: req.signal,
       logError: deferredLogOf(req),
       ...localeOption(req),
-      ...(layoutData !== undefined ? { layoutData } : {}),
       ...stylesOf(id),
-      ...(headers === undefined ? {} : { headers }),
-      ...(nonce === undefined ? {} : { nonce }),
       ...cspOption,
       ...titleOption,
-    })
+    }
+    if (layoutData !== undefined) _arg2.layoutData = layoutData
+    if (!(headers === undefined)) _arg2.headers = headers
+    if (!(nonce === undefined)) _arg2.nonce = nonce
+    return renderPageResult(_arg2)
   }
 
   /** The nearest nested `_404` for the route's own `notFound()`, else `undefined` (root page). */

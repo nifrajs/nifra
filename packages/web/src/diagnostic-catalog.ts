@@ -699,6 +699,15 @@ export const DIAGNOSTIC_CATALOG: readonly CatalogEntry[] = [
     fix: "Check the value against the schema at the failing boundary (loader input, search params, or request body); parse-don't-cast means the shape must match exactly.",
     docsAnchor: "errors#schema-parse",
   },
+  {
+    code: "NIFRA_WASM_BRIDGE",
+    match: (_n, m) =>
+      m.includes("@nifrajs/web-rust:") && m.includes("called before bridge is ready"),
+    cause:
+      "A WASM DOM import (`nifra_dom.init_strings` or `nifra_dom.flush`) ran during module instantiation before the JS bridge was initialized.",
+    fix: "Trigger initial DOM string registration and flushes from the exported `nifra_start` hook instead of the WASM start section.",
+    docsAnchor: "errors#wasm-bridge",
+  },
 ]
 
 // What each framework says when the browser's first render disagrees with the server HTML:

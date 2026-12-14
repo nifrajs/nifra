@@ -79,12 +79,20 @@ export function createPresetSpec(
   if (!prompt || prompt.length > 16_384)
     throw new TypeError("agent preset: prompt is empty or too long")
   if (!/^[a-z][a-z0-9._:-]{0,63}$/.test(id)) throw new TypeError("agent preset: id is invalid")
-  return {
+  const spec: {
+    id: string
+    role: string
+    prompt: string
+    capabilities?: readonly string[]
+    maxDepth?: number
+    timeoutMs?: number
+  } = {
     id,
     role: preset.role,
     prompt,
-    ...(preset.capabilities === undefined ? {} : { capabilities: preset.capabilities }),
-    ...(preset.maxDepth === undefined ? {} : { maxDepth: preset.maxDepth }),
-    ...(preset.timeoutMs === undefined ? {} : { timeoutMs: preset.timeoutMs }),
   }
+  if (preset.capabilities !== undefined) spec.capabilities = preset.capabilities
+  if (preset.maxDepth !== undefined) spec.maxDepth = preset.maxDepth
+  if (preset.timeoutMs !== undefined) spec.timeoutMs = preset.timeoutMs
+  return spec
 }

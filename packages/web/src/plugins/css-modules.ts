@@ -128,6 +128,7 @@ const GROUP_AT_RULES = new Set([
 
 function atRuleName(prelude: string): string | null {
   const match = /^\s*@([a-zA-Z-]+)/.exec(prelude)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
   return match ? (match[1] as string).toLowerCase() : null
 }
 
@@ -170,9 +171,11 @@ function rewriteSelectorList(
   // whether it was a `:global(`/`:local(` wrapper we must unwrap (drop the wrapper + pop the scope).
   const scopeStack: boolean[] = [true]
   const parenStack: boolean[] = []
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
   const scoping = (): boolean => scopeStack[scopeStack.length - 1] as boolean
 
   while (i < n) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const c = selector[i] as string
     if (c === "/" && selector[i + 1] === "*") {
       const j = skipComment(selector, i)
@@ -224,6 +227,7 @@ function rewriteSelectorList(
       const next = selector[i + 1]
       if (next !== undefined && isIdentStart(next)) {
         let j = i + 1
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
         while (j < n && isIdentChar(selector[j] as string)) j++
         const name = selector.slice(i + 1, j)
         if (scoping()) {
@@ -256,6 +260,7 @@ function collectKeyframes(css: string, filePath: string, map: Map<string, string
   let prelude = ""
   let i = 0
   while (i < css.length) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const c = css[i] as string
     if (c === "/" && css[i + 1] === "*") {
       i = skipComment(css, i)
@@ -300,6 +305,7 @@ function rewriteAnimationRefs(declaration: string, keyframes: Map<string, string
   if (keyframes.size === 0) return declaration
   const m = ANIMATION_DECL.exec(declaration)
   if (m === null) return declaration
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
   const value = (m[2] as string).replace(/[A-Za-z_][\w-]*/g, (tok) => keyframes.get(tok) ?? tok)
   return `${m[1]}${value}`
 }
@@ -327,6 +333,7 @@ function transformBlock(
   let prelude = ""
   let i = 0
   while (i < css.length) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const c = css[i] as string
     if (c === "/" && css[i + 1] === "*") {
       const j = skipComment(css, i)

@@ -334,6 +334,7 @@
         "@nifrajs/testing": "workspace:*",
         "@nifrajs/utils": "workspace:*",
         "@nifrajs/web": "workspace:*",
+        "@nifrajs/web-rust": "workspace:*",
       },
       "devDependencies": {
         "typescript": "^6.0.3",
@@ -945,6 +946,16 @@
         "@vitejs/plugin-rsc",
         "react-server-dom-webpack",
       ],
+    },
+    "packages/web-rust": {
+      "name": "@nifrajs/web-rust",
+      "version": "5.19.0",
+      "dependencies": {
+        "@nifrajs/island-trigger": "workspace:^",
+      },
+      "peerDependencies": {
+        "@nifrajs/web": "workspace:^",
+      },
     },
     "packages/web-solid": {
       "name": "@nifrajs/web-solid",
@@ -1577,6 +1588,8 @@
     "@nifrajs/web-preact": ["@nifrajs/web-preact@workspace:packages/web-preact"],
 
     "@nifrajs/web-react": ["@nifrajs/web-react@workspace:packages/web-react"],
+
+    "@nifrajs/web-rust": ["@nifrajs/web-rust@workspace:packages/web-rust"],
 
     "@nifrajs/web-solid": ["@nifrajs/web-solid@workspace:packages/web-solid"],
 

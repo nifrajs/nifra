@@ -141,11 +141,12 @@ export function parseModelGatewayResult(value: unknown): ModelGatewayRawResult {
     if (parsed === undefined) return { ok: false, error: { code: "malformed_output" } }
     usage = parsed
   }
-  return Object.freeze({
+  const out: { ok: true; output: unknown; usage?: ModelGatewayUsage } = {
     ok: true,
     output: value.output,
-    ...(usage === undefined ? {} : { usage }),
-  })
+  }
+  if (usage !== undefined) out.usage = usage
+  return Object.freeze(out)
 }
 
 export interface StructuredOutputParser<Output> {
@@ -248,10 +249,10 @@ function parseUsage(value: unknown): ModelGatewayUsage | undefined {
   const outputTokens = value.outputTokens
   if (inputTokens !== undefined && !integer(inputTokens, MAX_TOKENS)) return undefined
   if (outputTokens !== undefined && !integer(outputTokens, MAX_TOKENS)) return undefined
-  return Object.freeze({
-    ...(inputTokens === undefined ? {} : { inputTokens }),
-    ...(outputTokens === undefined ? {} : { outputTokens }),
-  })
+  const out: { inputTokens?: number; outputTokens?: number } = {}
+  if (inputTokens !== undefined) out.inputTokens = inputTokens
+  if (outputTokens !== undefined) out.outputTokens = outputTokens
+  return Object.freeze(out)
 }
 
 function validateBudget(budget: ModelGatewayBudget | undefined): ModelGatewayBudget {
@@ -451,13 +452,21 @@ export async function runModelGateway<Input, Output>(
       checked.budget.maxOutputTokens === undefined
         ? undefined
         : Math.max(0, checked.budget.maxOutputTokens - usage.outputTokens)
-    const envelope = Object.freeze({
+    const envelopeData: {
+      attempt: number
+      attemptsRemaining: number
+      inputTokensRemaining?: number
+      outputTokensRemaining?: number
+      deadlineAt?: number
+    } = {
       attempt: attempts,
       attemptsRemaining,
-      ...(inputTokensRemaining === undefined ? {} : { inputTokensRemaining }),
-      ...(outputTokensRemaining === undefined ? {} : { outputTokensRemaining }),
-      ...(policy.deadlineAt === undefined ? {} : { deadlineAt: policy.deadlineAt }),
-    })
+    }
+    if (inputTokensRemaining !== undefined) envelopeData.inputTokensRemaining = inputTokensRemaining
+    if (outputTokensRemaining !== undefined)
+      envelopeData.outputTokensRemaining = outputTokensRemaining
+    if (policy.deadlineAt !== undefined) envelopeData.deadlineAt = policy.deadlineAt
+    const envelope = Object.freeze(envelopeData)
     addEvidence(evidence, {
       kind: "attempt",
       routeId: route,
@@ -568,6 +577,7 @@ export async function runModelGateway<Input, Output>(
         })
         return Object.freeze({
           ok: true,
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: parsed.output was produced by the caller's Output parser or validated model response
           output: parsed.output as Output,
           routeId: route,
           attempts,

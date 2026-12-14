@@ -52,9 +52,14 @@ export async function collectManifestEmit(
   cwd: string,
   options: { readonly config?: string; readonly out?: string; readonly sign?: string } = {},
 ): Promise<ManifestEmitCommandResult> {
-  const verification = await collectProjectVerification(cwd, {
-    ...(options.config !== undefined ? { config: options.config } : {}),
-  })
+  const verification = await collectProjectVerification(
+    cwd,
+    (() => {
+      const obj: { config?: string } = {}
+      if (options.config !== undefined) obj.config = options.config
+      return obj
+    })(),
+  )
   if (verification.config === undefined) {
     throw (
       verification.configError ??
@@ -71,12 +76,22 @@ export async function collectManifestEmit(
   if (!assurance.ok || (capabilityProject !== undefined && !capabilityProject.report.ok)) {
     return { ok: false, path }
   }
-  const manifest = await buildNifraManifest({
-    source: config.source,
-    ...(verification.evidence !== undefined ? { evidence: verification.evidence } : {}),
-    assurance,
-    ...(capabilityProject !== undefined ? { capabilities: capabilityProject.report } : {}),
-  })
+  const manifest = await buildNifraManifest(
+    (() => {
+      const obj: {
+        capabilities?: import("@nifrajs/core/capabilities").CapabilityAssuranceReport
+        assurance: import("@nifrajs/core/assurance").AssuranceReport
+        evidence?: import("@nifrajs/core/evidence").ProjectEvidenceSnapshot
+        source: unknown
+      } = {
+        source: config.source,
+        assurance,
+      }
+      if (verification.evidence !== undefined) obj.evidence = verification.evidence
+      if (capabilityProject !== undefined) obj.capabilities = capabilityProject.report
+      return obj
+    })(),
+  )
   await Bun.write(path, `${serializeNifraManifest(manifest)}\n`)
 
   let signaturePath: string | undefined
@@ -91,7 +106,13 @@ export async function collectManifestEmit(
     signaturePath = `${path}.sig`
     await Bun.write(signaturePath, `${serializeNifraManifestSignature(signature)}\n`)
   }
-  return { ok: true, path, manifest, ...(signaturePath === undefined ? {} : { signaturePath }) }
+  const obj: { signaturePath?: string; ok: true; path: string; manifest: NifraManifest } = {
+    ok: true,
+    path,
+    manifest,
+  }
+  if (!(signaturePath === undefined)) obj.signaturePath = signaturePath
+  return obj
 }
 
 /** Build only after both assurance layers pass, then optionally create an operator-signed sidecar. */

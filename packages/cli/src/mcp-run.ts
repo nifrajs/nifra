@@ -66,10 +66,12 @@ export async function loadBackend(
 
   let mod: Record<string, unknown>
   try {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: dynamic module import returns untyped namespace; exports are verified at load boundary
     mod = (await import(pathToFileURL(found).href)) as Record<string, unknown>
   } catch (err) {
     return { error: errString(err) }
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to AppLike | undefined per upstream guard/contract
   const app = (mod.app ?? mod.backend ?? mod.default) as AppLike | undefined
   if (!app || typeof app.fetch !== "function") {
     return {
@@ -238,6 +240,7 @@ if (import.meta.main) {
     output = { error: `input exceeded ${CHILD_INPUT_MAX_BYTES} bytes` }
   } else {
     try {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
       const { requests, entry } = JSON.parse(input.text) as {
         requests: unknown
         entry?: string

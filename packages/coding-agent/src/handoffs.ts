@@ -323,7 +323,17 @@ export class HandoffCoordinator {
   }
 
   private view(record: HandoffRecord): HandoffView {
-    return Object.freeze({
+    const out: {
+      requestId: string
+      runId: string
+      nodeId: string
+      capability: string
+      vector: number
+      expiresAt: number
+      state: HandoffLifecycleState
+      from: string
+      to?: string
+    } = {
       requestId: record.coordinate.requestId,
       runId: record.coordinate.runId,
       nodeId: record.coordinate.nodeId,
@@ -332,7 +342,8 @@ export class HandoffCoordinator {
       expiresAt: record.coordinate.expiresAt,
       state: record.state,
       from: record.from,
-      ...(record.to === undefined ? {} : { to: record.to }),
-    })
+    }
+    if (record.to !== undefined) out.to = record.to
+    return Object.freeze(out)
   }
 }

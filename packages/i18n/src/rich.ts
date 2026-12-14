@@ -78,7 +78,10 @@ const append = <R>(target: (string | R)[], chunks: RichChunks<R>): void => {
   }
 }
 
-const top = <R>(stack: readonly Frame<R>[]): Frame<R> => stack[stack.length - 1] as Frame<R>
+const top = <R>(stack: readonly Frame<R>[]): Frame<R> => {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: stack is initialized with root and never popped below length 1
+  return stack[stack.length - 1] as Frame<R>
+}
 
 /** Read tags out of one literal run of the message's own text. Iterative: nesting depth is bounded by
  * the explicit stack, never by the call stack. */
@@ -173,7 +176,8 @@ export function rich<R, M extends object = RegisteredMessages>(
   emit(ast, vars, internals.runtime, undefined, stack, tags)
   // An unclosed tag was text all along: restore its marker and keep its content in place.
   while (stack.length > 1) {
-    const frame = stack.pop() as Frame<R>
+    const frame = stack.pop()
+    if (frame === undefined) break
     const parent = top(stack).chunks
     pushText(parent, frame.marker)
     append(parent, frame.chunks)
@@ -190,6 +194,7 @@ export function renderRich<N, M extends object = RegisteredMessages>(
   renderer: RichRenderer<N>,
   formatter: Formatter<M>,
   key: MessageKey<M>,
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: EMPTY is a frozen empty object with no keys, valid for any Record<string, handler>
   tags: Readonly<Record<string, (content: N) => N>> = EMPTY as Readonly<
     Record<string, (content: N) => N>
   >,

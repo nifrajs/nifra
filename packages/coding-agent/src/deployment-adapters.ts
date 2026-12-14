@@ -118,11 +118,16 @@ abstract class DeterministicDeploymentAdapter implements AgentDeploymentAdapter 
     this.assertActive(request.signal)
     const state = this.states.get(request.deploymentId)
     if (state === undefined) throw new DeploymentError("invalid_transition")
-    return Object.freeze({
+    const inspection: {
+      deploymentId: string
+      state: ReferenceState
+      handleRef?: string
+    } = {
       deploymentId: request.deploymentId,
       state,
-      ...(state === "running" ? { handleRef: `${request.deploymentId}:handle` } : {}),
-    })
+    }
+    if (state === "running") inspection.handleRef = `${request.deploymentId}:handle`
+    return Object.freeze(inspection)
   }
 
   cancel(request: DeploymentCancelRequest): DeploymentCancelResult {

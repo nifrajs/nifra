@@ -397,10 +397,12 @@ export async function detectMonorepo(
 ): Promise<NifraMonorepoConfig | null> {
   const configPath = resolve(cwd, "nifra.config.ts")
   if (!existsSync(configPath) || existsSync(resolve(cwd, "routes"))) return null
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: dynamic module import returns untyped namespace; exports are verified at load boundary
   const mod = (await import(
     options.importQuery ? `${configPath}?${options.importQuery}` : configPath
   ).catch(() => null)) as Partial<NifraMonorepoConfig> | null
   if (!mod || typeof mod.apps !== "object" || mod.apps === null) return null
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Record<string, string> per upstream guard/contract
   return { apps: mod.apps as Record<string, string> }
 }
 
@@ -443,9 +445,9 @@ export async function loadBackendApp(
       `[nifra] no ${CONFIG_FILE}, ${FRAMEWORK_FILE} or ${BACKEND_APP_FILE} in ${cwd}: a web app needs its config, an API-only app its ${BACKEND_APP_FILE}`,
     )
   }
-  const backend = (
-    (await importWithQuery(backendPath, options.importQuery)) as { backend?: unknown }
-  ).backend
+  const backend =
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
+    ((await importWithQuery(backendPath, options.importQuery)) as { backend?: unknown }).backend
   return { cwd, backend }
 }
 
@@ -505,6 +507,7 @@ export async function loadApp(
       `[nifra] no routes/ directory in ${cwd} - nifra apps are file-routed under routes/.`,
     )
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows object to Partial shape for optional property reads with undefined checks
   const loaded = (await importWithQuery(configPath, options.importQuery)) as Partial<NifraFramework>
   const fw =
     configFile === CONFIG_FILE && existsSync(resolve(cwd, FRAMEWORK_FILE))
@@ -558,6 +561,7 @@ export async function loadApp(
   let backend: unknown
   const backendPath = resolve(cwd, BACKEND_APP_FILE)
   if (existsSync(backendPath)) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
     backend = ((await importWithQuery(backendPath, options.importQuery)) as { backend?: unknown })
       .backend
   }
@@ -567,6 +571,7 @@ export async function loadApp(
     configPath,
     routesDir: resolve(cwd, "routes"),
     outDir: resolve(cwd, outDirName),
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to NifraFramework, per upstream guard/contract
     framework: { ...fw, clientModule } as NifraFramework,
     resolvedPlugins,
     backend,

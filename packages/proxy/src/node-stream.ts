@@ -38,10 +38,6 @@ interface NodeStreamClaim {
   claim(): Readable | null
 }
 
-type ClaimableStream = ReadableStream<Uint8Array> & {
-  readonly [NODE_STREAM_CLAIM]?: NodeStreamClaim
-}
-
 /**
  * What cancelling the Web view should do to the Node stream under it.
  *
@@ -97,7 +93,7 @@ export function claimableWebStream(
           controller.error(error)
           return Promise.reject(error)
         }
-        iterator ??= source[Symbol.asyncIterator]() as AsyncIterator<Buffer | Uint8Array>
+        iterator ??= source[Symbol.asyncIterator]()
         return iterator.next().then(
           ({ done, value }) => {
             if (done === true) {
@@ -206,8 +202,13 @@ export function claimableWebStream(
  * a foreign stream, one someone holds a reader on, or one that has already been read or claimed.
  * Every `null` means "use the ordinary Web path", never "fail".
  */
+type ClaimableStream = ReadableStream<Uint8Array> & {
+  readonly [NODE_STREAM_CLAIM]?: NodeStreamClaim
+}
+
 export function claimNodeStream(body: ReadableStream<Uint8Array> | null): Readable | null {
   if (body === null || body.locked) return null
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: reads the shared `NODE_STREAM_CLAIM` symbol on hot path; shape and return value are verified via `typeof holder.claim === "function"` and `instanceof Readable` below.
   const holder = (body as ClaimableStream)[NODE_STREAM_CLAIM]
   if (holder === undefined || typeof holder.claim !== "function") return null
   const claimed = holder.claim()

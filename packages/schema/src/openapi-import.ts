@@ -193,15 +193,7 @@ function mergedParameters(
         throw new OpenAPIImportError(
           "parameter $refs must be inlined before import - refs are never resolved",
         )
-      const {
-        name,
-        in: location,
-        required,
-      } = entry as {
-        name?: unknown
-        in?: unknown
-        required?: unknown
-      }
+      const { name, in: location, required } = entry
       if (typeof name !== "string" || name === "")
         throw new OpenAPIImportError("parameters need a non-empty name")
       if (typeof location !== "string" || location === "")
@@ -325,19 +317,28 @@ export function importOpenAPI(
           ]
         : []
       const operationId = rawOperation.operationId
-      routes.push(
-        Object.freeze({
-          method,
-          path,
-          ...(typeof operationId === "string" && operationId !== "" ? { operationId } : {}),
-          pathParams,
-          query: Object.freeze(query),
-          hasBody,
-          requestBodyRequired: hasBody && (rawBody as Record<string, unknown>).required === true,
-          responseStatuses: Object.freeze(responseStatuses),
-          notes: Object.freeze(notes),
-        }),
-      )
+      const route: {
+        method: string
+        path: string
+        operationId?: string
+        pathParams: readonly string[]
+        query: readonly ImportedRouteQuery[]
+        hasBody: boolean
+        requestBodyRequired: boolean
+        responseStatuses: readonly string[]
+        notes: readonly string[]
+      } = {
+        method,
+        path,
+        pathParams,
+        query: Object.freeze(query),
+        hasBody,
+        requestBodyRequired: hasBody && isRecord(rawBody) && rawBody.required === true,
+        responseStatuses: Object.freeze(responseStatuses),
+        notes: Object.freeze(notes),
+      }
+      if (typeof operationId === "string" && operationId !== "") route.operationId = operationId
+      routes.push(Object.freeze(route))
     }
   }
   if (routes.some((route) => route.pathParams.length > 0))

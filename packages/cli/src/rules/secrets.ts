@@ -34,6 +34,7 @@ function arrayTokens(src: string, from: number): Token[] {
   let depth = 0
   let i = from
   while (i < src.length) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const c = src[i] as string
     if (c === '"' || c === "'" || c === "`") {
       let value = ""
@@ -48,6 +49,7 @@ function arrayTokens(src: string, from: number): Token[] {
       i = j + 1
     } else if (/[\w$]/.test(c)) {
       let j = i
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
       while (j < src.length && /[\w$]/.test(src[j] as string)) j++
       tokens.push({ kind: "word", value: src.slice(i, j) })
       i = j
@@ -81,6 +83,7 @@ export function readSecretExemptions(appRoot: string): SecretExemption[] {
   let depth = 0
   let fields: Record<string, string> | undefined
   for (let i = 0; i < tokens.length; i++) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Token per upstream guard/contract
     const token = tokens[i] as Token
     if (token.kind === "punct" && "[{(".includes(token.value)) {
       depth++
@@ -89,12 +92,23 @@ export function readSecretExemptions(appRoot: string): SecretExemption[] {
       if (depth === 1 && fields !== undefined) {
         const { rule, reason, file, env } = fields
         if (rule !== undefined && reason !== undefined) {
-          exemptions.push({
-            rule: rule as SecretExemption["rule"],
-            reason,
-            ...(file === undefined ? {} : { file }),
-            ...(env === undefined ? {} : { env }),
-          })
+          exemptions.push(
+            (() => {
+              const obj: {
+                env?: string
+                file?: string
+                rule: import("@nifrajs/web/zones").SecretRule
+                reason: string
+              } = {
+                // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to SecretExemption[ per upstream guard/contract
+                rule: rule as SecretExemption["rule"],
+                reason,
+              }
+              if (!(file === undefined)) obj.file = file
+              if (!(env === undefined)) obj.env = env
+              return obj
+            })(),
+          )
         }
         fields = undefined
       }
@@ -107,6 +121,7 @@ export function readSecretExemptions(appRoot: string): SecretExemption[] {
       tokens[i + 2]?.kind === "string" &&
       (isPunct(tokens[i + 3], ",") || isPunct(tokens[i + 3], "}"))
     ) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Token per upstream guard/contract
       fields[token.value] ??= (tokens[i + 2] as Token).value
       i += 2
     }

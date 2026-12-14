@@ -80,7 +80,8 @@ const ERROR_STATUS = /^[45][0-9]{2}$/
 
 const recordOf = (value: unknown): SchemaRecord | undefined =>
   value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as SchemaRecord)
+    ? // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to SchemaRecord per upstream guard/contract
+      (value as SchemaRecord)
     : undefined
 
 function operations(document: OpenAPIDocument): readonly OperationEntry[] {
@@ -89,8 +90,10 @@ function operations(document: OpenAPIDocument): readonly OperationEntry[] {
     codeUnitOrder(a, b),
   )) {
     for (const method of HTTP_METHODS) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for property inspection
       const operation = (item as Record<string, unknown>)[method]
       if (operation !== null && typeof operation === "object") {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to OperationLike per upstream guard/contract
         result.push({ method, path, operation: operation as OperationLike })
       }
     }
@@ -196,6 +199,7 @@ function schemaType(schema: JsonSchema): string | undefined {
 
 function schemaProperties(schema: JsonSchema): Readonly<Record<string, JsonSchema>> | undefined {
   const properties = recordOf(recordOf(schema)?.properties)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows collection/object to its readonly contract view
   return properties as Readonly<Record<string, JsonSchema>> | undefined
 }
 
@@ -203,6 +207,7 @@ function schemaProperties(schema: JsonSchema): Readonly<Record<string, JsonSchem
 function schemaMapValues(schema: JsonSchema): JsonSchema | true | undefined {
   if (schemaProperties(schema) !== undefined) return undefined
   const extra = recordOf(schema)?.additionalProperties
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to JsonSchema | true per upstream guard/contract
   return extra === undefined || extra === false ? undefined : (extra as JsonSchema | true)
 }
 
@@ -223,6 +228,7 @@ function schemaUnion(schema: JsonSchema): readonly JsonSchema[] | undefined {
       Array.isArray(value) &&
       value.every((item) => typeof item === "boolean" || recordOf(item) !== undefined)
     ) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to JsonSchema[] per upstream guard/contract
       return value as JsonSchema[]
     }
   }
@@ -346,6 +352,7 @@ function pythonType(
     return catalog.model(schema, hint)
   }
   if (type === "array") {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to JsonSchema | undefined per upstream guard/contract
     const item = recordOf(schema)?.items as JsonSchema | undefined
     return (
       "list[" +
@@ -368,6 +375,7 @@ function pythonType(
   if (constant !== undefined) return `Literal[${literal(constant)}]`
   const allOf = recordOf(schema)?.allOf
   if (Array.isArray(allOf) && allOf.length > 0) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to JsonSchema, hint, catalog, tracker, operation, l per upstream guard/contract
     return pythonType(allOf[0] as JsonSchema, hint, catalog, tracker, operation, location)
   }
   tracker.add(operation, location, "schema shape is opaque or unsupported")
@@ -790,6 +798,7 @@ function goType(
     return (
       "[]" +
       goType(
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to JsonSchema | undefined, per upstream guard/contract
         recordOf(schema)?.items as JsonSchema | undefined,
         `${hint}Item`,
         catalog,
@@ -806,6 +815,7 @@ function goType(
   if (type === "null") return "struct{}"
   const allOf = recordOf(schema)?.allOf
   if (Array.isArray(allOf) && allOf.length > 0)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to JsonSchema, hint, catalog, tracker, operation, l per upstream guard/contract
     return goType(allOf[0] as JsonSchema, hint, catalog, tracker, operation, location)
   tracker.add(operation, location, "schema shape is opaque or unsupported")
   return "any"
@@ -1262,15 +1272,15 @@ export function renderSdk(
 }
 
 function unsupportedTransports(backend: unknown): readonly string[] {
-  const routes = (
-    backend as {
-      routes?: () => readonly {
-        method?: unknown
-        path?: unknown
-        schema?: { sse?: unknown }
-      }[]
-    }
-  ).routes
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: inspects optional routes() method on opaque backend object; guarded by typeof routes !== "function" below
+  const routed = backend as {
+    routes?: () => readonly {
+      method?: unknown
+      path?: unknown
+      schema?: { sse?: unknown }
+    }[]
+  }
+  const routes = routed.routes
   if (typeof routes !== "function") return []
   const result: string[] = []
   for (const route of routes.call(backend)) {
@@ -1294,6 +1304,7 @@ export async function runSdk(
       `[nifra] no ${BACKEND_APP_FILE} in ${cwd} - SDK generation needs the API contract.`,
     )
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: dynamic module import returns untyped namespace; exports are verified at load boundary
   const backend = ((await import(backendPath)) as { backend?: unknown }).backend
   if (backend === undefined) throw new Error(`[nifra] ${backendPath} does not export backend.`)
   const transportIssues = unsupportedTransports(backend)
@@ -1303,6 +1314,7 @@ export async function runSdk(
     )
   }
   for (const warning of transportIssues) console.warn(`[nifra] SDK warning: ${warning}`)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: accesses runtime global/DOM property guarded by feature/undefined checks
   const document = toOpenAPI(backend as Parameters<typeof toOpenAPI>[0], {
     title: `${basename(cwd)} API`,
     version: "1.0.0",

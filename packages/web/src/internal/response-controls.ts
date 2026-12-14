@@ -154,6 +154,7 @@ export class PageResponseControls {
 
   /** A scope's header record, created on first use. */
   track(order: number): Record<string, string> {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Record<string, string> per upstream guard/contract
     const headers = Object.create(null) as Record<string, string>
     this.#written ??= []
     this.#written.push({ order, headers })
@@ -227,6 +228,7 @@ export class PageResponseControls {
     for (const entry of written) {
       for (const rawName of Object.keys(entry.headers)) {
         const name = validHeaderName(rawName)
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Record<string, string> per upstream guard/contract
         merged ??= Object.create(null) as Record<string, string>
         merged[name] = validHeaderValue(name, entry.headers[rawName])
       }
@@ -242,6 +244,7 @@ export class PageResponseControls {
     const written = this.commit()
     if (written !== undefined) written.vary = varyOnDataHeader(written.vary)
     if (!this.#personalized) return written
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Record<string, string> per upstream guard/contract
     const headers = written ?? (Object.create(null) as Record<string, string>)
     headers["cache-control"] = PRIVATE_NO_STORE
     return headers

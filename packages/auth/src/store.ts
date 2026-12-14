@@ -227,12 +227,13 @@ export interface KVNamespaceLike {
  * (no session) rather than a thrown error or a half-valid record. */
 const isSessionRecord = (value: unknown): value is SessionRecord => {
   if (typeof value !== "object" || value === null) return false
-  const v = value as Record<string, unknown>
+  const expiresAt: unknown = Reflect.get(value, "expiresAt")
+  const data: unknown = Reflect.get(value, "data")
   return (
-    typeof v.expiresAt === "number" &&
-    Number.isFinite(v.expiresAt) &&
-    typeof v.data === "object" &&
-    v.data !== null
+    typeof expiresAt === "number" &&
+    Number.isFinite(expiresAt) &&
+    typeof data === "object" &&
+    data !== null
   )
 }
 

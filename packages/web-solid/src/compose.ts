@@ -16,8 +16,11 @@ const EMPTY_SEARCH: Readonly<Record<string, unknown>> = Object.freeze({})
  */
 export function compose(chain: readonly unknown[], props: RenderProps): () => JSX.Element {
   const last = chain.length - 1
-  let node: () => JSX.Element = () => createComponent(chain[last] as Component<RenderProps>, props)
+  let node: () => JSX.Element = () =>
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: @nifrajs/web passes the page component typed as unknown at chain[last] to stay framework-agnostic.
+    createComponent(chain[last] as Component<RenderProps>, props)
   for (let i = last - 1; i >= 0; i--) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: @nifrajs/web passes layout components typed as unknown in chain[0..last-1] to stay framework-agnostic.
     const Layout = chain[i] as Component<{ children: JSX.Element }>
     const child = node
     // Each layout receives its own loader data at its own index. Layouts are the chain's leading
@@ -41,6 +44,7 @@ export function compose(chain: readonly unknown[], props: RenderProps): () => JS
   // the client (so a same-route search change updates in place), a static value on SSR.
   return () =>
     createComponent(SearchContext, {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: props.search is a validated search record (or frozen EMPTY_SEARCH); SearchContext expects Record<string, unknown>.
       value: () => (props.search ?? EMPTY_SEARCH) as Record<string, unknown>,
       get children() {
         return createComponent(RenderPropsContext, {

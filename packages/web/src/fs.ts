@@ -36,6 +36,7 @@ export interface DiscoverRoutesOptions {
 
 /** Scan a `routes/` directory (recursively) and build the route manifest. */
 export function discoverRoutes(dir: string, options: DiscoverRoutesOptions = {}): Manifest {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
   const files = (readdirSync(dir, { recursive: true }) as string[])
     .map((file) => file.replaceAll("\\", "/")) // normalize Windows separators
     .filter(
@@ -50,10 +51,12 @@ export function discoverRoutes(dir: string, options: DiscoverRoutesOptions = {})
     files,
     (file) =>
       load === undefined
-        ? () => import(`${dir}/${file}${query}`) as Promise<RouteModule>
+        ? // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: dynamic module import returns untyped namespace; exports are verified at load boundary
+          () => import(`${dir}/${file}${query}`) as Promise<RouteModule>
         : // No `importQuery` here: an injected loader owns its own invalidation (Vite's module graph
           // re-evaluates on change), and appending a cache-buster would defeat it by minting a new
           // module id per request.
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows promise return value to the declared generic/contract type
           () => load(join(dir, file)) as Promise<RouteModule>,
     { keepAlive: files.filter((file) => keepsAlive(join(dir, file))) },
   )

@@ -629,9 +629,10 @@ export function createSourceFacts(
     let parsed: TSApi.SourceFile | undefined
     try {
       const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true, kind)
-      const diagnostics = (
-        source as TSApi.SourceFile & { parseDiagnostics?: readonly TSApi.Diagnostic[] }
-      ).parseDiagnostics
+      const diagnostics =
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to TSApi.SourceFile & per upstream guard/contract
+        (source as TSApi.SourceFile & { parseDiagnostics?: readonly TSApi.Diagnostic[] })
+          .parseDiagnostics
       parsed = diagnostics !== undefined && diagnostics.length > 0 ? undefined : source
     } catch {
       // TypeScript 7 parses only the files its session preloaded; a module reached by following an

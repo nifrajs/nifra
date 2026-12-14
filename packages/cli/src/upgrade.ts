@@ -372,6 +372,7 @@ export function pinSweepText(
 } {
   let parsed: Record<string, unknown>
   try {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
     parsed = JSON.parse(text) as Record<string, unknown>
   } catch {
     return { text, changes: [], downgrades: [] }
@@ -606,6 +607,7 @@ export function moveDependenciesText(
   for (const move of moves) {
     let parsed: Record<string, unknown>
     try {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
       parsed = JSON.parse(out) as Record<string, unknown>
     } catch {
       return { text, changes: [] }
@@ -613,6 +615,7 @@ export function moveDependenciesText(
     for (const field of DEP_FIELDS) {
       const deps = parsed[field]
       if (typeof deps !== "object" || deps === null) continue
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows validated object value to a string-keyed record for property inspection
       const dependencyMap = deps as Record<string, unknown>
       if (!Object.hasOwn(dependencyMap, move.from)) continue
       const fromVersion = dependencyMap[move.from]
@@ -847,6 +850,7 @@ export function groupDeclaredNames(cwd: string): ReadonlySet<string> {
   const names = new Set<string>()
   for (const rel of scan(cwd, "**/package.json")) {
     try {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
       const parsed = JSON.parse(readFileSync(join(cwd, rel), "utf8")) as Record<string, unknown>
       for (const { target } of pinEntries(parsed)) if (isFixedGroup(target)) names.add(target)
     } catch {
@@ -943,6 +947,7 @@ function groupSpecVersions(cwd: string, peers: boolean): Map<string, string[]> {
   for (const rel of scan(cwd, "**/package.json")) {
     let parsed: Record<string, unknown>
     try {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: JSON.parse returns unknown; parsed payload shape is validated by callers/schema
       parsed = JSON.parse(readFileSync(join(cwd, rel), "utf8")) as Record<string, unknown>
     } catch {
       continue

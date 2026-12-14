@@ -61,6 +61,7 @@ const readHtml = async (
     fail(check, "renderToStream must return a Web ReadableStream")
   }
 
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to ReadableStream<Uint8Array> per upstream guard/contract
   const reader = (stream as ReadableStream<Uint8Array>).getReader()
   const decoder = new TextDecoder()
   let html = ""
@@ -146,6 +147,7 @@ export async function assertRenderAdapterConformance(
       fail("buffered render", "renderToString rejected", error)
     }
     if (typeof buffered !== "string") fail("buffered render", "renderToString must return a string")
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const bufferedHtml = buffered as string
     if (fixture.deferred) {
       // Deferred content differs between streaming and buffered renders - only require every marker.

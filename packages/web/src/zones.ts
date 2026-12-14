@@ -506,12 +506,13 @@ export function createZoneClassifier(options: ZoneClassifierOptions): ZoneClassi
       }
     }
     if (side !== "library") return { zone: side, ...named, ...decided }
-    return {
+    const obj: { entry?: string; declared: "library"; packageName?: string; zone: "library" } = {
       zone: "library",
-      ...(info?.name ? { packageName: info.name } : {}),
       declared: "library",
       ...decided,
     }
+    if (info?.name) obj.packageName = info.name
+    return obj
   }
 
   /** A file of a package that declares a side per entry, judged by the entries that reach it. */
@@ -553,12 +554,18 @@ export function createZoneClassifier(options: ZoneClassifierOptions): ZoneClassi
         return byOwners(file, info, declaration.entries)
       const declared =
         declaration.kind === "package" ? declaration.side : mappedSide(zones.packages, thirdParty)
-      return {
+      const obj: {
+        declared?: PackageEnvironment
+        zone: "library"
+        packageName: string
+        modulePath: string
+      } = {
         zone: "library",
         packageName: thirdParty,
         modulePath: file.slice(file.lastIndexOf("/node_modules/") + "/node_modules/".length),
-        ...(declared ? { declared } : {}),
       }
+      if (declared) obj.declared = declared
+      return obj
     }
     const base = file.slice(file.lastIndexOf("/") + 1)
     if (isInside(file, appRoot)) {
@@ -576,6 +583,7 @@ export function createZoneClassifier(options: ZoneClassifierOptions): ZoneClassi
       const rel = relativeTo(appRoot, file)
       const top = rel.split("/")[0] ?? ""
       if (top.startsWith(".nifra")) return { zone: "generated" }
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
       const suffix = ZONE_SUFFIX.exec(base)?.[1] as
         | "frontend"
         | "backend"

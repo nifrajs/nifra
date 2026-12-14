@@ -96,12 +96,20 @@ export async function bundleReactWidget(opts: BundleReactWidgetOptions): Promise
  * (a one-time cost at server start); pass the result to `createMcpServer({ widgets })` / a tool's `widget`. */
 export async function reactWidget(opts: ReactWidgetOptions): Promise<McpWidget> {
   const html = await bundleReactWidget(opts)
-  return defineMcpWidget({
+  const widgetOpts: {
+    uri: string
+    name: string
+    description?: string
+    title?: string
+    head?: string
+    html: string
+  } = {
     uri: opts.uri,
     name: opts.name,
-    ...(opts.description !== undefined ? { description: opts.description } : {}),
-    ...(opts.title !== undefined ? { title: opts.title } : {}),
-    ...(opts.head !== undefined ? { head: opts.head } : {}),
     html,
-  })
+  }
+  if (opts.description !== undefined) widgetOpts.description = opts.description
+  if (opts.title !== undefined) widgetOpts.title = opts.title
+  if (opts.head !== undefined) widgetOpts.head = opts.head
+  return defineMcpWidget(widgetOpts)
 }

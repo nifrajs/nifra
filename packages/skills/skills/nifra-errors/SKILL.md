@@ -653,6 +653,14 @@ Docs: https://nifra.dev/docs/errors#option-invalid
 
 Docs: https://nifra.dev/docs/errors#schema-parse
 
+### NIFRA_WASM_BRIDGE
+
+**Cause:** A WASM DOM import (`nifra_dom.init_strings` or `nifra_dom.flush`) ran during module instantiation before the JS bridge was initialized.
+
+**Fix:** Trigger initial DOM string registration and flushes from the exported `nifra_start` hook instead of the WASM start section.
+
+Docs: https://nifra.dev/docs/errors#wasm-bridge
+
 ## `nifra check` findings
 
 ### NF-A001

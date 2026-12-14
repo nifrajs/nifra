@@ -33,11 +33,14 @@ export function mcpToolDescriptor<Input, Output>(
   tool: ToolContract<Input, Output>,
   options: McpDescriptorOptions = {},
 ): Promise<CapabilityDescriptor> {
-  return descriptorFromTool(tool, {
-    kind: "mcp-tool",
-    ...(options.version === undefined ? {} : { version: options.version }),
-    ...(options.isolation === undefined ? {} : { isolation: options.isolation }),
-  })
+  const descriptorOptions: {
+    kind: "mcp-tool"
+    version?: string
+    isolation?: IsolationClass
+  } = { kind: "mcp-tool" }
+  if (options.version !== undefined) descriptorOptions.version = options.version
+  if (options.isolation !== undefined) descriptorOptions.isolation = options.isolation
+  return descriptorFromTool(tool, descriptorOptions)
 }
 
 /** Project a set of MCP tool contracts, preserving order. Compose the result into a snapshot to dedupe. */

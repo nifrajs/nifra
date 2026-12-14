@@ -19,15 +19,25 @@ export interface FileOps {
   array(item: NifraSchema, options?: ArrayOptions): NifraSchema
 }
 
-type Marked = { readonly [FILE]?: true; readonly [Kind]?: string; readonly items?: TSchema }
+function isFileNode(node: object): boolean {
+  if (Reflect.get(node, FILE) === true) return true
+  if (Reflect.get(node, Kind) !== "Array") return false
+  const items: unknown = Reflect.get(node, "items")
+  return typeof items === "object" && items !== null && isFileNode(items)
+}
+
+function isFileOps(value: unknown): value is FileOps {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof Reflect.get(value, "optional") === "function" &&
+    typeof Reflect.get(value, "array") === "function"
+  )
+}
 
 /** Whether a JSON Schema is a file field, or a list of them. */
 export function isFileSchema(schema: TSchema): boolean {
-  const node = schema as Marked
-  return (
-    node[FILE] === true ||
-    (node[Kind] === "Array" && node.items !== undefined && isFileSchema(node.items))
-  )
+  return isFileNode(schema)
 }
 
 /** Throw when a constructor that validates JSON is handed a file field. */
@@ -42,7 +52,8 @@ export function refuseFile(where: string, schema: TSchema): void {
  * JSON Schema says "file" but which lost its validator is refused: TypeBox cannot check a file.
  */
 export function fileOps(where: string, schema: NifraSchema): FileOps | undefined {
-  const ops = (schema as { readonly [FILE_OPS]?: FileOps })[FILE_OPS]
+  const raw: unknown = Reflect.get(schema, FILE_OPS)
+  const ops = isFileOps(raw) ? raw : undefined
   if (ops === undefined) refuseFile(where, schema.jsonSchema)
   return ops
 }

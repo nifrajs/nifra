@@ -1,69 +1,4 @@
 {
-  "packages/core/src/durable-effect.ts": [
-    {
-      "op": "binary ===->!==",
-      "fn": "transition",
-      "code": "...(errorCode === undefined ? {} : { errorCode }),",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "transition",
-      "code": "...(errorCode === undefined ? {} : { errorCode }),",
-      "from": "===",
-      "nth": 1
-    },
-    {
-      "op": "condition->false",
-      "fn": "failed",
-      "code": "if (next === undefined)",
-      "from": "next === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "transition",
-      "code": "...(errorCode === undefined ? {} : { errorCode }),",
-      "from": "errorCode === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "transition",
-      "code": "...(errorCode === undefined ? {} : { errorCode }),",
-      "from": "errorCode === undefined",
-      "nth": 1
-    },
-    {
-      "op": "condition->false",
-      "fn": "transition",
-      "code": "if (next === undefined) throw new DurableEffectTransitionError(effectId, `${from}->${to}`)",
-      "from": "next === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "reconcileEffectsPage",
-      "code": "if (options.observer !== undefined) {",
-      "from": "options.observer !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "transition",
-      "code": "...(errorCode === undefined ? {} : { errorCode }),",
-      "from": "errorCode === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "transition",
-      "code": "...(errorCode === undefined ? {} : { errorCode }),",
-      "from": "errorCode === undefined",
-      "nth": 1
-    },
-    {
-      "op": "delete statement",
-      "fn": "current",
-      "code": "assertToken(effectId, \"durable effect id\", 64)",
-      "from": "assertToken(effectId, \"durable effect id\", 64)"
-    }
-  ],
   "packages/core/src/durable-saga.ts": [
     {
       "op": "binary !==->===",
@@ -1167,12 +1102,6 @@
     {
       "op": "binary <-><=",
       "fn": "lexPostgres",
-      "code": "while (i < sql.length && WORD_PART.test(sql.charAt(i))) i++",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "lexPostgres",
       "code": "while (i < sql.length && depth > 0) {",
       "from": "<"
     },
@@ -1757,13 +1686,13 @@
     {
       "op": "binary <-><=",
       "fn": "tokenizeSql",
-      "code": "while (i < sql.length && /[0-9A-Za-z._]/.test(sql[i] as string)) i++",
+      "code": "while (i < sql.length && /[0-9A-Za-z._]/.test(sql.charAt(i))) i++",
       "from": "<"
     },
     {
       "op": "binary <-><=",
-      "fn": "tokenizeSql",
-      "code": "while (i < sql.length && WORD_PART.test(sql[i] as string)) i++",
+      "fn": "readWordEnd",
+      "code": "while (end < sql.length && WORD_PART.test(sql.charAt(end))) end++",
       "from": "<"
     },
     {
@@ -4745,13 +4674,13 @@
     {
       "op": "binary !==->===",
       "fn": "classifierFor",
-      "code": "...(options.generatedFiles !== undefined ? { generatedFiles: options.generatedFiles } : {}),",
+      "code": "if (options.generatedFiles !== undefined) obj.generatedFiles = options.generatedFiles",
       "from": "!=="
     },
     {
       "op": "binary !==->===",
       "fn": "classifierFor",
-      "code": "...(options.routesDir !== undefined ? { routesDir: options.routesDir } : {}),",
+      "code": "if (options.routesDir !== undefined) obj.routesDir = options.routesDir",
       "from": "!=="
     },
     {
@@ -4823,7 +4752,7 @@
     {
       "op": "binary ===->!==",
       "fn": "viteServerZoneGuard",
-      "code": "...(options.componentModules === undefined",
+      "code": "if (!(options.componentModules === undefined))",
       "from": "==="
     },
     {
@@ -5013,13 +4942,13 @@
     {
       "op": "condition->false",
       "fn": "classifierFor",
-      "code": "...(options.generatedFiles !== undefined ? { generatedFiles: options.generatedFiles } : {}),",
+      "code": "if (options.generatedFiles !== undefined) obj.generatedFiles = options.generatedFiles",
       "from": "options.generatedFiles !== undefined"
     },
     {
       "op": "condition->false",
       "fn": "classifierFor",
-      "code": "...(options.routesDir !== undefined ? { routesDir: options.routesDir } : {}),",
+      "code": "if (options.routesDir !== undefined) obj.routesDir = options.routesDir",
       "from": "options.routesDir !== undefined"
     },
     {
@@ -5115,7 +5044,7 @@
     {
       "op": "condition->false",
       "fn": "secretLeak",
-      "code": "...(options.secrets?.exemptions ? { exemptions: options.secrets.exemptions } : {}),",
+      "code": "if (options.secrets?.exemptions) obj.exemptions = options.secrets.exemptions",
       "from": "options.secrets?.exemptions"
     },
     {
@@ -5169,8 +5098,8 @@
     {
       "op": "condition->false",
       "fn": "viteServerZoneGuard",
-      "code": "...(options.componentModules === undefined",
-      "from": "options.componentModules === undefined"
+      "code": "if (!(options.componentModules === undefined))",
+      "from": "!(options.componentModules === undefined)"
     },
     {
       "op": "condition->true",
@@ -5193,13 +5122,13 @@
     {
       "op": "condition->true",
       "fn": "classifierFor",
-      "code": "...(options.generatedFiles !== undefined ? { generatedFiles: options.generatedFiles } : {}),",
+      "code": "if (options.generatedFiles !== undefined) obj.generatedFiles = options.generatedFiles",
       "from": "options.generatedFiles !== undefined"
     },
     {
       "op": "condition->true",
       "fn": "classifierFor",
-      "code": "...(options.routesDir !== undefined ? { routesDir: options.routesDir } : {}),",
+      "code": "if (options.routesDir !== undefined) obj.routesDir = options.routesDir",
       "from": "options.routesDir !== undefined"
     },
     {
@@ -5229,7 +5158,7 @@
     {
       "op": "condition->true",
       "fn": "emittedFiles",
-      "code": "files.push({ name, kind: \"map\", ...(text !== undefined ? { text } : {}) })",
+      "code": "if (text !== undefined) obj.text = text",
       "from": "text !== undefined"
     },
     {
@@ -5271,8 +5200,8 @@
     {
       "op": "condition->true",
       "fn": "viteServerZoneGuard",
-      "code": "...(options.componentModules === undefined",
-      "from": "options.componentModules === undefined"
+      "code": "if (!(options.componentModules === undefined))",
+      "from": "!(options.componentModules === undefined)"
     },
     {
       "op": "delete statement",
@@ -5295,14 +5224,14 @@
     {
       "op": "delete statement",
       "fn": "emittedFiles",
-      "code": "files.push({ name, kind: \"map\", ...(text !== undefined ? { text } : {}) })",
-      "from": "files.push({ name, kind: \"map\", ...(text !== undefined ? { text } : {}) })"
+      "code": "files.push(",
+      "from": "files.push( (() => { const obj: { text?: string; name: string; kind: \"map\" } = { name, kind: \"map\", } if (text !== undef"
     },
     {
       "op": "delete statement",
       "fn": "emittedFiles",
-      "code": "files.push({ name: `${name}.map`, kind: \"map\", text: JSON.stringify(output.map) })",
-      "from": "files.push({ name: `${name}.map`, kind: \"map\", text: JSON.stringify(output.map) })"
+      "code": "files.push(",
+      "from": "files.push( (() => { const obj: { text?: string; name: string; kind: \"map\" } = { name, kind: \"map\", } if (text !== undef"
     },
     {
       "op": "delete statement",
@@ -5393,6 +5322,42 @@
       "fn": "resolveId",
       "code": "if (resolved === null) return null",
       "from": "return null"
+    },
+    {
+      "op": "delete statement",
+      "fn": "secretLeak",
+      "code": "if (options.secrets?.exemptions) obj.exemptions = options.secrets.exemptions",
+      "from": "obj.exemptions = options.secrets.exemptions"
+    },
+    {
+      "op": "drop !",
+      "fn": "viteServerZoneGuard",
+      "code": "if (!(options.componentModules === undefined))",
+      "from": "!(options.componentModules === undefined)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "viteServerZoneGuard",
+      "code": "obj.componentModules = options.componentModules",
+      "from": "obj.componentModules = options.componentModules"
+    },
+    {
+      "op": "delete statement",
+      "fn": "classifierFor",
+      "code": "if (options.routesDir !== undefined) obj.routesDir = options.routesDir",
+      "from": "obj.routesDir = options.routesDir"
+    },
+    {
+      "op": "delete statement",
+      "fn": "classifierFor",
+      "code": "if (options.generatedFiles !== undefined) obj.generatedFiles = options.generatedFiles",
+      "from": "obj.generatedFiles = options.generatedFiles"
+    },
+    {
+      "op": "delete statement",
+      "fn": "emittedFiles",
+      "code": "files.push({ name: `${name}.map`, kind: \"map\", text: JSON.stringify(output.map) })",
+      "from": "files.push({ name: `${name}.map`, kind: \"map\", text: JSON.stringify(output.map) })"
     }
   ],
   "packages/web/src/query.ts": [
@@ -5570,7 +5535,7 @@
     },
     {
       "op": "delete statement",
-      "fn": "makeEntry",
+      "fn": "runEntry",
       "code": "entry.answeredFor = seen",
       "from": "entry.answeredFor = seen",
       "nth": 1
@@ -5652,7 +5617,8 @@
       "op": "delete statement",
       "fn": "setState",
       "code": "emit()",
-      "from": "emit()"
+      "from": "emit()",
+      "nth": 1
     },
     {
       "op": "delete statement",
@@ -5736,8 +5702,8 @@
     },
     {
       "op": "flip boolean",
-      "fn": "makeEntry",
-      "code": "entry.run = (force: boolean, forChange = false): Promise<unknown> => {",
+      "fn": "runEntry",
+      "code": "const runEntry = (force: boolean, forChange = false): Promise<unknown> => {",
       "from": "false"
     },
     {
@@ -6005,10 +5971,10 @@
       "from": "listeners.size === 0"
     },
     {
-      "op": "condition->false",
+      "op": "condition->true",
       "fn": "holdTarget",
-      "code": "...(descriptor.errorId === undefined ? {} : { errorId: descriptor.errorId }),",
-      "from": "descriptor.errorId === undefined"
+      "code": "if (!(descriptor.errorId === undefined)) base.errorId = descriptor.errorId",
+      "from": "!(descriptor.errorId === undefined)"
     },
     {
       "op": "condition->false",
@@ -6029,10 +5995,10 @@
       "from": "typeof boundary.mode === \"string\""
     },
     {
-      "op": "condition->false",
+      "op": "condition->true",
       "fn": "navigate",
-      "code": "...(boundary === undefined",
-      "from": "boundary === undefined"
+      "code": "if (!(boundary === undefined))",
+      "from": "!(boundary === undefined)"
     },
     {
       "op": "condition->false",
@@ -6129,10 +6095,10 @@
       "from": "rematched"
     },
     {
-      "op": "condition->false",
+      "op": "condition->true",
       "fn": "reloadActive",
-      "code": "return { fields: { ...fields, ...(boundaries === undefined ? {} : { boundaries }) } }",
-      "from": "boundaries === undefined"
+      "code": "if (boundaries !== undefined) nextFields.boundaries = boundaries",
+      "from": "boundaries !== undefined"
     },
     {
       "op": "condition->false",
@@ -6153,17 +6119,16 @@
       "from": "signal?.aborted === true"
     },
     {
-      "op": "condition->false",
+      "op": "condition->true",
       "fn": "submit",
-      "code": "...(state.intercepted === undefined ? {} : { intercepted: state.intercepted }),",
-      "from": "state.intercepted === undefined"
+      "code": "if (state.intercepted !== undefined) nextState.intercepted = state.intercepted",
+      "from": "state.intercepted !== undefined"
     },
     {
-      "op": "condition->false",
+      "op": "condition->true",
       "fn": "submit",
-      "code": "...(state.intercepted === undefined ? {} : { intercepted: state.intercepted }),",
-      "from": "state.intercepted === undefined",
-      "nth": 1
+      "code": "if (!(state.intercepted === undefined)) _next4.intercepted = state.intercepted",
+      "from": "!(state.intercepted === undefined)"
     },
     {
       "op": "condition->false",
@@ -6204,10 +6169,10 @@
       "nth": 1
     },
     {
-      "op": "condition->false",
+      "op": "condition->true",
       "fn": "unresolvedBoundary",
-      "code": "...(boundary.errorId === undefined ? {} : { errorId: boundary.errorId }),",
-      "from": "boundary.errorId === undefined"
+      "code": "if (!(boundary.errorId === undefined)) obj.errorId = boundary.errorId",
+      "from": "!(boundary.errorId === undefined)"
     },
     {
       "op": "condition->false",

@@ -34,11 +34,15 @@ const DEFERRED_KIND = "NifraDeferred"
 /** Where `@nifrajs/web`'s output guard finds the inner schema's validate. Registered for two copies. */
 const DEFERRED_VALIDATE = Symbol.for("nifra.schema.deferredValidate")
 
-const isDeferredValue = (_: unknown, value: unknown): boolean =>
-  typeof value === "object" &&
-  value !== null &&
-  (value as { readonly __nifra_deferred?: unknown }).__nifra_deferred === true &&
-  typeof (value as { readonly promise?: { readonly then?: unknown } }).promise?.then === "function"
+const isDeferredValue = (_: unknown, value: unknown): boolean => {
+  if (typeof value !== "object" || value === null) return false
+  if (Reflect.get(value, "__nifra_deferred") !== true) return false
+  const promise: unknown = Reflect.get(value, "promise")
+  return (
+    ((typeof promise === "object" && promise !== null) || typeof promise === "function") &&
+    typeof Reflect.get(promise, "then") === "function"
+  )
+}
 
 /** Any value that survives `JSON.stringify` and `JSON.parse` unchanged. */
 export type JsonValue =
@@ -96,6 +100,7 @@ function unwrap<P extends Props>(where: string, props: P): { [K in keyof P]: P[K
     refuseFile(where, schema.jsonSchema)
     out[key] = schema.jsonSchema
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: every own enumerable key of `props` was copied to `out` with its exact `schema.jsonSchema`.
   return out as { [K in keyof P]: P[K]["jsonSchema"] }
 }
 
@@ -159,12 +164,14 @@ export const t = {
     item: NifraSchema<T>,
     options?: ArrayOptions,
   ): NifraSchema<TArray<T>> =>
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: `fileOps.array` constructs a `Type.Array(item.jsonSchema, options)` schema whose static type is `TArray<T>`.
     (fileOps("t.array", item)?.array(item, options) as NifraSchema<TArray<T>> | undefined) ??
     fromTypeBox(Type.Array(item.jsonSchema, options)),
   /** Marks a property optional inside `t.object` / `t.form`; standalone it is `T | undefined`. */
   optional: <T extends TSchema>(schema: NifraSchema<T>) => {
     const plain = () => fromTypeBox(Type.Optional(schema.jsonSchema))
     return (
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: `fileOps.optional` wraps `schema.jsonSchema` in `Type.Optional`, matching `ReturnType<typeof plain>`.
       (fileOps("t.optional", schema)?.optional(schema) as ReturnType<typeof plain> | undefined) ??
       plain()
     )
@@ -175,9 +182,10 @@ export const t = {
   // types, so the output type is derived from `S` and the result cast to match
   // (order/length are preserved by `map`, so the tuple shape is sound).
   union: <const S extends readonly NifraSchema[]>(schemas: S) =>
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: `map` preserves element order and length, so the tuple of `jsonSchema` values matches `{ -readonly [K in keyof S]: S[K]["jsonSchema"] }`.
     fromTypeBox(
       Type.Union(
-        (schemas as readonly NifraSchema[]).map((schema) => {
+        schemas.map((schema) => {
           refuseFile("t.union", schema.jsonSchema)
           return schema.jsonSchema
         }),
@@ -332,6 +340,7 @@ export const t = {
       throw new TypeError("t.declassified: give the reason this field may reach the browser")
     }
     refuseFile("t.declassified", schema.jsonSchema)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: `CloneType` only attaches the metadata key `x-nifra-declassified` without altering the runtime or static schema shape `T`.
     return fromTypeBox(CloneType(schema.jsonSchema, { "x-nifra-declassified": reason }) as T)
   },
 } as const

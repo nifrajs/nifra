@@ -41,6 +41,7 @@ const SLOT_PIPELINE = {
 
 type Slot = keyof typeof SLOT_PIPELINE
 
+// biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Object.keys returns string[]; keys are known from the typed source object
 const SLOTS = Object.keys(SLOT_PIPELINE) as readonly Slot[]
 
 export interface PipelineFinding {
@@ -244,6 +245,7 @@ export async function collectPipelineReport(cwd: string): Promise<PipelineReport
   const masked = codePositionMask(source)
   const stripped = stripComments(source)
   const bindings = importedBindings(stripped)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Object.fromEntries widens record types; entries are constructed with the target keys/values
   const slots = Object.fromEntries(
     SLOTS.map((slot) => [slot, readSlot(masked, stripped, slot)]),
   ) as Record<Slot, SlotState>

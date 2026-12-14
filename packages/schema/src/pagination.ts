@@ -35,7 +35,7 @@ export function encodeCursor(value: unknown): string {
 export function decodeCursor<T = unknown>(cursor: string | null | undefined): T | undefined {
   if (cursor === null || cursor === undefined || cursor === "") return undefined
   try {
-    return JSON.parse(fromBase64Url(cursor)) as T
+    return JSON.parse(fromBase64Url(cursor))
   } catch {
     return undefined
   }

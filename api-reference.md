@@ -491,7 +491,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **EvidenceRef** _(interface)_ - `interface EvidenceRef`
   A content-free pointer to one evidence record, with the stable dedupe identity.
 - **FORBIDDEN_CONTENT_KEYS** _(const)_ - `FORBIDDEN_CONTENT_KEYS: readonly string[]`
-  Keys that would carry payload content. They are never valid on evidence or artifact records and are rejected by the strict parsers even if they would otherwise fit the size cap.
+  Keys that represent raw model, prompt, or tool payload content. Any record carrying one of these is rejected by the strict parsers even if it would otherwise fit the size cap.
 - **FeatureNegotiation** _(interface)_ - `interface FeatureNegotiation`
   The result of reconciling a client's requested features against a host's offered set.
 - **ForkSessionInput** _(interface)_ - `interface ForkSessionInput`
@@ -514,7 +514,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **RunBranchNode** _(interface)_ - `interface RunBranchNode`
   A conditional. `step` names a predicate catalog handler selecting `then` or `otherwise`.
 - **RunContractError** _(class)_ - `class RunContractError`
-  Thrown by every parser in this module on malformed or content-bearing input. Fails closed.
+  Thrown by every parser in orchestration and run-lifecycle on malformed or content-bearing input. Fails closed.
 - **RunCounters** _(interface)_ - `interface RunCounters`
   Running tallies over a run's evidence stream.
 - **RunEvidence** _(interface)_ - `interface RunEvidence`
@@ -1332,7 +1332,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **EvidenceStore** _(interface)_ - `interface EvidenceStore`
   A bounded, evidence-only run store. Append is fail-closed; reads are content-free aggregates.
 - **FORBIDDEN_CONTENT_KEYS** _(const)_ - `FORBIDDEN_CONTENT_KEYS: readonly string[]`
-  Keys that would carry payload content. They are never valid on evidence or artifact records and are rejected by the strict parsers even if they would otherwise fit the size cap.
+  Keys that represent raw model, prompt, or tool payload content. Any record carrying one of these is rejected by the strict parsers even if it would otherwise fit the size cap.
 - **FileEvidenceStore** _(class)_ - `class FileEvidenceStore`
   A bounded store that also appends each parsed record as one canonical-JSON line to a file, in deterministic append order. The record is normalized (and so a forbidden-content record is rejected) BEFORE the line is written, so the file never receives a payload. The append uses the `a` flag, so each …
 - **FileEvidenceStoreOptions** _(interface)_ - `interface FileEvidenceStoreOptions`
@@ -1372,7 +1372,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **RunCheckpoint** _(interface)_ - `interface RunCheckpoint`
   A safe boundary checkpoint. It never contains a result or effect payload.
 - **RunContractError** _(class)_ - `class RunContractError`
-  Thrown by every parser in this module on malformed or content-bearing input. Fails closed.
+  Thrown by every parser in orchestration and run-lifecycle on malformed or content-bearing input. Fails closed.
 - **RunDispatch** _(interface)_ - `interface RunDispatch`
   A queued node identity. It is safe to persist and safe to show in evidence.
 - **RunDispatchEvidence** _(interface)_ - `interface RunDispatchEvidence`
@@ -5514,7 +5514,7 @@ _No named exports (side-effect entrypoint)._
   Register (or override) a string format usable as `t.string({ format: name })`.
 - **t** _(const)_ - `t: { readonly string: (options?: StringOptions) => NifraSchema<import("@sinclair/typebox").TString>; readonly number: (options?: NumberOptions) => NifraSchema<import("@sinclair/typebox").TNumber>; readonly integer: (opt…`
   The built-in schema builder. Each constructor returns a `NifraSchema` - a Standard Schema whose validated output type flows into `c.body`/`c.query`, and whose `jsonSchema` powers `toOpenAPI`. Options (min/max, length, pattern, …) pass straight through to TypeBox and so become JSON Schema constraint…
-- **toOpenAPI** _(function)_ - `toOpenAPI: (input: ContractShape | Server, options?: ToOpenAPIOptions) => OpenAPIDocument`
+- **toOpenAPI** _(function)_ - `toOpenAPI: (input: ContractShape | Server | OpenAPIRouteSource, options?: ToOpenAPIOptions) => OpenAPIDocument`
   Generate an OpenAPI 3.1 document from a contract or a running app. See the module doc for the detail model.
 - **toOpenAPIFromEvidence** _(function)_ - `toOpenAPIFromEvidence: (evidence: ProjectEvidenceSnapshot, options?: Omit<ToOpenAPIOptions, "evidence">) => OpenAPIDocument`
   Generate OpenAPI from an existing canonical project-evidence snapshot without loading a server.
@@ -5538,13 +5538,15 @@ _No named exports (side-effect entrypoint)._
 - **OpenAPIDocument** _(interface)_ - `interface OpenAPIDocument`
 - **OpenAPIInfo** _(interface)_ - `interface OpenAPIInfo`
   OpenAPI 3.1 generation. We model a practical slice of the spec - enough to feed Swagger UI / codegen and to validate structurally: paths, parameters, request bodies, responses (incl. non-200 and non-JSON), tags, security, servers, and `$ref` reuse via `components.schemas`.
+- **OpenAPIRouteSource** _(interface)_ - `interface OpenAPIRouteSource`
+  Minimal structural route source accepted by {@link toOpenAPI} alongside a live {@link Server}.
 - **OpenAPIServer** _(interface)_ - `interface OpenAPIServer`
 - **OpenAPITag** _(interface)_ - `interface OpenAPITag`
 - **OpenAPIVersion** _(type)_ - `type OpenAPIVersion = "3.1.0" | "3.2.0"`
 - **SecurityRequirement** _(type)_ - `type SecurityRequirement = Readonly<Record<string, readonly string[]>>`
   A document-wide / per-operation security requirement: scheme name → required scopes.
 - **ToOpenAPIOptions** _(interface)_ - `interface ToOpenAPIOptions`
-- **toOpenAPI** _(function)_ - `toOpenAPI: (input: ContractShape | Server, options?: ToOpenAPIOptions) => OpenAPIDocument`
+- **toOpenAPI** _(function)_ - `toOpenAPI: (input: ContractShape | Server | OpenAPIRouteSource, options?: ToOpenAPIOptions) => OpenAPIDocument`
   Generate an OpenAPI 3.1 document from a contract or a running app. See the module doc for the detail model.
 - **toOpenAPIFromEvidence** _(function)_ - `toOpenAPIFromEvidence: (evidence: ProjectEvidenceSnapshot, options?: Omit<ToOpenAPIOptions, "evidence">) => OpenAPIDocument`
   Generate OpenAPI from an existing canonical project-evidence snapshot without loading a server.
@@ -8235,6 +8237,253 @@ _No named exports (side-effect entrypoint)._
 - **createReactComponentRenderer** _(function)_ - `createReactComponentRenderer: (components: readonly ServerComponentHandle[]) => (reference: string, props: unknown, context: ComponentRenderContext) => Promise<ReadableStream<Uint8Array>>`
   Export this renderer from the compiler's RSC entry, which owns React's server condition.
 
+## @nifrajs/web-rust
+
+### `@nifrajs/web-rust`
+
+- **BridgeDocument** _(interface)_ - `interface BridgeDocument`
+  Minimal Document factory surface (defaults to browser `document`; injectable for tests).
+- **CanvasBackend** _(type)_ - `type CanvasBackend = "webgpu" | "webgl2" | "2d"`
+- **CanvasSurfaceLike** _(interface)_ - `interface CanvasSurfaceLike`
+- **DomBridge** _(interface)_ - `interface DomBridge`
+- **EVT_CHANGE** _(const)_ - `EVT_CHANGE: 2`
+- **EVT_CLICK** _(const)_ - `EVT_CLICK: 0`
+- **EVT_FOCUSIN** _(const)_ - `EVT_FOCUSIN: 5`
+- **EVT_FOCUSOUT** _(const)_ - `EVT_FOCUSOUT: 6`
+- **EVT_INPUT** _(const)_ - `EVT_INPUT: 1`
+- **EVT_KEYDOWN** _(const)_ - `EVT_KEYDOWN: 4`
+- **EVT_NAMES** _(const)_ - `EVT_NAMES: readonly ["click", "input", "change", "submit", "keydown", "focusin", "focusout", "pointerdown"]`
+- **EVT_POINTERDOWN** _(const)_ - `EVT_POINTERDOWN: 7`
+- **EVT_SUBMIT** _(const)_ - `EVT_SUBMIT: 3`
+- **HydrateCanvasesOptions** _(interface)_ - `interface HydrateCanvasesOptions`
+- **HydrateIslandsOptions** _(interface)_ - `interface HydrateIslandsOptions`
+- **JsonSchemaNode** _(interface)_ - `interface JsonSchemaNode`
+  `@nifrajs/web-rust/contracts` — `@nifrajs/schema` (JSON Schema) to Rust `serde` struct codegen.
+- **MountRustCanvasOptions** _(interface)_ - `interface MountRustCanvasOptions`
+- **MountedRustCanvas** _(interface)_ - `interface MountedRustCanvas`
+- **NODE_NULL** _(const)_ - `NODE_NULL: 0`
+- **NODE_ROOT** _(const)_ - `NODE_ROOT: 1`
+- **NamedSlot** _(class)_ - `class NamedSlot`
+  Named `x-nifra-swap` slot wrapper captured by `renderSlot`.
+- **OP_BIND_EVENT** _(const)_ - `OP_BIND_EVENT: 22`
+- **OP_CLEAR_CHILDREN** _(const)_ - `OP_CLEAR_CHILDREN: 21`
+- **OP_CLONE_1** _(const)_ - `OP_CLONE_1: 2`
+- **OP_CLONE_N** _(const)_ - `OP_CLONE_N: 3`
+- **OP_FOCUS** _(const)_ - `OP_FOCUS: 23`
+- **OP_HYDRATE** _(const)_ - `OP_HYDRATE: 4`
+- **OP_INSERT_BEFORE** _(const)_ - `OP_INSERT_BEFORE: 19`
+- **OP_MASK** _(const)_ - `OP_MASK: 31`
+  Binary opcode, template path bytecode, and delegated event constants.
+- **OP_NOOP** _(const)_ - `OP_NOOP: 0`
+- **OP_REG_TPL** _(const)_ - `OP_REG_TPL: 1`
+- **OP_REMOVE** _(const)_ - `OP_REMOVE: 20`
+- **OP_REMOVE_ATTR** _(const)_ - `OP_REMOVE_ATTR: 12`
+- **OP_SET_ATTR_D** _(const)_ - `OP_SET_ATTR_D: 10`
+- **OP_SET_ATTR_S** _(const)_ - `OP_SET_ATTR_S: 11`
+- **OP_SET_BOOL_PROP** _(const)_ - `OP_SET_BOOL_PROP: 13`
+- **OP_SET_CLASS_D** _(const)_ - `OP_SET_CLASS_D: 15`
+- **OP_SET_CLASS_S** _(const)_ - `OP_SET_CLASS_S: 16`
+- **OP_SET_STYLE_D** _(const)_ - `OP_SET_STYLE_D: 18`
+- **OP_SET_TEXT_D** _(const)_ - `OP_SET_TEXT_D: 5`
+- **OP_SET_TEXT_F64** _(const)_ - `OP_SET_TEXT_F64: 9`
+- **OP_SET_TEXT_I32** _(const)_ - `OP_SET_TEXT_I32: 7`
+- **OP_SET_TEXT_S** _(const)_ - `OP_SET_TEXT_S: 6`
+- **OP_SET_TEXT_U32** _(const)_ - `OP_SET_TEXT_U32: 8`
+- **OP_SET_VALUE_D** _(const)_ - `OP_SET_VALUE_D: 14`
+- **OP_SHIFT** _(const)_ - `OP_SHIFT: 5`
+- **OP_TOGGLE_CLASS** _(const)_ - `OP_TOGGLE_CLASS: 17`
+- **PATH_FIRST_CHILD** _(const)_ - `PATH_FIRST_CHILD: 0`
+- **PATH_NEXT_SIBLING** _(const)_ - `PATH_NEXT_SIBLING: 1`
+- **PATH_PARENT** _(const)_ - `PATH_PARENT: 2`
+- **PATH_SAVE_SLOT** _(const)_ - `PATH_SAVE_SLOT: 3`
+- **POINTER_DOWN** _(const)_ - `POINTER_DOWN: 0`
+- **POINTER_MOVE** _(const)_ - `POINTER_MOVE: 1`
+- **POINTER_UP** _(const)_ - `POINTER_UP: 2`
+- **POINTER_WHEEL** _(const)_ - `POINTER_WHEEL: 3`
+- **RouteContractInput** _(interface)_ - `interface RouteContractInput`
+- **RustAdapterOptions** _(interface)_ - `interface RustAdapterOptions`
+- **RustCanvasExports** _(interface)_ - `interface RustCanvasExports`
+  Minimal Rust/WASM exports for a high-FPS canvas island.
+- **RustCanvasIslandOptions** _(interface)_ - `interface RustCanvasIslandOptions`
+- **RustComponent** _(type)_ - `type RustComponent = (props: RustComponentProps) => RustRenderResult`
+- **RustComponentProps** _(type)_ - `type RustComponentProps = RenderProps & { readonly children?: RustRenderResult }`
+- **RustIslandOptions** _(interface)_ - `interface RustIslandOptions`
+- **RustRenderResult** _(type)_ - `type RustRenderResult = | SafeHtml | NamedSlot | string | number | boolean | null | undefined | readonly RustRenderResult[]`
+- **RustSsrEngine** _(interface)_ - `interface RustSsrEngine`
+  Optional native N-API or WASM Rust SSR engine (`crates/nifra-ui-ssr`).
+- **SafeHtml** _(class)_ - `class SafeHtml`
+  Trusted pre-escaped HTML fragment produced by Rust SSR or `html` tagged templates.
+- **SchemaInput** _(type)_ - `type SchemaInput = JsonSchemaNode | { readonly jsonSchema: JsonSchemaNode }`
+  Accepts either a raw JSON Schema object or a `@nifrajs/schema` wrapper carrying `.jsonSchema`.
+- **WasmBridgeExports** _(interface)_ - `interface WasmBridgeExports`
+  Minimal WASM exports required by the root event delegation dispatcher.
+- **createBridge** _(function)_ - `createBridge: (root: Element, memory: WebAssembly.Memory, exports: WasmBridgeExports, doc?: BridgeDocument) => DomBridge`
+- **createRustAdapter** _(function)_ - `createRustAdapter: (config?: RustAdapterOptions) => RenderAdapter`
+  Creates a `@nifrajs/web` `RenderAdapter` backed by `crates/nifra-ui-ssr` or the built-in composer.
+- **decodeStrategy** _(function)_ - `decodeStrategy: (rawValue: string | null) => IslandStrategy`
+- **escapeAttr** _(function)_ - `escapeAttr: (input: string) => string`
+  Escapes an HTML attribute value (`&`, `"`, `'`, `<`, `>`).
+- **escapeHtml** _(function)_ - `escapeHtml: (input: string) => string`
+  Escapes HTML text (`&`, `<`, `>`).
+- **generateRouteContracts** _(function)_ - `generateRouteContracts: (routes: readonly RouteContractInput[]) => string`
+  Generates a complete `.nifra/rust-contracts/mod.rs` module for a set of Nifra routes.
+- **html** _(function)_ - `html: (strings: TemplateStringsArray, ...values: readonly RustRenderResult[]) => SafeHtml`
+  Auto-escaping HTML tagged template for Rust-adapter layouts and hybrid routes.
+- **hydrateRustCanvases** _(function)_ - `hydrateRustCanvases: (root?: ParentNode, options?: HydrateCanvasesOptions) => () => void`
+- **hydrateRustIslands** _(function)_ - `hydrateRustIslands: (root?: ParentNode, options?: HydrateIslandsOptions) => () => void`
+  Finds all `<nifra-rust-island>` hosts inside `root` and schedules each one via `@nifrajs/island-trigger`. Returns a disposer cancelling any triggers that have not fired yet and disposing any mounted WASM bridges.
+- **mountRustCanvas** _(function)_ - `mountRustCanvas: (canvas: CanvasSurfaceLike, exports: RustCanvasExports, options?: MountRustCanvasOptions) => MountedRustCanvas`
+  Mounts a Rust/WASM canvas island with DPR scaling, `requestAnimationFrame` loop, and DPR-normalized pointer forwarding.
+- **packHeader** _(function)_ - `packHeader: (arg0: number, op: number) => number`
+- **raw** _(function)_ - `raw: (html: string) => SafeHtml`
+  Marks a trusted, pre-escaped HTML string (for example output from `crates/nifra-ui-ssr`).
+- **resolveCanvasBackend** _(function)_ - `resolveCanvasBackend: (canvas: CanvasSurfaceLike, preferred?: CanvasBackend) => CanvasBackend`
+  Resolves the best available graphics backend, gracefully degrading WebGPU -> WebGL2 -> 2D.
+- **rustAdapter** _(const)_ - `rustAdapter: RenderAdapter`
+  Default `@nifrajs/web-rust` render adapter for `@nifrajs/web`'s `renderPage` / `createWebApp`.
+- **rustCanvasIsland** _(function)_ - `rustCanvasIsland: (options: RustCanvasIslandOptions) => SafeHtml`
+  Renders an accessible, zero-JS-fallback SSR `<nifra-rust-canvas>` island wrapper.
+- **rustIsland** _(function)_ - `rustIsland: (options: RustIslandOptions) => SafeHtml`
+  Renders a semantic, zero-JS-fallback SSR wrapper for a lazy-hydrated Rust/WASM island.
+- **schemaToRust** _(function)_ - `schemaToRust: (name: string, input: SchemaInput) => string`
+  Generates a Rust `serde` struct/type definition for a single schema.
+- **slot** _(function)_ - `slot: (name: string, content: RustRenderResult) => NamedSlot`
+  Marks a named `x-nifra-swap` slot inside a component render result.
+
+### `@nifrajs/web-rust/bridge`
+
+- **BridgeDocument** _(interface)_ - `interface BridgeDocument`
+  Minimal Document factory surface (defaults to browser `document`; injectable for tests).
+- **DomBridge** _(interface)_ - `interface DomBridge`
+- **WasmBridgeExports** _(interface)_ - `interface WasmBridgeExports`
+  Minimal WASM exports required by the root event delegation dispatcher.
+- **createBridge** _(function)_ - `createBridge: (root: Element, memory: WebAssembly.Memory, exports: WasmBridgeExports, doc?: BridgeDocument) => DomBridge`
+
+### `@nifrajs/web-rust/canvas`
+
+- **CanvasBackend** _(type)_ - `type CanvasBackend = "webgpu" | "webgl2" | "2d"`
+- **CanvasSurfaceLike** _(interface)_ - `interface CanvasSurfaceLike`
+- **HydrateCanvasesOptions** _(interface)_ - `interface HydrateCanvasesOptions`
+- **MountRustCanvasOptions** _(interface)_ - `interface MountRustCanvasOptions`
+- **MountedRustCanvas** _(interface)_ - `interface MountedRustCanvas`
+- **POINTER_DOWN** _(const)_ - `POINTER_DOWN: 0`
+- **POINTER_MOVE** _(const)_ - `POINTER_MOVE: 1`
+- **POINTER_UP** _(const)_ - `POINTER_UP: 2`
+- **POINTER_WHEEL** _(const)_ - `POINTER_WHEEL: 3`
+- **RustCanvasExports** _(interface)_ - `interface RustCanvasExports`
+  Minimal Rust/WASM exports for a high-FPS canvas island.
+- **RustCanvasIslandOptions** _(interface)_ - `interface RustCanvasIslandOptions`
+- **hydrateRustCanvases** _(function)_ - `hydrateRustCanvases: (root?: ParentNode, options?: HydrateCanvasesOptions) => () => void`
+- **mountRustCanvas** _(function)_ - `mountRustCanvas: (canvas: CanvasSurfaceLike, exports: RustCanvasExports, options?: MountRustCanvasOptions) => MountedRustCanvas`
+  Mounts a Rust/WASM canvas island with DPR scaling, `requestAnimationFrame` loop, and DPR-normalized pointer forwarding.
+- **resolveCanvasBackend** _(function)_ - `resolveCanvasBackend: (canvas: CanvasSurfaceLike, preferred?: CanvasBackend) => CanvasBackend`
+  Resolves the best available graphics backend, gracefully degrading WebGPU -> WebGL2 -> 2D.
+- **rustCanvasIsland** _(function)_ - `rustCanvasIsland: (options: RustCanvasIslandOptions) => SafeHtml`
+  Renders an accessible, zero-JS-fallback SSR `<nifra-rust-canvas>` island wrapper.
+
+### `@nifrajs/web-rust/client`
+
+- **ErrorBoundaryElement** _(interface)_ - `interface ErrorBoundaryElement`
+- **LoadWasmBridgeOptions** _(interface)_ - `interface LoadWasmBridgeOptions`
+- **MountedRustRoute** _(interface)_ - `interface MountedRustRoute`
+  Lifecycle handle returned by a mounted or hydrated Rust/WASM route root.
+- **NifraWasmInstance** _(interface)_ - `interface NifraWasmInstance`
+  Streaming WASM exports expected by `loadWasmBridge`.
+- **RustClientEntry** _(interface)_ - `interface RustClientEntry`
+  Client-side route entry contract produced by `@nifrajs/web-rust/plugin` or handwritten islands.
+- **errorBoundary** _(function)_ - `errorBoundary: (fallback: unknown) => ErrorBoundaryElement`
+  Builds an error-boundary chain element bound to `fallback` (a route's `_error` component). DOM-transparent when no error occurs so SSR hydration markers stay aligned.
+- **hydrate** _(function)_ - `hydrate: (chain: readonly unknown[], props: RenderProps, container: Element) => MountedRustRoute`
+  Hydrates a single server-rendered Rust layout `chain` inside `container`.
+- **loadWasmBridge** _(function)_ - `loadWasmBridge: (root: Element, source: Response | Promise<Response> | BufferSource, docOrOptions?: BridgeDocument | LoadWasmBridgeOptions) => Promise<NifraWasmInstance>`
+  Instantiates a compiled `@nifrajs/web-rust` WASM module (preferring `WebAssembly.instantiateStreaming`) and wires its `nifra_dom` imports to `createBridge`.
+- **mountRouter** _(function)_ - `mountRouter: (options: MountRouterOptions) => () => void`
+  Mounts the `@nifrajs/web-rust` client router driven by Nifra's agnostic router store.
+
+### `@nifrajs/web-rust/contracts`
+
+- **JsonSchemaNode** _(interface)_ - `interface JsonSchemaNode`
+  `@nifrajs/web-rust/contracts` — `@nifrajs/schema` (JSON Schema) to Rust `serde` struct codegen.
+- **RouteContractInput** _(interface)_ - `interface RouteContractInput`
+- **SchemaInput** _(type)_ - `type SchemaInput = JsonSchemaNode | { readonly jsonSchema: JsonSchemaNode }`
+  Accepts either a raw JSON Schema object or a `@nifrajs/schema` wrapper carrying `.jsonSchema`.
+- **generateRouteContracts** _(function)_ - `generateRouteContracts: (routes: readonly RouteContractInput[]) => string`
+  Generates a complete `.nifra/rust-contracts/mod.rs` module for a set of Nifra routes.
+- **schemaToRust** _(function)_ - `schemaToRust: (name: string, input: SchemaInput) => string`
+  Generates a Rust `serde` struct/type definition for a single schema.
+
+### `@nifrajs/web-rust/islands`
+
+- **HydrateIslandsOptions** _(interface)_ - `interface HydrateIslandsOptions`
+- **RustIslandOptions** _(interface)_ - `interface RustIslandOptions`
+- **decodeStrategy** _(function)_ - `decodeStrategy: (rawValue: string | null) => IslandStrategy`
+- **hydrateRustIslands** _(function)_ - `hydrateRustIslands: (root?: ParentNode, options?: HydrateIslandsOptions) => () => void`
+  Finds all `<nifra-rust-island>` hosts inside `root` and schedules each one via `@nifrajs/island-trigger`. Returns a disposer cancelling any triggers that have not fired yet and disposing any mounted WASM bridges.
+- **rustIsland** _(function)_ - `rustIsland: (options: RustIslandOptions) => SafeHtml`
+  Renders a semantic, zero-JS-fallback SSR wrapper for a lazy-hydrated Rust/WASM island.
+
+### `@nifrajs/web-rust/opcodes`
+
+- **EVT_CHANGE** _(const)_ - `EVT_CHANGE: 2`
+- **EVT_CLICK** _(const)_ - `EVT_CLICK: 0`
+- **EVT_FOCUSIN** _(const)_ - `EVT_FOCUSIN: 5`
+- **EVT_FOCUSOUT** _(const)_ - `EVT_FOCUSOUT: 6`
+- **EVT_INPUT** _(const)_ - `EVT_INPUT: 1`
+- **EVT_KEYDOWN** _(const)_ - `EVT_KEYDOWN: 4`
+- **EVT_NAMES** _(const)_ - `EVT_NAMES: readonly ["click", "input", "change", "submit", "keydown", "focusin", "focusout", "pointerdown"]`
+- **EVT_POINTERDOWN** _(const)_ - `EVT_POINTERDOWN: 7`
+- **EVT_SUBMIT** _(const)_ - `EVT_SUBMIT: 3`
+- **NODE_NULL** _(const)_ - `NODE_NULL: 0`
+- **NODE_ROOT** _(const)_ - `NODE_ROOT: 1`
+- **OP_BIND_EVENT** _(const)_ - `OP_BIND_EVENT: 22`
+- **OP_CLEAR_CHILDREN** _(const)_ - `OP_CLEAR_CHILDREN: 21`
+- **OP_CLONE_1** _(const)_ - `OP_CLONE_1: 2`
+- **OP_CLONE_N** _(const)_ - `OP_CLONE_N: 3`
+- **OP_FOCUS** _(const)_ - `OP_FOCUS: 23`
+- **OP_HYDRATE** _(const)_ - `OP_HYDRATE: 4`
+- **OP_INSERT_BEFORE** _(const)_ - `OP_INSERT_BEFORE: 19`
+- **OP_MASK** _(const)_ - `OP_MASK: 31`
+  Binary opcode, template path bytecode, and delegated event constants.
+- **OP_NOOP** _(const)_ - `OP_NOOP: 0`
+- **OP_REG_TPL** _(const)_ - `OP_REG_TPL: 1`
+- **OP_REMOVE** _(const)_ - `OP_REMOVE: 20`
+- **OP_REMOVE_ATTR** _(const)_ - `OP_REMOVE_ATTR: 12`
+- **OP_SET_ATTR_D** _(const)_ - `OP_SET_ATTR_D: 10`
+- **OP_SET_ATTR_S** _(const)_ - `OP_SET_ATTR_S: 11`
+- **OP_SET_BOOL_PROP** _(const)_ - `OP_SET_BOOL_PROP: 13`
+- **OP_SET_CLASS_D** _(const)_ - `OP_SET_CLASS_D: 15`
+- **OP_SET_CLASS_S** _(const)_ - `OP_SET_CLASS_S: 16`
+- **OP_SET_STYLE_D** _(const)_ - `OP_SET_STYLE_D: 18`
+- **OP_SET_TEXT_D** _(const)_ - `OP_SET_TEXT_D: 5`
+- **OP_SET_TEXT_F64** _(const)_ - `OP_SET_TEXT_F64: 9`
+- **OP_SET_TEXT_I32** _(const)_ - `OP_SET_TEXT_I32: 7`
+- **OP_SET_TEXT_S** _(const)_ - `OP_SET_TEXT_S: 6`
+- **OP_SET_TEXT_U32** _(const)_ - `OP_SET_TEXT_U32: 8`
+- **OP_SET_VALUE_D** _(const)_ - `OP_SET_VALUE_D: 14`
+- **OP_SHIFT** _(const)_ - `OP_SHIFT: 5`
+- **OP_TOGGLE_CLASS** _(const)_ - `OP_TOGGLE_CLASS: 17`
+- **PATH_FIRST_CHILD** _(const)_ - `PATH_FIRST_CHILD: 0`
+- **PATH_NEXT_SIBLING** _(const)_ - `PATH_NEXT_SIBLING: 1`
+- **PATH_PARENT** _(const)_ - `PATH_PARENT: 2`
+- **PATH_SAVE_SLOT** _(const)_ - `PATH_SAVE_SLOT: 3`
+- **packHeader** _(function)_ - `packHeader: (arg0: number, op: number) => number`
+
+### `@nifrajs/web-rust/plugin`
+
+- **NifraBunPlugin** _(interface)_ - `interface NifraBunPlugin`
+  Minimal BunPlugin-compatible shape so this module typechecks without requiring global Bun types.
+- **NifraVitePlugin** _(interface)_ - `interface NifraVitePlugin`
+  Minimal Vite plugin shape compatible with `@nifrajs/web`'s Vite dev/build pipeline.
+- **RustPluginOptions** _(interface)_ - `interface RustPluginOptions`
+  `@nifrajs/web-rust/plugin` — Bun and Vite build/dev plugins for compiling Rust UI crates to `wasm32-unknown-unknown` (client) and native/WASM SSR (server).
+- **WasmBuildPlan** _(interface)_ - `interface WasmBuildPlan`
+- **buildWasmCommand** _(function)_ - `buildWasmCommand: (options: RustPluginOptions) => WasmBuildPlan`
+  Pure, deterministic build command planner for `wasm32-unknown-unknown` + optional `wasm-opt`.
+- **rustBunPlugin** _(function)_ - `rustBunPlugin: (generate: "dom" | "ssr", options: RustPluginOptions) => NifraBunPlugin`
+  Bun build/runtime plugin for `@nifrajs/web-rust`. Pass `"dom"` for the browser bundle and `"ssr"` for the server bundle.
+- **rustVitePlugin** _(function)_ - `rustVitePlugin: (options: RustPluginOptions, onRustChange?: (file: string) => void) => NifraVitePlugin`
+  Vite plugin exposing `nifra-rust:<crate>` virtual modules and `.rs` file hot-update hooks.
+
 ## @nifrajs/web-solid
 
 ### `@nifrajs/web-solid`
@@ -8633,7 +8882,7 @@ _No named exports (side-effect entrypoint)._
 
 ### `@nifrajs/web-vue/content`
 
-- **Content** _(const)_ - `Content: import("vue").DefineComponent<import("vue").ExtractPropTypes<{ html: { type: () => TrustedHtml; required: true; }; as: { type: StringConstructor; default: string; }; }>, () => import("vue").VNode<import("vue").…`
+- **Content** _(const)_ - `Content: import("vue").DefineComponent<import("vue").ExtractPropTypes<{ html: { type: PropType<TrustedHtml>; required: true; }; as: { type: StringConstructor; default: string; }; }>, () => import("vue").VNode<import("vu…`
   Render trusted HTML into a wrapper element. `inheritAttrs: false` + manual attr spread so passthrough (`class`, `id`, `style`, …) lands on the wrapper exactly once.
 
 ### `@nifrajs/web-vue/fetcher`

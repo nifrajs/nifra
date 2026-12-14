@@ -335,7 +335,6 @@ name = "nifra-http"
 version = "0.1.0"
 dependencies = [
  "brotli",
- "bytes",
  "flate2",
  "httparse",
  "itoa",
@@ -378,6 +377,30 @@ dependencies = [
  "aws-lc-rs",
  "rustls",
 ]
+
+[[package]]
+name = "nifra-ui-dom"
+version = "0.1.0"
+dependencies = [
+ "nifra-ui-macro",
+]
+
+[[package]]
+name = "nifra-ui-macro"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
+]
+
+[[package]]
+name = "nifra-ui-reactive"
+version = "0.1.0"
+
+[[package]]
+name = "nifra-ui-ssr"
+version = "0.1.0"
 
 [[package]]
 name = "nifra-ws"

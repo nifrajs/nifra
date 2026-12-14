@@ -307,7 +307,9 @@ function isResponseResult(value: unknown): value is NodeResponseResult {
   return (
     typeof value === "object" &&
     value !== null &&
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: hot-path symbol/method check on narrowed non-null object.
     (value as { readonly [RESPONSE_RESULT]?: unknown })[RESPONSE_RESULT] === true &&
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: hot-path method presence check on narrowed non-null object.
     typeof (value as { readonly toResponse?: unknown }).toResponse === "function"
   )
 }
@@ -351,6 +353,7 @@ function deferredBodyView(
     const proto = Object.getPrototypeOf(source)
     if (proto !== Object.prototype && proto !== null) return undefined
     for (const name of Object.keys(source)) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: `source` passed the plain-object prototype check above; `name` is an own key.
       const value = (source as Record<string, unknown>)[name]
       if (typeof value !== "string") return undefined
       const lower = name.toLowerCase()
@@ -396,16 +399,17 @@ const DeferringResponse = /* @__PURE__ */ (() => {
 
     /** A deferred response over an already-built direct-write view - the seam core's `c.json`/`c.text`
      * register (see below), skipping the `deferredBodyView` walk the raw `new Response` patch runs. */
-    static fromView(view: DeferredBodyView): Response {
-      return new DeferringResponse(undefined, undefined, view) as unknown as Response
+    static fromView(view: DeferredBodyView): DeferringResponse {
+      return new DeferringResponse(undefined, undefined, view)
     }
 
     get status(): number {
-      return this.#view !== undefined ? this.#view.status : (this.#real as Response).status
+      return this.#view !== undefined ? this.#view.status : (this.#real?.status ?? 200)
     }
 
     get _real(): Response {
       if (this.#real === undefined) {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: #view is populated at construction and only cleared after #real is assigned
         const view = this.#view as DeferredBodyView
         const real = new NativeResponse(view.body, { status: view.status, headers: view.headers })
         // Tag the materialized body so a hook that only read `.headers` still writes bytes without a
@@ -457,11 +461,14 @@ const DeferringResponse = /* @__PURE__ */ (() => {
 // helper skips the header re-walk `deferredBodyView` does for the raw `new Response` patch. `??=`:
 // first adapter load wins; a re-import is a no-op.
 const DEFERRED_RESPONDER_KEY = Symbol.for("nifra.deferred.responder")
-;(globalThis as Record<symbol, unknown>)[DEFERRED_RESPONDER_KEY] ??= (
-  body: string,
-  status: number,
-  headers: Record<string, string>,
-): Response => DeferringResponse.fromView({ status, headers, body })
+if (Reflect.get(globalThis, DEFERRED_RESPONDER_KEY) === undefined) {
+  Reflect.set(
+    globalThis,
+    DEFERRED_RESPONDER_KEY,
+    (body: string, status: number, headers: Record<string, string>) =>
+      DeferringResponse.fromView({ status, headers, body }),
+  )
+}
 
 /**
  * Swap `globalThis.Response` for {@link DeferringResponse}. Idempotent (guarded on identity, so a
@@ -470,8 +477,8 @@ const DEFERRED_RESPONDER_KEY = Symbol.for("nifra.deferred.responder")
  * place for the process lifetime once any server opts in.
  */
 function installFastResponse(): void {
-  if (globalThis.Response === (DeferringResponse as unknown)) return
-  globalThis.Response = DeferringResponse as unknown as typeof Response
+  if (Object.is(globalThis.Response, DeferringResponse)) return
+  Reflect.set(globalThis, "Response", DeferringResponse)
 }
 
 /**
@@ -546,6 +553,7 @@ function nodeOutcomeFromResponse(result: Response | NodeResponseResult): NodeSer
   }
   const response = normalizeBodylessResponse(result)
   if (!response.bodyUsed) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: hot-path read of module-shared `NODE_RESPONSE_BODY` symbol; checked for string/Uint8Array below.
     const body = (response as { readonly [NODE_RESPONSE_BODY]?: unknown })[NODE_RESPONSE_BODY]
     if (typeof body === "string" || body instanceof Uint8Array) {
       return { kind: "body", status: response.status, headers: responseHeaders(response), body }
@@ -600,6 +608,7 @@ function nodeOutcomeToResponse(outcome: NodeServeOutcome): Response {
       : typeof outcome.body === "string"
         ? outcome.body
         : outcome.body.slice()
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: srvx FastResponse implements the Web Response surface structurally for lazy Node handoff.
   const response = new FastResponse(body, {
     status: outcome.status,
     headers: pairs,
@@ -608,17 +617,19 @@ function nodeOutcomeToResponse(outcome: NodeServeOutcome): Response {
   return response
 }
 
+const nullRecord = <T>(): Record<string, T> => Object.create(null)
+
 function responseHeaders(
   response: Response,
 ): Readonly<Record<string, string | readonly string[]>> | undefined {
   let headers: Record<string, string | readonly string[]> | undefined
   response.headers.forEach((value, key) => {
-    headers ??= Object.create(null) as Record<string, string | readonly string[]>
+    headers ??= nullRecord()
     headers[key] = value
   })
   const cookies = response.headers.getSetCookie?.()
   if (cookies !== undefined && cookies.length > 0) {
-    headers ??= Object.create(null) as Record<string, string | readonly string[]>
+    headers ??= nullRecord()
     headers["set-cookie"] = cookies
   }
   return headers
@@ -633,7 +644,7 @@ function applySetToNodeHeaders(
   const ambient = status >= 200 ? set._headers : undefined
   const cookies = set._cookies
   const copy = (): Record<string, string | readonly string[]> =>
-    Object.assign(Object.create(null) as Record<string, string | readonly string[]>, headers)
+    Object.assign(nullRecord<string | readonly string[]>(), headers)
   let out: Record<string, string | readonly string[]> | undefined
   if (ambient !== undefined) {
     let own: Set<string> | undefined
@@ -853,7 +864,8 @@ function rawHost(req: Pick<IncomingMessage, "rawHeaders">): string | null | unde
   const raw = req.rawHeaders
   let host: string | undefined
   for (let i = 0; i < raw.length; i += 2) {
-    const name = raw[i] as string
+    const name = raw[i]
+    if (name === undefined) continue
     if (
       name === "host" ||
       name === "Host" ||
@@ -1143,10 +1155,10 @@ function errorReporterOf(app: FetchHandler): ((error: unknown) => void) | undefi
 }
 
 function enableNodeDirect(app: FetchHandler): void {
-  const install = (app as FetchHandler & Record<symbol, unknown>)[INSTALL_NODE_DIRECT]
+  const install: unknown = Reflect.get(app, INSTALL_NODE_DIRECT)
   if (typeof install !== "function") return
   try {
-    ;(install as (runtime: NodeOutcomeRuntime) => void).call(app, NODE_OUTCOME_RUNTIME)
+    Reflect.apply(install, app, [NODE_OUTCOME_RUNTIME])
   } catch {
     // Already frozen (served/listened before) - node-direct still works via the per-call supply.
   }
@@ -1187,7 +1199,6 @@ function needsRequestScope(): boolean {
 
 /** The served app's own error log, kept on the server so a response carries no per-request state. */
 const ERROR_REPORTER = Symbol("nifra.node.error-reporter")
-type ReportingServer = { [ERROR_REPORTER]?: (error: unknown) => void }
 
 /** Node's record of the response it is writing on a socket - its own `socketOnError` reads it. */
 type ResponseSocket = Duplex & { readonly _httpMessage?: ServerResponse | null }
@@ -1407,7 +1418,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<NodeSer
     options.tls === undefined
       ? createServer(serverOptions, onRequest)
       : createHttpsServer({ ...options.tls, ...serverOptions }, onRequest)
-  if (report !== undefined) (server as ReportingServer)[ERROR_REPORTER] = report
+  if (report !== undefined) Reflect.set(server, ERROR_REPORTER, report)
 
   // Node otherwise destroys a socket as soon as its HTTP parser emits `clientError`. That can
   // discard the response for an already-dispatched request when an understated Content-Length
@@ -1538,6 +1549,7 @@ function runNodeSource(
   platform: NodePlatform | undefined,
   done?: () => void,
 ): void | Promise<void> {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: optional NodeFastHandler capability checked via `typeof resolveNodeSource === "function"` on the next line.
   const resolveNodeSource = (app as Partial<NodeFastHandler>).resolveNodeSource
   if (typeof resolveNodeSource === "function") {
     try {
@@ -1657,6 +1669,7 @@ function handle(
   // `clientIp` trust declaration derives it from the forwarding chain instead. `undefined` for an
   // already-closed socket. The peer is constant for a socket's lifetime, so the platform object is
   // built once per CONNECTION and reused across every keep-alive request on it.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: caches per-connection NodePlatform under module-private symbol `PLATFORM` on `nodeReq.socket`.
   const socket = nodeReq.socket as (typeof nodeReq.socket & { [PLATFORM]?: NodePlatform }) | null
   let platform = socket?.[PLATFORM]
   if (platform === undefined) {
@@ -1735,7 +1748,9 @@ function toApp(
   // and every global lifecycle gate before returning this selection. The handler writes directly to
   // `nodeRes`; `false` means its optional transport was unavailable, so the same untouched source
   // continues through the ordinary Web/direct path below.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: optional NodeFastHandler capability checked via `typeof resolveNodeSource === "function"` below.
   const resolveNodeSource = (app as Partial<NodeFastHandler>).resolveNodeSource
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: hot-path read of `RESOLVE_NODE_MOUNT` symbol; checked via `typeof === "function"` below.
   const resolveNodeMount = (app as FetchHandler & Record<symbol, unknown>)[RESOLVE_NODE_MOUNT]
   if (typeof resolveNodeSource === "function" || typeof resolveNodeMount === "function") {
     const nodeSource = toNodeRequestSource(nodeReq, protocol, host, nodeRes)
@@ -1743,12 +1758,12 @@ function toApp(
     if (typeof resolveNodeMount === "function") {
       let selection: NodeNativeMountSelection | undefined
       try {
-        selection = (
-          resolveNodeMount as (
-            source: NodeRequestSource,
-            platform?: NodePlatform,
-          ) => NodeNativeMountSelection | undefined
-        ).call(app, nodeSource, platform)
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: `resolveNodeMount` was checked via `typeof === "function"` above and follows the core mount-selection contract.
+        const mountFn = resolveNodeMount as (
+          source: NodeRequestSource,
+          platform?: NodePlatform,
+        ) => NodeNativeMountSelection | undefined
+        selection = mountFn.call(app, nodeSource, platform)
       } catch {
         writeInternalError(nodeRes)
         return
@@ -1801,6 +1816,7 @@ function runWebRequest(
   nodeRes: ServerResponse,
   platform: NodePlatform | undefined,
 ): void | Promise<void> {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: optional NodeFastHandler capability checked via `typeof resolveNode === "function"` on the next line.
   const resolveNode = (app as Partial<NodeFastHandler>).resolveNode
   if (typeof resolveNode === "function") {
     try {
@@ -1885,10 +1901,12 @@ function failWrite(nodeRes: ServerResponse): void {
 
 /** {@link failWrite} for a failure the app never answered, logged through the app's own logger. */
 function failAndReport(nodeRes: ServerResponse, error: unknown): void {
-  const socket = nodeRes.req?.socket as { readonly server?: ReportingServer } | null | undefined
-  const report = socket?.server?.[ERROR_REPORTER]
+  const socket = nodeRes.req?.socket
+  const server: unknown = socket != null ? Reflect.get(socket, "server") : undefined
+  const report: unknown =
+    typeof server === "object" && server !== null ? Reflect.get(server, ERROR_REPORTER) : undefined
   try {
-    report?.(error)
+    if (typeof report === "function") Reflect.apply(report, undefined, [error])
   } catch {
     // A logger that throws must not keep the 500 from going out.
   }
@@ -2039,26 +2057,32 @@ function writeJsonOutcome(
   const source = outcome.headers
   const lowercase =
     source === undefined ||
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: hot-path read of core's `LOWERCASE_HEADER_KEYS` boolean symbol on `outcome.headers`.
     (source as Record<symbol, unknown>)[LOWERCASE_HEADER_KEYS] === true ||
     allHeaderKeysLowercase(source)
   const inPlace =
     source === undefined || (lowercase && canWriteJsonHeadersInPlace(source, outcome.cookies))
   const headers: Record<string, string | string[]> =
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: `canWriteJsonHeadersInPlace` verified `source` is an extensible request-owned record.
     inPlace && source !== undefined ? (source as Record<string, string | string[]>) : {}
   let contentType: string | string[] | undefined
   let hasLength = false
   if (!inPlace && source !== undefined) {
     for (const key of Object.keys(source)) {
       const lower = lowercase ? key : key.toLowerCase()
+      const rawValue = source[key]
+      if (rawValue === undefined) continue
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Node `writeHead` reads header string arrays without mutating them.
+      const headerValue = rawValue as string | string[]
       if (lower === "content-type") {
-        contentType = source[key] as string | string[]
+        contentType = headerValue
         continue
       }
       if (lower === "content-length") {
         hasLength = true
         continue
       }
-      storeWireHeader(headers, lower, source[key] as string | string[])
+      storeWireHeader(headers, lower, headerValue)
     }
   }
   // A `null` body is a 204/no-content render - `new Response(null)` carries no Content-Type, so we add
@@ -2110,6 +2134,7 @@ function writeBodyOutcome(
   // mutable runtime shapes (`string` / `string[]`); avoid cloning this record and every Set-Cookie
   // array on the hot SSR path. The readonly type is an ownership guarantee from the producer, not a
   // runtime value Node mutates.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: body outcome header records are request-owned and Node `writeHead` never mutates readonly string arrays.
   const headers = outcome.headers as Record<string, string | string[]> | undefined
   if (isBodylessStatus(outcome.status)) {
     const lengthKey =
@@ -2233,7 +2258,10 @@ function originUrlParts(target: string): { pathname: string; search: string } {
 /** An `ArrayBuffer` spanning exactly the view - Node hands back pooled buffers, so a caller that
  * receives the raw `.buffer` would see (and could reach into) unrelated requests' bytes. */
 function detachedArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
+  if (bytes.buffer instanceof ArrayBuffer) {
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+  }
+  return bytes.slice().buffer
 }
 
 // Fetch's `json()` decodes UTF-8 without a leading byte order mark; `Buffer#toString` keeps one, and
@@ -2247,7 +2275,7 @@ function parseJsonBytes(bytes: Uint8Array): unknown {
   const buffer = Buffer.isBuffer(bytes)
     ? bytes
     : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  return JSON.parse(utf8Text(buffer)) as unknown
+  return JSON.parse(utf8Text(buffer))
 }
 
 const bodyItself = (body: Buffer): Buffer => body
@@ -2255,7 +2283,7 @@ const bodyItself = (body: Buffer): Buffer => body
 const parsedWithLength = (
   body: Buffer,
 ): { readonly value: unknown; readonly byteLength: number } => ({
-  value: JSON.parse(utf8Text(body)) as unknown,
+  value: JSON.parse(utf8Text(body)),
   byteLength: body.byteLength,
 })
 
@@ -2348,24 +2376,18 @@ class LazyNodeRequestSource extends NodeSourceBase implements NodeRequestSource 
 
   arrayBuffer(): Promise<ArrayBuffer> {
     if (this.requestValue !== undefined) return this.requestValue.arrayBuffer()
-    return this.readNodeBody().then(
-      (buffer) =>
-        buffer.buffer.slice(
-          buffer.byteOffset,
-          buffer.byteOffset + buffer.byteLength,
-        ) as ArrayBuffer,
-    )
+    return this.readNodeBody().then(detachedArrayBuffer)
   }
 
   json(): Promise<unknown> {
     if (this.requestValue !== undefined) return this.requestValue.json()
-    return this.readNodeBody().then((buffer) => JSON.parse(utf8Text(buffer)) as unknown)
+    return this.readNodeBody().then((buffer) => JSON.parse(utf8Text(buffer)))
   }
 
   jsonWithByteLength(): Promise<{ readonly value: unknown; readonly byteLength: number }> {
     if (this.requestValue !== undefined) {
       return this.requestValue.arrayBuffer().then((buffer) => ({
-        value: JSON.parse(utf8Text(Buffer.from(buffer))) as unknown,
+        value: JSON.parse(utf8Text(Buffer.from(buffer))),
         byteLength: buffer.byteLength,
       }))
     }
@@ -2423,8 +2445,9 @@ class LazyNodeRequestSource extends NodeSourceBase implements NodeRequestSource 
   private handedBody(): ReadableStream<Uint8Array> | undefined {
     const handed = this.bodyValue
     if (handed == null || !handed.locked) return handed ?? undefined
-    const owner = this.requestValue as { readonly _real?: Request } | undefined
-    return owner?._real?.body ?? handed
+    const owner = this.requestValue
+    const real: unknown = owner !== undefined ? Reflect.get(owner, "_real") : undefined
+    return real instanceof Request ? (real.body ?? handed) : handed
   }
 
   /**
@@ -2587,7 +2610,7 @@ function headersFromNode(input: IncomingHttpHeaders): Headers {
  * everything a second time.
  */
 function headerRecordFromNode(input: IncomingHttpHeaders): NodeHeaderInit {
-  const record = Object.create(null) as Record<string, string>
+  const record = nullRecord<string>()
   for (const [key, value] of Object.entries(input)) {
     if (value === undefined) continue
     const joined = Array.isArray(value) ? value.join(", ") : value
@@ -2730,7 +2753,8 @@ const LazyWebRequest = /* @__PURE__ */ (() => {
         this.#headers = this.#real.headers
         return this.#headers
       }
-      const init = (this.#headersInit as () => Headers | NodeHeaderInit)()
+      const headersInit = this.#headersInit
+      const init = headersInit === undefined ? new Headers() : headersInit()
       this.#headers = init instanceof Headers ? init : new Headers(init)
       return this.#headers
     }
@@ -2745,16 +2769,16 @@ const LazyWebRequest = /* @__PURE__ */ (() => {
     /** The real undici Request, built on first demand. Named for the forwarding descriptors below. */
     get _real(): Request {
       if (this.#real === undefined) {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: #materialize is populated at construction and only cleared after #real is assigned
         const materialize = this.#materialize as (
-          h: Headers | NodeHeaderInit,
+          headers: Headers | NodeHeaderInit,
           signal: AbortSignal,
         ) => Request
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: #headersInit is populated at construction and only cleared after #real is assigned
+        const headersInit = this.#headersInit as () => Headers | NodeHeaderInit
         // Hand the materializer the SAME Headers a hook may already have observed (and mutated),
         // so the real request reflects it; otherwise let it build from its own cheap record.
-        this.#real = materialize(
-          this.#headers ?? (this.#headersInit as () => Headers | NodeHeaderInit)(),
-          this.signal,
-        )
+        this.#real = materialize(this.#headers ?? headersInit(), this.signal)
         this.#headersInit = undefined
         this.#materialize = undefined
       }
@@ -2784,16 +2808,19 @@ function forwardToReal(prototype: object, native: object, own: ReadonlySet<strin
       Object.defineProperty(prototype, key, {
         configurable: true,
         writable: true,
-        value: function (this: { readonly _real: unknown }, ...args: unknown[]) {
-          const real = this._real as Record<string | symbol, unknown>
-          return (real[key] as (...a: unknown[]) => unknown).apply(real, args)
+        value: function (this: { readonly _real: object }, ...args: unknown[]) {
+          const real = this._real
+          const fn: unknown = Reflect.get(real, key)
+          if (typeof fn !== "function")
+            throw new TypeError(`Property ${String(key)} is not callable`)
+          return Reflect.apply(fn, real, args)
         },
       })
     } else if (descriptor.get !== undefined) {
       Object.defineProperty(prototype, key, {
         configurable: true,
-        get(this: { readonly _real: unknown }) {
-          return (this._real as Record<string | symbol, unknown>)[key]
+        get(this: { readonly _real: object }) {
+          return Reflect.get(this._real, key)
         },
       })
     }
@@ -3073,6 +3100,7 @@ async function drainWebResponseBody(
 
 function nodeResponseBody(response: Response): string | Uint8Array | undefined {
   if (response.bodyUsed) return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: hot-path read of `NODE_RESPONSE_BODY` symbol; checked for string/Uint8Array below.
   const body = (response as { readonly [NODE_RESPONSE_BODY]?: unknown })[NODE_RESPONSE_BODY]
   return typeof body === "string" || body instanceof Uint8Array ? body : undefined
 }
@@ -3089,20 +3117,26 @@ const WS_MODULE_SPECIFIER = "ws"
 /** Lazily build a noServer `ws` `WebSocketServer`, or `undefined` if `ws` isn't installed. */
 async function loadWsServer(maxPayloadBytes?: number): Promise<WsServer | undefined> {
   try {
-    const mod = (await import(WS_MODULE_SPECIFIER)) as {
-      WebSocketServer?: WsServerCtor
-      default?: { WebSocketServer?: WsServerCtor }
-    }
-    const Ctor = mod.WebSocketServer ?? mod.default?.WebSocketServer
+    const mod: unknown = await import(WS_MODULE_SPECIFIER)
+    const rawDirect: unknown =
+      typeof mod === "object" && mod !== null ? Reflect.get(mod, "WebSocketServer") : undefined
+    const rawDefault: unknown =
+      typeof mod === "object" && mod !== null ? Reflect.get(mod, "default") : undefined
+    const rawCtor: unknown =
+      rawDirect ??
+      (typeof rawDefault === "object" && rawDefault !== null
+        ? Reflect.get(rawDefault, "WebSocketServer")
+        : undefined)
+    if (typeof rawCtor !== "function") return undefined
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: optional `ws` peer export checked via `typeof === "function"` above and structurally typed by `WsServerCtor`.
+    const Ctor = rawCtor as WsServerCtor
     // `ws` reads `maxPayload: 0` as no limit, so a cap of 0 buffers at most a byte and the message
     // check in `attachNodeWebSocket` refuses anything but an empty frame.
-    return Ctor === undefined
-      ? undefined
-      : new Ctor(
-          maxPayloadBytes === undefined
-            ? { noServer: true }
-            : { noServer: true, maxPayload: Math.max(maxPayloadBytes, 1) },
-        )
+    return new Ctor(
+      maxPayloadBytes === undefined
+        ? { noServer: true }
+        : { noServer: true, maxPayload: Math.max(maxPayloadBytes, 1) },
+    )
   } catch {
     return undefined // `ws` not installed - caller responds 501
   }

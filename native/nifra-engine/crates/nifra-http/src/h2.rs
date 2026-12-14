@@ -893,14 +893,14 @@ impl H2Conn {
                             self.hpack.limit_table(self.cfg.header_table_size);
                         }
                     } else {
-                        if payload.len() % 6 != 0 {
+                        if !payload.len().is_multiple_of(6) {
                             self.send_goaway_internal(ERR_FRAME_SIZE_ERROR, write_buf);
                             res.consumed = pos;
                             res.close_after_write = true;
                             return res;
                         }
                         let mut window_opened = false;
-                        for chunk in payload.chunks_exact(6) {
+                        for chunk in payload.as_chunks::<6>().0 {
                             let id = u16::from_be_bytes([chunk[0], chunk[1]]);
                             let val = u32::from_be_bytes([chunk[2], chunk[3], chunk[4], chunk[5]]);
                             match id {
@@ -1841,6 +1841,29 @@ impl H2Conn {
 
     /// Write an HTTP/2 `1xx` informational `HEADERS` frame (`100..=199`, excluding `101`)
     /// without `END_STREAM` before the final response headers are sent.
+    #[inline(always)]
+    fn begin_status_block(&mut self, status: u16) -> Vec<u8> {
+        let mut block = Vec::with_capacity(64);
+        self.encoder.begin(&mut block);
+        let mut digits = itoa::Buffer::new();
+        self.encoder
+            .field(":status", digits.format(status).as_bytes(), &mut block);
+        block
+    }
+
+    #[inline(always)]
+    fn is_omitted_non_body_header(name: &str) -> bool {
+        matches!(
+            name,
+            "connection"
+                | "keep-alive"
+                | "transfer-encoding"
+                | "upgrade"
+                | "proxy-connection"
+                | "content-length"
+        )
+    }
+
     pub fn write_informational(
         &mut self,
         stream_id: u32,
@@ -1864,21 +1887,9 @@ impl H2Conn {
         {
             return false;
         }
-        let mut block = Vec::with_capacity(64);
-        self.encoder.begin(&mut block);
-        let mut digits = itoa::Buffer::new();
-        self.encoder
-            .field(":status", digits.format(status).as_bytes(), &mut block);
+        let mut block = self.begin_status_block(status);
         for (name, value) in headers {
-            if matches!(
-                name.as_str(),
-                "connection"
-                    | "keep-alive"
-                    | "transfer-encoding"
-                    | "upgrade"
-                    | "proxy-connection"
-                    | "content-length"
-            ) {
+            if Self::is_omitted_non_body_header(name.as_str()) {
                 continue;
             }
             crate::with_latin1(value, |v| self.encoder.field(&name, v, &mut block));
@@ -2235,23 +2246,10 @@ impl H2Conn {
         if !(200..=299).contains(&status) || !self.open_response_streams.contains_key(&stream_id) {
             return false;
         }
-        let mut block = Vec::with_capacity(64);
-        self.encoder.begin(&mut block);
-        let mut digits = itoa::Buffer::new();
-        self.encoder
-            .field(":status", digits.format(status).as_bytes(), &mut block);
+        let mut block = self.begin_status_block(status);
         for &(k, v) in headers {
             let lower = k.to_ascii_lowercase();
-            if matches!(
-                lower.as_str(),
-                "connection"
-                    | "keep-alive"
-                    | "transfer-encoding"
-                    | "upgrade"
-                    | "proxy-connection"
-                    | "content-length"
-            ) || invalid_field(&lower, v)
-            {
+            if Self::is_omitted_non_body_header(lower.as_str()) || invalid_field(&lower, v) {
                 continue;
             }
             crate::with_latin1(v, |v| self.encoder.field(&lower, v, &mut block));
@@ -2711,6 +2709,33 @@ impl HpackDecoder {
         self.dynamic.get(dyn_idx).cloned().ok_or(())
     }
 
+    #[inline(always)]
+    fn decode_literal_field(
+        &self,
+        buf: &[u8],
+        pos: &mut usize,
+        prefix_bits: u8,
+        total_size: &mut usize,
+    ) -> Result<Field, ()> {
+        let (idx, used) = decode_hpack_int(&buf[*pos..], prefix_bits)?;
+        *pos += used;
+        let name = if idx == 0 {
+            let (s, u) = decode_hpack_str(&buf[*pos..])?;
+            *pos += u;
+            header_str(&s)
+        } else {
+            self.get(idx)?.0
+        };
+        let (val, u) = decode_hpack_str(&buf[*pos..])?;
+        let val = header_str(&val);
+        *pos += u;
+        *total_size += wire_len(&name) + wire_len(&val) + 32;
+        if *total_size > self.max_header_list_size {
+            return Err(());
+        }
+        Ok((name, val))
+    }
+
     fn decode(&mut self, buf: &[u8]) -> Result<Vec<Field>, ()> {
         let mut out = Vec::with_capacity(16);
         let mut total_size = 0usize;
@@ -2730,22 +2755,7 @@ impl HpackDecoder {
                 out.push((k, v));
             } else if (b & 0x40) != 0 {
                 // Literal with Incremental Indexing (RFC 7541 §6.2.1)
-                let (idx, used) = decode_hpack_int(&buf[pos..], 6)?;
-                pos += used;
-                let name = if idx == 0 {
-                    let (s, u) = decode_hpack_str(&buf[pos..])?;
-                    pos += u;
-                    header_str(&s)
-                } else {
-                    self.get(idx)?.0
-                };
-                let (val, u) = decode_hpack_str(&buf[pos..])?;
-                let val = header_str(&val);
-                pos += u;
-                total_size += wire_len(&name) + wire_len(&val) + 32;
-                if total_size > self.max_header_list_size {
-                    return Err(());
-                }
+                let (name, val) = self.decode_literal_field(buf, &mut pos, 6, &mut total_size)?;
                 self.insert(name.clone(), val.clone());
                 out.push((name, val));
             } else if (b & 0x20) != 0 {
@@ -2761,23 +2771,8 @@ impl HpackDecoder {
                 self.set_max_table_size(new_max);
             } else {
                 // Literal without Indexing / Never Indexed (RFC 7541 §6.2.2 / §6.2.3)
-                let (idx, used) = decode_hpack_int(&buf[pos..], 4)?;
-                pos += used;
-                let name = if idx == 0 {
-                    let (s, u) = decode_hpack_str(&buf[pos..])?;
-                    pos += u;
-                    header_str(&s)
-                } else {
-                    self.get(idx)?.0
-                };
-                let (val, u) = decode_hpack_str(&buf[pos..])?;
-                let val = header_str(&val);
-                pos += u;
-                total_size += wire_len(&name) + wire_len(&val) + 32;
-                if total_size > self.max_header_list_size {
-                    return Err(());
-                }
-                out.push((name, val));
+                let field = self.decode_literal_field(buf, &mut pos, 4, &mut total_size)?;
+                out.push(field);
             }
         }
 

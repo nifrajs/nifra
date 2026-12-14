@@ -38,13 +38,21 @@ export async function runNifraContext(options: NifraContextOptions): Promise<Nif
     } catch {
       report = undefined
     }
-    return {
+    const result: {
+      ok: boolean
+      status: number | null
+      output?: string
+      report?: unknown
+      error?: string
+    } = {
       ok: !timedOut && status === 0,
       status,
-      ...(stdout.text || stderr.text ? { output: stdout.text || stderr.text } : {}),
-      ...(report === undefined ? {} : { report }),
-      ...(timedOut ? { error: `nifra context timed out after ${timeoutMs}ms` } : {}),
     }
+    const text = stdout.text || stderr.text
+    if (text) result.output = text
+    if (report !== undefined) result.report = report
+    if (timedOut) result.error = `nifra context timed out after ${timeoutMs}ms`
+    return result
   } catch (error) {
     return {
       ok: false,

@@ -96,18 +96,17 @@ try {
           return new Response("", { status: 400 })
         if (!ready) return new Response("", { status: 503 })
         const result = await handle(message)
-        return result === undefined
-          ? new Response("", { status: 400 })
-          : new Response(serializeResult(result), {
-              headers: { "content-type": "application/json" },
-            })
+        if (result === undefined) return new Response("", { status: 400 })
+        return new Response(serializeResult(result), {
+          headers: { "content-type": "application/json" },
+        })
       },
     })
-  const module = (await import(`${realpathSync(modulePath)}?isolated=${Date.now()}`)) as {
-    default?: (context: ExtensionContext) => unknown | PromiseLike<unknown>
-  }
-  if (typeof module.default !== "function") throw new Error("extension has no default factory")
-  await module.default(context)
+  const imported: unknown = await import(`${realpathSync(modulePath)}?isolated=${Date.now()}`)
+  const defaultExport: unknown =
+    imported !== null && typeof imported === "object" ? Reflect.get(imported, "default") : undefined
+  if (typeof defaultExport !== "function") throw new Error("extension has no default factory")
+  await defaultExport(context)
   ready = true
   post({ type: "ready", port: server?.port })
   if (stdio) await listenOnStdin()
@@ -118,11 +117,12 @@ try {
     "isolated extension worker failed to start",
     exposeErrorStacks,
   )
-  await postAndExit({
+  const fatal: Record<string, unknown> = {
     type: "fatal",
     error: details.message,
-    ...(details.stack === undefined ? {} : { stack: details.stack }),
-  })
+  }
+  if (details.stack !== undefined) fatal.stack = details.stack
+  await postAndExit(fatal)
 }
 
 async function handle(request: WorkerRequest): Promise<WorkerResult | undefined> {
@@ -150,9 +150,13 @@ async function handle(request: WorkerRequest): Promise<WorkerResult | undefined>
       type: "result",
       id: request.id,
       error: details.message,
-      ...(details.stack === undefined ? {} : { stack: details.stack }),
+      ...optionalStack(details.stack),
     }
   }
+}
+
+function optionalStack(stack: string | undefined): { readonly stack?: string } {
+  return stack === undefined ? {} : { stack }
 }
 
 function isWorkerRequest(message: unknown): message is WorkerRequest {
@@ -187,8 +191,6 @@ function serializeResult(message: WorkerResult): string {
   }
   if (Buffer.byteLength(text, "utf8") > maxMessageBytes)
     text = JSON.stringify({ type: "result", id: message.id, error: "tool output is too large" })
-  // lgtm [js/stack-trace-exposure] stacks are emitted only when the parent explicitly enables local
-  // diagnostics; the default protocol response contains only the bounded public message.
   return text
 }
 

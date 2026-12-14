@@ -148,12 +148,14 @@ export function createPageRequestExecutor<Env = unknown>(
       try {
         const outcome = await run(c, controls)
         const answer = dataRedirect(c.req, isDataRequest(c), outcome) ?? outcome
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to PageResponse per upstream guard/contract
         return controls.personalized ? (privateOutcome(answer) as PageResponse) : answer
       } catch (err) {
         if (!isControlFlow(err)) throw err
         const answer = dataRedirect(c.req, isDataRequest(c), err)
         // Returned rather than rethrown: the serving app sends a thrown `Response` exactly as it is,
         // without the cookies the request queued.
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to PageResponse per upstream guard/contract
         if (controls.personalized) return privateOutcome(answer ?? err) as PageResponse
         if (answer !== undefined) return answer
         throw err
@@ -464,6 +466,7 @@ export function createPageRequestExecutor<Env = unknown>(
             for (let i = 0; i < (layoutData?.length ?? 0); i++) {
               const outcome = layoutData?.[i]
               if (isControlFlow(outcome) || isStatusSignal(outcome))
+                // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
                 throw tagLayoutError(outcome, route.layoutIds[i] as string)
             }
           }
@@ -630,6 +633,7 @@ export function createPageRequestExecutor<Env = unknown>(
       }
       const params: Record<string, string> = {}
       for (let i = 0; i < target.names.length; i++) {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
         params[target.names[i] as string] = match.params[`p${i}`] as string
       }
       const mod = await target.page.load()

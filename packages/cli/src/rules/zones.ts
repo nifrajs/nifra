@@ -404,15 +404,28 @@ export const privateEnvRule: CheckRule = {
       const name = /[.[(]["']?([A-Za-z_$][\w$]*)["']?[)\]]?$/.exec(first)?.[1]
       const index = name === undefined ? -1 : content.indexOf(name)
       findings.push(
-        diagnostic({
-          code: "NF-C029",
-          severity: "error",
-          file,
-          ...(index === -1 ? {} : { line: content.slice(0, index).split("\n").length }),
-          message: `${file} ${privateEnvReason(reads, prefix)}`,
-          evidence: reads.map((read) => `read: ${read}`),
-          verify: "nifra check",
-        }),
+        diagnostic(
+          (() => {
+            const obj: {
+              message: string
+              evidence: string[]
+              verify: string
+              line?: number
+              code: string
+              severity: "error"
+              file: string
+            } = {
+              code: "NF-C029",
+              severity: "error",
+              file,
+              message: `${file} ${privateEnvReason(reads, prefix)}`,
+              evidence: reads.map((read) => `read: ${read}`),
+              verify: "nifra check",
+            }
+            if (!(index === -1)) obj.line = content.slice(0, index).split("\n").length
+            return obj
+          })(),
+        ),
       )
     }
     return findings

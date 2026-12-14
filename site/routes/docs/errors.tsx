@@ -676,6 +676,17 @@ export default function Errors() {
       </p>
       <FixPrompts code="NIFRA_SCHEMA_PARSE" />
 
+      <h3 id="wasm-bridge">NIFRA_WASM_BRIDGE</h3>
+      <p>
+        A WASM DOM import (<code>nifra_dom.init_strings</code> or <code>nifra_dom.flush</code>)
+        ran during module instantiation before the JS bridge was initialized.
+      </p>
+      <p>
+        <strong>Fix:</strong> trigger initial DOM string registration and flushes from the exported{" "}
+        <code>nifra_start</code> hook instead of the WASM start section.
+      </p>
+      <FixPrompts code="NIFRA_WASM_BRIDGE" />
+
       <h2>CDN caching</h2>
 
       <h3 id="cdn-host-routed">NIFRA_CDN_HOST_ROUTED</h3>

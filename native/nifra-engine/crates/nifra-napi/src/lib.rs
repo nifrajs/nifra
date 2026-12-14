@@ -1,3 +1,6 @@
+// Legacy N-API C-FFI bridge crate; workspace enforces `unsafe_op_in_unsafe_fn` on all non-FFI
+// and new UI crates.
+#![allow(unsafe_op_in_unsafe_fn)]
 //! Thin NAPI-RS bridge exposing Nifra's zero-hop `libuv` HTTP/1.1 server, zero-copy batched
 //! shared-memory ABI, lazy header/body accessors, and streaming responses.
 
@@ -53,10 +56,12 @@ struct SharedSlab {
 // ownership with the external buffer's finalizer, and the `&mut` views below alias that memory by
 // design - callers take one view at a time and never hold it across a call into JS.
 impl SharedSlab {
-    #[allow(clippy::arc_with_non_send_sync)]
+    #[allow(clippy::arc_with_non_send_sync)] // Shared only on the single Node.js event-loop thread; `Arc` lets external JS buffers keep the slab alive
     fn new(len: usize, align: usize) -> Arc<Self> {
         #[allow(clippy::expect_used)] // sizes and alignments are engine constants
+        // nifra-allow(noUnwrapOrExpectInProd): `len` and `align` are validated engine slab constants
         let layout = Layout::from_size_align(len, align).expect("valid slab layout");
+        // SAFETY: `layout` has non-zero size and valid power-of-two alignment.
         let ptr = unsafe { alloc_zeroed(layout) };
         if ptr.is_null() {
             std::alloc::handle_alloc_error(layout);
@@ -65,7 +70,7 @@ impl SharedSlab {
     }
 
     #[inline]
-    #[allow(clippy::mut_from_ref)]
+    #[allow(clippy::mut_from_ref)] // Single-threaded slab interior mutability; callers guarantee exclusive access
     unsafe fn as_bytes_mut(&self) -> &mut [u8] {
         std::slice::from_raw_parts_mut(self.ptr, self.len)
     }
@@ -76,7 +81,7 @@ impl SharedSlab {
     }
 
     #[inline]
-    #[allow(clippy::mut_from_ref)]
+    #[allow(clippy::mut_from_ref)] // Single-threaded slab interior mutability; callers guarantee exclusive access
     unsafe fn as_u32_mut(&self) -> &mut [u32] {
         std::slice::from_raw_parts_mut(self.ptr.cast::<u32>(), self.len / 4)
     }
@@ -90,7 +95,9 @@ impl SharedSlab {
 impl Drop for SharedSlab {
     fn drop(&mut self) {
         #[allow(clippy::expect_used)] // the layout `new` already built
+        // nifra-allow(noUnwrapOrExpectInProd): matches the exact `Layout` already constructed in `SharedSlab::new`
         let layout = Layout::from_size_align(self.len, self.align).expect("valid slab layout");
+        // SAFETY: `self.ptr` was allocated with `alloc_zeroed(layout)` and is no longer aliased in `Drop`.
         unsafe { dealloc(self.ptr, layout) };
     }
 }
@@ -108,6 +115,7 @@ unsafe extern "C" fn finalize_shared_slab(
 fn external_buffer(env: &Env, slab: &Arc<SharedSlab>) -> Result<sys::napi_value> {
     let hint = Arc::into_raw(Arc::clone(slab)) as *mut c_void;
     let mut out = std::ptr::null_mut();
+    // SAFETY: `slab.ptr` is valid for `slab.len` bytes and kept alive by `hint` until `finalize_shared_slab` runs.
     let status = unsafe {
         sys::napi_create_external_buffer(
             env.raw(),
@@ -119,6 +127,7 @@ fn external_buffer(env: &Env, slab: &Arc<SharedSlab>) -> Result<sys::napi_value>
         )
     };
     if status != sys::Status::napi_ok {
+        // SAFETY: Registration failed, so `finalize_shared_slab` will never run and we reclaim the `Arc` once.
         unsafe { drop(Arc::from_raw(hint as *const SharedSlab)) };
         return Err(Error::new(
             Status::GenericFailure,
@@ -131,6 +140,7 @@ fn external_buffer(env: &Env, slab: &Arc<SharedSlab>) -> Result<sys::napi_value>
 fn external_u32_array(env: &Env, slab: &Arc<SharedSlab>) -> Result<sys::napi_value> {
     let hint = Arc::into_raw(Arc::clone(slab)) as *mut c_void;
     let mut ab = std::ptr::null_mut();
+    // SAFETY: `slab.ptr` is valid for `slab.len` bytes and kept alive by `hint` until `finalize_shared_slab` runs.
     let status = unsafe {
         sys::napi_create_external_arraybuffer(
             env.raw(),
@@ -142,6 +152,7 @@ fn external_u32_array(env: &Env, slab: &Arc<SharedSlab>) -> Result<sys::napi_val
         )
     };
     if status != sys::Status::napi_ok {
+        // SAFETY: Registration failed, so `finalize_shared_slab` will never run and we reclaim the `Arc` once.
         unsafe { drop(Arc::from_raw(hint as *const SharedSlab)) };
         return Err(Error::new(
             Status::GenericFailure,
@@ -149,6 +160,7 @@ fn external_u32_array(env: &Env, slab: &Arc<SharedSlab>) -> Result<sys::napi_val
         ));
     }
     let mut ta = std::ptr::null_mut();
+    // SAFETY: `ab` is a valid `ArrayBuffer` of `slab.len` bytes on the current N-API env.
     let status = unsafe {
         sys::napi_create_typedarray(
             env.raw(),
@@ -218,11 +230,12 @@ unsafe fn call_js_u32(raw_env: sys::napi_env, cb_ref: sys::napi_ref, value: u32)
     let _ = sys::napi_close_handle_scope(raw_env, scope);
 }
 
-unsafe fn call_js_ws_message(
+#[inline(always)]
+unsafe fn with_napi_callback_u32(
     raw_env: sys::napi_env,
     cb_ref: sys::napi_ref,
-    socket_id: u32,
-    event: &WsEvent,
+    id: u32,
+    f: impl FnOnce(sys::napi_value, sys::napi_value, sys::napi_value),
 ) {
     if cb_ref.is_null() {
         return;
@@ -234,36 +247,47 @@ unsafe fn call_js_ws_message(
     let mut cb = std::ptr::null_mut();
     let mut undef = std::ptr::null_mut();
     let mut arg0 = std::ptr::null_mut();
-    let mut arg1 = std::ptr::null_mut();
-    let ok_val = match event {
-        WsEvent::Text(text) => {
-            sys::napi_create_string_utf8(raw_env, text.as_ptr().cast(), text.len(), &mut arg1)
-                == sys::Status::napi_ok
-        }
-        WsEvent::Binary(bytes) => {
-            let mut data_ptr = std::ptr::null_mut();
-            if sys::napi_create_arraybuffer(raw_env, bytes.len(), &mut data_ptr, &mut arg1)
-                == sys::Status::napi_ok
-            {
-                if !bytes.is_empty() && !data_ptr.is_null() {
-                    std::ptr::copy_nonoverlapping(bytes.as_ptr(), data_ptr.cast(), bytes.len());
-                }
-                true
-            } else {
-                false
-            }
-        }
-        WsEvent::Close { .. } => false,
-    };
-    if ok_val
-        && sys::napi_get_reference_value(raw_env, cb_ref, &mut cb) == sys::Status::napi_ok
+    if sys::napi_get_reference_value(raw_env, cb_ref, &mut cb) == sys::Status::napi_ok
         && sys::napi_get_undefined(raw_env, &mut undef) == sys::Status::napi_ok
-        && sys::napi_create_uint32(raw_env, socket_id, &mut arg0) == sys::Status::napi_ok
+        && sys::napi_create_uint32(raw_env, id, &mut arg0) == sys::Status::napi_ok
     {
-        let args = [arg0, arg1];
-        call_js(raw_env, undef, cb, &args);
+        f(undef, cb, arg0);
     }
     let _ = sys::napi_close_handle_scope(raw_env, scope);
+}
+
+unsafe fn call_js_ws_message(
+    raw_env: sys::napi_env,
+    cb_ref: sys::napi_ref,
+    socket_id: u32,
+    event: &WsEvent,
+) {
+    with_napi_callback_u32(raw_env, cb_ref, socket_id, |undef, cb, arg0| {
+        let mut arg1 = std::ptr::null_mut();
+        let ok_val = match event {
+            WsEvent::Text(text) => {
+                sys::napi_create_string_utf8(raw_env, text.as_ptr().cast(), text.len(), &mut arg1)
+                    == sys::Status::napi_ok
+            }
+            WsEvent::Binary(bytes) => {
+                let mut data_ptr = std::ptr::null_mut();
+                if sys::napi_create_arraybuffer(raw_env, bytes.len(), &mut data_ptr, &mut arg1)
+                    == sys::Status::napi_ok
+                {
+                    if !bytes.is_empty() && !data_ptr.is_null() {
+                        std::ptr::copy_nonoverlapping(bytes.as_ptr(), data_ptr.cast(), bytes.len());
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
+            WsEvent::Close { .. } => false,
+        };
+        if ok_val {
+            call_js(raw_env, undef, cb, &[arg0, arg1]);
+        }
+    });
 }
 
 unsafe fn call_js_ws_close(
@@ -273,29 +297,20 @@ unsafe fn call_js_ws_close(
     code: u16,
     reason: &str,
 ) {
-    if cb_ref.is_null() {
-        return;
-    }
-    let mut scope = std::ptr::null_mut();
-    if sys::napi_open_handle_scope(raw_env, &mut scope) != sys::Status::napi_ok {
-        return;
-    }
-    let mut cb = std::ptr::null_mut();
-    let mut undef = std::ptr::null_mut();
-    let mut arg0 = std::ptr::null_mut();
-    let mut arg1 = std::ptr::null_mut();
-    let mut arg2 = std::ptr::null_mut();
-    if sys::napi_get_reference_value(raw_env, cb_ref, &mut cb) == sys::Status::napi_ok
-        && sys::napi_get_undefined(raw_env, &mut undef) == sys::Status::napi_ok
-        && sys::napi_create_uint32(raw_env, socket_id, &mut arg0) == sys::Status::napi_ok
-        && sys::napi_create_uint32(raw_env, code as u32, &mut arg1) == sys::Status::napi_ok
-        && sys::napi_create_string_utf8(raw_env, reason.as_ptr().cast(), reason.len(), &mut arg2)
-            == sys::Status::napi_ok
-    {
-        let args = [arg0, arg1, arg2];
-        call_js(raw_env, undef, cb, &args);
-    }
-    let _ = sys::napi_close_handle_scope(raw_env, scope);
+    with_napi_callback_u32(raw_env, cb_ref, socket_id, |undef, cb, arg0| {
+        let mut arg1 = std::ptr::null_mut();
+        let mut arg2 = std::ptr::null_mut();
+        if sys::napi_create_uint32(raw_env, code as u32, &mut arg1) == sys::Status::napi_ok
+            && sys::napi_create_string_utf8(
+                raw_env,
+                reason.as_ptr().cast(),
+                reason.len(),
+                &mut arg2,
+            ) == sys::Status::napi_ok
+        {
+            call_js(raw_env, undef, cb, &[arg0, arg1, arg2]);
+        }
+    });
 }
 
 unsafe fn call_js_req_body(
@@ -305,45 +320,25 @@ unsafe fn call_js_req_body(
     chunk: &[u8],
     end: bool,
 ) {
-    if cb_ref.is_null() {
-        return;
-    }
-    let mut scope = std::ptr::null_mut();
-    if sys::napi_open_handle_scope(raw_env, &mut scope) != sys::Status::napi_ok {
-        return;
-    }
-    let mut cb = std::ptr::null_mut();
-    let mut undef = std::ptr::null_mut();
-    let mut arg0 = std::ptr::null_mut();
-    let mut arg1 = std::ptr::null_mut();
-    let mut arg2 = std::ptr::null_mut();
-    let ok_buf = if chunk.is_empty() {
-        sys::napi_get_null(raw_env, &mut arg1) == sys::Status::napi_ok
-    } else {
-        let mut ptr = std::ptr::null_mut();
-        if sys::napi_create_buffer_copy(
-            raw_env,
-            chunk.len(),
-            chunk.as_ptr().cast(),
-            &mut ptr,
-            &mut arg1,
-        ) == sys::Status::napi_ok
-        {
-            true
+    with_napi_callback_u32(raw_env, cb_ref, req_id, |undef, cb, arg0| {
+        let mut arg1 = std::ptr::null_mut();
+        let mut arg2 = std::ptr::null_mut();
+        let ok_buf = if chunk.is_empty() {
+            sys::napi_get_null(raw_env, &mut arg1) == sys::Status::napi_ok
         } else {
-            false
+            let mut ptr = std::ptr::null_mut();
+            sys::napi_create_buffer_copy(
+                raw_env,
+                chunk.len(),
+                chunk.as_ptr().cast(),
+                &mut ptr,
+                &mut arg1,
+            ) == sys::Status::napi_ok
+        };
+        if ok_buf && sys::napi_get_boolean(raw_env, end, &mut arg2) == sys::Status::napi_ok {
+            call_js(raw_env, undef, cb, &[arg0, arg1, arg2]);
         }
-    };
-    if ok_buf
-        && sys::napi_get_reference_value(raw_env, cb_ref, &mut cb) == sys::Status::napi_ok
-        && sys::napi_get_undefined(raw_env, &mut undef) == sys::Status::napi_ok
-        && sys::napi_create_uint32(raw_env, req_id, &mut arg0) == sys::Status::napi_ok
-        && sys::napi_get_boolean(raw_env, end, &mut arg2) == sys::Status::napi_ok
-    {
-        let args = [arg0, arg1, arg2];
-        call_js(raw_env, undef, cb, &args);
-    }
-    let _ = sys::napi_close_handle_scope(raw_env, scope);
+    });
 }
 
 unsafe fn call_js_connect_data(
@@ -352,38 +347,24 @@ unsafe fn call_js_connect_data(
     tunnel_id: u32,
     chunk: &[u8],
 ) {
-    if cb_ref.is_null() {
-        return;
-    }
-    let mut scope = std::ptr::null_mut();
-    if sys::napi_open_handle_scope(raw_env, &mut scope) != sys::Status::napi_ok {
-        return;
-    }
-    let mut cb = std::ptr::null_mut();
-    let mut undef = std::ptr::null_mut();
-    let mut arg0 = std::ptr::null_mut();
-    let mut arg1 = std::ptr::null_mut();
-    let mut ptr = std::ptr::null_mut();
-    let buffer_status = if chunk.is_empty() {
-        sys::napi_create_buffer(raw_env, 0, &mut ptr, &mut arg1)
-    } else {
-        sys::napi_create_buffer_copy(
-            raw_env,
-            chunk.len(),
-            chunk.as_ptr().cast(),
-            &mut ptr,
-            &mut arg1,
-        )
-    };
-    if buffer_status == sys::Status::napi_ok
-        && sys::napi_get_reference_value(raw_env, cb_ref, &mut cb) == sys::Status::napi_ok
-        && sys::napi_get_undefined(raw_env, &mut undef) == sys::Status::napi_ok
-        && sys::napi_create_uint32(raw_env, tunnel_id, &mut arg0) == sys::Status::napi_ok
-    {
-        let args = [arg0, arg1];
-        call_js(raw_env, undef, cb, &args);
-    }
-    let _ = sys::napi_close_handle_scope(raw_env, scope);
+    with_napi_callback_u32(raw_env, cb_ref, tunnel_id, |undef, cb, arg0| {
+        let mut arg1 = std::ptr::null_mut();
+        let mut ptr = std::ptr::null_mut();
+        let buffer_status = if chunk.is_empty() {
+            sys::napi_create_buffer(raw_env, 0, &mut ptr, &mut arg1)
+        } else {
+            sys::napi_create_buffer_copy(
+                raw_env,
+                chunk.len(),
+                chunk.as_ptr().cast(),
+                &mut ptr,
+                &mut arg1,
+            )
+        };
+        if buffer_status == sys::Status::napi_ok {
+            call_js(raw_env, undef, cb, &[arg0, arg1]);
+        }
+    });
 }
 
 #[napi(object)]
@@ -859,9 +840,17 @@ fn field_separator(name: &str) -> &'static str {
     }
 }
 
+type ClearedConn = (
+    Option<Box<WsConnState>>,
+    Vec<(u32, Box<WsConnState>)>,
+    Vec<u32>,
+);
+
 fn header_from_head(fields: &[String], name: &str) -> Option<String> {
     let mut values = fields
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .filter(|pair| pair[0].eq_ignore_ascii_case(name))
         .map(|pair| pair[1].as_str());
     let mut value = values.next()?.to_owned();
@@ -1078,14 +1067,7 @@ impl ConnMetaTable {
         }
     }
 
-    fn clear_conn(
-        &mut self,
-        conn_id: u32,
-    ) -> (
-        Option<Box<WsConnState>>,
-        Vec<(u32, Box<WsConnState>)>,
-        Vec<u32>,
-    ) {
+    fn clear_conn(&mut self, conn_id: u32) -> ClearedConn {
         let Some(slot) = self.slots.get_mut(conn_slot(conn_id)) else {
             return (None, Vec::new(), Vec::new());
         };
@@ -1589,13 +1571,15 @@ fn with_flat_header_pairs<R>(hdr_vec: &[String], f: impl FnOnce(&[(&str, &str)])
     let count = hdr_vec.len() / 2;
     if count <= 16 {
         let mut stack = [("", ""); 16];
-        for (i, c) in hdr_vec.chunks_exact(2).enumerate() {
+        for (i, c) in hdr_vec.as_chunks::<2>().0.iter().enumerate() {
             stack[i] = (c[0].as_str(), c[1].as_str());
         }
         f(&stack[..count])
     } else {
         let pairs: Vec<(&str, &str)> = hdr_vec
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| (c[0].as_str(), c[1].as_str()))
             .collect();
         f(&pairs)
@@ -1631,6 +1615,7 @@ fn notify_each(
             let st = shared.borrow();
             (st.raw_env, pick(&st))
         };
+        // SAFETY: Called on the Node.js event-loop thread with `shared` unborrowed and live `raw_env`/`cb_ref`.
         unsafe { call_js_u32(raw_env, cb_ref, id) };
     }
 }
@@ -1646,6 +1631,7 @@ fn invoke_on_batch_unlocked(shared: &Rc<RefCell<UvHttpShared>>) {
         st.batch_data_pos = 0;
         (st.raw_env, st.on_batch_ref, c)
     };
+    // SAFETY: Called on the Node.js event-loop thread with `shared` unborrowed and live `raw_env`/`on_batch_ref`.
     unsafe { call_js_u32(raw_env, on_batch_ref, count as u32) };
 
     // A stream reset while its request was still in that batch is aborted now, once JS has it.
@@ -1796,6 +1782,7 @@ fn deliver_h1_body_stream(
         };
         let (raw_env, body_ref, req_id, chunk, done, advanced, deliver) = step_out;
         if deliver {
+            // SAFETY: Called on the Node.js event-loop thread with `shared` unborrowed and live N-API refs.
             unsafe {
                 call_js_req_body(
                     raw_env,
@@ -1900,6 +1887,7 @@ fn handle_h1_stream_body_error(
                 st.conn_meta.ensure(conn_id).refuse_input = true;
                 drop(st);
                 if !abort_ref.is_null() {
+                    // SAFETY: `st` was dropped above and `raw_env`/`abort_ref` are live on the loop thread.
                     unsafe { call_js_u32(raw_env, abort_ref, stream.req_id) };
                 }
                 return if was_streaming {
@@ -1928,6 +1916,7 @@ fn notify_tunnel_eof(shared: &Rc<RefCell<UvHttpShared>>, tunnel_id: u32) {
         let st = shared.borrow();
         (st.raw_env, st.on_connect_data_ref)
     };
+    // SAFETY: Called on the Node.js event-loop thread with `shared` unborrowed and live N-API refs.
     unsafe { call_js_connect_data(env, data_ref, tunnel_id, &[]) };
 }
 
@@ -1974,9 +1963,11 @@ impl HttpUvCallbacks {
                     (st.raw_env, st.on_ws_message_ref, st.on_ws_close_ref)
                 };
                 match event {
+                    // SAFETY: `self.shared` is unborrowed and `raw_env`/`msg_ref` are live on the loop thread.
                     WsEvent::Text(_) | WsEvent::Binary(_) => unsafe {
                         call_js_ws_message(raw_env, msg_ref, conn_id, event);
                     },
+                    // SAFETY: `self.shared` borrow ends before invoking JS with live `raw_env`/`close_ref`.
                     WsEvent::Close { code, reason } => unsafe {
                         let topics = {
                             let mut st = self.shared.borrow_mut();
@@ -2017,6 +2008,7 @@ impl HttpUvCallbacks {
             let raw_env = st.raw_env;
             let data_ref = st.on_connect_data_ref;
             drop(st);
+            // SAFETY: `st` was dropped above and `raw_env`/`data_ref` are live on the loop thread.
             unsafe { call_js_connect_data(raw_env, data_ref, tunnel_id, read_buf) };
             return ConnAction::Continue {
                 consumed: read_buf.len(),
@@ -2188,20 +2180,16 @@ impl HttpUvCallbacks {
                         {
                             for ev in &ws_res.events {
                                 match ev {
+                                    // SAFETY: `self.shared` is unborrowed and `raw_env`/`msg_ref` are live on the loop thread.
                                     WsEvent::Text(_) | WsEvent::Binary(_) => unsafe {
                                         call_js_ws_message(raw_env, msg_ref, socket_id, ev);
                                     },
+                                    // SAFETY: `self.shared` borrow ends before invoking JS with live `raw_env`/`close_ref`.
                                     WsEvent::Close { code, reason } => unsafe {
                                         let mut st = self.shared.borrow_mut();
-                                        if let Some((_, mut removed)) = st
-                                            .conn_meta
-                                            .get_mut(conn_id)
-                                            .and_then(|s| s.h2_ws.remove(&stream_id))
-                                        {
-                                            st.h2_ws_map.remove(&socket_id);
-                                            let topics = std::mem::take(&mut removed.topics);
-                                            unsubscribe_all_ws_topics(&mut st, socket_id, topics);
-                                        }
+                                        let _ = remove_h2_ws_stream(
+                                            &mut st, conn_id, stream_id, socket_id,
+                                        );
                                         drop(st);
                                         call_js_ws_close(
                                             raw_env, close_ref, socket_id, *code, reason,
@@ -2212,20 +2200,11 @@ impl HttpUvCallbacks {
                             if cut || (stream_end && !ws_res.close_after_write) {
                                 let ungraceful = {
                                     let mut st = self.shared.borrow_mut();
-                                    if let Some((_, mut removed)) = st
-                                        .conn_meta
-                                        .get_mut(conn_id)
-                                        .and_then(|s| s.h2_ws.remove(&stream_id))
-                                    {
-                                        st.h2_ws_map.remove(&socket_id);
-                                        let topics = std::mem::take(&mut removed.topics);
-                                        unsubscribe_all_ws_topics(&mut st, socket_id, topics);
-                                        !removed.close_emitted
-                                    } else {
-                                        false
-                                    }
+                                    remove_h2_ws_stream(&mut st, conn_id, stream_id, socket_id)
+                                        .is_some_and(|removed| !removed.close_emitted)
                                 };
                                 if ungraceful {
+                                    // SAFETY: `self.shared` is unborrowed and `raw_env`/`close_ref` are live on the loop thread.
                                     unsafe {
                                         call_js_ws_close(raw_env, close_ref, socket_id, 1006, "");
                                     }
@@ -2296,6 +2275,7 @@ impl HttpUvCallbacks {
                         };
                         if let Some((id, env, data_ref)) = tunnel_data {
                             if !data.is_empty() {
+                                // SAFETY: `self.shared` is unborrowed and `env`/`data_ref` are live on the loop thread.
                                 unsafe { call_js_connect_data(env, data_ref, id, &data) };
                             }
                             if end_stream {
@@ -2315,6 +2295,7 @@ impl HttpUvCallbacks {
                             req_id.map(|id| (id, st.raw_env, st.on_req_body_ref))
                         };
                         if let Some((req_id, raw_env, body_ref)) = target {
+                            // SAFETY: `self.shared` is unborrowed and `raw_env`/`body_ref` are live on the loop thread.
                             unsafe {
                                 call_js_req_body(raw_env, body_ref, req_id, &data, end_stream)
                             };
@@ -2386,10 +2367,12 @@ impl HttpUvCallbacks {
                         };
                         notify_each(&self.shared, aborted, |st| st.on_aborted_ref);
                         if let Some((socket_id, raw_env, close_ref)) = ws_closed {
+                            // SAFETY: `self.shared` is unborrowed and `raw_env`/`close_ref` are live on the loop thread.
                             unsafe { call_js_ws_close(raw_env, close_ref, socket_id, 1006, "") };
                         }
                         if let Some((tunnel_id, raw_env, end_ref)) = tunnel_closed {
                             if !end_ref.is_null() {
+                                // SAFETY: `self.shared` is unborrowed and `raw_env`/`end_ref` are live on the loop thread.
                                 unsafe { call_js_u32(raw_env, end_ref, tunnel_id) };
                             }
                         }
@@ -2428,6 +2411,7 @@ impl HttpUvCallbacks {
                 };
                 notify_each(&self.shared, ids, |st| st.on_writable_ref);
                 if let Some((socket_id, raw_env, drain_ref)) = drain_ws {
+                    // SAFETY: `self.shared` is unborrowed and `raw_env`/`drain_ref` are live on the loop thread.
                     unsafe { call_js_ws_drain(raw_env, drain_ref, socket_id) };
                 }
                 if let Some(id) = drain_tunnel {
@@ -3014,15 +2998,7 @@ impl UvCallbacks for HttpUvCallbacks {
 
     fn has_pending_requests(&self, conn_id: u32) -> bool {
         let st = self.shared.borrow();
-        st.conn_meta.get(conn_id).is_some_and(|s| {
-            s.pending_head != 0
-                || s.has_h1_pending()
-                || s.h1_tunnel.is_some()
-                || !s.h2_tunnels.is_empty()
-                || s.h2
-                    .as_ref()
-                    .is_some_and(|conn| conn.active_response_streams() > 0)
-        })
+        st.conn_meta.get(conn_id).is_some_and(conn_has_pending)
     }
 
     fn is_websocket(&self, conn_id: u32) -> bool {
@@ -3036,17 +3012,7 @@ impl UvCallbacks for HttpUvCallbacks {
     fn without_pending(&self, ids: Vec<u32>) -> Vec<u32> {
         let st = self.shared.borrow();
         ids.into_iter()
-            .filter(|&id| {
-                !st.conn_meta.get(id).is_some_and(|s| {
-                    s.pending_head != 0
-                        || s.has_h1_pending()
-                        || s.h1_tunnel.is_some()
-                        || !s.h2_tunnels.is_empty()
-                        || s.h2
-                            .as_ref()
-                            .is_some_and(|conn| conn.active_response_streams() > 0)
-                })
-            })
+            .filter(|&id| !st.conn_meta.get(id).is_some_and(conn_has_pending))
             .collect()
     }
 
@@ -3104,6 +3070,7 @@ impl UvCallbacks for HttpUvCallbacks {
         req_ids.sort_unstable();
         notify_each(&self.shared, req_ids, |st| st.on_writable_ref);
         if let Some((raw_env, drain_ref)) = ws_drain {
+            // SAFETY: `self.shared` is unborrowed and `raw_env`/`drain_ref` are live on the loop thread.
             unsafe { call_js_ws_drain(raw_env, drain_ref, conn_id) };
         }
         notify_each(&self.shared, tunnel_drains, |st| st.on_connect_drain_ref);
@@ -3144,6 +3111,7 @@ impl UvCallbacks for HttpUvCallbacks {
                 let st = self.shared.borrow();
                 (st.raw_env, st.on_ws_close_ref)
             };
+            // SAFETY: `self.shared` is unborrowed and `raw_env`/`ws_close_ref` are live on the loop thread.
             unsafe { call_js_ws_close(raw_env, ws_close_ref, socket_id, code, &reason) };
         }
         for tunnel_id in tunnel_ends {
@@ -3152,6 +3120,7 @@ impl UvCallbacks for HttpUvCallbacks {
                 (st.raw_env, st.on_connect_end_ref)
             };
             if !end_ref.is_null() {
+                // SAFETY: `self.shared` is unborrowed and `raw_env`/`end_ref` are live on the loop thread.
                 unsafe { call_js_u32(raw_env, end_ref, tunnel_id) };
             }
         }
@@ -3165,55 +3134,123 @@ fn has_batch_room(st: &UvHttpShared, needed_data: usize) -> bool {
     slot_base + IN_SLOT_U32S <= max_u32s && st.batch_data_pos + needed_data <= st.in_data.len
 }
 
+#[inline(always)]
+fn conn_has_pending(s: &ConnMetaSlot) -> bool {
+    s.pending_head != 0
+        || s.has_h1_pending()
+        || s.h1_tunnel.is_some()
+        || !s.h2_tunnels.is_empty()
+        || s.h2
+            .as_ref()
+            .is_some_and(|conn| conn.active_response_streams() > 0)
+}
+
+#[inline(always)]
+fn remove_h2_ws_stream(
+    st: &mut UvHttpShared,
+    conn_id: u32,
+    stream_id: u32,
+    socket_id: u32,
+) -> Option<Box<WsConnState>> {
+    let (_, mut removed) = st
+        .conn_meta
+        .get_mut(conn_id)
+        .and_then(|s| s.h2_ws.remove(&stream_id))?;
+    st.h2_ws_map.remove(&socket_id);
+    let topics = std::mem::take(&mut removed.topics);
+    unsubscribe_all_ws_topics(st, socket_id, topics);
+    Some(removed)
+}
+
+#[inline(always)]
+fn batch_slot_if_fits(st: &UvHttpShared, needed: usize) -> Option<usize> {
+    let slot_base = st.batch_count * IN_SLOT_U32S;
+    let max_u32s = st.in_meta.len / 4;
+    if slot_base + IN_SLOT_U32S > max_u32s || st.batch_data_pos + needed > st.in_data.len {
+        return None;
+    }
+    Some(slot_base)
+}
+
+#[inline(always)]
+fn push_batch_bytes(data: &mut [u8], pos: &mut usize, bytes: &[u8]) -> (u32, u32) {
+    let off = *pos as u32;
+    data[*pos..*pos + bytes.len()].copy_from_slice(bytes);
+    *pos += bytes.len();
+    (off, bytes.len() as u32)
+}
+
+type StagedBatchFields = (usize, (u32, u32), (u32, u32), (u32, u32), (u32, u32), bool);
+
+#[inline(always)]
+fn stage_batch_fields(
+    st: &mut UvHttpShared,
+    path_bytes: &[u8],
+    query_bytes: &[u8],
+    ct_bytes: &[u8],
+    body_slice: Option<&[u8]>,
+) -> Option<StagedBatchFields> {
+    let inline_body = body_slice.is_some_and(|b| b.len() <= nifra_http::abi::INLINE_BODY_MAX);
+    let body_needed = match body_slice {
+        Some(b) if inline_body => b.len(),
+        _ => 0,
+    };
+    let needed = path_bytes.len() + query_bytes.len() + ct_bytes.len() + body_needed;
+    let slot_base = batch_slot_if_fits(st, needed)?;
+    // SAFETY: Single-threaded event loop; Rust holds exclusive access to `in_data` while staging a batch.
+    let data = unsafe { st.in_data.as_bytes_mut() };
+    let path = push_batch_bytes(data, &mut st.batch_data_pos, path_bytes);
+    let query = push_batch_bytes(data, &mut st.batch_data_pos, query_bytes);
+    let ct = push_batch_bytes(data, &mut st.batch_data_pos, ct_bytes);
+    let body = match body_slice {
+        Some(b) if inline_body => push_batch_bytes(data, &mut st.batch_data_pos, b),
+        Some(b) => (nifra_http::abi::LARGE_BODY_SENTINEL, b.len() as u32),
+        None => (0, 0),
+    };
+    Some((slot_base, path, query, ct, body, inline_body))
+}
+
+#[inline(always)]
+#[allow(clippy::too_many_arguments)] // Mirrors the fixed 10-u32 shared-memory batch slot layout.
+fn commit_in_meta_slot(
+    st: &mut UvHttpShared,
+    slot_base: usize,
+    req_id: u32,
+    flags: u32,
+    path: (u32, u32),
+    query: (u32, u32),
+    body: (u32, u32),
+    ct: (u32, u32),
+) {
+    // SAFETY: Single-threaded event loop; Rust holds exclusive access to `in_meta` while staging a batch.
+    let meta = unsafe { st.in_meta.as_u32_mut() };
+    meta[slot_base] = req_id;
+    meta[slot_base + 1] = flags;
+    meta[slot_base + 2] = path.0;
+    meta[slot_base + 3] = path.1;
+    meta[slot_base + 4] = query.0;
+    meta[slot_base + 5] = query.1;
+    meta[slot_base + 6] = body.0;
+    meta[slot_base + 7] = body.1;
+    meta[slot_base + 8] = ct.0;
+    meta[slot_base + 9] = ct.1;
+    st.batch_count += 1;
+}
+
 fn pack_into_shared(
     st: &mut UvHttpShared,
     req_id: u32,
     req: &nifra_http::ParsedRequest<'_>,
 ) -> bool {
-    let slot_base = st.batch_count * IN_SLOT_U32S;
-    let max_u32s = st.in_meta.len / 4;
-    if slot_base + IN_SLOT_U32S > max_u32s {
-        return false;
-    }
-    let path_bytes = req.path.as_bytes();
-    let query_bytes = req.query.as_bytes();
     let body_slice = req.body.as_ref();
-    let inline_body = body_slice.len() <= nifra_http::abi::INLINE_BODY_MAX;
-    let ct_bytes = req.content_type.unwrap_or_default();
-    let needed = path_bytes.len()
-        + query_bytes.len()
-        + ct_bytes.len()
-        + if inline_body { body_slice.len() } else { 0 };
-    if st.batch_data_pos + needed > st.in_data.len {
+    let Some((slot_base, path, query, ct, body, inline_body)) = stage_batch_fields(
+        st,
+        req.path.as_bytes(),
+        req.query.as_bytes(),
+        req.content_type.unwrap_or_default(),
+        Some(body_slice),
+    ) else {
         return false;
-    }
-
-    let data = unsafe { st.in_data.as_bytes_mut() };
-    let meta = unsafe { st.in_meta.as_u32_mut() };
-
-    let path_off = st.batch_data_pos as u32;
-    data[st.batch_data_pos..st.batch_data_pos + path_bytes.len()].copy_from_slice(path_bytes);
-    st.batch_data_pos += path_bytes.len();
-
-    let query_off = st.batch_data_pos as u32;
-    let query_len = query_bytes.len() as u32;
-    data[st.batch_data_pos..st.batch_data_pos + query_bytes.len()].copy_from_slice(query_bytes);
-    st.batch_data_pos += query_bytes.len();
-
-    let ct_off = st.batch_data_pos as u32;
-    data[st.batch_data_pos..st.batch_data_pos + ct_bytes.len()].copy_from_slice(ct_bytes);
-    st.batch_data_pos += ct_bytes.len();
-
-    let (body_off, body_len) = if inline_body {
-        let off = st.batch_data_pos as u32;
-        data[st.batch_data_pos..st.batch_data_pos + body_slice.len()].copy_from_slice(body_slice);
-        st.batch_data_pos += body_slice.len();
-        (off, body_slice.len() as u32)
-    } else {
-        (
-            nifra_http::abi::LARGE_BODY_SENTINEL,
-            body_slice.len() as u32,
-        )
     };
 
     let mut flags = (req.method_idx as u32) & nifra_http::abi::METHOD_MASK;
@@ -3245,18 +3282,7 @@ fn pack_into_shared(
         flags |= nifra_http::abi::FLAG_CHUNKED;
     }
 
-    meta[slot_base] = req_id;
-    meta[slot_base + 1] = flags;
-    meta[slot_base + 2] = path_off;
-    meta[slot_base + 3] = path_bytes.len() as u32;
-    meta[slot_base + 4] = query_off;
-    meta[slot_base + 5] = query_len;
-    meta[slot_base + 6] = body_off;
-    meta[slot_base + 7] = body_len;
-    meta[slot_base + 8] = ct_off;
-    meta[slot_base + 9] = ct_bytes.len() as u32;
-
-    st.batch_count += 1;
+    commit_in_meta_slot(st, slot_base, req_id, flags, path, query, body, ct);
     true
 }
 
@@ -3269,53 +3295,19 @@ fn h2_content_type(req: &H2Request) -> Option<&str> {
 }
 
 fn pack_h2_into_shared(st: &mut UvHttpShared, conn_id: u32, req: H2Request) -> bool {
-    let slot_base = st.batch_count * IN_SLOT_U32S;
-    let max_u32s = st.in_meta.len / 4;
-    if slot_base + IN_SLOT_U32S > max_u32s {
-        return false;
-    }
-    let path_bytes = req.path.as_bytes();
-    let query_bytes = req.query.as_bytes();
-    let body_slice = req.body.as_slice();
-    let inline_body = body_slice.len() <= nifra_http::abi::INLINE_BODY_MAX;
     let content_type = h2_content_type(&req);
     // Header values were widened from latin-1, and the batch carries the bytes as sent.
     let ct_bytes: Vec<u8> =
         content_type.map_or_else(Vec::new, |v| v.chars().map(|c| c as u8).collect());
-    let ct_len = ct_bytes.len();
-    let needed = path_bytes.len()
-        + query_bytes.len()
-        + ct_len
-        + if inline_body { body_slice.len() } else { 0 };
-    if st.batch_data_pos + needed > st.in_data.len {
+    let body_slice = req.body.as_slice();
+    let Some((slot_base, path, query, ct, body, inline_body)) = stage_batch_fields(
+        st,
+        req.path.as_bytes(),
+        req.query.as_bytes(),
+        &ct_bytes,
+        Some(body_slice),
+    ) else {
         return false;
-    }
-
-    let data = unsafe { st.in_data.as_bytes_mut() };
-
-    let path_off = st.batch_data_pos as u32;
-    data[st.batch_data_pos..st.batch_data_pos + path_bytes.len()].copy_from_slice(path_bytes);
-    st.batch_data_pos += path_bytes.len();
-
-    let query_off = st.batch_data_pos as u32;
-    let query_len = query_bytes.len() as u32;
-    data[st.batch_data_pos..st.batch_data_pos + query_bytes.len()].copy_from_slice(query_bytes);
-    st.batch_data_pos += query_bytes.len();
-
-    let ct_off = st.batch_data_pos as u32;
-    data[st.batch_data_pos..st.batch_data_pos + ct_bytes.len()].copy_from_slice(&ct_bytes);
-    st.batch_data_pos += ct_bytes.len();
-
-    let (body_off, body_len) = if inline_body {
-        let off = st.batch_data_pos as u32;
-        data[st.batch_data_pos..st.batch_data_pos + body_slice.len()].copy_from_slice(body_slice);
-        st.batch_data_pos += body_slice.len();
-        (off, body_slice.len() as u32)
-    } else {
-        (
-            nifra_http::abi::LARGE_BODY_SENTINEL,
-            body_slice.len() as u32,
-        )
     };
 
     let mut flags =
@@ -3364,19 +3356,8 @@ fn pack_h2_into_shared(st: &mut UvHttpShared, conn_id: u32, req: H2Request) -> b
         pending.flags |= PENDING_CONNECT;
     }
     let req_id = st.insert_pending(pending);
-    let meta = unsafe { st.in_meta.as_u32_mut() };
-    meta[slot_base] = req_id;
-    meta[slot_base + 1] = flags;
-    meta[slot_base + 2] = path_off;
-    meta[slot_base + 3] = path_bytes.len() as u32;
-    meta[slot_base + 4] = query_off;
-    meta[slot_base + 5] = query_len;
-    meta[slot_base + 6] = body_off;
-    meta[slot_base + 7] = body_len;
-    meta[slot_base + 8] = ct_off;
-    meta[slot_base + 9] = ct_len as u32;
+    commit_in_meta_slot(st, slot_base, req_id, flags, path, query, body, ct);
     st.batch_req_ids.push(req_id);
-    st.batch_count += 1;
     true
 }
 
@@ -3385,34 +3366,15 @@ fn pack_stream_head_into_shared(
     req_id: u32,
     head: &ParsedStreamHead<'_>,
 ) -> bool {
-    let slot_base = st.batch_count * IN_SLOT_U32S;
-    let max_u32s = st.in_meta.len / 4;
-    if slot_base + IN_SLOT_U32S > max_u32s {
+    let Some((slot_base, path, query, ct, _, _)) = stage_batch_fields(
+        st,
+        head.path.as_bytes(),
+        head.query.as_bytes(),
+        head.content_type.unwrap_or_default(),
+        None,
+    ) else {
         return false;
-    }
-    let path_bytes = head.path.as_bytes();
-    let query_bytes = head.query.as_bytes();
-    let ct_bytes = head.content_type.unwrap_or_default();
-    let needed = path_bytes.len() + query_bytes.len() + ct_bytes.len();
-    if st.batch_data_pos + needed > st.in_data.len {
-        return false;
-    }
-
-    let data = unsafe { st.in_data.as_bytes_mut() };
-    let meta = unsafe { st.in_meta.as_u32_mut() };
-
-    let path_off = st.batch_data_pos as u32;
-    data[st.batch_data_pos..st.batch_data_pos + path_bytes.len()].copy_from_slice(path_bytes);
-    st.batch_data_pos += path_bytes.len();
-
-    let query_off = st.batch_data_pos as u32;
-    let query_len = query_bytes.len() as u32;
-    data[st.batch_data_pos..st.batch_data_pos + query_bytes.len()].copy_from_slice(query_bytes);
-    st.batch_data_pos += query_bytes.len();
-
-    let ct_off = st.batch_data_pos as u32;
-    data[st.batch_data_pos..st.batch_data_pos + ct_bytes.len()].copy_from_slice(ct_bytes);
-    st.batch_data_pos += ct_bytes.len();
+    };
 
     let mut flags = ((head.method_idx as u32) & nifra_http::abi::METHOD_MASK)
         | nifra_http::abi::FLAG_HAS_BODY
@@ -3433,18 +3395,11 @@ fn pack_stream_head_into_shared(
         flags |= nifra_http::abi::FLAG_CHUNKED;
     }
 
-    meta[slot_base] = req_id;
-    meta[slot_base + 1] = flags;
-    meta[slot_base + 2] = path_off;
-    meta[slot_base + 3] = path_bytes.len() as u32;
-    meta[slot_base + 4] = query_off;
-    meta[slot_base + 5] = query_len;
-    meta[slot_base + 6] = 0;
-    meta[slot_base + 7] = head.content_length.unwrap_or(0).min(u32::MAX as u64) as u32;
-    meta[slot_base + 8] = ct_off;
-    meta[slot_base + 9] = ct_bytes.len() as u32;
-
-    st.batch_count += 1;
+    let body = (
+        0,
+        head.content_length.unwrap_or(0).min(u32::MAX as u64) as u32,
+    );
+    commit_in_meta_slot(st, slot_base, req_id, flags, path, query, body, ct);
     true
 }
 
@@ -3682,7 +3637,7 @@ fn complete_compression(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)] // Hot-path response writer; passing borrowed slices directly avoids an intermediate wrapper struct
 fn write_response(
     server: &UvServer,
     st: &mut UvHttpShared,
@@ -3730,6 +3685,70 @@ struct EnvCleanupContext {
     cleanup_slot: Rc<Cell<*mut EnvCleanupContext>>,
 }
 
+#[inline(always)]
+fn clear_napi_ref(raw_env: sys::napi_env, slot: &mut sys::napi_ref) {
+    let r = std::mem::replace(slot, std::ptr::null_mut());
+    if !r.is_null() {
+        // SAFETY: `r` was created via `napi_create_reference` on `raw_env` and nulled out above.
+        unsafe {
+            let _ = sys::napi_delete_reference(raw_env, r);
+        }
+    }
+}
+
+#[inline(always)]
+fn replace_napi_ref(
+    env: &Env,
+    raw_env: sys::napi_env,
+    slot: &mut sys::napi_ref,
+    cb: Option<JsFunction>,
+    err_msg: &str,
+) -> Result<()> {
+    clear_napi_ref(raw_env, slot);
+    if let Some(cb) = cb {
+        let mut r = std::ptr::null_mut();
+        // SAFETY: `env` and `cb` are valid N-API handles for the current JS call.
+        if unsafe { sys::napi_create_reference(env.raw(), cb.raw(), 1, &mut r) }
+            != sys::Status::napi_ok
+        {
+            return Err(Error::new(Status::GenericFailure, err_msg));
+        }
+        *slot = r;
+    }
+    Ok(())
+}
+
+#[inline(always)]
+fn with_ws_state_mut(
+    st: &mut UvHttpShared,
+    socket_id: u32,
+    f: impl FnOnce(&mut WsConnState),
+) -> bool {
+    if socket_id >= H2_WS_ID_BIT {
+        let Some(&(cid, sid)) = st.h2_ws_map.get(&socket_id) else {
+            return false;
+        };
+        let Some((_, ws)) = st
+            .conn_meta
+            .get_mut(cid)
+            .and_then(|s| s.h2_ws.get_mut(&sid))
+        else {
+            return false;
+        };
+        f(ws);
+        true
+    } else if let Some(ws) = st
+        .conn_meta
+        .get_mut(socket_id)
+        .and_then(|s| s.ws.as_deref_mut())
+    {
+        f(ws);
+        true
+    } else {
+        false
+    }
+}
+
 fn shutdown_uv_server(server: &UvServer, shared: &Rc<RefCell<UvHttpShared>>, closed: &Cell<bool>) {
     if closed.get() {
         return;
@@ -3737,26 +3756,22 @@ fn shutdown_uv_server(server: &UvServer, shared: &Rc<RefCell<UvHttpShared>>, clo
     closed.set(true);
     server.close_all();
     let mut st = shared.borrow_mut();
+    let st = &mut *st;
     let raw_env = st.raw_env;
-    let refs = [
-        std::mem::replace(&mut st.on_batch_ref, std::ptr::null_mut()),
-        std::mem::replace(&mut st.on_writable_ref, std::ptr::null_mut()),
-        std::mem::replace(&mut st.on_aborted_ref, std::ptr::null_mut()),
-        std::mem::replace(&mut st.on_req_body_ref, std::ptr::null_mut()),
-        std::mem::replace(&mut st.on_ws_open_ref, std::ptr::null_mut()),
-        std::mem::replace(&mut st.on_ws_message_ref, std::ptr::null_mut()),
-        std::mem::replace(&mut st.on_ws_close_ref, std::ptr::null_mut()),
-        std::mem::replace(&mut st.on_ws_drain_ref, std::ptr::null_mut()),
-        std::mem::replace(&mut st.on_connect_data_ref, std::ptr::null_mut()),
-        std::mem::replace(&mut st.on_connect_end_ref, std::ptr::null_mut()),
-        std::mem::replace(&mut st.on_connect_drain_ref, std::ptr::null_mut()),
-    ];
-    for r in refs {
-        if !r.is_null() {
-            unsafe {
-                let _ = sys::napi_delete_reference(raw_env, r);
-            }
-        }
+    for slot in [
+        &mut st.on_batch_ref,
+        &mut st.on_writable_ref,
+        &mut st.on_aborted_ref,
+        &mut st.on_req_body_ref,
+        &mut st.on_ws_open_ref,
+        &mut st.on_ws_message_ref,
+        &mut st.on_ws_close_ref,
+        &mut st.on_ws_drain_ref,
+        &mut st.on_connect_data_ref,
+        &mut st.on_connect_end_ref,
+        &mut st.on_connect_drain_ref,
+    ] {
+        clear_napi_ref(raw_env, slot);
     }
     st.ws_topics.clear();
     st.h2_ws_map.clear();
@@ -3792,102 +3807,8 @@ impl UvHttpServer {
     }
 
     /// Register optional `onWritable(reqId)` and `onAborted(reqId)` streaming callbacks.
-    #[napi(catch_unwind)]
-    pub fn set_stream_callbacks(
-        &self,
-        env: Env,
-        on_writable: Option<JsFunction>,
-        on_aborted: Option<JsFunction>,
-    ) -> Result<()> {
-        let mut st = self.shared.borrow_mut();
-        if !st.on_writable_ref.is_null() {
-            unsafe {
-                let _ = sys::napi_delete_reference(st.raw_env, st.on_writable_ref);
-            }
-            st.on_writable_ref = std::ptr::null_mut();
-        }
-        if !st.on_aborted_ref.is_null() {
-            unsafe {
-                let _ = sys::napi_delete_reference(st.raw_env, st.on_aborted_ref);
-            }
-            st.on_aborted_ref = std::ptr::null_mut();
-        }
-        if let Some(cb) = on_writable {
-            let mut r = std::ptr::null_mut();
-            let status = unsafe { sys::napi_create_reference(env.raw(), cb.raw(), 1, &mut r) };
-            if status != sys::Status::napi_ok {
-                return Err(Error::new(
-                    Status::GenericFailure,
-                    "failed to ref onWritable",
-                ));
-            }
-            st.on_writable_ref = r;
-        }
-        if let Some(cb) = on_aborted {
-            let mut r = std::ptr::null_mut();
-            let status = unsafe { sys::napi_create_reference(env.raw(), cb.raw(), 1, &mut r) };
-            if status != sys::Status::napi_ok {
-                return Err(Error::new(
-                    Status::GenericFailure,
-                    "failed to ref onAborted",
-                ));
-            }
-            st.on_aborted_ref = r;
-        }
-        Ok(())
-    }
-
-    /// Register optional incremental request-body callback: `onReqBody(reqId, chunk, isLast)`.
-    #[napi(catch_unwind)]
-    pub fn set_req_body_callback(&self, env: Env, on_req_body: Option<JsFunction>) -> Result<()> {
-        let mut st = self.shared.borrow_mut();
-        if !st.on_req_body_ref.is_null() {
-            unsafe {
-                let _ = sys::napi_delete_reference(st.raw_env, st.on_req_body_ref);
-            }
-            st.on_req_body_ref = std::ptr::null_mut();
-        }
-        if let Some(cb) = on_req_body {
-            let mut r = std::ptr::null_mut();
-            let status = unsafe { sys::napi_create_reference(env.raw(), cb.raw(), 1, &mut r) };
-            if status != sys::Status::napi_ok {
-                return Err(Error::new(
-                    Status::GenericFailure,
-                    "failed to ref onReqBody",
-                ));
-            }
-            st.on_req_body_ref = r;
-        }
-        Ok(())
-    }
-
-    /// Pause reading incoming request body bytes for `reqId` (HTTP/1.1 socket read or HTTP/2 `WINDOW_UPDATE`).
-    #[napi(catch_unwind)]
-    pub fn pause_request_body(&self, req_id: u32) -> bool {
-        let mut st = self.shared.borrow_mut();
-        let Some(pending) = st.pending.get(req_id) else {
-            return false;
-        };
-        let conn_id = pending.conn_id;
-        if let Some(stream_id) = pending.h2_stream_id() {
-            let UvHttpShared {
-                ref mut conn_meta,
-                ref mut scratch_frame,
-                ..
-            } = *st;
-            if let Some(h2) = conn_meta.get_mut(conn_id).and_then(|s| s.h2.as_deref_mut()) {
-                scratch_frame.clear();
-                h2.set_stream_recv_paused(stream_id, true, scratch_frame);
-                return true;
-            }
-            return false;
-        }
-        self.server.set_read_paused(conn_id, true)
-    }
-
-    /// Resume reading incoming request body bytes for `reqId`.
-    #[napi(catch_unwind)]
-    pub fn resume_request_body(&self, req_id: u32) -> bool {
+    #[inline(always)]
+    fn set_request_body_paused(&self, req_id: u32, paused: bool) -> bool {
         let mut st = self.shared.borrow_mut();
         let Some(pending) = st.pending.get(req_id) else {
             return false;
@@ -3903,14 +3824,121 @@ impl UvHttpServer {
                 return false;
             };
             scratch_frame.clear();
-            h2.set_stream_recv_paused(stream_id, false, scratch_frame);
-            if !scratch_frame.is_empty() {
+            h2.set_stream_recv_paused(stream_id, paused, scratch_frame);
+            if !paused && !scratch_frame.is_empty() {
                 return self.server.write_to_conn(conn_id, scratch_frame, false)
                     != WriteResult::Closed;
             }
             return true;
         }
-        self.server.set_read_paused(conn_id, false)
+        self.server.set_read_paused(conn_id, paused)
+    }
+
+    #[inline(always)]
+    fn set_tunnel_paused(&self, tunnel_id: u32, paused: bool) -> bool {
+        let mut st = self.shared.borrow_mut();
+        let Some(&loc) = st.tunnel_map.get(&tunnel_id) else {
+            return false;
+        };
+        match loc {
+            TunnelLoc::H1 { conn_id } => self.server.set_read_paused(conn_id, paused),
+            TunnelLoc::H2 { conn_id, stream_id } => {
+                let mut frame = std::mem::take(&mut st.scratch_frame);
+                frame.clear();
+                if let Some(h2) = st
+                    .conn_meta
+                    .get_mut(conn_id)
+                    .and_then(|s| s.h2.as_deref_mut())
+                {
+                    h2.set_stream_recv_paused(stream_id, paused, &mut frame);
+                    if !paused && !frame.is_empty() {
+                        let _ = self.server.write_to_conn(conn_id, &frame, false);
+                    }
+                }
+                st.scratch_frame = frame;
+                true
+            }
+        }
+    }
+
+    #[inline(always)]
+    fn send_h2_header_frame(
+        &self,
+        st: &mut UvHttpShared,
+        conn_id: u32,
+        build: impl FnOnce(&mut H2Conn, &mut Vec<u8>) -> bool,
+    ) -> bool {
+        let mut frame = std::mem::take(&mut st.scratch_frame);
+        frame.clear();
+        let Some(h2) = st
+            .conn_meta
+            .get_mut(conn_id)
+            .and_then(|s| s.h2.as_deref_mut())
+        else {
+            st.scratch_frame = frame;
+            return false;
+        };
+        let sent = if build(h2, &mut frame) {
+            self.server.write_to_conn(conn_id, &frame, false) != WriteResult::Closed
+        } else {
+            false
+        };
+        st.scratch_frame = frame;
+        sent
+    }
+
+    #[napi(catch_unwind)]
+    pub fn set_stream_callbacks(
+        &self,
+        env: Env,
+        on_writable: Option<JsFunction>,
+        on_aborted: Option<JsFunction>,
+    ) -> Result<()> {
+        let mut st = self.shared.borrow_mut();
+        let raw_env = st.raw_env;
+        clear_napi_ref(raw_env, &mut st.on_writable_ref);
+        clear_napi_ref(raw_env, &mut st.on_aborted_ref);
+        replace_napi_ref(
+            &env,
+            raw_env,
+            &mut st.on_writable_ref,
+            on_writable,
+            "failed to ref onWritable",
+        )?;
+        replace_napi_ref(
+            &env,
+            raw_env,
+            &mut st.on_aborted_ref,
+            on_aborted,
+            "failed to ref onAborted",
+        )?;
+        Ok(())
+    }
+
+    /// Register optional incremental request-body callback: `onReqBody(reqId, chunk, isLast)`.
+    #[napi(catch_unwind)]
+    pub fn set_req_body_callback(&self, env: Env, on_req_body: Option<JsFunction>) -> Result<()> {
+        let mut st = self.shared.borrow_mut();
+        let raw_env = st.raw_env;
+        replace_napi_ref(
+            &env,
+            raw_env,
+            &mut st.on_req_body_ref,
+            on_req_body,
+            "failed to ref onReqBody",
+        )
+    }
+
+    /// Pause reading incoming request body bytes for `reqId` (HTTP/1.1 socket read or HTTP/2 `WINDOW_UPDATE`).
+    #[napi(catch_unwind)]
+    pub fn pause_request_body(&self, req_id: u32) -> bool {
+        self.set_request_body_paused(req_id, true)
+    }
+
+    /// Resume reading incoming request body bytes for `reqId`.
+    #[napi(catch_unwind)]
+    pub fn resume_request_body(&self, req_id: u32) -> bool {
+        self.set_request_body_paused(req_id, false)
     }
 
     /// Return zero-copy JS views (`Uint32Array` & `Buffer`) backed directly by Rust's ring slabs.
@@ -3922,6 +3950,7 @@ impl UvHttpServer {
         let in_data = external_buffer(&env, &st.in_data)?;
         let out_meta = external_u32_array(&env, &st.out_meta)?;
         let out_data = external_buffer(&env, &st.out_data)?;
+        // SAFETY: All four `napi_value`s were just created on `env` by `external_u32_array` / `external_buffer`.
         unsafe {
             obj.set_named_property("inMeta", Unknown::from_napi_value(env.raw(), in_meta)?)?;
             obj.set_named_property("inData", Unknown::from_napi_value(env.raw(), in_data)?)?;
@@ -4031,7 +4060,9 @@ impl UvHttpServer {
             return false;
         };
         let pairs: Vec<(&str, &str)> = flat_trailers
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| (c[0].as_str(), c[1].as_str()))
             .collect();
         st.conn_meta
@@ -4083,53 +4114,30 @@ impl UvHttpServer {
     ) -> Result<()> {
         let mut st = self.shared.borrow_mut();
         let raw_env = st.raw_env;
-        for r in [
-            std::mem::replace(&mut st.on_connect_data_ref, std::ptr::null_mut()),
-            std::mem::replace(&mut st.on_connect_end_ref, std::ptr::null_mut()),
-            std::mem::replace(&mut st.on_connect_drain_ref, std::ptr::null_mut()),
-        ] {
-            if !r.is_null() {
-                unsafe {
-                    let _ = sys::napi_delete_reference(raw_env, r);
-                }
-            }
-        }
-        if let Some(cb) = on_data {
-            let mut r = std::ptr::null_mut();
-            if unsafe { sys::napi_create_reference(env.raw(), cb.raw(), 1, &mut r) }
-                != sys::Status::napi_ok
-            {
-                return Err(Error::new(
-                    Status::GenericFailure,
-                    "failed to ref onConnectData",
-                ));
-            }
-            st.on_connect_data_ref = r;
-        }
-        if let Some(cb) = on_end {
-            let mut r = std::ptr::null_mut();
-            if unsafe { sys::napi_create_reference(env.raw(), cb.raw(), 1, &mut r) }
-                != sys::Status::napi_ok
-            {
-                return Err(Error::new(
-                    Status::GenericFailure,
-                    "failed to ref onConnectEnd",
-                ));
-            }
-            st.on_connect_end_ref = r;
-        }
-        if let Some(cb) = on_drain {
-            let mut r = std::ptr::null_mut();
-            if unsafe { sys::napi_create_reference(env.raw(), cb.raw(), 1, &mut r) }
-                != sys::Status::napi_ok
-            {
-                return Err(Error::new(
-                    Status::GenericFailure,
-                    "failed to ref onConnectDrain",
-                ));
-            }
-            st.on_connect_drain_ref = r;
-        }
+        clear_napi_ref(raw_env, &mut st.on_connect_data_ref);
+        clear_napi_ref(raw_env, &mut st.on_connect_end_ref);
+        clear_napi_ref(raw_env, &mut st.on_connect_drain_ref);
+        replace_napi_ref(
+            &env,
+            raw_env,
+            &mut st.on_connect_data_ref,
+            on_data,
+            "failed to ref onConnectData",
+        )?;
+        replace_napi_ref(
+            &env,
+            raw_env,
+            &mut st.on_connect_end_ref,
+            on_end,
+            "failed to ref onConnectEnd",
+        )?;
+        replace_napi_ref(
+            &env,
+            raw_env,
+            &mut st.on_connect_drain_ref,
+            on_drain,
+            "failed to ref onConnectDrain",
+        )?;
         Ok(())
     }
 
@@ -4169,7 +4177,7 @@ impl UvHttpServer {
             return None;
         }
         let hdr_vec = flat_headers.unwrap_or_default();
-        if hdr_vec.len() % 2 != 0 {
+        if !hdr_vec.len().is_multiple_of(2) {
             return None;
         }
         let mut st = self.shared.borrow_mut();
@@ -4372,53 +4380,12 @@ impl UvHttpServer {
 
     #[napi(catch_unwind)]
     pub fn tunnel_pause(&self, tunnel_id: u32) -> bool {
-        let mut st = self.shared.borrow_mut();
-        let Some(&loc) = st.tunnel_map.get(&tunnel_id) else {
-            return false;
-        };
-        match loc {
-            TunnelLoc::H1 { conn_id } => self.server.set_read_paused(conn_id, true),
-            TunnelLoc::H2 { conn_id, stream_id } => {
-                let mut frame = std::mem::take(&mut st.scratch_frame);
-                frame.clear();
-                if let Some(h2) = st
-                    .conn_meta
-                    .get_mut(conn_id)
-                    .and_then(|s| s.h2.as_deref_mut())
-                {
-                    h2.set_stream_recv_paused(stream_id, true, &mut frame);
-                }
-                st.scratch_frame = frame;
-                true
-            }
-        }
+        self.set_tunnel_paused(tunnel_id, true)
     }
 
     #[napi(catch_unwind)]
     pub fn tunnel_resume(&self, tunnel_id: u32) -> bool {
-        let mut st = self.shared.borrow_mut();
-        let Some(&loc) = st.tunnel_map.get(&tunnel_id) else {
-            return false;
-        };
-        match loc {
-            TunnelLoc::H1 { conn_id } => self.server.set_read_paused(conn_id, false),
-            TunnelLoc::H2 { conn_id, stream_id } => {
-                let mut frame = std::mem::take(&mut st.scratch_frame);
-                frame.clear();
-                if let Some(h2) = st
-                    .conn_meta
-                    .get_mut(conn_id)
-                    .and_then(|s| s.h2.as_deref_mut())
-                {
-                    h2.set_stream_recv_paused(stream_id, false, &mut frame);
-                    if !frame.is_empty() {
-                        let _ = self.server.write_to_conn(conn_id, &frame, false);
-                    }
-                }
-                st.scratch_frame = frame;
-                true
-            }
-        }
+        self.set_tunnel_paused(tunnel_id, false)
     }
 
     /// Return the DER-encoded mTLS client certificate chain (leaf first) for `req_id`.
@@ -4441,14 +4408,12 @@ impl UvHttpServer {
         flat_headers: Vec<String>,
         body: Buffer,
     ) {
-        let pairs: Vec<(&str, &str)> = flat_headers
-            .chunks_exact(2)
-            .map(|c| (c[0].as_str(), c[1].as_str()))
-            .collect();
-        self.shared
-            .borrow_mut()
-            .routes
-            .add_static_get(path, status, &pairs, body.as_ref());
+        with_flat_header_pairs(&flat_headers, |pairs| {
+            self.shared
+                .borrow_mut()
+                .routes
+                .add_static_get(path, status, pairs, body.as_ref());
+        });
     }
 
     #[napi(catch_unwind)]
@@ -4459,14 +4424,12 @@ impl UvHttpServer {
         flat_headers: Vec<String>,
         body: Buffer,
     ) {
-        let pairs: Vec<(&str, &str)> = flat_headers
-            .chunks_exact(2)
-            .map(|c| (c[0].as_str(), c[1].as_str()))
-            .collect();
-        self.shared
-            .borrow_mut()
-            .routes
-            .add_static_post(path, status, &pairs, body.as_ref());
+        with_flat_header_pairs(&flat_headers, |pairs| {
+            self.shared
+                .borrow_mut()
+                .routes
+                .add_static_post(path, status, pairs, body.as_ref());
+        });
     }
 
     #[napi(catch_unwind)]
@@ -4477,30 +4440,27 @@ impl UvHttpServer {
         status: u16,
         flat_headers: Vec<String>,
     ) {
-        let pairs: Vec<(&str, &str)> = flat_headers
-            .chunks_exact(2)
-            .map(|c| (c[0].as_str(), c[1].as_str()))
-            .collect();
-        self.shared
-            .borrow_mut()
-            .routes
-            .add_param_get(prefix, suffix, status, &pairs);
+        with_flat_header_pairs(&flat_headers, |pairs| {
+            self.shared
+                .borrow_mut()
+                .routes
+                .add_param_get(prefix, suffix, status, pairs);
+        });
     }
 
     #[napi(catch_unwind)]
     pub fn prepare_response(&self, status: u16, flat_headers: Vec<String>) -> u32 {
         #[cfg(feature = "fault-injection")]
         assert_ne!(status, 299, "injected fault");
-        let pairs: Vec<(&str, &str)> = flat_headers
-            .chunks_exact(2)
-            .map(|c| (c[0].as_str(), c[1].as_str()))
-            .collect();
-        let owned: Vec<(String, String)> = pairs
-            .iter()
-            .map(|&(k, v)| (k.to_owned(), v.to_owned()))
-            .collect();
+        let (id, owned) = with_flat_header_pairs(&flat_headers, |pairs| {
+            let owned: Vec<(String, String)> = pairs
+                .iter()
+                .map(|&(k, v)| (k.to_owned(), v.to_owned()))
+                .collect();
+            let id = self.shared.borrow_mut().templates.register(status, pairs);
+            (id, owned)
+        });
         let mut st = self.shared.borrow_mut();
-        let id = st.templates.register(status, &pairs);
         if st.template_meta.len() <= id as usize {
             st.template_meta
                 .resize_with(id as usize + 1, || (200, Vec::new()));
@@ -4515,7 +4475,9 @@ impl UvHttpServer {
         let mut st = self.shared.borrow_mut();
         let out_meta = Arc::clone(&st.out_meta);
         let out_data = Arc::clone(&st.out_data);
+        // SAFETY: Single-threaded event loop; JS does not mutate `out_meta` while Rust is inside `flush_responses`.
         let meta = unsafe { out_meta.as_u32() };
+        // SAFETY: Single-threaded event loop; JS does not mutate `out_data` while Rust is inside `flush_responses`.
         let data = unsafe { out_data.as_bytes() };
         let n = (count as usize).min(meta.len() / OUT_SLOT_U32S);
         let (sec, date_text) = nifra_http::date::now_cached();
@@ -4597,7 +4559,7 @@ impl UvHttpServer {
             return false;
         }
         let hdr_vec = flat_headers.unwrap_or_default();
-        if hdr_vec.len() % 2 != 0 {
+        if !hdr_vec.len().is_multiple_of(2) {
             return false;
         }
         let mut st = self.shared.borrow_mut();
@@ -4616,29 +4578,15 @@ impl UvHttpServer {
             return false;
         }
         let keep_alive = pending.keep_alive();
+        if let Some(stream_id) = h2_stream_id {
+            return self.send_h2_header_frame(&mut st, conn_id, |h2, frame| {
+                with_flat_header_pairs(&hdr_vec, |pairs| {
+                    h2.write_informational(stream_id, status, pairs, frame)
+                })
+            });
+        }
         let mut frame = std::mem::take(&mut st.scratch_frame);
         frame.clear();
-        if let Some(stream_id) = h2_stream_id {
-            let Some(h2) = st
-                .conn_meta
-                .get_mut(conn_id)
-                .and_then(|s| s.h2.as_deref_mut())
-            else {
-                st.scratch_frame = frame;
-                return false;
-            };
-            let mut valid = true;
-            with_flat_header_pairs(&hdr_vec, |pairs| {
-                valid = h2.write_informational(stream_id, status, pairs, &mut frame);
-            });
-            if !valid {
-                st.scratch_frame = frame;
-                return false;
-            }
-            let sent = self.server.write_to_conn(conn_id, &frame, false) != WriteResult::Closed;
-            st.scratch_frame = frame;
-            return sent;
-        }
         let mut valid = true;
         with_flat_header_pairs(&hdr_vec, |pairs| {
             valid = nifra_http::write_informational_response(&mut frame, status, pairs);
@@ -4698,24 +4646,16 @@ impl UvHttpServer {
         pending.set_chunked(parsed_cl.is_none() && !close_delimited);
 
         let hdr_vec = flat_headers.unwrap_or_default();
+        if let Some(stream_id) = h2_stream_id {
+            return self.send_h2_header_frame(&mut st, conn_id, |h2, frame| {
+                with_flat_header_pairs(&hdr_vec, |pairs| {
+                    h2.write_stream_head(stream_id, status, pairs, parsed_cl, frame);
+                });
+                true
+            });
+        }
         let mut frame = std::mem::take(&mut st.scratch_frame);
         frame.clear();
-        if let Some(stream_id) = h2_stream_id {
-            let Some(h2) = st
-                .conn_meta
-                .get_mut(conn_id)
-                .and_then(|s| s.h2.as_deref_mut())
-            else {
-                st.scratch_frame = frame;
-                return false;
-            };
-            with_flat_header_pairs(&hdr_vec, |pairs| {
-                h2.write_stream_head(stream_id, status, pairs, parsed_cl, &mut frame);
-            });
-            let sent = self.server.write_to_conn(conn_id, &frame, false) != WriteResult::Closed;
-            st.scratch_frame = frame;
-            return sent;
-        }
         with_flat_header_pairs(&hdr_vec, |pairs| {
             if close_delimited {
                 write_close_delimited_head(&mut frame, status, pairs);
@@ -4888,64 +4828,38 @@ impl UvHttpServer {
     ) -> Result<()> {
         let mut st = self.shared.borrow_mut();
         let raw_env = st.raw_env;
-        let old_refs = [
-            std::mem::replace(&mut st.on_ws_open_ref, std::ptr::null_mut()),
-            std::mem::replace(&mut st.on_ws_message_ref, std::ptr::null_mut()),
-            std::mem::replace(&mut st.on_ws_close_ref, std::ptr::null_mut()),
-            std::mem::replace(&mut st.on_ws_drain_ref, std::ptr::null_mut()),
-        ];
-        for r in old_refs {
-            if !r.is_null() {
-                unsafe {
-                    let _ = sys::napi_delete_reference(raw_env, r);
-                }
-            }
-        }
-        if let Some(cb) = on_open {
-            let mut r = std::ptr::null_mut();
-            if unsafe { sys::napi_create_reference(env.raw(), cb.raw(), 1, &mut r) }
-                != sys::Status::napi_ok
-            {
-                return Err(Error::new(Status::GenericFailure, "failed to ref onWsOpen"));
-            }
-            st.on_ws_open_ref = r;
-        }
-        if let Some(cb) = on_message {
-            let mut r = std::ptr::null_mut();
-            if unsafe { sys::napi_create_reference(env.raw(), cb.raw(), 1, &mut r) }
-                != sys::Status::napi_ok
-            {
-                return Err(Error::new(
-                    Status::GenericFailure,
-                    "failed to ref onWsMessage",
-                ));
-            }
-            st.on_ws_message_ref = r;
-        }
-        if let Some(cb) = on_close {
-            let mut r = std::ptr::null_mut();
-            if unsafe { sys::napi_create_reference(env.raw(), cb.raw(), 1, &mut r) }
-                != sys::Status::napi_ok
-            {
-                return Err(Error::new(
-                    Status::GenericFailure,
-                    "failed to ref onWsClose",
-                ));
-            }
-            st.on_ws_close_ref = r;
-        }
-        if let Some(cb) = on_drain {
-            let mut r = std::ptr::null_mut();
-            if unsafe { sys::napi_create_reference(env.raw(), cb.raw(), 1, &mut r) }
-                != sys::Status::napi_ok
-            {
-                return Err(Error::new(
-                    Status::GenericFailure,
-                    "failed to ref onWsDrain",
-                ));
-            }
-            st.on_ws_drain_ref = r;
-        }
+        clear_napi_ref(raw_env, &mut st.on_ws_open_ref);
+        clear_napi_ref(raw_env, &mut st.on_ws_message_ref);
+        clear_napi_ref(raw_env, &mut st.on_ws_close_ref);
+        clear_napi_ref(raw_env, &mut st.on_ws_drain_ref);
+        replace_napi_ref(
+            &env,
+            raw_env,
+            &mut st.on_ws_open_ref,
+            on_open,
+            "failed to ref onWsOpen",
+        )?;
+        replace_napi_ref(
+            &env,
+            raw_env,
+            &mut st.on_ws_message_ref,
+            on_message,
+            "failed to ref onWsMessage",
+        )?;
+        replace_napi_ref(
+            &env,
+            raw_env,
+            &mut st.on_ws_close_ref,
+            on_close,
+            "failed to ref onWsClose",
+        )?;
+        replace_napi_ref(
+            &env,
+            raw_env,
+            &mut st.on_ws_drain_ref,
+            on_drain,
+            "failed to ref onWsDrain",
+        )?;
         Ok(())
     }
 
@@ -5187,6 +5101,7 @@ impl UvHttpServer {
             }
         };
 
+        // SAFETY: `self.shared` borrow ended above and `raw_env`/`open_ref` are live on the loop thread.
         unsafe { call_js_u32(raw_env, open_ref, socket_id) };
         socket_id as i32
     }
@@ -5315,35 +5230,11 @@ impl UvHttpServer {
     #[napi(catch_unwind)]
     pub fn ws_subscribe(&self, socket_id: u32, topic: String) -> bool {
         let mut st = self.shared.borrow_mut();
-        let found = if socket_id >= H2_WS_ID_BIT {
-            if let Some(&(cid, sid)) = st.h2_ws_map.get(&socket_id) {
-                if let Some((_, ws)) = st
-                    .conn_meta
-                    .get_mut(cid)
-                    .and_then(|s| s.h2_ws.get_mut(&sid))
-                {
-                    if !ws.topics.contains(&topic) {
-                        ws.topics.push(topic.clone());
-                    }
-                    true
-                } else {
-                    false
-                }
-            } else {
-                false
-            }
-        } else if let Some(ws) = st
-            .conn_meta
-            .get_mut(socket_id)
-            .and_then(|s| s.ws.as_deref_mut())
-        {
+        let found = with_ws_state_mut(&mut st, socket_id, |ws| {
             if !ws.topics.contains(&topic) {
                 ws.topics.push(topic.clone());
             }
-            true
-        } else {
-            false
-        };
+        });
         if !found {
             return false;
         }
@@ -5364,28 +5255,9 @@ impl UvHttpServer {
                 st.ws_topics.remove(&topic);
             }
         }
-        if socket_id >= H2_WS_ID_BIT {
-            if let Some(&(cid, sid)) = st.h2_ws_map.get(&socket_id) {
-                if let Some((_, ws)) = st
-                    .conn_meta
-                    .get_mut(cid)
-                    .and_then(|s| s.h2_ws.get_mut(&sid))
-                {
-                    ws.topics.retain(|t| t != &topic);
-                    return true;
-                }
-            }
-            false
-        } else if let Some(ws) = st
-            .conn_meta
-            .get_mut(socket_id)
-            .and_then(|s| s.ws.as_deref_mut())
-        {
+        with_ws_state_mut(&mut st, socket_id, |ws| {
             ws.topics.retain(|t| t != &topic);
-            true
-        } else {
-            false
-        }
+        })
     }
 
     /// Broadcast a binary or text payload to all subscribers of `topic` (optionally skipping `exclude_socket_id`).
@@ -5482,6 +5354,7 @@ impl UvHttpServer {
                 }
             };
             if let Some((raw_env, close_ref)) = immediate_close {
+                // SAFETY: `self.shared` borrow ended above and `raw_env`/`close_ref` are live on the loop thread.
                 unsafe { call_js_ws_close(raw_env, close_ref, socket_id, code, &reason_str) };
             }
             return true;
@@ -5520,6 +5393,7 @@ impl UvHttpServer {
             }
         };
         if let Some((raw_env, close_ref)) = immediate_close {
+            // SAFETY: `self.shared` borrow ended above and `raw_env`/`close_ref` are live on the loop thread.
             unsafe { call_js_ws_close(raw_env, close_ref, socket_id, code, &reason_str) };
         }
         true
@@ -5669,6 +5543,7 @@ impl UvHttpServer {
     pub fn close(&mut self) {
         let hook = self.cleanup_slot.replace(std::ptr::null_mut());
         if !hook.is_null() {
+            // SAFETY: `hook` was registered on `cleanup_raw_env` via `Box::into_raw`; reclaiming it only if removal succeeds prevents double-free.
             unsafe {
                 let status = sys::napi_remove_env_cleanup_hook(
                     self.cleanup_raw_env,
@@ -5739,6 +5614,7 @@ fn close_h2_ws_stream_on_bp(
         }
     };
     if let Some((raw_env, close_ref)) = close_notify {
+        // SAFETY: `shared` borrow ended above and `raw_env`/`close_ref` are live on the loop thread.
         unsafe { call_js_ws_close(raw_env, close_ref, socket_id, 1006, "") };
     }
 }
@@ -5979,7 +5855,6 @@ fn publish_ws_topic(
 }
 
 impl UvHttpServer {
-    #[allow(clippy::too_many_arguments)]
     /// Answer a reply that negotiation applies to: on the worker pool when it can wait there, else now.
     #[allow(clippy::too_many_arguments)]
     fn finish_planned(
@@ -6137,7 +6012,7 @@ impl UvHttpServer {
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)] // Hot-path prepared-response writer; avoids an intermediate struct on every flushed slot
     fn finish_prepared(
         &self,
         st: &mut UvHttpShared,
@@ -6301,6 +6176,7 @@ pub fn create_uv_server(
     options: Option<UvServerOptions>,
 ) -> Result<UvHttpServer> {
     let mut uv_loop: *mut sys::uv_loop_s = std::ptr::null_mut();
+    // SAFETY: `env` is the active Node.js N-API environment and `uv_loop` is a valid out-pointer.
     let status = unsafe { sys::napi_get_uv_event_loop(env.raw(), &mut uv_loop) };
     if status != sys::Status::napi_ok || uv_loop.is_null() {
         return Err(Error::new(
@@ -6536,6 +6412,7 @@ pub fn create_uv_server(
     };
     // Taken only once the options are valid and the port/path is bound, so a failed start holds no callback.
     let mut cb_ref: sys::napi_ref = std::ptr::null_mut();
+    // SAFETY: `env` and `on_batch` are valid N-API handles for the current JS call.
     let status = unsafe { sys::napi_create_reference(env.raw(), on_batch.raw(), 1, &mut cb_ref) };
     if status != sys::Status::napi_ok {
         return Err(Error::new(
@@ -6656,6 +6533,7 @@ pub fn create_uv_server(
         }
     }
     .map_err(|e| {
+        // SAFETY: `cb_ref` was created on `env` above and is not stored anywhere because startup failed.
         unsafe { sys::napi_delete_reference(env.raw(), cb_ref) };
         Error::new(Status::GenericFailure, e.to_string())
     })?;
@@ -6668,11 +6546,14 @@ pub fn create_uv_server(
         closed: Rc::clone(&closed),
         cleanup_slot: Rc::clone(&cleanup_slot),
     }));
-    let hook_status =
-        unsafe { sys::napi_add_env_cleanup_hook(env.raw(), Some(on_env_cleanup), ctx_ptr.cast()) };
+    let hook_status = {
+        // SAFETY: `ctx_ptr` was allocated with `Box::into_raw` and is freed either by `on_env_cleanup` or `UvHttpServer::close`.
+        unsafe { sys::napi_add_env_cleanup_hook(env.raw(), Some(on_env_cleanup), ctx_ptr.cast()) }
+    };
     if hook_status == sys::Status::napi_ok {
         cleanup_slot.set(ctx_ptr);
     } else {
+        // SAFETY: Hook registration failed, so we immediately reclaim `ctx_ptr` once.
         unsafe { drop(Box::from_raw(ctx_ptr)) };
     }
 
@@ -6730,11 +6611,9 @@ impl NifraEngine {
 
     #[napi(catch_unwind)]
     pub fn prepare_response(&mut self, status: u16, flat_headers: Vec<String>) -> u32 {
-        let pairs: Vec<(&str, &str)> = flat_headers
-            .chunks_exact(2)
-            .map(|c| (c[0].as_str(), c[1].as_str()))
-            .collect();
-        self.templates.register(status, &pairs)
+        with_flat_header_pairs(&flat_headers, |pairs| {
+            self.templates.register(status, pairs)
+        })
     }
 
     #[napi(catch_unwind)]

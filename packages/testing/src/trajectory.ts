@@ -82,13 +82,18 @@ export async function createTrajectoryTranscript(
   options: CreateTrajectoryTranscriptOptions = {},
 ): Promise<TrajectoryTranscript> {
   validateAgentTranscript(transcript)
-  const payload = {
+  const payload: {
+    version: 1
+    turn: AgentTranscript
+    faultProfile?: string
+    seed?: number
+  } = {
     version: 1,
     turn: transcript,
-    ...(options.faultProfile === undefined ? {} : { faultProfile: options.faultProfile }),
-    ...(options.seed === undefined ? {} : { seed: options.seed }),
   }
-  return Object.freeze({ ...payload, version: 1 as const, digest: await digest(payload) })
+  if (options.faultProfile !== undefined) payload.faultProfile = options.faultProfile
+  if (options.seed !== undefined) payload.seed = options.seed
+  return Object.freeze({ ...payload, digest: await digest(payload) })
 }
 
 /** Alias that reads naturally at a call site which has just completed a run. */
@@ -208,20 +213,24 @@ export async function replayTrajectory<
       },
     }
   }
-  const effectivePorts: AgentPorts = {
+  const basePorts: AgentPorts = {
     ...ports,
     model,
     dryRun: true,
     signal: controller.signal,
     budget,
     idFactory: () => `trajectory-${seed}-${++idSequence}`,
-    ...(effectiveApproval === undefined ? {} : { approval: effectiveApproval }),
   }
-  const result = await runAgent(replayDefinition, input, effectivePorts, {
-    state: options.state,
-    ...(options.maxTurns === undefined ? {} : { maxTurns: options.maxTurns }),
-    ...(options.goal === undefined ? {} : { goal: options.goal }),
-  })
+  const effectivePorts: AgentPorts =
+    effectiveApproval === undefined ? basePorts : { ...basePorts, approval: effectiveApproval }
+  const runOptions: {
+    state: AgentTurnState
+    maxTurns?: number
+    goal?: (output: unknown) => boolean
+  } = { state: options.state }
+  if (options.maxTurns !== undefined) runOptions.maxTurns = options.maxTurns
+  if (options.goal !== undefined) runOptions.goal = options.goal
+  const result = await runAgent(replayDefinition, input, effectivePorts, runOptions)
   const invariantResults = checkTrajectoryInvariants(result)
   const regressionIds = await Promise.all(
     invariantResults.map((invariant) =>
@@ -270,20 +279,21 @@ export function checkTrajectoryInvariants(
     const previous = snapshots[index - 1] ?? {}
     return Object.entries(snapshot).every(([axis, value]) => value <= (previous[axis] ?? value))
   })
+  const check = (
+    id: TrajectoryInvariantId,
+    ok: boolean,
+    failCode: string,
+  ): TrajectoryInvariantResult => {
+    const entry: { id: TrajectoryInvariantId; ok: boolean; code?: string } = { id, ok }
+    if (!ok) entry.code = failCode
+    return entry
+  }
   return Object.freeze([
-    { id: "ledger-evidence", ok: ledger, ...(ledger ? {} : { code: "effect_without_ledger" }) },
-    {
-      id: "capability-admission",
-      ok: capability,
-      ...(capability ? {} : { code: "capability_admission_failed" }),
-    },
-    { id: "budget-monotonic", ok: budget, ...(budget ? {} : { code: "budget_negative" }) },
-    { id: "bounded-stop", ok: bounded, ...(bounded ? {} : { code: "stop_bound_exceeded" }) },
-    {
-      id: "resumable-suspension",
-      ok: resumable,
-      ...(resumable ? {} : { code: "suspension_not_resumable" }),
-    },
+    check("ledger-evidence", ledger, "effect_without_ledger"),
+    check("capability-admission", capability, "capability_admission_failed"),
+    check("budget-monotonic", budget, "budget_negative"),
+    check("bounded-stop", bounded, "stop_bound_exceeded"),
+    check("resumable-suspension", resumable, "suspension_not_resumable"),
   ])
 }
 

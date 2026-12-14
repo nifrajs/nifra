@@ -118,11 +118,12 @@ function isAbortLike(error: unknown): boolean {
 }
 
 async function closeAll<Adapter>(
-  target: DataAdapterConformanceTarget<Adapter, unknown, unknown, unknown>,
+  target: { readonly close?: (adapter: Adapter) => Promise<void> },
   adapters: readonly Adapter[],
 ): Promise<void> {
-  if (target.close === undefined) return
-  await Promise.all(adapters.map((adapter) => target.close!(adapter)))
+  const close = target.close
+  if (close === undefined) return
+  await Promise.all(adapters.map((adapter) => close(adapter)))
 }
 
 /**
@@ -146,6 +147,7 @@ export async function runDataAdapterConformance<Adapter, Row, Snapshot, Cursor =
   const scopes = options.scopes ?? defaultScopes
   const rows =
     options.rows ??
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: callers omitting options.rows opt into the default { id: string } fixture row shape.
     (defaultRows as {
       readonly left: Row
       readonly right: Row
@@ -284,10 +286,7 @@ export async function runDataAdapterConformance<Adapter, Row, Snapshot, Cursor =
     })
   } finally {
     try {
-      await closeAll(
-        target as DataAdapterConformanceTarget<Adapter, unknown, unknown, unknown>,
-        adapters,
-      )
+      await closeAll(target, adapters)
     } catch {
       failures.push({ check: "multi-instance", message: "adapter cleanup failed" })
     }

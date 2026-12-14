@@ -115,6 +115,7 @@ export function getSession<A extends BetterAuthLike>(
   source.forEach((value, name) => {
     headers.append(name, value)
   })
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: better-auth's getSession returns SessionOf<A> | null (or undefined on some adapters), normalized on the next line.
   const result = auth.api.getSession({ headers }) as Promise<SessionOf<A> | null | undefined>
   // Some adapters use `undefined` for an absent session even though better-auth documents `null`.
   // Normalize both forms so every caller has one fail-closed branch.
@@ -237,9 +238,9 @@ type PrincipalMapping<A extends BetterAuthLike, RequireTenant extends boolean> =
   | { readonly kind: "forbidden" }
 
 function recordOf(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object"
-    ? (value as Record<string, unknown>)
-    : undefined
+  if (value === null || typeof value !== "object") return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: value was checked as a non-null object immediately above.
+  return value as Record<string, unknown>
 }
 
 /**
@@ -270,20 +271,20 @@ function principalFromSession<
     throw new Error("better-auth returned an invalid session")
   }
 
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: sessionRecord.user was validated as a non-null record with a non-empty string id above.
   const user = sessionRecord?.user as SessionUserOf<A>
   const resolveTenant =
     options?.tenantOf ??
     ((value: SessionUserOf<A>): string | undefined => {
-      const record = value as { readonly tenantId?: unknown; readonly orgId?: unknown }
-      const candidate = record.tenantId ?? record.orgId
+      if (value === null || typeof value !== "object") return undefined
+      const candidate = Reflect.get(value, "tenantId") ?? Reflect.get(value, "orgId")
       return typeof candidate === "string" ? candidate : undefined
     })
-  const resolved = resolveTenant(user) as unknown
+  const resolved: unknown = resolveTenant(user)
   if (resolved !== undefined && typeof resolved !== "string") {
     throw new Error("better-auth returned an invalid tenant")
   }
-  const tenantId =
-    resolved === undefined || resolved.trim().length === 0 ? undefined : (resolved as string)
+  const tenantId = resolved === undefined || resolved.trim().length === 0 ? undefined : resolved
 
   if (options?.requireTenant === true && tenantId === undefined) return { kind: "forbidden" }
 
@@ -291,6 +292,7 @@ function principalFromSession<
     tenantId === undefined ? { user, userId, sessionId } : { user, userId, sessionId, tenantId }
   return {
     kind: "authenticated",
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: when RequireTenant is true, the guard above guarantees tenantId is a non-empty string.
     principal: principal as PrincipalFor<SessionUserOf<A>, RequireTenant>,
   }
 }
@@ -358,6 +360,7 @@ export function authed<A extends BetterAuthLike, const RequireTenant extends boo
   assertSafeRedirectTo(options?.redirectTo, "authed")
   assertUnauthenticated(options ?? {}, "better-auth")
   const plugin = <S extends AnyServer>(app: S) =>
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: authenticate() preserves the server subtype S while attaching PrincipalFor<SessionUserOf<A>, RequireTenant>.
     app.authenticate({
       id: "better-auth",
       mode: "async",

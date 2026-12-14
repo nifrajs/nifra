@@ -40,7 +40,13 @@ function statusSignal(status: number, options: StatusPageOptions): never {
   const response = new Response(null, { status })
   // Non-enumerable so the brand never lands in a structured clone or a JSON log of the response.
   Object.defineProperty(response, STATUS_SIGNAL, {
-    value: { status, ...(options.headers !== undefined ? { headers: options.headers } : {}) },
+    value: (() => {
+      const obj: { headers?: HeadersLike; status: number } = {
+        status,
+      }
+      if (options.headers !== undefined) obj.headers = options.headers
+      return obj
+    })(),
     enumerable: false,
   })
   throw response

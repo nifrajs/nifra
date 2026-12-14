@@ -175,6 +175,11 @@ interface OpenAPIComponents {
   securitySchemes?: Readonly<Record<string, Record<string, unknown>>>
 }
 
+/** Minimal structural route source accepted by {@link toOpenAPI} alongside a live {@link Server}. */
+export interface OpenAPIRouteSource {
+  readonly routes: () => readonly unknown[]
+}
+
 export interface OpenAPIDocument {
   readonly openapi: OpenAPIVersion
   readonly info: OpenAPIInfo
@@ -798,10 +803,7 @@ function buildResponses(
 }
 
 const isBinary = (schema: unknown): boolean =>
-  typeof schema === "object" &&
-  schema !== null &&
-  (schema as { type?: unknown }).type === "string" &&
-  (schema as { format?: unknown }).format === "binary"
+  isRecord(schema) && schema.type === "string" && schema.format === "binary"
 
 /**
  * Whether a body schema declares a file field (a binary string, or a list of them) - the shape
@@ -809,15 +811,11 @@ const isBinary = (schema: unknown): boolean =>
  * the plain JSON Schema so a document built from a stored evidence snapshot agrees with a live one.
  */
 function hasFileField(schema: JsonSchema | undefined): boolean {
-  if (typeof schema !== "object" || schema === null) return false
-  const properties = (schema as { properties?: unknown }).properties
-  if (typeof properties !== "object" || properties === null) return false
+  if (!isRecord(schema)) return false
+  const properties = schema.properties
+  if (!isRecord(properties)) return false
   return Object.values(properties).some(
-    (property) =>
-      isBinary(property) ||
-      (typeof property === "object" &&
-        property !== null &&
-        isBinary((property as { items?: unknown }).items)),
+    (property) => isBinary(property) || (isRecord(property) && isBinary(property.items)),
   )
 }
 
@@ -884,11 +882,20 @@ function addOperation(
   const templated = templatedPath(input.path).template
   const pathItem = paths[templated] ?? {}
   paths[templated] = pathItem
-  let operation = buildOperation(input, store, version)
+  const operation = buildOperation(input, store, version)
   // Shallow-merge an override keyed by operationId or "METHOD /path".
   const override =
     operations?.[input.operationId ?? ""] ?? operations?.[`${method.toUpperCase()} ${input.path}`]
-  if (override !== undefined) operation = { ...operation, ...override } as OpenAPIOperation
+  if (override !== undefined) {
+    for (const [key, value] of Object.entries(override)) {
+      Object.defineProperty(operation, key, {
+        value,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      })
+    }
+  }
   pathItem[field] = operation
 }
 
@@ -1012,15 +1019,17 @@ function discriminateDocument(
   }
 }
 
-function isApp(input: ContractShape | Server): input is Server {
+function isApp(
+  input: ContractShape | Server | OpenAPIRouteSource,
+): input is Server | OpenAPIRouteSource {
   // Duck-typed so @nifrajs/schema keeps @nifrajs/core a type-only dependency. A contract
-  // is a plain record of operations; only a Server exposes a `routes()` method.
-  return typeof (input as { routes?: unknown }).routes === "function"
+  // is a plain record of operations; only a Server or route source exposes a `routes()` method.
+  return typeof Reflect.get(input, "routes") === "function"
 }
 
 /** Generate an OpenAPI 3.1 document from a contract or a running app. See the module doc for the detail model. */
 export function toOpenAPI(
-  input: ContractShape | Server,
+  input: ContractShape | Server | OpenAPIRouteSource,
   options: ToOpenAPIOptions = {},
 ): OpenAPIDocument {
   const paths: Record<string, Record<string, OpenAPIOperation>> = {}
@@ -1121,19 +1130,25 @@ export function toOpenAPI(
   if (Object.keys(store.schemas).length > 0) components.schemas = store.schemas
   if (options.securitySchemes !== undefined) components.securitySchemes = options.securitySchemes
 
-  return {
-    openapi: version,
-    info: {
-      title: options.title ?? "API",
-      version: options.version ?? "1.0.0",
-      ...(options.description !== undefined ? { description: options.description } : {}),
-    },
-    paths,
-    ...(options.servers !== undefined ? { servers: options.servers } : {}),
-    ...(options.tags !== undefined ? { tags: options.tags } : {}),
-    ...(options.security !== undefined ? { security: options.security } : {}),
-    ...(Object.keys(components).length > 0 ? { components } : {}),
+  const info: { title: string; version: string; description?: string } = {
+    title: options.title ?? "API",
+    version: options.version ?? "1.0.0",
   }
+  if (options.description !== undefined) info.description = options.description
+  const doc: {
+    openapi: OpenAPIVersion
+    info: OpenAPIInfo
+    paths: Record<string, Record<string, OpenAPIOperation>>
+    servers?: readonly OpenAPIServer[]
+    tags?: readonly OpenAPITag[]
+    security?: readonly SecurityRequirement[]
+    components?: OpenAPIComponents
+  } = { openapi: version, info, paths }
+  if (options.servers !== undefined) doc.servers = options.servers
+  if (options.tags !== undefined) doc.tags = options.tags
+  if (options.security !== undefined) doc.security = options.security
+  if (Object.keys(components).length > 0) doc.components = components
+  return doc
 }
 
 /** Generate OpenAPI from an existing canonical project-evidence snapshot without loading a server. */
@@ -1141,8 +1156,8 @@ export function toOpenAPIFromEvidence(
   evidence: ProjectEvidenceSnapshot,
   options: Omit<ToOpenAPIOptions, "evidence"> = {},
 ): OpenAPIDocument {
-  const app = {
+  const app: OpenAPIRouteSource = {
     routes: () => reflectedRoutesFromEvidence(evidence),
-  } as unknown as Server
+  }
   return toOpenAPI(app, { ...options, evidence })
 }

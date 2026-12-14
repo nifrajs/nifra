@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "paths": {
+      "@nifrajs/web": ["../web/src/index.ts"],
+      "@nifrajs/island-trigger": ["../island-trigger/src/index.ts"],
+      "@nifrajs/schema": ["../schema/src/index.ts"]
+    }
+  },
+  "include": ["src/**/*", "test/**/*"]
+}

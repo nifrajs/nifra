@@ -507,25 +507,10 @@ impl ChunkResume {
 }
 
 /// Strict RFC 9112 §7.1 chunk-size line: `1*HEXDIG [ BWS ";" ext ]`, with no sign or stray whitespace.
+#[inline(always)]
 fn parse_chunk_size(line: &[u8]) -> Result<usize, ParseError> {
-    if line.iter().any(|&b| b == b'\r' || b == 0) {
-        return Err(ParseError::Malformed);
-    }
-    let size = match memchr::memchr(b';', line) {
-        Some(semi) => {
-            let mut end = semi;
-            while end > 0 && matches!(line[end - 1], b' ' | b'\t') {
-                end -= 1;
-            }
-            &line[..end]
-        }
-        None => line,
-    };
-    if size.is_empty() || size.len() > 16 || !size.iter().all(u8::is_ascii_hexdigit) {
-        return Err(ParseError::Malformed);
-    }
-    let text = std::str::from_utf8(size).map_err(|_| ParseError::Malformed)?;
-    usize::from_str_radix(text, 16).map_err(|_| ParseError::Malformed)
+    let value = parse_chunk_size_u64(line)?;
+    usize::try_from(value).map_err(|_| ParseError::Malformed)
 }
 
 /// Incrementally decode an RFC 9112 §7.1 `Transfer-Encoding: chunked` body up to `hard_cap`,
@@ -734,15 +719,7 @@ pub fn parse_http1_resume<'a>(
         None
     };
     if head_surely_partial(buf) {
-        if limits.max_uri_size > 0
-            && partial_request_target_len(buf).is_some_and(|len| len > limits.max_uri_size)
-        {
-            return Err(ParseError::UriTooLarge);
-        }
-        if buf.len() > limits.max_header_bytes {
-            return Err(ParseError::HeadersTooLarge);
-        }
-        return Ok(ParseStatus::Incomplete);
+        return check_partial_head_limits(buf, limits);
     }
     let mut inline = [const { MaybeUninit::uninit() }; MAX_HEADERS];
     let mut heavy = Vec::new();
@@ -764,17 +741,7 @@ pub fn parse_http1_resume<'a>(
             }
             n
         }
-        Ok(httparse::Status::Partial) => {
-            if limits.max_uri_size > 0
-                && partial_request_target_len(buf).is_some_and(|len| len > limits.max_uri_size)
-            {
-                return Err(ParseError::UriTooLarge);
-            }
-            if buf.len() > limits.max_header_bytes {
-                return Err(ParseError::HeadersTooLarge);
-            }
-            return Ok(ParseStatus::Incomplete);
-        }
+        Ok(httparse::Status::Partial) => return check_partial_head_limits(buf, limits),
         Err(httparse::Error::TooManyHeaders) => return Err(ParseError::HeadersTooLarge),
         Err(_) => return Err(ParseError::Malformed),
     };
@@ -1453,18 +1420,40 @@ impl PreparedTemplates {
 
 /// Write a complete buffered HTTP/1.1 response with arbitrary headers and optional body.
 /// Honors bodyless statuses (`204`, `205`, `304`) and explicit `content-length` on `HEAD`.
+#[inline(always)]
+fn check_partial_head_limits<'a>(
+    buf: &[u8],
+    limits: ParseLimits,
+) -> Result<ParseStatus<'a>, ParseError> {
+    if limits.max_uri_size > 0
+        && partial_request_target_len(buf).is_some_and(|len| len > limits.max_uri_size)
+    {
+        return Err(ParseError::UriTooLarge);
+    }
+    if buf.len() > limits.max_header_bytes {
+        return Err(ParseError::HeadersTooLarge);
+    }
+    Ok(ParseStatus::Incomplete)
+}
+
+#[inline(always)]
+fn write_status_line(out: &mut Vec<u8>, status: u16, reason: &[u8]) {
+    let mut num = itoa::Buffer::new();
+    out.extend_from_slice(b"HTTP/1.1 ");
+    out.extend_from_slice(num.format(status).as_bytes());
+    out.push(b' ');
+    out.extend_from_slice(reason);
+    out.extend_from_slice(b"\r\n");
+}
+
 pub fn write_buffered_response(
     out: &mut Vec<u8>,
     status: u16,
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
 ) {
+    write_status_line(out, status, reason_phrase(status).as_bytes());
     let mut num = itoa::Buffer::new();
-    out.extend_from_slice(b"HTTP/1.1 ");
-    out.extend_from_slice(num.format(status).as_bytes());
-    out.push(b' ');
-    out.extend_from_slice(reason_phrase(status).as_bytes());
-    out.extend_from_slice(b"\r\n");
 
     let mut has_cl = false;
     for &(k, v) in headers {
@@ -1507,12 +1496,8 @@ pub fn write_buffered_response(
 /// [`write_buffered_response`] for header lines the caller already serialized and validated: each
 /// ends in CRLF and none is `date`, `content-length` or `transfer-encoding`. Not for bodyless statuses.
 pub fn write_block_response(out: &mut Vec<u8>, status: u16, block: &[u8], body: &[u8]) {
+    write_status_line(out, status, reason_phrase(status).as_bytes());
     let mut num = itoa::Buffer::new();
-    out.extend_from_slice(b"HTTP/1.1 ");
-    out.extend_from_slice(num.format(status).as_bytes());
-    out.push(b' ');
-    out.extend_from_slice(reason_phrase(status).as_bytes());
-    out.extend_from_slice(b"\r\n");
     out.extend_from_slice(block);
     date::append_header(out);
     out.extend_from_slice(b"content-length: ");
@@ -1545,12 +1530,7 @@ pub fn write_informational_response(
     {
         return false;
     }
-    let mut num = itoa::Buffer::new();
-    out.extend_from_slice(b"HTTP/1.1 ");
-    out.extend_from_slice(num.format(status).as_bytes());
-    out.push(b' ');
-    out.extend_from_slice(reason_phrase(status).as_bytes());
-    out.extend_from_slice(b"\r\n");
+    write_status_line(out, status, reason_phrase(status).as_bytes());
     for &(k, v) in headers {
         if k.eq_ignore_ascii_case("content-length")
             || k.eq_ignore_ascii_case("transfer-encoding")
@@ -1580,16 +1560,12 @@ pub fn write_connect_response_head(
     {
         return false;
     }
-    let mut num = itoa::Buffer::new();
-    out.extend_from_slice(b"HTTP/1.1 ");
-    out.extend_from_slice(num.format(status).as_bytes());
-    out.push(b' ');
-    out.extend_from_slice(if status == 200 {
-        b"Connection Established"
+    let reason = if status == 200 {
+        b"Connection Established".as_slice()
     } else {
         reason_phrase(status).as_bytes()
-    });
-    out.extend_from_slice(b"\r\n");
+    };
+    write_status_line(out, status, reason);
     for &(k, v) in headers {
         if k.eq_ignore_ascii_case("content-length") || k.eq_ignore_ascii_case("transfer-encoding") {
             continue;
@@ -1630,12 +1606,7 @@ pub fn write_close_delimited_head(out: &mut Vec<u8>, status: u16, headers: &[(&s
 }
 
 fn write_stream_fields(out: &mut Vec<u8>, status: u16, headers: &[(&str, &str)]) {
-    let mut num = itoa::Buffer::new();
-    out.extend_from_slice(b"HTTP/1.1 ");
-    out.extend_from_slice(num.format(status).as_bytes());
-    out.push(b' ');
-    out.extend_from_slice(reason_phrase(status).as_bytes());
-    out.extend_from_slice(b"\r\n");
+    write_status_line(out, status, reason_phrase(status).as_bytes());
 
     for &(k, v) in headers {
         if k.eq_ignore_ascii_case("transfer-encoding")
@@ -1682,12 +1653,7 @@ pub fn write_chunk_terminator(out: &mut Vec<u8>) {
 }
 
 pub fn write_head_prefix(out: &mut Vec<u8>, status: u16, headers: &[(&str, &str)]) {
-    let mut num = itoa::Buffer::new();
-    out.extend_from_slice(b"HTTP/1.1 ");
-    out.extend_from_slice(num.format(status).as_bytes());
-    out.push(b' ');
-    out.extend_from_slice(reason_phrase(status).as_bytes());
-    out.extend_from_slice(b"\r\n");
+    write_status_line(out, status, reason_phrase(status).as_bytes());
     for (k, v) in headers {
         if k.eq_ignore_ascii_case("date") {
             continue;
