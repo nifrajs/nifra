@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test"
-import { compare, type Sample, sample } from "../../../bench/phase3/decision.ts"
+import {
+  compare,
+  measurement,
+  type Sample,
+  sample,
+  verdict,
+} from "../../../bench/phase3/decision.ts"
 import initial from "../../../bench/phase3/results/49125404886.json" with { type: "json" }
 import plugins from "../../../bench/phase3/results/49127190039.json" with { type: "json" }
 import stopped from "../../../bench/phase3/results/49127360003.json" with { type: "json" }
@@ -80,4 +86,26 @@ test("incomplete or non-finite results cannot win", () => {
   expect(() => sample({ ...core, fastMedian: NaN })).toThrow()
   expect(() => compare(rounds().slice(1))).toThrow()
   expect(() => compare([])).toThrow()
+})
+
+test("a hard middleware failure preserves the sample and vetoes even a perfect tie", () => {
+  const script = "bench/http/middleware-overhead.ts"
+  const stderr = "error: middleware performance gate failed: 257 ns/req > 250 ns/req"
+  const stdout = 'middleware overhead\n{"overheadNs":257,"overheadPct":28.4}\n'
+  const output = { status: 1, stdout, stderr }
+  expect(measurement(script, output)).toEqual({
+    metrics: { overheadNs: 257, overheadPct: 28.4 },
+    failure: stderr,
+  })
+  expect(verdict(rounds(), [stderr])).toEqual({
+    ...compare(rounds()),
+    layout: "STOP",
+    failures: [stderr],
+  })
+  expect(() => verdict([], [stderr])).toThrow("counterbalanced")
+  expect(verdict(rounds(), [])).toEqual(compare(rounds()))
+  expect(() => measurement(script, { ...output, stderr: "crash" })).toThrow("crash")
+  expect(() => measurement(script, { ...output, stdout: "" })).toThrow("Missing metrics")
+  expect(() => measurement(script, { ...output, status: null })).toThrow("exited null")
+  expect(() => measurement("other", output)).toThrow("other exited")
 })

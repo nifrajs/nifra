@@ -105,8 +105,10 @@ if (CHECK) {
     failures.push(`${overheadPct.toFixed(1)}% > ${MAX_OVERHEAD_PERCENT}%`)
   if (!Number.isFinite(overheadNs) || overheadNs > MAX_OVERHEAD_NS)
     failures.push(`${overheadNs.toFixed(0)} ns/req > ${MAX_OVERHEAD_NS} ns/req`)
-  if (failures.length > 0)
+  if (failures.length > 0) {
+    if (process.argv.includes("--metrics")) console.log(JSON.stringify({ overheadNs, overheadPct }))
     throw new Error(`middleware performance gate failed: ${failures.join("; ")}`)
+  }
   console.log(
     `middleware performance gate passed (limits ${MAX_OVERHEAD_PERCENT}% / ${MAX_OVERHEAD_NS} ns/req)`,
   )

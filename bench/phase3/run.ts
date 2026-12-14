@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process"
 import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { compare, type Round, sample } from "./decision.ts"
+import { measurement, type Round, sample, verdict } from "./decision.ts"
 import { prepare } from "./prepare.ts"
 
 const root = resolve(import.meta.dir, "../..")
@@ -91,7 +91,7 @@ function build(dir: string, layout: "A" | "B") {
   git(dir, "diff", "--exit-code", "HEAD", "--", "packages/core", "packages/edge")
 }
 
-function measure(dir: string, target: "core" | "core2") {
+function measure(dir: string, target: "core" | "core2", failures: string[], slot: string) {
   const metrics: Record<string, unknown> = {}
   for (const [script, ...flags] of [
     ["bench/http/_fetch-micro.ts", "--check", "--metrics"],
@@ -99,14 +99,19 @@ function measure(dir: string, target: "core" | "core2") {
     ["bench/phase3/native.ts"],
     ["bench/size/run.ts", "--bare-bytes"],
   ] as const) {
-    const output = execFileSync(process.execPath, [script, "--target", target, ...flags], {
+    const output = spawnSync(process.execPath, [script, "--target", target, ...flags], {
       cwd: dir,
       encoding: "utf8",
       env: { ...process.env, NODE_ENV: "production" },
     })
-    const line = output.trim().split("\n").at(-1)
-    if (!line) throw Error(`Missing metrics from ${script}`)
-    Object.assign(metrics, JSON.parse(line))
+    if (output.error) throw output.error
+    const { metrics: values, failure } = measurement(script, output)
+    if (failure) {
+      const reason = `${slot} ${failure}`
+      failures.push(reason)
+      console.error(reason)
+    }
+    Object.assign(metrics, values)
   }
   const result = sample(metrics)
   console.log(dir, target, JSON.stringify(result))
@@ -122,16 +127,22 @@ try {
   build(a, "A")
   build(b, "B")
   const rounds: Round[] = []
+  const failures: string[] = []
   for (let i = 0; i < 6; i++) {
-    const first = measure(i % 2 ? a : b, "core")
+    const read = (slot: keyof Round, dir: string) =>
+      measure(
+        dir,
+        slot === "A" || slot === "B" ? "core2" : "core",
+        failures,
+        `round ${i + 1} ${slot}`,
+      )
+    const first = read("first", i % 2 ? a : b)
     const candidates =
-      i % 2
-        ? { B: measure(b, "core2"), A: measure(a, "core2") }
-        : { A: measure(a, "core2"), B: measure(b, "core2") }
-    const last = measure(i % 2 ? b : a, "core")
+      i % 2 ? { B: read("B", b), A: read("A", a) } : { A: read("A", a), B: read("B", b) }
+    const last = read("last", i % 2 ? b : a)
     rounds.push({ first, ...candidates, last })
   }
-  const result = compare(rounds)
+  const result = verdict(rounds, failures)
   const evidence = {
     commit: git(root, "rev-parse", "HEAD"),
     bun: Bun.version,

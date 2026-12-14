@@ -61,3 +61,28 @@ export function compare(rounds: Round[]) {
       : "STOP"
   return { rows, layout }
 }
+
+/** Keep a failed middleware measurement for diagnosis, never for a passing decision. */
+export function measurement(
+  script: string,
+  result: { status: number | null; stdout: string; stderr: string },
+) {
+  const failure =
+    result.status === 1 && script === "bench/http/middleware-overhead.ts"
+      ? result.stderr.match(/^error: middleware performance gate failed: .+$/m)?.[0]
+      : undefined
+  if (result.status !== 0 && !failure)
+    throw Error(`${script} exited ${result.status}: ${result.stderr}`)
+  const line = result.stdout.trim().split("\n").at(-1)
+  if (!line) throw Error(`Missing metrics from ${script}`)
+  const metrics: unknown = JSON.parse(line)
+  if (!metrics || typeof metrics !== "object" || Array.isArray(metrics))
+    throw Error(`Invalid metrics from ${script}`)
+  return { metrics, failure }
+}
+
+/** A hard limit failure takes precedence over the relative comparison. */
+export function verdict(rounds: Round[], failures: readonly string[]) {
+  const result = compare(rounds)
+  return failures.length ? { ...result, layout: "STOP", failures } : result
+}
