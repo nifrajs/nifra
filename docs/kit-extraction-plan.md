@@ -1,6 +1,6 @@
 # Plan: build `@nifrajs/kit` + `core2` + `edge2` side by side, then one flat cutover
 
-Status - **STOP under section 3.5**. [CI run 49127360003](https://github.com/nifrajs/nifra/actions/runs/49127360003) on 2026-12-13 found one timing miss in each layout. [CI run 49227142991](https://github.com/nifrajs/nifra/actions/runs/49227142991) on 2026-12-14 stopped at A's absolute middleware limit before measuring B. The earlier comparisons selected A. Hold permanent Server adoption and Phase 6 pending a resolution. See the [baseline](kit-core2-baseline.md) and [port log](core2-port-log.md).
+Status - [Hosted comparison 49237521510](https://github.com/nifrajs/nifra/actions/runs/49237521510) selected layout B at `4f3085681`. The standalone core2 port and plugin rehearsal are local. Keep original core and edge active until the standalone candidate passes the broader same-CPU CI checks and the remaining cutover gates. See the [baseline](kit-core2-baseline.md) and [port log](core2-port-log.md).
 Executor: follow phases in order. Every phase ends on a green gate matrix. If a stop condition fires, stop and report; do not improvise.
 
 ## 0. Goal, shape, decisions

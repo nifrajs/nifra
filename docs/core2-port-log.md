@@ -478,3 +478,57 @@ Local follow-up `714fa6045` retains the metrics from a middleware limit failure 
 A disposable copy split the kernel, extracted request types and a structural runner interface, and separated plugin installation from runtime contracts. The build and 104 module and wire tests passed, including the type-import cycle check. Its first original-test swap identified two source attribution failures. Resolving the internal frame paths relative to the extracted hook audit module fixed both. The next swap passed 3,006 core tests with five 5-second hook timeouts under heavy host load. It stopped before the later gates.
 
 The prototype still has 3,668 cloned tokens, type assertion findings and a 4,189-line Server with implementation bodies. No baseline changed. It has no hosted timing result. A verified local Git bundle at `.git/p46/prototype.bundle` preserves the experiment at `aef1a4fcd` on top of `1ea91c9f3`. The prototype is excluded from the CI branch and the rewrite branch. Logs are in `.git/p46/`.
+
+## Standalone core2 and plugin rehearsal, 2026-12-14
+
+[Hosted comparison 49237521510](https://github.com/nifrajs/nifra/actions/runs/49237521510) selected B at `4f3085681`. For manyHooks the paired allowance was 10.044 ns. A missed at +10.991 ns. B passed at +8.243 ns. The raw rounds are in `bench/phase3/results/49237521510.json`. Use that commit to reproduce the historical layout generation.
+
+The private package now builds from its own sources and kit. Under D5 the 7,099-line Server retains the B class layout. All other kit and core2 source files are at most 394 lines. Original core, edge and middleware are unchanged. The hosted result covers the earlier layout comparison only.
+
+### Local commits
+
+- `f747f757c` Build the standalone private core2 package with layout B and shared request and validation paths
+- `158ceec7a` Keep the status response phantom key type-only across the kit boundary
+- `272399bd5` Share body validation and hook loops, trim router parsing and pin the hosted B decision
+- `da1e6944f` Keep the router on shared kit leaves and preserve all emitted declarations
+- `76a272548` Benchmark the standalone package against bracketed core controls and compare all built entries
+- `686a91021` Exercise mounted request isolation and bounded forwarding, and parse hook frames in linear time
+- `ca6d55f52` Use route arity for callable schemas and typecheck the recorded benchmark comparison
+- `0468ded9b` Use the route-level body limit in the overload fixture
+- `63209b40a` Build browser dependencies in the checkout used for the standalone size comparison
+
+### Local checks with Bun 1.4.4 on macOS arm64
+
+| Check | Exit | Evidence |
+|---|---:|---|
+| Focused kit, core2, module, mutation mapping, parity and layout tests | 0 | 188 passed |
+| Mounted request, auth and response invariants | 0 | 92 passed |
+| `bun scripts/swap-rehearsal.ts --core2 --plugins` | 0 | 3,012 core including callable schema regression, 38 edge, 5,112 consumer tests across eight unchanged consumers |
+| Swap type budgets | 0 | many-routes 152,444 / 155,189, plugins 76,332 / 78,801, registry 71,680 / 74,425 |
+| `bun run typecheck` | 0 | 56 projects, cached 19.08 s against 27.70 s |
+| `bun run test:rest` | 0 | 1,168 passed, 49 skipped |
+| `bun packages/cli/src/cli.ts check --json` | 0 | Typecheck passed |
+| `bun run lint` | 0 | No new anti-slop findings or clone tokens. Existing CLI unused suppression warning. A combined scan of the 374 kit and core2 files also found zero duplicate runs at 60 tokens. |
+| `check:api`, `check:vendored`, `check:changesets` | 0 each | Existing checks unchanged |
+| `checkDeclarations` and cross-copy check | 0 | 63 emitted entry points match type and value export names. TypeScript rejects cross-copy merges. |
+| `bun run build` and `bun bench/phase4/size.ts` | 0 | Nine rows smaller, two unchanged. Bare minified 144,239 vs 148,954 bytes, gzip 43,169 vs 43,328. |
+| `bun scripts/core2-drift.ts` | 1 | 49 outstanding upstream hunks in edge and middleware at `e3a14d2e2`. Zero in core. |
+
+An earlier consumer run failed in the web live-client watch tests. Both subsequent full consumer runs passed unchanged. The browser row requires a workspace build in the checkout measuring it. The workflow now performs that build.
+
+### Mutation checks
+
+Each `bun bench/phase4/mutations.ts <target>` and the isolated `bun scripts/mutate.ts --target kit-boundary --gate --bail` exited 0. No baseline or equivalent entries changed.
+
+| Target | Killed | Known survivors | Equivalent | Unrun | Score |
+|---|---:|---:|---:|---:|---:|
+| kit-boundary | 869 | 0 | 0 | 0 | 100.0% |
+| core-body-boundary | 854 | 86 | 10 | 0 | 90.9% |
+| core-idempotency | 532 | 23 | 17 | 0 | 95.9% |
+| core-capabilities | 363 | 0 | 5 | 0 | 100.0% |
+| core-ledger | 236 | 0 | 4 | 0 | 100.0% |
+| core-durable-execution | 774 | 63 | 9 | 0 | 92.5% |
+
+### Pending
+
+The standalone workflow has not run on GitHub. It brackets each candidate with original core controls for six rounds. Broader CI performance testing, edge2, upstream reconciliation and the full release and runtime matrix remain open. Keep original core and edge active.
