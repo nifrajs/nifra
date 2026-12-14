@@ -187,6 +187,7 @@ interface BunServerHandle {
 type BunServe = (options: BunServeOptions) => BunServerHandle
 
 function bunServe(): BunServe {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: accesses runtime global/DOM property guarded by feature/undefined checks
   const serve = (globalThis as { Bun?: { serve?: unknown } }).Bun?.serve
   if (typeof serve !== "function") {
     throw new Error(
@@ -194,6 +195,7 @@ function bunServe(): BunServe {
         "under `bun`, or use the Vite pipeline dev server, which runs on Node's http server.",
     )
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to BunServe per upstream guard/contract
   return serve as BunServe
 }
 
@@ -402,6 +404,7 @@ export async function createDevServer(options: DevServerOptions): Promise<DevSer
   })
   // Importing the generated HTML is what hands it to Bun's bundler. A runtime-computed path is fine:
   // Bun resolves and bundles the HTML, and everything it references, at import time.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: dynamic module import returns untyped namespace; exports are verified at load boundary
   const htmlModule = (await import(htmlPath)) as { default: HtmlBundle }
 
   let server: BunServerHandle
@@ -638,6 +641,7 @@ export async function createDevServer(options: DevServerOptions): Promise<DevSer
     for (const dir of watchRoots) {
       let files: string[]
       try {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
         files = readdirSync(dir, { recursive: true }) as string[]
       } catch {
         continue

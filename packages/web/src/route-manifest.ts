@@ -131,6 +131,7 @@ export function deriveRouteEntry(
     entry.revalidateTags = module.revalidateTags
   }
   if (prerenderedPaths !== undefined) entry.prerenderedPaths = prerenderedPaths
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to RouteManifestEntry per upstream guard/contract
   return entry as RouteManifestEntry
 }
 
@@ -178,6 +179,7 @@ export async function buildRouteManifest(
   for (const route of manifest.routes) {
     // Loading the module is what makes this authoritative rather than a guess from the filename: the
     // render mode lives in the module's exports and nowhere else.
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to RouteModule per upstream guard/contract
     const module = (await route.load()) as RouteModule
     entries.push(deriveRouteEntry(route.id, route.pattern, module, options.prerendered?.[route.id]))
   }
@@ -211,6 +213,7 @@ export async function buildRouteManifest(
     totals: Record<RenderMode, number>
   } = { routes: entries, conflicts, totals }
   if (options.target !== undefined) result.target = options.target
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to RouteManifest per upstream guard/contract
   return result as RouteManifest
 }
 

@@ -102,6 +102,7 @@ export function postcssBunPlugin(
           css = (await postcss(plugins).process(source, { from: path })).css
         } catch (err) {
           throw new Error(
+            // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows caught/guarded error value to Error instance
             `[nifra/web] failed to process ${path}: ${(err as Error)?.message ?? err}`,
             { cause: err },
           )

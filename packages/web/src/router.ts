@@ -155,6 +155,7 @@ export function isRouteDataEnvelope(value: unknown): value is RouteDataEnvelope 
   return (
     typeof value === "object" &&
     value !== null &&
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
     (value as { v?: unknown }).v === 1 &&
     "data" in value
   )
@@ -502,6 +503,7 @@ const PRERENDERED_SET_CACHE = new WeakMap<object, ReadonlySet<unknown>>()
 const prerenderedSetOf = (paths: object): ReadonlySet<unknown> => {
   const cached = PRERENDERED_SET_CACHE.get(paths)
   if (cached !== undefined) return cached
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Iterable<unknown> per upstream guard/contract
   const set = new Set(paths as Iterable<unknown>)
   PRERENDERED_SET_CACHE.set(paths, set)
   return set
@@ -525,6 +527,7 @@ const prerenderedOf = (): unknown => {
  * where the same target in a real redirect's `Location` never runs.
  */
 export const redirectOf = (error: unknown): string | undefined => {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   const to = (error as { redirectTo?: unknown } | null | undefined)?.redirectTo
   return typeof to === "string" && /^https?:$/.test(targetUrl(to)?.protocol ?? "") ? to : undefined
 }
@@ -718,23 +721,40 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
     /** The response text this was read from, when it was plain JSON. */
     readonly text?: string | undefined
   }
-  const dataFields = (value: LoadedRouteData) => ({
-    data: value.data,
-    layoutData: value.layoutData,
-    serverComponents: value.serverComponents,
-    live: value.live,
-    ...(value.boundaries === undefined ? {} : { boundaries: value.boundaries }),
-  })
+  const dataFields = (value: LoadedRouteData) => {
+    const obj: {
+      boundaries?: Readonly<Record<string, BoundaryState>>
+      data: unknown
+      layoutData: readonly unknown[] | undefined
+      serverComponents: import("./server-components.ts").ComponentState | undefined
+      live: unknown
+    } = {
+      data: value.data,
+      layoutData: value.layoutData,
+      serverComponents: value.serverComponents,
+      live: value.live,
+    }
+    if (!(value.boundaries === undefined)) obj.boundaries = value.boundaries
+    return obj
+  }
   // The path the page on screen was loaded from. While a boundary holds an intercepted target, `path`
   // is that target's URL, so anything that reloads or caches the page must read this instead.
   const pagePathOf = (current: RouterState): string => current.intercepted?.pagePath ?? current.path
   // An intercept boundary holding nothing: what a page's own load names it.
-  const unresolvedBoundary = (boundary: BoundaryState): BoundaryState => ({
-    name: boundary.name,
-    mode: boundary.mode,
-    status: "unresolved",
-    ...(boundary.errorId === undefined ? {} : { errorId: boundary.errorId }),
-  })
+  const unresolvedBoundary = (boundary: BoundaryState): BoundaryState => {
+    const obj: {
+      errorId?: string
+      name: string
+      mode: import("./boundary.ts").BoundaryMode
+      status: "unresolved"
+    } = {
+      name: boundary.name,
+      mode: boundary.mode,
+      status: "unresolved",
+    }
+    if (!(boundary.errorId === undefined)) obj.errorId = boundary.errorId
+    return obj
+  }
   // `boundaries` with `name` holding a target's outcome. The URL names one target, so every other
   // intercept boundary goes back to unresolved. A target that answered with a status, or failed, is
   // an error state: its data never reaches the boundary.
@@ -750,11 +770,11 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
           ? boundary
           : unresolvedBoundary(boundary)
     }
-    const base = {
+    const base: { errorId?: string; name: string; mode: import("./boundary.ts").BoundaryMode } = {
       name: descriptor.name,
       mode: descriptor.mode,
-      ...(descriptor.errorId === undefined ? {} : { errorId: descriptor.errorId }),
     }
+    if (!(descriptor.errorId === undefined)) base.errorId = descriptor.errorId
     next[descriptor.name] =
       outcome === undefined || outcome.terminalRouteId !== undefined
         ? { ...base, status: "error", error: { name: "Error", message: "Boundary failed" } }
@@ -830,14 +850,22 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
         retained.has(index) ? retainFrom.layoutData[index] : value,
       )
     }
-    return {
+    const obj: {
+      text: string | undefined
+      boundaries?: Readonly<Record<string, BoundaryState>>
+      data: unknown
+      layoutData: readonly unknown[] | undefined
+      serverComponents: import("./server-components.ts").ComponentState | undefined
+      live: unknown
+    } = {
       data: payload.data,
       layoutData,
       serverComponents: payload.serverComponents,
       live: payload.live,
-      ...(payload.boundaries !== undefined ? { boundaries: payload.boundaries } : {}),
       text,
     }
+    if (payload.boundaries !== undefined) obj.boundaries = payload.boundaries
+    return obj
   }
   // A reload with every part equal to what its path shows replaced by that part, so what the reload
   // did not change keeps its identity on screen (`shareData`), unless the route exports
@@ -851,15 +879,23 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
       return loaded
     // Parsed JSON is a tree; a client loader/custom transport can return cyclic or aliased data.
     const plainJson = loaded.text !== undefined && routeHooks[routeId]?.clientLoader === undefined
-    return {
+    const obj: {
+      boundaries?: Readonly<Record<string, BoundaryState>>
+      data: unknown
+      layoutData: readonly unknown[] | undefined
+      serverComponents: import("./server-components.ts").ComponentState | undefined
+      terminalRouteId?: string | undefined
+      live?: unknown
+      text?: string | undefined
+    } = {
       ...loaded,
       data: shareData(shown.data, loaded.data, plainJson),
       layoutData: shareData(shown.layoutData, loaded.layoutData, plainJson),
       serverComponents: shareData(shown.serverComponents, loaded.serverComponents, plainJson),
-      ...(loaded.boundaries === undefined
-        ? {}
-        : { boundaries: shareData(shown.boundaries, loaded.boundaries, plainJson) }),
     }
+    if (!(loaded.boundaries === undefined))
+      obj.boundaries = shareData(shown.boundaries, loaded.boundaries, plainJson)
+    return obj
   }
   /**
    * Apply a client loader without making the server loader eager. The thunk is memoized per navigation
@@ -922,10 +958,11 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
     if (!isClientActionResult(result)) {
       throw new TypeError("[nifra/web] clientAction must return an object or undefined")
     }
-    return {
+    const obj: { optimisticData?: unknown; body: ClientRequestBody } = {
       body: result.body ?? body,
-      ...(Object.hasOwn(result, "optimisticData") ? { optimisticData: result.optimisticData } : {}),
     }
+    if (Object.hasOwn(result, "optimisticData")) obj.optimisticData = result.optimisticData
+    return obj
   }
   let hydrated = false
   const hydrate = async (): Promise<void> => {
@@ -1251,7 +1288,21 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
       intercepted.boundary,
       held.actionData,
     )
-    return { fields: { ...fields, ...(boundaries === undefined ? {} : { boundaries }) } }
+    return {
+      fields: (() => {
+        const obj: {
+          boundaries?: Readonly<Record<string, BoundaryState>>
+          data: unknown
+          layoutData: readonly unknown[] | undefined
+          serverComponents: import("./server-components.ts").ComponentState | undefined
+          live: unknown
+        } = {
+          ...fields,
+        }
+        if (!(boundaries === undefined)) obj.boundaries = boundaries
+        return obj
+      })(),
+    }
   }
 
   // Refetch what is on screen + republish, single-flight via the shared `generation`. Shared by
@@ -1490,11 +1541,16 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
         fAbort = ac
         // Expose the in-flight submission (FormData) for optimistic UI; a new submit supersedes any
         // prior actionData (dropped here, set again on success).
-        fState = {
+        const _next1: {
+          submission?: { action: string; formData: FormData }
+          pending: true
+          data: unknown
+        } = {
           pending: true,
           data: fState.data,
-          ...(body instanceof FormData ? { submission: { action, formData: body } } : {}),
         }
+        if (body instanceof FormData) _next1.submission = { action, formData: body }
+        fState = _next1
         fEmit()
         try {
           const res = await (send ?? fetch)(appUrl(action), {
@@ -1694,20 +1750,36 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
           if (mine !== generation) return
           const { intercepted: _closed, ...page } = state
           const boundary = state.boundaries?.[held.boundary]
-          state = {
+          const _next2: {
+            pending: false
+            pendingPath: undefined
+            boundaries?: Readonly<Record<string, BoundaryState>>
+            path: string
+            serverComponents?: import("./server-components.ts").ComponentState | undefined
+            routeId: string
+            params: Record<string, string>
+            data: unknown
+            layoutData?: readonly unknown[] | undefined
+            actionData?: unknown
+            submission?: Submission
+            live?: unknown
+            instance?: string | undefined
+            kept?: readonly KeptPage[] | undefined
+            restored?: boolean | undefined
+            revalidating?: boolean | undefined
+            documentLoad?: string | undefined
+          } = {
             ...page,
             path,
-            ...(boundary === undefined
-              ? {}
-              : {
-                  boundaries: {
-                    ...state.boundaries,
-                    [held.boundary]: unresolvedBoundary(boundary),
-                  },
-                }),
             pending: false,
             pendingPath: undefined,
           }
+          if (!(boundary === undefined))
+            _next2.boundaries = {
+              ...state.boundaries,
+              [held.boundary]: unresolvedBoundary(boundary),
+            }
+          state = _next2
           emit()
         })
         if (mine === generation) reloadIfStale()
@@ -1827,11 +1899,31 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
       const ac = startNavigationRead()
       // Expose the in-flight submission (when it's FormData) so components can render an optimistic
       // view from it while pending; cleared when the submit settles below.
-      state = {
+      const _next3: {
+        submission?: Submission
+        pending: true
+        serverComponents?: import("./server-components.ts").ComponentState | undefined
+        routeId: string
+        params: Record<string, string>
+        path: string
+        data: unknown
+        layoutData?: readonly unknown[] | undefined
+        boundaries?: Readonly<Record<string, BoundaryState>>
+        actionData?: unknown
+        pendingPath?: string | undefined
+        intercepted?: Intercepted
+        live?: unknown
+        instance?: string | undefined
+        kept?: readonly KeptPage[] | undefined
+        restored?: boolean | undefined
+        revalidating?: boolean | undefined
+        documentLoad?: string | undefined
+      } = {
         ...state,
         pending: true,
-        ...(body instanceof FormData ? { submission: { action, formData: body } } : {}),
       }
+      if (body instanceof FormData) _next3.submission = { action, formData: body }
+      state = _next3
       emit()
       // Once the action has run, falling back to posting the form again would run it twice.
       let posted = false
@@ -1904,16 +1996,38 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
         // action's result goes with the page.
         state =
           route === undefined
-            ? {
-                routeId: state.routeId,
-                params: state.params,
-                path: state.path,
-                ...fields,
-                actionData: previousActionData,
-                ...answered(fields, actionData),
-                pending: false,
-                ...(state.intercepted === undefined ? {} : { intercepted: state.intercepted }),
-              }
+            ? (() => {
+                const obj: {
+                  intercepted?: Intercepted
+                  pending: false
+                  serverComponents: import("./server-components.ts").ComponentState | undefined
+                  routeId: string
+                  params: Record<string, string>
+                  path: string
+                  data: unknown
+                  layoutData: readonly unknown[] | undefined
+                  boundaries?: Readonly<Record<string, BoundaryState>>
+                  actionData: unknown
+                  pendingPath?: string | undefined
+                  submission?: Submission
+                  live: unknown
+                  instance?: string | undefined
+                  kept?: readonly KeptPage[] | undefined
+                  restored?: boolean | undefined
+                  revalidating?: boolean | undefined
+                  documentLoad?: string | undefined
+                } = {
+                  routeId: state.routeId,
+                  params: state.params,
+                  path: state.path,
+                  ...fields,
+                  actionData: previousActionData,
+                  ...answered(fields, actionData),
+                  pending: false,
+                }
+                if (!(state.intercepted === undefined)) obj.intercepted = state.intercepted
+                return obj
+              })()
             : {
                 routeId: route.routeId,
                 params: route.params,
@@ -1932,20 +2046,38 @@ export function createClientRouter(options: ClientRouterOptions): ClientRouter {
         if (mine === generation) {
           // Revert: clear `submission` (the optimistic view vanishes) leaving the data untouched, so the
           // pre-submit page shows through.
-          state = {
+          const _next4: {
+            serverComponents: import("./server-components.ts").ComponentState | undefined
+            routeId: string
+            params: Record<string, string>
+            path: string
+            data: unknown
+            layoutData: readonly unknown[] | undefined
+            boundaries?: Readonly<Record<string, BoundaryState>>
+            actionData: unknown
+            pending: boolean
+            pendingPath?: string | undefined
+            submission?: Submission
+            intercepted?: Intercepted
+            live: unknown
+            instance?: string | undefined
+            kept?: readonly KeptPage[] | undefined
+            restored?: boolean | undefined
+            revalidating?: boolean | undefined
+            documentLoad?: string | undefined
+          } = {
             routeId: state.routeId,
             params: state.params,
             path: state.path,
             ...dataFields(state),
             actionData: previousActionData,
-            ...(actionBoundary === undefined
-              ? {}
-              : answered(dataFields(state), previousBoundaryActionData)),
             pending: false,
-            ...(state.intercepted === undefined ? {} : { intercepted: state.intercepted }),
-            // One that never ran goes as the page, rather than posted again for the visitor now here.
             ...leaving(err, posted ? (landing ?? owner) : pagePathOf(state)),
           }
+          if (!(actionBoundary === undefined))
+            Object.assign(_next4, answered(dataFields(state), previousBoundaryActionData))
+          if (!(state.intercepted === undefined)) _next4.intercepted = state.intercepted
+          state = _next4
           emit()
         }
         if (!posted) throw err

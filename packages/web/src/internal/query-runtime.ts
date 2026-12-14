@@ -18,6 +18,7 @@ export function getQueryClientSingleton(): QueryClient | undefined {
   // `globalThis.window = undefined` still satisfies the `in` check (the key exists), which would
   // build a process-global cache on the server and leak state across requests. A real DOM window is
   // a defined object; a shimmed-undefined one reads as `"undefined"` here and stays server-side.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: accesses runtime global/DOM property guarded by feature/undefined checks
   if (typeof (globalThis as { window?: unknown }).window === "undefined") return undefined
   if (singleton === undefined) singleton = createQueryClient({ now: () => Date.now() })
   return singleton

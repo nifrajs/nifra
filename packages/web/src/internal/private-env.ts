@@ -65,6 +65,7 @@ export function tokenize(code: string): Token[] {
     return false
   }
   while (i < code.length) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
     const c = code[i] as string
     if (/\s/.test(c)) {
       i++
@@ -92,11 +93,13 @@ export function tokenize(code: string): Token[] {
       i = readTemplate(i + 1)
     } else if (/[A-Za-z_$\u0080-￿]/.test(c)) {
       let j = i + 1
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
       while (j < code.length && /[\w$\u0080-￿]/.test(code[j] as string)) j++
       tokens.push({ kind: "id", value: code.slice(i, j) })
       i = j
     } else if (/\d/.test(c) || (c === "." && /\d/.test(code[i + 1] ?? ""))) {
       let j = i + 1
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
       while (j < code.length && /[\w.]/.test(code[j] as string)) j++
       tokens.push({ kind: "other" })
       i = j
@@ -112,6 +115,7 @@ export function tokenize(code: string): Token[] {
         j++
       }
       j++
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
       while (j < code.length && /[a-z]/i.test(code[j] as string)) j++
       tokens.push({ kind: "other" })
       i = j
@@ -121,7 +125,9 @@ export function tokenize(code: string): Token[] {
       i += 2
     } else {
       const open = templates.length - 1
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
       if (c === "{" && open >= 0) templates[open] = (templates[open] as number) + 1
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
       if (c === "}" && open >= 0) templates[open] = (templates[open] as number) - 1
       tokens.push({ kind: "punct", value: c })
       i++

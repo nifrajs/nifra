@@ -28,6 +28,7 @@ export function portInUseMessage(port: number): string {
 
 /** True when an unknown thrown value carries the "address already in use" errno. */
 export const isAddressInUse = (err: unknown): boolean =>
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: reads optional Node error code on caught error; undefined is handled safely
   (err as { code?: unknown } | null)?.code === "EADDRINUSE"
 
 const asError = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)))

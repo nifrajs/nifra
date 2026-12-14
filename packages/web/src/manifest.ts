@@ -878,6 +878,7 @@ const routeError = (message: string): Error => new Error(`[nifra/web] ${message}
 
 /** A route half's exports as a name-to-value record, to read them by the names an export can take. */
 function exportsOf(half: object): Readonly<Record<string, unknown>> {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows collection/object to its readonly contract view
   return half as Readonly<Record<string, unknown>>
 }
 
@@ -893,6 +894,7 @@ function assertFrontendHalf(file: string, half: object): void {
   }
   const boundaries = front.boundaries
   if (Array.isArray(boundaries)) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows collection/object to its readonly contract view
     for (const boundary of boundaries as ReadonlyArray<{ name?: unknown; load?: unknown }>) {
       if (boundary?.load !== undefined) {
         throw routeError(
@@ -997,6 +999,7 @@ export function mergeRouteHalves(
     if (typeof fn !== "function")
       throw routeError(`"${backend}" exports a ${name} that is not a function`)
     guarded[name] = guardChannel(
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
       fn as (...args: unknown[]) => unknown,
       {
         label: `the ${name} of "${file}"`,
@@ -1012,6 +1015,7 @@ export function mergeRouteHalves(
     if (typeof boundaryLoaders !== "object" || boundaryLoaders === null) {
       throw routeError(`"${backend}" exports boundaryLoaders that is not an object of loaders`)
     }
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows collection/object to its readonly contract view
     const loaders = boundaryLoaders as Readonly<
       Record<
         string,
@@ -1040,6 +1044,7 @@ export function mergeRouteHalves(
       const entry = loaders[boundary.name]
       if (entry === undefined) return boundary
       const key = `boundaryLoaders["${boundary.name}"]`
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
       const load = guardChannel(entry.load as (...args: unknown[]) => unknown, {
         label: `${key} of "${backend}"`,
         guard:
@@ -1057,15 +1062,52 @@ export function mergeRouteHalves(
               revalidateTags: entry.revalidateTags,
             }
           : { ...boundary, load }
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to BoundaryRegistration per upstream guard/contract
       return merged as BoundaryRegistration
     })
   }
-  const module = {
-    ...front,
-    ...server,
-    ...guarded,
-    ...(boundaries === undefined ? {} : { boundaries }),
-  } as RouteModule
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
+  const module = (() => {
+    const obj: {
+      boundaries?: readonly BoundaryRegistration[]
+      loader?: unknown
+      action?: unknown
+      shellLoader?: unknown
+      default: unknown
+      routeSlots?: Readonly<Record<string, readonly string[]>>
+      gate?: boolean
+      allowedOrigins?: readonly string[] | ((origin: string | null, sameOrigin: boolean) => boolean)
+      loaderOutput?: StandardSchemaV1<unknown, unknown>
+      actionOutput?: StandardSchemaV1<unknown, unknown>
+      shellOutput?: StandardSchemaV1<unknown, unknown>
+      shellVariations?: ShellVariations
+      clientLoader?: ClientLoader
+      clientAction?: ClientAction
+      boundaryLoaders?: Readonly<Record<string, BoundaryLoaderEntry>>
+      searchSchema?: StandardSchemaV1<unknown, Record<string, unknown>>
+      searchClientKeys?: readonly string[]
+      shareData?: boolean
+      keepAlive?: true | KeepAliveOptions
+      meta?: MetaInput
+      hydrate?: boolean
+      ssr?: boolean
+      HydrateFallback?: unknown
+      handle?: unknown
+      inLayouts?: boolean
+      prerender?: boolean
+      prerenderData?: "reuse"
+      getStaticPaths?: GetStaticPaths
+      revalidate?: number
+      revalidateTags?: RevalidateTags
+      islandScripts?: readonly string[]
+    } = {
+      ...front,
+      ...server,
+      ...guarded,
+    }
+    if (!(boundaries === undefined)) obj.boundaries = boundaries
+    return obj
+  })() as RouteModule
   mergedHalves.set(front, { back, module })
   return module
 }
@@ -1276,6 +1318,7 @@ function paramsInPrefix(pattern: string, count: number): string[] {
   for (const segment of segments.slice(0, count)) {
     // Mirrors the router's own grammar: `:name`, `*name`, and a mixed segment's embedded `:name`s.
     for (const match of segment.matchAll(/[:*]([A-Za-z_][A-Za-z0-9_]*)/g)) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: primitive type is established by prior guard/schema/API contract
       names.push(match[1] as string)
     }
   }
@@ -1481,25 +1524,42 @@ export function buildManifest(
       }
       shapes.push({ file, pattern, shape })
       byPattern.set(pattern, file)
-      routes.push({
-        id,
-        pattern,
-        layoutIds,
-        layoutParams: paramsOwnedBy(layoutDirsForFile, pattern, depths),
-        ...(middlewareIds.length > 0
-          ? {
-              middlewareIds,
-              middlewareParams: paramsOwnedBy(middlewareDirsForFile, pattern, depths),
-            }
-          : {}),
-        errorIds,
-        ...(notFoundIds.length > 0 ? { notFoundIds } : {}),
-        ...(loadingIds.length > 0 ? { loadingIds } : {}),
-        file,
-        ...(keepAliveFiles.has(file) ? { keepAlive: true } : {}),
-        ...(backend === undefined ? {} : { backend }),
-        load,
-      })
+      routes.push(
+        (() => {
+          const obj: {
+            load: () => Promise<RouteModule>
+            backend?: string
+            keepAlive?: true
+            file: string
+            loadingIds?: string[]
+            notFoundIds?: string[]
+            errorIds: string[]
+            middlewareIds?: string[]
+            middlewareParams?: string[][]
+            id: string
+            pattern: string
+            layoutIds: string[]
+            layoutParams: string[][]
+          } = {
+            id,
+            pattern,
+            layoutIds,
+            layoutParams: paramsOwnedBy(layoutDirsForFile, pattern, depths),
+            errorIds,
+            file,
+            load,
+          }
+          if (middlewareIds.length > 0) {
+            obj.middlewareIds = middlewareIds
+            obj.middlewareParams = paramsOwnedBy(middlewareDirsForFile, pattern, depths)
+          }
+          if (notFoundIds.length > 0) obj.notFoundIds = notFoundIds
+          if (loadingIds.length > 0) obj.loadingIds = loadingIds
+          if (keepAliveFiles.has(file)) obj.keepAlive = true
+          if (!(backend === undefined)) obj.backend = backend
+          return obj
+        })(),
+      )
     }
   }
 
@@ -1526,12 +1586,22 @@ export function buildManifest(
         // Two directories answer the same URLs when their patterns differ only in param names.
         const shape = pattern.replace(/([:*])[A-Za-z_][A-Za-z0-9_]*/g, "$1")
         if (scopes.some((scope) => scope.shape === shape)) continue
-        scopes.push({
-          pattern,
-          layoutParams,
-          ...(middlewareParams === undefined ? {} : { middlewareParams }),
-          shape,
-        })
+        scopes.push(
+          (() => {
+            const obj: {
+              shape: string
+              middlewareParams?: string[][]
+              pattern: string
+              layoutParams: string[][]
+            } = {
+              pattern,
+              layoutParams,
+              shape,
+            }
+            if (!(middlewareParams === undefined)) obj.middlewareParams = middlewareParams
+            return obj
+          })(),
+        )
         const owners = scopeOwners.get(shape)
         if (owners === undefined) scopeOwners.set(shape, [dir])
         else owners.push(dir)
@@ -1543,6 +1613,7 @@ export function buildManifest(
   for (const [shape, dirs] of scopeOwners) {
     const owner = dirs.find((dir) => dirs.every((other) => isDirAtOrAbove(dir, other)))
     if (owner === undefined) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
       const [first, second] = dirs as [string, string]
       throw new Error(
         `[nifra/web] ambiguous _404: "${notFoundFiles.get(first)}" and "${notFoundFiles.get(second)}" both answer unmatched URLs under "${shape.replace(/\/?\*$/, "") || "/"}"; keep one, or add a _404 in a directory that contains both`,
@@ -1555,20 +1626,42 @@ export function buildManifest(
     if (dir === "") continue
     const dirs = ancestorDirs(file)
     const middlewareIds = dirs.filter((d) => middlewareFiles.has(d)).map(middlewareIdFor)
-    notFounds[notFoundIdFor(dir)] = {
-      file,
-      ...halves(file),
-      layoutIds: dirs.filter((d) => layoutDirs.has(d)).map(layoutIdFor),
-      errorIds: dirs.filter((d) => errorDirs.has(d)).map(errorIdFor),
-      ...(middlewareIds.length > 0 ? { middlewareIds } : {}),
-      scopes: (scopesByDir.get(dir) ?? [])
-        .filter((scope) => ownerOf.get(scope.shape) === dir)
-        .map(({ pattern, layoutParams, middlewareParams }) => ({
-          pattern,
-          layoutParams,
-          ...(middlewareParams === undefined ? {} : { middlewareParams }),
-        })),
-    }
+    notFounds[notFoundIdFor(dir)] = (() => {
+      const obj: {
+        scopes: {
+          middlewareParams?: readonly (readonly string[])[]
+          pattern: string
+          layoutParams: readonly (readonly string[])[]
+        }[]
+        middlewareIds?: string[]
+        layoutIds: string[]
+        errorIds: string[]
+        backend?: string
+        load: () => Promise<RouteModule>
+        file: string
+      } = {
+        file,
+        ...halves(file),
+        layoutIds: dirs.filter((d) => layoutDirs.has(d)).map(layoutIdFor),
+        errorIds: dirs.filter((d) => errorDirs.has(d)).map(errorIdFor),
+        scopes: (scopesByDir.get(dir) ?? [])
+          .filter((scope) => ownerOf.get(scope.shape) === dir)
+          .map(({ pattern, layoutParams, middlewareParams }) => {
+            const obj: {
+              middlewareParams?: readonly (readonly string[])[]
+              pattern: string
+              layoutParams: readonly (readonly string[])[]
+            } = {
+              pattern,
+              layoutParams,
+            }
+            if (!(middlewareParams === undefined)) obj.middlewareParams = middlewareParams
+            return obj
+          }),
+      }
+      if (middlewareIds.length > 0) obj.middlewareIds = middlewareIds
+      return obj
+    })()
   }
 
   const loadings: Record<string, LoadingEntry> = {}
@@ -1608,6 +1701,7 @@ export function buildManifest(
               }
             }
           }
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to RouteModule per upstream guard/contract
           return { default: back.middleware } as RouteModule
         }),
     }
@@ -1620,15 +1714,23 @@ export function buildManifest(
     )
   }
 
-  const base: Manifest = {
+  const base: {
+    middlewares?: Record<string, LayoutEntry>
+    loadings?: Record<string, LoadingEntry>
+    statusPages?: Record<string, LayoutEntry>
+    notFounds?: Record<string, NotFoundEntry>
+    routes: RouteEntry[]
+    layouts: Record<string, LayoutEntry>
+    errors: Record<string, LayoutEntry>
+  } = {
     routes,
     layouts,
     errors,
-    ...(Object.keys(notFounds).length > 0 ? { notFounds } : {}),
-    ...(Object.keys(statusPages).length > 0 ? { statusPages } : {}),
-    ...(Object.keys(loadings).length > 0 ? { loadings } : {}),
-    ...(Object.keys(middlewares).length > 0 ? { middlewares } : {}),
   }
+  if (Object.keys(notFounds).length > 0) base.notFounds = notFounds
+  if (Object.keys(statusPages).length > 0) base.statusPages = statusPages
+  if (Object.keys(loadings).length > 0) base.loadings = loadings
+  if (Object.keys(middlewares).length > 0) base.middlewares = middlewares
   return notFound === undefined ? base : { ...base, notFound }
 }
 

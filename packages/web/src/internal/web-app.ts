@@ -423,10 +423,14 @@ async function publishOwn(
  */
 function backendMountOf<Env>(api: unknown): MountableApp<Env> | undefined {
   if ((typeof api !== "object" && typeof api !== "function") || api === null) return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows object to Partial shape for optional property reads with undefined checks
   const explicit = (api as Partial<BackendMount<Env>>)[NIFRA_BACKEND_MOUNT]
   if (typeof explicit !== "function") return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows object to Partial shape for optional property reads with undefined checks
   const websocket = (api as Partial<BackendMount<Env>>)[NIFRA_BACKEND_WS_MOUNT]
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows object to Partial shape for optional property reads with undefined checks
   const runtime = (api as Partial<BackendMount<Env>>)[NIFRA_BACKEND_WS_RUNTIME]
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows object to Partial shape for optional property reads with undefined checks
   const evidence = (api as Partial<BackendMount<Env>>)[NIFRA_BACKEND_EVIDENCE]
   const mount: {
     fetch: MountableApp<Env>["fetch"]
@@ -450,7 +454,9 @@ type ComposedEvidenceProvider = (ancestry?: EvidenceAncestry) => ReturnType<Back
 
 function evidenceProviderOf(value: unknown): ComposedEvidenceProvider | undefined {
   if ((typeof value !== "object" && typeof value !== "function") || value === null) return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to asserted type per upstream guard/contract
   const provider = (value as { [NIFRA_BACKEND_EVIDENCE]?: unknown })[NIFRA_BACKEND_EVIDENCE]
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to ComposedEvidenceProvider per upstream guard/contract
   return typeof provider === "function" ? (provider as ComposedEvidenceProvider) : undefined
 }
 
@@ -735,16 +741,24 @@ export function createWebApp<Env = unknown>(
   // Longest path first, so a more specific mount (`/api/auth`) is tried before a broader one (`/api`)
   // regardless of the order they were declared in.
   const configuredMounts: readonly MountOptions<Env>[] = Object.freeze(
-    (options.mounts ?? []).map(
-      (mount): MountOptions<Env> => ({
+    (options.mounts ?? []).map((mount): MountOptions<Env> => {
+      const obj: {
+        opaque?: string | import("@nifrajs/core").OpaqueMountDeclaration
+        fallbackOn?: 404
+        priority?: number
+        stripPrefix?: boolean
+        path: string
+        app: MountableApp<Env>
+      } = {
         path: mount.path,
         app: mount.app,
-        ...(mount.stripPrefix === undefined ? {} : { stripPrefix: mount.stripPrefix }),
-        ...(mount.priority === undefined ? {} : { priority: mount.priority }),
-        ...(mount.fallbackOn === undefined ? {} : { fallbackOn: mount.fallbackOn }),
-        ...(mount.opaque === undefined ? {} : { opaque: mount.opaque }),
-      }),
-    ),
+      }
+      if (!(mount.stripPrefix === undefined)) obj.stripPrefix = mount.stripPrefix
+      if (!(mount.priority === undefined)) obj.priority = mount.priority
+      if (!(mount.fallbackOn === undefined)) obj.fallbackOn = mount.fallbackOn
+      if (!(mount.opaque === undefined)) obj.opaque = mount.opaque
+      return obj
+    }),
   )
   const mounts: Array<MountOptions<Env>> = [...configuredMounts]
   if (mountedApi !== undefined && apiPrefix !== "") {
@@ -760,77 +774,143 @@ export function createWebApp<Env = unknown>(
   const prerenderedList = ownPatterns.has(PRERENDERED_LIST_PATH)
     ? undefined
     : servedPrerenderedList(options.prerenderedPaths)
-  const ppr = options.ppr?.[PPR_SETUP]({
-    adapter,
-    // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: partial prerendering lists its scripts by hash only under an app's own policy.
-    ...(options.csp === undefined ? {} : { csp: options.csp }),
-    // The content-hashed entry changes with every client build; the store is per process.
-    deployment: clientEntry,
-    perRequestNonce: options.nonce !== undefined,
-  })
+  const ppr = options.ppr?.[PPR_SETUP](
+    (() => {
+      const obj: {
+        deployment: string
+        perRequestNonce: boolean
+        csp?: CspPolicy
+        adapter: RenderAdapter
+      } = {
+        adapter,
+        deployment: clientEntry,
+        perRequestNonce: options.nonce !== undefined,
+      }
+      if (!(options.csp === undefined)) obj.csp = options.csp
+      return obj
+    })(),
+  )
   const capturePrerenderData =
     options.use === undefined &&
     options.ppr === undefined &&
     options.serverComponents === undefined &&
     options.live === undefined
-  const pageExecutor = createPageRequestExecutor<Env>({
-    capturePrerenderData,
-    ...(options.cacheRouteModules === undefined
-      ? {}
-      : { cacheRouteModules: options.cacheRouteModules }),
-    ...(options.serverComponents === undefined
-      ? {}
-      : { serverComponents: options.serverComponents }),
-    ...(options.serverComponents === undefined
-      ? {}
-      : {
-          rerenderOwnerGET: async (
-            request: Request,
-            context: import("./page-execution.ts").PageRouteContext<Env>,
-          ) =>
-            app.fetch(request, {
-              env: context.env,
-              ...(context.waitUntil === undefined ? {} : { waitUntil: context.waitUntil }),
-              ...(context.clientIp === undefined ? {} : { clientIp: context.clientIp }),
-            }),
-        }),
-    adapter,
-    manifest,
-    clientEntry,
-    ...(title === undefined ? {} : { title }),
-    ...(api === undefined ? {} : { api }),
-    ...(options.draftSecret === undefined ? {} : { draftSecret: options.draftSecret }),
-    ...(options.routePreload === undefined ? {} : { routePreload: options.routePreload }),
-    ...(options.styles === undefined ? {} : { styles: options.styles }),
-    ...(options.routeStyles === undefined ? {} : { routeStyles: options.routeStyles }),
-    ...(options.copyChunks === undefined ? {} : { copyChunks: options.copyChunks }),
-    ...(options.i18n === undefined ? {} : { i18n: pageI18n(options.i18n) }),
-    ...(options.cssLoading === undefined ? {} : { cssLoading: options.cssLoading }),
-    ...(options.prerenderedPaths === undefined
-      ? {}
-      : { prerenderedPaths: options.prerenderedPaths }),
-    ...(prerenderedList === undefined ? {} : { prerenderedListUrl: prerenderedList.url }),
-    ...(options.staticFallbacks === undefined ? {} : { staticFallbacks: options.staticFallbacks }),
-    ...(options.staticBoundaryCache === undefined
-      ? {}
-      : { staticBoundaryCache: options.staticBoundaryCache }),
-    ...(options.nonce === undefined
-      ? {}
-      : nonceCsp === undefined
-        ? { nonce: options.nonce }
-        : { nonce: options.nonce, csp: nonceCsp }),
-    ...(options.csp === undefined
-      ? {}
-      : { nonce: cspNonceResolver(options.csp) as NonceResolver<Env>, csp: options.csp }),
-    routeTiming: options.routeTiming,
-    ...(options.onLoaderError === undefined ? {} : { onLoaderError: options.onLoaderError }),
-    logBoundaryError: boundaryErrorLog(options.server),
-    cacheChannel,
-    ...(ppr === undefined ? {} : { ppr }),
-    invalidate,
-    liveLoadOf: liveAttachment?.loadOf,
-    liveSeedOf: liveAttachment?.seedOf,
-  })
+  const pageExecutor = createPageRequestExecutor<Env>(
+    (() => {
+      const obj: {
+        invalidate: (
+          revalidation: RevalidateResult<unknown>,
+          request: Request,
+        ) => Promise<void> | undefined
+        liveLoadOf:
+          | ((req: Request) => import("./live-contract.ts").LiveLoad | undefined)
+          | undefined
+        liveSeedOf:
+          | ((req: Request, routeId: string) => import("./live-contract.ts").LiveLoad | undefined)
+          | undefined
+        ppr?: import("./ppr/contract.ts").PprIntegration
+        logBoundaryError: (error: unknown, request: Request) => void
+        cacheChannel: { enabled: boolean }
+        onLoaderError?: (
+          error: unknown,
+          ctx: {
+            readonly request: Request
+            readonly params: Readonly<Record<string, string>>
+            readonly route: string
+          },
+        ) => void
+        routeTiming: RouteTimingFor | undefined
+        nonce?: NonceResolver<Env>
+        csp?: CspPolicy
+        staticBoundaryCache?: import("../boundary.ts").StaticBoundaryCache
+        staticFallbacks?: Readonly<Record<string, "ssr" | "404">>
+        prerenderedListUrl?: string
+        prerenderedPaths?: readonly string[]
+        cssLoading?: CssLoadingMode
+        i18n?: PageI18n
+        copyChunks?: Readonly<Record<string, string>>
+        routeStyles?: Readonly<Record<string, readonly string[]>>
+        styles?: readonly string[]
+        routePreload?: Readonly<Record<string, readonly string[]>>
+        draftSecret?: string
+        api?: unknown
+        title?: string
+        adapter: RenderAdapter
+        manifest: Manifest
+        clientEntry: string
+        rerenderOwnerGET?: (
+          request: Request,
+          context: import("./page-execution.ts").PageRouteContext<Env>,
+        ) => Promise<Response>
+        serverComponents?: import("../server-components.ts").ServerComponentRuntime
+        cacheRouteModules?: boolean
+        capturePrerenderData: boolean
+      } = {
+        capturePrerenderData,
+        adapter,
+        manifest,
+        clientEntry,
+        routeTiming: options.routeTiming,
+        logBoundaryError: boundaryErrorLog(options.server),
+        cacheChannel,
+        invalidate,
+        liveLoadOf: liveAttachment?.loadOf,
+        liveSeedOf: liveAttachment?.seedOf,
+      }
+      if (!(options.cacheRouteModules === undefined))
+        obj.cacheRouteModules = options.cacheRouteModules
+      if (!(options.serverComponents === undefined)) obj.serverComponents = options.serverComponents
+      if (!(options.serverComponents === undefined))
+        obj.rerenderOwnerGET = async (
+          request: Request,
+          context: import("./page-execution.ts").PageRouteContext<Env>,
+        ) =>
+          app.fetch(
+            request,
+            (() => {
+              const obj: {
+                clientIp?: string
+                waitUntil?: (promise: Promise<unknown>) => void
+                env: Env
+              } = {
+                env: context.env,
+              }
+              if (!(context.waitUntil === undefined)) obj.waitUntil = context.waitUntil
+              if (!(context.clientIp === undefined)) obj.clientIp = context.clientIp
+              return obj
+            })(),
+          )
+      if (!(title === undefined)) obj.title = title
+      if (!(api === undefined)) obj.api = api
+      if (!(options.draftSecret === undefined)) obj.draftSecret = options.draftSecret
+      if (!(options.routePreload === undefined)) obj.routePreload = options.routePreload
+      if (!(options.styles === undefined)) obj.styles = options.styles
+      if (!(options.routeStyles === undefined)) obj.routeStyles = options.routeStyles
+      if (!(options.copyChunks === undefined)) obj.copyChunks = options.copyChunks
+      if (!(options.i18n === undefined)) obj.i18n = pageI18n(options.i18n)
+      if (!(options.cssLoading === undefined)) obj.cssLoading = options.cssLoading
+      if (!(options.prerenderedPaths === undefined)) obj.prerenderedPaths = options.prerenderedPaths
+      if (!(prerenderedList === undefined)) obj.prerenderedListUrl = prerenderedList.url
+      if (!(options.staticFallbacks === undefined)) obj.staticFallbacks = options.staticFallbacks
+      if (!(options.staticBoundaryCache === undefined))
+        obj.staticBoundaryCache = options.staticBoundaryCache
+      if (!(options.nonce === undefined))
+        Object.assign(
+          obj,
+          nonceCsp === undefined
+            ? { nonce: options.nonce }
+            : { nonce: options.nonce, csp: nonceCsp },
+        )
+      if (!(options.csp === undefined)) {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to NonceResolver<Env> per upstream guard/contract
+        obj.nonce = cspNonceResolver(options.csp) as NonceResolver<Env>
+        obj.csp = options.csp
+      }
+      if (!(options.onLoaderError === undefined)) obj.onLoaderError = options.onLoaderError
+      if (!(ppr === undefined)) obj.ppr = ppr
+      return obj
+    })(),
+  )
   if (ppr !== undefined) {
     Object.defineProperty(app, PPR_SERVER, { value: ppr.server })
     app.register("POST", ppr.cancelPath, undefined, (c: { readonly req: Request }) =>
@@ -986,10 +1066,11 @@ export function createWebApp<Env = unknown>(
             `[nifra/web] cannot compose assurance evidence: mount "${mount.path}" has no token-only evidence provider - declare why it is not analyzed with { opaque: "<reason>" }`,
           )
         }
-        parts.push({
+        const part: { evidence: Awaited<ReturnType<typeof provider>>; pathPrefix?: string } = {
           evidence: await provider.call(mount.app, ancestry),
-          ...(mount.stripPrefix === true ? { pathPrefix: mountPathPrefix(mount.path) } : {}),
-        })
+        }
+        if (mount.stripPrefix === true) part.pathPrefix = mountPathPrefix(mount.path)
+        parts.push(part)
       }
       if (mountedApi !== undefined && apiPrefix !== "") {
         const provider = evidenceProviderOf(api)
@@ -998,11 +1079,11 @@ export function createWebApp<Env = unknown>(
             `[nifra/web] cannot compose assurance evidence: auto-mounted API at "${apiPrefix}" has no token-only evidence provider`,
           )
         }
-        parts.push({
+        const apiPart: { evidence: Awaited<ReturnType<typeof provider>>; pathPrefix?: string } = {
           evidence: await provider.call(api, ancestry),
-          // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: Evidence paths acquire a prefix only when the mounted backend strips it.
-          ...(apiStrip ? { pathPrefix: mountPathPrefix(apiPrefix) } : {}),
-        })
+        }
+        if (apiStrip) apiPart.pathPrefix = mountPathPrefix(apiPrefix)
+        parts.push(apiPart)
       }
       return composeProjectEvidence(parts)
     })

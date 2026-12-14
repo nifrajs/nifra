@@ -787,14 +787,19 @@ export function createPprServer(config: PprServerConfig): PprServer {
     if (builds.size === 0 && holeBuilds.size === 0) invalidatedAt.clear()
   }
 
-  const startBuild = (key: string, request: PprRequest): Promise<ShellEntry> => {
-    const routeId = request.routeId
-    buildsByRoute.set(routeId, (buildsByRoute.get(routeId) ?? 0) + 1)
+  const beginBuild = (routeId: string, countBuild: boolean) => {
+    if (countBuild) buildsByRoute.set(routeId, (buildsByRoute.get(routeId) ?? 0) + 1)
     const startedAt = invalidations
     // Read before the build starts, so a purge the shared store sees during it keeps it out.
     const fence: Promise<number | undefined> =
       shared === undefined ? Promise.resolve(undefined) : shared.fence().catch(() => undefined)
     const deadline = buildDeadline(options.maxHoleTimeoutMs)
+    return { startedAt, fence, deadline }
+  }
+
+  const startBuild = (key: string, request: PprRequest): Promise<ShellEntry> => {
+    const routeId = request.routeId
+    const { startedAt, fence, deadline } = beginBuild(routeId, true)
     const loading = detached(() =>
       request.loadShell(deadline.signal).then(
         async (data) =>
@@ -1038,11 +1043,7 @@ export function createPprServer(config: PprServerConfig): PprServer {
     slot: HoleSlot | undefined,
   ): Promise<HoleEntry> => {
     const routeId = request.routeId
-    if (slot === undefined) buildsByRoute.set(routeId, (buildsByRoute.get(routeId) ?? 0) + 1)
-    const startedAt = invalidations
-    const fence: Promise<number | undefined> =
-      shared === undefined ? Promise.resolve(undefined) : shared.fence().catch(() => undefined)
-    const deadline = buildDeadline(options.maxHoleTimeoutMs)
+    const { startedAt, fence, deadline } = beginBuild(routeId, slot === undefined)
     const signal = deadline.signal
     // Keys count only when declared before the loader settles, as in a visitor's live load.
     const keys = new Set<string>()

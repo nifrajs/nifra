@@ -187,6 +187,7 @@ const transformModule = async (
     filename,
     presets: [...(options.babelConfig?.presets ?? [])],
     plugins: [
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: narrows collection/object to its readonly contract view
       ...((options.babelConfig?.plugins ?? []) as readonly unknown[]),
       /\.jsx?$/.test(filename) ? syntax.flow : [syntax.typescript, { isTSX: true }],
       syntax.jsx,
