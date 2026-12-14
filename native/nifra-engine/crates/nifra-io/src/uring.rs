@@ -765,7 +765,7 @@ unsafe fn drive_uring_conn(
     }
 
     if fire_writable {
-        notify_writable(&state_rc, conn_id, |s| &s.core, |s| &mut s.core);
+        notify_writable(state_rc, conn_id, |s| &s.core, |s| &mut s.core);
     }
 }
 
