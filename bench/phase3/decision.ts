@@ -34,11 +34,13 @@ function median(values: number[]) {
   return (ordered[mid]! + ordered[values.length - 1 - mid]!) / 2
 }
 
-/** Estimate timing noise from two runs of the unchanged server, independently for each row. */
-export function compare(rounds: Round[]) {
+type Control = Pick<Round, "first" | "last">
+
+/** Apply the same paired control and byte rules to historical layouts and the standalone package. */
+function comparison<T extends Control>(rounds: T[]) {
   if (rounds.length < 4 || rounds.length % 2 !== 0)
     throw Error("Use at least four counterbalanced rounds")
-  const rows = keys.map((key) => {
+  return keys.map((key) => {
     const bytes = key === "gzip" || key === "minified"
     const control = rounds.map(({ first, last }) => (first[key] + last[key]) / 2)
     const noise = bytes
@@ -46,14 +48,35 @@ export function compare(rounds: Round[]) {
       : 2 * median(rounds.map(({ first, last }) => Math.abs(first[key] - last[key])))
     if (bytes && new Set(rounds.flatMap((r) => [r.first[key], r.last[key]])).size !== 1)
       throw Error("Unstable oracle bytes")
-    const measure = (variant: "A" | "B") => {
-      const values = rounds.map((r) => r[variant][key])
+    const measure = (read: (round: T) => Sample) => {
+      const values = rounds.map((r) => read(r)[key])
       if (bytes && new Set(values).size !== 1) throw Error("Unstable candidate bytes")
       const delta = median(values.map((v, i) => v - control[i]!))
       return { median: median(values), delta, pass: delta <= noise }
     }
-    return { key, core: median(control), noise, A: measure("A"), B: measure("B") }
+    return { key, core: median(control), noise, measure }
   })
+}
+
+/** Report every standalone gate even when a hard middleware limit failed. */
+export function standaloneVerdict(
+  rounds: (Control & { candidate: Sample })[],
+  failures: readonly string[],
+) {
+  const rows = comparison(rounds).map(({ measure, ...row }) => ({
+    ...row,
+    candidate: measure((r) => r.candidate),
+  }))
+  return { rows, failures, pass: failures.length === 0 && rows.every((row) => row.candidate.pass) }
+}
+
+/** Reproduce the original two-layout decision from archived samples. */
+export function compare(rounds: Round[]) {
+  const rows = comparison(rounds).map(({ measure, ...row }) => ({
+    ...row,
+    A: measure((r) => r.A),
+    B: measure((r) => r.B),
+  }))
   const layout = rows.every((row) => row.A.pass)
     ? "A"
     : rows.every((row) => row.B.pass)

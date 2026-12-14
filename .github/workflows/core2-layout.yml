@@ -1,4 +1,4 @@
-name: Server layout comparison
+name: Standalone core2 comparison
 on:
   push:
     branches: [ci/core2-layout]
@@ -21,15 +21,17 @@ jobs:
           node-version: 26.13.0
       - run: bun install --frozen-lockfile
       - run: bun test internal/invariants/test/core2-modules.test.ts internal/invariants/test/server-layout.test.ts internal/invariants/test/server-split.test.ts
-      - run: bun scripts/swap-rehearsal.ts --layout-a --plugins
-      - run: bun scripts/swap-rehearsal.ts --layout-b
+      - run: bun run check:clones
+      - run: bun run check:anti-slop
+      - run: bun scripts/swap-rehearsal.ts --core2 --plugins
+      - run: bun bench/phase4/size.ts
       - name: Race on the same CPU
         env:
           NIFRA_LAYOUT_REPORT: ${{ runner.temp }}/layouts.json
         run: |
           cpu=$(awk '/Cpus_allowed_list/ {split($2, a, /[-,]/); print a[1]}' /proc/self/status)
           lscpu
-          taskset -c "$cpu" bun bench/phase3/run.ts
+          taskset -c "$cpu" bun bench/phase4/run.ts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:

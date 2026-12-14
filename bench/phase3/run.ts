@@ -9,7 +9,7 @@ const root = resolve(import.meta.dir, "../..")
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, encoding: "utf8" }).trim()
 
-function declarations(dir: string, layout: "A" | "B") {
+export function declarations(dir: string, layout: "A" | "B") {
   const dist = join(dir, "packages/core2/dist")
   const facade = readFileSync(join(dist, "server/server.d.ts"), "utf8")
   if (layout === "A") {
@@ -91,7 +91,7 @@ function build(dir: string, layout: "A" | "B") {
   git(dir, "diff", "--exit-code", "HEAD", "--", "packages/core", "packages/edge")
 }
 
-function measure(dir: string, target: "core" | "core2", failures: string[], slot: string) {
+export function measure(dir: string, target: "core" | "core2", failures: string[], slot: string) {
   const metrics: Record<string, unknown> = {}
   for (const [script, ...flags] of [
     ["bench/http/_fetch-micro.ts", "--check", "--metrics"],
@@ -118,43 +118,45 @@ function measure(dir: string, target: "core" | "core2", failures: string[], slot
   return result
 }
 
-if (git(root, "status", "--porcelain"))
-  throw Error("Commit the race inputs in the isolated checkout first")
-const temp = realpathSync(mkdtempSync(join(tmpdir(), "nifra-race-")))
-try {
-  const a = join(temp, "A")
-  const b = join(temp, "B")
-  build(a, "A")
-  build(b, "B")
-  const rounds: Round[] = []
-  const failures: string[] = []
-  for (let i = 0; i < 6; i++) {
-    const read = (slot: keyof Round, dir: string) =>
-      measure(
-        dir,
-        slot === "A" || slot === "B" ? "core2" : "core",
-        failures,
-        `round ${i + 1} ${slot}`,
-      )
-    const first = read("first", i % 2 ? a : b)
-    const candidates =
-      i % 2 ? { B: read("B", b), A: read("A", a) } : { A: read("A", a), B: read("B", b) }
-    const last = read("last", i % 2 ? b : a)
-    rounds.push({ first, ...candidates, last })
+if (import.meta.main) {
+  if (git(root, "status", "--porcelain"))
+    throw Error("Commit the race inputs in the isolated checkout first")
+  const temp = realpathSync(mkdtempSync(join(tmpdir(), "nifra-race-")))
+  try {
+    const a = join(temp, "A")
+    const b = join(temp, "B")
+    build(a, "A")
+    build(b, "B")
+    const rounds: Round[] = []
+    const failures: string[] = []
+    for (let i = 0; i < 6; i++) {
+      const read = (slot: keyof Round, dir: string) =>
+        measure(
+          dir,
+          slot === "A" || slot === "B" ? "core2" : "core",
+          failures,
+          `round ${i + 1} ${slot}`,
+        )
+      const first = read("first", i % 2 ? a : b)
+      const candidates =
+        i % 2 ? { B: read("B", b), A: read("A", a) } : { A: read("A", a), B: read("B", b) }
+      const last = read("last", i % 2 ? b : a)
+      rounds.push({ first, ...candidates, last })
+    }
+    const result = verdict(rounds, failures)
+    const evidence = {
+      commit: git(root, "rev-parse", "HEAD"),
+      bun: Bun.version,
+      platform: process.platform,
+      arch: process.arch,
+      rounds,
+      ...result,
+    }
+    const out = process.env.NIFRA_LAYOUT_REPORT ?? join(root, ".git", "phase3-results.json")
+    writeFileSync(out, `${JSON.stringify(evidence, null, 2)}\n`)
+    console.log(JSON.stringify(result))
+    if (result.layout === "STOP") process.exitCode = 1
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
   }
-  const result = verdict(rounds, failures)
-  const evidence = {
-    commit: git(root, "rev-parse", "HEAD"),
-    bun: Bun.version,
-    platform: process.platform,
-    arch: process.arch,
-    rounds,
-    ...result,
-  }
-  const out = process.env.NIFRA_LAYOUT_REPORT ?? join(root, ".git", "phase3-results.json")
-  writeFileSync(out, `${JSON.stringify(evidence, null, 2)}\n`)
-  console.log(JSON.stringify(result))
-  if (result.layout === "STOP") process.exitCode = 1
-} finally {
-  rmSync(temp, { recursive: true, force: true })
 }

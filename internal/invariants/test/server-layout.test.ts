@@ -4,6 +4,7 @@ import {
   measurement,
   type Sample,
   sample,
+  standaloneVerdict,
   verdict,
 } from "../../../bench/phase3/decision.ts"
 import initial from "../../../bench/phase3/results/49125404886.json" with { type: "json" }
@@ -111,4 +112,20 @@ test("a hard middleware failure preserves the sample and vetoes even a perfect t
   expect(() => measurement(script, { ...output, stdout: "" })).toThrow("Missing metrics")
   expect(() => measurement(script, { ...output, status: null })).toThrow("exited null")
   expect(() => measurement("other", output)).toThrow("other exited")
+})
+
+test("standalone checks use both controls, preserve the B verdict and fail on hard limits", () => {
+  const rounds = selected.rounds.map(({ first, last, B }) => ({ first, last, candidate: B }))
+  const report = standaloneVerdict(rounds, [])
+  expect(report.pass).toBe(true)
+  expect(report.rows).toEqual(
+    selected.rows.map(({ key, core, noise, B }) => ({ key, core, noise, candidate: B })),
+  )
+  expect(standaloneVerdict(rounds, ["round 1 first: limit exceeded"]).pass).toBe(false)
+  expect(
+    standaloneVerdict(
+      selected.rounds.map(({ first, last, A }) => ({ first, last, candidate: A })),
+      [],
+    ).pass,
+  ).toBe(false)
 })
