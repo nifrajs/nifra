@@ -97,10 +97,11 @@ try {
         if (!ready) return new Response("", { status: 503 })
         const result = await handle(message)
         if (result === undefined) return new Response("", { status: 400 })
+        const bodyText = serializeResult(result)
         // Stacks are emitted only when the parent explicitly enables local diagnostics;
         // the default protocol response contains only the bounded public message.
-        // lgtm [js/stack-trace-exposure]
-        return new Response(serializeResult(result), {
+        // codeql[js/stack-trace-exposure]
+        return new Response(bodyText, {
           headers: { "content-type": "application/json" },
         })
       },
