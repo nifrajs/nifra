@@ -2,6 +2,7 @@
   "extends": "../../tsconfig.build.base.json",
   "compilerOptions": {
     "outDir": "dist",
+    "stripInternal": true,
     "rootDir": "src"
   },
   "include": ["src/**/*"]

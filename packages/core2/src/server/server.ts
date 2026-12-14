@@ -1,12 +1,5 @@
 import type { PluginHost } from "@nifrajs/kit/types"
-import {
-  admitDeadline,
-  createRequestBudget,
-  createUnboundedRequestBudget,
-  type DeadlineAdmissionOptions,
-  NIFRA_DEADLINE_HEADER,
-  type RequestBudget,
-} from "../budget.ts"
+import type { DeadlineAdmissionOptions, RequestBudget } from "../budget.ts"
 import type { EffectLifecycleObserver } from "../effect-lifecycle.ts"
 import { FrameworkError, RouteConfigError } from "../errors.ts"
 import {
@@ -21,7 +14,6 @@ import {
   enterPlugin,
   leavePlugin,
   tagHook,
-  tagRouteSite,
   tagStatic,
 } from "../internal/hook-origins.ts"
 import {
@@ -30,11 +22,8 @@ import {
   assuranceEvidenceFor,
 } from "../internal/route-assurance.ts"
 import { type CatalogRoute, RouteCatalog } from "../internal/route-catalog.ts"
-import { adoptRouteRuntimes, compileRouteOptions } from "../internal/route-compiler.ts"
+import { adoptRouteRuntimes } from "../internal/route-compiler.ts"
 import type {
-  FusedBodyRunner,
-  FusedWebRunner,
-  InternalHandler,
   RawAfterHandle,
   RawAround,
   RawAuthStage,
@@ -43,67 +32,36 @@ import type {
   RawErrorHandler,
   RouteEntry,
 } from "../internal/route-execution.ts"
-import { compileRouteExecutionPlan } from "../internal/route-execution.ts"
 import {
-  authenticateMount,
   compileRouteProgram,
   executeRouteProgram,
   type ProgramValidationKind,
   type RouteProgramStage,
 } from "../internal/route-program.ts"
 import { NIFRA_BACKEND_WS_RUNTIME } from "../mount.ts"
-import {
-  compileRoutePattern,
-  decodeRouteParams,
-  expandOptionalParams,
-  type RoutePatternSegment,
-} from "../router/pattern.ts"
-import { EMPTY_PARAMS, type Method, Router } from "../router/router.ts"
-import type {
-  InferOutput,
-  StandardIssue,
-  StandardResult,
-  StandardSchemaV1,
-} from "../schema/standard.ts"
-import { withAnswerSteps } from "./answer-step.ts"
+import { expandOptionalParams } from "../router/pattern.ts"
+import { type Method, Router } from "../router/router.ts"
+import type { InferOutput, StandardSchemaV1 } from "../schema/standard.ts"
+import { firstMountUnder } from "./admission.ts"
 import type { AuthenticationStage } from "./auth.ts"
-import { isAuthenticatedRequest, markAuthenticatedRequest } from "./auth.ts"
-import { emitRequestErrorLog, renderBareError, resolveErrorLogDetail } from "./bare-error-lane.ts"
+import { emitRequestErrorLog, resolveErrorLogDetail } from "./bare-error-lane.ts"
+import { contextlessBareError } from "./bare-runner.ts"
 import { LAST_BEFORE_HANDLE } from "./before-handler.ts"
+import { bindFusedRuntime } from "./bind-runners.ts"
 import {
   assertByteLimit,
-  clientBodyErrorCode,
   DEFAULT_MAX_BODY_BYTES,
-  markTransportCap,
   markTrustedBodyFraming,
   UNLIMITED_BODY_BYTES,
 } from "./body.ts"
 import type { FormOrigins } from "./body-lane.ts"
-import { crossSiteFormRefused, guardsBodylessForm } from "./body-lane.ts"
-import {
-  type ClientIpTrust,
-  NIFRA_PLATFORM_CLIENT_IP_DERIVED,
-  resolveClientIp,
-} from "./client-ip.ts"
+import { buildBunNativeRoutes } from "./bun-routes.ts"
+import { type ClientIpTrust, resolveClientIp } from "./client-ip.ts"
 import type { Context, Platform, RouteSchema } from "./context.ts"
 import { mergeRefusal, recordCopyVersion } from "./core-copies.ts"
-import { plainStaticResponse } from "./declarative-routes.ts"
+import { dispatch, fetchSource } from "./dispatch.ts"
 import type { NifraFeatureVersion } from "./feature-version.ts"
-import type { FusedWebStart } from "./fused-validation.ts"
-import {
-  compileFusedValidationStages,
-  type Finalize,
-  type FusedHooks,
-  type FusedNodeStart,
-  isContextlessNoArgArrow,
-  NO_ERROR_HOOKS,
-  NODE_STAGES,
-  responseSet,
-  runFusedValidationStages,
-  sharedStages,
-  WEB_STAGES,
-  type Wrap,
-} from "./fused-validation.ts"
+import { responseSet, type Wrap } from "./fused-validation.ts"
 import type {
   ContextExtensionOf,
   Handler,
@@ -111,15 +69,9 @@ import type {
   MiddlewareOutputOf,
   StatusResponseOf,
 } from "./handler-types.ts"
-import {
-  hasLowercaseHeaderKeysMark,
-  headerKeysAllLowercase,
-  markLowercaseHeaderKeys,
-} from "./header-case.ts"
 import { declaredHeaders, headerObjectOf } from "./headers.ts"
 import {
   beginHookAudit,
-  captureCallerSite,
   hookAuditRuntime,
   noteAuthenticatedMount,
   noteMergeAuthGap,
@@ -128,18 +80,9 @@ import {
   recordScopedHook,
   sealHookAudit,
   tagAdopted,
-  thenMaybe,
   unsealedHookAudits,
 } from "./hook-audit.ts"
-import {
-  attachHookSignal,
-  earlyAnswer,
-  type HookDeadline,
-  hookDeadlineExpired,
-  REQUEST_HOOK_TIMEOUT,
-  replaceHookRequest,
-} from "./hook-deadline.ts"
-import { isRoutableMethod, jsonError, pathnameOf, plainError, urlPartsOf } from "./http.ts"
+import { isRoutableMethod, jsonError, urlPartsOf } from "./http.ts"
 import type { IdempotencyRuntime } from "./idempotency-lane/types.ts"
 import {
   GET_WS_RUNTIME,
@@ -160,39 +103,24 @@ import {
 import type { EffectLedgerRuntime } from "./ledger-types.ts"
 import { jsonLogger, type Logger } from "./logger.ts"
 import type { McpRuntime } from "./mcp-hook.ts"
-import {
-  compareMounts,
-  mountPriorityOf,
-  normalizeMountPrefix,
-  stripMountPrefix,
-  underMountPrefix,
-} from "./mount-prefix.ts"
-import type { BunRequestWithParams } from "./native-table.ts"
+import { compareMounts, mountPriorityOf, normalizeMountPrefix } from "./mount-prefix.ts"
 import {
   BUN_TABLE_METHODS,
   type BunNativeHandler,
-  type BunNativeMethodTable,
   type BunNativeRoutes,
   BunPeerPlatform,
   type BunPeerServer,
   type BunUpgradeServer,
-  bunTablePath,
   type FetchMount,
   type IdleTimeoutSetter,
-  type MatchedRoute,
-  mayShareRequest,
   type NativeMountHandler,
   type NativeMountSelection,
-  outranks,
   type WsEntry,
 } from "./native-table.ts"
 import {
-  hasUnroutedParam,
   rawRequestTargets,
   requestTarget,
   resolvedSource,
-  searchOfNativeRequest,
-  unroutedParam,
   withResolvedTarget,
 } from "./native-target.ts"
 import { type NodeServeOutcome, withStaticNodeHeaders } from "./node-outcome.ts"
@@ -208,8 +136,15 @@ import type {
   ResponseHeadersHook,
   ResponseHeadersView,
 } from "./node-outcome-hook.ts"
+import { canUseNodeRequestHooks } from "./node-request.ts"
+import {
+  canUseNodeResponseHooks,
+  finishNodeResponse,
+  finishNodeWebResponse,
+} from "./node-response.ts"
 import type { NotFoundLane } from "./not-found-answer.ts"
 import { type QueryValue, queryObjectOf, searchOf } from "./query.ts"
+import { prepareRoute } from "./registration.ts"
 import type {
   AddRoute,
   EmptyRegistry,
@@ -223,7 +158,6 @@ import {
   type PeerPlatform,
   PLATFORM_IDLE_TIMEOUT,
   PLATFORM_PEER,
-  RequestContext,
   readBodyFramedNow,
 } from "./request-context.ts"
 import type {
@@ -236,20 +170,18 @@ import type {
 import {
   applyStaticResponseHeaders,
   buildStaticResponseHeaders,
-  fusedRespond,
   fusedRespondNoSet,
-  handedBackResponse,
   type ResponseBodyOwner,
   recordResidentTexts,
-  renderedFor,
   toResponse,
-  writableResponse,
 } from "./respond.ts"
 import type { ResponseContractRuntime } from "./response-contract-lane/types.ts"
+import { finishLifecycleContract, handleLifecycleError } from "./response-errors.ts"
 import type {
   ResponseObserverMethods,
   ResponseObserverRuntime,
 } from "./response-observer-runtime.ts"
+import { bareError } from "./route-errors.ts"
 import {
   GROUP_CHAIN,
   GROUP_PREFIX,
@@ -261,26 +193,18 @@ import {
   underPrefix,
   webResponseOf,
 } from "./route-scope.ts"
+import type { RouteFinalize } from "./runner-host.ts"
 import {
   CONTEXT_REQUEST,
   CONTEXT_SEARCH,
   EMPTY_RESPONSE_CONTROLS,
-  getNeverAbortSignal,
-  getUnboundedRequestBudget,
-  type HandlerResult,
-  headerOf,
-  isResponseResult,
   type ResponseResult,
-  requestOf,
 } from "./runtime-core.ts"
 import {
-  BODY_ERROR,
-  BODY_RESPONSE,
   BUN_IDLE_TIMEOUT_SEC,
   DEFAULT_DRAIN_MS,
   DRAIN_POLL_MS,
   STOP_HOOK_TIMEOUT_MS,
-  wsSameOrigin,
 } from "./runtime-defaults.ts"
 import {
   BUN_NATIVE_REQUEST_SAFE,
@@ -299,7 +223,6 @@ import {
   requireSseRuntime,
   requireWsRuntime,
   type SseMethodOf,
-  WS_PASS,
 } from "./runtime-requirements.ts"
 import type {
   AdmissionController,
@@ -327,9 +250,14 @@ import type {
 import type { SSEInit, TypedSSEStream } from "./sse/types.ts"
 import type { SseRuntime } from "./sse-hook.ts"
 import { normalizeStaticResponseHeaders, type StaticResponseHeaders } from "./static-headers.ts"
-import { createStaticResponse, staticResponseDefinition } from "./static-response.ts"
-import { withTextSlots } from "./text-slots.ts"
-import { plainValidationError } from "./validation.ts"
+import { resolveWebSocketUpgrade } from "./upgrade.ts"
+import {
+  applyValidatedInput,
+  awaitValidation,
+  finishBodyOnly,
+  readProgramBody,
+} from "./validated-handler.ts"
+import { applyLifecycleValidation } from "./validation-recovery.ts"
 import type { TopicAdapter, WebSocketHandler, WebSocketUpgradeOutcome } from "./websocket.ts"
 import type { BunWsData } from "./ws-bun.ts"
 import type { WsRuntime } from "./ws-hook.ts"
@@ -406,14 +334,6 @@ export type {
   RequestSource,
 } from "./request-types.ts"
 
-function isNativeMethod(method: string): method is Method {
-  const supported: readonly string[] = BUN_TABLE_METHODS
-  return supported.includes(method)
-}
-function nativeParams(request: BunRequestWithParams) {
-  return request.params ?? EMPTY_PARAMS
-}
-type RouteFinalize<T> = (result: unknown, set: CtxSet, ctx?: RawContext) => T
 export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, HookOutput = never> {
   /**
    * Which copy of `@nifrajs/core` declared this type. Two copies in one build (a linked sibling repo,
@@ -425,12 +345,15 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
    * `declare` = type-only: no field is emitted, nothing is allocated per server.
    */
   declare readonly __nifraCoreVersion: NifraFeatureVersion
-  private readonly catalog: RouteCatalog
+  /** @internal */
+  readonly catalog: RouteCatalog
   /** WebSocket routes, matched separately at upgrade time (a GET + `Upgrade: websocket`). */
-  private readonly wsRouter: Router<WsEntry>
+  /** @internal */
+  readonly wsRouter: Router<WsEntry>
   /** Each socket path, its declared capabilities, the evidence declarations its handshake captured
    * and the chain it runs; reflection reads it. */
-  private readonly wsRoutes: {
+  /** @internal */
+  readonly wsRoutes: {
     readonly path: string
     readonly capabilities: readonly string[] | undefined
     readonly assurance: readonly AssuranceDeclaration[]
@@ -441,7 +364,8 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
   /** Whether an app mounted here takes WebSocket upgrades, as of `wsMountsCheckedAt`. */
   private wsMountsLive = false
   /** Configured topic adapter, or the in-process default created by the first `app.ws()` route. */
-  private topics: TopicAdapter | undefined
+  /** @internal */
+  topics: TopicAdapter | undefined
   /** True once any `app.ws()` route sets `validateSend: true` - the one case where a broadcast frame
    * is validated (and possibly dropped) per socket, so `app.publish` must stay on the JS adapter loop
    * rather than delegate to Bun's native `server.publish`. */
@@ -449,60 +373,84 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
   /** Bun's native topic broadcast, bound by `listen()` in native-pubsub mode; `app.publish` uses it
    * instead of the JS registry. `undefined` off Bun, before `listen()`, with a custom topic adapter,
    * a validated-send route, or when a mounted app takes upgrades. */
-  private nativePublish:
-    | ((topic: string, data: string | ArrayBufferView | ArrayBuffer) => void)
-    | undefined
-  private readonly maxBodyBytes: number
-  private readonly protoPoisoning: "reject" | "strip" | "ignore"
-  private formOrigins: FormOrigins | undefined
+  /** @internal */
+  nativePublish: ((topic: string, data: string | ArrayBufferView | ArrayBuffer) => void) | undefined
+  /** @internal */
+  readonly maxBodyBytes: number
+  /** @internal */
+  readonly protoPoisoning: "reject" | "strip" | "ignore"
+  /** @internal */
+  formOrigins: FormOrigins | undefined
   /** `trustBodyFraming`: mark every `app.fetch` request as runtime-framed (see ServerOptions). */
   private readonly trustBodyFraming: boolean
-  private readonly validateHost: boolean
-  private readonly normalizeTarget: boolean
-  private readonly wsMaxPayloadBytes: number
-  private readonly requestTimeoutMs: number
-  private readonly wsUpgradeTimeoutMs: number
+  /** @internal */
+  readonly validateHost: boolean
+  /** @internal */
+  readonly normalizeTarget: boolean
+  /** @internal */
+  readonly wsMaxPayloadBytes: number
+  /** @internal */
+  readonly requestTimeoutMs: number
+  /** @internal */
+  readonly wsUpgradeTimeoutMs: number
   /** Installed by the `responseContract()` plugin; `undefined` = not installed, which is the default
    * and the state in which a declared `response` schema stays a compile-time contract only. */
-  private responseContractRuntime: ResponseContractRuntime | undefined
+  /** @internal */
+  responseContractRuntime: ResponseContractRuntime | undefined
   /** Opt-in caller-IP trust declaration; `undefined` = socket peer only, no forwarded header believed. */
-  private readonly clientIpTrust: ClientIpTrust | undefined
-  private readonly acceptInboundDeadlines: boolean
+  /** @internal */
+  readonly clientIpTrust: ClientIpTrust | undefined
+  /** @internal */
+  readonly acceptInboundDeadlines: boolean
   private readonly maxInboundDeadlineMs: number
-  private readonly deadlineAdmissionOptions: DeadlineAdmissionOptions
+  /** @internal */
+  readonly deadlineAdmissionOptions: DeadlineAdmissionOptions
   private readonly gracefulSignals: StopOptions | undefined
   private readonly stopHooks: StopHook[]
   private readonly stoppingHooks: StopHook[]
-  private readonly fetchMounts: FetchMount<EnvOf<Ctx>>[]
+  /** @internal */
+  readonly fetchMounts: FetchMount<EnvOf<Ctx>>[]
   private mountOrder: number
   /** Number of composed mounts that must run before the parent route table. Keeps legacy mounts off the hot path. */
-  private preRouteMountCount: number
+  /** @internal */
+  preRouteMountCount: number
   /** Capacity-admission gate; `undefined` = off (the request path pays nothing). */
-  private readonly capacityGate: AdmissionController | undefined
-  private readonly onCapabilityUse: ((event: CapabilityUseEvent) => void) | undefined
-  private readonly capabilityInterceptors: RegisteredCapabilityInterceptor[]
-  private readonly capabilityObservers: EffectLifecycleObserver[]
+  /** @internal */
+  readonly capacityGate: AdmissionController | undefined
+  /** @internal */
+  readonly onCapabilityUse: ((event: CapabilityUseEvent) => void) | undefined
+  /** @internal */
+  readonly capabilityInterceptors: RegisteredCapabilityInterceptor[]
+  /** @internal */
+  readonly capabilityObservers: EffectLifecycleObserver[]
   /** The installed effect-ledger runtime (owns the sink + per-route resolution + settle), or
    * `undefined` when the effect-ledger plugin is not installed. */
-  private effectLedgerRuntime: EffectLedgerRuntime | undefined
+  /** @internal */
+  effectLedgerRuntime: EffectLedgerRuntime | undefined
   /** The installed idempotency runtime (owns the app-wide default store + the dedupe lane), or
    * `undefined` when the idempotency plugin is not installed. */
-  private idempotencyRuntime: IdempotencyRuntime | undefined
+  /** @internal */
+  idempotencyRuntime: IdempotencyRuntime | undefined
   /** Installed opt-in runtime for `.tool()`/`.resource()`/`.prompt()`; `undefined` until `.use(mcp())`. */
   private mcpRuntime: McpRuntime | undefined
   /** Installed answer for a request no route matched; `undefined` (the plain 404) until `.use(notFound())`. */
-  private notFoundLane: NotFoundLane | undefined
+  /** @internal */
+  notFoundLane: NotFoundLane | undefined
   /** Installed Node-direct renderer for direct `resolveNode()` callers; `undefined` until `.use(nodeDirect())`. */
   private nodeOutcomeRuntime: NodeOutcomeRuntime | undefined
   /** Installed streaming runtime for `.sse()` routes; `undefined` until `.use(streaming())`. */
   private sseRuntime: SseRuntime | undefined
   /** Installed WebSocket runtime for `.ws()` routes; `undefined` until `.use(websocket())`. */
-  private wsRuntime: WsRuntime | undefined
-  private readonly logger: Logger
-  /** How much of an unhandled error {@link logRequestError} records. See `ServerOptions.errorLogDetail`. */
-  private readonly errorLogDetail: "full" | "message" | "none"
+  /** @internal */
+  wsRuntime: WsRuntime | undefined
+  /** @internal */
+  readonly logger: Logger
+  /** How much of an unhandled error `logRequestError` records. See `ServerOptions.errorLogDetail`. */
+  /** @internal */
+  readonly errorLogDetail: "full" | "message" | "none"
   /** App-wide validation-error fallback; a route's own `schema.onValidationError` takes precedence. */
-  private readonly defaultOnValidationError?: RouteSchema["onValidationError"]
+  /** @internal */
+  readonly defaultOnValidationError?: RouteSchema["onValidationError"]
   private bunServer: RunningServer | undefined
   // The shutdown `stop()` last began, so a handle disposed mid-shutdown waits for it rather than for nothing.
   private stopRun: Promise<void> | undefined
@@ -510,41 +458,59 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
   private bunSockets: Set<{ close(code?: number): void }> | undefined
   private signalHandler: (() => void) | undefined
   private sealed: boolean
-  private readonly derives: RawDerive[]
+  /** @internal */
+  readonly derives: RawDerive[]
   /** Dedicated authentication stages captured by subsequent routes. */
-  private readonly authStages: RawAuthStage[]
-  private readonly decorations: Record<string, unknown>
-  private readonly beforeHandleHooks: RawBeforeHandle[]
-  private readonly afterHandleHooks: RawAfterHandle[]
-  private readonly onErrorHooks: RawErrorHandler[]
-  private readonly aroundHooks: RawAround[]
-  private readonly onRequestHooks: RawOnRequest[]
-  private readonly onNodeRequestHooks: Array<NodeRequestHook | undefined>
+  /** @internal */
+  readonly authStages: RawAuthStage[]
+  /** @internal */
+  readonly decorations: Record<string, unknown>
+  /** @internal */
+  readonly beforeHandleHooks: RawBeforeHandle[]
+  /** @internal */
+  readonly afterHandleHooks: RawAfterHandle[]
+  /** @internal */
+  readonly onErrorHooks: RawErrorHandler[]
+  /** @internal */
+  readonly aroundHooks: RawAround[]
+  /** @internal */
+  readonly onRequestHooks: RawOnRequest[]
+  /** @internal */
+  readonly onNodeRequestHooks: Array<NodeRequestHook | undefined>
   /** Registration-time eligibility for the Node request twin lane. */
-  private nodeRequestHooksComplete: boolean
+  /** @internal */
+  nodeRequestHooksComplete: boolean
   /** True when every request hook is safe to skip on a Bun native route. */
-  private bunNativeRequestHooksSafe: boolean
-  private readonly onResponseHooks: RawOnResponse[]
-  private readonly onNodeResponseHooks: Array<NodeResponseHook | undefined>
+  /** @internal */
+  bunNativeRequestHooksSafe: boolean
+  /** @internal */
+  readonly onResponseHooks: RawOnResponse[]
+  /** @internal */
+  readonly onNodeResponseHooks: Array<NodeResponseHook | undefined>
   /** Registration-time eligibility for the Node response twin lane. */
-  private nodeResponseHooksComplete: boolean
+  /** @internal */
+  nodeResponseHooksComplete: boolean
   /** True when every response hook only mutates headers and can run after a Bun fused response. */
-  private bunNativeResponseHeadersOnly: boolean
+  /** @internal */
+  bunNativeResponseHeadersOnly: boolean
   /**
    * True once a bundle registers a RAW `onNodeResponse` twin - one handed the outcome's header
    * record itself rather than the case-normalizing view. Their names are contractually the wire
    * spelling, but registration cannot PROVE it, so such an app forgoes the all-lowercase mark and
    * every reader re-derives the answer, exactly as before the mark existed.
    */
-  private hasRawNodeResponseHook: boolean
-  private readonly onResponseFinalizedHooks: RawOnResponseFinalized[]
+  /** @internal */
+  hasRawNodeResponseHook: boolean
+  /** @internal */
+  readonly onResponseFinalizedHooks: RawOnResponseFinalized[]
   /**
    * Statically declared response headers, merged and prebuilt at registration; `undefined` (the
    * default) leaves every render path in its original shape. These are NOT response hooks - they are
    * folded into response construction - so declaring them keeps the fused native lanes an
    * `onResponse` hook would have disabled.
    */
-  private staticResponseHeaders: StaticResponseHeaders | undefined
+  /** @internal */
+  staticResponseHeaders: StaticResponseHeaders | undefined
   /** A group's view of the static headers its enclosing scopes declared before it was created. */
   declare private inheritedStatics: Readonly<Record<string, string>> | undefined
   /** A group's view of the plugins its enclosing scopes applied before it was created; unset while
@@ -552,17 +518,22 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
   declare private inheritedPlugins: ReadonlyMap<string, unknown> | undefined
   /** `wrapResponse` for the Web lanes: identity until static headers exist to fold into the
    * framework's own error/404/timeout renders, which are built outside the header init. */
-  private wrapWebResponse: (response: Response | ResponseResult) => Response
-  private webResponseTimeout: () => Response
+  /** @internal */
+  wrapWebResponse: (response: Response | ResponseResult) => Response
+  /** @internal */
+  webResponseTimeout: () => Response
   /** Body/raw response hooks need a framework-payload marker; keep that decision per app. */
-  private responseBodyTag: ResponseBodyOwner | undefined
+  /** @internal */
+  responseBodyTag: ResponseBodyOwner | undefined
   /** The response hook whose `renderBody` fast path the owner carries: still first in line, or the
    * fast path would run ahead of a hook registered before it. */
-  private renderBodyAnchor: RawOnResponse | undefined
+  /** @internal */
+  renderBodyAnchor: RawOnResponse | undefined
   private readonly responseBodyOwners: Set<object>
   // General lifecycles need no extra response bookkeeping when neither controls nor observers
   // use it. Share the fused renderer after the lifecycle, including on body/write routes.
-  private readonly finalizeResponse = (result: unknown, set: CtxSet, ctx?: RawContext): Response =>
+  /** @internal */
+  readonly finalizeResponse = (result: unknown, set: CtxSet, ctx?: RawContext): Response =>
     set === EMPTY_RESPONSE_CONTROLS && this.onResponseHooks.length === 0
       ? fusedRespondNoSet(result, this.responseBodyTag, this.staticResponseHeaders, true)
       : toResponse(
@@ -574,24 +545,30 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
           ctx !== undefined && this.onResponseHooks.length > 0 ? ctx[CONTEXT_REQUEST] : undefined,
           this.onResponseHooks.length === 0,
         )
-  private readonly responseRequests: WeakMap<Request, Request>
+  /** @internal */
+  readonly responseRequests: WeakMap<Request, Request>
   /** A request the WebSocket handshake check ran the onRequest hooks on and then passed to HTTP →
    * what the hooks returned, so `fetch` routes that instead of running the hooks a second time. */
-  private wsHookedPasses: WeakMap<object, Request> | undefined
+  /** @internal */
+  wsHookedPasses: WeakMap<object, Request> | undefined
   /** Original source → request observed by generic request hooks, including in-place mutations. */
-  private readonly responseSources: WeakMap<object, Request>
-  /** Memoized NodeRequestContext per plain-`Request` source - see {@link nodeRequestContextOf}. */
-  private readonly nodeContexts: WeakMap<object, NodeRequestContext>
+  /** @internal */
+  readonly responseSources: WeakMap<object, Request>
+  /** Memoized NodeRequestContext per plain-`Request` source - see `nodeRequestContextOf`. */
+  /** @internal */
+  readonly nodeContexts: WeakMap<object, NodeRequestContext>
   /** Plugins/middleware already applied via `use`, by name - for idempotent dedupe. */
   private readonly appliedPlugins: Map<string, unknown>
   /** Order-scoped evidence captured by routes registered after an assured plugin. */
-  private readonly activeAssurance: AssuranceDeclaration[]
+  /** @internal */
+  readonly activeAssurance: AssuranceDeclaration[]
   /** App-wide evidence from global hooks; applies retroactively to every route. */
-  private readonly globalAssurance: AssuranceDeclaration[]
-  /** App-declared MCP resources / prompts (via {@link resource} / {@link prompt}), read by `nifra mcp`. */
+  /** @internal */
+  readonly globalAssurance: AssuranceDeclaration[]
+  /** App-declared MCP resources / prompts (via `resource` / `prompt`), read by `nifra mcp`. */
   private readonly mcpResourceList: McpResourceDescriptor[]
   private readonly mcpPromptList: McpPromptDescriptor[]
-  /** Kept so a {@link group} scope is built with exactly this server's settings: fused lanes read
+  /** Kept so a `group` scope is built with exactly this server's settings: fused lanes read
    * several of them at request time, so a group route must never run under different ones. */
   private readonly options: ServerOptions
   /** Static prefix joined onto every route this server registers; non-empty only on a group scope. */
@@ -932,7 +909,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
   /**
    * Run before routing on the raw request. Return a `Response` or a `status()` result to
    * short-circuit, or a replacement `Request` to continue routing with a rewritten method/URL/headers.
-   * Global. A throw or rejection goes to every registered {@link onError} (route-less context), then
+   * Global. A throw or rejection goes to every registered `onError` (route-less context), then
    * the logged default 500.
    */
   onRequest(
@@ -1045,9 +1022,9 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
   }
 
   /** Handle a thrown error; a non-`undefined` return becomes the response (else the default 500, or 503
-   * `auth_unavailable` for a failed {@link authenticate} stage). Order-scoped: captured by routes
+   * `auth_unavailable` for a failed `authenticate` stage). Order-scoped: captured by routes
    * declared *after* this call, none before; one added after the last route reaches no route (see
-   * {@link ServerOptions.unusedScopedHooks}). Every one answers an {@link onRequest} failure. */
+   * {@link ServerOptions.unusedScopedHooks}). Every one answers an `onRequest` failure. */
   onError<H extends (error: unknown, context: Context & Ctx) => MaybePromise<unknown>>(
     fn: H,
   ): Server<R, Ctx, HookOutput | HookOutputOf<ReturnType<H>>> {
@@ -1199,7 +1176,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
   /** Enable the opt-in portable response observer methods. */
   use(plugin: ResponseObserverPlugin): this & ResponseObserverMethods
   /**
-   * Apply a **context** plugin ({@link ContextPlugin}, from {@link defineContextPlugin}) - it adds `D`
+   * Apply a **context** plugin (`ContextPlugin`, from `defineContextPlugin`) - it adds `D`
    * to the handler context and changes nothing else, so the route registry `R` and the existing context
    * `Ctx` thread through untouched. Like the identity overload above, this exists because the generic
    * `(app: this) => Out` overload below cannot infer through a *generic* plugin signature: it erases the
@@ -1207,7 +1184,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
    */
   use<D extends object>(plugin: ContextPlugin<D>): Server<R, Ctx & D, HookOutput>
   /**
-   * Apply a type-**identity** plugin ({@link IdentityPlugin}, from {@link defineIdentityPlugin}) - it
+   * Apply a type-**identity** plugin (`IdentityPlugin`, from `defineIdentityPlugin`) - it
    * registers routes/hooks but doesn't change the types, so this returns `this` with the route registry
    * and context fully intact. This overload exists specifically so a named identity plugin (e.g.
    * `@nifrajs/better-auth`) threads the registry: its `& { pluginName }` intersection would otherwise
@@ -1217,7 +1194,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     plugin: IdentityPlugin<AddedHookOutput>,
   ): Server<R, Ctx, HookOutput | AddedHookOutput>
   /**
-   * Apply a **plugin function** - `(app) => app`, typically built with {@link definePlugin}. It's
+   * Apply a **plugin function** - `(app) => app`, typically built with `definePlugin`. It's
    * called with `this` and its result is returned, so an inline plugin's `derive`/`decorate` thread
    * the added context to handlers defined after `use` (the overload is generic over the concrete
    * `this`). A named plugin already applied is skipped (idempotent dedupe), however it was configured,
@@ -1225,16 +1202,16 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
    *
    * If the plugin's return type is unpinned - `Server<any, any>`, as a hand-rolled `(app) => app` or a
    * `NifraPlugin<AnyServer, AnyServer>` infers (e.g. an auth plugin whose own types collapsed) - this
-   * returns the non-callable {@link PluginTypeCollapsed} instead of silently widening the whole typed
+   * returns the non-callable `PluginTypeCollapsed` instead of silently widening the whole typed
    * client to `any`. `.get()`/`.post()` then fail right here rather than surfacing as `any` hundreds of
-   * lines away. Fix at the plugin: build it with {@link defineIdentityPlugin}/{@link defineContextPlugin},
-   * or pin its input server type. This mirrors the guard {@link definePlugin} already applies.
+   * lines away. Fix at the plugin: build it with `defineIdentityPlugin`/`defineContextPlugin`,
+   * or pin its input server type. This mirrors the guard `definePlugin` already applies.
    */
   use<Out extends AnyServer>(
     plugin: (app: this) => Out,
   ): [ServerTypeUnpinned<Out>] extends [true] ? PluginTypeCollapsed : Out
   /**
-   * Apply a {@link Middleware} bundle - wire each hook it provides to its lifecycle point. Returns
+   * Apply a `Middleware` bundle - wire each hook it provides to its lifecycle point. Returns
    * `this` (no context-type merging); call it before the routes its `beforeHandle`/`afterHandle`
    * should cover (those are order-scoped; `onRequest`/`onResponse` are global). A bundle applied after
    * the last route reaches nothing - {@link ServerOptions.unusedScopedHooks} logs that at seal. A named
@@ -1405,7 +1382,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
    * payloads are contracted by `schema.sse`. It is a GET route, or a POST route when the schema
    * declares a `body` (a GET carries none): the body validates as on any POST, and the client sends
    * it with `.subscribe(onEvent, { body })` - the shape of a chat stream that posts its prompt. The handler receives the validated context plus a
-   * {@link TypedSSEStream}: `stream.send(event)` is compile-time-checked against the schema and
+   * `TypedSSEStream`: `stream.send(event)` is compile-time-checked against the schema and
    * JSON-serialized into the SSE `data:` field. The typed client sees the marker and grows a
    * `.subscribe(onEvent)` for the route with the same payload type - end-to-end typed streaming.
    *
@@ -1419,7 +1396,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
    *
    *   // client: const off = api.feed.subscribe((post) => console.log(post.title))
    *
-   * `init` passes through to the underlying {@link sse} helper (`keepAlive`, `maxBufferedBytes`,
+   * `init` passes through to the underlying `sse` helper (`keepAlive`, `maxBufferedBytes`,
    * extra headers). The connection closes when the handler resolves, `stream.close()` runs, or the
    * client disconnects (`stream.signal`). Query/body schemas validate exactly as on any other route.
    */
@@ -1545,7 +1522,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
    * Declare an **MCP tool** an agent can call (via `nifra mcp`, or a mounted MCP endpoint): a typed
    * `POST /_nifra/tool/<name>` route whose `input`/`output` schemas contract the call and surface in
    * `tools/list`. Requires `.use(mcp())` - without it, `.tool()` is a registration error, so an
-   * ordinary HTTP app never bundles the MCP wiring. Siblings: {@link resource}, {@link prompt}.
+   * ordinary HTTP app never bundles the MCP wiring. Siblings: `resource`, `prompt`.
    *
    *   import { mcp } from "@nifrajs/core/mcp"
    *   const app = server().use(mcp()).tool(
@@ -1616,7 +1593,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
   /**
    * Declare an MCP **resource** - read-only data an agent can fetch through `nifra mcp` (app config, a
    * generated document, …). `read` runs in the app process, so capture whatever app state it needs in the
-   * closure. `uri` is the MCP resource identifier (e.g. `"myapp://config"`). The sibling of {@link tool}
+   * closure. `uri` is the MCP resource identifier (e.g. `"myapp://config"`). The sibling of `tool`
    * for the resource half of MCP.
    */
   resource(
@@ -1643,12 +1620,12 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     return this
   }
 
-  /** The MCP resources declared via {@link resource} - enumerated by `nifra mcp`. */
+  /** The MCP resources declared via `resource` - enumerated by `nifra mcp`. */
   mcpResources(): readonly McpResourceDescriptor[] {
     return this.mcpResourceList
   }
 
-  /** The MCP prompts declared via {@link prompt} - enumerated by `nifra mcp`. */
+  /** The MCP prompts declared via `prompt` - enumerated by `nifra mcp`. */
   mcpPrompts(): readonly McpPromptDescriptor[] {
     return this.mcpPromptList
   }
@@ -1707,7 +1684,8 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       // The chain an HTTP `GET` to `form` would capture now, ending in `upgrade()` instead of a
       // handler. `afterHandle` and `around` are left out: they wrap a response, and an accepted
       // handshake has none.
-      const { entry, assurance, descriptor } = this.prepareRoute(
+      const { entry, assurance, descriptor } = prepareRoute(
+        this,
         "WS",
         form,
         wrapped.capabilities === undefined ? undefined : { capabilities: wrapped.capabilities },
@@ -1773,7 +1751,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
   }
 
   /** Register a contract/group route batch atomically. Every route captures the same current chain it
-   * would capture through {@link register}; no route becomes visible unless the full batch validates.
+   * would capture through `register`; no route becomes visible unless the full batch validates.
    *
    * A path ending in optional parameters (`/users/:id?`) is one catalog route per concrete pattern,
    * so reflection, OpenAPI, evidence and the typed client all see ordinary routes. */
@@ -1789,7 +1767,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     const staged: CatalogRoute[] = []
     for (const { method, path, schema, handler } of routes) {
       for (const form of expandOptionalParams(this.prefixed(path))) {
-        staged.push(this.prepareRoute(method, form, schema, handler))
+        staged.push(prepareRoute(this, method, form, schema, handler))
       }
     }
     this.catalog.addBatch(staged)
@@ -1810,205 +1788,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     )
   }
 
-  private prepareRoute(
-    method: string,
-    path: string,
-    schema: RouteSchema | undefined,
-    handler: (context: never) => unknown,
-  ): CatalogRoute {
-    const staticResponse = staticResponseDefinition(handler)
-    // A handler carrying this marker checks the Origin itself (web page actions), so the default stays out.
-    const ownsFormOrigin = Reflect.get(handler, Symbol.for("nifra.route.ownsFormOrigin")) === true
-    schema = withTextSlots(schema)
-    // Route provenance for the CLI's capability walk, which sets NIFRA_ROUTE_SITES while it loads the
-    // app: the module that registered the route, read where a static scan cannot see the path.
-    if (
-      hookAuditRuntime &&
-      process.env.NODE_ENV !== "production" &&
-      process.env.NIFRA_ROUTE_SITES === "1"
-    ) {
-      const site = captureCallerSite()
-      if (site !== undefined) tagRouteSite(this, `${method.toUpperCase()} ${path}`, site)
-    }
-    const compiled = compileRouteOptions(
-      {
-        maxBodyBytes: this.maxBodyBytes,
-        activeAssurance: this.activeAssurance,
-        globalAssurance: this.globalAssurance,
-        decorations: this.decorations,
-        onCapabilityUse: this.onCapabilityUse,
-        capabilityInterceptors: this.capabilityInterceptors,
-        capabilityObservers: this.capabilityObservers,
-        effectLedgerRuntime: this.effectLedgerRuntime,
-        idempotencyRuntime: this.idempotencyRuntime,
-        responseContractRuntime: this.responseContractRuntime,
-        derives: this.derives,
-        authStages: this.authStages,
-        beforeHandleHooks: this.beforeHandleHooks,
-        afterHandleHooks: this.afterHandleHooks,
-        onErrorHooks: this.onErrorHooks,
-        aroundHooks: this.aroundHooks,
-        defaultOnValidationError: this.defaultOnValidationError,
-      },
-      method,
-      path,
-      schema,
-      handler,
-    )
-    const {
-      pattern,
-      bodyLimit,
-      capabilities,
-      routeDecorations,
-      hasDecorations,
-      idempotent,
-      ledgered,
-      responseContract,
-      lanes,
-      routeAssurance,
-    } = compiled
-    // A schema that writes its answer its own way (`t.bytes()`) wraps every stage that can answer.
-    const stages = withAnswerSteps(schema, method, path, {
-      handler,
-      beforeHandle: this.beforeHandleHooks,
-      afterHandle: this.afterHandleHooks,
-      onError: this.onErrorHooks,
-    })
-    handler = stages.handler
-    const { beforeHandle, afterHandle, onError } = stages
-    if (idempotent !== undefined && this.idempotencyRuntime !== undefined) {
-      handler = this.idempotencyRuntime.wrapHandler(handler)
-    }
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Compilation pairs this erased handler with its own schema and hook chain.
-    const invoke = handler as InternalHandler
-    const { bare, fusedQuery, fusedBody } = lanes
-    // Composite-input routes and hook-only routes share the lifecycle builders; simple shapes use
-    // their narrower runners.
-    const fusedLifecycle =
-      lanes.fusedLane === "hooks" ||
-      lanes.fusedLane === "inputs" ||
-      (lanes.fusedLane === "query" && schema?.params !== undefined)
-    // The fused chains keep the arrays they are built from, and `beforeHandle()` inserts into the live
-    // ones ahead of `beforeHandler()` guards, so the entry and the fused chains share one snapshot of
-    // this route's.
-    const derivesSnapshot = [...this.derives]
-    const beforesSnapshot = [...beforeHandle]
-    const aftersSnapshot = [...afterHandle]
-    const onErrorSnapshot = onError.length === 0 ? NO_ERROR_HOOKS : [...onError]
-    const fusedHooks: FusedHooks | undefined = fusedLifecycle
-      ? {
-          handler: invoke,
-          derives: derivesSnapshot,
-          befores: beforesSnapshot,
-          afters: aftersSnapshot,
-          errors: onErrorSnapshot,
-          decorations: hasDecorations ? routeDecorations : undefined,
-        }
-      : undefined
-    // The Node-direct dispatcher (`!webFast`) prefers these runners over the generic program. Only the
-    // body-only runner also feeds the Web wrapper; the lifecycle lanes build their own Web closure.
-    const fusedBodyRunner = fusedBody
-      ? this.buildFusedBodyRunner(
-          invoke,
-          schema!.body!,
-          schema?.params,
-          hasDecorations ? routeDecorations : undefined,
-          bodyLimit ?? UNLIMITED_BODY_BYTES,
-        )
-      : fusedHooks !== undefined
-        ? this.buildFusedLifecycleRunner(fusedHooks, schema, bodyLimit ?? UNLIMITED_BODY_BYTES)
-        : undefined
-    const fusedWeb =
-      bare && this.aroundHooks.length === 0
-        ? this.buildFusedWeb(
-            invoke,
-            hasDecorations ? routeDecorations : undefined,
-            isContextlessNoArgArrow(handler),
-            bodyLimit ?? UNLIMITED_BODY_BYTES,
-          )
-        : fusedQuery
-          ? this.buildFusedQueryWeb(
-              invoke,
-              hasDecorations ? routeDecorations : undefined,
-              schema?.query,
-              schema?.params,
-              bodyLimit ?? UNLIMITED_BODY_BYTES,
-            )
-          : fusedBody
-            ? this.buildFusedBodyWeb(fusedBodyRunner!)
-            : fusedHooks !== undefined
-              ? this.buildFusedLifecycleWeb(
-                  fusedHooks,
-                  fusedBodyRunner!,
-                  schema,
-                  bodyLimit ?? UNLIMITED_BODY_BYTES,
-                )
-              : undefined
-    const program = compileRouteProgram({
-      schema,
-      handler: invoke,
-      derives: this.derives,
-      authStages: compiled.authStages,
-      beforeHandle,
-      afterHandle,
-      onError,
-      decorations: routeDecorations,
-      hasDecorations,
-      bodySchema: schema?.body,
-      bodyLimit,
-      responseContract,
-    })
-    const contextless =
-      lanes.bare && this.aroundHooks.length === 0 && isContextlessNoArgArrow(handler)
-    const execution = compileRouteExecutionPlan({
-      lane: lanes.lane,
-      contextless,
-      hasAround: this.aroundHooks.length > 0,
-      hasLedger: ledgered !== undefined,
-      fusedWeb,
-      fusedBody: fusedBodyRunner,
-      fusedLane: lanes.fusedLane,
-    })
-    const registeredEntry: RouteEntry = {
-      handler: invoke,
-      staticResponse,
-      schema,
-      bodyLimit,
-      idempotent,
-      ledgered,
-      responseContract,
-      derives: derivesSnapshot,
-      authStages: [...compiled.authStages],
-      decorations: routeDecorations,
-      hasDecorations,
-      beforeHandle: beforesSnapshot,
-      afterHandle: aftersSnapshot,
-      onError: onErrorSnapshot,
-      lifecycleHookLane: lanes.lifecycleHookLane,
-      formOriginGuard: !ownsFormOrigin && guardsBodylessForm(method, schema?.body !== undefined),
-      around: [...this.aroundHooks],
-      execution,
-      program,
-    }
-    const descriptor: RouteDescriptor = {
-      method,
-      path,
-      schema,
-      ...(responseContract && { responseContract: responseContract.runtime.mode }),
-      ...(capabilities.length > 0 && { capabilities }),
-      ...(schema?.family === true && { family: true }),
-    }
-    return {
-      method,
-      path,
-      pattern,
-      entry: registeredEntry,
-      descriptor,
-      assurance: routeAssurance,
-    }
-  }
-
-  /** @internal Symbol-keyed install seam for the `responseContract()` plugin. Off the public typed surface. */
+  /** Symbol-keyed install seam for the `responseContract()` plugin. Off the public typed surface. */
   [INSTALL_RESPONSE_CONTRACT](runtime: ResponseContractRuntime): void {
     this.assertConfigurable("responseContract()")
     this.responseContractRuntime = runtime
@@ -2027,7 +1807,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       )
   }
 
-  /** @internal Symbol-keyed install seam for the response observer plugin. */
+  /** Symbol-keyed install seam for the response observer plugin. */
   [INSTALL_RESPONSE_OBSERVER](runtime: ResponseObserverRuntime): ResponseObserverMethods {
     this.assertConfigurable("responseObserver()")
     const methods = runtime.install({
@@ -2065,7 +1845,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     return methods
   }
 
-  /** @internal Symbol-keyed install seam for the `idempotency()` plugin. Off the public typed surface. */
+  /** Symbol-keyed install seam for the `idempotency()` plugin. Off the public typed surface. */
   [INSTALL_IDEMPOTENCY](runtime: IdempotencyRuntime): void {
     this.assertConfigurable("idempotency()")
     this.idempotencyRuntime = runtime
@@ -2073,37 +1853,37 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     if (this.responseBodyTag !== undefined) delete this.responseBodyTag.renderJson
   }
 
-  /** @internal Symbol-keyed install seam for the `mcp()` plugin. Off the public typed surface. */
+  /** Symbol-keyed install seam for the `mcp()` plugin. Off the public typed surface. */
   [INSTALL_MCP](runtime: McpRuntime): void {
     this.assertConfigurable("mcp()")
     this.mcpRuntime = runtime
   }
 
-  /** @internal Symbol-keyed install seam for the `notFound()` plugin. Off the public typed surface. */
+  /** Symbol-keyed install seam for the `notFound()` plugin. Off the public typed surface. */
   [INSTALL_NOT_FOUND](lane: NotFoundLane): void {
     this.assertConfigurable("notFound()")
     this.notFoundLane = lane
   }
 
-  /** @internal Symbol-keyed install seam for the `nodeDirect()` plugin. Off the public typed surface. */
+  /** Symbol-keyed install seam for the `nodeDirect()` plugin. Off the public typed surface. */
   [INSTALL_NODE_DIRECT](runtime: NodeOutcomeRuntime): void {
     this.assertConfigurable("nodeDirect()")
     this.nodeOutcomeRuntime = runtime
   }
 
-  /** @internal An adapter reports a failure no response hook saw (a hook that threw past `fetch`, a
+  /** An adapter reports a failure no response hook saw (a hook that threw past `fetch`, a
    * response the runtime refused to write), logged as Bun's `listen()` logs one. */
   [REPORT_ERROR](error: unknown): void {
     emitRequestErrorLog(this.logger, this.errorLogDetail, error, undefined)
   }
 
-  /** @internal Symbol-keyed install seam for the `streaming()` plugin. Off the public typed surface. */
+  /** Symbol-keyed install seam for the `streaming()` plugin. Off the public typed surface. */
   [INSTALL_SSE](runtime: SseRuntime): void {
     this.assertConfigurable("streaming()")
     this.sseRuntime = runtime
   }
 
-  /** @internal Symbol-keyed install seam for the `websocket()` plugin. Off the public typed surface. */
+  /** Symbol-keyed install seam for the `websocket()` plugin. Off the public typed surface. */
   [INSTALL_WS](runtime: WsRuntime): void {
     this.assertConfigurable("websocket()")
     this.wsRuntime = runtime
@@ -2126,7 +1906,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
   }
 
   /**
-   * @internal The runtime Bun serves this app's WebSocket upgrades with, asked by `listen()` and by a
+   * The runtime Bun serves this app's WebSocket upgrades with, asked by `listen()` and by a
    * parent that mounts this app: `undefined` while nothing here can take one, `null` when something
    * can but no runtime is at hand. A mounted Nifra app answers through this same seam, so mounting an
    * app without a WebSocket route needs no runtime; a resolver without the seam cannot say, so it
@@ -2152,7 +1932,8 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
 
   /** Whether an app mounted here takes WebSocket upgrades. Worked out again only after a `ws()` or a
    * `mount()` somewhere, so the upgrade check on a plain request costs one comparison. */
-  private mountsTakeUpgrades(): boolean {
+  /** @internal */
+  mountsTakeUpgrades(): boolean {
     if (this.wsMountsCheckedAt !== wsChanges) {
       this.wsMountsLive = this.mountedWsRuntime() !== undefined
       this.wsMountsCheckedAt = wsChanges
@@ -2266,7 +2047,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
    * The builder receives a scope that INHERITS this server's route chain as it stands at the call
    * (`derive`/`decorate`/`authenticate`/`beforeHandle`/`afterHandle`/`onError`/`around`, assurance,
    * capability interceptors, installed runtimes, applied plugins), exactly as a route declared here
-   * would. {@link merge} documents how that differs for a merged server. A plugin this server already applied is in effect for the group: the group's `use()` of
+   * would. `merge` documents how that differs for a merged server. A plugin this server already applied is in effect for the group: the group's `use()` of
    * that same instance does nothing, and its `use()` of another instance under the same name throws a
    * `RouteConfigError` (`PLUGIN_RECONFIGURED`), because that instance could never replace the parent's.
    * A plugin the group applies still shares the parent's copy of a dependency it `use()`s itself.
@@ -2346,7 +2127,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
   }
 
   /**
-   * Take over another server's routes and hooks - the shared core of {@link merge} and {@link group}.
+   * Take over another server's routes and hooks - the shared core of `merge` and `group`.
    * `prefix` selects group semantics: hooks are scoped to requests under the prefix (response hooks
    * included), and the source's global assurance past `inheritedGlobal` (what it copied from this
    * server) is folded into its routes. Without a prefix, merge semantics: request hooks are scoped to
@@ -2375,7 +2156,8 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
         : (route: CatalogRoute): CatalogRoute => route
     this.catalog.addBatch(
       sourceRoutes.map((route) =>
-        this.bindFusedRuntime(
+        bindFusedRuntime(
+          this,
           foldedAssurance(
             adoptRouteRuntimes(route, this.responseContractRuntime, this.effectLedgerRuntime),
           ),
@@ -2478,79 +2260,6 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     this.mcpPromptList.push(...source.mcpPromptList)
   }
 
-  /** A fused renderer closes over runtime services to keep its seven-argument JSC fast path. Merging
-   * rebinds that closure once to the executing server; generic plans already receive the runtime. */
-  private bindFusedRuntime(route: CatalogRoute): CatalogRoute {
-    const { entry } = route
-    if (entry.execution.fusedWeb === undefined) return route
-    // Rebuild with the SAME builder that produced the closure - rebinding a query-fused route as
-    // bare would silently drop its validation.
-    const lane = entry.execution.fusedLane
-    // Type-erase the lane so each `===` branch sees the full union, not the narrowed remainder.
-    const laneName: string | undefined = lane
-    const lifecycle =
-      laneName === "hooks" ||
-      laneName === "inputs" ||
-      (laneName === "query" && entry.schema?.params !== undefined)
-    const hooks: FusedHooks | undefined = lifecycle
-      ? {
-          handler: entry.handler,
-          derives: entry.derives,
-          befores: entry.beforeHandle,
-          afters: entry.afterHandle,
-          errors: entry.onError,
-          decorations: entry.hasDecorations ? entry.decorations : undefined,
-        }
-      : undefined
-    const fusedBody =
-      laneName === "body"
-        ? this.buildFusedBodyRunner(
-            entry.handler,
-            entry.schema!.body!,
-            entry.schema?.params,
-            entry.hasDecorations ? entry.decorations : undefined,
-            entry.bodyLimit ?? UNLIMITED_BODY_BYTES,
-          )
-        : hooks !== undefined
-          ? this.buildFusedLifecycleRunner(
-              hooks,
-              entry.schema,
-              entry.bodyLimit ?? UNLIMITED_BODY_BYTES,
-            )
-          : undefined
-    const fusedWeb =
-      laneName === "body"
-        ? this.buildFusedBodyWeb(fusedBody!)
-        : laneName === "query"
-          ? this.buildFusedQueryWeb(
-              entry.handler,
-              entry.hasDecorations ? entry.decorations : undefined,
-              entry.schema?.query,
-              entry.schema?.params,
-              entry.bodyLimit ?? UNLIMITED_BODY_BYTES,
-            )
-          : hooks !== undefined
-            ? this.buildFusedLifecycleWeb(
-                hooks,
-                fusedBody!,
-                entry.schema,
-                entry.bodyLimit ?? UNLIMITED_BODY_BYTES,
-              )
-            : this.buildFusedWeb(
-                entry.handler,
-                entry.hasDecorations ? entry.decorations : undefined,
-                isContextlessNoArgArrow(entry.handler),
-                entry.bodyLimit ?? UNLIMITED_BODY_BYTES,
-              )
-    return {
-      ...route,
-      entry: {
-        ...entry,
-        execution: Object.freeze({ ...entry.execution, fusedWeb, fusedBody }),
-      },
-    }
-  }
-
   /**
    * Enumerate the registered routes (method, path, input schemas), in registration
    * order. Powers `toOpenAPI` and other introspection; the router trie itself no
@@ -2585,13 +2294,13 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
           resolvedTargets ??= new WeakMap()
           resolvedTargets.set(req, target)
         }
-        return this.fetchSource(resolvedSource(req, target), platform)
+        return fetchSource(this, resolvedSource(req, target), platform)
       }
       req = rebuilt
     } else if (resolvedTargets !== undefined) {
       const inherited = resolvedTargets.get(req)
       if (inherited !== undefined) {
-        return this.fetchSource(resolvedSource(req, inherited), platform)
+        return fetchSource(this, resolvedSource(req, inherited), platform)
       }
     }
     // An edge deployment whose only ingress is this method declares its requests runtime-framed at
@@ -2599,166 +2308,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     if (this.trustBodyFraming) markTrustedBodyFraming(req)
     // A real `Request` satisfies `RequestSource`, so it's passed straight through - no per-request
     // wrapper allocation on the Web/Bun hot path.
-    return this.fetchSource(req, platform)
-  }
-
-  private fetchSource(
-    source: RequestSource,
-    platform?: Platform<EnvOf<Ctx>>,
-  ): MaybePromise<Response> {
-    // Seal once on the first request so test servers (no `listen()`) still get the dead-hook check.
-    // After that it is one integer compare; the literal stays so a production define drops the branch.
-    if (unsealedHookAudits !== 0 && process.env.NODE_ENV !== "production")
-      sealHookAudit(this, this.catalog.size, this.wsRoutes.length, this.logger)
-    // Off path (default): straight through - one property check, no closure, no promise.
-    if (this.capacityGate === undefined) return this.fetchSourceInner(source, platform)
-    return this.admitGated(requestOf(source), () => this.fetchSourceInner(source, platform))
-  }
-
-  private fetchSourceInner(
-    source: RequestSource,
-    platform?: Platform<EnvOf<Ctx>>,
-  ): MaybePromise<Response> {
-    // Non-`async` on purpose: `dispatch` may return a `Response` *synchronously* (the bare-route fast
-    // path, selected by the compiled execution plan), and an `async fetch` would wrap every such result in a redundant
-    // promise + microtask. Returning `Response | Promise<Response>` matches Web/edge handlers, while
-    // `await app.fetch(...)` continues to work exactly as before.
-    const outcome = this.dispatch<Response>(
-      source,
-      platform,
-      this.finalizeResponse,
-      this.wrapWebResponse,
-      this.webResponseTimeout,
-      true,
-    )
-    return this.finishWebRequest(source, outcome)
-  }
-
-  /** Web response path when Bun already matched the route. The lifecycle and response hooks remain
-   * exactly the same as {@link fetchSource}; only portable URL scanning + trie lookup are skipped. */
-  private fetchMatched(
-    source: RequestSource,
-    entry: RouteEntry,
-    params: Record<string, string>,
-    platform: Platform,
-  ): MaybePromise<Response> {
-    if (this.capacityGate === undefined) {
-      return this.fetchMatchedInner(source, entry, params, platform)
-    }
-    return this.admitGated(requestOf(source), () =>
-      this.fetchMatchedInner(source, entry, params, platform),
-    )
-  }
-
-  /** {@link fetchMatched} for an app whose `onRequest` hooks run before the route does: the hooks see
-   * the request first, and the route Bun matched runs unless one of them replaced the request. */
-  private fetchMatchedHooked(
-    source: Request,
-    entry: RouteEntry,
-    params: Record<string, string>,
-    platform: Platform<EnvOf<Ctx>>,
-  ): MaybePromise<Response> {
-    if (this.capacityGate === undefined) {
-      return this.fetchMatchedHookedInner(source, entry, params, platform)
-    }
-    return this.admitGated(source, () =>
-      this.fetchMatchedHookedInner(source, entry, params, platform),
-    )
-  }
-
-  private fetchMatchedHookedInner(
-    source: Request,
-    entry: RouteEntry,
-    params: Record<string, string>,
-    platform: Platform<EnvOf<Ctx>>,
-  ): MaybePromise<Response> {
-    const outcome = this.runWithOnRequest<Response>(
-      source,
-      this.trustedPlatform(source, platform),
-      this.finalizeResponse,
-      this.wrapWebResponse,
-      this.webResponseTimeout,
-      true,
-      { entry, params },
-    )
-    return this.finishWebRequest(source, outcome)
-  }
-  private finishWebRequest(
-    source: RequestSource,
-    outcome: MaybePromise<Response>,
-  ): MaybePromise<Response> {
-    if (this.onResponseHooks.length === 0 && this.onResponseFinalizedHooks.length === 0) {
-      return outcome
-    }
-    return outcome instanceof Promise
-      ? outcome.then((response) =>
-          this.applyOnResponseAndFinalize(response, this.takeResponseRequest(source)),
-        )
-      : this.applyOnResponseAndFinalize(outcome, this.takeResponseRequest(source))
-  }
-
-  private fetchMatchedInner(
-    source: RequestSource,
-    entry: RouteEntry,
-    params: Record<string, string>,
-    platform: Platform,
-  ): MaybePromise<Response> {
-    const outcome = this.runMatched(
-      source,
-      platform,
-      entry,
-      params,
-      undefined,
-      this.finalizeResponse,
-      this.wrapWebResponse,
-      this.webResponseTimeout,
-      true,
-    )
-    if (this.onResponseHooks.length === 0 && this.onResponseFinalizedHooks.length === 0) {
-      return outcome
-    }
-    return outcome instanceof Promise
-      ? outcome.then((response) => this.applyOnResponseAndFinalize(response, requestOf(source)))
-      : this.applyOnResponseAndFinalize(outcome, requestOf(source))
-  }
-
-  /**
-   * Run `produce` under the capacity gate: admit → run → release exactly once when the response is
-   * produced (or the run throws). Only reached when {@link capacityGate} is set, so the off path pays
-   * nothing. The slot is held for the duration of handler execution, not the streaming of the body -
-   * capacity here bounds concurrent *work*, matching how in-flight is counted.
-   */
-  private admitGated(req: Request, produce: () => MaybePromise<Response>): MaybePromise<Response> {
-    const decision = this.capacityGate!.admit(req)
-    return decision instanceof Promise
-      ? decision.then((settled) => this.runAdmitted(settled, produce))
-      : this.runAdmitted(decision, produce)
-  }
-
-  private runAdmitted(
-    decision: AdmissionDecision,
-    produce: () => MaybePromise<Response>,
-  ): MaybePromise<Response> {
-    if (!decision.admitted) return decision.response // shed: ready 429, no slot held
-    let released = false
-    const release = (): void => {
-      if (released) return
-      released = true
-      decision.release()
-    }
-    let outcome: MaybePromise<Response>
-    try {
-      outcome = produce()
-    } catch (error) {
-      release()
-      throw error
-    }
-    // Release the slot once the response settles - on resolve OR reject - via `finally`, which passes
-    // the value/rejection through unchanged. (A single settle hook, rather than separate then-arms: the
-    // request pipeline resolves handler errors to a Response, so a rejection arm would be unreachable.)
-    if (outcome instanceof Promise) return outcome.finally(release)
-    release()
-    return outcome
+    return fetchSource(this, req, platform)
   }
 
   /**
@@ -2790,7 +2340,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     // The mount the ordinary path reaches first: every `mount()` runs before any `mountFetch()`,
     // whatever their prefix lengths. A 404 fallthrough chain stays on the ordinary path.
     const mount =
-      this.firstMountUnder(parts.pathname, true) ?? this.firstMountUnder(parts.pathname, false)
+      firstMountUnder(this, parts.pathname, true) ?? firstMountUnder(this, parts.pathname, false)
     if (mount === undefined || mount.fallbackOn404 || mount.authStages.length > 0) return undefined
     const candidate: unknown = Reflect.get(mount.handler, NODE_NATIVE_MOUNT)
     return typeof candidate === "function" &&
@@ -2804,24 +2354,13 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       : undefined
   }
 
-  private firstMountUnder(
-    pathname: string,
-    beforeRoutes: boolean,
-  ): FetchMount<EnvOf<Ctx>> | undefined {
-    for (const mount of this.fetchMounts) {
-      if (mount.beforeRoutes === beforeRoutes && underMountPrefix(pathname, mount.path))
-        return mount
-    }
-    return undefined
-  }
-
   /**
-   * Like {@link fetch}, but renders a plain-data result **without** building a Web `Response` - the
+   * Like `fetch`, but renders a plain-data result **without** building a Web `Response` - the
    * `@nifrajs/node` adapter serializes the returned primitives straight to the socket, skipping the undici
    * `Response` build + body drain (the bulk of the Node bridge cost, measured ≈4µs/req). A handler that
    * returns a `Response`, an error/short-circuit, or a response hook that replaces/consumes the buffered
    * body stays on the full Web path; an in-place response hook can still use the direct writer. Same
-   * lifecycle as {@link fetch} (body cap, validation, hooks all run); only the final render differs.
+   * lifecycle as `fetch` (body cap, validation, hooks all run); only the final render differs.
    */
   resolveNode(req: Request, platform?: Platform<EnvOf<Ctx>>): MaybePromise<NodeServeOutcome> {
     return this.resolveNodeSource(req, platform)
@@ -2846,11 +2385,11 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     // twin to its response twin through a WeakMap would silently miss. Coupling the gates means a
     // response twin always sees the exact object its request twin saw.
     const nativeResponseHooks =
-      this.canUseNodeResponseHooks() &&
-      (this.onRequestHooks.length === 0 || this.canUseNodeRequestHooks())
+      canUseNodeResponseHooks(this) &&
+      (this.onRequestHooks.length === 0 || canUseNodeRequestHooks(this))
     const webResponseHooks = this.onResponseHooks.length > 0 && !nativeResponseHooks
     if (this.onResponseFinalizedHooks.length > 0 || this.capacityGate !== undefined) {
-      const response = this.fetchSource(source, platform)
+      const response = fetchSource(this, source, platform)
       return response instanceof Promise
         ? response.then((settled) => ({ kind: "response", response: settled }))
         : { kind: "response", response }
@@ -2865,7 +2404,8 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
         "resolveNode() needs the Node-direct renderer. Normal @nifrajs/node serving installs it automatically; direct callers should add `.use(nodeDirect())` (from `@nifrajs/core/node-direct`).",
       )
     }
-    const resolved = this.dispatch<NodeServeOutcome>(
+    const resolved = dispatch<Ctx, NodeServeOutcome>(
+      this,
       source,
       platform,
       runtime.toOutcome,
@@ -2889,229 +2429,17 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
           : withStaticNodeHeaders(resolved, statics, markLowercase)
     if (webResponseHooks) {
       return outcome instanceof Promise
-        ? outcome.then((settled) => this.finishNodeWebResponse(settled, source, runtime))
-        : this.finishNodeWebResponse(outcome, source, runtime)
+        ? outcome.then((settled) => finishNodeWebResponse(this, settled, source, runtime))
+        : finishNodeWebResponse(this, outcome, source, runtime)
     }
     if (!nativeResponseHooks) return outcome
     try {
       return outcome instanceof Promise
-        ? outcome.then((settled) => this.finishNodeResponse(settled, source, runtime))
-        : this.finishNodeResponse(outcome, source, runtime)
+        ? outcome.then((settled) => finishNodeResponse(this, settled, source, runtime))
+        : finishNodeResponse(this, outcome, source, runtime)
     } catch (error) {
       // Keep resolveNode's failure shape promise-based, matching app.fetch and the adapter bridge.
       return Promise.reject(error)
-    }
-  }
-
-  /** Run generic Web response middleware while retaining direct writes for untouched buffered bodies. */
-  private finishNodeWebResponse(
-    outcome: NodeServeOutcome,
-    source: RequestSource,
-    runtime: NodeOutcomeRuntime,
-  ): MaybePromise<NodeServeOutcome> {
-    const req = this.takeResponseRequest(source)
-    const response = runtime.toResponse(outcome)
-    const transformed = this.applyOnResponseAndFinalize(response, req)
-    return transformed instanceof Promise
-      ? transformed.then(runtime.fromResponse)
-      : runtime.fromResponse(transformed)
-  }
-
-  /** True only when every transforming Web response hook has a header-only Node equivalent. */
-  private canUseNodeResponseHooks(): boolean {
-    return this.onResponseHooks.length > 0 && this.nodeResponseHooksComplete
-  }
-
-  /** Apply paired native hooks to data outcomes; preserve the complete Web hook pipeline for Response outcomes. */
-  private finishNodeResponse(
-    outcome: NodeServeOutcome,
-    source: RequestSource,
-    runtime: NodeOutcomeRuntime,
-  ): MaybePromise<NodeServeOutcome> {
-    if (outcome.kind === "response") {
-      const req = this.takeResponseRequest(source)
-      const transformed = this.applyOnResponseAndFinalize(outcome.response, req)
-      return transformed instanceof Promise
-        ? transformed.then(runtime.fromResponse)
-        : runtime.fromResponse(transformed)
-    }
-
-    let headers: Record<string, string | readonly string[]> | undefined = outcome.headers
-    // ONE pass over the names, here, before any twin runs. The same question is asked three times per
-    // request downstream - the Content-Type lookup just below, the header view's alias index, and the
-    // `@nifrajs/node` writer's normalization gate - and each used to walk the record itself. An app
-    // declaring static headers has already had it answered by the fold in `resolveNode`, for free, so
-    // the pass runs only for the records nothing looked at yet.
-    const lowercaseKeys =
-      headers === undefined ||
-      hasLowercaseHeaderKeysMark(headers) ||
-      headerKeysAllLowercase(headers)
-    if (outcome.kind === "json" && outcome.body !== null) {
-      // The json render adds its Content-Type at WRITE time, so a body hook checking content types
-      // would see nothing. Materialize the writer's own value into the hook-visible record - same
-      // string the writer would emit, so the wire is unchanged.
-      const hasType =
-        headers !== undefined &&
-        (lowercaseKeys
-          ? headers["content-type"] !== undefined
-          : Object.keys(headers).some((key) => key.toLowerCase() === "content-type"))
-      if (!hasType) {
-        const defaultContentType = runtime.jsonContentType ?? "application/json;charset=utf-8"
-        if (headers === undefined) {
-          headers = { "content-type": defaultContentType }
-        } else {
-          // The record belongs to this outcome. Add the implicit JSON type in place so the native
-          // header walk does not clone every c.set.headers record before it can run. A hook that
-          // replaces or deletes the type still takes the existing withNodeResponseHeaders path;
-          // the writer's final defaulting behavior remains unchanged.
-          headers["content-type"] = defaultContentType
-        }
-      }
-    }
-    // Publish the proof for the view and the direct writer - but only for an app whose every twin
-    // normalizes case. A raw `onNodeResponse` twin writes the record straight, past the view, so a
-    // mark set before it ran could be made to lie, and a lying mark would ship a mixed-case name that
-    // `Headers` lowercases on every other runtime. Those apps keep the per-reader scans.
-    if (lowercaseKeys && headers !== undefined && !this.hasRawNodeResponseHook) {
-      markLowercaseHeaderKeys(headers)
-    }
-    const context: NodeResponseContext = {
-      status: outcome.status,
-      headers,
-      headersAreLowercase: !this.hasRawNodeResponseHook && lowercaseKeys,
-      cookies: outcome.kind === "json" ? outcome.cookies : undefined,
-      body: outcome.body,
-    }
-    const applied = this.applyNodeResponseHooks(context, this.takeNodeResponseRequest(source))
-    if (applied instanceof Promise) {
-      return applied.then(() => this.withNodeResponseHeaders(outcome, context))
-    }
-    return this.withNodeResponseHeaders(outcome, context)
-  }
-
-  private withNodeResponseHeaders(
-    outcome: Exclude<NodeServeOutcome, { kind: "response" }>,
-    context: NodeResponseContext,
-  ): NodeServeOutcome {
-    const outcomeCookies = outcome.kind === "json" ? outcome.cookies : undefined
-    const bodyChanged = context.body !== outcome.body
-    const statusChanged = context.status !== outcome.status
-    if (
-      context.headers === outcome.headers &&
-      context.cookies === outcomeCookies &&
-      !bodyChanged &&
-      !statusChanged
-    ) {
-      return outcome
-    }
-    let headers = context.headers
-    if (bodyChanged && headers !== undefined) {
-      // A replaced body invalidates any explicitly carried length; the writers re-derive framing
-      // from the final bytes.
-      const stale = Object.keys(headers).find((key) => key.toLowerCase() === "content-length")
-      if (stale !== undefined) {
-        headers = { ...headers }
-        delete headers[stale]
-      }
-    }
-    if (outcome.kind === "json") {
-      if (bodyChanged && context.body !== null && typeof context.body !== "string") {
-        // A binary replacement can't ride the json render - switch to the buffered-body render,
-        // folding queued cookies into explicit set-cookie lines so nothing is dropped.
-        const record: Record<string, string | readonly string[]> = Object.create(null)
-        if (headers !== undefined) Object.assign(record, headers)
-        if (context.cookies !== undefined && context.cookies.length > 0) {
-          record["set-cookie"] = [...context.cookies]
-        }
-        return { kind: "body", status: context.status, headers: record, body: context.body }
-      }
-      return {
-        ...outcome,
-        status: context.status,
-        headers,
-        cookies: context.cookies,
-        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Binary replacements took the buffered branch above, leaving JSON text or null.
-        body: bodyChanged ? (context.body as string | null) : outcome.body,
-      }
-    }
-    return {
-      ...outcome,
-      status: context.status,
-      headers,
-      body: bodyChanged ? (context.body ?? new Uint8Array(0)) : outcome.body,
-    }
-  }
-
-  /** Synchronous until a native response hook actually returns a Promise. */
-  private applyNodeResponseHooks(
-    response: NodeResponseContext,
-    req: NodeRequestContext,
-  ): MaybePromise<void> {
-    for (let i = 0; i < this.onNodeResponseHooks.length; i++) {
-      const hook = this.onNodeResponseHooks[i]!
-      const result = hook(response, req)
-      if (result instanceof Promise)
-        return result.then(() => this.continueNodeResponseHooks(i + 1, response, req))
-    }
-  }
-
-  private async continueNodeResponseHooks(
-    start: number,
-    response: NodeResponseContext,
-    req: NodeRequestContext,
-  ): Promise<void> {
-    for (let i = start; i < this.onNodeResponseHooks.length; i++) {
-      const hook = this.onNodeResponseHooks[i]!
-      await hook(response, req)
-    }
-  }
-
-  /**
-   * Resolve a WebSocket upgrade - the seam every serving adapter uses. Returns `pass` (not a WS
-   * upgrade for a registered route → handle as normal HTTP), `reject` (a WS route matched but
-   * `upgrade()` rejected, or the path was malformed → return `response`), or `upgrade` (perform the
-   * runtime upgrade, then dispatch the native socket's events to `handler`, seeding `ws.data` with
-   * `data`). Runs the route's `upgrade(c)` guard in a real request context. Synchronous unless
-   * `upgrade()` is async; a throw rejects with a flat 500 (no detail leaked).
-   */
-  private runWebSocketRequestHooks(
-    req: Request,
-    platform?: Platform<EnvOf<Ctx>>,
-  ): MaybePromise<Request | Response> {
-    let current = req
-    for (let i = 0; i < this.onRequestHooks.length; i++) {
-      const hook = this.onRequestHooks[i]
-      if (hook === undefined) return current
-      const outcome = hook(current, platform)
-      if (outcome instanceof Promise) {
-        return outcome.then((first) =>
-          this.continueWebSocketRequestHooks(first, i + 1, current, platform),
-        )
-      }
-      if (outcome instanceof Request) {
-        current = outcome
-        continue
-      }
-      if (outcome !== undefined) return webResponseOf(outcome)
-    }
-    return current
-  }
-
-  private async continueWebSocketRequestHooks(
-    first: OnRequestResult,
-    start: number,
-    current: Request,
-    platform?: Platform<EnvOf<Ctx>>,
-  ): Promise<Request | Response> {
-    let next = current
-    let outcome = first
-    for (let i = start; ; i++) {
-      if (outcome instanceof Request) next = outcome
-      else if (outcome !== undefined) return webResponseOf(outcome)
-      if (i >= this.onRequestHooks.length) return next
-      const hook = this.onRequestHooks[i]
-      if (hook === undefined) return next
-      outcome = await hook(next, platform)
     }
   }
 
@@ -3119,226 +2447,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     req: Request,
     platform?: Platform<EnvOf<Ctx>>,
   ): MaybePromise<WebSocketUpgradeOutcome> {
-    // Before any header is read, and then through `headerOf`: Deno builds a request's whole header
-    // list when `headers` is read, which costs every plain request of an app with sockets measurably.
-    if (this.wsRoutes.length === 0 && !this.mountsTakeUpgrades()) return WS_PASS
-    if (headerOf(req, "upgrade")?.toLowerCase() !== "websocket") return WS_PASS
-    // A WebSocket handshake is a GET (RFC 6455 section 4.1). Any other method with an Upgrade header
-    // is an ordinary request: its HTTP route answers it, and normal routing refuses an unknown token.
-    if (req.method !== "GET") return WS_PASS
-    // The adapter answers a pass by handing this same object to `fetch`.
-    const received = req
-    // The handshake routes the path `fetch` would: Host checked, dot segments resolved (see `fetch`).
-    const target = requestTarget(req, this.validateHost, this.normalizeTarget)
-    if (target === true) {
-      return { kind: "reject", response: this.wrapWebResponse(jsonError(400, "invalid_host")) }
-    }
-    if (target !== false) {
-      // A GET carrying a body cannot be rebuilt; `fetch` routes it as the ordinary request it is.
-      const rebuilt = withResolvedTarget(req, target)
-      if (rebuilt === undefined) return WS_PASS
-      req = rebuilt
-    }
-    // The handshake's caller is the one `fetch` derives: hooks and `upgrade()` see the trusted IP.
-    platform = this.trustedPlatform(req, platform)
-
-    const timeoutMs =
-      this.wsUpgradeTimeoutMs === 0
-        ? 0
-        : this.requestTimeoutMs > 0
-          ? Math.min(this.wsUpgradeTimeoutMs, this.requestTimeoutMs)
-          : this.wsUpgradeTimeoutMs
-    const controller = timeoutMs > 0 ? new AbortController() : undefined
-    const signal = controller?.signal ?? getNeverAbortSignal()
-    const deadline = timeoutMs > 0 ? Date.now() + timeoutMs : undefined
-    // A refusal carries the static response headers an HTTP answer would; a guard's already does.
-    const refuse = (response: Response): WebSocketUpgradeOutcome => ({
-      kind: "reject",
-      response: this.wrapWebResponse(response),
-    })
-    const onTimeout = (): WebSocketUpgradeOutcome => refuse(jsonError(503, "request_timeout"))
-    const bounded = <T>(work: Promise<T>, onDone: () => T): Promise<T> =>
-      controller === undefined
-        ? work
-        : this.withTimeout(work, controller, onDone, Math.max(0, deadline! - Date.now()))
-
-    const resolveMatched = (request: Request): MaybePromise<WebSocketUpgradeOutcome> => {
-      const url = urlPartsOf(request.url)
-      const match = this.wsRouter.find("GET", url.pathname)
-      if (!match.found) return WS_PASS // upgrade header, no WS route here → normal routing decides
-      // Inspect only captured values for escapes. Scanning the full pathname repeated work the router
-      // already did and made every plain dynamic route pay for unrelated static path bytes.
-      const params = match.params === EMPTY_PARAMS ? match.params : decodeRouteParams(match.params)
-      if (params === null) return refuse(jsonError(400, "malformed_path"))
-      const { handler, chain } = match.payload
-      // Non-null: a socket route ⇒ ws() ran ⇒ `.use(websocket())` installed the runtime + adapter.
-      const pubsub = this.topics!
-      const runtime = this.wsRuntime!
-      // CSWSH guard, before any per-connection work or the user's upgrade(): reject a disallowed
-      // Origin with 403. Browsers don't CORS-protect WS handshakes but do send cookies, so this
-      // blocks cross-site authenticated sockets when the route opts in via `allowedOrigins`.
-      const origin = request.headers.get("origin")
-      if (handler.allowedOrigins !== undefined) {
-        const allowed =
-          typeof handler.allowedOrigins === "function"
-            ? handler.allowedOrigins(origin)
-            : origin !== null && handler.allowedOrigins.includes(origin)
-        if (!allowed) return refuse(jsonError(403, "forbidden_origin"))
-      } else if (origin !== null && !wsSameOrigin(origin, request)) {
-        // Secure default (no explicit `allowedOrigins`): reject a CROSS-ORIGIN browser handshake - the
-        // CSWSH case, since browsers send cookies on WS handshakes and don't apply CORS. Non-browser
-        // clients send no `Origin` and pass; same-origin browsers pass. Set `allowedOrigins` to permit
-        // specific cross-origin clients (or `() => true` for a genuinely public socket).
-        return refuse(jsonError(403, "forbidden_origin"))
-      }
-      const budget =
-        controller === undefined
-          ? createUnboundedRequestBudget(signal)
-          : createRequestBudget({ deadline: deadline!, signal })
-      const ctx = new RequestContext(
-        request,
-        params,
-        url.search,
-        signal,
-        budget,
-        platform,
-        this.maxBodyBytes,
-        this.protoPoisoning,
-      )
-      // Rendered as the same chain on an HTTP `GET` renders its early results.
-      const finalize = (result: unknown, set: CtxSet): WebSocketUpgradeOutcome => {
-        const accepted = runtime.accepted(result)
-        return accepted === undefined
-          ? { kind: "reject", response: this.finalizeResponse(result, set) }
-          : {
-              kind: "upgrade",
-              handler,
-              data: accepted.data,
-              pubsub,
-              attach: runtime.attach,
-              maxPayloadBytes: this.wsMaxPayloadBytes,
-              sender: runtime.sender,
-            }
-      }
-      const wrap = (response: Response | ResponseResult): WebSocketUpgradeOutcome =>
-        finalize(response, EMPTY_RESPONSE_CONTROLS)
-      let outcome: MaybePromise<WebSocketUpgradeOutcome>
-      try {
-        outcome = executeRouteProgram(this, chain, chain.program, request, ctx, finalize, wrap)
-      } catch {
-        return refuse(jsonError(500, "internal_error"))
-      }
-      if (!(outcome instanceof Promise)) return outcome
-      const pending = outcome.then(undefined, () => refuse(jsonError(500, "internal_error")))
-      return bounded(pending, onTimeout)
-    }
-
-    const resolveMounted = (request: Request): MaybePromise<WebSocketUpgradeOutcome> => {
-      // Native pub/sub was chosen because no mounted app took upgrades when `listen()` ran. One that
-      // gains a WebSocket route later stays out: its sockets would share this server's Bun topics.
-      if (this.nativePublish !== undefined) return WS_PASS
-      const pathname = urlPartsOf(request.url).pathname
-      const dispatch = (start: number): MaybePromise<WebSocketUpgradeOutcome> => {
-        let selected: FetchMount<EnvOf<Ctx>> | undefined
-        let selectedIndex = start
-        for (let i = start; i < this.fetchMounts.length; i++) {
-          const candidate = this.fetchMounts[i]!
-          if (
-            candidate.resolveWebSocketUpgrade !== undefined &&
-            underMountPrefix(pathname, candidate.path)
-          ) {
-            selected = candidate
-            selectedIndex = i
-            break
-          }
-        }
-        if (selected === undefined) return WS_PASS
-        const mount = selected
-        const upgrade = (): MaybePromise<WebSocketUpgradeOutcome> => {
-          let childRequest = request
-          if (mount.stripPrefix) {
-            childRequest = stripMountPrefix(request, mount.path)
-            mount.wsPassed ??= new WeakMap()
-            mount.wsPassed.set(request, childRequest)
-          }
-          try {
-            return mount.resolveWebSocketUpgrade!(childRequest, platform)
-          } catch {
-            return refuse(jsonError(500, "internal_error"))
-          }
-        }
-        const settle = (outcome: WebSocketUpgradeOutcome): MaybePromise<WebSocketUpgradeOutcome> =>
-          outcome.kind === "pass" ||
-          (outcome.kind === "reject" && outcome.response.status === 404 && selected!.fallbackOn404)
-            ? dispatch(selectedIndex + 1)
-            : outcome.kind === "reject"
-              ? refuse(outcome.response)
-              : outcome
-        const run = (): MaybePromise<WebSocketUpgradeOutcome> => {
-          const child = upgrade()
-          return child instanceof Promise ? child.then(settle) : settle(child)
-        }
-        // Only a child's miss may fall through, never an authentication refusal.
-        return mount.authStages.length === 0
-          ? run()
-          : thenMaybe(
-              authenticateMount(mount.authStages, request, platform, this.logger),
-              (refusal) => (refusal === undefined ? run() : refuse(refusal)),
-            )
-      }
-      return dispatch(0)
-    }
-
-    const resolveRoutes = (request: Request): MaybePromise<WebSocketUpgradeOutcome> => {
-      const local = resolveMatched(request)
-      if (local instanceof Promise) {
-        return local.then((outcome) =>
-          outcome.kind === "pass" ? resolveMounted(request) : outcome,
-        )
-      }
-      return local.kind === "pass" ? resolveMounted(request) : local
-    }
-
-    const resolveWithDeadline = (request: Request): MaybePromise<WebSocketUpgradeOutcome> => {
-      const outcome = resolveRoutes(request)
-      return outcome instanceof Promise ? bounded(outcome, onTimeout) : outcome
-    }
-
-    if (this.onRequestHooks.length === 0) return resolveWithDeadline(req)
-    // On a pass the adapter hands `received` to `fetch`, which then routes these results. An upgrade
-    // or a rejection never reaches `fetch`, so the entry dies with the request.
-    const resolveHooked = (request: Request): MaybePromise<WebSocketUpgradeOutcome> => {
-      this.wsHookedPasses ??= new WeakMap()
-      this.wsHookedPasses.set(received, request)
-      return resolveWithDeadline(request)
-    }
-    // The same boundary as an HTTP request's hooks; the answer is already wrapped, so it is not refused.
-    const failed = (err: unknown): MaybePromise<WebSocketUpgradeOutcome> => {
-      const answer = this.onRequestFailure(
-        err,
-        req,
-        platform,
-        this.finalizeResponse,
-        this.wrapWebResponse,
-      )
-      return answer instanceof Promise
-        ? answer.then((response) => ({ kind: "reject", response }))
-        : { kind: "reject", response: answer }
-    }
-    let hooked: MaybePromise<Request | Response>
-    try {
-      hooked = this.runWebSocketRequestHooks(req, platform)
-    } catch (err) {
-      return failed(err)
-    }
-    if (!(hooked instanceof Promise)) {
-      return hooked instanceof Response ? refuse(hooked) : resolveHooked(hooked)
-    }
-    const pending = hooked.then(
-      (result) => (result instanceof Response ? refuse(result) : resolveHooked(result)),
-      failed,
-    )
-    return bounded(pending, onTimeout)
+    return resolveWebSocketUpgrade(this, req, platform)
   }
 
   /** Bun `fetch` when WS routes exist: try a WS upgrade first, else run the normal HTTP lifecycle.
@@ -3369,807 +2478,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     return server.upgrade(req, { data: { ...o } }) ? undefined : jsonError(426, "upgrade_required")
   }
 
-  /**
-   * The shared lifecycle, generic over how the final value is rendered: `finalize` turns a handler's
-   * result + `set` into the output `T` (`toResponse` → a Web `Response`; `toNodeOutcome` → node-direct
-   * primitives), `wrapResponse` lifts an early/error `Response` into that same `T`, and `onTimeout`
-   * produces the 503. The Web `fetch` and `resolveNode` are thin callers over this one routing +
-   * context + lifecycle implementation - no duplication across the trust boundary.
-   */
-  /** Apply the `clientIp` trust declaration to the adapter's raw socket peer, returning a platform
-   * whose `clientIp` is the derived caller. Only called when a trust declaration is configured. */
-  private deriveClientIp(
-    source: RequestSource,
-    platform: Platform<EnvOf<Ctx>> | undefined,
-  ): Platform<EnvOf<Ctx>> | undefined {
-    const derived = resolveClientIp(platform?.clientIp, requestOf(source), this.clientIpTrust)
-    return { ...platform, clientIp: derived }
-  }
-
-  private trustedPlatform(
-    source: RequestSource,
-    platform: Platform<EnvOf<Ctx>> | undefined,
-  ): Platform<EnvOf<Ctx>> | undefined {
-    return this.clientIpTrust === undefined ||
-      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The derived address marker is private to the platform adapter and absent on raw bindings.
-      (platform as { [NIFRA_PLATFORM_CLIENT_IP_DERIVED]?: unknown } | undefined)?.[
-        NIFRA_PLATFORM_CLIENT_IP_DERIVED
-      ] === true
-      ? platform
-      : this.deriveClientIp(source, platform)
-  }
-
-  private dispatch<T>(
-    source: RequestSource,
-    platform: Platform<EnvOf<Ctx>> | undefined,
-    finalize: RouteFinalize<T>,
-    wrapResponse: Wrap<T>,
-    onTimeout: () => T,
-    // True only from the Web `fetch` path - unlocks each route's fused lane, whose output type IS
-    // `Response` (`T = Response` there by construction; the node path always passes false).
-    webFast: boolean,
-  ): MaybePromise<T> {
-    // Resolve the trust declaration into the platform's `clientIp` ONCE, here at the shared funnel, so
-    // `c.clientIp` (and every hook/derive downstream) sees the derived caller. No config ⇒ the raw
-    // socket peer the adapter supplied passes through untouched (a one-property no-op on the hot path).
-    // A platform an enclosing nifra server already resolved (an in-process call from an SSR loader)
-    // keeps its `clientIp`: the synthesized request carries none of the visitor's forwarding headers.
-    const resolved = this.trustedPlatform(source, platform)
-    // onRequest hooks may be async, so a hooked app takes the async path; with no hooks (the common
-    // case) routing stays synchronous, letting a bare route resolve with no lifecycle promise at all.
-    // A token no route can be registered under skips the hooks as well: it cannot match, so routing
-    // answers it 404 or 405 and no hook reads a method string it would misjudge.
-    if (this.onRequestHooks.length === 0 || !isRoutableMethod(source.method)) {
-      return this.routeAndRun(source, resolved, finalize, wrapResponse, onTimeout, webFast)
-    }
-    const hooked = this.wsHookedPasses?.get(source)
-    if (hooked !== undefined) {
-      const request = requestOf(source)
-      this.wsHookedPasses?.delete(request)
-      this.responseRequests.set(request, hooked)
-      return this.routeAndRun(hooked, resolved, finalize, wrapResponse, onTimeout, webFast)
-    }
-    if (!webFast && this.canUseNodeRequestHooks()) {
-      return this.runWithNodeRequest(source, resolved, finalize, wrapResponse, onTimeout)
-    }
-    return this.runWithOnRequest(source, resolved, finalize, wrapResponse, onTimeout, webFast)
-  }
-
-  /** Node-native request hook walk. A header-only hook can inspect the lazy source without forcing a
-   * Web `Request`; arbitrary request rewrites and full Web hooks use {@link runWithOnRequest}. */
-  private runWithNodeRequest<T>(
-    source: RequestSource,
-    platform: Platform<EnvOf<Ctx>> | undefined,
-    finalize: RouteFinalize<T>,
-    wrapResponse: Wrap<T>,
-    onTimeout: () => T,
-  ): MaybePromise<T> {
-    const deadline = this.requestHookDeadline()
-    const hooks = this.onNodeRequestHooks
-    const request = this.nodeRequestContextOf(source)
-    for (let i = 0; i < hooks.length; i++) {
-      const hook = hooks[i]!
-      let outcome: MaybePromise<Response | undefined>
-      try {
-        outcome = hook(request, platform)
-      } catch (err) {
-        return this.onRequestFailure(err, source, platform, finalize, wrapResponse)
-      }
-      if (outcome instanceof Promise) {
-        return this.awaitRequestHook(outcome, deadline).then(
-          (early) =>
-            early === REQUEST_HOOK_TIMEOUT
-              ? onTimeout()
-              : this.continueNodeRequest(
-                  early,
-                  i + 1,
-                  request,
-                  source,
-                  platform,
-                  finalize,
-                  wrapResponse,
-                  onTimeout,
-                  deadline,
-                ),
-          (err) => this.onRequestFailure(err, source, platform, finalize, wrapResponse),
-        )
-      }
-      if (hookDeadlineExpired(deadline)) return onTimeout()
-      if (outcome !== undefined) return earlyAnswer(outcome, wrapResponse)
-    }
-    return this.routeAndRun(
-      source,
-      platform,
-      finalize,
-      wrapResponse,
-      onTimeout,
-      false,
-      undefined,
-      deadline,
-    )
-  }
-
-  private async continueNodeRequest<T>(
-    first: Response | undefined,
-    nextIndex: number,
-    request: NodeRequestContext,
-    source: RequestSource,
-    platform: Platform<EnvOf<Ctx>> | undefined,
-    finalize: RouteFinalize<T>,
-    wrapResponse: Wrap<T>,
-    onTimeout: () => T,
-    deadline: HookDeadline | undefined,
-  ): Promise<T> {
-    if (hookDeadlineExpired(deadline)) return onTimeout()
-    if (first !== undefined) return earlyAnswer(first, wrapResponse)
-    for (let i = nextIndex; i < this.onNodeRequestHooks.length; i++) {
-      const hook = this.onNodeRequestHooks[i]!
-      let early: Response | undefined | typeof REQUEST_HOOK_TIMEOUT
-      try {
-        const outcome = hook(request, platform)
-        early =
-          outcome instanceof Promise ? await this.awaitRequestHook(outcome, deadline) : outcome
-      } catch (err) {
-        return this.onRequestFailure(err, source, platform, finalize, wrapResponse)
-      }
-      if (early === REQUEST_HOOK_TIMEOUT || hookDeadlineExpired(deadline)) return onTimeout()
-      if (early !== undefined) return earlyAnswer(early, wrapResponse)
-    }
-    return this.routeAndRun(
-      source,
-      platform,
-      finalize,
-      wrapResponse,
-      onTimeout,
-      false,
-      undefined,
-      deadline,
-    )
-  }
-
-  private canUseNodeRequestHooks(): boolean {
-    return this.onRequestHooks.length > 0 && this.nodeRequestHooksComplete
-  }
-
-  private requestHookDeadline(): HookDeadline | undefined {
-    return this.requestTimeoutMs === 0
-      ? undefined
-      : { owner: this, at: Date.now() + this.requestTimeoutMs, controller: new AbortController() }
-  }
-
-  private awaitRequestHook<T>(
-    work: Promise<T>,
-    deadline: HookDeadline | undefined,
-  ): Promise<T | typeof REQUEST_HOOK_TIMEOUT> {
-    if (deadline === undefined) return work
-    return this.withTimeout<T | typeof REQUEST_HOOK_TIMEOUT>(
-      work,
-      deadline.controller,
-      () => REQUEST_HOOK_TIMEOUT,
-      Math.max(0, Math.ceil(deadline.at - Date.now())),
-    )
-  }
-
-  /**
-   * onRequest short-circuit path. Synchronous as long as every hook returns synchronously (the
-   * common case - e.g. CORS returning `undefined` for a non-preflight request): an `async` version
-   * here put EVERY request of any app with one onRequest hook onto the promise machinery, profiled
-   * at ~13% of a realistic request. The first hook that returns a Promise hands the REMAINING
-   * hooks to the async continuation; behavior is identical.
-   */
-  private runWithOnRequest<T>(
-    source: RequestSource,
-    platform: Platform<EnvOf<Ctx>> | undefined,
-    finalize: RouteFinalize<T>,
-    wrapResponse: Wrap<T>,
-    onTimeout: () => T,
-    webFast: boolean,
-    matched?: MatchedRoute,
-  ): MaybePromise<T> {
-    const deadline = this.requestHookDeadline()
-    const hooks = this.onRequestHooks
-    const originalRequest = requestOf(source)
-    // A Web Request is already the exact object visible to the hooks and the response walk. Only
-    // adapter sources need the source→request mapping; avoiding the WeakMap write keeps the common
-    // Bun/Deno/edge lifecycle allocation-light while preserving Node's lazy Request identity.
-    if (source !== originalRequest) this.responseSources.set(source, originalRequest)
-    let current = source
-    if (deadline !== undefined) attachHookSignal(originalRequest, deadline)
-    for (let i = 0; i < hooks.length; i++) {
-      const seen = requestOf(current)
-      let outcome: MaybePromise<OnRequestResult>
-      try {
-        outcome = hooks[i]!(seen, platform)
-      } catch (err) {
-        return this.onRequestFailure(err, current, platform, finalize, wrapResponse)
-      }
-      if (outcome instanceof Promise) {
-        return this.awaitRequestHook(outcome, deadline).then(
-          (early) =>
-            early === REQUEST_HOOK_TIMEOUT
-              ? onTimeout()
-              : this.continueOnRequest(
-                  early,
-                  i + 1,
-                  originalRequest,
-                  source,
-                  current,
-                  platform,
-                  finalize,
-                  wrapResponse,
-                  onTimeout,
-                  webFast,
-                  matched,
-                  deadline,
-                ),
-          (err) => this.onRequestFailure(err, current, platform, finalize, wrapResponse),
-        )
-      }
-      if (hookDeadlineExpired(deadline)) return onTimeout()
-      if (outcome instanceof Request) {
-        if (outcome !== seen) {
-          try {
-            current = replaceHookRequest(
-              outcome,
-              seen,
-              originalRequest,
-              source,
-              deadline,
-              this.responseRequests,
-            )
-          } catch (err) {
-            return this.onRequestFailure(err, outcome, platform, finalize, wrapResponse)
-          }
-        }
-        continue
-      }
-      if (outcome !== undefined) return earlyAnswer(outcome, wrapResponse)
-    }
-    return this.routeAndRun(
-      current,
-      platform,
-      finalize,
-      wrapResponse,
-      onTimeout,
-      webFast,
-      current === source ? matched : undefined,
-      deadline,
-    )
-  }
-
-  /** Async tail of {@link runWithOnRequest}: applies the first awaited hook's outcome, then runs
-   * the remaining hooks (awaiting freely - we're already async here). */
-  private async continueOnRequest<T>(
-    first: OnRequestResult,
-    nextIndex: number,
-    originalRequest: Request,
-    initial: RequestSource,
-    sourceAtAwait: RequestSource,
-    platform: Platform<EnvOf<Ctx>> | undefined,
-    finalize: RouteFinalize<T>,
-    wrapResponse: Wrap<T>,
-    onTimeout: () => T,
-    webFast: boolean,
-    matched: MatchedRoute | undefined,
-    deadline: HookDeadline | undefined,
-  ): Promise<T> {
-    let current = sourceAtAwait
-    let seen = requestOf(sourceAtAwait)
-    let early: OnRequestResult | typeof REQUEST_HOOK_TIMEOUT = first
-    let index = nextIndex
-    for (;;) {
-      if (early === REQUEST_HOOK_TIMEOUT || hookDeadlineExpired(deadline)) return onTimeout()
-      if (early instanceof Request) {
-        if (early !== seen) {
-          try {
-            current = replaceHookRequest(
-              early,
-              seen,
-              originalRequest,
-              initial,
-              deadline,
-              this.responseRequests,
-            )
-          } catch (err) {
-            return this.onRequestFailure(err, early, platform, finalize, wrapResponse)
-          }
-        }
-      } else if (early !== undefined) {
-        return earlyAnswer(early, wrapResponse)
-      }
-      if (index >= this.onRequestHooks.length) break
-      seen = requestOf(current)
-      try {
-        const outcome = this.onRequestHooks[index]!(seen, platform)
-        early =
-          outcome instanceof Promise ? await this.awaitRequestHook(outcome, deadline) : outcome
-      } catch (err) {
-        return this.onRequestFailure(err, current, platform, finalize, wrapResponse)
-      }
-      index++
-    }
-    return this.routeAndRun(
-      current,
-      platform,
-      finalize,
-      wrapResponse,
-      onTimeout,
-      webFast,
-      current === initial ? matched : undefined,
-      deadline,
-    )
-  }
-
-  private takeResponseRequest(source: RequestSource): Request {
-    const tracked = this.responseSources.get(source)
-    if (tracked !== undefined) {
-      this.responseSources.delete(source)
-      const rewritten = this.responseRequests.get(tracked)
-      if (rewritten !== undefined) {
-        this.responseRequests.delete(tracked)
-        return rewritten
-      }
-      return tracked
-    }
-    const request = requestOf(source)
-    const rewritten = this.responseRequests.get(request)
-    if (rewritten === undefined) return request
-    this.responseRequests.delete(request)
-    return rewritten
-  }
-
-  /**
-   * The NodeRequestContext for a source, MEMOIZED per source so the request twins and the response
-   * twins receive the exact same object within one request - that identity is the documented
-   * contract stateful twins key their WeakMaps on. An adapter source (which already speaks the
-   * interface) is returned as-is; a plain `Request` source (a direct `resolveNode` caller) gets one
-   * cached wrapper.
-   */
-  private nodeRequestContextOf(source: RequestSource): NodeRequestContext {
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Only the direct Node request source implements the lazy header accessor.
-    if (source.header !== undefined) return source as NodeRequestContext
-    let context = this.nodeContexts.get(source)
-    if (context === undefined) {
-      const request = requestOf(source)
-      context = {
-        method: request.method,
-        url: request.url,
-        header: (name) => request.headers.get(name),
-      }
-      this.nodeContexts.set(source, context)
-    }
-    return context
-  }
-
-  /** Preserve the request visible to generic onRequest hooks for paired native response hooks. */
-  private takeNodeResponseRequest(source: RequestSource): NodeRequestContext {
-    const tracked = this.responseSources.get(source)
-    if (tracked !== undefined) {
-      this.responseSources.delete(source)
-      const rewritten = this.responseRequests.get(tracked)
-      if (rewritten !== undefined) {
-        this.responseRequests.delete(tracked)
-        return {
-          method: rewritten.method,
-          url: rewritten.url,
-          header: (name) => rewritten.headers.get(name),
-        }
-      }
-      return {
-        method: tracked.method,
-        url: tracked.url,
-        header: (name) => tracked.headers.get(name),
-      }
-    }
-    return this.nodeRequestContextOf(source)
-  }
-
-  /**
-   * Route → build context → run. Synchronous through to the handler for a **bare** route
-   * (selected by its compiled plan), so a sync handler produces its result with zero promise allocations;
-   * routes with validation/hooks keep the full compiled route program, unchanged.
-   */
-  private routeAndRun<T>(
-    source: RequestSource,
-    platform: Platform<EnvOf<Ctx>> | undefined,
-    finalize: RouteFinalize<T>,
-    wrapResponse: Wrap<T>,
-    onTimeout: () => T,
-    webFast: boolean,
-    // The route Bun's table already matched for this very request, which routing would find again.
-    matched?: MatchedRoute,
-    hookDeadline?: HookDeadline,
-  ): MaybePromise<T> {
-    if (hookDeadlineExpired(hookDeadline)) return onTimeout()
-    if (matched !== undefined) {
-      return this.runMatched(
-        source,
-        platform,
-        matched.entry,
-        matched.params,
-        undefined,
-        finalize,
-        wrapResponse,
-        onTimeout,
-        webFast,
-        hookDeadline,
-      )
-    }
-    // Native delimiter searches keep path/query splitting out of a character-by-character JS loop.
-    // Keep the slices in locals instead of allocating the public helper's pathname/search pair.
-    let pathname: string
-    let search: string
-    // Read the source's split ONCE. `urlParts` is an accessor on the Node request sources that
-    // rescans the target and allocates a fresh pair every time it is touched, so testing it and then
-    // reading each half through the accessor scanned the URL three times per request and threw two
-    // of the three pairs away immediately.
-    const parts = source.urlParts
-    if (parts !== undefined) {
-      pathname = parts.pathname
-      search = parts.search
-    } else {
-      const rawUrl = source.url
-      const schemeEnd = rawUrl.indexOf("://")
-      const start = schemeEnd === -1 ? rawUrl.indexOf("/") : rawUrl.indexOf("/", schemeEnd + 3)
-      if (start === -1) {
-        pathname = "/"
-        search = ""
-      } else {
-        const fragment = rawUrl.indexOf("#", start)
-        const searchEnd = fragment === -1 ? rawUrl.length : fragment
-        const question = rawUrl.indexOf("?", start)
-        const searchStart = question !== -1 && question < searchEnd ? question : -1
-        const pathEnd = searchStart === -1 ? searchEnd : searchStart
-        pathname = rawUrl.slice(start, pathEnd)
-        search = searchStart === -1 ? "" : rawUrl.slice(searchStart, searchEnd)
-      }
-    }
-    // Explicit composed mounts run before the parent's route table. This is what lets an SSR shell
-    // mount an API at `/api` without its catch-all page route swallowing the request. Legacy
-    // `mountFetch()` stays behind typed routes and is checked in the existing branch below.
-    if (this.preRouteMountCount > 0) {
-      const mounted = this.fetchMount(pathname, source, platform, true)
-      if (mounted !== undefined) {
-        if (
-          webFast &&
-          wrapResponse === this.wrapWebResponse &&
-          this.staticResponseHeaders === undefined
-        ) {
-          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: webFast makes T a Web Response, and the wrapper would return it unchanged without static headers.
-          return mounted as MaybePromise<T>
-        }
-        return mounted instanceof Promise
-          ? mounted.then((response) => wrapResponse(response))
-          : wrapResponse(mounted)
-      }
-    }
-
-    const match = this.catalog.find(source.method, pathname)
-    if (!match.found) {
-      const mounted = this.fetchMount(pathname, source, platform, false)
-      if (mounted !== undefined) {
-        if (
-          webFast &&
-          wrapResponse === this.wrapWebResponse &&
-          this.staticResponseHeaders === undefined
-        ) {
-          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: webFast makes T a Web Response, and the wrapper would return it unchanged without static headers.
-          return mounted as MaybePromise<T>
-        }
-        return mounted instanceof Promise
-          ? mounted.then((response) => wrapResponse(response))
-          : wrapResponse(mounted)
-      }
-      if (match.reason === "method-not-allowed") {
-        return wrapResponse(
-          // Lowercase on purpose: a plain render's headers go into the node outcome record verbatim,
-          // and every other name in that record is lowercase (the Web lane normalizes either way).
-          plainError(405, "method_not_allowed", { allow: match.allowed.join(", ") }),
-        )
-      }
-      const lane = this.notFoundLane
-      return lane === undefined
-        ? wrapResponse(plainError(404, "not_found"))
-        : lane(this, source, pathname, platform, wrapResponse, onTimeout)
-    }
-
-    // Inspect only captured values for escapes. Scanning the full pathname repeated work the router
-    // already did and made every plain dynamic route pay for unrelated static path bytes.
-    const params = match.params === EMPTY_PARAMS ? match.params : decodeRouteParams(match.params)
-    if (params === null) {
-      return wrapResponse(plainError(400, "malformed_path"))
-    }
-
-    return this.runMatched(
-      source,
-      platform,
-      match.payload,
-      params,
-      search,
-      finalize,
-      wrapResponse,
-      onTimeout,
-      webFast,
-      hookDeadline,
-    )
-  }
-
-  private fetchMount(
-    pathname: string,
-    source: RequestSource,
-    platform: Platform<EnvOf<Ctx>> | undefined,
-    beforeRoutes: boolean,
-  ): MaybePromise<Response> | undefined {
-    if (this.fetchMounts.length === 0 || !isRoutableMethod(source.method)) return undefined
-    for (let i = 0; i < this.fetchMounts.length; i++) {
-      const mount = this.fetchMounts[i]!
-      if (mount.beforeRoutes === beforeRoutes && underMountPrefix(pathname, mount.path)) {
-        return this.runFetchMount(mount, source, requestOf(source), platform, pathname, i + 1)
-      }
-    }
-    return undefined
-  }
-
-  private runFetchMount(
-    mount: FetchMount<EnvOf<Ctx>>,
-    source: RequestSource,
-    request: Request,
-    platform: Platform<EnvOf<Ctx>> | undefined,
-    pathname: string,
-    next: number,
-  ): MaybePromise<Response> {
-    // Refusals from the mount's own gate never enter the child's 404 fallthrough.
-    if (mount.authStages.length > 0) {
-      return thenMaybe(
-        authenticateMount(mount.authStages, request, platform, this.logger),
-        (refusal) =>
-          refusal ?? this.callFetchMount(mount, source, request, platform, pathname, next),
-      )
-    }
-    return this.callFetchMount(mount, source, request, platform, pathname, next)
-  }
-
-  private callFetchMount(
-    mount: FetchMount<EnvOf<Ctx>>,
-    source: RequestSource,
-    request: Request,
-    platform: Platform<EnvOf<Ctx>> | undefined,
-    pathname: string,
-    next: number,
-  ): MaybePromise<Response> {
-    const reused = mount.stripPrefix ? mount.wsPassed?.get(request) : undefined
-    const childRequest = mount.stripPrefix
-      ? (reused ?? stripMountPrefix(request, mount.path))
-      : request
-    if ("trailers" in source && !("trailers" in childRequest)) {
-      Object.defineProperty(childRequest, "trailers", { get: () => source.trailers })
-    }
-    // HTTP authentication may have marked the original since the WebSocket pass.
-    if (reused !== undefined && isAuthenticatedRequest(request)) markAuthenticatedRequest(reused)
-
-    const outcome = mount.handler(childRequest, platform)
-    const method = source.method
-    // A one-shot request body cannot be replayed through a second mount.
-    if (!mount.fallbackOn404 || (method !== "GET" && method !== "HEAD" && method !== "OPTIONS")) {
-      return outcome
-    }
-    return thenMaybe(outcome, (response) => {
-      if (response.status !== 404) return response
-      for (let i = next; i < this.fetchMounts.length; i++) {
-        const candidate = this.fetchMounts[i]!
-        if (
-          candidate.beforeRoutes === mount.beforeRoutes &&
-          underMountPrefix(pathname, candidate.path)
-        ) {
-          return this.runFetchMount(candidate, source, request, platform, pathname, i + 1)
-        }
-      }
-      return response
-    })
-  }
-
-  /** Run a route that has already been matched by the runtime or Nifra's portable router. */
-  private runMatched<T>(
-    source: RequestSource,
-    platform: Platform | undefined,
-    entry: RouteEntry,
-    params: Record<string, string>,
-    search: string | undefined,
-    finalize: RouteFinalize<T>,
-    wrapResponse: Wrap<T>,
-    onTimeout: () => T,
-    webFast: boolean,
-    hookDeadline?: HookDeadline,
-  ): MaybePromise<T> {
-    if (entry.formOriginGuard && crossSiteFormRefused(source, this.formOrigins)) {
-      return wrapResponse(plainError(403, "forbidden_origin"))
-    }
-    // The route's transport byte cap: one property write here; the capped shadowing of direct
-    // `c.req` body readers happens lazily at `c.req` access (`applyTransportCap`), so a route that
-    // never direct-reads pays nothing. Framework readers bypass the shadow (`rawBodySourceOf`) and
-    // keep their own caps, so `c.boundedBody(explicit)` still overrides upward.
-    // `bodyLimit: "unlimited"` (undefined here) skips the cap entirely.
-    // A schema route consumes and validates the body through `readBodyInput` before any derive or
-    // handler can reach `c.req`; that lane already enforces `entry.bodyLimit`. Installing the full
-    // direct-reader cap on `c.req` here would allocate bound readers, closures, and a stream wrapper
-    // for a body that is already consumed. Keep the lazy transport cap for raw-body routes, where a
-    // user read is the only framework-owned body boundary, and for the auth-first lane, whose
-    // derive and beforeHandle hooks reach `c.req` before the body is read.
-    if (
-      entry.bodyLimit !== undefined &&
-      (entry.schema?.body === undefined || entry.program.authBeforeValidation)
-    ) {
-      const method = source.method
-      if (method !== "GET" && method !== "HEAD") markTransportCap(source, entry.bodyLimit)
-    }
-    // An idempotency route meets its dedupe gate inside the program, so the gate runs after
-    // authentication and under the request deadline. Its lanes render a `Response`, which the gate
-    // stores. Non-idempotent routes skip straight to the lanes - no added cost.
-    // The runtime is always present when a route resolved idempotency (enforced at registration).
-    if (entry.idempotent !== undefined && this.idempotencyRuntime !== undefined) {
-      return this.idempotencyRuntime
-        .run(source, platform, (prepared) =>
-          this.runMatchedLanes(
-            entry,
-            prepared,
-            platform,
-            params,
-            search,
-            this.finalizeResponse,
-            this.wrapWebResponse,
-            this.webResponseTimeout,
-            false,
-            hookDeadline,
-          ),
-        )
-        .then(wrapResponse)
-    }
-    return this.runMatchedLanes(
-      entry,
-      source,
-      platform,
-      params,
-      search,
-      finalize,
-      wrapResponse,
-      onTimeout,
-      webFast,
-      hookDeadline,
-    )
-  }
-
-  /** Supply request-specific deadline state to the route's precompiled execution plan. */
-  private runMatchedLanes<T>(
-    entry: RouteEntry,
-    source: RequestSource,
-    platform: Platform | undefined,
-    params: Record<string, string>,
-    search: string | undefined,
-    finalize: RouteFinalize<T>,
-    wrapResponse: Wrap<T>,
-    onTimeout: () => T,
-    webFast: boolean,
-    hookDeadline?: HookDeadline,
-  ): MaybePromise<T> {
-    // Translate the absolute wire deadline once, clamp it to local policy, then use the resulting
-    // duration for both c.signal and c.budget. A client can only shorten work, never extend it.
-    // Most requests have neither a local timeout nor a propagated deadline. Detect that case with
-    // one header lookup and skip policy validation, wall-clock sampling, and admission objects. A
-    // present wire deadline still goes through the full fail-closed parser/clamp below.
-    const sampledAt = hookDeadline === undefined ? 0 : Date.now()
-    const localTimeoutMs =
-      hookDeadline === undefined ? this.requestTimeoutMs : hookDeadline.at - sampledAt
-    if (hookDeadline !== undefined && localTimeoutMs <= 0) {
-      hookDeadline.controller.abort()
-      return onTimeout()
-    }
-    const admission = !this.acceptInboundDeadlines
-      ? localTimeoutMs === 0
-        ? undefined
-        : {
-            ok: true as const,
-            inherited: false,
-            timeoutMs: localTimeoutMs,
-            deadline: Math.floor(hookDeadline?.at ?? Date.now() + localTimeoutMs),
-          }
-      : localTimeoutMs === 0 && headerOf(source, NIFRA_DEADLINE_HEADER) === null
-        ? undefined
-        : admitDeadline(
-            source.headers,
-            hookDeadline === undefined
-              ? this.deadlineAdmissionOptions
-              : { ...this.deadlineAdmissionOptions, localTimeoutMs, wallNow: () => sampledAt },
-          )
-    if (admission !== undefined && !admission.ok) {
-      return wrapResponse(plainError(admission.status, admission.reason))
-    }
-    const effectiveTimeoutMs = admission?.timeoutMs ?? 0
-
-    // Only allocate a controller for a finite budget; the historical no-timeout path remains
-    // allocation-light and exposes an unbounded budget that is never propagated on the wire.
-    let controller: AbortController | undefined
-    let signal = getNeverAbortSignal()
-    if (effectiveTimeoutMs > 0) {
-      controller = hookDeadline?.controller ?? new AbortController()
-      signal = controller.signal
-    }
-    const budget =
-      controller === undefined
-        ? getUnboundedRequestBudget()
-        : createRequestBudget({ deadline: admission!.deadline!, signal })
-    const plan = entry.execution
-    const nativeContext = controller === undefined
-    let outcome: MaybePromise<T>
-    try {
-      outcome =
-        webFast && plan.fusedWeb !== undefined
-          ? // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The web dispatcher fixes T to Response before selecting this lane.
-            (plan.fusedWeb(
-              source,
-              params,
-              search,
-              signal,
-              budget,
-              platform,
-              nativeContext,
-            ) as MaybePromise<T>)
-          : !webFast && plan.fusedBody !== undefined
-            ? plan.fusedBody(
-                source,
-                params,
-                search,
-                signal,
-                budget,
-                platform,
-                nativeContext,
-                finalize,
-                wrapResponse,
-              )
-            : plan.run(
-                this,
-                entry,
-                source,
-                params,
-                search,
-                signal,
-                budget,
-                platform,
-                nativeContext,
-                finalize,
-                wrapResponse,
-              )
-    } catch (err) {
-      // A lane's synchronous render throw (a BigInt, a header value with a line break): the lanes
-      // guard only their async continuations, since a `try` around a fused render slows it.
-      return this.contextlessBareError(
-        err,
-        source,
-        params,
-        search,
-        signal,
-        budget,
-        platform,
-        wrapResponse,
-      )
-    }
-    // The request timeout only bounds work that is actually pending - a synchronous (bare) result is
-    // already complete and can't time out, so it's returned as-is (no 503 race, no promise).
-    if (controller !== undefined && outcome instanceof Promise) {
-      const timedOut =
-        admission?.inherited === true
-          ? () => wrapResponse(plainError(504, "deadline_exceeded"))
-          : onTimeout
-      return this.withTimeout(
-        outcome,
-        controller,
-        timedOut,
-        Math.max(0, Math.ceil(budget.remaining())),
-      )
-    }
-    return outcome
-  }
-
-  /** @internal Symbol-keyed install seam for the `effectLedger()` plugin. Off the public typed surface. */
+  /** Symbol-keyed install seam for the `effectLedger()` plugin. Off the public typed surface. */
   [INSTALL_EFFECT_LEDGER](runtime: EffectLedgerRuntime): void {
     this.assertConfigurable("effectLedger()")
     this.effectLedgerRuntime = runtime
@@ -4206,7 +2515,8 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Registration selected this lane only for a handler with no context parameter.
       result = (entry.handler as ContextlessHandler)()
     } catch (err) {
-      return this.contextlessBareError(
+      return contextlessBareError(
+        this,
         err,
         source,
         params,
@@ -4223,7 +2533,8 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
           try {
             return finalize(value, EMPTY_RESPONSE_CONTROLS)
           } catch (err) {
-            return this.contextlessBareError(
+            return contextlessBareError(
+              this,
               err,
               source,
               params,
@@ -4236,7 +2547,8 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
           }
         },
         (err) =>
-          this.contextlessBareError(
+          contextlessBareError(
+            this,
             err,
             source,
             params,
@@ -4251,39 +2563,11 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     return finalize(result, EMPTY_RESPONSE_CONTROLS)
   }
 
-  private contextlessBareError<T>(
-    err: unknown,
-    source: RequestSource,
-    params: Record<string, string>,
-    search: string | undefined,
-    signal: AbortSignal,
-    budget: RequestBudget,
-    platform: Platform | undefined,
-    wrapResponse: Wrap<T>,
-  ): T {
-    if (err instanceof Response) return wrapResponse(err)
-    // Handed over as the plain data it is: `wrapResponse` renders it on the JSON lane (no `Response`
-    // built on Node). There is no context here by construction, so there is no `c.set` to merge.
-    if (isResponseResult(err)) return wrapResponse(err)
-    const ctx = new RequestContext(
-      source,
-      params,
-      search,
-      signal,
-      budget,
-      platform,
-      this.maxBodyBytes,
-      this.protoPoisoning,
-    )
-    this.logRequestError(err, ctx)
-    return this.internalErrorResponse(wrapResponse)
-  }
-
   /**
    * The synchronous fast path selected by a route's execution plan: apply static decorations, call the
    * handler, render the result - **no `await`** unless the handler itself returns a promise. It mirrors
    * the same error boundary as the compiled route program (which a bare route would otherwise no-op through) and shares
-   * {@link logRequestError}; a bare route has no `onError` hooks, so error handling is fully synchronous
+   * `logRequestError`; a bare route has no `onError` hooks, so error handling is fully synchronous
    * (a thrown `Response` is control flow; anything else is a logged flat 500). This is where nifra skips
    * the per-request async-frame tax - the same win codegen routers get, but without `eval`.
    */
@@ -4299,7 +2583,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       if (entry.hasDecorations) Object.assign(ctx, entry.decorations)
       result = entry.handler(ctx)
     } catch (err) {
-      return this.bareError(err, ctx, finalize, wrapResponse)
+      return bareError(this, err, ctx, finalize, wrapResponse)
     }
     if (result instanceof Promise) {
       // Async handler on an otherwise-bare route: finish on a microtask, with the same error handling.
@@ -4309,1153 +2593,13 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
           try {
             return finalize(value, responseSet(ctx), ctx)
           } catch (err) {
-            return this.bareError(err, ctx, finalize, wrapResponse)
+            return bareError(this, err, ctx, finalize, wrapResponse)
           }
         },
-        (err) => this.bareError(err, ctx, finalize, wrapResponse),
+        (err) => bareError(this, err, ctx, finalize, wrapResponse),
       )
     }
     return finalize(result, responseSet(ctx), ctx)
-  }
-
-  /** Bare-route error rendering - identical to the compiled route program's catch minus the (absent) onError
-   * loop: a thrown `Response` is returned as deliberate control flow; anything else is logged + 500. */
-  /**
-   * Build a route's fused Web renderer. Composition happens once at
-   * registration; the returned closure is what every request to the route runs. Behavior is
-   * byte-identical to the generic `runBare`/`runContextlessBare` + `toResponse` pair - same
-   * decoration order, same error routing (thrown `Response` = control flow; anything else logs and
-   * 500s), same respond semantics (the lifecycle parity suite pins it).
-   */
-  private buildFusedWeb(
-    handler: InternalHandler,
-    decorations: Record<PropertyKey, unknown> | undefined,
-    contextless: boolean,
-    maxBodyBytes: number,
-  ): FusedWebRunner {
-    // Same thrown-value contract as the generic lane (`bare-error-lane.ts` via `bareError`); the fused
-    // lane only injects its renderer, so a thrown `status(...)` and the flat 500 fold in static headers
-    // through `wrapWebResponse`. One source of truth for the error surface, no per-lane copy to drift.
-    const logError = (err: unknown, ctx: RawContext): Response =>
-      this.bareError(
-        err,
-        ctx,
-        (result, set) => this.wrapWebResponse(toResponse(result, set)),
-        this.wrapWebResponse,
-      )
-    if (contextless && decorations === undefined) {
-      // `() => ...` can't observe the context - skip allocating one entirely (errors still build
-      // one for the structured log, exactly like runContextlessBare).
-      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The zero-parameter check above allows calling this handler without allocating a context.
-      const contextlessHandler = handler as ContextlessHandler
-      const fail = (
-        err: unknown,
-        source: RequestSource,
-        params: Record<string, string>,
-        search: string | undefined,
-        signal: AbortSignal,
-        budget: RequestBudget,
-        platform: Platform | undefined,
-        nativeContext: boolean,
-      ): Response =>
-        logError(
-          err,
-          nativeContext
-            ? RequestContext.native(
-                source,
-                params,
-                search,
-                maxBodyBytes,
-                platform,
-                this.protoPoisoning,
-              )
-            : new RequestContext(
-                source,
-                params,
-                search,
-                signal,
-                budget,
-                platform,
-                maxBodyBytes,
-                this.protoPoisoning,
-              ),
-        )
-      return (source, params, search, signal, budget, platform, nativeContext) => {
-        let result: unknown
-        try {
-          result = contextlessHandler()
-        } catch (err) {
-          return fail(err, source, params, search, signal, budget, platform, nativeContext)
-        }
-        if (result instanceof Promise) {
-          return result.then(
-            (value) => {
-              // A synchronous render throw reaches runMatchedLanes; this one would reject.
-              try {
-                return fusedRespondNoSet(
-                  value,
-                  this.responseBodyTag,
-                  this.staticResponseHeaders,
-                  this.onResponseHooks.length === 0,
-                  this.onResponseHooks.length === 0 ? undefined : requestOf(source),
-                )
-              } catch (err) {
-                return fail(err, source, params, search, signal, budget, platform, nativeContext)
-              }
-            },
-            (err) => fail(err, source, params, search, signal, budget, platform, nativeContext),
-          )
-        }
-        return fusedRespondNoSet(
-          result,
-          this.responseBodyTag,
-          this.staticResponseHeaders,
-          this.onResponseHooks.length === 0,
-          this.onResponseHooks.length === 0 ? undefined : requestOf(source),
-        )
-      }
-    }
-    return (source, params, search, signal, budget, platform, nativeContext) => {
-      const ctx = this.fusedContext(
-        source,
-        params,
-        search,
-        signal,
-        budget,
-        platform,
-        nativeContext,
-        maxBodyBytes,
-      )
-      if (decorations !== undefined) Object.assign(ctx, decorations)
-      let result: unknown
-      try {
-        result = handler(ctx)
-      } catch (err) {
-        return logError(err, ctx)
-      }
-      if (result instanceof Promise) {
-        return result.then(
-          (value) => this.respondFused(value, ctx, this.onResponseHooks.length === 0),
-          (err) => logError(err, ctx),
-        )
-      }
-      return fusedRespond(
-        result,
-        ctx,
-        this.responseBodyTag,
-        this.staticResponseHeaders,
-        this.onResponseHooks.length === 0,
-      )
-    }
-  }
-
-  /** A fused Web lane's render in an async continuation, where a result that cannot be rendered
-   * must fail like a handler throw; a synchronous render throw reaches {@link runMatchedLanes}. */
-  private fusedContext(
-    source: RequestSource,
-    params: Record<string, string>,
-    search: string | undefined,
-    signal: AbortSignal,
-    budget: RequestBudget,
-    platform: Platform | undefined,
-    nativeContext: boolean,
-    maxBodyBytes: number,
-  ) {
-    return nativeContext
-      ? RequestContext.native(source, params, search, maxBodyBytes, platform, this.protoPoisoning)
-      : new RequestContext(
-          source,
-          params,
-          search,
-          signal,
-          budget,
-          platform,
-          maxBodyBytes,
-          this.protoPoisoning,
-        )
-  }
-  private respondFused(result: unknown, ctx: RawContext, unstamped?: boolean): Response {
-    try {
-      return fusedRespond(result, ctx, this.responseBodyTag, this.staticResponseHeaders, unstamped)
-    } catch (err) {
-      return this.bareError(
-        err,
-        ctx,
-        (value, set) => this.wrapWebResponse(toResponse(value, set)),
-        this.wrapWebResponse,
-      )
-    }
-  }
-
-  /** Compile the eligible body route's params → parser → validator → handler continuation once. The
-   * bounded parser remains shared with the generic lane; only the route-invariant entry lookups and
-   * lifecycle dispatch disappear from the common synchronous-validator/synchronous-handler case. */
-  private buildFusedBodyRunner(
-    handler: InternalHandler,
-    bodySchema: StandardSchemaV1,
-    paramsSchema: StandardSchemaV1 | undefined,
-    decorations: Record<PropertyKey, unknown> | undefined,
-    maxBodyBytes: number,
-  ): FusedBodyRunner {
-    const logError = <T>(
-      err: unknown,
-      ctx: RawContext,
-      finalize: Finalize<T>,
-      wrapResponse: Wrap<T>,
-    ): T => this.bareError(err, ctx, finalize, wrapResponse)
-
-    const runHandler = <T>(
-      ctx: RawContext,
-      finalize: Finalize<T>,
-      wrapResponse: Wrap<T>,
-    ): MaybePromise<T> => {
-      if (decorations !== undefined) Object.assign(ctx, decorations)
-      let output: MaybePromise<HandlerResult>
-      try {
-        output = handler(ctx)
-      } catch (err) {
-        return logError(err, ctx, finalize, wrapResponse)
-      }
-      if (output instanceof Promise) {
-        return output.then(
-          (result) => {
-            try {
-              return finalize(result, responseSet(ctx), ctx)
-            } catch (err) {
-              return logError(err, ctx, finalize, wrapResponse)
-            }
-          },
-          (err) => logError(err, ctx, finalize, wrapResponse),
-        )
-      }
-      try {
-        return finalize(output, responseSet(ctx), ctx)
-      } catch (err) {
-        return logError(err, ctx, finalize, wrapResponse)
-      }
-    }
-
-    const runValidated = <T>(
-      result: StandardResult<unknown>,
-      ctx: RawContext,
-      finalize: Finalize<T>,
-      wrapResponse: Wrap<T>,
-    ): MaybePromise<T> => {
-      if (result.issues !== undefined) return wrapResponse(plainValidationError(result.issues))
-      ctx.body = result.value
-      return runHandler(ctx, finalize, wrapResponse)
-    }
-
-    const runParsed = <T>(
-      parsed: unknown,
-      ctx: RawContext,
-      finalize: Finalize<T>,
-      wrapResponse: Wrap<T>,
-    ): MaybePromise<T> => {
-      let validation: ReturnType<(typeof bodySchema)["~standard"]["validate"]>
-      try {
-        validation = bodySchema["~standard"].validate(parsed)
-      } catch (err) {
-        return logError(err, ctx, finalize, wrapResponse)
-      }
-      if (validation instanceof Promise) {
-        return validation.then(
-          (settled) => {
-            try {
-              return runValidated(settled, ctx, finalize, wrapResponse)
-            } catch (err) {
-              return logError(err, ctx, finalize, wrapResponse)
-            }
-          },
-          (err) => logError(err, ctx, finalize, wrapResponse),
-        )
-      }
-      try {
-        return runValidated(validation, ctx, finalize, wrapResponse)
-      } catch (err) {
-        return logError(err, ctx, finalize, wrapResponse)
-      }
-    }
-
-    const readBody = <T>(
-      source: RequestSource,
-      ctx: RawContext,
-      finalize: Finalize<T>,
-      wrapResponse: Wrap<T>,
-    ): MaybePromise<T> =>
-      readBodyFramedNow(
-        source,
-        maxBodyBytes,
-        this.protoPoisoning,
-        (parsed) => runParsed(parsed, ctx, finalize, wrapResponse),
-        wrapResponse,
-        (err) => logError(err, ctx, finalize, wrapResponse),
-        bodySchema,
-        this.formOrigins,
-      )
-
-    return (
-      source,
-      params,
-      search,
-      signal,
-      budget,
-      platform,
-      nativeContext,
-      finalize,
-      wrapResponse,
-    ) => {
-      const ctx = this.fusedContext(
-        source,
-        params,
-        search,
-        signal,
-        budget,
-        platform,
-        nativeContext,
-        maxBodyBytes,
-      )
-      if (paramsSchema === undefined) return readBody(source, ctx, finalize, wrapResponse)
-      let validation: StandardResult<unknown> | Promise<StandardResult<unknown>>
-      try {
-        validation = paramsSchema["~standard"].validate(ctx.params)
-      } catch (err) {
-        return logError(err, ctx, finalize, wrapResponse)
-      }
-      if (validation instanceof Promise) {
-        return validation.then(
-          (settled) => {
-            if (settled.issues !== undefined)
-              return wrapResponse(plainValidationError(settled.issues))
-            // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the route's params schema defines this validated output; RawContext erases its route-specific type.
-            ctx.params = settled.value as Record<string, string>
-            return readBody(source, ctx, finalize, wrapResponse)
-          },
-          (err) => logError(err, ctx, finalize, wrapResponse),
-        )
-      }
-      if (validation.issues !== undefined)
-        return wrapResponse(plainValidationError(validation.issues))
-      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the route's params schema defines this validated output; RawContext erases its route-specific type.
-      ctx.params = validation.value as Record<string, string>
-      return readBody(source, ctx, finalize, wrapResponse)
-    }
-  }
-
-  /** Web adapter wrapper for the shared body runner. Node passes its native finalizer directly through
-   * the execution plan, while Web needs the live context to preserve lazy `c.set` controls. */
-  private buildFusedBodyWeb(body: FusedBodyRunner): FusedWebRunner {
-    return (source, params, search, signal, budget, platform, nativeContext) =>
-      body(
-        source,
-        params,
-        search,
-        signal,
-        budget,
-        platform,
-        nativeContext,
-        this.finalizeResponse,
-        this.wrapWebResponse,
-      )
-  }
-
-  /** The fused Web lane for routes with path params and/or a query schema: validate + handler + respond
-   * in one closure, with no lifecycle promise when the validators and handler are sync. */
-  private buildFusedQueryWeb(
-    handler: InternalHandler,
-    decorations: Record<PropertyKey, unknown> | undefined,
-    querySchema: StandardSchemaV1 | undefined,
-    paramsSchema: StandardSchemaV1 | undefined,
-    maxBodyBytes: number,
-  ): FusedWebRunner {
-    // Same thrown-value contract as the generic lane (`bare-error-lane.ts` via `bareError`); the fused
-    // lane only injects its renderer, so a thrown `status(...)` and the flat 500 fold in static headers
-    // through `wrapWebResponse`. One source of truth for the error surface, no per-lane copy to drift.
-    const logError = (err: unknown, ctx: RawContext): Response =>
-      this.bareError(
-        err,
-        ctx,
-        (result, set) => this.wrapWebResponse(toResponse(result, set)),
-        this.wrapWebResponse,
-      )
-    const runHandler = (ctx: RawContext, value: unknown): MaybePromise<Response> => {
-      if (querySchema !== undefined) ctx.query = value
-      let result: unknown
-      try {
-        result = handler(ctx)
-      } catch (err) {
-        return logError(err, ctx)
-      }
-      if (result instanceof Promise) {
-        return result.then(
-          (settled) => this.respondFused(settled, ctx, this.onResponseHooks.length === 0),
-          (err) => logError(err, ctx),
-        )
-      }
-      return this.respondFused(result, ctx, this.onResponseHooks.length === 0)
-    }
-    const runQuery = (ctx: RawContext): MaybePromise<Response> => {
-      if (querySchema === undefined) return runHandler(ctx, undefined)
-      let validation: MaybePromise<StandardResult<unknown>>
-      try {
-        validation = querySchema["~standard"].validate(queryObjectOf(ctx[CONTEXT_SEARCH]))
-      } catch (err) {
-        return logError(err, ctx)
-      }
-      if (validation instanceof Promise) {
-        return validation.then(
-          (settled) =>
-            settled.issues !== undefined
-              ? this.wrapWebResponse(plainValidationError(settled.issues))
-              : runHandler(ctx, settled.value),
-          (err) => logError(err, ctx),
-        )
-      }
-      if (validation.issues !== undefined)
-        return this.wrapWebResponse(plainValidationError(validation.issues))
-      return runHandler(ctx, validation.value)
-    }
-    return (source, params, search, signal, budget, platform, nativeContext) => {
-      const ctx = this.fusedContext(
-        source,
-        params,
-        search,
-        signal,
-        budget,
-        platform,
-        nativeContext,
-        maxBodyBytes,
-      )
-      if (decorations !== undefined) Object.assign(ctx, decorations)
-      if (paramsSchema === undefined) return runQuery(ctx)
-      let validation: MaybePromise<StandardResult<unknown>>
-      try {
-        validation = paramsSchema["~standard"].validate(ctx.params)
-      } catch (err) {
-        return logError(err, ctx)
-      }
-      if (validation instanceof Promise) {
-        return validation.then(
-          (settled) => {
-            if (settled.issues !== undefined)
-              return this.wrapWebResponse(plainValidationError(settled.issues))
-            // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the route's params schema defines this validated output; RawContext erases its route-specific type.
-            ctx.params = settled.value as Record<string, string>
-            return runQuery(ctx)
-          },
-          (err) => logError(err, ctx),
-        )
-      }
-      if (validation.issues !== undefined)
-        return this.wrapWebResponse(plainValidationError(validation.issues))
-      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the route's params schema defines this validated output; RawContext erases its route-specific type.
-      ctx.params = validation.value as Record<string, string>
-      return runQuery(ctx)
-    }
-  }
-
-  // Cache by the phases present. Synchronous loops stay on one stack even for long chains.
-  private fusedWebStages(
-    hasDerives: boolean,
-    hasBefores: boolean,
-    hasAfters: boolean,
-  ): FusedWebStart {
-    type Stage = (ctx: RawContext, route: FusedHooks, index: number) => MaybePromise<Response>
-    type AfterStage = (
-      result: unknown,
-      ctx: RawContext,
-      route: FusedHooks,
-      index: number,
-    ) => MaybePromise<Response>
-    let runAfter: AfterStage
-    if (!hasAfters) {
-      runAfter = (result, ctx, route) =>
-        this.respondHooks(result, ctx, route, this.onResponseHooks.length === 0)
-    } else {
-      runAfter = (result, ctx, route, index) => {
-        const lastAfter = route.afters.length - 1
-        for (;;) {
-          let transformed: unknown
-          try {
-            transformed = route.afters[index]!(result, ctx)
-          } catch (err) {
-            return this.fusedWebRouteFail(err, ctx, route)
-          }
-          if (transformed instanceof Promise) {
-            return transformed.then(
-              (value) =>
-                index < lastAfter
-                  ? runAfter(value, ctx, route, index + 1)
-                  : this.respondHooks(value, ctx, route, this.onResponseHooks.length === 0),
-              (err) => this.fusedWebRouteFail(err, ctx, route),
-            )
-          }
-          if (index === lastAfter) {
-            return this.respondHooks(transformed, ctx, route, this.onResponseHooks.length === 0)
-          }
-          result = transformed
-          index++
-        }
-      }
-    }
-    const runHandler: Stage = (ctx, route) => {
-      let result: unknown
-      try {
-        result = route.handler(ctx)
-      } catch (err) {
-        return this.fusedWebRouteFail(err, ctx, route)
-      }
-      if (result instanceof Promise) {
-        return result.then(
-          (value) => runAfter(value, ctx, route, 0),
-          (err) => this.fusedWebRouteFail(err, ctx, route),
-        )
-      }
-      return runAfter(result, ctx, route, 0)
-    }
-    let runBefore: Stage
-    if (!hasBefores) {
-      runBefore = runHandler
-    } else {
-      runBefore = (ctx, route, index) => {
-        const lastBefore = route.befores.length - 1
-        for (;;) {
-          let early: unknown
-          try {
-            early = route.befores[index]!(ctx)
-          } catch (err) {
-            return this.fusedWebRouteFail(err, ctx, route)
-          }
-          if (early instanceof Promise) {
-            return early.then(
-              (settled) => {
-                if (settled !== undefined) return this.respondHooks(settled, ctx, route)
-                return index < lastBefore
-                  ? runBefore(ctx, route, index + 1)
-                  : runHandler(ctx, route, 0)
-              },
-              (err) => this.fusedWebRouteFail(err, ctx, route),
-            )
-          }
-          if (early !== undefined) return this.respondHooks(early, ctx, route)
-          if (index === lastBefore) return runHandler(ctx, route, 0)
-          index++
-        }
-      }
-    }
-    let runDerive: Stage
-    if (!hasDerives) {
-      runDerive = runBefore
-    } else {
-      runDerive = (ctx, route, index) => {
-        const lastDerive = route.derives.length - 1
-        for (;;) {
-          let derived: unknown
-          try {
-            derived = route.derives[index]!(ctx)
-          } catch (err) {
-            return this.fusedWebRouteFail(err, ctx, route)
-          }
-          if (derived instanceof Promise) {
-            return derived.then(
-              (settled) => {
-                if (isResponseResult(settled) || settled instanceof Response) {
-                  return this.respondHooks(settled, ctx, route)
-                }
-                try {
-                  Object.assign(ctx, settled)
-                } catch (err) {
-                  return this.fusedWebRouteFail(err, ctx, route)
-                }
-                return index < lastDerive
-                  ? runDerive(ctx, route, index + 1)
-                  : runBefore(ctx, route, 0)
-              },
-              (err) => this.fusedWebRouteFail(err, ctx, route),
-            )
-          }
-          if (isResponseResult(derived) || derived instanceof Response) {
-            return this.respondHooks(derived, ctx, route)
-          }
-          try {
-            Object.assign(ctx, derived)
-          } catch (err) {
-            return this.fusedWebRouteFail(err, ctx, route)
-          }
-          if (index === lastDerive) return runBefore(ctx, route, 0)
-          index++
-        }
-      }
-    }
-    return runDerive
-  }
-
-  /**
-   * Keep the common one-derive/one-before shape bound to its hooks. Inline its synchronous path to
-   * avoid stage calls; retain helper closures only for promise continuations.
-   */
-  private buildFusedLifecycleWebSingle(
-    handler: InternalHandler,
-    derive: RawDerive,
-    before: RawBeforeHandle,
-    after: RawAfterHandle | undefined,
-    maxBodyBytes: number,
-  ): FusedWebRunner {
-    const finishAfter = (transformed: unknown, ctx: RawContext): MaybePromise<Response> => {
-      if (transformed instanceof Promise)
-        return transformed.then(
-          (value) => this.respondFused(value, ctx, this.onResponseHooks.length === 0),
-          (err) => this.fusedWebFail(err, ctx),
-        )
-      return this.respondFused(transformed, ctx, this.onResponseHooks.length === 0)
-    }
-    const runAfter =
-      after === undefined
-        ? (result: unknown, ctx: RawContext): MaybePromise<Response> =>
-            this.respondFused(result, ctx, this.onResponseHooks.length === 0)
-        : (result: unknown, ctx: RawContext): MaybePromise<Response> => {
-            let transformed: unknown
-            try {
-              transformed = after(result, ctx)
-            } catch (err) {
-              return this.fusedWebFail(err, ctx)
-            }
-            return finishAfter(transformed, ctx)
-          }
-
-    const runHandler = (ctx: RawContext): MaybePromise<Response> => {
-      let result: unknown
-      try {
-        result = handler(ctx)
-      } catch (err) {
-        return this.fusedWebFail(err, ctx)
-      }
-      if (result instanceof Promise) {
-        return result.then(
-          (value) => runAfter(value, ctx),
-          (err) => this.fusedWebFail(err, ctx),
-        )
-      }
-      return runAfter(result, ctx)
-    }
-
-    const runBefore = (ctx: RawContext): MaybePromise<Response> => {
-      let early: unknown
-      try {
-        early = before(ctx)
-      } catch (err) {
-        return this.fusedWebFail(err, ctx)
-      }
-      if (early instanceof Promise) return resumeBefore(early, ctx)
-      if (early === undefined) return runHandler(ctx)
-      return this.respondFused(early, ctx)
-    }
-
-    const resumeBefore = (early: Promise<unknown>, ctx: RawContext) =>
-      early.then(
-        (settled) => (settled === undefined ? runHandler(ctx) : this.respondFused(settled, ctx)),
-        (err) => this.fusedWebFail(err, ctx),
-      )
-    return (source, params, search, signal, budget, platform, nativeContext) => {
-      const ctx = this.fusedContext(
-        source,
-        params,
-        search,
-        signal,
-        budget,
-        platform,
-        nativeContext,
-        maxBodyBytes,
-      )
-
-      let derived: unknown
-      try {
-        derived = derive(ctx)
-      } catch (err) {
-        return this.fusedWebFail(err, ctx)
-      }
-      if (derived instanceof Promise) {
-        return derived.then(
-          (settled) => {
-            if (isResponseResult(settled) || settled instanceof Response)
-              return this.respondFused(settled, ctx)
-            try {
-              Object.assign(ctx, settled)
-            } catch (err) {
-              return this.fusedWebFail(err, ctx)
-            }
-            return runBefore(ctx)
-          },
-          (err) => this.fusedWebFail(err, ctx),
-        )
-      }
-      if (isResponseResult(derived) || derived instanceof Response)
-        return this.respondFused(derived, ctx)
-
-      let early: unknown
-      let result: unknown
-      let transformed: unknown
-      let handlerPromise: Promise<unknown> | undefined
-      try {
-        Object.assign(ctx, derived)
-        early = before(ctx)
-        if (early === undefined) {
-          result = handler(ctx)
-          if (result instanceof Promise) handlerPromise = result
-          else if (after !== undefined) transformed = after(result, ctx)
-        }
-      } catch (err) {
-        return this.fusedWebFail(err, ctx)
-      }
-
-      if (early instanceof Promise) return resumeBefore(early, ctx)
-      if (early !== undefined) return this.respondFused(early, ctx)
-      if (handlerPromise !== undefined) {
-        return handlerPromise.then(
-          (value) =>
-            after === undefined
-              ? this.respondFused(value, ctx, this.onResponseHooks.length === 0)
-              : runAfter(value, ctx),
-          (err) => this.fusedWebFail(err, ctx),
-        )
-      }
-      if (after === undefined)
-        return this.respondFused(result, ctx, this.onResponseHooks.length === 0)
-      return finishAfter(transformed, ctx)
-    }
-  }
-
-  private buildFusedLifecycleWeb(
-    route: FusedHooks,
-    runner: FusedBodyRunner,
-    schema: RouteSchema | undefined,
-    maxBodyBytes: number,
-  ): FusedWebRunner {
-    if (schema?.body !== undefined) return this.buildFusedBodyWeb(runner)
-    const validationStages = compileFusedValidationStages(schema)
-    if (
-      validationStages.length === 0 &&
-      route.errors.length === 0 &&
-      route.decorations === undefined &&
-      route.derives.length === 1 &&
-      route.befores.length === 1 &&
-      route.afters.length <= 1
-    ) {
-      const derive = route.derives[0]
-      const before = route.befores[0]
-      if (derive !== undefined && before !== undefined) {
-        return this.buildFusedLifecycleWebSingle(
-          route.handler,
-          derive,
-          before,
-          route.afters[0],
-          maxBodyBytes,
-        )
-      }
-    }
-    const runDerive = sharedStages(WEB_STAGES, this, route, (d, b, a) =>
-      this.fusedWebStages(d, b, a),
-    )
-    const decorations = route.decorations
-
-    return (source, params, search, signal, budget, platform, nativeContext) => {
-      const ctx = this.fusedContext(
-        source,
-        params,
-        search,
-        signal,
-        budget,
-        platform,
-        nativeContext,
-        maxBodyBytes,
-      )
-      if (decorations !== undefined) Object.assign(ctx, decorations)
-      if (validationStages.length === 0) return runDerive(ctx, route, 0)
-      return runFusedValidationStages(
-        validationStages,
-        source,
-        ctx,
-        this.wrapWebResponse,
-        (err) => this.fusedWebRouteFail(err, ctx, route),
-        () => runDerive(ctx, route, 0),
-      )
-    }
-  }
-
-  /**
-   * The Node-direct twin of {@link fusedWebStages}: the same chain, finalizing through the caller's
-   * own `finalize`, shared by every route with the same hook shape. A terminal `finalize` throw (an
-   * unstringifiable handler return on the Node lane) is caught as `finishLifecycleContract` catches it.
-   */
-  private fusedNodeStages(
-    hasDerives: boolean,
-    hasBefores: boolean,
-    hasAfters: boolean,
-  ): FusedNodeStart {
-    const finishResult = <T>(
-      result: unknown,
-      ctx: RawContext,
-      route: FusedHooks,
-      finalize: Finalize<T>,
-      wrapResponse: Wrap<T>,
-    ): MaybePromise<T> => {
-      try {
-        return finalize(result, responseSet(ctx), ctx)
-      } catch (err) {
-        return this.fusedFail(err, ctx, route, finalize, wrapResponse)
-      }
-    }
-
-    // The stages read the route's hooks, as in the Web builder: a shape creates only the stages it uses,
-    // each stage returns the transport-specific outcome type.
-    type Stage = <T>(
-      ctx: RawContext,
-      route: FusedHooks,
-      finalize: Finalize<T>,
-      wrapResponse: Wrap<T>,
-      index: number,
-    ) => MaybePromise<T>
-    type AfterStage = <T>(
-      result: unknown,
-      ctx: RawContext,
-      route: FusedHooks,
-      finalize: Finalize<T>,
-      wrapResponse: Wrap<T>,
-      index: number,
-    ) => MaybePromise<T>
-
-    let runAfter: AfterStage
-    if (!hasAfters) {
-      runAfter = (result, ctx, route, finalize, wrapResponse) =>
-        finishResult(result, ctx, route, finalize, wrapResponse)
-    } else {
-      runAfter = (result, ctx, route, finalize, wrapResponse, index) => {
-        const lastAfter = route.afters.length - 1
-        for (;;) {
-          let transformed: unknown
-          try {
-            transformed = route.afters[index]!(result, ctx)
-          } catch (err) {
-            return this.fusedFail(err, ctx, route, finalize, wrapResponse)
-          }
-          if (transformed instanceof Promise) {
-            return transformed.then(
-              (value) =>
-                index < lastAfter
-                  ? runAfter(value, ctx, route, finalize, wrapResponse, index + 1)
-                  : finishResult(value, ctx, route, finalize, wrapResponse),
-              (err) => this.fusedFail(err, ctx, route, finalize, wrapResponse),
-            )
-          }
-          if (index === lastAfter)
-            return finishResult(transformed, ctx, route, finalize, wrapResponse)
-          result = transformed
-          index++
-        }
-      }
-    }
-
-    const runHandler: Stage = (ctx, route, finalize, wrapResponse) => {
-      let result: unknown
-      try {
-        result = route.handler(ctx)
-      } catch (err) {
-        return this.fusedFail(err, ctx, route, finalize, wrapResponse)
-      }
-      if (result instanceof Promise) {
-        return result.then(
-          (value) => runAfter(value, ctx, route, finalize, wrapResponse, 0),
-          (err) => this.fusedFail(err, ctx, route, finalize, wrapResponse),
-        )
-      }
-      return runAfter(result, ctx, route, finalize, wrapResponse, 0)
-    }
-
-    let runBefore: Stage
-    if (!hasBefores) {
-      runBefore = runHandler
-    } else {
-      runBefore = (ctx, route, finalize, wrapResponse, index) => {
-        const lastBefore = route.befores.length - 1
-        for (;;) {
-          let early: unknown
-          try {
-            early = route.befores[index]!(ctx)
-          } catch (err) {
-            return this.fusedFail(err, ctx, route, finalize, wrapResponse)
-          }
-          if (early instanceof Promise) {
-            return early.then(
-              (settled) => {
-                if (settled !== undefined)
-                  return finishResult(settled, ctx, route, finalize, wrapResponse)
-                return index < lastBefore
-                  ? runBefore(ctx, route, finalize, wrapResponse, index + 1)
-                  : runHandler(ctx, route, finalize, wrapResponse, 0)
-              },
-              (err) => this.fusedFail(err, ctx, route, finalize, wrapResponse),
-            )
-          }
-          if (early !== undefined) return finishResult(early, ctx, route, finalize, wrapResponse)
-          if (index === lastBefore) return runHandler(ctx, route, finalize, wrapResponse, 0)
-          index++
-        }
-      }
-    }
-
-    let runDerive: Stage
-    if (!hasDerives) {
-      runDerive = runBefore
-    } else {
-      runDerive = (ctx, route, finalize, wrapResponse, index) => {
-        const lastDerive = route.derives.length - 1
-        for (;;) {
-          let derived: unknown
-          try {
-            derived = route.derives[index]!(ctx)
-          } catch (err) {
-            return this.fusedFail(err, ctx, route, finalize, wrapResponse)
-          }
-          if (derived instanceof Promise) {
-            return derived.then(
-              (settled) => {
-                if (isResponseResult(settled) || settled instanceof Response) {
-                  return finishResult(settled, ctx, route, finalize, wrapResponse)
-                }
-                try {
-                  Object.assign(ctx, settled)
-                } catch (err) {
-                  return this.fusedFail(err, ctx, route, finalize, wrapResponse)
-                }
-                return index < lastDerive
-                  ? runDerive(ctx, route, finalize, wrapResponse, index + 1)
-                  : runBefore(ctx, route, finalize, wrapResponse, 0)
-              },
-              (err) => this.fusedFail(err, ctx, route, finalize, wrapResponse),
-            )
-          }
-          if (isResponseResult(derived) || derived instanceof Response) {
-            return finishResult(derived, ctx, route, finalize, wrapResponse)
-          }
-          try {
-            Object.assign(ctx, derived)
-          } catch (err) {
-            return this.fusedFail(err, ctx, route, finalize, wrapResponse)
-          }
-          if (index === lastDerive) return runBefore(ctx, route, finalize, wrapResponse, 0)
-          index++
-        }
-      }
-    }
-    return runDerive
-  }
-
-  /**
-   * The Node-direct twin of {@link buildFusedLifecycleWeb}: the same steps, finalizing through the
-   * caller's own `finalize` (the Node outcome on the direct lane) instead of building a `Response`, so
-   * the `!webFast` dispatcher runs these routes in one frame rather than the generic program. A
-   * terminal `finalize` throw (an unstringifiable handler return on the Node lane) is caught as
-   * `finishLifecycleContract` catches it; the body's 415/400 renders take `wrapResponse` directly.
-   */
-  private buildFusedLifecycleRunner(
-    route: FusedHooks,
-    schema: RouteSchema | undefined,
-    maxBodyBytes: number,
-  ): FusedBodyRunner {
-    const validationStages = compileFusedValidationStages(schema)
-    const bodySchema = schema?.body
-    const runDerive = sharedStages(NODE_STAGES, this, route, (d, b, a) =>
-      this.fusedNodeStages(d, b, a),
-    )
-    const decorations = route.decorations
-
-    type Continue = <T>(
-      source: RequestSource,
-      ctx: RawContext,
-      finalize: Finalize<T>,
-      wrapResponse: Wrap<T>,
-    ) => MaybePromise<T>
-    const start =
-      (stages: typeof validationStages, next: Continue): FusedBodyRunner =>
-      (source, params, search, signal, budget, platform, nativeContext, finalize, wrapResponse) => {
-        const ctx = this.fusedContext(
-          source,
-          params,
-          search,
-          signal,
-          budget,
-          platform,
-          nativeContext,
-          maxBodyBytes,
-        )
-        if (decorations !== undefined) Object.assign(ctx, decorations)
-        if (stages.length === 0) return next(source, ctx, finalize, wrapResponse)
-        return runFusedValidationStages(
-          stages,
-          source,
-          ctx,
-          wrapResponse,
-          (err) => this.fusedFail(err, ctx, route, finalize, wrapResponse),
-          () => next(source, ctx, finalize, wrapResponse),
-        )
-      }
-    if (bodySchema === undefined)
-      return start(validationStages, (_, ctx, finalize, wrapResponse) =>
-        runDerive(ctx, route, finalize, wrapResponse, 0),
-      )
-    const queryIndex =
-      schema?.query === undefined ? validationStages.length : validationStages.length - 1
-    const beforeBodyStages = validationStages.slice(0, queryIndex)
-    const afterBodyStages = validationStages.slice(queryIndex)
-    const runAfterBody = <T>(
-      source: RequestSource,
-      ctx: RawContext,
-      finalize: Finalize<T>,
-      wrapResponse: Wrap<T>,
-    ): MaybePromise<T> =>
-      afterBodyStages.length === 0
-        ? runDerive(ctx, route, finalize, wrapResponse, 0)
-        : runFusedValidationStages(
-            afterBodyStages,
-            source,
-            ctx,
-            wrapResponse,
-            (err) => this.fusedFail(err, ctx, route, finalize, wrapResponse),
-            () => runDerive(ctx, route, finalize, wrapResponse, 0),
-          )
-
-    const onParsed = <T>(
-      source: RequestSource,
-      parsed: unknown,
-      ctx: RawContext,
-      finalize: Finalize<T>,
-      wrapResponse: Wrap<T>,
-    ): MaybePromise<T> => {
-      let validation: StandardResult<unknown> | Promise<StandardResult<unknown>>
-      try {
-        validation = bodySchema["~standard"].validate(parsed)
-      } catch (err) {
-        return this.fusedFail(err, ctx, route, finalize, wrapResponse)
-      }
-      if (validation instanceof Promise) {
-        return validation.then(
-          (settled) => {
-            if (settled.issues !== undefined)
-              return wrapResponse(plainValidationError(settled.issues))
-            ctx.body = settled.value
-            return runAfterBody(source, ctx, finalize, wrapResponse)
-          },
-          (err) => this.fusedFail(err, ctx, route, finalize, wrapResponse),
-        )
-      }
-      if (validation.issues !== undefined)
-        return wrapResponse(plainValidationError(validation.issues))
-      ctx.body = validation.value
-      return runAfterBody(source, ctx, finalize, wrapResponse)
-    }
-    const readBody = <T>(
-      source: RequestSource,
-      ctx: RawContext,
-      finalize: Finalize<T>,
-      wrapResponse: Wrap<T>,
-    ): MaybePromise<T> =>
-      readBodyFramedNow(
-        source,
-        maxBodyBytes,
-        this.protoPoisoning,
-        (parsed) => onParsed(source, parsed, ctx, finalize, wrapResponse),
-        wrapResponse,
-        (err) => this.fusedFail(err, ctx, route, finalize, wrapResponse),
-        bodySchema,
-        this.formOrigins,
-      )
-
-    return start(beforeBodyStages, readBody)
-  }
-
-  /** The thrown-value render of the Web fused lifecycle lanes for a route with no error hooks: a
-   * `Response` is control flow, anything else is logged and answered with a plain 500. */
-  private fusedWebFail(err: unknown, ctx: RawContext): Response {
-    return this.bareError(err, ctx, this.finalizeResponse, this.wrapWebResponse)
-  }
-
-  /** {@link fusedWebFail} for a fused route that may have error hooks. */
-  private fusedWebRouteFail(
-    err: unknown,
-    ctx: RawContext,
-    route: FusedHooks,
-  ): MaybePromise<Response> {
-    return this.fusedFail(err, ctx, route, this.finalizeResponse, this.wrapWebResponse)
-  }
-
-  /** The thrown-value render of a fused lifecycle route. A `Response` or `status(...)` is control flow
-   * that no error hook sees, unless it cannot render, which is a fault like any other. Anything else
-   * goes to the route's error hooks; with none it is logged and answered with a plain 500. */
-  private fusedFail<T>(
-    err: unknown,
-    ctx: RawContext,
-    route: FusedHooks,
-    finalize: Finalize<T>,
-    wrapResponse: Wrap<T>,
-  ): MaybePromise<T> {
-    if (route.errors.length === 0) return this.bareError(err, ctx, finalize, wrapResponse)
-    let fault = err
-    if (err instanceof Response || isResponseResult(err)) {
-      try {
-        return finalize(err, responseSet(ctx), ctx)
-      } catch (renderError) {
-        fault = renderError
-      }
-    }
-    return this.runErrorHooks(
-      route.errors,
-      undefined,
-      fault,
-      ctx,
-      (result, set) => finalize(result, set, ctx),
-      wrapResponse,
-    )
-  }
-
-  /** {@link respondFused} for a fused lifecycle route, whose failures reach its error hooks. */
-  private respondHooks(
-    result: unknown,
-    ctx: RawContext,
-    route: FusedHooks,
-    unstamped?: boolean,
-  ): MaybePromise<Response> {
-    try {
-      return fusedRespond(result, ctx, this.responseBodyTag, this.staticResponseHeaders, unstamped)
-    } catch (err) {
-      return this.fusedWebRouteFail(err, ctx, route)
-    }
-  }
-
-  private bareError<T>(
-    err: unknown,
-    ctx: RawContext,
-    finalize: Finalize<T>,
-    wrapResponse: Wrap<T>,
-  ): T {
-    // The thrown-value contract lives in `bare-error-lane.ts`, one source of truth for both this
-    // lane and the fused body runner. `responseSet` and the logger are injected because they reach
-    // into class state; the closure is allocated only on the throw path, never on the hot lane.
-    return renderBareError(
-      err,
-      ctx,
-      finalize,
-      responseSet,
-      (e, c) => this.logRequestError(e, c),
-      wrapResponse,
-    )
-  }
-
-  /**
-   * Keep the ordinary thrown-error response independent from the caught value. Deliberate Response
-   * control flow is handled by `renderBareError`; every other throw gets this fixed public envelope.
-   */
-  private internalErrorResponse<T>(wrapResponse: Wrap<T>): T {
-    return wrapResponse(plainError(500, "internal_error"))
   }
 
   // @ts-expect-error TS6133 -- invoked structurally by compiled plans (internal/route-execution.ts)
@@ -5470,10 +2614,10 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     try {
       outcome = this.runAround(entry.around, ctx, run)
     } catch (err) {
-      return this.handleLifecycleError(entry, err, ctx, finalize, wrapResponse)
+      return handleLifecycleError(this, entry, err, ctx, finalize, wrapResponse)
     }
     return outcome instanceof Promise
-      ? outcome.catch((err) => this.handleLifecycleError(entry, err, ctx, finalize, wrapResponse))
+      ? outcome.catch((err) => handleLifecycleError(this, entry, err, ctx, finalize, wrapResponse))
       : outcome
   }
 
@@ -5497,7 +2641,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     source: RequestSource,
     ctx: RawContext,
   ): MaybePromise<Response | ResponseResult | undefined> {
-    if (stage.kind === "body") return this.readProgramBody(entry, source, ctx)
+    if (stage.kind === "body") return readProgramBody(this, entry, source, ctx)
     const input =
       stage.kind === "headers"
         ? stage.names === undefined
@@ -5508,19 +2652,8 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
           : ctx[stage.kind]
     const validation = stage.schema["~standard"].validate(input)
     return validation instanceof Promise
-      ? validation.then((result) => this.applyLifecycleValidation(entry, result, ctx, stage.kind))
-      : this.applyLifecycleValidation(entry, validation, ctx, stage.kind)
-  }
-
-  /** Preserve the existing bounded body reader and its fail-closed framing/prototype checks. */
-  private readProgramBody(
-    entry: RouteEntry,
-    source: RequestSource,
-    ctx: RawContext,
-  ): MaybePromise<Response | ResponseResult | undefined> {
-    const bodySchema = entry.program.bodySchema
-    if (bodySchema === undefined) return Promise.resolve(plainError(415, "unsupported_media_type"))
-    return this.readAndValidateBody(source, entry, ctx, bodySchema, entry.program.bodyLimit)
+      ? validation.then((result) => applyLifecycleValidation(this, entry, result, ctx, stage.kind))
+      : applyLifecycleValidation(this, entry, validation, ctx, stage.kind)
   }
 
   /** Keep thrown Response/status and redacted 500 semantics in one existing error boundary. */
@@ -5533,7 +2666,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     wrapResponse: Wrap<T>,
     fallback?: () => T,
   ): MaybePromise<T> {
-    return this.handleLifecycleError(entry, error, ctx, finalize, wrapResponse, fallback)
+    return handleLifecycleError(this, entry, error, ctx, finalize, wrapResponse, fallback)
   }
 
   /** Finish a successful program result through response-contract enforcement and finalization. */
@@ -5545,7 +2678,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     finalize: RouteFinalize<T>,
     wrapResponse: Wrap<T>,
   ): MaybePromise<T> {
-    return this.finishLifecycleContract(entry, ctx, finalize, wrapResponse, result)
+    return finishLifecycleContract(this, entry, ctx, finalize, wrapResponse, result)
   }
 
   private runAround<T>(
@@ -5578,184 +2711,12 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       source,
       entry.bodyLimit ?? UNLIMITED_BODY_BYTES,
       this.protoPoisoning,
-      (parsed) => this.finishBodyOnly(entry, parsed, ctx, finalize, wrapResponse),
+      (parsed) => finishBodyOnly(this, entry, parsed, ctx, finalize, wrapResponse),
       wrapResponse,
-      (err) => this.handleLifecycleError(entry, err, ctx, finalize, wrapResponse),
+      (err) => handleLifecycleError(this, entry, err, ctx, finalize, wrapResponse),
       entry.schema?.body,
       this.formOrigins,
     )
-  }
-
-  /** Validate + run the handler for the bodyOnly path - shared by the inline fast path and the
-   * streaming fallback. A method (not per-request closures) so the hot path allocates nothing
-   * beyond the one `.then` continuation. */
-  private finishBodyOnly<T>(
-    entry: RouteEntry,
-    parsed: unknown,
-    ctx: RawContext,
-    finalize: RouteFinalize<T>,
-    wrapResponse: Wrap<T>,
-  ): MaybePromise<T> {
-    try {
-      const bodySchema = entry.schema!.body!
-      const validation = bodySchema["~standard"].validate(parsed)
-      if (validation instanceof Promise) {
-        return this.awaitValidation(entry, "body", validation, ctx, finalize, wrapResponse)
-      }
-      const outcome = this.applyValidatedInput(
-        entry,
-        "body",
-        validation,
-        ctx,
-        finalize,
-        wrapResponse,
-      )
-      return outcome instanceof Promise
-        ? outcome.catch((err) => this.handleLifecycleError(entry, err, ctx, finalize, wrapResponse))
-        : outcome
-    } catch (err) {
-      return this.handleLifecycleError(entry, err, ctx, finalize, wrapResponse)
-    }
-  }
-
-  private executeHandler<T>(
-    entry: RouteEntry,
-    ctx: RawContext,
-    finalize: RouteFinalize<T>,
-    wrapResponse?: (response: Response | ResponseResult) => T,
-  ): MaybePromise<T> {
-    if (entry.hasDecorations) Object.assign(ctx, entry.decorations)
-    const handlerOutput = entry.handler(ctx)
-    if (handlerOutput instanceof Promise) {
-      return handlerOutput.then(
-        (value) => finalize(value, responseSet(ctx), ctx),
-        (err) => {
-          if (wrapResponse) {
-            return this.handleLifecycleError(entry, err, ctx, finalize, wrapResponse)
-          }
-          throw err
-        },
-      )
-    }
-    return finalize(handlerOutput, responseSet(ctx), ctx)
-  }
-
-  private handleValidationErrorRecovery<T>(
-    entry: RouteEntry,
-    recovery: unknown,
-    ctx: RawContext,
-    finalize: RouteFinalize<T>,
-    wrapResponse: Wrap<T>,
-    originalIssues: ReadonlyArray<StandardIssue>,
-    kind: "body" | "query",
-  ): MaybePromise<T> {
-    if (recovery !== undefined) {
-      if (recovery instanceof Response) {
-        return wrapResponse(recovery)
-      }
-      if (kind === "body" && entry.schema?.body) {
-        const validation = entry.schema.body["~standard"].validate(recovery)
-        if (validation instanceof Promise) {
-          return validation.then((settled) => {
-            if (settled.issues !== undefined)
-              return wrapResponse(plainValidationError(settled.issues))
-            ctx.body = settled.value
-            return this.executeHandler(entry, ctx, finalize)
-          })
-        }
-        if (validation.issues !== undefined)
-          return wrapResponse(plainValidationError(validation.issues))
-        ctx.body = validation.value
-        return this.executeHandler(entry, ctx, finalize)
-      }
-      if (kind === "query" && entry.schema?.query) {
-        const validation = entry.schema.query["~standard"].validate(recovery)
-        if (validation instanceof Promise) {
-          return validation.then(
-            (settled) => {
-              if (settled.issues !== undefined)
-                return wrapResponse(plainValidationError(settled.issues))
-              ctx.query = settled.value
-              return this.executeHandler(entry, ctx, finalize, wrapResponse)
-            },
-            (err) => this.handleLifecycleError(entry, err, ctx, finalize, wrapResponse),
-          )
-        }
-        if (validation.issues !== undefined)
-          return wrapResponse(plainValidationError(validation.issues))
-        ctx.query = validation.value
-        return this.executeHandler(entry, ctx, finalize, wrapResponse)
-      }
-    }
-    return wrapResponse(plainValidationError(originalIssues))
-  }
-
-  private awaitValidation<T>(
-    entry: RouteEntry,
-    kind: "body" | "query",
-    validation: Promise<StandardResult<unknown>>,
-    ctx: RawContext,
-    finalize: RouteFinalize<T>,
-    wrapResponse: Wrap<T>,
-  ): MaybePromise<T> {
-    return validation.then(
-      (result) => {
-        try {
-          const outcome = this.applyValidatedInput(entry, kind, result, ctx, finalize, wrapResponse)
-          return outcome instanceof Promise
-            ? outcome.catch((err) =>
-                this.handleLifecycleError(entry, err, ctx, finalize, wrapResponse),
-              )
-            : outcome
-        } catch (err) {
-          return this.handleLifecycleError(entry, err, ctx, finalize, wrapResponse)
-        }
-      },
-      (err) => this.handleLifecycleError(entry, err, ctx, finalize, wrapResponse),
-    )
-  }
-  private applyValidatedInput<T>(
-    entry: RouteEntry,
-    kind: "body" | "query",
-    result: StandardResult<unknown>,
-    ctx: RawContext,
-    finalize: RouteFinalize<T>,
-    wrapResponse: Wrap<T>,
-  ): MaybePromise<T> {
-    if (result.issues !== undefined) {
-      const hook = entry.schema?.onValidationError ?? this.defaultOnValidationError
-      if (hook) {
-        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The validator hook sees the public view of the same live request context.
-        const recovery = hook(result.issues, ctx as RawContext & Context, kind)
-        if (recovery instanceof Promise) {
-          return recovery.then((rec) =>
-            this.handleValidationErrorRecovery(
-              entry,
-              rec,
-              ctx,
-              finalize,
-              wrapResponse,
-              result.issues!,
-              kind,
-            ),
-          )
-        }
-        return this.handleValidationErrorRecovery(
-          entry,
-          recovery,
-          ctx,
-          finalize,
-          wrapResponse,
-          result.issues,
-          kind,
-        )
-      }
-      return wrapResponse(plainValidationError(result.issues))
-    }
-    ctx[kind] = result.value
-    return kind === "body"
-      ? this.executeHandler(entry, ctx, finalize)
-      : this.executeHandler(entry, ctx, finalize, wrapResponse)
   }
 
   // @ts-expect-error TS6133 -- invoked structurally by compiled plans (internal/route-execution.ts)
@@ -5772,629 +2733,11 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
         queryObjectOf(ctx[CONTEXT_SEARCH]),
       )
       if (validation instanceof Promise) {
-        return this.awaitValidation(entry, "query", validation, ctx, finalize, wrapResponse)
+        return awaitValidation(this, entry, "query", validation, ctx, finalize, wrapResponse)
       }
-      return this.applyValidatedInput(entry, "query", validation, ctx, finalize, wrapResponse)
+      return applyValidatedInput(this, entry, "query", validation, ctx, finalize, wrapResponse)
     } catch (err) {
-      return this.handleLifecycleError(entry, err, ctx, finalize, wrapResponse)
-    }
-  }
-
-  /**
-   * Thread the response through each global `onResponse` hook. Stays SYNCHRONOUS until a hook
-   * actually returns a Promise - an `async` version forced a promise + microtask on EVERY response
-   * of any app with an onResponse hook (cors/securityHeaders/etag/timing all use onResponse), the
-   * same ~13%/req tax the onRequest walk was de-async'd to avoid. The first async hook hands the
-   * rest to {@link continueOnResponse}.
-   */
-  private applyOnResponse(response: Response, req: Request): MaybePromise<Response> {
-    const hooks = this.onResponseHooks
-    // Hooks write onto the response they are handed (cookies, CORS, request ids), so every response
-    // entering the chain - and any other one a hook hands back - is first made this request's own.
-    // The render-time body hook, the first of them, has already run on a response it built.
-    const first =
-      this.renderBodyAnchor !== undefined && renderedFor(response, this.responseBodyTag) ? 1 : 0
-    let current = writableResponse(response, req)
-    for (let i = first; i < hooks.length; i++) {
-      const next = hooks[i]!(current, req)
-      if (next instanceof Promise) {
-        const handed = current
-        return next.then((settled) => this.continueOnResponse(settled, i + 1, req, handed))
-      }
-      current = next === current ? next : handedBackResponse(next, req)
-    }
-    return current
-  }
-
-  private applyOnResponseAndFinalize(response: Response, req: Request): MaybePromise<Response> {
-    try {
-      const transformed = this.applyOnResponse(response, req)
-      return transformed instanceof Promise
-        ? transformed.then(
-            (settled) => this.completeResponseFinalization({ response: settled }, req),
-            (error) => this.failResponseFinalization(response, error, req),
-          )
-        : this.completeResponseFinalization({ response: transformed }, req)
-    } catch (error) {
-      return this.failResponseFinalization(response, error, req)
-    }
-  }
-
-  private completeResponseFinalization(
-    outcome: ResponseFinalization,
-    req: Request,
-  ): MaybePromise<Response> {
-    const notified = this.notifyResponseFinalized(outcome, req)
-    return notified instanceof Promise ? notified.then(() => outcome.response) : outcome.response
-  }
-
-  private failResponseFinalization(
-    response: Response,
-    error: unknown,
-    req: Request,
-  ): Promise<never> {
-    const notified = this.notifyResponseFinalized({ response, error }, req)
-    if (notified instanceof Promise) {
-      return notified.then(() => {
-        throw error
-      })
-    }
-    // A hook failure must surface as a REJECTION even when every prior step ran synchronously:
-    // `fetch()` may now resolve without a promise, but its failure contract stays promise-shaped -
-    // a synchronous throw here would escape `Promise.resolve(app.fetch(...))` bridges and
-    // `.then()`-style callers entirely instead of reaching their rejection handling.
-    return Promise.reject(error)
-  }
-
-  /** Notify terminal observers in order while isolating both sync and async failures. */
-  private notifyResponseFinalized(outcome: ResponseFinalization, req: Request): MaybePromise<void> {
-    let pending: Promise<void> | undefined
-    for (const hook of this.onResponseFinalizedHooks) {
-      if (pending !== undefined) {
-        pending = pending.then(async () => {
-          try {
-            await hook(outcome, req)
-          } catch {
-            // Terminal observation must never change request behavior.
-          }
-        })
-        continue
-      }
-      try {
-        const result = hook(outcome, req)
-        if (result instanceof Promise) pending = result.catch(() => {})
-      } catch {
-        // Terminal observation must never change request behavior.
-      }
-    }
-    return pending
-  }
-
-  /** Async tail of {@link applyOnResponse}: runs the remaining hooks once one has gone async. */
-  private async continueOnResponse(
-    response: Response,
-    nextIndex: number,
-    req: Request,
-    handed: Response,
-  ): Promise<Response> {
-    let current = response === handed ? response : handedBackResponse(response, req)
-    for (let i = nextIndex; i < this.onResponseHooks.length; i++) {
-      const next = this.onResponseHooks[i]!(current, req)
-      const settled = next instanceof Promise ? await next : next
-      current = settled === current ? settled : handedBackResponse(settled, req)
-    }
-    return current
-  }
-
-  /**
-   * Bound the response time. On timeout we abort `ctx.signal` (so cancellation-aware
-   * handlers can bail) and return 503; the in-flight work keeps running but its
-   * result is discarded - JS can't forcibly cancel a promise.
-   */
-  private withTimeout<T>(
-    work: Promise<T>,
-    controller: AbortController,
-    onTimeout: () => T,
-    timeoutMs: number,
-  ): Promise<T> {
-    // One promise and one reaction, not `Promise.race`: this runs on every async request of an app
-    // with a deadline.
-    return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        resolve(onTimeout())
-        controller.abort()
-      }, timeoutMs)
-      work.then(
-        (value) => {
-          clearTimeout(timer)
-          resolve(value)
-        },
-        (error) => {
-          clearTimeout(timer)
-          reject(error)
-        },
-      )
-    })
-  }
-  private finishLifecycleContract<T>(
-    entry: RouteEntry,
-    ctx: RawContext,
-    finalize: RouteFinalize<T>,
-    wrapResponse: Wrap<T>,
-    result: unknown,
-  ): MaybePromise<T> {
-    try {
-      const contract = entry.responseContract
-      if (contract === undefined) return finalize(result, responseSet(ctx), ctx)
-      const checked = contract.runtime.check(contract.definition, result, ctx)
-      if (checked instanceof Promise) {
-        return checked.then(
-          (outcome) => {
-            // The render runs outside the try below: a throw (a BigInt, a cycle) must still reach onError.
-            try {
-              return this.finishContractOutcome(ctx, finalize, wrapResponse, outcome)
-            } catch (err) {
-              return this.handleLifecycleError(entry, err, ctx, finalize, wrapResponse)
-            }
-          },
-          (err) => this.handleLifecycleError(entry, err, ctx, finalize, wrapResponse),
-        )
-      }
-      return this.finishContractOutcome(ctx, finalize, wrapResponse, checked)
-    } catch (err) {
-      return this.handleLifecycleError(entry, err, ctx, finalize, wrapResponse)
-    }
-  }
-
-  private finishContractOutcome<T>(
-    ctx: RawContext,
-    finalize: RouteFinalize<T>,
-    wrapResponse: Wrap<T>,
-    outcome: {
-      readonly kind: "ok" | "warn" | "violation"
-      readonly value?: unknown
-      readonly message?: string
-    },
-  ): T {
-    if (outcome.kind === "violation") {
-      this.logger.error("response contract violation", {
-        method: ctx.req.method,
-        path: pathnameOf(ctx.req.url),
-        detail: outcome.message,
-      })
-      return wrapResponse(plainError(500, "internal_error"))
-    }
-    if (outcome.kind === "warn") {
-      this.logger.warn("response contract", {
-        method: ctx.req.method,
-        path: pathnameOf(ctx.req.url),
-        detail: outcome.message,
-      })
-    }
-    return finalize(outcome.value, responseSet(ctx), ctx)
-  }
-
-  /** Synchronous by design, and `MaybePromise` rather than `Promise` for the same reason: control flow
-   * out of a lifecycle stage must not cost a promise. An `async` method allocates one and defers the
-   * result a microtask even when every branch it takes returns immediately, which is the common case
-   * here - a thrown `status(...)`/`Response`, or a route with no `onError` hook at all. Only the hook
-   * loop, which may await, drops into {@link runErrorHooks}. */
-  private handleLifecycleError<T>(
-    entry: RouteEntry,
-    err: unknown,
-    ctx: RawContext,
-    finalize: RouteFinalize<T>,
-    wrapResponse: Wrap<T>,
-    // The answer when no hook does; the default 500 unless a stage owns a different fail-closed status.
-    fallback?: () => T,
-  ): MaybePromise<T> {
-    // A *thrown* Response is deliberate control flow, not an error - a guard throws a redirect/401,
-    // an action throws an error page. Send it as the same Response returned would be sent (Remix/
-    // SvelteKit semantics): as built, plus the cookies the request queued, so a session set or
-    // cleared before `throw redirect(...)` / `requireSession(...)` ships. Don't run onError or log
-    // it as a 500.
-    if (err instanceof Response && err !== ctx.jsonReply)
-      return finalize(err, responseSet(ctx), ctx)
-    // Same rule for a thrown `status(...)` or `c.json(...)`, which stay held to the route's contract.
-    if (err instanceof Response || isResponseResult(err))
-      return this.finishLifecycleContract(entry, ctx, finalize, wrapResponse, err)
-    if (entry.onError.length === 0) {
-      const clientCode = clientBodyErrorCode(err)
-      if (clientCode !== undefined) return wrapResponse(plainError(400, clientCode))
-      // Never crash the server or leak internals. The client gets a flat 500; the detail goes to the
-      // (redacting) logger. Body-read failures and around-hook failures land here too.
-      this.logRequestError(err, ctx)
-      return fallback === undefined ? wrapResponse(plainError(500, "internal_error")) : fallback()
-    }
-    return this.runErrorHooks(
-      entry.onError,
-      entry.responseContract,
-      err,
-      ctx,
-      finalize,
-      wrapResponse,
-      fallback,
-    )
-  }
-
-  /** An `onRequest` hook threw or rejected. No route has matched, so every `onError` the app holds
-   * answers it, with a route-less context; otherwise the logged default 500, as for a handler. */
-  private onRequestFailure<T>(
-    err: unknown,
-    source: RequestSource,
-    platform: Platform | undefined,
-    finalize: RouteFinalize<T>,
-    wrapResponse: Wrap<T>,
-  ): MaybePromise<T> {
-    if (err instanceof Response || isResponseResult(err)) return wrapResponse(err)
-    const ctx = new RequestContext(
-      source,
-      EMPTY_PARAMS,
-      undefined,
-      getNeverAbortSignal(),
-      getUnboundedRequestBudget(),
-      platform,
-      this.maxBodyBytes,
-      this.protoPoisoning,
-    )
-    if (this.onErrorHooks.length === 0) {
-      this.logRequestError(err, ctx)
-      return this.internalErrorResponse(wrapResponse)
-    }
-    Object.assign(ctx, this.decorations)
-    return this.runErrorHooks(this.onErrorHooks, undefined, err, ctx, finalize, wrapResponse)
-  }
-
-  /** The `onError` chain, split off {@link handleLifecycleError} so its `await` costs only the routes
-   * that registered a hook. A hook may return a custom response; otherwise the default 500 stands.
-   * Never rejects: nothing outside it re-enters `onError`, so a hook that throws, or an answer that
-   * cannot be rendered, is logged and answered here. */
-  private async runErrorHooks<T>(
-    hooks: readonly RawErrorHandler[],
-    contract: RouteEntry["responseContract"],
-    err: unknown,
-    ctx: RawContext,
-    finalize: RouteFinalize<T>,
-    wrapResponse: Wrap<T>,
-    fallback?: () => T,
-  ): Promise<T> {
-    // Indexed for the same reason as the `beforeHandle` chain above: the iterator would outlive
-    // the `await` and stay heap-allocated on both engines.
-    for (let i = 0; i < hooks.length; i++) {
-      let handled: unknown
-      try {
-        const outcome = hooks[i]!(err, ctx)
-        handled = outcome instanceof Promise ? await outcome : outcome
-      } catch (hookError) {
-        // A thrown Response or status() is the hook's answer, as from beforeHandle.
-        if (!(hookError instanceof Response) && !isResponseResult(hookError)) {
-          this.logRequestError(err, ctx)
-          this.logRequestError(hookError, ctx)
-          return fallback === undefined
-            ? wrapResponse(plainError(500, "internal_error"))
-            : fallback()
-        }
-        handled = hookError
-      }
-      if (handled === undefined) continue
-      // Awaited so an asynchronous finalize's rejection lands in the catch too.
-      try {
-        if (contract === undefined || (handled !== ctx.jsonReply && !isResponseResult(handled)))
-          return await finalize(handled, responseSet(ctx), ctx)
-        // Checked here, not through finishLifecycleContract: a throwing schema must not re-enter onError.
-        const checked = await contract.runtime.check(contract.definition, handled, ctx)
-        return await this.finishContractOutcome(ctx, finalize, wrapResponse, checked)
-      } catch (finishError) {
-        this.logRequestError(finishError, ctx)
-        return wrapResponse(plainError(500, "internal_error"))
-      }
-    }
-    const clientCode = clientBodyErrorCode(err)
-    if (clientCode !== undefined) return wrapResponse(plainError(400, clientCode))
-    this.logRequestError(err, ctx)
-    return fallback === undefined ? wrapResponse(plainError(500, "internal_error")) : fallback()
-  }
-
-  /** Log an unhandled request error to the (redacting) logger - shared by the compiled route program and the
-   * bare fast path ({@link bareError}) so both record the same fields. Never throws; never leaks. */
-  private logRequestError(err: unknown, ctx: RawContext): void {
-    emitRequestErrorLog(this.logger, this.errorLogDetail, err, ctx)
-  }
-
-  private readAndValidateBody(
-    req: RequestSource,
-    entry: RouteEntry,
-    ctx: RawContext,
-    bodySchema: StandardSchemaV1 = entry.schema!.body!,
-    bodyLimit: number | undefined = entry.bodyLimit,
-  ): MaybePromise<Response | ResponseResult | undefined> {
-    // Keep the generic lifecycle body stage on the same framed parser/continuation as the body-only
-    // lane. This avoids an async wrapper that first awaits parsing and then starts validation in a
-    // second continuation, while retaining the exact bounded-read, content-type, and poisoning
-    // contracts shared by every body route.
-    const validate = (parsed: unknown): MaybePromise<Response | ResponseResult | undefined> => {
-      // Reject outside the parser's JSON catch so a custom validator throw reaches onError.
-      try {
-        const validation = bodySchema["~standard"].validate(parsed)
-        return validation instanceof Promise
-          ? validation.then((result) => this.applyLifecycleValidation(entry, result, ctx, "body"))
-          : this.applyLifecycleValidation(entry, validation, ctx, "body")
-      } catch (error) {
-        return Promise.reject(error)
-      }
-    }
-    return readBodyFramedNow(
-      req,
-      bodyLimit ?? UNLIMITED_BODY_BYTES,
-      this.protoPoisoning,
-      validate,
-      BODY_RESPONSE,
-      BODY_ERROR,
-      bodySchema,
-      this.formOrigins,
-    )
-  }
-
-  /** Apply validation and its recovery hook on the generic lifecycle lane. Recovery is completed
-   * before derives/beforeHandle run, matching the body-only and query-only execution lanes. */
-  private applyLifecycleValidation(
-    entry: RouteEntry,
-    result: StandardResult<unknown>,
-    ctx: RawContext,
-    kind: ProgramValidationKind,
-  ): MaybePromise<Response | ResponseResult | undefined> {
-    if (result.issues === undefined) {
-      const validated: Record<ProgramValidationKind, unknown> = ctx
-      validated[kind] = result.value
-      return undefined
-    }
-    const hook = entry.schema?.onValidationError ?? this.defaultOnValidationError
-    if (hook === undefined) return plainValidationError(result.issues)
-    const assign = (value: unknown): void => {
-      const validated: Record<ProgramValidationKind, unknown> = ctx
-      validated[kind] = value
-    }
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The validator hook sees the public view of the same live request context.
-    const attempted = hook(result.issues, ctx as RawContext & Context, kind)
-    if (attempted instanceof Promise) {
-      return attempted.then((recovery) =>
-        this.finishLifecycleValidationRecovery(entry, kind, result.issues!, recovery, assign),
-      )
-    }
-    return this.finishLifecycleValidationRecovery(entry, kind, result.issues, attempted, assign)
-  }
-
-  private finishLifecycleValidationRecovery(
-    entry: RouteEntry,
-    kind: ProgramValidationKind,
-    issues: ReadonlyArray<StandardIssue>,
-    recovery: unknown,
-    assign: (value: unknown) => void,
-  ): MaybePromise<Response | ResponseResult | undefined> {
-    if (recovery === undefined) return plainValidationError(issues)
-    if (recovery instanceof Response) return recovery
-    const retried = entry.schema![kind]!["~standard"].validate(recovery)
-    if (retried instanceof Promise) {
-      return retried.then((settled) => {
-        if (settled.issues !== undefined) return plainValidationError(settled.issues)
-        assign(settled.value)
-        return undefined
-      })
-    }
-    if (retried.issues !== undefined) return plainValidationError(retried.issues)
-    assign(retried.value)
-    return undefined
-  }
-
-  /** Adapt one route's compiled execution plan to Bun's already-matched request shape. Route
-   * semantics remain in the plan; this closure only supplies native params and deadline fallback. */
-  private compileBunNativeHandler(
-    entry: RouteEntry,
-    method: string,
-    paramNames: readonly string[],
-    fused: FusedWebRunner | undefined,
-    signal: AbortSignal | undefined,
-    budget: RequestBudget | undefined,
-    peer: PeerPlatform,
-    fallback: BunNativeHandler,
-    hookedPlatform?: (request: Request, server: BunPeerServer) => Platform<EnvOf<Ctx>>,
-  ): BunNativeHandler {
-    // This callback is reached only from Bun's compiled native route table. Bun has already parsed
-    // the HTTP framing, so the JSON lane may retain its native fused `json()` parse without weakening
-    // the portable/adapted source contract (those sources are never marked). Bun hands a GET or
-    // HEAD slot no body, so it skips the symbol write on every request.
-    const markFramed =
-      method === "GET" || method === "HEAD" ? (): void => undefined : markTrustedBodyFraming
-    // The direct native lanes bypass `runMatched`, so the route's transport byte cap must be
-    // marked here too - otherwise a Bun `listen()` fused route would leave direct `c.req` body
-    // reads uncapped. The fallback branches go through `fetchMatched` -> `runMatched`, which marks.
-    const bodyLimit =
-      entry.schema?.body === undefined || entry.program.authBeforeValidation
-        ? entry.bodyLimit
-        : undefined
-    const hasQuerySchema = entry.schema?.query !== undefined
-    // For a fused GET or HEAD with zero or one route parameter, read the match from Bun and call
-    // the plan directly when there's no framing, origin guard, deadline, or response hook to apply.
-    if (
-      fused !== undefined &&
-      signal !== undefined &&
-      budget !== undefined &&
-      (method === "GET" || method === "HEAD") &&
-      paramNames.length <= 1 &&
-      hookedPlatform === undefined &&
-      this.onResponseHooks.length === 0 &&
-      !this.acceptInboundDeadlines &&
-      !entry.formOriginGuard
-    ) {
-      const key = paramNames[0]
-      return (request, server) => {
-        const params = key === undefined ? EMPTY_PARAMS : nativeParams(request)
-        if (key !== undefined && unroutedParam(params[key])) return fallback(request, server)
-        try {
-          return fused(
-            request,
-            params,
-            hasQuerySchema ? searchOfNativeRequest(request.url) : undefined,
-            signal,
-            budget,
-            peer,
-            true,
-          )
-        } catch (err) {
-          return this.contextlessBareError(
-            err,
-            request,
-            params,
-            undefined,
-            signal,
-            budget,
-            peer,
-            this.wrapWebResponse,
-          )
-        }
-      }
-    }
-
-    // The complete plan already preserves general validation, hooks, recovery, around, and ledgers.
-    // When native admission is safe, use it directly even if the route has no closed-shape fusion.
-    // Idempotency still needs runMatched's request preparation and is excluded from the table.
-    const unguarded: FusedWebRunner | undefined =
-      fused ??
-      (signal && budget
-        ? (source, params, search, activeSignal, activeBudget, platform, nativeContext) =>
-            entry.execution.run(
-              this,
-              entry,
-              source,
-              params,
-              search,
-              activeSignal,
-              activeBudget,
-              platform,
-              nativeContext,
-              this.finalizeResponse,
-              this.wrapWebResponse,
-            )
-        : undefined)
-    const inner: FusedWebRunner | undefined =
-      unguarded === undefined || !entry.formOriginGuard
-        ? unguarded
-        : (source, params, search, fusedSignal, fusedBudget, platform, nativeContext) =>
-            crossSiteFormRefused(source, this.formOrigins)
-              ? this.wrapWebResponse(plainError(403, "forbidden_origin"))
-              : unguarded(source, params, search, fusedSignal, fusedBudget, platform, nativeContext)
-    // The cap is never marked on a GET or HEAD, the only methods a GET or HEAD slot is handed, so those
-    // slots skip the wrapper and its read of the method on every request.
-    const capped: FusedWebRunner | undefined =
-      inner === undefined || bodyLimit === undefined || method === "GET" || method === "HEAD"
-        ? inner
-        : (source, params, search, fusedSignal, fusedBudget, platform, nativeContext) => {
-            const method = source.method
-            if (method !== "GET" && method !== "HEAD") markTransportCap(source, bodyLimit)
-            return inner(source, params, search, fusedSignal, fusedBudget, platform, nativeContext)
-          }
-    const nativeResponseHooks = this.onResponseHooks.length > 0 && this.bunNativeResponseHeadersOnly
-    const runNative = (
-      request: Request,
-      params: Record<string, string>,
-    ): MaybePromise<Response> => {
-      let outcome: MaybePromise<Response>
-      try {
-        outcome = capped!(
-          request,
-          params,
-          hasQuerySchema ? searchOfNativeRequest(request.url) : undefined,
-          signal!,
-          budget!,
-          peer,
-          true,
-        )
-      } catch (err) {
-        // A synchronous render throw, as in runMatchedLanes.
-        outcome = this.contextlessBareError(
-          err,
-          request,
-          params,
-          undefined,
-          signal!,
-          budget!,
-          peer,
-          this.wrapWebResponse,
-        )
-      }
-      // With no hooks to run, Bun can consume the original Response or Promise directly.
-      if (!nativeResponseHooks) return outcome
-      return outcome instanceof Promise
-        ? outcome.then((response) => this.applyOnResponseAndFinalize(response, request))
-        : this.applyOnResponseAndFinalize(outcome, request)
-    }
-    if (paramNames.length === 0) {
-      if (hookedPlatform !== undefined) {
-        return (request, server) => {
-          markFramed(request)
-          return this.fetchMatchedHooked(
-            request,
-            entry,
-            EMPTY_PARAMS,
-            hookedPlatform(request, server),
-          )
-        }
-      }
-      if (capped === undefined) {
-        return (request) => {
-          markFramed(request)
-          return this.fetchMatched(request, entry, EMPTY_PARAMS, peer)
-        }
-      }
-      if (this.acceptInboundDeadlines) {
-        return (request) => {
-          markFramed(request)
-          return request.headers.get(NIFRA_DEADLINE_HEADER) !== null
-            ? this.fetchMatched(request, entry, EMPTY_PARAMS, peer)
-            : runNative(request, EMPTY_PARAMS)
-        }
-      }
-      return (request) => {
-        markFramed(request)
-        return runNative(request, EMPTY_PARAMS)
-      }
-    }
-
-    const malformed =
-      paramNames.length === 1
-        ? (params: Record<string, string>) => unroutedParam(params[paramNames[0]!])
-        : hasUnroutedParam
-    if (hookedPlatform !== undefined) {
-      return (request, server) => {
-        markFramed(request)
-        const params = nativeParams(request)
-        if (malformed(params)) return fallback(request, server)
-        return this.fetchMatchedHooked(request, entry, params, hookedPlatform(request, server))
-      }
-    }
-    if (capped === undefined) {
-      return (request, server) => {
-        markFramed(request)
-        const params = nativeParams(request)
-        if (malformed(params)) return fallback(request, server)
-        return this.fetchMatched(request, entry, params, peer)
-      }
-    }
-    if (this.acceptInboundDeadlines) {
-      return (request, server) => {
-        markFramed(request)
-        const params = nativeParams(request)
-        if (malformed(params)) return fallback(request, server)
-        return request.headers.get(NIFRA_DEADLINE_HEADER) !== null
-          ? this.fetchMatched(request, entry, params, peer)
-          : runNative(request, params)
-      }
-    }
-    return (request, server) => {
-      markFramed(request)
-      const params = nativeParams(request)
-      if (malformed(params)) return fallback(request, server)
-      return runNative(request, params)
+      return handleLifecycleError(this, entry, err, ctx, finalize, wrapResponse)
     }
   }
 
@@ -6412,187 +2755,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     platformFor?: (request: Request, server: BunPeerServer) => Platform<EnvOf<Ctx>>,
     allowStaticResponses = true,
   ): BunNativeRoutes | undefined {
-    const hooked = this.onRequestHooks.length > 0 && !this.bunNativeRequestHooksSafe
-    if (
-      (hooked && platformFor === undefined) ||
-      // A hook may rewrite a handshake onto a socket path, which only the dispatcher's upgrade check follows.
-      (hooked && this.wsRoutes.length > 0) ||
-      this.mountsTakeUpgrades()
-    ) {
-      return undefined
-    }
-
-    const routes: BunNativeRoutes = Object.create(null)
-    const mayUseFusedNative =
-      !hooked &&
-      this.requestTimeoutMs === 0 &&
-      (this.onResponseHooks.length === 0 || this.bunNativeResponseHeadersOnly) &&
-      this.onResponseFinalizedHooks.length === 0 &&
-      // The capacity gate must wrap every request; the fused lane bypasses fetchMatched, so enabling
-      // admission drops fusion (native matching stays) and routes through the gated matched lane.
-      this.capacityGate === undefined
-    // A response value skips every request callback, so every policy that could inspect it must be
-    // absent. `transportMayAnswer` (declarative-routes.ts) states the same gate for uWS; a test keeps
-    // the two equal. It is repeated here because sharing it adds bytes to every app's bundle.
-    const mayUseStaticResponse =
-      allowStaticResponses &&
-      !this.validateHost &&
-      !this.normalizeTarget &&
-      this.requestTimeoutMs === 0 &&
-      !this.acceptInboundDeadlines &&
-      this.capacityGate === undefined &&
-      this.onRequestHooks.length === 0 &&
-      this.onResponseHooks.length === 0 &&
-      this.onResponseFinalizedHooks.length === 0 &&
-      this.staticResponseHeaders === undefined &&
-      this.responseBodyTag === undefined
-    const unboundedSignal = mayUseFusedNative ? getNeverAbortSignal() : undefined
-    const unboundedBudget = mayUseFusedNative ? getUnboundedRequestBudget() : undefined
-    let count = 0
-    const all = this.catalog.entries()
-    const preRouteMounts = this.fetchMounts.filter((mount) => mount.beforeRoutes)
-    // A path with a wildcard or a part-literal segment cannot go in the table: Bun reads `/:name.json`
-    // as one parameter named `name.json`. These are filed under each run of static segments they
-    // start with, which is where a table path they could outrank looks for them.
-    const under = new Map<string, CatalogRoute["pattern"]["segments"][]>()
-    const fileUnder = (segments: CatalogRoute["pattern"]["segments"]): void => {
-      let prefix = ""
-      for (const segment of segments) {
-        let bucket = under.get(prefix)
-        if (bucket === undefined) {
-          bucket = []
-          under.set(prefix, bucket)
-        }
-        bucket.push(segments)
-        if (segment.kind !== "static") break
-        prefix += `/${segment.value}`
-      }
-    }
-    // A handshake is a GET the portable dispatcher gives to a socket route before any HTTP route, so a
-    // socket path is outside the table like a wildcard path, and a GET route a request may share with
-    // one stays with the dispatcher.
-    const sockets = this.wsRoutes.map((route) => compileRoutePattern(route.path).segments)
-    for (const segments of sockets) fileUnder(segments)
-    const lead = all.map((route) => {
-      const segments = route.pattern.segments
-      const plain = segments.every(
-        (segment) => segment.kind === "static" || segment.kind === "param",
-      )
-      if (!plain) fileUnder(segments)
-      let prefix = ""
-      for (const segment of segments) {
-        if (segment.kind !== "static") break
-        prefix += `/${segment.value}`
-      }
-      // Mounts take every method under their literal prefix before route matching. A parameter may
-      // fill the rest of that prefix, but a static route ending above the mount cannot reach it.
-      // Conservative by design: only the leading static run proves a dynamic route disjoint.
-      const mayHitMount = preRouteMounts.some(
-        (mount) =>
-          underMountPrefix(prefix, mount.path) ||
-          (route.pattern.paramNames.length > 0 &&
-            (prefix === "" || underMountPrefix(mount.path, prefix))),
-      )
-      return plain && !mayHitMount ? prefix : undefined
-    })
-    // A preflight hook is intentionally handled by the fallback fetch path. Keeping OPTIONS out
-    // of the native lane means Bun dispatches it through CORS's onRequest hook even when the
-    // same path has native GET/POST handlers.
-    const preflightOnFallback = this.onRequestHooks.length > 0 && this.bunNativeRequestHooksSafe
-    // Where Bun could pass a request down: the methods served natively on a path with a parameter,
-    // as segment count + method. Two table paths match one request only at the same segment count.
-    const below = new Set<string>()
-    const tableAt = (
-      path: string,
-      segments: readonly RoutePatternSegment[],
-    ): BunNativeMethodTable => {
-      const key = bunTablePath(path, segments)
-      routes[key] ??= Object.create(null)
-      return routes[key]!
-    }
-    for (let i = 0; i < all.length; i++) {
-      const route = all[i]!
-      const { method, path, pattern, entry } = route
-      const run = lead[i]
-      // The route is served from the table unless its path cannot be there, Bun's table has no slot
-      // for its method, or a path outside the table outranks it: Bun would hand this route a request
-      // the portable router gives to that one. An idempotent route stays off it too: its lanes run on
-      // a buffered copy of the request, and Bun names the peer only of the request it delivered, so
-      // the platform the table shares could not answer `c.clientIp` there.
-      if (
-        run === undefined ||
-        entry.idempotent !== undefined ||
-        !isNativeMethod(method) ||
-        (preflightOnFallback && method === "OPTIONS") ||
-        under.get(run)?.some((other) => outranks(other, pattern.segments)) ||
-        (method === "GET" && sockets.some((socket) => mayShareRequest(socket, pattern.segments)))
-      ) {
-        continue
-      }
-      const staticResponse = plainStaticResponse(route)
-      if (
-        mayUseStaticResponse &&
-        staticResponse !== undefined &&
-        (method === "GET" || method === "HEAD" || method === "POST") &&
-        // Bun 1.3 can misframe null-body status codes in its native static table.
-        staticResponse.status !== 204 &&
-        staticResponse.status !== 205 &&
-        staticResponse.status !== 304
-      ) {
-        tableAt(path, pattern.segments)[method] = createStaticResponse(staticResponse)
-        count += 1
-        continue
-      }
-      const paramNames = pattern.paramNames
-      const fused = mayUseFusedNative ? entry.execution.fusedWeb : undefined
-      const handler = this.compileBunNativeHandler(
-        entry,
-        method,
-        paramNames,
-        fused,
-        unboundedSignal,
-        unboundedBudget,
-        peer,
-        fallback,
-        hooked ? platformFor : undefined,
-      )
-      // The table matched the target as sent; one `fetch` refuses or rewrites goes through it. Left
-      // off, `validateHost` costs nothing here: the table holds no wildcard, a `..` parameter falls
-      // back, and reading the Host on every request measured about 6% of a bare route.
-      tableAt(path, pattern.segments)[method] = this.validateHost
-        ? (request, server) =>
-            requestTarget(request, true, this.normalizeTarget)
-              ? fallback(request, server)
-              : handler(request, server)
-        : handler
-      count += 1
-      if (paramNames.length > 0) {
-        below.add(pattern.segments.length + method)
-        if (method === "GET") below.add(`${pattern.segments.length}HEAD`)
-      }
-    }
-    if (count === 0) return undefined
-    // RFC 9110 §9.3.2: a GET route answers HEAD with identical status + headers (Bun strips the
-    // body on the wire). Alias the compiled GET handler under HEAD so HEAD stays on the native
-    // lane instead of falling through to the portable dispatcher; the router applies the same
-    // fallback there, so both lanes agree. An explicit HEAD registration wins via the ??=.
-    for (const path of Object.keys(routes)) {
-      const methods = routes[path]!
-      if (methods.GET !== undefined) methods.HEAD ??= methods.GET
-    }
-    // Bun picks among the paths its table holds for the request's method, so a path with no entry
-    // for the method lets the request through to a less specific one. The portable router stops at
-    // the most specific path and answers 405. Every path the table could hold therefore gets the
-    // portable dispatcher under each method a less specific path might serve.
-    for (let i = 0; i < all.length; i++) {
-      if (lead[i] === undefined) continue
-      const { path, pattern } = all[i]!
-      for (const method of BUN_TABLE_METHODS) {
-        if (below.has(pattern.segments.length + method))
-          tableAt(path, pattern.segments)[method] ??= fallback
-      }
-    }
-    return routes
+    return buildBunNativeRoutes(this, fallback, peer, platformFor, allowStaticResponses)
   }
 
   /**
@@ -6860,7 +3023,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
   }
 
   /**
-   * @internal Run the `onStopping` or the `onStop` hooks, each bounded. A runtime adapter that drains
+   * Run the `onStopping` or the `onStop` hooks, each bounded. A runtime adapter that drains
    * its own listener calls it on either side of the drain, as `stop()` does here.
    */
   async [SERVER_LIFECYCLE](phase: "stopping" | "stopped"): Promise<void> {
@@ -6891,7 +3054,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
 }
 
 /**
- * Create a new {@link Server}. Pass an `Env` to type the platform bindings - `server<Env>()` makes
+ * Create a new `Server`. Pass an `Env` to type the platform bindings - `server<Env>()` makes
  * `c.env: Env` in every handler + middleware, and types the `env` argument of `app.fetch` /
  * `toFetchHandler`. Omit it and `c.env` is `unknown` (validate/cast before use).
  */
@@ -6912,7 +3075,7 @@ export type AnyServer = Server<any, any, any>
  * A nifra **plugin**: a function that augments an app - calling `use`/`derive`/`decorate` and/or
  * registering routes - and returns it. Because `derive`/`decorate` are type-threaded, an **inline**
  * `app.use((a) => a.derive(...).decorate(...))` carries the added context to handlers defined after
- * it (the `use` overload is generic over the concrete `this`). Wrap with {@link definePlugin} to
+ * it (the `use` overload is generic over the concrete `this`). Wrap with `definePlugin` to
  * attach a name for idempotent dedupe (applying the same named plugin twice - e.g. transitively - is
  * a no-op).
  */
@@ -6921,7 +3084,7 @@ export type NifraPlugin<In extends PluginHost = AnyServer, Out extends PluginHos
 ) => Out) & { readonly pluginName?: string }
 
 /**
- * A named type-identity plugin built with {@link defineIdentityPlugin}. It returns the same concrete
+ * A named type-identity plugin built with `defineIdentityPlugin`. It returns the same concrete
  * server type it receives, preserving the caller's typed registry and context across `.use()` while
  * still allowing the plugin to register runtime hooks or handlers.
  */
@@ -6932,9 +3095,9 @@ export type IdentityPlugin<AddedHookOutput = never> = (<R extends Registry, Ctx,
 }
 
 /**
- * A named plugin built with {@link defineContextPlugin}: it adds the context `D` to every handler
+ * A named plugin built with `defineContextPlugin`: it adds the context `D` to every handler
  * downstream while threading the caller's route registry and existing context UNCHANGED. This is the
- * type {@link definePlugin} cannot express - `definePlugin` infers its parameter from an untyped
+ * type `definePlugin` cannot express - `definePlugin` infers its parameter from an untyped
  * `(app) => ...` arrow, which lands on `AnyServer`, so `use` returns `Server<any, any>`.
  */
 export type ContextPlugin<D extends object> = (<R extends Registry, Ctx>(
@@ -6946,7 +3109,7 @@ export type ContextPlugin<D extends object> = (<R extends Registry, Ctx>(
  * collapsing the caller's types. `use` instantiates the generic signature against the concrete
  * receiver, so `R` and `Ctx` come back unchanged with `D` intersected onto the context.
  *
- * Use this instead of {@link definePlugin} for every `(app) => app.derive(...)` plugin. `definePlugin`
+ * Use this instead of `definePlugin` for every `(app) => app.derive(...)` plugin. `definePlugin`
  * is only safe when the caller supplies `In`/`Out` explicitly; with the usual untyped arrow both
  * default to `AnyServer` and the typed client silently collapses to `any`.
  *
@@ -6993,7 +3156,7 @@ export interface MethodRoutesPlugin<
 type StandardMethodOf<M extends string> = Extract<Uppercase<M>, Method>
 
 /**
- * The registry after a {@link MethodRoutesPlugin} is applied: `Path` gains the standard methods
+ * The registry after a `MethodRoutesPlugin` is applied: `Path` gains the standard methods
  * among `M`. A method outside the standard set is served but not typed, so it adds nothing.
  */
 export type WithMethodRoutes<
@@ -7010,7 +3173,7 @@ export type WithMethodRoutes<
 declare const COLLAPSED: unique symbol
 
 /**
- * What {@link definePlugin} returns when its `apply` argument never pinned the input server type -
+ * What `definePlugin` returns when its `apply` argument never pinned the input server type -
  * the `definePlugin("x", (app) => ...)` arrow, where `app` falls back to `AnyServer`.
  *
  * It is deliberately **not callable**, so `app.use(thatPlugin)` is a type error at the call site
@@ -7019,8 +3182,8 @@ declare const COLLAPSED: unique symbol
  *
  * The plugin still works at runtime. To fix the type, pick the definer that matches what it does:
  *
- * - adds context via `derive`/`decorate` -> {@link defineContextPlugin}
- * - mounts routes/hooks and adds NO context -> {@link defineRouterPlugin} ({@link defineIdentityPlugin})
+ * - adds context via `derive`/`decorate` -> `defineContextPlugin`
+ * - mounts routes/hooks and adds NO context -> `defineRouterPlugin` (`defineIdentityPlugin`)
  * - genuinely needs `definePlugin`: annotate the parameter (`(app: typeof api) => ...`) or pass
  *   explicit type arguments (`definePlugin<typeof api, typeof api>(...)`).
  */
@@ -7043,7 +3206,7 @@ export type DefinePluginResult<In extends PluginHost, Out extends PluginHost> =
 
 /**
  * Define a type-**identity** plugin: it registers routes/hooks as a side effect but returns the app with
- * its `Registry` + `Context` UNCHANGED. Use this (not {@link definePlugin}) for any plugin that doesn't
+ * its `Registry` + `Context` UNCHANGED. Use this (not `definePlugin`) for any plugin that doesn't
  * add context types - e.g. one mounting an auth handler. It threads the caller's *concrete* server type
  * through `use`, so routes declared after `app.use(plugin)` keep their types.
  *
@@ -7069,10 +3232,10 @@ export function defineIdentityPlugin<AddedHookOutput = never>(
 }
 
 /**
- * Alias of {@link defineIdentityPlugin} with a name that says what it's FOR: a plugin that **mounts
+ * Alias of `defineIdentityPlugin` with a name that says what it's FOR: a plugin that **mounts
  * routes/hooks but adds no context type** (an auth router, an audit logger). Use this - not
- * {@link definePlugin} - for any such plugin, or the typed client silently collapses to `any`. The
- * "identity" in {@link defineIdentityPlugin} refers to the type-identity it preserves; `defineRouterPlugin`
+ * `definePlugin` - for any such plugin, or the typed client silently collapses to `any`. The
+ * "identity" in `defineIdentityPlugin` refers to the type-identity it preserves; `defineRouterPlugin`
  * is the same thing under a clearer name.
  *
  * Mount routes as a **side effect**, then return the app unchanged (registering via `.get`/`.post` would

@@ -55,7 +55,7 @@ export interface EmitEffectLifecycleInput extends EffectMetadata {
   readonly trace?: EffectTraceParent
 }
 
-/** @internal Validate, freeze, and fan out one token-only event. */
+/** Validate, freeze, and fan out one token-only event. */
 export function emitEffectLifecycle(
   observers: readonly EffectLifecycleObserver[],
   input: EmitEffectLifecycleInput,

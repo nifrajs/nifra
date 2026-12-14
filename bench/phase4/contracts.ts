@@ -47,6 +47,21 @@ export function checkDeclarations(root: string) {
   }
   for (const [i, file] of original.entries())
     deepStrictEqual(bindings(next[i]!), bindings(file), file)
+  function serverMembers(name: string) {
+    const file = resolve(root, "packages", name, "dist/server/server.d.ts")
+    const source = program.getSourceFile(file)
+    ok(source, file)
+    const server = source.statements.find(
+      (statement): statement is ts.ClassDeclaration =>
+        ts.isClassDeclaration(statement) && statement.name?.text === "Server",
+    )
+    ok(server, file)
+    return server.members
+      .filter((member) => !(ts.getCombinedModifierFlags(member) & ts.ModifierFlags.Private))
+      .map((member) => member.name?.getText(source) ?? "constructor")
+      .sort()
+  }
+  deepStrictEqual(serverMembers("core2"), serverMembers("core"))
   console.log(`Matched type and value exports across ${entries.length} package entries`)
 }
 if (import.meta.main) checkDeclarations(resolve(import.meta.dir, "../.."))
