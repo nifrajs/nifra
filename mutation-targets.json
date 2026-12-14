@@ -115,7 +115,6 @@
   },
   "kit-boundary": {
     "files": [
-      "packages/kit/src/server/bounded-body.ts",
       "packages/kit/src/server/body.ts",
       "packages/kit/src/server/form-origin.ts",
       "packages/kit/src/server/body-lane.ts",

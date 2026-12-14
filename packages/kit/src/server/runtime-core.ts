@@ -1,6 +1,6 @@
 import { createUnboundedRequestBudget, type RequestBudget } from "../budget.ts"
-import type { CtxSet, RequestSource } from "../types.ts"
 import { jsonText } from "./json-response.ts"
+import type { CtxSet, RequestSource } from "./request-fields.ts"
 
 /** Stable registry keys shared with the Node adapter's direct writer. */
 export const NODE_BRIDGE_MARKER_KEYS = {
