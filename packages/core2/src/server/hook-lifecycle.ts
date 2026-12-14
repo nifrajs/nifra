@@ -206,8 +206,8 @@ const internalFrames = /* @__PURE__ */ (() => {
   const file = frameLocation(new Error().stack?.split("\n")[1] ?? "")?.file
   return new Set([
     file,
-    file?.replace(/hook-audit([.][tj]s)$/, "server$1"),
-    file?.replace(/hook-audit([.][tj]s)$/, "registration$1"),
+    file?.replace(/hook-lifecycle([.][tj]s)$/, "server$1"),
+    file?.replace(/hook-lifecycle([.][tj]s)$/, "registration$1"),
   ])
 })()
 export function captureCallerSite(): string | undefined {
