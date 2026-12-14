@@ -22,7 +22,7 @@ export {
   RESPONSE_RESULT,
   type ResponseResult,
   requestOf,
-  STATUS_RESPONSE_TYPE,
+  type STATUS_RESPONSE_TYPE,
   type StatusResponse,
   status,
   TEXT_DECODER,
