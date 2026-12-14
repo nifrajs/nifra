@@ -18,10 +18,11 @@ use crate::epoll::EpollServer;
 use crate::sys::{
     accept_next_client, alloc_handle, as_raw_sock, clone_live_tls, close_poll_handle, close_sock,
     flush_write_buf_core, free_handle, free_raw_poll_handle, handle_ctx, init_timer_handle,
-    into_raw_sock, is_valid_sock, poll_handle_ctx, read_into_conn, restore_callbacks,
-    set_tcp_nodelay, tcp_into_owned_sock, tls_add_sni, tls_reload, tls_remove_sni, to_uv_os_sock,
-    uv_api, write_buf_limit, ConnCore, ConnSlab, FlushAction, HasConnCore, OwnedSock,
-    PreparedDispatch, RawSock, ReactorCore, UvApi, INVALID_SOCK, UV_READABLE, UV_WRITABLE,
+    into_raw_sock, is_valid_sock, notify_writable, poll_handle_ctx, read_into_conn,
+    restore_callbacks, set_tcp_nodelay, tcp_into_owned_sock, tls_add_sni, tls_reload,
+    tls_remove_sni, to_uv_os_sock, uv_api, write_buf_limit, ConnCore, ConnSlab, FlushAction,
+    HasConnCore, OwnedSock, PreparedDispatch, RawSock, ReactorCore, UvApi, INVALID_SOCK,
+    UV_READABLE, UV_WRITABLE,
 };
 #[cfg(target_os = "linux")]
 use crate::uring::UringServer;
@@ -1042,14 +1043,7 @@ unsafe extern "C" fn on_client_event(handle: *mut c_void, status: c_int, events:
     }
 
     if fire_writable {
-        let cb = state_rc.borrow_mut().core.callbacks.take();
-        restore_callbacks(
-            &state_rc,
-            cb,
-            |h| h.on_writable(conn_id),
-            |s| s.core.closed,
-            |s, h| s.core.callbacks = Some(h),
-        );
+        notify_writable(&state_rc, conn_id, |s| &s.core, |s| &mut s.core);
     }
 }
 

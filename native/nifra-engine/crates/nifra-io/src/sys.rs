@@ -1859,6 +1859,23 @@ pub(crate) fn restore_callbacks<S>(
     }
 }
 
+#[inline]
+pub(crate) fn notify_writable<S>(
+    state: &std::cell::RefCell<S>,
+    conn_id: u32,
+    core_ref: impl FnOnce(&S) -> &ReactorCore,
+    core_mut: impl Fn(&mut S) -> &mut ReactorCore,
+) {
+    let cb = core_mut(&mut state.borrow_mut()).callbacks.take();
+    restore_callbacks(
+        state,
+        cb,
+        |h| h.on_writable(conn_id),
+        |s| core_ref(s).closed,
+        |s, h| core_mut(s).callbacks = Some(h),
+    );
+}
+
 /// How long a refused peer has to read its answer and stop sending.
 const LINGER: Duration = Duration::from_secs(2);
 

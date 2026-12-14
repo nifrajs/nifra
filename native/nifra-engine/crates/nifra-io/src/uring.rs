@@ -17,10 +17,10 @@ use nifra_tls::TlsStore;
 use crate::sys::{
     accept_next_client, alloc_handle, as_raw_sock, close_poll_handle, close_sock,
     flush_write_buf_core, free_boxed_poll_handle, free_handle, handle_ctx,
-    impl_reactor_server_common, init_timer_handle, into_raw_sock, is_valid_sock, poll_handle_ctx,
-    read_into_conn, restore_callbacks, set_tcp_nodelay, uv_api, write_buf_limit, ConnCore,
-    ConnSlab, FlushAction, HasConnCore, OwnedSock, PreparedDispatch, RawSock, ReactorCore,
-    INVALID_SOCK, UV_READABLE,
+    impl_reactor_server_common, init_timer_handle, into_raw_sock, is_valid_sock, notify_writable,
+    poll_handle_ctx, read_into_conn, restore_callbacks, set_tcp_nodelay, uv_api, write_buf_limit,
+    ConnCore, ConnSlab, FlushAction, HasConnCore, OwnedSock, PreparedDispatch, RawSock,
+    ReactorCore, INVALID_SOCK, UV_READABLE,
 };
 use crate::uv::{UvCallbacks, WriteResult};
 use crate::SocketConfig;
@@ -719,14 +719,10 @@ unsafe fn drive_uring_conn(
             }
         }
 
-        if dispatch_state.is_none() {
-            if remove {
-                st.remove_and_close_conn(conn_id);
-            }
+        if dispatch_state.is_none() && remove {
+            st.remove_and_close_conn(conn_id);
             st.core.return_read_scratch(scratch);
-            if remove {
-                return;
-            }
+            return;
         }
     }
 
@@ -764,17 +760,12 @@ unsafe fn drive_uring_conn(
         if remove {
             st_ref.remove_and_close_conn(conn_id);
         }
+    } else {
+        state_rc.borrow_mut().core.return_read_scratch(scratch);
     }
 
     if fire_writable {
-        let cb = state_rc.borrow_mut().core.callbacks.take();
-        restore_callbacks(
-            &state_rc,
-            cb,
-            |h| h.on_writable(conn_id),
-            |s| s.core.closed,
-            |s, h| s.core.callbacks = Some(h),
-        );
+        notify_writable(&state_rc, conn_id, |s| &s.core, |s| &mut s.core);
     }
 }
 
