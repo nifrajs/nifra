@@ -96,11 +96,13 @@ try {
           return new Response("", { status: 400 })
         if (!ready) return new Response("", { status: 503 })
         const result = await handle(message)
-        return result === undefined
-          ? new Response("", { status: 400 })
-          : new Response(serializeResult(result), {
-              headers: { "content-type": "application/json" },
-            })
+        if (result === undefined) return new Response("", { status: 400 })
+        // Stacks are emitted only when the parent explicitly enables local diagnostics;
+        // the default protocol response contains only the bounded public message.
+        // lgtm [js/stack-trace-exposure]
+        return new Response(serializeResult(result), {
+          headers: { "content-type": "application/json" },
+        })
       },
     })
   const imported: unknown = await import(`${realpathSync(modulePath)}?isolated=${Date.now()}`)
@@ -194,8 +196,6 @@ function serializeResult(message: WorkerResult): string {
   }
   if (Buffer.byteLength(text, "utf8") > maxMessageBytes)
     text = JSON.stringify({ type: "result", id: message.id, error: "tool output is too large" })
-  // lgtm [js/stack-trace-exposure] stacks are emitted only when the parent explicitly enables local
-  // diagnostics; the default protocol response contains only the bounded public message.
   return text
 }
 
