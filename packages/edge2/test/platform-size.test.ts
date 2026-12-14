@@ -1,13 +1,18 @@
 import { expect, test } from "bun:test"
 import { resolve } from "node:path"
 
-test("the self-contained edge server with platform support fits the original ceiling", async () => {
-  const bundle = await Bun.build({
-    entrypoints: [resolve(import.meta.dir, "../src/index.ts")],
-    target: "browser",
-    minify: true,
+for (const [entry, ceiling] of [
+  ["index", 10_530],
+  ["inputs", 3_250],
+] as const) {
+  test(`edge ${entry} stays within ${ceiling} bytes gzip`, async () => {
+    const bundle = await Bun.build({
+      entrypoints: [resolve(import.meta.dir, `../src/${entry}.ts`)],
+      target: "browser",
+      minify: true,
+    })
+    expect(bundle.outputs).toHaveLength(1)
+    const bytes = new Uint8Array(await bundle.outputs[0]!.arrayBuffer())
+    expect(Bun.gzipSync(bytes, { level: 9 }).byteLength).toBeLessThanOrEqual(ceiling)
   })
-  expect(bundle.outputs).toHaveLength(1)
-  const bytes = new Uint8Array(await bundle.outputs[0]!.arrayBuffer())
-  expect(Bun.gzipSync(bytes, { level: 9 }).byteLength).toBeLessThanOrEqual(10530)
-})
+}

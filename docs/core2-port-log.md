@@ -586,3 +586,13 @@ ported 3f8a799e45dfedc8a0bdd01cead658d683d31c5e0fba2afc80c937d60630c4e5 5e334c71
 ported ede1ef66a47215aae2b57792bc747d27d2dbc3c86ca9b601d6c02577080f4dd7 5e334c71f4906f0fc955264f47fd6ffc70bba345 middleware/src/rate-limit.ts matches upstream
 ported b19bfa800c59644fd9d495a98bbdd4f358de5476604dd20aea5689c8fb68d1a7 5e334c71f4906f0fc955264f47fd6ffc70bba345 middleware/src/rate-limit.ts matches upstream
 ported ce6e97897cfb1817f9467bb21f195b0c8732ea2fdb25d3cf2076bce23a7d4815 5e334c71f4906f0fc955264f47fd6ffc70bba345 middleware/src/token-auth.ts matches upstream
+
+## Combined rehearsal on 2026-12-14
+
+At `4c6bcbe3c`, the drift check against `e3a14d2e2` accounted for 49 hunks with zero unported. Original core and edge still match the fork. Server is 3,285 lines after separating registration, dispatch, validation and runtime handlers. The hosted layout comparison predates this split.
+
+The local Bun 1.4.5 rehearsal with `--core2 --edge2 --plugins` passed 3,012 core, 46 edge and 5,112 plugin tests. Type instantiations were 152,255 for many-routes, 74,835 for plugins and 71,491 for server.registry. All 56 projects passed typecheck. The combined kit, core2 and edge2 scan found zero duplicate runs at 60 tokens across 411 source files. Lint and nifra check passed without baseline changes.
+
+All 11 size comparisons passed. Bare core2 saved 444 bytes gzip. Edge2 with platform bindings and the typed registry measured 10,445 bytes gzip. The optional inputs entry measured 3,214 bytes in isolation. Its new 3,250-byte budget is checked separately from the unchanged 10,530-byte entry ceiling.
+
+The comparison workflow now rehearses both replacements together. Before retirement, finish edge lifecycle, composition, response controls, logging, middleware and adapter verification, mutation testing, hosted same-CPU comparisons and the full release rehearsal. Recheck upstream drift at cutover.
