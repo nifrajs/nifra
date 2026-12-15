@@ -9,7 +9,9 @@ import { decodeRouteParams } from "@nifrajs/kit/pattern"
 import { EMPTY_PARAMS } from "@nifrajs/kit/router/router"
 import { renderBareError } from "@nifrajs/kit/server/bare-error-lane"
 import { markTransportCap } from "@nifrajs/kit/server/body"
+import { readBodyFramedNow } from "@nifrajs/kit/server/body-lane"
 import { NIFRA_PLATFORM_CLIENT_IP_DERIVED, resolveClientIp } from "@nifrajs/kit/server/client-ip"
+import { crossSiteFormRefused } from "@nifrajs/kit/server/form-origin"
 import { declaredHeaderNames, declaredHeaders, headerObjectOf } from "@nifrajs/kit/server/headers"
 import { isRoutableMethod, plainError } from "@nifrajs/kit/server/http"
 import { queryObjectOf } from "@nifrajs/kit/server/query"
@@ -37,7 +39,6 @@ import type {
   RouteEntry,
 } from "../internal/route-execution.ts"
 import { authenticateMount } from "../internal/route-program.ts"
-import { crossSiteFormRefused } from "./body-lane.ts"
 import type { Platform, RouteSchema } from "./context.ts"
 import {
   admitGated,
@@ -55,7 +56,7 @@ import {
 } from "./hook-lifecycle.ts"
 import type { FetchMount, MatchedRoute } from "./mount-types.ts"
 import { canUseNodeRequestHooks, runWithNodeRequest, takeResponseRequest } from "./node-request.ts"
-import { RequestContext, readBodyFramedNow } from "./request-context.ts"
+import { RequestContext } from "./request-context.ts"
 import type {
   CtxSet,
   MaybePromise,
