@@ -57,10 +57,10 @@ import {
   TRUSTED_ORIGINS,
   type WebMiddleware,
 } from "@nifrajs/kit/web-hooks"
-import type { AddRoute } from "./registry.ts"
 import {
-  type BodySchema,
+  type BaseEdgeContext,
   type EdgeNotFound,
+  EdgeRouteHost,
   INVALID_JSON_RESPONSE,
   notFound,
   render,
@@ -73,36 +73,23 @@ export interface EdgeResponseSet {
   readonly headers: Record<string, string>
 }
 
-/** The request handed to a route or lifecycle hook on `@nifrajs/edge/full`. */
-export interface EdgeContext<Path extends string = string, Body = unknown, Env = unknown> {
-  /**
-   * The raw `Request`. On a route with no body schema, reading its body directly is held to
-   * `maxBodyBytes` like a schema route's: past it the read throws a `413` response.
-   */
-  readonly request: Request
-  /** Alias of {@link request} for compatibility with `@nifrajs/middleware` plugins. */
+interface FullEdgeExtras {
+  /** Alias of {@link BaseEdgeContext.request} for compatibility with `@nifrajs/middleware` plugins. */
   readonly req: Request
-  /** Runtime bindings received for this request. */
-  readonly env: Env | undefined
-  /** Address supplied by the serving adapter. */
-  readonly clientIp: string | undefined
-  /** Retain background work for the lifetime of the platform invocation. */
-  readonly waitUntil: (promise: Promise<unknown>) => void
   /** Request abort signal. */
   readonly signal: AbortSignal
-  /** Path parameters, typed from the route pattern (`/users/:id` -> `{ id: string }`). */
-  readonly params: Params<Path>
-  /** The parsed, schema-validated body, or `undefined` on a route with no body schema. */
-  readonly body: Body
   /** Verified principal populated by `authenticate()`, when present. */
   readonly principal?: unknown
   /** Lazy response controls (`c.set.status`, `c.set.headers`). */
   readonly set: EdgeResponseSet
-  /** The query string parsed to an object, computed on demand. */
-  query(): Record<string, QueryValue>
-  /** Read a request header (case-insensitive), or `null`. */
-  header(name: string): string | null
 }
+
+/** The request handed to a route or lifecycle hook on `@nifrajs/edge/full`. */
+export type EdgeContext<
+  Path extends string = string,
+  Body = unknown,
+  Env = unknown,
+> = BaseEdgeContext<Path, Body, Env> & FullEdgeExtras
 
 /** A route handler: returns a value (rendered as JSON), a `Response`, or a promise of either. A
  * thrown `Response` is sent as-is; any other throw becomes a `500`. */
@@ -270,7 +257,7 @@ class FullEdgeContext<Env> implements EdgeContext<string, unknown, Env> {
 
 /** A middleware-capable fetch server using the shared `@nifrajs/kit` router, body boundary,
  * response observer, and lifecycle hooks. */
-export class EdgeServer<Env = unknown> {
+export class EdgeServer<Env = unknown> extends EdgeRouteHost<Env, FullEdgeExtras> {
   readonly #router = new Router<RouteEntry<Env>>()
   readonly #routeList: RouteEntry<Env>[] = []
   readonly #options: EdgeOptions
@@ -305,6 +292,7 @@ export class EdgeServer<Env = unknown> {
   #staticResponseHeaders: StaticResponseHeaders | undefined
 
   constructor(options: EdgeOptions = {}) {
+    super()
     this.#options = options
     this.#maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
     assertByteLimit(this.#maxBodyBytes, "maxBodyBytes")
@@ -618,7 +606,7 @@ export class EdgeServer<Env = unknown> {
     schema: { readonly body?: StandardSchemaV1<unknown> } | undefined,
     handler: EdgeHandler<string, unknown, Env>,
   ): this {
-    return this.#route(method, path, handler, schema?.body, undefined)
+    return this.addRoute(method, path, handler, schema?.body, undefined)
   }
 
   /** Enumerate registered routes in registration order. */
@@ -637,7 +625,7 @@ export class EdgeServer<Env = unknown> {
     throw new Error(`group(${JSON.stringify(this.#routePrefix)}) path must start with "/": ${path}`)
   }
 
-  #route(
+  protected override addRoute(
     method: Method,
     path: string,
     handler: EdgeHandler<string, unknown, Env>,
@@ -684,130 +672,6 @@ export class EdgeServer<Env = unknown> {
       this.#routeList.push(entry)
     }
     return this
-  }
-
-  get<const Path extends string, Out>(
-    path: Path,
-    handler: (c: EdgeContext<Path, unknown, Env>) => Out,
-  ): this & AddRoute<Path, "GET", Out>
-  get<const Path extends string>(path: Path, handler: EdgeHandler<Path, unknown, Env>): this {
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route table erases Path; the router only invokes handler with params matched from path.
-    return this.#route(
-      "GET",
-      path,
-      handler as EdgeHandler<string, unknown, Env>,
-      undefined,
-      undefined,
-    )
-  }
-
-  head<const Path extends string, Out>(
-    path: Path,
-    handler: (c: EdgeContext<Path, unknown, Env>) => Out,
-  ): this & AddRoute<Path, "HEAD", Out>
-  head<const Path extends string>(path: Path, handler: EdgeHandler<Path, unknown, Env>): this {
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route table erases Path; the router only invokes handler with params matched from path.
-    return this.#route(
-      "HEAD",
-      path,
-      handler as EdgeHandler<string, unknown, Env>,
-      undefined,
-      undefined,
-    )
-  }
-
-  options<const Path extends string, Out>(
-    path: Path,
-    handler: (c: EdgeContext<Path, unknown, Env>) => Out,
-  ): this & AddRoute<Path, "OPTIONS", Out>
-  options<const Path extends string>(path: Path, handler: EdgeHandler<Path, unknown, Env>): this {
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route table erases Path; the router only invokes handler with params matched from path.
-    return this.#route(
-      "OPTIONS",
-      path,
-      handler as EdgeHandler<string, unknown, Env>,
-      undefined,
-      undefined,
-    )
-  }
-
-  post<const Path extends string, Body, Out, Input = Body>(
-    path: Path,
-    schema: BodySchema<Body, Input>,
-    handler: (c: EdgeContext<Path, Body, Env>) => Out,
-  ): this & AddRoute<Path, "POST", Out, Input>
-  post<const Path extends string, Out>(
-    path: Path,
-    handler: (c: EdgeContext<Path, unknown, Env>) => Out,
-  ): this & AddRoute<Path, "POST", Out>
-  post(
-    path: string,
-    a: BodySchema<unknown> | EdgeHandler<string, unknown, Env>,
-    b?: EdgeHandler<string, unknown, Env>,
-  ): this {
-    return this.#bodyRoute("POST", path, a, b)
-  }
-
-  put<const Path extends string, Body, Out, Input = Body>(
-    path: Path,
-    schema: BodySchema<Body, Input>,
-    handler: (c: EdgeContext<Path, Body, Env>) => Out,
-  ): this & AddRoute<Path, "PUT", Out, Input>
-  put<const Path extends string, Out>(
-    path: Path,
-    handler: (c: EdgeContext<Path, unknown, Env>) => Out,
-  ): this & AddRoute<Path, "PUT", Out>
-  put(
-    path: string,
-    a: BodySchema<unknown> | EdgeHandler<string, unknown, Env>,
-    b?: EdgeHandler<string, unknown, Env>,
-  ): this {
-    return this.#bodyRoute("PUT", path, a, b)
-  }
-
-  patch<const Path extends string, Body, Out, Input = Body>(
-    path: Path,
-    schema: BodySchema<Body, Input>,
-    handler: (c: EdgeContext<Path, Body, Env>) => Out,
-  ): this & AddRoute<Path, "PATCH", Out, Input>
-  patch<const Path extends string, Out>(
-    path: Path,
-    handler: (c: EdgeContext<Path, unknown, Env>) => Out,
-  ): this & AddRoute<Path, "PATCH", Out>
-  patch(
-    path: string,
-    a: BodySchema<unknown> | EdgeHandler<string, unknown, Env>,
-    b?: EdgeHandler<string, unknown, Env>,
-  ): this {
-    return this.#bodyRoute("PATCH", path, a, b)
-  }
-
-  delete<const Path extends string, Body, Out, Input = Body>(
-    path: Path,
-    schema: BodySchema<Body, Input>,
-    handler: (c: EdgeContext<Path, Body, Env>) => Out,
-  ): this & AddRoute<Path, "DELETE", Out, Input>
-  delete<const Path extends string, Out>(
-    path: Path,
-    handler: (c: EdgeContext<Path, unknown, Env>) => Out,
-  ): this & AddRoute<Path, "DELETE", Out>
-  delete(
-    path: string,
-    a: BodySchema<unknown> | EdgeHandler<string, unknown, Env>,
-    b?: EdgeHandler<string, unknown, Env>,
-  ): this {
-    return this.#bodyRoute("DELETE", path, a, b)
-  }
-
-  #bodyRoute(
-    method: Method,
-    path: string,
-    a: BodySchema<unknown> | EdgeHandler<string, unknown, Env>,
-    b?: EdgeHandler<string, unknown, Env>,
-  ): this {
-    if (typeof a === "function") return this.#route(method, path, a, undefined, true)
-    if (b === undefined) throw new TypeError("route handler is required")
-    return this.#route(method, path, b, a.body, undefined)
   }
 
   #wrapResponse(response: Response | ReturnType<typeof plainError>, request?: Request): Response {

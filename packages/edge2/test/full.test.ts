@@ -14,7 +14,7 @@ test("full edge server supports derive, beforeHandle, group, and onResponse", as
         .beforeHandle((c) =>
           c.header("x-deny") ? new Response("denied", { status: 403 }) : undefined,
         )
-        .get("/hello", (c) => ({ caller: (c as { caller?: string }).caller })),
+        .get("/hello", (c) => ({ caller: Reflect.get(c, "caller") })),
     )
 
   const ok = await app.fetch(
