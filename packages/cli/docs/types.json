@@ -14710,6 +14710,13 @@
     "doc": "/**\n * A portable post-serialization body hook - the Fastify-`onSend`-shaped tier. The hook receives\n * the FINAL framework-serialized bytes plus the header view, and may return replacement bytes\n * (`undefined` keeps the body unchanged). It runs at the framework's cheapest point on every\n * runtime: the bytes are already resident before any Web `Response` exists, so no body stream is\n * ever drained. A handler-returned raw `Response` (a proxied fetch, SSE, streamed SSR) is SKIPPED\n * by definition - transforming those is exactly what the full `onResponse` contract is for.\n */"
   },
   {
+    "name": "ResponseBodyOwner",
+    "kind": "interface",
+    "package": "@nifrajs/kit",
+    "signature": "export interface ResponseBodyOwner {\n    renderJson?: RenderJson;\n}",
+    "doc": "/** What an app's body-tier hooks tag their payloads with: the owner a framework body is attributed to,\n * which also holds the app's render-time fast path while its first response hook offers one. */"
+  },
+  {
     "name": "ResponseBodyReplacement",
     "kind": "interface",
     "package": "@nifrajs/core",
@@ -18164,6 +18171,13 @@
     "doc": "/** Resolver built by {@link createStaticResolver} for sibling HTTP adapters supporting `static`. */"
   },
   {
+    "name": "StaticResponseHeaders",
+    "kind": "interface",
+    "package": "@nifrajs/kit",
+    "signature": "export interface StaticResponseHeaders {\n    /** Lowercase-keyed and frozen: shared by every request, so no lane may mutate it. */\n    readonly record: Readonly<Record<string, string>>;\n    /** `record` as pairs, for applying to an already-built `Headers`/`Response`. */\n    readonly entries: ReadonlyArray<readonly [string, string]>;\n    readonly jsonHeaders: Headers;\n    /** `{ status: 200, headers: jsonHeaders }` - a static app's whole per-response header cost. */\n    readonly jsonInit200: ResponseInit;\n    /** For a group: the values its enclosing scopes declared. On the group's routes its own value of\n     * the same name replaces one of these, so the more specific scope wins. */\n    readonly inherited?: Readonly<Record<string, string>> | undefined;\n    responseJsonInit200(): ResponseInit;\n}",
+    "doc": "/** The per-server shapes built once from a validated static record. */"
+  },
+  {
     "name": "StaticRoutes",
     "kind": "interface",
     "package": "@nifrajs/web",
@@ -20170,6 +20184,13 @@
     "doc": "/**\n * Copy a Web `Response`'s headers onto a Node response, emitting EACH `Set-Cookie` as its own header. The\n * `Headers` iterator (and `.get`) join multiple set-cookie values with \", \", which corrupts cookies - e.g.\n * better-auth's `session_token` + `session_data` collapse into one unparseable cookie and the session is\n * silently lost. `getSetCookie()` returns them split; Node's `setHeader` emits one header per array element.\n */"
   },
   {
+    "name": "applyStaticResponseHeaders",
+    "kind": "function",
+    "package": "@nifrajs/kit",
+    "signature": "export declare function applyStaticResponseHeaders(response: Response, statics: StaticResponseHeaders, request?: Request): Response;",
+    "doc": "/** Fill missing headers while respecting response ownership. */"
+  },
+  {
     "name": "approvalRequestFromEvent",
     "kind": "function",
     "package": "@nifrajs/coding-agent",
@@ -20763,6 +20784,13 @@
     "package": "@nifrajs/web",
     "signature": "export declare function buildServerVite(options: BuildServerViteOptions): Promise<ServerBuild>;",
     "doc": "/**\n * Build the SSR worker with Vite, emitting the SAME {@link ServerBuild} `buildServer` (Bun) does: a\n * self-contained worker bundle whose path is returned as `worker`.\n *\n * Like `buildServer`, it codegens the statically-analyzable `server-manifest` next to the entry (so no\n * `node:fs` route scan runs on a disk-less edge), then bundles. `ssr.noExternal` bundles the app + adapter\n * + `@nifrajs/*` into ONE file (the self-contained worker), while `node:` builtins stay external on the\n * `node`/`bun` targets that provide them. `NIFRA_SSR_BUNDLED` is defined so the web-react adapter uses the\n * bundled, deduped react-dom rather than re-rooting to a disk copy at runtime - the same tag `buildServer`\n * sets, and the reason a bundled SSR output does not hit the dual-React crash.\n *\n * The client-leak guards are deliberately NOT run here: a server bundle's `node:` imports are legitimate.\n */"
+  },
+  {
+    "name": "buildStaticResponseHeaders",
+    "kind": "function",
+    "package": "@nifrajs/kit",
+    "signature": "export declare function buildStaticResponseHeaders(record: Readonly<Record<string, string>>, inherited?: Readonly<Record<string, string>>): StaticResponseHeaders;",
+    "doc": "/** Prepare reusable response initializers from validated header defaults. */"
   },
   {
     "name": "buildTarget",
@@ -24498,6 +24526,13 @@
     "doc": "/** Check the route method grammar and exclude methods reserved by the transport. */"
   },
   {
+    "name": "isResponseResult",
+    "kind": "function",
+    "package": "@nifrajs/kit",
+    "signature": "export declare function isResponseResult(value: unknown): value is ResponseResult;",
+    "doc": "/** Check the shared marker and callable renderer before dispatch. */"
+  },
+  {
     "name": "isSafeReviewDiff",
     "kind": "function",
     "package": "@nifrajs/coding-agent",
@@ -25408,6 +25443,13 @@
     "kind": "function",
     "package": "@nifrajs/cli",
     "signature": "export declare function normalizeSeverity(value: \"error\" | \"warning\" | \"warn\" | \"info\"): Severity;"
+  },
+  {
+    "name": "normalizeStaticResponseHeaders",
+    "kind": "function",
+    "package": "@nifrajs/kit",
+    "signature": "export declare function normalizeStaticResponseHeaders(record: Readonly<Record<string, string>>): Record<string, string>;",
+    "doc": "/** Validate server-wide response header names and values before serving requests. */"
   },
   {
     "name": "notFound",
@@ -26767,6 +26809,13 @@
     "package": "@nifrajs/kit",
     "signature": "export declare function recordResidentBodies(): void;",
     "doc": "/** Called by an in-process client: nothing else reads the record, so until then it can be skipped. */"
+  },
+  {
+    "name": "recordResidentTexts",
+    "kind": "function",
+    "package": "@nifrajs/kit",
+    "signature": "export declare function recordResidentTexts(): void;",
+    "doc": "/** From now on, keep the string of each `c.text()` response for the body tier. */"
   },
   {
     "name": "recordTrajectory",

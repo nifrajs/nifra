@@ -4348,22 +4348,34 @@ _No named exports (side-effect entrypoint)._
   A single query value or all values of a repeated key.
 - **RequestSource** _(interface)_ - `interface RequestSource`
   The request fields read by the shared HTTP lanes, including lazy transport accessors.
+- **ResponseBodyOwner** _(interface)_ - `interface ResponseBodyOwner`
+  What an app's body-tier hooks tag their payloads with: the owner a framework body is attributed to, which also holds the app's render-time fast path while its first response hook offers one.
 - **ResponseResult** _(interface)_ - `interface ResponseResult`
   A renderable response with optional plain data for direct writers.
+- **StaticResponseHeaders** _(interface)_ - `interface StaticResponseHeaders`
+  The per-server shapes built once from a validated static record.
 - **answerNotFound** _(function)_ - `answerNotFound: <T, Env>(handler: NotFoundHandler<Env>, input: NotFoundInput<Env>, wrap: (response: Response | ResponseResult) => T, failed: (error: unknown) => T) => MaybePromise<T>`
   Validate a miss handler's answer and prevent an accidental success status.
+- **applyStaticResponseHeaders** _(function)_ - `applyStaticResponseHeaders: (response: Response, statics: StaticResponseHeaders, request?: Request) => Response`
+  Fill missing headers while respecting response ownership.
 - **assertByteLimit** _(function)_ - `assertByteLimit: (value: number, name?: string) => void`
   Security/resource limits must be finite byte counts. Invalid values otherwise make `> maxBytes` comparisons fail open (notably for `NaN`) and can re-enable unbounded buffering.
 - **boundedJsonText** _(function)_ - `boundedJsonText: (value: unknown, maxBytes: number) => { readonly text: string; readonly byteLength: number; } | undefined`
   Serialize a value within an exact UTF-8 byte budget.
+- **buildStaticResponseHeaders** _(function)_ - `buildStaticResponseHeaders: (record: Readonly<Record<string, string>>, inherited?: Readonly<Record<string, string>>) => StaticResponseHeaders`
+  Prepare reusable response initializers from validated header defaults.
 - **capBodyBytes** _(function)_ - `capBodyBytes: (request: Request, maxBytes: number) => Request`
   Create a stream-capped request while retaining its request-local scope.
 - **crossSiteFormRefused** _(const)_ - `crossSiteFormRefused: (source: RequestSource, formOrigins: FormOrigins | undefined) => boolean`
   Check whether an unparsed browser submission would bypass the normal form policy.
 - **emitRequestErrorLog** _(function)_ - `emitRequestErrorLog: (logger: Logger, detail: ErrorLogDetail, err: unknown, ctx: { readonly req: { readonly method: string; readonly url: string; }; } | undefined, message?: string) => void`
   Log an unhandled fault with only the detail allowed by the application.
+- **isResponseResult** _(function)_ - `isResponseResult: (value: unknown) => value is ResponseResult`
+  Check the shared marker and callable renderer before dispatch.
 - **jsonResponse** _(function)_ - `jsonResponse: (value: unknown, init?: ResponseInit) => Response`
   `Response.json`, with each `bigint` written as its decimal string, as `jsonText` writes it.
+- **normalizeStaticResponseHeaders** _(function)_ - `normalizeStaticResponseHeaders: (record: Readonly<Record<string, string>>) => Record<string, string>`
+  Validate server-wide response header names and values before serving requests.
 - **notFoundInput** _(function)_ - `notFoundInput: <Env>(source: RequestSource, pathname: string, platform: Platform<Env> | undefined, signal?: AbortSignal) => NotFoundInput<Env>`
 - **plainError** _(function)_ - `plainError: (status: number, error: string, headers?: Record<string, string>) => ResponseResult`
   Build the standard failure envelope for either direct or Fetch rendering.
@@ -4373,6 +4385,8 @@ _No named exports (side-effect entrypoint)._
   Parse repeated query keys into arrays on a null-prototype record.
 - **readBodyFramed** _(function)_ - `readBodyFramed: <T>(source: RequestSource, maxBodyBytes: number, protoPoisoning: ProtoPoisoning, onParsed: (parsed: unknown) => MaybePromise<T>, wrapResponse: (response: Response | ResponseResult) => T, onError: (err: u…`
   Dispatch a request body by media type after enforcing the form origin policy.
+- **recordResidentTexts** _(function)_ - `recordResidentTexts: () => void`
+  From now on, keep the string of each `c.text()` response for the body tier.
 - **renderResult** _(function)_ - `renderResult: (result: ResponseResult) => Response`
   Render a framework result without request-specific overrides.
 - **resolveErrorLogDetail** _(function)_ - `resolveErrorLogDetail: (detail?: ErrorLogDetail) => ErrorLogDetail`

@@ -7,7 +7,9 @@ import {
 import { fallbackWaitUntil, toFetchHandler } from "@nifrajs/kit/edge"
 import {
   answerNotFound,
+  applyStaticResponseHeaders,
   assertByteLimit,
+  buildStaticResponseHeaders,
   type CtxSet,
   capBodyBytes,
   crossSiteFormRefused,
@@ -16,19 +18,25 @@ import {
   type ErrorLogDetail,
   emitRequestErrorLog,
   type FormOrigins,
+  isResponseResult,
   jsonResponse,
   type NotFoundHandler,
   type NotFoundInput,
+  normalizeStaticResponseHeaders,
   notFoundInput,
   type ProtoPoisoning,
   plainError,
   plainValidationError,
   type QueryValue,
   queryObjectOf,
+  type ResponseBodyOwner,
   type ResponseResult,
   readBodyFramed,
+  recordResidentTexts,
   renderResult,
   resolveErrorLogDetail,
+  type StaticResponseHeaders,
+  searchOf,
   toResponse,
 } from "@nifrajs/kit/edge-kit"
 import type { Params } from "@nifrajs/kit/paths"
@@ -38,19 +46,7 @@ import {
   type ResponseObserverMethods,
   type ResponseObserverRuntime,
 } from "@nifrajs/kit/response-observer"
-import type { Method } from "@nifrajs/kit/router"
-import { Router } from "@nifrajs/kit/router"
-import {
-  applyStaticResponseHeaders,
-  buildStaticResponseHeaders,
-  type ResponseBodyOwner,
-  recordResidentTexts,
-} from "@nifrajs/kit/server/respond"
-import { isResponseResult } from "@nifrajs/kit/server/runtime-core"
-import {
-  normalizeStaticResponseHeaders,
-  type StaticResponseHeaders,
-} from "@nifrajs/kit/server/static-headers"
+import { EMPTY_PARAMS, type Method, Router } from "@nifrajs/kit/router"
 import type { StandardResult, StandardSchemaV1 } from "@nifrajs/kit/standard"
 import type { Logger, MaybePromise, Platform } from "@nifrajs/kit/types"
 import {
@@ -135,6 +131,10 @@ interface RouteEntry<Env> {
   readonly afters: readonly RawEdgeAfter[]
   readonly arounds: readonly RawEdgeAround[]
   readonly errors: readonly RawEdgeError[]
+  /** True when the route has no schema, form guard, decorations, auth, or lifecycle hooks. */
+  readonly bare: boolean
+  /** True when the route has no auth, decorations, or lifecycle hooks (only optional body schema). */
+  readonly hookless: boolean
 }
 
 const EMPTY_LIST: readonly never[] = []
@@ -188,11 +188,102 @@ function authHeadersView(headers: Headers): AuthHeaders {
   }
 }
 
+function slicePathname(rawUrl: string): string {
+  const schemeEnd = rawUrl.indexOf("://")
+  const start = schemeEnd === -1 ? rawUrl.indexOf("/") : rawUrl.indexOf("/", schemeEnd + 3)
+  if (start === -1) return "/"
+  const fragment = rawUrl.indexOf("#", start)
+  const end = fragment === -1 ? rawUrl.length : fragment
+  const question = rawUrl.indexOf("?", start)
+  return rawUrl.slice(start, question !== -1 && question < end ? question : end)
+}
+
 function underPrefix(prefix: string): (req: Request) => boolean {
   const slash = `${prefix}/`
   return (req) => {
-    const pathname = new URL(req.url).pathname
+    const pathname = slicePathname(req.url)
     return pathname === prefix || pathname.startsWith(slash)
+  }
+}
+
+/** Monomorphic, closure-free request context: defers `request` capping, `signal` materialization,
+ * `set` allocation, and query parsing until a handler actually touches them. */
+class FastEdgeContext<Env> implements EdgeContext<string, unknown, Env> {
+  readonly #request: Request
+  readonly #cap: boolean
+  readonly #maxBodyBytes: number
+  #rawRequest: Request | undefined
+  #rawSet: CtxSet | undefined
+  #setView: EdgeResponseSet | undefined
+
+  readonly env: Env | undefined
+  readonly clientIp: string | undefined
+  readonly waitUntil: (promise: Promise<unknown>) => void
+  readonly params: Record<string, string>
+  readonly body: unknown
+  readonly principal?: unknown
+
+  constructor(
+    request: Request,
+    params: Record<string, string>,
+    body: unknown,
+    cap: boolean,
+    maxBodyBytes: number,
+    platform: Platform<Env> | undefined,
+    principal?: unknown,
+  ) {
+    this.#request = request
+    this.#cap = cap
+    this.#maxBodyBytes = maxBodyBytes
+    this.env = platform?.env
+    this.clientIp = platform?.clientIp
+    this.waitUntil = platform?.waitUntil ?? fallbackWaitUntil
+    this.params = params
+    this.body = body
+    if (principal !== undefined) this.principal = principal
+  }
+
+  get request(): Request {
+    this.#rawRequest ??= this.#cap ? capBodyBytes(this.#request, this.#maxBodyBytes) : this.#request
+    return this.#rawRequest
+  }
+
+  get req(): Request {
+    return this.request
+  }
+
+  get signal(): AbortSignal {
+    return this.#request.signal
+  }
+
+  get set(): EdgeResponseSet {
+    if (this.#setView === undefined) {
+      const headers: Record<string, string> = {}
+      const backing: CtxSet = { _headers: headers }
+      this.#rawSet = backing
+      this.#setView = {
+        get status() {
+          return backing.status
+        },
+        set status(value: number | undefined) {
+          backing.status = value
+        },
+        headers,
+      }
+    }
+    return this.#setView
+  }
+
+  query(): Record<string, QueryValue> {
+    return queryObjectOf(searchOf(this.#request.url))
+  }
+
+  header(name: string): string | null {
+    return this.#request.headers.get(name)
+  }
+
+  rawSet(): CtxSet {
+    return this.#rawSet ?? EMPTY_RESPONSE_CONTROLS
   }
 }
 
@@ -585,6 +676,15 @@ export class EdgeServer<Env = unknown> {
     const afters = this.#afters.length === 0 ? EMPTY_LIST : this.#afters.slice()
     const arounds = this.#arounds.length === 0 ? EMPTY_LIST : this.#arounds.slice()
     const errors = this.#errors.length === 0 ? EMPTY_LIST : this.#errors.slice()
+    const hookless =
+      authStages.length === 0 &&
+      derives.length === 0 &&
+      decorations === undefined &&
+      befores.length === 0 &&
+      afters.length === 0 &&
+      arounds.length === 0 &&
+      errors.length === 0
+    const bare = hookless && bodySchema === undefined && guardForm === undefined
     const fullPath = this.#prefixed(path)
     if (fullPath.indexOf("?") === -1) {
       const entry: RouteEntry<Env> = {
@@ -600,6 +700,8 @@ export class EdgeServer<Env = unknown> {
         afters,
         arounds,
         errors,
+        bare,
+        hookless,
       }
       this.#router.add(method, fullPath, entry)
       this.#routeList.push(entry)
@@ -621,6 +723,8 @@ export class EdgeServer<Env = unknown> {
         afters,
         arounds,
         errors,
+        bare,
+        hookless,
       }
       this.#router.add(method, form, entry)
       this.#routeList.push(entry)
@@ -816,44 +920,128 @@ export class EdgeServer<Env = unknown> {
       : this.#wrapResponse(plainError(500, "internal_error"), request)
   }
 
-  /** The fetch handler. Not bound - use {@link toFetchHandler} (re-exported) or wrap it yourself. */
-  fetch = async (request: Request, platform?: Platform<Env>): Promise<Response> => {
-    let current = request
-    if (this.#onRequestHooks.length > 0) {
-      for (const hook of this.#onRequestHooks) {
-        let outcome: OnRequestResult
-        try {
-          outcome = await hook(current, platform)
-        } catch (err) {
-          const emptyCtx = this.#makeContext(
-            current,
-            new URL(current.url),
-            {},
-            undefined,
-            false,
-            platform,
-          )
-          const res = await this.#handleError(
-            err,
-            emptyCtx.ctx,
-            emptyCtx.getSet(),
-            this.#errors,
-            current,
-          )
-          return this.#finish(res, current)
-        }
-        if (outcome instanceof Request) {
-          current = outcome
-          continue
-        }
-        if (outcome !== undefined) {
-          return this.#finish(this.#wrapResponse(outcome, current), current)
-        }
-      }
+  #bareFail(err: unknown, request: Request): Response {
+    if (err instanceof Response || isResponseResult(err)) {
+      return this.#wrapResponse(err, request)
     }
+    if (this.#logger !== undefined) {
+      emitRequestErrorLog(this.#logger, this.#errorLogDetail, err, { req: request })
+    }
+    return this.#wrapResponse(plainError(500, "internal_error"), request)
+  }
 
-    const url = new URL(current.url)
-    const pathname = url.pathname
+  #finalizeBare(out: unknown, ctx: FastEdgeContext<Env>, request: Request): Response {
+    try {
+      return this.#finalizeValue(out, ctx.rawSet(), request)
+    } catch (err) {
+      return this.#bareFail(err, request)
+    }
+  }
+
+  #finishBare(out: unknown, ctx: FastEdgeContext<Env>, request: Request): MaybePromise<Response> {
+    return this.#finish(this.#finalizeBare(out, ctx, request), request)
+  }
+
+  #runHookless(
+    request: Request,
+    params: Record<string, string>,
+    entry: RouteEntry<Env>,
+    body: unknown,
+    cap: boolean,
+    platform: Platform<Env> | undefined,
+  ): MaybePromise<Response> {
+    const ctx = new FastEdgeContext(request, params, body, cap, this.#maxBodyBytes, platform)
+    let out: unknown
+    try {
+      out = entry.handler(ctx)
+    } catch (err) {
+      return this.#finish(this.#bareFail(err, request), request)
+    }
+    if (out instanceof Promise) {
+      return out.then(
+        (value) => this.#finishBare(value, ctx, request),
+        (err) => this.#finish(this.#bareFail(err, request), request),
+      )
+    }
+    return this.#finishBare(out, ctx, request)
+  }
+
+  #dispatchMatched(
+    current: Request,
+    pathname: string,
+    params: Record<string, string>,
+    entry: RouteEntry<Env>,
+    platform: Platform<Env> | undefined,
+  ): MaybePromise<Response> {
+    if (entry.bare) {
+      return this.#runHookless(current, params, entry, undefined, true, platform)
+    }
+    if (entry.hookless) {
+      if (entry.bodySchema === undefined) {
+        if (entry.guardForm && crossSiteFormRefused(current, this.#formOrigins)) {
+          return this.#finish(
+            this.#wrapResponse(plainError(403, "forbidden_origin"), current),
+            current,
+          )
+        }
+        return this.#runHookless(current, params, entry, undefined, true, platform)
+      }
+      const schema = entry.bodySchema
+      const handled = readBodyFramed<Response>(
+        current,
+        this.#maxBodyBytes,
+        this.#protoPoisoning,
+        (parsed) => {
+          let validated: MaybePromise<StandardResult<unknown>>
+          try {
+            validated = schema["~standard"].validate(parsed)
+          } catch (err) {
+            return this.#bareFail(err, current)
+          }
+          const finishValidated = (result: StandardResult<unknown>): MaybePromise<Response> => {
+            if (result.issues !== undefined || result.value === undefined) {
+              return this.#wrapResponse(plainValidationError(result.issues ?? []), current)
+            }
+            const ctx = new FastEdgeContext(
+              current,
+              params,
+              result.value,
+              false,
+              this.#maxBodyBytes,
+              platform,
+            )
+            let out: unknown
+            try {
+              out = entry.handler(ctx)
+            } catch (err) {
+              return this.#bareFail(err, current)
+            }
+            if (out instanceof Promise) {
+              return out.then(
+                (value) => this.#finalizeBare(value, ctx, current),
+                (err) => this.#bareFail(err, current),
+              )
+            }
+            return this.#finalizeBare(out, ctx, current)
+          }
+          return validated instanceof Promise
+            ? validated.then(finishValidated, (err) => this.#bareFail(err, current))
+            : finishValidated(validated)
+        },
+        (r) => this.#wrapResponse(r, current),
+        () => this.#wrapResponse(plainError(400, "invalid_json"), current),
+        schema,
+        this.#formOrigins,
+      )
+      return this.onResponseHooks.length === 0 && this.onResponseFinalizedHooks.length === 0
+        ? handled
+        : handled.then((res) => this.#finish(res, current))
+    }
+    return this.#dispatchLifecycle(current, pathname, params, entry, platform)
+  }
+
+  #dispatchRequest(current: Request, platform: Platform<Env> | undefined): MaybePromise<Response> {
+    const pathname = slicePathname(current.url)
     const match = this.#router.find(current.method, pathname)
     if (!match.found) {
       if (match.reason === "method-not-allowed") {
@@ -865,30 +1053,69 @@ export class EdgeServer<Env = unknown> {
           current,
         )
       }
-      const missing =
-        this.#notFound !== undefined
-          ? await this.#notFound(current, pathname)
-          : render(plainError(404, "not_found"))
-      return this.#finish(this.#wrapResponse(missing, current), current)
+      if (this.#notFound === undefined) {
+        return this.#finish(this.#wrapResponse(plainError(404, "not_found"), current), current)
+      }
+      const missing = this.#notFound(current, pathname)
+      return missing instanceof Promise
+        ? missing.then((res) => this.#finish(this.#wrapResponse(res, current), current))
+        : this.#finish(this.#wrapResponse(missing, current), current)
     }
-
-    const params = decodeRouteParams(match.params)
+    const params = match.params === EMPTY_PARAMS ? match.params : decodeRouteParams(match.params)
     if (params === null) {
       return this.#finish(this.#wrapResponse(plainError(400, "malformed_path"), current), current)
     }
+    return this.#dispatchMatched(current, pathname, params, match.payload, platform)
+  }
 
-    const entry = match.payload
+  async #fetchWithOnRequest(request: Request, platform?: Platform<Env>): Promise<Response> {
+    let current = request
+    for (const hook of this.#onRequestHooks) {
+      let outcome: OnRequestResult
+      try {
+        outcome = await hook(current, platform)
+      } catch (err) {
+        const emptyCtx = new FastEdgeContext(
+          current,
+          {},
+          undefined,
+          false,
+          this.#maxBodyBytes,
+          platform,
+        )
+        const res = await this.#handleError(err, emptyCtx, emptyCtx.rawSet(), this.#errors, current)
+        return this.#finish(res, current)
+      }
+      if (outcome instanceof Request) {
+        current = outcome
+        continue
+      }
+      if (outcome !== undefined) {
+        return this.#finish(this.#wrapResponse(outcome, current), current)
+      }
+    }
+    return this.#dispatchRequest(current, platform)
+  }
+
+  async #dispatchLifecycle(
+    current: Request,
+    pathname: string,
+    params: Record<string, string>,
+    entry: RouteEntry<Env>,
+    platform: Platform<Env> | undefined,
+  ): Promise<Response> {
     let principal: unknown
 
     // Dedicated authentication stages run BEFORE body parsing or validation.
     if (entry.authStages.length > 0) {
+      const search = searchOf(current.url)
       const authInput: AuthenticationInput<Env> = {
         method: current.method,
         pathname,
         headers: authHeadersView(current.headers),
         params,
-        search: url.search,
-        query: Object.freeze(queryObjectOf(url.search)),
+        search,
+        query: Object.freeze(queryObjectOf(search)),
         request: current,
         // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Platform env matches the server's Env type parameter when provided by the serving adapter.
         env: platform?.env as Env,
@@ -922,11 +1149,18 @@ export class EdgeServer<Env = unknown> {
           }
           throw new Error(`authenticate(${stage.id}): invalid stage result`)
         } catch (err) {
-          const authCtx = this.#makeContext(current, url, params, undefined, false, platform)
+          const authCtx = new FastEdgeContext(
+            current,
+            params,
+            undefined,
+            false,
+            this.#maxBodyBytes,
+            platform,
+          )
           const res = await this.#handleError(
             err,
-            authCtx.ctx,
-            authCtx.getSet(),
+            authCtx,
+            authCtx.rawSet(),
             entry.errors,
             current,
             () => render(plainError(503, "auth_unavailable")),
@@ -937,12 +1171,12 @@ export class EdgeServer<Env = unknown> {
     }
 
     const runRoute = async (body: unknown, cap: boolean): Promise<Response> => {
-      const { ctx, getSet } = this.#makeContext(
+      const ctx = new FastEdgeContext(
         current,
-        url,
         params,
         body,
         cap,
+        this.#maxBodyBytes,
         platform,
         principal,
       )
@@ -953,7 +1187,7 @@ export class EdgeServer<Env = unknown> {
           // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Derive hooks receive the erased EdgeContext.
           const derived = await derive(ctx as EdgeContext)
           if (derived instanceof Response || isResponseResult(derived)) {
-            return this.#finalizeValue(derived, getSet(), current)
+            return this.#finalizeValue(derived, ctx.rawSet(), current)
           }
           if (derived !== null && typeof derived === "object") {
             Object.assign(ctx, derived)
@@ -962,14 +1196,14 @@ export class EdgeServer<Env = unknown> {
         for (const before of entry.befores) {
           // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Before hooks receive the erased EdgeContext.
           const early = await before(ctx as EdgeContext)
-          if (early !== undefined) return this.#finalizeValue(early, getSet(), current)
+          if (early !== undefined) return this.#finalizeValue(early, ctx.rawSet(), current)
         }
         let out = await entry.handler(ctx)
         for (const after of entry.afters) {
           // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: After hooks receive the erased EdgeContext.
           out = await after(out, ctx as EdgeContext)
         }
-        return this.#finalizeValue(out, getSet(), current)
+        return this.#finalizeValue(out, ctx.rawSet(), current)
       }
 
       try {
@@ -987,9 +1221,9 @@ export class EdgeServer<Env = unknown> {
         const wrapped = await runAround(0)
         return wrapped instanceof Response
           ? wrapped
-          : this.#finalizeValue(wrapped, getSet(), current)
+          : this.#finalizeValue(wrapped, ctx.rawSet(), current)
       } catch (err) {
-        return this.#handleError(err, ctx, getSet(), entry.errors, current)
+        return this.#handleError(err, ctx, ctx.rawSet(), entry.errors, current)
       }
     }
 
@@ -1010,8 +1244,15 @@ export class EdgeServer<Env = unknown> {
           try {
             result = await schema["~standard"].validate(parsed)
           } catch (err) {
-            const emptyCtx = this.#makeContext(current, url, params, undefined, false, platform)
-            return this.#handleError(err, emptyCtx.ctx, emptyCtx.getSet(), entry.errors, current)
+            const emptyCtx = new FastEdgeContext(
+              current,
+              params,
+              undefined,
+              false,
+              this.#maxBodyBytes,
+              platform,
+            )
+            return this.#handleError(err, emptyCtx, emptyCtx.rawSet(), entry.errors, current)
           }
           if (result.issues !== undefined || result.value === undefined) {
             return this.#wrapResponse(plainValidationError(result.issues ?? []), current)
@@ -1028,58 +1269,10 @@ export class EdgeServer<Env = unknown> {
     return this.#finish(response, current)
   }
 
-  #makeContext(
-    request: Request,
-    url: URL,
-    params: Record<string, string>,
-    body: unknown,
-    cap: boolean,
-    platform: Platform<Env> | undefined,
-    principal?: unknown,
-  ): { readonly ctx: EdgeContext<string, unknown, Env>; readonly getSet: () => CtxSet } {
-    const maxBodyBytes = this.#maxBodyBytes
-    let raw: Request | undefined
-    let rawSet: CtxSet | undefined
-    let setView: EdgeResponseSet | undefined
-    const getRequest = (): Request => {
-      raw ??= cap ? capBodyBytes(request, maxBodyBytes) : request
-      return raw
-    }
-    const ctx: EdgeContext<string, unknown, Env> = {
-      env: platform?.env,
-      waitUntil: platform?.waitUntil ?? fallbackWaitUntil,
-      clientIp: platform?.clientIp,
-      signal: request.signal,
-      get request() {
-        return getRequest()
-      },
-      get req() {
-        return getRequest()
-      },
-      params,
-      body,
-      ...(principal !== undefined && { principal }),
-      get set() {
-        if (setView === undefined) {
-          const headers: Record<string, string> = {}
-          const backing: CtxSet = { _headers: headers }
-          rawSet = backing
-          setView = {
-            get status() {
-              return backing.status
-            },
-            set status(value: number | undefined) {
-              backing.status = value
-            },
-            headers,
-          }
-        }
-        return setView
-      },
-      query: () => queryObjectOf(url.search),
-      header: (name) => request.headers.get(name),
-    }
-    return { ctx, getSet: () => rawSet ?? EMPTY_RESPONSE_CONTROLS }
+  /** The fetch handler. Not bound - use {@link toFetchHandler} (re-exported) or wrap it yourself. */
+  fetch = (request: Request, platform?: Platform<Env>): MaybePromise<Response> => {
+    if (this.#onRequestHooks.length === 0) return this.#dispatchRequest(request, platform)
+    return this.#fetchWithOnRequest(request, platform)
   }
 }
 

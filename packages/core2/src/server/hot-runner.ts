@@ -1193,7 +1193,7 @@ export function buildFusedLifecycleWebSingle<Ctx>(
   state: RunnerHost<Ctx>,
   handler: InternalHandler,
   derive: RawDerive,
-  before: RawBeforeHandle,
+  before: RawBeforeHandle | undefined,
   after: RawAfterHandle | undefined,
   maxBodyBytes: number,
 ): FusedWebRunner {
@@ -1236,6 +1236,7 @@ export function buildFusedLifecycleWebSingle<Ctx>(
   }
 
   const runBefore = (ctx: RawContext): MaybePromise<Response> => {
+    if (before === undefined) return runHandler(ctx)
     let early: unknown
     try {
       early = before(ctx)
@@ -1295,7 +1296,7 @@ export function buildFusedLifecycleWebSingle<Ctx>(
     let handlerPromise: Promise<unknown> | undefined
     try {
       Object.assign(ctx, derived)
-      early = before(ctx)
+      if (before !== undefined) early = before(ctx)
       if (early === undefined) {
         result = handler(ctx)
         if (result instanceof Promise) handlerPromise = result
@@ -1336,17 +1337,16 @@ export function buildFusedLifecycleWeb<Ctx>(
     route.errors.length === 0 &&
     route.decorations === undefined &&
     route.derives.length === 1 &&
-    route.befores.length === 1 &&
+    route.befores.length <= 1 &&
     route.afters.length <= 1
   ) {
     const derive = route.derives[0]
-    const before = route.befores[0]
-    if (derive !== undefined && before !== undefined) {
+    if (derive !== undefined) {
       return buildFusedLifecycleWebSingle(
         state,
         route.handler,
         derive,
-        before,
+        route.befores[0],
         route.afters[0],
         maxBodyBytes,
       )

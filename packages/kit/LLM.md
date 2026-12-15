@@ -19,6 +19,7 @@ Shared HTTP primitives for Nifra servers.
 - **applyBodyReplacement** _(function)_ - `applyBodyReplacement: (response: NodeResponseContext, replaced: string | Uint8Array | ResponseBodyReplacement | undefined) => void` · from `@nifrajs/kit/response-observer`
 - **applyOnResponse** _(function)_ - `applyOnResponse: (state: WebResponseHookHost, response: Response, req: Request) => MaybePromise<Response>` · from `@nifrajs/kit/web-hooks`
 - **applyOnResponseAndFinalize** _(function)_ - `applyOnResponseAndFinalize: (state: WebResponseHookHost, response: Response, req: Request) => MaybePromise<Response>` · from `@nifrajs/kit/web-hooks`
+- **applyStaticResponseHeaders** _(function)_ - `applyStaticResponseHeaders: (response: Response, statics: StaticResponseHeaders, request?: Request) => Response` · from `@nifrajs/kit/edge-kit`
 - **assertBudgetRemaining** _(function)_ - `assertBudgetRemaining: (budget: RequestBudget, requiredMs?: number) => void` · from `@nifrajs/kit/budget`
 - **assertByteLimit** _(function)_ - `assertByteLimit: (value: number, name?: string) => void` · from `@nifrajs/kit/edge-kit`
 - **assuranceDeclarationsOf** _(function)_ - `assuranceDeclarationsOf: (value: object) => readonly AssuranceDeclaration[]` · from `@nifrajs/kit/assurance`
@@ -27,9 +28,8 @@ Shared HTTP primitives for Nifra servers.
 - **boundedJsonText** _(function)_ - `boundedJsonText: (value: unknown, maxBytes: number) => { readonly text: string; readonly byteLength: number; } | undefined` · from `@nifrajs/kit/edge-kit`
 - **browserPathSegment** _(function)_ - `browserPathSegment: (value: string) => string` · from `@nifrajs/kit/pattern`
 - **buildParams** _(function)_ - `buildParams: (names: readonly string[], values: readonly string[]) => Record<string, string>` · from `@nifrajs/kit/router`
-- **canAttempt** _(function)_ - `canAttempt: (budget: RequestBudget, estimatedAttemptMs: number, reserveMs?: number) => boolean` · from `@nifrajs/kit/budget`
 
-_…and 174 more - see [`api-reference.md`](../../api-reference.md#nifrajskit) for the complete list._
+_…and 181 more - see [`api-reference.md`](../../api-reference.md#nifrajskit) for the complete list._
 
 ## Footguns
 

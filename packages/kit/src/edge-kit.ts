@@ -21,9 +21,20 @@ export {
 } from "./server/not-found-answer.ts"
 export type { ProtoPoisoning } from "./server/proto-guard.ts"
 export { type QueryValue, queryObjectOf, searchOf } from "./server/query.ts"
-export { renderResult, toResponse } from "./server/respond.ts"
+export {
+  applyStaticResponseHeaders,
+  buildStaticResponseHeaders,
+  type ResponseBodyOwner,
+  recordResidentTexts,
+  renderResult,
+  toResponse,
+} from "./server/respond.ts"
 export type { ResponseResult } from "./server/runtime-core.ts"
-export { EMPTY_RESPONSE_CONTROLS } from "./server/runtime-core.ts"
+export { EMPTY_RESPONSE_CONTROLS, isResponseResult } from "./server/runtime-core.ts"
+export {
+  normalizeStaticResponseHeaders,
+  type StaticResponseHeaders,
+} from "./server/static-headers.ts"
 export { plainValidationError } from "./server/validation.ts"
 export type { CtxSet, MaybePromise, RequestSource } from "./types.ts"
 
