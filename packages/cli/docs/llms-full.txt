@@ -6729,12 +6729,18 @@ createImageHandler({
 Prefer not to run a codec on the edge at all? `cloudflareLoader` still resizes at the
 CDN - same `<Image>`, swap the loader.
 
-#### A custom JavaScript backend on Node
+### Community backends
 
-To resize phone photos without a native addon, install `purejsimage@0.22.0`.
-This example reads local JPEG and PNG files and can return WebP. Nifra caps the requested
-width at the width reported by `probe()`. Apply EXIF orientation in both methods
-so a rotated photo has the same dimensions when you measure it and when you resize it.
+#### PureJsImage on Node
+
+This third-party backend uses PureJsImage to resize images in pure JavaScript on Node
+without native addons or WebAssembly. Install
+`purejsimage@0.22.0` in your app. This example reads local JPEG and PNG files
+and can return WebP.
+
+Nifra caps the requested width at the width reported by `probe()`. Apply EXIF
+orientation in both methods so a rotated photo has the same dimensions when you measure it
+and when you resize it.
 
 ```ts
 // doc-check: skip - install the optional purejsimage package to run this example.

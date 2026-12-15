@@ -340,12 +340,18 @@ export default function Images() {
         CDN - same <code>&lt;Image&gt;</code>, swap the loader.
       </p>
 
-      <h3>A custom JavaScript backend on Node</h3>
+      <h2>Community backends</h2>
+      <h3>PureJsImage on Node</h3>
       <p>
-        To resize phone photos without a native addon, install <code>purejsimage@0.22.0</code>.
-        This example reads local JPEG and PNG files and can return WebP. Nifra caps the requested
-        width at the width reported by <code>probe()</code>. Apply EXIF orientation in both methods
-        so a rotated photo has the same dimensions when you measure it and when you resize it.
+        This third-party backend uses PureJsImage to resize images in pure JavaScript on Node
+        without native addons or WebAssembly. Install{" "}
+        <code>purejsimage@0.22.0</code> in your app. This example reads local JPEG and PNG files
+        and can return WebP.
+      </p>
+      <p>
+        Nifra caps the requested width at the width reported by <code>probe()</code>. Apply EXIF
+        orientation in both methods so a rotated photo has the same dimensions when you measure it
+        and when you resize it.
       </p>
       <CodeBlock code={NODE_BACKEND} />
       <p>
