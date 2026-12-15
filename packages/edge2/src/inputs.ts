@@ -1,4 +1,4 @@
-import { plainValidationError, renderResult } from "@nifrajs/kit/edge-kit"
+import { plainError, plainValidationError, renderResult } from "@nifrajs/kit/edge-kit"
 import { declaredHeaderNames, declaredHeaders, headerObjectOf } from "@nifrajs/kit/server/headers"
 import { parseCookies } from "@nifrajs/kit/server/request-cookies"
 import type { InferInput, InferOutput, StandardSchemaV1 } from "@nifrajs/kit/standard"
@@ -69,7 +69,7 @@ export function inputs<S extends Schemas, C extends EdgeContext>(
     const value = await handler(Object.assign(ctx, { input: parsed as Parsed<S> }))
     if (!response) return value
     const result = await response["~standard"].validate(value)
-    if (result.issues !== undefined) throw new Error("Invalid edge response")
+    if (result.issues !== undefined) throw renderResult(plainError(500, "internal_error"))
     return result.value
   }
 }
