@@ -70,7 +70,7 @@ bench/**/*.md
 # Local editor/agent tooling - machine-specific (absolute paths, local settings); never committed.
 .claude/launch.json
 .claude/settings.local.json
-.code-review-graph/
+.fcg/
 
 # check:docs snippet sandbox (transient) - lives under site/ so workspace @nifrajs/* symlinks resolve
 site/.tmp-doc-check
