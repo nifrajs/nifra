@@ -1,5 +1,5 @@
-import { describe, expect, spyOn, test } from "bun:test"
-import { server } from "@nifrajs/core"
+import { describe, expect, test } from "bun:test"
+import { jsonLogger, server } from "@nifrajs/core"
 import { heapGrowth } from "@nifrajs/test-utils/leak"
 import {
   bodyLimit,
@@ -102,14 +102,14 @@ describe("middleware retention under ever-new input", () => {
   })
 
   test("a handler that throws, on a new path every request", async () => {
-    const app = server().get("/boom/:id", () => {
+    // Discard the rendered JSON log line instead of writing 5,500 stack traces to stderr;
+    // `jsonLogger` still runs full redaction and serialization on every throw.
+    const app = server({ logger: jsonLogger(() => undefined) }).get("/boom/:id", () => {
       throw new Error("boom")
     })
-    const quiet = spyOn(console, "error").mockImplementation(() => undefined)
     const result = await heapGrowth(async (i) => {
       await drain(await app.fetch(new Request(`http://x/boom/${i}`)))
     })
-    quiet.mockRestore()
     expect(result.bytesPerIteration).toBeLessThan(CAP_BYTES_PER_ITERATION)
   })
 
