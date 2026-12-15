@@ -274,7 +274,18 @@ test("@nifrajs/web/client browser build bundles @nifrajs/core/router and pattern
           })
         : []
     const patternInputs = inputs.filter((input) => /router[\\/]pattern\.(ts|js)$/.test(input))
-    expect(patternInputs).toHaveLength(1)
+    // Each package contributing router/pattern (core's re-export barrel and/or kit's implementation)
+    // must appear at most once, with no mixed src/dist split.
+    expect(patternInputs.length).toBeGreaterThanOrEqual(1)
+    const packages = patternInputs.map((input) =>
+      input.replace(/[\\/](?:src|dist)[\\/]router[\\/]pattern\.(?:ts|js)$/, ""),
+    )
+    expect(new Set(packages).size).toBe(patternInputs.length)
+    const hasSrc = patternInputs.some((input) => /[\\/]src[\\/]router[\\/]pattern\.ts$/.test(input))
+    const hasDist = patternInputs.some((input) =>
+      /[\\/]dist[\\/]router[\\/]pattern\.js$/.test(input),
+    )
+    expect(hasSrc && hasDist).toBe(false)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
