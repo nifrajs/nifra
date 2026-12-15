@@ -359,8 +359,8 @@ export function buildFusedWeb<Ctx>(
           signal,
           budget,
           platform,
-          nativeContext,
           maxBodyBytes,
+          nativeContext,
         ),
       )
     return (source, params, search, signal, budget, platform, nativeContext) => {
@@ -401,7 +401,7 @@ export function buildFusedWeb<Ctx>(
   return (source, params, search, signal, budget, platform, nativeContext) => {
     const ctx = nativeContext
       ? RequestContext.native(source, params, search, maxBodyBytes, platform, state.protoPoisoning)
-      : fusedContext(state, source, params, search, signal, budget, platform, false, maxBodyBytes)
+      : fusedContext(state, source, params, search, signal, budget, platform, maxBodyBytes)
     if (decorations !== undefined) Object.assign(ctx, decorations)
     let result: unknown
     try {
@@ -435,8 +435,8 @@ export function fusedContext<Ctx>(
   signal: AbortSignal,
   budget: RequestBudget,
   platform: Platform | undefined,
-  nativeContext: boolean,
   maxBodyBytes: number,
+  nativeContext = false,
 ): RequestContext {
   return nativeContext
     ? RequestContext.native(source, params, search, maxBodyBytes, platform, state.protoPoisoning)
@@ -530,17 +530,9 @@ export function buildFusedQueryWeb<Ctx>(
     return runHandler(ctx, validation.value)
   }
   return (source, params, search, signal, budget, platform, nativeContext) => {
-    const ctx = fusedContext(
-      state,
-      source,
-      params,
-      search,
-      signal,
-      budget,
-      platform,
-      nativeContext,
-      maxBodyBytes,
-    )
+    const ctx = nativeContext
+      ? RequestContext.native(source, params, search, maxBodyBytes, platform, state.protoPoisoning)
+      : fusedContext(state, source, params, search, signal, budget, platform, maxBodyBytes)
     if (decorations !== undefined) Object.assign(ctx, decorations)
     if (paramsSchema === undefined) return runQuery(ctx)
     let validation: MaybePromise<StandardResult<unknown>>
@@ -690,7 +682,7 @@ export function buildFusedBodyRunner<Ctx>(
   ) => {
     const ctx = nativeContext
       ? RequestContext.native(source, params, search, maxBodyBytes, platform, state.protoPoisoning)
-      : fusedContext(state, source, params, search, signal, budget, platform, false, maxBodyBytes)
+      : fusedContext(state, source, params, search, signal, budget, platform, maxBodyBytes)
     if (paramsSchema === undefined) return readBody(source, ctx, finalize, wrapResponse)
     let validation: StandardResult<unknown> | Promise<StandardResult<unknown>>
     try {
@@ -1237,8 +1229,8 @@ export function buildFusedLifecycleWebSingle<Ctx>(
       signal,
       budget,
       platform,
-      nativeContext,
       maxBodyBytes,
+      nativeContext,
     )
 
     let derived: unknown
@@ -1342,8 +1334,8 @@ export function buildFusedLifecycleWeb<Ctx>(
       signal,
       budget,
       platform,
-      nativeContext,
       maxBodyBytes,
+      nativeContext,
     )
     if (decorations !== undefined) Object.assign(ctx, decorations)
     if (validationStages.length === 0) return runDerive(ctx, route, 0)
@@ -1395,8 +1387,8 @@ export function buildFusedLifecycleRunner<Ctx>(
         signal,
         budget,
         platform,
-        nativeContext,
         maxBodyBytes,
+        nativeContext,
       )
       if (decorations !== undefined) Object.assign(ctx, decorations)
       if (stages.length === 0) return next(source, ctx, finalize, wrapResponse)
