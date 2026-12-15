@@ -351,25 +351,17 @@ export function buildFusedWeb<Ctx>(
     ): Response =>
       logError(
         err,
-        nativeContext
-          ? RequestContext.native(
-              source,
-              params,
-              search,
-              maxBodyBytes,
-              platform,
-              state.protoPoisoning,
-            )
-          : new RequestContext(
-              source,
-              params,
-              search,
-              signal,
-              budget,
-              platform,
-              maxBodyBytes,
-              state.protoPoisoning,
-            ),
+        fusedContext(
+          state,
+          source,
+          params,
+          search,
+          signal,
+          budget,
+          platform,
+          nativeContext,
+          maxBodyBytes,
+        ),
       )
     return (source, params, search, signal, budget, platform, nativeContext) => {
       let result: unknown
@@ -407,17 +399,9 @@ export function buildFusedWeb<Ctx>(
     }
   }
   return (source, params, search, signal, budget, platform, nativeContext) => {
-    const ctx = fusedContext(
-      state,
-      source,
-      params,
-      search,
-      signal,
-      budget,
-      platform,
-      nativeContext,
-      maxBodyBytes,
-    )
+    const ctx = nativeContext
+      ? RequestContext.native(source, params, search, maxBodyBytes, platform, state.protoPoisoning)
+      : fusedContext(state, source, params, search, signal, budget, platform, false, maxBodyBytes)
     if (decorations !== undefined) Object.assign(ctx, decorations)
     let result: unknown
     try {
