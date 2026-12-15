@@ -88,3 +88,34 @@ test("copies.ts avoids import.meta syntax and handles missing stack frames", asy
   expect(code).toBeDefined()
   expect(() => new Function(code!)).not.toThrow()
 })
+
+test("recordKitCopy parses bare, Safari, missing, and empty stack frames", () => {
+  const key = Symbol.for("nifra.kit.copies")
+  const previous = Reflect.get(globalThis, key)
+  const OriginalError = globalThis.Error
+  const warn = spyOn(console, "warn").mockImplementation(() => {})
+  const capture = (stack: unknown): string => {
+    Reflect.set(globalThis, key, undefined)
+    Reflect.set(globalThis, "Error", function FakeError() {
+      return { stack }
+    })
+    try {
+      recordKitCopy()
+      const entries = Reflect.get(globalThis, key)
+      return Array.isArray(entries) ? String(entries[0]) : ""
+    } finally {
+      globalThis.Error = OriginalError
+    }
+  }
+  try {
+    expect(capture("Error\n  at /bare/copies.ts:12:4")).toBe(`/bare/copies.ts (${version})`)
+    expect(capture("Error\nkitLocation@/safari/copies.ts?hot=1:12:4")).toBe(
+      `/safari/copies.ts (${version})`,
+    )
+    expect(capture("Error\n\n\n")).toBe(`unknown (${version})`)
+    expect(capture(undefined)).toBe(`unknown (${version})`)
+  } finally {
+    warn.mockRestore()
+    Reflect.set(globalThis, key, previous)
+  }
+})

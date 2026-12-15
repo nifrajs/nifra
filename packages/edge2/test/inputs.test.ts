@@ -91,3 +91,38 @@ test("a rejected input short circuits the handler, including asynchronous valida
   expect(res.status).toBe(422)
   expect(hits).toBe(0)
 })
+
+test("closed header schema reads only declared headers", async () => {
+  const closedHeaders: StandardSchemaV1<unknown, string> & { readonly jsonSchema: object } = {
+    jsonSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: { "x-mode": { type: "string" } },
+    },
+    "~standard": {
+      version: 1,
+      vendor: "test",
+      validate(value) {
+        if (typeof value !== "object" || value === null) {
+          return { issues: [{ message: "expected object" }] }
+        }
+        const keys = Object.keys(value)
+        if (keys.length !== 1 || keys[0] !== "x-mode") {
+          return { issues: [{ message: "unexpected headers" }] }
+        }
+        return text["~standard"].validate(Reflect.get(value, "x-mode"))
+      },
+    },
+  }
+  const app = server().get(
+    "/closed",
+    inputs({ headers: closedHeaders }, ({ input }) => ({ mode: input.headers })),
+  )
+  const res = await app.fetch(
+    new Request("https://example.test/closed", {
+      headers: { "x-mode": "strict", "x-ignored": "noise" },
+    }),
+  )
+  expect(res.status).toBe(200)
+  expect(await res.json()).toEqual({ mode: "strict" })
+})

@@ -130,6 +130,15 @@
       "packages/kit/test/transport.test.ts"
     ]
   },
+  "edge2-boundary": {
+    "files": [
+      "packages/edge2/src/index.ts",
+      "packages/edge2/src/inputs.ts",
+      "packages/edge2/src/shared.ts",
+      "packages/edge2/src/full.ts"
+    ],
+    "tests": ["packages/edge2/test"]
+  },
   "core-body-boundary": {
     "files": [
       "packages/core/src/server/body-parser.ts",

@@ -1913,5 +1913,540 @@
       "from": "body === null",
       "reason": "The sentinel method is never read. POST accepts a null body on the supported Fetch implementations."
     }
+  ],
+  "packages/edge2/src/index.ts": [
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.addRoute",
+      "code": ": guardForm === true",
+      "from": "guardForm === true",
+      "reason": "When guardForm is undefined, storing { handler, guardForm: undefined } keeps entry.guardForm falsy identically to { handler }."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.addRoute",
+      "code": "if (path.indexOf(\"?\") === -1) this.#router.add(method, path, entry)",
+      "from": "path.indexOf(\"?\") === -1",
+      "reason": "expandOptionalParams returns [path] when no optional marker is present, so the indexOf check is a fast path."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.fetch",
+      "code": "const params = match.params === EMPTY_PARAMS ? match.params : decodeRouteParams(match.params)",
+      "from": "match.params === EMPTY_PARAMS",
+      "reason": "decodeRouteParams(EMPTY_PARAMS) returns an equivalent empty params object; the identity check only skips the call."
+    }
+  ],
+  "packages/edge2/src/shared.ts": [
+    {
+      "op": "binary <-><=",
+      "fn": "slicePathname",
+      "code": "return rawUrl.slice(start, question !== -1 && question < end ? question : end)",
+      "from": "<",
+      "reason": "question is the index of ? and end is rawUrl.length or index of #, so question === end is impossible."
+    }
+  ],
+  "packages/edge2/src/full.ts": [
+    {
+      "op": "condition->true",
+      "fn": "FullEdgeContext.constructor",
+      "code": "if (principal !== undefined) this.principal = principal",
+      "from": "principal !== undefined",
+      "reason": "FullEdgeContext declares the principal field, so assigning undefined produces the same own property value."
+    },
+    {
+      "op": "condition->true",
+      "fn": "FullEdgeContext.request",
+      "code": "this.#rawRequest ??= this.#cap ? capBodyBytes(this.#request, this.#maxBodyBytes) : this.#request",
+      "from": "this.#cap",
+      "reason": "Routes with cap=false have already read and bounded the body before the handler runs, so re-capping has no observable effect."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "<module>",
+      "code": "#hasDecorations = false",
+      "from": "false",
+      "reason": "Object.assign(ctx, {}) and copying an empty decorations object are no-ops; #hasDecorations only skips the allocation."
+    },
+    {
+      "op": "delete statement",
+      "fn": "EdgeServer.constructor",
+      "code": "this.#options = options",
+      "from": "this.#options = options",
+      "reason": "Grouped routes execute on the parent server with the parent options; passing undefined options to the temporary scope builder does not affect runtime dispatch."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.use",
+      "code": "typeof observer !== \"object\" ||",
+      "from": "typeof observer !== \"object\" || observer === null || typeof Reflect.get(observer, \"install\") !== \"function\"",
+      "reason": "Skipping the explicit TypeError guard immediately invokes observer.install(...) which throws TypeError identically."
+    },
+    {
+      "op": "binary ||->&&",
+      "fn": "EdgeServer.use",
+      "code": "observer === null ||",
+      "from": "||",
+      "reason": "Skipping the explicit TypeError guard immediately invokes observer.install(...) which throws TypeError identically."
+    },
+    {
+      "op": "binary ||->&&",
+      "fn": "EdgeServer.use",
+      "code": "typeof observer !== \"object\" ||",
+      "from": "||",
+      "reason": "Skipping the explicit TypeError guard immediately invokes observer.install(...) which throws TypeError identically."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.use",
+      "code": "if (typeof trusted === \"function\") {",
+      "from": "typeof trusted === \"function\"",
+      "reason": "TRUSTED_ORIGINS is only defined on middleware as a predicate function; checking typeof only narrows the type."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.use",
+      "code": "(typeof listed === \"function\" ? listed(origin) : listed?.includes(origin)) === true ||",
+      "from": "typeof listed === \"function\"",
+      "reason": "When formOrigins is an array or undefined, the trusted predicate still evaluates in the || chain."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.use",
+      "code": "if (arg.onResponseFinalized !== undefined) this.onResponseFinalized(arg.onResponseFinalized)",
+      "from": "arg.onResponseFinalized !== undefined",
+      "reason": "applyOnResponseAndFinalize catches hook errors fail-open, so pushing an absent hook has no observable effect."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.use",
+      "code": "if (arg.onError !== undefined) this.onError(arg.onError)",
+      "from": "arg.onError !== undefined",
+      "reason": "#handleError catches non-Response throws from error hooks, so pushing an absent hook falls through identically."
+    },
+    {
+      "op": "binary ||->&&",
+      "fn": "EdgeServer.authenticate",
+      "code": "if (stage === null || typeof stage !== \"object\" || typeof stage.run !== \"function\") {",
+      "from": "||",
+      "nth": 1,
+      "reason": "Skipping the explicit TypeError guard immediately accesses stage.id / stage.run and throws TypeError."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.responseHeaders",
+      "code": "if (this.onResponseHooks.length > 0) {",
+      "from": "this.onResponseHooks.length > 0",
+      "reason": "When no onResponse hooks exist yet, applying static headers as a response hook vs #staticResponseHeaders produces identical response headers."
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "EdgeServer.responseHeaders",
+      "code": "if (this.onResponseHooks.length > 0) {",
+      "from": ">",
+      "reason": "When no onResponse hooks exist yet, applying static headers as a response hook vs #staticResponseHeaders produces identical response headers."
+    },
+    {
+      "op": "condition->true",
+      "fn": "renderFailed",
+      "code": "if (this.#logger !== undefined) {",
+      "from": "this.#logger !== undefined",
+      "reason": "renderThrough wraps host.renderFailed in a fail-open try/catch, so calling emitRequestErrorLog with undefined logger is caught silently."
+    },
+    {
+      "op": "delete statement",
+      "fn": "EdgeServer.#enableResponseBodyTagging",
+      "code": "recordResidentTexts()",
+      "from": "recordResidentTexts()",
+      "reason": "Enabling resident text tracking only affects memory/fast-path tagging for resident strings, not observable HTTP responses."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.#observerMethods",
+      "code": "typeof methods.onResponseHeaders !== \"function\" ||",
+      "from": "typeof methods.onResponseHeaders !== \"function\" || typeof methods.onResponseBody !== \"function\" || typeof methods.onResp",
+      "reason": "Skipping the guard immediately invokes the missing observer method and throws TypeError identically."
+    },
+    {
+      "op": "binary ||->&&",
+      "fn": "EdgeServer.#observerMethods",
+      "code": "typeof methods.onResponseBody !== \"function\" ||",
+      "from": "||",
+      "reason": "Skipping the guard immediately invokes the missing observer method and throws TypeError identically."
+    },
+    {
+      "op": "binary ||->&&",
+      "fn": "EdgeServer.#observerMethods",
+      "code": "typeof methods.onResponseHeaders !== \"function\" ||",
+      "from": "||",
+      "reason": "Skipping the guard immediately invokes the missing observer method and throws TypeError identically."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.group",
+      "code": "if (this.#hasDecorations) {",
+      "from": "this.#hasDecorations",
+      "reason": "Object.assign(ctx, {}) and copying an empty decorations object are no-ops; #hasDecorations only skips the allocation."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.group",
+      "code": "if (scope.responseBodyTag !== undefined) {",
+      "from": "scope.responseBodyTag !== undefined",
+      "reason": "Child servers without a body observer never tag responses with a distinct owner, so owner-set propagation only matters when a child observer is installed."
+    },
+    {
+      "op": "delete statement",
+      "fn": "EdgeServer.group",
+      "code": "this.#responseBodyOwners.add(scope.responseBodyTag)",
+      "from": "this.#responseBodyOwners.add(scope.responseBodyTag)",
+      "reason": "Child servers without a body observer never tag responses with a distinct owner, so owner-set propagation only matters when a child observer is installed."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.merge",
+      "code": "if (other.responseBodyTag !== undefined) {",
+      "from": "other.responseBodyTag !== undefined",
+      "reason": "Child servers without a body observer never tag responses with a distinct owner, so owner-set propagation only matters when a child observer is installed."
+    },
+    {
+      "op": "delete statement",
+      "fn": "EdgeServer.merge",
+      "code": "this.#responseBodyOwners.add(other.responseBodyTag)",
+      "from": "this.#responseBodyOwners.add(other.responseBodyTag)",
+      "reason": "Child servers without a body observer never tag responses with a distinct owner, so owner-set propagation only matters when a child observer is installed."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.#prefixed",
+      "code": "if (this.#routePrefix === \"\") return path",
+      "from": "this.#routePrefix === \"\"",
+      "reason": "With an empty #routePrefix, \"\" + path equals path (and \"/\" returns \"\" only if prefix is empty, which is handled by the leading-slash branch)."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.addRoute",
+      "code": "const authStages = this.#authStages.length === 0 ? EMPTY_LIST : this.#authStages.slice()",
+      "from": "this.#authStages.length === 0",
+      "reason": "Slicing an empty hook array produces an equivalent empty array; EMPTY_LIST only avoids the allocation."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.addRoute",
+      "code": "const derives = this.#derives.length === 0 ? EMPTY_LIST : this.#derives.slice()",
+      "from": "this.#derives.length === 0",
+      "reason": "Slicing an empty hook array produces an equivalent empty array; EMPTY_LIST only avoids the allocation."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.addRoute",
+      "code": "const decorations = this.#hasDecorations ? { ...this.#decorations } : undefined",
+      "from": "this.#hasDecorations",
+      "reason": "Object.assign(ctx, {}) and copying an empty decorations object are no-ops; #hasDecorations only skips the allocation."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.addRoute",
+      "code": "const befores = this.#befores.length === 0 ? EMPTY_LIST : this.#befores.slice()",
+      "from": "this.#befores.length === 0",
+      "reason": "Slicing an empty hook array produces an equivalent empty array; EMPTY_LIST only avoids the allocation."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.addRoute",
+      "code": "const afters = this.#afters.length === 0 ? EMPTY_LIST : this.#afters.slice()",
+      "from": "this.#afters.length === 0",
+      "reason": "Slicing an empty hook array produces an equivalent empty array; EMPTY_LIST only avoids the allocation."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.addRoute",
+      "code": "const arounds = this.#arounds.length === 0 ? EMPTY_LIST : this.#arounds.slice()",
+      "from": "this.#arounds.length === 0",
+      "reason": "Slicing an empty hook array produces an equivalent empty array; EMPTY_LIST only avoids the allocation."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.addRoute",
+      "code": "const errors = this.#errors.length === 0 ? EMPTY_LIST : this.#errors.slice()",
+      "from": "this.#errors.length === 0",
+      "reason": "Slicing an empty hook array produces an equivalent empty array; EMPTY_LIST only avoids the allocation."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.addRoute",
+      "code": "authStages.length === 0 &&",
+      "from": "===",
+      "reason": "hookless is a fast-path optimization flag; falling through to #dispatchLifecycle executes the same handler with identical output."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.addRoute",
+      "code": "derives.length === 0 &&",
+      "from": "===",
+      "reason": "hookless is a fast-path optimization flag; falling through to #dispatchLifecycle executes the same handler with identical output."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.addRoute",
+      "code": "decorations === undefined &&",
+      "from": "===",
+      "reason": "hookless is a fast-path optimization flag; falling through to #dispatchLifecycle executes the same handler with identical output."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.addRoute",
+      "code": "befores.length === 0 &&",
+      "from": "===",
+      "reason": "hookless is a fast-path optimization flag; falling through to #dispatchLifecycle executes the same handler with identical output."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.addRoute",
+      "code": "afters.length === 0 &&",
+      "from": "===",
+      "reason": "hookless is a fast-path optimization flag; falling through to #dispatchLifecycle executes the same handler with identical output."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.addRoute",
+      "code": "arounds.length === 0 &&",
+      "from": "===",
+      "reason": "hookless is a fast-path optimization flag; falling through to #dispatchLifecycle executes the same handler with identical output."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.addRoute",
+      "code": "errors.length === 0",
+      "from": "===",
+      "reason": "hookless is a fast-path optimization flag; falling through to #dispatchLifecycle executes the same handler with identical output."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.addRoute",
+      "code": "const forms = fullPath.indexOf(\"?\") === -1 ? [fullPath] : expandOptionalParams(fullPath)",
+      "from": "fullPath.indexOf(\"?\") === -1",
+      "reason": "expandOptionalParams returns [path] when no optional marker is present, so the indexOf check is a fast path."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.#finalizeValue",
+      "code": "set === EMPTY_RESPONSE_CONTROLS &&",
+      "from": "set === EMPTY_RESPONSE_CONTROLS && this.responseBodyTag === undefined && this.#staticResponseHeaders === undefined",
+      "reason": "toResponse handles the empty-controls, untagged, no-static-headers case identically; the branch is a fast path."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.#finalizeValue",
+      "code": "this.onResponseHooks.length > 0 ? request : undefined,",
+      "from": "this.onResponseHooks.length > 0",
+      "reason": "Passing request / skipping response-hook tagging when no response hooks run produces identical response bytes and headers."
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "EdgeServer.#finalizeValue",
+      "code": "this.onResponseHooks.length > 0 ? request : undefined,",
+      "from": ">",
+      "reason": "Passing request / skipping response-hook tagging when no response hooks run produces identical response bytes and headers."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.#finalizeValue",
+      "code": "this.onResponseHooks.length === 0,",
+      "from": "===",
+      "reason": "Passing request / skipping response-hook tagging when no response hooks run produces identical response bytes and headers."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.#finish",
+      "code": "if (this.onResponseHooks.length === 0 && this.onResponseFinalizedHooks.length === 0) {",
+      "from": "this.onResponseHooks.length === 0 && this.onResponseFinalizedHooks.length === 0",
+      "reason": "applyOnResponseAndFinalize with empty hook arrays returns the response unchanged; the guard only skips the call."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.#finish",
+      "code": "if (this.onResponseHooks.length === 0 && this.onResponseFinalizedHooks.length === 0) {",
+      "from": "===",
+      "nth": 1,
+      "reason": "applyOnResponseAndFinalize with empty hook arrays returns the response unchanged; the guard only skips the call."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "if (entry.bare) {",
+      "from": "entry.bare",
+      "reason": "entry.bare and entry.hookless are fast-path dispatch optimizations; falling through to #dispatchLifecycle produces identical responses."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "return this.#runHookless(current, params, entry, undefined, true, platform)",
+      "from": "true",
+      "reason": "Body capping on GET/HEAD/OPTIONS or already-consumed/error contexts has no observable effect on request reading."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "if (entry.hookless) {",
+      "from": "entry.hookless",
+      "reason": "entry.bare and entry.hookless are fast-path dispatch optimizations; falling through to #dispatchLifecycle produces identical responses."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "runValidated",
+      "code": "false,",
+      "from": "false",
+      "reason": "Body capping on GET/HEAD/OPTIONS or already-consumed/error contexts has no observable effect on request reading."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "statics === undefined ? render : (r) => this.#wrapResponse(r, current),",
+      "from": "statics === undefined",
+      "reason": "#wrapResponse when #staticResponseHeaders is undefined delegates directly to render() identically."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "statics === undefined",
+      "from": "statics === undefined",
+      "reason": "#wrapResponse when #staticResponseHeaders is undefined delegates directly to render() identically."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "statics === undefined",
+      "from": "statics === undefined",
+      "reason": "#wrapResponse when #staticResponseHeaders is undefined delegates directly to render() identically."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "statics === undefined",
+      "from": "===",
+      "reason": "#wrapResponse when #staticResponseHeaders is undefined delegates directly to render() identically."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "if (this.onResponseHooks.length === 0 && this.onResponseFinalizedHooks.length === 0) {",
+      "from": "this.onResponseHooks.length === 0 && this.onResponseFinalizedHooks.length === 0",
+      "reason": "applyOnResponseAndFinalize with empty hook arrays returns the response unchanged; the guard only skips the call."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "if (this.onResponseHooks.length === 0 && this.onResponseFinalizedHooks.length === 0) {",
+      "from": "===",
+      "nth": 1,
+      "reason": "applyOnResponseAndFinalize with empty hook arrays returns the response unchanged; the guard only skips the call."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "return handled instanceof Promise",
+      "from": "handled instanceof Promise",
+      "reason": "When #finish is synchronous or handled is a Promise, awaiting/chaining produces the same resolved Response."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "return handled instanceof Promise",
+      "from": "handled instanceof Promise",
+      "reason": "When #finish is synchronous or handled is a Promise, awaiting/chaining produces the same resolved Response."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.#dispatchRequest",
+      "code": "const params = match.params === EMPTY_PARAMS ? match.params : decodeRouteParams(match.params)",
+      "from": "match.params === EMPTY_PARAMS",
+      "reason": "decodeRouteParams(EMPTY_PARAMS) returns an equivalent empty params object; the identity check only skips the call."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "EdgeServer.#fetchWithOnRequest",
+      "code": "false,",
+      "from": "false",
+      "reason": "Body capping on GET/HEAD/OPTIONS or already-consumed/error contexts has no observable effect on request reading."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.#dispatchLifecycle",
+      "code": "if (entry.authStages.length > 0) {",
+      "from": "entry.authStages.length > 0",
+      "reason": "With an empty authStages list, the loop runs zero iterations and skips straight to route execution identically."
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "EdgeServer.#dispatchLifecycle",
+      "code": "if (entry.authStages.length > 0) {",
+      "from": ">",
+      "reason": "With an empty authStages list, the loop runs zero iterations and skips straight to route execution identically."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "EdgeServer.#dispatchLifecycle",
+      "code": "false,",
+      "from": "false",
+      "reason": "Body capping on GET/HEAD/OPTIONS or already-consumed/error contexts has no observable effect on request reading."
+    },
+    {
+      "op": "condition->true",
+      "fn": "runRoute",
+      "code": "if (entry.decorations !== undefined) Object.assign(ctx, entry.decorations)",
+      "from": "entry.decorations !== undefined",
+      "reason": "Object.assign(ctx, undefined) is a no-op in ECMAScript, so the guard only skips the call."
+    },
+    {
+      "op": "condition->true",
+      "fn": "executeCore",
+      "code": "if (derived !== null && typeof derived === \"object\") {",
+      "from": "derived !== null && typeof derived === \"object\"",
+      "reason": "Object.assign(ctx, null) and Object.assign(ctx, primitive) are no-ops in ECMAScript."
+    },
+    {
+      "op": "binary &&->||",
+      "fn": "executeCore",
+      "code": "if (derived !== null && typeof derived === \"object\") {",
+      "from": "&&",
+      "reason": "Object.assign(ctx, null) and Object.assign(ctx, primitive) are no-ops in ECMAScript."
+    },
+    {
+      "op": "condition->false",
+      "fn": "runRoute",
+      "code": "if (entry.arounds.length === 0) return await executeCore()",
+      "from": "entry.arounds.length === 0",
+      "reason": "runAround(0) with an empty arounds array immediately calls executeCore(), so the guard is a fast path."
+    },
+    {
+      "op": "condition->false",
+      "fn": "runRoute",
+      "code": "return wrapped instanceof Response",
+      "from": "wrapped instanceof Response",
+      "reason": "#finalizeValue returns a Response instance unchanged, so the instanceof fast path is equivalent."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "EdgeServer.#dispatchLifecycle",
+      "code": "false,",
+      "from": "false",
+      "nth": 1,
+      "reason": "Body capping on GET/HEAD/OPTIONS or already-consumed/error contexts has no observable effect on request reading."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "EdgeServer.#dispatchLifecycle",
+      "code": "return runRoute(result.value, false)",
+      "from": "false",
+      "reason": "Body capping on GET/HEAD/OPTIONS or already-consumed/error contexts has no observable effect on request reading."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.fetch",
+      "code": "if (this.#onRequestHooks.length === 0) return this.#dispatchRequest(request, platform)",
+      "from": "this.#onRequestHooks.length === 0",
+      "reason": "#fetchWithOnRequest with an empty hook list iterates zero times and calls #dispatchRequest identically."
+    }
   ]
 }
