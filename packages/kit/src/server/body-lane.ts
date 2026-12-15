@@ -228,24 +228,32 @@ export function readBoundedJsonNow<T>(
   }
 
   const body = raw.body
+  if (body === null) {
+    return onResult === undefined ? Promise.resolve(INVALID_JSON()) : onResult(INVALID_JSON())
+  }
   // A body off a client's connection that fails mid-read is refused as this lane's other failures
   // are; one built in this process, or a stream the app already holds, keeps its error.
-  const refuseFailedRead = body !== null && !body.locked && hasTrustedBodyFraming(req)
-  const streamed =
-    body === null
-      ? Promise.resolve<unknown | ResponseResult>(plainError(400, "invalid_json"))
-      : drainCapped(body, maxBytes).then(
-          (drained) => {
-            if (!drained.ok) return plainError(413, "payload_too_large")
-            try {
-              return parseJsonGuarded(TEXT_DECODER.decode(drained.bytes), protoPoisoning)
-            } catch {
-              return plainError(400, "invalid_json")
-            }
-          },
-          refuseFailedRead ? INVALID_JSON : undefined,
-        )
-  return onResult === undefined ? streamed : streamed.then(onResult, onError)
+  const refuseFailedRead = !body.locked && hasTrustedBodyFraming(req)
+  return drainCapped(body, maxBytes).then(
+    (drained) => {
+      let parsed: unknown
+      if (!drained.ok) {
+        parsed = plainError(413, "payload_too_large")
+      } else {
+        try {
+          parsed = parseJsonGuarded(TEXT_DECODER.decode(drained.bytes), protoPoisoning)
+        } catch {
+          parsed = INVALID_JSON()
+        }
+      }
+      return onResult === undefined ? parsed : onResult(parsed)
+    },
+    refuseFailedRead
+      ? () => (onResult === undefined ? INVALID_JSON() : onResult(INVALID_JSON()))
+      : onResult === undefined
+        ? undefined
+        : onError,
+  )
 }
 /** Shared key for a schema's optional media-type reader. */
 export const SCHEMA_BODY_READER: unique symbol = Symbol.for("nifra.body.schemaReader")

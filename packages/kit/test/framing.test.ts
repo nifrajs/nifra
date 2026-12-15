@@ -317,4 +317,18 @@ test("JSON entrypoints distinguish ready bodies and streamed rejections", async 
   await expect(
     Promise.resolve(readBoundedJsonNow(failed, 1, "reject", undefined, () => 0)),
   ).rejects.toThrow("closed")
+  expect(
+    readBoundedJsonNow({ ...ready, headers: new Headers(), body: null }, 1, "reject", status),
+  ).toBe(400)
+  const trustedFailed = {
+    ...ready,
+    headers: new Headers(),
+    body: new ReadableStream<Uint8Array>({
+      start(c) {
+        c.error(Error("closed"))
+      },
+    }),
+  }
+  markTrustedBodyFraming(trustedFailed)
+  expect(status(await readBoundedJsonNow(trustedFailed, 1, "reject"))).toBe(400)
 })
