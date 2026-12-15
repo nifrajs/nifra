@@ -4385,6 +4385,8 @@ _No named exports (side-effect entrypoint)._
   Parse repeated query keys into arrays on a null-prototype record.
 - **readBodyFramed** _(function)_ - `readBodyFramed: <T>(source: RequestSource, maxBodyBytes: number, protoPoisoning: ProtoPoisoning, onParsed: (parsed: unknown) => MaybePromise<T>, wrapResponse: (response: Response | ResponseResult) => T, onError: (err: u…`
   Dispatch a request body by media type after enforcing the form origin policy.
+- **readBodyFramedNow** _(function)_ - `readBodyFramedNow: <T>(source: FramedBodyArgs<T>[0], maxBodyBytes: FramedBodyArgs<T>[1], protoPoisoning: FramedBodyArgs<T>[2], onParsed: FramedBodyArgs<T>[3], wrapResponse: FramedBodyArgs<T>[4], onError: FramedBodyArgs<…`
+  {@link readBodyFramed} that answers synchronously when the source already holds its body. Positional parameters on purpose: a rest tuple costs an array walk on every request with a body.
 - **recordResidentTexts** _(function)_ - `recordResidentTexts: () => void`
   From now on, keep the string of each `c.text()` response for the body tier.
 - **renderResult** _(function)_ - `renderResult: (result: ResponseResult) => Response`

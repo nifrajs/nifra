@@ -27,6 +27,11 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./full": {
+      "bun": "./src/full.ts",
+      "types": "./dist/full.d.ts",
+      "default": "./dist/full.js"
+    },
     "./inputs": {
       "bun": "./src/inputs.ts",
       "types": "./dist/inputs.d.ts",

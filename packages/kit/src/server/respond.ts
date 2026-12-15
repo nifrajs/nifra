@@ -638,15 +638,23 @@ export function toResponse(
 /** Render a framework result without request-specific overrides. */
 export function renderResult(result: ResponseResult): Response {
   const plain = result.plain
-  return plain === undefined
-    ? normalizeBodylessResponse(result.toResponse())
-    : renderValue(
-        plain.body,
-        plainRenderSet(plain, EMPTY_RESPONSE_CONTROLS),
-        false,
-        undefined,
-        undefined,
+  if (plain === undefined) return normalizeBodylessResponse(result.toResponse())
+  const { status, headers, body } = plain
+  if (body === undefined || isBodylessStatus(status)) {
+    return new Response(null, headers === undefined ? { status } : { status, headers })
+  }
+  if (headers === undefined) {
+    const text = jsonText(body)
+    if (text !== undefined) {
+      return withBody(
+        new Response(text, status === 200 ? JSON_INIT_200 : { status, headers: JSON_CT_HEADERS }),
       )
+    }
+    return withBody(jsonResponse(body, { status }))
+  }
+  const response = jsonResponse(body, status === 200 ? undefined : { status })
+  for (const name of Object.keys(headers)) response.headers.set(name, headers[name]!)
+  return withBody(response)
 }
 /** The JSON lane: a value that is neither a `Response` nor a response result, rendered with the
  * request's status, headers and cookies. */

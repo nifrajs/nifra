@@ -9,6 +9,7 @@ export { assertByteLimit, capBodyBytes, DEFAULT_MAX_BODY_BYTES } from "./server/
 export {
   type FramedBodyArgs,
   readBodyFramed,
+  readBodyFramedNow,
 } from "./server/body-lane.ts"
 export { crossSiteFormRefused, type FormOrigins } from "./server/form-origin.ts"
 export { plainError } from "./server/http.ts"

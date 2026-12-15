@@ -26636,6 +26636,13 @@
     "doc": "/** Dispatch a request body by media type after enforcing the form origin policy. */"
   },
   {
+    "name": "readBodyFramedNow",
+    "kind": "function",
+    "package": "@nifrajs/kit",
+    "signature": "export declare function readBodyFramedNow<T>(source: FramedBodyArgs<T>[0], maxBodyBytes: FramedBodyArgs<T>[1], protoPoisoning: FramedBodyArgs<T>[2], onParsed: FramedBodyArgs<T>[3], wrapResponse: FramedBodyArgs<T>[4], onError: FramedBodyArgs<T>[5], bodySchema?: FramedBodyArgs<T>[6], formOrigins?: FramedBodyArgs<T>[7]): MaybePromise<T>;",
+    "doc": "/** {@link readBodyFramed} that answers synchronously when the source already holds its body.\n * Positional parameters on purpose: a rest tuple costs an array walk on every request with a body. */"
+  },
+  {
     "name": "readBoundedBytes",
     "kind": "function",
     "package": "@nifrajs/core",
