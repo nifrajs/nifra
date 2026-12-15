@@ -1,5 +1,5 @@
 import type { MaybePromise, RequestSource } from "../types.ts"
-import { drainCapped, hasTrustedBodyFraming, parseContentLength, rawBodySourceOf } from "./body.ts"
+import { drainCapped, hasTrustedBodyFraming, parseContentLength, RAW_BODY_READERS } from "./body.ts"
 import { type FormOrigins, formOriginAllowed, isFormMediaType } from "./form-origin.ts"
 import { plainError } from "./http.ts"
 import type { ProtoPoisoning } from "./proto-guard.ts"
@@ -13,6 +13,7 @@ export { crossSiteFormRefused, type FormOrigins, guardsBodylessForm } from "./fo
 type JsonResultContinuation<T> = (result: unknown | ResponseResult) => T | Promise<T>
 type JsonErrorContinuation<T> = (error: unknown) => T | Promise<T>
 type FramedJsonSource = RequestSource & {
+  readonly [RAW_BODY_READERS]?: FramedJsonSource
   readonly bytes?: () => Promise<Uint8Array>
   readonly text?: () => Promise<string>
   readonly jsonWithByteLength?: () => Promise<{
@@ -106,7 +107,7 @@ export function readBoundedJsonNow<T>(
   keepBom?: boolean,
 ): MaybePromise<unknown | ResponseResult | T>
 export function readBoundedJsonNow<T>(
-  req: RequestSource,
+  req: FramedJsonSource,
   maxBytes: number,
   protoPoisoning: ProtoPoisoning = "reject",
   onResult?: JsonResultContinuation<T>,
@@ -120,7 +121,7 @@ export function readBoundedJsonNow<T>(
     return onResult === undefined ? Promise.resolve(value) : onResult(value)
   }
 
-  const raw: FramedJsonSource = rawBodySourceOf(req)
+  const raw = req[RAW_BODY_READERS] ?? req
   const declared = headerOf(req, "content-length")
   if (declared !== null) {
     const length = parseContentLength(declared)

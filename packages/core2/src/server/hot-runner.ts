@@ -688,17 +688,9 @@ export function buildFusedBodyRunner<Ctx>(
     finalize,
     wrapResponse,
   ) => {
-    const ctx = fusedContext(
-      state,
-      source,
-      params,
-      search,
-      signal,
-      budget,
-      platform,
-      nativeContext,
-      maxBodyBytes,
-    )
+    const ctx = nativeContext
+      ? RequestContext.native(source, params, search, maxBodyBytes, platform, state.protoPoisoning)
+      : fusedContext(state, source, params, search, signal, budget, platform, false, maxBodyBytes)
     if (paramsSchema === undefined) return readBody(source, ctx, finalize, wrapResponse)
     let validation: StandardResult<unknown> | Promise<StandardResult<unknown>>
     try {

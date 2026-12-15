@@ -169,12 +169,15 @@ export class BunPeerPlatform implements PeerPlatform {
     return this.#address
   }
 }
-export type BunNativeHandler = (request: Request, server: BunPeerServer) => MaybePromise<Response>
+export type BunRequestWithParams = Request & { readonly params?: Record<string, string> }
+export type BunNativeHandler = (
+  request: BunRequestWithParams,
+  server: BunPeerServer,
+) => MaybePromise<Response>
 export type BunNativeRouteValue = BunNativeHandler | Response
 export type BunNativeMethodTable = Partial<Record<Method, BunNativeRouteValue>>
 export const BUN_TABLE_METHODS: readonly Method[] = METHODS.filter((method) => method !== "QUERY")
 export type BunNativeRoutes = Record<string, BunNativeMethodTable>
-export type BunRequestWithParams = Request & { readonly params?: Record<string, string> }
 export function outranks(
   other: CatalogRoute["pattern"]["segments"],
   route: CatalogRoute["pattern"]["segments"],
@@ -393,10 +396,6 @@ export function buildBunNativeRoutes<Ctx>(
   return routes
 }
 
-function nativeParams(request: BunRequestWithParams) {
-  return request.params ?? EMPTY_PARAMS
-}
-
 /** Adapt one route's compiled execution plan to Bun's already-matched request shape. Route
  * semantics remain in the plan; this closure only supplies native params and deadline fallback. */
 export function compileBunNativeHandler<Ctx>(
@@ -440,7 +439,7 @@ export function compileBunNativeHandler<Ctx>(
   ) {
     const key = paramNames[0]
     return (request, server) => {
-      const params = key === undefined ? EMPTY_PARAMS : nativeParams(request)
+      const params = key === undefined ? EMPTY_PARAMS : (request.params ?? EMPTY_PARAMS)
       if (key !== undefined && unroutedParam(params[key])) return fallback(request, server)
       try {
         return fused(
@@ -579,7 +578,7 @@ export function compileBunNativeHandler<Ctx>(
   if (hookedPlatform !== undefined) {
     return (request, server) => {
       markFramed(request)
-      const params = nativeParams(request)
+      const params = request.params ?? EMPTY_PARAMS
       if (malformed(params)) return fallback(request, server)
       return fetchMatchedHooked(state, request, entry, params, hookedPlatform(request, server))
     }
@@ -587,7 +586,7 @@ export function compileBunNativeHandler<Ctx>(
   if (capped === undefined) {
     return (request, server) => {
       markFramed(request)
-      const params = nativeParams(request)
+      const params = request.params ?? EMPTY_PARAMS
       if (malformed(params)) return fallback(request, server)
       return fetchMatched(state, request, entry, params, peer)
     }
@@ -595,7 +594,7 @@ export function compileBunNativeHandler<Ctx>(
   if (state.acceptInboundDeadlines) {
     return (request, server) => {
       markFramed(request)
-      const params = nativeParams(request)
+      const params = request.params ?? EMPTY_PARAMS
       if (malformed(params)) return fallback(request, server)
       return request.headers.get(NIFRA_DEADLINE_HEADER) !== null
         ? fetchMatched(state, request, entry, params, peer)
@@ -604,7 +603,7 @@ export function compileBunNativeHandler<Ctx>(
   }
   return (request, server) => {
     markFramed(request)
-    const params = nativeParams(request)
+    const params = request.params ?? EMPTY_PARAMS
     if (malformed(params)) return fallback(request, server)
     return runNative(request, params)
   }
