@@ -116,13 +116,8 @@ export abstract class EdgeRouteHost<Env = unknown, Extra extends object = object
     handler: (c: EdgeContextOf<Path, unknown, Env, Extra>) => unknown | Promise<unknown>,
   ): this {
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route table erases Path; the router only invokes handler with params matched from path.
-    return this.addRoute(
-      "OPTIONS",
-      path,
-      handler as AnyEdgeHandler<Env, Extra>,
-      undefined,
-      undefined,
-    )
+    const erased = handler as AnyEdgeHandler<Env, Extra>
+    return this.addRoute("OPTIONS", path, erased, undefined, undefined)
   }
 
   post<const Path extends string, Body, Out, Input = Body>(

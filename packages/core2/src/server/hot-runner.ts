@@ -1197,14 +1197,11 @@ export function buildFusedLifecycleWebSingle<Ctx>(
   after: RawAfterHandle | undefined,
   maxBodyBytes: number,
 ): FusedWebRunner {
-  const finishAfter = (transformed: unknown, ctx: RawContext): MaybePromise<Response> => {
-    if (transformed instanceof Promise)
-      return transformed.then(
-        (value) => respondFused(state, value, ctx, state.onResponseHooks.length === 0),
-        (err) => fusedWebFail(state, err, ctx),
-      )
-    return respondFused(state, transformed, ctx, state.onResponseHooks.length === 0)
-  }
+  const resumeAfter = (transformed: Promise<unknown>, ctx: RawContext): Promise<Response> =>
+    transformed.then(
+      (value) => respondFused(state, value, ctx, state.onResponseHooks.length === 0),
+      (err) => fusedWebFail(state, err, ctx),
+    )
   const runAfter =
     after === undefined
       ? (result: unknown, ctx: RawContext): MaybePromise<Response> =>
@@ -1216,7 +1213,9 @@ export function buildFusedLifecycleWebSingle<Ctx>(
           } catch (err) {
             return fusedWebFail(state, err, ctx)
           }
-          return finishAfter(transformed, ctx)
+          return transformed instanceof Promise
+            ? resumeAfter(transformed, ctx)
+            : respondFused(state, transformed, ctx, state.onResponseHooks.length === 0)
         }
 
   const runHandler = (ctx: RawContext): MaybePromise<Response> => {
@@ -1317,9 +1316,10 @@ export function buildFusedLifecycleWebSingle<Ctx>(
         (err) => fusedWebFail(state, err, ctx),
       )
     }
-    if (after === undefined)
-      return respondFused(state, result, ctx, state.onResponseHooks.length === 0)
-    return finishAfter(transformed, ctx)
+    const finalResult = after === undefined ? result : transformed
+    return finalResult instanceof Promise
+      ? resumeAfter(finalResult, ctx)
+      : respondFused(state, finalResult, ctx, state.onResponseHooks.length === 0)
   }
 }
 
