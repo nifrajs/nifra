@@ -1161,7 +1161,7 @@ export function fusedNodeStages<Ctx>(
 export function buildFusedLifecycleWebSingle<Ctx>(
   state: RunnerHost<Ctx>,
   handler: InternalHandler,
-  derive: RawDerive,
+  derive: RawDerive | undefined,
   before: RawBeforeHandle | undefined,
   after: RawAfterHandle | undefined,
   maxBodyBytes: number,
@@ -1221,6 +1221,28 @@ export function buildFusedLifecycleWebSingle<Ctx>(
       (settled) => (settled === undefined ? runHandler(ctx) : respondFused(state, settled, ctx)),
       (err) => fusedWebFail(state, err, ctx),
     )
+  const resumeDerived = (derived: Promise<unknown>, ctx: RawContext): Promise<Response> =>
+    derived.then(
+      (settled) => {
+        if (isResponseResult(settled) || settled instanceof Response)
+          return respondFused(state, settled, ctx)
+        try {
+          Object.assign(ctx, settled)
+        } catch (err) {
+          return fusedWebFail(state, err, ctx)
+        }
+        return runBefore(ctx)
+      },
+      (err) => fusedWebFail(state, err, ctx),
+    )
+  const resumeHandler = (handlerPromise: Promise<unknown>, ctx: RawContext): Promise<Response> =>
+    handlerPromise.then(
+      (value) =>
+        after === undefined
+          ? respondFused(state, value, ctx, state.onResponseHooks.length === 0)
+          : runAfter(value, ctx),
+      (err) => fusedWebFail(state, err, ctx),
+    )
   return (source, params, search, signal, budget, platform, nativeContext) => {
     const ctx = fusedContext(
       state,
@@ -1235,35 +1257,23 @@ export function buildFusedLifecycleWebSingle<Ctx>(
     )
 
     let derived: unknown
-    try {
-      derived = derive(ctx)
-    } catch (err) {
-      return fusedWebFail(state, err, ctx)
+    if (derive !== undefined) {
+      try {
+        derived = derive(ctx)
+      } catch (err) {
+        return fusedWebFail(state, err, ctx)
+      }
+      if (derived instanceof Promise) return resumeDerived(derived, ctx)
+      if (isResponseResult(derived) || derived instanceof Response)
+        return respondFused(state, derived, ctx)
     }
-    if (derived instanceof Promise) {
-      return derived.then(
-        (settled) => {
-          if (isResponseResult(settled) || settled instanceof Response)
-            return respondFused(state, settled, ctx)
-          try {
-            Object.assign(ctx, settled)
-          } catch (err) {
-            return fusedWebFail(state, err, ctx)
-          }
-          return runBefore(ctx)
-        },
-        (err) => fusedWebFail(state, err, ctx),
-      )
-    }
-    if (isResponseResult(derived) || derived instanceof Response)
-      return respondFused(state, derived, ctx)
 
     let early: unknown
     let result: unknown
     let transformed: unknown
     let handlerPromise: Promise<unknown> | undefined
     try {
-      Object.assign(ctx, derived)
+      if (derive !== undefined) Object.assign(ctx, derived)
       if (before !== undefined) early = before(ctx)
       if (early === undefined) {
         result = handler(ctx)
@@ -1274,17 +1284,11 @@ export function buildFusedLifecycleWebSingle<Ctx>(
       return fusedWebFail(state, err, ctx)
     }
 
-    if (early instanceof Promise) return resumeBefore(early, ctx)
-    if (early !== undefined) return respondFused(state, early, ctx)
-    if (handlerPromise !== undefined) {
-      return handlerPromise.then(
-        (value) =>
-          after === undefined
-            ? respondFused(state, value, ctx, state.onResponseHooks.length === 0)
-            : runAfter(value, ctx),
-        (err) => fusedWebFail(state, err, ctx),
-      )
+    if (early !== undefined) {
+      if (early instanceof Promise) return resumeBefore(early, ctx)
+      return respondFused(state, early, ctx)
     }
+    if (handlerPromise !== undefined) return resumeHandler(handlerPromise, ctx)
     const finalResult = after === undefined ? result : transformed
     return finalResult instanceof Promise
       ? resumeAfter(finalResult, ctx)
@@ -1305,27 +1309,23 @@ export function buildFusedLifecycleWeb<Ctx>(
     validationStages.length === 0 &&
     route.errors.length === 0 &&
     route.decorations === undefined &&
-    route.derives.length === 1 &&
+    route.derives.length <= 1 &&
     route.befores.length <= 1 &&
     route.afters.length <= 1
   ) {
-    const derive = route.derives[0]
-    if (derive !== undefined) {
-      return buildFusedLifecycleWebSingle(
-        state,
-        route.handler,
-        derive,
-        route.befores[0],
-        route.afters[0],
-        maxBodyBytes,
-      )
-    }
+    return buildFusedLifecycleWebSingle(
+      state,
+      route.handler,
+      route.derives[0],
+      route.befores[0],
+      route.afters[0],
+      maxBodyBytes,
+    )
   }
   const runDerive = sharedStages(WEB_STAGES, state, route, (d, b, a) =>
     fusedWebStages(state, d, b, a),
   )
   const decorations = route.decorations
-
   return (source, params, search, signal, budget, platform, nativeContext) => {
     const ctx = fusedContext(
       state,
