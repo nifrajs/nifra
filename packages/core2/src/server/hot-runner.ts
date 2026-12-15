@@ -746,6 +746,19 @@ export function fusedWebStages<Ctx>(
     route: FusedHooks,
     index: number,
   ) => MaybePromise<Response>
+  const resumeAfter = (
+    transformed: Promise<unknown>,
+    ctx: RawContext,
+    route: FusedHooks,
+    nextIndex: number,
+  ): Promise<Response> =>
+    transformed.then(
+      (value) =>
+        nextIndex < 0
+          ? respondHooks(state, value, ctx, route, state.onResponseHooks.length === 0)
+          : runAfter(value, ctx, route, nextIndex),
+      (err) => fusedWebRouteFail(state, err, ctx, route),
+    )
   let runAfter: AfterStage
   if (afterCount === 0) {
     runAfter = (result, ctx, route) =>
@@ -758,12 +771,7 @@ export function fusedWebStages<Ctx>(
       } catch (err) {
         return fusedWebRouteFail(state, err, ctx, route)
       }
-      if (transformed instanceof Promise) {
-        return transformed.then(
-          (value) => respondHooks(state, value, ctx, route, state.onResponseHooks.length === 0),
-          (err) => fusedWebRouteFail(state, err, ctx, route),
-        )
-      }
+      if (transformed instanceof Promise) return resumeAfter(transformed, ctx, route, -1)
       return respondHooks(state, transformed, ctx, route, state.onResponseHooks.length === 0)
     }
   } else {
@@ -777,13 +785,7 @@ export function fusedWebStages<Ctx>(
           return fusedWebRouteFail(state, err, ctx, route)
         }
         if (transformed instanceof Promise) {
-          return transformed.then(
-            (value) =>
-              index < lastAfter
-                ? runAfter(value, ctx, route, index + 1)
-                : respondHooks(state, value, ctx, route, state.onResponseHooks.length === 0),
-            (err) => fusedWebRouteFail(state, err, ctx, route),
-          )
+          return resumeAfter(transformed, ctx, route, index < lastAfter ? index + 1 : -1)
         }
         if (index === lastAfter) {
           return respondHooks(state, transformed, ctx, route, state.onResponseHooks.length === 0)
@@ -793,6 +795,15 @@ export function fusedWebStages<Ctx>(
       }
     }
   }
+  const resumeHandler = (
+    result: Promise<unknown>,
+    ctx: RawContext,
+    route: FusedHooks,
+  ): Promise<Response> =>
+    result.then(
+      (value) => runAfter(value, ctx, route, 0),
+      (err) => fusedWebRouteFail(state, err, ctx, route),
+    )
   const runHandler: Stage = (ctx, route) => {
     let result: unknown
     try {
@@ -800,14 +811,24 @@ export function fusedWebStages<Ctx>(
     } catch (err) {
       return fusedWebRouteFail(state, err, ctx, route)
     }
-    if (result instanceof Promise) {
-      return result.then(
-        (value) => runAfter(value, ctx, route, 0),
-        (err) => fusedWebRouteFail(state, err, ctx, route),
-      )
-    }
+    if (result instanceof Promise) return resumeHandler(result, ctx, route)
     return runAfter(result, ctx, route, 0)
   }
+  const resumeBefore = (
+    early: Promise<unknown>,
+    ctx: RawContext,
+    route: FusedHooks,
+    nextIndex: number,
+  ): Promise<Response> =>
+    early.then(
+      (settled) =>
+        settled !== undefined
+          ? respondHooks(state, settled, ctx, route)
+          : nextIndex < 0
+            ? runHandler(ctx, route, 0)
+            : runBefore(ctx, route, nextIndex),
+      (err) => fusedWebRouteFail(state, err, ctx, route),
+    )
   let runBefore: Stage
   if (beforeCount === 0) {
     runBefore = runHandler
@@ -819,15 +840,7 @@ export function fusedWebStages<Ctx>(
       } catch (err) {
         return fusedWebRouteFail(state, err, ctx, route)
       }
-      if (early instanceof Promise) {
-        return early.then(
-          (settled) =>
-            settled === undefined
-              ? runHandler(ctx, route, 0)
-              : respondHooks(state, settled, ctx, route),
-          (err) => fusedWebRouteFail(state, err, ctx, route),
-        )
-      }
+      if (early instanceof Promise) return resumeBefore(early, ctx, route, -1)
       if (early === undefined) return runHandler(ctx, route, 0)
       return respondHooks(state, early, ctx, route)
     }
@@ -842,15 +855,7 @@ export function fusedWebStages<Ctx>(
           return fusedWebRouteFail(state, err, ctx, route)
         }
         if (early instanceof Promise) {
-          return early.then(
-            (settled) => {
-              if (settled !== undefined) return respondHooks(state, settled, ctx, route)
-              return index < lastBefore
-                ? runBefore(ctx, route, index + 1)
-                : runHandler(ctx, route, 0)
-            },
-            (err) => fusedWebRouteFail(state, err, ctx, route),
-          )
+          return resumeBefore(early, ctx, route, index < lastBefore ? index + 1 : -1)
         }
         if (early !== undefined) return respondHooks(state, early, ctx, route)
         if (index === lastBefore) return runHandler(ctx, route, 0)
@@ -874,6 +879,16 @@ export function fusedWebStages<Ctx>(
     }
     return nextIndex < 0 ? runBefore(ctx, route, 0) : runDerive(ctx, route, nextIndex)
   }
+  const resumeDerive = (
+    derived: Promise<unknown>,
+    ctx: RawContext,
+    route: FusedHooks,
+    nextIndex: number,
+  ): Promise<Response> =>
+    derived.then(
+      (settled) => applyDerived(settled, ctx, route, nextIndex),
+      (err) => fusedWebRouteFail(state, err, ctx, route),
+    )
   let runDerive: Stage
   if (deriveCount === 0) {
     runDerive = runBefore
@@ -885,12 +900,7 @@ export function fusedWebStages<Ctx>(
       } catch (err) {
         return fusedWebRouteFail(state, err, ctx, route)
       }
-      if (derived instanceof Promise) {
-        return derived.then(
-          (settled) => applyDerived(settled, ctx, route, -1),
-          (err) => fusedWebRouteFail(state, err, ctx, route),
-        )
-      }
+      if (derived instanceof Promise) return resumeDerive(derived, ctx, route, -1)
       return applyDerived(derived, ctx, route, -1)
     }
   } else {
@@ -904,11 +914,7 @@ export function fusedWebStages<Ctx>(
           return fusedWebRouteFail(state, err, ctx, route)
         }
         if (derived instanceof Promise) {
-          const next = index < lastDerive ? index + 1 : -1
-          return derived.then(
-            (settled) => applyDerived(settled, ctx, route, next),
-            (err) => fusedWebRouteFail(state, err, ctx, route),
-          )
+          return resumeDerive(derived, ctx, route, index < lastDerive ? index + 1 : -1)
         }
         if (isResponseResult(derived) || derived instanceof Response) {
           return respondHooks(state, derived, ctx, route)
@@ -1326,6 +1332,15 @@ export function buildFusedLifecycleWeb<Ctx>(
     fusedWebStages(state, d, b, a),
   )
   const decorations = route.decorations
+  const runValidated = (source: RequestSource, ctx: RawContext): MaybePromise<Response> =>
+    runFusedValidationStages(
+      validationStages,
+      source,
+      ctx,
+      state.wrapWebResponse,
+      (err) => fusedWebRouteFail(state, err, ctx, route),
+      () => runDerive(ctx, route, 0),
+    )
   return (source, params, search, signal, budget, platform, nativeContext) => {
     const ctx = fusedContext(
       state,
@@ -1339,15 +1354,7 @@ export function buildFusedLifecycleWeb<Ctx>(
       nativeContext,
     )
     if (decorations !== undefined) Object.assign(ctx, decorations)
-    if (validationStages.length === 0) return runDerive(ctx, route, 0)
-    return runFusedValidationStages(
-      validationStages,
-      source,
-      ctx,
-      state.wrapWebResponse,
-      (err) => fusedWebRouteFail(state, err, ctx, route),
-      () => runDerive(ctx, route, 0),
-    )
+    return validationStages.length === 0 ? runDerive(ctx, route, 0) : runValidated(source, ctx)
   }
 }
 
