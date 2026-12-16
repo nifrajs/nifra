@@ -1673,3 +1673,64 @@ test("viteAssetUrlGuard resolution edges: existence, sources tried, raw spelling
     })),
   ).resolves.toBeNull()
 })
+
+test("viteLeakGuard buildStart resets classifier cache and honors custom publicEnvPrefix", async () => {
+  const { root, app } = guardRoot()
+  const pkgManifest = join(root, "node_modules/mut-pkg/package.json")
+  const pkgEntry = join(root, "node_modules/mut-pkg/shared.js")
+  mkdirSync(join(pkgManifest, ".."), { recursive: true })
+  writeFileSync(
+    pkgManifest,
+    JSON.stringify({
+      name: "mut-pkg",
+      exports: { ".": "./shared.js", "./extra": "./shared.js" },
+      nifra: { environment: "frontend" },
+    }),
+  )
+  writeFileSync(pkgEntry, "export const s = 1\n")
+
+  const plugin = viteLeakGuard({
+    appRoot: root,
+    publicEnvPrefix: "APP_",
+    secrets: {
+      env: { PUBLIC_TOKEN: "Zq8mW2vX9pLr4TbN7yKc3HdF" },
+    },
+  })
+  plugin.buildStart()
+  let resolveCalls = 0
+  const resolver = {
+    resolve: async () => {
+      resolveCalls++
+      return { id: pkgEntry }
+    },
+  }
+  await Reflect.apply(plugin.resolveId.handler, resolver, ["mut-pkg/extra", app, undefined])
+  expect(resolveCalls).toBe(0)
+
+  // Changing the manifest from package-wide to a per-entry map omitting "./extra" must be observed after reset.
+  writeFileSync(
+    pkgManifest,
+    JSON.stringify({
+      name: "mut-pkg",
+      exports: { ".": "./shared.js", "./extra": "./shared.js" },
+      nifra: { environment: { ".": "shared" } },
+    }),
+  )
+  plugin.buildStart()
+  await Reflect.apply(plugin.resolveId.handler, resolver, ["mut-pkg/extra", app, undefined])
+  expect(resolveCalls).toBe(1)
+
+  // Custom publicEnvPrefix: "APP_" means PUBLIC_TOKEN is private and flagged in emitted assets.
+  const bundle = {
+    "assets/main.js": {
+      type: "chunk" as const,
+      fileName: "assets/main.js",
+      facadeModuleId: app,
+      moduleIds: [app],
+      code: 'export const t = "Zq8mW2vX9pLr4TbN7yKc3HdF"\n',
+    },
+  }
+  expect(() =>
+    Reflect.apply(plugin.generateBundle, bundleCtx({ [app]: { importedIds: [] } }), [{}, bundle]),
+  ).toThrow(/PUBLIC_TOKEN/)
+})

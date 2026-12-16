@@ -916,6 +916,7 @@ describe("createClientRouter", () => {
 
   test("the default fetchData fails a redirected navigation with its target, keeping the old page", async () => {
     const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
     globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
       new Response(null, {
         status: 204,
@@ -2047,6 +2048,7 @@ describe("createClientRouter", () => {
 
   test("a submit's revalidation fetch is aborted when a navigation supersedes it", async () => {
     const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
     globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
       new Response(JSON.stringify({ ok: true }), {
         headers: { "content-type": "application/json" },
@@ -2120,6 +2122,7 @@ describe("createClientRouter", () => {
 
   test("fetcher.submit aborts the fetcher's prior in-flight load", async () => {
     const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
     globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
       new Response(JSON.stringify({ ok: true }), {
         headers: { "content-type": "application/json" },
@@ -2185,6 +2188,7 @@ describe("createClientRouter", () => {
 
   test("submit follows an action redirect (X-Nifra-Redirect) as a client navigation", async () => {
     const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
     globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
       new Response(null, {
         status: 204,
@@ -2354,6 +2358,7 @@ describe("createClientRouter", () => {
 
   test("submit publishes the in-flight FormData submission, then clears it on success", async () => {
     const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
     globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
       new Response(JSON.stringify({ ok: true }), {
         headers: { "content-type": "application/json" },
@@ -2390,6 +2395,7 @@ describe("createClientRouter", () => {
 
   test("submit clears the submission on error, leaving data untouched (revert basis)", async () => {
     const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
     globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
       new Response("nope", { status: 500 })) as typeof fetch
     const r = createClientRouter({
@@ -2419,6 +2425,7 @@ describe("createClientRouter", () => {
 
   test("submit does not expose a submission for a non-FormData body", async () => {
     const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
     globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
       new Response(JSON.stringify({ ok: true }), {
         headers: { "content-type": "application/json" },
@@ -2441,6 +2448,7 @@ describe("createClientRouter", () => {
 
   test("submit with revalidate:false skips the loader re-fetch (data kept, actionData set)", async () => {
     const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
     globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
       new Response(JSON.stringify({ created: 99 }), {
         headers: { "content-type": "application/json" },
@@ -2555,6 +2563,7 @@ describe("createClientRouter", () => {
 
   test("submit: a server X-Nifra-Revalidate of the active path overrides the revalidate:false opt-out", async () => {
     const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
     globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
       new Response(JSON.stringify({ ok: true }), {
         headers: { "content-type": "application/json", "x-nifra-revalidate": "/users/7" },
@@ -2587,6 +2596,7 @@ describe("createClientRouter", () => {
 
   test("submit: invalid X-Nifra-Revalidate paths are dropped; valid ones honored without error", async () => {
     const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
     globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
       new Response(JSON.stringify({ ok: true }), {
         // "/bogus%%%" matches no manifest pattern → dropped; "/users/9" is valid → marked stale.
@@ -2614,6 +2624,41 @@ describe("createClientRouter", () => {
       await r.submit("/users/7", new URLSearchParams({ x: "1" })) // default revalidate
       expect(loaderCalls).toBe(1) // active revalidated; the bogus path was dropped (no crash)
       expect(r.snapshot().data).toEqual({ n: 1 })
+      expect(r.snapshot().actionData).toEqual({ ok: true })
+    } finally {
+      globalThis.fetch = realFetch
+    }
+  })
+
+  test("submit: unmatched X-Nifra-Revalidate path is dropped even when _404 status page is active", async () => {
+    const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
+    globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
+      new Response(JSON.stringify({ ok: true }), {
+        headers: {
+          "content-type": "application/json",
+          "x-nifra-revalidate": "/missing",
+        },
+      })) as typeof fetch
+    let loaderCalls = 0
+    const r = createClientRouter({
+      patterns,
+      statusRoutes: { 404: "_404" },
+      initial: {
+        routeId: "_404",
+        params: {},
+        path: "/missing",
+        data: { n: 0 },
+        pending: false,
+      },
+      fetchData: async () => {
+        loaderCalls++
+        return { n: loaderCalls }
+      },
+    })
+    try {
+      await r.submit("/update", new URLSearchParams({ x: "1" }), { revalidate: false })
+      expect(loaderCalls).toBe(0)
       expect(r.snapshot().actionData).toEqual({ ok: true })
     } finally {
       globalThis.fetch = realFetch

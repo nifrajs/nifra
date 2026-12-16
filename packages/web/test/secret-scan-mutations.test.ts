@@ -572,4 +572,22 @@ describe("catalog lexer edges, pair locations, and redactor formats", () => {
       ),
     ).toBe("token [redacted:JWT] end")
   })
+
+  test("a regex without a character class before a same-line catalog does not hide the catalog", () => {
+    const sameLineCatalog = `const re = /x/; export default { ${makeProseEntries(10).replaceAll("\n", " ")} password: "${LABEL_SECRET}" }`
+    expect(scan(sameLineCatalog)).toEqual([])
+  })
+
+  test("encoded placeholders and public values stay excluded, and query + decodes form spaces", () => {
+    expect(scan(`const u = "https://example.com/?token=%3Cyour-token-here%3E"`)).toEqual([])
+    expect(scan(`document.cookie = "session=%3Cyour-token-here%3E"`)).toEqual([])
+    expect(scan(`const u = "https://example.com/?api_key=pk%5Flive%5F51H8abcdef123456"`)).toEqual(
+      [],
+    )
+    expect(scan(`const u = "https://example.com/?authorization=Bearer+${TOKEN}"`)).toHaveLength(1)
+    expect(scan(`document.cookie = "authorization=Bearer+${TOKEN}"`)).toEqual([])
+    expect(scan(`const u = "https://example.com/?token=Zq8mW2vX9pLr4TbN%2B7yKc3HdF"`)).toHaveLength(
+      1,
+    )
+  })
 })

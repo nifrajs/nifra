@@ -972,7 +972,8 @@ export default function Security() {
           <code>Bearer</code> token or <code>Basic</code> credentials. A credential written as a URL
           query parameter (<code>{`?api_key=...`}</code>) or a cookie pair (
           <code>{`Cookie: session=...`}</code>, <code>document.cookie</code>) is found the same way,
-          including its URL-encoded spelling.
+          including a URL-encoded value (a percent-encoded parameter name, such as{" "}
+          <code>api%5Fkey</code>, is not matched).
         </li>
         <li>
           <b>Private env values</b> - the value of a build variable whose name says secret (

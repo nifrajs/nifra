@@ -1299,13 +1299,6 @@
       "reason": "length >= 0 is always true, and match(\"\") is null, so the match check alone filters empty segments exactly as before."
     },
     {
-      "op": "binary &&->||",
-      "fn": "parseRevalidate",
-      "code": ".filter((s) => s.length > 0 && match(s) !== null)",
-      "from": "&&",
-      "reason": "A segment failing match() can never equal the active state's path or a mounted fetcher's path (both matched a pattern), so including it changes no consumer's decision."
-    },
-    {
       "op": "condition->true",
       "fn": "holdTarget",
       "code": "if (!(descriptor.errorId === undefined)) base.errorId = descriptor.errorId",
@@ -2296,13 +2289,6 @@
       "reason": "The caller tests this result as a boolean, so undefined and false are identical."
     },
     {
-      "op": "flip boolean",
-      "fn": "catalogSpans",
-      "code": "let inClass = false",
-      "from": "false",
-      "reason": "inClass is assigned false on entry to every string or regex scan, before any read, so the initializer is never observed."
-    },
-    {
       "op": "binary +->-",
       "fn": "queryMatches",
       "code": "index: found.index + found[0].indexOf(\"=\") + 1,",
@@ -2382,13 +2368,6 @@
       "reason": "Through this plugin fromRollupBundle and completeGraph always set path and never set original, so both operands are always false and the expression is always false."
     },
     {
-      "op": "delete statement",
-      "fn": "reset",
-      "code": "classifier = undefined",
-      "from": "classifier = undefined",
-      "reason": "classifierFor is a pure function of appRoot and options, so the recomputed classifier is equal to the cached one; resetting only drops the cache."
-    },
-    {
       "op": "condition->true",
       "fn": "viteServerZoneGuard",
       "code": "if (!(options.componentModules === undefined))",
@@ -2408,13 +2387,6 @@
       "code": "const file = path === undefined ? undefined : withoutQuery(path)",
       "from": "path === undefined",
       "reason": "add() is called with undefined only from the resolver loop, whose try/catch swallows the mutant's withoutQuery throw exactly as the skip would; the direct call always passes a string."
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "secretLeak",
-      "code": "publicEnvPrefix: options.publicEnvPrefix ?? \"PUBLIC_\",",
-      "from": "??",
-      "reason": "scanForSecrets itself defaults an undefined publicEnvPrefix to \"PUBLIC_\" (input.publicEnvPrefix ?? \"PUBLIC_\"), so passing undefined is identical to passing the default."
     }
   ]
 }

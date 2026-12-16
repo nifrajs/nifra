@@ -5729,7 +5729,8 @@ source only: `apiKey: "..."`, a quoted header name including its hyphens (
 `Bearer` token or `Basic` credentials. A credential written as a URL
 query parameter (`?api_key=...`) or a cookie pair (
 `Cookie: session=...`, `document.cookie`) is found the same way,
-including its URL-encoded spelling.
+including a URL-encoded value (a percent-encoded parameter name, such as
+`api%5Fkey`, is not matched).
 
 -
 **Private env values** - the value of a build variable whose name says secret (

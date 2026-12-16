@@ -430,19 +430,29 @@ function credentialOf(name: string, value: string): string | undefined {
   return secret
 }
 
+function isExcludedSecret(key: string, value: string): boolean {
+  const secret = AUTHORIZATION_NAME.test(key) ? authorizationCredential(value) : value
+  return (
+    secret !== undefined &&
+    (PUBLIC_VALUE.test(secret) || PLACEHOLDER.test(secret) || placeholderSegments(secret))
+  )
+}
+
 /** Whether a query or cookie pair carries a credential, including its URL-encoded spelling. */
 function embeddedCredential(name: string, value: string): boolean {
   const key = name.toLowerCase().replace(/[-_]/g, "")
   const check = (candidate: string): boolean =>
     credentialOf(name, candidate) !== undefined ||
     (EMBEDDED_SECRET_EXACT.test(key) && credentialOf("apiKey", candidate) !== undefined)
-  if (check(value)) return true
+  let decoded: string | undefined
   try {
-    const decoded = decodeURIComponent(value)
-    return decoded !== value && check(decoded)
+    decoded = decodeURIComponent(value)
   } catch {
-    return false
+    decoded = undefined
   }
+  if (decoded !== undefined && decoded !== value && isExcludedSecret(key, decoded)) return false
+  if (check(value)) return true
+  return decoded !== undefined && decoded !== value && check(decoded)
 }
 
 /** A credential written as a URL query parameter: `?api_key=...`. */
@@ -454,7 +464,8 @@ function queryMatches(text: string): Match[] {
     let end = raw.length
     while (end > 0 && ".,;:!?)]}".includes(raw[end - 1]!)) end--
     const value = raw.slice(0, end)
-    if (!embeddedCredential(name, value)) continue
+    const formValue = value.replaceAll("+", " ")
+    if (!embeddedCredential(name, value) && !embeddedCredential(name, formValue)) continue
     matches.push({
       rule: "assigned-secret",
       index: found.index + found[0].indexOf("=") + 1,
