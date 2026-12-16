@@ -1,6 +1,6 @@
 import { describe, expect, jest, setSystemTime, spyOn, test } from "bun:test"
 import { rawHref } from "../src/href.ts"
-import { identityChanged } from "../src/identity.ts"
+import { IDENTITY_CHANNEL, identityChanged } from "../src/identity.ts"
 import {
   createClientRouter,
   createMatcher,
@@ -58,6 +58,11 @@ describe("createMatcher", () => {
   })
   test("returns null instead of throwing for malformed encoded params", () => {
     expect(match("/users/%")).toBeNull()
+  })
+  test("returns null for a path without a leading slash", () => {
+    expect(match("")).toBeNull()
+    expect(match("about")).toBeNull()
+    expect(match("users/7")).toBeNull()
   })
   test("ignores the query string and matches the server's strict trailing-slash rule", () => {
     expect(match("/users/7?tab=info")).toEqual({ routeId: "user", params: { id: "7" } })
@@ -911,6 +916,7 @@ describe("createClientRouter", () => {
 
   test("the default fetchData fails a redirected navigation with its target, keeping the old page", async () => {
     const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
     globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
       new Response(null, {
         status: 204,
@@ -1221,6 +1227,22 @@ describe("createClientRouter", () => {
     expect(fetches).toBe(13)
     await r.navigate("/users/11") // still cached → no refetch
     expect(fetches).toBe(13)
+  })
+
+  test("the prefetch cap evicts at exactly ten entries", async () => {
+    let fetches = 0
+    const r = createClientRouter({
+      patterns,
+      initial,
+      fetchData: async (_p, m) => {
+        fetches++
+        return { id: m.params.id }
+      },
+    })
+    for (let i = 0; i < 11; i++) await r.prefetch(`/users/${i}`)
+    expect(fetches).toBe(11)
+    await r.navigate("/users/0") // the eleventh prefetch evicted it
+    expect(fetches).toBe(12)
   })
 
   test("a prefetch older than 30 seconds is not used, and prefetching again replaces it", async () => {
@@ -2026,6 +2048,7 @@ describe("createClientRouter", () => {
 
   test("a submit's revalidation fetch is aborted when a navigation supersedes it", async () => {
     const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
     globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
       new Response(JSON.stringify({ ok: true }), {
         headers: { "content-type": "application/json" },
@@ -2099,6 +2122,7 @@ describe("createClientRouter", () => {
 
   test("fetcher.submit aborts the fetcher's prior in-flight load", async () => {
     const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
     globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
       new Response(JSON.stringify({ ok: true }), {
         headers: { "content-type": "application/json" },
@@ -2164,6 +2188,7 @@ describe("createClientRouter", () => {
 
   test("submit follows an action redirect (X-Nifra-Redirect) as a client navigation", async () => {
     const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
     globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
       new Response(null, {
         status: 204,
@@ -2333,6 +2358,7 @@ describe("createClientRouter", () => {
 
   test("submit publishes the in-flight FormData submission, then clears it on success", async () => {
     const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
     globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
       new Response(JSON.stringify({ ok: true }), {
         headers: { "content-type": "application/json" },
@@ -2369,6 +2395,7 @@ describe("createClientRouter", () => {
 
   test("submit clears the submission on error, leaving data untouched (revert basis)", async () => {
     const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
     globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
       new Response("nope", { status: 500 })) as typeof fetch
     const r = createClientRouter({
@@ -2398,6 +2425,7 @@ describe("createClientRouter", () => {
 
   test("submit does not expose a submission for a non-FormData body", async () => {
     const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
     globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
       new Response(JSON.stringify({ ok: true }), {
         headers: { "content-type": "application/json" },
@@ -2420,6 +2448,7 @@ describe("createClientRouter", () => {
 
   test("submit with revalidate:false skips the loader re-fetch (data kept, actionData set)", async () => {
     const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
     globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
       new Response(JSON.stringify({ created: 99 }), {
         headers: { "content-type": "application/json" },
@@ -2534,6 +2563,7 @@ describe("createClientRouter", () => {
 
   test("submit: a server X-Nifra-Revalidate of the active path overrides the revalidate:false opt-out", async () => {
     const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
     globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
       new Response(JSON.stringify({ ok: true }), {
         headers: { "content-type": "application/json", "x-nifra-revalidate": "/users/7" },
@@ -2566,6 +2596,7 @@ describe("createClientRouter", () => {
 
   test("submit: invalid X-Nifra-Revalidate paths are dropped; valid ones honored without error", async () => {
     const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
     globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
       new Response(JSON.stringify({ ok: true }), {
         // "/bogus%%%" matches no manifest pattern → dropped; "/users/9" is valid → marked stale.
@@ -2593,6 +2624,41 @@ describe("createClientRouter", () => {
       await r.submit("/users/7", new URLSearchParams({ x: "1" })) // default revalidate
       expect(loaderCalls).toBe(1) // active revalidated; the bogus path was dropped (no crash)
       expect(r.snapshot().data).toEqual({ n: 1 })
+      expect(r.snapshot().actionData).toEqual({ ok: true })
+    } finally {
+      globalThis.fetch = realFetch
+    }
+  })
+
+  test("submit: unmatched X-Nifra-Revalidate path is dropped even when _404 status page is active", async () => {
+    const realFetch = globalThis.fetch
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: test stub replaces globalThis.fetch with a minimal mock
+    globalThis.fetch = (async (_url: string, _init?: RequestInit) =>
+      new Response(JSON.stringify({ ok: true }), {
+        headers: {
+          "content-type": "application/json",
+          "x-nifra-revalidate": "/missing",
+        },
+      })) as typeof fetch
+    let loaderCalls = 0
+    const r = createClientRouter({
+      patterns,
+      statusRoutes: { 404: "_404" },
+      initial: {
+        routeId: "_404",
+        params: {},
+        path: "/missing",
+        data: { n: 0 },
+        pending: false,
+      },
+      fetchData: async () => {
+        loaderCalls++
+        return { n: loaderCalls }
+      },
+    })
+    try {
+      await r.submit("/update", new URLSearchParams({ x: "1" }), { revalidate: false })
+      expect(loaderCalls).toBe(0)
       expect(r.snapshot().actionData).toEqual({ ok: true })
     } finally {
       globalThis.fetch = realFetch
@@ -4185,6 +4251,416 @@ describe("router mutation boundary edges", () => {
     } finally {
       spy.mockRestore()
       Reflect.set(globalThis, "__NIFRA_PRERENDERED__", prev)
+    }
+  })
+})
+
+describe("router mutation boundaries", () => {
+  const mPatterns = [
+    { routeId: "index", pattern: "/" },
+    { routeId: "about", pattern: "/about" },
+    { routeId: "user", pattern: "/users/:id" },
+    { routeId: "_404", pattern: "/404" },
+  ]
+  const mInitial = (
+    routeId: string,
+    path: string,
+    extra: Partial<RouterState> = {},
+  ): RouterState => ({
+    routeId,
+    params: {},
+    path,
+    data: { from: path },
+    layoutData: [{ layout: "root" }],
+    pending: false,
+    ...extra,
+  })
+  const stubGlobalFetch = (
+    impl: (input: string | URL | Request, init?: RequestInit) => Promise<Response>,
+  ) =>
+    spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(impl, { preconnect: globalThis.fetch.preconnect }),
+    )
+
+  test("prefetch loads with the prefetch purpose", async () => {
+    const purposes: unknown[] = []
+    const r = createClientRouter({
+      patterns: mPatterns,
+      initial: mInitial("index", "/"),
+      fetchData: async (_p, m, _s, _n, purpose) => {
+        purposes.push(purpose)
+        return { id: m.params.id ?? "" }
+      },
+    })
+    await r.prefetch("/users/1")
+    expect(purposes).toEqual(["prefetch"])
+  })
+
+  test("a client-only search change from a query-less path does not refetch", async () => {
+    let fetches = 0
+    const r = createClientRouter({
+      patterns: mPatterns,
+      initial: mInitial("about", "/about"),
+      searchClientKeys: { about: ["tab"] },
+      fetchData: async () => {
+        fetches++
+        return { id: "x" }
+      },
+    })
+    await r.navigate("/about?tab=2")
+    expect(fetches).toBe(0)
+    expect(r.snapshot().path).toBe("/about?tab=2")
+    expect(r.snapshot().pending).toBe(false)
+  })
+
+  test("a fragment-only change with no route slots loads like any navigation", async () => {
+    let fetches = 0
+    const r = createClientRouter({
+      patterns: mPatterns,
+      initial: mInitial("user", "/users/1"),
+      fetchData: async () => {
+        fetches++
+        return { id: "1" }
+      },
+    })
+    await r.navigate("/users/1#bio")
+    expect(fetches).toBe(1)
+    expect(r.snapshot().path).toBe("/users/1#bio")
+    expect(r.snapshot().pending).toBe(false)
+  })
+
+  test("the static prerendered fetch carries the navigation signal", async () => {
+    const prev = Reflect.get(globalThis, "__NIFRA_PRERENDERED__")
+    Reflect.set(globalThis, "__NIFRA_PRERENDERED__", ["/users/9"])
+    let signalSeen: unknown
+    const spy = stubGlobalFetch(async (_url, init) => {
+      signalSeen = init?.signal
+      return new Response(JSON.stringify({ id: "static" }), {
+        headers: { "content-type": "application/json" },
+      })
+    })
+    try {
+      const r = createClientRouter({ patterns: mPatterns, initial: mInitial("index", "/") })
+      await r.navigate("/users/9")
+      expect(signalSeen).toBeInstanceOf(AbortSignal)
+      expect(r.snapshot().data).toEqual({ id: "static" })
+    } finally {
+      spy.mockRestore()
+      Reflect.set(globalThis, "__NIFRA_PRERENDERED__", prev)
+    }
+  })
+
+  test("a failed prerendered-list fetch falls back to the dynamic path", async () => {
+    const prev = Reflect.get(globalThis, "__NIFRA_PRERENDERED__")
+    Reflect.set(globalThis, "__NIFRA_PRERENDERED__", "https://example.com/prerendered.json")
+    const urls: string[] = []
+    const spy = stubGlobalFetch(async (url) => {
+      const u = String(url)
+      urls.push(u)
+      if (u.includes("prerendered.json"))
+        return new Response('["/users/9"]', {
+          status: 404,
+          headers: { "content-type": "application/json" },
+        })
+      if (u.includes("_data.json"))
+        return new Response(JSON.stringify({ from: "static" }), {
+          headers: { "content-type": "application/json" },
+        })
+      return new Response(JSON.stringify({ from: "dynamic" }), {
+        headers: { "content-type": "application/json" },
+      })
+    })
+    try {
+      const r = createClientRouter({ patterns: mPatterns, initial: mInitial("index", "/") })
+      await r.navigate("/users/9")
+      expect(r.snapshot().data).toEqual({ from: "dynamic" })
+      expect(urls.some((u) => u.includes("_data.json"))).toBe(false)
+    } finally {
+      spy.mockRestore()
+      Reflect.set(globalThis, "__NIFRA_PRERENDERED__", prev)
+    }
+  })
+
+  test("a 204 action answer carries no action data, whatever its body says", async () => {
+    const spy = stubGlobalFetch(async () => {
+      const res = new Response(null, {
+        status: 204,
+        headers: { "content-type": "application/json" },
+      })
+      Object.defineProperty(res, "text", { value: async () => '{"saved":true}' })
+      return res
+    })
+    try {
+      const r = createClientRouter({ patterns: mPatterns, initial: mInitial("index", "/") })
+      await r.submit("/", "raw", { revalidate: false })
+      expect(r.snapshot().actionData).toBeUndefined()
+      const f = r.fetcher("k")
+      await f.submit("/", "raw")
+      expect(f.snapshot().actionData).toBeUndefined()
+      expect(f.snapshot().data).toBeUndefined()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  test("a client loader cannot overwrite a terminal status answer", async () => {
+    const r = createClientRouter({
+      patterns: mPatterns,
+      initial: mInitial("index", "/"),
+      statusRoutes: { 404: "_404" },
+      routeHooks: {
+        user: {
+          clientLoader: async ({ serverLoader }) => {
+            await serverLoader()
+            return "client"
+          },
+        },
+      },
+      fetchData: async () => ({ v: 1, status: 404, data: "srv404" }),
+    })
+    await r.navigate("/users/1")
+    expect(r.snapshot().routeId).toBe("_404")
+    expect(r.snapshot().data).toBeNull()
+  })
+
+  test("a client loader enriching a normal answer keeps its layout data", async () => {
+    const r = createClientRouter({
+      patterns: mPatterns,
+      initial: mInitial("index", "/"),
+      routeHooks: {
+        user: {
+          clientLoader: async ({ serverLoader }) => {
+            await serverLoader()
+            return "client"
+          },
+        },
+      },
+      fetchData: async () => ({ v: 1, data: "server", layoutData: ["L1"] }),
+    })
+    await r.navigate("/users/1")
+    expect(r.snapshot().data).toBe("client")
+    expect(r.snapshot().layoutData).toEqual(["L1"])
+  })
+
+  test("invalidate with paths keeps other prefetches; invalidate-all drops them", async () => {
+    let fetches = 0
+    const r = createClientRouter({
+      patterns: mPatterns,
+      initial: mInitial("index", "/"),
+      fetchData: async (_p, m) => {
+        fetches++
+        return { id: m.params.id ?? "" }
+      },
+    })
+    await r.prefetch("/users/1")
+    await r.invalidate(["/users/2"])
+    await r.navigate("/users/1")
+    expect(fetches).toBe(1)
+    await r.prefetch("/users/3")
+    const before = fetches
+    await r.invalidate()
+    await r.navigate("/users/3")
+    expect(fetches).toBeGreaterThan(before)
+  })
+
+  test("a submit reloads the page without its module and without hole hosts", async () => {
+    const spy = stubGlobalFetch(
+      async () =>
+        new Response(JSON.stringify({ saved: true }), {
+          headers: { "content-type": "application/json" },
+        }),
+    )
+    const loadModuleCalls: string[] = []
+    const hostsSeen: unknown[] = []
+    try {
+      const r = createClientRouter({
+        patterns: mPatterns,
+        initial: mInitial("index", "/"),
+        loadModule: async (id: string) => {
+          loadModuleCalls.push(id)
+        },
+        fetchData: async (...args: unknown[]) => {
+          hostsSeen.push(args[5])
+          return { v: 1, data: { id: "1" } }
+        },
+      })
+      await r.submit("/", "raw")
+      expect(loadModuleCalls).toEqual(["index"])
+      expect(hostsSeen).toEqual([undefined])
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  test("an intercept boundary with a string mode is not an intercept", async () => {
+    const r = createClientRouter({
+      patterns: mPatterns,
+      initial: mInitial("index", "/", {
+        boundaries: { weird: { name: "weird", mode: "static", status: "unresolved" } },
+      }),
+      routeHooks: { index: { boundaries: [{ name: "weird", mode: "static" }] } },
+      fetchData: async () => ({ id: "1" }),
+    })
+    await r.navigate("/users/1")
+    expect(r.snapshot().path).toBe("/users/1")
+    expect(r.snapshot().intercepted).toBeUndefined()
+  })
+
+  test("an overlong intercept pattern is not an intercept", async () => {
+    const longPattern = `/photos/:${"x".repeat(3000)}`
+    const r = createClientRouter({
+      patterns: [...mPatterns, { routeId: "photo", pattern: "/photos/:id" }],
+      initial: mInitial("index", "/", {
+        boundaries: {
+          photo: { name: "photo", mode: { intercept: longPattern }, status: "unresolved" },
+        },
+      }),
+      routeHooks: { index: { boundaries: [{ name: "photo", mode: { intercept: longPattern } }] } },
+      fetchData: async () => ({ id: "1" }),
+    })
+    await r.navigate("/photos/1")
+    expect(r.snapshot().path).toBe("/photos/1")
+    expect(r.snapshot().intercepted).toBeUndefined()
+  })
+
+  test("prefetch retains no layouts and an unmatched prefetch evicts nothing", async () => {
+    const navigations: unknown[] = []
+    let fetches = 0
+    const r = createClientRouter({
+      patterns: mPatterns,
+      initial: mInitial("index", "/"),
+      fetchData: async (_p, m, _s, nav) => {
+        fetches++
+        navigations.push(nav)
+        return { id: m.params.id ?? "" }
+      },
+    })
+    await r.prefetch("/users/1")
+    expect(navigations).toEqual([undefined])
+    for (let i = 2; i <= 10; i++) await r.prefetch(`/users/${i}`)
+    await r.prefetch("/nope/unknown")
+    await r.navigate("/users/1")
+    expect(fetches).toBe(10)
+  })
+
+  test("the default transport carries the navigation signal", async () => {
+    let seenSignal: unknown
+    const r = createClientRouter({
+      patterns: mPatterns,
+      initial: mInitial("index", "/"),
+      fetch: async (_u, init) => {
+        seenSignal = init?.signal
+        return new Response(JSON.stringify({ v: 1, data: { id: "9" } }), {
+          headers: { "content-type": "application/json" },
+        })
+      },
+    })
+    await r.navigate("/users/9")
+    expect(seenSignal).toBeInstanceOf(AbortSignal)
+    expect(r.snapshot().data).toEqual({ id: "9" })
+  })
+
+  test("a client loader that never asks the server needs no fetch", async () => {
+    let fetches = 0
+    const r = createClientRouter({
+      patterns: mPatterns,
+      initial: mInitial("index", "/"),
+      routeHooks: { user: { clientLoader: async () => "client" } },
+      fetchData: async () => {
+        fetches++
+        return { v: 1, data: "server" }
+      },
+    })
+    await r.navigate("/users/1")
+    expect(r.snapshot().data).toBe("client")
+    expect(fetches).toBe(0)
+  })
+
+  test("a handed-over prerendered list is not fetched when fetchData is provided", async () => {
+    const prev = Reflect.get(globalThis, "__NIFRA_PRERENDERED__")
+    Reflect.set(globalThis, "__NIFRA_PRERENDERED__", "https://example.com/list.json")
+    const urls: string[] = []
+    const spy = stubGlobalFetch(async (u) => {
+      urls.push(String(u))
+      return new Response("[]", { headers: { "content-type": "application/json" } })
+    })
+    try {
+      createClientRouter({
+        patterns: mPatterns,
+        initial: mInitial("index", "/"),
+        fetchData: async () => ({}),
+      })
+      expect(urls).toEqual([])
+    } finally {
+      Reflect.set(globalThis, "__NIFRA_PRERENDERED__", prev)
+      spy.mockRestore()
+    }
+  })
+
+  test("an identity announcement drops prefetches; no BroadcastChannel is tolerated", async () => {
+    let fetches = 0
+    const r = createClientRouter({
+      patterns: mPatterns,
+      initial: mInitial("index", "/"),
+      fetchData: async (_p, m) => {
+        fetches++
+        return { id: m.params.id ?? "" }
+      },
+    })
+    await r.prefetch("/users/1")
+    const channel = new BroadcastChannel(IDENTITY_CHANNEL)
+    channel.postMessage("sign-out")
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    channel.close()
+    await r.navigate("/users/1")
+    expect(fetches).toBe(2)
+
+    const saved = Reflect.get(globalThis, "BroadcastChannel")
+    Reflect.deleteProperty(globalThis, "BroadcastChannel")
+    try {
+      expect(() =>
+        createClientRouter({
+          patterns: mPatterns,
+          initial: mInitial("index", "/"),
+          fetchData: async () => ({}),
+        }),
+      ).not.toThrow()
+    } finally {
+      Reflect.set(globalThis, "BroadcastChannel", saved)
+    }
+  })
+
+  test("reloading a status page loads its route module and passes no hole hosts", async () => {
+    const spy = stubGlobalFetch(
+      async () =>
+        new Response(JSON.stringify({ saved: true }), {
+          headers: { "content-type": "application/json" },
+        }),
+    )
+    const loadModuleCalls: string[] = []
+    const hostsSeen: unknown[] = []
+    try {
+      const r = createClientRouter({
+        patterns: mPatterns,
+        initial: mInitial("_404", "/users/1", {
+          boundaries: {
+            hole: { name: "hole", mode: "dynamic", status: "ready", ppr: true, data: {} },
+          },
+        }),
+        loadModule: async (id: string, p?: string) => {
+          loadModuleCalls.push(`${id}@${p}`)
+        },
+        fetchData: async (...args: unknown[]) => {
+          hostsSeen.push(args[5])
+          return { v: 1, data: { id: "1" } }
+        },
+      })
+      await r.submit("/users/1", "raw", { revalidate: true })
+      expect(loadModuleCalls).toContain("user@/users/1")
+      expect(hostsSeen).toEqual([undefined])
+      expect(r.snapshot().routeId).toBe("user")
+    } finally {
+      spy.mockRestore()
     }
   })
 })
