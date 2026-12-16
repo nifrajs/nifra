@@ -363,6 +363,7 @@ describe("structured-string decoding, locations, and catalog edges", () => {
         'query parameter "authorization"',
       ],
       [`const headers = { Cookie: "authorization=Bearer%20${TOKEN}" }`, 'cookie "authorization"'],
+      [`const url = "https://api.example.com/v1?token=${TOKEN}%ZZ"`, 'query parameter "token"'],
     ] as const) {
       expect(scan(text).map((finding) => finding.what)).toEqual([what])
     }
@@ -585,6 +586,10 @@ describe("catalog lexer edges, pair locations, and redactor formats", () => {
       [],
     )
     expect(scan(`const u = "https://example.com/?authorization=Bearer+${TOKEN}"`)).toHaveLength(1)
+    expect(
+      scan(`const u = "https://example.com/?authorization=Bearer+pk%5Flive%5F51H8abcdef123456"`),
+    ).toEqual([])
+    expect(scan(`const u = "https://example.com/?token=Zq8mW2vX9pLr4TbN+7yKc3HdF"`)).toHaveLength(1)
     expect(scan(`document.cookie = "authorization=Bearer+${TOKEN}"`)).toEqual([])
     expect(scan(`const u = "https://example.com/?token=Zq8mW2vX9pLr4TbN%2B7yKc3HdF"`)).toHaveLength(
       1,

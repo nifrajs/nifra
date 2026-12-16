@@ -444,15 +444,15 @@ function embeddedCredential(name: string, value: string): boolean {
   const check = (candidate: string): boolean =>
     credentialOf(name, candidate) !== undefined ||
     (EMBEDDED_SECRET_EXACT.test(key) && credentialOf("apiKey", candidate) !== undefined)
-  let decoded: string | undefined
+  let decoded: string
   try {
     decoded = decodeURIComponent(value)
   } catch {
-    decoded = undefined
+    return check(value)
   }
-  if (decoded !== undefined && decoded !== value && isExcludedSecret(key, decoded)) return false
+  if (decoded !== value && isExcludedSecret(key, decoded)) return false
   if (check(value)) return true
-  return decoded !== undefined && decoded !== value && check(decoded)
+  return decoded !== value && check(decoded)
 }
 
 /** A credential written as a URL query parameter: `?api_key=...`. */

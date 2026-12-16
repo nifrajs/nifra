@@ -2284,7 +2284,7 @@
     {
       "op": "return undefined",
       "fn": "embeddedCredential",
-      "code": "return false",
+      "code": "if (decoded !== value && isExcludedSecret(key, decoded)) return false",
       "from": "return false",
       "reason": "The caller tests this result as a boolean, so undefined and false are identical."
     },
