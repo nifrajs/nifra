@@ -631,7 +631,11 @@ export function viteAssetUrlGuard(options: ServerZoneGuardOptions = {}): AssetUr
     async transform(code, id, transformOptions) {
       if (transformOptions?.ssr === true || !code.includes("import.meta.url")) return null
       const importer = withoutQuery(id)
-      if (!isAbsolute(importer) || importer.includes("/node_modules/") || CSS_FILE.test(importer))
+      if (
+        !isAbsolute(importer) ||
+        importer.replaceAll("\\", "/").includes("/node_modules/") ||
+        CSS_FILE.test(importer)
+      )
         return null
       let program: unknown
       try {
