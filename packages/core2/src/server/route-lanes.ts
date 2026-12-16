@@ -194,19 +194,14 @@ export function executeHandler<Ctx, T>(
   entry: RouteEntry,
   ctx: RawContext,
   finalize: RouteFinalize<T>,
-  wrapResponse?: (response: Response | ResponseResult) => T,
+  wrapResponse: Wrap<T>,
 ): MaybePromise<T> {
   if (entry.hasDecorations) Object.assign(ctx, entry.decorations)
   const handlerOutput = entry.handler(ctx)
   if (handlerOutput instanceof Promise) {
     return handlerOutput.then(
       (value) => finalize(value, responseSet(ctx), ctx),
-      (err) => {
-        if (wrapResponse) {
-          return handleLifecycleError(state, entry, err, ctx, finalize, wrapResponse)
-        }
-        throw err
-      },
+      (err) => handleLifecycleError(state, entry, err, ctx, finalize, wrapResponse),
     )
   }
   return finalize(handlerOutput, responseSet(ctx), ctx)
@@ -233,13 +228,13 @@ export function handleValidationErrorRecovery<Ctx, T>(
           if (settled.issues !== undefined)
             return wrapResponse(plainValidationError(settled.issues))
           ctx.body = settled.value
-          return executeHandler(state, entry, ctx, finalize)
+          return executeHandler(state, entry, ctx, finalize, wrapResponse)
         })
       }
       if (validation.issues !== undefined)
         return wrapResponse(plainValidationError(validation.issues))
       ctx.body = validation.value
-      return executeHandler(state, entry, ctx, finalize)
+      return executeHandler(state, entry, ctx, finalize, wrapResponse)
     }
     if (kind === "query" && entry.schema?.query) {
       const validation = entry.schema.query["~standard"].validate(recovery)
@@ -331,9 +326,7 @@ export function applyValidatedInput<Ctx, T>(
     return wrapResponse(plainValidationError(result.issues))
   }
   ctx[kind] = result.value
-  return kind === "body"
-    ? executeHandler(state, entry, ctx, finalize)
-    : executeHandler(state, entry, ctx, finalize, wrapResponse)
+  return executeHandler(state, entry, ctx, finalize, wrapResponse)
 }
 
 /** Preserve the existing bounded body reader and its fail-closed framing/prototype checks. */
