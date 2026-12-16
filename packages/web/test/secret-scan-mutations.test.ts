@@ -209,19 +209,27 @@ describe("secret-scan mutation boundaries", () => {
         const frontendDir = join(dir, "frontend")
         mkdirSync(frontendDir)
         const realFile = join(frontendDir, "page.ts")
+        const derivedFile = join(frontendDir, "derived.ts")
         writeFileSync(realFile, "export const x = 1\n")
+        writeFileSync(derivedFile, "export const y = 2\n")
         const classifier = createZoneClassifier({ appRoot: dir })
         const result = graphScanInput(
           {
             modules: {
               "virtual:entry": { imports: [] },
+              "virtual:derived": { imports: [] },
               [realFile]: { imports: [] },
             },
             chunks: {
               "assets/main.js": { modules: ["virtual:entry", realFile], imports: [] },
             },
           },
-          (id) => (id === "virtual:entry" ? { kind: "virtual", id } : { kind: "file", file: id }),
+          (id) =>
+            id === "virtual:entry"
+              ? { kind: "virtual", id }
+              : id === "virtual:derived"
+                ? { kind: "virtual", file: derivedFile }
+                : { kind: "file", file: id },
           classifier,
         )
         expect(result.sources.map((s) => s.name)).toEqual(["frontend/page.ts"])
@@ -340,5 +348,228 @@ describe("secret-scan mutation boundaries", () => {
         }),
       ).toHaveLength(0)
     })
+  })
+})
+
+describe("structured-string decoding, locations, and catalog edges", () => {
+  const TOKEN = "Zq8mW2vX9pLr4TbN7yKc3HdF"
+  const scan = (text: string) =>
+    scanForSecrets({ sources: [{ name: "src/edges.ts", text, firstParty: true }] })
+
+  test("decodes an encoded value only as a fallback, and tolerates a malformed escape", () => {
+    for (const [text, what] of [
+      [
+        `const url = "https://api.example.com/v1?authorization=Bearer%20${TOKEN}"`,
+        'query parameter "authorization"',
+      ],
+      [`const headers = { Cookie: "authorization=Bearer%20${TOKEN}" }`, 'cookie "authorization"'],
+    ] as const) {
+      expect(scan(text).map((finding) => finding.what)).toEqual([what])
+    }
+    for (const text of [
+      'const url = "https://api.example.com/v1?authorization=Bearer%20not-a-token"',
+      'const url = "https://api.example.com/v1?token=./changeme%ZZAAAAAA"',
+    ]) {
+      expect(scan(text)).toEqual([])
+    }
+  })
+
+  test("reports a pair, a cookie, or a query pair on the line it is written on", () => {
+    const text = [
+      "const first = 1",
+      `headers.set("x-api-key", "${TOKEN}")`,
+      `document.cookie = "theme=paddingpaddingpadding; session=${TOKEN}"`,
+      `// Set-Cookie: theme=paddingpaddingpadding; session=${TOKEN.slice(0, 20)}XyZ`,
+      "const url = `https://api.example.com/v1",
+      `?api_key=${TOKEN}\``,
+    ].join("\n")
+    expect(scan(text).map((finding) => finding.line)).toEqual([2, 3, 4, 6])
+  })
+
+  test("a named value whose encoded spellings repeat the raw form is reported once", () => {
+    const findings = scanForSecrets({
+      env: { APP_SECRET: "AbCdEfGh12345678" },
+      artifacts: [{ name: "assets/app.js", text: 'const v = "AbCdEfGh12345678"' }],
+    })
+    expect(findings).toHaveLength(1)
+  })
+
+  test("a needle that starts on a newline keeps the line of the newline", () => {
+    const findings = scanForSecrets({
+      env: { APP_SECRET: `\n${TOKEN}` },
+      artifacts: [{ name: "assets/app.js", text: `const v = "${TOKEN}"\n${TOKEN}` }],
+    })
+    expect(findings).toHaveLength(1)
+    expect(findings[0]?.line).toBe(1)
+  })
+
+  test("a comment, a multiplication, or a slash-brace string does not change a catalog", () => {
+    const catalog = (preamble: string) =>
+      [
+        preamble,
+        "export default {",
+        makeProseEntries(10),
+        `  password: "${LABEL_SECRET}",`,
+        "}",
+      ].join("\n")
+    expect(scan(catalog("const x = foo() /* { */"))).toEqual([])
+    expect(scan(catalog("const area = width * height"))).toEqual([])
+    expect(
+      scan(
+        [
+          "export default {",
+          makeProseEntries(10),
+          '  note: "see /docs/ } not",',
+          `  password: "${LABEL_SECRET}",`,
+          "}",
+        ].join("\n"),
+      ),
+    ).toEqual([])
+  })
+
+  test("a regex value and the catalog's closing brace on one line stay a catalog", () => {
+    const text = [
+      "export default {",
+      makeProseEntries(10),
+      `  password: "${LABEL_SECRET}",`,
+      '  matcher: /[/"]/ }',
+    ].join("\n")
+    expect(scan(text)).toEqual([])
+  })
+
+  test("top-level objects reset their value and prose counts", () => {
+    const valuesInherited = [
+      "const first = {",
+      makeProseEntries(8, "f"),
+      "}",
+      "const second = {",
+      makeProseEntries(8, "s"),
+      `  password: "${LABEL_SECRET}",`,
+      "}",
+    ].join("\n")
+    expect(scan(valuesInherited)).toHaveLength(1)
+
+    const proseInherited = [
+      "const first = {",
+      makeProseEntries(10, "f"),
+      "}",
+      "const second = {",
+      makeWordEntries(10, "s"),
+      `  password: "${LABEL_SECRET}",`,
+      "}",
+    ].join("\n")
+    expect(scan(proseInherited)).toHaveLength(1)
+  })
+
+  test("a label between two top-level catalogs is outside both spans", () => {
+    const text = [
+      "const first = {",
+      makeProseEntries(10, "f"),
+      "}",
+      `const password = "${LABEL_SECRET}"`,
+      "const second = {",
+      makeProseEntries(10, "s"),
+      "}",
+    ].join("\n")
+    expect(scan(text)).toHaveLength(1)
+  })
+
+  test("a regex value does not count as a catalog string value", () => {
+    const text = [
+      "export default {",
+      makeProseEntries(8),
+      "  matcher: /[a-z]+/,",
+      `  password: "${LABEL_SECRET}",`,
+      "}",
+    ].join("\n")
+    expect(scan(text)).toHaveLength(1)
+  })
+})
+
+describe("catalog lexer edges, pair locations, and redactor formats", () => {
+  const TOKEN = "Zq8mW2vX9pLr4TbN7yKc3HdF"
+  const scan = (text: string) =>
+    scanForSecrets({ sources: [{ name: "src/edges.ts", text, firstParty: true }] })
+  const catalog = (preamble: string, entries: string) =>
+    [preamble, "export default {", entries, `  password: "${LABEL_SECRET}",`, "}"].join("\n")
+
+  test("a block comment whose close overlaps its open does not break the catalog", () => {
+    expect(scan(catalog("const z = a */* { */", makeProseEntries(10)))).toEqual([])
+  })
+
+  test("an unterminated string at the end of the text ends the scan", () => {
+    const text = [`const password = "${LABEL_SECRET}"`, 'const note = "unterminated'].join("\n")
+    expect(scan(text)).toHaveLength(1)
+  })
+
+  test("a string value broken by a newline does not swallow the next value", () => {
+    const text = [
+      "export default {",
+      '  a: "unterminated prose here',
+      '  b: "hello world",',
+      makeProseEntries(9, "q"),
+      `  password: "${LABEL_SECRET}",`,
+      "}",
+    ].join("\n")
+    expect(scan(text)).toEqual([])
+  })
+
+  test("a division after a string is not a regular expression", () => {
+    const text = [
+      'const r = "x" / 2; export default {',
+      makeProseEntries(10),
+      `  password: "${LABEL_SECRET}",`,
+      "}",
+    ].join("\n")
+    expect(scan(text)).toEqual([])
+  })
+
+  test("top-level objects do not inherit each other's value counts", () => {
+    const text = [
+      "const first = {",
+      makeWordEntries(2, "f"),
+      "}",
+      "const second = {",
+      makeProseEntries(8, "s"),
+      `  password: "${LABEL_SECRET}",`,
+      "}",
+    ].join("\n")
+    const findings = scan(text)
+    expect(findings).toHaveLength(1)
+    expect(findings[0]?.what).toContain("password")
+  })
+
+  test("a stray closing brace does not unbalance the catalog that follows", () => {
+    expect(scan(catalog("const stray = }", makeProseEntries(10)))).toEqual([])
+  })
+
+  test("a cookie pair is reported on the line its context starts on", () => {
+    const context = ["const first = 1", `document.cookie = "session=${TOKEN}"`].join("\n")
+    expect(scan(context).map((f) => [f.line, f.what])).toEqual([[2, 'cookie "session"']])
+    const line = ["const first = 1", `Set-Cookie: session=${TOKEN}`].join("\n")
+    expect(scan(line).map((f) => [f.line, f.what])).toEqual([[2, 'cookie "session"']])
+    const longName = ["const first = 1", `Cookie: authSessionToken=${TOKEN}`].join("\n")
+    expect(scan(longName).map((f) => [f.line, f.what])).toEqual([[2, 'cookie "authSessionToken"']])
+  })
+
+  test("a query pair at the start of a line is reported on that line", () => {
+    const text = ["const first = 1", `?api_key=${TOKEN}`].join("\n")
+    expect(scan(text).map((f) => f.line)).toEqual([2])
+  })
+
+  test("the redactor scrubs private keys, known key formats, and JWTs", () => {
+    const redact = createRedactor({})
+    const keyBody = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldZWg==".repeat(2)
+    expect(redact(`key: -----BEGIN PRIVATE KEY-----\n${keyBody}\n-----END`)).toBe(
+      "key: [redacted:private key]",
+    )
+    expect(redact("the key AKIAIOSFODNN7EXAMPLE is here")).toBe(
+      "the key [redacted:AWS access key id] is here",
+    )
+    expect(
+      redact(
+        "token eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3AAAA end",
+      ),
+    ).toBe("token [redacted:JWT] end")
   })
 })

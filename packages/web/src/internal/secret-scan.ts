@@ -175,6 +175,19 @@ function namesTheTarget(text: string, start: number, quote: string, operator: st
 const PAIRED =
   /(["'])([A-Za-z_$][\w$-]*)\1\s*,\s*(?:"([^"\\\r\n]{16,256})"|'([^'\\\r\n]{16,256})'|`([^`\\$\r\n]{16,256})`)\s*([\]),]?)/g
 
+/** A random-looking parameter in a URL query string: `?api_key=...`. */
+const QUERY_PAIR = /[?&]([A-Za-z_$][\w$-]*)=([^&#\s"'`<>]{16,512})/g
+
+/** A cookie string given to a header, `document.cookie`, or a headers call. */
+const COOKIE_CONTEXT =
+  /\b(?:set-cookie|cookie|document\.cookie)\b["']?\s*(?::|=|=>|\(|,)\s*([`"'])([^`"'\r\n]{1,2048})\1/gi
+
+/** A plain `Cookie: name=value` header line. */
+const COOKIE_LINE = /\b(?:set-cookie|cookie)\s*:\s*([^"'`\r\n]{1,2048})/gi
+
+/** One `name=value` pair in a cookie string. */
+const COOKIE_PAIR = /(?:^|;)\s*([A-Za-z_$][\w$-]*)=([^;\s]{8,512})/g
+
 /** A value spelled as words or as a constant's name: another field (`["password",
  * "passwordConfirmation"]`), an environment variable, a stand-in token (`"Bearer not-a-token"`). */
 const NAME_LIKE =
@@ -192,6 +205,12 @@ function opensAPair(text: string, quoteAt: number, after: string): boolean {
 
 const EXTRA_SECRET_NAME =
   /(?:accesskey|signingkey|encryptionkey|masterkey|serviceaccountkey|connectionstring)$/
+
+/** Cookie and query names that carry a credential without a `token`/`secret` suffix. */
+const EMBEDDED_SECRET_NAME = /(?:session|sessid|sid|auth|jwt|signature|sig|hmac|csrf|xsrf)$/
+
+/** A bare `key` is only a credential in a query or cookie, where it is a parameter name. */
+const EMBEDDED_SECRET_EXACT = /^key$/
 
 /** Header names whose value puts a scheme before the credential: `"Bearer <token>"`. */
 const AUTHORIZATION_NAME = /^(?:proxy)?authorization$/
@@ -392,7 +411,13 @@ function catalogSpans(text: string): Array<readonly [number, number]> {
 function credentialOf(name: string, value: string): string | undefined {
   const key = name.toLowerCase().replace(/[-_]/g, "")
   const header = AUTHORIZATION_NAME.test(key)
-  if (!header && !isSensitiveFieldName(name) && !EXTRA_SECRET_NAME.test(key)) return undefined
+  if (
+    !header &&
+    !isSensitiveFieldName(name) &&
+    !EXTRA_SECRET_NAME.test(key) &&
+    !EMBEDDED_SECRET_NAME.test(key)
+  )
+    return undefined
   const secret = header ? authorizationCredential(value) : value
   if (
     secret === undefined ||
@@ -403,6 +428,68 @@ function credentialOf(name: string, value: string): string | undefined {
   )
     return undefined
   return secret
+}
+
+/** Whether a query or cookie pair carries a credential, including its URL-encoded spelling. */
+function embeddedCredential(name: string, value: string): boolean {
+  const key = name.toLowerCase().replace(/[-_]/g, "")
+  const check = (candidate: string): boolean =>
+    credentialOf(name, candidate) !== undefined ||
+    (EMBEDDED_SECRET_EXACT.test(key) && credentialOf("apiKey", candidate) !== undefined)
+  if (check(value)) return true
+  try {
+    const decoded = decodeURIComponent(value)
+    return decoded !== value && check(decoded)
+  } catch {
+    return false
+  }
+}
+
+/** A credential written as a URL query parameter: `?api_key=...`. */
+function queryMatches(text: string): Match[] {
+  const matches: Match[] = []
+  for (const found of text.matchAll(QUERY_PAIR)) {
+    const name = found[1] ?? ""
+    const raw = found[2] ?? ""
+    let end = raw.length
+    while (end > 0 && ".,;:!?)]}".includes(raw[end - 1]!)) end--
+    const value = raw.slice(0, end)
+    if (!embeddedCredential(name, value)) continue
+    matches.push({
+      rule: "assigned-secret",
+      index: found.index + found[0].indexOf("=") + 1,
+      text: value,
+      what: `query parameter "${name}"`,
+    })
+  }
+  return matches
+}
+
+/** A credential written as a cookie: `Cookie: session=...` or `document.cookie = "..."`. */
+function cookieMatches(text: string): Match[] {
+  const matches: Match[] = []
+  const addPairs = (pairs: string, base: number): void => {
+    for (const found of pairs.matchAll(COOKIE_PAIR)) {
+      const name = found[1] ?? ""
+      const value = found[2] ?? ""
+      if (!embeddedCredential(name, value)) continue
+      matches.push({
+        rule: "assigned-secret",
+        index: base + found.index + found[0].indexOf("=") + 1,
+        text: value,
+        what: `cookie "${name}"`,
+      })
+    }
+  }
+  for (const found of text.matchAll(COOKIE_CONTEXT)) {
+    const pairs = found[2] ?? ""
+    addPairs(pairs, found.index + found[0].indexOf(pairs))
+  }
+  for (const found of text.matchAll(COOKIE_LINE)) {
+    const pairs = found[1] ?? ""
+    addPairs(pairs, found.index + found[0].indexOf(pairs))
+  }
+  return matches
 }
 
 function assignedMatches(text: string): Match[] {
@@ -435,6 +522,7 @@ function assignedMatches(text: string): Match[] {
     if (NAME_LIKE.test(value) || !opensAPair(text, found.index, found[6] ?? "")) continue
     add(found[2] ?? "", value, found.index + found[0].lastIndexOf(value))
   }
+  matches.push(...queryMatches(text), ...cookieMatches(text))
   return matches
 }
 

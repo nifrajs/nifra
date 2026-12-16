@@ -2648,242 +2648,10 @@
       "from": "!=="
     },
     {
-      "op": "binary !==->===",
-      "fn": "catalogSpans",
-      "code": "if (c !== \"`\" && d === \"\\n\") break",
-      "from": "!=="
-    },
-    {
       "op": "binary &&->||",
       "fn": "add",
       "code": "if (encoded !== value && !forms.some(([, existing]) => existing === encoded)) {",
       "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "catalogLabel",
-      "code": "return catalogs.some(([start, end]) => valueAt > start && valueAt < end)",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "catalogSpans",
-      "code": "else if (d === \"/\" && !inClass) break",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "catalogSpans",
-      "code": "if (c === \"/\" && text[i + 1] === \"/\") {",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "catalogSpans",
-      "code": "if (depth > 0 && c !== \"/\" && c !== \"`\" && last === \":\") {",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "catalogSpans",
-      "code": "if (depth > 0 && c !== \"/\" && c !== \"`\" && last === \":\") {",
-      "from": "&&",
-      "nth": 1
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "catalogSpans",
-      "code": "if (depth > 0 && c !== \"/\" && c !== \"`\" && last === \":\") {",
-      "from": "&&",
-      "nth": 2
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "looksRandom",
-      "code": "return classes >= 2 && entropy(value) >= 3.5",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "scan",
-      "code": "if (text !== undefined && index !== -1) {",
-      "from": "&&"
-    },
-    {
-      "op": "binary +->-",
-      "fn": "assignedMatches",
-      "code": "add(found[1] ?? \"\", value, found.index + found[0].lastIndexOf(value))",
-      "from": "+"
-    },
-    {
-      "op": "binary +->-",
-      "fn": "assignedMatches",
-      "code": "add(found[2] ?? \"\", value, found.index + found[0].lastIndexOf(value))",
-      "from": "+"
-    },
-    {
-      "op": "binary +->-",
-      "fn": "catalogSpans",
-      "code": "const end = text.indexOf(\"*/\", i + 2)",
-      "from": "+"
-    },
-    {
-      "op": "binary +->-",
-      "fn": "catalogSpans",
-      "code": "i = end === -1 ? text.length : end + 2",
-      "from": "+"
-    },
-    {
-      "op": "binary +->-",
-      "fn": "catalogSpans",
-      "code": "i = j + 1",
-      "from": "+"
-    },
-    {
-      "op": "binary +->-",
-      "fn": "catalogSpans",
-      "code": "if (c === \"/\" && text[i + 1] === \"*\") {",
-      "from": "+"
-    },
-    {
-      "op": "binary +->-",
-      "fn": "catalogSpans",
-      "code": "if (c === \"/\" && text[i + 1] === \"/\") {",
-      "from": "+"
-    },
-    {
-      "op": "binary +->-",
-      "fn": "catalogSpans",
-      "code": "if (literal && values >= CATALOG_VALUES && prose * 2 > values) spans.push([start, i + 1])",
-      "from": "+"
-    },
-    {
-      "op": "binary -->+",
-      "fn": "catalogSpans",
-      "code": "const word = /([\\w$]+)\\s*$/.exec(text.slice(Math.max(0, i - 16), i))?.[1]",
-      "from": "-"
-    },
-    {
-      "op": "binary -->+",
-      "fn": "createRedactor",
-      "code": "const needles = envNeedles(env, publicEnvPrefix).sort((a, b) => b.needle.length - a.needle.length)",
-      "from": "-"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "catalogLabel",
-      "code": "return catalogs.some(([start, end]) => valueAt > start && valueAt < end)",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "catalogSpans",
-      "code": "for (; j < text.length; j++) {",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "catalogSpans",
-      "code": "while (i < text.length) {",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "lineOf",
-      "code": "for (let i = text.indexOf(\"\\n\"); i !== -1 && i < index; i = text.indexOf(\"\\n\", i + 1)) line++",
-      "from": "<"
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "catalogSpans",
-      "code": "else if (d === \"]\") inClass = false",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "catalogSpans",
-      "code": "i = end === -1 ? text.length : end + 2",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "catalogSpans",
-      "code": "if (c === \"/\" && text[i + 1] === \"*\") {",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "catalogSpans",
-      "code": "if (c === \"/\" && text[i + 1] === \"/\") {",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "catalogSpans",
-      "code": "if (c === \"/\" && text[i + 1] === \"/\") {",
-      "from": "===",
-      "nth": 1
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "catalogSpans",
-      "code": "if (d === \"[\") inClass = true",
-      "from": "==="
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "catalogLabel",
-      "code": "return catalogs.some(([start, end]) => valueAt > start && valueAt < end)",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "catalogSpans",
-      "code": "if (depth > 0 && c !== \"/\" && c !== \"`\" && last === \":\") {",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "catalogSpans",
-      "code": "if (literal && values >= CATALOG_VALUES && prose * 2 > values) spans.push([start, i + 1])",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "catalogSpans",
-      "code": "} else if (c === \"}\" && depth > 0 && --depth === 0) {",
-      "from": ">"
-    },
-    {
-      "op": "binary >=->>",
-      "fn": "base64Variants",
-      "code": "if (core.length >= 8) {",
-      "from": ">="
-    },
-    {
-      "op": "binary >=->>",
-      "fn": "catalogSpans",
-      "code": "if (literal && values >= CATALOG_VALUES && prose * 2 > values) spans.push([start, i + 1])",
-      "from": ">="
-    },
-    {
-      "op": "binary >=->>",
-      "fn": "looksRandom",
-      "code": "return classes >= 2 && entropy(value) >= 3.5",
-      "from": ">=",
-      "nth": 1
-    },
-    {
-      "op": "binary >=->>",
-      "fn": "namesTheTarget",
-      "code": "while (before >= 0 && /\\s/.test(text[before] ?? \"\")) before--",
-      "from": ">="
-    },
-    {
-      "op": "binary >=->>",
-      "fn": "opensAPair",
-      "code": "while (before >= 0 && /\\s/.test(text[before] ?? \"\")) before--",
-      "from": ">="
     },
     {
       "op": "binary ??->&&",
@@ -2892,389 +2660,16 @@
       "from": "??"
     },
     {
-      "op": "binary ||->&&",
-      "fn": "catalogSpans",
-      "code": "if (c === '\"' || c === \"'\" || c === \"`\" || (c === \"/\" && !VALUE_END.test(last))) {",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "catalogSpans",
-      "code": "if (c === '\"' || c === \"'\" || c === \"`\" || (c === \"/\" && !VALUE_END.test(last))) {",
-      "from": "||",
-      "nth": 1
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "looksRandom",
-      "code": "if (/^(?:[/~.]|[A-Za-z]:[\\\\/])/.test(value) || /^[a-z][a-z0-9+.-]*:\\/\\//i.test(value))",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "looksRandom",
-      "code": "if (value.length < minLength || /\\s/.test(value)) return false",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "opensAPair",
-      "code": "if (text[before] !== \"(\" || (after !== \")\" && after !== \",\")) return false",
-      "from": "||"
-    },
-    {
-      "op": "condition->false",
-      "fn": "base64Variants",
-      "code": "const core = encoded.slice(shift === 0 ? 0 : shift + 1, Math.floor(shifted.length / 3) * 4)",
-      "from": "shift === 0"
-    },
-    {
       "op": "condition->false",
       "fn": "buildEnvironment",
       "code": "(typeof Bun !== \"undefined\" ? Bun.env : undefined) ?? process.env",
       "from": "typeof Bun !== \"undefined\""
     },
     {
-      "op": "condition->false",
-      "fn": "catalogSpans",
-      "code": "else if (d === \"/\" && !inClass) break",
-      "from": "d === \"/\" && !inClass"
-    },
-    {
-      "op": "condition->false",
-      "fn": "catalogSpans",
-      "code": "else if (d === \"]\") inClass = false",
-      "from": "d === \"]\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "catalogSpans",
-      "code": "i = end === -1 ? text.length : end + 2",
-      "from": "end === -1"
-    },
-    {
-      "op": "condition->false",
-      "fn": "catalogSpans",
-      "code": "i = end === -1 ? text.length : end",
-      "from": "end === -1"
-    },
-    {
-      "op": "condition->false",
-      "fn": "catalogSpans",
-      "code": "if (c !== \"`\" && d === \"\\n\") break",
-      "from": "c !== \"`\" && d === \"\\n\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "catalogSpans",
-      "code": "if (c === \"/\" && text[i + 1] === \"*\") {",
-      "from": "c === \"/\" && text[i + 1] === \"*\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "catalogSpans",
-      "code": "if (c === \"/\" && text[i + 1] === \"/\") {",
-      "from": "c === \"/\" && text[i + 1] === \"/\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "catalogSpans",
-      "code": "if (d === \"[\") inClass = true",
-      "from": "d === \"[\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "catalogSpans",
-      "code": "if (d === \"\\\\\") {",
-      "from": "d === \"\\\\\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "createRedactor",
-      "code": "if (text.length < 8) return text",
-      "from": "text.length < 8"
-    },
-    {
-      "op": "condition->false",
-      "fn": "envNeedles",
-      "code": "if (!named && !credentialUrl && !looksRandom(value, 20)) continue",
-      "from": "!named && !credentialUrl && !looksRandom(value, 20)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "looksRandom",
-      "code": "if (/^(?:[/~.]|[A-Za-z]:[\\\\/])/.test(value) || /^[a-z][a-z0-9+.-]*:\\/\\//i.test(value))",
-      "from": "/^(?:[/~.]|[A-Za-z]:[\\\\/])/.test(value) || /^[a-z][a-z0-9+.-]*:\\/\\//i.test(value)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "looksRandom",
-      "code": "if (value.length < minLength || /\\s/.test(value)) return false",
-      "from": "value.length < minLength || /\\s/.test(value)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "opensAPair",
-      "code": "if (text[before] !== \"(\" || (after !== \")\" && after !== \",\")) return false",
-      "from": "text[before] !== \"(\" || (after !== \")\" && after !== \",\")"
-    },
-    {
-      "op": "condition->false",
-      "fn": "originName",
-      "code": "return at === -1 ? file : file.replaceAll(\"\\\\\", \"/\").slice(at + 1)",
-      "from": "at === -1"
-    },
-    {
-      "op": "condition->false",
-      "fn": "publicScanFiles",
-      "code": "if (!statSync(path).isFile()) continue",
-      "from": "!statSync(path).isFile()"
-    },
-    {
-      "op": "condition->true",
-      "fn": "base64Variants",
-      "code": "if (core.length >= 8) {",
-      "from": "core.length >= 8"
-    },
-    {
-      "op": "condition->true",
-      "fn": "base64Variants",
-      "code": "if (url !== core) variants.push(url)",
-      "from": "url !== core"
-    },
-    {
       "op": "condition->true",
       "fn": "buildEnvironment",
       "code": "(typeof Bun !== \"undefined\" ? Bun.env : undefined) ?? process.env",
       "from": "typeof Bun !== \"undefined\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "catalogSpans",
-      "code": "else if (d === \"/\" && !inClass) break",
-      "from": "d === \"/\" && !inClass"
-    },
-    {
-      "op": "condition->true",
-      "fn": "catalogSpans",
-      "code": "else if (d === \"]\") inClass = false",
-      "from": "d === \"]\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "catalogSpans",
-      "code": "for (; j < text.length; j++) {",
-      "from": "j < text.length"
-    },
-    {
-      "op": "condition->true",
-      "fn": "catalogSpans",
-      "code": "i = end === -1 ? text.length : end + 2",
-      "from": "end === -1"
-    },
-    {
-      "op": "condition->true",
-      "fn": "catalogSpans",
-      "code": "if (c !== \"/\") {",
-      "from": "c !== \"/\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "catalogSpans",
-      "code": "if (d === \"[\") inClass = true",
-      "from": "d === \"[\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "catalogSpans",
-      "code": "if (depth > 0 && c !== \"/\" && c !== \"`\" && last === \":\") {",
-      "from": "depth > 0 && c !== \"/\" && c !== \"`\" && last === \":\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "catalogSpans",
-      "code": "} else if (c === \"}\" && depth > 0 && --depth === 0) {",
-      "from": "c === \"}\" && depth > 0 && --depth === 0"
-    },
-    {
-      "op": "condition->true",
-      "fn": "createRedactor",
-      "code": "if (out.includes(needle)) out = out.replaceAll(needle, `[redacted:${name}]`)",
-      "from": "out.includes(needle)"
-    },
-    {
-      "op": "condition->true",
-      "fn": "emittedScanFiles",
-      "code": "if (inline !== undefined) {",
-      "from": "inline !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "fileOf",
-      "code": "return source.kind === \"file\" ? source.file : undefined",
-      "from": "source.kind === \"file\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "formatSecretFindings",
-      "code": "` - ${finding.file}:${finding.line}${finding.via === undefined ? \"\" : ` (in ${finding.via})`} ${finding.what} [${finding.rule}] ${finding.preview}`,",
-      "from": "finding.via === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "originText",
-      "code": "if (!originTexts.has(origin.path)) {",
-      "from": "!originTexts.has(origin.path)"
-    },
-    {
-      "op": "condition->true",
-      "fn": "scan",
-      "code": "if (text !== undefined && index !== -1) {",
-      "from": "text !== undefined && index !== -1"
-    },
-    {
-      "op": "delete statement",
-      "fn": "catalogSpans",
-      "code": "else if (d === \"]\") inClass = false",
-      "from": "inClass = false"
-    },
-    {
-      "op": "delete statement",
-      "fn": "catalogSpans",
-      "code": "i = end === -1 ? text.length : end + 2",
-      "from": "i = end === -1 ? text.length : end + 2"
-    },
-    {
-      "op": "delete statement",
-      "fn": "catalogSpans",
-      "code": "if (d === \"[\") inClass = true",
-      "from": "inClass = true"
-    },
-    {
-      "op": "delete statement",
-      "fn": "catalogSpans",
-      "code": "j++",
-      "from": "j++"
-    },
-    {
-      "op": "delete statement",
-      "fn": "catalogSpans",
-      "code": "last = c",
-      "from": "last = c"
-    },
-    {
-      "op": "delete statement",
-      "fn": "catalogSpans",
-      "code": "prose = 0",
-      "from": "prose = 0"
-    },
-    {
-      "op": "delete statement",
-      "fn": "catalogSpans",
-      "code": "start = i",
-      "from": "start = i"
-    },
-    {
-      "op": "delete statement",
-      "fn": "catalogSpans",
-      "code": "values = 0",
-      "from": "values = 0"
-    },
-    {
-      "op": "delete statement",
-      "fn": "originText",
-      "code": "text = undefined",
-      "from": "text = undefined"
-    },
-    {
-      "op": "drop !",
-      "fn": "catalogSpans",
-      "code": "else if (d === \"/\" && !inClass) break",
-      "from": "!inClass"
-    },
-    {
-      "op": "drop !",
-      "fn": "catalogSpans",
-      "code": "if (c === '\"' || c === \"'\" || c === \"`\" || (c === \"/\" && !VALUE_END.test(last))) {",
-      "from": "!VALUE_END.test(last)"
-    },
-    {
-      "op": "drop !",
-      "fn": "envNeedles",
-      "code": "if (!named && !credentialUrl && !looksRandom(value, 20)) continue",
-      "from": "!credentialUrl"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "catalogSpans",
-      "code": "else if (d === \"]\") inClass = false",
-      "from": "false"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "catalogSpans",
-      "code": "if (d === \"[\") inClass = true",
-      "from": "true"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "catalogSpans",
-      "code": "let inClass = false",
-      "from": "false"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "catalogSpans",
-      "code": "let literal = false",
-      "from": "false"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "looksRandom",
-      "code": "if (value.length < minLength || /\\s/.test(value)) return false",
-      "from": "false"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "looksRandom",
-      "code": "return false",
-      "from": "false"
-    },
-    {
-      "op": "return undefined",
-      "fn": "catalogLabel",
-      "code": "if (!LABEL.test(value)) return false",
-      "from": "return false"
-    },
-    {
-      "op": "return undefined",
-      "fn": "looksRandom",
-      "code": "if (value.length < minLength || /\\s/.test(value)) return false",
-      "from": "return false"
-    },
-    {
-      "op": "return undefined",
-      "fn": "looksRandom",
-      "code": "return false",
-      "from": "return false"
-    },
-    {
-      "op": "return undefined",
-      "fn": "namesTheTarget",
-      "code": "if (text[before] !== quote) return false",
-      "from": "return false"
-    },
-    {
-      "op": "return undefined",
-      "fn": "opensAPair",
-      "code": "if (text[before] !== \"(\" || (after !== \")\" && after !== \",\")) return false",
-      "from": "return false"
-    },
-    {
-      "op": "x++->x--",
-      "fn": "catalogSpans",
-      "code": "j++",
-      "from": "j++"
     }
   ],
   "packages/web/src/internal/server-boundary.ts": [
@@ -3306,12 +2701,6 @@
     },
     {
       "op": "binary !==->===",
-      "fn": "rememberView",
-      "code": "focused !== null && elements.some((element) => element.contains(focused)) ? focused : undefined",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
       "fn": "restore",
       "code": "(kept.intercepted !== undefined &&",
       "from": "!=="
@@ -3320,19 +2709,6 @@
       "op": "binary !==->===",
       "fn": "restore",
       "code": "sources?.has(kept.path) !== true)",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
-      "fn": "scrollOffsets",
-      "code": "if (element.scrollTop !== 0 || element.scrollLeft !== 0)",
-      "from": "!==",
-      "nth": 1
-    },
-    {
-      "op": "binary !==->===",
-      "fn": "scrollOffsets",
-      "code": "if (page.scrollTop !== 0 || page.scrollLeft !== 0)",
       "from": "!=="
     },
     {
@@ -3373,12 +2749,6 @@
     },
     {
       "op": "binary &&->||",
-      "fn": "breaksAround",
-      "code": "tops.some((top) => matches(top, rest)) &&",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
       "fn": "fetchData",
       "code": "const plainJson = read?.text !== undefined && hooks?.clientLoader === undefined",
       "from": "&&"
@@ -3410,12 +2780,6 @@
     },
     {
       "op": "binary &&->||",
-      "fn": "rememberView",
-      "code": "focused !== null && elements.some((element) => element.contains(focused)) ? focused : undefined",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
       "fn": "restore",
       "code": "now.routeId === kept.routeId &&",
       "from": "&&"
@@ -3433,59 +2797,10 @@
       "from": "&&"
     },
     {
-      "op": "binary +->-",
-      "fn": "splitSelectors",
-      "code": "start = i + 1",
-      "from": "+"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "compoundsOf",
-      "code": "for (let i = 0; i < selector.length; i++) {",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "membersOf",
-      "code": "return members.sort((a, b) => a.order - b.order || (a.key < b.key ? -1 : 1))",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "reuse",
-      "code": "for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return node",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "splitSelectors",
-      "code": "for (let i = 0; i < list.length; i++) {",
-      "from": "<"
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "breaksAround",
-      "code": "(prefix === \"\" || matches(parent, prefix) || parent.closest(prefix) !== null)",
-      "from": "==="
-    },
-    {
       "op": "binary ===->!==",
       "fn": "breaksAround",
       "code": ".map((part, j) => (j === 0 ? part.compound : `${part.before} ${part.compound}`))",
       "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "compoundsOf",
-      "code": "else if (char === \")\" || char === \"]\") depth--",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "compoundsOf",
-      "code": "else if (char === \")\" || char === \"]\") depth--",
-      "from": "===",
-      "nth": 1
     },
     {
       "op": "binary ===->!==",
@@ -3501,20 +2816,8 @@
     },
     {
       "op": "binary ===->!==",
-      "fn": "memberOf",
-      "code": "const order = instance === undefined ? Number.MAX_SAFE_INTEGER : Number.parseInt(instance, 10)",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
       "fn": "restore",
       "code": "if (restoring === mine) endRestore()",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "reuse",
-      "code": "if (a === b) return old",
       "from": "==="
     },
     {
@@ -3531,12 +2834,6 @@
     },
     {
       "op": "binary >->>=",
-      "fn": "levelOf",
-      "code": "if (member.recency > shown.recency) shown = member",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
       "fn": "refresh",
       "code": "if (stuck.length > 0) {",
       "from": ">"
@@ -3546,18 +2843,6 @@
       "fn": "sweep",
       "code": "if (at - record.hiddenAt > record.maxAge) expired.push(instance)",
       "from": ">"
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "breaksAround",
-      "code": "if (matches(parent, owner) && tops.some((top) => matches(top, has[1] ?? \"\"))) return true",
-      "from": "??"
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "memberOf",
-      "code": "leaf: ids?.at(-1) ?? state.routeId,",
-      "from": "??"
     },
     {
       "op": "binary ??->&&",
@@ -3586,25 +2871,6 @@
     },
     {
       "op": "binary ||->&&",
-      "fn": "checkSlotCss",
-      "code": "if (parent === null || tops.length === 0 || typeof document === \"undefined\") return",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "checkSlotCss",
-      "code": "if (parent === null || tops.length === 0 || typeof document === \"undefined\") return",
-      "from": "||",
-      "nth": 1
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "compoundsOf",
-      "code": "if (char === \"(\" || char === \"[\") depth++",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
       "fn": "fillsOnto",
       "code": "if (!isRouteDataEnvelope(payload) || payload.status !== undefined) return envelope",
       "from": "||"
@@ -3613,12 +2879,6 @@
       "op": "binary ||->&&",
       "fn": "markStale",
       "code": "if (paths === undefined || paths.includes(pagePathOf(state)) || paths.includes(state.path))",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "membersOf",
-      "code": "return members.sort((a, b) => a.order - b.order || (a.key < b.key ? -1 : 1))",
       "from": "||"
     },
     {
@@ -3637,44 +2897,8 @@
       "op": "binary ||->&&",
       "fn": "reuse",
       "code": "if (a === undefined || b === undefined || a.length !== b.length) return node",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "reuse",
-      "code": "if (a === undefined || b === undefined || a.length !== b.length) return node",
       "from": "||",
       "nth": 1
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "reuse",
-      "code": "old.depth !== node.depth ||",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "reuse",
-      "code": "old.hidden !== node.hidden ||",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "reuse",
-      "code": "old.state !== node.state ||",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "splitSelectors",
-      "code": "else if (char === \")\" || char === \"]\") depth--",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "splitSelectors",
-      "code": "if (char === \"(\" || char === \"[\") depth++",
-      "from": "||"
     },
     {
       "op": "binary ||->&&",
@@ -3708,27 +2932,9 @@
     },
     {
       "op": "condition->false",
-      "fn": "checkSlotCss",
-      "code": "if (parent === null || tops.length === 0 || typeof document === \"undefined\") return",
-      "from": "parent === null || tops.length === 0 || typeof document === \"undefined\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "checkSlotCss",
-      "code": "scanRules(rules, parent, tops, sheet.href === null ? \"\" : ` (${sheet.href})`)",
-      "from": "sheet.href === null"
-    },
-    {
-      "op": "condition->false",
       "fn": "compoundsOf",
       "code": "else if (combinator === \"\") combinator = \" \"",
       "from": "combinator === \"\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "compoundsOf",
-      "code": "if (char === \"(\" || char === \"[\") depth++",
-      "from": "char === \"(\" || char === \"[\""
     },
     {
       "op": "condition->false",
@@ -3756,27 +2962,9 @@
     },
     {
       "op": "condition->false",
-      "fn": "levelOf",
-      "code": "if (!member.hidden) {",
-      "from": "!member.hidden"
-    },
-    {
-      "op": "condition->false",
-      "fn": "memberOf",
-      "code": "const order = instance === undefined ? Number.MAX_SAFE_INTEGER : Number.parseInt(instance, 10)",
-      "from": "instance === undefined"
-    },
-    {
-      "op": "condition->false",
       "fn": "memberOf",
       "code": "order: Number.isNaN(order) ? Number.MAX_SAFE_INTEGER : order,",
       "from": "Number.isNaN(order)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "membersOf",
-      "code": "return members.sort((a, b) => a.order - b.order || (a.key < b.key ? -1 : 1))",
-      "from": "a.key < b.key"
     },
     {
       "op": "condition->false",
@@ -3822,18 +3010,6 @@
     },
     {
       "op": "condition->false",
-      "fn": "rememberView",
-      "code": "focused !== null && elements.some((element) => element.contains(focused)) ? focused : undefined",
-      "from": "focused !== null && elements.some((element) => element.contains(focused))"
-    },
-    {
-      "op": "condition->false",
-      "fn": "restore",
-      "code": "if (focus?.isConnected)",
-      "from": "focus?.isConnected"
-    },
-    {
-      "op": "condition->false",
       "fn": "restore",
       "code": "if (restoring === mine) endRestore()",
       "from": "restoring === mine"
@@ -3843,24 +3019,6 @@
       "fn": "restore",
       "code": "modal === undefined",
       "from": "modal === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "reuse",
-      "code": "for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return node",
-      "from": "a[i] !== b[i]"
-    },
-    {
-      "op": "condition->false",
-      "fn": "reuse",
-      "code": "for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return node",
-      "from": "i < a.length"
-    },
-    {
-      "op": "condition->false",
-      "fn": "reuse",
-      "code": "if (a === undefined || b === undefined || a.length !== b.length) return node",
-      "from": "a === undefined || b === undefined || a.length !== b.length"
     },
     {
       "op": "condition->false",
@@ -3897,18 +3055,6 @@
       "fn": "sourcesOf",
       "code": "return sources.size === 0 ? undefined : sources",
       "from": "sources.size === 0"
-    },
-    {
-      "op": "condition->false",
-      "fn": "splitSelectors",
-      "code": "else if (char === \")\" || char === \"]\") depth--",
-      "from": "char === \")\" || char === \"]\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "splitSelectors",
-      "code": "if (char === \"(\" || char === \"[\") depth++",
-      "from": "char === \"(\" || char === \"[\""
     },
     {
       "op": "condition->false",
@@ -4008,27 +3154,9 @@
     },
     {
       "op": "condition->true",
-      "fn": "breaksAround",
-      "code": "tops.some((top) => matches(top, rest)) &&",
-      "from": "tops.some((top) => matches(top, rest)) && (prefix === \"\" || matches(parent, prefix) || parent.closest(prefix) !== null)"
-    },
-    {
-      "op": "condition->true",
       "fn": "collect",
       "code": "if (node.key !== LOADING) into.push(node.key.slice(1))",
       "from": "node.key !== LOADING"
-    },
-    {
-      "op": "condition->true",
-      "fn": "compoundsOf",
-      "code": "else if (char === \")\" || char === \"]\") depth--",
-      "from": "char === \")\" || char === \"]\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "compoundsOf",
-      "code": "if (depth <= 0) flush(selector.length)",
-      "from": "depth <= 0"
     },
     {
       "op": "condition->true",
@@ -4092,33 +3220,9 @@
     },
     {
       "op": "condition->true",
-      "fn": "levelOf",
-      "code": "if (member.recency > shown.recency) shown = member",
-      "from": "member.recency > shown.recency"
-    },
-    {
-      "op": "condition->true",
       "fn": "markStale",
       "code": "if (paths === undefined || paths.includes(pagePathOf(state)) || paths.includes(state.path))",
       "from": "paths === undefined || paths.includes(pagePathOf(state)) || paths.includes(state.path)"
-    },
-    {
-      "op": "condition->true",
-      "fn": "memberOf",
-      "code": "const order = instance === undefined ? Number.MAX_SAFE_INTEGER : Number.parseInt(instance, 10)",
-      "from": "instance === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "memberOf",
-      "code": "order: Number.isNaN(order) ? Number.MAX_SAFE_INTEGER : order,",
-      "from": "Number.isNaN(order)"
-    },
-    {
-      "op": "condition->true",
-      "fn": "membersOf",
-      "code": "return members.sort((a, b) => a.order - b.order || (a.key < b.key ? -1 : 1))",
-      "from": "a.key < b.key"
     },
     {
       "op": "condition->true",
@@ -4158,18 +3262,6 @@
     },
     {
       "op": "condition->true",
-      "fn": "rememberView",
-      "code": "const focused = typeof document === \"undefined\" ? null : document.activeElement",
-      "from": "typeof document === \"undefined\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "rememberView",
-      "code": "focused !== null && elements.some((element) => element.contains(focused)) ? focused : undefined",
-      "from": "focused !== null && elements.some((element) => element.contains(focused))"
-    },
-    {
-      "op": "condition->true",
       "fn": "restore",
       "code": "if (!leftGone) keep(active)",
       "from": "!leftGone"
@@ -4179,30 +3271,6 @@
       "fn": "restore",
       "code": "if (restoring === mine) endRestore()",
       "from": "restoring === mine"
-    },
-    {
-      "op": "condition->true",
-      "fn": "reuse",
-      "code": "if (a === b) return old",
-      "from": "a === b"
-    },
-    {
-      "op": "condition->true",
-      "fn": "scanRules",
-      "code": "} else if (\"cssRules\" in rule) {",
-      "from": "\"cssRules\" in rule"
-    },
-    {
-      "op": "condition->true",
-      "fn": "scrollOffsets",
-      "code": "if (element.scrollTop !== 0 || element.scrollLeft !== 0)",
-      "from": "element.scrollTop !== 0 || element.scrollLeft !== 0"
-    },
-    {
-      "op": "condition->true",
-      "fn": "scrollOffsets",
-      "code": "if (page.scrollTop !== 0 || page.scrollLeft !== 0)",
-      "from": "page.scrollTop !== 0 || page.scrollLeft !== 0"
     },
     {
       "op": "condition->true",
@@ -4308,19 +3376,6 @@
     },
     {
       "op": "delete statement",
-      "fn": "breaksAround",
-      "code": "POSITIONAL.lastIndex = 0",
-      "from": "POSITIONAL.lastIndex = 0"
-    },
-    {
-      "op": "delete statement",
-      "fn": "breaksAround",
-      "code": "POSITIONAL.lastIndex = 0",
-      "from": "POSITIONAL.lastIndex = 0",
-      "nth": 1
-    },
-    {
-      "op": "delete statement",
       "fn": "checkEpoch",
       "code": "inner.snapshot()",
       "from": "inner.snapshot()"
@@ -4336,18 +3391,6 @@
       "fn": "compoundsOf",
       "code": "else if (combinator === \"\") combinator = \" \"",
       "from": "combinator = \" \""
-    },
-    {
-      "op": "delete statement",
-      "fn": "compoundsOf",
-      "code": "flush(i)",
-      "from": "flush(i)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "compoundsOf",
-      "code": "if (char === \"(\" || char === \"[\") depth++",
-      "from": "depth++"
     },
     {
       "op": "delete statement",
@@ -4424,12 +3467,6 @@
     {
       "op": "delete statement",
       "fn": "restore",
-      "code": "(focus as HTMLElement).focus?.({ preventScroll: true })",
-      "from": "(focus as HTMLElement).focus?.({ preventScroll: true })"
-    },
-    {
-      "op": "delete statement",
-      "fn": "restore",
       "code": "endRestore()",
       "from": "endRestore()"
     },
@@ -4498,18 +3535,6 @@
       "fn": "settle",
       "code": "sweep()",
       "from": "sweep()"
-    },
-    {
-      "op": "delete statement",
-      "fn": "splitSelectors",
-      "code": "else if (char === \")\" || char === \"]\") depth--",
-      "from": "depth--"
-    },
-    {
-      "op": "delete statement",
-      "fn": "splitSelectors",
-      "code": "if (char === \"(\" || char === \"[\") depth++",
-      "from": "depth++"
     },
     {
       "op": "delete statement",
@@ -4606,12 +3631,6 @@
     {
       "op": "flip boolean",
       "fn": "restore",
-      "code": "(focus as HTMLElement).focus?.({ preventScroll: true })",
-      "from": "true"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "restore",
       "code": "sources?.has(kept.path) !== true)",
       "from": "true"
     },
@@ -4634,238 +3653,14 @@
       "from": "false"
     },
     {
-      "op": "return undefined",
-      "fn": "breaksAround",
-      "code": "return false",
-      "from": "return false"
-    },
-    {
-      "op": "return undefined",
-      "fn": "matches",
-      "code": "return false",
-      "from": "return false"
-    },
-    {
-      "op": "x++->x--",
-      "fn": "compoundsOf",
-      "code": "if (char === \"(\" || char === \"[\") depth++",
-      "from": "depth++"
-    },
-    {
       "op": "x++->x--",
       "fn": "identityDrop",
       "code": "identity++",
       "from": "identity++"
-    },
-    {
-      "op": "x++->x--",
-      "fn": "splitSelectors",
-      "code": "if (char === \"(\" || char === \"[\") depth++",
-      "from": "depth++"
-    },
-    {
-      "op": "x--->x++",
-      "fn": "splitSelectors",
-      "code": "else if (char === \")\" || char === \"]\") depth--",
-      "from": "depth--"
     }
   ],
   "packages/web/src/plugins/vite-leak-guard.ts": [
     {
-      "op": "binary !==->===",
-      "fn": "classifierFor",
-      "code": "if (options.generatedFiles !== undefined) obj.generatedFiles = options.generatedFiles",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
-      "fn": "classifierFor",
-      "code": "if (options.routesDir !== undefined) obj.routesDir = options.routesDir",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
-      "fn": "emittedFiles",
-      "code": "if (output.type !== \"chunk\") continue",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
-      "fn": "secretLeak",
-      "code": "if (text !== undefined) artifacts.push({ name, text })",
-      "from": "!=="
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "field",
-      "code": "typeof node === \"object\" && node !== null ? Reflect.get(node, key) : undefined",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "isImportMetaUrl",
-      "code": "field(field(node, \"property\"), \"name\") === \"url\" &&",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "isImportMetaUrl",
-      "code": "field(node, \"computed\") === false &&",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "isImportMetaUrl",
-      "code": "field(node, \"type\") === \"MemberExpression\" &&",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "newUrlLiterals",
-      "code": "field(field(node, \"callee\"), \"name\") === \"URL\" &&",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "newUrlLiterals",
-      "code": "field(field(node, \"callee\"), \"type\") === \"Identifier\" &&",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "newUrlLiterals",
-      "code": "field(node, \"type\") === \"NewExpression\" &&",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "newUrlLiterals",
-      "code": "if (typeof child === \"object\" && child !== null) stack.push(child)",
-      "from": "&&"
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "secretLeak",
-      "code": ": output.source === undefined",
-      "from": "==="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "viteServerZoneGuard",
-      "code": "if (!(options.componentModules === undefined))",
-      "from": "==="
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "emittedFiles",
-      "code": ": referenced.length > 0",
-      "from": ">"
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "emittedFiles",
-      "code": "...moduleFiles(output.moduleIds ?? []),",
-      "from": "??"
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "emittedFiles",
-      "code": "const referenced = referencedBy.get(name) ?? []",
-      "from": "??"
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "emittedFiles",
-      "code": "files.push({ name, kind: \"code\", text: output.code ?? \"\" })",
-      "from": "??"
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "secretLeak",
-      "code": "artifacts.push(...emittedScanFiles(name, output.code ?? \"\", originsOf(name)))",
-      "from": "??"
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "secretLeak",
-      "code": "env: options.secrets?.env ?? process.env,",
-      "from": "??"
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "secretLeak",
-      "code": "publicEnvPrefix: options.publicEnvPrefix ?? \"PUBLIC_\",",
-      "from": "??"
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "viteLeakGuard",
-      "code": "const privateEnv = privateEnvCheck(options.publicEnvPrefix ?? \"PUBLIC_\")",
-      "from": "??"
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "viteServerZoneGuard",
-      "code": "privateEnv: privateEnvCheck(options.publicEnvPrefix ?? \"PUBLIC_\"),",
-      "from": "??"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "add",
-      "code": "if (file === undefined || !isAbsolute(file) || file.includes(\"\\0\")) return",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "add",
-      "code": "if (file === undefined || !isAbsolute(file) || file.includes(\"\\0\")) return",
-      "from": "||",
-      "nth": 1
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "annotate",
-      "code": "im.original !== undefined || im.path === undefined",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "assetUrlFiles",
-      "code": "const sources = url.startsWith(\".\") || url.startsWith(\"/\") ? [url] : [url, `./${url}`]",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "completeGraph",
-      "code": "if (modules[id] !== undefined || external(id)) continue",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "literalTexts",
-      "code": "if (!Array.isArray(holes) || holes.length > 0 || !Array.isArray(quasis)) return []",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "literalTexts",
-      "code": "if (!Array.isArray(holes) || holes.length > 0 || !Array.isArray(quasis)) return []",
-      "from": "||",
-      "nth": 1
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "moduleFiles",
-      "code": "return source.kind === \"builtin\" || source.file === undefined ? [] : [source.file]",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "newUrlLiterals",
-      "code": "if (typeof node !== \"object\" || node === null) continue",
-      "from": "||"
-    },
-    {
       "op": "binary ||->&&",
       "fn": "resolveId",
       "code": "if (name === undefined || importer === undefined || from === undefined || !isAbsolute(from))",
@@ -4877,487 +3672,6 @@
       "code": "if (name === undefined || importer === undefined || from === undefined || !isAbsolute(from))",
       "from": "||",
       "nth": 1
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "secretLeak",
-      "code": "if (name === undefined || name.startsWith(\".vite/\")) continue",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "transform",
-      "code": "if (!isAbsolute(importer) || importer.includes(\"/node_modules/\") || CSS_FILE.test(importer))",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "transform",
-      "code": "if (!isAbsolute(importer) || importer.includes(\"/node_modules/\") || CSS_FILE.test(importer))",
-      "from": "||",
-      "nth": 1
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "transform",
-      "code": "if (transformOptions?.ssr === true || !code.includes(\"import.meta.url\")) return null",
-      "from": "||"
-    },
-    {
-      "op": "condition->false",
-      "fn": "add",
-      "code": "const file = path === undefined ? undefined : withoutQuery(path)",
-      "from": "path === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "add",
-      "code": "if (file === undefined || !isAbsolute(file) || file.includes(\"\\0\")) return",
-      "from": "file === undefined || !isAbsolute(file) || file.includes(\"\\0\")"
-    },
-    {
-      "op": "condition->false",
-      "fn": "annotate",
-      "code": "if (written.size === 0) return graph",
-      "from": "written.size === 0"
-    },
-    {
-      "op": "condition->false",
-      "fn": "annotate",
-      "code": "im.original !== undefined || im.path === undefined",
-      "from": "im.original !== undefined || im.path === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "assetUrlFiles",
-      "code": "const sources = url.startsWith(\".\") || url.startsWith(\"/\") ? [url] : [url, `./${url}`]",
-      "from": "url.startsWith(\".\") || url.startsWith(\"/\")"
-    },
-    {
-      "op": "condition->false",
-      "fn": "assetUrlFiles",
-      "code": "if (!url.startsWith(\"/\")) add(resolve(dirname(importer), withoutQuery(url)))",
-      "from": "!url.startsWith(\"/\")"
-    },
-    {
-      "op": "condition->false",
-      "fn": "classifierFor",
-      "code": "if (options.generatedFiles !== undefined) obj.generatedFiles = options.generatedFiles",
-      "from": "options.generatedFiles !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "classifierFor",
-      "code": "if (options.routesDir !== undefined) obj.routesDir = options.routesDir",
-      "from": "options.routesDir !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "completeGraph",
-      "code": "if (modules[id] !== undefined || external(id)) continue",
-      "from": "modules[id] !== undefined || external(id)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "completeGraph",
-      "code": "imports: importsOf(id).map((path) => (external(path) ? { path, external: true } : { path })),",
-      "from": "external(path)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "emittedFiles",
-      "code": ": name.endsWith(\".css\")",
-      "from": "name.endsWith(\".css\")"
-    },
-    {
-      "op": "condition->false",
-      "fn": "emittedFiles",
-      "code": ": referenced.length > 0",
-      "from": "referenced.length > 0"
-    },
-    {
-      "op": "condition->false",
-      "fn": "emittedFiles",
-      "code": "if (output.map)",
-      "from": "output.map"
-    },
-    {
-      "op": "condition->false",
-      "fn": "emittedFiles",
-      "code": "if (output.type !== \"chunk\") continue",
-      "from": "output.type !== \"chunk\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "emittedFiles",
-      "code": "if (verified?.has(name)) continue",
-      "from": "verified?.has(name)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "fromRoot",
-      "code": "const fromRoot = (name: string): string => (isAbsolute(name) ? name : resolve(root, name))",
-      "from": "isAbsolute(name)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "literalTexts",
-      "code": "if (!Array.isArray(holes) || holes.length > 0 || !Array.isArray(quasis)) return []",
-      "from": "!Array.isArray(holes) || holes.length > 0 || !Array.isArray(quasis)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "literalTexts",
-      "code": "if (type !== \"TemplateLiteral\") return []",
-      "from": "type !== \"TemplateLiteral\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "literalTexts",
-      "code": "return typeof raw === \"string\" ? [value, raw.slice(1, -1)] : [value]",
-      "from": "typeof raw === \"string\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "moduleFiles",
-      "code": "return source.kind === \"builtin\" || source.file === undefined ? [] : [source.file]",
-      "from": "source.kind === \"builtin\" || source.file === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "newUrlLiterals",
-      "code": "if (typeof node !== \"object\" || node === null) continue",
-      "from": "typeof node !== \"object\" || node === null"
-    },
-    {
-      "op": "condition->false",
-      "fn": "resolveId",
-      "code": "if (classifier.classify(manifest, source).entry === undefined) return null",
-      "from": "classifier.classify(manifest, source).entry === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "resolveId",
-      "code": "if (resolved === null) return null",
-      "from": "resolved === null"
-    },
-    {
-      "op": "condition->false",
-      "fn": "secretLeak",
-      "code": "if (options.secrets?.exemptions) obj.exemptions = options.secrets.exemptions",
-      "from": "options.secrets?.exemptions"
-    },
-    {
-      "op": "condition->false",
-      "fn": "secretLeak",
-      "code": ": output.source === undefined",
-      "from": "output.source === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "secretLeak",
-      "code": "if (name === undefined || name.startsWith(\".vite/\")) continue",
-      "from": "name === undefined || name.startsWith(\".vite/\")"
-    },
-    {
-      "op": "condition->false",
-      "fn": "secretLeak",
-      "code": "if (output.map) artifacts.push({ name: `${name}.map`, text: JSON.stringify(output.map) })",
-      "from": "output.map"
-    },
-    {
-      "op": "condition->false",
-      "fn": "secretLeak",
-      "code": "if (output.type === \"chunk\") {",
-      "from": "output.type === \"chunk\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "secretLeak",
-      "code": "if (text !== undefined) artifacts.push({ name, text })",
-      "from": "text !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "transform",
-      "code": "if (!isAbsolute(importer) || importer.includes(\"/node_modules/\") || CSS_FILE.test(importer))",
-      "from": "!isAbsolute(importer) || importer.includes(\"/node_modules/\") || CSS_FILE.test(importer)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "transform",
-      "code": "if (URL_SCHEME.test(url)) continue",
-      "from": "URL_SCHEME.test(url)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "transform",
-      "code": "if (transformOptions?.ssr === true || !code.includes(\"import.meta.url\")) return null",
-      "from": "transformOptions?.ssr === true || !code.includes(\"import.meta.url\")"
-    },
-    {
-      "op": "condition->false",
-      "fn": "viteServerZoneGuard",
-      "code": "if (!(options.componentModules === undefined))",
-      "from": "!(options.componentModules === undefined)"
-    },
-    {
-      "op": "condition->true",
-      "fn": "add",
-      "code": "if (statSync(file, { throwIfNoEntry: false })?.isFile() === true) files.add(file)",
-      "from": "statSync(file, { throwIfNoEntry: false })?.isFile() === true"
-    },
-    {
-      "op": "condition->true",
-      "fn": "assetUrlFiles",
-      "code": "const sources = url.startsWith(\".\") || url.startsWith(\"/\") ? [url] : [url, `./${url}`]",
-      "from": "url.startsWith(\".\") || url.startsWith(\"/\")"
-    },
-    {
-      "op": "condition->true",
-      "fn": "assetUrlFiles",
-      "code": "if (!url.startsWith(\"/\")) add(resolve(dirname(importer), withoutQuery(url)))",
-      "from": "!url.startsWith(\"/\")"
-    },
-    {
-      "op": "condition->true",
-      "fn": "classifierFor",
-      "code": "if (options.generatedFiles !== undefined) obj.generatedFiles = options.generatedFiles",
-      "from": "options.generatedFiles !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "classifierFor",
-      "code": "if (options.routesDir !== undefined) obj.routesDir = options.routesDir",
-      "from": "options.routesDir !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "completeGraph",
-      "code": "imports: importsOf(id).map((path) => (external(path) ? { path, external: true } : { path })),",
-      "from": "external(path)"
-    },
-    {
-      "op": "condition->true",
-      "fn": "emittedFiles",
-      "code": ": name.endsWith(\".css\")",
-      "from": "name.endsWith(\".css\")"
-    },
-    {
-      "op": "condition->true",
-      "fn": "emittedFiles",
-      "code": ": referenced.length > 0",
-      "from": "referenced.length > 0"
-    },
-    {
-      "op": "condition->true",
-      "fn": "emittedFiles",
-      "code": "const text = typeof output.source === \"string\" ? output.source : undefined",
-      "from": "typeof output.source === \"string\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "emittedFiles",
-      "code": "if (text !== undefined) obj.text = text",
-      "from": "text !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "emittedFiles",
-      "code": "if (output.type !== \"chunk\") continue",
-      "from": "output.type !== \"chunk\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "field",
-      "code": "typeof node === \"object\" && node !== null ? Reflect.get(node, key) : undefined",
-      "from": "typeof node === \"object\" && node !== null"
-    },
-    {
-      "op": "condition->true",
-      "fn": "newUrlLiterals",
-      "code": "if (typeof child === \"object\" && child !== null) stack.push(child)",
-      "from": "typeof child === \"object\" && child !== null"
-    },
-    {
-      "op": "condition->true",
-      "fn": "secretLeak",
-      "code": ": output.source === undefined",
-      "from": "output.source === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "secretLeak",
-      "code": "if (output.type === \"chunk\") {",
-      "from": "output.type === \"chunk\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "secretLeak",
-      "code": "if (text !== undefined) artifacts.push({ name, text })",
-      "from": "text !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "viteServerZoneGuard",
-      "code": "if (!(options.componentModules === undefined))",
-      "from": "!(options.componentModules === undefined)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "assetUrlFiles",
-      "code": "add((await context.resolve(source, importer, { skipSelf: true }))?.id)",
-      "from": "add((await context.resolve(source, importer, { skipSelf: true }))?.id)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "assetUrlFiles",
-      "code": "if (!url.startsWith(\"/\")) add(resolve(dirname(importer), withoutQuery(url)))",
-      "from": "add(resolve(dirname(importer), withoutQuery(url)))"
-    },
-    {
-      "op": "delete statement",
-      "fn": "emittedFiles",
-      "code": "files.push({ name, kind: \"code\", text: output.code ?? \"\" })",
-      "from": "files.push({ name, kind: \"code\", text: output.code ?? \"\" })"
-    },
-    {
-      "op": "delete statement",
-      "fn": "emittedFiles",
-      "code": "files.push(",
-      "from": "files.push( (() => { const obj: { text?: string; name: string; kind: \"map\" } = { name, kind: \"map\", } if (text !== undef"
-    },
-    {
-      "op": "delete statement",
-      "fn": "emittedFiles",
-      "code": "files.push(",
-      "from": "files.push( (() => { const obj: { text?: string; name: string; kind: \"map\" } = { name, kind: \"map\", } if (text !== undef"
-    },
-    {
-      "op": "delete statement",
-      "fn": "emittedFiles",
-      "code": "referencedBy.set(name, [",
-      "from": "referencedBy.set(name, [ ...(referencedBy.get(name) ?? []), ...moduleFiles(output.moduleIds ?? []), ])"
-    },
-    {
-      "op": "delete statement",
-      "fn": "reset",
-      "code": "classifier = undefined",
-      "from": "classifier = undefined"
-    },
-    {
-      "op": "delete statement",
-      "fn": "reset",
-      "code": "written.clear()",
-      "from": "written.clear()"
-    },
-    {
-      "op": "delete statement",
-      "fn": "secretLeak",
-      "code": "artifacts.push(...emittedScanFiles(name, output.code ?? \"\", originsOf(name)))",
-      "from": "artifacts.push(...emittedScanFiles(name, output.code ?? \"\", originsOf(name)))"
-    },
-    {
-      "op": "delete statement",
-      "fn": "secretLeak",
-      "code": "if (output.map) artifacts.push({ name: `${name}.map`, text: JSON.stringify(output.map) })",
-      "from": "artifacts.push({ name: `${name}.map`, text: JSON.stringify(output.map) })"
-    },
-    {
-      "op": "delete statement",
-      "fn": "secretLeak",
-      "code": "if (text !== undefined) artifacts.push({ name, text })",
-      "from": "artifacts.push({ name, text })"
-    },
-    {
-      "op": "delete statement",
-      "fn": "transform",
-      "code": "plugin.leak = leak",
-      "from": "plugin.leak = leak"
-    },
-    {
-      "op": "drop !",
-      "fn": "assetUrlFiles",
-      "code": "if (!url.startsWith(\"/\")) add(resolve(dirname(importer), withoutQuery(url)))",
-      "from": "!url.startsWith(\"/\")"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "add",
-      "code": "if (statSync(file, { throwIfNoEntry: false })?.isFile() === true) files.add(file)",
-      "from": "false"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "assetUrlFiles",
-      "code": "add((await context.resolve(source, importer, { skipSelf: true }))?.id)",
-      "from": "true"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "completeGraph",
-      "code": "imports: importsOf(id).map((path) => (external(path) ? { path, external: true } : { path })),",
-      "from": "true"
-    },
-    {
-      "op": "return undefined",
-      "fn": "literalTexts",
-      "code": "if (type !== \"TemplateLiteral\") return []",
-      "from": "return []"
-    },
-    {
-      "op": "return undefined",
-      "fn": "resolveId",
-      "code": "if (classifier.classify(manifest, source).entry === undefined) return null",
-      "from": "return null"
-    },
-    {
-      "op": "return undefined",
-      "fn": "resolveId",
-      "code": "if (manifest === undefined) return null",
-      "from": "return null"
-    },
-    {
-      "op": "return undefined",
-      "fn": "resolveId",
-      "code": "if (resolved === null) return null",
-      "from": "return null"
-    },
-    {
-      "op": "delete statement",
-      "fn": "secretLeak",
-      "code": "if (options.secrets?.exemptions) obj.exemptions = options.secrets.exemptions",
-      "from": "obj.exemptions = options.secrets.exemptions"
-    },
-    {
-      "op": "drop !",
-      "fn": "viteServerZoneGuard",
-      "code": "if (!(options.componentModules === undefined))",
-      "from": "!(options.componentModules === undefined)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "viteServerZoneGuard",
-      "code": "obj.componentModules = options.componentModules",
-      "from": "obj.componentModules = options.componentModules"
-    },
-    {
-      "op": "delete statement",
-      "fn": "classifierFor",
-      "code": "if (options.routesDir !== undefined) obj.routesDir = options.routesDir",
-      "from": "obj.routesDir = options.routesDir"
-    },
-    {
-      "op": "delete statement",
-      "fn": "classifierFor",
-      "code": "if (options.generatedFiles !== undefined) obj.generatedFiles = options.generatedFiles",
-      "from": "obj.generatedFiles = options.generatedFiles"
-    },
-    {
-      "op": "delete statement",
-      "fn": "emittedFiles",
-      "code": "files.push({ name: `${name}.map`, kind: \"map\", text: JSON.stringify(output.map) })",
-      "from": "files.push({ name: `${name}.map`, kind: \"map\", text: JSON.stringify(output.map) })"
     }
   ],
   "packages/web/src/query.ts": [
@@ -5782,12 +4096,6 @@
     },
     {
       "op": "binary !==->===",
-      "fn": "createClientRouter",
-      "code": "if (typeof BroadcastChannel !== \"undefined\")",
-      "from": "!=="
-    },
-    {
-      "op": "binary !==->===",
       "fn": "shareShown",
       "code": "const plainJson = loaded.text !== undefined && routeHooks[routeId]?.clientLoader === undefined",
       "from": "!=="
@@ -5807,12 +4115,6 @@
     },
     {
       "op": "binary &&->||",
-      "fn": "parseRevalidate",
-      "code": ".filter((s) => s.length > 0 && match(s) !== null)",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
       "fn": "serverLoader",
       "code": "state.intercepted !== undefined && pathnameOf(action) === pathnameOf(state.path)",
       "from": "&&"
@@ -5828,12 +4130,6 @@
       "fn": "submit",
       "code": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))",
       "from": "&&"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "fetchRouteData",
-      "code": "if (query === -1 || (hash !== -1 && hash < query)) {",
-      "from": "<"
     },
     {
       "op": "binary ===->!==",
@@ -5874,55 +4170,6 @@
       "from": "==="
     },
     {
-      "op": "binary >->>=",
-      "fn": "fEmit",
-      "code": "if (fListeners.size > 0) for (const l of [...fListeners]) l() // snapshot for defensiveness",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "navigate",
-      "code": "if (Object.keys(targets).length > 0 || Object.keys(currentTargets).length > 0) {",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "navigate",
-      "code": "if (Object.keys(targets).length > 0 || Object.keys(currentTargets).length > 0) {",
-      "from": ">",
-      "nth": 1
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "parseRevalidate",
-      "code": ".filter((s) => s.length > 0 && match(s) !== null)",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "trimTrailingSlashes",
-      "code": "while (end > 0 && path.charCodeAt(end - 1) === 47 /* '/' */) end--",
-      "from": ">"
-    },
-    {
-      "op": "binary >=->>",
-      "fn": "prefetch",
-      "code": "if (prefetched.size >= MAX_PREFETCH) {",
-      "from": ">="
-    },
-    {
-      "op": "binary ??->&&",
-      "fn": "fetchRouteData",
-      "code": "const staticRes = await fetch(appUrl(dataUrlFor(pathname)), { signal: signal ?? null })",
-      "from": "??"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "interceptionFor",
-      "code": "!pattern.startsWith(\"/\") ||",
-      "from": "||"
-    },
-    {
       "op": "binary ||->&&",
       "fn": "submit",
       "code": "markStale(changed.filter((p) => p !== pagePath && (!reloadTarget || p !== state.path)))",
@@ -5942,42 +4189,6 @@
     },
     {
       "op": "condition->false",
-      "fn": "applyClientLoader",
-      "code": "if (loaded.terminalRouteId !== undefined) return loaded",
-      "from": "loaded.terminalRouteId !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "createClientRouter",
-      "code": "(send === undefined",
-      "from": "send === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "createClientRouter",
-      "code": "if (typeof BroadcastChannel !== \"undefined\")",
-      "from": "typeof BroadcastChannel !== \"undefined\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "createMatcher",
-      "code": "if (clean.charCodeAt(0) !== 47 /* / */) return null",
-      "from": "clean.charCodeAt(0) !== 47"
-    },
-    {
-      "op": "condition->false",
-      "fn": "emit",
-      "code": "if (listeners.size === 0) return",
-      "from": "listeners.size === 0"
-    },
-    {
-      "op": "condition->true",
-      "fn": "holdTarget",
-      "code": "if (!(descriptor.errorId === undefined)) base.errorId = descriptor.errorId",
-      "from": "!(descriptor.errorId === undefined)"
-    },
-    {
-      "op": "condition->false",
       "fn": "hydrate",
       "code": "if (mine !== generation) return",
       "from": "mine !== generation"
@@ -5987,12 +4198,6 @@
       "fn": "hydrate",
       "code": "if (mine === generation) reloadIfStale()",
       "from": "mine === generation"
-    },
-    {
-      "op": "condition->false",
-      "fn": "interceptionFor",
-      "code": "if (typeof boundary.mode === \"string\") continue",
-      "from": "typeof boundary.mode === \"string\""
     },
     {
       "op": "condition->true",
@@ -6048,36 +4253,6 @@
     },
     {
       "op": "condition->false",
-      "fn": "prefetch",
-      "code": "if (matched === null) return",
-      "from": "matched === null"
-    },
-    {
-      "op": "condition->false",
-      "fn": "prerenderedSetOf",
-      "code": "if (cached !== undefined) return cached",
-      "from": "cached !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "rawSearchOf",
-      "code": "return q === -1 ? \"\" : path.slice(q)",
-      "from": "q === -1"
-    },
-    {
-      "op": "condition->false",
-      "fn": "reloadActive",
-      "code": "const hosts = rematched",
-      "from": "rematched"
-    },
-    {
-      "op": "condition->false",
-      "fn": "reloadActive",
-      "code": "hosts.length === 0 ? undefined : hosts,",
-      "from": "hosts.length === 0"
-    },
-    {
-      "op": "condition->false",
       "fn": "reloadActive",
       "code": "if (held === undefined) return { fields }",
       "from": "held === undefined"
@@ -6090,24 +4265,6 @@
     },
     {
       "op": "condition->false",
-      "fn": "reloadActive",
-      "code": "if (rematched) await loadModule?.(pageRoute.routeId, pagePath)",
-      "from": "rematched"
-    },
-    {
-      "op": "condition->true",
-      "fn": "reloadActive",
-      "code": "if (boundaries !== undefined) nextFields.boundaries = boundaries",
-      "from": "boundaries !== undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "reloadActive",
-      "code": "targetRoute === null",
-      "from": "targetRoute === null"
-    },
-    {
-      "op": "condition->false",
       "fn": "runLoad",
       "code": "if (op === fOps && seen !== visitor && again) return await runLoad(path, false)",
       "from": "op === fOps && seen !== visitor && again"
@@ -6117,18 +4274,6 @@
       "fn": "serverLoader",
       "code": "if (signal?.aborted === true)",
       "from": "signal?.aborted === true"
-    },
-    {
-      "op": "condition->true",
-      "fn": "submit",
-      "code": "if (state.intercepted !== undefined) nextState.intercepted = state.intercepted",
-      "from": "state.intercepted !== undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "submit",
-      "code": "if (!(state.intercepted === undefined)) _next4.intercepted = state.intercepted",
-      "from": "!(state.intercepted === undefined)"
     },
     {
       "op": "condition->false",
@@ -6145,19 +4290,6 @@
     {
       "op": "condition->false",
       "fn": "submit",
-      "code": "const actionData = res.status === 204 ? undefined : await readResponseData(res, ac.signal)",
-      "from": "res.status === 204"
-    },
-    {
-      "op": "condition->false",
-      "fn": "submit",
-      "code": "const actionData = res.status === 204 ? undefined : await readResponseData(res, ac.signal)",
-      "from": "res.status === 204",
-      "nth": 1
-    },
-    {
-      "op": "condition->false",
-      "fn": "submit",
       "code": "if (mine !== generation) return",
       "from": "mine !== generation"
     },
@@ -6167,12 +4299,6 @@
       "code": "if (mine !== generation) return",
       "from": "mine !== generation",
       "nth": 1
-    },
-    {
-      "op": "condition->true",
-      "fn": "unresolvedBoundary",
-      "code": "if (!(boundary.errorId === undefined)) obj.errorId = boundary.errorId",
-      "from": "!(boundary.errorId === undefined)"
     },
     {
       "op": "condition->false",
@@ -6188,45 +4314,9 @@
     },
     {
       "op": "condition->true",
-      "fn": "applyClientLoader",
-      "code": "if (loaded === undefined) return { data: clientData }",
-      "from": "loaded === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "createClientRouter",
-      "code": "if (options.fetchData === undefined) prerenderedOf()",
-      "from": "options.fetchData === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "createClientRouter",
-      "code": "if (typeof BroadcastChannel !== \"undefined\")",
-      "from": "typeof BroadcastChannel !== \"undefined\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "fEmit",
-      "code": "if (fListeners.size > 0) for (const l of [...fListeners]) l() // snapshot for defensiveness",
-      "from": "fListeners.size > 0"
-    },
-    {
-      "op": "condition->true",
       "fn": "interceptionFor",
       "code": "if (matcher === undefined) {",
       "from": "matcher === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "invalidate",
-      "code": "if (paths === undefined) dropPrefetched()",
-      "from": "paths === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "navigate",
-      "code": "if (Object.keys(targets).length > 0 || Object.keys(currentTargets).length > 0) {",
-      "from": "Object.keys(targets).length > 0 || Object.keys(currentTargets).length > 0"
     },
     {
       "op": "condition->true",
@@ -6253,12 +4343,6 @@
       "code": "if (mine === generation) reloadIfStale()",
       "from": "mine === generation",
       "nth": 2
-    },
-    {
-      "op": "condition->true",
-      "fn": "prerenderedOf",
-      "code": ".then((res) => (res.ok ? res.json() : undefined))",
-      "from": "res.ok"
     },
     {
       "op": "condition->true",
@@ -6313,12 +4397,6 @@
       "fn": "submit",
       "code": "if (reloadPage) shownFor = reads",
       "from": "reloadPage"
-    },
-    {
-      "op": "delete statement",
-      "fn": "createClientRouter",
-      "code": "new BroadcastChannel(IDENTITY_CHANNEL).addEventListener(\"message\", dropPrefetched)",
-      "from": "new BroadcastChannel(IDENTITY_CHANNEL).addEventListener(\"message\", dropPrefetched)"
     },
     {
       "op": "delete statement",
@@ -6407,12 +4485,6 @@
       "fn": "reloadActive",
       "code": "if (mine === generation) cachePut(targetPath, outcome)",
       "from": "cachePut(targetPath, outcome)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "reloadActive",
-      "code": "if (rematched) await loadModule?.(pageRoute.routeId, pagePath)",
-      "from": "await loadModule?.(pageRoute.routeId, pagePath)"
     },
     {
       "op": "delete statement",
@@ -6507,12 +4579,6 @@
       "code": ";[to, target, loaded] = await loadFollowing(mine, path, matched, ac.signal, true, true)",
       "from": "true",
       "nth": 1
-    },
-    {
-      "op": "flip boolean",
-      "fn": "prefetch",
-      "code": "loadRouteData(path, matched, deadline.signal, false, \"prefetch\").finally(() =>",
-      "from": "false"
     },
     {
       "op": "flip boolean",

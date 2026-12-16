@@ -969,7 +969,10 @@ export default function Security() {
           <code>{`"x-api-key": "..."`}</code>), a header set by call (
           <code>{`headers.set("x-api-key", ...)`}</code>), a pair in{" "}
           <code>new Headers([...])</code>, and <code>Authorization</code> read into its{" "}
-          <code>Bearer</code> token or <code>Basic</code> credentials.
+          <code>Bearer</code> token or <code>Basic</code> credentials. A credential written as a URL
+          query parameter (<code>{`?api_key=...`}</code>) or a cookie pair (
+          <code>{`Cookie: session=...`}</code>, <code>document.cookie</code>) is found the same way,
+          including its URL-encoded spelling.
         </li>
         <li>
           <b>Private env values</b> - the value of a build variable whose name says secret (
@@ -999,12 +1002,11 @@ export default function Security() {
       </p>
       <CodeBlock code={SECRET_EXEMPTIONS} />
       <p>
-        The net is a heuristic, not a guarantee. A credential spelled inside a longer string - a
-        URL&apos;s query (<code>{"https://api.example.com/v1?key=..."}</code>) or a cookie header&apos;s
-        value - is seen by the known-format rules alone, and a random value given to a name the scan
-        does not judge secret-like is not the <code>assigned-secret</code> rule&apos;s target. Keep
-        credentials in a route&apos;s backend half or under <code>backend/</code>, and rotate any
-        that were ever committed.
+        The net is a heuristic, not a guarantee. A credential inside a longer string is found when it
+        sits in a URL query parameter or a cookie pair with a secret-like name; a random value given
+        to a name the scan does not judge secret-like is not the <code>assigned-secret</code> rule&apos;s
+        target. Keep credentials in a route&apos;s backend half or under <code>backend/</code>, and
+        rotate any that were ever committed.
       </p>
     </div>
   )

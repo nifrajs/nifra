@@ -1535,9 +1535,135 @@ describe("slotTree", () => {
     expect(moved[0]?.children?.[0]).toBe(first[0]?.children?.[0])
   })
 
+  test("members with equal order fall back to key order", () => {
+    const asc = {
+      ...state("detail", "/detail"),
+      instance: "3:d",
+      kept: [kept("2:a", "list", "/list/a"), kept("2:b", "list", "/list/b")],
+    }
+    expect(slotTree(asc, CHAINS, table)[0]?.children?.map((node) => node.key)).toEqual([
+      "\u00002:a",
+      "\u00002:b",
+      "\u00003:d",
+    ])
+    const desc = {
+      ...state("detail", "/detail"),
+      instance: "3:d",
+      kept: [kept("2:b", "list", "/list/b"), kept("2:a", "list", "/list/a")],
+    }
+    expect(slotTree(desc, CHAINS, table)[0]?.children?.map((node) => node.key)).toEqual([
+      "\u00002:a",
+      "\u00002:b",
+      "\u00003:d",
+    ])
+  })
+
   test("the loading view has its own key, and a route without a chain is its own leaf", () => {
     const tree = slotTree(state("unknown", "/x"), {}, table)
     expect(tree.map((node) => [node.key, node.wrapped])).toEqual([["\u0000loading", false]])
+  })
+
+  test("members are ordered by their numeric instance, not by key", () => {
+    const active = {
+      ...state("detail", "/detail"),
+      instance: "3:d",
+      kept: [kept("10:d", "list", "/list/10"), kept("2:d", "list", "/list/2")],
+    }
+    const [root] = slotTree(active, CHAINS, table)
+    expect(root?.children?.map((node) => node.key)).toEqual([
+      "\u00002:d",
+      "\u00003:d",
+      "\u000010:d",
+    ])
+  })
+
+  test("an instance with no number orders after every numbered one", () => {
+    const active = {
+      ...state("detail", "/detail"),
+      instance: "2:d",
+      kept: [kept("zd", "list", "/list/z"), kept("1:d", "list", "/list/1")],
+    }
+    const [root] = slotTree(active, CHAINS, table)
+    expect(root?.children?.map((node) => node.key)).toEqual(["\u00001:d", "\u00002:d", "\u0000zd"])
+  })
+
+  test("a layout's state comes from its most recently shown member, whichever sorts first", () => {
+    const active = {
+      ...state("detail", "/detail"),
+      instance: "3:d",
+      kept: [kept("2:d", "item", "/shop/b"), kept("1:d", "item", "/shop/a")],
+    }
+    const shop = slotTree(active, CHAINS, table)[0]?.children?.[0]
+    expect(shop?.key).toBe("shop/_layout")
+    expect(shop?.state.path).toBe("/shop/a")
+  })
+
+  test("a page's leaf is the end of its chain, not its route id", () => {
+    const tree = slotTree(
+      { ...state("list", "/list/1"), instance: "1:d" },
+      { list: chain("_layout", "otherLeaf") },
+      { routes: ["otherLeaf"], layouts: ["_layout"] },
+    )
+    expect(tree[0]?.children?.[0]?.wrapped).toBe(true)
+  })
+
+  test("reuse keeps identity only when state, wrapped, and depth all stand", () => {
+    const firstState = { ...state("list", "/list/1"), instance: "1:d" }
+    const first = slotTree(firstState, CHAINS, table)
+    expect(slotTree(firstState, CHAINS, table, first)[0]).toBe(first[0])
+
+    const secondState = { ...state("list", "/list/2"), instance: "1:d" }
+    const second = slotTree(secondState, CHAINS, table, first)
+    expect(second[0]).not.toBe(first[0])
+    expect(second[0]?.children?.[0]?.state).toBe(secondState)
+
+    const unwrapped = slotTree(
+      firstState,
+      CHAINS,
+      {
+        routes: [],
+        layouts: ["shop/_layout"],
+      },
+      first,
+    )
+    expect(unwrapped[0]?.children?.[0]?.wrapped).toBe(false)
+    expect(unwrapped[0]?.children?.[0]).not.toBe(first[0]?.children?.[0])
+
+    const deep = slotTree(
+      firstState,
+      { ...CHAINS, list: chain("_layout", "shop/_layout", "list") },
+      table,
+      first,
+    )
+    expect(deep[0]?.children?.[0]?.children?.[0]?.depth).toBe(2)
+  })
+
+  test("reuse returns a fresh layout when a child changed or a child arrived", () => {
+    const k1 = kept("1:d", "item", "/shop/a")
+    const k2 = kept("2:d", "item", "/shop/b")
+    const activeA = {
+      ...state("detail", "/detail"),
+      instance: "3:d",
+      kept: [k1, k2],
+    }
+    const treeA = slotTree(activeA, CHAINS, table)
+    const shopA = treeA[0]?.children?.[0]
+
+    const k1b = { instance: "1:d", state: state("item", "/shop/a2") }
+    const treeB = slotTree({ ...activeA, kept: [k1b, k2] }, CHAINS, table, treeA)
+    const shopB = treeB[0]?.children?.[0]
+    expect(shopB).not.toBe(shopA)
+    expect(shopB?.children?.[0]).not.toBe(shopA?.children?.[0])
+    expect(shopB?.children?.[1]).toBe(shopA?.children?.[1])
+
+    const treeC = slotTree(
+      { ...activeA, kept: [kept("4:d", "item", "/shop/c"), k1, k2] },
+      CHAINS,
+      table,
+      treeA,
+    )
+    expect(treeC[0]?.children?.[0]?.children).toHaveLength(3)
+    expect(treeC[0]?.children?.[0]).not.toBe(shopA)
   })
 })
 
@@ -1582,6 +1708,7 @@ class FakeElement {
   scrollLeft = 0
   readonly events: string[] = []
   focused = 0
+  readonly focusArgs: unknown[] = []
   constructor(
     readonly tagName: string,
     readonly id = "",
@@ -1630,8 +1757,9 @@ class FakeElement {
     this.events.push(event.type)
     return true
   }
-  focus(): void {
+  focus(...args: unknown[]): void {
     this.focused++
+    this.focusArgs.push(args[0])
   }
   // Tags, `#id`, `.class` and `*` compounds, with pseudo-classes ignored, are all a test needs.
   matches(selector: string): boolean {
@@ -1924,5 +2052,210 @@ describe("checkSlotCss", () => {
     } finally {
       warn.mockRestore()
     }
+  })
+
+  const zapLayout = () => {
+    const main = new FakeElement("MAIN", "zap-main")
+    const entry = new FakeElement("DIV")
+    const page = new FakeElement("DIV")
+    const section = new FakeElement("SECTION", "", ["zap-page"])
+    main.append(entry.append(page.append(section)))
+    return { main, entry, page }
+  }
+  const reportedSelectors = () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {})
+    return {
+      warn,
+      run: (entry: FakeElement, page: FakeElement) => {
+        checkSlotCss(asElement(entry), asElement(page))
+        return warn.mock.calls.map((call) => String(call[0]))
+      },
+    }
+  }
+
+  test("selector lists split after the comma, and commas inside parentheses stay", () => {
+    const { warn, run } = reportedSelectors()
+    try {
+      const { entry, page } = zapLayout()
+      fakeDocument.styleSheets = sheets([
+        new FakeStyleRule("main section, #zap-main > .zap-page"),
+        new FakeStyleRule("main > :is(.zap-page, .other)"),
+      ])
+      const reported = run(entry, page)
+      expect(reported).toHaveLength(2)
+      expect(reported[0]).toContain('"#zap-main > .zap-page"')
+      expect(reported[0]).not.toContain('", #zap-main')
+      expect(reported[1]).toContain('"main > :is(.zap-page, .other)"')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test("a list continuing after a parenthesised selector still splits", () => {
+    const { warn, run } = reportedSelectors()
+    try {
+      const { entry, page } = zapLayout()
+      fakeDocument.styleSheets = sheets([
+        new FakeStyleRule("main > :is(.zap-page, .another), #zap-main > section.zap-page"),
+      ])
+      const reported = run(entry, page)
+      expect(reported).toHaveLength(2)
+      expect(reported[0]).toContain('"main > :is(.zap-page, .another)"')
+      expect(reported[1]).toContain('"#zap-main > section.zap-page"')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test("an unbalanced parenthesis swallows the rest of the selector silently", () => {
+    const { warn, run } = reportedSelectors()
+    try {
+      const { entry, page } = zapLayout()
+      fakeDocument.styleSheets = sheets([new FakeStyleRule("main > .zap-page:is(")])
+      expect(run(entry, page)).toHaveLength(0)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test("combinators without spaces still separate compounds", () => {
+    const { warn, run } = reportedSelectors()
+    try {
+      const { entry, page } = zapLayout()
+      fakeDocument.styleSheets = sheets([new FakeStyleRule("main>.zap-page:first-child")])
+      const reported = run(entry, page)
+      expect(reported).toHaveLength(1)
+      expect(reported[0]).toContain('"main>.zap-page:first-child"')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test("a prefix that misses the parent stays silent, compound by compound", () => {
+    const { warn, run } = reportedSelectors()
+    try {
+      const { entry, page } = zapLayout()
+      fakeDocument.styleSheets = sheets([new FakeStyleRule("main>article>.zap-page:first-child")])
+      expect(run(entry, page)).toHaveLength(0)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test("a :has() with no argument still reads its owner", () => {
+    const { warn, run } = reportedSelectors()
+    try {
+      const { entry, page } = zapLayout()
+      fakeDocument.styleSheets = sheets([new FakeStyleRule("main:has(>)")])
+      expect(run(entry, page)).toHaveLength(1)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test("a rule without cssRules is skipped, not recursed into", () => {
+    const { warn, run } = reportedSelectors()
+    try {
+      const { entry, page } = zapLayout()
+      fakeDocument.styleSheets = sheets([{}], [new FakeStyleRule("main > .zap-page")])
+      expect(() => run(entry, page)).not.toThrow()
+      expect(warn.mock.calls).toHaveLength(1)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test("a slot with no parent element is not checked, however it is written", () => {
+    const { warn, run } = reportedSelectors()
+    try {
+      const entry = new FakeElement("DIV")
+      const page = new FakeElement("DIV")
+      page.append(new FakeElement("SECTION", "", ["zap-page"]))
+      entry.append(page)
+      fakeDocument.styleSheets = sheets([new FakeStyleRule("main .zap-page:first-child")])
+      expect(() => run(entry, page)).not.toThrow()
+      expect(warn.mock.calls).toHaveLength(0)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test("without a document there is nothing to check", () => {
+    const { warn, run } = reportedSelectors()
+    try {
+      const { entry, page } = zapLayout()
+      fakeDocument.styleSheets = sheets([new FakeStyleRule("main > .zap-page")])
+      Reflect.set(globalThis, "document", undefined)
+      expect(() => run(entry, page)).not.toThrow()
+      expect(warn.mock.calls).toHaveLength(0)
+    } finally {
+      Reflect.set(globalThis, "document", fakeDocument)
+      warn.mockRestore()
+    }
+  })
+
+  test("the stylesheet suffix names href sheets and not inline ones", () => {
+    const { warn, run } = reportedSelectors()
+    try {
+      const { entry, page } = zapLayout()
+      fakeDocument.styleSheets = sheets(
+        [new FakeStyleRule("section.zap-page:first-child")],
+        [new FakeStyleRule("main > section.zap-page")],
+      )
+      const reported = run(entry, page)
+      expect(reported).toHaveLength(2)
+      expect(reported[0]).not.toContain(" (/s1.css)")
+      expect(reported[0]).not.toContain("(null)")
+      expect(reported[1]).toContain(" (/s1.css)")
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test("rememberView restores both axes, leaves unrecorded scroll alone, and refocuses inside", () => {
+    const html = new FakeElement("HTML")
+    const parent = new FakeElement("DIV", "root")
+    parent.scrollTop = 5
+    parent.scrollLeft = 7
+    const child = new FakeElement("INPUT", "inp")
+    child.scrollTop = 3
+    child.scrollLeft = 4
+    const outside = new FakeElement("BUTTON", "out")
+    html.append(parent.append(child), outside)
+
+    fakeDocument.activeElement = child
+    const view = rememberView([asElement(parent)])
+    parent.scrollTop = 0
+    parent.scrollLeft = 0
+    child.scrollTop = 0
+    child.scrollLeft = 0
+    child.focused = 0
+    view.restore()
+    expect([parent.scrollTop, parent.scrollLeft, child.scrollTop, child.scrollLeft]).toEqual([
+      5, 7, 3, 4,
+    ])
+    expect(child.focused).toBe(1)
+    expect(child.focusArgs[0]).toEqual({ preventScroll: true })
+
+    // Focus outside the remembered elements is not stolen back.
+    fakeDocument.activeElement = outside
+    const view2 = rememberView([asElement(parent)])
+    outside.focused = 0
+    child.focused = 0
+    view2.restore()
+    expect(outside.focused).toBe(0)
+    expect(child.focused).toBe(0)
+
+    // Offsets that were zero when remembered are not written back over later scroll.
+    parent.scrollTop = 0
+    parent.scrollLeft = 0
+    child.scrollTop = 0
+    child.scrollLeft = 0
+    const view3 = rememberView([asElement(parent)])
+    parent.scrollTop = 9
+    child.scrollLeft = 8
+    view3.restore()
+    expect(parent.scrollTop).toBe(9)
+    expect(child.scrollLeft).toBe(8)
   })
 })

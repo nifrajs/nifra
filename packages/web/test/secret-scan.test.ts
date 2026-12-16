@@ -211,6 +211,47 @@ describe("assigned secrets", () => {
     }
   })
 
+  test("a random value in a URL query or a cookie is a credential", () => {
+    const token = "Zq8mW2vX9pLr4TbN7yKc3HdF"
+    const cases: ReadonlyArray<readonly [string, string]> = [
+      [`const url = "https://api.example.com/v1?api_key=${token}"`, 'query parameter "api_key"'],
+      [`const url = "https://api.example.com/v1?key=${token}&page=2"`, 'query parameter "key"'],
+      [
+        `fetch("https://api.example.com/v1?id=42&access_token=${token}")`,
+        'query parameter "access_token"',
+      ],
+      [`const headers = { Cookie: "session=${token}; theme=dark" }`, 'cookie "session"'],
+      [`document.cookie = "auth_token=${token}"`, 'cookie "auth_token"'],
+      [`headers.set("cookie", "key=${token}")`, 'cookie "key"'],
+      [`const header = "Set-Cookie: session=${token}; Path=/; HttpOnly"`, 'cookie "session"'],
+      [
+        `const url = "https://api.example.com/v1?token=${encodeURIComponent(token)}"`,
+        'query parameter "token"',
+      ],
+    ]
+    for (const [text, what] of cases) {
+      expect(rules(source(text))).toEqual([`assigned-secret: ${what}`])
+    }
+    expect(source(`const url = "https://api.example.com/v1?api_key=${token}"`, false)).toEqual([])
+  })
+
+  test("a query or cookie name must be secret-like and its value random", () => {
+    for (const text of [
+      'const url = "https://api.example.com/v1?id=Zq8mW2vX9pLr4TbN7yKc3HdF"',
+      'const url = "https://api.example.com/v1?page=2&theme=dark"',
+      'const url = "https://api.example.com/v1?token=changeme"',
+      'const url = "https://api.example.com/v1?token=<your-token-here>"',
+      `const url = "https://api.example.com/v1?api_key=${join2("AIza", "SyD-9tSrke72PouQMnMX-a7eZSW0jkFMBWY")}"`,
+      'const headers = { Cookie: "theme=dark; lang=en" }',
+      'const headers = { Cookie: "session=short" }',
+      'const headers = { Cookie: "session=your_session_here" }',
+      'const key = "Zq8mW2vX9pLr4TbN7yKc3HdF"',
+      'const monkey = "Zq8mW2vX9pLr4TbN7yKc3HdF"',
+    ]) {
+      expect(source(text)).toEqual([])
+    }
+  })
+
   test("an Authorization literal carrying a Bearer token or a Basic password", () => {
     const token = "Zq8mW2vX9pLr4TbN7yKc3HdF"
     const [bearer] = source(`const headers = { Authorization: "Bearer ${token}" }`)

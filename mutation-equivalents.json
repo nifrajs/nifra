@@ -1241,6 +1241,140 @@
       "code": "if (oldest !== undefined) staleByPath.delete(oldest)",
       "from": "oldest !== undefined",
       "reason": "The branch runs only with the index full, so it always has an oldest key."
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "fetchRouteData",
+      "code": "if (query === -1 || (hash !== -1 && hash < query)) {",
+      "from": "<",
+      "reason": "One position in a string cannot be both '?' and '#', so hash === query is unreachable and <= behaves exactly as <."
+    },
+    {
+      "op": "condition->false",
+      "fn": "emit",
+      "code": "if (listeners.size === 0) return",
+      "from": "listeners.size === 0",
+      "reason": "With no listeners, iterating the empty snapshot is a no-op, so dropping the early return changes nothing observable."
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "fEmit",
+      "code": "if (fListeners.size > 0) for (const l of [...fListeners]) l() // snapshot for defensiveness",
+      "from": ">",
+      "reason": "size >= 0 is always true, but iterating an empty snapshot calls no listener, so the guard's exact threshold is unobservable."
+    },
+    {
+      "op": "condition->true",
+      "fn": "fEmit",
+      "code": "if (fListeners.size > 0) for (const l of [...fListeners]) l() // snapshot for defensiveness",
+      "from": "fListeners.size > 0",
+      "reason": "Iterating an empty snapshot calls no listener, so entering the block unconditionally changes nothing observable."
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "trimTrailingSlashes",
+      "code": "while (end > 0 && path.charCodeAt(end - 1) === 47 /* '/' */) end--",
+      "from": ">",
+      "reason": "At end === 0, charCodeAt(-1) is NaN, which never equals 47, so the >= loop stops exactly where the > loop does."
+    },
+    {
+      "op": "condition->false",
+      "fn": "prerenderedSetOf",
+      "code": "if (cached !== undefined) return cached",
+      "from": "cached !== undefined",
+      "reason": "The cache only avoids rebuilding an equal Set from the same array; has() answers identically either way."
+    },
+    {
+      "op": "condition->false",
+      "fn": "createClientRouter",
+      "code": "(send === undefined",
+      "from": "send === undefined",
+      "reason": "The wrapper passes send explicitly, and fetchRouteData's send parameter defaults to fetch when it is undefined, so both branches call the same function."
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "parseRevalidate",
+      "code": ".filter((s) => s.length > 0 && match(s) !== null)",
+      "from": ">",
+      "reason": "length >= 0 is always true, and match(\"\") is null, so the match check alone filters empty segments exactly as before."
+    },
+    {
+      "op": "binary &&->||",
+      "fn": "parseRevalidate",
+      "code": ".filter((s) => s.length > 0 && match(s) !== null)",
+      "from": "&&",
+      "reason": "A segment failing match() can never equal the active state's path or a mounted fetcher's path (both matched a pattern), so including it changes no consumer's decision."
+    },
+    {
+      "op": "condition->true",
+      "fn": "holdTarget",
+      "code": "if (!(descriptor.errorId === undefined)) base.errorId = descriptor.errorId",
+      "from": "!(descriptor.errorId === undefined)",
+      "reason": "Assigning an undefined errorId is indistinguishable from omitting it: every consumer tests errorId === undefined."
+    },
+    {
+      "op": "condition->true",
+      "fn": "unresolvedBoundary",
+      "code": "if (!(boundary.errorId === undefined)) obj.errorId = boundary.errorId",
+      "from": "!(boundary.errorId === undefined)",
+      "reason": "Assigning an undefined errorId is indistinguishable from omitting it: every consumer tests errorId === undefined."
+    },
+    {
+      "op": "condition->true",
+      "fn": "submit",
+      "code": "if (state.intercepted !== undefined) nextState.intercepted = state.intercepted",
+      "from": "state.intercepted !== undefined",
+      "reason": "Assigning an undefined intercepted is indistinguishable from omitting it: every consumer tests intercepted === undefined."
+    },
+    {
+      "op": "condition->true",
+      "fn": "submit",
+      "code": "if (!(state.intercepted === undefined)) _next4.intercepted = state.intercepted",
+      "from": "!(state.intercepted === undefined)",
+      "reason": "Assigning an undefined intercepted is indistinguishable from omitting it: every consumer tests intercepted === undefined."
+    },
+    {
+      "op": "condition->true",
+      "fn": "reloadActive",
+      "code": "if (boundaries !== undefined) nextFields.boundaries = boundaries",
+      "from": "boundaries !== undefined",
+      "reason": "withActionData(holdTarget(...)) always returns a record (holdTarget builds one unconditionally), so the condition is always true and forcing it changes nothing."
+    },
+    {
+      "op": "condition->false",
+      "fn": "reloadActive",
+      "code": "targetRoute === null",
+      "from": "targetRoute === null",
+      "reason": "The target reload runs inside a try/catch that returns undefined on any failure, including dereferencing a null targetRoute, so the outcome is the same."
+    },
+    {
+      "op": "condition->true",
+      "fn": "navigate",
+      "code": "if (Object.keys(targets).length > 0 || Object.keys(currentTargets).length > 0) {",
+      "from": "Object.keys(targets).length > 0 || Object.keys(currentTargets).length > 0",
+      "reason": "When the stripped paths are equal but the paths differ, they differ only in route-slot params, so at least one side's targets are non-empty and the block is entered either way."
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "navigate",
+      "code": "if (Object.keys(targets).length > 0 || Object.keys(currentTargets).length > 0) {",
+      "from": ">",
+      "reason": "When the stripped paths are equal but the paths differ, they differ only in route-slot params, so at least one side's targets are non-empty and the block is entered either way."
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "navigate",
+      "code": "if (Object.keys(targets).length > 0 || Object.keys(currentTargets).length > 0) {",
+      "from": ">",
+      "nth": 1,
+      "reason": "When the stripped paths are equal but the paths differ, they differ only in route-slot params, so at least one side's targets are non-empty and the block is entered either way."
+    },
+    {
+      "op": "binary ||->&&",
+      "fn": "interceptionFor",
+      "code": "!pattern.startsWith(\"/\") ||",
+      "from": "||",
+      "reason": "The mutated || binds the last two operands: it proceeds only for a pattern without a leading slash while skipping by length or // as before, and such a pattern makes createMatcher throw, leaving the matcher null exactly as the skip does."
     }
   ],
   "packages/mcp-db/src/internal/pg-exec.ts": [
@@ -1577,6 +1711,84 @@
       "code": ".map((part, j) => (j === 0 ? part.compound : `${part.before} ${part.compound}`))",
       "from": "j === 0",
       "reason": "For the first selector component, the mutated leading descendant whitespace is equivalent to the selector without that whitespace."
+    },
+    {
+      "op": "return undefined",
+      "fn": "matches",
+      "code": "return false",
+      "from": "return false",
+      "reason": "Callers use matches() only in boolean positions (some/if), where undefined is falsy exactly as false is."
+    },
+    {
+      "op": "return undefined",
+      "fn": "breaksAround",
+      "code": "return false",
+      "from": "return false",
+      "reason": "The only caller tests !breaksAround(...) in a boolean position, where undefined negates exactly as false does."
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "compoundsOf",
+      "code": "for (let i = 0; i < selector.length; i++) {",
+      "from": "<",
+      "reason": "The extra iteration at i === selector.length reads undefined, flushes an empty slice that adds no part, and the loop ends; parts are identical."
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "splitSelectors",
+      "code": "for (let i = 0; i < list.length; i++) {",
+      "from": "<",
+      "reason": "The extra iteration at i === list.length reads undefined, matches no branch, and the loop ends; the split is identical."
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "membersOf",
+      "code": "return members.sort((a, b) => a.order - b.order || (a.key < b.key ? -1 : 1))",
+      "from": "<",
+      "reason": "Member keys are unique per member, so a.key === b.key never holds for two distinct compared members and <= behaves as <."
+    },
+    {
+      "op": "condition->false",
+      "fn": "memberOf",
+      "code": "const order = instance === undefined ? Number.MAX_SAFE_INTEGER : Number.parseInt(instance, 10)",
+      "from": "instance === undefined",
+      "reason": "With the check forced false, order is parseInt(undefined) = NaN, which the isNaN guard maps to the same MAX_SAFE_INTEGER the true branch yields."
+    },
+    {
+      "op": "condition->false",
+      "fn": "levelOf",
+      "code": "if (!member.hidden) {",
+      "from": "!member.hidden",
+      "reason": "The only non-hidden member is the page on screen, which also carries the maximum recency (kept.length), so the max-recency pick selects it with or without the early break."
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "levelOf",
+      "code": "if (member.recency > shown.recency) shown = member",
+      "from": ">",
+      "reason": "Member recencies are distinct array indices (or kept.length for the current page), so recency equality never occurs and >= behaves as >."
+    },
+    {
+      "op": "delete statement",
+      "fn": "breaksAround",
+      "code": "POSITIONAL.lastIndex = 0",
+      "from": "POSITIONAL.lastIndex = 0",
+      "reason": "A successful POSITIONAL.test is always followed by replace(/g), which resets lastIndex, and a failed test resets it too, so the explicit resets are never observable."
+    },
+    {
+      "op": "delete statement",
+      "fn": "breaksAround",
+      "code": "POSITIONAL.lastIndex = 0",
+      "from": "POSITIONAL.lastIndex = 0",
+      "nth": 1,
+      "reason": "A successful POSITIONAL.test is always followed by replace(/g), which resets lastIndex, and a failed test resets it too, so the explicit resets are never observable."
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "reuse",
+      "code": "for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return node",
+      "from": "<",
+      "reason": "The loop is reached only when children lengths are equal, where the extra iteration compares undefined with undefined and finds them equal."
     }
   ],
   "packages/core/src/idempotency.ts": [
@@ -1912,6 +2124,297 @@
       "code": "method: body === null ? \"GET\" : \"POST\",",
       "from": "body === null",
       "reason": "The sentinel method is never read. POST accepts a null body on the supported Fetch implementations."
+    }
+  ],
+  "packages/web/src/internal/secret-scan.ts": [
+    {
+      "op": "return undefined",
+      "fn": "namesTheTarget",
+      "code": "if (text[before] !== quote) return false",
+      "from": "return false",
+      "reason": "The caller tests this result as a boolean, so undefined and false are observationally identical."
+    },
+    {
+      "op": "binary >=->>",
+      "fn": "namesTheTarget",
+      "code": "while (before >= 0 && /\\s/.test(text[before] ?? \"\")) before--",
+      "from": ">=",
+      "reason": "The loop only backs over whitespace; stopping at index 0 instead of -1 leaves the same non-whitespace character for the trailing ?/ . check."
+    },
+    {
+      "op": "return undefined",
+      "fn": "opensAPair",
+      "code": "if (text[before] !== \"(\" || (after !== \")\" && after !== \",\")) return false",
+      "from": "return false",
+      "reason": "The caller tests this result as a boolean, so undefined and false are observationally identical."
+    },
+    {
+      "op": "binary >=->>",
+      "fn": "opensAPair",
+      "code": "while (before >= 0 && /\\s/.test(text[before] ?? \"\")) before--",
+      "from": ">=",
+      "reason": "The loop only backs over whitespace; stopping at index 0 instead of -1 leaves the same non-whitespace character for the bracket check."
+    },
+    {
+      "op": "return undefined",
+      "fn": "looksRandom",
+      "code": "if (value.length < minLength || /\\s/.test(value)) return false",
+      "from": "return false",
+      "reason": "The caller tests this result as a boolean, so undefined and false are identical."
+    },
+    {
+      "op": "return undefined",
+      "fn": "looksRandom",
+      "code": "return false",
+      "from": "return false",
+      "reason": "The caller tests this result as a boolean, so undefined and false are identical."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "catalogSpans",
+      "code": "let literal = false",
+      "from": "false",
+      "reason": "Every depth-0 opening brace assigns literal before any closing brace can read it, so the initial value is never observed."
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "catalogSpans",
+      "code": "while (i < text.length) {",
+      "from": "<",
+      "reason": "At i === text.length charAt yields an empty string, which enters no branch and advances i once more before the loop exits."
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "catalogSpans",
+      "code": "for (; j < text.length; j++) {",
+      "from": "<",
+      "reason": "The extra iteration reads text[text.length] as undefined, which terminates the scan of a well-formed literal exactly as before."
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "catalogSpans",
+      "code": "if (depth > 0 && c !== \"/\" && c !== \"`\" && last === \":\") {",
+      "from": ">",
+      "reason": "A value counted at depth 0 is cleared by the next opening brace before any span close can read the counters."
+    },
+    {
+      "op": "binary +->-",
+      "fn": "catalogSpans",
+      "code": "if (literal && values >= CATALOG_VALUES && prose * 2 > values) spans.push([start, i + 1])",
+      "from": "+",
+      "reason": "The span end only stops one character before the closing brace; a label value starts after a quote, well inside either bound."
+    },
+    {
+      "op": "return undefined",
+      "fn": "catalogLabel",
+      "code": "if (!LABEL.test(value)) return false",
+      "from": "return false",
+      "reason": "The caller tests this result as a boolean, so undefined and false are identical."
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "catalogLabel",
+      "code": "return catalogs.some(([start, end]) => valueAt > start && valueAt < end)",
+      "from": ">",
+      "reason": "A span starts at '{' and a label value starts after a quote, so valueAt is never start."
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "catalogLabel",
+      "code": "return catalogs.some(([start, end]) => valueAt > start && valueAt < end)",
+      "from": "<",
+      "reason": "A span end is one past '}', which is never a label value's start."
+    },
+    {
+      "op": "condition->true",
+      "fn": "base64Variants",
+      "code": "if (core.length >= 8) {",
+      "from": "core.length >= 8",
+      "reason": "envNeedles only encodes values of at least 8 characters, and every byte alignment of such a value yields a core of at least 8 characters."
+    },
+    {
+      "op": "condition->true",
+      "fn": "base64Variants",
+      "code": "if (url !== core) variants.push(url)",
+      "from": "url !== core",
+      "reason": "A duplicate url-safe spelling of the core is dropped by envNeedles' deduplicating add()."
+    },
+    {
+      "op": "condition->true",
+      "fn": "originText",
+      "code": "if (!originTexts.has(origin.path)) {",
+      "from": "!originTexts.has(origin.path)",
+      "reason": "Re-reading the same unchanged file within one scan returns the same text; the cache only avoids repeated I/O."
+    },
+    {
+      "op": "delete statement",
+      "fn": "originText",
+      "code": "text = undefined",
+      "from": "text = undefined",
+      "reason": "text has no initializer and the catch assigns nothing, so the deleted statement's value is already undefined."
+    },
+    {
+      "op": "condition->false",
+      "fn": "createRedactor",
+      "code": "if (text.length < 8) return text",
+      "from": "text.length < 8",
+      "reason": "Every redactor pattern needs at least 8 characters to match (the shortest credential header body is 8 after its name)."
+    },
+    {
+      "op": "condition->true",
+      "fn": "createRedactor",
+      "code": "if (out.includes(needle)) out = out.replaceAll(needle, `[redacted:${name}]`)",
+      "from": "out.includes(needle)",
+      "reason": "replaceAll on a needle that does not occur returns the same string."
+    },
+    {
+      "op": "condition->true",
+      "fn": "emittedScanFiles",
+      "code": "if (inline !== undefined) {",
+      "from": "inline !== undefined",
+      "reason": "atob coerces undefined to the invalid string 'undefined' and throws, which the surrounding catch swallows exactly as the skipped branch would."
+    },
+    {
+      "op": "condition->false",
+      "fn": "originName",
+      "code": "return at === -1 ? file : file.replaceAll(\"\\\\\", \"/\").slice(at + 1)",
+      "from": "at === -1",
+      "reason": "slice(0) of the file path returns the whole path, identical to the -1 branch."
+    },
+    {
+      "op": "condition->false",
+      "fn": "publicScanFiles",
+      "code": "if (!statSync(path).isFile()) continue",
+      "from": "!statSync(path).isFile()",
+      "reason": "readFileSync on a directory throws EISDIR, which the same catch swallows."
+    },
+    {
+      "op": "return undefined",
+      "fn": "embeddedCredential",
+      "code": "return false",
+      "from": "return false",
+      "reason": "The caller tests this result as a boolean, so undefined and false are identical."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "catalogSpans",
+      "code": "let inClass = false",
+      "from": "false",
+      "reason": "inClass is assigned false on entry to every string or regex scan, before any read, so the initializer is never observed."
+    },
+    {
+      "op": "binary +->-",
+      "fn": "queryMatches",
+      "code": "index: found.index + found[0].indexOf(\"=\") + 1,",
+      "from": "+",
+      "reason": "Match.index feeds only lineOf (origins recompute it from the text), and the two characters before a query value are the last name character and '=', never a newline since QUERY_PAIR allows no whitespace there, so an index two lower reports the same line."
+    },
+    {
+      "op": "binary +->-",
+      "fn": "addPairs",
+      "code": "index: base + found.index + found[0].indexOf(\"=\") + 1,",
+      "from": "+",
+      "reason": "Match.index feeds only lineOf (origins recompute it from the text), and the two characters before a cookie value are the last name character and '=', never a newline since COOKIE_PAIR allows no whitespace between name and '=', so an index two lower reports the same line."
+    }
+  ],
+  "packages/web/src/plugins/vite-leak-guard.ts": [
+    {
+      "op": "condition->true",
+      "fn": "classifierFor",
+      "code": "if (options.generatedFiles !== undefined) obj.generatedFiles = options.generatedFiles",
+      "from": "options.generatedFiles !== undefined",
+      "reason": "Assigning undefined is identical to omitting the field: createZoneClassifier applies `?? []` to generatedFiles."
+    },
+    {
+      "op": "condition->true",
+      "fn": "classifierFor",
+      "code": "if (options.routesDir !== undefined) obj.routesDir = options.routesDir",
+      "from": "options.routesDir !== undefined",
+      "reason": "Assigning undefined is identical to omitting the field: createZoneClassifier applies `?? join(appRoot, \"routes\")` to routesDir."
+    },
+    {
+      "op": "condition->true",
+      "fn": "emittedFiles",
+      "code": "const text = typeof output.source === \"string\" ? output.source : undefined",
+      "from": "typeof output.source === \"string\"",
+      "reason": "Non-string sources become the bytes themselves; only map assets consume text, and parseMap JSON.parse-coerces bytes to a string that fails to parse, producing the same unreadable-map problem as undefined text."
+    },
+    {
+      "op": "condition->true",
+      "fn": "emittedFiles",
+      "code": "if (text !== undefined) obj.text = text",
+      "from": "text !== undefined",
+      "reason": "A present-but-undefined text property is indistinguishable from an absent one: parseMap tests `text === undefined`."
+    },
+    {
+      "op": "condition->false",
+      "fn": "fromRoot",
+      "code": "const fromRoot = (name: string): string => (isAbsolute(name) ? name : resolve(root, name))",
+      "from": "isAbsolute(name)",
+      "reason": "path.resolve(root, name) returns an absolute name unchanged, so both branches yield the same path."
+    },
+    {
+      "op": "condition->true",
+      "fn": "newUrlLiterals",
+      "code": "if (typeof child === \"object\" && child !== null) stack.push(child)",
+      "from": "typeof child === \"object\" && child !== null",
+      "reason": "Non-object children pushed unconditionally are skipped by the loop-top type guard on the next iteration before any field is read."
+    },
+    {
+      "op": "condition->false",
+      "fn": "annotate",
+      "code": "if (written.size === 0) return graph",
+      "from": "written.size === 0",
+      "reason": "With no recorded specifiers every edge lookup misses and imports pass through unchanged, so rebuilding the module records changes nothing any verdict reads."
+    },
+    {
+      "op": "binary ||->&&",
+      "fn": "annotate",
+      "code": "im.original !== undefined || im.path === undefined",
+      "from": "||",
+      "reason": "Through this plugin fromRollupBundle and completeGraph always set path and never set original, so both operands are always false and the expression is always false."
+    },
+    {
+      "op": "condition->false",
+      "fn": "annotate",
+      "code": "im.original !== undefined || im.path === undefined",
+      "from": "im.original !== undefined || im.path === undefined",
+      "reason": "Through this plugin fromRollupBundle and completeGraph always set path and never set original, so both operands are always false and the expression is always false."
+    },
+    {
+      "op": "delete statement",
+      "fn": "reset",
+      "code": "classifier = undefined",
+      "from": "classifier = undefined",
+      "reason": "classifierFor is a pure function of appRoot and options, so the recomputed classifier is equal to the cached one; resetting only drops the cache."
+    },
+    {
+      "op": "condition->true",
+      "fn": "viteServerZoneGuard",
+      "code": "if (!(options.componentModules === undefined))",
+      "from": "!(options.componentModules === undefined)",
+      "reason": "Assigning undefined is identical to omitting the field: verifyServerGraph reads componentModules?.has(...), which is false for both."
+    },
+    {
+      "op": "binary &&->||",
+      "fn": "newUrlLiterals",
+      "code": "if (typeof child === \"object\" && child !== null) stack.push(child)",
+      "from": "&&",
+      "reason": "Children pushed under || are objects or non-null primitives; the loop-top type guard skips every non-object before any field is read, so traversal visits the same nodes."
+    },
+    {
+      "op": "condition->false",
+      "fn": "add",
+      "code": "const file = path === undefined ? undefined : withoutQuery(path)",
+      "from": "path === undefined",
+      "reason": "add() is called with undefined only from the resolver loop, whose try/catch swallows the mutant's withoutQuery throw exactly as the skip would; the direct call always passes a string."
+    },
+    {
+      "op": "binary ??->&&",
+      "fn": "secretLeak",
+      "code": "publicEnvPrefix: options.publicEnvPrefix ?? \"PUBLIC_\",",
+      "from": "??",
+      "reason": "scanForSecrets itself defaults an undefined publicEnvPrefix to \"PUBLIC_\" (input.publicEnvPrefix ?? \"PUBLIC_\"), so passing undefined is identical to passing the default."
     }
   ]
 }

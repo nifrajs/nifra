@@ -5726,7 +5726,10 @@ source only: `apiKey: "..."`, a quoted header name including its hyphens (
 `"x-api-key": "..."`), a header set by call (
 `headers.set("x-api-key", ...)`), a pair in
 `new Headers([...])`, and `Authorization` read into its
-`Bearer` token or `Basic` credentials.
+`Bearer` token or `Basic` credentials. A credential written as a URL
+query parameter (`?api_key=...`) or a cookie pair (
+`Cookie: session=...`, `document.cookie`) is found the same way,
+including its URL-encoded spelling.
 
 -
 **Private env values** - the value of a build variable whose name says secret (
@@ -5770,12 +5773,11 @@ export const secretExemptions = [
 ]
 ```
 
-The net is a heuristic, not a guarantee. A credential spelled inside a longer string - a
-URL's query (`https://api.example.com/v1?key=...`) or a cookie header's
-value - is seen by the known-format rules alone, and a random value given to a name the scan
-does not judge secret-like is not the `assigned-secret` rule's target. Keep
-credentials in a route's backend half or under `backend/`, and rotate any
-that were ever committed.
+The net is a heuristic, not a guarantee. A credential inside a longer string is found when it
+sits in a URL query parameter or a cookie pair with a secret-like name; a random value given
+to a name the scan does not judge secret-like is not the `assigned-secret` rule's
+target. Keep credentials in a route's backend half or under `backend/`, and
+rotate any that were ever committed.
 
 ## Nifra - Effect provenance
 

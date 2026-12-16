@@ -752,3 +752,924 @@ test("viteServerZoneGuard, viteLeakGuard, viteBareBuiltinExternal, and viteAsset
     await urlGuard.transform.call(astCtx, "import.meta.url", join(root, "frontend/app.ts")),
   ).toBeNull()
 })
+
+// --- Hand-built bundles through generateBundle: emitted-file accounting and the secret scan ---------
+
+const PG_URL = "postgres://admin:Zq8vR2nLx4Tw@db.internal:5432/app"
+const TOKEN_VALUE = "Zq8mW2vX9pLr4TbN7yKc3HdF9"
+
+function guardRoot(): { root: string; app: string; backend: string; css: string } {
+  const root = mkdtempSync(TMP_BASE)
+  tmpDirs.push(root)
+  const w = (rel: string, content: string) => {
+    const path = join(root, rel)
+    mkdirSync(join(path, ".."), { recursive: true })
+    writeFileSync(path, content)
+  }
+  w("backend/db.ts", "export const q = 1\n")
+  w("frontend/app.ts", "export const x = 1\n")
+  w("frontend/style.css", "body{}\n")
+  w("frontend/unused.ts", "export const u = 1\n")
+  w("shared/util.ts", "export const s = 1\n")
+  return {
+    root,
+    app: join(root, "frontend/app.ts"),
+    backend: join(root, "backend/db.ts"),
+    css: join(root, "frontend/style.css"),
+  }
+}
+
+const bundleCtx = (
+  infos: Record<string, { importedIds?: string[]; isExternal?: boolean }>,
+  extraIds: string[] = [],
+) => ({
+  getModuleInfo(id: string) {
+    return infos[id] ?? null
+  },
+  getModuleIds: () => [...Object.keys(infos), ...extraIds],
+  error(err: Error): never {
+    throw err
+  },
+})
+
+test("emitted-file accounting traces every output shape", () => {
+  const { root, app, backend, css } = guardRoot()
+  const chunk = (extra: Record<string, unknown> = {}) => ({
+    type: "chunk",
+    fileName: "app.js",
+    facadeModuleId: app,
+    moduleIds: [app],
+    code: "export const a = 1",
+    ...extra,
+  })
+  const noImports: Record<string, { importedIds?: string[]; isExternal?: boolean }> = {
+    [app]: { importedIds: [] },
+  }
+  const run = (
+    plugin: ReturnType<typeof viteLeakGuard>,
+    bundle: Record<string, unknown>,
+    infos = noImports,
+  ) => Reflect.apply(plugin.generateBundle, bundleCtx(infos), [{}, bundle])
+
+  // A chunk's own map is accounted like the map file beside it.
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: {} } }), {
+      "app.js": chunk({ map: { version: 3, sources: ["../backend/db.ts"], mappings: "" } }),
+    }),
+  ).toThrow(/backend\/db\.ts/)
+  // A map asset naming backend code fails the same way.
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: {} } }), {
+      "app.js": chunk(),
+      "app.js.map": {
+        type: "asset",
+        fileName: "app.js.map",
+        source: JSON.stringify({ version: 3, sources: ["../backend/db.ts"], mappings: "" }),
+      },
+    }),
+  ).toThrow(/backend\/db\.ts/)
+  // A readable map asset over frontend code passes.
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: {} } }), {
+      "app.js": chunk(),
+      "app.js.map": {
+        type: "asset",
+        fileName: "app.js.map",
+        source: JSON.stringify({ version: 3, sources: ["../frontend/app.ts"], mappings: "" }),
+      },
+    }),
+  ).not.toThrow()
+  // An inline map in chunk code naming backend code is accounted too.
+  const inline = Buffer.from(
+    JSON.stringify({ version: 3, sources: ["../backend/db.ts"], mappings: "" }),
+  ).toString("base64")
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: {} } }), {
+      "app.js": chunk({
+        code: `console.log(1)\n//# sourceMappingURL=data:application/json;base64,${inline}`,
+      }),
+    }),
+  ).toThrow(/backend\/db\.ts/)
+  // A chunk the graph does not contain (fileName differs from its bundle key) is unaccounted.
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: {} } }), {
+      "key.js": {
+        type: "chunk",
+        fileName: "other.js",
+        facadeModuleId: app,
+        moduleIds: [app],
+        code: "export const a = 1",
+      },
+    }),
+  ).toThrow(/other\.js is in the output but not in the module graph/)
+  // Verified output skips re-accounting; the same asset unverified names its backend source.
+  const verifiedBundle = {
+    "app.js": chunk(),
+    "v.txt": { type: "asset", fileName: "v.txt", source: "hi", originalFileNames: [backend] },
+  }
+  expect(() =>
+    run(
+      viteLeakGuard({ appRoot: root, verified: new Set(["v.txt"]), secrets: { env: {} } }),
+      verifiedBundle,
+    ),
+  ).not.toThrow()
+  expect(() => run(viteLeakGuard({ appRoot: root, secrets: { env: {} } }), verifiedBundle)).toThrow(
+    /backend\/db\.ts/,
+  )
+  // An asset a chunk's metadata names is traced to that chunk's modules.
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: {} } }), {
+      "app.js": chunk({ viteMetadata: { importedAssets: new Set(["logo.svg"]) } }),
+      "logo.svg": { type: "asset", fileName: "logo.svg", source: "x" },
+    }),
+  ).not.toThrow()
+  // A chunk without moduleIds still accounts its metadata names (to nothing).
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: {} } }), {
+      "app.js": {
+        type: "chunk",
+        fileName: "app.js",
+        facadeModuleId: app,
+        code: "clean",
+        viteMetadata: { importedAssets: new Set(["x.bin"]) },
+      },
+    }),
+  ).not.toThrow()
+  // With no originals and no metadata, a css asset is traced to the graph's css modules...
+  const withCss: Record<string, { importedIds: string[] }> = {
+    [app]: { importedIds: [css] },
+    [css]: { importedIds: [] },
+  }
+  expect(() =>
+    run(
+      viteLeakGuard({ appRoot: root, secrets: { env: {} } }),
+      {
+        "app.js": chunk({ moduleIds: [app, css] }),
+        "app.css": { type: "asset", fileName: "app.css", source: "body{}" },
+      },
+      withCss,
+    ),
+  ).not.toThrow()
+  // ...and a non-css asset with no trace at all is unaccounted.
+  expect(() =>
+    run(
+      viteLeakGuard({ appRoot: root, secrets: { env: {} } }),
+      {
+        "app.js": chunk({ moduleIds: [app, css] }),
+        "logo.svg": { type: "asset", fileName: "logo.svg", source: "x" },
+      },
+      withCss,
+    ),
+  ).toThrow(/no module in the graph accounts/)
+  // Metadata on a non-chunk output does not trace it: chunk-only accounting.
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: {} } }), {
+      "app.js": chunk(),
+      "a.txt": {
+        type: "asset",
+        fileName: "a.txt",
+        source: "hi",
+        viteMetadata: { importedAssets: new Set(["a.txt"]) },
+        moduleIds: [backend],
+      },
+    }),
+  ).toThrow(/no module in the graph accounts/)
+  // A virtual module contributes no file to trace an asset to.
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: {} } }), {
+      "app.js": {
+        type: "chunk",
+        fileName: "app.js",
+        facadeModuleId: app,
+        moduleIds: ["virtual-thing"],
+        code: "clean",
+        viteMetadata: { importedAssets: new Set(["logo.svg"]) },
+      },
+      "logo.svg": { type: "asset", fileName: "logo.svg", source: "x" },
+    }),
+  ).toThrow(/no module in the graph accounts/)
+})
+
+test("the secret scan reads chunks, maps, and asset bytes, honouring env and exemptions", () => {
+  const { root, app } = guardRoot()
+  const chunk = (extra: Record<string, unknown> = {}) => ({
+    type: "chunk",
+    fileName: "app.js",
+    facadeModuleId: app,
+    moduleIds: [app],
+    code: "export const a = 1",
+    ...extra,
+  })
+  const ctx = bundleCtx({ [app]: { importedIds: [] } })
+  const run = (plugin: ReturnType<typeof viteLeakGuard>, bundle: Record<string, unknown>) =>
+    Reflect.apply(plugin.generateBundle, ctx, [{}, bundle])
+
+  // Credential in chunk code, in a chunk map's sourcesContent, in a string asset, and in asset bytes.
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: {} } }), {
+      "app.js": chunk({ code: `const u = "${PG_URL}"` }),
+    }),
+  ).toThrow(/URL with a password/)
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: {} } }), {
+      "app.js": chunk({
+        map: {
+          version: 3,
+          sources: ["../frontend/app.ts"],
+          mappings: "",
+          sourcesContent: [PG_URL],
+        },
+      }),
+    }),
+  ).toThrow(/app\.js\.map:1 URL with a password/)
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: {} } }), {
+      "app.js": chunk(),
+      "note.txt": { type: "asset", fileName: "note.txt", source: PG_URL, originalFileNames: [app] },
+    }),
+  ).toThrow(/URL with a password/)
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: {} } }), {
+      "app.js": chunk(),
+      "note.txt": {
+        type: "asset",
+        fileName: "note.txt",
+        source: new TextEncoder().encode(PG_URL),
+        originalFileNames: [app],
+      },
+    }),
+  ).toThrow(/URL with a password/)
+  // An asset with no source at all is accounted but has nothing to scan.
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: {} } }), {
+      "app.js": chunk(),
+      "empty.txt": { type: "asset", fileName: "empty.txt", originalFileNames: [app] },
+    }),
+  ).not.toThrow()
+  // Vite's own bookkeeping and outputs without a file name are not scanned.
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: {} } }), {
+      "app.js": chunk(),
+      ".vite/secret.txt": {
+        type: "asset",
+        fileName: ".vite/secret.txt",
+        source: PG_URL,
+        originalFileNames: [app],
+      },
+    }),
+  ).not.toThrow()
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: {} } }), {
+      "a.js": {
+        type: "chunk",
+        facadeModuleId: app,
+        moduleIds: [app],
+        code: `const u = "${PG_URL}"`,
+      },
+    }),
+  ).not.toThrow()
+  // A reviewed exemption silences the finding it names.
+  expect(() =>
+    run(
+      viteLeakGuard({
+        appRoot: root,
+        secrets: {
+          env: {},
+          exemptions: [{ rule: "credential-url", file: "app.js", reason: "test fixture" }],
+        },
+      }),
+      { "app.js": chunk({ code: `const u = "${PG_URL}"` }) },
+    ),
+  ).not.toThrow()
+  // The configured env, not process.env, supplies the values that must not ship.
+  process.env.NIFRA_MUT_SECRET = TOKEN_VALUE
+  try {
+    expect(() =>
+      run(viteLeakGuard({ appRoot: root, secrets: { env: {} } }), {
+        "app.js": chunk({ code: `const u = "${TOKEN_VALUE}"` }),
+      }),
+    ).not.toThrow()
+  } finally {
+    delete process.env.NIFRA_MUT_SECRET
+  }
+  // A PUBLIC_-prefixed value is public by the default prefix.
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: { PUBLIC_TOKEN: TOKEN_VALUE } } }), {
+      "app.js": chunk({ code: `const u = "${TOKEN_VALUE}"` }),
+    }),
+  ).not.toThrow()
+})
+
+test("guard options reach the classifier, the graph completion, and the specifier record", async () => {
+  const { root, app, backend } = guardRoot()
+  const w = (rel: string, content: string) => {
+    const path = join(root, rel)
+    mkdirSync(join(path, ".."), { recursive: true })
+    writeFileSync(path, content)
+  }
+  w("frontend/envread.ts", "export const t = process.env.PUBLIC_TOKEN\n")
+  w("pages/home.tsx", "export const h = 1\n")
+  w("gen/entry.ts", "export const g = 1\n")
+  w("shared/widget.component.server.tsx", "export const w = 1\n")
+  w(
+    "node_modules/dual-pkg/package.json",
+    JSON.stringify({
+      name: "dual-pkg",
+      exports: { ".": "./index.js", "./server": "./shared.js", "./browser": "./shared.js" },
+      nifra: { environment: { ".": "shared", "./server": "backend", "./browser": "frontend" } },
+    }),
+  )
+  w("node_modules/dual-pkg/shared.js", "export const s = 1\n")
+  w("node_modules/dual-pkg/index.js", "export const s = 1\n")
+  const envread = join(root, "frontend/envread.ts")
+  const home = join(root, "pages/home.tsx")
+  const gen = join(root, "gen/entry.ts")
+  const util = join(root, "shared/util.ts")
+  const widget = join(root, "shared/widget.component.server.tsx")
+  const dualShared = join(root, "node_modules/dual-pkg/shared.js")
+  const chunkFor = (file: string, extra: Record<string, unknown> = {}) => ({
+    "app.js": {
+      type: "chunk",
+      fileName: "app.js",
+      facadeModuleId: file,
+      moduleIds: [file],
+      code: "export const a = 1",
+      ...extra,
+    },
+  })
+  const run = (
+    plugin: ReturnType<typeof viteLeakGuard>,
+    bundle: Record<string, unknown>,
+    infos: Record<string, { importedIds?: string[]; isExternal?: boolean }>,
+  ) => Reflect.apply(plugin.generateBundle, bundleCtx(infos), [{}, bundle])
+
+  // Reading a PUBLIC_-prefixed variable is allowed under the default prefix.
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root }), chunkFor(envread), { [envread]: { importedIds: [] } }),
+  ).not.toThrow()
+  // A custom routes dir and a generated file classify by the options that name them.
+  expect(() =>
+    run(
+      viteLeakGuard({ appRoot: root, routesDir: join(root, "pages"), secrets: { env: {} } }),
+      chunkFor(home),
+      {
+        [home]: { importedIds: [] },
+      },
+    ),
+  ).not.toThrow()
+  expect(() =>
+    run(
+      viteLeakGuard({ appRoot: root, generatedFiles: [gen], secrets: { env: {} } }),
+      chunkFor(gen),
+      {
+        [gen]: { importedIds: [] },
+      },
+    ),
+  ).not.toThrow()
+  // A certified component module bridges a shared import of it.
+  const serverBundle = {
+    "server.js": {
+      type: "chunk",
+      facadeModuleId: backend,
+      moduleIds: [backend, util, widget],
+      code: "x",
+    },
+  }
+  const serverInfos = {
+    [backend]: { importedIds: [] },
+    [util]: { importedIds: [widget] },
+    [widget]: { importedIds: [] },
+  }
+  expect(() =>
+    Reflect.apply(
+      viteServerZoneGuard({ appRoot: root, componentModules: new Set([widget]) }).generateBundle,
+      bundleCtx(serverInfos),
+      [{}, serverBundle],
+    ),
+  ).not.toThrow()
+  expect(() =>
+    Reflect.apply(viteServerZoneGuard({ appRoot: root }).generateBundle, bundleCtx(serverInfos), [
+      {},
+      serverBundle,
+    ]),
+  ).toThrow(/shared code/)
+  // A module loaded but tree-shaken out of every chunk is still in the graph.
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: {} } }), chunkFor(app), {
+      [app]: { importedIds: [] },
+      [backend]: { importedIds: [] },
+    }),
+  ).toThrow(/backend\/db\.ts/)
+  // An external module the build loaded is left out of the graph, whatever it imports.
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: {} } }), chunkFor(app), {
+      [app]: { importedIds: [] },
+      "some-external": { isExternal: true, importedIds: [backend] },
+    }),
+  ).not.toThrow()
+  // A first-party module's external import is reported as unaccounted evidence.
+  const unused = join(root, "frontend/unused.ts")
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: {} } }), chunkFor(app), {
+      [app]: { importedIds: [] },
+      [unused]: { importedIds: ["some-external"] },
+      "some-external": { isExternal: true, importedIds: [] },
+    }),
+  ).toThrow(/left external/)
+  // resolveId declines quietly: no manifest, no declared entry, no resolution.
+  const specPlugin = viteLeakGuard({ appRoot: root, secrets: { env: {} } })
+  specPlugin.buildStart()
+  const nullResolver = { resolve: async () => null }
+  expect(
+    await Reflect.apply(specPlugin.resolveId.handler, nullResolver, [
+      "dual-pkg/server",
+      app,
+      undefined,
+    ]),
+  ).toBeNull()
+  expect(
+    await Reflect.apply(specPlugin.resolveId.handler, nullResolver, [
+      "dual-pkg/other",
+      app,
+      undefined,
+    ]),
+  ).toBeNull()
+  expect(
+    await Reflect.apply(specPlugin.resolveId.handler, nullResolver, [
+      "ghost-pkg/server",
+      app,
+      undefined,
+    ]),
+  ).toBeNull()
+  // buildStart forgets recorded specifiers, so the next bundle judges edges by path again.
+  const resetPlugin = viteLeakGuard({ appRoot: root, secrets: { env: {} } })
+  resetPlugin.buildStart()
+  const dualResolver = { resolve: async () => ({ id: dualShared }) }
+  await Reflect.apply(resetPlugin.resolveId.handler, dualResolver, [
+    "dual-pkg/server",
+    app,
+    undefined,
+  ])
+  const dualBundle = chunkFor(app, { moduleIds: [app, dualShared] })
+  const dualInfos = { [app]: { importedIds: [dualShared] }, [dualShared]: { importedIds: [] } }
+  expect(() => run(resetPlugin, dualBundle, dualInfos)).toThrow(
+    /declares its "\.\/server" entry backend-only/,
+  )
+  resetPlugin.buildStart()
+  expect(() => run(resetPlugin, dualBundle, dualInfos)).not.toThrow()
+})
+
+test("viteAssetUrlGuard transform skips and matches by parsed shape", async () => {
+  const { root, app, backend } = guardRoot()
+  const meta = {
+    type: "MemberExpression",
+    computed: false,
+    object: { meta: { name: "import" } },
+    property: { name: "url" },
+  }
+  const lit = (value: unknown) => ({ type: "Literal", value })
+  const newUrl = (
+    a0: unknown,
+    a1: unknown = meta,
+    callee: unknown = { type: "Identifier", name: "URL" },
+    type = "NewExpression",
+  ) => ({ type, callee, arguments: [a0, a1] })
+  const prog = (...nodes: unknown[]) => ({ type: "Program", body: nodes })
+  const backendLit = lit("../backend/db.ts")
+
+  const attempt = (
+    program: unknown,
+    opts: {
+      code?: string
+      id?: string
+      ssr?: boolean
+      resolve?: (s: string) => Promise<{ id: string } | null>
+    } = {},
+  ) => {
+    const plugin = viteAssetUrlGuard({ appRoot: root })
+    const ctx = {
+      parse: () => program,
+      resolve:
+        opts.resolve ?? (async (s: string) => (s.includes("backend") ? { id: backend } : null)),
+      error(err: Error): never {
+        throw err
+      },
+    }
+    const promise = Reflect.apply(plugin.transform, ctx, [
+      opts.code ?? "new URL(x, import.meta.url)",
+      opts.id ?? app,
+      opts.ssr === undefined ? undefined : { ssr: opts.ssr },
+    ])
+    return { plugin, promise }
+  }
+
+  // Skips: SSR, no import.meta.url in the code, and importers out of scope.
+  expect((await attempt(prog(newUrl(backendLit)), { ssr: true })).promise).resolves.toBeNull()
+  expect(
+    (await attempt(prog(newUrl(backendLit)), { code: "const a = 1" })).promise,
+  ).resolves.toBeNull()
+  expect(
+    (await attempt(prog(newUrl(backendLit)), { id: join(root, "node_modules/x/index.js") }))
+      .promise,
+  ).resolves.toBeNull()
+  expect(
+    (await attempt(prog(newUrl(backendLit)), { id: join(root, "frontend/style.css") })).promise,
+  ).resolves.toBeNull()
+  expect(
+    (await attempt(prog(newUrl(backendLit)), { id: "frontend/app.ts" })).promise,
+  ).resolves.toBeNull()
+  // A scheme URL names nothing on disk, whatever the resolver would say.
+  expect(
+    (
+      await attempt(prog(newUrl(lit("https://example.com/a"))), {
+        resolve: async () => ({ id: backend }),
+      })
+    ).promise,
+  ).resolves.toBeNull()
+  // Only a real `new URL(<literal>, import.meta.url)` matches: shape edges stay silent.
+  for (const program of [
+    prog(newUrl(backendLit, { ...meta, property: null })),
+    prog(newUrl(backendLit, { ...meta, computed: true })),
+    prog(
+      newUrl(backendLit, {
+        type: "Identifier",
+        computed: false,
+        object: meta.object,
+        property: { name: "url" },
+      }),
+    ),
+    prog(newUrl(backendLit, { ...meta, property: { name: "href" } })),
+    prog(newUrl(backendLit, meta, { type: "Identifier", name: "URL2" })),
+    prog(newUrl(backendLit, meta, { type: "MemberExpression", name: "URL" })),
+    prog(newUrl(backendLit, meta, { type: "Identifier", name: "URL" }, "CallExpression")),
+    prog(
+      newUrl({
+        type: "Identifier",
+        expressions: [],
+        quasis: [{ value: { cooked: "../backend/db.ts", raw: "../backend/db.ts" } }],
+      }),
+    ),
+    prog(
+      newUrl({
+        type: "TemplateLiteral",
+        expressions: "",
+        quasis: [{ value: { cooked: "../backend/db.ts", raw: "../backend/db.ts" } }],
+      }),
+    ),
+    prog(
+      newUrl({
+        type: "TemplateLiteral",
+        expressions: [{}],
+        quasis: [{ value: { cooked: "../backend/db.ts", raw: "../backend/db.ts" } }],
+      }),
+    ),
+  ]) {
+    expect((await attempt(program)).promise).resolves.toBeNull()
+  }
+  // A program that parses to nothing has no URLs to refuse.
+  expect((await attempt(null)).promise).resolves.toBeNull()
+  // Matches: the refusal is recorded on the plugin as well as thrown.
+  const refused = attempt(prog(newUrl(backendLit)), {
+    resolve: async () => {
+      throw new Error("unresolved")
+    },
+  })
+  await expect(refused.promise).rejects.toThrow(/backend\/db\.ts/)
+  expect(refused.plugin.leak).toContain("backend/db.ts")
+  // A literal without a raw spelling still names its file.
+  await expect(
+    attempt(prog(newUrl(lit("../backend/db.ts"))), {
+      resolve: async () => {
+        throw new Error("unresolved")
+      },
+    }).promise,
+  ).rejects.toThrow(/backend\/db\.ts/)
+  // A hole-free template names its file the same way.
+  await expect(
+    attempt(
+      prog(
+        newUrl({
+          type: "TemplateLiteral",
+          expressions: [],
+          quasis: [{ value: { cooked: "../backend/db.ts", raw: "../backend/db.ts" } }],
+        }),
+      ),
+      {
+        resolve: async () => {
+          throw new Error("unresolved")
+        },
+      },
+    ).promise,
+  ).rejects.toThrow(/backend\/db\.ts/)
+  // Resolution: an absolute URL is resolved, never stat-ed beside the importer.
+  expect(
+    (await attempt(prog(newUrl(lit(backend))), { resolve: async () => null })).promise,
+  ).resolves.toBeNull()
+  await expect(
+    attempt(prog(newUrl(lit("/backend/db.ts"))), {
+      resolve: async (s: string) => (s === "/backend/db.ts" ? { id: backend } : null),
+    }).promise,
+  ).rejects.toThrow(/backend\/db\.ts/)
+  // ...and only through the sources a URL of that shape is tried with.
+  expect(
+    (
+      await attempt(prog(newUrl(lit("/backend/db.ts"))), {
+        resolve: async (s: string) => (s === ".//backend/db.ts" ? { id: backend } : null),
+      })
+    ).promise,
+  ).resolves.toBeNull()
+  // Unusable resolutions (none, relative, NUL-bearing, missing files) name nothing.
+  expect(
+    (await attempt(prog(newUrl(lit("/x.png"))), { resolve: async () => null })).promise,
+  ).resolves.toBeNull()
+  expect(
+    (
+      await attempt(prog(newUrl(lit("/x.png"))), {
+        resolve: async () => ({ id: "relative/path.ts" }),
+      })
+    ).promise,
+  ).resolves.toBeNull()
+  expect(
+    (
+      await attempt(prog(newUrl(lit("/x.png"))), {
+        resolve: async () => ({ id: `${backend}\0junk` }),
+      })
+    ).promise,
+  ).resolves.toBeNull()
+  expect(
+    (await attempt(prog(newUrl(lit("./missing.txt"))), { resolve: async () => null })).promise,
+  ).resolves.toBeNull()
+})
+
+test("the public-env prefix and verified marking apply on both guards", () => {
+  const { root, app, backend } = guardRoot()
+  const w = (rel: string, content: string) => {
+    const path = join(root, rel)
+    mkdirSync(join(path, ".."), { recursive: true })
+    writeFileSync(path, content)
+  }
+  w("shared/envread.ts", "export const t = process.env.PUBLIC_TOKEN\n")
+  w("shared/util.ts", 'import { t } from "./envread.ts"\nexport const s = t\n')
+  const util = join(root, "shared/util.ts")
+  const envread = join(root, "shared/envread.ts")
+  const chunk = (extra: Record<string, unknown> = {}) => ({
+    type: "chunk",
+    fileName: "app.js",
+    facadeModuleId: app,
+    moduleIds: [app],
+    code: "export const a = 1",
+    ...extra,
+  })
+  const ctx = bundleCtx({ [app]: { importedIds: [] } })
+  const run = (plugin: ReturnType<typeof viteLeakGuard>, bundle: Record<string, unknown>) =>
+    Reflect.apply(plugin.generateBundle, ctx, [{}, bundle])
+
+  // A PUBLIC_-prefixed secret-shaped value is public under the default prefix.
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: { PUBLIC_API_SECRET: TOKEN_VALUE } } }), {
+      "app.js": chunk({ code: `const u = "${TOKEN_VALUE}"` }),
+    }),
+  ).not.toThrow()
+  // The server guard's private-env check uses the same default prefix.
+  expect(() =>
+    Reflect.apply(
+      viteServerZoneGuard({ appRoot: root }).generateBundle,
+      bundleCtx({
+        [backend]: { importedIds: [util] },
+        [util]: { importedIds: [envread] },
+        [envread]: { importedIds: [] },
+      }),
+      [
+        {},
+        {
+          "server.js": {
+            type: "chunk",
+            facadeModuleId: backend,
+            moduleIds: [backend, util],
+            code: "x",
+          },
+        },
+      ],
+    ),
+  ).not.toThrow()
+  // Only non-asset outputs are marked verified; marking an asset would skip its accounting.
+  const verified = new Set<string>()
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, verified, secrets: { env: {} } }), {
+      "app.js": chunk(),
+      "v.txt": { type: "asset", fileName: "v.txt", source: "hi", originalFileNames: [backend] },
+    }),
+  ).toThrow(/backend\/db\.ts/)
+  expect(verified.has("app.js")).toBe(true)
+  expect(verified.has("v.txt")).toBe(false)
+  // A public dir that does not exist is simply not scanned.
+  expect(() =>
+    run(viteLeakGuard({ appRoot: root, secrets: { env: {}, publicDir: join(root, "nope") } }), {
+      "app.js": chunk(),
+    }),
+  ).not.toThrow()
+})
+
+test("graph completion keeps externals out and marks only external edges", () => {
+  const { root, app, backend } = guardRoot()
+  const unused = join(root, "frontend/unused.ts")
+  const chunk = {
+    "app.js": {
+      type: "chunk",
+      fileName: "app.js",
+      facadeModuleId: app,
+      moduleIds: [app],
+      code: "export const a = 1",
+    },
+  }
+  const run = (infos: Record<string, { importedIds?: string[]; isExternal?: boolean }>) =>
+    Reflect.apply(
+      viteLeakGuard({ appRoot: root, secrets: { env: {} } }).generateBundle,
+      bundleCtx(infos),
+      [{}, chunk],
+    )
+
+  // An external module stays out of the graph even when it is itself backend code.
+  expect(() =>
+    run({ [app]: { importedIds: [] }, [backend]: { isExternal: true, importedIds: [] } }),
+  ).not.toThrow()
+  // A loaded-but-unused frontend module importing backend code is reached by its edge.
+  expect(() =>
+    run({
+      [app]: { importedIds: [] },
+      [unused]: { importedIds: [backend] },
+      [backend]: { importedIds: [] },
+    }),
+  ).toThrow(/backend\/db\.ts: it is backend code/)
+  // The same edge to a path no loaded module accounts for is not an external import.
+  expect(() =>
+    run({
+      [app]: { importedIds: [] },
+      [unused]: { importedIds: [backend] },
+    }),
+  ).not.toThrow()
+  // A chunk import the bundle left external is reported as unaccounted evidence.
+  expect(() =>
+    run({
+      [app]: { importedIds: ["some-external"] },
+      "some-external": { isExternal: true, importedIds: [backend] },
+    }),
+  ).toThrow(/left external/)
+})
+
+test("specifier recording declines without resolving and resolves past itself", async () => {
+  const { root, app } = guardRoot()
+  const w = (rel: string, content: string) => {
+    const path = join(root, rel)
+    mkdirSync(join(path, ".."), { recursive: true })
+    writeFileSync(path, content)
+  }
+  w(
+    "node_modules/plain-pkg/package.json",
+    JSON.stringify({ name: "plain-pkg", exports: { ".": "./index.js" } }),
+  )
+  w("node_modules/plain-pkg/index.js", "export const s = 1\n")
+  const plugin = viteLeakGuard({ appRoot: root, secrets: { env: {} } })
+  plugin.buildStart()
+
+  // A package with no per-entry environment declaration is not recorded, and never resolved.
+  let resolveCalls = 0
+  const countingResolver = {
+    resolve: async () => {
+      resolveCalls++
+      return { id: join(root, "node_modules/plain-pkg/index.js") }
+    },
+  }
+  expect(
+    await Reflect.apply(plugin.resolveId.handler, countingResolver, ["plain-pkg", app, undefined]),
+  ).toBeNull()
+  expect(resolveCalls).toBe(0)
+
+  // The recording resolve goes past this plugin (skipSelf) so the entry is judged by the real one.
+  const { root: root2, app: app2 } = guardRoot()
+  w2(root2)
+  function w2(r: string) {
+    const p = join(r, "node_modules/dual-pkg/package.json")
+    mkdirSync(join(p, ".."), { recursive: true })
+    writeFileSync(
+      p,
+      JSON.stringify({
+        name: "dual-pkg",
+        exports: { ".": "./index.js", "./server": "./shared.js", "./browser": "./shared.js" },
+        nifra: { environment: { ".": "shared", "./server": "backend", "./browser": "frontend" } },
+      }),
+    )
+    writeFileSync(join(r, "node_modules/dual-pkg/shared.js"), "export const s = 1\n")
+    writeFileSync(join(r, "node_modules/dual-pkg/index.js"), "export const s = 1\n")
+  }
+  const dualShared = join(root2, "node_modules/dual-pkg/shared.js")
+  const other = join(root2, "frontend/unused.ts")
+  const plugin2 = viteLeakGuard({ appRoot: root2, secrets: { env: {} } })
+  plugin2.buildStart()
+  let seenOptions: unknown
+  const spyingResolver = {
+    resolve: async (_s: string, _i: string, o: unknown) => {
+      seenOptions = o
+      return { id: dualShared }
+    },
+  }
+  await Reflect.apply(plugin2.resolveId.handler, spyingResolver, [
+    "dual-pkg/server",
+    app2,
+    undefined,
+  ])
+  expect(seenOptions).toEqual({ skipSelf: true })
+
+  // Annotating rewrites only recorded edges; an unrecorded edge beside one passes through.
+  const bundleCtx2 = bundleCtx({
+    [app2]: { importedIds: [dualShared, other] },
+    [dualShared]: { importedIds: [] },
+    [other]: { importedIds: [] },
+  })
+  expect(() =>
+    Reflect.apply(plugin2.generateBundle, bundleCtx2, [
+      {},
+      {
+        "app.js": {
+          type: "chunk",
+          fileName: "app.js",
+          facadeModuleId: app2,
+          moduleIds: [app2, dualShared, other],
+          code: "export const a = 1",
+        },
+      },
+    ]),
+  ).toThrow(/declares its "\.\/server" entry backend-only/)
+})
+
+test("viteAssetUrlGuard resolution edges: existence, sources tried, raw spellings", async () => {
+  const { root, app, backend } = guardRoot()
+  const meta = {
+    type: "MemberExpression",
+    computed: false,
+    object: { meta: { name: "import" } },
+    property: { name: "url" },
+  }
+  const newUrl = (a0: unknown) => ({
+    type: "NewExpression",
+    callee: { type: "Identifier", name: "URL" },
+    arguments: [a0, meta],
+  })
+  const prog = (...n: unknown[]) => ({ type: "Program", body: n })
+  const attempt = (
+    program: unknown,
+    resolveFn: (s: string, importer: unknown, o?: unknown) => Promise<unknown>,
+  ) => {
+    const plugin = viteAssetUrlGuard({ appRoot: root })
+    const ctx = {
+      parse: () => program,
+      resolve: resolveFn,
+      error(err: Error): never {
+        throw err
+      },
+    }
+    return Reflect.apply(plugin.transform, ctx, ["new URL(x, import.meta.url)", app])
+  }
+  const throwResolve = async () => {
+    throw new Error("unresolved")
+  }
+
+  // A missing backend file names nothing: existence is checked before zoning.
+  await expect(
+    attempt(prog(newUrl({ type: "Literal", value: "../backend/gone.ts" })), throwResolve),
+  ).resolves.toBeNull()
+  // A bare specifier is also tried beside the module, where the backend file sits.
+  const tried: Array<{ source: string; options: unknown }> = []
+  await expect(
+    attempt(
+      prog(newUrl({ type: "Literal", value: "backend/db.ts" })),
+      async (s: string, _importer: unknown, o?: unknown) => {
+        tried.push({ source: s, options: o })
+        return s === "./backend/db.ts" ? { id: backend } : null
+      },
+    ),
+  ).rejects.toThrow(/backend\/db\.ts/)
+  expect(tried.some((t) => t.source === "./backend/db.ts")).toBe(true)
+  expect(
+    tried.every(
+      (t) =>
+        typeof t.options === "object" &&
+        t.options !== null &&
+        "skipSelf" in t.options &&
+        t.options.skipSelf === true,
+    ),
+  ).toBe(true)
+  // The raw spelling of a literal names its file even when the value does not.
+  await expect(
+    attempt(
+      prog(newUrl({ type: "Literal", value: "./missing.txt", raw: "'../backend/db.ts'" })),
+      throwResolve,
+    ),
+  ).rejects.toThrow(/backend\/db\.ts/)
+  // A relative resolved id is not a file the guard can zone: ignored, not stat-ed.
+  await expect(
+    attempt(prog(newUrl({ type: "Literal", value: "/x.png" })), async () => ({
+      id: "packages/web/test/vite-leak-guard.test.ts",
+    })),
+  ).resolves.toBeNull()
+})
