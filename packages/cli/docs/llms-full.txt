@@ -6735,12 +6735,13 @@ CDN - same `<Image>`, swap the loader.
 
 This third-party backend uses PureJsImage to resize images in pure JavaScript on Node
 without native addons or WebAssembly. Install
-`purejsimage@0.22.0` in your app. This example reads local JPEG and PNG files
+`purejsimage@0.25.0` in your app. This example reads local JPEG and PNG files
 and can return WebP.
 
-Nifra caps the requested width at the width reported by `probe()`. Apply EXIF
-orientation in both methods so a rotated photo has the same dimensions when you measure it
-and when you resize it.
+Nifra caps the requested width at the width reported by `probe()`. Use
+`autoOrient()` in both `probe()` and `transform()` to
+apply EXIF orientation to JPEG and PNG files. For example, a 120 × 80 PNG with EXIF
+orientation 6 displays at 80 × 120, so a request for 100 pixels wide returns 80 × 120.
 
 ```ts
 // doc-check: skip - install the optional purejsimage package to run this example.
