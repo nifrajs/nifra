@@ -1232,6 +1232,24 @@ export function buildFusedLifecycleWebSingle<Ctx>(
   }
 }
 
+function runValidatedLifecycleWeb<Ctx>(
+  state: RunnerHost<Ctx>,
+  validationStages: readonly FusedValidationStage[],
+  source: RequestSource,
+  ctx: RawContext,
+  route: FusedHooks,
+  runDerive: FusedWebStart,
+): MaybePromise<Response> {
+  return runFusedValidationStages(
+    validationStages,
+    source,
+    ctx,
+    state.wrapWebResponse,
+    (err) => fusedWebRouteFail(state, err, ctx, route),
+    () => runDerive(ctx, route, 0),
+  )
+}
+
 export function buildFusedLifecycleWeb<Ctx>(
   state: RunnerHost<Ctx>,
   route: FusedHooks,
@@ -1262,15 +1280,6 @@ export function buildFusedLifecycleWeb<Ctx>(
     fusedWebStages(state, d, b, a),
   )
   const decorations = route.decorations
-  const runValidated = (source: RequestSource, ctx: RawContext): MaybePromise<Response> =>
-    runFusedValidationStages(
-      validationStages,
-      source,
-      ctx,
-      state.wrapWebResponse,
-      (err) => fusedWebRouteFail(state, err, ctx, route),
-      () => runDerive(ctx, route, 0),
-    )
   return (source, params, search, signal, budget, platform, nativeContext) => {
     const ctx = fusedContext(
       state,
@@ -1284,7 +1293,9 @@ export function buildFusedLifecycleWeb<Ctx>(
       nativeContext,
     )
     if (decorations !== undefined) Object.assign(ctx, decorations)
-    return validationStages.length === 0 ? runDerive(ctx, route, 0) : runValidated(source, ctx)
+    return validationStages.length === 0
+      ? runDerive(ctx, route, 0)
+      : runValidatedLifecycleWeb(state, validationStages, source, ctx, route, runDerive)
   }
 }
 
