@@ -10,7 +10,7 @@
  *
  * A finding never prints the value it found: only the rule, the location and a redacted preview.
  */
-import { readdirSync, readFileSync, statSync } from "node:fs"
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { basename, isAbsolute, join, relative } from "node:path"
 import type { ClientModuleGraph } from "../module-graph.ts"
 import type { ZoneClassifier } from "../zones.ts"
@@ -866,10 +866,24 @@ export function emittedScanFiles(
   return files
 }
 
+function realPathOrOriginal(path: string): string {
+  try {
+    return realpathSync.native(path)
+  } catch {
+    return path
+  }
+}
+
 /** How a finding names a module: app-relative inside the app, from `node_modules/` for a package. */
 export function originName(appRoot: string, file: string): string {
   const rel = relative(appRoot, file).replaceAll("\\", "/")
   if (!rel.startsWith("../") && !isAbsolute(rel)) return rel
+  // `appRoot` may come from `realpathSync.native` while `file` keeps a Windows 8.3 short name or symlink.
+  const realRel = relative(realPathOrOriginal(appRoot), realPathOrOriginal(file)).replaceAll(
+    "\\",
+    "/",
+  )
+  if (!realRel.startsWith("../") && !isAbsolute(realRel)) return realRel
   const at = file.replaceAll("\\", "/").lastIndexOf("/node_modules/")
   return at === -1 ? file : file.replaceAll("\\", "/").slice(at + 1)
 }
