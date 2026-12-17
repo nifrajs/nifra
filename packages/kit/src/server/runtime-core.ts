@@ -112,8 +112,19 @@ export function plainRenderHeaders(
   ambient: Record<string, string> | undefined,
 ): Record<string, string> | undefined {
   if (own === undefined) return ambient
-  return ambient === undefined ? { ...own } : { ...ambient, ...own }
+  if (ambient === undefined) return { ...own }
+  const merged = { ...ambient }
+  for (const name of Object.keys(own)) {
+    const lower = name.toLowerCase()
+    // Header names are case-insensitive: an explicit value replaces the ambient one in any spelling.
+    for (const held of Object.keys(merged)) if (held.toLowerCase() === lower) delete merged[held]
+    merged[name] = own[name]!
+  }
+  return merged
 }
+/** Whether a header record already names `target` (lowercase) in any spelling. */
+export const hasHeaderName = (headers: Readonly<Record<string, string>>, target: string): boolean =>
+  Object.keys(headers).some((name) => name.toLowerCase() === target)
 
 /** Return an HTTP result that retains the status literal and body type for the client. */
 export function status<const Code extends number>(
@@ -145,9 +156,14 @@ export function status(
     // caller outside the server, say. Built on demand, never on the lanes that matter.
     toResponse(): Response {
       const headers: Record<string, string> = { ...init?.headers }
-      if (body === undefined) return new Response(null, { status: code, headers })
-      headers["content-type"] ??= JSON_CONTENT_TYPE
-      return new Response(jsonText(body), { status: code, headers })
+      if (body === undefined || code === 204 || code === 205 || code === 304)
+        return new Response(null, { status: code, headers })
+      // `JSON.stringify` yields undefined for a value with no JSON form (a symbol, a function).
+      const text: string | undefined = jsonText(body)
+      if (text === undefined)
+        throw new TypeError("[nifra] status() body has no JSON representation")
+      if (!hasHeaderName(headers, "content-type")) headers["content-type"] = JSON_CONTENT_TYPE
+      return new Response(text, { status: code, headers })
     },
   } as StatusResponse<number, unknown>
 }
