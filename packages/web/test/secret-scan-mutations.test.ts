@@ -594,7 +594,7 @@ describe("catalog lexer edges, pair locations, and redactor formats", () => {
     expect(scan(`const u = "https://example.com/?token=Zq8mW2vX9pLr4TbN%2B7yKc3HdF"`)).toHaveLength(
       1,
     )
-    expect(scan(`const u = "https://example.com/?token=<your-token-here>).";`)).toEqual([])
+    expect(scan(`const u = "https://example.com/?token=Zq8mW2vX9p_example).";`)).toEqual([])
   })
 
   test("originName keeps lexical app-relative paths and falls back to realpath for symlinked roots", () => {
