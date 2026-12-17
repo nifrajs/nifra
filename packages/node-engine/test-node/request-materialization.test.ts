@@ -154,3 +154,74 @@ for (const size of [70_000, 300_000]) {
     }
   })
 }
+
+test("a body handed to the capped reader and then changed does not change what the request replays", async () => {
+  const seen = Promise.withResolvers<{ first: number; replayed: number }>()
+  const app = server().post("/", { wire: "raw" }, async (c) => {
+    const first = await c.boundedBody(1_000_000)
+    first[0] = 0x7a
+    const replayed = new Uint8Array(await c.request.arrayBuffer())
+    seen.resolve({ first: first[0] ?? -1, replayed: replayed[0] ?? -1 })
+    return c.text("ok")
+  })
+  const running = await serve(app, options)
+  try {
+    const body = Buffer.alloc(300_000, 0x62)
+    await (await fetch(`http://127.0.0.1:${running.port}/`, { method: "POST", body })).text()
+    assert.deepEqual(await within(seen.promise), { first: 0x7a, replayed: 0x62 })
+  } finally {
+    await running.stop({ drainMs: 0 })
+  }
+})
+
+test("a request kept past a body-less reply still reads its large body", async () => {
+  let kept: Request | undefined
+  const running = await serve(
+    {
+      fetch(req) {
+        kept = req
+        return new Response(null, { status: 204 })
+      },
+    },
+    options,
+  )
+  try {
+    const body = Buffer.alloc(300_000, 0x62)
+    const res = await fetch(`http://127.0.0.1:${running.port}/`, { method: "POST", body })
+    assert.equal(res.status, 204)
+    assert.equal((await within((kept as Request).arrayBuffer())).byteLength, 300_000)
+  } finally {
+    await running.stop({ drainMs: 0 })
+  }
+})
+
+test("a clone of the request aborts when the client leaves", async () => {
+  const seen = Promise.withResolvers<AbortSignal>()
+  const running = await serve(
+    {
+      async fetch(req) {
+        const copy = req.clone()
+        seen.resolve(copy.signal)
+        await new Promise((resolve) =>
+          copy.signal.addEventListener("abort", resolve, { once: true }),
+        )
+        return new Response("gone")
+      },
+    },
+    options,
+  )
+  const socket = connect(running.port, "127.0.0.1")
+  try {
+    socket.on("error", () => {})
+    socket.write("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    const signal = await within(seen.promise)
+    assert.equal(signal.aborted, false)
+    const aborted = once(signal, "abort")
+    socket.destroy()
+    await within(aborted)
+    assert.equal(signal.aborted, true)
+  } finally {
+    socket.destroy()
+    await running.stop({ drainMs: 0 })
+  }
+})

@@ -55,7 +55,7 @@ function uploadedFile(body, boundary) {
     const headEnd = body.indexOf(HEADER_END, at)
     if (headEnd < 0) return null
     const head = body.toString("latin1", at + 2, headEnd + 2)
-    let end = body.indexOf(next, headEnd + 2)
+    let end = body.indexOf(next, headEnd + 4)
     while (end >= 0) {
       const after = end + next.length
       if (

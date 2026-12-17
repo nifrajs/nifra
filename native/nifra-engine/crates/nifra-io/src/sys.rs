@@ -2317,17 +2317,33 @@ pub(crate) fn read_into_conn(
                     has_buf_plaintext = true;
                     let mut read_total = n;
                     while read_total < MAX_READ_PER_EVENT {
-                        // The rest of a large request lands in `read_buf` itself: a copy through
-                        // `scratch` is a pass over every byte of it for nothing.
-                        core.read_buf.reserve(scratch.len());
-                        let spare = core.read_buf.spare_capacity_mut();
-                        let room = spare.len().min(MAX_READ_PER_EVENT - read_total);
-                        let m = recv_nonblock(core.fd, spare.as_mut_ptr(), room);
+                        // The rest of a large request lands in `read_buf` itself when it already has
+                        // room: a copy through `scratch` is a pass over every byte for nothing. A full
+                        // buffer receives into `scratch` and grows only once bytes arrive, so a read
+                        // that finds nothing leaves its capacity alone.
+                        let direct =
+                            core.read_buf.capacity() - core.read_buf.len() >= scratch.len();
+                        let (m, room) = if direct {
+                            let spare = core.read_buf.spare_capacity_mut();
+                            let room = spare.len().min(MAX_READ_PER_EVENT - read_total);
+                            (recv_nonblock(core.fd, spare.as_mut_ptr(), room), room)
+                        } else {
+                            let room = scratch.len().min(MAX_READ_PER_EVENT - read_total);
+                            (recv_nonblock(core.fd, scratch.as_mut_ptr(), room), room)
+                        };
                         if m > 0 {
                             let m = m as usize;
                             read_total += m;
-                            // SAFETY: `recv_nonblock` initialized `m` bytes of the spare capacity.
-                            unsafe { core.read_buf.set_len(core.read_buf.len() + m) };
+                            if direct {
+                                // SAFETY: `recv_nonblock` initialized `m` bytes of the spare capacity.
+                                unsafe { core.read_buf.set_len(core.read_buf.len() + m) };
+                            } else {
+                                let ptr = scratch.as_ptr().cast::<u8>();
+                                // SAFETY: `recv_nonblock` initialized the first `m` bytes of `scratch`.
+                                core.read_buf.extend_from_slice(unsafe {
+                                    std::slice::from_raw_parts(ptr, m)
+                                });
+                            }
                             if m < room {
                                 break;
                             }

@@ -972,6 +972,26 @@ Object.defineProperty(EngineRequest.prototype, "signal", {
   },
 })
 
+// A clone is built by the platform from the request's internal signal, which this class never
+// connects to the connection; its signal reads from the source as the original's does.
+Object.defineProperty(EngineRequest.prototype, "clone", {
+  configurable: true,
+  writable: true,
+  value(this: SourcedRequest): Request {
+    const copy: SourcedRequest = Object.getPrototypeOf(EngineRequest.prototype).clone.call(this)
+    const source = this[SOURCE]
+    if (source !== undefined) {
+      copy[SOURCE] = source
+      Object.defineProperty(copy, "signal", {
+        configurable: true,
+        enumerable: true,
+        get: () => source.abortSignal(),
+      })
+    }
+    return copy
+  },
+})
+
 const limitBody = (request: Request): void => {
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the tag is optional, so an untagged Request reads as undefined
   ;(request as SourcedRequest)[SOURCE]?.limitBody()
@@ -1199,8 +1219,6 @@ class RustBatchSource {
   private controller: AbortController | undefined
   /** The built `Request` reads its body from this source on first use rather than owning a copy. */
   private lazyBody = false
-  /** `bodyBytes` is an exact, unshared engine buffer, so the first reader may be given it as is. */
-  private bodyOwned = false
 
   constructor(
     server: RustUvServer,
@@ -1322,10 +1340,14 @@ class RustBatchSource {
     terminateReqBodyStream(state, refusal)
   }
 
+  /** Read the body a built `Request` still defers, before a native reply drops the engine's copy. */
+  captureBody(): void {
+    if (this.lazyBody && this.bodyBytes === undefined) this.toBytes()
+  }
+
   release(): void {
     const reqId = this.id
-    // A Request that has not read its body yet would find the engine's copy gone.
-    if (this.lazyBody && this.bodyBytes === undefined) this.toBytes()
+    this.captureBody()
     this.id = -1
     const state = this.streamState
     if (state !== undefined && !state.ended) {
@@ -1482,8 +1504,6 @@ class RustBatchSource {
     const buf = this.server.getBody(this.id)
     this.bodyBytes =
       buf === null ? null : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
-    this.bodyOwned =
-      buf !== null && buf.byteOffset === 0 && buf.byteLength === buf.buffer.byteLength
     return this.bodyBytes
   }
 
@@ -1592,12 +1612,8 @@ class RustBatchSource {
     }
     const bytes = this.toBytes()
     if (bytes === null) return Promise.resolve(NO_BODY)
-    if (this.bodyOwned) {
-      // A large body is allocated for this request alone; copying it again costs a fresh mapping.
-      this.bodyOwned = false
-      return Promise.resolve(bytes.buffer)
-    }
-    // Exactly the body's bytes: `bytes` may be a view into a pooled Buffer.
+    // A copy, never `bytes` itself: the request replays its body from `bytes`, and a caller may write
+    // to what it was given. Exactly the body's bytes: `bytes` may be a view into a pooled Buffer.
     const copy = new Uint8Array(bytes.byteLength)
     copy.set(bytes)
     return Promise.resolve(copy.buffer)
@@ -1608,10 +1624,6 @@ class RustBatchSource {
       return this.drainStreamBytes().then((bytes) => new Uint8Array(bytes))
     }
     const bytes = this.toBytes() ?? NO_BODY_BYTES
-    if (this.bodyOwned) {
-      this.bodyOwned = false
-      return Promise.resolve(bytes)
-    }
     // A copy, as `arrayBuffer()`: the view's `.buffer` would expose the rest of a pooled Buffer.
     return Promise.resolve(new Uint8Array(bytes))
   }
@@ -1696,13 +1708,17 @@ class RustBatchSource {
           // that reads them through the capped readers; a pull-driven stream pays only on first read.
           const source = this
           this.lazyBody = true
-          init.body = new ReadableStream<Uint8Array<ArrayBuffer>>({
-            pull(controller) {
-              const bytes = source.toBytes()
-              if (bytes !== null && bytes.byteLength > 0) controller.enqueue(bytes.slice())
-              controller.close()
+          init.body = new ReadableStream<Uint8Array<ArrayBuffer>>(
+            {
+              pull(controller) {
+                const bytes = source.toBytes()
+                if (bytes !== null && bytes.byteLength > 0) controller.enqueue(bytes.slice())
+                controller.close()
+              },
             },
-          })
+            // Zero: the default queue pulls once with no reader, copying a body nobody asked for.
+            { highWaterMark: 0 },
+          )
           init.duplex = "half"
         }
       }
@@ -2071,6 +2087,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     if (!source.aborted && !source.settled) {
       // The engine throws when it fails here; this is the last handler, so it only reports.
       try {
+        source.captureBody()
         if (source.headWritten) {
           // A clean end would tell the client (and any cache) the truncated body is whole.
           uvServer.abortStream(source.requestId)
@@ -2096,6 +2113,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     defaultType: string | undefined,
     headLength?: number,
   ): void => {
+    source.captureBody()
     source.responseStatus = status
     const bodyless = isBodyless(status)
     const flat = validateAndBuildFlatHeaders(
@@ -2284,6 +2302,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     defaultBodyType?: string,
   ): void => {
     if (source.aborted || source.settled) return
+    source.captureBody()
     try {
       if (outcome.kind === "json" || outcome.kind === "body") {
         const { body, headers, status } = outcome

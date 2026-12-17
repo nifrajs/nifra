@@ -68,7 +68,9 @@ const workloads = {
     headers: { "Content-Type": "multipart/form-data; boundary=B0und4ry" },
   },
 }
-const names = (env.WORKLOADS || Object.keys(workloads).join(",")).split(",")
+// The default run is the four legacy workloads, which every legacy target serves; the entry-* ones
+// answer other routes and are chosen by name.
+const names = (env.WORKLOADS || "get,getheavy,post13,post1k").split(",")
 
 mkdirSync(out, { recursive: true })
 // Quoted, not a long bracket: `[[==[` would open one as a table index.
