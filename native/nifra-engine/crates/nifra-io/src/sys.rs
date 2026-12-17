@@ -1061,6 +1061,50 @@ impl LoopClock {
     }
 }
 
+/// Buffers kept per thread for bodies that span several reads, so a stream of uploads does not map,
+/// fault in and unmap a fresh region for every request (a buffer shrunk to scratch size and regrown
+/// is exactly that cycle).
+#[derive(Default)]
+struct BodyBufs {
+    bufs: Vec<Vec<u8>>,
+    bytes: usize,
+}
+
+const BODY_BUF_MAX: usize = 1024 * 1024;
+const BODY_BUFS_MAX_BYTES: usize = 16 * 1024 * 1024;
+
+thread_local! {
+    static BODY_BUFS: std::cell::RefCell<BodyBufs> = std::cell::RefCell::new(BodyBufs::default());
+}
+
+/// Park an emptied buffer for the next large body, or hand it back when the pool is full or the
+/// buffer is too large to be worth keeping.
+fn stash_body_buf(mut buf: Vec<u8>) -> Result<(), Vec<u8>> {
+    let cap = buf.capacity();
+    if cap > BODY_BUF_MAX {
+        return Err(buf);
+    }
+    BODY_BUFS.with(|pool| {
+        let mut pool = pool.borrow_mut();
+        if pool.bytes + cap > BODY_BUFS_MAX_BYTES {
+            return Err(std::mem::take(&mut buf));
+        }
+        pool.bytes += cap;
+        buf.clear();
+        pool.bufs.push(buf);
+        Ok(())
+    })
+}
+
+fn take_body_buf() -> Option<Vec<u8>> {
+    BODY_BUFS.with(|pool| {
+        let mut pool = pool.borrow_mut();
+        let buf = pool.bufs.pop()?;
+        pool.bytes -= buf.capacity();
+        Some(buf)
+    })
+}
+
 fn alloc_read_scratch() -> Vec<MaybeUninit<u8>> {
     let mut v = Vec::with_capacity(READ_SCRATCH_SIZE);
     // SAFETY: `MaybeUninit<u8>` requires no initialization; callers only read indices written by `recv`.
@@ -2134,20 +2178,29 @@ pub(crate) fn read_into_conn(
                     let ptr = scratch.as_ptr().cast::<u8>();
                     // SAFETY: `recv_nonblock` initialized the first `n` bytes of `scratch`.
                     let filled = unsafe { std::slice::from_raw_parts(ptr, n) };
+                    // A full scratch means the request is bigger than one read: start from a
+                    // buffer that already has room, not one that doubles its way up.
+                    if core.read_buf.capacity() < scratch.len() * 2 {
+                        if let Some(parked) = take_body_buf() {
+                            core.read_buf = parked;
+                        }
+                    }
                     core.read_buf.extend_from_slice(filled);
                     has_buf_plaintext = true;
                     let mut read_total = n;
                     while read_total < MAX_READ_PER_EVENT {
-                        let m = recv_nonblock(core.fd, scratch.as_mut_ptr(), scratch.len());
+                        // The rest of a large request lands in `read_buf` itself: a copy through
+                        // `scratch` is a pass over every byte of it for nothing.
+                        core.read_buf.reserve(scratch.len());
+                        let spare = core.read_buf.spare_capacity_mut();
+                        let room = spare.len().min(MAX_READ_PER_EVENT - read_total);
+                        let m = recv_nonblock(core.fd, spare.as_mut_ptr(), room);
                         if m > 0 {
                             let m = m as usize;
                             read_total += m;
-                            // SAFETY: `recv_nonblock` initialized the first `m` bytes of `scratch`.
-                            let chunk = unsafe {
-                                std::slice::from_raw_parts(scratch.as_ptr().cast::<u8>(), m)
-                            };
-                            core.read_buf.extend_from_slice(chunk);
-                            if m < scratch.len() {
+                            // SAFETY: `recv_nonblock` initialized `m` bytes of the spare capacity.
+                            unsafe { core.read_buf.set_len(core.read_buf.len() + m) };
+                            if m < room {
                                 break;
                             }
                         } else if m == 0 {
@@ -2302,7 +2355,13 @@ pub(crate) fn apply_conn_action(
             }
         }
         if read_buf.is_empty() && read_buf.capacity() > SHRINK_THRESHOLD {
-            read_buf.shrink_to(READ_SCRATCH_SIZE);
+            read_buf = match stash_body_buf(read_buf) {
+                Ok(()) => Vec::new(),
+                Err(mut over) => {
+                    over.shrink_to(READ_SCRATCH_SIZE);
+                    over
+                }
+            };
         }
         if read_buf.is_empty() {
             core.partial_since = None;
@@ -2444,4 +2503,30 @@ fn collect_timeouts<'a>(
 
 fn past_grace(eof_at: Option<Instant>, now: Instant) -> bool {
     eof_at.is_some_and(|at| now.duration_since(at) >= HALF_CLOSE_GRACE)
+}
+
+#[cfg(test)]
+mod body_buf_tests {
+    use super::*;
+
+    #[test]
+    fn parked_buffers_are_reused_and_bounded() {
+        assert!(take_body_buf().is_none());
+        let mut big = Vec::with_capacity(256 * 1024);
+        big.extend_from_slice(b"stale");
+        assert!(stash_body_buf(big).is_ok());
+        let again = take_body_buf().expect("the parked buffer comes back");
+        assert!(again.is_empty() && again.capacity() >= 256 * 1024);
+        assert!(take_body_buf().is_none());
+
+        let huge = Vec::with_capacity(BODY_BUF_MAX + 1);
+        assert!(stash_body_buf(huge).is_err());
+
+        let mut parked = 0;
+        while stash_body_buf(Vec::with_capacity(BODY_BUF_MAX)).is_ok() {
+            parked += 1;
+        }
+        assert_eq!(parked, BODY_BUFS_MAX_BYTES / BODY_BUF_MAX);
+        while take_body_buf().is_some() {}
+    }
 }

@@ -34,6 +34,9 @@ function boundaryOf(header) {
   return boundary !== null && BOUNDARY.test(boundary) ? boundary : null
 }
 
+// A Buffer over the same bytes: `Buffer.from(bytes)` would copy the whole body.
+const asBuffer = (bytes) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+
 // The bytes of the one uploaded `file` part, or null when the body is malformed or holds no, or
 // more than one, uploaded file. A part with an empty filename is an unselected input and is skipped.
 function uploadedFile(body, boundary) {
@@ -112,7 +115,7 @@ export function createApp() {
       if (!MULTIPART_TYPE.test(mediaType(type))) return fail(c, 415)
       const boundary = boundaryOf(type)
       if (boundary === null) return fail(c, 400)
-      const file = uploadedFile(Buffer.from(await c.boundedBody()), boundary)
+      const file = uploadedFile(asBuffer(await c.boundedBody()), boundary)
       if (file === null) return fail(c, 400)
       const last = file.length - 1
       const checksum = createHash("sha256").update(file).digest("hex")
