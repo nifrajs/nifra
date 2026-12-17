@@ -277,6 +277,8 @@ pub struct ParsedRequest<'a> {
     pub http10: bool,
     pub is_chunked: bool,
     pub is_ws_upgrade: bool,
+    /// The request carries `Origin` or `Sec-Fetch-Site`, so a browser sent it.
+    pub browser_origin: bool,
     pub keep_alive: bool,
     pub over_max_body: bool,
     pub head_len: usize,
@@ -763,6 +765,7 @@ pub fn parse_http1_resume<'a>(
     let mut is_chunked = false;
     let mut has_te = false;
     let mut is_ws_upgrade = false;
+    let mut browser_origin = false;
     let default_keep_alive = req.version.unwrap_or(1) == 1;
     let mut close_seen = false;
     let mut keep_alive_seen = false;
@@ -805,6 +808,8 @@ pub fn parse_http1_resume<'a>(
                 is_json_ct = Some(essence.eq_ignore_ascii_case(b"application/json"));
                 content_type = Some(trim_ows(h.value));
             }
+            6 if name.eq_ignore_ascii_case("origin") => browser_origin = true,
+            14 if name.eq_ignore_ascii_case("sec-fetch-site") => browser_origin = true,
             14 if name.eq_ignore_ascii_case("content-length") => {
                 let parsed = parse_trimmed_u64(strict()?)?;
                 if let Some(prev) = content_length {
@@ -858,6 +863,7 @@ pub fn parse_http1_resume<'a>(
             http10,
             is_chunked: false,
             is_ws_upgrade: false,
+            browser_origin,
             keep_alive,
             body: Cow::Borrowed(&[]),
             trailers: Vec::new(),
@@ -946,6 +952,7 @@ pub fn parse_http1_resume<'a>(
         http10,
         is_chunked,
         is_ws_upgrade,
+        browser_origin,
         keep_alive,
         over_max_body,
         head_len,
@@ -1858,6 +1865,24 @@ impl<'a> BatchPacker<'a> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn browser_origin_is_flagged_from_either_header_in_any_case() {
+        let parse = |head: &str| match parse_http1(head.as_bytes(), ParseLimits::default()) {
+            Ok(ParseStatus::Complete(req)) => req.browser_origin,
+            other => panic!("expected a complete request, got {other:?}"),
+        };
+        assert!(!parse(
+            "POST /u HTTP/1.1\r\nHost: a\r\nContent-Length: 0\r\n\r\n"
+        ));
+        assert!(parse(
+            "POST /u HTTP/1.1\r\nHost: a\r\nORIGIN: https://x\r\nContent-Length: 0\r\n\r\n"
+        ));
+        assert!(parse("POST /u HTTP/1.1\r\nHost: a\r\nSec-Fetch-Site: same-origin\r\nContent-Length: 0\r\n\r\n"));
+        assert!(!parse(
+            "POST /u HTTP/1.1\r\nHost: a\r\nX-Origin: 1\r\nContent-Length: 0\r\n\r\n"
+        ));
+    }
+
     use super::*;
 
     /// The position check agrees with a scan of the whole head on everything `httparse` accepts.
