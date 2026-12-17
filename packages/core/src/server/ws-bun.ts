@@ -1,10 +1,3 @@
-/**
- * Bun WebSocket plumbing - the `websocket` dispatcher config `listen()` hands to Bun's serve when
- * the app has WS routes. Lives behind the `@nifrajs/core/ws` subpath (via `ws-hook.ts`) so the base
- * bundle of a no-WebSocket app never ships it; `server.ts` only imports the **types** from here
- * (erased). No `Bun.*` calls here - the runtime seam stays in `server.ts` (see runtime-boundary.test).
- */
-
 import {
   assertCloseArgs,
   createWebSocketSender,
@@ -178,12 +171,14 @@ export function createBunWsHandlers(
   return {
     maxPayloadLength: listenerCap,
     open: (raw) => {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Only Bun invokes this adapter with its own server socket.
       const ws = raw as BunSocket
       const nifra = wrapBunSocket(ws, topics, ws.data.handler, nativePubsub)
       ws.data.nifra = nifra
       dispatchWsCallback(() => ws.data.handler.open?.(nifra), nifra, ws.data.handler)
     },
     message: (raw, message) => {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Only Bun invokes this adapter with its own server socket.
       const ws = raw as BunSocket
       // Only a socket whose app declares less than the listener admits pays for a size check.
       const cap = ws.data.maxPayloadBytes ?? appCap
@@ -205,6 +200,7 @@ export function createBunWsHandlers(
       }
     },
     close: (raw, code, reason) => {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Only Bun invokes this adapter with its own server socket.
       const ws = raw as BunSocket
       const nifra = ws.data.nifra ?? wrapBunSocket(ws, topics, ws.data.handler, nativePubsub)
       // Registry mode: drop topic subscriptions so it never holds a dead socket. Native mode: Bun

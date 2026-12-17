@@ -1,14 +1,4 @@
-/**
- * WebSocket runtime contract. `server.ts` type-imports only this; the `.use(websocket())` plugin
- * (from `@nifrajs/core/ws`) installs the implementation on a server instance via the `INSTALL_WS`
- * symbol seam. That keeps the WS dispatcher, pub/sub registry, Bun socket plumbing, and
- * message-schema validation out of the base server bundle for apps that never call `app.ws()`
- * (~1.5 KB gzipped on the minimal-app benchmark).
- *
- * Only type declarations below - this module must stay weightless, it is always in the base bundle.
- */
-
-import type { ProtoPoisoning } from "./proto-guard.ts"
+import type { ProtoPoisoning } from "@nifrajs/kit/server/proto-guard"
 import type {
   NifraWebSocket,
   StandardWebSocket,

@@ -1,14 +1,17 @@
-/** Opt-in versioned transport integration. Kept outside the server kernel's bare dependency graph. */
+import { readBoundedBytes } from "@nifrajs/kit/server/body"
+import { jsonError } from "@nifrajs/kit/server/http"
+import { guardDecodedValue, type ProtoPoisoning } from "@nifrajs/kit/server/proto-guard"
+import { carryToCopy } from "@nifrajs/kit/server/request-local"
+import {
+  isResponseResult,
+  PRE_DECODED_BODY,
+  type PreDecodedBody,
+} from "@nifrajs/kit/server/runtime-core"
 import {
   encodeTransportResponse,
   type TransportCodec,
   type TransportCodecRegistry,
 } from "../transport-codec.ts"
-import { readBoundedBytes } from "./body.ts"
-import { jsonError } from "./http.ts"
-import { guardDecodedValue, type ProtoPoisoning } from "./proto-guard.ts"
-import { carryToCopy } from "./request-local.ts"
-import { isResponseResult, PRE_DECODED_BODY, type PreDecodedBody } from "./runtime-core.ts"
 import type { AnyServer, IdentityPlugin } from "./server.ts"
 
 interface TransportBodySource {
@@ -119,7 +122,7 @@ export function transportCodecs(
           headers,
           // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: every reader behind readBoundedBytes yields an unshared buffer, which a Request body accepts.
           body: decoded.bytes as Uint8Array<ArrayBuffer>,
-          signal: request.signal as never,
+          signal: request.signal,
         })
         const stash: PreDecodedBody = {
           value: decoded.value,
@@ -143,5 +146,5 @@ export function transportCodecs(
     })
     return app
   }
-  return Object.assign(apply, { pluginName: "nifra:transport-codecs" }) as IdentityPlugin
+  return Object.assign(apply, { pluginName: "nifra:transport-codecs" })
 }

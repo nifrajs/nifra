@@ -2,10 +2,12 @@
 import type { TransportCodec } from "./transport-codec.ts"
 import { parse as parseWire, stringify as stringifyWire, type WireDecodeLimits } from "./wire.ts"
 
+/** Set reconstruction limits for rich wire values. */
 export interface RichWireCodecOptions {
   readonly limits?: WireDecodeLimits
 }
 
+/** Create an opt-in codec that preserves rich values and object identity. */
 export function richWireCodec(options: RichWireCodecOptions = {}): TransportCodec {
   const limits = Object.freeze({ ...(options.limits ?? {}) })
   return Object.freeze({

@@ -1,5 +1,3 @@
-/** Descriptive projections of typed tool contracts for model and transport catalogs. */
-
 import {
   type ToolAnnotations,
   type ToolApprovalPolicy,
