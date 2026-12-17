@@ -793,11 +793,6 @@ impl PendingReq {
         self.cold.as_ref().and_then(|c| c.custom_method.as_deref())
     }
 
-    #[inline]
-    fn body(&self) -> Option<&[u8]> {
-        self.cold.as_ref().and_then(|c| c.body.as_deref())
-    }
-
     fn parsed_head(&mut self, arena: &[u8]) -> &[String] {
         let raw = &self.raw_head;
         let cold = self.cold.get_or_insert_with(Default::default);
@@ -6128,6 +6123,15 @@ impl UvHttpServer {
         frame: &mut Vec<u8>,
         out_conn_id: Option<&mut Option<u32>>,
     ) -> bool {
+        #[cfg(feature = "fault-injection")]
+        assert!(
+            !st.template_meta
+                .get(template_id as usize)
+                .is_some_and(|(_, headers)| headers
+                    .iter()
+                    .any(|(name, _)| name == "x-nifra-panic-flush")),
+            "injected fault"
+        );
         if st.compression.enabled && !available_response(st, req_id) {
             return false;
         }
