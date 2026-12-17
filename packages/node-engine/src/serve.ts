@@ -207,7 +207,8 @@ interface RustUvServer {
   getBatchBuffers(): RustBatchBuffers
   getMethod(reqId: number): string | null
   getHeader(reqId: number, name: string): string | null
-  getHeaders(reqId: number): string[]
+  /** `name\nvalue\nname\nvalue...`, names lowercase; empty for none. */
+  getHeaders(reqId: number): string
   getTrailers(reqId: number): string[]
   setResponseTrailers(reqId: number, flatTrailers: string[]): boolean
   writeInformational(reqId: number, status: number, flatHeaders?: string[] | null): boolean
@@ -1159,6 +1160,8 @@ class RustBatchSource {
   private controller: AbortController | undefined
   /** The built `Request` reads its body from this source on first use rather than owning a copy. */
   private lazyBody = false
+  /** `bodyBytes` is an exact, unshared engine buffer, so the first reader may be given it as is. */
+  private bodyOwned = false
 
   constructor(
     server: RustUvServer,
@@ -1330,21 +1333,20 @@ class RustBatchSource {
     if (this.urlValue === undefined) {
       if (this.method === "CONNECT") {
         const target =
-          this.target === "/"
-            ? (this.authority ??
-              (this.id >= 0 ? this.server.getHeader(this.id, "host") : null) ??
-              "localhost")
-            : this.target
+          this.target === "/" ? (this.authority ?? this.hostHeader() ?? "localhost") : this.target
         this.urlValue = `${this.protocol}://${target}`
       } else {
-        const host =
-          this.authority ??
-          (this.id >= 0 ? this.server.getHeader(this.id, "host") : null) ??
-          "localhost"
+        const host = this.authority ?? this.hostHeader() ?? "localhost"
         this.urlValue = `${this.protocol}://${host}${this.target}`
       }
     }
     return this.urlValue
+  }
+
+  /** The Host field: from the parsed headers when they exist, else one engine lookup. */
+  private hostHeader(): string | null {
+    if (this.headersValue !== undefined) return this.headersValue.get("host")
+    return this.id >= 0 ? this.server.getHeader(this.id, "host") : null
   }
 
   header(name: string): string | null {
@@ -1370,10 +1372,11 @@ class RustBatchSource {
 
   get headers(): Headers {
     if (this.headersValue === undefined) {
-      const pairs = this.id < 0 ? [] : this.server.getHeaders(this.id)
+      const block = this.id < 0 ? "" : this.server.getHeaders(this.id)
       const h = new Headers()
-      for (let i = 0; i < pairs.length; i += 2) {
-        h.append(pairs[i] ?? "", pairs[i + 1] ?? "")
+      if (block !== "") {
+        const parts = block.split("\n")
+        for (let i = 0; i + 1 < parts.length; i += 2) h.append(parts[i] ?? "", parts[i + 1] ?? "")
       }
       this.headersValue = h
     }
@@ -1435,6 +1438,8 @@ class RustBatchSource {
     const buf = this.server.getBody(this.id)
     this.bodyBytes =
       buf === null ? null : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
+    this.bodyOwned =
+      buf !== null && buf.byteOffset === 0 && buf.byteLength === buf.buffer.byteLength
     return this.bodyBytes
   }
 
@@ -1543,6 +1548,11 @@ class RustBatchSource {
     }
     const bytes = this.toBytes()
     if (bytes === null) return Promise.resolve(NO_BODY)
+    if (this.bodyOwned) {
+      // A large body is allocated for this request alone; copying it again costs a fresh mapping.
+      this.bodyOwned = false
+      return Promise.resolve(bytes.buffer)
+    }
     // Exactly the body's bytes: `bytes` may be a view into a pooled Buffer.
     const copy = new Uint8Array(bytes.byteLength)
     copy.set(bytes)
@@ -1553,8 +1563,13 @@ class RustBatchSource {
     if (this.streamState !== undefined) {
       return this.drainStreamBytes().then((bytes) => new Uint8Array(bytes))
     }
+    const bytes = this.toBytes() ?? NO_BODY_BYTES
+    if (this.bodyOwned) {
+      this.bodyOwned = false
+      return Promise.resolve(bytes)
+    }
     // A copy, as `arrayBuffer()`: the view's `.buffer` would expose the rest of a pooled Buffer.
-    return Promise.resolve(new Uint8Array(this.toBytes() ?? NO_BODY_BYTES))
+    return Promise.resolve(new Uint8Array(bytes))
   }
 
   jsonNow(): { readonly value: unknown; readonly byteLength: number } | undefined {

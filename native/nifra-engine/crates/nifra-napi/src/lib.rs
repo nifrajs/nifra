@@ -817,6 +817,21 @@ fn collect_validated_headers(head: &[u8]) -> Vec<String> {
         .collect()
 }
 
+/// Every validated field as `name\nvalue\nname\nvalue...`, names lowercased. A validated field holds no
+/// LF, so one string crosses the boundary where a `Vec<String>` makes a JS string per element.
+fn joined_validated_headers(head: &[u8]) -> String {
+    let mut out = String::with_capacity(head.len());
+    for (name, value) in validated_headers(head) {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.extend(name.iter().map(|b| b.to_ascii_lowercase() as char));
+        out.push('\n');
+        out.push_str(&latin1_text(value));
+    }
+    out
+}
+
 fn validated_header(head: &[u8], name: &str) -> Option<String> {
     let mut values = validated_headers(head)
         .filter(|(key, _)| key.eq_ignore_ascii_case(name.as_bytes()))
@@ -4007,9 +4022,9 @@ impl UvHttpServer {
         validated_header(pending.raw_head.as_bytes(batch_heads), &name)
     }
 
-    /// Lazily return all request headers as `[lowercaseName, value, ...]`.
+    /// Lazily return all request headers as one `name\nvalue\nname\nvalue...` string, names lowercase.
     #[napi(catch_unwind)]
-    pub fn get_headers(&self, req_id: u32) -> Vec<String> {
+    pub fn get_headers(&self, req_id: u32) -> String {
         let mut st = self.shared.borrow_mut();
         let UvHttpShared {
             ref mut pending,
@@ -4017,20 +4032,24 @@ impl UvHttpServer {
             ..
         } = *st;
         let Some(pending) = pending.get_mut(req_id) else {
-            return Vec::new();
+            return String::new();
         };
         if let Some(h2_hdrs) = pending.h2_headers() {
-            let mut out = Vec::with_capacity(h2_hdrs.len() * 2);
+            let mut out = String::new();
             for (k, v) in h2_hdrs {
-                out.push(k.to_string());
-                out.push(v.to_string());
+                if !out.is_empty() {
+                    out.push('\n');
+                }
+                out.push_str(k);
+                out.push('\n');
+                out.push_str(v);
             }
             return out;
         }
-        let headers = collect_validated_headers(pending.raw_head.as_bytes(batch_heads));
+        let headers = joined_validated_headers(pending.raw_head.as_bytes(batch_heads));
         #[cfg(feature = "fault-injection")]
         assert!(
-            !headers.iter().any(|part| part == "x-nifra-panic"),
+            !headers.split('\n').any(|part| part == "x-nifra-panic"),
             "injected fault"
         );
         headers
@@ -4039,9 +4058,10 @@ impl UvHttpServer {
     /// Lazily return the complete request body (used for bodies > 64 KiB or chunked uploads).
     #[napi(catch_unwind)]
     pub fn get_body(&self, req_id: u32) -> Option<Buffer> {
-        let st = self.shared.borrow();
-        let pending = st.pending.get(req_id)?;
-        pending.body().map(Buffer::from)
+        // Moved, not copied: the JS side caches what it is given, so it asks once.
+        let mut st = self.shared.borrow_mut();
+        let body = st.pending.get_mut(req_id)?.cold.as_mut()?.body.take()?;
+        Some(Buffer::from(body))
     }
 
     /// Set the fields an HTTP/2 response ends with, as `[name, value, ...]`, before its body ends.
