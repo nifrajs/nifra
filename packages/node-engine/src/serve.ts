@@ -820,6 +820,34 @@ function fixedHeaders(headers: readonly (readonly [string, string])[]): string[]
 
 const checkedNames = new Set<string>()
 
+/** One validated response header as `headerBlock` writes it: `line` is empty for a field the engine owns. */
+interface HeaderLine {
+  readonly line: string
+  readonly typed: boolean
+}
+
+// A response repeats the same few fields, so what checking one costs (a lower-casing, a name and a
+// value regex, a string join) is paid once per distinct name and value. Bounded: a field whose
+// value changes per request must not grow it.
+const HEADER_LINES_MAX = 256
+const BLOCK_TEMPLATES_MAX = 64
+const headerLines = new Map<string, Map<string, HeaderLine>>()
+let headerLineCount = 0
+
+function rememberHeaderLine(name: string, value: string, entry: HeaderLine): void {
+  if (headerLineCount >= HEADER_LINES_MAX) {
+    headerLines.clear()
+    headerLineCount = 0
+  }
+  let byValue = headerLines.get(name)
+  if (byValue === undefined) {
+    byValue = new Map()
+    headerLines.set(name, byValue)
+  }
+  byValue.set(value, entry)
+  headerLineCount += 1
+}
+
 /**
  * The header lines of a batched response, under the rules of `validateAndBuildFlatHeaders`.
  * `undefined` when one cannot be written: the unbatched writer then refuses it and answers.
@@ -840,13 +868,22 @@ function headerBlock(
         checkedNames.add(name)
       }
       const value = headers[name]
-      const skip = ownedHeader(name)
-      if (!skip && !typed && name.length === 12 && name.toLowerCase() === "content-type") {
-        typed = true
+      if (typeof value === "string") {
+        const seen = headerLines.get(name)?.get(value)
+        if (seen !== undefined) {
+          block += seen.line
+          if (seen.typed) typed = true
+          continue
+        }
       }
+      const skip = ownedHeader(name)
+      const isType = !skip && name.length === 12 && name.toLowerCase() === "content-type"
+      if (isType && !typed) typed = true
       if (typeof value === "string") {
         if (BAD_VALUE.test(value)) return undefined
-        if (!skip) block += `${name}: ${value}\r\n`
+        const line = skip ? "" : `${name}: ${value}\r\n`
+        block += line
+        rememberHeaderLine(name, value, { line, typed: isType })
       } else if (value !== undefined) {
         for (const each of value) {
           if (BAD_VALUE.test(each)) return undefined
@@ -1973,6 +2010,33 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     return id
   }
 
+  // A reply that carries the same few header lines every time (a JSON content type on a text body,
+  // a cache policy) is prepared once and queued by id, as a reply with no headers is, so the engine
+  // does not re-read the same block per request. Bounded: a field that varies must not grow it.
+  const blockTemplates = new Map<number, Map<string, number>>()
+  let blockTemplateCount = 0
+  const blockTemplate = (status: number, block: string): number | undefined => {
+    const known = blockTemplates.get(status)?.get(block)
+    if (known !== undefined) return known
+    if (blockTemplateCount >= BLOCK_TEMPLATES_MAX) return undefined
+    const flat: string[] = []
+    for (const line of block.split("\r\n")) {
+      if (line === "") continue
+      const colon = line.indexOf(": ")
+      if (colon < 1) return undefined
+      flat.push(line.slice(0, colon), line.slice(colon + 2))
+    }
+    const id = uvServer.prepareResponse(status, flat)
+    let byBlock = blockTemplates.get(status)
+    if (byBlock === undefined) {
+      byBlock = new Map()
+      blockTemplates.set(status, byBlock)
+    }
+    byBlock.set(block, id)
+    blockTemplateCount += 1
+    return id
+  }
+
   const textTemplate = (status: number): number => {
     let id = textTemplates.get(status)
     if (id === undefined) {
@@ -2579,7 +2643,12 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     const type = outcome.kind === "json" ? JSON_CONTENT_TYPE : undefined
     const block = headerBlock(headers, cookies, type)
     // An empty block would read as a templated slot.
-    return block !== undefined && block !== "" && queueBlock(reqId, status, block, body)
+    if (block === undefined || block === "") return false
+    if (cookies === undefined) {
+      const template = blockTemplate(status, block)
+      if (template !== undefined) return queueSync(reqId, template, body)
+    }
+    return queueBlock(reqId, status, block, body)
   }
 
   const defaultOutcomeContentType = (
