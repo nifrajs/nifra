@@ -1,4 +1,4 @@
-// usage: node server.mjs <nifra-engine|nifra-engine-host|nifra-node|nifra-uws|moro|raw-nifra-engine|raw-uws|raw-node|raw-moro-engine> <port>
+// usage: node server.mjs <entry-before|entry-after|entry-moro|nifra-engine|nifra-engine-host|nifra-node|nifra-uws|moro|raw-nifra-engine|raw-uws|raw-node|raw-moro-engine> <port>
 // ROOT is the nifra checkout (built). MORO_DIR is packages/node-engine/bench/moro after `npm ci` there:
 // the competitors are installed only for this benchmark and are not a dependency of any nifra package.
 import { createRequire } from "node:module"
@@ -161,5 +161,16 @@ if (target.startsWith("nifra-")) {
       req.on("end", () => finish(Buffer.concat(chunks).toString("utf8")))
     })
     .listen(port, "0.0.0.0")
+} else if (target === "entry-before" || target === "entry-after") {
+  // The nifra-node-rust entry of the-benchmarker/web-frameworks as submitted (`before`) and rewritten
+  // to read through the Request-free context accessors (`after`), served by the Rust engine.
+  const { serve } = await load(`${ROOT}/packages/node-engine/dist/index.js`)
+  const { createApp } = await import(`./entries/nifra-${target.slice("entry-".length)}.mjs`)
+  await serve(createApp(), { port })
+} else if (target === "entry-moro") {
+  // The morojs-engine entry of the same benchmark, fetched at a pinned commit by the workflow.
+  if (MORO_DIR === undefined) throw new Error("MORO_DIR is required for entry-moro")
+  process.env.PORT = String(port)
+  await import(pathToFileURL(`${MORO_DIR}/entry-moro.mjs`).href)
 } else throw new Error(`unknown target ${target}`)
 console.error("ready", target, port)
