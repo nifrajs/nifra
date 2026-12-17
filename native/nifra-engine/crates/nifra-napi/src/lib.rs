@@ -1699,10 +1699,6 @@ unsafe fn call_js_ws_drain(raw_env: sys::napi_env, cb_ref: sys::napi_ref, socket
     call_js_u32(raw_env, cb_ref, socket_id);
 }
 
-fn head_has_header_name(raw_head: &[u8], target: &str) -> bool {
-    validated_headers(raw_head).any(|(name, _)| name.eq_ignore_ascii_case(target.as_bytes()))
-}
-
 fn pending_accept_encoding(pending: &mut PendingReq, batch_heads: &[u8]) -> Option<String> {
     if let Some(hdrs) = pending.h2_headers() {
         let values: Vec<&str> = hdrs
@@ -2515,8 +2511,7 @@ impl HttpUvCallbacks {
                         && !req.is_ws_upgrade
                         && !req.over_max_body
                         && req.body.is_empty()
-                        && !head_has_header_name(req_head, "origin")
-                        && !head_has_header_name(req_head, "sec-fetch-site");
+                        && !req.browser_origin;
                     let fast_hit = if !can_fast_get && !can_fast_post {
                         false
                     } else if st
