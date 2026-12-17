@@ -31,7 +31,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: 1.4.5
+          bun-version: 1.4.4
 
       - name: Runtime identity
         run: |
@@ -201,7 +201,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: 1.4.5
+          bun-version: 1.4.4
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 26.13.0
@@ -243,7 +243,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: 1.4.5
+          bun-version: 1.4.4
 
       - name: Install
         run: bun install --frozen-lockfile
@@ -275,7 +275,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: 1.4.5
+          bun-version: 1.4.4
 
       - name: Install
         run: bun install --frozen-lockfile
@@ -284,7 +284,7 @@ jobs:
         # Their dist must exist for Deno's resolver; the live and partial prerendering tests import them.
         # Middleware's build reads @nifrajs/schema's types, and schema's read @nifrajs/uploads'.
         run: >-
-          bun run --filter '@nifrajs/utils' build &&
+          bun run --filter '@nifrajs/utils' --filter '@nifrajs/kit' build &&
           bun run --filter '@nifrajs/core' build &&
           bun run --filter '@nifrajs/uploads' build &&
           bun run --filter '@nifrajs/schema' --filter '@nifrajs/web' --filter '@nifrajs/middleware' build
@@ -320,7 +320,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: 1.4.5
+          bun-version: 1.4.4
 
       # v4.4.0, a released commit rather than a branch tip. v5+ auto-enables package-manager caching
       # off `packageManager`, which looks for a lockfile this Bun repo does not have.
@@ -368,7 +368,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: 1.4.5
+          bun-version: 1.4.4
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
@@ -381,7 +381,7 @@ jobs:
         # Schema's build resolves @nifrajs/core/* through its published-style dist declarations. Keep
         # these explicit and sequential: one multi-filter invocation may start the builds in parallel,
         # which makes a clean CI checkout fail before core has emitted its subpath .d.ts files.
-        run: bun run --filter '@nifrajs/utils' build && bun run --filter '@nifrajs/core' build && bun run --filter '@nifrajs/schema' build
+        run: bun run --filter '@nifrajs/utils' --filter '@nifrajs/kit' build && bun run --filter '@nifrajs/core' build && bun run --filter '@nifrajs/schema' build
 
       - name: Run the real workerd contract laboratory
         run: bun run check:workerd
@@ -403,7 +403,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: 1.4.5
+          bun-version: 1.4.4
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
@@ -442,7 +442,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: 1.4.5
+          bun-version: 1.4.4
 
       - name: Install
         run: bun install --frozen-lockfile
