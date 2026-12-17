@@ -220,13 +220,16 @@ export function assuranceEvidenceFor(
     if (!declarationApplies(declaration, method, path)) continue
     const key = `${declaration.id}\n${declaration.source}`
     const provenance = declaration.provenance === "declared" ? "declared" : "runtime"
+    // Ranking reads the claim as `evidenceProvenance` does, so a legacy `source: "declared"` record
+    // with no provenance is declared evidence and never replaces an explicit declared one.
+    const incoming = evidenceProvenance(declaration)
     const entry = evidenceWithProvenance(declaration.id, declaration.source, provenance)
     const at = seen.get(key)
     // Runtime provenance outranks declared for the same claim, whichever was collected first.
     if (at === undefined) {
       seen.set(key, evidence.length)
       evidence.push(entry)
-    } else if (provenance === "runtime" && evidenceProvenance(evidence[at]!) === "declared") {
+    } else if (incoming === "runtime" && evidenceProvenance(evidence[at]!) === "declared") {
       evidence[at] = entry
     }
   }

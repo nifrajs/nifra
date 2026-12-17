@@ -195,3 +195,35 @@ test("a body read after a buffered read replays the bytes, whether or not it was
     expect(await new Response(request.body).text()).toBe("hello")
   }
 })
+
+test("a legacy declared record never outranks an explicit declared one", () => {
+  const evidence = assuranceEvidenceFor(
+    [
+      double({ id: "auth", source: "declared", provenance: "declared" }),
+      double({ id: "auth", source: "declared" }),
+    ],
+    "GET",
+    "/x",
+  )
+  expect(evidence.map(evidenceProvenance)).toEqual(["declared"])
+})
+
+test("a mixed-case Content-Type on a tagged JSON reply is kept, not doubled", () => {
+  const response = toResponse(
+    status(200, {}, { headers: { "Content-Type": "application/problem+json" } }),
+    double<CtxSet>({}),
+    true,
+  )
+  expect(response.headers.get("content-type")).toBe("application/problem+json")
+})
+
+test("a result whose then is not callable stays synchronous", () => {
+  const schema = double<Parameters<typeof validateStandard>[0]>({
+    "~standard": {
+      version: 1,
+      vendor: "test",
+      validate: () => Object.assign({ value: 123 }, JSON.parse('{"then":null}')),
+    },
+  })
+  expect(validateStandard(schema, 1)).toEqual({ ok: true, value: 123 })
+})
