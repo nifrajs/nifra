@@ -105,7 +105,10 @@ type RawParams<Path extends string> = string extends Path
       ? Record<Wild extends "" ? "*" : Wild, string>
       : Record<never, string>
 
-/** `[constraint, rest]` for a leading `{...}`, else `["", Text]`. One nested level, for `{[0-9]{2}}`. */
+/** `[constraint, rest]` for a leading `{...}`, else `["", Text]`. One nested level, for `{[0-9]{2}}`.
+ * An approximation of the runtime grammar, not a copy: odd forms such as a zero repeat count, `/:a:b`
+ * (the second colon is literal at runtime) or `/:id*` can type differently from how they match. The
+ * runtime router is the authority; these types only need to be right for ordinary route paths. */
 type TakeConstraint<Text extends string> = Text extends `{${infer Inner}}${infer Rest}`
   ? Inner extends `[${string}` | `\\${string}` | `${string}|${string}`
     ? Inner extends `${string}{${string}`

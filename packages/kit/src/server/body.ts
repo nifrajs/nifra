@@ -34,7 +34,9 @@ export function assertByteLimit(value: number, name = "maxBytes"): void {
     throw new RangeError(`${name} must be a non-negative safe integer`)
   }
 }
-/** Parse a decimal byte count, distinguishing malformed input from overflow. */
+/** Parse a decimal byte count, distinguishing malformed input from overflow. A digit run past the
+ * safe-integer range returns Infinity without scanning the rest, so the body is refused as too large
+ * and a hostile header costs only its leading digits. */
 export function parseContentLength(value: string): number | undefined {
   if (value.length === 0) return undefined
   let length = 0
@@ -71,6 +73,8 @@ export async function drainCapped(
   maxBytes: number,
 ): Promise<{ ok: true; bytes: Uint8Array } | typeof TOO_LARGE> {
   assertByteLimit(maxBytes)
+  // The reader lock is never released: the body is read to the end or cancelled here, and nothing
+  // reads it afterwards.
   const reader = body.getReader()
   let first: Uint8Array | undefined
   let rest: Uint8Array[] | undefined
@@ -188,6 +192,8 @@ function transportCapError(failure: BoundedReadFailure): Response {
 export function capBodyBytes(request: Request, maxBytes: number): Request {
   const body = request.body
   if (body === null) return request
+  // `maxBytes` is the server's own option, checked once when the server is built, so this per-request
+  // path does not re-check it.
   const declared = request.headers.get("content-length")
   const length = declared === null ? 0 : parseContentLength(declared)
   let total = 0
@@ -267,6 +273,9 @@ function cappedStreamOf(
     read(): Promise<{ done: false; value: Uint8Array } | { done: true; value?: undefined }>
     cancel(reason?: unknown): Promise<void>
   }
+  // The upstream reader is never released: every ending (end of stream, over the limit, an upstream
+  // error, a cancel) leaves the upstream body closed, cancelled or errored, so nothing could read it
+  // again. Only `body.locked` shows it.
   let reader: CappedReader | undefined
   let total = 0
   return new ReadableStream<Uint8Array>(
@@ -320,6 +329,7 @@ function requestBodyReaders(request: Request): RawBodyReaders {
 }
 function capRequestBodyReads(request: Request, maxBytes: number, preset?: RawBodyReaders): void {
   if (TRANSPORT_CAPPED.has(request)) return
+  // The cap is a configured limit (checked at construction), not request data.
   TRANSPORT_CAPPED.add(request)
   const reject = transportCapError
   const raw = preset ?? requestBodyReaders(request)
@@ -328,6 +338,7 @@ function capRequestBodyReads(request: Request, maxBytes: number, preset?: RawBod
   // One bounded buffer backs every shadowed reader; a second read replays it instead of failing
   // with "body already used" (a strict superset of the native one-shot contract).
   let buffered: Promise<Uint8Array> | undefined
+  let cappedBody: ReadableStream<Uint8Array> | null | undefined
   const cappedBytes = (): Promise<Uint8Array> => {
     if (buffered === undefined) {
       const read = readBoundedBytes(raw, maxBytes).then((result) => {
@@ -335,6 +346,9 @@ function capRequestBodyReads(request: Request, maxBytes: number, preset?: RawBod
         return result.bytes
       })
       buffered = read
+      // A body wrapper made before this read sits on the stream just spent; the next access takes the
+      // replay below instead.
+      cappedBody = undefined
       // The raw readers now replay these bytes, so a framework reader that runs after a hook read
       // `c.req` (an auth-first route's body schema) parses the same body instead of a spent stream.
       // readBoundedBytes took its reader before its first await, so it never reads the replay.
@@ -370,6 +384,8 @@ function capRequestBodyReads(request: Request, maxBytes: number, preset?: RawBod
     >
   > = request
   shadowed[RAW_BODY_READERS] = raw
+  // An exact whole-buffer view is returned without a copy (a tested contract, "an exact body view
+  // reuses its buffer"); `bytes()` below copies.
   shadowed.arrayBuffer = () => cappedBytes().then(exactArrayBuffer)
   shadowed.bytes = () => cappedBytes().then((bytes) => bytes.slice())
   shadowed.json = () => cappedBytes().then(parseClientJson)
@@ -399,7 +415,6 @@ function capRequestBodyReads(request: Request, maxBytes: number, preset?: RawBod
       return clone
     }
   }
-  let cappedBody: ReadableStream<Uint8Array> | null | undefined
   Object.defineProperty(request, "body", {
     configurable: true,
     get(): ReadableStream<Uint8Array> | null {

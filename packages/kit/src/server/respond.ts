@@ -273,27 +273,12 @@ export function withStatics(
 ): Response {
   return statics === undefined ? response : applyStaticResponseHeaders(response, statics, request)
 }
-function applyStaticDefaults(headers: Headers, statics: StaticResponseHeaders): void {
-  const entries = statics.entries
-  for (let i = 0; i < entries.length; i++) {
-    const entry = entries[i]!
-    // Absent, or still an enclosing scope's value rather than one the request set: this one applies.
-    if (headers.get(entry[0]) === (statics.inherited?.[entry[0]] ?? null))
-      headers.set(entry[0], entry[1])
-  }
-}
-/** Fold the static defaults under whatever shape the request's own headers took. */
+/** Fold the static defaults under the request's own header record. */
 export function withStaticHeaderInit(
-  own: Record<string, string> | Headers | undefined,
+  own: Record<string, string> | undefined,
   statics: StaticResponseHeaders,
-): Record<string, string> | Headers {
-  if (own === undefined) return statics.record
-  if (own instanceof Headers) {
-    // Freshly built by `headersInit` for the cookies case, so mutating it in place is safe.
-    applyStaticDefaults(own, statics)
-    return own
-  }
-  return mergeStaticHeaderRecord(statics.record, own)
+): Record<string, string> {
+  return own === undefined ? statics.record : mergeStaticHeaderRecord(statics.record, own)
 }
 /** Add a JSON media type unless the caller already supplied one. */
 export function withJsonContentType(
@@ -304,6 +289,8 @@ export function withJsonContentType(
     if (!headers.has("content-type")) headers.set("content-type", JSON_CONTENT_TYPE)
     return headers
   }
+  // Exact-key lookup, one probe on the per-request path: a plain record is matched on the lowercase
+  // name only (the `Headers` branch above is case-insensitive).
   return Object.hasOwn(headers, "content-type")
     ? headers
     : { ...headers, "content-type": JSON_CONTENT_TYPE }
@@ -669,7 +656,17 @@ function renderValue(
   // The static tier only changes WHICH prebuilt header shape the branches below reach for: the
   // request's own headers are folded on top of the declared defaults once, here.
   const own = headersInit(set)
-  const headers = statics === undefined ? own : withStaticHeaderInit(own, statics)
+  let headers: Record<string, string> | Headers | undefined
+  if (statics === undefined) {
+    headers = own
+  } else if (own instanceof Headers) {
+    // Defaults fold into the request's record before the cookies join: a value the request set that
+    // equals an enclosing scope's default is still the request's, which a Headers cannot show.
+    headers = new Headers(withStaticHeaderInit(set._headers, statics))
+    for (const cookie of set._cookies!) headers.append("set-cookie", cookie)
+  } else {
+    headers = withStaticHeaderInit(own, statics)
+  }
   const jsonCtHeaders = statics === undefined ? JSON_CT_HEADERS : statics.jsonHeaders
   const status = set.status ?? (result === undefined ? 204 : 200)
   if (status === 204 || status === 205 || status === 304) {
