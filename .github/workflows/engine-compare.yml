@@ -16,6 +16,14 @@ on:
         description: Seconds per wrk / h2load run
         type: number
         default: 6
+      targets:
+        description: Comma-separated HTTP/1.1 targets; empty runs the default set
+        type: string
+        default: ""
+      workloads:
+        description: Comma-separated HTTP/1.1 workloads; empty runs the default set
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -28,6 +36,8 @@ jobs:
     env:
       ROUNDS: ${{ inputs.rounds || '5' }}
       DURATION: ${{ inputs.duration || '6' }}
+      TARGETS: ${{ inputs.targets }}
+      WORKLOADS: ${{ inputs.workloads }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -70,6 +80,17 @@ jobs:
 
       - name: Install the competitors
         run: npm ci --prefix packages/node-engine/bench/moro --ignore-scripts --no-audit --no-fund
+
+      # The morojs-engine entry of the-benchmarker/web-frameworks (MIT) at a pinned commit, for the
+      # entry-moro target; only its listen call is rewritten to take the harness's port.
+      - name: Fetch the benchmark's Moro entry
+        env:
+          ENTRY: https://raw.githubusercontent.com/the-benchmarker/web-frameworks/fa84ab984f7c18128454aace220cef3958e3b8c7/javascript/morojs-engine/app.mjs
+        run: |
+          dest=packages/node-engine/bench/moro/entry-moro.mjs
+          curl -fsSL "$ENTRY" -o "$dest"
+          sed -i "s|engine.listen(server, '0.0.0.0', 3000);|engine.listen(server, '127.0.0.1', Number(process.env.PORT));|" "$dest"
+          grep -q "Number(process.env.PORT)" "$dest"
 
       - name: Compare
         env:
