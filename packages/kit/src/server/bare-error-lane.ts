@@ -26,19 +26,28 @@ export function renderBareError<T, Context extends RawContext>(
   logError: (err: unknown, ctx: Context) => void,
   wrapResponse: (response: ResponseResult) => T,
 ): T {
-  if (err instanceof Response || isResponseResult(err)) {
-    try {
+  try {
+    if (err instanceof Response || isResponseResult(err))
       return finalize(err, responseSet(ctx), ctx)
-    } catch (renderErr) {
-      // A thrown answer whose body cannot render (a `toJSON` that throws) is a fault, not control flow.
-      logError(renderErr, ctx)
-      return wrapResponse(plainError(500, "internal_error"))
-    }
+  } catch (renderErr) {
+    // A thrown answer that cannot be recognized or rendered (a throwing `toJSON` or `toResponse`
+    // getter) is a fault, not control flow.
+    logError(renderErr, ctx)
+    return wrapResponse(plainError(500, "internal_error"))
   }
   const clientCode = clientBodyErrorCode(err)
   if (clientCode !== undefined) return wrapResponse(plainError(400, clientCode))
   logError(err, ctx)
   return wrapResponse(plainError(500, "internal_error"))
+}
+
+/** A thrown value's text, or a fixed placeholder when it cannot be converted (a null-prototype object). */
+function detailOf(err: unknown): string {
+  try {
+    return err instanceof Error ? err.message : String(err)
+  } catch {
+    return "[unprintable]"
+  }
 }
 
 /** Log an unhandled fault with only the detail allowed by the application. */
@@ -56,7 +65,7 @@ export function emitRequestErrorLog(
   }
   fields.name = detail !== "none" && err instanceof Error ? err.name : "Error"
   // The logger reserves "message" for its first argument.
-  if (detail !== "none") fields.detail = err instanceof Error ? err.message : String(err)
+  if (detail !== "none") fields.detail = detailOf(err)
   if (detail === "full" && err instanceof Error) fields.stack = err.stack
   logger.error(message, fields)
 }

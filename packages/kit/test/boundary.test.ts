@@ -307,7 +307,9 @@ test("decoded leaves stay opaque and array walks stop before inherited slots", (
     expect(guardDecodedValue(values, "reject")).toBe(values)
   }
   const list: unknown[] = []
-  Object.defineProperty(list, "__proto__", { enumerable: true, value: true })
+  // An own data property that happens to be named `__proto__`; the prototype itself is untouched.
+  const poisoned = "__proto__"
+  Object.defineProperty(list, poisoned, { enumerable: true, value: true })
   expect(guardParsedValue(list, "reject")).toBe(list)
   expect(guardDecodedValue(list, "reject")).toBe(list)
 })

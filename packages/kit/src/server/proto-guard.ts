@@ -160,6 +160,8 @@ function decodedChildren(node: object, policy: ProtoPoisoning): object[] {
     if (value !== null && typeof value === "object") children.push(value)
   }
   if (Array.isArray(node)) {
+    // Indices only: an enumerable non-index property on an array is not walked, so a back-reference
+    // stored there is not seen as a cycle. A codec must build it; JSON and form input cannot.
     for (let i = 0; i < node.length; i++) add(node[i])
     return children
   }
@@ -195,8 +197,7 @@ function decodedChildren(node: object, policy: ProtoPoisoning): object[] {
           typeof value === "object" &&
           Object.hasOwn(value, "prototype")))
     ) {
-      if (policy === "reject") throw POISONED
-      Reflect.deleteProperty(node, key)
+      if (policy === "reject" || !Reflect.deleteProperty(node, key)) throw POISONED
       continue
     }
     add(value)

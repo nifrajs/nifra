@@ -214,20 +214,21 @@ export function assuranceEvidenceFor(
   method: string,
   path: string,
 ): readonly AssuranceEvidence[] {
-  const seen = new Set<string>()
+  const seen = new Map<string, number>()
   const evidence: AssuranceEvidence[] = []
   for (const declaration of declarationsToApply) {
     if (!declarationApplies(declaration, method, path)) continue
     const key = `${declaration.id}\n${declaration.source}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    evidence.push(
-      evidenceWithProvenance(
-        declaration.id,
-        declaration.source,
-        declaration.provenance === "declared" ? "declared" : "runtime",
-      ),
-    )
+    const provenance = declaration.provenance === "declared" ? "declared" : "runtime"
+    const entry = evidenceWithProvenance(declaration.id, declaration.source, provenance)
+    const at = seen.get(key)
+    // Runtime provenance outranks declared for the same claim, whichever was collected first.
+    if (at === undefined) {
+      seen.set(key, evidence.length)
+      evidence.push(entry)
+    } else if (provenance === "runtime" && evidenceProvenance(evidence[at]!) === "declared") {
+      evidence[at] = entry
+    }
   }
   return Object.freeze(evidence)
 }
@@ -241,7 +242,10 @@ export function validEvidence(value: unknown): value is AssuranceEvidence {
     typeof candidate.id === "string" &&
     EVIDENCE_ID.test(candidate.id) &&
     typeof candidate.source === "string" &&
-    candidate.source.trim() !== ""
+    candidate.source.trim() !== "" &&
+    (candidate.provenance === undefined ||
+      candidate.provenance === "runtime" ||
+      candidate.provenance === "declared")
   )
 }
 
@@ -252,5 +256,5 @@ export function validEvidenceId(value: string): boolean {
 
 /** Check whether a method can appear in a route selector. */
 export function validMethod(value: string): value is Method {
-  return METHOD_SET.has(value.toUpperCase())
+  return METHOD_SET.has(value)
 }
