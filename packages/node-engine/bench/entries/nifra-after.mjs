@@ -77,7 +77,9 @@ function uploadedFile(body, boundary) {
 }
 
 export function createApp() {
-  return server()
+  // The one route that reads a JSON body keeps only `items[].id`, each checked to be a bounded
+  // integer, and never merges the parsed object into anything, so the poisoning walk adds nothing.
+  return server({ protoPoisoning: "ignore" })
     .get("/", staticResponse())
     .get("/user/:id", (c) => {
       const { id } = c.params
