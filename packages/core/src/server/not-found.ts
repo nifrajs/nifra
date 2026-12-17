@@ -1,27 +1,19 @@
-/**
- * The `notFound()` handler's rules:
- * - Only for a `404`: a wrong method stays a `405`, a malformed path a `400`, a mount's `404` its own.
- * - It sees the request line and headers, never the body: an unrouted request has no body limit.
- * - A method token no route could take gets the default `404`, as it skips `onRequest` hooks.
- * - A `2xx` is sent as a `404`; a `3xx`, `410` or other error status is sent as built.
- * - Fails closed: a throw or an unsendable value is logged and answered with the plain `500`.
- */
-import { type ErrorLogDetail, emitRequestErrorLog } from "./bare-error-lane.ts"
-import type { Platform } from "./context.ts"
-import { plainError } from "./http.ts"
-import { INSTALL_NOT_FOUND } from "./install.ts"
-import type { Logger } from "./logger.ts"
+import { type ErrorLogDetail, emitRequestErrorLog } from "@nifrajs/kit/server/bare-error-lane"
+import { plainError } from "@nifrajs/kit/server/http"
 import {
   answerNotFound,
   type NotFoundHandler,
   type NotFoundLane,
   notFoundInput,
-} from "./not-found-answer.ts"
-import type { IdentityPlugin } from "./plugin.ts"
-import type { ResponseResult } from "./runtime-core.ts"
-import type { AnyServer, MaybePromise, RequestSource } from "./server.ts"
+} from "@nifrajs/kit/server/not-found-answer"
+import type { ResponseResult } from "@nifrajs/kit/server/runtime-core"
+import type { Platform } from "./context.ts"
+import type { Logger } from "./logger.ts"
+import type { MaybePromise, RequestSource } from "./request-types.ts"
+import { INSTALL_NOT_FOUND } from "./runtime-config.ts"
+import type { IdentityPlugin } from "./server.ts"
 
-export type { NotFoundHandler, NotFoundInput } from "./not-found-answer.ts"
+export type { NotFoundHandler, NotFoundInput } from "@nifrajs/kit/server/not-found-answer"
 
 /** The kernel state the lane reads. Fixed at construction, so reading it per miss is three loads. */
 interface NotFoundHost {
@@ -65,7 +57,9 @@ export function notFound<Env = unknown>(handler: NotFoundHandler<Env>): Identity
     wrap: (response: Response | ResponseResult) => T,
     onTimeout: () => T,
   ): MaybePromise<T> => {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The Server passes its own timeout and logging state to the miss lane.
     const { requestTimeoutMs, logger, errorLogDetail } = host as NotFoundHost
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The handler and platform share the environment of the installing server.
     const env = platform as Platform<Env> | undefined
     const failed = (error: unknown): T => {
       // A logger that throws must not decide the answer: the fault is still the plain `500`.
@@ -104,8 +98,9 @@ export function notFound<Env = unknown>(handler: NotFoundHandler<Env>): Identity
       )
     })
   }
-  const apply = <S extends AnyServer>(app: S): S => {
-    const host = app as unknown as NotFoundInstallable
+  const apply = <S extends object>(app: S): S => {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The plugin receives a Server with this internal Symbol.for installer.
+    const host = app as S & NotFoundInstallable
     if (host.notFoundLane !== undefined) {
       throw new TypeError("notFound() is already applied to this server")
     }
@@ -117,5 +112,5 @@ export function notFound<Env = unknown>(handler: NotFoundHandler<Env>): Identity
     host[INSTALL_NOT_FOUND](lane)
     return app
   }
-  return apply as IdentityPlugin
+  return apply
 }

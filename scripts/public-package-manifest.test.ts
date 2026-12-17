@@ -19,6 +19,7 @@ describe("public package inventory", () => {
 
   test("keeps the validation profile with the package identity", () => {
     const packages = new Map(publishedPackages(ROOT).map((pkg) => [pkg.dir, pkg]))
+    expect(packages.get("kit")?.publishValidation).toBe("library")
     expect(packages.get("core")?.publishValidation).toBe("library")
     expect(packages.get("cli")?.publishValidation).toBe("publint-only")
     expect(packages.get("web-svelte")?.publishValidation).toBe("publint-only")

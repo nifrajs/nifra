@@ -24,6 +24,10 @@ import {
   serverComponentInstance,
 } from "@nifrajs/web/server-components"
 
+import { loadPortedLane } from "./isolated-lanes.ts"
+
+const portedIdempotency: typeof coreIdempotency = (await loadPortedLane("idempotency")).idempotency
+
 const SERVICE_KEY = "s".repeat(40)
 const SECOND_KEY = "t".repeat(40)
 const CREDENTIALS = ["authorization", "cookie", "x-service-key"]
@@ -122,34 +126,47 @@ const LAYERS: readonly Layer[] = [
       ),
     exempt: { private: IDEMPOTENT_REPLAY },
   },
-  {
-    name: "core idempotency lane",
-    file: "packages/core/src/server/idempotency-lane.ts",
-    build: (handle, stage) =>
-      idempotent(
-        withStage(server().use(coreIdempotency()), stage).post(
-          "/r",
-          {
-            idempotency: {
-              scope: "request",
-              namespace: stage
-                ? (req) => `key-${req.headers.get("x-service-key") ?? "none"}`
-                : "shared",
-            },
-          },
-          (c) => handle(c.req),
-        ),
-      ),
-    exempt: {
-      private: IDEMPOTENT_REPLAY,
-      authorization: STAGE_ONLY,
-      cookie: STAGE_ONLY,
-      "second-authorization": STAGE_ONLY,
-      "second-cookie": STAGE_ONLY,
-      "read-side":
-        "an anonymous request never reaches a stage-protected route, so nothing is stored for it",
+  ...[
+    {
+      name: "core idempotency lane",
+      file: "packages/core/src/server/idempotency-lane.ts",
+      plugin: coreIdempotency,
     },
-  },
+    {
+      name: "isolated idempotency lane",
+      file: "packages/core/src/server/idempotency-lane/admit.ts",
+      plugin: portedIdempotency,
+    },
+  ].map(
+    ({ name, file, plugin }): Layer => ({
+      name,
+      file,
+      build: (handle, stage) =>
+        idempotent(
+          withStage(server().use(plugin()), stage).post(
+            "/r",
+            {
+              idempotency: {
+                scope: "request",
+                namespace: stage
+                  ? (req) => `key-${req.headers.get("x-service-key") ?? "none"}`
+                  : "shared",
+              },
+            },
+            (c) => handle(c.req),
+          ),
+        ),
+      exempt: {
+        private: IDEMPOTENT_REPLAY,
+        authorization: STAGE_ONLY,
+        cookie: STAGE_ONLY,
+        "second-authorization": STAGE_ONLY,
+        "second-cookie": STAGE_ONLY,
+        "read-side":
+          "an anonymous request never reaches a stage-protected route, so nothing is stored for it",
+      },
+    }),
+  ),
   {
     name: "withISR",
     file: "packages/web/src/isr.ts",
@@ -393,12 +410,11 @@ test("a personalized server component owner document bypasses the shared respons
 
 // Source files that use a storing primitive but decide nothing about what is stored or replayed.
 const NOT_LAYERS: Readonly<Record<string, string>> = {
-  "packages/core/src/idempotency.ts": "stores and the serialized record; the lane decides",
-  "packages/core/src/index.ts": "re-exports",
-  "packages/core/src/server.ts": "re-exports",
-  "packages/core/src/server/auth.ts": "defines the authenticated-request mark the layers read",
-  "packages/core/src/server/server.ts":
-    "preserves authenticated-request metadata across mount requests; stores no responses",
+  "packages/core/src/index.ts": "re-exports the request mark and store types",
+  "packages/core/src/server.ts": "re-exports the request mark and store types",
+  "packages/core/src/server/auth.ts": "defines the mark, stores no responses",
+  "packages/kit/src/server/auth.ts": "defines the mark, stores no responses",
+  "packages/core/src/server/context/handler.ts": "declares the route options for a store",
   "packages/middleware/src/index.ts": "re-exports",
   "packages/web/src/index.ts": "re-exports",
   "packages/web/src/draft.ts": "draft mode tells withISR to bypass; it stores nothing",
@@ -413,11 +429,61 @@ const NOT_LAYERS: Readonly<Record<string, string>> = {
   "packages/cli/src/recipes/5.6.0.ts": "an upgrade note",
   "packages/cli/src/recipes/5.17.0.ts": "an upgrade note",
   "packages/cli/src/recipes/5.18.0.ts": "an upgrade note",
-  "packages/core/src/server/context.ts": "route option types",
-  "packages/core/src/tool-contract.ts":
-    "tool idempotency refuses a duplicate call; it replays no result",
+  "packages/core/src/tool-contract.ts": "public exports for tool reservation types and storage",
+  "packages/core/src/tool-contract/types.ts": "tool options accept a reservation store",
+  "packages/core/src/tool-contract/reservations.ts":
+    "tracks reservations without retaining results",
   "packages/agent/src/index.ts": "passes a tool idempotency store through",
 }
+
+const replayModules = [
+  "packages/core/src/server/hot-runner.ts",
+  "packages/core/src/server/runtime-config.ts",
+  "packages/core/src/server/idempotency-lane/runtime.ts",
+  "packages/core/src/server/idempotency-lane/resolved.ts",
+  "packages/core/src/idempotency.ts",
+  "packages/core/src/idempotency/contract.ts",
+  "packages/core/src/idempotency/response.ts",
+  "packages/core/src/idempotency/store.ts",
+]
+
+test("core prefix stripping preserves the caller mark without marking a later public request", async () => {
+  const { server, authenticated, isAuthenticatedRequest } = await import(
+    "../../../packages/core/src/server.ts"
+  )
+  const child = (request: Request) =>
+    Response.json({ private: isAuthenticatedRequest(request), path: new URL(request.url).pathname })
+  const app = server()
+    .mountFetch("/public", child, { stripPrefix: true })
+    .authenticate({ id: "service", run: () => authenticated("service") })
+    .mountFetch("/private", child, { stripPrefix: true })
+  for (const prefix of ["private", "public"]) {
+    const response = await app.fetch(new Request(`http://localhost/${prefix}/orders`))
+    expect(await response.json()).toEqual({ private: prefix === "private", path: "/orders" })
+  }
+})
+
+test("the split idempotency store replays only the owning namespace and strips cookies", async () => {
+  const { createMemoryIdempotencyStore, serializeResponse, responseFromStored } = await import(
+    "../../../packages/core/src/idempotency.ts"
+  )
+  const store = createMemoryIdempotencyStore()
+  const request = { namespace: "orders", key: "same", fingerprint: "first", ttlMs: 60000 }
+  const first = store.begin(request)
+  if (first.state !== "new") throw Error("Expected a new reservation")
+  const response = await serializeResponse(
+    new Response("receipt", { headers: { "set-cookie": "private=value", "x-order": "one" } }),
+  )
+  expect(store.complete({ ...request, reservation: first.reservation, response })).toBe(true)
+  expect(store.begin({ ...request, namespace: "another" }).state).toBe("new")
+  expect(store.begin({ ...request, fingerprint: "other" }).state).toBe("mismatch")
+  const replay = store.begin(request)
+  if (replay.state !== "replay") throw Error("Expected a replay")
+  const answer = responseFromStored(replay.response)
+  expect(answer.headers.has("set-cookie")).toBe(false)
+  expect(answer.headers.get("x-order")).toBe("one")
+  expect(await answer.text()).toBe("receipt")
+})
 
 test("every source file that uses a storing primitive is enrolled or named as not a layer", async () => {
   const root = new URL("../../../", import.meta.url).pathname
@@ -432,7 +498,8 @@ test("every source file that uses a storing primitive is enrolled or named as no
     )
       users.push(file)
   }
-  const enrolled = new Set(LAYERS.map((layer) => layer.file))
+  for (const file of replayModules) expect(users).toContain(file)
+  const enrolled = new Set([...LAYERS.map((layer) => layer.file), ...replayModules])
   const unknown = users.filter((file) => !enrolled.has(file) && NOT_LAYERS[file] === undefined)
   const stale = Object.keys(NOT_LAYERS).filter((file) => !users.includes(file))
   expect({ unknown: unknown.sort(), stale }).toEqual({ unknown: [], stale: [] })

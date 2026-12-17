@@ -1,52 +1,9 @@
-/**
- * Request bodies in a media type of your own - `bodyParser(schema, { types, parse })`.
- *
- * A route reads JSON and urlencoded bodies by default and answers `415` to everything else. Wrapping
- * its body schema names the other media types that one route reads and the function that decodes
- * them. The decoded value is then validated by the schema like any other body.
- *
- *   import { bodyParser } from "@nifrajs/core/body-parser"
- *   import { parse } from "yaml"
- *
- *   const utf8 = new TextDecoder("utf-8", { fatal: true })
- *
- *   app.post(
- *     "/pipelines",
- *     {
- *       body: bodyParser(Pipeline, {
- *         types: ["application/yaml"],
- *         parse: (bytes) => parse(utf8.decode(bytes), { maxAliasCount: 0 }),
- *       }),
- *     },
- *     (c) => c.body.name,
- *   )
- *
- * What is settled before `parse` runs:
- * - the request's media type is one of `types`: compared whole, case folded, parameters set aside
- * - the body is at most the route's `bodyLimit`, measured on the bytes delivered and not on the
- *   header, and it is fully read: `parse` is handed bytes and never the request
- *
- * What is settled before the schema runs:
- * - a `parse` that throws or rejects answers `400 invalid_body`
- * - the value is a tree. An array or object reached twice is what an alias or a cycle decodes to,
- *   and walking it can cost far more than the bytes that described it, so it answers `400`
- * - the app's prototype-poisoning policy: a `__proto__` key, a `constructor` that carries a
- *   `prototype`, and an object whose prototype was replaced by decoded data
- *
- * What it does not: a parser's own limits. Nesting depth, alias expansion, and number or string
- * sizes belong to the decoder you pass, so configure it for untrusted input.
- *
- * `types` cannot name a media type that already has a reader (JSON, urlencoded, multipart) or
- * `text/plain`. A browser sends `text/plain` from any site with the user's cookies and no preflight,
- * so a route that parsed it would be reachable by a form no CORS policy ever saw. Read such a body
- * in the handler with `c.boundedBody`, behind an explicit origin check.
- */
-import type { StandardSchemaV1 } from "../schema/standard.ts"
-import { readBoundedBytes } from "./body.ts"
+import { readBoundedBytes } from "@nifrajs/kit/server/body"
+import { plainError } from "@nifrajs/kit/server/http"
+import type { ProtoPoisoning } from "@nifrajs/kit/server/proto-guard"
+import { isJsonMediaType } from "@nifrajs/kit/server/query"
+import type { StandardSchemaV1 } from "@nifrajs/kit/standard"
 import { SCHEMA_BODY_READER, type SchemaBodyReader } from "./body-lane.ts"
-import { plainError } from "./http.ts"
-import type { ProtoPoisoning } from "./proto-guard.ts"
-import { isJsonMediaType } from "./query.ts"
 
 /** What `parse` is told about the body it is decoding. */
 export interface BodyParserInput {
@@ -73,7 +30,7 @@ function mediaTypesOf(types: readonly string[]): readonly string[] {
     throw new TypeError("bodyParser: types must name at least one media type")
   }
   const seen = new Set<string>()
-  for (const value of types as readonly unknown[]) {
+  for (const value of types) {
     if (typeof value !== "string") throw new TypeError("bodyParser: a media type must be a string")
     const type = value.toLowerCase()
     if (!MEDIA_TYPE.test(type)) {
@@ -104,8 +61,8 @@ function mediaTypesOf(types: readonly string[]): readonly string[] {
 
 /** Whether `proto` is the prototype of a class, as opposed to an object decoded from the body. */
 function isClassPrototype(proto: object): boolean {
-  const own = Object.getOwnPropertyDescriptor(proto, "constructor")?.value as unknown
-  return typeof own === "function" && (own as { prototype?: unknown }).prototype === proto
+  const own: unknown = Object.getOwnPropertyDescriptor(proto, "constructor")?.value
+  return typeof own === "function" && own.prototype === proto
 }
 
 /**
@@ -119,7 +76,7 @@ function settle(root: unknown, policy: ProtoPoisoning): void {
   const push = (value: unknown): void => {
     if (value === null || typeof value !== "object") return
     if (!Array.isArray(value) && !(value instanceof Map) && !(value instanceof Set)) {
-      const proto = Object.getPrototypeOf(value) as object | null
+      const proto: object | null = Object.getPrototypeOf(value)
       if (proto !== null && proto !== Object.prototype) {
         if (!isClassPrototype(proto)) {
           // A plain object whose prototype is now data: a decoder that assigns keys one by one
@@ -142,7 +99,7 @@ function settle(root: unknown, policy: ProtoPoisoning): void {
 
   push(root)
   while (stack.length > 0) {
-    const node = stack.pop() as object
+    const node = stack.pop()!
     if (node instanceof Map) {
       for (const [key, value] of node) {
         push(key)
@@ -161,6 +118,7 @@ function settle(root: unknown, policy: ProtoPoisoning): void {
         if (!Object.hasOwn(node, index)) push(node[index])
       }
     }
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Only objects reach this stack and traversal reads their own keys.
     const record = node as Record<string, unknown>
     const keys = isArray ? Object.getOwnPropertyNames(record) : Object.keys(record)
     for (const key of keys) {
@@ -200,9 +158,8 @@ export function bodyParser<Schema extends StandardSchemaV1>(
   const parse = options.parse
   if (typeof parse !== "function") throw new TypeError("bodyParser: parse must be a function")
   const accepts = new Set(types)
-  const carried = (schema as { readonly [SCHEMA_BODY_READER]?: SchemaBodyReader })[
-    SCHEMA_BODY_READER
-  ]
+  const carrier: StandardSchemaV1 & { readonly [SCHEMA_BODY_READER]?: SchemaBodyReader } = schema
+  const carried = carrier[SCHEMA_BODY_READER]
   const inner = typeof carried === "function" ? carried : undefined
 
   const read: SchemaBodyReader = async (source, contentType, maxBodyBytes, protoPoisoning) => {
@@ -230,12 +187,12 @@ export function bodyParser<Schema extends StandardSchemaV1>(
 
   if (typeof schema === "function") {
     // A callable schema cannot be copied; an object that delegates to it reads the same.
-    return Object.defineProperty(Object.create(schema), SCHEMA_BODY_READER, reader) as Schema
+    return Object.defineProperty(Object.create(schema), SCHEMA_BODY_READER, reader)
   }
   // The reader goes in with the copied properties rather than after them: a schema that was already
   // opted in carries a reader that cannot be redefined.
   return Object.create(Object.getPrototypeOf(schema), {
     ...Object.getOwnPropertyDescriptors(schema),
     [SCHEMA_BODY_READER]: reader,
-  }) as Schema
+  })
 }

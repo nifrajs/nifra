@@ -1,14 +1,18 @@
-import type { EffectLifecycleObserver } from "../effect-lifecycle.ts"
-import type { EffectCost } from "../ledger.ts"
+import type { EffectCost } from "../ledger/types.ts"
+import type { Draft } from "./draft.ts"
+import type { EffectLifecycleObserver } from "./lifecycle-types.ts"
 
+/** Key for the capability policy installed on a request context. */
 export const CAPABILITY_GUARD = Symbol("nifra.capability.guard")
 // Lowercase segments joined by `.`, `-` or `_`, so a snake_case tool name is a valid capability segment.
 const CAPABILITY_ID = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/
 
+/** Check the grammar for a capability identifier. */
 export function validCapabilityId(value: string): boolean {
   return CAPABILITY_ID.test(value)
 }
 
+/** Describe capability use without recording a concrete request URL. */
 export interface CapabilityUseEvent {
   readonly capability: string
   readonly method: string
@@ -30,11 +34,13 @@ export interface CapabilityExecutionIdentity {
   readonly principalId: string
 }
 
+/** Identity and metadata used for an approval decision. */
 export interface CapabilityApprovalInput extends CapabilityExecutionIdentity {
   /** Signed token returned by the approval coordinator after the first suspended attempt. */
   readonly resumeToken?: string
 }
 
+/** Decide whether an effect can proceed. */
 export interface CapabilityApprovalGate {
   authorize(input: {
     readonly effectId: string
@@ -67,23 +73,28 @@ export interface CapabilityExecutionJournal {
 /** Continue to the next admission policy. The owned effect runs only after the full chain admits. */
 export type CapabilityInterceptorNext = () => Promise<void>
 
+/** Wrap the continuation of an admission chain. */
 export type CapabilityInterceptor = (
   event: CapabilityInterceptorEvent,
   next: CapabilityInterceptorNext,
 ) => void | PromiseLike<void>
 
+/** Configure an admission interceptor. */
 export interface AroundCapabilityOptions {
   /** Maximum admission time in milliseconds. Default 30_000. */
   readonly timeoutMs?: number
 }
 
+/** An interceptor with its registration settings. */
 export interface RegisteredCapabilityInterceptor {
   readonly interceptor: CapabilityInterceptor
   readonly timeoutMs: number
 }
 
+/** Default time available to an admission interceptor. */
 export const DEFAULT_CAPABILITY_INTERCEPTOR_TIMEOUT_MS = 30_000
 
+/** Policy and observation hooks bound to a route. */
 export interface CapabilityGuard {
   readonly allowed: readonly string[]
   readonly method: string
@@ -94,6 +105,7 @@ export interface CapabilityGuard {
   readonly observers: readonly EffectLifecycleObserver[]
 }
 
+/** Validate the capability declarations for a route. */
 export function normalizeRouteCapabilities(
   values: readonly string[] | undefined,
 ): readonly string[] {
@@ -115,6 +127,7 @@ export function normalizeRouteCapabilities(
   return Object.freeze(out)
 }
 
+/** Bind the route declarations to the installed policy hooks. */
 export function createCapabilityGuard(
   allowed: readonly string[],
   method: string,
@@ -124,13 +137,8 @@ export function createCapabilityGuard(
   interceptors: readonly RegisteredCapabilityInterceptor[],
   observers: readonly EffectLifecycleObserver[],
 ): CapabilityGuard {
-  return Object.freeze({
-    allowed,
-    method,
-    path,
-    ...(onUse !== undefined ? { onUse } : {}),
-    ...(trackEffect !== undefined ? { trackEffect } : {}),
-    interceptors,
-    observers,
-  })
+  const guard: Draft<CapabilityGuard> = { allowed, method, path, interceptors, observers }
+  if (onUse !== undefined) guard.onUse = onUse
+  if (trackEffect !== undefined) guard.trackEffect = trackEffect
+  return Object.freeze(guard)
 }

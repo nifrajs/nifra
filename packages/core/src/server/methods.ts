@@ -1,16 +1,12 @@
-/**
- * `all()` and `method()`. A method with no route on a path is still a `405`, and a runtime's HTTP
- * parser may refuse a token it does not know before the server sees the request.
- */
-import { RouteConfigError } from "../errors.ts"
-import { isRegistrableMethod, METHODS, type Method } from "../router/router.ts"
+import { RouteConfigError } from "@nifrajs/kit/errors"
+import { isRegistrableMethod, METHODS, type Method } from "@nifrajs/kit/router/router"
 import type { RouteSchema } from "./context.ts"
-import type { MethodRoutesPlugin } from "./plugin.ts"
+import type { Handler } from "./handler-types.ts"
 import type { OutputOf } from "./registry.ts"
-import type { Handler } from "./server.ts"
+import type { MethodRoutesPlugin } from "./server.ts"
 
-export { isRegistrableMethod } from "../router/router.ts"
-export type { MethodRoutesPlugin } from "./plugin.ts"
+export { isRegistrableMethod } from "@nifrajs/kit/router/router"
+export type { MethodRoutesPlugin } from "./server.ts"
 
 /** The part of a server these plugins use: one atomic batch registration. */
 interface RouteHost {
@@ -34,6 +30,7 @@ function plugin(
   schemaOrHandler: RouteSchema | ErasedHandler,
   handler: ErasedHandler | undefined,
 ): (app: RouteHost) => RouteHost {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The overload with a separate handler takes a route schema here.
   const schema = handler === undefined ? undefined : (schemaOrHandler as RouteSchema)
   const run = handler ?? schemaOrHandler
   if (typeof run !== "function") throw new TypeError("a route needs a handler function")

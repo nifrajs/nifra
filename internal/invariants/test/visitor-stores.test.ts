@@ -1290,7 +1290,7 @@ const STORES: Readonly<Record<string, Readonly<Record<string, Entry>>>> = {
   },
   "packages/client/src/ws.ts": { "listeners@openWebSocket": LISTENERS },
   "packages/core/src/classification.ts": { "seen@reflectClassification": ONE_CALL },
-  "packages/core/src/evidence.ts": { "routeKeys@composeProjectEvidence": ONE_CALL },
+  "packages/core/src/evidence/compose.ts": { "routeKeys@composeProjectEvidence": ONE_CALL },
   "packages/core/src/internal/hook-origins.ts": {
     "<expr>@routeSitesOf": SERVER_TAGS,
     "<expr>@tagRouteSite": SERVER_TAGS,
@@ -1302,30 +1302,32 @@ const STORES: Readonly<Record<string, Readonly<Record<string, Entry>>>> = {
     sources: SERVER_TAGS,
     statics: SERVER_TAGS,
   },
-  "packages/core/src/internal/route-assurance.ts": { declarations: SERVER_TAGS },
-  "packages/core/src/mount.ts": {
-    RESIDENT_BODIES: "marks response bodies a server holds in memory; server code writes it",
-  },
-  "packages/core/src/reflection.ts": {
+  "packages/core/src/reflection/hooks.ts": {
     "labels@reflectHooks": ONE_CALL,
     "prefixes@visit": ONE_CALL,
-    "seen@declaredMountRoutes": ONE_CALL,
+  },
+  "packages/core/src/reflection/mounts.ts": { "seen@declaredMountRoutes": ONE_CALL },
+  "packages/core/src/reflection/origins.ts": {
     "seen@reflectMergeAuthGaps": ONE_CALL,
     "seen@reflectRouteSites": ONE_CALL,
     "sites@reflectRouteSites": ONE_CALL,
   },
-  "packages/core/src/router/pattern.ts": { MATCHER_CACHE: MATCHING },
-  "packages/core/src/router/router.ts": {
+  "packages/core/src/server/base64-answers.ts": { "<expr>@encodedBody": ONE_CALL },
+  "packages/core/src/transport-codec/registry.ts": {
+    "byId@createTransportCodecRegistry": "codecs the app registers",
+    "byMedia@createTransportCodecRegistry": "codecs the app registers",
+  },
+  "packages/kit/src/assurance.ts": { declarations: SERVER_TAGS },
+  "packages/kit/src/mount.ts": {
+    RESIDENT_BODIES: "marks response bodies a server holds in memory; server code writes it",
+  },
+  "packages/kit/src/router/pattern.ts": { MATCHER_CACHE: MATCHING },
+  "packages/kit/src/router/router.ts": {
     "cache@maybeCacheDynamicMatch": MATCHING,
     "handlers@add": MATCHING,
     "staticChildren@createNode": MATCHING,
     "staticMatches@add": MATCHING,
     "this.staticRoutes@Router": MATCHING,
-  },
-  "packages/core/src/server/base64-answers.ts": { "<expr>@encodedBody": ONE_CALL },
-  "packages/core/src/transport-codec.ts": {
-    "byId@createTransportCodecRegistry": "codecs the app registers",
-    "byMedia@createTransportCodecRegistry": "codecs the app registers",
   },
   "packages/web-preact/src/keep-alive.ts": {
     slotsElements: "one element per slot parent, keyed by its id",

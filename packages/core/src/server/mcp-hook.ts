@@ -1,4 +1,4 @@
-import type { StandardSchemaV1 } from "../schema/standard.ts"
+import type { StandardSchemaV1 } from "@nifrajs/kit/standard"
 import type { Context, RouteSchema } from "./context.ts"
 import type {
   McpPromptDescriptor,

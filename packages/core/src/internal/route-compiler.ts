@@ -1,27 +1,22 @@
-/**
- * Registration-time route compilation.
- *
- * This module owns the policy decisions that turn a route declaration into the immutable facts the
- * execution-plan builder and the route catalog consume. It deliberately runs only from `Server.register`
- * and `Server.registerBatch`; no function here is reachable from the request path.
- *
- * The public Server remains the fluent registration surface. This module is the deep implementation seam
- * behind that surface: body limits, capability and assurance evidence, optional runtimes, decorations, and
- * lane selection are resolved once, together, so adding a new route policy does not require editing the
- * kernel's dispatch code.
- */
+import {
+  type AssuranceDeclaration,
+  assuranceDeclarationsOf,
+  assuranceEvidenceFor,
+  NIFRA_ASSURANCE_IDS,
+  validEvidenceId,
+} from "@nifrajs/kit/assurance"
+import { RouteConfigError } from "@nifrajs/kit/errors"
+import { type CompiledRoutePattern, compileRoutePattern } from "@nifrajs/kit/pattern"
+import { assertByteLimit } from "@nifrajs/kit/server/body"
 import type { EffectLifecycleObserver } from "../effect-lifecycle.ts"
-import { RouteConfigError } from "../errors.ts"
-import { type CompiledRoutePattern, compileRoutePattern } from "../router/pattern.ts"
-import { assertByteLimit } from "../server/body.ts"
 import type { RouteSchema } from "../server/context.ts"
-import type { IdempotencyRuntime, ResolvedIdempotency } from "../server/idempotency-lane.ts"
-import type { EffectLedgerRuntime, ResolvedEffectLedger } from "../server/ledger-lane.ts"
+import type { IdempotencyRuntime, ResolvedIdempotency } from "../server/idempotency-lane/types.ts"
+import type { EffectLedgerRuntime, ResolvedEffectLedger } from "../server/ledger-types.ts"
 import { decorationsAssignable } from "../server/request-context.ts"
 import type {
   ResponseContractDefinition,
   ResponseContractRuntime,
-} from "../server/response-contract-lane.ts"
+} from "../server/response-contract-lane/types.ts"
 import {
   CAPABILITY_GUARD,
   type CapabilityUseEvent,
@@ -29,13 +24,6 @@ import {
   normalizeRouteCapabilities,
   type RegisteredCapabilityInterceptor,
 } from "./capability-runtime.ts"
-import {
-  type AssuranceDeclaration,
-  assuranceDeclarationsOf,
-  assuranceEvidenceFor,
-  NIFRA_ASSURANCE_IDS,
-  validEvidenceId,
-} from "./route-assurance.ts"
 import type { CatalogRoute } from "./route-catalog.ts"
 import type {
   RawAfterHandle,
@@ -98,8 +86,8 @@ function responseDefinitionOf(
 ): ResponseContractDefinition | undefined {
   return schema?.response !== undefined || schema?.errors !== undefined
     ? {
-        ...(schema.response === undefined ? {} : { response: schema.response }),
-        ...(schema.errors === undefined ? {} : { errors: schema.errors }),
+        ...(schema.response === undefined ? undefined : { response: schema.response }),
+        ...(schema.errors === undefined ? undefined : { errors: schema.errors }),
       }
     : undefined
 }
@@ -244,7 +232,7 @@ export function compileRouteOptions(
   }
 
   const capabilities = normalizeRouteCapabilities(schema?.capabilities)
-  const handlerAssurance = assuranceDeclarationsOf(handler as object)
+  const handlerAssurance = assuranceDeclarationsOf(handler)
   const invalidHandlerScope = handlerAssurance.find((declaration) => declaration.scope !== "plugin")
   if (invalidHandlerScope !== undefined) {
     throw new RouteConfigError(
@@ -314,7 +302,7 @@ export function compileRouteOptions(
         `route assurance: invalid evidence id ${JSON.stringify(id)} on ${method} ${path} (use lowercase dot/dash segments)`,
       )
     }
-    const declared = { id, source: "declared", scope: "plugin" } as AssuranceDeclaration
+    const declared: AssuranceDeclaration = { id, source: "declared", scope: "plugin" }
     Object.defineProperty(declared, "provenance", {
       value: "declared",
       enumerable: false,

@@ -1,18 +1,11 @@
-/**
- * `serveStatic()` for Bun's `listen({ static })`: files on disk under URL prefixes, with the same
- * mounts `@nifrajs/node` and `@nifrajs/deno` take. Which request a mount takes and how it answers is
- * `./static-file.ts`; this module only reads the file, through node:fs, which Bun runs natively.
- *
- * A subpath rather than part of `listen()`, so an app that serves no files bundles no file reader.
- */
 import { createHash } from "node:crypto"
 import { type FileHandle, realpath } from "node:fs/promises"
 import { isAbsolute, relative, resolve, sep } from "node:path"
 import { Readable } from "node:stream"
 import { fileURLToPath } from "node:url"
+import { pathnameOf } from "@nifrajs/kit/server/http"
 import { openResolved } from "./open-resolved.ts"
 import { parseByteRange } from "./range.ts"
-import { pathnameOf } from "./server/http.ts"
 import {
   CONTENT_SNAPSHOT_MAX,
   contentTags,
@@ -27,8 +20,12 @@ import {
   staticMountsOf,
 } from "./static-file.ts"
 
-export type { HashedFiles, ServeStaticOptions } from "./static-file.ts"
-export { IMMUTABLE, ONE_DAY } from "./static-file.ts"
+export {
+  type HashedFiles,
+  IMMUTABLE,
+  ONE_DAY,
+  type ServeStaticOptions,
+} from "./static-file/mount.ts"
 
 // Bun.serve drops the declared length of any stream body and sends it chunked, and a Bun.file body
 // would need this descriptor open for a send nothing reports the end of. So on Bun a body up to 1 MiB
@@ -164,8 +161,9 @@ async function readStatic(
     const stream = opened.createReadStream({ start, end: start + length - 1 })
     // createReadStream owns closing the descriptor after EOF or abort.
     handle = undefined
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: node:stream/web's ReadableStream is the global one on Bun; only the declarations differ.
-    const body = Readable.toWeb(stream) as unknown as ReadableStream<Uint8Array>
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: File streams emit bytes and toWeb returns the host Web stream despite divergent BYOB declarations.
+    const body = Readable.toWeb(stream) as ReturnType<typeof Readable.toWeb> &
+      ReadableStream<Uint8Array>
     return new Response(body, { status: plan.status, headers })
   } catch {
     // Unreadable under the prefix: a 404 (not an SSR 404 page), unless the mount falls through.
@@ -205,23 +203,7 @@ function serveFrom(
   return undefined
 }
 
-/**
- * The `static` handler for files on disk, for Bun's `listen()`: each mount serves a directory under a
- * URL prefix, and the first mount whose prefix (and `files`, when set) takes a GET or HEAD path
- * answers it. A request no mount takes returns `undefined` synchronously and reaches the app. The
- * same mounts work with `@nifrajs/node`'s and `@nifrajs/deno`'s `serveStatic`.
- *
- * Files up to 256 KiB carry a strong `ETag` from the exact bytes served. Larger files stream with no
- * tag and a weak date, so an `If-Range` gets the whole file rather than a range spliced from two
- * versions.
- *
- * @example
- * ```ts
- * import { serveStatic } from "@nifrajs/core/serve-static"
- *
- * app.listen(3000, { static: serveStatic({ dir: new URL("./assets/", import.meta.url) }) })
- * ```
- */
+/** Serve GET and HEAD requests from the first matching file mount. */
 export function serveStatic(
   mounts: ServeStaticOptions | readonly ServeStaticOptions[],
 ): (request: Request) => Promise<Response | undefined> | undefined {

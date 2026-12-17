@@ -1,12 +1,3 @@
-/**
- * Registration-time route-lane selection.
- *
- * A route's lane is a property of its registered shape, not of an individual request. Keeping this
- * decision in a small internal module gives the server kernel one vocabulary for
- * bare/body/query/input/lifecycle execution. This module is never called from the request path. The
- * returned booleans are consumed by the existing compiled execution plan and fused
- * builders; no adapter or extra dispatch hop is introduced at runtime.
- */
 import type { RouteSchema } from "../server/context.ts"
 import type { LifecycleExecutionLane, RouteExecutionLane } from "./route-execution.ts"
 

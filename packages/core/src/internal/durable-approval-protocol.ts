@@ -1,14 +1,18 @@
 import type { ApprovalConsumeResult, ApprovalRecord, ApprovalStore } from "./durable-types.ts"
 import { safeEqual } from "./safe-equal.ts"
 
+/** Describe the decision to record for an approval. */
 export type DurableApprovalDecisionInput = Parameters<ApprovalStore["decide"]>[0]
+/** Identify the approval being consumed. */
 export type DurableApprovalConsumeInput = Parameters<ApprovalStore["consume"]>[0]
 
+/** Pair a consumption result with its persisted change. */
 export interface DurableApprovalConsumeTransition {
   readonly result: ApprovalConsumeResult
   readonly next?: ApprovalRecord
 }
 
+/** Define storage transitions for approval decisions and consumption. */
 export interface DurableApprovalProtocol {
   decide(
     current: ApprovalRecord | undefined,
@@ -63,7 +67,7 @@ function consumeApproval(
     return {
       result: { state: "expired" },
       ...(current.state === "expired"
-        ? {}
+        ? undefined
         : {
             next: Object.freeze({
               ...current,
@@ -86,6 +90,7 @@ function consumeApproval(
   }
 }
 
+/** Apply the approval rules shared by durable stores. */
 export const durableApprovalProtocol: DurableApprovalProtocol = Object.freeze({
   decide: decideApproval,
   consume: consumeApproval,

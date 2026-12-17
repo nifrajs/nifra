@@ -15,14 +15,28 @@ const page = (body: string, tags: readonly string[] = []): CachedResponse => ({
 
 describe("MemoryCacheStore retention", () => {
   test("pages past max are released", async () => {
-    const store = new MemoryCacheStore({ max: 4 })
+    const max = 4
+    const store = new MemoryCacheStore({ max })
+    const refs: WeakRef<CachedResponse>[] = []
     let n = 0
-    const make = async () => {
+    const insert = async () => {
       const entry = page("x".repeat(4096))
       await store.set(`/p${n++}`, entry)
-      return new WeakRef(entry)
+      refs.push(new WeakRef(entry))
     }
-    expect(await isReleased(make, { samples: 12, minCollected: 8 })).toBe(true)
+
+    // Sample only evicted pages. Counting the four live pages would require GC to clear
+    // every evicted reference, even when a conservative stack scan keeps one alive.
+    for (let i = 0; i < max; i++) await insert()
+    const evict = async () => {
+      await insert()
+      expect(await store.get(`/p${n - max - 1}`)).toBeUndefined()
+      const oldest = refs.shift()
+      if (!oldest) throw new Error("expected a full cache before eviction")
+      return oldest
+    }
+    expect(await isReleased(evict, { samples: 12, minCollected: 8 })).toBe(true)
+    for (let i = n - max; i < n; i++) expect(await store.get(`/p${i}`)).toBeDefined()
   })
 
   test("pages past the byte budget are released", async () => {

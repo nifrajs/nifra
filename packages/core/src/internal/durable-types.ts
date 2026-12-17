@@ -1,6 +1,7 @@
 /** Type-only records and transition contracts shared by durable execution domains. */
 export type DurableEffectState = "admission" | "executing" | "committed" | "failed" | "unknown"
 
+/** Bound a scan by state, time and cursor. */
 export interface ReconciliationScanOptions<State extends string> {
   readonly states: readonly State[]
   readonly updatedBefore?: number
@@ -8,16 +9,19 @@ export interface ReconciliationScanOptions<State extends string> {
   readonly limit: number
 }
 
+/** Return stored records with an optional continuation. */
 export interface ReconciliationScanPage<Record> {
   readonly records: readonly Record[]
   readonly cursor?: string
 }
 
+/** Return findings with the next scan position. */
 export interface ReconciliationPage<Finding> {
   readonly findings: readonly Finding[]
   readonly cursor?: string
 }
 
+/** Persist the lifecycle of a single effect. */
 export interface DurableEffectRecord {
   readonly effectId: string
   readonly capability: string
@@ -32,6 +36,7 @@ export interface DurableEffectRecord {
   readonly version: number
 }
 
+/** Store effect transitions against their expected versions. */
 export interface DurableEffectStore {
   readonly durability?: "memory" | "durable"
   create(record: DurableEffectRecord): boolean | Promise<boolean>
@@ -55,8 +60,10 @@ export interface DurableEffectStore {
   list?(): readonly DurableEffectRecord[] | Promise<readonly DurableEffectRecord[]>
 }
 
+/** Enumerate persisted approval states. */
 export type ApprovalState = "pending" | "approved" | "denied" | "consumed" | "expired"
 
+/** Persist a decision and its consumption status. */
 export interface ApprovalRecord {
   readonly approvalId: string
   readonly effectId: string
@@ -74,12 +81,14 @@ export interface ApprovalRecord {
   readonly version: number
 }
 
+/** Report whether an approval could be consumed. */
 export type ApprovalConsumeResult =
   | { readonly state: "consumed" }
   | {
       readonly state: "missing" | "pending" | "denied" | "expired" | "replay" | "binding" | "token"
     }
 
+/** Store approval decisions and coordinate consumption. */
 export interface ApprovalStore {
   readonly durability?: "memory" | "durable"
   create(record: ApprovalRecord): boolean | Promise<boolean>
@@ -107,7 +116,9 @@ export interface ApprovalStore {
   }): ApprovalConsumeResult | Promise<ApprovalConsumeResult>
 }
 
+/** Enumerate persisted saga states. */
 export type SagaState = "running" | "compensating" | "completed" | "compensated" | "manual-review"
+/** Enumerate the states of a single saga step. */
 export type SagaStepState =
   | "executing"
   | "committed"
@@ -117,6 +128,7 @@ export type SagaStepState =
   | "compensation-failed"
   | "compensated"
 
+/** Record progress and recovery information for a step. */
 export interface SagaStepRecord {
   readonly name: string
   readonly effectId: string
@@ -129,6 +141,7 @@ export interface SagaStepRecord {
   readonly errorCode?: string
 }
 
+/** Persist the state and version of a saga. */
 export interface SagaRecord {
   readonly sagaId: string
   readonly definition: string
@@ -143,6 +156,7 @@ export interface SagaRecord {
   readonly leaseUntil?: number
 }
 
+/** Coordinate versioned updates to durable sagas. */
 export interface SagaStore {
   readonly durability?: "memory" | "durable"
   create(record: SagaRecord): boolean | Promise<boolean>
@@ -161,10 +175,12 @@ export interface SagaStore {
   list?(): readonly SagaRecord[] | Promise<readonly SagaRecord[]>
 }
 
+/** Provide execution metadata to a saga step. */
 export interface SagaStepExecutionContext {
   readonly effectId: string
   readonly signal: AbortSignal
 }
+/** Supply the context needed to compensate a completed step. */
 export interface SagaCompensationContext {
   readonly effectId: string
   readonly sagaId: string
@@ -172,6 +188,7 @@ export interface SagaCompensationContext {
   readonly signal: AbortSignal
 }
 
+/** Supply the caller context for a saga run. */
 export interface SagaRunContext<C extends Record<string, unknown>> {
   step<K extends keyof C & string, T>(
     name: K,
@@ -180,6 +197,7 @@ export interface SagaRunContext<C extends Record<string, unknown>> {
   ): Promise<T>
 }
 
+/** Describe the ordered steps of a durable saga. */
 export interface SagaDefinition<I, C extends Record<string, unknown>> {
   readonly name: string
   readonly capability?: string

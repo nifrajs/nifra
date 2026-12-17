@@ -307,14 +307,49 @@ for (const integration of INTEGRATIONS) {
   })
 }
 
+const candidateMounts = ["packages/core/src/server/server.ts"]
+
+test("core authenticates before handing a stripped request to the mounted reader", async () => {
+  const { server, authenticated, rejected, isAuthenticatedRequest } = await import(
+    "../../../packages/core/src/server.ts"
+  )
+  let calls = 0
+  const app = server()
+    .authenticate({
+      id: "token",
+      run: (input) =>
+        input.headers.get("authorization") === TOKEN ? authenticated("owner") : rejected(),
+    })
+    .mountFetch(
+      "/private",
+      async (request) => {
+        calls++
+        expect(isAuthenticatedRequest(request)).toBe(true)
+        expect(new URL(request.url).pathname).toBe("/orders")
+        return new Response(await request.text())
+      },
+      { stripPrefix: true },
+    )
+  const sent = (headers: Record<string, string>) =>
+    trackedRequest("http://localhost/private/orders", "POST", "payload", headers)
+  const denied = sent({})
+  expect((await app.fetch(denied.request)).status).toBe(401)
+  expect(denied.read()).toBe(false)
+  expect(calls).toBe(0)
+  const accepted = sent({ authorization: TOKEN })
+  expect(await (await app.fetch(accepted.request)).text()).toBe("payload")
+  expect(accepted.read()).toBe(true)
+  expect(calls).toBe(1)
+})
+
 // Files that match the registry's patterns without being a server-side integration.
 const NOT_INTEGRATIONS: Readonly<Record<string, string>> = {
-  "packages/core/src/index.ts": "re-exports",
-  "packages/core/src/server.ts": "re-exports",
-  "packages/core/src/server/server-types.ts":
-    "the server's own mount types; covered by the core auth-first suite",
-  "packages/core/src/server/server.ts":
-    "the server's own mount; covered by the core auth-first suite",
+  "packages/core/src/index.ts": "re-exports the MountableApp type",
+  "packages/core/src/server.ts": "re-exports the MountableApp type",
+  "packages/core/src/server/server-types.ts": "re-exports the MountableApp type",
+  "packages/core/src/server/server-types/mount.ts": "mount option types without request handling",
+  "packages/core/src/server/runtime-config.ts":
+    "validates mount paths and priorities; no request handling",
   "packages/graphql/src/http.ts": "the HTTP lane mountGraphql wires",
   "packages/graphql/src/ws.ts":
     "the WebSocket lane; its authorize runs on the upgrade (graphql mount tests)",
@@ -354,7 +389,11 @@ test("every mountable integration or authorize option is enrolled or named as no
     )
       users.push(file)
   }
-  const enrolled = new Set(INTEGRATIONS.map((integration) => integration.file))
+  for (const file of candidateMounts) expect(users).toContain(file)
+  const enrolled = new Set([
+    ...candidateMounts,
+    ...INTEGRATIONS.map((integration) => integration.file),
+  ])
   const unknown = users.filter(
     (file) => !enrolled.has(file) && NOT_INTEGRATIONS[file] === undefined,
   )

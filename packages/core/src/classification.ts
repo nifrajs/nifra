@@ -1,12 +1,3 @@
-/**
- * Response data-classification tags. A route can declare the highest sensitivity its response body
- * carries (`schema.classification`). This is a declarative, compile-time + introspection fact - never
- * read on the request hot path and never enforced at runtime here. Downstream consumers use it: a
- * partner-API surface refuses to expose a route whose response is `pii`/`secret`, privacy tooling
- * learns which routes emit regulated data, and the capability lockfile records it so a route that
- * *starts* returning PII flips the lockfile and forces a review.
- */
-
 /** Sensitivity of the data a response carries. Ordered `public` < `pii` < `secret`. */
 export type DataClassification = "public" | "pii" | "secret"
 
@@ -24,6 +15,7 @@ type ClassificationCarrier = {
   readonly jsonSchema?: unknown
 }
 
+/** Preserve the validation type while attaching response sensitivity. */
 export type ClassifiedSchema<S extends object> = S & {
   readonly [CLASSIFICATION]: DataClassification
 }
@@ -37,11 +29,11 @@ export const DATA_CLASSIFICATION_RANK: Readonly<Record<DataClassification, numbe
   },
 )
 
-const CLASSIFICATIONS = Object.keys(DATA_CLASSIFICATION_RANK) as readonly DataClassification[]
+const CLASSIFICATIONS = Object.keys(DATA_CLASSIFICATION_RANK)
 
 /** Whether `value` is a known classification token. */
 export function isDataClassification(value: unknown): value is DataClassification {
-  return typeof value === "string" && (CLASSIFICATIONS as readonly string[]).includes(value)
+  return typeof value === "string" && CLASSIFICATIONS.includes(value)
 }
 
 /** The most sensitive classification among the inputs; `"public"` when none are given. */
@@ -62,7 +54,7 @@ export function classificationAtLeast(
 }
 
 function cloneObject<T extends object>(value: T): T {
-  return Object.create(Object.getPrototypeOf(value), Object.getOwnPropertyDescriptors(value)) as T
+  return Object.create(Object.getPrototypeOf(value), Object.getOwnPropertyDescriptors(value))
 }
 
 function tagObject<T extends object>(value: T, classification: DataClassification): T {
@@ -94,8 +86,8 @@ export function classified<S extends object>(
   if (!isDataClassification(classification)) {
     throw new TypeError(`classification: invalid tag ${JSON.stringify(classification)}`)
   }
-  const clone = tagObject(schema, classification) as S & ClassificationCarrier
-  const raw = (schema as ClassificationCarrier).jsonSchema
+  const clone = tagObject(schema, classification)
+  const raw = "jsonSchema" in schema ? schema.jsonSchema : undefined
   if (raw !== null && typeof raw === "object") {
     Object.defineProperty(clone, "jsonSchema", {
       configurable: true,
@@ -104,16 +96,19 @@ export function classified<S extends object>(
       writable: false,
     })
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: tagObject attached the required classification symbol without altering the schema descriptors.
   return clone as ClassifiedSchema<S>
 }
 
 const recordOf = (value: unknown): Readonly<Record<string, unknown>> | undefined =>
   value !== null && typeof value === "object"
-    ? (value as Readonly<Record<string, unknown>>)
+    ? // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Non-null objects are inspected using only optional keys with unknown values.
+      (value as Readonly<Record<string, unknown>>)
     : undefined
 
 const classificationOf = (value: unknown): DataClassification | undefined => {
   const record = recordOf(value)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The optional marker is checked against the classification vocabulary before use.
   const symbolValue = (value as ClassificationCarrier | null)?.[CLASSIFICATION]
   if (isDataClassification(symbolValue)) return symbolValue
   const extension = record?.[JSON_SCHEMA_CLASSIFICATION]
@@ -140,8 +135,8 @@ export function reflectClassification(schema: unknown): ResponseClassification |
   const visit = (value: unknown, path: string): void => {
     const object = recordOf(value)
     if (object === undefined) return
-    if (seen.has(object as object)) return
-    seen.add(object as object)
+    if (seen.has(object)) return
+    seen.add(object)
     const own = classificationOf(value)
     if (own !== undefined) record(path, own)
 
@@ -178,12 +173,9 @@ export function routeClassification(
   fallback: DataClassification | undefined,
 ): ResponseClassification | undefined {
   const reflected = reflectClassification(responseSchema)
-  if (reflected === undefined && fallback === undefined) return undefined
+  if (fallback === undefined) return reflected
   return Object.freeze({
     fields: reflected?.fields ?? Object.freeze({}),
-    max:
-      fallback === undefined
-        ? (reflected as ResponseClassification).max
-        : maxClassification([fallback, ...(reflected === undefined ? [] : [reflected.max])]),
+    max: reflected === undefined ? fallback : maxClassification([fallback, reflected.max]),
   })
 }

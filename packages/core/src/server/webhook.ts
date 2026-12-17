@@ -1,19 +1,5 @@
-/**
- * Webhook signature verification - **read the raw body, verify the HMAC, *then* parse**. A handler
- * that `JSON.parse`s a webhook before checking the signature is trusting an unauthenticated payload;
- * this reads the body bounded (DoS guard, shared with `c.boundedBody`) and verifies before handing
- * back the raw text for the handler to parse with its own schema.
- *
- * Verification is **constant-time**: the expected HMAC is computed once per secret with
- * `crypto.subtle.sign` (WebCrypto) and compared to each signature the header lists without an early
- * exit - so a wrong signature can't be discovered through timing, and a header listing many
- * signatures costs no extra HMAC over the body. WebCrypto-only, so it runs on Bun / Node / Deno / workerd.
- *
- * Presets cover Stripe (`t=…,v1=…` with a replay-window check) and GitHub (`sha256=…`); `generic`
- * takes an explicit header + encoding for any other provider.
- */
+import { assertByteLimit, readBoundedBytes } from "@nifrajs/kit/server/body"
 import { requireSecretBytes } from "../internal/secret.ts"
-import { assertByteLimit, readBoundedBytes } from "./body.ts"
 
 const TEXT = new TextEncoder()
 const DEFAULT_MAX_BYTES = 1024 * 1024 // 1 MiB - webhook payloads are small; cap the raw read.
@@ -127,6 +113,7 @@ const expectedMacs = (keys: readonly CryptoKey[], payload: Uint8Array): Promise<
   Promise.all(
     keys.map(
       async (key) =>
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The payload comes from the bounded reader or TextEncoder, both backed by ArrayBuffer.
         new Uint8Array(await crypto.subtle.sign("HMAC", key, payload as Uint8Array<ArrayBuffer>)),
     ),
   )

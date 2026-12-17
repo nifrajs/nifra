@@ -91,7 +91,7 @@ const RULES: readonly Rule[] = [
     pattern: /["'](?:x-forwarded-for|cf-connecting-ip|x-real-ip|true-client-ip)["']/g,
     scope: SHIPPED,
     allowed: {
-      "packages/core/src/server/client-ip.ts": {
+      "packages/kit/src/server/client-ip.ts": {
         count: 1,
         reason: "walks only the hops the server was told to trust",
       },
@@ -137,17 +137,13 @@ const RULES: readonly Rule[] = [
       /^(?!\s*(?:\*|\/\/)).*\b(?:req|request|c\.req)\.(?:text|json|arrayBuffer|formData|blob)\(\)/gm,
     scope: SHIPPED,
     allowed: {
-      "packages/core/src/tool-contract.ts": {
+      "packages/core/src/tool-contract/http.ts": {
         count: 1,
         reason: "only when the tool's options turn the byte cap off",
       },
-      "packages/core/src/server/body.ts": {
+      "packages/kit/src/server/body.ts": {
         count: 1,
         reason: "the bounded body reader itself, past its length check",
-      },
-      "packages/core/src/server/server.ts": {
-        count: 2,
-        reason: "a source that hands the bounded readers the readers of the request it wraps",
       },
       "packages/testing/src/certification.ts": { count: 1, reason: "test tooling" },
       "packages/testing/src/contract-lab.ts": { count: 1, reason: "test tooling" },
@@ -180,30 +176,31 @@ const RULES: readonly Rule[] = [
     pattern: /\bencodeURI(?:Component)?\b/g,
     scope: SHIPPED,
     allowed: {
-      "packages/core/src/router/path-codec.ts": {
-        count: 1,
-        reason: "the codec: the non-ASCII runs of a segment",
-      },
-      "packages/core/src/router/pattern.ts": {
-        count: 1,
+      "packages/kit/src/router/pattern.ts": {
+        count: 2,
         reason:
-          "literal text a route author wrote, so it matches the request spelling; only controls, space and non-ASCII",
+          "the codec's non-ASCII runs of a segment, and literal text a route author wrote, so it matches the request spelling; only controls, space and non-ASCII",
       },
-      "packages/core/src/server/echo-param.ts": {
+      "packages/core/src/server/declarative-routes-core.ts": {
         count: 1,
-        reason:
-          "the route's literal prefix spelled as pattern.ts registers it, so a request is compared in the same form",
+        reason: "same literal route prefix as the original matcher",
+      },
+      "packages/core/src/server/cookies.ts": {
+        count: 1,
+        reason: "same cookie value encoding as the original serializer",
       },
       "packages/agent/src/events.ts": { count: 1, reason: "a storage key prefix, never a URL" },
       "packages/agent/src/index.ts": { count: 1, reason: "a storage key prefix, never a URL" },
-      "packages/core/src/durable-adapters.ts": { count: 3, reason: "storage keys, never URLs" },
+      "packages/core/src/durable-adapters/objects.ts": {
+        count: 3,
+        reason: "storage keys, never URLs",
+      },
       "packages/web/src/isr.ts": { count: 1, reason: "a KV key" },
       "packages/web/src/internal/ppr/compile-shell.ts": { count: 1, reason: "a bundler entry id" },
       "packages/web/src/live/hub-protocol.ts": {
         count: 2,
         reason: "an app id inside a space-separated token, compared in the same form",
       },
-      "packages/core/src/server/cookies.ts": { count: 1, reason: "a cookie value" },
       "packages/i18n/src/cookie.ts": { count: 1, reason: "a cookie value" },
       "packages/web/src/internal/progressive-cookies.ts": { count: 1, reason: "a cookie value" },
       "packages/core/src/binary.ts": { count: 2, reason: "a Content-Disposition filename*" },

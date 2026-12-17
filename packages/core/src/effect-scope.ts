@@ -1,26 +1,33 @@
-/**
- * One cross-runtime boundary for owned external effects. It centralizes correlation, lifecycle
- * evidence, cancellation, durable transition ordering, and token-only observation without relying
- * on Node-only async-local state.
- */
-
 import {
   type EffectLifecycleObserver,
   type EffectLifecycleStage,
   type EffectTraceParent,
+  type EmitEffectLifecycleInput,
   emitEffectLifecycle,
 } from "./effect-lifecycle.ts"
 import { validCapabilityId } from "./internal/capability-runtime.ts"
+import type { Draft } from "./internal/draft.ts"
 import { type EffectMetadata, normalizeEffectMetadata } from "./ledger.ts"
+
+function notify(
+  observers: readonly EffectLifecycleObserver[],
+  trace: EffectTraceParent | undefined,
+  event: Draft<EmitEffectLifecycleInput>,
+) {
+  if (trace !== undefined) event.trace = trace
+  emitEffectLifecycle(observers, event)
+}
 
 const ERROR_CODE = /^[a-z][a-z0-9_.-]{0,63}$/
 
+/** Summarize whether work began, committed or has an uncertain outcome. */
 export interface EffectScopeEvidence {
   readonly began: boolean
   readonly committed: boolean
   readonly ambiguous: boolean
 }
 
+/** Immutable metadata available throughout one effect attempt. */
 export interface OwnedEffectContext extends EffectMetadata {
   readonly effectId: string
   readonly capability: string
@@ -29,6 +36,7 @@ export interface OwnedEffectContext extends EffectMetadata {
   readonly attempt?: number
 }
 
+/** Persist changes in the execution state of an owned effect. */
 export interface OwnedEffectTransitions<T> {
   intent?(context: OwnedEffectContext): void | PromiseLike<void>
   executing?(context: OwnedEffectContext): void | PromiseLike<void>
@@ -39,6 +47,7 @@ export interface OwnedEffectTransitions<T> {
   ): void | PromiseLike<void>
 }
 
+/** Configure admission and observation for one attempt. */
 export interface OwnedEffectRunOptions<T> extends EffectMetadata {
   readonly effectId?: string
   readonly capability: string
@@ -56,12 +65,14 @@ export interface OwnedEffectRunOptions<T> extends EffectMetadata {
   readonly failurePhase?: (error: unknown, began: boolean) => "failed" | "ambiguous"
 }
 
+/** Configure cancellation, identifiers and observers shared by related effects. */
 export interface EffectScopeOptions {
   readonly observers?: readonly EffectLifecycleObserver[]
   readonly signal?: AbortSignal
   readonly effectId?: () => string
 }
 
+/** Track execution evidence across operations in one request. */
 export interface EffectEvidenceScope {
   evidence(): EffectScopeEvidence
   /** Legacy/manual effects cannot prove a terminal outcome and therefore become ambiguous. */
@@ -81,6 +92,7 @@ export interface EffectEvidenceScope {
   safeToRetry(): boolean
 }
 
+/** Run effects and report aggregate evidence for the owning request. */
 export interface EffectScope extends EffectEvidenceScope {
   run<T>(
     options: OwnedEffectRunOptions<T>,
@@ -154,6 +166,7 @@ export function createEffectEvidenceScope(): EffectEvidenceScope {
   })
 }
 
+/** Create an isolated owner for external effects and their lifecycle events. */
 export function createEffectScope(
   options: EffectScopeOptions = {},
   evidenceScope: EffectEvidenceScope = createEffectEvidenceScope(),
@@ -180,14 +193,15 @@ export function createEffectScope(
         (!Number.isSafeInteger(input.attempt) || input.attempt < 1)
       )
         throw new RangeError("owned effect attempt must be a positive safe integer")
-      const context: OwnedEffectContext = Object.freeze({
+      const context: Draft<OwnedEffectContext> = {
         effectId,
         capability: input.capability,
         stage,
         signal,
         ...metadata,
-        ...(input.attempt === undefined ? {} : { attempt: input.attempt }),
-      })
+      }
+      if (input.attempt !== undefined) context.attempt = input.attempt
+      Object.freeze(context)
       const runObservers =
         input.observers === undefined
           ? observers
@@ -198,19 +212,17 @@ export function createEffectScope(
         if (signal.aborted) throw signal.reason
         await input.transitions?.intent?.(context)
         if (input.admit !== undefined) {
-          emitEffectLifecycle(runObservers, {
+          notify(runObservers, input.trace, {
             ...context,
             stage: "admission",
             phase: "started",
-            ...(input.trace === undefined ? {} : { trace: input.trace }),
           })
           await input.admit(context)
-          emitEffectLifecycle(runObservers, {
+          notify(runObservers, input.trace, {
             ...context,
             stage: "admission",
             phase: "succeeded",
             durationMs: Math.max(0, performance.now() - startedAt),
-            ...(input.trace === undefined ? {} : { trace: input.trace }),
           })
         }
         if (signal.aborted) throw signal.reason
@@ -218,19 +230,17 @@ export function createEffectScope(
         began = true
         evidenceScope.markBegan()
         const executionStartedAt = performance.now()
-        emitEffectLifecycle(runObservers, {
+        notify(runObservers, input.trace, {
           ...context,
           phase: "started",
-          ...(input.trace === undefined ? {} : { trace: input.trace }),
         })
         const result = await execute(context)
         await input.transitions?.committed?.(context, result)
         evidenceScope.markCommitted()
-        emitEffectLifecycle(runObservers, {
+        notify(runObservers, input.trace, {
           ...context,
           phase: "succeeded",
           durationMs: Math.max(0, performance.now() - executionStartedAt),
-          ...(input.trace === undefined ? {} : { trace: input.trace }),
         })
         return result
       } catch (error) {
@@ -255,13 +265,12 @@ export function createEffectScope(
           // Preserve the owned effect's cause. Reconciliation sees the unfinished durable state.
         }
         if (began && failurePhase === "failed") evidenceScope.markFailed()
-        emitEffectLifecycle(runObservers, {
+        notify(runObservers, input.trace, {
           ...context,
           stage: began ? stage : input.admit === undefined ? stage : "admission",
           phase: began ? failurePhase : "failed",
           durationMs: Math.max(0, performance.now() - startedAt),
           errorCode,
-          ...(input.trace === undefined ? {} : { trace: input.trace }),
         })
         throw misconfigured === undefined ? error : misconfigured.error
       }

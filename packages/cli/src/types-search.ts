@@ -76,7 +76,20 @@ export function searchTypes(
     score += nameTermMatches * 4
     if (score > 0) scored.push({ ...t, score })
   }
-  return scored.sort((a, b) => b.score - a.score || codeUnitOrder(a.name, b.name)).slice(0, limit)
+  scored.sort((a, b) => b.score - a.score || codeUnitOrder(a.name, b.name))
+  // Re-exports should fill spare slots only after each distinct declaration gets a chance.
+  const seen = new Set<string>()
+  const distinct: ScoredType[] = []
+  const repeats: ScoredType[] = []
+  for (const hit of scored) {
+    if (seen.has(hit.signature)) repeats.push(hit)
+    else {
+      seen.add(hit.signature)
+      distinct.push(hit)
+      if (distinct.length === limit) return distinct
+    }
+  }
+  return distinct.concat(repeats).slice(0, limit)
 }
 
 function renderEntry(t: TypeEntry): string {

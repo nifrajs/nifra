@@ -718,7 +718,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **SessionStore** _(interface)_ - `interface SessionStore`
   Pluggable session backend (store mode). Reads must observe completed writes and deletes, including revocation markers, across all instances. Eventual consistency cannot provide logout guarantees. **Production needs a shared/durable store** so sessions hold across instances - {@link MemorySessionSto…
 - **UnauthenticatedResponse** _(interface)_ - `interface UnauthenticatedResponse`
-  The response a guard denies a missing session with, in place of the default `401` JSON. Every nifra auth package's guard options named `unauthenticated` takes this shape.
+  Override the default response to a missing session.
 - **createSessions** _(function)_ - `createSessions: <Data extends Record<string, unknown> = Record<string, unknown>>(options: SessionOptions<Data>) => SessionManager<Data>`
 - **csrf** _(function)_ - `csrf: (options?: CsrfOptions) => Middleware`
 - **isAuthorized** _(function)_ - `isAuthorized: <Subject, Resource>(authorizer: Authorizer<Subject, Resource>, request: AuthorizationRequest<Subject, Resource>) => Promise<boolean>`
@@ -742,7 +742,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **Session** _(interface)_ - `interface Session`
   The active session of the logged in user.
 - **UnauthenticatedResponse** _(interface)_ - `interface UnauthenticatedResponse`
-  The response a guard denies a missing session with, in place of the default `401` JSON. Every nifra auth package's guard options named `unauthenticated` takes this shape.
+  Override the default response to a missing session.
 - **authjs** _(function)_ - `authjs: (config: AuthJSConfig, options?: AuthJSOptions) => import("@nifrajs/core").IdentityPlugin<never>`
   Mount an Auth.js instance into a nifra app: serves `${basePath}/*` (default `/api/auth/*`) for `GET` + `POST`, so sign-in, OAuth callbacks, session, sign-out, and CSRF all run on your server through `@auth/core` itself. A type-IDENTITY plugin (see `defineIdentityPlugin`): mounting never changes the…
 - **getSession** _(function)_ - `getSession: (req: Request, config: AuthJSConfig, options?: AuthGuardOptions) => Promise<Session | null>`
@@ -815,7 +815,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **SessionUserOf** _(type)_ - `type SessionUserOf<A extends BetterAuthLike> = SessionOf<A> extends { user: infer U } ? U : unknown`
   The non-null user type of a concrete better-auth instance `A` (`SessionOf<A>["user"]`). Collapses to `unknown` only for the erased structural `BetterAuthLike`; a real instance recovers the concrete user.
 - **UnauthenticatedResponse** _(interface)_ - `interface UnauthenticatedResponse`
-  The response a guard denies a missing session with, in place of the default `401` JSON. Every nifra auth package's guard options named `unauthenticated` takes this shape.
+  Override the default response to a missing session.
 - **WithPrincipal** _(type)_ - `type WithPrincipal<S extends AnyServer, P> = S extends Server<infer R, infer C> ? Server<R, C & { principal: P }> : never`
   Add `{ principal: P }` to a server's context while preserving its route registry `R` (no collapse to `any`). This is the type that makes `.use(authed(auth))` thread a NON-NULL `c.principal`.
 - **authed** _(function)_ - `authed: <A extends BetterAuthLike, const RequireTenant extends boolean = false>(auth: A, options?: AuthedOptions<SessionUserOf<A>> & { readonly requireTenant?: RequireTenant; }) => <S extends AnyServer>(app: S) => WithP…`
@@ -1020,7 +1020,7 @@ Every public export of every package and documented subpath - name, kind, signat
   The registered backend (`Register["backend"]`), or `unknown` before one is registered.
 - **RegisteredEnv** _(type)_ - `type RegisteredEnv = Register extends { readonly env: infer Env } ? Env : unknown`
   The registered platform bindings (`Register["env"]`), or `unknown`.
-- **RegistryOf** _(type)_ - `type RegistryOf<App> = App extends Server<infer R, infer _Ctx> ? R : never`
+- **RegistryOf** _(type)_ - `type RegistryOf<App> = App extends Server<infer R, infer _Ctx> ? R : App extends { readonly "~nifraEdgeRoutes": infer Routes } ? Routes : never`
   Extract the accumulated route registry from a server's type (`typeof app`), ignoring its middleware context.
 - **ResponseContractViolation** _(class)_ - `class ResponseContractViolation`
   A response body that broke its route's declared contract. Thrown THROUGH the "never throws" client on purpose: this is a test assertion about the server's honesty, not a call outcome the caller should branch on - swallowing it into a `Result` would let the drift pass the test.
@@ -1613,30 +1613,32 @@ Every public export of every package and documented subpath - name, kind, signat
 - **Context** _(interface)_ - `interface Context<Path extends string = string, S extends RouteSchema = RouteSchema>`
   Handler context. `params` are inferred from the path; `body` and `query` are the validated outputs of their schemas when declared (else `undefined` / raw `URLSearchParams`).
 - **ContextPlugin** _(type)_ - `type ContextPlugin<D extends object> = (<R extends Registry, Ctx>( app: Server<R, Ctx>, ) => Server<R, Ctx & D>) & { readonly pluginName?: string }`
-  A named plugin built with {@link defineContextPlugin}: it adds the context `D` to every handler downstream while threading the caller's route registry and existing context UNCHANGED. This is the type {@link definePlugin} cannot express - `definePlugin` infers its parameter from an untyped `(app) =>…
+  A named plugin built with `defineContextPlugin`: it adds the context `D` to every handler downstream while threading the caller's route registry and existing context UNCHANGED. This is the type `definePlugin` cannot express - `definePlugin` infers its parameter from an untyped `(app) => ...` arrow,…
 - **CookieOptions** _(interface)_ - `interface CookieOptions`
   Attributes for a `Set-Cookie`. `expires` is a `Date`; `maxAge` is in **seconds**.
 - **CookieSecret** _(type)_ - `type CookieSecret = string | readonly string[]`
   A signing secret, or a rotation list of them. With a list, **the first secret signs** and verification accepts **any** entry - so rotation is: prepend the new secret, keep the old one until every cookie signed by it has expired, then drop it. An empty list throws.
 - **DeclaredMountRoute** _(interface)_ - `interface DeclaredMountRoute`
   One route an opaque mount serves, as the app states it.
-- **DefinePluginResult** _(type)_ - `type DefinePluginResult<In extends AnyServer, Out extends AnyServer> = ServerTypeUnpinned<In> extends true ? PluginTypeCollapsed : NifraPlugin<In, Out>`
+- **DefinePluginResult** _(type)_ - `type DefinePluginResult<In extends PluginHost, Out extends PluginHost> = ServerTypeUnpinned<In> extends true ? PluginTypeCollapsed : NifraPlugin<In, Out>`
 - **DurableObjectNamespaceLike** _(interface)_ - `interface DurableObjectNamespaceLike`
   Structural view of a Cloudflare Durable Object namespace binding - keeps `@cloudflare/workers-types` out of `@nifrajs/core`. The real `DurableObjectNamespace` satisfies it.
 - **ExecutionContext** _(interface)_ - `interface ExecutionContext`
   A Cloudflare Workers-style execution context (the `fetch` 3rd arg). Structural - only `waitUntil` is used; declared here so `@nifrajs/core` needs no Workers type dependency.
 - **FRAMEWORK_NAME** _(const)_ - `FRAMEWORK_NAME: "Nifra"`
-  Single source of truth for the framework's user-facing name.
+  Shared brand for user-facing errors.
 - **FetchApp** _(interface)_ - `interface FetchApp<Env = unknown>`
 - **FrameworkError** _(class)_ - `class FrameworkError`
-  Base class for every error the framework throws. Carries a stable, string `code` so callers can branch on the failure programmatically rather than matching on message text. Messages are prefixed with the brand name.
+  A framework failure with a stable code for programmatic handling.
 - **FrameworkName** _(type)_ - `type FrameworkName = typeof FRAMEWORK_NAME`
+  The literal brand used in framework diagnostics.
 - **Handler** _(type)_ - `type Handler<Path extends string, S extends RouteSchema = RouteSchema, Ctx = EmptyContext> = (ctx: Context<Path, S> & Ctx) => MaybePromise<ResponseOf<S>>`
-  Public handler shape: context typed from the path, the (optional) schema, and any accumulated middleware context `Ctx` (from `derive`/`decorate`).
 - **IdentityPlugin** _(type)_ - `type IdentityPlugin<AddedHookOutput = never> = (<R extends Registry, Ctx, HookOutput>( app: Server<R, Ctx, HookOutput>, ) => Server<R, Ctx, HookOutput | AddedHookOutput>) & { readonly pluginName?: string }`
-  A named type-identity plugin built with {@link defineIdentityPlugin}. It returns the same concrete server type it receives, preserving the caller's typed registry and context across `.use()` while still allowing the plugin to register runtime hooks or handlers.
+  A named type-identity plugin built with `defineIdentityPlugin`. It returns the same concrete server type it receives, preserving the caller's typed registry and context across `.use()` while still allowing the plugin to register runtime hooks or handlers.
 - **InferInput** _(type)_ - `type InferInput<Schema extends StandardSchemaV1> = NonNullable< Schema["~standard"]["types"] >["input"]`
+  Extract the accepted input type.
 - **InferOutput** _(type)_ - `type InferOutput<Schema extends StandardSchemaV1> = NonNullable< Schema["~standard"]["types"] >["output"]`
+  Extract the validated output type.
 - **JoinRoutePath** _(type)_ - `` type JoinRoutePath<Prefix extends string, Path extends string> = Path extends "/" ? Prefix : `${Prefix}${Path}` ``
   Join a group prefix and a route path the way `Server.group` does at runtime: a group's `/` route serves the prefix itself (no trailing slash), every other path is appended verbatim.
 - **LambdaEvent** _(type)_ - `type LambdaEvent = LambdaV2Event | LambdaV1Event`
@@ -1656,8 +1658,9 @@ Every public export of every package and documented subpath - name, kind, signat
 - **McpResourceDescriptor** _(interface)_ - `interface McpResourceDescriptor`
   An app-declared MCP resource - read-only data an agent can fetch through `nifra mcp`.
 - **Method** _(type)_ - `type Method = (typeof METHODS)[number]`
-- **Middleware** _(interface)_ - `interface Middleware`
-  A bundle of lifecycle hooks applied together via {@link Server.use} - the unit `@nifrajs/middleware` ships (cors, security headers, rate-limit). Every hook is optional and wired to its lifecycle point. Middleware carrying a portable response tier must be marked with `withResponseObserver()` from `@…
+  A built-in router method.
+- **Middleware** _(type)_ - `type Middleware = WebMiddleware<Context>`
+  A bundle of lifecycle hooks applied together via {@link Server.use} - the unit `@nifrajs/middleware` ships (cors, security headers, rate-limit). Every hook is optional and wired to its lifecycle point; the hooks of several bundles run in the order the bundles were applied. Middleware carrying a por…
 - **MountFetchOptions** _(interface)_ - `interface MountFetchOptions`
   Options for a legacy fetch-handler mount.
 - **MountOptions** _(interface)_ - `interface MountOptions<Env = unknown>`
@@ -1667,36 +1670,34 @@ Every public export of every package and documented subpath - name, kind, signat
 - **NetlifyEvent** _(interface)_ - `interface NetlifyEvent`
 - **NetlifyHandler** _(type)_ - `type NetlifyHandler = (event: NetlifyEvent) => Promise<PlatformResponse>`
 - **NifraFeatureVersion** _(type)_ - `type NifraFeatureVersion = FeatureVersionOf<Version>`
-  The feature version of the `@nifrajs/core` copy that declared these types, derived from the single `VERSION` literal (type-only import - erased, so no runtime cycle with the package root).
-- **NifraPlugin** _(type)_ - `type NifraPlugin<In extends AnyServer = AnyServer, Out extends AnyServer = In> = (( app: In, ) => Out) & { readonly pluginName?: string }`
+- **NifraPlugin** _(type)_ - `type NifraPlugin<In extends PluginHost = AnyServer, Out extends PluginHost = In> = (( app: In, ) => Out) & { readonly pluginName?: string }`
   A nifra **plugin**: a function that augments an app - calling `use`/`derive`/`decorate` and/or registering routes - and returns it. Because `derive`/`decorate` are type-threaded, an **inline** `app.use((a) => a.derive(...).decorate(...))` carries the added context to handlers defined after it (the …
 - **NifraWebSocket** _(interface)_ - `interface NifraWebSocket<Data = unknown>`
   The portable socket handed to WS lifecycle callbacks. Each adapter wraps its native socket.
 - **NodeRequestContext** _(interface)_ - `interface NodeRequestContext`
-  Allocation-light request view used by Node-native header middleware.
+  Allocation-light request view used by portable and Node-native header middleware.
 - **NodeRequestHook** _(type)_ - `type NodeRequestHook = ( request: NodeRequestContext, platform?: Platform, ) => MaybePromise<Response | undefined>`
   Native equivalent of a paired `onRequest` hook. It may short-circuit, but cannot rewrite a request.
 - **NodeResponseBodyHook** _(type)_ - `type NodeResponseBodyHook = ( body: string | Uint8Array, response: NodeResponseContext, req: NodeRequestContext, status: number, ) => MaybePromise<string | Uint8Array | ResponseBodyReplacement | undefined>`
-  Native equivalent of a paired `onResponseBody` hook - the body tier's twin, mirroring what `onNodeResponseHeaders` is to `onResponseHeaders`. It receives the same already-serialized bytes the portable hook would (never `null` - bodiless renders skip the twin exactly as they skip the portable hook) …
+  Native equivalent of a paired `onResponseBody` hook.
 - **NodeResponseContext** _(interface)_ - `interface NodeResponseContext`
-  Response view used by Node-direct middleware. Header hooks mutate `headers`; a BODY hook (adapted from the portable `onResponseBody`) may replace `body` - the already-serialized bytes the direct writer is about to send - and, through its structured replacement, the status (an ETag 304 being the can…
+  Response view used by Node-direct middleware.
 - **NodeResponseHook** _(type)_ - `type NodeResponseHook = ( response: NodeResponseContext, req: NodeRequestContext, ) => MaybePromise<void>`
   Native equivalent of a paired `onResponse` hook. It must preserve the Web hook's header semantics.
 - **NodeServeOutcome** _(type)_ - `type NodeServeOutcome`
   What {@link Server.resolveNode} returns: either a plain-data render the `@nifrajs/node` adapter writes to the socket directly (`kind: "json"` - status + headers + cookies + a pre-stringified body, **no** undici `Response` built or drained), a marked buffered response body (`kind: "body"` - e.g.
 - **OnRequestResult** _(type)_ - `type OnRequestResult = Response | ResponseResult | Request | undefined`
-  What an `onRequest` hook returns: a reply (a `Response`, or a `status()`/`json()` result that takes the normal response path), a replacement `Request`, or `undefined` to continue.
 - **OpaqueMountDeclaration** _(interface)_ - `interface OpaqueMountDeclaration`
   An opaque mount's reason plus the routes it serves. Assurance lists those routes as declared, not analyzed: their capabilities are the mount's word, checked against the policy but never proven.
 - **Params** _(type)_ - `type Params<Path extends string>`
   The params a handler for `Path` reads. A parameter in a trailing optional run is optional, since the one handler serves the path with and without it: `/users/:id?` → `{ id?: string }`.
 - **PlainRender** _(interface)_ - `interface PlainRender`
-  A response described as plain data - the status, any headers of its own, and a body still in value form. A `ResponseResult` carrying one is rendered on the SAME lane a handler's plain return takes: `JSON.stringify` straight into the node writer's `kind: "json"` outcome, or the web lane's prebuilt J…
+  A JSON response represented as plain data until the selected adapter writes it.
 - **Platform** _(interface)_ - `interface Platform<Env = unknown>`
-  Runtime platform inputs, passed as `app.fetch(request, platform)`. Edge adapters (e.g. Cloudflare Workers) supply `env` (bindings) + `waitUntil`; Bun/Node/Deno omit them. Optional + runtime-neutral, so `app.fetch` stays a Web-standard handler.
+  Runtime bindings and request lifetime supplied by a platform adapter.
 - **PlatformResponse** _(interface)_ - `interface PlatformResponse`
 - **PluginTypeCollapsed** _(interface)_ - `interface PluginTypeCollapsed`
-  What {@link definePlugin} returns when its `apply` argument never pinned the input server type - the `definePlugin("x", (app) => ...)` arrow, where `app` falls back to `AnyServer`.
+  What `definePlugin` returns when its `apply` argument never pinned the input server type - the `definePlugin("x", (app) => ...)` arrow, where `app` falls back to `AnyServer`.
 - **PrefixRegistry** _(type)_ - `type PrefixRegistry<Prefix extends string, R extends Registry> = { [Path in keyof R & string as JoinRoutePath<Prefix, Path>]: R[Path] }`
   Re-key a registry under a static path prefix. Route info (params, schemas, responses) is carried unchanged: a prefix is static text, so it adds no params and cannot change any route's contract.
 - **Prettify** _(type)_ - `type Prettify<T> = { [K in keyof T]: T[K] } & {}`
@@ -1716,7 +1717,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **RequestPath** _(type)_ - `type RequestPath<Path extends string> = string extends Path ? string : RoutePaths<Path> extends infer Form extends string ? Form extends unknown ? PathText<Form> : never : never`
   The text of a request a route path serves, as a template: `/users/:id` → `` `/users/${string}` ``, `/files/:name.json` → `` `/files/${string}.json` ``, `/files/*path` → `` `/files/${string}` ``. Literal text is kept, so a value has to carry it. A constraint is not checked - `/users/:id{[0-9]+}` is …
 - **ResponseBodyHook** _(type)_ - `type ResponseBodyHook = ( body: string | Uint8Array, headers: ResponseHeadersView, req: NodeRequestContext, status: number, ) => MaybePromise<string | Uint8Array | ResponseBodyReplacement | undefined>`
-  A portable post-serialization body hook - the Fastify-`onSend`-shaped tier. The hook receives the FINAL framework-serialized bytes plus the header view, and may return replacement bytes (`undefined` keeps the body unchanged). It runs at the framework's cheapest point on every runtime: the bytes are…
+  A portable post-serialization body hook.
 - **ResponseBodyReplacement** _(interface)_ - `interface ResponseBodyReplacement`
   A body hook's structured replacement: new bytes (or `null` to drop the body) and/or a status.
 - **ResponseControls** _(interface)_ - `interface ResponseControls`
@@ -1724,14 +1725,15 @@ Every public export of every package and documented subpath - name, kind, signat
 - **ResponseFinalization** _(interface)_ - `interface ResponseFinalization`
   The terminal response-pipeline outcome observed after every transforming `onResponse` hook.
 - **ResponseHeadersHook** _(type)_ - `type ResponseHeadersHook = ( headers: ResponseHeadersView, req: NodeRequestContext, status: number, ) => MaybePromise<void>`
-  A portable header-only response hook - the recommended shape for response middleware that only reads or writes headers (security headers, CORS reflection, cache directives, negotiation). It runs on every runtime from one implementation: the server adapts it into the Web `onResponse` walk AND the No…
+  A portable header-only response hook.
 - **ResponseHeadersView** _(interface)_ - `interface ResponseHeadersView`
-  The mutable, case-insensitive header surface a portable {@link ResponseHeadersHook} writes through. Deliberately the subset of the Web `Headers` interface every runtime can satisfy natively: on the Web paths the hook receives the response's own `Headers` object directly (which structurally implemen…
+  The mutable, case-insensitive header surface a portable {@link ResponseHeadersHook} writes through.
 - **ResponseMapFor** _(type)_ - `type ResponseMapFor<S extends RouteSchema, Output> = ResponseMap<S, Output>`
   Public type seam for build-time consumers that need the complete route response map.
 - **ResponseResult** _(interface)_ - `interface ResponseResult`
+  A renderable response with optional plain data for direct writers.
 - **RouteConfigError** _(class)_ - `class RouteConfigError`
-  Thrown at route registration when a route is misconfigured. This is the boot-time rejection layer: loud and early, never deferred to the first request.
+  A route that cannot be registered because its declaration conflicts with the route grammar or table.
 - **RouteConfigErrorCode** _(type)_ - `type RouteConfigErrorCode`
   Stable codes for boot-time (L2) route configuration failures.
 - **RouteDescriptor** _(interface)_ - `interface RouteDescriptor`
@@ -1741,14 +1743,14 @@ Every public export of every package and documented subpath - name, kind, signat
 - **RouteInfoFor** _(type)_ - `type RouteInfoFor<Path extends string, S extends RouteSchema, Output, HookOutput = never>`
   Build a {@link RouteInfo} from a route's path, schema, and handler output type.
 - **RouteMethod** _(type)_ - `type RouteMethod = Method | (string & {})`
-  A method a route is registered under: a standard {@link Method}, or another token that {@link isRegistrableMethod} accepts (`PROPFIND`, `PURGE`, ...).
+  A built-in or application-defined route method.
 - **RoutePatternOverlapLimitError** _(class)_ - `class RoutePatternOverlapLimitError`
 - **RouteSchema** _(interface)_ - `interface RouteSchema`
   Per-route input schemas. Each is any Standard Schema (zod/valibot/arktype/…).
 - **Router** _(class)_ - `class Router<T>`
-  Radix-style segment trie router. Matching precedence is static > param > wildcard. Parameter/wildcard values are returned RAW (not percent-decoded); the server boundary decodes and rejects malformed encodings with a 400, keeping this layer pure and allocation-light.
+  Match registered routes by method and encoded path using a segment trie.
 - **RouterMatch** _(type)_ - `type RouterMatch<T>`
-  Result of {@link Router.find}. The `found: false` cases deliberately separate a missing path (404) from a path that exists for other methods (405), so the server layer can answer correctly and populate an `Allow` header.
+  A method-specific route match or the reason dispatch must continue.
 - **RunningServer** _(interface)_ - `interface RunningServer`
   The handle `listen()` returns - the slice of Bun's server nifra holds and exposes. Declared explicitly (rather than `ReturnType<typeof Bun.serve>`) so the public type surface doesn't leak the ambient `Bun` global into consumers' `.d.ts` resolution.
 - **SSEContext** _(interface)_ - `interface SSEContext`
@@ -1763,15 +1765,17 @@ Every public export of every package and documented subpath - name, kind, signat
 - **ScheduledHandler** _(type)_ - `type ScheduledHandler<Env = unknown> = ( controller: ScheduledController, context: { readonly env: Env; waitUntil(promise: Promise<unknown>): void }, ) => MaybePromise<void>`
   A nifra cron handler: the platform controller + the same typed `env`/`waitUntil` nifra threads into request handlers. Schedule background work with `waitUntil` so it outlives the trigger.
 - **Server** _(class)_ - `class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, HookOutput = never>`
-  The inline server. Routes are chainable and fully type-inferred. `derive`/ `decorate` extend the handler context (`Ctx`) for routes defined *after* them, with full types; `Ctx` is server-only and never touches the client registry.
 - **ServerOptions** _(interface)_ - `interface ServerOptions`
 - **StandardIssue** _(interface)_ - `interface StandardIssue`
+  A validation issue with an optional path through the input.
 - **StandardResult** _(type)_ - `type StandardResult<Output> = StandardSuccess<Output> | StandardFailure`
+  Describe a validated value or a collection of issues.
 - **StandardSchemaV1** _(interface)_ - `interface StandardSchemaV1<Input = unknown, Output = Input>`
-  The Standard Schema v1 interface (https://standardschema.dev), vendored as types + a tiny runtime helper so any compliant validator - zod, valibot, arktype, … - validates requests without coupling the framework to one lib. The spec is MIT-licensed and explicitly designed to be copied.
+  Standard Schema v1 validator contract (standardschema.dev, MIT).
 - **StandardTypes** _(interface)_ - `interface StandardTypes<Input = unknown, Output = Input>`
+  Associate schema input and output types.
 - **StandardWebSocket** _(interface)_ - `interface StandardWebSocket`
-  A standard server-side `WebSocket` - the half returned by Deno's `Deno.upgradeWebSocket` and the Workers `WebSocketPair`. {@link attachWebSocket} wires one to a nifra handler, so the Deno and Workers bridges share all the dispatch/normalization/error-isolation logic (only the upgrade call differs).
+  A server socket provided by the host runtime.
 - **StatusResponse** _(interface)_ - `interface StatusResponse<Code extends number = number, Body = unknown>`
   A status-bearing response whose code and body remain visible to TypeScript.
 - **ToolAnnotations** _(interface)_ - `interface ToolAnnotations`
@@ -1781,14 +1785,15 @@ Every public export of every package and documented subpath - name, kind, signat
 - **TypedSSEStream** _(interface)_ - `interface TypedSSEStream<Event>`
   The stream handed to an `app.sse()` handler: `send` takes the route's TYPED event payload and serializes it (JSON) into the SSE `data:` field - the compile-time half of the `sse` contract.
 - **UrlParts** _(interface)_ - `interface UrlParts`
+  The encoded path and search string, excluding the fragment.
 - **VERSION** _(const)_ - `VERSION: "5.19.0"`
-  Current package version. A hardcoded literal on purpose - core runs on the edge (no fs), so it can't read its own package.json at runtime. `scripts/version.ts` rewrites it on every release bump and `check:publish` asserts it equals `@nifrajs/core`'s package version.
 - **ValidationOutcome** _(type)_ - `type ValidationOutcome<Output> = | { readonly ok: true; readonly value: Output } | { readonly ok: false; readonly issues: ReadonlyArray<StandardIssue> }`
+  Discriminate validated values from issues.
 - **VercelHandler** _(type)_ - `type VercelHandler = (request: Request) => MaybePromise<Response>`
 - **Version** _(type)_ - `type Version = typeof VERSION`
 - **WebSocketContext** _(interface)_ - `interface WebSocketContext<Env = unknown>`
   The request-context subset the `upgrade()` guard sees - the same lazy accessors a route handler's `c` has (cookies/headers/env are read straight off the upgrade request). Structurally a slice of the core `RawContext`, so the real context object satisfies it.
-- **WebSocketData** _(type)_ - `type WebSocketData = string | Uint8Array`
+- **WebSocketData** _(type)_ - `type WebSocketData = NifraWsData`
   A received frame, normalized across runtimes: text → `string`, binary → `Uint8Array`.
 - **WebSocketHandler** _(interface)_ - `interface WebSocketHandler<Data = unknown, Env = unknown, Schema extends StandardSchemaV1 | undefined = undefined, Send extends StandardSchemaV1 | undefined = undefined, Extra = unknown>`
   A WebSocket route's lifecycle. All callbacks optional; only `message` is needed for an echo.
@@ -1798,7 +1803,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **beforeHandler** _(function)_ - `beforeHandler: <H extends (context: Context) => unknown>(hook: H) => H`
   Mark a `beforeHandle` hook to run just before the handler: a guard registered after it in the same scope still goes ahead of it, so it only sees requests every guard admitted. A hook that answers from stored state (an idempotency replay) needs this, or it would answer ahead of a later guard.
 - **carryRequestLocals** _(function)_ - `carryRequestLocals: (from: Request, to: Request) => void`
-  Join `to` to `from`'s request-local scope: each then reads every value set through either, now and later. nifra does this wherever it rebuilds a request itself; call it where a wrapper or an `onRequest` hook rebuilds one, right after `new Request(url, req)`. A value `to` already holds is kept where…
+  Preserve the request scope when an adapter replaces a request.
 - **commonSecretPatterns** _(const)_ - `commonSecretPatterns: readonly RegExp[]`
   A conservative, high-signal set of patterns for {@link RedactOptions.valuePatterns}. Covers bearer tokens, JWTs, emails, and a few well-known key formats (Stripe, GitHub, AWS access-key ids). Chosen to minimize false positives; add your own (e.g. internal id formats) as needed. Every pattern is glo…
 - **cookieNamePrefix** _(function)_ - `cookieNamePrefix: (name: string) => "secure" | "host" | undefined`
@@ -1806,11 +1811,10 @@ Every public export of every package and documented subpath - name, kind, signat
 - **defineContextPlugin** _(function)_ - `defineContextPlugin: <D extends object>(name: string, apply: <R extends Registry, Ctx>(app: Server<R, Ctx>) => Server<R, Ctx & D>) => ContextPlugin<D>`
   Define a named plugin that **adds typed context and nothing else** - the `derive` case - without collapsing the caller's types. `use` instantiates the generic signature against the concrete receiver, so `R` and `Ctx` come back unchanged with `D` intersected onto the context.
 - **defineIdentityPlugin** _(function)_ - `defineIdentityPlugin: <AddedHookOutput = never>(name: string, apply: <S extends AnyServer>(app: S) => S | AnyServer) => IdentityPlugin<AddedHookOutput>`
-  Define a type-**identity** plugin: it registers routes/hooks as a side effect but returns the app with its `Registry` + `Context` UNCHANGED. Use this (not {@link definePlugin}) for any plugin that doesn't add context types - e.g. one mounting an auth handler. It threads the caller's *concrete* serv…
-- **definePlugin** _(function)_ - `definePlugin: <In extends AnyServer, Out extends AnyServer>(name: string, apply: (app: In) => Out) => DefinePluginResult<In, Out>`
-  Name + ergonomics for a plugin that **adds typed context** (`derive`/`decorate`). `app.use(myPlugin)` applies it once; a second `use` of the same name is skipped (idempotent), so plugins can depend on each other without double-registering hooks.
+  Define a type-**identity** plugin: it registers routes/hooks as a side effect but returns the app with its `Registry` + `Context` UNCHANGED. Use this (not `definePlugin`) for any plugin that doesn't add context types - e.g. one mounting an auth handler. It threads the caller's *concrete* server typ…
+- **definePlugin** _(function)_ - `definePlugin: <In extends PluginHost = AnyServer, Out extends PluginHost = In, Apply extends (app: In) => Out = (app: In) => Out>(name: string, apply: Apply & ((app: In) => Out)) => Apply extends <Host extends PluginHos…`
 - **defineRouterPlugin** _(const)_ - `defineRouterPlugin: <AddedHookOutput = never>(name: string, apply: <S extends AnyServer>(app: S) => S | AnyServer) => IdentityPlugin<AddedHookOutput>`
-  Alias of {@link defineIdentityPlugin} with a name that says what it's FOR: a plugin that **mounts routes/hooks but adds no context type** (an auth router, an audit logger). Use this - not {@link definePlugin} - for any such plugin, or the typed client silently collapses to `any`. The "identity" in …
+  Alias of `defineIdentityPlugin` with a name that says what it's FOR: a plugin that **mounts routes/hooks but adds no context type** (an auth router, an audit logger). Use this - not `definePlugin` - for any such plugin, or the typed client silently collapses to `any`. The "identity" in `defineIdent…
 - **echoParam** _(function)_ - `echoParam: (path: string) => (context: { readonly params: Readonly<Record<string, string>>; readonly req: Request; }) => Response`
   Answer 200 with the route's final path parameter as plain text, exactly as the request spelled it: percent-escapes are left in, not decoded. Pass the route's own path:
 - **hasDuplicateCookie** _(function)_ - `hasDuplicateCookie: (header: string | null | undefined, targetName: string) => boolean`
@@ -1818,11 +1822,11 @@ Every public export of every package and documented subpath - name, kind, signat
 - **isAuthenticatedRequest** _(function)_ - `isAuthenticatedRequest: (request: Request) => boolean`
   Whether `request` passed an authentication stage or was marked with {@link markAuthenticatedRequest}. The server records the request object its response hooks receive, including one an `onRequest` hook replaced.
 - **isSameOriginForm** _(function)_ - `isSameOriginForm: (origin: string | null, secFetchSite: string | null, request: { readonly url: string; }) => boolean`
-  {@link isSameOriginRequest} for a browser form submission. Under `Referrer-Policy: no-referrer` a browser sends a same-origin form POST with `Origin: null`; that one passes on its `Sec-Fetch-Site: same-origin`, a header page script cannot set.
+  Check a browser form's origin and Fetch Metadata, including opaque origins.
 - **isSameOriginPath** _(function)_ - `isSameOriginPath: (value: string) => boolean`
-  Is `value` a destination that stays on this origin?
+  Accept absolute paths that stay on the same origin after browser normalization.
 - **isSameOriginRequest** _(function)_ - `isSameOriginRequest: (origin: string, request: { readonly url: string; }) => boolean`
-  True when `origin` is the request's own origin, as observed from inside a possibly-proxied server.
+  Compare hosts and allow TLS termination by an upstream proxy.
 - **jsonLogger** _(function)_ - `jsonLogger: (write?: (line: string) => void, options?: RedactOptions) => Logger`
   The default logger: one redacted JSON object per line. `write` is injectable for tests or alternative sinks (defaults to stderr). `commonSecretPatterns` scrubs values and the log message by default. Pass `valuePatterns` to replace those patterns. Framework keys (`level`, `message`, `time`) always w…
 - **markAuthenticatedRequest** _(function)_ - `markAuthenticatedRequest: (request: Request) => void`
@@ -1830,13 +1834,14 @@ Every public export of every package and documented subpath - name, kind, signat
 - **parseCookies** _(function)_ - `parseCookies: (header: string | null | undefined) => Record<string, string>`
   Parse a request `Cookie` header into a name→value map (values URL-decoded). Unparseable pairs are skipped rather than throwing - a junk `Cookie` header shouldn't fail the request.
 - **pathnameOf** _(function)_ - `pathnameOf: (url: string) => string`
+  Extract only the path for routing or logging.
 - **redactLogFields** _(function)_ - `redactLogFields: (fields: LogFields, options?: RedactOptions) => LogFields`
   Deep-copy `fields`, replacing values under sensitive keys with the placeholder; cycle-safe. With `options.valuePatterns`, also scans string values for those patterns (opt-in). Without options, this is pure key-name redaction (the long-standing default).
 - **rejected** _(function)_ - `rejected: (reason?: AuthenticationFailureReason, response?: Response | ResponseResult) => AuthenticationFailure`
 - **replacedRequestOf** _(function)_ - `replacedRequestOf: (request: Request) => Request | undefined`
   The request an `onRequest` hook returned this one in place of, or `undefined` for the request the exchange began with. Response hooks receive the request the route ran with, so a middleware that keyed state on the request its `onRequest` saw walks back from there to find it.
 - **requestLocal** _(function)_ - `requestLocal: <T>() => RequestLocal<T>`
-  A slot for one per-request value - a verified client IP, a request id, an auth decision - that survives the request copies nifra makes (a mount's prefix strip, a WebSocket pass reused for HTTP, target resolution) and the ones a wrapper makes with {@link carryRequestLocals}. A copy made any other wa…
+  Create a typed slot shared by related request copies.
 - **routePatternOverlap** _(function)_ - `routePatternOverlap: (left: string, right: string) => string | undefined`
   Return a deterministic path accepted by both patterns, or `undefined` when their path languages are disjoint. A pattern ending in optional params is every concrete path it serves, so `/users/:id?` overlaps `/users` as well as `/users/me`.
 - **routeTemplateOf** _(function)_ - `routeTemplateOf: (app: { routes(): ReadonlyArray<RouteDescriptor>; }) => (method: string, path: string) => string | undefined`
@@ -1844,7 +1849,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **serializeCookie** _(function)_ - `serializeCookie: (name: string, value: string, options?: CookieOptions) => string`
   Serialize a `Set-Cookie` header value. Pure - applies **no** security defaults (the caller, e.g. `c.set.cookie`, layers `HttpOnly`/`Secure`/`SameSite` on). Throws on an invalid cookie name, a header-injecting `Path`/`Domain`, a non-integer `maxAge`, a `__Secure-`/`__Host-` name whose attributes vio…
 - **server** _(function)_ - `server: <Env = unknown>(options?: ServerOptions) => Server<EmptyRegistry, { readonly env: Env; }>`
-  Create a new {@link Server}. Pass an `Env` to type the platform bindings - `server<Env>()` makes `c.env: Env` in every handler + middleware, and types the `env` argument of `app.fetch` / `toFetchHandler`. Omit it and `c.env` is `unknown` (validate/cast before use).
+  Create a new `Server`. Pass an `Env` to type the platform bindings - `server<Env>()` makes `c.env: Env` in every handler + middleware, and types the `env` argument of `app.fetch` / `toFetchHandler`. Omit it and `c.env` is `unknown` (validate/cast before use).
 - **sharedResponseCacheBypass** _(const)_ - `sharedResponseCacheBypass: RequestLocal<(request: Request) => boolean>`
   Early request policy for the shared response cache. The ISR cache applies its own route policy.
 - **signCookie** _(function)_ - `signCookie: (name: string, value: string, secret: CookieSecret) => Promise<string>`
@@ -1856,9 +1861,9 @@ Every public export of every package and documented subpath - name, kind, signat
 - **staticResponse** _(function)_ - `staticResponse: (init?: ResponseInit) => () => Response`
   Declare a bodyless response with fixed status and headers. Caller-supplied Content-Length and Transfer-Encoding are rejected.
 - **status** _(function)_ - `status: { <const Code extends number>(code: Code, body?: undefined, init?: { readonly headers?: Readonly<Record<string, string>>; }): StatusResponse<Code, undefined>; <const Code extends number, const Body>(code: Code, …`
-  Finish the request here, with this status and body, without building a `Response`.
+  Return an HTTP result that retains the status literal and body type for the client.
 - **toFetchHandler** _(function)_ - `toFetchHandler: <Env = unknown>(app: { fetch(request: Request, platform?: Platform<Env>): MaybePromise<Response>; resolveWebSocketUpgrade?(request: Request, platform?: Platform<Env>): MaybePromise<WebSocketUpgradeOutcom…`
-  Adapt a nifra app to an edge "ExportedHandler" - use it as a Cloudflare Workers (or any `fetch(request, env, ctx)` runtime) default export. It threads `env` + `ctx.waitUntil` into the nifra Context, so handlers read `c.env` and schedule background work via `c.waitUntil`:
+  Forward the platform bindings and installed WebSocket runtime to the shared adapter.
 - **toLambdaHandler** _(function)_ - `toLambdaHandler: <Env = unknown>(app: FetchApp<Env>) => LambdaHandler`
   Adapt API Gateway HTTP API (v2) and REST API (v1) events to a Web-standard app.
 - **toNetlifyHandler** _(function)_ - `toNetlifyHandler: <Env = unknown>(app: FetchApp<Env>) => NetlifyHandler`
@@ -1870,10 +1875,11 @@ Every public export of every package and documented subpath - name, kind, signat
 - **unsignValue** _(function)_ - `unsignValue: (signed: string, secret: CookieSecret) => Promise<string | null>`
   Verify a `value.signature` produced by {@link signValue} and return the value, or `null` if the signature is missing, malformed, or doesn't match. Verification is **constant-time** (`crypto.subtle.verify`), so a wrong signature can't be discovered byte-by-byte via timing.
 - **urlPartsOf** _(function)_ - `urlPartsOf: (url: string) => UrlParts`
+  Split a normalized request URL without constructing a URL object.
 - **varyOn** _(function)_ - `varyOn: (value: string | null, names: readonly string[]) => string`
-  A `Vary` header value (`null` when the response has none) that names each of `names` once, matched without regard to case. `Vary: *` already covers every request header, so it comes back unchanged.
+  Add missing Vary fields without changing an existing wildcard.
 - **writableResponse** _(function)_ - `writableResponse: (response: Response, request?: Request) => Response`
-  The response to write headers on for the request being answered: `response` itself, or a copy.
+  Reuse a response only when the current request can safely change its headers.
 
 ### `@nifrajs/core/assurance`
 
@@ -1882,6 +1888,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **AssuranceAttachment** _(type)_ - `type AssuranceAttachment = Omit<AssuranceDeclaration, "scope" | "provenance"> & { readonly scope?: AssuranceScope }`
   Evidence published from OUTSIDE the plugin chain - a deployment shell, a mount site, the call that hands the app to `serve`. `scope` defaults to `global` (retroactive, app-wide) because the shell runs after every route is registered, and `provenance` is always stamped `declared`: nifra did not inst…
 - **AssuranceConfig** _(interface)_ - `interface AssuranceConfig`
+  Select the policies and evidence used by the assurance checks.
 - **AssuranceDeclaration** _(interface)_ - `interface AssuranceDeclaration`
   Metadata installed on a middleware/plugin by {@link withRouteAssurance}.
 - **AssuranceEvaluationOptions** _(interface)_ - `interface AssuranceEvaluationOptions`
@@ -1889,26 +1896,39 @@ Every public export of every package and documented subpath - name, kind, signat
 - **AssuranceEvidence** _(interface)_ - `interface AssuranceEvidence`
   Reflection-safe proof that a named enforcement module covered a route.
 - **AssuranceFinding** _(interface)_ - `interface AssuranceFinding`
+  Explain an unmet assurance requirement.
 - **AssuranceFindingCode** _(type)_ - `type AssuranceFindingCode = | "no-routes" | "unclassified-route" | "missing-evidence" | "forbidden-evidence" | "classified-no-evidence"`
+  Identify the class of an assurance finding.
 - **AssurancePolicy** _(interface)_ - `interface AssurancePolicy`
+  Group assurance rules and defaults for an application.
 - **AssuranceReport** _(interface)_ - `interface AssuranceReport`
+  Summarize route coverage and assurance findings.
 - **AssuranceRouteSelector** _(interface)_ - `interface AssuranceRouteSelector`
+  Select routes by their request and policy metadata.
 - **AssuranceRule** _(interface)_ - `interface AssuranceRule`
+  Bind an assurance selector to required evidence.
 - **AssuranceRulePack** _(interface)_ - `interface AssuranceRulePack`
   Application-supplied verification rules. The CLI validates the executable rule shape at runtime.
 - **AssuranceScope** _(type)_ - `type AssuranceScope = "global" | "subsequent" | "plugin"`
   Where enforcement evidence follows Nifra's route-registration semantics.
 - **AssuranceSizeBudget** _(interface)_ - `interface AssuranceSizeBudget`
+  Bound the size of assurance inputs.
 - **AssuredRoute** _(interface)_ - `interface AssuredRoute`
+  Pair a route with its matching rule and evidence.
 - **ContractAuthContext** _(type)_ - `type ContractAuthContext = "authenticated" | "unauthenticated"`
+  Specify the credentials available to a contract case.
 - **ContractCaseContext** _(interface)_ - `interface ContractCaseContext`
   Stable context passed to request/rejection hooks. It contains no request payloads or secrets.
 - **ContractCaseKind** _(type)_ - `type ContractCaseKind = "input-rejection" | "response-conformance"`
+  Distinguish rejected input from response conformance checks.
 - **ContractExpectedResponse** _(interface)_ - `interface ContractExpectedResponse`
+  Describe the expected response to a contract probe.
 - **ContractTarget** _(type)_ - `type ContractTarget = "headers" | "cookies" | "params" | "body" | "query" | "response"`
+  Identify the part of a request exercised by a case.
 - **ContractWitness** _(interface)_ - `interface ContractWitness`
   A known-good request. Missing body/query values are synthesized from inspectable JSON Schema.
 - **IdempotencyWorkload** _(interface)_ - `interface IdempotencyWorkload`
+  Describe the expected load on the idempotency store.
 - **InvariantExecutor** _(type)_ - `type InvariantExecutor = (request: Request) => Response | Promise<Response>`
   Isolated request executor used by adversarial contract verification.
 - **InvariantRunOptions** _(interface)_ - `interface InvariantRunOptions`
@@ -1922,13 +1942,13 @@ Every public export of every package and documented subpath - name, kind, signat
 - **NIFRA_ASSURANCE** _(const)_ - `NIFRA_ASSURANCE: Readonly<{ readonly AUTHENTICATED: "nifra.authenticated"; readonly BODY_BOUNDED: "nifra.body-bounded"; readonly CSRF: "nifra.csrf"; readonly DURABLE_COMMAND: "nifra.durable-command"; readonly IDEMPOTENC…`
   Canonical evidence ids emitted by Nifra's official middleware modules.
 - **SecurityBaselineLevel** _(type)_ - `type SecurityBaselineLevel = "essential" | "standard" | "strict"`
-  How much a {@link securityBaseline} demands. Each level is a superset of the one before it, so raising the level only ever adds findings.
+  Select the minimum evidence required for classified routes.
 - **SecurityBaselineOptions** _(interface)_ - `interface SecurityBaselineOptions`
   Tuning for {@link securityBaseline}. Every knob only ever tightens the policy.
 - **applyInvariantSetup** _(function)_ - `applyInvariantSetup: (invariants: InvariantsConfig, result: InvariantSetupResult | undefined) => AppliedInvariantSetup`
-  Merge what `invariants.setup` returned over the static `invariants`, validating it the way `defineAssuranceConfig` validates the static fields: its executor and prepareRequest replace the static ones, and its witnesses are merged over theirs, a key in both taking the setup's. For a harness that run…
+  Merge what `invariants.setup` returned over the static `invariants`, validating it the way `defineAssuranceConfig` validates the static fields: its executor and prepareRequest replace the static ones, and its witnesses are merged over theirs, a key in both taking the setup's.
 - **assure** _(function)_ - `assure: (app: unknown, evidence: AssuranceAttachment | readonly AssuranceAttachment[]) => void`
-  Publish enforcement evidence from OUTSIDE the plugin chain - the deployment shell that wraps the app, the mount site, or the call that hands it to `serve`. When the thing doing the enforcing is not a nifra plugin (a gateway, a service mesh, an outer framework), the alternative is switching the affe…
+  Publish enforcement evidence from OUTSIDE the plugin chain - the deployment shell that wraps the app, the mount site, or the call that hands it to `serve`.
 - **defineAssuranceConfig** _(function)_ - `defineAssuranceConfig: (config: AssuranceConfig) => AssuranceConfig`
   Identity helper for a `nifra.assurance.ts` default export.
 - **defineAssurancePolicy** _(function)_ - `defineAssurancePolicy: (policy: AssurancePolicy) => AssurancePolicy`
@@ -1936,8 +1956,9 @@ Every public export of every package and documented subpath - name, kind, signat
 - **evaluateRouteAssurance** _(function)_ - `evaluateRouteAssurance: (source: unknown, policyInput: AssurancePolicy, options?: AssuranceEvaluationOptions) => AssuranceReport`
   Evaluate reflected route evidence against the first matching policy rule, plus every matching baseline rule.
 - **matchesAssuranceSelector** _(function)_ - `matchesAssuranceSelector: (route: Pick<ReflectedRoute, "method" | "path" | "tool" | "capabilities" | "classification" | "schema">, selector: AssuranceRouteSelector, definitions?: ReadonlyMap<string, CapabilityDefinition…`
+  Test whether a policy selector applies to a reflected route.
 - **securityBaseline** _(function)_ - `securityBaseline: (options?: SecurityBaselineOptions) => AssurancePolicy`
-  A first-match-wins security policy that turns the recurring audit finding classes into machine checked route invariants. Composed only from the public assurance engine, so it inherits its fail-closed evaluation, provenance checks, and selector validation - no bespoke evaluator.
+  Build ordered assurance rules for the selected level.
 - **withRouteAssurance** _(function)_ - `withRouteAssurance: <T extends object>(target: T, declaration: AssuranceDeclaration | readonly AssuranceDeclaration[]) => T`
   Attach enforcement evidence to the middleware/plugin that installs it.
 
@@ -1955,15 +1976,17 @@ Every public export of every package and documented subpath - name, kind, signat
 - **BinaryResponse** _(type)_ - `type BinaryResponse = Response & { readonly [NIFRA_BYTES]: true }`
   A `Response` a route declared as binary. `Jsonify` maps this to `Blob`.
 - **BytesOptions** _(interface)_ - `interface BytesOptions`
+  Set the media type, download name, status and headers for a binary response.
 - **JsonReplyContext** _(interface)_ - `interface JsonReplyContext`
   The part of a request's context a step reads: the `c.json(...)` reply it made, and its value.
 - **NIFRA_BINARY_HEADER** _(const)_ - `NIFRA_BINARY_HEADER: "x-nifra-binary"`
   Runtime marker paired with the type-only brand so clients do not have to guess from media type.
 - **RawResponse** _(type)_ - `type RawResponse<T> = Response & { readonly [NIFRA_RAW]: T }`
-  A raw `Response` whose JSON body a route declared as `T`. Returning a bare `Response` drops a route out of the typed contract - the client reads its `data` as `never`, since a `Response`'s own properties say nothing about the payload. {@link raw} brands the `Response` with the shape it actually ser…
+  A raw response carrying the declared JSON payload type for the client.
 - **bytes** _(function)_ - `bytes: (body: BinaryBody, options?: BytesOptions) => BinaryResponse`
+  Send bytes with a binary marker the cross-origin client can read.
 - **raw** _(function)_ - `raw: <T>(response: Response) => RawResponse<T>`
-  Brand a hand-built `Response` with the payload type `T` its body serializes to, so a route that must return a `Response` directly still types `res.data` as `Jsonify<T>` on the client instead of `never`. Use it for the endpoints that build their own `Response` - a token minted by a third-party SDK, …
+  Declare the JSON payload type without changing the response.
 - **withBase64Bytes** _(function)_ - `withBase64Bytes: <S extends AnswerStages>(stages: S) => S`
   A route's handler and answering hooks, each wrapped so every `Uint8Array` it answers leaves as base64.
 
@@ -1980,10 +2003,15 @@ Every public export of every package and documented subpath - name, kind, signat
 - **BudgetClock** _(interface)_ - `interface BudgetClock`
   The only clocks deadline mechanics need. Inject both for deterministic tests.
 - **CreateRequestBudgetOptions** _(interface)_ - `interface CreateRequestBudgetOptions`
+  Absolute deadline, cancellation signal and clocks for a new request.
 - **DeadlineAdmission** _(type)_ - `type DeadlineAdmission`
+  The effective request timeout or the rejection returned before dispatch.
 - **DeadlineAdmissionOptions** _(interface)_ - `interface DeadlineAdmissionOptions`
+  Bounds on local work and on time inherited from an upstream caller.
 - **DeadlineExceededError** _(class)_ - `class DeadlineExceededError`
+  Signals that the remaining budget cannot cover the requested work.
 - **DeadlineHeaderResult** _(type)_ - `type DeadlineHeaderResult = | { readonly ok: true; readonly deadline: number } | { readonly ok: false; readonly reason: "missing" | "malformed" }`
+  An absolute deadline or the reason the wire value could not be used.
 - **DeadlineHeadersInit** _(type)_ - `type DeadlineHeadersInit = | Headers | Readonly<Record<string, string>> | [string, string][] | undefined`
   DOM-lib-independent subset accepted by the Web `Headers` constructor.
 - **NIFRA_DEADLINE_HEADER** _(const)_ - `NIFRA_DEADLINE_HEADER: "x-nifra-deadline"`
@@ -1993,13 +2021,13 @@ Every public export of every package and documented subpath - name, kind, signat
 - **UNBOUNDED_DEADLINE** _(const)_ - `UNBOUNDED_DEADLINE: number`
   Sentinel used only for an unbounded local budget. It is never written to the wire.
 - **admitDeadline** _(function)_ - `admitDeadline: (headers: Headers, options?: DeadlineAdmissionOptions) => DeadlineAdmission`
-  Validate and clamp an inbound absolute deadline. This is pure admission mechanics: callers supply local policy, then own the timer that drives their existing cancellation signal.
+  Apply the local timeout and inbound deadline cap before dispatch.
 - **assertBudgetRemaining** _(function)_ - `assertBudgetRemaining: (budget: RequestBudget, requiredMs?: number) => void`
   Fail before starting work that cannot fit inside the remaining time.
 - **canAttempt** _(function)_ - `canAttempt: (budget: RequestBudget, estimatedAttemptMs: number, reserveMs?: number) => boolean`
   True only when a new attempt plus a caller-owned reserve can still fit.
 - **createRequestBudget** _(function)_ - `createRequestBudget: (options: CreateRequestBudgetOptions) => RequestBudget`
-  Create a budget from an admitted absolute deadline. Wall time is sampled once; every subsequent `remaining()` call is monotonic. This function does not arm a timer-the owner of `signal` does.
+  Translate the absolute deadline once so subsequent wall-clock changes cannot extend the request.
 - **createUnboundedRequestBudget** _(function)_ - `createUnboundedRequestBudget: (signal: AbortSignal) => RequestBudget`
   Create a local no-deadline view. Outbound header propagation deliberately omits it.
 - **parseDeadlineHeader** _(function)_ - `parseDeadlineHeader: (headers: Headers) => DeadlineHeaderResult`
@@ -2015,20 +2043,29 @@ Every public export of every package and documented subpath - name, kind, signat
 ### `@nifrajs/core/capabilities`
 
 - **AroundCapabilityOptions** _(interface)_ - `interface AroundCapabilityOptions`
+  Configure an admission interceptor.
 - **AssuredCapabilityRoute** _(interface)_ - `interface AssuredCapabilityRoute`
+  Describe declarations and evidence for a checked route.
 - **CapabilityAccess** _(type)_ - `type CapabilityAccess = "read" | "write"`
+  Distinguish reads from writes in policy matching.
 - **CapabilityAdmissionAbortedError** _(class)_ - `class CapabilityAdmissionAbortedError`
   The request was cancelled while capability admission was pending.
 - **CapabilityApprovalGate** _(interface)_ - `interface CapabilityApprovalGate`
+  Decide whether an effect can proceed.
 - **CapabilityApprovalInput** _(interface)_ - `interface CapabilityApprovalInput`
+  Identity and metadata used for an approval decision.
 - **CapabilityAssuranceReport** _(interface)_ - `interface CapabilityAssuranceReport`
+  Summarize capability coverage and gaps across routes.
 - **CapabilityDefinition** _(interface)_ - `interface CapabilityDefinition`
+  Declare the policy metadata attached to a capability token.
 - **CapabilityDeniedError** _(class)_ - `class CapabilityDeniedError`
   A capability admission policy returned without calling `next()`.
 - **CapabilityEvidence** _(interface)_ - `interface CapabilityEvidence`
   Token-only effect evidence. `source` is an adapter/module id, never request or business data.
 - **CapabilityEvidenceKind** _(type)_ - `type CapabilityEvidenceKind = "static" | "runtime"`
+  Identify the origin of capability evidence.
 - **CapabilityEvidenceSet** _(interface)_ - `interface CapabilityEvidenceSet`
+  Collect evidence for the routes under review.
 - **CapabilityExecutionContext** _(interface)_ - `interface CapabilityExecutionContext`
   Context passed to the owned effect callback. Use the signal for cancellation-aware I/O.
 - **CapabilityExecutionIdentity** _(interface)_ - `interface CapabilityExecutionIdentity`
@@ -2038,13 +2075,19 @@ Every public export of every package and documented subpath - name, kind, signat
 - **CapabilityExecutionOptions** _(interface)_ - `interface CapabilityExecutionOptions`
   Durable controls consumed by `executeCapability`; none of these fields enter the effect ledger.
 - **CapabilityExecutor** _(type)_ - `type CapabilityExecutor<T> = (execution: CapabilityExecutionContext) => T | PromiseLike<T>`
+  Execute a capability under its admission and lifecycle hooks.
 - **CapabilityFinding** _(interface)_ - `interface CapabilityFinding`
+  Explain a capability policy violation.
 - **CapabilityFindingCode** _(type)_ - `type CapabilityFindingCode`
+  Identify the reason for a capability finding.
 - **CapabilityGap** _(interface)_ - `interface CapabilityGap`
   Part of the app that assurance knowingly does not cover: a mount declared `opaque`. Listed so the report states its own boundary; it never fails the report.
 - **CapabilityIdempotency** _(type)_ - `type CapabilityIdempotency = "none" | "request" | "durable"`
+  Describe the replay guarantee expected of a capability.
 - **CapabilityImportRule** _(interface)_ - `interface CapabilityImportRule`
+  Associate source imports with required capability declarations.
 - **CapabilityInterceptor** _(type)_ - `type CapabilityInterceptor = ( event: CapabilityInterceptorEvent, next: CapabilityInterceptorNext, ) => void | PromiseLike<void>`
+  Wrap the continuation of an admission chain.
 - **CapabilityInterceptorEvent** _(interface)_ - `interface CapabilityInterceptorEvent`
   Token-only metadata supplied to an asynchronous capability admission interceptor.
 - **CapabilityInterceptorNext** _(type)_ - `type CapabilityInterceptorNext = () => Promise<void>`
@@ -2056,22 +2099,33 @@ Every public export of every package and documented subpath - name, kind, signat
 - **CapabilityJournalTransitionError** _(class)_ - `class CapabilityJournalTransitionError`
   The effect may have committed, but its durable terminal transition could not be recorded.
 - **CapabilityOutcomeOptions** _(interface)_ - `interface CapabilityOutcomeOptions`
+  Supply outcome metadata for a previously recorded use.
 - **CapabilityPolicy** _(interface)_ - `interface CapabilityPolicy`
+  Group capability definitions and source rules.
 - **CapabilityProvenancePolicy** _(interface)_ - `interface CapabilityProvenancePolicy`
+  Specify how missing provenance affects assurance.
 - **CapabilityRouteModule** _(interface)_ - `interface CapabilityRouteModule`
+  Associate routes with their source modules.
 - **CapabilityRouteSelector** _(interface)_ - `interface CapabilityRouteSelector`
+  Match routes whose capability declarations are checked together.
 - **CapabilitySnapshot** _(interface)_ - `interface CapabilitySnapshot`
+  Capture the lockfile representation of a capability report.
 - **CapabilitySnapshotRoute** _(interface)_ - `interface CapabilitySnapshotRoute`
+  Persist a route's capabilities in deterministic order.
 - **CapabilityUseEvent** _(interface)_ - `interface CapabilityUseEvent`
+  Describe capability use without recording a concrete request URL.
 - **CapabilityZone** _(type)_ - `type CapabilityZone = "domain" | "operational"`
+  Distinguish domain operations from operational concerns.
 - **EffectLifecycleObserver** _(type)_ - `type EffectLifecycleObserver = (event: EffectLifecycleEvent) => void`
   Observation is fail-open: a broken sink must never change effect behavior.
 - **ForbiddenCapabilityImport** _(interface)_ - `interface ForbiddenCapabilityImport`
+  Describe an import denied by capability policy.
 - **RouteCapabilityEvidence** _(interface)_ - `interface RouteCapabilityEvidence`
+  Associate capability observations with one route.
 - **UseCapabilityOptions** _(interface)_ - `interface UseCapabilityOptions`
   Optional effect-ledger fields for one `useCapability` beacon. Token-only by design: an adapter names *what* it touched and *how much resource* it used - never the value it read or wrote.
 - **attachCapabilityJournal** _(function)_ - `attachCapabilityJournal: (context: object, journal: CapabilityExecutionJournal) => void`
-  Framework wiring: put a journal on a request context so every `executeCapability` on that request is journaled without each call site threading it. Not for application code - install the `durableCommand()` adapter, which calls this and declares the assurance evidence that goes with it.
+  Framework wiring: put a journal on a request context so every `executeCapability` on that request is journaled without each call site threading it.
 - **capabilityJournalOf** _(function)_ - `capabilityJournalOf: (context: object) => CapabilityExecutionJournal | undefined`
   The journal installed for this request, if any.
 - **declaredCapabilities** _(function)_ - `declaredCapabilities: (context: object) => readonly string[]`
@@ -2081,7 +2135,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **evaluateCapabilityAssurance** _(function)_ - `evaluateCapabilityAssurance: (source: unknown, policyInput: CapabilityPolicy, evidenceSet: CapabilityEvidenceSet) => CapabilityAssuranceReport`
   Compare declared route capabilities against coverage-qualified static/runtime evidence.
 - **executeCapability** _(function)_ - `executeCapability: <T>(context: object, capability: string, options: CapabilityExecutionOptions, executor: CapabilityExecutor<T>) => Promise<T>`
-  Execute one owned effect behind a fail-closed capability boundary. The boundary assigns a stable effect id, records intent before execution, and records exactly one terminal outcome automatically. The callback result and errors never enter the token-only ledger.
+  Execute one owned effect behind a fail-closed capability boundary.
 - **narrowCapabilityContext** _(function)_ - `narrowCapabilityContext: (context: object, allowed: readonly string[]) => object`
   Preserve the request's effect/admission scope while restricting a nested execution's privileges.
 - **recordCapabilityOutcome** _(function)_ - `recordCapabilityOutcome: (context: object, capability: string, options: CapabilityOutcomeOptions) => void`
@@ -2089,41 +2143,58 @@ Every public export of every package and documented subpath - name, kind, signat
 - **snapshotCapabilities** _(function)_ - `snapshotCapabilities: (report: CapabilityAssuranceReport) => CapabilitySnapshot`
   Deterministic, PII-free lockfile material.
 - **useCapability** _(function)_ - `useCapability: (context: object, capability: string, options?: UseCapabilityOptions) => void`
-  Runtime effect beacon for owned adapters. It fails closed when the route omitted the capability or when no route guard is present. Static provenance is still required: code can bypass a beacon. When the server enabled the effect ledger, each beacon call also appends one token-only entry.
+  Runtime effect beacon for owned adapters.
 - **validCapabilityId** _(function)_ - `validCapabilityId: (value: string) => boolean`
+  Check the grammar for a capability identifier.
 
 ### `@nifrajs/core/causality`
 
 - **CAUSALITY_EXECUTION_HEADER** _(const)_ - `CAUSALITY_EXECUTION_HEADER: "x-nifra-execution-id"`
+  Header carrying the execution identifier.
 - **CAUSALITY_KIND_HEADER** _(const)_ - `CAUSALITY_KIND_HEADER: "x-nifra-causality-kind"`
+  Header carrying the current node category.
 - **CAUSALITY_NODE_HEADER** _(const)_ - `CAUSALITY_NODE_HEADER: "x-nifra-causality-id"`
+  Header carrying the current node identifier.
 - **CAUSALITY_TRACE_HEADER** _(const)_ - `CAUSALITY_TRACE_HEADER: "x-nifra-causality-trace"`
+  Header carrying the optional trace and span identifiers.
 - **CausalityCapacityError** _(class)_ - `class CausalityCapacityError`
+  The graph cannot accept another record within its configured capacity.
 - **CausalityConflictError** _(class)_ - `class CausalityConflictError`
+  Two incompatible records claim the same node identity.
 - **CausalityContext** _(interface)_ - `interface CausalityContext`
   The propagation shape carried across commands/events/jobs.
 - **CausalityGraphStore** _(type)_ - `type CausalityGraphStore<Tx = unknown> = CausalityRecorder<Tx> & CausalityReader`
+  Combined read and write contract for execution graphs.
 - **CausalityKind** _(type)_ - `type CausalityKind = string`
   A node category such as `request`, `command`, `event`, `workflow`, `projection`, or `repair`.
 - **CausalityParent** _(interface)_ - `interface CausalityParent`
   One immediate parent edge. Relation is a bounded token (`caused`, `emitted`, `projected`, …).
 - **CausalityParseResult** _(type)_ - `type CausalityParseResult = | { readonly success: true; readonly context: CausalityContext } | { readonly success: false; readonly reason: "missing" | "incomplete" | "invalid" | "unknown-field" }`
+  A validated context or the reason propagation failed.
 - **CausalityReader** _(interface)_ - `interface CausalityReader`
+  Read the history of a recorded execution.
 - **CausalityRecord** _(interface)_ - `interface CausalityRecord`
   One append-only graph record. It intentionally has no payload or metadata field.
 - **CausalityRecordParseResult** _(type)_ - `type CausalityRecordParseResult = | { readonly success: true; readonly record: CausalityRecord } | { readonly success: false; readonly reason: "incomplete" | "invalid" | "unknown-field" }`
+  A validated graph record or the reason it was refused.
 - **CausalityRecorder** _(interface)_ - `interface CausalityRecorder<Tx = unknown>`
+  Append execution graph records within an optional transaction.
 - **CausalityRef** _(interface)_ - `interface CausalityRef`
   A bounded identity within one execution graph.
 - **CausalityStep** _(interface)_ - `interface CausalityStep`
   A propagation context plus the graph record a durable adapter should append.
 - **CausalityTimelineItem** _(interface)_ - `interface CausalityTimelineItem`
+  A record with its position in the execution timeline.
 - **CausalityTimelinePage** _(interface)_ - `interface CausalityTimelinePage`
+  A bounded set of records and an optional continuation cursor.
 - **CausalityTrace** _(interface)_ - `interface CausalityTrace`
   Optional OpenTelemetry anchor for the nearest observed ancestor.
 - **ContinueCausalityOptions** _(interface)_ - `interface ContinueCausalityOptions`
+  Describe the relationship and timing of a subsequent node.
 - **MemoryCausalityStoreOptions** _(interface)_ - `interface MemoryCausalityStoreOptions`
+  Set limits on the in-memory execution history.
 - **StartCausalityOptions** _(interface)_ - `interface StartCausalityOptions`
+  Identify a new execution and its optional trace anchor.
 - **causalityHeaders** _(function)_ - `causalityHeaders: (context: CausalityContext) => Readonly<Record<string, string>>`
   Serialize the propagation context into bounded HTTP headers.
 - **continueCausality** _(function)_ - `continueCausality: (parent: CausalityContext, nodeKind: CausalityKind, id: string, options?: ContinueCausalityOptions) => CausalityStep`
@@ -2144,15 +2215,21 @@ Every public export of every package and documented subpath - name, kind, signat
 ### `@nifrajs/core/channel`
 
 - **ChannelCloseReason** _(type)_ - `type ChannelCloseReason = "closed" | "backpressure" | "aborted"`
+  Explain why a subscription stopped receiving events.
 - **ChannelContract** _(interface)_ - `interface ChannelContract<Name extends string, Message>`
-  Typed, runtime-neutral channel contracts. Durable replay, presence, fan-out, and tenant-aware routing belong in an adapter; the bundled hub provides only bounded process-local replay for tests and local development.
+  Bind a channel name to its message type.
 - **ChannelEvent** _(interface)_ - `interface ChannelEvent<Message>`
+  A message with a sequence position for resuming delivery.
 - **ChannelHub** _(interface)_ - `interface ChannelHub`
+  Publish and consume messages through named channel contracts.
 - **ChannelResumeUnavailableError** _(class)_ - `class ChannelResumeUnavailableError`
   A requested cursor is malformed, belongs to another channel, or fell outside retained history.
 - **ChannelSubscribeOptions** _(interface)_ - `interface ChannelSubscribeOptions`
+  Configure stream buffering and resumption.
 - **ChannelSubscription** _(interface)_ - `interface ChannelSubscription<Message>`
+  An asynchronous channel reader with explicit cancellation.
 - **MemoryChannelHubOptions** _(interface)_ - `interface MemoryChannelHubOptions`
+  Bound the history and fan-out of an in-memory channel.
 - **channelReadableStream** _(function)_ - `channelReadableStream: <Message>(subscription: ChannelSubscription<Message>) => ReadableStream<ChannelEvent<Message>>`
   Adapt a channel subscription to a cancellable Web stream for SSE/HTTP adapters.
 - **defineChannel** _(function)_ - `defineChannel: <Name extends string, Message>(name: Name) => ChannelContract<Name, Message>`
@@ -2163,6 +2240,7 @@ Every public export of every package and documented subpath - name, kind, signat
 ### `@nifrajs/core/classification`
 
 - **ClassifiedSchema** _(type)_ - `type ClassifiedSchema<S extends object> = S & { readonly [CLASSIFICATION]: DataClassification }`
+  Preserve the validation type while attaching response sensitivity.
 - **DATA_CLASSIFICATION_RANK** _(const)_ - `DATA_CLASSIFICATION_RANK: Readonly<Record<DataClassification, number>>`
   Total order over classifications; higher = more sensitive.
 - **DataClassification** _(type)_ - `type DataClassification = "public" | "pii" | "secret"`
@@ -2185,23 +2263,23 @@ Every public export of every package and documented subpath - name, kind, signat
 ### `@nifrajs/core/contract`
 
 - **ContextForOp** _(type)_ - `type ContextForOp<O extends OperationDef> = Context<O["path"], SchemaForOp<O> & RouteSchema>`
-  The handler context for an op - identical to the inline `Context<Path, S>`, so a handler written for an inline route type-checks unchanged under `implement` (the graduation guarantee).
+  Infer the same context an inline handler receives.
 - **ContractShape** _(type)_ - `type ContractShape = Record<string, OperationDef>`
   A contract: named operations. Names are the handler keys and OpenAPI operationIds.
 - **HandlersFor** _(type)_ - `type HandlersFor<C extends ContractShape, Ctx = NonNullable<unknown>> = { [K in keyof C]: (context: ContextForOp<C[K]> & Ctx) => MaybePromise<HandlerReturnForOp<C[K]>> }`
-  The handlers `implement` requires: one per operation, typed from the op's input + response contract, intersected with the host app's accumulated `derive`/`decorate` context - the same `Context & Ctx` an inline {@link Handler} receives, so a handler graduates either way unchanged.
+  Require one handler per operation with the host’s accumulated context.
 - **OperationDef** _(interface)_ - `interface OperationDef`
-  One operation in a contract. Input schemas are any Standard Schema; `response` is optional.
+  Specify request, response and policy metadata for a named route.
 - **RegistryFor** _(type)_ - `type RegistryFor<C extends ContractShape> = { [P in RoutePaths<C[keyof C]["path"]>]: { [K in keyof C as P extends RoutePaths<C[K]["path"]> ? C[K]["method"] : never]: RouteInfoForOp< C[K] > } }`
   Re-key the name-keyed ops into the `path → method → RouteInfo` registry.
 - **RegistryFromImpl** _(type)_ - `type RegistryFromImpl<C extends ContractShape, H extends HandlersFor<C, Ctx>, Ctx = NonNullable<unknown>, HookOutput = never>`
-  The registry produced by `implement`: input from the contract op; `output` is the declared `response` contract when present (it wins - exactly as in the inline path), else the bound HANDLER's return - so the implemented server stays route-for-route identical to the equivalent inline server (the mod…
+  Infer the registry after binding the handlers, preferring declared output schemas.
 - **ResponseDef** _(interface)_ - `interface ResponseDef`
   An additional (non-success) response a contract operation can document, e.g. a `404`.
 - **defineContract** _(function)_ - `defineContract: <const C extends ContractShape>(contract: C) => C`
-  Define a standalone, versionable contract. Identity at runtime (it returns the contract for type inference via the `const` type parameter, which preserves the path/method literals) plus boot-time (L2) validation: each operation must use a known method, a path starting with `/`, and no two operation…
+  Validate route options and detect collisions across optional path expansions.
 - **implement** _(function)_ - `implement: <const C extends ContractShape, H extends HandlersFor<C, Ctx>, R extends Registry = {}, Ctx = {}, HookOutput = never>(contract: C, handlers: H, app?: Server<R, Ctx, HookOutput>) => Server<R & RegistryFromImpl…`
-  Bind handlers to a contract, producing a real {@link Server} you can `.listen()` or `.fetch()`. Each op is registered through the same path as the inline builder, so the result is identical to writing the routes inline - handlers lift over **unchanged** ("graduation"), and body/query schemas valida…
+  Register every contract operation against the middleware already installed on the host.
 
 ### `@nifrajs/core/cookies`
 
@@ -2231,28 +2309,41 @@ Every public export of every package and documented subpath - name, kind, signat
 - **BoundDataPort** _(interface)_ - `interface BoundDataPort<Contract extends DataContract>`
   A data port bound to one request context; every operation emits capability evidence first.
 - **DATA_CAPABILITIES** _(const)_ - `DATA_CAPABILITIES: Readonly<{ readonly read: "db.read"; readonly write: "db.write"; }>`
+  Map each access mode to its required capability.
 - **DataAccess** _(type)_ - `type DataAccess = keyof typeof DATA_CAPABILITIES`
+  A declared operation's access mode.
 - **DataCapability** _(type)_ - `type DataCapability = (typeof DATA_CAPABILITIES)[DataAccess]`
+  A capability required by a data operation.
 - **DataCapabilityBeacon** _(type)_ - `type DataCapabilityBeacon = (context: object, capability: DataCapability) => void`
   Runtime capability beacon used by a request-bound data port.
 - **DataContract** _(interface)_ - `interface DataContract<Operations extends DataOperationMap = DataOperationMap>`
+  Describe the operations available in one version of an adapter.
 - **DataContractSnapshot** _(interface)_ - `interface DataContractSnapshot`
+  Serializable operation metadata for comparing adapter versions.
 - **DataDrift** _(interface)_ - `interface DataDrift`
+  A difference between two contract versions.
 - **DataInput** _(type)_ - `type DataInput<Contract extends DataContract, Operation extends keyof Contract["operations"] & string> = Contract["operations"][Operation] extends infer Definition ? InputOf<Definition> : never`
+  Infer a declared operation's input.
 - **DataOperationMap** _(type)_ - `type DataOperationMap = Readonly<Record<string, DataOperationSpec>>`
+  Operation specifications indexed by adapter method name.
 - **DataOperationSpec** _(interface)_ - `interface DataOperationSpec`
+  Bind an operation's access mode to its input and output types.
 - **DataOutput** _(type)_ - `type DataOutput<Contract extends DataContract, Operation extends keyof Contract["operations"] & string> = Contract["operations"][Operation] extends infer Definition ? OutputOf<Definition> : unknown`
+  Infer a declared operation's result.
 - **DataPort** _(interface)_ - `interface DataPort<Contract extends DataContract>`
   Public factory for wiring a private data adapter into Nifra's capability evidence chain.
 - **DataPortOptions** _(interface)_ - `interface DataPortOptions`
   Options for the public request-bound data port wrapper.
 - **DataRequest** _(interface)_ - `interface DataRequest<Operation extends string = string, Input = unknown>`
+  Carry an operation and its input across the adapter boundary.
 - **DataRequestFor** _(type)_ - `type DataRequestFor<Contract extends DataContract, Operation extends keyof Contract["operations"] & string> = { readonly operation: Operation; readonly scope: DataScope; readonly capability: CapabilityOf<Contract["opera…`
+  Couple the request input to the selected operation name.
 - **DataScope** _(type)_ - `type DataScope = RlsScope`
   Backward-compatible name for the request scope carried by every data operation.
 - **RlsScope** _(interface)_ - `interface RlsScope`
   Opaque request-local RLS (or equivalent data-policy) scope passed to an adapter.
 - **TypedDataPort** _(interface)_ - `interface TypedDataPort<Contract extends DataContract>`
+  Invoke operations with the types of the declared contract.
 - **createDataPort** _(function)_ - `createDataPort: <Contract extends DataContract>(contract: Contract, adapter: TypedDataPort<Contract>, options?: DataPortOptions) => DataPort<Contract>`
   Bind a private data adapter to request-local capability evidence.
 - **dataScope** _(function)_ - `dataScope: (token: string, digest?: string) => DataScope`
@@ -2269,104 +2360,175 @@ Every public export of every package and documented subpath - name, kind, signat
 ### `@nifrajs/core/diff`
 
 - **DiffSeverity** _(type)_ - `type DiffSeverity = "breaking" | "compatible" | "info"`
+  Classify how a route change affects consumers.
 - **RouteChange** _(interface)_ - `interface RouteChange`
+  Describe a single compatibility finding.
 - **RouteSnapshot** _(interface)_ - `interface RouteSnapshot`
   One route in a snapshot - plain JSON, safe to persist as a CI baseline.
 - **RouteSnapshotSchema** _(interface)_ - `interface RouteSnapshotSchema`
+  Capture each inspectable section of a route contract.
 - **RoutesDiff** _(interface)_ - `interface RoutesDiff`
+  Collect the changes between two snapshots.
 - **SchemaSnapshot** _(interface)_ - `interface SchemaSnapshot`
   One schema position in a snapshot: JSON Schema metadata only, no validator.
 - **diffRouteSnapshots** _(function)_ - `diffRouteSnapshots: (before: readonly RouteSnapshot[], after: readonly RouteSnapshot[]) => RoutesDiff`
   Diff two route snapshots (`snapshotRoutes` output, possibly restored from JSON). Every change is classified breaking/compatible/info; `hasBreaking` is the CI-gate bit.
 - **snapshotRoutes** _(function)_ - `snapshotRoutes: (source: unknown) => readonly RouteSnapshot[]`
-  Snapshot an app's routes (anything `reflectRoutes` accepts) as plain JSON. Validators are dropped; only introspectable JSON Schema metadata is kept, so the result round-trips through `JSON.stringify` unchanged.
+  Snapshot an app's routes (anything `reflectRoutes` accepts) as plain JSON.
 - **snapshotRoutesFromEvidence** _(function)_ - `snapshotRoutesFromEvidence: (evidence: ProjectEvidenceSnapshot) => readonly RouteSnapshot[]`
   Snapshot routes from an existing canonical project-evidence pass.
 
 ### `@nifrajs/core/durable-adapters`
 
 - **DurableExecutionAdapter** _(interface)_ - `interface DurableExecutionAdapter`
+  Bundle effect, approval and saga stores for one backend.
 - **DurableExecutionConformanceResult** _(interface)_ - `interface DurableExecutionConformanceResult`
+  Report the results of the storage adapter contract checks.
 - **DurableObjectExecutionAdapter** _(class)_ - `class DurableObjectExecutionAdapter`
+  Expose durable execution stores over object storage.
 - **DurableObjectRecordBackend** _(class)_ - `class DurableObjectRecordBackend`
+  Store versioned records in a durable object.
 - **DurableObjectStorage** _(interface)_ - `interface DurableObjectStorage`
+  Supply transactional storage for durable objects.
 - **DurableObjectStorageTransaction** _(interface)_ - `interface DurableObjectStorageTransaction`
+  Expose the operations used inside a storage transaction.
 - **DurableRecordBackend** _(interface)_ - `interface DurableRecordBackend`
+  Provide versioned persistence for the durable protocols.
 - **DurableRecordKind** _(type)_ - `type DurableRecordKind = "effect" | "approval" | "saga"`
+  Partition stored records by execution protocol.
 - **MemoryDurableRecordBackend** _(class)_ - `class MemoryDurableRecordBackend`
   Deterministic reference backend for tests and adapter conformance; not for production.
 - **PostgresClient** _(interface)_ - `interface PostgresClient`
+  Supply the query interface required by the PostgreSQL adapter.
 - **PostgresDurableExecutionAdapter** _(class)_ - `class PostgresDurableExecutionAdapter`
+  Expose durable execution stores over PostgreSQL.
 - **PostgresDurableRecordBackend** _(class)_ - `class PostgresDurableRecordBackend`
+  Persist versioned execution records in PostgreSQL.
 - **PostgresQueryResult** _(interface)_ - `interface PostgresQueryResult`
+  Describe rows returned by a PostgreSQL query.
 - **SQLiteClient** _(interface)_ - `interface SQLiteClient`
+  Provide the SQLite operations used by the record backend.
 - **SQLiteDurableExecutionAdapter** _(class)_ - `class SQLiteDurableExecutionAdapter`
+  Expose durable execution stores over SQLite.
 - **SQLiteDurableRecordBackend** _(class)_ - `class SQLiteDurableRecordBackend`
+  Persist versioned execution records in SQLite.
 - **SQLiteRunResult** _(interface)_ - `interface SQLiteRunResult`
+  Report changes from a SQLite write.
 - **SQLiteStatement** _(interface)_ - `interface SQLiteStatement`
+  Expose bound reads and writes on a prepared statement.
 - **createDurableExecutionAdapter** _(function)_ - `createDurableExecutionAdapter: (backend: DurableRecordBackend) => DurableExecutionAdapter`
+  Adapt a record backend to the durable execution protocols.
 - **runDurableExecutionAdapterConformance** _(function)_ - `runDurableExecutionAdapterConformance: (adapter: DurableExecutionAdapter) => Promise<DurableExecutionConformanceResult>`
   Runtime-independent conformance suite reusable by adapter authors and CI.
 
 ### `@nifrajs/core/durable-execution`
 
 - **ApprovalBindingError** _(class)_ - `class ApprovalBindingError`
+  The decision belongs to a different operation.
 - **ApprovalConsumeResult** _(type)_ - `type ApprovalConsumeResult = | { readonly state: "consumed" } | { readonly state: "missing" | "pending" | "denied" | "expired" | "replay" | "binding" | "token" }`
+  Report whether an approval could be consumed.
 - **ApprovalCoordinator** _(interface)_ - `interface ApprovalCoordinator`
+  Issue and redeem single-use approvals.
 - **ApprovalCoordinatorOptions** _(interface)_ - `interface ApprovalCoordinatorOptions`
+  Configure approval persistence, signing and expiration.
 - **ApprovalDeniedError** _(class)_ - `class ApprovalDeniedError`
+  The reviewer declined the operation.
 - **ApprovalPendingError** _(class)_ - `class ApprovalPendingError`
+  The reviewer has yet to decide.
 - **ApprovalRecord** _(interface)_ - `interface ApprovalRecord`
+  Persist a decision and its consumption status.
 - **ApprovalRequiredError** _(class)_ - `class ApprovalRequiredError`
+  Execution needs a decision for this approval request.
 - **ApprovalState** _(type)_ - `type ApprovalState = "pending" | "approved" | "denied" | "consumed" | "expired"`
+  Enumerate persisted approval states.
 - **ApprovalStore** _(interface)_ - `interface ApprovalStore`
+  Store approval decisions and coordinate consumption.
 - **ApprovalTokenExpiredError** _(class)_ - `class ApprovalTokenExpiredError`
+  The resume deadline has passed.
 - **ApprovalTokenInvalidError** _(class)_ - `class ApprovalTokenInvalidError`
+  The resume token could not be verified.
 - **ApprovalTokenReplayError** _(class)_ - `class ApprovalTokenReplayError`
+  The resume token was already consumed.
 - **CapabilityApprovalGate** _(interface)_ - `interface CapabilityApprovalGate`
+  Decide whether an effect can proceed.
 - **CapabilityExecutionIdentity** _(interface)_ - `interface CapabilityExecutionIdentity`
   Server-owned identity binding for durable admission. Values are opaque tokens, never payloads.
 - **CapabilityExecutionJournal** _(interface)_ - `interface CapabilityExecutionJournal`
   Durable, token-only journal seam. Implementations must fail closed on transition failure.
 - **DurableEffectJournalOptions** _(interface)_ - `interface DurableEffectJournalOptions`
+  Configure persistence and observation of effect transitions.
 - **DurableEffectRecord** _(interface)_ - `interface DurableEffectRecord`
+  Persist the lifecycle of a single effect.
 - **DurableEffectState** _(type)_ - `type DurableEffectState = "admission" | "executing" | "committed" | "failed" | "unknown"`
   Type-only records and transition contracts shared by durable execution domains.
 - **DurableEffectStore** _(interface)_ - `interface DurableEffectStore`
+  Store effect transitions against their expected versions.
 - **DurableEffectTransitionError** _(class)_ - `class DurableEffectTransitionError`
+  The store refused the requested effect transition.
 - **EffectReconciliationFinding** _(interface)_ - `interface EffectReconciliationFinding`
+  Identify an effect requiring recovery.
 - **MemoryApprovalStore** _(class)_ - `class MemoryApprovalStore`
+  Hold approval decisions in memory for tests.
 - **MemoryDurableEffectStore** _(class)_ - `class MemoryDurableEffectStore`
+  Keep indexed effect records in memory for tests.
 - **MemorySagaStore** _(class)_ - `class MemorySagaStore`
+  Keep indexed saga records in memory for tests.
 - **ReconciliationPage** _(interface)_ - `interface ReconciliationPage<Finding>`
+  Return findings with the next scan position.
 - **ReconciliationScanOptions** _(interface)_ - `interface ReconciliationScanOptions<State extends string>`
+  Bound a scan by state, time and cursor.
 - **ReconciliationScanPage** _(interface)_ - `interface ReconciliationScanPage<Record>`
+  Return stored records with an optional continuation.
 - **SagaAmbiguityResolution** _(type)_ - `type SagaAmbiguityResolution`
+  A provider decision bound to the exact step and effect.
 - **SagaAmbiguousStepError** _(class)_ - `class SagaAmbiguousStepError`
+  A step requires a provider decision before recovery can proceed.
 - **SagaCompensationContext** _(interface)_ - `interface SagaCompensationContext`
+  Supply the context needed to compensate a completed step.
 - **SagaConcurrencyError** _(class)_ - `class SagaConcurrencyError`
+  Another owner holds the lease or won a conditional write.
 - **SagaDefinition** _(interface)_ - `interface SagaDefinition<I, C extends Record<string, unknown>>`
+  Describe the ordered steps of a durable saga.
 - **SagaEngine** _(interface)_ - `interface SagaEngine`
+  Run and recover workflows with durable compensation.
 - **SagaEngineOptions** _(interface)_ - `interface SagaEngineOptions`
+  Configure persistence, time and observation for a saga engine.
 - **SagaReconciliationFinding** _(interface)_ - `interface SagaReconciliationFinding`
+  Identify a saga requiring recovery or manual review.
 - **SagaRecord** _(interface)_ - `interface SagaRecord`
+  Persist the state and version of a saga.
 - **SagaResolutionError** _(class)_ - `class SagaResolutionError`
+  The resolution does not match the recorded step.
 - **SagaRunContext** _(interface)_ - `interface SagaRunContext<C extends Record<string, unknown>>`
+  Supply the caller context for a saga run.
 - **SagaState** _(type)_ - `type SagaState = "running" | "compensating" | "completed" | "compensated" | "manual-review"`
+  Enumerate persisted saga states.
 - **SagaStepExecutionContext** _(interface)_ - `interface SagaStepExecutionContext`
+  Provide execution metadata to a saga step.
 - **SagaStepNotCommittedError** _(class)_ - `class SagaStepNotCommittedError`
   Throw this only when a provider conclusively proves that no effect committed.
 - **SagaStepRecord** _(interface)_ - `interface SagaStepRecord`
+  Record progress and recovery information for a step.
 - **SagaStepState** _(type)_ - `type SagaStepState = | "executing" | "committed" | "failed" | "ambiguous" | "compensating" | "compensation-failed" | "compensated"`
+  Enumerate the states of a single saga step.
 - **SagaStore** _(interface)_ - `interface SagaStore`
+  Coordinate versioned updates to durable sagas.
 - **createApprovalCoordinator** _(function)_ - `createApprovalCoordinator: (options: ApprovalCoordinatorOptions) => ApprovalCoordinator`
+  Bind approvals to their original operation and deadline.
 - **createDurableEffectJournal** _(function)_ - `createDurableEffectJournal: (options: DurableEffectJournalOptions) => CapabilityExecutionJournal`
+  Record effect admission and outcomes with conditional writes.
 - **createSagaEngine** _(function)_ - `createSagaEngine: (options: SagaEngineOptions) => SagaEngine`
+  Bind execution and recovery to a durable saga store.
 - **defineSaga** _(function)_ - `defineSaga: <I, C extends Record<string, unknown>>(definition: SagaDefinition<I, C>) => SagaDefinition<I, C>`
+  Validate and freeze a saga definition.
 - **reconcileEffects** _(function)_ - `reconcileEffects: (store: DurableEffectStore, options: { readonly staleBefore: number; readonly observer?: EffectLifecycleObserver; }) => Promise<readonly EffectReconciliationFinding[]>`
+  Return findings when all effects fit in one scan.
 - **reconcileEffectsPage** _(function)_ - `reconcileEffectsPage: (store: DurableEffectStore, options: { readonly staleBefore: number; readonly observer?: EffectLifecycleObserver; readonly cursor?: string; readonly limit?: number; }) => Promise<ReconciliationPage…`
+  Inspect a bounded page of unfinished effects.
 - **reconcileSagas** _(function)_ - `reconcileSagas: (store: SagaStore, options: { readonly staleBefore: number; }) => Promise<readonly SagaReconciliationFinding[]>`
+  Return all findings when they fit in one scan.
 - **reconcileSagasPage** _(function)_ - `reconcileSagasPage: (store: SagaStore, options: { readonly staleBefore: number; readonly cursor?: string; readonly limit?: number; }) => Promise<ReconciliationPage<SagaReconciliationFinding>>`
+  Inspect one bounded page for stalled or ambiguous sagas.
 
 ### `@nifrajs/core/edge`
 
@@ -2379,63 +2541,69 @@ Every public export of every package and documented subpath - name, kind, signat
 - **ScheduledHandler** _(type)_ - `type ScheduledHandler<Env = unknown> = ( controller: ScheduledController, context: { readonly env: Env; waitUntil(promise: Promise<unknown>): void }, ) => MaybePromise<void>`
   A nifra cron handler: the platform controller + the same typed `env`/`waitUntil` nifra threads into request handlers. Schedule background work with `waitUntil` so it outlives the trigger.
 - **toFetchHandler** _(function)_ - `toFetchHandler: <Env = unknown>(app: { fetch(request: Request, platform?: Platform<Env>): MaybePromise<Response>; resolveWebSocketUpgrade?(request: Request, platform?: Platform<Env>): MaybePromise<WebSocketUpgradeOutcom…`
-  Adapt a nifra app to an edge "ExportedHandler" - use it as a Cloudflare Workers (or any `fetch(request, env, ctx)` runtime) default export. It threads `env` + `ctx.waitUntil` into the nifra Context, so handlers read `c.env` and schedule background work via `c.waitUntil`:
+  Forward the platform bindings and installed WebSocket runtime to the shared adapter.
 
 ### `@nifrajs/core/edge-kit`
 
-- **CtxSet** _(type)_ - `type CtxSet = ResponseControls & { _headers?: Record<string, string>; _cookies?: string[] }`
-  `ctx.set` carrying the lazy backings (`_headers`, `_cookies`) so `toResponse` can skip allocating anything when no handler touched `c.set.*`. Server-internal.
+- **CtxSet** _(interface)_ - `interface CtxSet`
+  Lazy response fields observed by the renderer.
 - **DEFAULT_MAX_BODY_BYTES** _(const)_ - `DEFAULT_MAX_BODY_BYTES: 1000000`
   Default request-body cap shared by the full Server and the compact edge server.
 - **EMPTY_RESPONSE_CONTROLS** _(const)_ - `EMPTY_RESPONSE_CONTROLS: CtxSet`
+  Frozen controls for requests that never set response overrides.
 - **ErrorLogDetail** _(type)_ - `type ErrorLogDetail = "full" | "message" | "none"`
   How much of a thrown error's own text reaches the log sink. Mirrors `Server`'s option.
 - **FormOrigins** _(type)_ - `type FormOrigins = ReadonlyArray<string> | ((origin: string) => boolean)`
-  Origins besides the request's own whose HTML forms may post a body: exact origins, or a function that receives the request's `Origin`.
+  Additional origins allowed to post browser forms.
 - **FramedBodyArgs** _(type)_ - `type FramedBodyArgs<T>`
-  The arguments of {@link readBodyFramed}: the request, the byte cap and the prototype-poisoning policy; the continuation for a parsed body, the wrapper for a refusal and the one for an error; then the route's body schema and the origins a form may come from.
+  Arguments shared by the synchronous and promise-based framing entrypoints.
 - **JsonByteLimitError** _(class)_ - `class JsonByteLimitError`
   A JSON value would exceed the caller's UTF-8 byte budget.
 - **MaybePromise** _(type)_ - `type MaybePromise<T> = T | Promise<T>`
+  A handler result available immediately or through a promise.
 - **NotFoundHandler** _(type)_ - `type NotFoundHandler<Env = unknown> = ( input: NotFoundInput<Env>, ) => MaybePromise<Response | undefined>`
-  Answers a request no route matched. Return a `Response`, or `undefined` for the default `404`. May be async; a thrown `Response` is treated like a returned one.
+  A handler that may answer a miss or defer to the default 404.
 - **NotFoundInput** _(interface)_ - `interface NotFoundInput<Env = unknown>`
   What a {@link NotFoundHandler} is given: the request line and headers of a request no route matched.
 - **ProtoPoisoning** _(type)_ - `type ProtoPoisoning = "reject" | "strip" | "ignore"`
-  Prototype-poisoning guard for the JSON body lane - the check behind `c.boundedJson` and the schema path. A single walk of the parsed value, never a reviver (a reviver taxes every key of every parse, including the parses that carry no object at all).
+  Policy for prototype-sensitive keys in parsed data.
 - **QueryValue** _(type)_ - `type QueryValue = string | string[]`
-  A query value: a single occurrence is a string; a repeated key promotes to a string[] so an array query schema (`t.array(t.string())`) can validate `?tag=a&tag=b` - last-wins silently dropped values before (audit 2026-06). Single-occurrence keys stay plain strings, so existing `t.string()` schemas …
+  A single query value or all values of a repeated key.
 - **RequestSource** _(interface)_ - `interface RequestSource`
-  Internal request view. A real Web `Request` already satisfies this shape, so Web/edge runtimes pass their `Request` **directly** (zero wrapper allocation on the hot path - `request` is simply absent and {@link requestOf} returns the source itself). Node's adapter passes a *lazy* source whose `reque…
+  The request fields read by the shared HTTP lanes, including lazy transport accessors.
 - **ResponseResult** _(interface)_ - `interface ResponseResult`
+  A renderable response with optional plain data for direct writers.
 - **answerNotFound** _(function)_ - `answerNotFound: <T, Env>(handler: NotFoundHandler<Env>, input: NotFoundInput<Env>, wrap: (response: Response | ResponseResult) => T, failed: (error: unknown) => T) => MaybePromise<T>`
+  Validate a miss handler's answer and prevent an accidental success status.
 - **assertByteLimit** _(function)_ - `assertByteLimit: (value: number, name?: string) => void`
   Security/resource limits must be finite byte counts. Invalid values otherwise make `> maxBytes` comparisons fail open (notably for `NaN`) and can re-enable unbounded buffering.
 - **boundedJsonText** _(function)_ - `boundedJsonText: (value: unknown, maxBytes: number) => { readonly text: string; readonly byteLength: number; } | undefined`
-  Serialize a JSON value only when its exact UTF-8 size fits `maxBytes`. The preflight snapshots enumerable values and `toJSON` results while counting, so an oversized output is rejected before constructing the escaped JSON string or its encoded byte buffer. Returns `undefined` for a root value with …
+  Serialize a value within an exact UTF-8 byte budget.
 - **capBodyBytes** _(function)_ - `capBodyBytes: (request: Request, maxBytes: number) => Request`
-  A copy of `request` whose body errors with the transport cap's `413` once more than `maxBytes` arrive, or as soon as it is read when the declared Content-Length is over the cap (`413`) or malformed (`400`). The compact form of {@link applyTransportCap} for a server that hands the handler its own `R…
+  Create a stream-capped request while retaining its request-local scope.
 - **crossSiteFormRefused** _(const)_ - `crossSiteFormRefused: (source: RequestSource, formOrigins: FormOrigins | undefined) => boolean`
-  Whether a request is a cross-site post that {@link readBodyFramed} would refuse, or one a page can send the same way: a form media type, or no content type at all (`fetch` with `no-cors`). A request with no content type that carries an `Authorization` header other than a browser-managed scheme (Bas…
+  Check whether an unparsed browser submission would bypass the normal form policy.
 - **emitRequestErrorLog** _(function)_ - `emitRequestErrorLog: (logger: Logger, detail: ErrorLogDetail, err: unknown, ctx: { readonly req: { readonly method: string; readonly url: string; }; } | undefined, message?: string) => void`
-  Write an unhandled request error to the log. An error's own text can quote the input that produced it. The `"none"` policy keeps thrown values out of the sink, including custom error names.
+  Log an unhandled fault with only the detail allowed by the application.
 - **jsonResponse** _(function)_ - `jsonResponse: (value: unknown, init?: ResponseInit) => Response`
   `Response.json`, with each `bigint` written as its decimal string, as `jsonText` writes it.
 - **notFoundInput** _(function)_ - `notFoundInput: <Env>(source: RequestSource, pathname: string, platform: Platform<Env> | undefined, signal?: AbortSignal) => NotFoundInput<Env>`
 - **plainError** _(function)_ - `plainError: (status: number, error: string, headers?: Record<string, string>) => ResponseResult`
-  The same envelope as {@link jsonError}, as plain data rather than a built `Response`.
+  Build the standard failure envelope for either direct or Fetch rendering.
 - **plainValidationError** _(function)_ - `plainValidationError: (issues: ReadonlyArray<StandardIssue>) => ResponseResult`
   The shared 422 response result used by every body-validation lane.
 - **queryObjectOf** _(function)_ - `queryObjectOf: (search: string) => Record<string, QueryValue>`
+  Parse repeated query keys into arrays on a null-prototype record.
 - **readBodyFramed** _(function)_ - `readBodyFramed: <T>(source: RequestSource, maxBodyBytes: number, protoPoisoning: ProtoPoisoning, onParsed: (parsed: unknown) => MaybePromise<T>, wrapResponse: (response: Response | ResponseResult) => T, onError: (err: u…`
-  The shared content-type dispatcher around the JSON and urlencoded lanes. A `bodySchema` branded with {@link SCHEMA_BODY_READER} takes every other media type; JSON and urlencoded bodies keep their lanes whatever the schema carries. A form media type whose `Origin` is another site's, and not one of `…
+  Dispatch a request body by media type after enforcing the form origin policy.
 - **renderResult** _(function)_ - `renderResult: (result: ResponseResult) => Response`
-  Render a framework {@link ResponseResult} - a rejection such as a `413`, `415` or `422` - with no request controls, byte-identical to `toResponse(result, EMPTY_RESPONSE_CONTROLS)`. It never takes a handler's `Response`, so a compact server rendering only its own rejections ships none of the code th…
+  Render a framework result without request-specific overrides.
 - **resolveErrorLogDetail** _(function)_ - `resolveErrorLogDetail: (detail?: ErrorLogDetail) => ErrorLogDetail`
   Resolve the app's request error log policy, falling back safely when env access is denied.
 - **searchOf** _(function)_ - `searchOf: (url: string) => string`
+  Return the query portion of a normalized request URL including its leading question mark.
 - **toResponse** _(function)_ - `toResponse: (result: HandlerResult, set: CtxSet, tagResponseBody?: ResponseBodyTagOption, statics?: StaticResponseHeaders, request?: Request, unstamped?: boolean) => Response`
-  Render a handler's result. `request` is the request being answered, given when response hooks will write next: a copy or body-less response built here is then recorded as that request's own, so the hooks write it in place instead of copying it again. `unstamped` is the caller's proof that no respon…
+  Render a handler value, preserving explicit responses and queued response controls.
 
 ### `@nifrajs/core/effect-ledger`
 
@@ -2451,48 +2619,69 @@ Every public export of every package and documented subpath - name, kind, signat
 - **EffectLifecycleObserver** _(type)_ - `type EffectLifecycleObserver = (event: EffectLifecycleEvent) => void`
   Observation is fail-open: a broken sink must never change effect behavior.
 - **EffectLifecyclePhase** _(type)_ - `type EffectLifecyclePhase = "started" | "succeeded" | "failed" | "ambiguous"`
+  The transition observed within one execution stage.
 - **EffectLifecycleStage** _(type)_ - `type EffectLifecycleStage = "admission" | "execution" | "compensation" | "reconciliation"`
   A bounded, payload-free stage in an effect's lifecycle.
 - **EffectTraceParent** _(interface)_ - `interface EffectTraceParent`
   Trace-parent tokens copied structurally from an installed tracing plugin.
 - **EmitEffectLifecycleInput** _(interface)_ - `interface EmitEffectLifecycleInput`
+  Metadata available when reporting an effect transition.
 - **effectTraceParentOf** _(function)_ - `effectTraceParentOf: (context: object) => EffectTraceParent | undefined`
+  Read a validated trace parent from an instrumented context.
 - **emitEffectLifecycle** _(function)_ - `emitEffectLifecycle: (observers: readonly EffectLifecycleObserver[], input: EmitEffectLifecycleInput) => void`
+  Validate, freeze, and fan out one token-only event.
 
 ### `@nifrajs/core/effect-scope`
 
 - **EffectEvidenceScope** _(interface)_ - `interface EffectEvidenceScope`
+  Track execution evidence across operations in one request.
 - **EffectScope** _(interface)_ - `interface EffectScope`
+  Run effects and report aggregate evidence for the owning request.
 - **EffectScopeEvidence** _(interface)_ - `interface EffectScopeEvidence`
+  Summarize whether work began, committed or has an uncertain outcome.
 - **EffectScopeOptions** _(interface)_ - `interface EffectScopeOptions`
+  Configure cancellation, identifiers and observers shared by related effects.
 - **OwnedEffectContext** _(interface)_ - `interface OwnedEffectContext`
+  Immutable metadata available throughout one effect attempt.
 - **OwnedEffectRunOptions** _(interface)_ - `interface OwnedEffectRunOptions<T>`
+  Configure admission and observation for one attempt.
 - **OwnedEffectTransitions** _(interface)_ - `interface OwnedEffectTransitions<T>`
+  Persist changes in the execution state of an owned effect.
 - **createEffectEvidenceScope** _(function)_ - `createEffectEvidenceScope: () => EffectEvidenceScope`
   Lightweight aggregate evidence shared by request idempotency and full owned-effect runners.
 - **createEffectScope** _(function)_ - `createEffectScope: (options?: EffectScopeOptions, evidenceScope?: EffectEvidenceScope) => EffectScope`
+  Create an isolated owner for external effects and their lifecycle events.
 
 ### `@nifrajs/core/evidence`
 
 - **ProjectEvidenceAssurance** _(interface)_ - `interface ProjectEvidenceAssurance`
+  Preserve assurance results alongside project evidence.
 - **ProjectEvidenceAssuranceRoute** _(interface)_ - `interface ProjectEvidenceAssuranceRoute`
+  Capture the assurance decision for a route.
 - **ProjectEvidenceCapabilities** _(interface)_ - `interface ProjectEvidenceCapabilities`
+  Preserve capability coverage alongside project evidence.
 - **ProjectEvidenceCapabilityRoute** _(interface)_ - `interface ProjectEvidenceCapabilityRoute`
+  Capture a route's declared and evidenced capabilities.
 - **ProjectEvidenceCompositionPart** _(interface)_ - `interface ProjectEvidenceCompositionPart`
   One token-only evidence snapshot in a composed application surface.
 - **ProjectEvidenceOptions** _(interface)_ - `interface ProjectEvidenceOptions`
+  Select optional reports to include in an evidence snapshot.
 - **ProjectEvidenceRoute** _(interface)_ - `interface ProjectEvidenceRoute`
+  Capture the contract and metadata of a registered route.
 - **ProjectEvidenceSchema** _(interface)_ - `interface ProjectEvidenceSchema`
+  Group schema evidence for one route.
 - **ProjectEvidenceSchemaPart** _(interface)_ - `interface ProjectEvidenceSchemaPart`
+  Describe one serializable schema position.
 - **ProjectEvidenceSnapshot** _(interface)_ - `interface ProjectEvidenceSnapshot`
   One deterministic, persistence-safe view of a project's public and trust-relevant facts.
 - **ProjectEvidenceSourceLocation** _(interface)_ - `interface ProjectEvidenceSourceLocation`
+  Locate the source of a route declaration.
 - **composeProjectEvidence** _(function)_ - `composeProjectEvidence: (parts: readonly ProjectEvidenceCompositionPart[]) => ProjectEvidenceSnapshot`
   Compose page and mounted-app evidence into one deterministic snapshot.
 - **digestProjectEvidence** _(function)_ - `digestProjectEvidence: (snapshot: ProjectEvidenceSnapshot) => Promise<string>`
   SHA-256 of the canonical snapshot, useful as a cheap freshness/reference token.
 - **reflectedRoutesFromEvidence** _(function)_ - `reflectedRoutesFromEvidence: (evidence: ProjectEvidenceSnapshot) => readonly ReflectedRoute[]`
-  Adapt the canonical token-only snapshot to the runtime-reflection shape used by projections. The returned schemas deliberately have no `standard` validator: this adapter is for offline contract views, not request validation or mock generation.
+  Adapt the canonical token-only snapshot to the runtime-reflection shape used by projections.
 - **serializeProjectEvidence** _(function)_ - `serializeProjectEvidence: (snapshot: ProjectEvidenceSnapshot) => string`
   Stable JSON for logs, MCP, generated artifacts, and snapshot tests.
 - **snapshotProjectEvidence** _(function)_ - `snapshotProjectEvidence: (source: unknown, options?: ProjectEvidenceOptions) => ProjectEvidenceSnapshot`
@@ -2509,6 +2698,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **ExecutionPolicyAdapter** _(interface)_ - `interface ExecutionPolicyAdapter`
   An adapter that can prove whether it satisfies a contract's execution policy.
 - **defineExecutionPolicy** _(function)_ - `defineExecutionPolicy: (policy: ExecutionPolicy) => ExecutionPolicy`
+  Validate and freeze a capability ceiling and its resource limits.
 
 ### `@nifrajs/core/file-type`
 
@@ -2524,11 +2714,11 @@ Every public export of every package and documented subpath - name, kind, signat
 ### `@nifrajs/core/guard-deny`
 
 - **UnauthenticatedResponse** _(interface)_ - `interface UnauthenticatedResponse`
-  The response a guard denies a missing session with, in place of the default `401` JSON. Every nifra auth package's guard options named `unauthenticated` takes this shape.
+  Override the default response to a missing session.
 - **assertUnauthenticated** _(function)_ - `assertUnauthenticated: (options: { readonly redirectTo?: string; readonly unauthenticated?: UnauthenticatedResponse; }, owner: string) => void`
-  A dev-authored denial that is not an error status, or that competes with a redirect, fails loud. A mutation-taking guard must say one thing, and `unauthenticated.status` must stay an HTTP error status. `owner` names the package in the message: `[nifra/<owner>]`.
+  Validate an error status and reject conflicting redirect settings at registration.
 - **unauthenticatedResult** _(function)_ - `unauthenticatedResult: (custom: UnauthenticatedResponse | undefined) => ResponseResult`
-  The response one guard rejection carries: what the options declared, or the default `401` JSON (`{ ok: false, error: "unauthorized" }`). An explicit `body` of `undefined` sends no body.
+  An explicit undefined body suppresses the default error payload.
 
 ### `@nifrajs/core/idempotency`
 
@@ -2543,21 +2733,27 @@ Every public export of every package and documented subpath - name, kind, signat
 - **IDEMPOTENT_REPLAY_HEADER** _(const)_ - `IDEMPOTENT_REPLAY_HEADER: "x-nifra-idempotent-replay"`
   Header stamped on a replayed response so clients/proxies can tell a replay from a fresh run.
 - **IdempotencyAbandonInput** _(interface)_ - `interface IdempotencyAbandonInput`
+  Identify the reservation that should be released.
 - **IdempotencyBeginInput** _(interface)_ - `interface IdempotencyBeginInput`
+  Identify the request and its reservation window.
 - **IdempotencyBeginResult** _(type)_ - `type IdempotencyBeginResult`
-  Outcome of reserving a key. `new` → the caller runs the handler and later calls {@link * IdempotencyStore.complete}. `replay` → return the stored response, handler never runs. `mismatch` → same key, different request fingerprint (client bug) → 409. `in-flight` → the key is reserved but not yet comp…
+  Outcome of reserving a key.
 - **IdempotencyCompletionInput** _(interface)_ - `interface IdempotencyCompletionInput`
+  Commit a response to an owned reservation.
 - **IdempotencyEntryKey** _(interface)_ - `interface IdempotencyEntryKey`
   Namespaces isolate the same client key across tenants/subjects without putting identity in a header.
 - **IdempotencyRenewInput** _(interface)_ - `interface IdempotencyRenewInput`
+  Identify a pending lease and its renewal window.
 - **IdempotencyResponseTooLargeError** _(class)_ - `class IdempotencyResponseTooLargeError`
+  The stored response cannot fit the configured replay budget.
 - **IdempotencyScope** _(type)_ - `type IdempotencyScope = "request" | "durable"`
   Whether a route's idempotency is satisfied by an in-process store or a durable (cross-restart) one.
 - **IdempotencyStore** _(interface)_ - `interface IdempotencyStore`
-  Storage seam for idempotent responses. `begin` MUST be atomic: for one key, exactly one concurrent caller sees `new`; the rest see `in-flight` (or `replay` once completed). The in-memory store gets this free from the single-threaded event loop; a durable store uses an atomic insert.
+  Storage seam for idempotent responses.
 - **MemoryIdempotencyStore** _(class)_ - `class MemoryIdempotencyStore`
-  In-process idempotency store. Reservation is atomic by construction - `begin` never awaits, so the single-threaded event loop serializes concurrent callers for one key. Expired entries are treated as absent (lazy eviction on access); a periodic {@link MemoryIdempotencyStore.sweep} bounds memory.
+  In-process idempotency store.
 - **MemoryIdempotencyStoreOptions** _(interface)_ - `interface MemoryIdempotencyStoreOptions`
+  Bounds and clock settings for in-process request reservations.
 - **StoredResponse** _(interface)_ - `interface StoredResponse`
   A serialized response held by a store. `body` is base64 so binary payloads round-trip intact.
 - **canonicalizeIdempotencyBody** _(function)_ - `canonicalizeIdempotencyBody: (body: Uint8Array, contentType: string | null) => Uint8Array`
@@ -2569,7 +2765,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **responseFromStored** _(function)_ - `responseFromStored: (stored: StoredResponse, options?: { readonly maxBytes?: number; }) => Response`
   Rebuild a live response from storage, stamping the replay marker header. Unless a bound is supplied, stored bodies larger than {@link DEFAULT_IDEMPOTENCY_MAX_RESPONSE_BYTES} are rejected.
 - **serializeResponse** _(function)_ - `serializeResponse: (response: Response, options?: { readonly maxBytes?: number; }) => Promise<StoredResponse>`
-  Buffer a response into a storable form. Clones first so the live response body stays intact on success. If the body exceeds the bound, both branches may be cancelled to stop the producer and the caller must discard or replace the response. Unless a bound is supplied, at most {@link DEFAULT_IDEMPOTE…
+  Buffer a response into a storable form.
 - **validIdempotencyKey** _(function)_ - `validIdempotencyKey: (key: string) => boolean`
   A key must be a non-empty, bounded, control-char-free token. Fail closed on anything else.
 - **validIdempotencyNamespace** _(function)_ - `validIdempotencyNamespace: (namespace: string) => boolean`
@@ -2591,6 +2787,7 @@ Every public export of every package and documented subpath - name, kind, signat
 ### `@nifrajs/core/ledger`
 
 - **CreateRequestLedgerOptions** _(interface)_ - `interface CreateRequestLedgerOptions`
+  Configure the route identity, capacity and optional digest chain.
 - **DEFAULT_MAX_ENTRIES** _(const)_ - `DEFAULT_MAX_ENTRIES: 1000`
   Per-request entry bound. Generous for real handlers, small enough to stop a runaway loop.
 - **EffectChain** _(interface)_ - `interface EffectChain`
@@ -2618,7 +2815,9 @@ Every public export of every package and documented subpath - name, kind, signat
 - **MIN_DIGEST_KEY_BYTES** _(const)_ - `MIN_DIGEST_KEY_BYTES: 16`
   Minimum digest key material. A short key would make the keyed digest brute-forceable.
 - **MemoryLedgerSink** _(interface)_ - `interface MemoryLedgerSink`
+  A local sink with a readable history of sealed requests.
 - **MemoryLedgerSinkOptions** _(interface)_ - `interface MemoryLedgerSinkOptions`
+  Bound the number of sealed ledgers retained in memory.
 - **RequestLedger** _(interface)_ - `interface RequestLedger`
   Per-request ledger. `append` is synchronous (hot-path safe); `seal` is idempotent and async.
 - **SealedEffectLedger** _(interface)_ - `interface SealedEffectLedger`
@@ -2626,7 +2825,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **attachEffectLedger** _(function)_ - `attachEffectLedger: (context: object, ledger: RequestLedger) => void`
   Framework wiring: attach a per-request ledger to a handler context. Not for application code.
 - **computeEffectDigest** _(function)_ - `computeEffectDigest: (key: Uint8Array | CryptoKey, payload: Uint8Array) => Promise<string>`
-  Keyed HMAC-SHA-256 digest (hex) of an effect payload, for replay/reconciliation matching without storing the payload. Keyed on purpose: a bare hash of low-entropy data (an email, a flag) is brute-forceable and would itself leak. Digest the **whole** effect payload, never a single field.
+  Keyed HMAC-SHA-256 digest (hex) of an effect payload, for replay/reconciliation matching without storing the payload.
 - **createMemoryLedgerSink** _(function)_ - `createMemoryLedgerSink: (options?: MemoryLedgerSinkOptions) => MemoryLedgerSink`
   Bounded in-memory sink for tests and local development. Token-only, like every sink.
 - **createRequestLedger** _(function)_ - `createRequestLedger: (options: CreateRequestLedgerOptions) => RequestLedger`
@@ -2657,14 +2856,23 @@ Every public export of every package and documented subpath - name, kind, signat
 ### `@nifrajs/core/manifest`
 
 - **BuildNifraManifestInput** _(interface)_ - `interface BuildNifraManifestInput`
+  Provide route and policy evidence for manifest construction.
 - **NifraManifest** _(interface)_ - `interface NifraManifest`
+  Bind the ordered route inventory to a content hash.
 - **NifraManifestAssurance** _(interface)_ - `interface NifraManifestAssurance`
+  Record the rule and evidence for a manifest route.
 - **NifraManifestCapabilities** _(interface)_ - `interface NifraManifestCapabilities`
+  Record declared, evidenced and unproven capabilities.
 - **NifraManifestChange** _(interface)_ - `interface NifraManifestChange`
+  Describe one difference between route manifests.
 - **NifraManifestDiff** _(interface)_ - `interface NifraManifestDiff`
+  Summarize compatibility changes across two manifests.
 - **NifraManifestRoute** _(interface)_ - `interface NifraManifestRoute`
+  Combine a route contract with its policy metadata.
 - **NifraManifestSignature** _(interface)_ - `interface NifraManifestSignature`
+  Identify the signature and key used to authenticate a manifest.
 - **NifraManifestSigner** _(interface)_ - `interface NifraManifestSigner`
+  Supply signing or verification material for a manifest.
 - **buildNifraManifest** _(function)_ - `buildNifraManifest: (input: BuildNifraManifestInput) => Promise<NifraManifest>`
   Build one fail-closed, deterministic manifest from already-evaluated assurance reports.
 - **canonicalManifest** _(function)_ - `canonicalManifest: (manifest: Pick<NifraManifest, "manifestVersion" | "routes">) => string`
@@ -2696,26 +2904,20 @@ Every public export of every package and documented subpath - name, kind, signat
 - **all** _(function)_ - `all: { <Path extends string, S extends RouteSchema, H extends Handler<Path, S, Ctx>, Ctx = {}>(path: Path, schema: S, handler: H): MethodRoutesPlugin<Method, Path, S, OutputOf<H>, Ctx>; <Path extends string, H extends H…`
   Register one handler under every standard method: `app.use(all(path, handler))`.
 - **isRegistrableMethod** _(function)_ - `isRegistrableMethod: (method: string) => boolean`
-  Whether a route can be registered under `method` - one of {@link METHODS}, or another uppercase token such as `PROPFIND`. `TRACE`, `CONNECT` and `TRACK` never are.
+  Check the route method grammar and exclude methods reserved by the transport.
 - **method** _(function)_ - `method: { <const M extends string, Path extends string, S extends RouteSchema, H extends Handler<Path, S, Ctx>, Ctx = {}>(name: M | readonly M[], path: Path, schema: S, handler: H): MethodRoutesPlugin<M, Path, S, Output…`
   Register one handler under the method, or the methods, you name: `app.use(method("PROPFIND", path, handler))`.
 
 ### `@nifrajs/core/mount`
 
 - **BackendEvidenceProvider** _(type)_ - `type BackendEvidenceProvider = () => | ProjectEvidenceSnapshot | Promise<ProjectEvidenceSnapshot>`
-  Produces token-only route/evidence facts; it is never called from request dispatch.
 - **BackendMount** _(interface)_ - `interface BackendMount<Env = unknown>`
-  Structural mount capability exposed by an in-process typed client.
 - **BackendMountHandler** _(type)_ - `type BackendMountHandler<Env = unknown> = ( request: Request, platform?: Platform<Env>, ) => Response | Promise<Response>`
-  Dispatch one already-materialized request into a backend with its outer runtime platform context.
 - **BackendPlatformBinder** _(type)_ - `type BackendPlatformBinder<Env = unknown> = (platform: Platform<Env>) => unknown`
-  Returns a view of an in-process typed client bound to one request's platform.
 - **BackendWebSocketMountHandler** _(type)_ - `type BackendWebSocketMountHandler<Env = unknown> = ( request: Request, platform?: Platform<Env>, ) => WebSocketUpgradeOutcome | Promise<WebSocketUpgradeOutcome>`
-  Adapter-neutral WebSocket upgrade resolver for a mounted backend.
 - **BackendWebSocketRuntimeProvider** _(type)_ - `type BackendWebSocketRuntimeProvider = () => unknown`
-  Opaque provider kept structural so public mount types do not expose the WS runtime internals.
 - **NIFRA_BACKEND_BIND_PLATFORM** _(const)_ - `NIFRA_BACKEND_BIND_PLATFORM: typeof NIFRA_BACKEND_BIND_PLATFORM`
-  Optional request-scoping seam carried by an in-process typed client. Called with one request's {@link Platform}, it returns a view of the same typed client whose calls dispatch with that platform, so a backend reached from an SSR loader sees the page visitor's `c.clientIp`, `c.env` and `c.waitUntil…
+  Bind platform fields to an in-process client without forwarding request headers.
 - **NIFRA_BACKEND_EVIDENCE** _(const)_ - `NIFRA_BACKEND_EVIDENCE: typeof NIFRA_BACKEND_EVIDENCE`
   Optional offline assurance/evidence seam for composed applications.
 - **NIFRA_BACKEND_MOUNT** _(const)_ - `NIFRA_BACKEND_MOUNT: typeof NIFRA_BACKEND_MOUNT`
@@ -2725,13 +2927,13 @@ Every public export of every package and documented subpath - name, kind, signat
 - **NIFRA_BACKEND_WS_RUNTIME** _(const)_ - `NIFRA_BACKEND_WS_RUNTIME: typeof NIFRA_BACKEND_WS_RUNTIME`
   Internal runtime-provider seam used when an in-process WebSocket backend is mounted in Bun.
 - **NIFRA_PLATFORM_CLIENT_IP_DERIVED** _(const)_ - `NIFRA_PLATFORM_CLIENT_IP_DERIVED: typeof NIFRA_PLATFORM_CLIENT_IP_DERIVED`
-  Marks a platform whose `clientIp` an enclosing nifra server already derived under its own `clientIp` trust declaration. A server that receives such a platform takes `clientIp` as-is instead of re-deriving it from the request's forwarding headers - an in-process call's `Request` is synthesized, so i…
+  Mark a platform address that was derived from the request's forwarding chain.
 - **hasResidentBody** _(function)_ - `hasResidentBody: (response: Response) => boolean`
   Whether {@link markResidentBody} recorded `response`. Another copy of this module did not.
 - **markResidentBody** _(function)_ - `markResidentBody: (response: Response) => Response`
-  Record a Response whose body the framework serialized into memory before building it. An in-process client reads only such a body whole; any other, a handler's own stream included, is read under its byte cap.
+  Mark a response whose complete body was serialized in memory.
 - **preRouteMountPaths** _(function)_ - `preRouteMountPaths: (app: unknown) => readonly string[]`
-  The path of every pre-route `mount()` on a nifra server, as the server matches it (`"/"` for a root mount). Such a mount answers every request under its path before the app's own routes run, and `fallbackOn: 404` only moves on to the next mount, so a route the app declares there is unreachable. Rea…
+  List mounts that intercept a path before route matching.
 - **recordResidentBodies** _(function)_ - `recordResidentBodies: () => void`
   Called by an in-process client: nothing else reads the record, so until then it can be skipped.
 - **residentBodiesRecorded** _(const)_ - `residentBodiesRecorded: boolean`
@@ -2756,7 +2958,7 @@ Every public export of every package and documented subpath - name, kind, signat
 ### `@nifrajs/core/not-found`
 
 - **NotFoundHandler** _(type)_ - `type NotFoundHandler<Env = unknown> = ( input: NotFoundInput<Env>, ) => MaybePromise<Response | undefined>`
-  Answers a request no route matched. Return a `Response`, or `undefined` for the default `404`. May be async; a thrown `Response` is treated like a returned one.
+  A handler that may answer a miss or defer to the default 404.
 - **NotFoundInput** _(interface)_ - `interface NotFoundInput<Env = unknown>`
   What a {@link NotFoundHandler} is given: the request line and headers of a request no route matched.
 - **notFound** _(function)_ - `notFound: <Env = unknown>(handler: NotFoundHandler<Env>) => IdentityPlugin`
@@ -2765,70 +2967,83 @@ Every public export of every package and documented subpath - name, kind, signat
 ### `@nifrajs/core/pattern`
 
 - **CompiledRoutePattern** _(interface)_ - `interface CompiledRoutePattern`
-  Compiled route grammar shared by runtime routers, browser navigation, mocks, and adapters.
+  Frozen route grammar and ordered capture names shared by matching and path generation.
 - **FilledRoutePath** _(type)_ - `type FilledRoutePath = | { readonly ok: true; readonly path: string } | { readonly ok: false; readonly missing: readonly string[]; readonly invalid: readonly string[] }`
+  Encoded path or the names of missing and invalid arguments.
 - **MixedPart** _(type)_ - `type MixedPart = | { readonly t: "lit"; readonly v: string } | { readonly t: "param"; readonly name: string; readonly c?: ParamConstraint | undefined }`
-  One piece of a {@link RoutePatternSegment} of kind `mixed`, in left-to-right order. A parameter written with a constraint (`:id{[0-9]+}`) carries it as `c`; a segment that is one constrained parameter and nothing else is a `mixed` segment with that single part.
+  One literal or constrained capture in a mixed segment.
 - **MixedSegmentShape** _(type)_ - `type MixedSegmentShape = readonly string[]`
-  A mixed segment laid out for matching: the literals around its parameters, in order. The first entry is the literal before the first parameter, and each entry after it is the literal following the next parameter, so a segment with N parameters has N + 1 entries. An entry is `""` where the segment h…
+  Ordered literals and capture positions used by the mixed-segment scanner.
 - **ParamConstraint** _(interface)_ - `interface ParamConstraint`
-  What a constrained parameter accepts, parsed from the `{...}` after its name.
+  Validated character bounds or a finite list of allowed values.
 - **RoutePatternMatch** _(type)_ - `type RoutePatternMatch = | { readonly matched: true; readonly params: Record<string, string> } | { readonly matched: false; readonly reason: "not-found" | "malformed" }`
+  Decoded captures or the reason a standalone match failed.
 - **RoutePatternSegment** _(type)_ - `type RoutePatternSegment`
+  One static, mixed, parameter or wildcard segment of a compiled path.
 - **browserPathSegment** _(function)_ - `browserPathSegment: (value: string) => string`
-  `value` as a browser spells it in a request URL: {@link encodePathSegment} with `; [ ] |` left as written. Used for one thing, registering a public file under the spelling its page links request; it differs from the canonical form on those four characters only.
+  Apply the browser's path spelling to a single segment.
 - **compareMixedPartsSpecificity** _(function)_ - `compareMixedPartsSpecificity: (left: readonly MixedPart[], right: readonly MixedPart[]) => number`
-  Total ordering for mixed segment shapes, shared by the trie and regex-based routers.
+  Rank mixed segments by literal weight and constraint specificity.
 - **compareRoutePatternSpecificity** _(function)_ - `compareRoutePatternSpecificity: (left: CompiledRoutePattern, right: CompiledRoutePattern) => number`
   Core precedence: static > mixed > param > wildcard at the first differing segment, independent of registration order.
 - **compileRoutePattern** _(function)_ - `compileRoutePattern: (path: string) => CompiledRoutePattern`
   Parse and validate Nifra's strict route grammar once. Trailing slashes remain significant.
 - **constrainedParts** _(function)_ - `constrainedParts: (parts: readonly MixedPart[]) => readonly MixedPart[] | undefined`
-  The parts of a mixed segment when at least one of its parameters has a constraint, else `undefined`. It is the fourth argument to {@link matchMixedSegment}; done once, at registration.
+  Return the parts that need a constraint check after capture.
 - **decodePathSegment** _(function)_ - `decodePathSegment: (raw: string) => string | undefined`
-  `raw` with its percent-escapes decoded, or `undefined` when one is malformed. The inverse of {@link encodePathSegment} and of {@link browserPathSegment}; a segment in any other spelling decodes too. What a malformed escape means is the caller's policy.
+  Decode a single path segment, returning undefined for malformed escapes.
 - **decodeRouteParams** _(function)_ - `decodeRouteParams: (raw: Record<string, string>) => Record<string, string> | null`
   Decode router captures under one rule. Plain values take the zero-allocation path; malformed escapes return `null`, allowing HTTP to emit 400 while client navigation declines the match.
 - **encodePathSegment** _(function)_ - `encodePathSegment: (value: string) => string`
-  `value` as one path segment. Left as written: letters, digits, the at sign and `- . _ ~ ! $ & ' ( ) * + , : =`. Everything else is percent-encoded, UTF-8 and upper-case hex, including `; [ ] | / ? # % \`.
+  Encode a parameter as a single path segment and reject dot segments.
 - **expandOptionalParams** _(function)_ - `expandOptionalParams: (pattern: string) => readonly string[]`
-  The concrete patterns an optional-parameter pattern stands for, shortest first.
+  Expand trailing optional parameters into concrete patterns before registration.
 - **fillRoutePath** _(function)_ - `fillRoutePath: (pattern: string | CompiledRoutePattern, params: Readonly<Record<string, string | undefined>>) => FilledRoutePath`
-  The path `pattern` names for `params`, every value spelled by {@link encodePathSegment}. A wildcard value is split on `/` and each part encoded, empty parts dropped; a `.` or `..` part is invalid, as a whole-segment value is. Nothing is thrown for a bad value: the caller decides what a missing or i…
+  Encode route parameters and report values that cannot round-trip through the pattern.
 - **isSameOriginPath** _(function)_ - `isSameOriginPath: (value: string) => boolean`
-  Is `value` a destination that stays on this origin?
+  Accept absolute paths that stay on the same origin after browser normalization.
 - **matchMixedSegment** _(function)_ - `matchMixedSegment: (shape: MixedSegmentShape, segment: string, out: string[], checked?: readonly MixedPart[]) => boolean`
-  Match ONE path segment against a mixed shape, in a single left-to-right pass.
+  Capture one mixed segment without compiling user-supplied regular expressions.
 - **matchRoutePattern** _(function)_ - `matchRoutePattern: (compiled: CompiledRoutePattern, pathname: string) => RoutePatternMatch`
   Match one compiled pattern and return decoded captures. The caller decides cross-pattern order.
 - **mixedSegmentShape** _(function)_ - `mixedSegmentShape: (parts: readonly MixedPart[]) => MixedSegmentShape`
   Lay a mixed segment's parts out as a {@link MixedSegmentShape}. Done once, at registration.
 - **mixedSegmentSource** _(function)_ - `mixedSegmentSource: (parts: readonly MixedPart[]) => string`
-  A canonical string for one mixed segment's shape: the anchored-regex source that describes what the segment accepts, with a capture per parameter. Two segments with the same source are the same shape.
+  Build an escaped matcher source that also identifies equivalent mixed shapes.
 - **paramConstraint** _(function)_ - `paramConstraint: (text: string) => ParamConstraint | undefined`
-  Parse the constraint `text` starts with, or `undefined` when it starts with none. `text` begins at the `{` that follows a parameter name; the constraint read is `source.length + 2` characters long.
+  Parse a fixed constraint grammar without compiling arbitrary regular expressions.
 - **sortRoutesBySpecificity** _(function)_ - `sortRoutesBySpecificity: <T extends { readonly pattern: CompiledRoutePattern; }>(routes: T[]) => T[]`
-  Sort compiled routes most-specific-first - a static segment beats a dynamic one, the order the router resolves a path in. The single home for that precedence: the web router, the mock server, and the editor plugin all order routes through this one comparator, so which file a path resolves to can ne…
+  Order routes in place using the trie's precedence rules.
 
 ### `@nifrajs/core/range`
 
 - **ByteRange** _(interface)_ - `interface ByteRange`
-  `Range: bytes=...` parsing - the shared owner for every byte-range surface in the framework.
+  A closed interval of byte offsets.
 - **ByteRangeResult** _(type)_ - `type ByteRangeResult = | { readonly kind: "none" } | { readonly kind: "unsatisfiable" } | { readonly kind: "satisfiable"; readonly ranges: readonly ByteRange[] }`
+  Distinguish an ignored range header from a satisfiable or unsatisfiable request.
 - **parseByteRange** _(function)_ - `parseByteRange: (value: string | null, size: number) => ByteRangeResult`
   Parse an HTTP `Range: bytes=...` header against a known representation size.
 
 ### `@nifrajs/core/reconciliation-worker`
 
 - **MemoryReconciliationLeaseStore** _(class)_ - `class MemoryReconciliationLeaseStore`
+  Coordinate leases in one process for tests.
 - **ReconciliationLease** _(interface)_ - `interface ReconciliationLease`
+  Identify a lease and its last durable checkpoint.
 - **ReconciliationLeaseStore** _(interface)_ - `interface ReconciliationLeaseStore`
+  Coordinate exclusive scans and persist their progress.
 - **ReconciliationWorkerEvent** _(type)_ - `type ReconciliationWorkerEvent`
+  Describe a worker transition without including record payloads.
 - **ReconciliationWorkerOptions** _(interface)_ - `interface ReconciliationWorkerOptions<Finding>`
+  Configure a leased scan and its finding handler.
 - **ReconciliationWorkerResult** _(interface)_ - `interface ReconciliationWorkerResult`
+  Report progress for this worker invocation.
 - **runEffectReconciliationWorker** _(function)_ - `runEffectReconciliationWorker: (store: DurableEffectStore, options: SpecializedWorkerOptions<EffectReconciliationFinding>) => Promise<ReconciliationWorkerResult>`
+  Run a leased scan of durable effects.
 - **runReconciliationWorker** _(function)_ - `runReconciliationWorker: <Finding>(options: ReconciliationWorkerOptions<Finding>) => Promise<ReconciliationWorkerResult>`
+  Checkpoint a page only after its findings have been handled.
 - **runSagaReconciliationWorker** _(function)_ - `runSagaReconciliationWorker: (store: SagaStore, options: SpecializedWorkerOptions<SagaReconciliationFinding>) => Promise<ReconciliationWorkerResult>`
+  Run a leased scan of durable sagas.
 
 ### `@nifrajs/core/reflection`
 
@@ -2839,6 +3054,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **ReflectedHook** _(interface)_ - `interface ReflectedHook`
   One hook that runs for a route or an unmatched path: what it is, who added it, and where.
 - **ReflectedHookReport** _(interface)_ - `interface ReflectedHookReport`
+  Collect route and unmatched hooks with their origin coverage.
 - **ReflectedMergeAuthGap** _(type)_ - `type ReflectedMergeAuthGap = MergeAuthGapTag`
   A `merge()` that authenticates none of its routes under a parent that authenticates its own.
 - **ReflectedMount** _(interface)_ - `interface ReflectedMount`
@@ -2846,8 +3062,11 @@ Every public export of every package and documented subpath - name, kind, signat
 - **ReflectedMountRoute** _(interface)_ - `interface ReflectedMountRoute`
   A route an opaque mount declares, normalized: method upper-cased, capabilities deduplicated.
 - **ReflectedRoute** _(interface)_ - `interface ReflectedRoute`
+  Capture the method, path and metadata exposed by a route.
 - **ReflectedRouteHooks** _(interface)_ - `interface ReflectedRouteHooks`
+  List hooks in execution order for one route.
 - **ReflectedRouteSchema** _(interface)_ - `interface ReflectedRouteSchema`
+  Describe the schemas available for a registered route.
 - **ReflectedSchemaField** _(interface)_ - `interface ReflectedSchemaField`
   One top-level property of an introspectable object schema.
 - **ReflectedUnmatchedHooks** _(interface)_ - `interface ReflectedUnmatchedHooks`
@@ -2859,21 +3078,22 @@ Every public export of every package and documented subpath - name, kind, signat
 - **declaredHeaderNames** _(function)_ - `declaredHeaderNames: (schema: object) => readonly string[] | undefined`
   The names a closed header schema declares, or `undefined` when it is open or lists no names. Every client sends headers no route declares (`host`, `user-agent`, `accept`), so a closed schema fed the whole record would refuse all real traffic; it is fed the names it declares instead, which is also h…
 - **reflectHooks** _(function)_ - `reflectHooks: (source: unknown) => ReflectedHookReport`
-  Every hook that actually runs for each route, and for each prefix's unmatched paths, with the plugin that registered it and where: the app, a `group()`, a `merge()`d server, or a `mount()`ed one. It follows the same scope rules the server applies - a group's hooks cover its prefix, a merged server'…
+  Every hook that actually runs for each route, and for each prefix's unmatched paths, with the plugin that registered it and where: the app, a `group()`, a `merge()`d server, or a `mount()`ed one.
 - **reflectMergeAuthGaps** _(function)_ - `reflectMergeAuthGaps: (source: unknown) => readonly ReflectedMergeAuthGap[]`
-  Every `merge()` in the app, its merged servers included, whose server authenticates none of its routes while the parent's order-scoped auth - an `authenticate()` stage, or `authenticated` evidence scoped to subsequent routes - covers the parent's own: that auth never runs for a merged route. Record…
+  Every `merge()` in the app, its merged servers included, whose server authenticates none of its routes while the parent's order-scoped auth - an `authenticate()` stage, or `authenticated` evidence scoped to subsequent routes - covers the parent's own: that auth never runs for a merged route.
 - **reflectMounts** _(function)_ - `reflectMounts: (source: unknown) => readonly ReflectedMount[]`
-  The mounts on an app that route reflection cannot see into, sorted by path. A mount whose app publishes composed evidence (the API `createWebApp` mounts) is left out: its routes reach reflection through that evidence. Anything that is not a nifra server yields an empty list.
+  The mounts on an app that route reflection cannot see into, sorted by path.
 - **reflectRouteSites** _(function)_ - `reflectRouteSites: (source: unknown) => ReadonlyMap<string, string>`
-  Where each route was registered: `METHOD /path` (`WS` for a socket) mapped to the `file:line:col` of the call outside nifra's core that registered it, through every `group()` and `merge()`. Recorded only by a development load with `NIFRA_ROUTE_SITES=1` (the CLI sets it while it loads `nifra.assuran…
+  Where each route was registered: `METHOD /path` (`WS` for a socket) mapped to the `file:line:col` of the call outside nifra's core that registered it, through every `group()` and `merge()`.
 - **reflectRoutes** _(function)_ - `reflectRoutes: (source: unknown) => readonly ReflectedRoute[]`
-  Safely enumerate and normalize route descriptors from an app or descriptor array, and a server's WebSocket routes under the pseudo-method `"WS"`. Invalid entries are ignored; a missing/throwing `routes()` method yields only the sockets.
+  Safely enumerate and normalize route descriptors from an app or descriptor array, and a server's WebSocket routes under the pseudo-method `"WS"`.
 - **reflectSchema** _(function)_ - `reflectSchema: (value: unknown, side?: SchemaSide) => SchemaReflection`
-  Reflect a Standard Schema, Nifra/TypeBox schema carrier, or raw JSON Schema. Never throws. Validation-only schemas have `standard` but no `jsonSchema`; raw JSON Schema has the reverse. A Standard JSON Schema is read on `side`, since a default or a transform makes the two differ.
+  Reflect a Standard Schema, Nifra/TypeBox schema carrier, or raw JSON Schema.
 
 ### `@nifrajs/core/replay`
 
 - **CompatibleReplayFile** _(type)_ - `type CompatibleReplayFile = ReplayFile | LegacyContractReplayFile | LegacyFailureReplayFile`
+  Accept current replay metadata or a legacy recording.
 - **LegacyContractReplayFile** _(interface)_ - `interface LegacyContractReplayFile`
   Existing adversarial contract replay metadata. Kept as a compatibility envelope.
 - **LegacyFailureReplayFile** _(interface)_ - `interface LegacyFailureReplayFile`
@@ -2881,9 +3101,11 @@ Every public export of every package and documented subpath - name, kind, signat
 - **ReplayFile** _(interface)_ - `interface ReplayFile`
   Versioned, token-only replay metadata shared by verification tools.
 - **defineReplayFile** _(function)_ - `defineReplayFile: (input: Omit<ReplayFile, "version">) => ReplayFile`
+  Validate the identity and digest of a recording.
 - **parseCompatibleReplayFile** _(function)_ - `parseCompatibleReplayFile: (value: unknown) => CompatibleReplayFile`
   Parse the unified format while preserving the two pre-existing token-only replay shapes.
 - **parseReplayFile** _(function)_ - `parseReplayFile: (value: unknown) => ReplayFile`
+  Validate version one metadata without accepting legacy shapes.
 
 ### `@nifrajs/core/response-contract`
 
@@ -2908,22 +3130,22 @@ Every public export of every package and documented subpath - name, kind, signat
 ### `@nifrajs/core/response-observer`
 
 - **NodeResponseBodyHook** _(type)_ - `type NodeResponseBodyHook = ( body: string | Uint8Array, response: NodeResponseContext, req: NodeRequestContext, status: number, ) => MaybePromise<string | Uint8Array | ResponseBodyReplacement | undefined>`
-  Native equivalent of a paired `onResponseBody` hook - the body tier's twin, mirroring what `onNodeResponseHeaders` is to `onResponseHeaders`. It receives the same already-serialized bytes the portable hook would (never `null` - bodiless renders skip the twin exactly as they skip the portable hook) …
+  Native equivalent of a paired `onResponseBody` hook.
 - **RenderBodyHook** _(type)_ - `type RenderBodyHook = ( body: string, headers: RenderHeadersView, req: NodeRequestContext, status: number, ) => Uint8Array | undefined`
-  A synchronous fast path for a body hook, run when the framework renders a returned value: the hook sees the serialized text before any `Response` exists, so one `Response` is built where the body tier would build two (the rendered one, then its replacement). It returns replacement bytes, or `undefi…
+  A synchronous fast path for a body hook, run when the framework renders a returned value.
 - **RenderHeadersView** _(type)_ - `type RenderHeadersView = Pick<ResponseHeadersView, "get" | "has" | "set" | "delete">`
   The header view a {@link RenderBodyHook} gets: no `append`, as the headers are one plain record.
 - **RepeatedPrefix** _(interface)_ - `interface RepeatedPrefix`
   What {@link markRepeatedPrefix} recorded for a chunk.
 - **ResponseBodyHook** _(type)_ - `type ResponseBodyHook = ( body: string | Uint8Array, headers: ResponseHeadersView, req: NodeRequestContext, status: number, ) => MaybePromise<string | Uint8Array | ResponseBodyReplacement | undefined>`
-  A portable post-serialization body hook - the Fastify-`onSend`-shaped tier. The hook receives the FINAL framework-serialized bytes plus the header view, and may return replacement bytes (`undefined` keeps the body unchanged). It runs at the framework's cheapest point on every runtime: the bytes are…
+  A portable post-serialization body hook.
 - **ResponseHeadersHook** _(type)_ - `type ResponseHeadersHook = ( headers: ResponseHeadersView, req: NodeRequestContext, status: number, ) => MaybePromise<void>`
-  A portable header-only response hook - the recommended shape for response middleware that only reads or writes headers (security headers, CORS reflection, cache directives, negotiation). It runs on every runtime from one implementation: the server adapts it into the Web `onResponse` walk AND the No…
+  A portable header-only response hook.
 - **ResponseObserverMethods** _(interface)_ - `interface ResponseObserverMethods`
 - **ResponseObserverPlugin** _(type)_ - `type ResponseObserverPlugin = (<S extends AnyServer>( app: S, ) => ResponseObserverServer<S>) & { readonly pluginName?: string }`
   A plugin that enables response header, body, and raw-response observation methods.
 - **ResponseObserverRuntime** _(interface)_ - `interface ResponseObserverRuntime`
-- **ResponseObserverServer** _(type)_ - `type ResponseObserverServer<S extends AnyServer> = S & import("./server/response-observer-runtime.ts").ResponseObserverMethods`
+- **ResponseObserverServer** _(type)_ - `type ResponseObserverServer<S extends AnyServer> = S & import("@nifrajs/kit/response-observer").ResponseObserverMethods`
   A server shape with the opt-in response observation methods installed.
 - **markRepeatedPrefix** _(function)_ - `markRepeatedPrefix: (chunk: Uint8Array, source: Uint8Array, length: number) => void`
   Record that `chunk` starts with the first `length` bytes of `source`: bytes its producer sends again in later responses and never changes, such as a cached page shell. A response observer that transforms streamed bodies may keep its work on those bytes, keyed by `source`, and reuse it. It must chec…
@@ -2937,32 +3159,44 @@ Every public export of every package and documented subpath - name, kind, signat
 ### `@nifrajs/core/router`
 
 - **EMPTY_PARAMS** _(const)_ - `EMPTY_PARAMS: Record<string, string>`
+  Shared immutable result for routes without captures.
 - **METHODS** _(const)_ - `METHODS: readonly ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "QUERY"]`
   The standard HTTP methods: the ones the typed registry and the typed client know. Each has a server builder except `QUERY` (RFC 9110's safe, idempotent read with a body), which `method()` registers.
 - **Method** _(type)_ - `type Method = (typeof METHODS)[number]`
+  A built-in router method.
 - **RouteMethod** _(type)_ - `type RouteMethod = Method | (string & {})`
-  A method a route is registered under: a standard {@link Method}, or another token that {@link isRegistrableMethod} accepts (`PROPFIND`, `PURGE`, ...).
+  A built-in or application-defined route method.
 - **Router** _(class)_ - `class Router<T>`
-  Radix-style segment trie router. Matching precedence is static > param > wildcard. Parameter/wildcard values are returned RAW (not percent-decoded); the server boundary decodes and rejects malformed encodings with a 400, keeping this layer pure and allocation-light.
+  Match registered routes by method and encoded path using a segment trie.
 - **RouterMatch** _(type)_ - `type RouterMatch<T>`
-  Result of {@link Router.find}. The `found: false` cases deliberately separate a missing path (404) from a path that exists for other methods (405), so the server layer can answer correctly and populate an `Allow` header.
+  A method-specific route match or the reason dispatch must continue.
 - **isRegistrableMethod** _(function)_ - `isRegistrableMethod: (method: string) => boolean`
-  Whether a route can be registered under `method` - one of {@link METHODS}, or another uppercase token such as `PROPFIND`. `TRACE`, `CONNECT` and `TRACK` never are.
+  Check the route method grammar and exclude methods reserved by the transport.
 
 ### `@nifrajs/core/schema`
 
 - **InferInput** _(type)_ - `type InferInput<Schema extends StandardSchemaV1> = NonNullable< Schema["~standard"]["types"] >["input"]`
+  Extract the accepted input type.
 - **InferOutput** _(type)_ - `type InferOutput<Schema extends StandardSchemaV1> = NonNullable< Schema["~standard"]["types"] >["output"]`
+  Extract the validated output type.
 - **StandardFailure** _(interface)_ - `interface StandardFailure`
+  Carry the validation issues.
 - **StandardIssue** _(interface)_ - `interface StandardIssue`
+  A validation issue with an optional path through the input.
 - **StandardPathSegment** _(interface)_ - `interface StandardPathSegment`
+  Identify a property on the validation path.
 - **StandardResult** _(type)_ - `type StandardResult<Output> = StandardSuccess<Output> | StandardFailure`
+  Describe a validated value or a collection of issues.
 - **StandardSchemaProps** _(interface)_ - `interface StandardSchemaProps<Input = unknown, Output = Input>`
+  Expose vendor metadata and validation for a schema.
 - **StandardSchemaV1** _(interface)_ - `interface StandardSchemaV1<Input = unknown, Output = Input>`
-  The Standard Schema v1 interface (https://standardschema.dev), vendored as types + a tiny runtime helper so any compliant validator - zod, valibot, arktype, … - validates requests without coupling the framework to one lib. The spec is MIT-licensed and explicitly designed to be copied.
+  Standard Schema v1 validator contract (standardschema.dev, MIT).
 - **StandardSuccess** _(interface)_ - `interface StandardSuccess<Output>`
+  Carry the validated output.
 - **StandardTypes** _(interface)_ - `interface StandardTypes<Input = unknown, Output = Input>`
+  Associate schema input and output types.
 - **ValidationOutcome** _(type)_ - `type ValidationOutcome<Output> = | { readonly ok: true; readonly value: Output } | { readonly ok: false; readonly issues: ReadonlyArray<StandardIssue> }`
+  Discriminate validated values from issues.
 - **formatStandardIssues** _(function)_ - `formatStandardIssues: (issues: ReadonlyArray<StandardIssue>) => string`
   Format Standard Schema issues consistently across server and client contract diagnostics.
 - **validateStandard** _(function)_ - `validateStandard: <Schema extends StandardSchemaV1>(schema: Schema, value: unknown) => ValidationOutcome<InferOutput<Schema>> | Promise<ValidationOutcome<InferOutput<Schema>>>`
@@ -2971,10 +3205,15 @@ Every public export of every package and documented subpath - name, kind, signat
 ### `@nifrajs/core/seo`
 
 - **RobotsOptions** _(interface)_ - `interface RobotsOptions`
+  Configure crawler rules and sitemap locations.
 - **RobotsRule** _(interface)_ - `interface RobotsRule`
+  Access directives scoped to one or more crawlers.
 - **SitemapChangeFreq** _(type)_ - `type SitemapChangeFreq = | "always" | "hourly" | "daily" | "weekly" | "monthly" | "yearly" | "never"`
+  A change frequency recognized by the sitemap protocol.
 - **SitemapEntry** _(interface)_ - `interface SitemapEntry`
+  A URL and its optional indexing hints.
 - **SitemapOptions** _(interface)_ - `interface SitemapOptions`
+  Provide a base URL for relative sitemap entries.
 - **robots** _(function)_ - `robots: (options: RobotsOptions) => string`
   Build a `robots.txt` body from grouped rules plus optional `Sitemap:`/`Host:` lines.
 - **sitemap** _(function)_ - `sitemap: (entries: readonly SitemapEntry[], options?: SitemapOptions) => string`
@@ -2991,7 +3230,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **ServeStaticOptions** _(interface)_ - `interface ServeStaticOptions`
   One directory `serveStatic()` serves under a URL prefix: the same options on Bun (`@nifrajs/core/serve-static`), `@nifrajs/node` and `@nifrajs/deno`. Each runtime reads the files with its own fastest file API; which request a mount takes, and how it answers, is decided here.
 - **serveStatic** _(function)_ - `serveStatic: (mounts: ServeStaticOptions | readonly ServeStaticOptions[]) => (request: Request) => Promise<Response | undefined> | undefined`
-  The `static` handler for files on disk, for Bun's `listen()`: each mount serves a directory under a URL prefix, and the first mount whose prefix (and `files`, when set) takes a GET or HEAD path answers it. A request no mount takes returns `undefined` synchronously and reaches the app. The same moun…
+  Serve GET and HEAD requests from the first matching file mount.
 
 ### `@nifrajs/core/server`
 
@@ -3015,30 +3254,32 @@ Every public export of every package and documented subpath - name, kind, signat
 - **Context** _(interface)_ - `interface Context<Path extends string = string, S extends RouteSchema = RouteSchema>`
   Handler context. `params` are inferred from the path; `body` and `query` are the validated outputs of their schemas when declared (else `undefined` / raw `URLSearchParams`).
 - **ContextPlugin** _(type)_ - `type ContextPlugin<D extends object> = (<R extends Registry, Ctx>( app: Server<R, Ctx>, ) => Server<R, Ctx & D>) & { readonly pluginName?: string }`
-  A named plugin built with {@link defineContextPlugin}: it adds the context `D` to every handler downstream while threading the caller's route registry and existing context UNCHANGED. This is the type {@link definePlugin} cannot express - `definePlugin` infers its parameter from an untyped `(app) =>…
+  A named plugin built with `defineContextPlugin`: it adds the context `D` to every handler downstream while threading the caller's route registry and existing context UNCHANGED. This is the type `definePlugin` cannot express - `definePlugin` infers its parameter from an untyped `(app) => ...` arrow,…
 - **CookieOptions** _(interface)_ - `interface CookieOptions`
   Attributes for a `Set-Cookie`. `expires` is a `Date`; `maxAge` is in **seconds**.
 - **CookieSecret** _(type)_ - `type CookieSecret = string | readonly string[]`
   A signing secret, or a rotation list of them. With a list, **the first secret signs** and verification accepts **any** entry - so rotation is: prepend the new secret, keep the old one until every cookie signed by it has expired, then drop it. An empty list throws.
 - **DeclaredMountRoute** _(interface)_ - `interface DeclaredMountRoute`
   One route an opaque mount serves, as the app states it.
-- **DefinePluginResult** _(type)_ - `type DefinePluginResult<In extends AnyServer, Out extends AnyServer> = ServerTypeUnpinned<In> extends true ? PluginTypeCollapsed : NifraPlugin<In, Out>`
+- **DefinePluginResult** _(type)_ - `type DefinePluginResult<In extends PluginHost, Out extends PluginHost> = ServerTypeUnpinned<In> extends true ? PluginTypeCollapsed : NifraPlugin<In, Out>`
 - **DurableObjectNamespaceLike** _(interface)_ - `interface DurableObjectNamespaceLike`
   Structural view of a Cloudflare Durable Object namespace binding - keeps `@cloudflare/workers-types` out of `@nifrajs/core`. The real `DurableObjectNamespace` satisfies it.
 - **ExecutionContext** _(interface)_ - `interface ExecutionContext`
   A Cloudflare Workers-style execution context (the `fetch` 3rd arg). Structural - only `waitUntil` is used; declared here so `@nifrajs/core` needs no Workers type dependency.
 - **FRAMEWORK_NAME** _(const)_ - `FRAMEWORK_NAME: "Nifra"`
-  Single source of truth for the framework's user-facing name.
+  Shared brand for user-facing errors.
 - **FetchApp** _(interface)_ - `interface FetchApp<Env = unknown>`
 - **FrameworkError** _(class)_ - `class FrameworkError`
-  Base class for every error the framework throws. Carries a stable, string `code` so callers can branch on the failure programmatically rather than matching on message text. Messages are prefixed with the brand name.
+  A framework failure with a stable code for programmatic handling.
 - **FrameworkName** _(type)_ - `type FrameworkName = typeof FRAMEWORK_NAME`
+  The literal brand used in framework diagnostics.
 - **Handler** _(type)_ - `type Handler<Path extends string, S extends RouteSchema = RouteSchema, Ctx = EmptyContext> = (ctx: Context<Path, S> & Ctx) => MaybePromise<ResponseOf<S>>`
-  Public handler shape: context typed from the path, the (optional) schema, and any accumulated middleware context `Ctx` (from `derive`/`decorate`).
 - **IdentityPlugin** _(type)_ - `type IdentityPlugin<AddedHookOutput = never> = (<R extends Registry, Ctx, HookOutput>( app: Server<R, Ctx, HookOutput>, ) => Server<R, Ctx, HookOutput | AddedHookOutput>) & { readonly pluginName?: string }`
-  A named type-identity plugin built with {@link defineIdentityPlugin}. It returns the same concrete server type it receives, preserving the caller's typed registry and context across `.use()` while still allowing the plugin to register runtime hooks or handlers.
+  A named type-identity plugin built with `defineIdentityPlugin`. It returns the same concrete server type it receives, preserving the caller's typed registry and context across `.use()` while still allowing the plugin to register runtime hooks or handlers.
 - **InferInput** _(type)_ - `type InferInput<Schema extends StandardSchemaV1> = NonNullable< Schema["~standard"]["types"] >["input"]`
+  Extract the accepted input type.
 - **InferOutput** _(type)_ - `type InferOutput<Schema extends StandardSchemaV1> = NonNullable< Schema["~standard"]["types"] >["output"]`
+  Extract the validated output type.
 - **JoinRoutePath** _(type)_ - `` type JoinRoutePath<Prefix extends string, Path extends string> = Path extends "/" ? Prefix : `${Prefix}${Path}` ``
   Join a group prefix and a route path the way `Server.group` does at runtime: a group's `/` route serves the prefix itself (no trailing slash), every other path is appended verbatim.
 - **LambdaEvent** _(type)_ - `type LambdaEvent = LambdaV2Event | LambdaV1Event`
@@ -3058,8 +3299,9 @@ Every public export of every package and documented subpath - name, kind, signat
 - **McpResourceDescriptor** _(interface)_ - `interface McpResourceDescriptor`
   An app-declared MCP resource - read-only data an agent can fetch through `nifra mcp`.
 - **Method** _(type)_ - `type Method = (typeof METHODS)[number]`
-- **Middleware** _(interface)_ - `interface Middleware`
-  A bundle of lifecycle hooks applied together via {@link Server.use} - the unit `@nifrajs/middleware` ships (cors, security headers, rate-limit). Every hook is optional and wired to its lifecycle point. Middleware carrying a portable response tier must be marked with `withResponseObserver()` from `@…
+  A built-in router method.
+- **Middleware** _(type)_ - `type Middleware = WebMiddleware<Context>`
+  A bundle of lifecycle hooks applied together via {@link Server.use} - the unit `@nifrajs/middleware` ships (cors, security headers, rate-limit). Every hook is optional and wired to its lifecycle point; the hooks of several bundles run in the order the bundles were applied. Middleware carrying a por…
 - **MountFetchOptions** _(interface)_ - `interface MountFetchOptions`
   Options for a legacy fetch-handler mount.
 - **MountOptions** _(interface)_ - `interface MountOptions<Env = unknown>`
@@ -3069,34 +3311,32 @@ Every public export of every package and documented subpath - name, kind, signat
 - **NetlifyEvent** _(interface)_ - `interface NetlifyEvent`
 - **NetlifyHandler** _(type)_ - `type NetlifyHandler = (event: NetlifyEvent) => Promise<PlatformResponse>`
 - **NifraFeatureVersion** _(type)_ - `type NifraFeatureVersion = FeatureVersionOf<Version>`
-  The feature version of the `@nifrajs/core` copy that declared these types, derived from the single `VERSION` literal (type-only import - erased, so no runtime cycle with the package root).
-- **NifraPlugin** _(type)_ - `type NifraPlugin<In extends AnyServer = AnyServer, Out extends AnyServer = In> = (( app: In, ) => Out) & { readonly pluginName?: string }`
+- **NifraPlugin** _(type)_ - `type NifraPlugin<In extends PluginHost = AnyServer, Out extends PluginHost = In> = (( app: In, ) => Out) & { readonly pluginName?: string }`
   A nifra **plugin**: a function that augments an app - calling `use`/`derive`/`decorate` and/or registering routes - and returns it. Because `derive`/`decorate` are type-threaded, an **inline** `app.use((a) => a.derive(...).decorate(...))` carries the added context to handlers defined after it (the …
 - **NifraWebSocket** _(interface)_ - `interface NifraWebSocket<Data = unknown>`
   The portable socket handed to WS lifecycle callbacks. Each adapter wraps its native socket.
 - **NodeRequestContext** _(interface)_ - `interface NodeRequestContext`
-  Allocation-light request view used by Node-native header middleware.
+  Allocation-light request view used by portable and Node-native header middleware.
 - **NodeRequestHook** _(type)_ - `type NodeRequestHook = ( request: NodeRequestContext, platform?: Platform, ) => MaybePromise<Response | undefined>`
   Native equivalent of a paired `onRequest` hook. It may short-circuit, but cannot rewrite a request.
 - **NodeResponseContext** _(interface)_ - `interface NodeResponseContext`
-  Response view used by Node-direct middleware. Header hooks mutate `headers`; a BODY hook (adapted from the portable `onResponseBody`) may replace `body` - the already-serialized bytes the direct writer is about to send - and, through its structured replacement, the status (an ETag 304 being the can…
+  Response view used by Node-direct middleware.
 - **NodeResponseHook** _(type)_ - `type NodeResponseHook = ( response: NodeResponseContext, req: NodeRequestContext, ) => MaybePromise<void>`
   Native equivalent of a paired `onResponse` hook. It must preserve the Web hook's header semantics.
 - **NodeServeOutcome** _(type)_ - `type NodeServeOutcome`
   What {@link Server.resolveNode} returns: either a plain-data render the `@nifrajs/node` adapter writes to the socket directly (`kind: "json"` - status + headers + cookies + a pre-stringified body, **no** undici `Response` built or drained), a marked buffered response body (`kind: "body"` - e.g.
 - **OnRequestResult** _(type)_ - `type OnRequestResult = Response | ResponseResult | Request | undefined`
-  What an `onRequest` hook returns: a reply (a `Response`, or a `status()`/`json()` result that takes the normal response path), a replacement `Request`, or `undefined` to continue.
 - **OpaqueMountDeclaration** _(interface)_ - `interface OpaqueMountDeclaration`
   An opaque mount's reason plus the routes it serves. Assurance lists those routes as declared, not analyzed: their capabilities are the mount's word, checked against the policy but never proven.
 - **Params** _(type)_ - `type Params<Path extends string>`
   The params a handler for `Path` reads. A parameter in a trailing optional run is optional, since the one handler serves the path with and without it: `/users/:id?` → `{ id?: string }`.
 - **PlainRender** _(interface)_ - `interface PlainRender`
-  A response described as plain data - the status, any headers of its own, and a body still in value form. A `ResponseResult` carrying one is rendered on the SAME lane a handler's plain return takes: `JSON.stringify` straight into the node writer's `kind: "json"` outcome, or the web lane's prebuilt J…
+  A JSON response represented as plain data until the selected adapter writes it.
 - **Platform** _(interface)_ - `interface Platform<Env = unknown>`
-  Runtime platform inputs, passed as `app.fetch(request, platform)`. Edge adapters (e.g. Cloudflare Workers) supply `env` (bindings) + `waitUntil`; Bun/Node/Deno omit them. Optional + runtime-neutral, so `app.fetch` stays a Web-standard handler.
+  Runtime bindings and request lifetime supplied by a platform adapter.
 - **PlatformResponse** _(interface)_ - `interface PlatformResponse`
 - **PluginTypeCollapsed** _(interface)_ - `interface PluginTypeCollapsed`
-  What {@link definePlugin} returns when its `apply` argument never pinned the input server type - the `definePlugin("x", (app) => ...)` arrow, where `app` falls back to `AnyServer`.
+  What `definePlugin` returns when its `apply` argument never pinned the input server type - the `definePlugin("x", (app) => ...)` arrow, where `app` falls back to `AnyServer`.
 - **PrefixRegistry** _(type)_ - `type PrefixRegistry<Prefix extends string, R extends Registry> = { [Path in keyof R & string as JoinRoutePath<Prefix, Path>]: R[Path] }`
   Re-key a registry under a static path prefix. Route info (params, schemas, responses) is carried unchanged: a prefix is static text, so it adds no params and cannot change any route's contract.
 - **Prettify** _(type)_ - `type Prettify<T> = { [K in keyof T]: T[K] } & {}`
@@ -3116,7 +3356,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **RequestPath** _(type)_ - `type RequestPath<Path extends string> = string extends Path ? string : RoutePaths<Path> extends infer Form extends string ? Form extends unknown ? PathText<Form> : never : never`
   The text of a request a route path serves, as a template: `/users/:id` → `` `/users/${string}` ``, `/files/:name.json` → `` `/files/${string}.json` ``, `/files/*path` → `` `/files/${string}` ``. Literal text is kept, so a value has to carry it. A constraint is not checked - `/users/:id{[0-9]+}` is …
 - **ResponseBodyHook** _(type)_ - `type ResponseBodyHook = ( body: string | Uint8Array, headers: ResponseHeadersView, req: NodeRequestContext, status: number, ) => MaybePromise<string | Uint8Array | ResponseBodyReplacement | undefined>`
-  A portable post-serialization body hook - the Fastify-`onSend`-shaped tier. The hook receives the FINAL framework-serialized bytes plus the header view, and may return replacement bytes (`undefined` keeps the body unchanged). It runs at the framework's cheapest point on every runtime: the bytes are…
+  A portable post-serialization body hook.
 - **ResponseBodyReplacement** _(interface)_ - `interface ResponseBodyReplacement`
   A body hook's structured replacement: new bytes (or `null` to drop the body) and/or a status.
 - **ResponseControls** _(interface)_ - `interface ResponseControls`
@@ -3124,14 +3364,15 @@ Every public export of every package and documented subpath - name, kind, signat
 - **ResponseFinalization** _(interface)_ - `interface ResponseFinalization`
   The terminal response-pipeline outcome observed after every transforming `onResponse` hook.
 - **ResponseHeadersHook** _(type)_ - `type ResponseHeadersHook = ( headers: ResponseHeadersView, req: NodeRequestContext, status: number, ) => MaybePromise<void>`
-  A portable header-only response hook - the recommended shape for response middleware that only reads or writes headers (security headers, CORS reflection, cache directives, negotiation). It runs on every runtime from one implementation: the server adapts it into the Web `onResponse` walk AND the No…
+  A portable header-only response hook.
 - **ResponseHeadersView** _(interface)_ - `interface ResponseHeadersView`
-  The mutable, case-insensitive header surface a portable {@link ResponseHeadersHook} writes through. Deliberately the subset of the Web `Headers` interface every runtime can satisfy natively: on the Web paths the hook receives the response's own `Headers` object directly (which structurally implemen…
+  The mutable, case-insensitive header surface a portable {@link ResponseHeadersHook} writes through.
 - **ResponseMapFor** _(type)_ - `type ResponseMapFor<S extends RouteSchema, Output> = ResponseMap<S, Output>`
   Public type seam for build-time consumers that need the complete route response map.
 - **ResponseResult** _(interface)_ - `interface ResponseResult`
+  A renderable response with optional plain data for direct writers.
 - **RouteConfigError** _(class)_ - `class RouteConfigError`
-  Thrown at route registration when a route is misconfigured. This is the boot-time rejection layer: loud and early, never deferred to the first request.
+  A route that cannot be registered because its declaration conflicts with the route grammar or table.
 - **RouteConfigErrorCode** _(type)_ - `type RouteConfigErrorCode`
   Stable codes for boot-time (L2) route configuration failures.
 - **RouteDescriptor** _(interface)_ - `interface RouteDescriptor`
@@ -3141,14 +3382,14 @@ Every public export of every package and documented subpath - name, kind, signat
 - **RouteInfoFor** _(type)_ - `type RouteInfoFor<Path extends string, S extends RouteSchema, Output, HookOutput = never>`
   Build a {@link RouteInfo} from a route's path, schema, and handler output type.
 - **RouteMethod** _(type)_ - `type RouteMethod = Method | (string & {})`
-  A method a route is registered under: a standard {@link Method}, or another token that {@link isRegistrableMethod} accepts (`PROPFIND`, `PURGE`, ...).
+  A built-in or application-defined route method.
 - **RoutePatternOverlapLimitError** _(class)_ - `class RoutePatternOverlapLimitError`
 - **RouteSchema** _(interface)_ - `interface RouteSchema`
   Per-route input schemas. Each is any Standard Schema (zod/valibot/arktype/…).
 - **Router** _(class)_ - `class Router<T>`
-  Radix-style segment trie router. Matching precedence is static > param > wildcard. Parameter/wildcard values are returned RAW (not percent-decoded); the server boundary decodes and rejects malformed encodings with a 400, keeping this layer pure and allocation-light.
+  Match registered routes by method and encoded path using a segment trie.
 - **RouterMatch** _(type)_ - `type RouterMatch<T>`
-  Result of {@link Router.find}. The `found: false` cases deliberately separate a missing path (404) from a path that exists for other methods (405), so the server layer can answer correctly and populate an `Allow` header.
+  A method-specific route match or the reason dispatch must continue.
 - **RunningServer** _(interface)_ - `interface RunningServer`
   The handle `listen()` returns - the slice of Bun's server nifra holds and exposes. Declared explicitly (rather than `ReturnType<typeof Bun.serve>`) so the public type surface doesn't leak the ambient `Bun` global into consumers' `.d.ts` resolution.
 - **SSEContext** _(interface)_ - `interface SSEContext`
@@ -3163,15 +3404,17 @@ Every public export of every package and documented subpath - name, kind, signat
 - **ScheduledHandler** _(type)_ - `type ScheduledHandler<Env = unknown> = ( controller: ScheduledController, context: { readonly env: Env; waitUntil(promise: Promise<unknown>): void }, ) => MaybePromise<void>`
   A nifra cron handler: the platform controller + the same typed `env`/`waitUntil` nifra threads into request handlers. Schedule background work with `waitUntil` so it outlives the trigger.
 - **Server** _(class)_ - `class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, HookOutput = never>`
-  The inline server. Routes are chainable and fully type-inferred. `derive`/ `decorate` extend the handler context (`Ctx`) for routes defined *after* them, with full types; `Ctx` is server-only and never touches the client registry.
 - **ServerOptions** _(interface)_ - `interface ServerOptions`
 - **StandardIssue** _(interface)_ - `interface StandardIssue`
+  A validation issue with an optional path through the input.
 - **StandardResult** _(type)_ - `type StandardResult<Output> = StandardSuccess<Output> | StandardFailure`
+  Describe a validated value or a collection of issues.
 - **StandardSchemaV1** _(interface)_ - `interface StandardSchemaV1<Input = unknown, Output = Input>`
-  The Standard Schema v1 interface (https://standardschema.dev), vendored as types + a tiny runtime helper so any compliant validator - zod, valibot, arktype, … - validates requests without coupling the framework to one lib. The spec is MIT-licensed and explicitly designed to be copied.
+  Standard Schema v1 validator contract (standardschema.dev, MIT).
 - **StandardTypes** _(interface)_ - `interface StandardTypes<Input = unknown, Output = Input>`
+  Associate schema input and output types.
 - **StandardWebSocket** _(interface)_ - `interface StandardWebSocket`
-  A standard server-side `WebSocket` - the half returned by Deno's `Deno.upgradeWebSocket` and the Workers `WebSocketPair`. {@link attachWebSocket} wires one to a nifra handler, so the Deno and Workers bridges share all the dispatch/normalization/error-isolation logic (only the upgrade call differs).
+  A server socket provided by the host runtime.
 - **StatusResponse** _(interface)_ - `interface StatusResponse<Code extends number = number, Body = unknown>`
   A status-bearing response whose code and body remain visible to TypeScript.
 - **ToolAnnotations** _(interface)_ - `interface ToolAnnotations`
@@ -3181,11 +3424,13 @@ Every public export of every package and documented subpath - name, kind, signat
 - **TypedSSEStream** _(interface)_ - `interface TypedSSEStream<Event>`
   The stream handed to an `app.sse()` handler: `send` takes the route's TYPED event payload and serializes it (JSON) into the SSE `data:` field - the compile-time half of the `sse` contract.
 - **UrlParts** _(interface)_ - `interface UrlParts`
+  The encoded path and search string, excluding the fragment.
 - **ValidationOutcome** _(type)_ - `type ValidationOutcome<Output> = | { readonly ok: true; readonly value: Output } | { readonly ok: false; readonly issues: ReadonlyArray<StandardIssue> }`
+  Discriminate validated values from issues.
 - **VercelHandler** _(type)_ - `type VercelHandler = (request: Request) => MaybePromise<Response>`
 - **WebSocketContext** _(interface)_ - `interface WebSocketContext<Env = unknown>`
   The request-context subset the `upgrade()` guard sees - the same lazy accessors a route handler's `c` has (cookies/headers/env are read straight off the upgrade request). Structurally a slice of the core `RawContext`, so the real context object satisfies it.
-- **WebSocketData** _(type)_ - `type WebSocketData = string | Uint8Array`
+- **WebSocketData** _(type)_ - `type WebSocketData = NifraWsData`
   A received frame, normalized across runtimes: text → `string`, binary → `Uint8Array`.
 - **WebSocketHandler** _(interface)_ - `interface WebSocketHandler<Data = unknown, Env = unknown, Schema extends StandardSchemaV1 | undefined = undefined, Send extends StandardSchemaV1 | undefined = undefined, Extra = unknown>`
   A WebSocket route's lifecycle. All callbacks optional; only `message` is needed for an echo.
@@ -3195,7 +3440,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **beforeHandler** _(function)_ - `beforeHandler: <H extends (context: Context) => unknown>(hook: H) => H`
   Mark a `beforeHandle` hook to run just before the handler: a guard registered after it in the same scope still goes ahead of it, so it only sees requests every guard admitted. A hook that answers from stored state (an idempotency replay) needs this, or it would answer ahead of a later guard.
 - **carryRequestLocals** _(function)_ - `carryRequestLocals: (from: Request, to: Request) => void`
-  Join `to` to `from`'s request-local scope: each then reads every value set through either, now and later. nifra does this wherever it rebuilds a request itself; call it where a wrapper or an `onRequest` hook rebuilds one, right after `new Request(url, req)`. A value `to` already holds is kept where…
+  Preserve the request scope when an adapter replaces a request.
 - **commonSecretPatterns** _(const)_ - `commonSecretPatterns: readonly RegExp[]`
   A conservative, high-signal set of patterns for {@link RedactOptions.valuePatterns}. Covers bearer tokens, JWTs, emails, and a few well-known key formats (Stripe, GitHub, AWS access-key ids). Chosen to minimize false positives; add your own (e.g. internal id formats) as needed. Every pattern is glo…
 - **cookieNamePrefix** _(function)_ - `cookieNamePrefix: (name: string) => "secure" | "host" | undefined`
@@ -3203,11 +3448,10 @@ Every public export of every package and documented subpath - name, kind, signat
 - **defineContextPlugin** _(function)_ - `defineContextPlugin: <D extends object>(name: string, apply: <R extends Registry, Ctx>(app: Server<R, Ctx>) => Server<R, Ctx & D>) => ContextPlugin<D>`
   Define a named plugin that **adds typed context and nothing else** - the `derive` case - without collapsing the caller's types. `use` instantiates the generic signature against the concrete receiver, so `R` and `Ctx` come back unchanged with `D` intersected onto the context.
 - **defineIdentityPlugin** _(function)_ - `defineIdentityPlugin: <AddedHookOutput = never>(name: string, apply: <S extends AnyServer>(app: S) => S | AnyServer) => IdentityPlugin<AddedHookOutput>`
-  Define a type-**identity** plugin: it registers routes/hooks as a side effect but returns the app with its `Registry` + `Context` UNCHANGED. Use this (not {@link definePlugin}) for any plugin that doesn't add context types - e.g. one mounting an auth handler. It threads the caller's *concrete* serv…
-- **definePlugin** _(function)_ - `definePlugin: <In extends AnyServer, Out extends AnyServer>(name: string, apply: (app: In) => Out) => DefinePluginResult<In, Out>`
-  Name + ergonomics for a plugin that **adds typed context** (`derive`/`decorate`). `app.use(myPlugin)` applies it once; a second `use` of the same name is skipped (idempotent), so plugins can depend on each other without double-registering hooks.
+  Define a type-**identity** plugin: it registers routes/hooks as a side effect but returns the app with its `Registry` + `Context` UNCHANGED. Use this (not `definePlugin`) for any plugin that doesn't add context types - e.g. one mounting an auth handler. It threads the caller's *concrete* server typ…
+- **definePlugin** _(function)_ - `definePlugin: <In extends PluginHost = AnyServer, Out extends PluginHost = In, Apply extends (app: In) => Out = (app: In) => Out>(name: string, apply: Apply & ((app: In) => Out)) => Apply extends <Host extends PluginHos…`
 - **defineRouterPlugin** _(const)_ - `defineRouterPlugin: <AddedHookOutput = never>(name: string, apply: <S extends AnyServer>(app: S) => S | AnyServer) => IdentityPlugin<AddedHookOutput>`
-  Alias of {@link defineIdentityPlugin} with a name that says what it's FOR: a plugin that **mounts routes/hooks but adds no context type** (an auth router, an audit logger). Use this - not {@link definePlugin} - for any such plugin, or the typed client silently collapses to `any`. The "identity" in …
+  Alias of `defineIdentityPlugin` with a name that says what it's FOR: a plugin that **mounts routes/hooks but adds no context type** (an auth router, an audit logger). Use this - not `definePlugin` - for any such plugin, or the typed client silently collapses to `any`. The "identity" in `defineIdent…
 - **echoParam** _(function)_ - `echoParam: (path: string) => (context: { readonly params: Readonly<Record<string, string>>; readonly req: Request; }) => Response`
   Answer 200 with the route's final path parameter as plain text, exactly as the request spelled it: percent-escapes are left in, not decoded. Pass the route's own path:
 - **hasDuplicateCookie** _(function)_ - `hasDuplicateCookie: (header: string | null | undefined, targetName: string) => boolean`
@@ -3215,11 +3459,11 @@ Every public export of every package and documented subpath - name, kind, signat
 - **isAuthenticatedRequest** _(function)_ - `isAuthenticatedRequest: (request: Request) => boolean`
   Whether `request` passed an authentication stage or was marked with {@link markAuthenticatedRequest}. The server records the request object its response hooks receive, including one an `onRequest` hook replaced.
 - **isSameOriginForm** _(function)_ - `isSameOriginForm: (origin: string | null, secFetchSite: string | null, request: { readonly url: string; }) => boolean`
-  {@link isSameOriginRequest} for a browser form submission. Under `Referrer-Policy: no-referrer` a browser sends a same-origin form POST with `Origin: null`; that one passes on its `Sec-Fetch-Site: same-origin`, a header page script cannot set.
+  Check a browser form's origin and Fetch Metadata, including opaque origins.
 - **isSameOriginPath** _(function)_ - `isSameOriginPath: (value: string) => boolean`
-  Is `value` a destination that stays on this origin?
+  Accept absolute paths that stay on the same origin after browser normalization.
 - **isSameOriginRequest** _(function)_ - `isSameOriginRequest: (origin: string, request: { readonly url: string; }) => boolean`
-  True when `origin` is the request's own origin, as observed from inside a possibly-proxied server.
+  Compare hosts and allow TLS termination by an upstream proxy.
 - **jsonLogger** _(function)_ - `jsonLogger: (write?: (line: string) => void, options?: RedactOptions) => Logger`
   The default logger: one redacted JSON object per line. `write` is injectable for tests or alternative sinks (defaults to stderr). `commonSecretPatterns` scrubs values and the log message by default. Pass `valuePatterns` to replace those patterns. Framework keys (`level`, `message`, `time`) always w…
 - **markAuthenticatedRequest** _(function)_ - `markAuthenticatedRequest: (request: Request) => void`
@@ -3227,13 +3471,14 @@ Every public export of every package and documented subpath - name, kind, signat
 - **parseCookies** _(function)_ - `parseCookies: (header: string | null | undefined) => Record<string, string>`
   Parse a request `Cookie` header into a name→value map (values URL-decoded). Unparseable pairs are skipped rather than throwing - a junk `Cookie` header shouldn't fail the request.
 - **pathnameOf** _(function)_ - `pathnameOf: (url: string) => string`
+  Extract only the path for routing or logging.
 - **redactLogFields** _(function)_ - `redactLogFields: (fields: LogFields, options?: RedactOptions) => LogFields`
   Deep-copy `fields`, replacing values under sensitive keys with the placeholder; cycle-safe. With `options.valuePatterns`, also scans string values for those patterns (opt-in). Without options, this is pure key-name redaction (the long-standing default).
 - **rejected** _(function)_ - `rejected: (reason?: AuthenticationFailureReason, response?: Response | ResponseResult) => AuthenticationFailure`
 - **replacedRequestOf** _(function)_ - `replacedRequestOf: (request: Request) => Request | undefined`
   The request an `onRequest` hook returned this one in place of, or `undefined` for the request the exchange began with. Response hooks receive the request the route ran with, so a middleware that keyed state on the request its `onRequest` saw walks back from there to find it.
 - **requestLocal** _(function)_ - `requestLocal: <T>() => RequestLocal<T>`
-  A slot for one per-request value - a verified client IP, a request id, an auth decision - that survives the request copies nifra makes (a mount's prefix strip, a WebSocket pass reused for HTTP, target resolution) and the ones a wrapper makes with {@link carryRequestLocals}. A copy made any other wa…
+  Create a typed slot shared by related request copies.
 - **routePatternOverlap** _(function)_ - `routePatternOverlap: (left: string, right: string) => string | undefined`
   Return a deterministic path accepted by both patterns, or `undefined` when their path languages are disjoint. A pattern ending in optional params is every concrete path it serves, so `/users/:id?` overlaps `/users` as well as `/users/me`.
 - **routeTemplateOf** _(function)_ - `routeTemplateOf: (app: { routes(): ReadonlyArray<RouteDescriptor>; }) => (method: string, path: string) => string | undefined`
@@ -3241,7 +3486,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **serializeCookie** _(function)_ - `serializeCookie: (name: string, value: string, options?: CookieOptions) => string`
   Serialize a `Set-Cookie` header value. Pure - applies **no** security defaults (the caller, e.g. `c.set.cookie`, layers `HttpOnly`/`Secure`/`SameSite` on). Throws on an invalid cookie name, a header-injecting `Path`/`Domain`, a non-integer `maxAge`, a `__Secure-`/`__Host-` name whose attributes vio…
 - **server** _(function)_ - `server: <Env = unknown>(options?: ServerOptions) => Server<EmptyRegistry, { readonly env: Env; }>`
-  Create a new {@link Server}. Pass an `Env` to type the platform bindings - `server<Env>()` makes `c.env: Env` in every handler + middleware, and types the `env` argument of `app.fetch` / `toFetchHandler`. Omit it and `c.env` is `unknown` (validate/cast before use).
+  Create a new `Server`. Pass an `Env` to type the platform bindings - `server<Env>()` makes `c.env: Env` in every handler + middleware, and types the `env` argument of `app.fetch` / `toFetchHandler`. Omit it and `c.env` is `unknown` (validate/cast before use).
 - **sharedResponseCacheBypass** _(const)_ - `sharedResponseCacheBypass: RequestLocal<(request: Request) => boolean>`
   Early request policy for the shared response cache. The ISR cache applies its own route policy.
 - **signCookie** _(function)_ - `signCookie: (name: string, value: string, secret: CookieSecret) => Promise<string>`
@@ -3253,9 +3498,9 @@ Every public export of every package and documented subpath - name, kind, signat
 - **staticResponse** _(function)_ - `staticResponse: (init?: ResponseInit) => () => Response`
   Declare a bodyless response with fixed status and headers. Caller-supplied Content-Length and Transfer-Encoding are rejected.
 - **status** _(function)_ - `status: { <const Code extends number>(code: Code, body?: undefined, init?: { readonly headers?: Readonly<Record<string, string>>; }): StatusResponse<Code, undefined>; <const Code extends number, const Body>(code: Code, …`
-  Finish the request here, with this status and body, without building a `Response`.
+  Return an HTTP result that retains the status literal and body type for the client.
 - **toFetchHandler** _(function)_ - `toFetchHandler: <Env = unknown>(app: { fetch(request: Request, platform?: Platform<Env>): MaybePromise<Response>; resolveWebSocketUpgrade?(request: Request, platform?: Platform<Env>): MaybePromise<WebSocketUpgradeOutcom…`
-  Adapt a nifra app to an edge "ExportedHandler" - use it as a Cloudflare Workers (or any `fetch(request, env, ctx)` runtime) default export. It threads `env` + `ctx.waitUntil` into the nifra Context, so handlers read `c.env` and schedule background work via `c.waitUntil`:
+  Forward the platform bindings and installed WebSocket runtime to the shared adapter.
 - **toLambdaHandler** _(function)_ - `toLambdaHandler: <Env = unknown>(app: FetchApp<Env>) => LambdaHandler`
   Adapt API Gateway HTTP API (v2) and REST API (v1) events to a Web-standard app.
 - **toNetlifyHandler** _(function)_ - `toNetlifyHandler: <Env = unknown>(app: FetchApp<Env>) => NetlifyHandler`
@@ -3267,15 +3512,16 @@ Every public export of every package and documented subpath - name, kind, signat
 - **unsignValue** _(function)_ - `unsignValue: (signed: string, secret: CookieSecret) => Promise<string | null>`
   Verify a `value.signature` produced by {@link signValue} and return the value, or `null` if the signature is missing, malformed, or doesn't match. Verification is **constant-time** (`crypto.subtle.verify`), so a wrong signature can't be discovered byte-by-byte via timing.
 - **urlPartsOf** _(function)_ - `urlPartsOf: (url: string) => UrlParts`
+  Split a normalized request URL without constructing a URL object.
 - **varyOn** _(function)_ - `varyOn: (value: string | null, names: readonly string[]) => string`
-  A `Vary` header value (`null` when the response has none) that names each of `names` once, matched without regard to case. `Vary: *` already covers every request header, so it comes back unchanged.
+  Add missing Vary fields without changing an existing wildcard.
 - **writableResponse** _(function)_ - `writableResponse: (response: Response, request?: Request) => Response`
-  The response to write headers on for the request being answered: `response` itself, or a copy.
+  Reuse a response only when the current request can safely change its headers.
 
 ### `@nifrajs/core/single-copy`
 
 - **IDENTITY_SENSITIVE_PACKAGES** _(const)_ - `IDENTITY_SENSITIVE_PACKAGES: readonly string[]`
-  Packages whose duplication is a defect rather than a waste. Each keeps module-scoped state that every importer must share - a hook dispatcher, a renderer's options global, a class identity - so a second physical copy breaks behaviour instead of merely costing bytes. Anything scoped `@nifrajs/` qual…
+  Packages whose duplication is a defect rather than a waste.
 - **SINGLE_COPY_ACTIVE** _(const)_ - `SINGLE_COPY_ACTIVE: typeof SINGLE_COPY_ACTIVE`
   Set once the runtime plugin is installed, so a checker can tell "one copy" from "deduplicated".
 - **SINGLE_COPY_REGISTER_SPECIFIER** _(const)_ - `SINGLE_COPY_REGISTER_SPECIFIER: "@nifrajs/core/single-copy/register"`
@@ -3283,9 +3529,11 @@ Every public export of every package and documented subpath - name, kind, signat
 - **SINGLE_COPY_STRICT_ENV** _(const)_ - `SINGLE_COPY_STRICT_ENV: "NIFRA_SINGLE_COPY_STRICT"`
   Environment switch for strict mode when the declaration does not set it: `1` or `true`.
 - **SingleCopyOptions** _(interface)_ - `interface SingleCopyOptions`
+  Configure the application root and package selection.
 - **SingleCopyPlan** _(interface)_ - `interface SingleCopyPlan`
+  Redirections and unresolved copies for one application.
 - **SingleCopyPlugin** _(interface)_ - `interface SingleCopyPlugin`
-  A Bun plugin - `Bun.plugin(...)` for the runtime, or a `plugins:` entry for `Bun.build`.
+  A resolver plugin usable during builds or at runtime.
 - **SingleCopyRedirect** _(interface)_ - `interface SingleCopyRedirect`
   One foreign copy that will be redirected into the app's copy.
 - **SingleCopyRegistration** _(interface)_ - `interface SingleCopyRegistration`
@@ -3293,6 +3541,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **SingleCopySkip** _(interface)_ - `interface SingleCopySkip`
   A foreign copy left alone, and why - never silently dropped.
 - **SingleCopySkipReason** _(type)_ - `type SingleCopySkipReason = "version-skew" | "no-counterpart"`
+  Explain why an installed package cannot be redirected.
 - **matchesSingleCopyDeclaration** _(const)_ - `matchesSingleCopyDeclaration: (declared: readonly string[], name: string) => boolean`
   Match a package name against a declaration entry: an exact name, or a `@scope/*` prefix.
 - **planSingleCopy** _(function)_ - `planSingleCopy: (options?: SingleCopyOptions) => SingleCopyPlan`
@@ -3304,11 +3553,11 @@ Every public export of every package and documented subpath - name, kind, signat
 - **readSingleCopyStrict** _(function)_ - `readSingleCopyStrict: (cwd: string) => boolean`
   Whether the declaration's object form asks for strict mode (`"strict": true`).
 - **registerSingleCopy** _(function)_ - `registerSingleCopy: (options?: SingleCopyOptions) => SingleCopyPlan`
-  Install the plugin into the Bun RUNTIME. Import `@nifrajs/core/single-copy/register` from a `bunfig.toml` preload rather than calling this from application code: a resolver installed from inside a module cannot affect the imports that module already resolved.
+  Install the resolver once for the current application.
 - **singleCopyPackageNames** _(function)_ - `singleCopyPackageNames: (cwd: string) => readonly string[]`
-  The installed package names the app's declaration covers: each exact name, and each package installed under a declared `@scope/*`. Empty without a declaration. A bundler that pins packages by name, such as Vite's `resolve.dedupe`, takes this list.
+  The installed package names the app's declaration covers: each exact name, and each package installed under a declared `@scope/*`.
 - **singleCopyPlugin** _(function)_ - `singleCopyPlugin: (options?: SingleCopyOptions) => SingleCopyPlugin`
-  Pin every declared package to the app's copy.
+  Resolve declared dependencies from the application root during builds or at runtime.
 
 ### `@nifrajs/core/single-copy/register`
 
@@ -3336,14 +3585,15 @@ _No named exports (side-effect entrypoint)._
 - **CONTENT_SNAPSHOT_MAX** _(const)_ - `CONTENT_SNAPSHOT_MAX: number`
   Static HTTP readers tag only a whole, bounded snapshot; streamed inodes can change after hashing.
 - **CONTENT_TAG_MAX** _(const)_ - `CONTENT_TAG_MAX: number`
-  Largest file tagged by its content. Its first request waits for one read of the whole file, ~0.1 s per 256 MiB with hardware SHA-256 and several times that on a slow disk or CPU, so a larger file - a long video that is only ever fetched by ranges, say - is tagged by its device, inode, size and time…
+  Largest file tagged by its content.
 - **CONTENT_TYPES** _(const)_ - `CONTENT_TYPES: Readonly<Record<string, string>>`
-  Media types by extension. A table rather than the runtime's own file typing, which Node and Deno lack. Unknown extensions, and extensionless files such as ACME tokens, are `application/octet-stream`, which together with `nosniff` keeps a browser from guessing a more dangerous type.
+  Media types shared across Bun, Node and Deno static file handlers.
 - **ContentHash** _(interface)_ - `interface ContentHash`
   What node:crypto's `createHash` returns; Bun, Node and Deno all provide it.
 - **ContentTagOptions** _(interface)_ - `interface ContentTagOptions`
+  Supply the clock and file access used to derive representation tags.
 - **ContentTags** _(interface)_ - `interface ContentTags`
-  Entity tags from file bytes, consistent across instances and runtimes. Files beyond the content hash limit instead use a per-instance identity tag. Callers must serve the same immutable bytes they hash; static HTTP readers use bounded snapshots for that guarantee. A tag is remembered per real path …
+  Entity tags from file bytes, consistent across instances and runtimes.
 - **FileVersion** _(interface)_ - `interface FileVersion`
   The stat fields that tell one version of a file from another on one host: node:fs `Stats` as it is, or Deno's `FileInfo` with its dates as epoch milliseconds and a field it lacks as `NaN`.
 - **HashedFiles** _(type)_ - `type HashedFiles = Iterable<string> | readonly RegExp[] | ((pathname: string) => boolean)`
@@ -3357,6 +3607,7 @@ _No named exports (side-effect entrypoint)._
 - **ServeStaticOptions** _(interface)_ - `interface ServeStaticOptions`
   One directory `serveStatic()` serves under a URL prefix: the same options on Bun (`@nifrajs/core/serve-static`), `@nifrajs/node` and `@nifrajs/deno`. Each runtime reads the files with its own fastest file API; which request a mount takes, and how it answers, is decided here.
 - **StaticEncoding** _(type)_ - `type StaticEncoding = "br" | "gzip"`
+  A compressed representation available alongside a static file.
 - **StaticFileAccess** _(interface)_ - `interface StaticFileAccess`
   How a reader reaches the opened, pinned file for {@link planStatic}.
 - **StaticMatch** _(type)_ - `type StaticMatch = | "pass" | { readonly status: 400 | 403 | 404 } | { readonly rel: string; readonly immutable: boolean }`
@@ -3372,13 +3623,13 @@ _No named exports (side-effect entrypoint)._
 - **contentTypeOf** _(function)_ - `contentTypeOf: (path: string) => string`
   The media type for a file path or name by its extension, case-insensitively.
 - **ifRangeAllowsPartial** _(function)_ - `ifRangeAllowsPartial: (ifRange: string | null, etag: string | undefined, lastModified: number | undefined) => boolean`
-  Whether `If-Range` (the header, or `null`) lets a range request be answered partially; otherwise the whole file is the conformant answer, not a fallback. An entity tag must equal the file's strong `etag` (RFC 9110 section 13.1.5). A date must equal `lastModified` to the second, and counts only for …
+  Whether `If-Range` (the header, or `null`) lets a range request be answered partially; otherwise the whole file is the conformant answer, not a fallback.
 - **isHiddenPath** _(function)_ - `isHiddenPath: (rel: string) => boolean`
-  Whether a relative path crosses a dot-segment other than `.well-known` (RFC 8615, public by definition). Serving, the build's `public/` copy and the parity listing all apply it, so an editor or VCS artifact (`.env`, `.git/`, `.DS_Store`) is neither served nor shipped. Both separators split: a reque…
+  Whether a relative path crosses a dot-segment other than `.well-known` (RFC 8615, public by definition).
 - **isNotModified** _(function)_ - `isNotModified: (ifNoneMatch: string | null, ifModifiedSince: string | null, etag: string | undefined, lastModified: number | undefined) => boolean`
-  Whether the client's copy is current, so the answer is a bodyless 304. `If-None-Match` (the header, or `null`) decides whenever it is sent (RFC 9110 section 13.2.2), by weak comparison with `etag`, and `*` matches any file. Otherwise an `If-Modified-Since` at or after `lastModified` (epoch millisec…
+  Whether the client's copy is current, so the answer is a bodyless 304.
 - **lastModifiedOf** _(function)_ - `lastModifiedOf: (version: FileVersion) => number | undefined`
-  The time a file can be dated by in Last-Modified, or `undefined`: its mtime, only while that is the time of its own last change. A copy or build that keeps or normalizes timestamps - `cp -p`, `rsync -a`, tar, a container image layer, SOURCE_DATE_EPOCH, the Nix store's 1 s - gives a same-size replac…
+  The time a file can be dated by in Last-Modified, or `undefined`: its mtime, only while that is the time of its own last change.
 - **matchStatic** _(function)_ - `matchStatic: (mount: StaticMount, path: string, host: () => string) => StaticMatch`
   Match `path` (the URL path as sent, without the query) against `mount`, without touching the filesystem. `host` names the request's host, read only when the mount has an `allow`.
 - **planStatic** _(function)_ - `planStatic: (mount: StaticMount, immutable: boolean, request: StaticRequest, file: StaticFileAccess, encoding?: StaticEncoding | null) => Promise<StaticPlan>`
@@ -3388,12 +3639,13 @@ _No named exports (side-effect entrypoint)._
 - **staticEncoding** _(function)_ - `staticEncoding: (mount: StaticMount, path: string, immutable: boolean, header: (name: string) => string | null) => StaticEncoding | null | undefined`
   Undefined for a plain file, null for the identity variant of a negotiated file.
 - **staticEncodingSuffix** _(const)_ - `staticEncodingSuffix: (encoding: StaticEncoding) => string`
+  Return the filename suffix for a precompressed asset.
 - **staticMountOf** _(function)_ - `staticMountOf: (options: ServeStaticOptions, root: string) => StaticMount`
   Check `options` once, with `root` the absolute path its runtime resolved `options.dir` to.
 - **staticMountsOf** _(function)_ - `staticMountsOf: (mounts: ServeStaticOptions | readonly ServeStaticOptions[], rootOf: (dir: string | URL) => string) => readonly StaticMount[]`
   One mount or several, as `serveStatic()` takes them, each checked by {@link staticMountOf}.
 - **streamedLastModifiedOf** _(function)_ - `streamedLastModifiedOf: (version: FileVersion, now?: number) => number | undefined`
-  {@link lastModifiedOf} for a body streamed after its stat, where a write can still reach the bytes sent. Dated only once its change is older than the racy window, so such a write falls in a later HTTP-date second and the next `If-Modified-Since` fetches it. A weak validator: never pass it to {@link…
+  {@link lastModifiedOf} for a body streamed after its stat, where a write can still reach the bytes sent.
 
 ### `@nifrajs/core/tool-catalog`
 
@@ -3407,8 +3659,9 @@ _No named exports (side-effect entrypoint)._
 - **CliToolContract** _(type)_ - `type CliToolContract = ToolContract<any, any>`
   A heterogeneous tool list. Each contract still validates its own input at execution.
 - **TOOL_CLI_EXIT** _(const)_ - `TOOL_CLI_EXIT: Readonly<{ ok: 0; failed: 1; usage: 2; refused: 3; }>`
-  Process exit codes {@link runToolCli} resolves to.
+  Process exit codes `runToolCli` resolves to.
 - **ToolCliOptions** _(interface)_ - `interface ToolCliOptions`
+  Configure command naming, streams and JSON input limits.
 - **ToolCliStreams** _(interface)_ - `interface ToolCliStreams`
   Where the CLI writes. `process.stdout` / `process.stderr` / `process.stdin` satisfy it.
 - **runToolCli** _(function)_ - `runToolCli: (tools: readonly CliToolContract[], argv: readonly string[], options: ToolCliOptions) => Promise<number>`
@@ -3417,59 +3670,100 @@ _No named exports (side-effect entrypoint)._
 ### `@nifrajs/core/tool-contract`
 
 - **CreateToolBudgetOptions** _(interface)_ - `interface CreateToolBudgetOptions`
+  Set counter limits and optional initial consumption.
 - **DEFAULT_TOOL_MAX_BYTES** _(const)_ - `DEFAULT_TOOL_MAX_BYTES: 1048576`
   Default transport body cap for {@link createToolHttpHandler}: 1 MiB.
 - **MemoryToolIdempotencyStore** _(class)_ - `class MemoryToolIdempotencyStore`
+  Track pending and completed reservations within one process.
 - **MemoryToolIdempotencyStoreOptions** _(interface)_ - `interface MemoryToolIdempotencyStoreOptions`
+  Bound retention and capacity for in-memory reservations.
 - **ToolAdapter** _(interface)_ - `interface ToolAdapter`
+  Call a tool through a transport-neutral interface.
 - **ToolAdapterResult** _(type)_ - `type ToolAdapterResult<Output = unknown>`
+  Describe an adapter outcome and its evidence.
 - **ToolAnnotations** _(interface)_ - `interface ToolAnnotations`
+  Provide descriptive hints for tool catalogs.
 - **ToolApproval** _(type)_ - `type ToolApproval = | { readonly granted: true; readonly level?: number } | { readonly granted: false; readonly reason?: string }`
+  Record the caller’s approval decision.
 - **ToolApprovalPolicy** _(type)_ - `type ToolApprovalPolicy = | { readonly kind: "none" } | { readonly kind: "required" } | { readonly kind: "threshold"; readonly level: number }`
+  Specify when execution requires an explicit decision.
 - **ToolBudget** _(interface)_ - `interface ToolBudget`
+  Consume dimensionless resource counters within configured limits.
 - **ToolCallOptions** _(interface)_ - `interface ToolCallOptions`
+  Supply caller authority, resource limits and execution context.
 - **ToolCallResult** _(type)_ - `type ToolCallResult<Output>`
+  Return the outcome and evidence of a tool call.
 - **ToolConformanceResult** _(interface)_ - `interface ToolConformanceResult`
+  List the adapter checks that completed successfully.
 - **ToolContract** _(interface)_ - `interface ToolContract<Input = unknown, Output = unknown>`
+  Bind a typed executor to its validated contract.
 - **ToolContractOptions** _(interface)_ - `interface ToolContractOptions<Input, Output, InputSchema extends StandardSchemaV1, OutputSchema extends StandardSchemaV1>`
+  Describe a tool and its input and output validators.
 - **ToolError** _(interface)_ - `interface ToolError`
+  Describe a failed tool call with a stable code and stage.
 - **ToolEvidence** _(interface)_ - `interface ToolEvidence`
+  Record a stage outcome without its payload.
 - **ToolEvidenceOutcome** _(type)_ - `type ToolEvidenceOutcome = | "passed" | "denied" | "failed" | "skipped" | "committed" | "dry-run"`
+  Describe the result of a single stage.
 - **ToolEvidenceStage** _(type)_ - `type ToolEvidenceStage = | "input" | "capability" | "policy" | "approval" | "idempotency" | "budget" | "execution" | "output"`
+  Identify the check or operation that emitted evidence.
 - **ToolExecutionContext** _(interface)_ - `interface ToolExecutionContext`
+  Expose the admitted execution and its remaining resources.
 - **ToolHttpOptions** _(interface)_ - `interface ToolHttpOptions`
+  Configure transport limits for a standalone tool handler.
 - **ToolIdempotencyBeginInput** _(interface)_ - `interface ToolIdempotencyBeginInput`
+  Identify a reservation and its optional pending lease.
 - **ToolIdempotencyBeginResult** _(type)_ - `type ToolIdempotencyBeginResult = | { readonly state: "new"; readonly reservation: string } | { readonly state: "duplicate" } | { readonly state: "in-flight" } | { readonly state: "capacity" }`
+  Report whether the caller acquired a reservation.
 - **ToolIdempotencyPolicy** _(interface)_ - `interface ToolIdempotencyPolicy<Input = unknown>`
+  Derive a reservation key from validated input.
 - **ToolIdempotencyStore** _(interface)_ - `interface ToolIdempotencyStore`
+  Reserve tool calls without storing arguments or results.
 - **ToolSensitivity** _(type)_ - `type ToolSensitivity = "public" | "internal" | "sensitive" | "secret"`
+  Classify the data handled by a tool.
 - **createToolBudget** _(function)_ - `createToolBudget: (options: CreateToolBudgetOptions) => ToolBudget`
+  Create a budget that checks all counters before charging any.
 - **createToolHttpHandler** _(function)_ - `createToolHttpHandler: <Input, Output>(tool: ToolContract<Input, Output>, options?: ToolHttpOptions) => (request: Request) => Promise<Response>`
   Mount one contract behind a Web-standard handler. The handler accepts one JSON request body. A body carrying a poisoned key (own `__proto__`, or `constructor.prototype`) is rejected with the same `input_invalid` result as malformed JSON. The body is capped at {@link ToolHttpOptions.maxBytes} (1 MiB…
 - **defineTool** _(function)_ - `defineTool: <InputSchema extends StandardSchemaV1, OutputSchema extends StandardSchemaV1>(options: ToolContractOptions<InferOutput<InputSchema>, InferOutput<OutputSchema>, InputSchema, OutputSchema>) => ToolContract<Inf…`
+  Validate a tool definition before exposing it to adapters.
 - **executeTool** _(function)_ - `executeTool: <Input, Output>(tool: ToolContract<Input, Output>, input: unknown, options?: ToolCallOptions) => Promise<ToolCallResult<Output>>`
+  Check admission and validate both sides of a tool execution.
 - **runToolContractConformance** _(function)_ - `runToolContractConformance: (adapter: ToolAdapter, options: { readonly input: unknown; readonly capability: string; readonly approval: ToolApproval; readonly dryRun: ToolCallOptions; }) => Promise<ToolConformanceResult>`
   Shared conformance assertions for adapters. It intentionally checks only public, token-only behavior.
 - **toolHttpResult** _(function)_ - `toolHttpResult: <Output>(result: ToolCallResult<Output>) => Response`
+  Translate a tool outcome into its HTTP response.
 - **toolInputJsonSchema** _(function)_ - `toolInputJsonSchema: <Input, Output>(tool: ToolContract<Input, Output>) => Record<string, unknown>`
+  Project the input schema for tool discovery.
 
 ### `@nifrajs/core/transport-codec`
 
 - **TransportCodec** _(interface)_ - `interface TransportCodec`
+  Bind a versioned media type to its text representation.
 - **TransportCodecError** _(class)_ - `class TransportCodecError`
+  Report malformed, unsupported or oversized transport data.
 - **TransportCodecRegistry** _(interface)_ - `interface TransportCodecRegistry`
+  Select codecs by media type or versioned identity.
 - **TransportDecodeOptions** _(interface)_ - `interface TransportDecodeOptions`
+  Configure the byte budget applied before decoding.
 - **assertTransportTextBounded** _(function)_ - `assertTransportTextBounded: (text: string, options: TransportDecodeOptions) => void`
-  Enforce the transport byte cap on already-read text - the same limit (and the same error) the streaming reader applies during a bounded read. Exported for callers that need to decode text after a bounded read while preserving the text decoder's lenient UTF-8 behavior.
+  Enforce the transport byte cap on already-read text - the same limit (and the same error) the streaming reader applies during a bounded read.
 - **createTransportCodecRegistry** _(function)_ - `createTransportCodecRegistry: (codecs: readonly TransportCodec[], fallback?: TransportCodec) => TransportCodecRegistry`
+  Construct a registry with an explicit fallback.
 - **decodeTransportFrame** _(function)_ - `decodeTransportFrame: (frame: string, registry?: TransportCodecRegistry, options?: TransportDecodeOptions) => unknown`
+  Check the frame and payload bounds before decoding the message.
 - **decodeTransportResponse** _(function)_ - `decodeTransportResponse: (response: Response, registry?: TransportCodecRegistry, options?: TransportDecodeOptions) => Promise<unknown>`
+  Decode an HTTP response under the selected byte budget.
 - **decodeTransportText** _(function)_ - `decodeTransportText: (text: string, contentType: string | null, registry?: TransportCodecRegistry, options?: TransportDecodeOptions) => unknown`
-  Decode an ALREADY-READ transport body. The counterpart to {@link decodeTransportResponse} for a caller that obtained the text through its own bounded read - notably the typed client's in-process path, which uses this to preserve lenient UTF-8 decoding after the shared byte-cap reader has completed.
+  Decode an ALREADY-READ transport body.
 - **defaultTransportCodecs** _(const)_ - `defaultTransportCodecs: TransportCodecRegistry`
+  Registry used when callers do not opt into additional codecs.
 - **encodeTransportFrame** _(function)_ - `encodeTransportFrame: (value: unknown, codec?: TransportCodec) => string`
+  Wrap an encoded message with its codec identity.
 - **encodeTransportResponse** _(function)_ - `encodeTransportResponse: (value: unknown, codec?: TransportCodec, init?: ResponseInit) => Response`
+  Encode an HTTP response and declare how clients select the representation.
 - **plainJsonCodec** _(const)_ - `plainJsonCodec: TransportCodec`
+  Encode ordinary JSON values without transport metadata.
 - **readBoundedBytes** _(function)_ - `readBoundedBytes: (response: Response, options: TransportDecodeOptions) => Promise<Uint8Array>`
   Read a response body into memory, refusing to exceed `maxBytes`.
 - **takeBoundedResidentText** _(function)_ - `takeBoundedResidentText: (response: Response, options: TransportDecodeOptions) => string | undefined`
@@ -3478,7 +3772,9 @@ _No named exports (side-effect entrypoint)._
 ### `@nifrajs/core/transport-codec-rich`
 
 - **RichWireCodecOptions** _(interface)_ - `interface RichWireCodecOptions`
+  Set reconstruction limits for rich wire values.
 - **richWireCodec** _(function)_ - `richWireCodec: (options?: RichWireCodecOptions) => TransportCodec`
+  Create an opt-in codec that preserves rich values and object identity.
 
 ### `@nifrajs/core/transport-plugin`
 
@@ -3498,6 +3794,7 @@ _No named exports (side-effect entrypoint)._
 ### `@nifrajs/core/wire`
 
 - **DEFAULT_WIRE_DECODE_LIMITS** _(const)_ - `DEFAULT_WIRE_DECODE_LIMITS: Readonly<Required<WireDecodeLimits>>`
+  Resource ceilings used when callers omit decode limits.
 - **Wire** _(interface)_ - `interface Wire`
   The JSON-safe encoded form produced by {@link encode} and consumed by {@link decode}.
 - **WireDecodeError** _(class)_ - `class WireDecodeError`
@@ -3520,14 +3817,14 @@ _No named exports (side-effect entrypoint)._
 - **NifraWebSocket** _(interface)_ - `interface NifraWebSocket<Data = unknown>`
   The portable socket handed to WS lifecycle callbacks. Each adapter wraps its native socket.
 - **StandardWebSocket** _(interface)_ - `interface StandardWebSocket`
-  A standard server-side `WebSocket` - the half returned by Deno's `Deno.upgradeWebSocket` and the Workers `WebSocketPair`. {@link attachWebSocket} wires one to a nifra handler, so the Deno and Workers bridges share all the dispatch/normalization/error-isolation logic (only the upgrade call differs).
+  A server socket provided by the host runtime.
 - **TopicAdapter** _(interface)_ - `interface TopicAdapter`
   Per-server topic membership and broadcast adapter. The default {@link TopicRegistry} keeps sockets in this process; a custom adapter can bridge those operations to a shared fan-out service. The membership methods are synchronous because socket callbacks are synchronous; `publish` may be asynchronou…
 - **TopicRegistry** _(class)_ - `class TopicRegistry`
   In-process pub/sub for `ws.subscribe(topic)` + `app.publish(topic, data)`. **Single-instance only** - topics live in this process's memory, so a multi-instance deploy (multiple servers behind a load balancer) needs a {@link TopicAdapter} backed by a shared fan-out. The same registry instance is sha…
 - **WebSocketContext** _(interface)_ - `interface WebSocketContext<Env = unknown>`
   The request-context subset the `upgrade()` guard sees - the same lazy accessors a route handler's `c` has (cookies/headers/env are read straight off the upgrade request). Structurally a slice of the core `RawContext`, so the real context object satisfies it.
-- **WebSocketData** _(type)_ - `type WebSocketData = string | Uint8Array`
+- **WebSocketData** _(type)_ - `type WebSocketData = NifraWsData`
   A received frame, normalized across runtimes: text → `string`, binary → `Uint8Array`.
 - **WebSocketHandler** _(interface)_ - `interface WebSocketHandler<Data = unknown, Env = unknown, Schema extends StandardSchemaV1 | undefined = undefined, Send extends StandardSchemaV1 | undefined = undefined, Extra = unknown>`
   A WebSocket route's lifecycle. All callbacks optional; only `message` is needed for an echo.
@@ -3708,32 +4005,88 @@ _No named exports (side-effect entrypoint)._
 
 ## @nifrajs/edge
 
-- **EdgeContext** _(interface)_ - `interface EdgeContext<Path extends string = string, Body = unknown>`
-  The request handed to a route. Compact by design: no cookies, no response builder - return a value (rendered as JSON) or a `Response` for full control.
-- **EdgeHandler** _(type)_ - `type EdgeHandler<Path extends string = string, Body = unknown> = ( c: EdgeContext<Path, Body>, ) => unknown | Promise<unknown>`
+### `@nifrajs/edge`
+
+- **EdgeContext** _(type)_ - `type EdgeContext<Path extends string = string, Body = unknown, Env = unknown> = BaseEdgeContext<Path, Body, Env>`
+  The request handed to a route. Compact by design: return a value (rendered as JSON) or a `Response` for full control. Reach for `@nifrajs/edge/full` when you need middleware or hooks.
+- **EdgeHandler** _(type)_ - `type EdgeHandler<Path extends string = string, Body = unknown, Env = unknown> = ( c: EdgeContext<Path, Body, Env>, ) => unknown | Promise<unknown>`
   A route handler: returns a value (rendered as JSON), a `Response`, or a promise of either. A thrown `Response` is sent as-is; any other throw becomes a `500`.
 - **EdgeNotFound** _(type)_ - `type EdgeNotFound = (( request: Request, pathname: string, ) => Response | Promise<Response>) & { readonly [EDGE_NOT_FOUND]: true }`
-  What {@link notFound} builds for {@link EdgeOptions.notFound}. Opaque: only `notFound()` makes one.
+  What {@link notFound} builds for `EdgeOptions.notFound`. Opaque: only `notFound()` makes one.
 - **EdgeOptions** _(interface)_ - `interface EdgeOptions`
   Construction-time options. The defaults mirror `@nifrajs/core`'s `ServerOptions`.
-- **EdgeServer** _(class)_ - `class EdgeServer`
+- **EdgeServer** _(class)_ - `class EdgeServer<Env = unknown>`
+  A compact fetch-handler server using the shared `@nifrajs/kit` router and bounded body lane.
 - **Method** _(type)_ - `type Method = (typeof METHODS)[number]`
+  A built-in router method.
 - **NotFoundHandler** _(type)_ - `type NotFoundHandler<Env = unknown> = ( input: NotFoundInput<Env>, ) => MaybePromise<Response | undefined>`
-  Answers a request no route matched. Return a `Response`, or `undefined` for the default `404`. May be async; a thrown `Response` is treated like a returned one.
+  A handler that may answer a miss or defer to the default 404.
 - **NotFoundInput** _(interface)_ - `interface NotFoundInput<Env = unknown>`
   What a {@link NotFoundHandler} is given: the request line and headers of a request no route matched.
 - **Params** _(type)_ - `type Params<Path extends string>`
   The params a handler for `Path` reads. A parameter in a trailing optional run is optional, since the one handler serves the path with and without it: `/users/:id?` → `{ id?: string }`.
+- **Platform** _(interface)_ - `interface Platform<Env = unknown>`
+  Runtime bindings and request lifetime supplied by a platform adapter.
 - **QueryValue** _(type)_ - `type QueryValue = string | string[]`
-  A query value: a single occurrence is a string; a repeated key promotes to a string[] so an array query schema (`t.array(t.string())`) can validate `?tag=a&tag=b` - last-wins silently dropped values before (audit 2026-06). Single-occurrence keys stay plain strings, so existing `t.string()` schemas …
+  A single query value or all values of a repeated key.
 - **StandardSchemaV1** _(interface)_ - `interface StandardSchemaV1<Input = unknown, Output = Input>`
-  The Standard Schema v1 interface (https://standardschema.dev), vendored as types + a tiny runtime helper so any compliant validator - zod, valibot, arktype, … - validates requests without coupling the framework to one lib. The spec is MIT-licensed and explicitly designed to be copied.
+  Standard Schema v1 validator contract (standardschema.dev, MIT).
 - **notFound** _(function)_ - `notFound: (handler: NotFoundHandler) => EdgeNotFound`
   Answer requests no route matched with a handler of your own: `server({ notFound: notFound(handler) })`.
-- **server** _(function)_ - `server: (options?: EdgeOptions) => EdgeServer`
+- **server** _(function)_ - `server: <Env = unknown>(options?: EdgeOptions) => EdgeServer<Env>`
   Create a compact edge server.
-- **toFetchHandler** _(function)_ - `toFetchHandler: <Env = unknown>(app: { fetch(request: Request, platform?: Platform<Env>): MaybePromise<Response>; resolveWebSocketUpgrade?(request: Request, platform?: Platform<Env>): MaybePromise<WebSocketUpgradeOutcom…`
+- **toFetchHandler** _(function)_ - `toFetchHandler: <Env = unknown, Handler = unknown, Topics = unknown>(app: { fetch(request: Request, platform?: Platform<Env>): MaybePromise<Response>; resolveWebSocketUpgrade?(request: Request, platform?: Platform<Env>)…`
   Adapt a nifra app to an edge "ExportedHandler" - use it as a Cloudflare Workers (or any `fetch(request, env, ctx)` runtime) default export. It threads `env` + `ctx.waitUntil` into the nifra Context, so handlers read `c.env` and schedule background work via `c.waitUntil`:
+
+### `@nifrajs/edge/full`
+
+- **EdgeContext** _(type)_ - `type EdgeContext<Path extends string = string, Body = unknown, Env = unknown> = BaseEdgeContext<Path, Body, Env> & FullEdgeExtras`
+  The request handed to a route or lifecycle hook on `@nifrajs/edge/full`.
+- **EdgeHandler** _(type)_ - `type EdgeHandler<Path extends string = string, Body = unknown, Env = unknown> = ( c: EdgeContext<Path, Body, Env>, ) => unknown | Promise<unknown>`
+  A route handler: returns a value (rendered as JSON), a `Response`, or a promise of either. A thrown `Response` is sent as-is; any other throw becomes a `500`.
+- **EdgeMiddleware** _(type)_ - `type EdgeMiddleware = WebMiddleware<EdgeContext>`
+  A middleware bundle compatible with `EdgeServer.use()`.
+- **EdgeNotFound** _(type)_ - `type EdgeNotFound = (( request: Request, pathname: string, ) => Response | Promise<Response>) & { readonly [EDGE_NOT_FOUND]: true }`
+  What {@link notFound} builds for `EdgeOptions.notFound`. Opaque: only `notFound()` makes one.
+- **EdgeOptions** _(interface)_ - `interface EdgeOptions`
+  Construction-time options. The defaults mirror `@nifrajs/core`'s `ServerOptions`.
+- **EdgeResponseSet** _(interface)_ - `interface EdgeResponseSet`
+  Mutable per-request response controls (`c.set.status`, `c.set.headers`).
+- **EdgeRouteDescriptor** _(interface)_ - `interface EdgeRouteDescriptor`
+  A registered route descriptor exposed by {@link EdgeServer.routes}.
+- **EdgeServer** _(class)_ - `class EdgeServer<Env = unknown>`
+  A middleware-capable fetch server using the shared `@nifrajs/kit` router, body boundary, response observer, and lifecycle hooks.
+- **ErrorLogDetail** _(type)_ - `type ErrorLogDetail = "full" | "message" | "none"`
+  How much of a thrown error's own text reaches the log sink. Mirrors `Server`'s option.
+- **Logger** _(interface)_ - `interface Logger`
+  The error sink consumed by request error logging.
+- **Method** _(type)_ - `type Method = (typeof METHODS)[number]`
+  A built-in router method.
+- **NotFoundHandler** _(type)_ - `type NotFoundHandler<Env = unknown> = ( input: NotFoundInput<Env>, ) => MaybePromise<Response | undefined>`
+  A handler that may answer a miss or defer to the default 404.
+- **NotFoundInput** _(interface)_ - `interface NotFoundInput<Env = unknown>`
+  What a {@link NotFoundHandler} is given: the request line and headers of a request no route matched.
+- **Params** _(type)_ - `type Params<Path extends string>`
+  The params a handler for `Path` reads. A parameter in a trailing optional run is optional, since the one handler serves the path with and without it: `/users/:id?` → `{ id?: string }`.
+- **Platform** _(interface)_ - `interface Platform<Env = unknown>`
+  Runtime bindings and request lifetime supplied by a platform adapter.
+- **QueryValue** _(type)_ - `type QueryValue = string | string[]`
+  A single query value or all values of a repeated key.
+- **ResponseFinalization** _(interface)_ - `interface ResponseFinalization`
+  The terminal response-pipeline outcome observed after every transforming `onResponse` hook.
+- **StandardSchemaV1** _(interface)_ - `interface StandardSchemaV1<Input = unknown, Output = Input>`
+  Standard Schema v1 validator contract (standardschema.dev, MIT).
+- **notFound** _(function)_ - `notFound: (handler: NotFoundHandler) => EdgeNotFound`
+  Answer requests no route matched with a handler of your own: `server({ notFound: notFound(handler) })`.
+- **server** _(function)_ - `server: <Env = unknown>(options?: EdgeOptions) => EdgeServer<Env>`
+  Create a middleware-capable edge server.
+- **toFetchHandler** _(function)_ - `toFetchHandler: <Env = unknown, Handler = unknown, Topics = unknown>(app: { fetch(request: Request, platform?: Platform<Env>): MaybePromise<Response>; resolveWebSocketUpgrade?(request: Request, platform?: Platform<Env>)…`
+  Adapt a nifra app to an edge "ExportedHandler" - use it as a Cloudflare Workers (or any `fetch(request, env, ctx)` runtime) default export. It threads `env` + `ctx.waitUntil` into the nifra Context, so handlers read `c.env` and schedule background work via `c.waitUntil`:
+
+### `@nifrajs/edge/inputs`
+
+- **inputs** _(function)_ - `inputs: <const S extends Schemas, Path extends string, Body, Env, Out extends Reply<S>>(schemas: S, handler: CheckedHandler<S, Path, Body, Env, Out>) => (ctx: EdgeContext<Path, Body, Env>) => Promise<S extends { respons…`
+  Compile declared input readers once. Body validation stays on the route's bounded body lane.
 
 ## @nifrajs/env
 
@@ -4208,6 +4561,436 @@ _No named exports (side-effect entrypoint)._
 - **toQueueHealth** _(function)_ - `toQueueHealth: (counts: { readonly pending: number; readonly active: number; readonly dead: number; }) => QueueHealth`
   Project store counts to a health snapshot. Non-negative integers only; anything else throws.
 
+## @nifrajs/kit
+
+### `@nifrajs/kit`
+
+- **CtxSet** _(interface)_ - `interface CtxSet`
+  Lazy response fields observed by the renderer.
+- **MaybePromise** _(type)_ - `type MaybePromise<T> = T | Promise<T>`
+  A handler result available immediately or through a promise.
+- **Platform** _(interface)_ - `interface Platform<Env = unknown>`
+  Runtime bindings and request lifetime supplied by a platform adapter.
+- **PluginHost** _(interface)_ - `interface PluginHost`
+  A request handler that a plugin can wrap while retaining its concrete host type.
+- **RawContext** _(interface)_ - `interface RawContext`
+  Context access used when finalizing a response without forcing the lazy set.
+- **RequestSource** _(interface)_ - `interface RequestSource`
+  The request fields read by the shared HTTP lanes, including lazy transport accessors.
+
+### `@nifrajs/kit/assurance`
+
+- **AssuranceAttachment** _(type)_ - `type AssuranceAttachment = Omit<AssuranceDeclaration, "scope" | "provenance"> & { readonly scope?: AssuranceScope }`
+  Evidence published from OUTSIDE the plugin chain - a deployment shell, a mount site, the call that hands the app to `serve`. `scope` defaults to `global` (retroactive, app-wide) because the shell runs after every route is registered, and `provenance` is always stamped `declared`: nifra did not inst…
+- **AssuranceDeclaration** _(interface)_ - `interface AssuranceDeclaration`
+  Metadata installed on a middleware/plugin by {@link withRouteAssurance}.
+- **AssuranceEvidence** _(interface)_ - `interface AssuranceEvidence`
+  Reflection-safe proof that a named enforcement module covered a route.
+- **AssuranceScope** _(type)_ - `type AssuranceScope = "global" | "subsequent" | "plugin"`
+  Where enforcement evidence follows Nifra's route-registration semantics.
+- **NIFRA_ASSURANCE** _(const)_ - `NIFRA_ASSURANCE: Readonly<{ readonly AUTHENTICATED: "nifra.authenticated"; readonly BODY_BOUNDED: "nifra.body-bounded"; readonly CSRF: "nifra.csrf"; readonly DURABLE_COMMAND: "nifra.durable-command"; readonly IDEMPOTENC…`
+  Canonical evidence ids emitted by Nifra's official middleware modules.
+- **NIFRA_ASSURANCE_IDS** _(const)_ - `NIFRA_ASSURANCE_IDS: Readonly<{ readonly AUTHENTICATED: "nifra.authenticated"; readonly BODY_BOUNDED: "nifra.body-bounded"; readonly CSRF: "nifra.csrf"; readonly DURABLE_COMMAND: "nifra.durable-command"; readonly IDEMPO…`
+  Key assurance evidence shared by route consumers.
+- **assuranceDeclarationsOf** _(function)_ - `assuranceDeclarationsOf: (value: object) => readonly AssuranceDeclaration[]`
+  Read the declarations attached to a target.
+- **assuranceEvidenceFor** _(function)_ - `assuranceEvidenceFor: (declarationsToApply: readonly AssuranceDeclaration[], method: string, path: string) => readonly AssuranceEvidence[]`
+  Collect evidence applicable to a route.
+- **declarationApplies** _(function)_ - `declarationApplies: (declaration: AssuranceDeclaration, method: string, path: string) => boolean`
+  Test a declaration against a route.
+- **evidenceProvenance** _(function)_ - `evidenceProvenance: (value: AssuranceEvidence) => "runtime" | "declared"`
+  Resolve the source of an assurance claim.
+- **evidenceWithProvenance** _(function)_ - `evidenceWithProvenance: (id: string, source: string, provenance: "runtime" | "declared") => AssuranceEvidence`
+  Create evidence with provenance stored non-enumerably so existing route descriptors remain byte-compatible while strict assurance policies can reject author-only assertions.
+- **normalizeAssuranceDeclarations** _(function)_ - `normalizeAssuranceDeclarations: (declaration: AssuranceDeclaration | readonly AssuranceDeclaration[]) => readonly AssuranceDeclaration[]`
+  Validate and freeze declarations, one or many.
+- **routeGlob** _(function)_ - `routeGlob: (pattern: string) => RegExp`
+  Compile an absolute route glob. `*` is one segment; `**` is zero or more segments.
+- **validEvidence** _(function)_ - `validEvidence: (value: unknown) => value is AssuranceEvidence`
+  Recognize a well-formed assurance evidence record.
+- **validEvidenceId** _(function)_ - `validEvidenceId: (value: string) => boolean`
+  Check the accepted evidence identifier syntax.
+- **validMethod** _(function)_ - `validMethod: (value: string) => value is Method`
+  Check whether a method can appear in a route selector.
+- **withRouteAssurance** _(function)_ - `withRouteAssurance: <T extends object>(target: T, declaration: AssuranceDeclaration | readonly AssuranceDeclaration[]) => T`
+  Attach enforcement evidence to the middleware/plugin that installs it.
+
+### `@nifrajs/kit/auth`
+
+- **AuthHeaders** _(interface)_ - `interface AuthHeaders`
+  The deliberately narrow header surface given to an authentication provider.
+- **AuthMaybePromise** _(type)_ - `type AuthMaybePromise<T> = T | Promise<T>`
+  A promise-or-value return used by authentication providers.
+- **AuthenticationFailure** _(interface)_ - `interface AuthenticationFailure`
+- **AuthenticationFailureReason** _(type)_ - `type AuthenticationFailureReason = "unauthenticated" | "forbidden" | "unavailable"`
+- **AuthenticationInput** _(interface)_ - `interface AuthenticationInput<Env = unknown>`
+  The authentication trust boundary. A stage runs before input validation, so everything here is untrusted: route parameters and the query select an identity policy or carry a credential, and stay unvalidated strings until the route's own validation completes.
+- **AuthenticationResult** _(type)_ - `type AuthenticationResult<Principal> = | AuthenticationSuccess<Principal> | AuthenticationFailure`
+- **AuthenticationStage** _(interface)_ - `interface AuthenticationStage<Principal = unknown, Env = unknown>`
+  A dedicated authentication stage. Stages are captured by route scope at registration time and execute before input validation on required protected routes.
+- **AuthenticationSuccess** _(interface)_ - `interface AuthenticationSuccess<Principal>`
+- **authenticated** _(function)_ - `authenticated: <Principal>(principal: Principal) => AuthenticationSuccess<Principal>`
+- **isAuthenticatedRequest** _(function)_ - `isAuthenticatedRequest: (request: Request) => boolean`
+  Whether `request` passed an authentication stage or was marked with {@link markAuthenticatedRequest}. The server records the request object its response hooks receive, including one an `onRequest` hook replaced.
+- **markAuthenticatedRequest** _(function)_ - `markAuthenticatedRequest: (request: Request) => void`
+  Record that `request` carries a verified credential, so a response-side store keyed without it - a response cache, an idempotency replay - treats the response as personalized whichever header carried the credential. The server records every request an authentication stage accepts; call this from an…
+- **rejected** _(function)_ - `rejected: (reason?: AuthenticationFailureReason, response?: Response | ResponseResult) => AuthenticationFailure`
+
+### `@nifrajs/kit/budget`
+
+- **BudgetClock** _(interface)_ - `interface BudgetClock`
+  The only clocks deadline mechanics need. Inject both for deterministic tests.
+- **CreateRequestBudgetOptions** _(interface)_ - `interface CreateRequestBudgetOptions`
+  Absolute deadline, cancellation signal and clocks for a new request.
+- **DeadlineAdmission** _(type)_ - `type DeadlineAdmission`
+  The effective request timeout or the rejection returned before dispatch.
+- **DeadlineAdmissionOptions** _(interface)_ - `interface DeadlineAdmissionOptions`
+  Bounds on local work and on time inherited from an upstream caller.
+- **DeadlineExceededError** _(class)_ - `class DeadlineExceededError`
+  Signals that the remaining budget cannot cover the requested work.
+- **DeadlineHeaderResult** _(type)_ - `type DeadlineHeaderResult = | { readonly ok: true; readonly deadline: number } | { readonly ok: false; readonly reason: "missing" | "malformed" }`
+  An absolute deadline or the reason the wire value could not be used.
+- **DeadlineHeadersInit** _(type)_ - `type DeadlineHeadersInit = | Headers | Readonly<Record<string, string>> | [string, string][] | undefined`
+  DOM-lib-independent subset accepted by the Web `Headers` constructor.
+- **NIFRA_DEADLINE_HEADER** _(const)_ - `NIFRA_DEADLINE_HEADER: "x-nifra-deadline"`
+  Canonical wire header carrying an absolute Unix epoch deadline in milliseconds.
+- **RequestBudget** _(interface)_ - `interface RequestBudget`
+  A time budget shared by one request and every downstream hop it initiates.
+- **UNBOUNDED_DEADLINE** _(const)_ - `UNBOUNDED_DEADLINE: number`
+  Sentinel used only for an unbounded local budget. It is never written to the wire.
+- **admitDeadline** _(function)_ - `admitDeadline: (headers: Headers, options?: DeadlineAdmissionOptions) => DeadlineAdmission`
+  Apply the local timeout and inbound deadline cap before dispatch.
+- **assertBudgetRemaining** _(function)_ - `assertBudgetRemaining: (budget: RequestBudget, requiredMs?: number) => void`
+  Fail before starting work that cannot fit inside the remaining time.
+- **canAttempt** _(function)_ - `canAttempt: (budget: RequestBudget, estimatedAttemptMs: number, reserveMs?: number) => boolean`
+  True only when a new attempt plus a caller-owned reserve can still fit.
+- **createRequestBudget** _(function)_ - `createRequestBudget: (options: CreateRequestBudgetOptions) => RequestBudget`
+  Translate the absolute deadline once so subsequent wall-clock changes cannot extend the request.
+- **createUnboundedRequestBudget** _(function)_ - `createUnboundedRequestBudget: (signal: AbortSignal) => RequestBudget`
+  Create a local no-deadline view. Outbound header propagation deliberately omits it.
+- **parseDeadlineHeader** _(function)_ - `parseDeadlineHeader: (headers: Headers) => DeadlineHeaderResult`
+  Parse the canonical deadline header without trusting or clamping it.
+- **withDeadlineHeader** _(function)_ - `withDeadlineHeader: (input: DeadlineHeadersInit, budget: RequestBudget, reserveMs?: number) => Headers`
+  Add this budget's absolute deadline to an outbound request.
+
+### `@nifrajs/kit/edge-kit`
+
+- **CtxSet** _(interface)_ - `interface CtxSet`
+  Lazy response fields observed by the renderer.
+- **DEFAULT_MAX_BODY_BYTES** _(const)_ - `DEFAULT_MAX_BODY_BYTES: 1000000`
+  Default request-body cap shared by the full Server and the compact edge server.
+- **EMPTY_RESPONSE_CONTROLS** _(const)_ - `EMPTY_RESPONSE_CONTROLS: CtxSet`
+  Frozen controls for requests that never set response overrides.
+- **ErrorLogDetail** _(type)_ - `type ErrorLogDetail = "full" | "message" | "none"`
+  How much of a thrown error's own text reaches the log sink. Mirrors `Server`'s option.
+- **FormOrigins** _(type)_ - `type FormOrigins = ReadonlyArray<string> | ((origin: string) => boolean)`
+  Additional origins allowed to post browser forms.
+- **FramedBodyArgs** _(type)_ - `type FramedBodyArgs<T>`
+  Arguments shared by the synchronous and promise-based framing entrypoints.
+- **JsonByteLimitError** _(class)_ - `class JsonByteLimitError`
+  A JSON value would exceed the caller's UTF-8 byte budget.
+- **MaybePromise** _(type)_ - `type MaybePromise<T> = T | Promise<T>`
+  A handler result available immediately or through a promise.
+- **NotFoundHandler** _(type)_ - `type NotFoundHandler<Env = unknown> = ( input: NotFoundInput<Env>, ) => MaybePromise<Response | undefined>`
+  A handler that may answer a miss or defer to the default 404.
+- **NotFoundInput** _(interface)_ - `interface NotFoundInput<Env = unknown>`
+  What a {@link NotFoundHandler} is given: the request line and headers of a request no route matched.
+- **ProtoPoisoning** _(type)_ - `type ProtoPoisoning = "reject" | "strip" | "ignore"`
+  Policy for prototype-sensitive keys in parsed data.
+- **QueryValue** _(type)_ - `type QueryValue = string | string[]`
+  A single query value or all values of a repeated key.
+- **RequestSource** _(interface)_ - `interface RequestSource`
+  The request fields read by the shared HTTP lanes, including lazy transport accessors.
+- **ResponseBodyOwner** _(interface)_ - `interface ResponseBodyOwner`
+  What an app's body-tier hooks tag their payloads with: the owner a framework body is attributed to, which also holds the app's render-time fast path while its first response hook offers one.
+- **ResponseResult** _(interface)_ - `interface ResponseResult`
+  A renderable response with optional plain data for direct writers.
+- **StaticResponseHeaders** _(interface)_ - `interface StaticResponseHeaders`
+  The per-server shapes built once from a validated static record.
+- **answerNotFound** _(function)_ - `answerNotFound: <T, Env>(handler: NotFoundHandler<Env>, input: NotFoundInput<Env>, wrap: (response: Response | ResponseResult) => T, failed: (error: unknown) => T) => MaybePromise<T>`
+  Validate a miss handler's answer and prevent an accidental success status.
+- **applyStaticResponseHeaders** _(function)_ - `applyStaticResponseHeaders: (response: Response, statics: StaticResponseHeaders, request?: Request) => Response`
+  Fill missing headers while respecting response ownership.
+- **assertByteLimit** _(function)_ - `assertByteLimit: (value: number, name?: string) => void`
+  Security/resource limits must be finite byte counts. Invalid values otherwise make `> maxBytes` comparisons fail open (notably for `NaN`) and can re-enable unbounded buffering.
+- **boundedJsonText** _(function)_ - `boundedJsonText: (value: unknown, maxBytes: number) => { readonly text: string; readonly byteLength: number; } | undefined`
+  Serialize a value within an exact UTF-8 byte budget.
+- **buildStaticResponseHeaders** _(function)_ - `buildStaticResponseHeaders: (record: Readonly<Record<string, string>>, inherited?: Readonly<Record<string, string>>) => StaticResponseHeaders`
+  Prepare reusable response initializers from validated header defaults.
+- **capBodyBytes** _(function)_ - `capBodyBytes: (request: Request, maxBytes: number) => Request`
+  Create a stream-capped request while retaining its request-local scope.
+- **crossSiteFormRefused** _(const)_ - `crossSiteFormRefused: (source: RequestSource, formOrigins: FormOrigins | undefined) => boolean`
+  Check whether an unparsed browser submission would bypass the normal form policy.
+- **emitRequestErrorLog** _(function)_ - `emitRequestErrorLog: (logger: Logger, detail: ErrorLogDetail, err: unknown, ctx: { readonly req: { readonly method: string; readonly url: string; }; } | undefined, message?: string) => void`
+  Log an unhandled fault with only the detail allowed by the application.
+- **guardsBodylessForm** _(const)_ - `guardsBodylessForm: (method: string, hasBodySchema: boolean) => boolean`
+  Identify methods that need an origin check even without a body schema.
+- **isResponseResult** _(function)_ - `isResponseResult: (value: unknown) => value is ResponseResult`
+  Check the shared marker and callable renderer before dispatch.
+- **jsonResponse** _(function)_ - `jsonResponse: (value: unknown, init?: ResponseInit) => Response`
+  `Response.json`, with each `bigint` written as its decimal string, as `jsonText` writes it.
+- **normalizeStaticResponseHeaders** _(function)_ - `normalizeStaticResponseHeaders: (record: Readonly<Record<string, string>>) => Record<string, string>`
+  Validate server-wide response header names and values before serving requests.
+- **notFoundInput** _(function)_ - `notFoundInput: <Env>(source: RequestSource, pathname: string, platform: Platform<Env> | undefined, signal?: AbortSignal) => NotFoundInput<Env>`
+- **plainError** _(function)_ - `plainError: (status: number, error: string, headers?: Record<string, string>) => ResponseResult`
+  Build the standard failure envelope for either direct or Fetch rendering.
+- **plainValidationError** _(function)_ - `plainValidationError: (issues: ReadonlyArray<StandardIssue>) => ResponseResult`
+  The shared 422 response result used by every body-validation lane.
+- **queryObjectOf** _(function)_ - `queryObjectOf: (search: string) => Record<string, QueryValue>`
+  Parse repeated query keys into arrays on a null-prototype record.
+- **readBodyFramed** _(function)_ - `readBodyFramed: <T>(source: RequestSource, maxBodyBytes: number, protoPoisoning: ProtoPoisoning, onParsed: (parsed: unknown) => MaybePromise<T>, wrapResponse: (response: Response | ResponseResult) => T, onError: (err: u…`
+  Dispatch a request body by media type after enforcing the form origin policy.
+- **readBodyFramedNow** _(function)_ - `readBodyFramedNow: <T>(source: FramedBodyArgs<T>[0], maxBodyBytes: FramedBodyArgs<T>[1], protoPoisoning: FramedBodyArgs<T>[2], onParsed: FramedBodyArgs<T>[3], wrapResponse: FramedBodyArgs<T>[4], onError: FramedBodyArgs<…`
+  {@link readBodyFramed} that answers synchronously when the source already holds its body. Positional parameters on purpose: a rest tuple costs an array walk on every request with a body.
+- **recordResidentTexts** _(function)_ - `recordResidentTexts: () => void`
+  From now on, keep the string of each `c.text()` response for the body tier.
+- **renderResult** _(function)_ - `renderResult: (result: ResponseResult) => Response`
+  Render a framework result without request-specific overrides.
+- **resolveErrorLogDetail** _(function)_ - `resolveErrorLogDetail: (detail?: ErrorLogDetail) => ErrorLogDetail`
+  Resolve the app's request error log policy, falling back safely when env access is denied.
+- **searchOf** _(function)_ - `searchOf: (url: string) => string`
+  Return the query portion of a normalized request URL including its leading question mark.
+- **toResponse** _(function)_ - `toResponse: (result: HandlerResult, set: CtxSet, tagResponseBody?: ResponseBodyTagOption, statics?: StaticResponseHeaders, request?: Request, unstamped?: boolean) => Response`
+  Render a handler value, preserving explicit responses and queued response controls.
+
+### `@nifrajs/kit/errors`
+
+- **FrameworkError** _(class)_ - `class FrameworkError`
+  A framework failure with a stable code for programmatic handling.
+- **RouteConfigError** _(class)_ - `class RouteConfigError`
+  A route that cannot be registered because its declaration conflicts with the route grammar or table.
+- **RouteConfigErrorCode** _(type)_ - `type RouteConfigErrorCode`
+  Stable codes for boot-time (L2) route configuration failures.
+
+### `@nifrajs/kit/mount`
+
+- **NIFRA_BACKEND_BIND_PLATFORM** _(const)_ - `NIFRA_BACKEND_BIND_PLATFORM: typeof NIFRA_BACKEND_BIND_PLATFORM`
+  Bind platform fields to an in-process client without forwarding request headers.
+- **NIFRA_BACKEND_EVIDENCE** _(const)_ - `NIFRA_BACKEND_EVIDENCE: typeof NIFRA_BACKEND_EVIDENCE`
+  Optional offline assurance/evidence seam for composed applications.
+- **NIFRA_BACKEND_MOUNT** _(const)_ - `NIFRA_BACKEND_MOUNT: typeof NIFRA_BACKEND_MOUNT`
+  Global symbol so independently bundled copies of core/client/web still agree on the mount seam.
+- **NIFRA_BACKEND_WS_MOUNT** _(const)_ - `NIFRA_BACKEND_WS_MOUNT: typeof NIFRA_BACKEND_WS_MOUNT`
+  Optional symbol-keyed upgrade seam carried by an in-process client mount.
+- **NIFRA_BACKEND_WS_RUNTIME** _(const)_ - `NIFRA_BACKEND_WS_RUNTIME: typeof NIFRA_BACKEND_WS_RUNTIME`
+  Internal runtime-provider seam used when an in-process WebSocket backend is mounted in Bun.
+- **NIFRA_PLATFORM_CLIENT_IP_DERIVED** _(const)_ - `NIFRA_PLATFORM_CLIENT_IP_DERIVED: typeof NIFRA_PLATFORM_CLIENT_IP_DERIVED`
+  Mark a platform address that was derived from the request's forwarding chain.
+- **hasResidentBody** _(function)_ - `hasResidentBody: (response: Response) => boolean`
+  Whether {@link markResidentBody} recorded `response`. Another copy of this module did not.
+- **markResidentBody** _(function)_ - `markResidentBody: (response: Response) => Response`
+  Mark a response whose complete body was serialized in memory.
+- **preRouteMountPaths** _(function)_ - `preRouteMountPaths: (app: unknown) => readonly string[]`
+  List mounts that intercept a path before route matching.
+- **recordResidentBodies** _(function)_ - `recordResidentBodies: () => void`
+  Called by an in-process client: nothing else reads the record, so until then it can be skipped.
+- **residentBodiesRecorded** _(const)_ - `residentBodiesRecorded: boolean`
+  Set once an in-process client exists, so the leanest response lane records its bodies too.
+
+### `@nifrajs/kit/pattern`
+
+- **COMPILED_ROUTE_PATTERN** _(const)_ - `COMPILED_ROUTE_PATTERN: typeof COMPILED_ROUTE_PATTERN`
+  Private brand for validated, compiled patterns.
+- **CompiledRoutePattern** _(interface)_ - `interface CompiledRoutePattern`
+  Frozen route grammar and ordered capture names shared by matching and path generation.
+- **FilledRoutePath** _(type)_ - `type FilledRoutePath = | { readonly ok: true; readonly path: string } | { readonly ok: false; readonly missing: readonly string[]; readonly invalid: readonly string[] }`
+  Encoded path or the names of missing and invalid arguments.
+- **MixedPart** _(type)_ - `type MixedPart = | { readonly t: "lit"; readonly v: string } | { readonly t: "param"; readonly name: string; readonly c?: ParamConstraint | undefined }`
+  One literal or constrained capture in a mixed segment.
+- **MixedSegmentShape** _(type)_ - `type MixedSegmentShape = readonly string[]`
+  Ordered literals and capture positions used by the mixed-segment scanner.
+- **PARAM_NAME** _(const)_ - `PARAM_NAME: RegExp`
+  Grammar for a single named capture.
+- **ParamConstraint** _(interface)_ - `interface ParamConstraint`
+  Validated character bounds or a finite list of allowed values.
+- **RESERVED_PARAM_NAMES** _(const)_ - `RESERVED_PARAM_NAMES: Set<string>`
+  Prototype names that cannot safely become route parameter keys.
+- **RoutePatternMatch** _(type)_ - `type RoutePatternMatch = | { readonly matched: true; readonly params: Record<string, string> } | { readonly matched: false; readonly reason: "not-found" | "malformed" }`
+  Decoded captures or the reason a standalone match failed.
+- **RoutePatternSegment** _(type)_ - `type RoutePatternSegment`
+  One static, mixed, parameter or wildcard segment of a compiled path.
+- **browserPathSegment** _(function)_ - `browserPathSegment: (value: string) => string`
+  Apply the browser's path spelling to a single segment.
+- **compareMixedPartsSpecificity** _(function)_ - `compareMixedPartsSpecificity: (left: readonly MixedPart[], right: readonly MixedPart[]) => number`
+  Rank mixed segments by literal weight and constraint specificity.
+- **compareRoutePatternSpecificity** _(function)_ - `compareRoutePatternSpecificity: (left: CompiledRoutePattern, right: CompiledRoutePattern) => number`
+  Core precedence: static > mixed > param > wildcard at the first differing segment, independent of registration order.
+- **compileRoutePattern** _(function)_ - `compileRoutePattern: (path: string) => CompiledRoutePattern`
+  Parse and validate Nifra's strict route grammar once. Trailing slashes remain significant.
+- **constrainedParts** _(function)_ - `constrainedParts: (parts: readonly MixedPart[]) => readonly MixedPart[] | undefined`
+  Return the parts that need a constraint check after capture.
+- **decodePathSegment** _(function)_ - `decodePathSegment: (raw: string) => string | undefined`
+  Decode a single path segment, returning undefined for malformed escapes.
+- **decodeRouteParams** _(function)_ - `decodeRouteParams: (raw: Record<string, string>) => Record<string, string> | null`
+  Decode router captures under one rule. Plain values take the zero-allocation path; malformed escapes return `null`, allowing HTTP to emit 400 while client navigation declines the match.
+- **encodePathSegment** _(function)_ - `encodePathSegment: (value: string) => string`
+  Encode a parameter as a single path segment and reject dot segments.
+- **escapeRegex** _(function)_ - `escapeRegex: (value: string) => string`
+  Quote literal path text for the standalone route matcher.
+- **expandOptionalParams** _(function)_ - `expandOptionalParams: (pattern: string) => readonly string[]`
+  Expand trailing optional parameters into concrete patterns before registration.
+- **fillRoutePath** _(function)_ - `fillRoutePath: (pattern: string | CompiledRoutePattern, params: Readonly<Record<string, string | undefined>>) => FilledRoutePath`
+  Encode route parameters and report values that cannot round-trip through the pattern.
+- **isSameOriginPath** _(function)_ - `isSameOriginPath: (value: string) => boolean`
+  Accept absolute paths that stay on the same origin after browser normalization.
+- **matchMixedSegment** _(function)_ - `matchMixedSegment: (shape: MixedSegmentShape, segment: string, out: string[], checked?: readonly MixedPart[]) => boolean`
+  Capture one mixed segment without compiling user-supplied regular expressions.
+- **matchRoutePattern** _(function)_ - `matchRoutePattern: (compiled: CompiledRoutePattern, pathname: string) => RoutePatternMatch`
+  Match one compiled pattern and return decoded captures. The caller decides cross-pattern order.
+- **mixedSegmentShape** _(function)_ - `mixedSegmentShape: (parts: readonly MixedPart[]) => MixedSegmentShape`
+  Lay a mixed segment's parts out as a {@link MixedSegmentShape}. Done once, at registration.
+- **mixedSegmentSource** _(function)_ - `mixedSegmentSource: (parts: readonly MixedPart[]) => string`
+  Build an escaped matcher source that also identifies equivalent mixed shapes.
+- **paramConstraint** _(function)_ - `paramConstraint: (text: string) => ParamConstraint | undefined`
+  Parse a fixed constraint grammar without compiling arbitrary regular expressions.
+- **paramNameHint** _(function)_ - `paramNameHint: (name: string) => string`
+  Explain why a parameter identifier cannot be registered.
+- **satisfies** _(function)_ - `satisfies: (constraint: ParamConstraint | undefined, value: string) => boolean`
+  Check a raw path capture against its optional constraint.
+- **sortRoutesBySpecificity** _(function)_ - `sortRoutesBySpecificity: <T extends { readonly pattern: CompiledRoutePattern; }>(routes: T[]) => T[]`
+  Order routes in place using the trie's precedence rules.
+- **splitMixed** _(function)_ - `splitMixed: (value: string) => MixedPart[] | undefined`
+  Separate literal text and named captures within a mixed segment.
+- **validParamName** _(function)_ - `validParamName: (name: string) => boolean`
+  Accept a parameter identifier only if its name is safe to store.
+
+### `@nifrajs/kit/response-observer`
+
+- **INSTALL_RESPONSE_OBSERVER** _(const)_ - `INSTALL_RESPONSE_OBSERVER: typeof INSTALL_RESPONSE_OBSERVER`
+  Install the response-observer adapters on a server.
+- **NodeRequestContext** _(interface)_ - `interface NodeRequestContext`
+  Allocation-light request view used by portable and Node-native header middleware.
+- **NodeRequestHook** _(type)_ - `type NodeRequestHook = ( request: NodeRequestContext, platform?: Platform, ) => MaybePromise<Response | undefined>`
+  Native equivalent of a paired `onRequest` hook. It may short-circuit, but cannot rewrite a request.
+- **NodeResponseBodyHook** _(type)_ - `type NodeResponseBodyHook = ( body: string | Uint8Array, response: NodeResponseContext, req: NodeRequestContext, status: number, ) => MaybePromise<string | Uint8Array | ResponseBodyReplacement | undefined>`
+  Native equivalent of a paired `onResponseBody` hook.
+- **NodeResponseContext** _(interface)_ - `interface NodeResponseContext`
+  Response view used by Node-direct middleware.
+- **NodeResponseHook** _(type)_ - `type NodeResponseHook = ( response: NodeResponseContext, req: NodeRequestContext, ) => MaybePromise<void>`
+  Native equivalent of a paired `onResponse` hook. It must preserve the Web hook's header semantics.
+- **RENDER_RETRY_AFTER** _(const)_ - `RENDER_RETRY_AFTER: 100000`
+- **RenderBodyHook** _(type)_ - `type RenderBodyHook = ( body: string, headers: RenderHeadersView, req: NodeRequestContext, status: number, ) => Uint8Array | undefined`
+  A synchronous fast path for a body hook, run when the framework renders a returned value.
+- **RenderHeadersView** _(type)_ - `type RenderHeadersView = Pick<ResponseHeadersView, "get" | "has" | "set" | "delete">`
+  The header view a {@link RenderBodyHook} gets: no `append`, as the headers are one plain record.
+- **RepeatedPrefix** _(interface)_ - `interface RepeatedPrefix`
+  What {@link markRepeatedPrefix} recorded for a chunk.
+- **ResponseBodyHook** _(type)_ - `type ResponseBodyHook = ( body: string | Uint8Array, headers: ResponseHeadersView, req: NodeRequestContext, status: number, ) => MaybePromise<string | Uint8Array | ResponseBodyReplacement | undefined>`
+  A portable post-serialization body hook.
+- **ResponseBodyReplacement** _(interface)_ - `interface ResponseBodyReplacement`
+  A body hook's structured replacement: new bytes (or `null` to drop the body) and/or a status.
+- **ResponseHeadersHook** _(type)_ - `type ResponseHeadersHook = ( headers: ResponseHeadersView, req: NodeRequestContext, status: number, ) => MaybePromise<void>`
+  A portable header-only response hook.
+- **ResponseHeadersView** _(interface)_ - `interface ResponseHeadersView`
+  The mutable, case-insensitive header surface a portable {@link ResponseHeadersHook} writes through.
+- **ResponseObserverHost** _(interface)_ - `interface ResponseObserverHost`
+- **ResponseObserverMethods** _(interface)_ - `interface ResponseObserverMethods`
+- **ResponseObserverRuntime** _(interface)_ - `interface ResponseObserverRuntime`
+- **applyBodyReplacement** _(function)_ - `applyBodyReplacement: (response: NodeResponseContext, replaced: string | Uint8Array | ResponseBodyReplacement | undefined) => void`
+  Apply a body hook's return to the native response outcome.
+- **createResponseObserverRuntime** _(function)_ - `createResponseObserverRuntime: () => ResponseObserverRuntime`
+- **isBodylessStatus** _(function)_ - `isBodylessStatus: (status: number) => boolean`
+- **markRepeatedPrefix** _(function)_ - `markRepeatedPrefix: (chunk: Uint8Array, source: Uint8Array, length: number) => void`
+  Record that `chunk` starts with the first `length` bytes of `source`: bytes its producer sends again in later responses and never changes, such as a cached page shell. A response observer that transforms streamed bodies may keep its work on those bytes, keyed by `source`, and reuse it. It must chec…
+- **recordHeadersView** _(function)_ - `recordHeadersView: (target: NodeResponseContext) => ResponseHeadersView`
+- **repeatedPrefixOf** _(const)_ - `repeatedPrefixOf: (chunk: Uint8Array) => RepeatedPrefix | undefined`
+  The repeated prefix {@link markRepeatedPrefix} recorded for `chunk`, if any.
+- **withReplacedBody** _(function)_ - `withReplacedBody: (response: Response, replaced: string | Uint8Array | ResponseBodyReplacement | undefined) => Response`
+  Swap a tagged Response's body for a hook's replacement, re-tagging so later body hooks and the Node fallback's direct writer see the new bytes. Explicit lengths are dropped so framing is re-derived.
+- **withResponseObserver** _(function)_ - `withResponseObserver: <T extends object>(middleware: T) => T`
+  Attach the opt-in observer runtime to a middleware bundle that uses response observation.
+
+### `@nifrajs/kit/router`
+
+- **DYNAMIC_MATCH_CACHE_CHARS** _(const)_ - `DYNAMIC_MATCH_CACHE_CHARS: number`
+  Total character budget for dynamic cache keys.
+- **DYNAMIC_MATCH_CACHE_MAX** _(const)_ - `DYNAMIC_MATCH_CACHE_MAX: 2048`
+  Maximum number of admitted dynamic path matches per router.
+- **DYNAMIC_MATCH_PENDING_CHARS** _(const)_ - `DYNAMIC_MATCH_PENDING_CHARS: 512`
+  Longest path eligible for dynamic cache admission.
+- **DYNAMIC_MATCH_PENDING_MAX** _(const)_ - `DYNAMIC_MATCH_PENDING_MAX: 256`
+  Maximum number of distinct paths awaiting a repeat hit.
+- **DynamicMatchCacheEntry** _(interface)_ - `interface DynamicMatchCacheEntry<T>`
+  Terminal and raw captures reusable for one dynamic path.
+- **DynamicMatchCacheState** _(interface)_ - `interface DynamicMatchCacheState<T>`
+  Per-router admission window and bounded cache for repeated path matches.
+- **EMPTY_PARAMS** _(const)_ - `EMPTY_PARAMS: Record<string, string>`
+  Shared immutable result for routes without captures.
+- **METHODS** _(const)_ - `METHODS: readonly ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "QUERY"]`
+  The standard HTTP methods: the ones the typed registry and the typed client know. Each has a server builder except `QUERY` (RFC 9110's safe, idempotent read with a body), which `method()` registers.
+- **Method** _(type)_ - `type Method = (typeof METHODS)[number]`
+  A built-in router method.
+- **RouteMethod** _(type)_ - `type RouteMethod = Method | (string & {})`
+  A built-in or application-defined route method.
+- **RouteNode** _(interface)_ - `interface RouteNode<T>`
+  One trie position with separate branches for each segment kind.
+- **Router** _(class)_ - `class Router<T>`
+  Match registered routes by method and encoded path using a segment trie.
+- **RouterMatch** _(type)_ - `type RouterMatch<T>`
+  A method-specific route match or the reason dispatch must continue.
+- **SLASH** _(const)_ - `SLASH: 47`
+  ASCII path separator used during trie traversal.
+- **Terminal** _(interface)_ - `interface Terminal<T>`
+  Registered method handlers sharing one path and capture order.
+- **buildParams** _(function)_ - `buildParams: (names: readonly string[], values: readonly string[]) => Record<string, string>`
+  Pair captured values with a terminal's ordered names.
+- **createNode** _(function)_ - `createNode: <T>() => RouteNode<T>`
+  Allocate an empty trie position.
+- **isRegistrableMethod** _(function)_ - `isRegistrableMethod: (method: string) => boolean`
+  Check the route method grammar and exclude methods reserved by the transport.
+- **matchNode** _(function)_ - `matchNode: <T>(node: RouteNode<T>, path: string, start: number, len: number, paramValues: string[]) => Terminal<T> | undefined`
+  Descend a route trie with backtracking in segment specificity order.
+- **resolve** _(function)_ - `resolve: <T>(terminal: Terminal<T>, method: string, params: Record<string, string>) => RouterMatch<T>`
+  Resolve a method against the handlers registered at a terminal.
+- **sameNames** _(function)_ - `sameNames: (a: readonly string[], b: readonly string[]) => boolean`
+  Check that two handlers sharing a terminal agree on parameter names and order.
+
+### `@nifrajs/kit/types`
+
+- **CtxSet** _(interface)_ - `interface CtxSet`
+  Lazy response fields observed by the renderer.
+- **Logger** _(interface)_ - `interface Logger`
+  The error sink consumed by request error logging.
+- **MaybePromise** _(type)_ - `type MaybePromise<T> = T | Promise<T>`
+  A handler result available immediately or through a promise.
+- **Platform** _(interface)_ - `interface Platform<Env = unknown>`
+  Runtime bindings and request lifetime supplied by a platform adapter.
+- **PluginHost** _(interface)_ - `interface PluginHost`
+  A request handler that a plugin can wrap while retaining its concrete host type.
+- **RawContext** _(interface)_ - `interface RawContext`
+  Context access used when finalizing a response without forcing the lazy set.
+- **RequestSource** _(interface)_ - `interface RequestSource`
+  The request fields read by the shared HTTP lanes, including lazy transport accessors.
+- **StandardIssue** _(interface)_ - `interface StandardIssue`
+  A validation issue with an optional path through the input.
+
+### `@nifrajs/kit/web-hooks`
+
+- **BUN_NATIVE_REQUEST_SAFE** _(const)_ - `BUN_NATIVE_REQUEST_SAFE: typeof BUN_NATIVE_REQUEST_SAFE`
+  Marks an `onRequest` middleware as safe to skip on Bun's native route table.
+- **OnRequestResult** _(type)_ - `type OnRequestResult = Response | ResponseResult | Request | undefined`
+  Allowed return values of an `onRequest` hook.
+- **RawOnRequest** _(type)_ - `type RawOnRequest = (req: Request, platform?: Platform) => MaybePromise<OnRequestResult>`
+- **RawOnResponse** _(type)_ - `type RawOnResponse = (response: Response, req: Request) => MaybePromise<Response>`
+- **RawOnResponseFinalized** _(type)_ - `type RawOnResponseFinalized = ( outcome: ResponseFinalization, req: Request, ) => MaybePromise<void>`
+- **ResponseFinalization** _(interface)_ - `interface ResponseFinalization`
+  The terminal response-pipeline outcome observed after every transforming `onResponse` hook.
+- **TRUSTED_ORIGINS** _(const)_ - `TRUSTED_ORIGINS: typeof TRUSTED_ORIGINS`
+  Read by `use()`: origins a middleware trusts, merged into the server's `formOrigins`.
+- **WebMiddleware** _(interface)_ - `interface WebMiddleware<Ctx = unknown>`
+  A portable bundle of lifecycle hooks applied together via `.use()`. Parameterized over `Ctx` so both `core` (`Context`) and `edge` (`EdgeContext`) share one shape.
+- **WebResponseHookHost** _(interface)_ - `interface WebResponseHookHost`
+  Narrow structural host required by the shared Web response-hook pipeline.
+- **applyOnResponse** _(function)_ - `applyOnResponse: (state: WebResponseHookHost, response: Response, req: Request) => MaybePromise<Response>`
+  Thread the response through each global `onResponse` hook. Stays SYNCHRONOUS until a hook actually returns a Promise.
+- **applyOnResponseAndFinalize** _(function)_ - `applyOnResponseAndFinalize: (state: WebResponseHookHost, response: Response, req: Request) => MaybePromise<Response>`
+- **completeResponseFinalization** _(function)_ - `completeResponseFinalization: (state: WebResponseHookHost, outcome: ResponseFinalization, req: Request) => MaybePromise<Response>`
+- **continueOnResponse** _(function)_ - `continueOnResponse: (state: WebResponseHookHost, response: Response, nextIndex: number, req: Request, handed: Response) => Promise<Response>`
+  Async tail of `applyOnResponse`: runs the remaining hooks once one has gone async.
+- **failResponseFinalization** _(function)_ - `failResponseFinalization: (state: WebResponseHookHost, response: Response, error: unknown, req: Request) => Promise<never>`
+- **notifyResponseFinalized** _(function)_ - `notifyResponseFinalized: (state: WebResponseHookHost, outcome: ResponseFinalization, req: Request) => MaybePromise<void>`
+  Notify terminal observers in order while isolating both sync and async failures.
+
 ## @nifrajs/mcp
 
 ### `@nifrajs/mcp`
@@ -4368,7 +5151,9 @@ _No named exports (side-effect entrypoint)._
 
 - **McpToolContractOptions** _(interface)_ - `interface McpToolContractOptions`
 - **ToolCallOptions** _(interface)_ - `interface ToolCallOptions`
+  Supply caller authority, resource limits and execution context.
 - **ToolContract** _(interface)_ - `interface ToolContract<Input = unknown, Output = unknown>`
+  Bind a typed executor to its validated contract.
 - **toMcpTool** _(function)_ - `toMcpTool: <Input, Output>(tool: ToolContract<Input, Output>, options?: McpToolContractOptions) => McpTool`
   Adapt a contract to MCP without creating a second validation or enforcement path.
 
@@ -4519,8 +5304,9 @@ _No named exports (side-effect entrypoint)._
 - **BearerOptions** _(interface)_ - `interface BearerOptions<P>`
 - **BodyLimitOptions** _(interface)_ - `interface BodyLimitOptions`
 - **ByteRange** _(interface)_ - `interface ByteRange`
-  `Range: bytes=...` parsing - the shared owner for every byte-range surface in the framework.
+  A closed interval of byte offsets.
 - **ByteRangeResult** _(type)_ - `type ByteRangeResult = | { readonly kind: "none" } | { readonly kind: "unsatisfiable" } | { readonly kind: "satisfiable"; readonly ranges: readonly ByteRange[] }`
+  Distinguish an ignored range header from a satisfiable or unsatisfiable request.
 - **CacheControlOptions** _(interface)_ - `interface CacheControlOptions`
 - **CacheOptions** _(interface)_ - `interface CacheOptions`
 - **CachedResponse** _(interface)_ - `interface CachedResponse`
@@ -5275,12 +6061,15 @@ _No named exports (side-effect entrypoint)._
   Portable identity for the artifact, runtime, and witness that produced one check result.
 - **ComparisonCode** _(type)_ - `type ComparisonCode = | "equal" | "improved" | "tolerated" | "regressed" | "missing" | "added" | "incomparable"`
 - **ContractAuthContext** _(type)_ - `type ContractAuthContext = "authenticated" | "unauthenticated"`
+  Specify the credentials available to a contract case.
 - **ContractCaseContext** _(interface)_ - `interface ContractCaseContext`
   Stable context passed to request/rejection hooks. It contains no request payloads or secrets.
 - **ContractCaseKind** _(type)_ - `type ContractCaseKind = "input-rejection" | "response-conformance"`
+  Distinguish rejected input from response conformance checks.
 - **ContractCoverageGap** _(interface)_ - `interface ContractCoverageGap`
 - **ContractCoverageGapCode** _(type)_ - `type ContractCoverageGapCode`
 - **ContractExpectedResponse** _(interface)_ - `interface ContractExpectedResponse`
+  Describe the expected response to a contract probe.
 - **ContractLabHandler** _(interface)_ - `interface ContractLabHandler`
 - **ContractLabRuntimeAdapter** _(interface)_ - `interface ContractLabRuntimeAdapter`
 - **ContractLabServer** _(interface)_ - `interface ContractLabServer`
@@ -5289,6 +6078,7 @@ _No named exports (side-effect entrypoint)._
 - **ContractRuntime** _(interface)_ - `interface ContractRuntime`
   A runtime target for the same generated contract cases (for example Bun, Node, and Workers).
 - **ContractTarget** _(type)_ - `type ContractTarget = "headers" | "cookies" | "params" | "body" | "query" | "response"`
+  Identify the part of a request exercised by a case.
 - **ContractTestApp** _(interface)_ - `interface ContractTestApp`
   Anything that exposes reflected routes and a Web-standard in-process fetch handler.
 - **ContractWitness** _(interface)_ - `interface ContractWitness`
@@ -8658,12 +9448,19 @@ _No named exports (side-effect entrypoint)._
 - **PredictionStoreSnapshot** _(interface)_ - `interface PredictionStoreSnapshot<State>`
 - **ReconciliationMode** _(type)_ - `type ReconciliationMode = "accept-server-state" | "reload" | "manual"`
 - **ToolApproval** _(type)_ - `type ToolApproval = | { readonly granted: true; readonly level?: number } | { readonly granted: false; readonly reason?: string }`
+  Record the caller’s approval decision.
 - **ToolCallOptions** _(interface)_ - `interface ToolCallOptions`
+  Supply caller authority, resource limits and execution context.
 - **ToolCallResult** _(type)_ - `type ToolCallResult<Output>`
+  Return the outcome and evidence of a tool call.
 - **ToolContract** _(interface)_ - `interface ToolContract<Input = unknown, Output = unknown>`
+  Bind a typed executor to its validated contract.
 - **ToolContractOptions** _(interface)_ - `interface ToolContractOptions<Input, Output, InputSchema extends StandardSchemaV1, OutputSchema extends StandardSchemaV1>`
+  Describe a tool and its input and output validators.
 - **ToolError** _(interface)_ - `interface ToolError`
+  Describe a failed tool call with a stable code and stage.
 - **ToolEvidence** _(interface)_ - `interface ToolEvidence`
+  Record a stage outcome without its payload.
 - **WebMcpExecuteContext** _(interface)_ - `interface WebMcpExecuteContext`
   What a WebMCP host passes as `execute`'s second argument; its `signal` cancels the call.
 - **WebMcpExecutionOptions** _(interface)_ - `interface WebMcpExecutionOptions`
@@ -8765,30 +9562,32 @@ _No named exports (side-effect entrypoint)._
 - **Context** _(interface)_ - `interface Context<Path extends string = string, S extends RouteSchema = RouteSchema>`
   Handler context. `params` are inferred from the path; `body` and `query` are the validated outputs of their schemas when declared (else `undefined` / raw `URLSearchParams`).
 - **ContextPlugin** _(type)_ - `type ContextPlugin<D extends object> = (<R extends Registry, Ctx>( app: Server<R, Ctx>, ) => Server<R, Ctx & D>) & { readonly pluginName?: string }`
-  A named plugin built with {@link defineContextPlugin}: it adds the context `D` to every handler downstream while threading the caller's route registry and existing context UNCHANGED. This is the type {@link definePlugin} cannot express - `definePlugin` infers its parameter from an untyped `(app) =>…
+  A named plugin built with `defineContextPlugin`: it adds the context `D` to every handler downstream while threading the caller's route registry and existing context UNCHANGED. This is the type `definePlugin` cannot express - `definePlugin` infers its parameter from an untyped `(app) => ...` arrow,…
 - **CookieOptions** _(interface)_ - `interface CookieOptions`
   Attributes for a `Set-Cookie`. `expires` is a `Date`; `maxAge` is in **seconds**.
 - **CookieSecret** _(type)_ - `type CookieSecret = string | readonly string[]`
   A signing secret, or a rotation list of them. With a list, **the first secret signs** and verification accepts **any** entry - so rotation is: prepend the new secret, keep the old one until every cookie signed by it has expired, then drop it. An empty list throws.
 - **DeclaredMountRoute** _(interface)_ - `interface DeclaredMountRoute`
   One route an opaque mount serves, as the app states it.
-- **DefinePluginResult** _(type)_ - `type DefinePluginResult<In extends AnyServer, Out extends AnyServer> = ServerTypeUnpinned<In> extends true ? PluginTypeCollapsed : NifraPlugin<In, Out>`
+- **DefinePluginResult** _(type)_ - `type DefinePluginResult<In extends PluginHost, Out extends PluginHost> = ServerTypeUnpinned<In> extends true ? PluginTypeCollapsed : NifraPlugin<In, Out>`
 - **DurableObjectNamespaceLike** _(interface)_ - `interface DurableObjectNamespaceLike`
   Structural view of a Cloudflare Durable Object namespace binding - keeps `@cloudflare/workers-types` out of `@nifrajs/core`. The real `DurableObjectNamespace` satisfies it.
 - **ExecutionContext** _(interface)_ - `interface ExecutionContext`
   A Cloudflare Workers-style execution context (the `fetch` 3rd arg). Structural - only `waitUntil` is used; declared here so `@nifrajs/core` needs no Workers type dependency.
 - **FRAMEWORK_NAME** _(const)_ - `FRAMEWORK_NAME: "Nifra"`
-  Single source of truth for the framework's user-facing name.
+  Shared brand for user-facing errors.
 - **FetchApp** _(interface)_ - `interface FetchApp<Env = unknown>`
 - **FrameworkError** _(class)_ - `class FrameworkError`
-  Base class for every error the framework throws. Carries a stable, string `code` so callers can branch on the failure programmatically rather than matching on message text. Messages are prefixed with the brand name.
+  A framework failure with a stable code for programmatic handling.
 - **FrameworkName** _(type)_ - `type FrameworkName = typeof FRAMEWORK_NAME`
+  The literal brand used in framework diagnostics.
 - **Handler** _(type)_ - `type Handler<Path extends string, S extends RouteSchema = RouteSchema, Ctx = EmptyContext> = (ctx: Context<Path, S> & Ctx) => MaybePromise<ResponseOf<S>>`
-  Public handler shape: context typed from the path, the (optional) schema, and any accumulated middleware context `Ctx` (from `derive`/`decorate`).
 - **IdentityPlugin** _(type)_ - `type IdentityPlugin<AddedHookOutput = never> = (<R extends Registry, Ctx, HookOutput>( app: Server<R, Ctx, HookOutput>, ) => Server<R, Ctx, HookOutput | AddedHookOutput>) & { readonly pluginName?: string }`
-  A named type-identity plugin built with {@link defineIdentityPlugin}. It returns the same concrete server type it receives, preserving the caller's typed registry and context across `.use()` while still allowing the plugin to register runtime hooks or handlers.
+  A named type-identity plugin built with `defineIdentityPlugin`. It returns the same concrete server type it receives, preserving the caller's typed registry and context across `.use()` while still allowing the plugin to register runtime hooks or handlers.
 - **InferInput** _(type)_ - `type InferInput<Schema extends StandardSchemaV1> = NonNullable< Schema["~standard"]["types"] >["input"]`
+  Extract the accepted input type.
 - **InferOutput** _(type)_ - `type InferOutput<Schema extends StandardSchemaV1> = NonNullable< Schema["~standard"]["types"] >["output"]`
+  Extract the validated output type.
 - **JoinRoutePath** _(type)_ - `` type JoinRoutePath<Prefix extends string, Path extends string> = Path extends "/" ? Prefix : `${Prefix}${Path}` ``
   Join a group prefix and a route path the way `Server.group` does at runtime: a group's `/` route serves the prefix itself (no trailing slash), every other path is appended verbatim.
 - **LambdaEvent** _(type)_ - `type LambdaEvent = LambdaV2Event | LambdaV1Event`
@@ -8808,8 +9607,9 @@ _No named exports (side-effect entrypoint)._
 - **McpResourceDescriptor** _(interface)_ - `interface McpResourceDescriptor`
   An app-declared MCP resource - read-only data an agent can fetch through `nifra mcp`.
 - **Method** _(type)_ - `type Method = (typeof METHODS)[number]`
-- **Middleware** _(interface)_ - `interface Middleware`
-  A bundle of lifecycle hooks applied together via {@link Server.use} - the unit `@nifrajs/middleware` ships (cors, security headers, rate-limit). Every hook is optional and wired to its lifecycle point. Middleware carrying a portable response tier must be marked with `withResponseObserver()` from `@…
+  A built-in router method.
+- **Middleware** _(type)_ - `type Middleware = WebMiddleware<Context>`
+  A bundle of lifecycle hooks applied together via {@link Server.use} - the unit `@nifrajs/middleware` ships (cors, security headers, rate-limit). Every hook is optional and wired to its lifecycle point; the hooks of several bundles run in the order the bundles were applied. Middleware carrying a por…
 - **MountFetchOptions** _(interface)_ - `interface MountFetchOptions`
   Options for a legacy fetch-handler mount.
 - **MountOptions** _(interface)_ - `interface MountOptions<Env = unknown>`
@@ -8819,36 +9619,34 @@ _No named exports (side-effect entrypoint)._
 - **NetlifyEvent** _(interface)_ - `interface NetlifyEvent`
 - **NetlifyHandler** _(type)_ - `type NetlifyHandler = (event: NetlifyEvent) => Promise<PlatformResponse>`
 - **NifraFeatureVersion** _(type)_ - `type NifraFeatureVersion = FeatureVersionOf<Version>`
-  The feature version of the `@nifrajs/core` copy that declared these types, derived from the single `VERSION` literal (type-only import - erased, so no runtime cycle with the package root).
-- **NifraPlugin** _(type)_ - `type NifraPlugin<In extends AnyServer = AnyServer, Out extends AnyServer = In> = (( app: In, ) => Out) & { readonly pluginName?: string }`
+- **NifraPlugin** _(type)_ - `type NifraPlugin<In extends PluginHost = AnyServer, Out extends PluginHost = In> = (( app: In, ) => Out) & { readonly pluginName?: string }`
   A nifra **plugin**: a function that augments an app - calling `use`/`derive`/`decorate` and/or registering routes - and returns it. Because `derive`/`decorate` are type-threaded, an **inline** `app.use((a) => a.derive(...).decorate(...))` carries the added context to handlers defined after it (the …
 - **NifraWebSocket** _(interface)_ - `interface NifraWebSocket<Data = unknown>`
   The portable socket handed to WS lifecycle callbacks. Each adapter wraps its native socket.
 - **NodeRequestContext** _(interface)_ - `interface NodeRequestContext`
-  Allocation-light request view used by Node-native header middleware.
+  Allocation-light request view used by portable and Node-native header middleware.
 - **NodeRequestHook** _(type)_ - `type NodeRequestHook = ( request: NodeRequestContext, platform?: Platform, ) => MaybePromise<Response | undefined>`
   Native equivalent of a paired `onRequest` hook. It may short-circuit, but cannot rewrite a request.
 - **NodeResponseBodyHook** _(type)_ - `type NodeResponseBodyHook = ( body: string | Uint8Array, response: NodeResponseContext, req: NodeRequestContext, status: number, ) => MaybePromise<string | Uint8Array | ResponseBodyReplacement | undefined>`
-  Native equivalent of a paired `onResponseBody` hook - the body tier's twin, mirroring what `onNodeResponseHeaders` is to `onResponseHeaders`. It receives the same already-serialized bytes the portable hook would (never `null` - bodiless renders skip the twin exactly as they skip the portable hook) …
+  Native equivalent of a paired `onResponseBody` hook.
 - **NodeResponseContext** _(interface)_ - `interface NodeResponseContext`
-  Response view used by Node-direct middleware. Header hooks mutate `headers`; a BODY hook (adapted from the portable `onResponseBody`) may replace `body` - the already-serialized bytes the direct writer is about to send - and, through its structured replacement, the status (an ETag 304 being the can…
+  Response view used by Node-direct middleware.
 - **NodeResponseHook** _(type)_ - `type NodeResponseHook = ( response: NodeResponseContext, req: NodeRequestContext, ) => MaybePromise<void>`
   Native equivalent of a paired `onResponse` hook. It must preserve the Web hook's header semantics.
 - **NodeServeOutcome** _(type)_ - `type NodeServeOutcome`
   What {@link Server.resolveNode} returns: either a plain-data render the `@nifrajs/node` adapter writes to the socket directly (`kind: "json"` - status + headers + cookies + a pre-stringified body, **no** undici `Response` built or drained), a marked buffered response body (`kind: "body"` - e.g.
 - **OnRequestResult** _(type)_ - `type OnRequestResult = Response | ResponseResult | Request | undefined`
-  What an `onRequest` hook returns: a reply (a `Response`, or a `status()`/`json()` result that takes the normal response path), a replacement `Request`, or `undefined` to continue.
 - **OpaqueMountDeclaration** _(interface)_ - `interface OpaqueMountDeclaration`
   An opaque mount's reason plus the routes it serves. Assurance lists those routes as declared, not analyzed: their capabilities are the mount's word, checked against the policy but never proven.
 - **Params** _(type)_ - `type Params<Path extends string>`
   The params a handler for `Path` reads. A parameter in a trailing optional run is optional, since the one handler serves the path with and without it: `/users/:id?` → `{ id?: string }`.
 - **PlainRender** _(interface)_ - `interface PlainRender`
-  A response described as plain data - the status, any headers of its own, and a body still in value form. A `ResponseResult` carrying one is rendered on the SAME lane a handler's plain return takes: `JSON.stringify` straight into the node writer's `kind: "json"` outcome, or the web lane's prebuilt J…
+  A JSON response represented as plain data until the selected adapter writes it.
 - **Platform** _(interface)_ - `interface Platform<Env = unknown>`
-  Runtime platform inputs, passed as `app.fetch(request, platform)`. Edge adapters (e.g. Cloudflare Workers) supply `env` (bindings) + `waitUntil`; Bun/Node/Deno omit them. Optional + runtime-neutral, so `app.fetch` stays a Web-standard handler.
+  Runtime bindings and request lifetime supplied by a platform adapter.
 - **PlatformResponse** _(interface)_ - `interface PlatformResponse`
 - **PluginTypeCollapsed** _(interface)_ - `interface PluginTypeCollapsed`
-  What {@link definePlugin} returns when its `apply` argument never pinned the input server type - the `definePlugin("x", (app) => ...)` arrow, where `app` falls back to `AnyServer`.
+  What `definePlugin` returns when its `apply` argument never pinned the input server type - the `definePlugin("x", (app) => ...)` arrow, where `app` falls back to `AnyServer`.
 - **PrefixRegistry** _(type)_ - `type PrefixRegistry<Prefix extends string, R extends Registry> = { [Path in keyof R & string as JoinRoutePath<Prefix, Path>]: R[Path] }`
   Re-key a registry under a static path prefix. Route info (params, schemas, responses) is carried unchanged: a prefix is static text, so it adds no params and cannot change any route's contract.
 - **Prettify** _(type)_ - `type Prettify<T> = { [K in keyof T]: T[K] } & {}`
@@ -8868,7 +9666,7 @@ _No named exports (side-effect entrypoint)._
 - **RequestPath** _(type)_ - `type RequestPath<Path extends string> = string extends Path ? string : RoutePaths<Path> extends infer Form extends string ? Form extends unknown ? PathText<Form> : never : never`
   The text of a request a route path serves, as a template: `/users/:id` → `` `/users/${string}` ``, `/files/:name.json` → `` `/files/${string}.json` ``, `/files/*path` → `` `/files/${string}` ``. Literal text is kept, so a value has to carry it. A constraint is not checked - `/users/:id{[0-9]+}` is …
 - **ResponseBodyHook** _(type)_ - `type ResponseBodyHook = ( body: string | Uint8Array, headers: ResponseHeadersView, req: NodeRequestContext, status: number, ) => MaybePromise<string | Uint8Array | ResponseBodyReplacement | undefined>`
-  A portable post-serialization body hook - the Fastify-`onSend`-shaped tier. The hook receives the FINAL framework-serialized bytes plus the header view, and may return replacement bytes (`undefined` keeps the body unchanged). It runs at the framework's cheapest point on every runtime: the bytes are…
+  A portable post-serialization body hook.
 - **ResponseBodyReplacement** _(interface)_ - `interface ResponseBodyReplacement`
   A body hook's structured replacement: new bytes (or `null` to drop the body) and/or a status.
 - **ResponseControls** _(interface)_ - `interface ResponseControls`
@@ -8876,14 +9674,15 @@ _No named exports (side-effect entrypoint)._
 - **ResponseFinalization** _(interface)_ - `interface ResponseFinalization`
   The terminal response-pipeline outcome observed after every transforming `onResponse` hook.
 - **ResponseHeadersHook** _(type)_ - `type ResponseHeadersHook = ( headers: ResponseHeadersView, req: NodeRequestContext, status: number, ) => MaybePromise<void>`
-  A portable header-only response hook - the recommended shape for response middleware that only reads or writes headers (security headers, CORS reflection, cache directives, negotiation). It runs on every runtime from one implementation: the server adapts it into the Web `onResponse` walk AND the No…
+  A portable header-only response hook.
 - **ResponseHeadersView** _(interface)_ - `interface ResponseHeadersView`
-  The mutable, case-insensitive header surface a portable {@link ResponseHeadersHook} writes through. Deliberately the subset of the Web `Headers` interface every runtime can satisfy natively: on the Web paths the hook receives the response's own `Headers` object directly (which structurally implemen…
+  The mutable, case-insensitive header surface a portable {@link ResponseHeadersHook} writes through.
 - **ResponseMapFor** _(type)_ - `type ResponseMapFor<S extends RouteSchema, Output> = ResponseMap<S, Output>`
   Public type seam for build-time consumers that need the complete route response map.
 - **ResponseResult** _(interface)_ - `interface ResponseResult`
+  A renderable response with optional plain data for direct writers.
 - **RouteConfigError** _(class)_ - `class RouteConfigError`
-  Thrown at route registration when a route is misconfigured. This is the boot-time rejection layer: loud and early, never deferred to the first request.
+  A route that cannot be registered because its declaration conflicts with the route grammar or table.
 - **RouteConfigErrorCode** _(type)_ - `type RouteConfigErrorCode`
   Stable codes for boot-time (L2) route configuration failures.
 - **RouteDescriptor** _(interface)_ - `interface RouteDescriptor`
@@ -8893,14 +9692,14 @@ _No named exports (side-effect entrypoint)._
 - **RouteInfoFor** _(type)_ - `type RouteInfoFor<Path extends string, S extends RouteSchema, Output, HookOutput = never>`
   Build a {@link RouteInfo} from a route's path, schema, and handler output type.
 - **RouteMethod** _(type)_ - `type RouteMethod = Method | (string & {})`
-  A method a route is registered under: a standard {@link Method}, or another token that {@link isRegistrableMethod} accepts (`PROPFIND`, `PURGE`, ...).
+  A built-in or application-defined route method.
 - **RoutePatternOverlapLimitError** _(class)_ - `class RoutePatternOverlapLimitError`
 - **RouteSchema** _(interface)_ - `interface RouteSchema`
   Per-route input schemas. Each is any Standard Schema (zod/valibot/arktype/…).
 - **Router** _(class)_ - `class Router<T>`
-  Radix-style segment trie router. Matching precedence is static > param > wildcard. Parameter/wildcard values are returned RAW (not percent-decoded); the server boundary decodes and rejects malformed encodings with a 400, keeping this layer pure and allocation-light.
+  Match registered routes by method and encoded path using a segment trie.
 - **RouterMatch** _(type)_ - `type RouterMatch<T>`
-  Result of {@link Router.find}. The `found: false` cases deliberately separate a missing path (404) from a path that exists for other methods (405), so the server layer can answer correctly and populate an `Allow` header.
+  A method-specific route match or the reason dispatch must continue.
 - **RunningServer** _(interface)_ - `interface RunningServer`
   The handle `listen()` returns - the slice of Bun's server nifra holds and exposes. Declared explicitly (rather than `ReturnType<typeof Bun.serve>`) so the public type surface doesn't leak the ambient `Bun` global into consumers' `.d.ts` resolution.
 - **SSEContext** _(interface)_ - `interface SSEContext`
@@ -8915,15 +9714,17 @@ _No named exports (side-effect entrypoint)._
 - **ScheduledHandler** _(type)_ - `type ScheduledHandler<Env = unknown> = ( controller: ScheduledController, context: { readonly env: Env; waitUntil(promise: Promise<unknown>): void }, ) => MaybePromise<void>`
   A nifra cron handler: the platform controller + the same typed `env`/`waitUntil` nifra threads into request handlers. Schedule background work with `waitUntil` so it outlives the trigger.
 - **Server** _(class)_ - `class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, HookOutput = never>`
-  The inline server. Routes are chainable and fully type-inferred. `derive`/ `decorate` extend the handler context (`Ctx`) for routes defined *after* them, with full types; `Ctx` is server-only and never touches the client registry.
 - **ServerOptions** _(interface)_ - `interface ServerOptions`
 - **StandardIssue** _(interface)_ - `interface StandardIssue`
+  A validation issue with an optional path through the input.
 - **StandardResult** _(type)_ - `type StandardResult<Output> = StandardSuccess<Output> | StandardFailure`
+  Describe a validated value or a collection of issues.
 - **StandardSchemaV1** _(interface)_ - `interface StandardSchemaV1<Input = unknown, Output = Input>`
-  The Standard Schema v1 interface (https://standardschema.dev), vendored as types + a tiny runtime helper so any compliant validator - zod, valibot, arktype, … - validates requests without coupling the framework to one lib. The spec is MIT-licensed and explicitly designed to be copied.
+  Standard Schema v1 validator contract (standardschema.dev, MIT).
 - **StandardTypes** _(interface)_ - `interface StandardTypes<Input = unknown, Output = Input>`
+  Associate schema input and output types.
 - **StandardWebSocket** _(interface)_ - `interface StandardWebSocket`
-  A standard server-side `WebSocket` - the half returned by Deno's `Deno.upgradeWebSocket` and the Workers `WebSocketPair`. {@link attachWebSocket} wires one to a nifra handler, so the Deno and Workers bridges share all the dispatch/normalization/error-isolation logic (only the upgrade call differs).
+  A server socket provided by the host runtime.
 - **StatusResponse** _(interface)_ - `interface StatusResponse<Code extends number = number, Body = unknown>`
   A status-bearing response whose code and body remain visible to TypeScript.
 - **ToolAnnotations** _(interface)_ - `interface ToolAnnotations`
@@ -8933,14 +9734,15 @@ _No named exports (side-effect entrypoint)._
 - **TypedSSEStream** _(interface)_ - `interface TypedSSEStream<Event>`
   The stream handed to an `app.sse()` handler: `send` takes the route's TYPED event payload and serializes it (JSON) into the SSE `data:` field - the compile-time half of the `sse` contract.
 - **UrlParts** _(interface)_ - `interface UrlParts`
+  The encoded path and search string, excluding the fragment.
 - **VERSION** _(const)_ - `VERSION: "5.19.0"`
-  Current package version. A hardcoded literal on purpose - core runs on the edge (no fs), so it can't read its own package.json at runtime. `scripts/version.ts` rewrites it on every release bump and `check:publish` asserts it equals `@nifrajs/core`'s package version.
 - **ValidationOutcome** _(type)_ - `type ValidationOutcome<Output> = | { readonly ok: true; readonly value: Output } | { readonly ok: false; readonly issues: ReadonlyArray<StandardIssue> }`
+  Discriminate validated values from issues.
 - **VercelHandler** _(type)_ - `type VercelHandler = (request: Request) => MaybePromise<Response>`
 - **Version** _(type)_ - `type Version = typeof VERSION`
 - **WebSocketContext** _(interface)_ - `interface WebSocketContext<Env = unknown>`
   The request-context subset the `upgrade()` guard sees - the same lazy accessors a route handler's `c` has (cookies/headers/env are read straight off the upgrade request). Structurally a slice of the core `RawContext`, so the real context object satisfies it.
-- **WebSocketData** _(type)_ - `type WebSocketData = string | Uint8Array`
+- **WebSocketData** _(type)_ - `type WebSocketData = NifraWsData`
   A received frame, normalized across runtimes: text → `string`, binary → `Uint8Array`.
 - **WebSocketHandler** _(interface)_ - `interface WebSocketHandler<Data = unknown, Env = unknown, Schema extends StandardSchemaV1 | undefined = undefined, Send extends StandardSchemaV1 | undefined = undefined, Extra = unknown>`
   A WebSocket route's lifecycle. All callbacks optional; only `message` is needed for an echo.
@@ -8950,7 +9752,7 @@ _No named exports (side-effect entrypoint)._
 - **beforeHandler** _(function)_ - `beforeHandler: <H extends (context: Context) => unknown>(hook: H) => H`
   Mark a `beforeHandle` hook to run just before the handler: a guard registered after it in the same scope still goes ahead of it, so it only sees requests every guard admitted. A hook that answers from stored state (an idempotency replay) needs this, or it would answer ahead of a later guard.
 - **carryRequestLocals** _(function)_ - `carryRequestLocals: (from: Request, to: Request) => void`
-  Join `to` to `from`'s request-local scope: each then reads every value set through either, now and later. nifra does this wherever it rebuilds a request itself; call it where a wrapper or an `onRequest` hook rebuilds one, right after `new Request(url, req)`. A value `to` already holds is kept where…
+  Preserve the request scope when an adapter replaces a request.
 - **commonSecretPatterns** _(const)_ - `commonSecretPatterns: readonly RegExp[]`
   A conservative, high-signal set of patterns for {@link RedactOptions.valuePatterns}. Covers bearer tokens, JWTs, emails, and a few well-known key formats (Stripe, GitHub, AWS access-key ids). Chosen to minimize false positives; add your own (e.g. internal id formats) as needed. Every pattern is glo…
 - **cookieNamePrefix** _(function)_ - `cookieNamePrefix: (name: string) => "secure" | "host" | undefined`
@@ -8958,11 +9760,10 @@ _No named exports (side-effect entrypoint)._
 - **defineContextPlugin** _(function)_ - `defineContextPlugin: <D extends object>(name: string, apply: <R extends Registry, Ctx>(app: Server<R, Ctx>) => Server<R, Ctx & D>) => ContextPlugin<D>`
   Define a named plugin that **adds typed context and nothing else** - the `derive` case - without collapsing the caller's types. `use` instantiates the generic signature against the concrete receiver, so `R` and `Ctx` come back unchanged with `D` intersected onto the context.
 - **defineIdentityPlugin** _(function)_ - `defineIdentityPlugin: <AddedHookOutput = never>(name: string, apply: <S extends AnyServer>(app: S) => S | AnyServer) => IdentityPlugin<AddedHookOutput>`
-  Define a type-**identity** plugin: it registers routes/hooks as a side effect but returns the app with its `Registry` + `Context` UNCHANGED. Use this (not {@link definePlugin}) for any plugin that doesn't add context types - e.g. one mounting an auth handler. It threads the caller's *concrete* serv…
-- **definePlugin** _(function)_ - `definePlugin: <In extends AnyServer, Out extends AnyServer>(name: string, apply: (app: In) => Out) => DefinePluginResult<In, Out>`
-  Name + ergonomics for a plugin that **adds typed context** (`derive`/`decorate`). `app.use(myPlugin)` applies it once; a second `use` of the same name is skipped (idempotent), so plugins can depend on each other without double-registering hooks.
+  Define a type-**identity** plugin: it registers routes/hooks as a side effect but returns the app with its `Registry` + `Context` UNCHANGED. Use this (not `definePlugin`) for any plugin that doesn't add context types - e.g. one mounting an auth handler. It threads the caller's *concrete* server typ…
+- **definePlugin** _(function)_ - `definePlugin: <In extends PluginHost = AnyServer, Out extends PluginHost = In, Apply extends (app: In) => Out = (app: In) => Out>(name: string, apply: Apply & ((app: In) => Out)) => Apply extends <Host extends PluginHos…`
 - **defineRouterPlugin** _(const)_ - `defineRouterPlugin: <AddedHookOutput = never>(name: string, apply: <S extends AnyServer>(app: S) => S | AnyServer) => IdentityPlugin<AddedHookOutput>`
-  Alias of {@link defineIdentityPlugin} with a name that says what it's FOR: a plugin that **mounts routes/hooks but adds no context type** (an auth router, an audit logger). Use this - not {@link definePlugin} - for any such plugin, or the typed client silently collapses to `any`. The "identity" in …
+  Alias of `defineIdentityPlugin` with a name that says what it's FOR: a plugin that **mounts routes/hooks but adds no context type** (an auth router, an audit logger). Use this - not `definePlugin` - for any such plugin, or the typed client silently collapses to `any`. The "identity" in `defineIdent…
 - **echoParam** _(function)_ - `echoParam: (path: string) => (context: { readonly params: Readonly<Record<string, string>>; readonly req: Request; }) => Response`
   Answer 200 with the route's final path parameter as plain text, exactly as the request spelled it: percent-escapes are left in, not decoded. Pass the route's own path:
 - **hasDuplicateCookie** _(function)_ - `hasDuplicateCookie: (header: string | null | undefined, targetName: string) => boolean`
@@ -8970,11 +9771,11 @@ _No named exports (side-effect entrypoint)._
 - **isAuthenticatedRequest** _(function)_ - `isAuthenticatedRequest: (request: Request) => boolean`
   Whether `request` passed an authentication stage or was marked with {@link markAuthenticatedRequest}. The server records the request object its response hooks receive, including one an `onRequest` hook replaced.
 - **isSameOriginForm** _(function)_ - `isSameOriginForm: (origin: string | null, secFetchSite: string | null, request: { readonly url: string; }) => boolean`
-  {@link isSameOriginRequest} for a browser form submission. Under `Referrer-Policy: no-referrer` a browser sends a same-origin form POST with `Origin: null`; that one passes on its `Sec-Fetch-Site: same-origin`, a header page script cannot set.
+  Check a browser form's origin and Fetch Metadata, including opaque origins.
 - **isSameOriginPath** _(function)_ - `isSameOriginPath: (value: string) => boolean`
-  Is `value` a destination that stays on this origin?
+  Accept absolute paths that stay on the same origin after browser normalization.
 - **isSameOriginRequest** _(function)_ - `isSameOriginRequest: (origin: string, request: { readonly url: string; }) => boolean`
-  True when `origin` is the request's own origin, as observed from inside a possibly-proxied server.
+  Compare hosts and allow TLS termination by an upstream proxy.
 - **jsonLogger** _(function)_ - `jsonLogger: (write?: (line: string) => void, options?: RedactOptions) => Logger`
   The default logger: one redacted JSON object per line. `write` is injectable for tests or alternative sinks (defaults to stderr). `commonSecretPatterns` scrubs values and the log message by default. Pass `valuePatterns` to replace those patterns. Framework keys (`level`, `message`, `time`) always w…
 - **markAuthenticatedRequest** _(function)_ - `markAuthenticatedRequest: (request: Request) => void`
@@ -8982,13 +9783,14 @@ _No named exports (side-effect entrypoint)._
 - **parseCookies** _(function)_ - `parseCookies: (header: string | null | undefined) => Record<string, string>`
   Parse a request `Cookie` header into a name→value map (values URL-decoded). Unparseable pairs are skipped rather than throwing - a junk `Cookie` header shouldn't fail the request.
 - **pathnameOf** _(function)_ - `pathnameOf: (url: string) => string`
+  Extract only the path for routing or logging.
 - **redactLogFields** _(function)_ - `redactLogFields: (fields: LogFields, options?: RedactOptions) => LogFields`
   Deep-copy `fields`, replacing values under sensitive keys with the placeholder; cycle-safe. With `options.valuePatterns`, also scans string values for those patterns (opt-in). Without options, this is pure key-name redaction (the long-standing default).
 - **rejected** _(function)_ - `rejected: (reason?: AuthenticationFailureReason, response?: Response | ResponseResult) => AuthenticationFailure`
 - **replacedRequestOf** _(function)_ - `replacedRequestOf: (request: Request) => Request | undefined`
   The request an `onRequest` hook returned this one in place of, or `undefined` for the request the exchange began with. Response hooks receive the request the route ran with, so a middleware that keyed state on the request its `onRequest` saw walks back from there to find it.
 - **requestLocal** _(function)_ - `requestLocal: <T>() => RequestLocal<T>`
-  A slot for one per-request value - a verified client IP, a request id, an auth decision - that survives the request copies nifra makes (a mount's prefix strip, a WebSocket pass reused for HTTP, target resolution) and the ones a wrapper makes with {@link carryRequestLocals}. A copy made any other wa…
+  Create a typed slot shared by related request copies.
 - **routePatternOverlap** _(function)_ - `routePatternOverlap: (left: string, right: string) => string | undefined`
   Return a deterministic path accepted by both patterns, or `undefined` when their path languages are disjoint. A pattern ending in optional params is every concrete path it serves, so `/users/:id?` overlaps `/users` as well as `/users/me`.
 - **routeTemplateOf** _(function)_ - `routeTemplateOf: (app: { routes(): ReadonlyArray<RouteDescriptor>; }) => (method: string, path: string) => string | undefined`
@@ -8996,7 +9798,7 @@ _No named exports (side-effect entrypoint)._
 - **serializeCookie** _(function)_ - `serializeCookie: (name: string, value: string, options?: CookieOptions) => string`
   Serialize a `Set-Cookie` header value. Pure - applies **no** security defaults (the caller, e.g. `c.set.cookie`, layers `HttpOnly`/`Secure`/`SameSite` on). Throws on an invalid cookie name, a header-injecting `Path`/`Domain`, a non-integer `maxAge`, a `__Secure-`/`__Host-` name whose attributes vio…
 - **server** _(function)_ - `server: <Env = unknown>(options?: ServerOptions) => Server<EmptyRegistry, { readonly env: Env; }>`
-  Create a new {@link Server}. Pass an `Env` to type the platform bindings - `server<Env>()` makes `c.env: Env` in every handler + middleware, and types the `env` argument of `app.fetch` / `toFetchHandler`. Omit it and `c.env` is `unknown` (validate/cast before use).
+  Create a new `Server`. Pass an `Env` to type the platform bindings - `server<Env>()` makes `c.env: Env` in every handler + middleware, and types the `env` argument of `app.fetch` / `toFetchHandler`. Omit it and `c.env` is `unknown` (validate/cast before use).
 - **sharedResponseCacheBypass** _(const)_ - `sharedResponseCacheBypass: RequestLocal<(request: Request) => boolean>`
   Early request policy for the shared response cache. The ISR cache applies its own route policy.
 - **signCookie** _(function)_ - `signCookie: (name: string, value: string, secret: CookieSecret) => Promise<string>`
@@ -9008,9 +9810,9 @@ _No named exports (side-effect entrypoint)._
 - **staticResponse** _(function)_ - `staticResponse: (init?: ResponseInit) => () => Response`
   Declare a bodyless response with fixed status and headers. Caller-supplied Content-Length and Transfer-Encoding are rejected.
 - **status** _(function)_ - `status: { <const Code extends number>(code: Code, body?: undefined, init?: { readonly headers?: Readonly<Record<string, string>>; }): StatusResponse<Code, undefined>; <const Code extends number, const Body>(code: Code, …`
-  Finish the request here, with this status and body, without building a `Response`.
+  Return an HTTP result that retains the status literal and body type for the client.
 - **toFetchHandler** _(function)_ - `toFetchHandler: <Env = unknown>(app: { fetch(request: Request, platform?: Platform<Env>): MaybePromise<Response>; resolveWebSocketUpgrade?(request: Request, platform?: Platform<Env>): MaybePromise<WebSocketUpgradeOutcom…`
-  Adapt a nifra app to an edge "ExportedHandler" - use it as a Cloudflare Workers (or any `fetch(request, env, ctx)` runtime) default export. It threads `env` + `ctx.waitUntil` into the nifra Context, so handlers read `c.env` and schedule background work via `c.waitUntil`:
+  Forward the platform bindings and installed WebSocket runtime to the shared adapter.
 - **toLambdaHandler** _(function)_ - `toLambdaHandler: <Env = unknown>(app: FetchApp<Env>) => LambdaHandler`
   Adapt API Gateway HTTP API (v2) and REST API (v1) events to a Web-standard app.
 - **toNetlifyHandler** _(function)_ - `toNetlifyHandler: <Env = unknown>(app: FetchApp<Env>) => NetlifyHandler`
@@ -9022,7 +9824,8 @@ _No named exports (side-effect entrypoint)._
 - **unsignValue** _(function)_ - `unsignValue: (signed: string, secret: CookieSecret) => Promise<string | null>`
   Verify a `value.signature` produced by {@link signValue} and return the value, or `null` if the signature is missing, malformed, or doesn't match. Verification is **constant-time** (`crypto.subtle.verify`), so a wrong signature can't be discovered byte-by-byte via timing.
 - **urlPartsOf** _(function)_ - `urlPartsOf: (url: string) => UrlParts`
+  Split a normalized request URL without constructing a URL object.
 - **varyOn** _(function)_ - `varyOn: (value: string | null, names: readonly string[]) => string`
-  A `Vary` header value (`null` when the response has none) that names each of `names` once, matched without regard to case. `Vary: *` already covers every request header, so it comes back unchanged.
+  Add missing Vary fields without changing an existing wildcard.
 - **writableResponse** _(function)_ - `writableResponse: (response: Response, request?: Request) => Response`
-  The response to write headers on for the request being answered: `response` itself, or a copy.
+  Reuse a response only when the current request can safely change its headers.

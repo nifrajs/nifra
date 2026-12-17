@@ -1,5 +1,5 @@
 import { afterAll, expect, spyOn, test } from "bun:test"
-import { cp, mkdtemp, realpath, rm } from "node:fs/promises"
+import { cp, mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -26,6 +26,9 @@ const copyOfCore = async (label: string): Promise<string> => {
   const dir = join(ground, label)
   await cp(join(import.meta.dir, "..", "src"), join(dir, "src"), { recursive: true })
   await cp(join(import.meta.dir, "..", "package.json"), join(dir, "package.json"))
+  const scope = join(dir, "node_modules", "@nifrajs")
+  await mkdir(scope, { recursive: true })
+  await symlink(join(import.meta.dir, "..", "..", "kit"), join(scope, "kit"), "junction")
   return join(dir, "src", "index.ts")
 }
 

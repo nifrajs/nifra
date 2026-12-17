@@ -1,10 +1,4 @@
-/**
- * Node-direct outcome shaping: the `@nifrajs/node` bridge's render form and the `Response` -> outcome
- * conversion. Mirrors `respond.ts` but skips the undici `Response` build where the adapter can write a
- * plain-data render straight to the socket. Imports only runtime-core + respond + the spine types.
- */
-
-import { jsonText } from "./json-text.ts"
+import { jsonText } from "@nifrajs/kit/server/json-response"
 import {
   applySetToResponse,
   applyStaticResponseHeaders,
@@ -15,7 +9,7 @@ import {
   responseBodyUsed,
   SENT_BODY,
   taggedResponseBody,
-} from "./respond.ts"
+} from "@nifrajs/kit/server/respond"
 import {
   EMPTY_RESPONSE_CONTROLS,
   type HandlerResult,
@@ -23,13 +17,13 @@ import {
   type PlainRender,
   plainRenderHeaders,
   type ResponseResult,
-} from "./runtime-core.ts"
-import type { CtxSet } from "./server.ts"
+} from "@nifrajs/kit/server/runtime-core"
 import {
   mergeStaticHeaderRecord,
   type StaticResponseHeaders,
   staticHeaderRecordCopy,
-} from "./static-headers.ts"
+} from "@nifrajs/kit/server/static-headers"
+import type { CtxSet } from "./request-types.ts"
 
 function isBodylessStatus(status: number): boolean {
   return status === 204 || status === 205 || status === 304
@@ -133,7 +127,7 @@ export function nodeOutcomeToResponse(outcome: NodeServeOutcome): Response {
       if (typeof value !== "string") {
         for (const item of value) headers.append(name, item)
       } else {
-        headers.set(name, value as string)
+        headers.set(name, value)
       }
     }
   }
@@ -150,6 +144,7 @@ export function nodeOutcomeToResponse(outcome: NodeServeOutcome): Response {
   // `Uint8Array<ArrayBufferLike>` vs the lib's body-init generic - runtime-accepted everywhere,
   // only the type narrows wrong under the DOM-free lib set (same idiom as the Headers cast in
   // transport-codec.ts).
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Response accepts the buffered byte view even with the DOM-free body types.
   const response = new Response(body as ConstructorParameters<typeof Response>[0], {
     status: outcome.status,
     headers,
@@ -218,17 +213,21 @@ function nodeResponseBody(response: Response): string | Uint8Array | undefined {
   return taggedResponseBody(response)
 }
 
+function emptyHeaders(): Record<string, string | readonly string[]> {
+  return Object.create(null)
+}
+
 function responseHeadersForNode(
   response: Response,
 ): Readonly<Record<string, string | readonly string[]>> | undefined {
   let headers: Record<string, string | readonly string[]> | undefined
   response.headers.forEach((value, key) => {
-    headers ??= Object.create(null) as Record<string, string | readonly string[]>
+    headers ??= emptyHeaders()
     headers[key] = value
   })
   const setCookies = response.headers.getSetCookie?.()
   if (setCookies !== undefined && setCookies.length > 0) {
-    headers ??= Object.create(null) as Record<string, string | readonly string[]>
+    headers ??= emptyHeaders()
     headers["set-cookie"] = setCookies
   }
   return headers
@@ -243,7 +242,7 @@ function applySetToNodeHeaders(
   const ambient = status >= 200 ? set._headers : undefined
   const cookies = set._cookies
   const copy = (): Record<string, string | readonly string[]> =>
-    Object.assign(Object.create(null) as Record<string, string | readonly string[]>, headers)
+    Object.assign(emptyHeaders(), headers)
   let out: Record<string, string | readonly string[]> | undefined
   if (ambient !== undefined) {
     let own: Set<string> | undefined

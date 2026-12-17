@@ -1,3 +1,4 @@
+import { isRecord } from "./internal/record.ts"
 /** Versioned, token-only replay metadata shared by verification tools. */
 
 export interface ReplayFile {
@@ -22,8 +23,10 @@ export interface LegacyFailureReplayFile {
   readonly schedule: readonly Record<string, unknown>[]
 }
 
+/** Accept current replay metadata or a legacy recording. */
 export type CompatibleReplayFile = ReplayFile | LegacyContractReplayFile | LegacyFailureReplayFile
 
+/** Validate the identity and digest of a recording. */
 export function defineReplayFile(input: Omit<ReplayFile, "version">): ReplayFile {
   if (input.gate.trim() === "" || input.case.trim() === "" || input.seed.trim() === "")
     throw new TypeError("replay metadata requires gate, case, and seed")
@@ -32,16 +35,15 @@ export function defineReplayFile(input: Omit<ReplayFile, "version">): ReplayFile
   return Object.freeze({ version: 1, ...input, meta: Object.freeze({ ...input.meta }) })
 }
 
+function ownFields(value: unknown) {
+  return isRecord(value) ? Object.fromEntries(Object.entries(value)) : undefined
+}
+
+/** Validate version one metadata without accepting legacy shapes. */
 export function parseReplayFile(value: unknown): ReplayFile {
-  const record =
-    typeof value === "object" && value !== null && !Array.isArray(value)
-      ? Object.fromEntries(Object.entries(value))
-      : undefined
+  const record = ownFields(value)
   if (record === undefined) throw new TypeError("invalid replay file")
-  const meta =
-    typeof record.meta === "object" && record.meta !== null && !Array.isArray(record.meta)
-      ? Object.fromEntries(Object.entries(record.meta))
-      : undefined
+  const meta = ownFields(record.meta)
   const gate = typeof record.gate === "string" ? record.gate : undefined
   const caseId = typeof record.case === "string" ? record.case : undefined
   const seed = typeof record.seed === "string" ? record.seed : undefined
@@ -70,10 +72,7 @@ export function parseCompatibleReplayFile(value: unknown): CompatibleReplayFile 
   try {
     return parseReplayFile(value)
   } catch {
-    const record =
-      typeof value === "object" && value !== null && !Array.isArray(value)
-        ? Object.fromEntries(Object.entries(value))
-        : undefined
+    const record = ownFields(value)
     if (
       typeof record?.seed === "number" &&
       Number.isSafeInteger(record.seed) &&

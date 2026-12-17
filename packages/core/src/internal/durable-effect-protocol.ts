@@ -1,5 +1,6 @@
 import type { DurableEffectRecord, DurableEffectState } from "./durable-types.ts"
 
+/** Describe an effect transition against a known version. */
 export interface DurableEffectTransitionInput {
   readonly effectId: string
   readonly version: number
@@ -9,6 +10,7 @@ export interface DurableEffectTransitionInput {
   readonly errorCode?: string
 }
 
+/** Define validation and application of durable effect changes. */
 export interface DurableEffectProtocol {
   transition(
     current: DurableEffectRecord | undefined,
@@ -28,10 +30,11 @@ function transitionEffect(
     state: input.to,
     updatedAt: input.updatedAt,
     version: current.version + 1,
-    ...(input.errorCode === undefined ? {} : { errorCode: input.errorCode }),
+    ...(input.errorCode === undefined ? undefined : { errorCode: input.errorCode }),
   })
 }
 
+/** Apply the effect transition rules shared by storage backends. */
 export const durableEffectProtocol: DurableEffectProtocol = Object.freeze({
   transition: transitionEffect,
 })

@@ -1,15 +1,6 @@
-/**
- * The opt-in MCP runtime plugin.
- *
- * `.use(mcp())` enables `.tool()`, `.resource()`, and `.prompt()`. Without it those methods throw at
- * registration (fail-closed), so an ordinary HTTP app never evaluates or bundles the MCP wiring. This
- * is the same install seam as `.use(idempotency())` / `.use(effectLedger())` - one consistent `.use()`
- * opt-in, not a side-effect import.
- */
-import { INSTALL_MCP } from "./server/install.ts"
 import type { McpRuntime } from "./server/mcp-hook.ts"
-import type { IdentityPlugin } from "./server/plugin.ts"
-import type { AnyServer } from "./server/server.ts"
+import { INSTALL_MCP } from "./server/runtime-config.ts"
+import type { IdentityPlugin } from "./server/server.ts"
 
 const MCP_RUNTIME: McpRuntime = {
   tool(name, config, handler) {
@@ -24,7 +15,7 @@ const MCP_RUNTIME: McpRuntime = {
       descriptor: {
         name,
         description: config.description,
-        ...(config.annotations !== undefined ? { annotations: config.annotations } : {}),
+        ...(config.annotations !== undefined ? { annotations: config.annotations } : undefined),
       },
     }
   },
@@ -32,8 +23,8 @@ const MCP_RUNTIME: McpRuntime = {
     return {
       uri,
       name: config.name,
-      ...(config.description !== undefined ? { description: config.description } : {}),
-      ...(config.mimeType !== undefined ? { mimeType: config.mimeType } : {}),
+      ...(config.description !== undefined ? { description: config.description } : undefined),
+      ...(config.mimeType !== undefined ? { mimeType: config.mimeType } : undefined),
       read,
     }
   },
@@ -41,7 +32,7 @@ const MCP_RUNTIME: McpRuntime = {
     return {
       name,
       description: config.description,
-      ...(config.arguments !== undefined ? { arguments: config.arguments } : {}),
+      ...(config.arguments !== undefined ? { arguments: config.arguments } : undefined),
       handler,
     }
   },
@@ -57,9 +48,10 @@ interface McpInstallable {
  * `.prompt()`. Applying it twice is a no-op (named plugin dedupe).
  */
 export function mcp(): IdentityPlugin {
-  const apply = <S extends AnyServer>(app: S): S => {
-    ;(app as McpInstallable)[INSTALL_MCP](MCP_RUNTIME)
+  const apply = <S extends object>(app: S): S => {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The plugin receives a Server with this internal Symbol.for installer.
+    ;(app as S & McpInstallable)[INSTALL_MCP](MCP_RUNTIME)
     return app
   }
-  return Object.assign(apply, { pluginName: "nifra:mcp" }) as IdentityPlugin
+  return Object.assign(apply, { pluginName: "nifra:mcp" })
 }

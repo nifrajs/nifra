@@ -1,25 +1,5 @@
-/**
- * The opt-in WebSocket runtime plugin.
- *
- * `.use(websocket())` enables `app.ws()`:
- *
- *   import { websocket } from "@nifrajs/core/ws"
- *
- *   const app = server().use(websocket()).ws("/chat", { message: (ws, data) => ws.send(data) })
- *
- * Without it, `app.ws()` throws at registration (fail-closed), so an app that never uses WebSockets
- * never evaluates or bundles the WS dispatcher, pub/sub registry, and Bun socket plumbing (~1.5 KB
- * gzipped on the minimal-app size benchmark). The runtime installs on that server instance only -
- * the same `.use()` install seam as `mcp()` / `streaming()` / `idempotency()`, not a process-global
- * or a side-effect import.
- *
- * Serving adapters that wire standard sockets themselves (`@nifrajs/workers`) import
- * `attachWebSocket` / `TopicRegistry` from here too.
- */
-
-import { INSTALL_WS } from "./server/install.ts"
-import type { IdentityPlugin } from "./server/plugin.ts"
-import type { AnyServer } from "./server/server.ts"
+import { INSTALL_WS } from "./server/runtime-config.ts"
+import type { IdentityPlugin } from "./server/server.ts"
 import {
   acceptedHandshake,
   attachWebSocket,
@@ -91,11 +71,12 @@ interface WsInstallable {
  * a no-op (named plugin dedupe).
  */
 export function websocket(): IdentityPlugin {
-  const apply = <S extends AnyServer>(app: S): S => {
-    ;(app as WsInstallable)[INSTALL_WS](WS_RUNTIME)
+  const apply = <S extends object>(app: S): S => {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The plugin receives a Server with this internal Symbol.for installer.
+    ;(app as S & WsInstallable)[INSTALL_WS](WS_RUNTIME)
     return app
   }
-  return Object.assign(apply, { pluginName: "nifra:websocket" }) as IdentityPlugin
+  return Object.assign(apply, { pluginName: "nifra:websocket" })
 }
 
 export type {

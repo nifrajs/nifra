@@ -236,37 +236,6 @@
       "reason": "realpath of the filesystem root never throws, so the root is never reached here."
     }
   ],
-  "packages/core/src/server/body-lane.ts": [
-    {
-      "op": "condition->true",
-      "fn": "crossSiteFormRefused",
-      "code": "const authorization = type === \"\" ? headerOf(source, \"authorization\") : null",
-      "from": "type === \"\"",
-      "reason": "`authorization` is read only inside the `type === \"\"` branch below, so reading it for a typed request changes nothing."
-    },
-    {
-      "op": "condition->false",
-      "fn": "readBoundedJsonNow",
-      "code": "return onResult === undefined ? streamed : streamed.then(onResult, onError)",
-      "from": "onResult === undefined",
-      "reason": "The no-continuation overload supplies neither callback, so then(undefined, undefined) forwards the same value or rejection."
-    },
-    {
-      "op": "return undefined",
-      "fn": "formOriginAllowed",
-      "code": "if (origin === null || formOrigins === undefined) return false",
-      "from": "return false",
-      "reason": "Both callers negate the helper result. Replacing false with undefined still refuses the form."
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "crossSiteFormRefused",
-      "code": "if (site === \"same-origin\" || (origin === null && isSameOriginForm(origin, site, source))) {",
-      "from": "===",
-      "nth": 1,
-      "reason": "When the fast path skips a missing Origin, formOriginAllowed applies the same Fetch Metadata decision. An explicit same-origin request also passes that final check."
-    }
-  ],
   "packages/core/src/server/response-contract-lane.ts": [
     {
       "op": "condition->true",
@@ -1784,99 +1753,6 @@
       "reason": "The loop is reached only when children lengths are equal, where the extra iteration compares undefined with undefined and finds them equal."
     }
   ],
-  "packages/core/src/idempotency.ts": [
-    {
-      "op": "condition->false",
-      "fn": "boundedResponseBytes",
-      "code": "if (cloneBody === null) return new Uint8Array()",
-      "from": "cloneBody === null",
-      "reason": "The function has already observed a non-null original body; Response.clone() preserves a non-null body, so the branch is unreachable."
-    },
-    {
-      "op": "return undefined",
-      "fn": "boundedResponseBytes",
-      "code": "if (cloneBody === null) return new Uint8Array()",
-      "from": "return new Uint8Array()",
-      "reason": "The cloned body cannot be null after the original body check, so changing this unreachable return has no observable path."
-    },
-    {
-      "op": "condition->true",
-      "fn": "boundedResponseBytes",
-      "code": "if (liveBody !== null) cancellations.push(liveBody.cancel())",
-      "from": "liveBody !== null",
-      "reason": "The original response body was checked non-null before cloning and remains the live tee branch during the oversize read."
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "validIdempotencyKey",
-      "code": "for (let i = 0; i < key.length; i++) {",
-      "from": "<",
-      "reason": "charCodeAt(key.length) is NaN which fails < 33 || > 126, so <= exits cleanly without returning false."
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "mayHoldLossyNumber",
-      "code": "for (let i = 15; i < text.length; i += 16) {",
-      "from": "<",
-      "reason": "The extra probe at text.length reads NaN from charCodeAt, so the digit-or-dot check skips it."
-    },
-    {
-      "op": "return undefined",
-      "fn": "mayHoldLossyNumber",
-      "code": "return false",
-      "from": "return false",
-      "reason": "Both callers use the result as a condition. Falling through with undefined selects the same branch as false."
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "bytesToBase64",
-      "code": "for (let i = 0; i < bytes.length; i += BASE64_CHUNK) {",
-      "from": "<",
-      "reason": "At exact length, empty subarray slice or out-of-bounds write on fixed Uint8Array is a silent no-op."
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "base64ToBytes",
-      "code": "for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)",
-      "from": "<",
-      "reason": "At exact length, empty subarray slice or out-of-bounds write on fixed Uint8Array is a silent no-op."
-    },
-    {
-      "op": "condition->false",
-      "fn": "base64DecodedLength",
-      "code": "if (value === \"\") return 0",
-      "from": "value === \"\"",
-      "reason": "Empty string evaluates to (0 / 4) * 3 - 0 === 0 via the main path anyway."
-    },
-    {
-      "op": "return undefined",
-      "fn": "base64DecodedLength",
-      "code": "if (value === \"\") return 0",
-      "from": "return 0",
-      "reason": "The only use is decodedLength > maxBytes. Both undefined and 0 fail that comparison for every allowed non-negative limit, and an empty body replays as null."
-    },
-    {
-      "op": "delete statement",
-      "fn": "boundedResponseBytes",
-      "code": "reader.releaseLock()",
-      "from": "reader.releaseLock()",
-      "reason": "Releasing the reader lock in finally on the discarded cloned stream is unobservable."
-    },
-    {
-      "op": "condition->true",
-      "fn": "serializeResponse",
-      "code": "body: bytes.length > 0 ? bytesToBase64(bytes) : \"\",",
-      "from": "bytes.length > 0",
-      "reason": "bytesToBase64(new Uint8Array(0)) returns btoa(\"\") === \"\" identically."
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "serializeResponse",
-      "code": "body: bytes.length > 0 ? bytesToBase64(bytes) : \"\",",
-      "from": ">",
-      "reason": "bytesToBase64(new Uint8Array(0)) returns btoa(\"\") === \"\" identically."
-    }
-  ],
   "packages/web/src/prerender.ts": [
     {
       "op": "condition->false",
@@ -1884,73 +1760,6 @@
       "code": "replay === undefined",
       "from": "replay === undefined",
       "reason": "An exchange registered as undefined is no exchange: the app answers the data request exactly as a plain fetch does."
-    }
-  ],
-  "packages/core/src/ledger.ts": [
-    {
-      "op": "binary <-><=",
-      "fn": "printableToken",
-      "code": "for (let index = 0; index < value.length; index++) {",
-      "from": "<",
-      "reason": "At index === value.length, charCodeAt returns NaN which fails both < 33 and > 126, so the loop exits equivalently."
-    },
-    {
-      "op": "flip boolean",
-      "fn": "computeEffectDigest",
-      "code": "false,",
-      "from": "false",
-      "reason": "The imported HMAC WebCrypto key stays closure-local and is never exported; extractable true vs false is unobservable."
-    },
-    {
-      "op": "return undefined",
-      "fn": "printableToken",
-      "code": "if (code < 33 || code > 126) return false",
-      "from": "return false",
-      "reason": "Returning undefined is falsy, and every caller checks !printableToken(...) equivalently to false."
-    },
-    {
-      "op": "return undefined",
-      "fn": "printableToken",
-      "code": "if (typeof value !== \"string\" || value.length === 0 || value.length > maxLength) return false",
-      "from": "return false",
-      "reason": "Returning undefined is falsy, and every caller checks !printableToken(...) equivalently to false."
-    }
-  ],
-  "packages/core/src/capabilities.ts": [
-    {
-      "op": "binary >->>=",
-      "fn": "admit",
-      "code": "if (guard.interceptors.length > 0) {",
-      "from": ">",
-      "reason": "Empty runCapabilityInterceptors([]) immediately returns without running anything, making the length check an optimization."
-    },
-    {
-      "op": "condition->true",
-      "fn": "admit",
-      "code": "if (guard.interceptors.length > 0) {",
-      "from": "guard.interceptors.length > 0",
-      "reason": "Empty runCapabilityInterceptors([]) immediately returns without running anything, making the length check an optimization."
-    },
-    {
-      "op": "condition->true",
-      "fn": "signalFor",
-      "code": "if (signal !== undefined) return signal",
-      "from": "signal !== undefined",
-      "reason": "createEffectScope supplies its own fallback AbortSignal when context.signal is undefined."
-    },
-    {
-      "op": "delete statement",
-      "fn": "signalFor",
-      "code": "unboundedCapabilitySignal ??= new AbortController().signal",
-      "from": "unboundedCapabilitySignal ??= new AbortController().signal",
-      "reason": "createEffectScope supplies its own fallback AbortSignal when context.signal is undefined."
-    },
-    {
-      "op": "condition->false",
-      "fn": "executeCapability",
-      "code": "...(trace === undefined ? {} : { trace }),",
-      "from": "trace === undefined",
-      "reason": "emitEffectLifecycle omits undefined trace properties, making trace: undefined equivalent to omitting the key."
     }
   ],
   "packages/web/src/internal/server-boundary.ts": [
@@ -1962,161 +1771,546 @@
       "reason": "At i === source.length, source[i] is undefined which matches no comment/quote/escape branch and advances past the condition."
     }
   ],
-  "packages/core/src/server/multipart.ts": [
+  "packages/edge/src/index.ts": [
     {
       "op": "condition->true",
-      "fn": "fileOf",
-      "code": "const wanted = PRINTABLE.test(type) ? type.toLowerCase() : \"\"",
-      "from": "PRINTABLE.test(type)",
-      "reason": "Web File constructor already ignores non-printable types and lowercases valid MIME types, returning the identical file.type."
+      "fn": "EdgeServer.addRoute",
+      "code": ": guardForm === true",
+      "from": "guardForm === true",
+      "reason": "When guardForm is undefined, storing { handler, guardForm: undefined } keeps entry.guardForm falsy identically to { handler }."
     },
     {
       "op": "condition->false",
-      "fn": "fileOf",
-      "code": "return file.type === wanted ? file : new File([content], name, { type: wanted.toUpperCase() })",
-      "from": "file.type === wanted",
-      "reason": "Web File constructor already ignores non-printable types and lowercases valid MIME types, returning the identical file.type."
-    },
-    {
-      "op": "condition->true",
-      "fn": "textOf",
-      "code": "if (end - start <= SHORT_TEXT) {",
-      "from": "end - start <= SHORT_TEXT",
-      "reason": "The SHORT_TEXT branch is an ASCII fast path that falls back to UTF8.decode for >= 0x80 and produces the identical string."
+      "fn": "EdgeServer.addRoute",
+      "code": "if (path.indexOf(\"?\") === -1) this.#router.add(method, path, entry)",
+      "from": "path.indexOf(\"?\") === -1",
+      "reason": "expandOptionalParams returns [path] when no optional marker is present, so the indexOf check is a fast path."
     },
     {
       "op": "condition->false",
-      "fn": "textOf",
-      "code": "if (end - start <= SHORT_TEXT) {",
-      "from": "end - start <= SHORT_TEXT",
-      "reason": "The SHORT_TEXT branch is an ASCII fast path that falls back to UTF8.decode for >= 0x80 and produces the identical string."
+      "fn": "EdgeServer.#dispatch",
+      "code": "const params = match.params === EMPTY_PARAMS ? match.params : decodeRouteParams(match.params)",
+      "from": "match.params === EMPTY_PARAMS",
+      "reason": "decodeRouteParams(EMPTY_PARAMS) returns an equivalent empty params object; the identity check only skips the call."
     },
     {
-      "op": "binary <=-><",
-      "fn": "textOf",
-      "code": "if (end - start <= SHORT_TEXT) {",
-      "from": "<=",
-      "reason": "The SHORT_TEXT branch is an ASCII fast path that falls back to UTF8.decode for >= 0x80 and produces the identical string."
-    },
-    {
-      "op": "binary -->+",
-      "fn": "textOf",
-      "code": "if (end - start <= SHORT_TEXT) {",
-      "from": "-",
-      "reason": "The SHORT_TEXT branch is an ASCII fast path that falls back to UTF8.decode for >= 0x80 and produces the identical string."
+      "op": "condition->false",
+      "fn": "EdgeServer.fetch",
+      "code": "return out instanceof Promise ? out : Promise.resolve(out)",
+      "from": "out instanceof Promise",
+      "reason": "Promise.resolve(p) returns p itself for a native promise, so wrapping a promise again is the same promise."
     }
   ],
-  "packages/core/src/durable-approval.ts": [
+  "packages/edge/src/shared.ts": [
     {
-      "op": "binary *->/",
-      "fn": "base64UrlToBytes",
-      "code": ".padEnd(Math.ceil(value.length / 4) * 4, \"=\")",
-      "from": "*",
-      "reason": "atob accepts unpadded base64url payloads identically to padded payloads for all valid lengths."
+      "op": "binary <-><=",
+      "fn": "slicePathname",
+      "code": "return rawUrl.slice(start, question !== -1 && question < end ? question : end)",
+      "from": "<",
+      "reason": "question is the index of ? and end is rawUrl.length or index of #, so question === end is impossible."
+    }
+  ],
+  "packages/edge/src/full.ts": [
+    {
+      "op": "condition->true",
+      "fn": "FullEdgeContext.constructor",
+      "code": "if (principal !== undefined) this.principal = principal",
+      "from": "principal !== undefined",
+      "reason": "FullEdgeContext declares the principal field, so assigning undefined produces the same own property value."
+    },
+    {
+      "op": "condition->true",
+      "fn": "FullEdgeContext.request",
+      "code": "this.#rawRequest ??= this.#cap ? capBodyBytes(this.#request, this.#maxBodyBytes) : this.#request",
+      "from": "this.#cap",
+      "reason": "Routes with cap=false have already read and bounded the body before the handler runs, so re-capping has no observable effect."
     },
     {
       "op": "flip boolean",
-      "fn": "createApprovalCoordinator",
-      "code": "const key = crypto.subtle.importKey(\"raw\", secret, { name: \"HMAC\", hash: \"SHA-256\" }, false, [",
+      "fn": "<module>",
+      "code": "#hasDecorations = false",
       "from": "false",
-      "reason": "The imported HMAC WebCrypto key is closure-local and never exported; extractable is unobservable."
+      "reason": "Object.assign(ctx, {}) and copying an empty decorations object are no-ops; #hasDecorations only skips the allocation."
+    },
+    {
+      "op": "delete statement",
+      "fn": "EdgeServer.constructor",
+      "code": "this.#options = options",
+      "from": "this.#options = options",
+      "reason": "Grouped routes execute on the parent server with the parent options; passing undefined options to the temporary scope builder does not affect runtime dispatch."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.use",
+      "code": "typeof observer !== \"object\" ||",
+      "from": "typeof observer !== \"object\" || observer === null || typeof Reflect.get(observer, \"install\") !== \"function\"",
+      "reason": "Skipping the explicit TypeError guard immediately invokes observer.install(...) which throws TypeError identically."
+    },
+    {
+      "op": "binary ||->&&",
+      "fn": "EdgeServer.use",
+      "code": "observer === null ||",
+      "from": "||",
+      "reason": "Skipping the explicit TypeError guard immediately invokes observer.install(...) which throws TypeError identically."
+    },
+    {
+      "op": "binary ||->&&",
+      "fn": "EdgeServer.use",
+      "code": "typeof observer !== \"object\" ||",
+      "from": "||",
+      "reason": "Skipping the explicit TypeError guard immediately invokes observer.install(...) which throws TypeError identically."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.use",
+      "code": "if (typeof trusted === \"function\") {",
+      "from": "typeof trusted === \"function\"",
+      "reason": "TRUSTED_ORIGINS is only defined on middleware as a predicate function; checking typeof only narrows the type."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.use",
+      "code": "(typeof listed === \"function\" ? listed(origin) : listed?.includes(origin)) === true ||",
+      "from": "typeof listed === \"function\"",
+      "reason": "When formOrigins is an array or undefined, the trusted predicate still evaluates in the || chain."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.use",
+      "code": "if (arg.onResponseFinalized !== undefined) this.onResponseFinalized(arg.onResponseFinalized)",
+      "from": "arg.onResponseFinalized !== undefined",
+      "reason": "applyOnResponseAndFinalize catches hook errors fail-open, so pushing an absent hook has no observable effect."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.use",
+      "code": "if (arg.onError !== undefined) this.onError(arg.onError)",
+      "from": "arg.onError !== undefined",
+      "reason": "#handleError catches non-Response throws from error hooks, so pushing an absent hook falls through identically."
+    },
+    {
+      "op": "binary ||->&&",
+      "fn": "EdgeServer.authenticate",
+      "code": "if (stage === null || typeof stage !== \"object\" || typeof stage.run !== \"function\") {",
+      "from": "||",
+      "nth": 1,
+      "reason": "Skipping the explicit TypeError guard immediately accesses stage.id / stage.run and throws TypeError."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.responseHeaders",
+      "code": "if (this.onResponseHooks.length > 0) {",
+      "from": "this.onResponseHooks.length > 0",
+      "reason": "When no onResponse hooks exist yet, applying static headers as a response hook vs #staticResponseHeaders produces identical response headers."
     },
     {
       "op": "binary >->>=",
-      "fn": "verify",
-      "code": "if (typeof token !== \"string\" || token.length > 2048) throw new ApprovalTokenInvalidError()",
+      "fn": "EdgeServer.responseHeaders",
+      "code": "if (this.onResponseHooks.length > 0) {",
       "from": ">",
-      "reason": "Every v1.<payload>.<43-char-sha256-hmac> token has length 47 + payload.length; hitting 2048 requires payload.length = 2001 ≡ 1 (mod 4), which is impossible for valid unpadded base64url."
+      "reason": "When no onResponse hooks exist yet, applying static headers as a response hook vs #staticResponseHeaders produces identical response headers."
+    },
+    {
+      "op": "condition->true",
+      "fn": "renderFailed",
+      "code": "if (this.#logger !== undefined) {",
+      "from": "this.#logger !== undefined",
+      "reason": "renderThrough wraps host.renderFailed in a fail-open try/catch, so calling emitRequestErrorLog with undefined logger is caught silently."
+    },
+    {
+      "op": "delete statement",
+      "fn": "EdgeServer.#enableResponseBodyTagging",
+      "code": "recordResidentTexts()",
+      "from": "recordResidentTexts()",
+      "reason": "Enabling resident text tracking only affects memory/fast-path tagging for resident strings, not observable HTTP responses."
     },
     {
       "op": "condition->false",
-      "fn": "MemoryApprovalStore.get",
-      "code": "return record === undefined ? undefined : Object.freeze(cloneValue(record))",
-      "from": "record === undefined",
-      "reason": "cloneValue(undefined) returns undefined and Object.freeze(undefined) returns undefined."
-    }
-  ],
-  "packages/core/src/durable-effect.ts": [
+      "fn": "EdgeServer.#observerMethods",
+      "code": "typeof methods.onResponseHeaders !== \"function\" ||",
+      "from": "typeof methods.onResponseHeaders !== \"function\" || typeof methods.onResponseBody !== \"function\" || typeof methods.onResp",
+      "reason": "Skipping the guard immediately invokes the missing observer method and throws TypeError identically."
+    },
     {
-      "op": "condition->false",
-      "fn": "MemoryDurableEffectStore.get",
-      "code": "return record === undefined ? undefined : Object.freeze(cloneValue(record))",
-      "from": "record === undefined",
-      "reason": "cloneValue(undefined) returns undefined and Object.freeze(undefined) returns undefined."
+      "op": "binary ||->&&",
+      "fn": "EdgeServer.#observerMethods",
+      "code": "typeof methods.onResponseBody !== \"function\" ||",
+      "from": "||",
+      "reason": "Skipping the guard immediately invokes the missing observer method and throws TypeError identically."
+    },
+    {
+      "op": "binary ||->&&",
+      "fn": "EdgeServer.#observerMethods",
+      "code": "typeof methods.onResponseHeaders !== \"function\" ||",
+      "from": "||",
+      "reason": "Skipping the guard immediately invokes the missing observer method and throws TypeError identically."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.group",
+      "code": "if (this.#hasDecorations) {",
+      "from": "this.#hasDecorations",
+      "reason": "Object.assign(ctx, {}) and copying an empty decorations object are no-ops; #hasDecorations only skips the allocation."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.group",
+      "code": "if (scope.responseBodyTag !== undefined) {",
+      "from": "scope.responseBodyTag !== undefined",
+      "reason": "Child servers without a body observer never tag responses with a distinct owner, so owner-set propagation only matters when a child observer is installed."
+    },
+    {
+      "op": "delete statement",
+      "fn": "EdgeServer.group",
+      "code": "this.#responseBodyOwners.add(scope.responseBodyTag)",
+      "from": "this.#responseBodyOwners.add(scope.responseBodyTag)",
+      "reason": "Child servers without a body observer never tag responses with a distinct owner, so owner-set propagation only matters when a child observer is installed."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.merge",
+      "code": "if (other.responseBodyTag !== undefined) {",
+      "from": "other.responseBodyTag !== undefined",
+      "reason": "Child servers without a body observer never tag responses with a distinct owner, so owner-set propagation only matters when a child observer is installed."
+    },
+    {
+      "op": "delete statement",
+      "fn": "EdgeServer.merge",
+      "code": "this.#responseBodyOwners.add(other.responseBodyTag)",
+      "from": "this.#responseBodyOwners.add(other.responseBodyTag)",
+      "reason": "Child servers without a body observer never tag responses with a distinct owner, so owner-set propagation only matters when a child observer is installed."
     },
     {
       "op": "condition->false",
-      "fn": "MemoryDurableEffectStore.transition",
-      "code": "if (current === undefined) return false",
-      "from": "current === undefined",
-      "reason": "durableEffectProtocol.transition(undefined, input) already returns undefined on the preceding line, making current === undefined unreachable."
+      "fn": "EdgeServer.#prefixed",
+      "code": "if (this.#routePrefix === \"\") return path",
+      "from": "this.#routePrefix === \"\"",
+      "reason": "With an empty #routePrefix, \"\" + path equals path (and \"/\" returns \"\" only if prefix is empty, which is handled by the leading-slash branch)."
     },
     {
-      "op": "return undefined",
-      "fn": "MemoryDurableEffectStore.transition",
-      "code": "if (current === undefined) return false",
-      "from": "return false",
-      "reason": "durableEffectProtocol.transition(undefined, input) already returns undefined on the preceding line, making current === undefined unreachable."
+      "op": "condition->false",
+      "fn": "EdgeServer.addRoute",
+      "code": "const authStages = this.#authStages.length === 0 ? EMPTY_LIST : this.#authStages.slice()",
+      "from": "this.#authStages.length === 0",
+      "reason": "Slicing an empty hook array produces an equivalent empty array; EMPTY_LIST only avoids the allocation."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.addRoute",
+      "code": "const derives = this.#derives.length === 0 ? EMPTY_LIST : this.#derives.slice()",
+      "from": "this.#derives.length === 0",
+      "reason": "Slicing an empty hook array produces an equivalent empty array; EMPTY_LIST only avoids the allocation."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.addRoute",
+      "code": "const decorations = this.#hasDecorations ? { ...this.#decorations } : undefined",
+      "from": "this.#hasDecorations",
+      "reason": "Object.assign(ctx, {}) and copying an empty decorations object are no-ops; #hasDecorations only skips the allocation."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.addRoute",
+      "code": "const befores = this.#befores.length === 0 ? EMPTY_LIST : this.#befores.slice()",
+      "from": "this.#befores.length === 0",
+      "reason": "Slicing an empty hook array produces an equivalent empty array; EMPTY_LIST only avoids the allocation."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.addRoute",
+      "code": "const afters = this.#afters.length === 0 ? EMPTY_LIST : this.#afters.slice()",
+      "from": "this.#afters.length === 0",
+      "reason": "Slicing an empty hook array produces an equivalent empty array; EMPTY_LIST only avoids the allocation."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.addRoute",
+      "code": "const arounds = this.#arounds.length === 0 ? EMPTY_LIST : this.#arounds.slice()",
+      "from": "this.#arounds.length === 0",
+      "reason": "Slicing an empty hook array produces an equivalent empty array; EMPTY_LIST only avoids the allocation."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.addRoute",
+      "code": "const errors = this.#errors.length === 0 ? EMPTY_LIST : this.#errors.slice()",
+      "from": "this.#errors.length === 0",
+      "reason": "Slicing an empty hook array produces an equivalent empty array; EMPTY_LIST only avoids the allocation."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.addRoute",
+      "code": "authStages.length === 0 &&",
+      "from": "===",
+      "reason": "hookless is a fast-path optimization flag; falling through to #dispatchLifecycle executes the same handler with identical output."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.addRoute",
+      "code": "derives.length === 0 &&",
+      "from": "===",
+      "reason": "hookless is a fast-path optimization flag; falling through to #dispatchLifecycle executes the same handler with identical output."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.addRoute",
+      "code": "decorations === undefined &&",
+      "from": "===",
+      "reason": "hookless is a fast-path optimization flag; falling through to #dispatchLifecycle executes the same handler with identical output."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.addRoute",
+      "code": "befores.length === 0 &&",
+      "from": "===",
+      "reason": "hookless is a fast-path optimization flag; falling through to #dispatchLifecycle executes the same handler with identical output."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.addRoute",
+      "code": "afters.length === 0 &&",
+      "from": "===",
+      "reason": "hookless is a fast-path optimization flag; falling through to #dispatchLifecycle executes the same handler with identical output."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.addRoute",
+      "code": "arounds.length === 0 &&",
+      "from": "===",
+      "reason": "hookless is a fast-path optimization flag; falling through to #dispatchLifecycle executes the same handler with identical output."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.addRoute",
+      "code": "errors.length === 0",
+      "from": "===",
+      "reason": "hookless is a fast-path optimization flag; falling through to #dispatchLifecycle executes the same handler with identical output."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.addRoute",
+      "code": "const forms = fullPath.indexOf(\"?\") === -1 ? [fullPath] : expandOptionalParams(fullPath)",
+      "from": "fullPath.indexOf(\"?\") === -1",
+      "reason": "expandOptionalParams returns [path] when no optional marker is present, so the indexOf check is a fast path."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.#finalizeValue",
+      "code": "set === EMPTY_RESPONSE_CONTROLS &&",
+      "from": "set === EMPTY_RESPONSE_CONTROLS && this.responseBodyTag === undefined && this.#staticResponseHeaders === undefined",
+      "reason": "toResponse handles the empty-controls, untagged, no-static-headers case identically; the branch is a fast path."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.#finalizeValue",
+      "code": "this.onResponseHooks.length > 0 ? request : undefined,",
+      "from": "this.onResponseHooks.length > 0",
+      "reason": "Passing request / skipping response-hook tagging when no response hooks run produces identical response bytes and headers."
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "EdgeServer.#finalizeValue",
+      "code": "this.onResponseHooks.length > 0 ? request : undefined,",
+      "from": ">",
+      "reason": "Passing request / skipping response-hook tagging when no response hooks run produces identical response bytes and headers."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.#finalizeValue",
+      "code": "this.onResponseHooks.length === 0,",
+      "from": "===",
+      "reason": "Passing request / skipping response-hook tagging when no response hooks run produces identical response bytes and headers."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.#finish",
+      "code": "if (this.onResponseHooks.length === 0 && this.onResponseFinalizedHooks.length === 0) {",
+      "from": "this.onResponseHooks.length === 0 && this.onResponseFinalizedHooks.length === 0",
+      "reason": "applyOnResponseAndFinalize with empty hook arrays returns the response unchanged; the guard only skips the call."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.#finish",
+      "code": "if (this.onResponseHooks.length === 0 && this.onResponseFinalizedHooks.length === 0) {",
+      "from": "===",
+      "nth": 1,
+      "reason": "applyOnResponseAndFinalize with empty hook arrays returns the response unchanged; the guard only skips the call."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "if (entry.bare) {",
+      "from": "entry.bare",
+      "reason": "entry.bare and entry.hookless are fast-path dispatch optimizations; falling through to #dispatchLifecycle produces identical responses."
     },
     {
       "op": "flip boolean",
-      "fn": "MemoryDurableEffectStore.transition",
-      "code": "if (current === undefined) return false",
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "return this.#runHookless(current, params, entry, undefined, true, platform)",
+      "from": "true",
+      "reason": "Body capping on GET/HEAD/OPTIONS or already-consumed/error contexts has no observable effect on request reading."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "if (entry.hookless) {",
+      "from": "entry.hookless",
+      "reason": "entry.bare and entry.hookless are fast-path dispatch optimizations; falling through to #dispatchLifecycle produces identical responses."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "runValidated",
+      "code": "false,",
       "from": "false",
-      "reason": "durableEffectProtocol.transition(undefined, input) already returns undefined on the preceding line, making current === undefined unreachable."
+      "reason": "Body capping on GET/HEAD/OPTIONS or already-consumed/error contexts has no observable effect on request reading."
     },
     {
       "op": "condition->false",
-      "fn": "failed",
-      "code": "if (next === undefined)",
-      "from": "next === undefined",
-      "reason": "failed() calls durableEffectProtocol.transition with the live record, its exact version, and from: record.state, so transition never returns undefined."
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "statics === undefined ? render : (r) => this.#wrapResponse(r, current),",
+      "from": "statics === undefined",
+      "reason": "#wrapResponse when #staticResponseHeaders is undefined delegates directly to render() identically."
     },
     {
       "op": "condition->true",
-      "fn": "reconcileEffectsPage",
-      "code": "if (options.observer !== undefined) {",
-      "from": "options.observer !== undefined",
-      "reason": "emitEffectLifecycle invokes each observer inside a fail-open try/catch, so passing [undefined] is silently swallowed with no observable effect."
-    }
-  ],
-  "packages/core/src/durable-saga.ts": [
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "statics === undefined",
+      "from": "statics === undefined",
+      "reason": "#wrapResponse when #staticResponseHeaders is undefined delegates directly to render() identically."
+    },
     {
       "op": "condition->false",
-      "fn": "MemorySagaStore.get",
-      "code": "return record === undefined ? undefined : Object.freeze(cloneValue(record))",
-      "from": "record === undefined",
-      "reason": "cloneValue(undefined) returns undefined and Object.freeze(undefined) returns undefined."
-    }
-  ],
-  "packages/core/src/server/idempotency-lane.ts": [
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "statics === undefined",
+      "from": "statics === undefined",
+      "reason": "#wrapResponse when #staticResponseHeaders is undefined delegates directly to render() identically."
+    },
     {
-      "op": "condition->true",
-      "fn": "prepareRequest",
-      "code": "if (decoded !== undefined) Object.defineProperty(prepared, PRE_DECODED_BODY, { value: decoded })",
-      "from": "decoded !== undefined",
-      "reason": "Defining PRE_DECODED_BODY / transport cap to undefined reads back identically as undefined."
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "statics === undefined",
+      "from": "===",
+      "reason": "#wrapResponse when #staticResponseHeaders is undefined delegates directly to render() identically."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "if (this.onResponseHooks.length === 0 && this.onResponseFinalizedHooks.length === 0) {",
+      "from": "this.onResponseHooks.length === 0 && this.onResponseFinalizedHooks.length === 0",
+      "reason": "applyOnResponseAndFinalize with empty hook arrays returns the response unchanged; the guard only skips the call."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "if (this.onResponseHooks.length === 0 && this.onResponseFinalizedHooks.length === 0) {",
+      "from": "===",
+      "nth": 1,
+      "reason": "applyOnResponseAndFinalize with empty hook arrays returns the response unchanged; the guard only skips the call."
     },
     {
       "op": "condition->true",
-      "fn": "prepareRequest",
-      "code": "if (cap !== undefined) markTransportCap(prepared, cap)",
-      "from": "cap !== undefined",
-      "reason": "Defining PRE_DECODED_BODY / transport cap to undefined reads back identically as undefined."
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "return handled instanceof Promise",
+      "from": "handled instanceof Promise",
+      "reason": "When #finish is synchronous or handled is a Promise, awaiting/chaining produces the same resolved Response."
     },
     {
       "op": "condition->false",
-      "fn": "finishRequest",
-      "code": "if (state === undefined) return",
-      "from": "state === undefined",
-      "reason": "releaseGateHalf(undefined?.body) safely no-ops via optional chaining."
+      "fn": "EdgeServer.#dispatchMatched",
+      "code": "return handled instanceof Promise",
+      "from": "handled instanceof Promise",
+      "reason": "When #finish is synchronous or handled is a Promise, awaiting/chaining produces the same resolved Response."
     },
     {
       "op": "condition->false",
-      "fn": "gateCopy",
-      "code": "method: body === null ? \"GET\" : \"POST\",",
-      "from": "body === null",
-      "reason": "The sentinel method is never read. POST accepts a null body on the supported Fetch implementations."
+      "fn": "EdgeServer.#dispatchRequest",
+      "code": "const params = match.params === EMPTY_PARAMS ? match.params : decodeRouteParams(match.params)",
+      "from": "match.params === EMPTY_PARAMS",
+      "reason": "decodeRouteParams(EMPTY_PARAMS) returns an equivalent empty params object; the identity check only skips the call."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "EdgeServer.#fetchWithOnRequest",
+      "code": "false,",
+      "from": "false",
+      "reason": "Body capping on GET/HEAD/OPTIONS or already-consumed/error contexts has no observable effect on request reading."
+    },
+    {
+      "op": "condition->true",
+      "fn": "EdgeServer.#dispatchLifecycle",
+      "code": "if (entry.authStages.length > 0) {",
+      "from": "entry.authStages.length > 0",
+      "reason": "With an empty authStages list, the loop runs zero iterations and skips straight to route execution identically."
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "EdgeServer.#dispatchLifecycle",
+      "code": "if (entry.authStages.length > 0) {",
+      "from": ">",
+      "reason": "With an empty authStages list, the loop runs zero iterations and skips straight to route execution identically."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "EdgeServer.#dispatchLifecycle",
+      "code": "false,",
+      "from": "false",
+      "reason": "Body capping on GET/HEAD/OPTIONS or already-consumed/error contexts has no observable effect on request reading."
+    },
+    {
+      "op": "condition->true",
+      "fn": "runRoute",
+      "code": "if (entry.decorations !== undefined) Object.assign(ctx, entry.decorations)",
+      "from": "entry.decorations !== undefined",
+      "reason": "Object.assign(ctx, undefined) is a no-op in ECMAScript, so the guard only skips the call."
+    },
+    {
+      "op": "condition->true",
+      "fn": "executeCore",
+      "code": "if (derived !== null && typeof derived === \"object\") {",
+      "from": "derived !== null && typeof derived === \"object\"",
+      "reason": "Object.assign(ctx, null) and Object.assign(ctx, primitive) are no-ops in ECMAScript."
+    },
+    {
+      "op": "binary &&->||",
+      "fn": "executeCore",
+      "code": "if (derived !== null && typeof derived === \"object\") {",
+      "from": "&&",
+      "reason": "Object.assign(ctx, null) and Object.assign(ctx, primitive) are no-ops in ECMAScript."
+    },
+    {
+      "op": "condition->false",
+      "fn": "runRoute",
+      "code": "if (entry.arounds.length === 0) return await executeCore()",
+      "from": "entry.arounds.length === 0",
+      "reason": "runAround(0) with an empty arounds array immediately calls executeCore(), so the guard is a fast path."
+    },
+    {
+      "op": "condition->false",
+      "fn": "runRoute",
+      "code": "return wrapped instanceof Response",
+      "from": "wrapped instanceof Response",
+      "reason": "#finalizeValue returns a Response instance unchanged, so the instanceof fast path is equivalent."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "EdgeServer.#dispatchLifecycle",
+      "code": "false,",
+      "from": "false",
+      "nth": 1,
+      "reason": "Body capping on GET/HEAD/OPTIONS or already-consumed/error contexts has no observable effect on request reading."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "EdgeServer.#dispatchLifecycle",
+      "code": "return runRoute(result.value, false)",
+      "from": "false",
+      "reason": "Body capping on GET/HEAD/OPTIONS or already-consumed/error contexts has no observable effect on request reading."
+    },
+    {
+      "op": "condition->false",
+      "fn": "EdgeServer.fetch",
+      "code": "if (this.#onRequestHooks.length === 0) return this.#dispatchRequest(request, platform)",
+      "from": "this.#onRequestHooks.length === 0",
+      "reason": "#fetchWithOnRequest with an empty hook list iterates zero times and calls #dispatchRequest identically."
     }
   ],
   "packages/web/src/internal/secret-scan.ts": [
@@ -2394,6 +2588,363 @@
       "code": "const file = path === undefined ? undefined : withoutQuery(path)",
       "from": "path === undefined",
       "reason": "add() is called with undefined only from the resolver loop, whose try/catch swallows the mutant's withoutQuery throw exactly as the skip would; the direct call always passes a string."
+    }
+  ],
+  "packages/core/src/ledger/metadata.ts": [
+    {
+      "op": "binary <-><=",
+      "fn": "printableToken",
+      "code": "for (let index = 0; index < value.length; index++) {",
+      "from": "<",
+      "reason": "At index === value.length, charCodeAt returns NaN which fails both < 33 and > 126, so the loop exits equivalently."
+    },
+    {
+      "op": "return undefined",
+      "fn": "printableToken",
+      "code": "if (code < 33 || code > 126) return false",
+      "from": "return false",
+      "reason": "Returning undefined is falsy, and every caller checks !printableToken(...) equivalently to false."
+    },
+    {
+      "op": "return undefined",
+      "fn": "printableToken",
+      "code": "if (typeof value !== \"string\" || value.length === 0 || value.length > maxLength) return false",
+      "from": "return false",
+      "reason": "Returning undefined is falsy, and every caller checks !printableToken(...) equivalently to false."
+    }
+  ],
+  "packages/core/src/ledger/digest.ts": [
+    {
+      "op": "flip boolean",
+      "fn": "computeEffectDigest",
+      "code": "false,",
+      "from": "false",
+      "reason": "The imported HMAC WebCrypto key stays closure-local and is never exported; extractable true vs false is unobservable."
+    }
+  ],
+  "packages/core/src/idempotency/response.ts": [
+    {
+      "op": "condition->false",
+      "fn": "boundedResponseBytes",
+      "code": "if (cloneBody === null) return new Uint8Array()",
+      "from": "cloneBody === null",
+      "reason": "The function has already observed a non-null original body; Response.clone() preserves a non-null body, so the branch is unreachable."
+    },
+    {
+      "op": "return undefined",
+      "fn": "boundedResponseBytes",
+      "code": "if (cloneBody === null) return new Uint8Array()",
+      "from": "return new Uint8Array()",
+      "reason": "The cloned body cannot be null after the original body check, so changing this unreachable return has no observable path."
+    },
+    {
+      "op": "condition->true",
+      "fn": "boundedResponseBytes",
+      "code": "if (liveBody !== null) cancellations.push(liveBody.cancel())",
+      "from": "liveBody !== null",
+      "reason": "The original response body was checked non-null before cloning and remains the live tee branch during the oversize read."
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "bytesToBase64",
+      "code": "for (let i = 0; i < bytes.length; i += BASE64_CHUNK) {",
+      "from": "<",
+      "reason": "At exact length, empty subarray slice or out-of-bounds write on fixed Uint8Array is a silent no-op."
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "base64ToBytes",
+      "code": "for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)",
+      "from": "<",
+      "reason": "At exact length, empty subarray slice or out-of-bounds write on fixed Uint8Array is a silent no-op."
+    },
+    {
+      "op": "condition->false",
+      "fn": "base64DecodedLength",
+      "code": "if (value === \"\") return 0",
+      "from": "value === \"\"",
+      "reason": "Empty string evaluates to (0 / 4) * 3 - 0 === 0 via the main path anyway."
+    },
+    {
+      "op": "return undefined",
+      "fn": "base64DecodedLength",
+      "code": "if (value === \"\") return 0",
+      "from": "return 0",
+      "reason": "The only use is decodedLength > maxBytes. Both undefined and 0 fail that comparison for every allowed non-negative limit, and an empty body replays as null."
+    },
+    {
+      "op": "delete statement",
+      "fn": "boundedResponseBytes",
+      "code": "reader.releaseLock()",
+      "from": "reader.releaseLock()",
+      "reason": "Releasing the reader lock in finally on the discarded cloned stream is unobservable."
+    },
+    {
+      "op": "condition->true",
+      "fn": "serializeResponse",
+      "code": "body: bytes.length > 0 ? bytesToBase64(bytes) : \"\",",
+      "from": "bytes.length > 0",
+      "reason": "bytesToBase64(new Uint8Array(0)) returns btoa(\"\") === \"\" identically."
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "serializeResponse",
+      "code": "body: bytes.length > 0 ? bytesToBase64(bytes) : \"\",",
+      "from": ">",
+      "reason": "bytesToBase64(new Uint8Array(0)) returns btoa(\"\") === \"\" identically."
+    }
+  ],
+  "packages/core/src/idempotency/contract.ts": [
+    {
+      "op": "binary <-><=",
+      "fn": "validIdempotencyKey",
+      "code": "for (let i = 0; i < key.length; i++) {",
+      "from": "<",
+      "reason": "charCodeAt(key.length) is NaN which fails < 33 || > 126, so <= exits cleanly without returning false."
+    }
+  ],
+  "packages/core/src/idempotency/fingerprint.ts": [
+    {
+      "op": "binary <-><=",
+      "fn": "mayHoldLossyNumber",
+      "code": "for (let i = 15; i < text.length; i += 16) {",
+      "from": "<",
+      "reason": "The extra probe at text.length reads NaN from charCodeAt, so the digit-or-dot check skips it."
+    },
+    {
+      "op": "return undefined",
+      "fn": "mayHoldLossyNumber",
+      "code": "return false",
+      "from": "return false",
+      "reason": "Both callers use the result as a condition. Falling through with undefined selects the same branch as false."
+    }
+  ],
+  "packages/core/src/server/idempotency-lane/request.ts": [
+    {
+      "op": "condition->true",
+      "fn": "prepareRequest",
+      "code": "if (decoded !== undefined) Object.defineProperty(prepared, PRE_DECODED_BODY, { value: decoded })",
+      "from": "decoded !== undefined",
+      "reason": "Defining PRE_DECODED_BODY / transport cap to undefined reads back identically as undefined."
+    },
+    {
+      "op": "condition->true",
+      "fn": "prepareRequest",
+      "code": "if (cap !== undefined) markTransportCap(prepared, cap)",
+      "from": "cap !== undefined",
+      "reason": "Defining PRE_DECODED_BODY / transport cap to undefined reads back identically as undefined."
+    },
+    {
+      "op": "condition->false",
+      "fn": "finishRequest",
+      "code": "if (state === undefined) return",
+      "from": "state === undefined",
+      "reason": "releaseGateHalf(undefined?.body) safely no-ops via optional chaining."
+    },
+    {
+      "op": "condition->false",
+      "fn": "gateCopy",
+      "code": "method: body === null ? \"GET\" : \"POST\",",
+      "from": "body === null",
+      "reason": "The sentinel method is never read. POST accepts a null body on the supported Fetch implementations."
+    }
+  ],
+  "packages/kit/src/server/form-origin.ts": [
+    {
+      "op": "condition->true",
+      "fn": "crossSiteFormRefused",
+      "code": "const authorization = type === \"\" ? headerOf(source, \"authorization\") : null",
+      "from": "type === \"\"",
+      "reason": "`authorization` is read only inside the `type === \"\"` branch below, so reading it for a typed request changes nothing."
+    },
+    {
+      "op": "return undefined",
+      "fn": "formOriginAllowed",
+      "code": "if (origin === null || formOrigins === undefined) return false",
+      "from": "return false",
+      "reason": "Both callers negate the helper result. Replacing false with undefined still refuses the form."
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "crossSiteFormRefused",
+      "code": "if (site === \"same-origin\" || (origin === null && isSameOriginForm(origin, site, source))) {",
+      "from": "===",
+      "nth": 1,
+      "reason": "When the fast path skips a missing Origin, formOriginAllowed applies the same Fetch Metadata decision. An explicit same-origin request also passes that final check."
+    }
+  ],
+  "packages/core/src/server/multipart/files.ts": [
+    {
+      "op": "condition->true",
+      "fn": "fileOf",
+      "code": "const wanted = PRINTABLE.test(type) ? type.toLowerCase() : \"\"",
+      "from": "PRINTABLE.test(type)",
+      "reason": "Web File constructor already ignores non-printable types and lowercases valid MIME types, returning the identical file.type."
+    },
+    {
+      "op": "condition->false",
+      "fn": "fileOf",
+      "code": "return file.type === wanted ? file : new File([content], name, { type: wanted.toUpperCase() })",
+      "from": "file.type === wanted",
+      "reason": "Web File constructor already ignores non-printable types and lowercases valid MIME types, returning the identical file.type."
+    }
+  ],
+  "packages/core/src/server/multipart/parts.ts": [
+    {
+      "op": "condition->true",
+      "fn": "textOf",
+      "code": "if (end - start <= SHORT_TEXT) {",
+      "from": "end - start <= SHORT_TEXT",
+      "reason": "The SHORT_TEXT branch is an ASCII fast path that falls back to UTF8.decode for >= 0x80 and produces the identical string."
+    },
+    {
+      "op": "condition->false",
+      "fn": "textOf",
+      "code": "if (end - start <= SHORT_TEXT) {",
+      "from": "end - start <= SHORT_TEXT",
+      "reason": "The SHORT_TEXT branch is an ASCII fast path that falls back to UTF8.decode for >= 0x80 and produces the identical string."
+    },
+    {
+      "op": "binary <=-><",
+      "fn": "textOf",
+      "code": "if (end - start <= SHORT_TEXT) {",
+      "from": "<=",
+      "reason": "The SHORT_TEXT branch is an ASCII fast path that falls back to UTF8.decode for >= 0x80 and produces the identical string."
+    },
+    {
+      "op": "binary -->+",
+      "fn": "textOf",
+      "code": "if (end - start <= SHORT_TEXT) {",
+      "from": "-",
+      "reason": "The SHORT_TEXT branch is an ASCII fast path that falls back to UTF8.decode for >= 0x80 and produces the identical string."
+    }
+  ],
+  "packages/core/src/capabilities/execute.ts": [
+    {
+      "op": "binary >->>=",
+      "fn": "admit",
+      "code": "if (guard.interceptors.length > 0) {",
+      "from": ">",
+      "reason": "Empty runCapabilityInterceptors([]) immediately returns without running anything, making the length check an optimization."
+    },
+    {
+      "op": "condition->true",
+      "fn": "admit",
+      "code": "if (guard.interceptors.length > 0) {",
+      "from": "guard.interceptors.length > 0",
+      "reason": "Empty runCapabilityInterceptors([]) immediately returns without running anything, making the length check an optimization."
+    },
+    {
+      "op": "condition->false",
+      "fn": "executeCapability",
+      "code": "...(trace === undefined ? undefined : { trace }),",
+      "from": "trace === undefined",
+      "reason": "emitEffectLifecycle omits undefined trace properties, making trace: undefined equivalent to omitting the key."
+    }
+  ],
+  "packages/core/src/capabilities/interceptors.ts": [
+    {
+      "op": "condition->true",
+      "fn": "signalFor",
+      "code": "if (signal !== undefined) return signal",
+      "from": "signal !== undefined",
+      "reason": "createEffectScope supplies its own fallback AbortSignal when context.signal is undefined."
+    },
+    {
+      "op": "delete statement",
+      "fn": "signalFor",
+      "code": "unboundedCapabilitySignal ??= new AbortController().signal",
+      "from": "unboundedCapabilitySignal ??= new AbortController().signal",
+      "reason": "createEffectScope supplies its own fallback AbortSignal when context.signal is undefined."
+    }
+  ],
+  "packages/core/src/durable-approval/coordinator.ts": [
+    {
+      "op": "binary *->/",
+      "fn": "base64UrlToBytes",
+      "code": ".padEnd(Math.ceil(value.length / 4) * 4, \"=\")",
+      "from": "*",
+      "reason": "atob accepts unpadded base64url payloads identically to padded payloads for all valid lengths."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "createApprovalCoordinator",
+      "code": "const key = crypto.subtle.importKey(\"raw\", secret, { name: \"HMAC\", hash: \"SHA-256\" }, false, [",
+      "from": "false",
+      "reason": "The imported HMAC WebCrypto key is closure-local and never exported; extractable is unobservable."
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "verify",
+      "code": "if (typeof token !== \"string\" || token.length > 2048) throw new ApprovalTokenInvalidError()",
+      "from": ">",
+      "reason": "Every v1.<payload>.<43-char-sha256-hmac> token has length 47 + payload.length; hitting 2048 requires payload.length = 2001 ≡ 1 (mod 4), which is impossible for valid unpadded base64url."
+    }
+  ],
+  "packages/core/src/durable-approval/memory.ts": [
+    {
+      "op": "condition->false",
+      "fn": "MemoryApprovalStore.get",
+      "code": "return record === undefined ? undefined : Object.freeze(cloneValue(record))",
+      "from": "record === undefined",
+      "reason": "cloneValue(undefined) returns undefined and Object.freeze(undefined) returns undefined."
+    }
+  ],
+  "packages/core/src/durable-saga/memory.ts": [
+    {
+      "op": "condition->false",
+      "fn": "MemorySagaStore.get",
+      "code": "return record === undefined ? undefined : Object.freeze(cloneValue(record))",
+      "from": "record === undefined",
+      "reason": "cloneValue(undefined) returns undefined and Object.freeze(undefined) returns undefined."
+    }
+  ],
+  "packages/core/src/durable-effect/memory.ts": [
+    {
+      "op": "condition->false",
+      "fn": "MemoryDurableEffectStore.get",
+      "code": "return record === undefined ? undefined : Object.freeze(cloneValue(record))",
+      "from": "record === undefined",
+      "reason": "cloneValue(undefined) returns undefined and Object.freeze(undefined) returns undefined."
+    },
+    {
+      "op": "condition->false",
+      "fn": "MemoryDurableEffectStore.transition",
+      "code": "if (current === undefined) return false",
+      "from": "current === undefined",
+      "reason": "durableEffectProtocol.transition(undefined, input) already returns undefined on the preceding line, making current === undefined unreachable."
+    },
+    {
+      "op": "return undefined",
+      "fn": "MemoryDurableEffectStore.transition",
+      "code": "if (current === undefined) return false",
+      "from": "return false",
+      "reason": "durableEffectProtocol.transition(undefined, input) already returns undefined on the preceding line, making current === undefined unreachable."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "MemoryDurableEffectStore.transition",
+      "code": "if (current === undefined) return false",
+      "from": "false",
+      "reason": "durableEffectProtocol.transition(undefined, input) already returns undefined on the preceding line, making current === undefined unreachable."
+    }
+  ],
+  "packages/core/src/durable-effect/journal.ts": [
+    {
+      "op": "condition->false",
+      "fn": "failed",
+      "code": "if (next === undefined)",
+      "from": "next === undefined",
+      "reason": "failed() calls durableEffectProtocol.transition with the live record, its exact version, and from: record.state, so transition never returns undefined."
+    }
+  ],
+  "packages/core/src/durable-effect/reconcile.ts": [
+    {
+      "op": "condition->true",
+      "fn": "reconcileEffectsPage",
+      "code": "if (options.observer !== undefined) {",
+      "from": "options.observer !== undefined",
+      "reason": "emitEffectLifecycle invokes each observer inside a fail-open try/catch, so passing [undefined] is silently swallowed with no observable effect."
     }
   ]
 }
