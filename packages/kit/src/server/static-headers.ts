@@ -105,12 +105,21 @@ export function mergeStaticHeaderRecord<V>(
   }
 
   let allLowercase = true
+  let mixed: string[] | undefined
   for (const name of ownNames) {
     const value = own[name]!
     if (value === undefined) continue
     const lower = name.toLowerCase()
+    // A later spelling of the same header replaces an earlier one, whichever case came first.
+    if (mixed !== undefined) {
+      for (const held of mixed) {
+        if (held !== name && held.toLowerCase() === lower) delete merged[held]
+      }
+    }
     if (lower !== name) {
       allLowercase = false
+      mixed ??= []
+      mixed.push(name)
       if (Object.hasOwn(merged, lower)) delete merged[lower]
     }
     store(merged, name, value)

@@ -91,9 +91,9 @@ export function rejected(
 }
 
 // Keyed in the global symbol registry so two copies of core/kit agree on one record.
+const AUTHENTICATED = Symbol.for("nifra.authenticated")
 // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: only this module writes the slot, and only a WeakSet<Request>.
 const shared = globalThis as typeof globalThis & { [AUTHENTICATED]?: WeakSet<Request> }
-const AUTHENTICATED = Symbol.for("nifra.authenticated")
 shared[AUTHENTICATED] ??= new WeakSet()
 const authenticatedRequests = shared[AUTHENTICATED]
 

@@ -89,7 +89,10 @@ export function validateStandard<Schema extends StandardSchemaV1>(
   const result = schema["~standard"].validate(value) as
     | StandardResult<InferOutput<Schema>>
     | Promise<StandardResult<InferOutput<Schema>>>
-  return result instanceof Promise
-    ? result.then(normalizeStandardResult)
+  // A thenable test, not `instanceof Promise`: a promise from another realm (a vm context, a sandbox)
+  // would otherwise read as a result with no issues, and an invalid value would pass.
+  // A same-realm promise keeps its own `then` (a subclass stays observable); a foreign one is adopted.
+  return "then" in result
+    ? (result instanceof Promise ? result : Promise.resolve(result)).then(normalizeStandardResult)
     : normalizeStandardResult(result)
 }

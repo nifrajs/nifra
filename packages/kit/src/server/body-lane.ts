@@ -114,6 +114,8 @@ export function readBoundedJsonNow<T>(
   onError?: JsonErrorContinuation<T>,
   keepBom = nativeJsonKeepsBom,
 ): MaybePromise<unknown | ResponseResult | T> {
+  // `maxBytes` is a configured limit checked at construction; the ready-body fast path skips a
+  // per-request re-check, the streaming readers below still check it.
   const preDecoded = preDecodedBody(req)
   if (preDecoded !== undefined) {
     const value =

@@ -215,6 +215,8 @@ function resolveDirect<T>(
   method: string,
   params: Record<string, string>,
 ): RouterMatch<T> {
+  // One `get` per hit on the per-request path: a route registered with an `undefined` payload reads
+  // as absent, so register a defined entry.
   const payload = terminal.handlers.get(method)
   if (payload !== undefined) return { found: true, payload, params }
   if (method === "HEAD") {

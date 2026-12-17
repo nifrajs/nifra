@@ -170,7 +170,7 @@ test("header precedence, static validation and response ownership", async () => 
   expect(staticHeaderRecordCopy(statics)).toEqual(base)
   expect(mergeStaticHeaderRecord(base, { "X-Default": "own" })).toEqual({ "X-Default": "own" })
   expect(mergeStaticHeaderRecord(base, { "x-default": "own" })).toEqual({ "x-default": "own" })
-  expect(withStaticHeaderInit(new Headers({ "x-default": "own" }), statics)).toBeInstanceOf(Headers)
+  expect(withStaticHeaderInit({ "x-default": "own" }, statics)).toEqual({ "x-default": "own" })
   const copy = applySetToResponse(new Response(null), controls, req)
   expect(copy.headers.get("x-id")).toBe("42")
   expect(writableResponse(copy, req)).toBe(copy)
