@@ -325,7 +325,7 @@ export function writeCopies(
 ): string[] {
   const stale = staleCopies(root, manifest)
   for (const { target, source } of stale) {
-    const copy = manifest.find((entry) => entry.source === source)
+    const copy = manifest.find((entry) => entry.source === source && entry.targets.includes(target))
     if (copy === undefined) continue
     const path = resolve(root, target)
     mkdirSync(dirname(path), { recursive: true })

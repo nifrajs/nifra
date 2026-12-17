@@ -166,7 +166,8 @@ export function toFetchHandler<Env = unknown, Handler = unknown, Topics = unknow
           return new Response(null, { status: 101, webSocket: pair[0] } as ResponseInit)
         }
         const out = resolveWs(request, platform)
-        return out instanceof Promise ? out.then(accept) : accept(out)
+        // A thenable test, as in `validateStandard`, so a promise from another realm is awaited.
+        return "then" in out ? Promise.resolve(out).then(accept) : accept(out)
       }
       return app.fetch(request, platform)
     },

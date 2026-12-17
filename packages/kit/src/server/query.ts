@@ -127,6 +127,8 @@ export async function readBoundedForm(
 ): Promise<Record<string, QueryValue> | ResponseResult> {
   const read = await readBoundedBytes(req, maxBytes)
   if (!read.ok) return plainError(read.status, read.error)
+  // A form body is parsed like a query string, so a leading "?" is dropped: a body of just "?" is an
+  // empty form (see "an empty urlencoded body is a fresh object").
   const form = queryObjectOf(TEXT_DECODER.decode(read.bytes))
   // A body belongs to its request and stays writable; the shared empty query is frozen.
   return form === EMPTY_QUERY ? Object.create(null) : form

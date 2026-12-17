@@ -418,7 +418,12 @@ export function compileRoutePattern(path: string): CompiledRoutePattern {
         if (!validParamName(part.name)) invalid(part.name)
         capture(part.name)
       }
-      segments.push(Object.freeze({ kind: "mixed", parts: Object.freeze(mixed) }))
+      segments.push(
+        Object.freeze({
+          kind: "mixed",
+          parts: Object.freeze(mixed.map((part) => Object.freeze(part))),
+        }),
+      )
       continue
     }
     if (first === 58) invalid(value.slice(1))
@@ -453,7 +458,7 @@ function matcherOf(compiled: CompiledRoutePattern): PatternMatcher {
       segment.kind === "static"
         ? escapeRegex(segment.value)
         : segment.kind === "wildcard"
-          ? "(.+)"
+          ? "(.*)"
           : "([^/]+)",
     )
     matcher = {
@@ -622,6 +627,8 @@ export function fillRoutePath(
       let any = false
       if (value !== undefined) {
         for (const piece of value.split("/")) {
+          // Empty pieces are dropped on purpose: keeping them would let a value such as "/evil.com"
+          // build "//evil.com", a path that leaves the origin (the origin-escape tests cover it).
           if (piece === "") continue
           const encoded = spell(piece)
           if (encoded === undefined) invalid = noted(invalid, segment.name)
@@ -646,7 +653,7 @@ export function fillRoutePath(
           continue
         }
         const encoded = spell(value)
-        if (encoded === undefined) {
+        if (encoded === undefined || !satisfies(part.c, encoded)) {
           invalid = noted(invalid, part.name)
           continue
         }

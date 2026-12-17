@@ -6,5 +6,13 @@ export function plainRenderHeaders(
   ambient: Record<string, string> | undefined,
 ): Record<string, string> | undefined {
   if (own === undefined) return ambient
-  return ambient === undefined ? { ...own } : { ...ambient, ...own }
+  if (ambient === undefined) return { ...own }
+  const merged = { ...ambient }
+  for (const name of Object.keys(own)) {
+    const lower = name.toLowerCase()
+    // Header names are case-insensitive: an explicit value replaces the ambient one in any spelling.
+    for (const held of Object.keys(merged)) if (held.toLowerCase() === lower) delete merged[held]
+    merged[name] = own[name]!
+  }
+  return merged
 }
