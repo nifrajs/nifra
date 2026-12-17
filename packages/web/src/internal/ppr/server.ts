@@ -6,7 +6,12 @@ import type {
   BoundaryStates,
   SharedHoleCtx,
 } from "../../boundary.ts"
-import { type CspPolicy, cspHeaderWithSources, prepareCspPolicy } from "../../csp.ts"
+import {
+  type CspPolicy,
+  cspHeaderWithSources,
+  prepareCspPolicy,
+  prepareCspScripts,
+} from "../../csp.ts"
 import { defer } from "../../deferred.ts"
 import type { RenderAdapter } from "../../render-seam.ts"
 import { HOLE_ERROR_HTML } from "../hole-runtime.ts"
@@ -22,6 +27,7 @@ import {
   PprShellCold,
   PprShellUnchecked,
   type SharedHole,
+  type ShellDocument,
   serverHoleComponent,
   variationQuery,
 } from "./contract.ts"
@@ -82,6 +88,11 @@ interface ShellEntry {
   readonly bytes: number
   readonly builtAt: number
   readonly tags: readonly string[]
+  /**
+   * The constant scripts of the render that built this entry. Unset for an entry read back from the
+   * shared store, whose bytes are not trusted to name them: the header resolves them from `meta`.
+   */
+  readonly constantScripts?: readonly string[]
   /** The shell loader's `notFound()`, rethrown for every request until the entry expires. */
   readonly notFound?: unknown
   /** Background rebuilds that failed in a row; the next waits `2 ** failures` seconds. */
@@ -613,9 +624,35 @@ export function createPprServer(config: PprServerConfig): PprServer {
   const recheckDue = (entry: Entry): boolean =>
     entry.checkedAt !== undefined && now() - entry.checkedAt >= options.sharedRecheckMs
 
+  const constantWarned = new Set<string>()
+
+  /**
+   * Outside production, resolve the head the way a shell read back from the store will and say so
+   * when the two disagree: the render's own bodies are used here, but the same `meta` run on another
+   * process would be blocked by the browser, and nothing else would show why.
+   */
+  const checkConstantScripts = (
+    request: PprRequest,
+    data: unknown,
+    document: ShellDocument,
+  ): ShellDocument => {
+    if (isProduction() || request.constantScripts === undefined) return document
+    const again = request.constantScripts(data)
+    const same =
+      again.length === document.constantScripts.length &&
+      again.every((body, i) => body === document.constantScripts[i])
+    if (!same && !constantWarned.has(request.routeId)) {
+      constantWarned.add(request.routeId)
+      console.warn(
+        `[nifra/web] ppr: route "${request.routeId}" resolved different head.constantScript bodies on two calls of meta. A constant script must be the same string every time, or a shell shared between processes is blocked by the CSP`,
+      )
+    }
+    return document
+  }
+
   const finishShell = async (
     key: string,
-    html: string,
+    { html, constantScripts }: ShellDocument,
     request: PprRequest,
     data: unknown,
   ): Promise<ShellEntry> => {
@@ -696,6 +733,7 @@ export function createPprServer(config: PprServerConfig): PprServer {
       bytes: bytes + heldBytes(data, options.shellStoreBytes - bytes),
       builtAt: now(),
       tags: request.tags(),
+      constantScripts,
       failures: 0,
       retryAt: 0,
       checkedAt: undefined,
@@ -805,7 +843,11 @@ export function createPprServer(config: PprServerConfig): PprServer {
         async (data) =>
           finishShell(
             key,
-            await request.renderShellDocument(data, pendingStates(request.holes)),
+            checkConstantScripts(
+              request,
+              data,
+              await request.renderShellDocument(data, pendingStates(request.holes)),
+            ),
             request,
             data,
           ),
@@ -1388,7 +1430,7 @@ export function createPprServer(config: PprServerConfig): PprServer {
     }
   }
 
-  const cspHeader = (request: PprRequest): Promise<string | undefined> => {
+  const routeCspHeader = (request: PprRequest): Promise<string | undefined> => {
     const policy = config.csp
     if (policy === undefined) return Promise.resolve(undefined)
     let header = cspHeaders.get(request.routeId)
@@ -1402,8 +1444,34 @@ export function createPprServer(config: PprServerConfig): PprServer {
     return header
   }
 
-  // A route's policy is fixed (hash sources, no nonce), so there is one entry per route at most.
+  // A shell's own header, once per entry: its `meta` may declare constant scripts the route's header
+  // cannot know. Keyed by the entry so it goes with the shell, and a route without one reuses the
+  // route's header.
+  const shellCspHeaders = new WeakMap<ShellEntry, Promise<string | undefined>>()
+  const cspHeader = (request: PprRequest, shell: ShellEntry): Promise<string | undefined> => {
+    const policy = config.csp
+    if (policy === undefined || shell.first.length === 0) return routeCspHeader(request)
+    let header = shellCspHeaders.get(shell)
+    if (header === undefined) {
+      header = Promise.resolve(prepareCspPolicy(policy, adapter))
+        // A shell built here lists what its render wrote; one from the store, what `meta` gives now.
+        .then(() => shell.constantScripts ?? request.constantScripts?.(shell.data) ?? [])
+        .then(async (scripts) => {
+          if (scripts.length === 0) return routeCspHeader(request)
+          await prepareCspScripts(policy, scripts)
+          const hashes = await pprScriptHashes(request.holes.map((hole) => hole.name))
+          return cspHeaderWithSources(policy, adapter, hashes.join(" "), scripts)
+        })
+      shellCspHeaders.set(shell, header)
+      header.catch(() => shellCspHeaders.delete(shell))
+    }
+    return header
+  }
+
+  // A route's policy is hash sources with no nonce, but a `meta` that picks a different subset of
+  // constant scripts per shell yields a policy per subset, so the map is capped (oldest out).
   // `Response` copies its init headers, so no response can change a shared one.
+  const MAX_HEADER_POLICIES = 64
   const headersByPolicy = new Map<string | undefined, Headers>()
   const documentHeaders = (csp: string | undefined): Headers => {
     let headers = headersByPolicy.get(csp)
@@ -1414,6 +1482,9 @@ export function createPprServer(config: PprServerConfig): PprServer {
         "x-accel-buffering": "no",
       })
       if (csp !== undefined) headers.set("content-security-policy", csp)
+      if (headersByPolicy.size >= MAX_HEADER_POLICIES) {
+        headersByPolicy.delete(headersByPolicy.keys().next().value)
+      }
       headersByPolicy.set(csp, headers)
     }
     return headers
@@ -1437,7 +1508,8 @@ export function createPprServer(config: PprServerConfig): PprServer {
       // Before any hole starts: a key with no shell yet renders whole and runs its holes there.
       if (!due(key, request.routeId)) throw new PprShellCold(request.routeId)
       if (request.request.method === "HEAD") {
-        const [, csp] = await Promise.all([shellFor(request, key), cspHeader(request)])
+        const shell = await shellFor(request, key)
+        const csp = await cspHeader(request, shell)
         return new Response(null, { status: 200, headers: documentHeaders(csp) })
       }
       const token = randomToken()
@@ -1487,7 +1559,9 @@ export function createPprServer(config: PprServerConfig): PprServer {
       // miss they start beside the build, which is where starting early pays. The shell's build is
       // claimed first: a shared hole's build must not take the route's last one from it.
       const cached = settled.has(key)
-      const shellAndCsp = Promise.all([shellFor(request, key), cspHeader(request)])
+      const shellAndCsp = shellFor(request, key).then(
+        async (built) => [built, await cspHeader(request, built)] as const,
+      )
       let runs = cached ? undefined : startHoles(request, response)
       let shell: ShellEntry
       let csp: string | undefined

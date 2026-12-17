@@ -39,6 +39,34 @@ const draftCookie = async (): Promise<string> => {
 const firstLine = (text: string): { readonly boundaries?: Record<string, unknown> } =>
   JSON.parse(text.slice(0, text.indexOf("\n") === -1 ? undefined : text.indexOf("\n")))
 
+describe("PPR app: constant scripts under a CSP", () => {
+  const THEME = "document.documentElement.dataset.theme='dark'"
+  const sha = async (body: string): Promise<string> =>
+    `'sha256-${btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body)))))}'`
+
+  test("a shell's constant script runs nonce-free, and its hash is in the header", async () => {
+    await (await fetch(`${app.origin}/p/9`)).text()
+    const res = await fetch(`${app.origin}/p/9`)
+    const html = await res.text()
+    expect(html).toContain('id="nifra-ppr-req"')
+    expect(html).toContain(`<script type="text/javascript" data-nifra>${THEME}</script>`)
+    expect(html).not.toContain(" nonce=")
+    const policy = res.headers.get("content-security-policy") ?? ""
+    expect(policy).toContain(await sha(THEME))
+    expect(policy).not.toContain("'nonce-")
+    // The shell's render and a second resolution of the route's `meta` agreed: the real
+    // `renderShellDocument` and `constantScripts` still read one head, which is what a shell read
+    // back from a shared store depends on.
+    expect(app.warnings.filter((warning) => warning.includes("constantScript"))).toEqual([])
+  })
+
+  test("a route without one keeps a header that lacks the hash", async () => {
+    const res = await fetch(`${app.origin}/other`)
+    await res.text()
+    expect(res.headers.get("content-security-policy") ?? "").not.toContain(await sha(THEME))
+  })
+})
+
 describe("PPR app: requests that are not a streamed document", () => {
   test("a route without a passing shell check renders whole and warns once", async () => {
     const unchecked = (text: string) => text.includes('route "leaky/[id]" has no passing shell')

@@ -58,6 +58,16 @@ export const serverHoleComponent = (render: unknown): object | undefined => {
 }
 
 /** What the page executor hands over for one PPR request. */
+/** A rendered shell: its document, and the constant scripts that document carries. */
+export interface ShellDocument {
+  readonly html: string
+  /**
+   * The bodies of the `head.constantScript`s this render wrote, taken from the same resolved head as
+   * the HTML, so the header lists exactly what the document runs.
+   */
+  readonly constantScripts: readonly string[]
+}
+
 export interface PprRequest {
   readonly routeId: string
   /** The request's pathname, without search: the shell renders it, so it is part of the key. */
@@ -73,8 +83,19 @@ export interface PprRequest {
   /** What the shell loader and every shared hole loader get, but the build's signal. */
   readonly shellContext: Omit<ShellCtx, "signal">
   readonly loadShell: (signal: AbortSignal) => Promise<unknown>
+  /**
+   * The bodies of the route's `head.constantScript`s for `shellData`, resolved from the route's own
+   * `meta` a second time. Only for a shell this process did not render (one read back from a shared
+   * store): there the render's own bodies ({@link ShellDocument.constantScripts}) are gone, and the
+   * stored bytes must not decide which inline scripts the CSP allows. Both come from one head
+   * resolver and one extractor, so they agree for any `meta` that is constant.
+   */
+  readonly constantScripts?: (shellData: unknown) => readonly string[]
   /** Render the full document for `shellData` with every hole pending, under no nonce. */
-  readonly renderShellDocument: (shellData: unknown, states: BoundaryStates) => Promise<string>
+  readonly renderShellDocument: (
+    shellData: unknown,
+    states: BoundaryStates,
+  ) => Promise<ShellDocument>
   /** The route's `revalidate`, in seconds: an older shell is served while one rebuild runs. */
   readonly revalidate: number | undefined
   /** The route's `revalidateTags` for this request, read only when a shell is built. */

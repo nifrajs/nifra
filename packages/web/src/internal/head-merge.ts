@@ -12,6 +12,7 @@
  * `index.ts` and `client.ts` both re-export from here, so the public API is unchanged in both places.
  */
 import type {
+  ConstantScriptDescriptor,
   LinkDescriptor,
   Meta,
   MetaArgs,
@@ -61,6 +62,18 @@ export function resolveChainMeta(
   )
 }
 
+const NO_BODIES: readonly string[] = Object.freeze([])
+
+/**
+ * The bodies of a head's constant scripts: what a CSP policy hashes. The one place that reads them,
+ * so the renderer, the header of an ordinary page and both paths of a PPR shell's header agree on
+ * what "the head's constant scripts" means.
+ */
+export const constantScriptBodies = (head: Meta | undefined): readonly string[] =>
+  head?.constantScript === undefined
+    ? NO_BODIES
+    : [...new Set(head.constantScript.map((s) => s.content))]
+
 /**
  * Merge a layout chain's heads, outermost first: `title`/`lang`/`dir` are nearest-wins, and
  * `meta`/`link`/`script` concatenate in chain order.
@@ -82,6 +95,7 @@ export function mergeHeads(heads: readonly Meta[]): Meta {
   const link: LinkDescriptor[] = []
   const script: ScriptDescriptor[] = []
   const unsafeScript: UnsafeScriptDescriptor[] = []
+  const constantScript: ConstantScriptDescriptor[] = []
   for (const h of heads) {
     if (h.title !== undefined) title = h.title // nearest-wins: later (more specific) overrides
     if (h.lang !== undefined) lang = h.lang // nearest-wins, like title
@@ -90,6 +104,7 @@ export function mergeHeads(heads: readonly Meta[]): Meta {
     if (h.link !== undefined) link.push(...h.link)
     if (h.script !== undefined) script.push(...h.script) // concatenated like meta/link (outermost first)
     if (h.unsafeScript !== undefined) unsafeScript.push(...h.unsafeScript)
+    if (h.constantScript !== undefined) constantScript.push(...h.constantScript)
   }
   // Build the result with only the fields that were actually contributed - an empty `meta`/`link`/
   // `script` array would otherwise be a spurious (if harmless) key. A mutable local; the cast to `Meta`
@@ -101,6 +116,7 @@ export function mergeHeads(heads: readonly Meta[]): Meta {
     link?: Meta["link"]
     script?: Meta["script"]
     unsafeScript?: Meta["unsafeScript"]
+    constantScript?: Meta["constantScript"]
     lang?: string
     dir?: Meta["dir"]
   } = {}
@@ -109,6 +125,7 @@ export function mergeHeads(heads: readonly Meta[]): Meta {
   if (link.length > 0) merged.link = link
   if (script.length > 0) merged.script = script
   if (unsafeScript.length > 0) merged.unsafeScript = unsafeScript
+  if (constantScript.length > 0) merged.constantScript = constantScript
   if (lang !== undefined) merged.lang = lang
   if (dir !== undefined) merged.dir = dir
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Meta per upstream guard/contract

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { runInNewContext } from "node:vm"
-import { cspHeaderValue, prepareCspPolicy } from "../src/csp.ts"
+import { cspHeaderValue, prepareCspPolicy, prepareCspScripts } from "../src/csp.ts"
 import {
   createCspPolicy,
   createNonceResolver,
@@ -9,6 +9,7 @@ import {
   gone,
   type Manifest,
   MemoryCacheStore,
+  mergeHeads,
   nifraScriptHashes,
   type RenderAdapter,
   type RouteModule,
@@ -488,4 +489,147 @@ describe("createWebApp({ nonce, cspHeader })", () => {
       }),
     ).toThrow(/must be a function/)
   })
+})
+
+describe("head.constantScript", () => {
+  const THEME =
+    "document.documentElement.classList.toggle('dark',matchMedia('(prefers-color-scheme: dark)').matches)"
+  const themed = (extra: Partial<RouteModule> = {}) =>
+    createWebApp({
+      adapter,
+      clientEntry: "/c.js",
+      manifest: manifestOf({
+        "/": () => ({
+          default: "home",
+          revalidate: 60,
+          meta: { constantScript: [{ content: THEME }] },
+          ...extra,
+        }),
+      }),
+      csp: createCspPolicy({ header }),
+    })
+
+  test("runs without a nonce, is hashed into the header, and leaves the document cacheable", async () => {
+    const app = themed()
+    openCacheChannel(app)
+    const res = await app.fetch(new Request("http://x/"))
+    const html = await res.text()
+    expect(html).not.toContain("nonce=")
+    expect(html).toContain(`<script type="text/javascript" data-nifra>${THEME}</script>`)
+    expect(res.headers.get("cache-control")).toBeNull()
+    const policy = res.headers.get("content-security-policy") ?? ""
+    expect(policy).toContain(await sha256Source(THEME))
+    expect(policy).not.toContain("'nonce-")
+    // Every executable inline script is covered, and the bytes repeat on the next request.
+    for (const { body } of executableInlineScripts(html)) {
+      expect(policy).toContain(await sha256Source(body))
+    }
+    const again = await app.fetch(new Request("http://x/"))
+    expect(await again.text()).toBe(html)
+    expect(again.headers.get("content-security-policy")).toBe(policy)
+  })
+
+  test("a page without one gets the unchanged header", async () => {
+    const app = createWebApp({
+      adapter,
+      clientEntry: "/c.js",
+      manifest: manifestOf({ "/": () => ({ default: "home" }) }),
+      csp: createCspPolicy({ header }),
+    })
+    const res = await app.fetch(new Request("http://x/"))
+    expect(res.headers.get("content-security-policy")).toBe(
+      header({ sources: (await nifraScriptHashes(adapter)).join(" ") }),
+    )
+  })
+
+  test("refuses a body that closes the element or opens a comment, and an unknown type", async () => {
+    for (const content of ["a</script><b>", "a<!--b"]) {
+      const app = createWebApp({
+        adapter,
+        clientEntry: "/c.js",
+        manifest: manifestOf({
+          "/": () => ({ default: "x", meta: { constantScript: [{ content }] } }),
+        }),
+        csp: createCspPolicy({ header }),
+      })
+      expect((await app.fetch(new Request("http://x/"))).status).toBe(500)
+    }
+    const bad = createWebApp({
+      adapter,
+      clientEntry: "/c.js",
+      manifest: manifestOf({
+        "/": () => ({
+          default: "x",
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the test feeds the runtime guard a type the compile-time union forbids
+          meta: { constantScript: [{ content: "a", type: "application/json" as never }] },
+        }),
+      }),
+      csp: createCspPolicy({ header }),
+    })
+    expect((await bad.fetch(new Request("http://x/"))).status).toBe(500)
+  })
+
+  test("a body that changes per request is refused once the policy holds too many", async () => {
+    let n = 0
+    const app = createWebApp({
+      adapter,
+      clientEntry: "/c.js",
+      manifest: manifestOf({
+        "/": () => ({ default: "x", meta: () => ({ constantScript: [{ content: `v=${n++}` }] }) }),
+      }),
+      csp: createCspPolicy({ header }),
+    })
+    const statuses: number[] = []
+    for (let i = 0; i < 40; i++) statuses.push((await app.fetch(new Request("http://x/"))).status)
+    expect(statuses.slice(0, 32).every((s) => s === 200)).toBe(true)
+    expect(statuses[39]).toBe(500)
+  })
+})
+
+test("two renders adding bodies while each other's digests are pending cannot pass the cap together", async () => {
+  const policy = createCspPolicy({ header })
+  await prepareCspScripts(
+    policy,
+    Array.from({ length: 31 }, (_, i) => `b${i}`),
+  )
+  const first = prepareCspScripts(policy, ["x"])
+  const second = prepareCspScripts(policy, ["y"])
+  const settled = await Promise.allSettled([first, second])
+  expect(settled.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"])
+})
+
+test("a body a layout and a page both declare is written once, as the first declaration's type", async () => {
+  const html = await (
+    await renderPage({
+      adapter,
+      chain: [null],
+      data: null,
+      clientEntry: "/c.js",
+      head: mergeHeads([
+        { constantScript: [{ content: "a()" }] },
+        { constantScript: [{ content: "a()", type: "module" }] },
+      ]),
+      csp: createCspPolicy({ header }),
+    })
+  ).text()
+  expect(html.match(/a\(\)<\/script>/g)).toHaveLength(1)
+  expect(html).toContain('<script type="text/javascript" data-nifra>a()</script>')
+})
+
+test("mergeHeads keeps constant scripts outermost first, and a body two heads share is written once", async () => {
+  const a = { content: "a()" }
+  const b = { content: "b()", type: "module" as const }
+  const merged = mergeHeads([{ constantScript: [a] }, { constantScript: [a, b] }])
+  expect(merged.constantScript).toEqual([a, a, b])
+  const html = await (
+    await renderPage({
+      adapter,
+      chain: [null],
+      data: null,
+      clientEntry: "/c.js",
+      head: merged,
+    })
+  ).text()
+  expect(html.split("a()</script>")).toHaveLength(2)
+  expect(html).toContain('<script type="module" data-nifra>b()</script>')
 })

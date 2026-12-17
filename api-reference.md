@@ -6463,6 +6463,8 @@ _No named exports (side-effect entrypoint)._
 - **ClientRouter** _(interface)_ - `interface ClientRouter`
   The agnostic router store consumed by per-adapter Router bindings.
 - **ClientRouterOptions** _(interface)_ - `interface ClientRouterOptions`
+- **ConstantScriptDescriptor** _(interface)_ - `interface ConstantScriptDescriptor`
+  An executable inline script whose body is the same on every request: no nonce, listed in the CSP by its sha256 instead, so the document stays identical for every visitor and cacheable. Only for a fixed string - a body that varies per request would grow the policy and is refused.
 - **CreateCspPolicyOptions** _(interface)_ - `interface CreateCspPolicyOptions`
 - **CreateNonceResolverOptions** _(interface)_ - `interface CreateNonceResolverOptions<Env = unknown>`
 - **CreateWebAppOptions** _(interface)_ - `interface CreateWebAppOptions<Env = unknown>`

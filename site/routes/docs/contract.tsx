@@ -255,6 +255,22 @@ export const handler = withISR(app, {
   now: () => Date.now(),
 })`
 
+const CONSTANT_SCRIPT = `import { createCspPolicy, createWebApp } from "@nifrajs/web"
+
+declare const adapter: import("@nifrajs/web").RenderAdapter
+declare const manifest: import("@nifrajs/web").Manifest
+
+// In a route or layout: the same string on every request, so no nonce is needed.
+export const meta = {
+  constantScript: [{ content: "document.documentElement.classList.toggle('dark', matchMedia('(prefers-color-scheme: dark)').matches)" }],
+}
+
+// The policy lists its sha256 beside nifra's own, and the page stays cacheable.
+const csp = createCspPolicy({
+  header: ({ sources }) => \`default-src 'self'; script-src 'self' \${sources}; object-src 'none'\`,
+})
+export const app = createWebApp({ adapter, manifest, clientEntry: "/assets/client.js", csp })`
+
 const NONCE_CSP_HEADER = `import { createNonceResolver, createWebApp } from "@nifrajs/web"
 
 declare const adapter: import("@nifrajs/web").RenderAdapter
@@ -612,6 +628,53 @@ export default function Contract() {
         the same list for a policy set at a proxy:
       </p>
       <CodeBlock code={CSP_POLICY} lang="ts" />
+      <h3 id="constant-script">A constant inline script, by hash</h3>
+      <p>
+        Some code has to run before first paint, such as a theme bootstrap that sets a class on{" "}
+        <code>&lt;html&gt;</code>. A nonce would make the document per-visitor and uncacheable, so{" "}
+        <code>head.constantScript</code> takes a fixed string instead: it is written without a nonce
+        and the <code>csp</code> policy lists its sha256 in <code>sources</code>. It is refused if it
+        contains <code>&lt;/script</code> or <code>&lt;!--</code>, as <code>unsafeInlineScript</code>{" "}
+        is. A layout and a page that declare the same body run it once, and a partially prerendered
+        shell lists it too.
+      </p>
+      <CodeBlock code={CONSTANT_SCRIPT} lang="ts" />
+      <p>Where it stops:</p>
+      <ul>
+        <li>
+          <strong>The body must be constant.</strong> It may depend on the route and its shell data,
+          but two calls of <code>meta</code> with the same inputs must return the same string. A body
+          built from <code>Date.now()</code>, a random value or a counter breaks this, and a policy
+          refuses a 33rd distinct body. A partially prerendered shell built by this process lists
+          exactly the bodies its render wrote. A shell another process built and kept in a shared
+          store is data, so its header is resolved from the route&apos;s <code>meta</code> again, and a
+          body that differs between the two has a hash the browser does not find: the script is
+          blocked. It fails closed, since nothing runs that was not declared. Outside production the
+          server warns when a shell it built itself resolves different bodies on two calls of{" "}
+          <code>meta</code>; it cannot see a difference between two processes. A body that has to
+          vary per request cannot be part of a partially prerendered shell: use{" "}
+          <code>unsafeInlineScript</code> with a nonce on a route that is not prerendered, or move the
+          varying part out of the script (into a data attribute the constant body reads).
+        </li>
+        <li>
+          <strong>It runs on a document load only.</strong> A client-side navigation replaces the
+          managed head tags and does not run the script again, and a hash already sent in the header
+          would not cover a different route&apos;s body anyway. A bootstrap that has run needs no
+          second run; a script that must run on every navigation belongs in a module.
+        </li>
+        <li>
+          <strong>The body is code, and is not escaped.</strong> Only <code>&lt;/script</code> and{" "}
+          <code>&lt;!--</code> are refused. Never interpolate route params, query values or other
+          request, user or loader data into it: that is script injection, and it would also break the
+          body&apos;s constancy. <code>unsafeInlineScript</code> with a nonce carries the same risk.
+          Hand a per-request value to an external module, or put it in a data attribute that module
+          reads.
+        </li>
+        <li>
+          <strong>It needs a <code>createCspPolicy</code> policy.</strong> With a header written by
+          hand, or set at a proxy, add the body&apos;s sha256 to <code>script-src</code> yourself.
+        </li>
+      </ul>
       <p>
         An app that wants a nonce on every document still gets its header from nifra: pass{" "}
         <code>cspHeader</code> beside <code>nonce</code>, and each document nifra renders - a page, a

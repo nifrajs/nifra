@@ -6,6 +6,7 @@ import {
   cspDocumentNonce,
   cspHeaderValue,
   prepareCspPolicy,
+  prepareCspScripts,
 } from "../csp.ts"
 import { type CssLoadingMode, DEFAULT_CSS_LOADING, normalizeCssLoading } from "../css-contract.ts"
 import { DEFERRED_ERROR_CODE, DEFERRED_RUNTIME, prepareDeferred } from "../deferred.ts"
@@ -49,7 +50,7 @@ import {
 } from "../render-seam.ts"
 import { PRERENDERED_GLOBAL } from "../router.ts"
 import { trustedHeadAttributes } from "./head-attributes.ts"
-import { isStaticMeta, mergeHeads } from "./head-merge.ts"
+import { constantScriptBodies, isStaticMeta } from "./head-merge.ts"
 import { reportDeferredRejection } from "./request-abort.ts"
 import { measureRoutePhase, type RouteTiming } from "./route-timing.ts"
 import { PRE_HYDRATION_GUARD } from "./runtime-contract.ts"
@@ -212,7 +213,7 @@ export interface RenderPageOptions {
    * (`data-nifra`) tags the client updates on navigation.
    *
    * **Head contract (the layout chain contributes).** `createWebApp` resolves this via
-   * {@link mergeHeads}: a route's head is its **layout chain's** `meta`/`head` exports merged with the
+   * `mergeHeads` (`head-merge.ts`): a route's head is its **layout chain's** `meta`/`head` exports merged with the
    * page's. A `_layout.tsx` may `export const meta` (or `export function meta(args)`) - its tags land
    * on every page below it (the home for `hreflang`, `preconnect`, a section-default `<title>`). The
    * merge is **nearest-wins for scalars** (the page's `title` overrides an inner layout's, which
@@ -316,6 +317,8 @@ export function renderPageResult(options: RenderPageInput): MaybePromise<Rendere
     // The policy hashes the adapter's constant scripts once; only the first document waits for it.
     const ready = prepareCspPolicy(csp, options.adapter)
     if (ready !== undefined) return ready.then(() => renderPageResult(options))
+    const scriptsReady = prepareCspScripts(csp, constantScriptBodies(options.head))
+    if (scriptsReady !== undefined) return scriptsReady.then(() => renderPageResult(options))
   }
   const {
     adapter,
@@ -592,7 +595,7 @@ export function renderPageResult(options: RenderPageInput): MaybePromise<Rendere
   }
   if (nonce !== undefined) markNonceUsed()
   if (csp !== undefined) {
-    const policy = cspHeaderValue(csp, adapter, nonce)
+    const policy = cspHeaderValue(csp, adapter, nonce, constantScriptBodies(head))
     if (policy !== undefined) headers["content-security-policy"] = policy
   }
   // Each optional prop is assigned only when supplied (exactOptionalPropertyTypes): a conditional
@@ -677,7 +680,7 @@ export function renderPageResult(options: RenderPageInput): MaybePromise<Rendere
     const adoptNonce = (): void => {
       if (renderNonce === nonce || csp === undefined || renderNonce === undefined) return
       markNonceUsed()
-      const policy = cspHeaderValue(csp, adapter, renderNonce)
+      const policy = cspHeaderValue(csp, adapter, renderNonce, constantScriptBodies(head))
       if (policy !== undefined) headers["content-security-policy"] = policy
     }
     // A page whose string render suspended before goes straight to the stream: the string pass
@@ -1368,6 +1371,20 @@ function headTags(head: Meta | undefined, documentNonce?: string): string {
       }
       out += `<script type="${type}" data-nifra>${escapeScriptContent(s.content)}</script>`
     }
+  // No nonce attribute: a nonce would make the document per-request, which is what this slot avoids.
+  // The CSP policy authorizes the body by hash, or the app's own header does.
+  if (head.constantScript !== undefined) {
+    // A layout and a page that declare the same body run it once, as the first declaration's type.
+    const written = new Set<string>()
+    for (const s of head.constantScript) {
+      const type = s.type ?? "text/javascript"
+      assertExecutableScriptType(type)
+      assertExecutableScriptContent(s.content)
+      if (written.has(s.content)) continue
+      written.add(s.content)
+      out += `<script type="${type}" data-nifra>${s.content}</script>`
+    }
+  }
   if (head.unsafeScript !== undefined)
     for (const s of head.unsafeScript) {
       if (s.unsafe !== true || s.nonce.trim() === "") {

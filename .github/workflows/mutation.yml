@@ -3,24 +3,25 @@ name: Mutation
 # Report-only mutation testing of the lines a pull request changes (`scripts/mutate.ts`). The score
 # and the surviving mutants go to the job summary and the `mutation-report` artifact. Every step may
 # fail without failing the job, and the job is not a required check.
+#
+# It does not run on every pull request: add the `mutation` label to a pull request, or start the
+# workflow by hand on a branch. The security boundaries are covered by `mutation-nightly.yml`.
 
 on:
   pull_request:
-    paths:
-      - "packages/*/src/**"
-      - "scripts/mutate.ts"
-      - "mutation-equivalents.json"
-      - ".github/workflows/mutation.yml"
+    types: [labeled]
+  workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: mutation-${{ github.event.pull_request.number }}
+  group: mutation-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   changed-lines:
     name: mutation (changed lines)
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'mutation'
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:

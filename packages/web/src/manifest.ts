@@ -263,6 +263,17 @@ export interface UnsafeScriptDescriptor {
 }
 
 /**
+ * An executable inline script whose body is the same on every request: no nonce, listed in the CSP by
+ * its sha256 instead, so the document stays identical for every visitor and cacheable. Only for a
+ * fixed string - a body that varies per request would grow the policy and is refused.
+ */
+export interface ConstantScriptDescriptor {
+  /** Default `"text/javascript"`: a classic script runs while the parser reaches it, before first paint. */
+  readonly type?: "module" | "text/javascript"
+  readonly content: string
+}
+
+/**
  * The document head a route contributes - title + `<meta>`/`<link>`/`<script>` tag sets. Returned by a
  * route/layout `meta` (statically, or from a {@link MetaArgs} function). Every value is serialized into
  * managed (`data-nifra`) head tags: tag-specific attribute allowlists reject event handlers and active
@@ -280,6 +291,23 @@ export interface Meta {
   readonly script?: readonly ScriptDescriptor[]
   /** Executable inline scripts. Prefer external modules; construct only with `unsafeInlineScript()`. */
   readonly unsafeScript?: readonly UnsafeScriptDescriptor[]
+  /**
+   * Executable inline scripts with a fixed body, authorized by hash instead of a nonce (a theme
+   * bootstrap that sets a class before paint, say). Needs a {@link createCspPolicy} policy to list the
+   * hash; the document stays nonce-free and cacheable. Layout and page scripts concatenate,
+   * identical bodies once.
+   *
+   * The body is executable code and is written unescaped (only `</script` and `<!--` are refused),
+   * so never interpolate route params, query values or any other request, user or loader data into
+   * it (`unsafeInlineScript` with a nonce carries the same risk). Hand a per-request value to an
+   * external module, or put it in a data attribute that module reads.
+   *
+   * The body must be the same string on every call of `meta` with the same inputs. A partially
+   * prerendered shell kept in a shared store has its header resolved from `meta` again, so a body that
+   * varies (a clock, a random value) is blocked by the browser there, and a policy refuses more than
+   * 32 distinct bodies. Runs on a document load only, not on a client-side navigation.
+   */
+  readonly constantScript?: readonly ConstantScriptDescriptor[]
   /**
    * The document language - `<html lang="...">`. Nearest-wins like `title`, so a localized route can
    * override a layout's default. Defaults to `"en"` when no head in the chain sets it.

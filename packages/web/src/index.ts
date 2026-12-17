@@ -188,6 +188,7 @@ export {
   type ClientLoaderArgs,
   type ClientRequestBody,
   type ClientRouteHooks,
+  type ConstantScriptDescriptor,
   enumerateStaticRoutes,
   filePathToPattern,
   filePathToPatterns,

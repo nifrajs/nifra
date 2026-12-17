@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import { repeatedPrefixOf } from "@nifrajs/core/response-observer"
 import type { BoundaryRequestCtx, BoundaryStates } from "../src/boundary.ts"
 import { createCspPolicy } from "../src/csp.ts"
@@ -87,7 +87,10 @@ const pprRequest = (
     api: undefined,
   },
   loadShell: async () => ({ title: "Tea" }),
-  renderShellDocument: async (data, states) => document(data, states),
+  renderShellDocument: async (data, states) => ({
+    html: document(data, states),
+    constantScripts: [],
+  }),
   revalidate: undefined,
   tags: () => [],
   holeTags: () => [],
@@ -396,8 +399,10 @@ describe("PPR server", () => {
     await expect(
       server.respond(
         pprRequest([hole("a", () => 1)], {
-          renderShellDocument: async (data, states) =>
-            document(data, states).replace("<title>", '<script nonce="abc"></script><title>'),
+          renderShellDocument: async (data, states) => ({
+            html: document(data, states).replace("<title>", '<script nonce="abc"></script><title>'),
+            constantScripts: [],
+          }),
         }),
       ),
     ).rejects.toThrow("rendered a nonce into its shell")
@@ -581,6 +586,149 @@ describe("PPR server", () => {
     for (const hash of await pprScriptHashes(["cart", "greeting"])) expect(header).toContain(hash)
     expect(header.includes("nonce")).toBe(false)
     await res.text()
+  })
+
+  describe("constant scripts", () => {
+    const THEME = "document.documentElement.classList.add('dark')"
+    const sha = async (body: string): Promise<string> =>
+      `'sha256-${btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body)))))}'`
+    const policy = () =>
+      createCspPolicy({ header: ({ sources }) => `script-src 'self' ${sources}` })
+    /** A request whose shell renders `bodies`, and whose `meta` resolves to `again` when asked. */
+    const declaring = (
+      bodies: readonly string[],
+      overrides: Partial<PprRequest> = {},
+      again: readonly string[] = bodies,
+    ): PprRequest =>
+      pprRequest([hole("cart", () => 1)], {
+        constantScripts: () => again,
+        renderShellDocument: async (data, states) => ({
+          html: document(data, states),
+          constantScripts: bodies,
+        }),
+        ...overrides,
+      })
+    const respondHeader = async (
+      server: ReturnType<typeof createPprServer>,
+      request: PprRequest,
+    ): Promise<string> => {
+      const res = await server.respond(request)
+      await res.text()
+      return res.headers.get("content-security-policy") ?? ""
+    }
+
+    test("the shell's constant scripts are hashed beside the PPR hashes, with no nonce", async () => {
+      const header = await respondHeader(
+        createPprServer(config({ csp: policy() })),
+        declaring([THEME]),
+      )
+      expect(header).toContain(await sha(THEME))
+      for (const hash of await pprScriptHashes(["cart"])) expect(header).toContain(hash)
+      expect(header).not.toContain("nonce")
+    })
+
+    test("a shell with none gets the route's header, byte for byte", async () => {
+      const plain = await respondHeader(
+        createPprServer(config({ csp: policy() })),
+        pprRequest([hole("cart", () => 1)]),
+      )
+      const empty = await respondHeader(createPprServer(config({ csp: policy() })), declaring([]))
+      expect(empty).toBe(plain)
+    })
+
+    test("the header lists what the render declared, never what the shell's bytes contain", async () => {
+      const request = declaring([THEME], {
+        renderShellDocument: async (data, states) => ({
+          html: document(data, states).replace(
+            "</head>",
+            "<script data-nifra>evil()</script></head>",
+          ),
+          constantScripts: [THEME],
+        }),
+      })
+      const header = await respondHeader(createPprServer(config({ csp: policy() })), request)
+      expect(header).toContain(await sha(THEME))
+      expect(header).not.toContain(await sha("evil()"))
+    })
+
+    test("a shell built here lists its render's bodies even when meta now says otherwise", async () => {
+      const warn = spyOn(console, "warn").mockImplementation(() => {})
+      try {
+        const header = await respondHeader(
+          createPprServer(config({ csp: policy() })),
+          declaring([THEME], {}, ["other()"]),
+        )
+        expect(header).toContain(await sha(THEME))
+        expect(header).not.toContain(await sha("other()"))
+      } finally {
+        warn.mockRestore()
+      }
+    })
+
+    test("meta is read once for a shell's header, not once per request", async () => {
+      const server = createPprServer(config({ csp: policy() }))
+      let resolved = 0
+      const request = declaring([THEME], {
+        constantScripts: () => {
+          resolved++
+          return [THEME]
+        },
+      })
+      for (let i = 0; i < 3; i++) await respondHeader(server, request)
+      // The development check of a fresh build resolves it once; the header never does.
+      expect(resolved).toBe(1)
+    })
+
+    test("outside production a meta that changes between calls is named, once per route", async () => {
+      const warn = spyOn(console, "warn").mockImplementation(() => {})
+      try {
+        let calls = 0
+        const server = createPprServer(config({ csp: policy() }))
+        const request = (path: string) =>
+          declaring([THEME], { path, constantScripts: () => [`v=${calls++}`] })
+        await respondHeader(server, request("/p/1"))
+        await respondHeader(server, request("/p/2"))
+        const named = warn.mock.calls.filter((call) => String(call[0]).includes("constantScript"))
+        expect(named).toHaveLength(1)
+        expect(String(named[0]?.[0])).toContain('route "product/[id]"')
+      } finally {
+        warn.mockRestore()
+      }
+    })
+
+    test("a constant meta raises no warning", async () => {
+      const warn = spyOn(console, "warn").mockImplementation(() => {})
+      try {
+        await respondHeader(createPprServer(config({ csp: policy() })), declaring([THEME]))
+        expect(
+          warn.mock.calls.filter((call) => String(call[0]).includes("constantScript")),
+        ).toEqual([])
+      } finally {
+        warn.mockRestore()
+      }
+    })
+
+    test("a HEAD request carries the same header as the GET", async () => {
+      const server = createPprServer(config({ csp: policy() }))
+      const get = await respondHeader(server, declaring([THEME]))
+      const head = await server.respond(
+        declaring([THEME], { request: new Request("https://shop.test/p/1", { method: "HEAD" }) }),
+      )
+      expect(head.headers.get("content-security-policy")).toBe(get)
+    })
+
+    test("a body that changes with every shell is refused once the policy holds too many", async () => {
+      const server = createPprServer(config({ csp: policy() }))
+      let failed = 0
+      for (let i = 0; i < 40; i++) {
+        try {
+          await server.respond(declaring([`v=${i}`], { path: `/p/${i}` }))
+        } catch {
+          failed++
+        }
+      }
+      expect(failed).toBeGreaterThan(0)
+    })
   })
 })
 
@@ -830,7 +978,10 @@ describe("PPR server: admission and unsent bytes (7.3, 7.7)", () => {
       const sparse = (path: string) =>
         pprRequest([hole("cart", () => 1)], {
           path,
-          renderShellDocument: async (data, states) => document(data, states).replace(PROSE, ""),
+          renderShellDocument: async (data, states) => ({
+            html: document(data, states).replace(PROSE, ""),
+            constantScripts: [],
+          }),
         })
       await (await server.respond(sparse("/p/1"))).text()
       await (await server.respond(sparse("/p/2"))).text()
