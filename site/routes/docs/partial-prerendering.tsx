@@ -382,7 +382,9 @@ export default function PartialPrerendering() {
           Trusted Types, its <code>trusted-types</code> directive lists <code>nifra-ppr</code>,
           beside any policy the UI framework creates (Svelte's is <code>svelte-trusted-html</code>,
           Vue's <code>vue</code>). Solid's client renders new DOM from plain strings under no policy,
-          so a Solid app cannot enforce Trusted Types.
+          so a Solid app cannot enforce Trusted Types. A <code>head.constantScript</code> in the
+          shell is listed by hash, resolved from the route&apos;s <code>meta</code> and not from the
+          stored shell, so its body must be the same on every call.
         </li>
       </ul>
 

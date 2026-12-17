@@ -180,6 +180,12 @@
     "code": "// nifra.config.ts - Bun's client and SSR build transforms.\nimport { stylexBunPlugin } from \"@nifrajs/web/plugins/stylex\"\n\nexport const clientPlugins = [stylexBunPlugin(\"dom\")]\nexport const serverPlugins = [stylexBunPlugin(\"ssr\")]"
   },
   {
+    "name": "CONSTANT_SCRIPT",
+    "topic": "Nifra - Framework contract",
+    "slug": "contract",
+    "code": "import { createCspPolicy, createWebApp } from \"@nifrajs/web\"\n\ndeclare const adapter: import(\"@nifrajs/web\").RenderAdapter\ndeclare const manifest: import(\"@nifrajs/web\").Manifest\n\n// In a route or layout: the same string on every request, so no nonce is needed.\nexport const meta = {\n  constantScript: [{ content: \"document.documentElement.classList.toggle('dark', matchMedia('(prefers-color-scheme: dark)').matches)\" }],\n}\n\n// The policy lists its sha256 beside nifra's own, and the page stays cacheable.\nconst csp = createCspPolicy({\n  header: ({ sources }) => `default-src 'self'; script-src 'self' ${sources}; object-src 'none'`,\n})\nexport const app = createWebApp({ adapter, manifest, clientEntry: \"/assets/client.js\", csp })"
+  },
+  {
     "name": "CSP_POLICY",
     "topic": "Nifra - Framework contract",
     "slug": "contract",

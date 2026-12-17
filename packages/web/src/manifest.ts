@@ -294,8 +294,13 @@ export interface Meta {
   /**
    * Executable inline scripts with a fixed body, authorized by hash instead of a nonce (a theme
    * bootstrap that sets a class before paint, say). Needs a {@link createCspPolicy} policy to list the
-   * hash; the document stays nonce-free and cacheable. Runs on a document load only, not on a
-   * client-side navigation. Layout and page scripts concatenate, identical bodies once.
+   * hash; the document stays nonce-free and cacheable. Layout and page scripts concatenate,
+   * identical bodies once.
+   *
+   * The body must be the same string on every call of `meta` with the same inputs: a partially
+   * prerendered page resolves `meta` a second time for its header, so a body that varies (a clock, a
+   * random value) is blocked by the browser, and a policy refuses more than 32 distinct bodies. Runs
+   * on a document load only, not on a client-side navigation.
    */
   readonly constantScript?: readonly ConstantScriptDescriptor[]
   /**

@@ -11683,6 +11683,58 @@ export const handler = withISR(app, {
 })
 ```
 
+#### A constant inline script, by hash
+
+Some code has to run before first paint, such as a theme bootstrap that sets a class on
+`<html>`. A nonce would make the document per-visitor and uncacheable, so
+`head.constantScript` takes a fixed string instead: it is written without a nonce
+and the `csp` policy lists its sha256 in `sources`. It is refused if it
+contains `</script` or `<!--`, as `unsafeInlineScript`
+is. A layout and a page that declare the same body run it once, and a partially prerendered
+shell lists it too.
+
+```ts
+import { createCspPolicy, createWebApp } from "@nifrajs/web"
+
+declare const adapter: import("@nifrajs/web").RenderAdapter
+declare const manifest: import("@nifrajs/web").Manifest
+
+// In a route or layout: the same string on every request, so no nonce is needed.
+export const meta = {
+  constantScript: [{ content: "document.documentElement.classList.toggle('dark', matchMedia('(prefers-color-scheme: dark)').matches)" }],
+}
+
+// The policy lists its sha256 beside nifra's own, and the page stays cacheable.
+const csp = createCspPolicy({
+  header: ({ sources }) => `default-src 'self'; script-src 'self' ${sources}; object-src 'none'`,
+})
+export const app = createWebApp({ adapter, manifest, clientEntry: "/assets/client.js", csp })
+```
+
+Where it stops:
+
+-
+**The body must be constant.** It may depend on the route and its shell data,
+but two calls of `meta` with the same inputs must return the same string. A body
+built from `Date.now()`, a random value or a counter breaks this. On an ordinary
+page the head is resolved once, so nothing breaks there, but a policy refuses a 33rd
+distinct body. On a partially prerendered page the header is resolved from the route's
+`meta` a second time, not read back from the shell, because a shell kept in a
+shared store is data and what it contains must not decide which scripts the policy allows.
+A body that differs between the two resolutions has a hash the browser does not find, and
+the script is blocked. It fails closed: nothing runs that was not declared. Use
+`unsafeInlineScript` with a nonce for a body that has to vary.
+
+-
+**It runs on a document load only.** A client-side navigation replaces the
+managed head tags and does not run the script again, and a hash already sent in the header
+would not cover a different route's body anyway. A bootstrap that has run needs no
+second run; a script that must run on every navigation belongs in a module.
+
+-
+**It needs a `createCspPolicy` policy.** With a header written by
+hand, or set at a proxy, add the body's sha256 to `script-src` yourself.
+
 An app that wants a nonce on every document still gets its header from nifra: pass
 `cspHeader` beside `nonce`, and each document nifra renders - a page, a
 status page, `_error`, a streamed or deferred one - carries the policy built from
@@ -16412,7 +16464,9 @@ The app uses `csp: createCspPolicy(...)`, not `nonce`. Under enforced
 Trusted Types, its `trusted-types` directive lists `nifra-ppr`,
 beside any policy the UI framework creates (Svelte's is `svelte-trusted-html`,
 Vue's `vue`). Solid's client renders new DOM from plain strings under no policy,
-so a Solid app cannot enforce Trusted Types.
+so a Solid app cannot enforce Trusted Types. A `head.constantScript` in the
+shell is listed by hash, resolved from the route's `meta` and not from the
+stored shell, so its body must be the same on every call.
 
 ### What each request gets
 
