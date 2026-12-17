@@ -120,6 +120,7 @@ function redactValue(value: unknown, seen: WeakSet<object>, config: RedactConfig
  * is pure key-name redaction (the long-standing default).
  */
 export function redactLogFields(fields: LogFields, options?: RedactOptions): LogFields {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Redaction keeps the outer fields record intact.
   return redactValue(fields, new WeakSet(), buildConfig(options)) as LogFields
 }
 
@@ -142,7 +143,8 @@ export function jsonLogger(
     const entry: Record<string, unknown> =
       fields === undefined
         ? {}
-        : (redactValue(fields, new WeakSet(), config) as Record<string, unknown>)
+        : // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Redaction receives a fields record and preserves the outer shape.
+          (redactValue(fields, new WeakSet(), config) as Record<string, unknown>)
     entry.level = level
     entry.message = redactString(message, config) // scan the message too (no-op without valuePatterns)
     entry.time = new Date().toISOString()

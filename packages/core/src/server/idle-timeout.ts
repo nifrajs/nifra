@@ -1,9 +1,5 @@
-/**
- * `withIdleTimeout()`: one request's own idle timeout on a Bun `listen()` server, held while slow
- * work runs and put back before the response goes out.
- */
+import { CONTEXT_IDLE_TIMEOUT, getNeverAbortSignal } from "@nifrajs/kit/server/runtime-core"
 import type { Context } from "./context.ts"
-import { CONTEXT_IDLE_TIMEOUT, getNeverAbortSignal } from "./runtime-core.ts"
 
 type MaybePromise<T> = T | Promise<T>
 

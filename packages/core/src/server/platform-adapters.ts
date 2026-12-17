@@ -1,12 +1,5 @@
-/**
- * Thin adapters for platforms that do not expose a Web `fetch` handler directly.
- *
- * The app remains a Web-standard handler. These adapters only translate the platform event envelope;
- * they do not own identity, persistence, retries, or platform credentials.
- */
-
 import type { Platform } from "./context.ts"
-import type { MaybePromise } from "./server.ts"
+import type { MaybePromise } from "./request-types.ts"
 
 export interface FetchApp<Env = unknown> {
   fetch(request: Request, platform?: Platform<Env>): MaybePromise<Response>
@@ -91,7 +84,7 @@ function requestBody(
  * have a dedicated channel for this; `getSetCookie` is how we fill it.
  */
 function setCookiesOf(headers: Headers): readonly string[] {
-  const getSetCookie = (headers as { getSetCookie?: () => string[] }).getSetCookie
+  const getSetCookie = headers.getSetCookie
   if (typeof getSetCookie === "function") return getSetCookie.call(headers)
   const single = headers.get("set-cookie")
   return single === null ? [] : [single]
@@ -113,7 +106,7 @@ async function platformResponse(
     statusCode: response.status,
     headers,
     ...(cookies.length === 0
-      ? {}
+      ? undefined
       : cookieChannel === "cookies"
         ? { cookies }
         : { multiValueHeaders: { "set-cookie": cookies } }),

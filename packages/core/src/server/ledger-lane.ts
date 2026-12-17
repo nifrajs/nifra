@@ -1,55 +1,15 @@
-/**
- * The opt-in per-request effect ledger. Installed by `.use(effectLedger())` and reached only by routes
- * that declare `schema.capabilities`, so the kernel never statically imports this code: a bare
- * `server()` tree-shakes the ledger machinery out.
- *
- * The kernel resolves a capability-declaring route's ledger wiring at registration (via
- * {@link EffectLedgerRuntime.resolve}) and, on the request path, creates + attaches a ledger before the
- * handler and settles it after (via {@link EffectLedgerRuntime.create}/`attach`/`settle`). Nothing here
- * depends on server internals; the sink-error log is supplied per settle.
- */
 import {
   attachEffectLedger,
   createRequestLedger,
   DEFAULT_MAX_ENTRIES,
   type EffectLedgerOptions,
-  type RequestLedger,
 } from "../ledger.ts"
-import { INSTALL_EFFECT_LEDGER } from "./install.ts"
-import type { AnyServer, IdentityPlugin } from "./server.ts"
+import type { EffectLedgerRuntime, ResolvedEffectLedger } from "./ledger-types.ts"
 
-/** Registration-resolved effect-ledger wiring for one capability-declaring route. */
-export interface ResolvedEffectLedger {
-  readonly sink: EffectLedgerOptions["sink"]
-  readonly maxEntries: number
-  readonly chain: boolean
-  /** The registered route pattern - what the sealed ledger names (never the concrete URL). */
-  readonly method: string
-  readonly path: string
-  /** The route's declared capability tokens, surfaced on the sealed ledger. */
-  readonly declared: readonly string[]
-}
+export type { EffectLedgerRuntime, ResolvedEffectLedger }
 
-/** The injected effect-ledger implementation the kernel calls through when the plugin is installed. */
-export interface EffectLedgerRuntime {
-  /** Resolve a capability-declaring route into its ledger wiring, or `undefined` when it declares none. */
-  resolve(
-    capabilities: readonly string[],
-    method: string,
-    path: string,
-  ): ResolvedEffectLedger | undefined
-  /** Create the per-request ledger for a ledgered route. */
-  create(resolved: ResolvedEffectLedger): RequestLedger
-  /** Attach a ledger to the request context so `useCapability` can append to it. */
-  attach(context: object, ledger: RequestLedger): void
-  /** Seal the ledger and deliver it to the sink (empty ledgers are not delivered). */
-  settle<T>(
-    ledger: RequestLedger,
-    resolved: ResolvedEffectLedger,
-    value: T,
-    onSinkError: (fields: { method: string; path: string; name: string }) => void,
-  ): Promise<T>
-}
+import { INSTALL_EFFECT_LEDGER } from "./runtime-config.ts"
+import type { IdentityPlugin } from "./server.ts"
 
 /**
  * Build an effect-ledger runtime from the app-wide options. `sink` receives the sealed, token-only
@@ -117,9 +77,10 @@ interface EffectLedgerInstallable {
  */
 export function effectLedger(options: EffectLedgerOptions): IdentityPlugin {
   const runtime = createEffectLedgerRuntime(options)
-  const apply = <S extends AnyServer>(app: S): S => {
-    ;(app as EffectLedgerInstallable)[INSTALL_EFFECT_LEDGER](runtime)
+  const apply = <S extends object>(app: S): S => {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The plugin receives a Server with this internal Symbol.for installer.
+    ;(app as S & EffectLedgerInstallable)[INSTALL_EFFECT_LEDGER](runtime)
     return app
   }
-  return Object.assign(apply, { pluginName: "nifra:effect-ledger" }) as IdentityPlugin
+  return Object.assign(apply, { pluginName: "nifra:effect-ledger" })
 }

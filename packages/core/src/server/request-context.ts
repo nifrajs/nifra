@@ -1,26 +1,11 @@
-/**
- * The runtime request context (`c`): the `RawContext` implementation the handler receives, its lazy
- * `c.set` response-controls backing, and the bounded body readers behind `c.boundedBody`/`c.boundedJson`.
- * Type-imports the kernel's spine (never its values) and pulls its primitives from `runtime-core`, so it
- * sits below the server module in the graph.
- */
-import type { RequestBudget } from "../budget.ts"
-import { markResidentBody } from "../mount.ts"
-import { applyTransportCap, readBoundedBytes } from "./body.ts"
-import { readBoundedJsonSource } from "./body-lane.ts"
-import type { Platform } from "./context.ts"
-import { type CookieOptions, cookieNamePrefix, parseCookies, serializeCookie } from "./cookies.ts"
-import { headerObjectOf } from "./headers.ts"
-import { plainError } from "./http.ts"
-import { jsonResponse } from "./json-response.ts"
-import { jsonText } from "./json-text.ts"
-import type { ProtoPoisoning } from "./proto-guard.ts"
-import { searchOf } from "./query.ts"
-import { residentText, residentTextsOn, responseJsonContentType } from "./respond.ts"
-import type {
-  ResponseContractDefinition,
-  ResponseContractRuntime,
-} from "./response-contract-lane.ts"
+import type { RequestBudget } from "@nifrajs/kit/budget"
+import { applyTransportCap, readBoundedBytes } from "@nifrajs/kit/server/body"
+import { headerObjectOf } from "@nifrajs/kit/server/headers"
+import { plainError } from "@nifrajs/kit/server/http"
+import { jsonResponse, jsonText } from "@nifrajs/kit/server/json-response"
+import type { ProtoPoisoning } from "@nifrajs/kit/server/proto-guard"
+import { searchOf } from "@nifrajs/kit/server/query"
+import { residentText, residentTextsOn, responseJsonContentType } from "@nifrajs/kit/server/respond"
 import {
   CONTEXT_IDLE_TIMEOUT,
   CONTEXT_REQUEST,
@@ -32,15 +17,42 @@ import {
   headerOf,
   isResponseResult,
   requestOf,
-} from "./runtime-core.ts"
-import type { CtxSet, RawContext, RequestSource } from "./server.ts"
+} from "@nifrajs/kit/server/runtime-core"
+import { markResidentBody } from "../mount.ts"
+import { readBoundedJsonSource } from "./body-lane.ts"
+import type { Platform } from "./context.ts"
+import { type CookieOptions, cookieNamePrefix, parseCookies, serializeCookie } from "./cookies.ts"
+import type { CtxSet, RawContext, RequestSource } from "./request-types.ts"
+import type {
+  ResponseContractDefinition,
+  ResponseContractRuntime,
+} from "./response-contract-lane/types.ts"
 
-export { readBodyFramed, readBodyFramedNow, readBoundedJsonSource } from "./body-lane.ts"
+export {
+  readBodyFramed,
+  readBodyFramedNow,
+  readBoundedJsonSource,
+} from "@nifrajs/kit/server/body-lane"
+/** Where a serving adapter that shares one platform across requests leaves its socket-peer lookup.
+ * `c.clientIp` calls it with the request when a handler reads the address, so a request whose
+ * handler never reads it costs the adapter neither a lookup nor a platform object of its own. */
+export const PLATFORM_PEER = Symbol()
 
-/** A fixed past instant for cookie deletion (`Expires`). A literal epoch - deterministic, unlike an
- * argless `new Date()`. */
+/** Where a Bun listener leaves the idle timeout of a request's connection: called with the request
+ * and the seconds to allow, or `undefined` to put back the listener's own. */
+export const PLATFORM_IDLE_TIMEOUT = Symbol()
+
+/** The request the adapter received, on a platform made for one request: the routed source may be a
+ * rewritten or stripped copy, which Bun does not know. */
+export const PLATFORM_REQUEST = Symbol()
+
+export type PeerPlatform = Platform & {
+  readonly [PLATFORM_PEER]?: (source: RequestSource) => string | undefined
+  readonly [PLATFORM_IDLE_TIMEOUT]?: (source: RequestSource, seconds: number | undefined) => void
+  readonly [PLATFORM_REQUEST]?: RequestSource
+}
+
 const EPOCH = new Date(0)
-const EMPTY_TRAILERS: Readonly<Record<string, string>> = Object.freeze(Object.create(null))
 
 class LazyResponseControls implements CtxSet {
   status?: number
@@ -88,6 +100,34 @@ class LazyResponseControls implements CtxSet {
   }
 }
 
+/** Backs `c.boundedBody`: bounded byte read that throws a flat 413/400 plain render (caught by
+ * `runLifecycle` as control flow, like `throw redirect(...)`), so a handler can't ignore the cap.
+ * The byte-cap itself lives in `./body.ts` (shared with the schema path and `verifyWebhook`). */
+async function readBoundedBodyOrThrow(
+  req: RequestSource,
+  maxBodyBytes: number,
+  maxBytes?: number,
+): Promise<Uint8Array> {
+  const r = await readBoundedBytes(req, maxBytes ?? maxBodyBytes)
+  if (r.ok) return r.bytes
+  throw plainError(r.status, r.error)
+}
+
+/** Backs `c.boundedJson`: `readBoundedJsonSource`, throwing its flat 400/413 on failure. */
+async function readBoundedJsonBodyOrThrow<T>(
+  req: RequestSource,
+  maxBodyBytes: number,
+  protoPoisoning: ProtoPoisoning,
+  maxBytes?: number,
+): Promise<T> {
+  const parsed = await readBoundedJsonSource(req, maxBytes ?? maxBodyBytes, protoPoisoning)
+  // The lane's own failures are the only branded values it can produce: a parsed JSON body is
+  // `JSON.parse` output, which carries string keys only and so can never answer to a symbol brand.
+  if (isResponseResult(parsed)) throw parsed
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The caller supplies the JSON shape and the branded error has already been thrown.
+  return parsed as T
+}
+
 /** Coerce `c.json`/`c.text`'s second arg - a status number (the common case) or a full `ResponseInit`. */
 function statusInit(init?: ResponseInit | number): ResponseInit | undefined {
   return typeof init === "number" ? { status: init } : init
@@ -102,10 +142,9 @@ function statusInit(init?: ResponseInit | number): ResponseInit | undefined {
  * native server, where nothing reads the deferral. Probed once at module load, not per response.
  */
 const DEFERS_RESPONSE =
-  typeof (globalThis as { Deno?: unknown }).Deno === "undefined" &&
-  typeof (globalThis as { Bun?: unknown }).Bun === "undefined" &&
-  typeof (globalThis as { process?: { versions?: { node?: unknown } } }).process?.versions?.node ===
-    "string"
+  typeof Reflect.get(globalThis, "Deno") === "undefined" &&
+  typeof globalThis.Bun === "undefined" &&
+  typeof globalThis.process?.versions?.node === "string"
 
 /**
  * The Node adapter's deferred-response factory, received over the shared-symbol seam rather than a
@@ -118,10 +157,14 @@ const DEFERS_RESPONSE =
  * the adapter registers at its own module load, before any request reaches a handler.
  */
 const DEFERRED_RESPONDER_KEY = Symbol.for("nifra.deferred.responder")
+
 type DeferredResponder = (body: string, status: number, headers: Record<string, string>) => Response
+
 let deferredResponder: DeferredResponder | undefined
+
 function deferredResponderFor(): DeferredResponder | undefined {
   if (deferredResponder === undefined) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Only the Node bridge installs this symbol with its response factory.
     deferredResponder = (globalThis as Record<symbol, DeferredResponder | undefined>)[
       DEFERRED_RESPONDER_KEY
     ]
@@ -148,7 +191,8 @@ function ownHeaderRecord(
   for (const name of Object.keys(headers)) {
     const lower = name.toLowerCase()
     if (lower === "content-type") hasContentType = true
-    record[lower] = (headers as Record<string, string>)[name] as string
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The other HeadersInit shapes were excluded and the name is an own key.
+    record[lower] = (headers as Record<string, string>)[name]!
   }
   if (!hasContentType) record["content-type"] = contentType
   return record
@@ -157,6 +201,7 @@ function ownHeaderRecord(
 /** The content-type the runtime's own `Response` puts on a string body, read off it once. A deferred
  * text response fills it in itself, so it must fill in exactly what the `Response` would have. */
 let stringBodyContentType: string | undefined
+
 function responseTextContentType(): string {
   stringBodyContentType ??=
     new Response("").headers.get("content-type") ?? "text/plain;charset=UTF-8"
@@ -166,27 +211,12 @@ function responseTextContentType(): string {
 /** `c.text`'s own default, unchanged: the explicit one nifra has always declared when the caller
  * passes no headers of their own. */
 const TEXT_CONTENT_TYPE = "text/plain; charset=utf-8"
+
 const TEXT_RESPONSE_HEADERS = { "content-type": TEXT_CONTENT_TYPE }
+
 const TEXT_RESPONSE_INIT: ResponseInit = { headers: TEXT_RESPONSE_HEADERS }
 
-/** Where a serving adapter that shares one platform across requests leaves its socket-peer lookup.
- * `c.clientIp` calls it with the request when a handler reads the address, so a request whose
- * handler never reads it costs the adapter neither a lookup nor a platform object of its own. */
-export const PLATFORM_PEER = Symbol()
-
-/** Where a Bun listener leaves the idle timeout of a request's connection: called with the request
- * and the seconds to allow, or `undefined` to put back the listener's own. */
-export const PLATFORM_IDLE_TIMEOUT = Symbol()
-
-/** The request the adapter received, on a platform made for one request: the routed source may be a
- * rewritten or stripped copy, which Bun does not know. */
-export const PLATFORM_REQUEST = Symbol()
-
-export type PeerPlatform = Platform & {
-  readonly [PLATFORM_PEER]?: (source: RequestSource) => string | undefined
-  readonly [PLATFORM_IDLE_TIMEOUT]?: (source: RequestSource, seconds: number | undefined) => void
-  readonly [PLATFORM_REQUEST]?: RequestSource
-}
+const EMPTY_TRAILERS: Readonly<Record<string, string>> = Object.freeze(Object.create(null))
 
 /**
  * Whether merging `decorations` into a context can complete. A decoration named for a read-only
@@ -223,7 +253,7 @@ export class RequestContext implements RawContext {
   declare private platformValue: PeerPlatform | undefined
   declare private peerValue: string | undefined
 
-  declare private setValue: CtxSet | undefined
+  declare private setValue: LazyResponseControls | undefined
   declare private queryValue: unknown
   declare private queryReady: boolean
   declare private headersValue: Record<string, string> | undefined
@@ -276,10 +306,11 @@ export class RequestContext implements RawContext {
       return
     }
     if (searchOrMaxBodyBytes !== undefined) this.searchValue = searchOrMaxBodyBytes
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Only the short constructor overload accepts a string, and it returned above.
     this.signalValue = signalOrProtoPoisoning as AbortSignal | undefined
     this.budgetValue = budget
     if (platform !== undefined) this.platformValue = platform
-    this.maxBodyBytes = maxBodyBytes as number
+    this.maxBodyBytes = maxBodyBytes!
     this.protoPoisoning = protoPoisoning ?? "reject"
   }
 
@@ -324,7 +355,7 @@ export class RequestContext implements RawContext {
     return this.searchValue
   }
 
-  get set(): CtxSet {
+  get set(): LazyResponseControls {
     this.setValue ??= new LazyResponseControls()
     return this.setValue
   }
@@ -419,7 +450,7 @@ export class RequestContext implements RawContext {
       // (`undefined`, a function, a symbol) - exactly the case where `Response.json` throws, so it
       // gets the throw rather than an invented body. The content-type is the runtime's own, read
       // off `Response.json` once, so a deferred response carries the same one byte for byte.
-      const text = defer === undefined ? undefined : (jsonText(value) as string | undefined)
+      const text = defer === undefined ? undefined : jsonText(value)
       const headers =
         text === undefined ? undefined : ownHeaderRecord(i?.headers, responseJsonContentType())
       if (defer !== undefined && text !== undefined && headers !== undefined) {
@@ -524,38 +555,3 @@ export class RequestContext implements RawContext {
     )
   }
 }
-
-/** Backs `c.boundedBody`: bounded byte read that throws a flat 413/400 plain render (caught by
- * `runLifecycle` as control flow, like `throw redirect(...)`), so a handler can't ignore the cap.
- * The byte-cap itself lives in `./body.ts` (shared with the schema path and `verifyWebhook`). */
-async function readBoundedBodyOrThrow(
-  req: RequestSource,
-  maxBodyBytes: number,
-  maxBytes?: number,
-): Promise<Uint8Array> {
-  const r = await readBoundedBytes(req, maxBytes ?? maxBodyBytes)
-  if (r.ok) return r.bytes
-  throw plainError(r.status, r.error)
-}
-
-/** Backs `c.boundedJson`: `readBoundedJsonSource`, throwing its flat 400/413 on failure. */
-async function readBoundedJsonBodyOrThrow<T>(
-  req: RequestSource,
-  maxBodyBytes: number,
-  protoPoisoning: ProtoPoisoning,
-  maxBytes?: number,
-): Promise<T> {
-  const parsed = await readBoundedJsonSource(req, maxBytes ?? maxBodyBytes, protoPoisoning)
-  // The lane's own failures are the only branded values it can produce: a parsed JSON body is
-  // `JSON.parse` output, which carries string keys only and so can never answer to a symbol brand.
-  if (isResponseResult(parsed)) throw parsed
-  return parsed as T
-}
-
-/**
- * Read a JSON body with the same byte cap used by schema validation and `c.boundedJson`, then
- * parse it through the prototype-poisoning guard (`protoPoisoning`, default `"reject"` - a
- * poisoned payload answers the same flat 400 as malformed JSON). Non-chunked, framed requests
- * with an in-cap `Content-Length` take the runtime's fused `json()` and walk the parsed value;
- * chunked or length-less requests fall back to the streaming byte-cap guard.
- */

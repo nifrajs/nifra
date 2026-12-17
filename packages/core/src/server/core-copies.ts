@@ -8,12 +8,13 @@
  * Each copy records its module URL in a process-wide list. The query is dropped, so a dev server that
  * re-evaluates this same file (HMR, `--hot`) is one copy, not two.
  */
+// biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Both versioned registry keys hold arrays of strings shared by all copies.
 const registry = globalThis as Record<symbol, string[] | undefined>
 const COPIES = Symbol.for("nifra.core.copies")
 const VERSIONS = Symbol.for("nifra.core.copy-versions")
 registry[COPIES] ??= []
 const copies = registry[COPIES]
-const here = String(import.meta.url).split("?")[0] as string
+const here = String(import.meta.url).split("?")[0]!
 
 if (!copies.includes(here) && copies.push(here) > 1) {
   // The registrar marks the process when it installs; without the mark a declared singleCopy was never
