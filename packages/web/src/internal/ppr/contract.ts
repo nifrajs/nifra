@@ -73,6 +73,12 @@ export interface PprRequest {
   /** What the shell loader and every shared hole loader get, but the build's signal. */
   readonly shellContext: Omit<ShellCtx, "signal">
   readonly loadShell: (signal: AbortSignal) => Promise<unknown>
+  /**
+   * The bodies of the route's `head.constantScript`s for `shellData`, resolved from the route's own
+   * `meta`, never read back out of a shell's bytes: a shell kept in a shared store is data, and what it
+   * contains must not decide which inline scripts the CSP allows. Unset: the route has no policy to extend.
+   */
+  readonly constantScripts?: (shellData: unknown) => readonly string[]
   /** Render the full document for `shellData` with every hole pending, under no nonce. */
   readonly renderShellDocument: (shellData: unknown, states: BoundaryStates) => Promise<string>
   /** The route's `revalidate`, in seconds: an older shell is served while one rebuild runs. */

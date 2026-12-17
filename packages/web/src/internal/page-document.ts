@@ -353,6 +353,13 @@ export function createDocumentRenderer<Env = unknown>(
       shellOrigin === undefined
         ? { phase: "shell", params, locale, variations, api }
         : { phase: "shell", params, locale, variations, api, origin: shellOrigin }
+    // A Host header is the client's to choose, so a shared shell's meta gets the configured origin.
+    const shellMetaArgs = (shellData: unknown) => ({
+      data: shellData,
+      pageData: shellData,
+      params,
+      origin: shellOrigin ?? "",
+    })
     return {
       routeId: route.id,
       path,
@@ -373,6 +380,13 @@ export function createDocumentRenderer<Env = unknown>(
           ? []
           : routeTags(hole.revalidateTags, { params, url: shellUrl() }, `${route.id}#${hole.name}`),
       loadShell: async (signal) => shellLoader({ ...shellContext, signal }),
+      constantScripts: (shellData) =>
+        resolveChainAndHead(
+          layouts,
+          undefined,
+          mod,
+          shellMetaArgs(shellData),
+        ).head.constantScript?.map((script) => script.content) ?? [],
       renderShellDocument: async (shellData, states) => {
         // Static and intercepting boundaries both need a state in the document; a hole's comes from `states`.
         const statics = boundaries.some((boundary) => !isHole(boundary))
@@ -386,8 +400,7 @@ export function createDocumentRenderer<Env = unknown>(
           layouts,
           undefined,
           mod,
-          // A Host header is the client's to choose, so a shared shell's meta gets the configured one.
-          { data: shellData, pageData: shellData, params, origin: shellOrigin ?? "" },
+          shellMetaArgs(shellData),
           serverLeafOf(route, mod),
         )
         // Nothing here reads the request beyond its pathname: no origin, search, nonce or headers.

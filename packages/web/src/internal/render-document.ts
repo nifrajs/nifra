@@ -6,6 +6,7 @@ import {
   cspDocumentNonce,
   cspHeaderValue,
   prepareCspPolicy,
+  prepareCspScripts,
 } from "../csp.ts"
 import { type CssLoadingMode, DEFAULT_CSS_LOADING, normalizeCssLoading } from "../css-contract.ts"
 import { DEFERRED_ERROR_CODE, DEFERRED_RUNTIME, prepareDeferred } from "../deferred.ts"
@@ -316,6 +317,8 @@ export function renderPageResult(options: RenderPageInput): MaybePromise<Rendere
     // The policy hashes the adapter's constant scripts once; only the first document waits for it.
     const ready = prepareCspPolicy(csp, options.adapter)
     if (ready !== undefined) return ready.then(() => renderPageResult(options))
+    const scriptsReady = prepareCspScripts(csp, constantScriptBodies(options.head))
+    if (scriptsReady !== undefined) return scriptsReady.then(() => renderPageResult(options))
   }
   const {
     adapter,
@@ -592,7 +595,7 @@ export function renderPageResult(options: RenderPageInput): MaybePromise<Rendere
   }
   if (nonce !== undefined) markNonceUsed()
   if (csp !== undefined) {
-    const policy = cspHeaderValue(csp, adapter, nonce)
+    const policy = cspHeaderValue(csp, adapter, nonce, constantScriptBodies(head))
     if (policy !== undefined) headers["content-security-policy"] = policy
   }
   // Each optional prop is assigned only when supplied (exactOptionalPropertyTypes): a conditional
@@ -677,7 +680,7 @@ export function renderPageResult(options: RenderPageInput): MaybePromise<Rendere
     const adoptNonce = (): void => {
       if (renderNonce === nonce || csp === undefined || renderNonce === undefined) return
       markNonceUsed()
-      const policy = cspHeaderValue(csp, adapter, renderNonce)
+      const policy = cspHeaderValue(csp, adapter, renderNonce, constantScriptBodies(head))
       if (policy !== undefined) headers["content-security-policy"] = policy
     }
     // A page whose string render suspended before goes straight to the stream: the string pass
@@ -1316,6 +1319,11 @@ function assertExecutableScriptContent(content: string): void {
   }
 }
 
+/** The bodies of a head's constant scripts: what a CSP policy hashes. */
+const NO_BODIES: readonly string[] = Object.freeze([])
+const constantScriptBodies = (head: Meta | undefined): readonly string[] =>
+  head?.constantScript === undefined ? NO_BODIES : head.constantScript.map((s) => s.content)
+
 function assertExecutableScriptType(type: string): void {
   if (!EXECUTABLE_SCRIPT_TYPES.has(type)) {
     throw new TypeError(
@@ -1367,6 +1375,15 @@ function headTags(head: Meta | undefined, documentNonce?: string): string {
         )
       }
       out += `<script type="${type}" data-nifra>${escapeScriptContent(s.content)}</script>`
+    }
+  // No nonce attribute: a nonce would make the document per-request, which is what this slot avoids.
+  // The CSP policy authorizes the body by hash, or the app's own header does.
+  if (head.constantScript !== undefined)
+    for (const s of head.constantScript) {
+      const type = s.type ?? "text/javascript"
+      assertExecutableScriptType(type)
+      assertExecutableScriptContent(s.content)
+      out += `<script type="${type}" data-nifra>${s.content}</script>`
     }
   if (head.unsafeScript !== undefined)
     for (const s of head.unsafeScript) {

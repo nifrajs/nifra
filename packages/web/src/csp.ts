@@ -44,6 +44,8 @@ interface CspPolicyState {
   readonly header: (context: CspHeaderContext) => string | undefined
   readonly generate: () => string
   readonly adapters: WeakMap<RenderAdapter, AdapterSources | Promise<AdapterSources>>
+  /** The hash source of each app-declared constant script body seen so far, keyed by body. */
+  readonly scripts: Map<string, string>
   /** Every document carries the nonce its request resolved (`createWebApp({ nonce, cspHeader })`). */
   readonly perRequest: boolean
 }
@@ -86,6 +88,7 @@ export function createCspPolicy(options: CreateCspPolicyOptions): CspPolicy {
       // plenty for a per-response nonce, on every fetch runtime.
       generate: options.generate ?? (() => crypto.randomUUID().replaceAll("-", "")),
       adapters: new WeakMap(),
+      scripts: new Map(),
       perRequest: false,
     },
   }
@@ -101,6 +104,7 @@ export function nonceCspPolicy(
       header,
       generate: () => crypto.randomUUID().replaceAll("-", ""),
       adapters: new WeakMap(),
+      scripts: new Map(),
       perRequest: true,
     },
   }
@@ -169,6 +173,47 @@ export function prepareCspPolicy(
   return pending.then(() => undefined)
 }
 
+// A constant script is fixed by definition. A `meta` function that builds the body per request would
+// add a hash to every response header and a key to the map for the life of the process, so it is
+// refused once the policy holds more distinct bodies than any app writes by hand.
+const MAX_CONSTANT_SCRIPTS = 32
+
+/**
+ * Hash the constant inline scripts a document's head declares, so the header can list them. Returns
+ * `undefined` when every body is already hashed (the steady state), like {@link prepareCspPolicy}.
+ */
+export function prepareCspScripts(
+  policy: CspPolicy,
+  bodies: readonly string[],
+): Promise<void> | undefined {
+  if (bodies.length === 0) return undefined
+  const known = policy[CSP_POLICY].scripts
+  const fresh = [...new Set(bodies)].filter((body) => !known.has(body))
+  if (fresh.length === 0) return undefined
+  if (known.size + fresh.length > MAX_CONSTANT_SCRIPTS) {
+    throw new TypeError(
+      `[nifra/web] more than ${MAX_CONSTANT_SCRIPTS} distinct head.constantScript bodies: a constant script must be the same string on every request`,
+    )
+  }
+  return Promise.all(fresh.map((body) => hashSource(body))).then((hashes) => {
+    fresh.forEach((body, i) => {
+      known.set(body, hashes[i] as string)
+    })
+  })
+}
+
+/** The hash sources of already-hashed constant script bodies, one per distinct body. */
+const constantScriptSources = (policy: CspPolicy, bodies: readonly string[]): string[] => {
+  const known = policy[CSP_POLICY].scripts
+  return [...new Set(bodies)].map((body) => {
+    const hash = known.get(body)
+    if (hash === undefined) {
+      throw new Error("[nifra/web] CSP policy used before prepareCspScripts resolved")
+    }
+    return hash
+  })
+}
+
 const preparedSources = (policy: CspPolicy, adapter: RenderAdapter): AdapterSources => {
   const known = policy[CSP_POLICY].adapters.get(adapter)
   if (known === undefined || known instanceof Promise) {
@@ -185,9 +230,11 @@ export function cspHeaderWithSources(
   policy: CspPolicy,
   adapter: RenderAdapter,
   extra: string,
+  constantScripts: readonly string[] = [],
 ): string | undefined {
   const { sources } = preparedSources(policy, adapter)
-  return policy[CSP_POLICY].header({ sources: sources === "" ? extra : `${sources} ${extra}` })
+  const all = [extra, ...constantScriptSources(policy, constantScripts)].filter((s) => s !== "")
+  return policy[CSP_POLICY].header({ sources: [sources, ...all].filter((s) => s !== "").join(" ") })
 }
 
 /**
@@ -221,9 +268,17 @@ export function cspHeaderValue(
   policy: CspPolicy,
   adapter: RenderAdapter,
   nonce: string | undefined,
+  constantScripts: readonly string[] = [],
 ): string | undefined {
-  const { sources } = preparedSources(policy, adapter)
   const state = policy[CSP_POLICY]
+  const adapterSources = preparedSources(policy, adapter).sources
+  // The common document declares none: skip the join so its header costs what it did before.
+  const sources =
+    constantScripts.length === 0
+      ? adapterSources
+      : [adapterSources, ...constantScriptSources(policy, constantScripts)]
+          .filter((s) => s !== "")
+          .join(" ")
   if (nonce === undefined) return state.header({ sources })
   if (!NONCE_VALUE.test(nonce))
     throw new TypeError(

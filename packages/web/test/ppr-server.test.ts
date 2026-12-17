@@ -582,6 +582,102 @@ describe("PPR server", () => {
     expect(header.includes("nonce")).toBe(false)
     await res.text()
   })
+
+  describe("constant scripts", () => {
+    const THEME = "document.documentElement.classList.add('dark')"
+    const sha = async (body: string): Promise<string> =>
+      `'sha256-${btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body)))))}'`
+    const policy = () =>
+      createCspPolicy({ header: ({ sources }) => `script-src 'self' ${sources}` })
+    const respondHeader = async (
+      server: ReturnType<typeof createPprServer>,
+      request: PprRequest,
+    ): Promise<string> => {
+      const res = await server.respond(request)
+      await res.text()
+      return res.headers.get("content-security-policy") ?? ""
+    }
+
+    test("the shell's constant scripts are hashed beside the PPR hashes, with no nonce", async () => {
+      const server = createPprServer(config({ csp: policy() }))
+      const request = pprRequest([hole("cart", () => 1)], { constantScripts: () => [THEME] })
+      const header = await respondHeader(server, request)
+      expect(header).toContain(await sha(THEME))
+      for (const hash of await pprScriptHashes(["cart"])) expect(header).toContain(hash)
+      expect(header).not.toContain("nonce")
+    })
+
+    test("a shell with none gets the route's header, byte for byte", async () => {
+      const server = createPprServer(config({ csp: policy() }))
+      const plain = await respondHeader(server, pprRequest([hole("cart", () => 1)]))
+      const empty = await respondHeader(
+        createPprServer(config({ csp: policy() })),
+        pprRequest([hole("cart", () => 1)], { constantScripts: () => [] }),
+      )
+      expect(empty).toBe(plain)
+    })
+
+    test("the header comes from the route's meta, never from what the shell's bytes contain", async () => {
+      const server = createPprServer(config({ csp: policy() }))
+      const request = pprRequest([hole("cart", () => 1)], {
+        constantScripts: () => [THEME],
+        renderShellDocument: async (data, states) =>
+          (await document(data, states)).replace(
+            "</head>",
+            "<script data-nifra>evil()</script></head>",
+          ),
+      })
+      const header = await respondHeader(server, request)
+      expect(header).toContain(await sha(THEME))
+      expect(header).not.toContain(await sha("evil()"))
+    })
+
+    test("resolved once per shell, not once per request", async () => {
+      const server = createPprServer(config({ csp: policy() }))
+      let resolved = 0
+      const request = pprRequest([hole("cart", () => 1)], {
+        constantScripts: () => {
+          resolved++
+          return [THEME]
+        },
+      })
+      for (let i = 0; i < 3; i++) await respondHeader(server, request)
+      expect(resolved).toBe(1)
+    })
+
+    test("a HEAD request carries the same header as the GET", async () => {
+      const server = createPprServer(config({ csp: policy() }))
+      const get = await respondHeader(
+        server,
+        pprRequest([hole("cart", () => 1)], { constantScripts: () => [THEME] }),
+      )
+      const head = await server.respond(
+        pprRequest([hole("cart", () => 1)], {
+          constantScripts: () => [THEME],
+          request: new Request("https://shop.test/p/1", { method: "HEAD" }),
+        }),
+      )
+      expect(head.headers.get("content-security-policy")).toBe(get)
+    })
+
+    test("a body that changes with every shell is refused once the policy holds too many", async () => {
+      const server = createPprServer(config({ csp: policy() }))
+      let failed = 0
+      for (let i = 0; i < 40; i++) {
+        try {
+          await server.respond(
+            pprRequest([hole("cart", () => 1)], {
+              path: `/p/${i}`,
+              constantScripts: () => [`v=${i}`],
+            }),
+          )
+        } catch {
+          failed++
+        }
+      }
+      expect(failed).toBeGreaterThan(0)
+    })
+  })
 })
 
 describe("PPR server: admission and unsent bytes (7.3, 7.7)", () => {

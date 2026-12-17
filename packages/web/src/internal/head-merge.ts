@@ -12,6 +12,7 @@
  * `index.ts` and `client.ts` both re-export from here, so the public API is unchanged in both places.
  */
 import type {
+  ConstantScriptDescriptor,
   LinkDescriptor,
   Meta,
   MetaArgs,
@@ -82,6 +83,7 @@ export function mergeHeads(heads: readonly Meta[]): Meta {
   const link: LinkDescriptor[] = []
   const script: ScriptDescriptor[] = []
   const unsafeScript: UnsafeScriptDescriptor[] = []
+  const constantScript: ConstantScriptDescriptor[] = []
   for (const h of heads) {
     if (h.title !== undefined) title = h.title // nearest-wins: later (more specific) overrides
     if (h.lang !== undefined) lang = h.lang // nearest-wins, like title
@@ -90,6 +92,13 @@ export function mergeHeads(heads: readonly Meta[]): Meta {
     if (h.link !== undefined) link.push(...h.link)
     if (h.script !== undefined) script.push(...h.script) // concatenated like meta/link (outermost first)
     if (h.unsafeScript !== undefined) unsafeScript.push(...h.unsafeScript)
+    if (h.constantScript !== undefined) {
+      for (const c of h.constantScript) {
+        // A layout and a page that share a bootstrap run it once.
+        if (!constantScript.some((k) => k.content === c.content && k.type === c.type))
+          constantScript.push(c)
+      }
+    }
   }
   // Build the result with only the fields that were actually contributed - an empty `meta`/`link`/
   // `script` array would otherwise be a spurious (if harmless) key. A mutable local; the cast to `Meta`
@@ -101,6 +110,7 @@ export function mergeHeads(heads: readonly Meta[]): Meta {
     link?: Meta["link"]
     script?: Meta["script"]
     unsafeScript?: Meta["unsafeScript"]
+    constantScript?: Meta["constantScript"]
     lang?: string
     dir?: Meta["dir"]
   } = {}
@@ -109,6 +119,7 @@ export function mergeHeads(heads: readonly Meta[]): Meta {
   if (link.length > 0) merged.link = link
   if (script.length > 0) merged.script = script
   if (unsafeScript.length > 0) merged.unsafeScript = unsafeScript
+  if (constantScript.length > 0) merged.constantScript = constantScript
   if (lang !== undefined) merged.lang = lang
   if (dir !== undefined) merged.dir = dir
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: runtime value conforms to Meta per upstream guard/contract

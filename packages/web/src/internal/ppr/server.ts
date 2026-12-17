@@ -6,7 +6,12 @@ import type {
   BoundaryStates,
   SharedHoleCtx,
 } from "../../boundary.ts"
-import { type CspPolicy, cspHeaderWithSources, prepareCspPolicy } from "../../csp.ts"
+import {
+  type CspPolicy,
+  cspHeaderWithSources,
+  prepareCspPolicy,
+  prepareCspScripts,
+} from "../../csp.ts"
 import { defer } from "../../deferred.ts"
 import type { RenderAdapter } from "../../render-seam.ts"
 import { HOLE_ERROR_HTML } from "../hole-runtime.ts"
@@ -1388,7 +1393,7 @@ export function createPprServer(config: PprServerConfig): PprServer {
     }
   }
 
-  const cspHeader = (request: PprRequest): Promise<string | undefined> => {
+  const routeCspHeader = (request: PprRequest): Promise<string | undefined> => {
     const policy = config.csp
     if (policy === undefined) return Promise.resolve(undefined)
     let header = cspHeaders.get(request.routeId)
@@ -1398,6 +1403,32 @@ export function createPprServer(config: PprServerConfig): PprServer {
         .then((hashes) => cspHeaderWithSources(policy, adapter, hashes.join(" ")))
       cspHeaders.set(request.routeId, header)
       header.catch(() => cspHeaders.delete(request.routeId))
+    }
+    return header
+  }
+
+  // A shell's own header, once per entry: its `meta` may declare constant scripts the route's header
+  // cannot know. Keyed by the entry so it goes with the shell, and a route without one reuses the
+  // route's header.
+  const shellCspHeaders = new WeakMap<ShellEntry, Promise<string | undefined>>()
+  const cspHeader = (request: PprRequest, shell: ShellEntry): Promise<string | undefined> => {
+    const policy = config.csp
+    if (policy === undefined || request.constantScripts === undefined || shell.first.length === 0) {
+      return routeCspHeader(request)
+    }
+    let header = shellCspHeaders.get(shell)
+    if (header === undefined) {
+      const bodies = request.constantScripts
+      header = Promise.resolve(prepareCspPolicy(policy, adapter))
+        .then(() => bodies(shell.data))
+        .then(async (scripts) => {
+          if (scripts.length === 0) return routeCspHeader(request)
+          await prepareCspScripts(policy, scripts)
+          const hashes = await pprScriptHashes(request.holes.map((hole) => hole.name))
+          return cspHeaderWithSources(policy, adapter, hashes.join(" "), scripts)
+        })
+      shellCspHeaders.set(shell, header)
+      header.catch(() => shellCspHeaders.delete(shell))
     }
     return header
   }
@@ -1437,7 +1468,8 @@ export function createPprServer(config: PprServerConfig): PprServer {
       // Before any hole starts: a key with no shell yet renders whole and runs its holes there.
       if (!due(key, request.routeId)) throw new PprShellCold(request.routeId)
       if (request.request.method === "HEAD") {
-        const [, csp] = await Promise.all([shellFor(request, key), cspHeader(request)])
+        const shell = await shellFor(request, key)
+        const csp = await cspHeader(request, shell)
         return new Response(null, { status: 200, headers: documentHeaders(csp) })
       }
       const token = randomToken()
@@ -1487,7 +1519,9 @@ export function createPprServer(config: PprServerConfig): PprServer {
       // miss they start beside the build, which is where starting early pays. The shell's build is
       // claimed first: a shared hole's build must not take the route's last one from it.
       const cached = settled.has(key)
-      const shellAndCsp = Promise.all([shellFor(request, key), cspHeader(request)])
+      const shellAndCsp = shellFor(request, key).then(
+        async (built) => [built, await cspHeader(request, built)] as const,
+      )
       let runs = cached ? undefined : startHoles(request, response)
       let shell: ShellEntry
       let csp: string | undefined

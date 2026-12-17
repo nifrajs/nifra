@@ -30,12 +30,17 @@ const slow = {
   fallback: <p id="slow-fallback">loading slow</p>,
 }
 
+const THEME_SCRIPT = "document.documentElement.dataset.theme='dark'"
+
 export const boundaries = [greeting, cart, slow]
 
 export const meta = (args: {
   readonly origin: string
   readonly params: Readonly<Record<string, string>>
-}) => ({ link: [{ rel: "canonical", href: `${args.origin}/p/${args.params.id}` }] })
+}) => ({
+  link: [{ rel: "canonical", href: `${args.origin}/p/${args.params.id}` }],
+  constantScript: [{ content: THEME_SCRIPT }],
+})
 
 type BoundaryStates = Readonly<
   Record<
