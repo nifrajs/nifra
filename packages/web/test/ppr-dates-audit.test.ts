@@ -137,7 +137,7 @@ test("a second PPR server renders cached shared-hole dates and preserves tags on
     holeContext: { request, params: {}, api: undefined, env: undefined, draft: false, search: {} },
     shellContext: { phase: "shell", params: {}, locale: undefined, variations: {}, api: undefined },
     loadShell: async () => ({}),
-    renderShellDocument: async () => "",
+    renderShellDocument: async () => ({ html: "", constantScripts: [] }),
     revalidate: undefined,
     tags: () => [],
     holeTags: () => [],

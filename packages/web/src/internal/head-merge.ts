@@ -71,6 +71,18 @@ export function resolveChainMeta(
  * fine: `headTags`'s memo is keyed on identity, so a per-request merge simply recomputes (its
  * content can vary with loader data anyway).
  */
+const NO_BODIES: readonly string[] = Object.freeze([])
+
+/**
+ * The bodies of a head's constant scripts: what a CSP policy hashes. The one place that reads them,
+ * so the renderer, the header of an ordinary page and both paths of a PPR shell's header agree on
+ * what "the head's constant scripts" means.
+ */
+export const constantScriptBodies = (head: Meta | undefined): readonly string[] =>
+  head?.constantScript === undefined
+    ? NO_BODIES
+    : [...new Set(head.constantScript.map((s) => s.content))]
+
 export function mergeHeads(heads: readonly Meta[]): Meta {
   // Single-head fast path (a route with no layout `meta`, by far the common case) - return the
   // resolved object by reference so headTags' identity-keyed memo hits across requests for static meta.
@@ -92,13 +104,7 @@ export function mergeHeads(heads: readonly Meta[]): Meta {
     if (h.link !== undefined) link.push(...h.link)
     if (h.script !== undefined) script.push(...h.script) // concatenated like meta/link (outermost first)
     if (h.unsafeScript !== undefined) unsafeScript.push(...h.unsafeScript)
-    if (h.constantScript !== undefined) {
-      for (const c of h.constantScript) {
-        // A layout and a page that share a bootstrap run it once.
-        if (!constantScript.some((k) => k.content === c.content && k.type === c.type))
-          constantScript.push(c)
-      }
-    }
+    if (h.constantScript !== undefined) constantScript.push(...h.constantScript)
   }
   // Build the result with only the fields that were actually contributed - an empty `meta`/`link`/
   // `script` array would otherwise be a spurious (if harmless) key. A mutable local; the cast to `Meta`

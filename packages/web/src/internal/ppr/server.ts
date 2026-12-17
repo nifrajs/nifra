@@ -27,6 +27,7 @@ import {
   PprShellCold,
   PprShellUnchecked,
   type SharedHole,
+  type ShellDocument,
   serverHoleComponent,
   variationQuery,
 } from "./contract.ts"
@@ -87,6 +88,11 @@ interface ShellEntry {
   readonly bytes: number
   readonly builtAt: number
   readonly tags: readonly string[]
+  /**
+   * The constant scripts of the render that built this entry. Unset for an entry read back from the
+   * shared store, whose bytes are not trusted to name them: the header resolves them from `meta`.
+   */
+  readonly constantScripts?: readonly string[]
   /** The shell loader's `notFound()`, rethrown for every request until the entry expires. */
   readonly notFound?: unknown
   /** Background rebuilds that failed in a row; the next waits `2 ** failures` seconds. */
@@ -618,9 +624,35 @@ export function createPprServer(config: PprServerConfig): PprServer {
   const recheckDue = (entry: Entry): boolean =>
     entry.checkedAt !== undefined && now() - entry.checkedAt >= options.sharedRecheckMs
 
+  const constantWarned = new Set<string>()
+
+  /**
+   * Outside production, resolve the head the way a shell read back from the store will and say so
+   * when the two disagree: the render's own bodies are used here, but the same `meta` run on another
+   * process would be blocked by the browser, and nothing else would show why.
+   */
+  const checkConstantScripts = (
+    request: PprRequest,
+    data: unknown,
+    document: ShellDocument,
+  ): ShellDocument => {
+    if (isProduction() || request.constantScripts === undefined) return document
+    const again = request.constantScripts(data)
+    const same =
+      again.length === document.constantScripts.length &&
+      again.every((body, i) => body === document.constantScripts[i])
+    if (!same && !constantWarned.has(request.routeId)) {
+      constantWarned.add(request.routeId)
+      console.warn(
+        `[nifra/web] ppr: route "${request.routeId}" resolved different head.constantScript bodies on two calls of meta. A constant script must be the same string every time, or a shell shared between processes is blocked by the CSP`,
+      )
+    }
+    return document
+  }
+
   const finishShell = async (
     key: string,
-    html: string,
+    { html, constantScripts }: ShellDocument,
     request: PprRequest,
     data: unknown,
   ): Promise<ShellEntry> => {
@@ -701,6 +733,7 @@ export function createPprServer(config: PprServerConfig): PprServer {
       bytes: bytes + heldBytes(data, options.shellStoreBytes - bytes),
       builtAt: now(),
       tags: request.tags(),
+      constantScripts,
       failures: 0,
       retryAt: 0,
       checkedAt: undefined,
@@ -810,7 +843,11 @@ export function createPprServer(config: PprServerConfig): PprServer {
         async (data) =>
           finishShell(
             key,
-            await request.renderShellDocument(data, pendingStates(request.holes)),
+            checkConstantScripts(
+              request,
+              data,
+              await request.renderShellDocument(data, pendingStates(request.holes)),
+            ),
             request,
             data,
           ),
@@ -1413,14 +1450,12 @@ export function createPprServer(config: PprServerConfig): PprServer {
   const shellCspHeaders = new WeakMap<ShellEntry, Promise<string | undefined>>()
   const cspHeader = (request: PprRequest, shell: ShellEntry): Promise<string | undefined> => {
     const policy = config.csp
-    if (policy === undefined || request.constantScripts === undefined || shell.first.length === 0) {
-      return routeCspHeader(request)
-    }
+    if (policy === undefined || shell.first.length === 0) return routeCspHeader(request)
     let header = shellCspHeaders.get(shell)
     if (header === undefined) {
-      const bodies = request.constantScripts
       header = Promise.resolve(prepareCspPolicy(policy, adapter))
-        .then(() => bodies(shell.data))
+        // A shell built here lists what its render wrote; one from the store, what `meta` gives now.
+        .then(() => shell.constantScripts ?? request.constantScripts?.(shell.data) ?? [])
         .then(async (scripts) => {
           if (scripts.length === 0) return routeCspHeader(request)
           await prepareCspScripts(policy, scripts)

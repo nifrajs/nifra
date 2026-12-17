@@ -297,10 +297,10 @@ export interface Meta {
    * hash; the document stays nonce-free and cacheable. Layout and page scripts concatenate,
    * identical bodies once.
    *
-   * The body must be the same string on every call of `meta` with the same inputs: a partially
-   * prerendered page resolves `meta` a second time for its header, so a body that varies (a clock, a
-   * random value) is blocked by the browser, and a policy refuses more than 32 distinct bodies. Runs
-   * on a document load only, not on a client-side navigation.
+   * The body must be the same string on every call of `meta` with the same inputs. A partially
+   * prerendered shell kept in a shared store has its header resolved from `meta` again, so a body that
+   * varies (a clock, a random value) is blocked by the browser there, and a policy refuses more than
+   * 32 distinct bodies. Runs on a document load only, not on a client-side navigation.
    */
   readonly constantScript?: readonly ConstantScriptDescriptor[]
   /**

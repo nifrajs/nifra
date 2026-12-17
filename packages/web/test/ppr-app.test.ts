@@ -54,6 +54,10 @@ describe("PPR app: constant scripts under a CSP", () => {
     const policy = res.headers.get("content-security-policy") ?? ""
     expect(policy).toContain(await sha(THEME))
     expect(policy).not.toContain("'nonce-")
+    // The shell's render and a second resolution of the route's `meta` agreed: the real
+    // `renderShellDocument` and `constantScripts` still read one head, which is what a shell read
+    // back from a shared store depends on.
+    expect(app.warnings.filter((warning) => warning.includes("constantScript"))).toEqual([])
   })
 
   test("a route without one keeps a header that lacks the hash", async () => {

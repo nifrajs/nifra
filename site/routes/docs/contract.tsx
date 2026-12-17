@@ -644,14 +644,14 @@ export default function Contract() {
         <li>
           <strong>The body must be constant.</strong> It may depend on the route and its shell data,
           but two calls of <code>meta</code> with the same inputs must return the same string. A body
-          built from <code>Date.now()</code>, a random value or a counter breaks this. On an ordinary
-          page the head is resolved once, so nothing breaks there, but a policy refuses a 33rd
-          distinct body. On a partially prerendered page the header is resolved from the route&apos;s{" "}
-          <code>meta</code> a second time, not read back from the shell, because a shell kept in a
-          shared store is data and what it contains must not decide which scripts the policy allows.
-          A body that differs between the two resolutions has a hash the browser does not find, and
-          the script is blocked. It fails closed: nothing runs that was not declared. Use{" "}
-          <code>unsafeInlineScript</code> with a nonce for a body that has to vary.
+          built from <code>Date.now()</code>, a random value or a counter breaks this, and a policy
+          refuses a 33rd distinct body. A partially prerendered shell built by this process lists
+          exactly the bodies its render wrote. A shell another process built and kept in a shared
+          store is data, so its header is resolved from the route&apos;s <code>meta</code> again, and a
+          body that differs between the two has a hash the browser does not find: the script is
+          blocked. It fails closed, since nothing runs that was not declared. Outside production the
+          server names such a route in a warning. Use <code>unsafeInlineScript</code> with a nonce for
+          a body that has to vary.
         </li>
         <li>
           <strong>It runs on a document load only.</strong> A client-side navigation replaces the

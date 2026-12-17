@@ -8,6 +8,7 @@ import { type Deferred, ndjsonStream, prepareDeferred } from "../deferred.ts"
 import { routeTags } from "../isr.ts"
 import type { RouteEntry, RouteModule } from "../manifest.ts"
 import { searchOfChain } from "../search.ts"
+import { constantScriptBodies } from "./head-merge.ts"
 import type { LiveEnvelope } from "./live-contract.ts"
 import type { ExecutionBase } from "./page-execution-base.ts"
 import {
@@ -360,6 +361,16 @@ export function createDocumentRenderer<Env = unknown>(
       params,
       origin: shellOrigin ?? "",
     })
+    // The only place a shell's head is resolved: the render and the header of a shell read back from a
+    // shared store both go through it, so they cannot disagree about what the head is.
+    const shellHeadOf = (shellData: unknown) =>
+      resolveChainAndHead(
+        layouts,
+        undefined,
+        mod,
+        shellMetaArgs(shellData),
+        serverLeafOf(route, mod),
+      )
     return {
       routeId: route.id,
       path,
@@ -396,13 +407,7 @@ export function createDocumentRenderer<Env = unknown>(
               options.staticBoundaryCache,
             )
           : undefined
-        const { chain, head } = resolveChainAndHead(
-          layouts,
-          undefined,
-          mod,
-          shellMetaArgs(shellData),
-          serverLeafOf(route, mod),
-        )
+        const { chain, head } = shellHeadOf(shellData)
         // Nothing here reads the request beyond its pathname: no origin, search, nonce or headers.
         const page: {
           slots?: readonly number[]
@@ -460,10 +465,13 @@ export function createDocumentRenderer<Env = unknown>(
             `[nifra/web] ppr: the shell of "${route.id}" rendered status ${rendered.status}`,
           )
         }
-        if (rendered instanceof Response) return rendered.text()
-        return typeof rendered.body === "string"
-          ? rendered.body
-          : new TextDecoder().decode(rendered.body)
+        const html =
+          rendered instanceof Response
+            ? await rendered.text()
+            : typeof rendered.body === "string"
+              ? rendered.body
+              : new TextDecoder().decode(rendered.body)
+        return { html, constantScripts: constantScriptBodies(head) }
       },
     }
   }

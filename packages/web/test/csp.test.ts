@@ -586,9 +586,20 @@ describe("head.constantScript", () => {
   })
 })
 
-test("mergeHeads keeps constant scripts outermost first and runs a shared body once", () => {
+test("mergeHeads keeps constant scripts outermost first, and a body two heads share is written once", async () => {
   const a = { content: "a()" }
   const b = { content: "b()", type: "module" as const }
   const merged = mergeHeads([{ constantScript: [a] }, { constantScript: [a, b] }])
-  expect(merged.constantScript).toEqual([a, b])
+  expect(merged.constantScript).toEqual([a, a, b])
+  const html = await (
+    await renderPage({
+      adapter,
+      chain: [null],
+      data: null,
+      clientEntry: "/c.js",
+      head: merged,
+    })
+  ).text()
+  expect(html.split("a()</script>")).toHaveLength(2)
+  expect(html).toContain('<script type="module" data-nifra>b()</script>')
 })

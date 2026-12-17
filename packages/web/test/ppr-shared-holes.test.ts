@@ -100,7 +100,10 @@ const pprRequest = (
       if (counts !== undefined) counts.shells++
       return { title: "Tea" }
     },
-    renderShellDocument: async (data, states) => document(data, states),
+    renderShellDocument: async (data, states) => ({
+      html: document(data, states),
+      constantScripts: [],
+    }),
     revalidate: undefined,
     tags: () => [],
     holeTags: (hole) =>

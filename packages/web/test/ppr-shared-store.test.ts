@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test"
 import type { BoundaryStates } from "../src/boundary.ts"
+import { createCspPolicy } from "../src/csp.ts"
 import { shellDeployment } from "../src/internal/ppr/integration.ts"
 import { resolvePprOptions } from "../src/internal/ppr/options.ts"
 import {
@@ -70,7 +71,10 @@ const pprRequest = (probe: Probe, overrides: Partial<PprRequest> = {}): PprReque
     probe.builds++
     return { title: `Tea ${probe.builds}` }
   },
-  renderShellDocument: async (data, states) => document(data, states),
+  renderShellDocument: async (data, states) => ({
+    html: document(data, states),
+    constantScripts: [],
+  }),
   revalidate: undefined,
   tags: () => [],
   holeTags: () => [],
@@ -432,5 +436,65 @@ describe("partialPrerendering store options", () => {
 
   test("a named deployment is a non-empty string", () => {
     expect(() => partialPrerendering({ shellChecks: record, deployment: "" })).toThrow(/non-empty/)
+  })
+})
+
+describe("PPR shared shell store: constant scripts", () => {
+  const THEME = "document.documentElement.classList.add('dark')"
+  const policy = () => createCspPolicy({ header: ({ sources }) => `script-src 'self' ${sources}` })
+  const declaring = (
+    probe: Probe,
+    rendered: readonly string[],
+    resolved: readonly string[],
+  ): PprRequest =>
+    pprRequest(probe, {
+      constantScripts: () => resolved,
+      renderShellDocument: async (data, states) => ({
+        html: document(data, states),
+        constantScripts: rendered,
+      }),
+    })
+  const headerOf = async (server: ReturnType<typeof serverOn>, request: PprRequest) => {
+    const response = await server.respond(request)
+    await response.text()
+    return response.headers.get("content-security-policy") ?? ""
+  }
+
+  test("a shell built here and the same shell read back from the store get the same header", async () => {
+    const shared = new MemoryCacheStore()
+    const builder = probeOf()
+    const built = await headerOf(
+      serverOn(shared, { csp: policy() }),
+      declaring(builder, [THEME], [THEME]),
+    )
+    await Promise.all(builder.writes)
+    const reader = probeOf()
+    const loaded = await headerOf(
+      serverOn(shared, { csp: policy() }),
+      declaring(reader, [THEME], [THEME]),
+    )
+    expect(reader.builds).toBe(0)
+    expect(built).toContain("'sha256-")
+    expect(loaded).toBe(built)
+  })
+
+  test("a shell read back from the store lists what meta resolves now, not what its bytes hold", async () => {
+    const shared = new MemoryCacheStore()
+    const builder = probeOf()
+    await headerOf(
+      serverOn(shared, { csp: policy() }),
+      declaring(builder, ["stored()"], ["stored()"]),
+    )
+    await Promise.all(builder.writes)
+    const reader = probeOf()
+    const loaded = await headerOf(
+      serverOn(shared, { csp: policy() }),
+      declaring(reader, ["stored()"], [THEME]),
+    )
+    expect(reader.builds).toBe(0)
+    const hash = async (body: string) =>
+      `'sha256-${btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body)))))}'`
+    expect(loaded).toContain(await hash(THEME))
+    expect(loaded).not.toContain(await hash("stored()"))
   })
 })
