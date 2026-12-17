@@ -50,7 +50,7 @@ import {
 } from "../render-seam.ts"
 import { PRERENDERED_GLOBAL } from "../router.ts"
 import { trustedHeadAttributes } from "./head-attributes.ts"
-import { constantScriptBodies, isStaticMeta, mergeHeads } from "./head-merge.ts"
+import { constantScriptBodies, isStaticMeta } from "./head-merge.ts"
 import { reportDeferredRejection } from "./request-abort.ts"
 import { measureRoutePhase, type RouteTiming } from "./route-timing.ts"
 import { PRE_HYDRATION_GUARD } from "./runtime-contract.ts"
@@ -213,7 +213,7 @@ export interface RenderPageOptions {
    * (`data-nifra`) tags the client updates on navigation.
    *
    * **Head contract (the layout chain contributes).** `createWebApp` resolves this via
-   * {@link mergeHeads}: a route's head is its **layout chain's** `meta`/`head` exports merged with the
+   * `mergeHeads` (`head-merge.ts`): a route's head is its **layout chain's** `meta`/`head` exports merged with the
    * page's. A `_layout.tsx` may `export const meta` (or `export function meta(args)`) - its tags land
    * on every page below it (the home for `hreflang`, `preconnect`, a section-default `<title>`). The
    * merge is **nearest-wins for scalars** (the page's `title` overrides an inner layout's, which

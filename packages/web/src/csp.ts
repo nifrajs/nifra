@@ -197,6 +197,7 @@ export function prepareCspScripts(
   }
   return Promise.all(fresh.map((body) => hashSource(body))).then((hashes) => {
     fresh.forEach((body, i) => {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: hashes and fresh come from the same map call, so every index is in range
       known.set(body, hashes[i] as string)
     })
   })
