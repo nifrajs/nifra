@@ -2301,6 +2301,13 @@
       "code": "index: base + found.index + found[0].indexOf(\"=\") + 1,",
       "from": "+",
       "reason": "Match.index feeds only lineOf (origins recompute it from the text), and the two characters before a cookie value are the last name character and '=', never a newline since COOKIE_PAIR allows no whitespace between name and '=', so an index two lower reports the same line."
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "queryMatches",
+      "code": "while (end > 0 && \".,;:!?)]}\".includes(raw[end - 1]!)) end--",
+      "from": ">",
+      "reason": "When end is 0, raw[-1] is undefined and \".\".includes(undefined) is false, so the loop stops at end === 0 under both > and >=."
     }
   ],
   "packages/web/src/plugins/vite-leak-guard.ts": [

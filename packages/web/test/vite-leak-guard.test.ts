@@ -1273,6 +1273,9 @@ test("viteAssetUrlGuard transform skips and matches by parsed shape", async () =
       .promise,
   ).resolves.toBeNull()
   expect(
+    (await attempt(prog(newUrl(backendLit)), { id: `${root}\\node_modules\\x\\index.js` })).promise,
+  ).resolves.toBeNull()
+  expect(
     (await attempt(prog(newUrl(backendLit)), { id: join(root, "frontend/style.css") })).promise,
   ).resolves.toBeNull()
   expect(

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -594,5 +594,29 @@ describe("catalog lexer edges, pair locations, and redactor formats", () => {
     expect(scan(`const u = "https://example.com/?token=Zq8mW2vX9pLr4TbN%2B7yKc3HdF"`)).toHaveLength(
       1,
     )
+    expect(scan(`const u = "https://example.com/?token=<your-token-here>).";`)).toEqual([])
+  })
+
+  test("originName keeps lexical app-relative paths and falls back to realpath for symlinked roots", () => {
+    const base = realpathSync.native(mkdtempSync(join(tmpdir(), "nifra-origin-sym-")))
+    try {
+      const appDir = join(base, "app")
+      const outsideDir = join(base, "outside")
+      const linkRoot = join(base, "app-link")
+      mkdirSync(appDir)
+      mkdirSync(outsideDir)
+      mkdirSync(join(appDir, "real"))
+      writeFileSync(join(outsideDir, "ext.ts"), "export const x = 1\n")
+      writeFileSync(join(appDir, "real", "in.ts"), "export const y = 2\n")
+      symlinkSync(outsideDir, join(appDir, "linked"), "junction")
+      symlinkSync(appDir, linkRoot, "junction")
+
+      // Lexical path inside appRoot wins even when a directory symlink points outside.
+      expect(originName(appDir, join(appDir, "linked", "ext.ts"))).toBe("linked/ext.ts")
+      // Symlinked appRoot falls back to realpathSync.native so real files resolve inside the app.
+      expect(originName(linkRoot, join(appDir, "real", "in.ts"))).toBe("real/in.ts")
+    } finally {
+      rmSync(base, { recursive: true, force: true })
+    }
   })
 })
