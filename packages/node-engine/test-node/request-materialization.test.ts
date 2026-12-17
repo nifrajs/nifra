@@ -1,0 +1,132 @@
+/** The Web `Request` the engine builds on demand: its lazy signal and lazy body. */
+
+import assert from "node:assert/strict"
+import { once } from "node:events"
+import { connect } from "node:net"
+import { test } from "node:test"
+import { setTimeout as sleep } from "node:timers/promises"
+import { server } from "@nifrajs/core"
+import { serve } from "../src/index.ts"
+
+const options = { port: 0, hostname: "127.0.0.1" } as const
+
+const within = <T>(promise: Promise<T>, ms = 3000): Promise<T> =>
+  Promise.race([
+    promise,
+    sleep(ms).then(() => {
+      throw new Error(`no result within ${ms} ms`)
+    }),
+  ])
+
+test("req.signal is one stable object, live while the client is connected, aborted once it leaves", async () => {
+  const seen = Promise.withResolvers<{ stable: boolean; aborted: boolean; signal: AbortSignal }>()
+  const running = await serve(
+    {
+      async fetch(req) {
+        const signal = req.signal
+        seen.resolve({ stable: signal === req.signal, aborted: signal.aborted, signal })
+        await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }))
+        return new Response("gone")
+      },
+    },
+    options,
+  )
+  const socket = connect(running.port, "127.0.0.1")
+  try {
+    socket.on("error", () => {})
+    socket.write("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    const info = await within(seen.promise)
+    assert.equal(info.stable, true)
+    assert.equal(info.aborted, false)
+    const aborted = once(info.signal, "abort")
+    socket.destroy()
+    await within(aborted)
+    assert.equal(info.signal.aborted, true)
+  } finally {
+    socket.destroy()
+    await running.stop({ drainMs: 0 })
+  }
+})
+
+for (const size of [10, 5000, 70_000, 300_000]) {
+  test(`a ${size}-byte body is still readable from a request kept past its response`, async () => {
+    let kept = Promise.withResolvers<Request>()
+    // A raw route never reads the body itself, so the engine still holds it when the response ends.
+    const app = server().post("/", { wire: "raw" }, (c) => {
+      kept.resolve(c.request)
+      return c.text("ok")
+    })
+    const running = await serve(app, options)
+    try {
+      const body = Buffer.alloc(size, 0x61 + (size % 26))
+      const url = `http://127.0.0.1:${running.port}/`
+      const reply = await fetch(url, { method: "POST", body })
+      assert.equal(await reply.text(), "ok")
+      await sleep(50) // The engine has released the request by now.
+      const req = await within(kept.promise)
+      assert.equal(Buffer.from(await req.arrayBuffer()).equals(body), true)
+
+      kept = Promise.withResolvers<Request>()
+      await (await fetch(url, { method: "POST", body })).text()
+      await sleep(50)
+      assert.equal(await (await within(kept.promise)).text(), body.toString())
+    } finally {
+      await running.stop({ drainMs: 0 })
+    }
+  })
+}
+
+test("a body read through the stream and through a clone is the same bytes", async () => {
+  const seen = Promise.withResolvers<{ viaStream: string; viaClone: string }>()
+  const running = await serve(
+    {
+      async fetch(req) {
+        const clone = req.clone()
+        assert.ok(req.body)
+        const chunks: Uint8Array[] = []
+        for await (const chunk of req.body) chunks.push(chunk)
+        seen.resolve({
+          viaStream: Buffer.concat(chunks).toString(),
+          viaClone: await clone.text(),
+        })
+        return new Response("ok")
+      },
+    },
+    options,
+  )
+  try {
+    const reply = await fetch(`http://127.0.0.1:${running.port}/`, {
+      method: "POST",
+      body: "héllo wörld",
+    })
+    await reply.text()
+    const got = await within(seen.promise)
+    assert.equal(got.viaStream, "héllo wörld")
+    assert.equal(got.viaClone, "héllo wörld")
+  } finally {
+    await running.stop({ drainMs: 0 })
+  }
+})
+
+test("a request that carried no body has none", async () => {
+  const seen = Promise.withResolvers<{ post: boolean; get: boolean }>()
+  let post: boolean | undefined
+  const running = await serve(
+    {
+      fetch(req) {
+        if (req.method === "POST") post = req.body === null
+        else seen.resolve({ post: post ?? false, get: req.body === null })
+        return new Response("ok")
+      },
+    },
+    options,
+  )
+  try {
+    const base = `http://127.0.0.1:${running.port}/`
+    await (await fetch(base, { method: "POST" })).text()
+    await (await fetch(base)).text()
+    assert.deepEqual(await within(seen.promise), { post: true, get: true })
+  } finally {
+    await running.stop({ drainMs: 0 })
+  }
+})

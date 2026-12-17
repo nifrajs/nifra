@@ -917,6 +917,22 @@ function terminateReqBodyStream(state: ReqBodyStreamState, err: unknown): void {
 
 type SourcedRequest = Request & { [SOURCE]?: RustBatchSource }
 
+/**
+ * A request whose `signal` is created when first read. Passing a signal to the `Request` constructor
+ * links it through undici's dependent-signal machinery, which costs more than the rest of the
+ * construction; a handler that never reads `req.signal` should not pay for it.
+ */
+class EngineRequest extends Request {}
+// Defined on the prototype: TypeScript refuses an accessor over the lib's `signal` property.
+Object.defineProperty(EngineRequest.prototype, "signal", {
+  configurable: true,
+  enumerable: true,
+  get(this: SourcedRequest): AbortSignal {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: every engine-built request is tagged with its source right after construction
+    return (this[SOURCE] as RustBatchSource).abortSignal()
+  },
+})
+
 const limitBody = (request: Request): void => {
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the tag is optional, so an untagged Request reads as undefined
   ;(request as SourcedRequest)[SOURCE]?.limitBody()
@@ -926,7 +942,7 @@ const limitBody = (request: Request): void => {
  * A request over a streamed body. Its own readers keep the whole body, so they are bounded; reading
  * `body` is not, and nor are a route's capped reads, which shadow these and carry their own limit.
  */
-class StreamedRequest extends Request {}
+class StreamedRequest extends EngineRequest {}
 
 // `clone` is here too: a clone has the plain readers, so its source is limited as it is made.
 for (const name of ["arrayBuffer", "bytes", "text", "json", "blob", "formData", "clone"]) {
@@ -1141,6 +1157,8 @@ class RustBatchSource {
   private trailersValue: Record<string, string> | undefined
   private requestValue: Request | undefined
   private controller: AbortController | undefined
+  /** The built `Request` reads its body from this source on first use rather than owning a copy. */
+  private lazyBody = false
 
   constructor(
     server: RustUvServer,
@@ -1259,6 +1277,8 @@ class RustBatchSource {
 
   release(): void {
     const reqId = this.id
+    // A Request that has not read its body yet would find the engine's copy gone.
+    if (this.lazyBody && this.bodyBytes === undefined) this.toBytes()
     this.id = -1
     const state = this.streamState
     if (state !== undefined && !state.ended) {
@@ -1268,6 +1288,14 @@ class RustBatchSource {
       }
       terminateReqBodyStream(state, new Error("Request stream released"))
     }
+  }
+
+  abortSignal(): AbortSignal {
+    if (this.controller === undefined) {
+      this.controller = new AbortController()
+      if (this.aborted) this.controller.abort()
+    }
+    return this.controller.signal
   }
 
   abort(): void {
@@ -1593,13 +1621,9 @@ class RustBatchSource {
 
   get request(): Request {
     if (this.requestValue === undefined) {
-      const controller = new AbortController()
-      if (this.aborted) controller.abort()
-      this.controller = controller
       const init: RequestInit & { duplex?: "half" } = {
         method: this.method,
         headers: this.headers,
-        signal: controller.signal,
       }
       if (this.method !== "GET" && this.method !== "HEAD") {
         if (this.streamState !== undefined) {
@@ -1608,9 +1632,19 @@ class RustBatchSource {
             init.body = stream
             init.duplex = "half"
           }
-        } else {
-          const bytes = this.toBytes()
-          if (bytes !== null) init.body = bytes.slice()
+        } else if (this.hasBufferedBody()) {
+          // Copying the bytes into the constructor costs two passes and is dead weight for the route
+          // that reads them through the capped readers; a pull-driven stream pays only on first read.
+          const source = this
+          this.lazyBody = true
+          init.body = new ReadableStream<Uint8Array<ArrayBuffer>>({
+            pull(controller) {
+              const bytes = source.toBytes()
+              if (bytes !== null && bytes.byteLength > 0) controller.enqueue(bytes.slice())
+              controller.close()
+            },
+          })
+          init.duplex = "half"
         }
       }
       const built: Request = FORBIDDEN_FETCH_METHODS.has(this.method.toUpperCase())
@@ -1627,10 +1661,10 @@ class RustBatchSource {
                       },
                     })
                   : null
-            return new RawMethodRequest(this, controller.signal, rawBody)
+            return new RawMethodRequest(this, this.abortSignal(), rawBody)
           })()
         : this.streamState === undefined
-          ? new Request(this.url, init)
+          ? new EngineRequest(this.url, init)
           : new StreamedRequest(this.url, init)
       // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: every engine-served request is tagged with its source for per-request controls (trailers, early hints, mTLS peer cert)
       ;(built as SourcedRequest)[SOURCE] = this
@@ -1638,6 +1672,12 @@ class RustBatchSource {
       return built
     }
     return this.requestValue
+  }
+
+  private hasBufferedBody(): boolean {
+    if (this.bodyText !== null) return true
+    if (this.bodyBytes !== undefined) return this.bodyBytes !== null
+    return (this.flags & FLAG_HAS_BODY) !== 0 && this.id >= 0
   }
 }
 
