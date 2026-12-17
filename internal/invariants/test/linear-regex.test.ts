@@ -74,10 +74,6 @@ const BOUNDED: Readonly<Record<string, Entry>> = {
     count: 1,
     reason: "a doc comment of the bundled types.json",
   },
-  "packages/core/src/server/server.ts": {
-    count: 2,
-    reason: "a frame of an Error this module constructs, written by the runtime",
-  },
   "packages/core/src/single-copy.ts": { count: 1, reason: "one line of the project's bunfig.toml" },
   "packages/web/src/dev-sourcemap.ts": {
     count: 2,
@@ -130,11 +126,11 @@ const BUILT: Readonly<Record<string, Entry>> = {
     reason: "the ANSI escape pattern, from a char code",
   },
   "packages/cli/src/upgrade.ts": { count: 3, reason: PROJECT_NAMES },
-  "packages/core/src/internal/route-assurance.ts": {
+  "packages/kit/src/assurance.ts": {
     count: 1,
     reason: "a route: escaped statics and `[^/]+` per parameter",
   },
-  "packages/core/src/router/pattern.ts": {
+  "packages/kit/src/router/pattern.ts": {
     count: 1,
     reason:
       "a route: escaped statics, `([^/]+)` per parameter, one final `(.+)`, anchored both ends",
@@ -220,7 +216,7 @@ const BUILT: Readonly<Record<string, Entry>> = {
 
 interface Patterns {
   readonly literals: readonly { readonly source: string; readonly flags: string }[]
-  readonly built: number
+  readonly built: readonly string[]
 }
 
 /** The regex literals of `text`, constant `RegExp(...)` calls included, and the calls built otherwise. */
@@ -233,7 +229,7 @@ function patternsIn(file: string, text: string): Patterns {
     file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   )
   const literals: { source: string; flags: string }[] = []
-  let built = 0
+  const built: string[] = []
   const visit = (node: ts.Node): void => {
     if (node.kind === ts.SyntaxKind.RegularExpressionLiteral) {
       const literal = node.getText(source)
@@ -252,7 +248,7 @@ function patternsIn(file: string, text: string): Patterns {
       const text = constant(pattern)
       const flags = flagArg === undefined ? "" : constant(flagArg)
       if (text !== undefined && flags !== undefined) literals.push({ source: text, flags })
-      else built++
+      else built.push(node.getText(source))
     }
     ts.forEachChild(node, visit)
   }
@@ -271,7 +267,7 @@ function scan(): { readonly flagged: Map<string, number>; readonly built: Map<st
     const found = patternsIn(file, readFileSync(join(ROOT, file), "utf8"))
     const count = found.literals.filter(({ source, flags }) => superLinear(source, flags)).length
     if (count > 0) flagged.set(file, count)
-    if (found.built > 0) built.set(file, found.built)
+    if (found.built.length > 0) built.set(file, found.built.length)
   }
   return { flagged, built }
 }
@@ -286,12 +282,39 @@ function drift(hits: Map<string, number>, allowed: Readonly<Record<string, Entry
 
 const found = scan()
 
+function ported(allowed: Readonly<Record<string, Entry>>, paths: Record<string, string>) {
+  const result = { ...allowed }
+  for (const [part, original] of Object.entries(paths)) {
+    const source = `packages/core/src/${original}.ts`
+    const target = `packages/core/src/${part}.ts`
+    const reviewed = allowed[source]
+    if (!reviewed) throw Error(`Unreviewed source ${source}`)
+    result[target] = reviewed
+    if (source !== target) delete result[source]
+  }
+  return result
+}
+
 test("super-linear-regex: a regex retried at every position, or trading characters, was quadratic on attacker input", () => {
-  expect(drift(found.flagged, BOUNDED)).toEqual({ unexpected: [], stale: [] })
+  expect(drift(found.flagged, ported(BOUNDED, { "single-copy/preload": "single-copy" }))).toEqual({
+    unexpected: [],
+    stale: [],
+  })
 })
 
 test("runtime-regex: a RegExp built at runtime cannot be analysed, so each file says why it is linear", () => {
-  expect(drift(found.built, BUILT)).toEqual({ unexpected: [], stale: [] })
+  expect(
+    drift(
+      found.built,
+      ported(BUILT, {
+        "single-copy/plugin": "single-copy",
+        "server/response-contract-lane/projection": "server/response-contract-lane",
+        "server/logger": "server/logger",
+        "static-file/mount": "static-file",
+        "wire/decode": "wire",
+      }),
+    ),
+  ).toEqual({ unexpected: [], stale: [] })
 })
 
 test("the analysis flags every pattern behind a past fix, and passes the linear rewrites here", () => {
@@ -330,6 +353,6 @@ test("the analysis flags every pattern behind a past fix, and passes the linear 
       { source: "x+y", flags: "" },
       { source: "a", flags: "" },
     ],
-    built: 1,
+    built: ['new RegExp(name, "g")'],
   })
 })

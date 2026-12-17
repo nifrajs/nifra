@@ -8,22 +8,28 @@ Compact fetch-handler server for edge and serverless runtimes (Cloudflare Worker
 > reference see [`api-reference.md`](../../api-reference.md) (every export + signature) and
 > [`llms-full.txt`](../../llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
 
+## Public entrypoints
+
+`@nifrajs/edge` · `@nifrajs/edge/full` · `@nifrajs/edge/inputs`
+
 ## Key exports
 
-- **server** _(function)_ - `server: (options?: EdgeOptions) => EdgeServer`
-- **notFound** _(function)_ - `notFound: (handler: NotFoundHandler) => EdgeNotFound`
-- **toFetchHandler** _(function)_ - `toFetchHandler: <Env = unknown>(app: { fetch(request: Request, platform?: Platform<Env>): MaybePromise<Response>; resolveWebSocketUpgrade?(…`
-- **EdgeServer** _(class)_ - `class EdgeServer`
-- **EdgeContext** _(interface)_ - `interface EdgeContext<Path extends string = string, Body = unknown>`
-- **EdgeOptions** _(interface)_ - `interface EdgeOptions`
-- **NotFoundInput** _(interface)_ - `interface NotFoundInput<Env = unknown>`
-- **StandardSchemaV1** _(interface)_ - `interface StandardSchemaV1<Input = unknown, Output = Input>`
-- **EdgeHandler** _(type)_ - `type EdgeHandler<Path extends string = string, Body = unknown> = ( c: EdgeContext<Path, Body>, ) => unknown | Promise<unknown>`
-- **EdgeNotFound** _(type)_ - `type EdgeNotFound = (( request: Request, pathname: string, ) => Response | Promise<Response>) & { readonly [EDGE_NOT_FOUND]: true }`
-- **Method** _(type)_ - `type Method = (typeof METHODS)[number]`
-- **NotFoundHandler** _(type)_ - `type NotFoundHandler<Env = unknown> = ( input: NotFoundInput<Env>, ) => MaybePromise<Response | undefined>`
-- **Params** _(type)_ - `type Params<Path extends string>`
-- **QueryValue** _(type)_ - `type QueryValue = string | string[]`
+- **server** _(function)_ - `server: <Env = unknown>(options?: EdgeOptions) => EdgeServer<Env>` · from `@nifrajs/edge`
+- **inputs** _(function)_ - `inputs: <const S extends Schemas, Path extends string, Body, Env, Out extends Reply<S>>(schemas: S, handler: CheckedHandler<S, Path, Body, …` · from `@nifrajs/edge/inputs`
+- **notFound** _(function)_ - `notFound: (handler: NotFoundHandler) => EdgeNotFound` · from `@nifrajs/edge`
+- **toFetchHandler** _(function)_ - `toFetchHandler: <Env = unknown, Handler = unknown, Topics = unknown>(app: { fetch(request: Request, platform?: Platform<Env>): MaybePromise…` · from `@nifrajs/edge`
+- **EdgeServer** _(class)_ - `class EdgeServer<Env = unknown>` · from `@nifrajs/edge`
+- **EdgeOptions** _(interface)_ - `interface EdgeOptions` · from `@nifrajs/edge`
+- **EdgeResponseSet** _(interface)_ - `interface EdgeResponseSet` · from `@nifrajs/edge/full`
+- **EdgeRouteDescriptor** _(interface)_ - `interface EdgeRouteDescriptor` · from `@nifrajs/edge/full`
+- **Logger** _(interface)_ - `interface Logger` · from `@nifrajs/edge/full`
+- **NotFoundInput** _(interface)_ - `interface NotFoundInput<Env = unknown>` · from `@nifrajs/edge`
+- **Platform** _(interface)_ - `interface Platform<Env = unknown>` · from `@nifrajs/edge`
+- **ResponseFinalization** _(interface)_ - `interface ResponseFinalization` · from `@nifrajs/edge/full`
+- **StandardSchemaV1** _(interface)_ - `interface StandardSchemaV1<Input = unknown, Output = Input>` · from `@nifrajs/edge`
+- **EdgeContext** _(type)_ - `type EdgeContext<Path extends string = string, Body = unknown, Env = unknown> = BaseEdgeContext<Path, Body, Env>` · from `@nifrajs/edge`
+
+_…and 8 more - see [`api-reference.md`](../../api-reference.md#nifrajsedge) for the complete list._
 
 ## Footguns
 

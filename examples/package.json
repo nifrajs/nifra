@@ -44,6 +44,7 @@
     "@nifrajs/webmcp": "workspace:*",
     "@nifrajs/web-preact": "workspace:*",
     "@nifrajs/web-react": "workspace:*",
+    "@nifrajs/web-rust": "workspace:*",
     "@nifrajs/web-solid": "workspace:*",
     "@nifrajs/web-svelte": "workspace:*",
     "@nifrajs/web-vanilla": "workspace:*",

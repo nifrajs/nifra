@@ -17,7 +17,7 @@ Bun-native, contract-first HTTP framework - the router, server, and route descri
 - **server** _(function)_ - `server: <Env = unknown>(options?: ServerOptions) => Server<EmptyRegistry, { readonly env: Env; }>` · from `@nifrajs/core`
 - **defineContract** _(function)_ - `defineContract: <const C extends ContractShape>(contract: C) => C` · from `@nifrajs/core/contract`
 - **implement** _(function)_ - `implement: <const C extends ContractShape, H extends HandlersFor<C, Ctx>, R extends Registry = {}, Ctx = {}, HookOutput = never>(contract: …` · from `@nifrajs/core/contract`
-- **definePlugin** _(function)_ - `definePlugin: <In extends AnyServer, Out extends AnyServer>(name: string, apply: (app: In) => Out) => DefinePluginResult<In, Out>` · from `@nifrajs/core`
+- **definePlugin** _(function)_ - `definePlugin: <In extends PluginHost = AnyServer, Out extends PluginHost = In, Apply extends (app: In) => Out = (app: In) => Out>(name: str…` · from `@nifrajs/core`
 - **sse** _(function)_ - `sse: (c: SSEContext, run: (stream: SSEStream) => void | Promise<void>, init?: SSEInit) => Response` · from `@nifrajs/core/sse`
 - **idempotency** _(function)_ - `idempotency: (options?: IdempotencyPluginOptions) => IdentityPlugin` · from `@nifrajs/core/idempotency-plugin`
 - **effectLedger** _(function)_ - `effectLedger: (options: EffectLedgerOptions) => IdentityPlugin` · from `@nifrajs/core/effect-ledger`

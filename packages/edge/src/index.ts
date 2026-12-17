@@ -1,20 +1,5 @@
-/**
- * `@nifrajs/edge` - a compact fetch-handler server for edge and serverless runtimes (Cloudflare
- * Workers, Vercel Edge, Deno Deploy, Bun). It keeps the `server().get().post()` DX and the full
- * request trust boundary, in a fraction of the bundle: the whole content-type dispatch (bounded read,
- * Content-Length pre-reject, prototype-pollution guard, JSON / urlencoded framing, 413 / 415) runs
- * through the ONE lane `@nifrajs/core`'s full Server calls - imported, never re-derived - so there is
- * no second copy of the security contract to drift.
- *
- * What it is NOT (the compactness is the point): no lifecycle / around hooks, cookies, response
- * contracts, deadlines, WebSockets, or plugins. Reach for `@nifrajs/core`'s `server()` when an app
- * needs those. The rejection envelopes here are byte-for-byte the full Server's, so an app can grow
- * from one to the other without its clients noticing.
- */
-
-import { toFetchHandler } from "@nifrajs/core/edge"
+import { fallbackWaitUntil, toFetchHandler } from "@nifrajs/kit/edge"
 import {
-  answerNotFound,
   assertByteLimit,
   capBodyBytes,
   crossSiteFormRefused,
@@ -23,49 +8,47 @@ import {
   jsonResponse,
   type NotFoundHandler,
   type NotFoundInput,
-  notFoundInput,
   type ProtoPoisoning,
   plainError,
   plainValidationError,
   type QueryValue,
   queryObjectOf,
-  type ResponseResult,
-  readBodyFramed,
-  renderResult,
+  readBodyFramedNow,
   searchOf,
-} from "@nifrajs/core/edge-kit"
-import { decodeRouteParams, expandOptionalParams } from "@nifrajs/core/pattern"
-import { Router } from "@nifrajs/core/router"
-import type { Method, Params, StandardResult, StandardSchemaV1 } from "@nifrajs/core/server"
+} from "@nifrajs/kit/edge-kit"
+import type { Params } from "@nifrajs/kit/paths"
+import { decodeRouteParams, expandOptionalParams } from "@nifrajs/kit/pattern"
+import { EMPTY_PARAMS, type Method, Router } from "@nifrajs/kit/router"
+import type { StandardResult, StandardSchemaV1 } from "@nifrajs/kit/standard"
+import type { MaybePromise, Platform } from "@nifrajs/kit/types"
+import {
+  type BaseEdgeContext,
+  type EdgeNotFound,
+  EdgeRouteHost,
+  failed,
+  INVALID_JSON_RESPONSE,
+  notFound,
+  render,
+  slicePathname,
+} from "./shared.ts"
 
-/** The request handed to a route. Compact by design: no cookies, no response builder - return a
- * value (rendered as JSON) or a `Response` for full control. */
-export interface EdgeContext<Path extends string = string, Body = unknown> {
-  /**
-   * The raw `Request`. On a route with no body schema, reading its body directly is held to
-   * `maxBodyBytes` like a schema route's: past it the read throws a `413` response.
-   */
-  readonly request: Request
-  /** Path parameters, typed from the route pattern (`/users/:id` -> `{ id: string }`). */
-  readonly params: Params<Path>
-  /** The parsed, schema-validated body, or `undefined` on a route with no body schema. */
-  readonly body: Body
-  /** The query string parsed to an object, computed on demand. */
-  query(): Record<string, QueryValue>
-  /** Read a request header (case-insensitive), or `null`. */
-  header(name: string): string | null
-}
+/** The request handed to a route. Compact by design: return a value (rendered as JSON) or a
+ * `Response` for full control. Reach for `@nifrajs/edge/full` when you need middleware or hooks. */
+export type EdgeContext<
+  Path extends string = string,
+  Body = unknown,
+  Env = unknown,
+> = BaseEdgeContext<Path, Body, Env>
 
 /** A route handler: returns a value (rendered as JSON), a `Response`, or a promise of either. A
  * thrown `Response` is sent as-is; any other throw becomes a `500`. */
-export type EdgeHandler<Path extends string = string, Body = unknown> = (
-  c: EdgeContext<Path, Body>,
+export type EdgeHandler<Path extends string = string, Body = unknown, Env = unknown> = (
+  c: EdgeContext<Path, Body, Env>,
 ) => unknown | Promise<unknown>
 
-interface RouteEntry {
+interface RouteEntry<Env> {
   readonly bodySchema?: StandardSchemaV1<unknown>
-  readonly handler: EdgeHandler
-  /** An unsafe route with no body schema: no body reader refuses a cross-site form, so `fetch` does. */
+  readonly handler: EdgeHandler<string, unknown, Env>
   readonly guardForm?: true
 }
 
@@ -75,238 +58,200 @@ export interface EdgeOptions {
   readonly maxBodyBytes?: number
   /** Prototype-poisoning policy for JSON bodies. Defaults to `"reject"`. */
   readonly protoPoisoning?: ProtoPoisoning
-  /** Other sites whose HTML forms may post to a route. A urlencoded, multipart or `text/plain`
-   * request whose `Origin` is another site's, and not listed, is refused with `403`: before the body is
-   * read on a body-schema route, and before the handler runs on a `POST`, `PUT`, `PATCH` or `DELETE`
-   * route without one. On a route without one, an unsafe request with no content type, which `fetch`
-   * with `no-cors` sends, is refused the same way, unless it carries an `Authorization` header whose
-   * scheme is not Basic, Digest, Negotiate or NTLM: a script set that one, so a preflight judged it. */
+  /** Other sites whose HTML forms may post to a route. */
   readonly formOrigins?: FormOrigins
   /** Answers a request no route matched, in place of the default `404` body. Build it with
    * {@link notFound}: `server({ notFound: notFound(handler) })`. */
   readonly notFound?: EdgeNotFound
 }
 
-declare const EDGE_NOT_FOUND: unique symbol
+const failureResponse = (err: unknown): Response => (err instanceof Response ? err : failed())
 
-/** What {@link notFound} builds for {@link EdgeOptions.notFound}. Opaque: only `notFound()` makes one. */
-export type EdgeNotFound = ((
-  request: Request,
-  pathname: string,
-) => Response | Promise<Response>) & {
-  readonly [EDGE_NOT_FOUND]: true
+const finalizeValue = (out: unknown): Response => {
+  try {
+    if (out instanceof Response) return out
+    return out === undefined ? new Response(null, { status: 204 }) : jsonResponse(out)
+  } catch (err) {
+    return failureResponse(err)
+  }
 }
 
-/** Render a rejection - a `Response` passes through, a plain `ResponseResult` (413 / 415 / 422 / 404
- * / 405 / 500) goes through the SAME renderer the full Server uses, so the wire bytes match. */
-const render = (r: Response | ResponseResult): Response =>
-  r instanceof Response ? r : renderResult(r)
+class FastEdgeContext<Env> implements EdgeContext<string, unknown, Env> {
+  readonly #request: Request
+  readonly #cap: boolean
+  readonly #maxBodyBytes: number
+  #rawRequest: Request | undefined
+  readonly env: Env | undefined
+  readonly clientIp: string | undefined
+  readonly waitUntil: (promise: Promise<unknown>) => void
+  readonly params: Record<string, string>
+  readonly body: unknown
 
-/** A body-schema wrapper: `{ body }` narrows `c.body` to the schema's output type. */
-interface BodySchema<Body> {
-  readonly body: StandardSchemaV1<Body>
+  constructor(
+    request: Request,
+    params: Record<string, string>,
+    body: unknown,
+    cap: boolean,
+    maxBodyBytes: number,
+    platform: Platform<Env> | undefined,
+  ) {
+    this.#request = request
+    this.#cap = cap
+    this.#maxBodyBytes = maxBodyBytes
+    this.env = platform?.env
+    this.clientIp = platform?.clientIp
+    this.waitUntil = platform?.waitUntil ?? fallbackWaitUntil
+    this.params = params
+    this.body = body
+  }
+
+  get request(): Request {
+    this.#rawRequest ??= this.#cap ? capBodyBytes(this.#request, this.#maxBodyBytes) : this.#request
+    return this.#rawRequest
+  }
+
+  query(): Record<string, QueryValue> {
+    return queryObjectOf(searchOf(this.#request.url))
+  }
+
+  header(name: string): string | null {
+    return this.#request.headers.get(name)
+  }
 }
 
-export class EdgeServer {
-  readonly #router = new Router<RouteEntry>()
+/** A compact fetch-handler server using the shared `@nifrajs/kit` router and bounded body lane. */
+export class EdgeServer<Env = unknown> extends EdgeRouteHost<Env> {
+  readonly #router = new Router<RouteEntry<Env>>()
   readonly #maxBodyBytes: number
   readonly #protoPoisoning: ProtoPoisoning
   readonly #formOrigins: FormOrigins | undefined
   readonly #notFound: EdgeNotFound | undefined
 
   constructor(options: EdgeOptions = {}) {
+    super()
     this.#maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
-    // A NaN or negative cap compares false against every length, which turns the limit off.
     assertByteLimit(this.#maxBodyBytes, "maxBodyBytes")
     this.#protoPoisoning = options.protoPoisoning ?? "reject"
     this.#formOrigins = options.formOrigins
     this.#notFound = options.notFound
   }
 
-  #route(method: Method, path: string, entry: RouteEntry): this {
-    for (const form of expandOptionalParams(path)) this.#router.add(method, form, entry)
+  /** Compose a route-registration feature function onto this server. */
+  use<Out>(plugin: (app: this) => Out): Out {
+    return plugin(this)
+  }
+
+  protected override addRoute(
+    method: Method,
+    path: string,
+    handler: EdgeHandler<string, unknown, Env>,
+    bodySchema: StandardSchemaV1<unknown> | undefined,
+    guardForm: true | undefined,
+  ): this {
+    const entry: RouteEntry<Env> =
+      bodySchema !== undefined
+        ? { bodySchema, handler }
+        : guardForm === true
+          ? { handler, guardForm }
+          : { handler }
+    if (path.indexOf("?") === -1) this.#router.add(method, path, entry)
+    else for (const form of expandOptionalParams(path)) this.#router.add(method, form, entry)
     return this
   }
 
-  // Body-less verbs: handler only.
-  get<const Path extends string>(path: Path, handler: EdgeHandler<Path>): this {
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route table erases Path; the router only invokes handler with params matched from path.
-    return this.#route("GET", path, { handler: handler as EdgeHandler })
-  }
-  head<const Path extends string>(path: Path, handler: EdgeHandler<Path>): this {
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route table erases Path; the router only invokes handler with params matched from path.
-    return this.#route("HEAD", path, { handler: handler as EdgeHandler })
-  }
-  options<const Path extends string>(path: Path, handler: EdgeHandler<Path>): this {
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route table erases Path; the router only invokes handler with params matched from path.
-    return this.#route("OPTIONS", path, { handler: handler as EdgeHandler })
-  }
-
-  // Body-bearing verbs: `(path, handler)` or `(path, { body }, handler)`, with `c.body` narrowed.
-  post<const Path extends string, Body>(
-    path: Path,
-    schema: BodySchema<Body>,
-    handler: EdgeHandler<Path, Body>,
-  ): this
-  post<const Path extends string>(path: Path, handler: EdgeHandler<Path>): this
-  post(path: string, a: BodySchema<unknown> | EdgeHandler, b?: EdgeHandler): this {
-    return this.#bodyRoute("POST", path, a, b)
-  }
-
-  put<const Path extends string, Body>(
-    path: Path,
-    schema: BodySchema<Body>,
-    handler: EdgeHandler<Path, Body>,
-  ): this
-  put<const Path extends string>(path: Path, handler: EdgeHandler<Path>): this
-  put(path: string, a: BodySchema<unknown> | EdgeHandler, b?: EdgeHandler): this {
-    return this.#bodyRoute("PUT", path, a, b)
-  }
-
-  patch<const Path extends string, Body>(
-    path: Path,
-    schema: BodySchema<Body>,
-    handler: EdgeHandler<Path, Body>,
-  ): this
-  patch<const Path extends string>(path: Path, handler: EdgeHandler<Path>): this
-  patch(path: string, a: BodySchema<unknown> | EdgeHandler, b?: EdgeHandler): this {
-    return this.#bodyRoute("PATCH", path, a, b)
-  }
-
-  delete<const Path extends string, Body>(
-    path: Path,
-    schema: BodySchema<Body>,
-    handler: EdgeHandler<Path, Body>,
-  ): this
-  delete<const Path extends string>(path: Path, handler: EdgeHandler<Path>): this
-  delete(path: string, a: BodySchema<unknown> | EdgeHandler, b?: EdgeHandler): this {
-    return this.#bodyRoute("DELETE", path, a, b)
-  }
-
-  /** Shared body-verb registration: build the entry WITHOUT a `bodySchema` key when there is none,
-   * rather than setting it to `undefined` - the schema-present branch is the only one that pays for
-   * the validation lane. */
-  #bodyRoute(
-    method: Method,
-    path: string,
-    a: BodySchema<unknown> | EdgeHandler,
-    b?: EdgeHandler,
-  ): this {
-    if (typeof a === "function") return this.#route(method, path, { handler: a, guardForm: true })
-    if (b === undefined) throw new TypeError("route handler is required")
-    return this.#route(method, path, { bodySchema: a.body, handler: b })
+  #invoke(
+    request: Request,
+    params: Record<string, string>,
+    handler: EdgeHandler<string, unknown, Env>,
+    body: unknown,
+    cap: boolean,
+    platform: Platform<Env> | undefined,
+  ): MaybePromise<Response> {
+    const ctx = new FastEdgeContext(request, params, body, cap, this.#maxBodyBytes, platform)
+    let out: unknown
+    try {
+      out = handler(ctx)
+    } catch (err) {
+      return failureResponse(err)
+    }
+    return out instanceof Promise ? out.then(finalizeValue, failureResponse) : finalizeValue(out)
   }
 
   /** The fetch handler. Not bound - use {@link toFetchHandler} (re-exported) or wrap it yourself. */
-  fetch = async (request: Request): Promise<Response> => {
-    const url = new URL(request.url)
-    const match = this.#router.find(request.method, url.pathname)
+  fetch: {
+    (request: Request): Promise<Response>
+    (request: Request, platform?: Platform<Env>): Promise<Response>
+  } = (request: Request, platform?: Platform<Env>): Promise<Response> => {
+    // Always a promise, as `@nifrajs/edge` promises; `Promise.resolve` costs less than `async`.
+    try {
+      const out = this.#dispatch(request, platform)
+      return out instanceof Promise ? out : Promise.resolve(out)
+    } catch (err) {
+      return Promise.reject(err)
+    }
+  }
+
+  #dispatch(request: Request, platform: Platform<Env> | undefined): MaybePromise<Response> {
+    const pathname = slicePathname(request.url)
+    const match = this.#router.find(request.method, pathname)
     if (!match.found) {
-      // Distinguish a wrong method (405 + `Allow`) from a missing route (404), exactly as the full
-      // Server does - a naked router would collapse both to 404.
       if (match.reason === "method-not-allowed") {
         return render(plainError(405, "method_not_allowed", { allow: match.allowed.join(", ") }))
       }
-      const notFound = this.#notFound
-      return notFound === undefined
+      return this.#notFound === undefined
         ? render(plainError(404, "not_found"))
-        : notFound(request, url.pathname)
+        : this.#notFound(request, pathname)
     }
-    // Decoded as core decodes them, so a route answers the same on both: `a%20b` is `a b`, and a
-    // malformed escape is a 400 rather than a raw capture.
-    const params = decodeRouteParams(match.params)
+    const params = match.params === EMPTY_PARAMS ? match.params : decodeRouteParams(match.params)
     if (params === null) return render(plainError(400, "malformed_path"))
-    const { bodySchema, handler, guardForm } = match.payload
-
-    const maxBodyBytes = this.#maxBodyBytes
-    const dispatch = async (body: unknown, cap: boolean): Promise<Response> => {
-      let raw: Request | undefined
-      const c: EdgeContext = {
-        // Built on first access, so a handler that never reads the request pays nothing for the cap.
-        get request() {
-          raw ??= cap ? capBodyBytes(request, maxBodyBytes) : request
-          return raw
-        },
-        params,
-        body,
-        query: () => queryObjectOf(searchOf(request.url)),
-        header: (name) => request.headers.get(name),
+    const entry = match.payload
+    const schema = entry.bodySchema
+    if (schema === undefined) {
+      if (entry.guardForm && crossSiteFormRefused(request, this.#formOrigins)) {
+        return render(plainError(403, "forbidden_origin"))
       }
-      // Serializing the handler's value is inside the boundary: a cycle is a 500 too. A `bigint` is
-      // its decimal string, as on core.
-      try {
-        const out = await handler(c)
-        if (out instanceof Response) return out
-        // Core answers a handler that returns nothing with an empty 204.
-        return out === undefined ? new Response(null, { status: 204 }) : jsonResponse(out)
-      } catch (err) {
-        return failureResponse(err)
-      }
+      return this.#invoke(request, params, entry.handler, undefined, true, platform)
     }
-
-    if (bodySchema === undefined) {
-      return guardForm === true && crossSiteFormRefused(request, this.#formOrigins)
-        ? render(plainError(403, "forbidden_origin"))
-        : dispatch(undefined, true)
-    }
-
-    // The body trust boundary IS the shipped lane: `readBodyFramed` does the content-type dispatch,
-    // the bounded read + Content-Length pre-reject, and the prototype-poisoning guard. This layers
-    // only the route's own Standard Schema validation on the guarded value.
-    return readBodyFramed<Response>(
+    const runValidated = (result: StandardResult<unknown>): MaybePromise<Response> =>
+      result.issues !== undefined || result.value === undefined
+        ? render(plainValidationError(result.issues ?? []))
+        : this.#invoke(request, params, entry.handler, result.value, false, platform)
+    return readBodyFramedNow<Response>(
       request,
       this.#maxBodyBytes,
       this.#protoPoisoning,
-      async (parsed) => {
-        let result: StandardResult<unknown>
+      (parsed) => {
+        let validated: MaybePromise<StandardResult<unknown>>
         try {
-          result = await bodySchema["~standard"].validate(parsed)
+          validated = schema["~standard"].validate(parsed)
         } catch (err) {
           return failureResponse(err)
         }
-        if (result.issues !== undefined || result.value === undefined) {
-          return render(plainValidationError(result.issues ?? []))
-        }
-        return dispatch(result.value, false)
+        return validated instanceof Promise
+          ? validated.then(runValidated, failureResponse)
+          : runValidated(validated)
       },
       render,
-      () => render(plainError(400, "invalid_json")),
-      bodySchema,
+      INVALID_JSON_RESPONSE,
+      schema,
       this.#formOrigins,
     )
   }
 }
 
-/**
- * Answer requests no route matched with a handler of your own: `server({ notFound: notFound(handler) })`.
- *
- * The handler runs under the rules of `notFound()` from `@nifrajs/core/not-found`, imported rather
- * than restated: for a `404` only (a wrong method stays a `405`), with the request line and headers
- * but never the body; a `2xx` answer is sent as a `404`; `undefined` is the default `404`. There is
- * no logger here, so a throw or a non-`Response` value is the same plain `500` a route's fault is.
- * An app that does not import this ships none of it.
- */
-export function notFound(handler: NotFoundHandler): EdgeNotFound {
-  if (typeof handler !== "function") throw new TypeError("notFound() needs a handler function")
-  const failed = (): Response => render(plainError(500, "internal_error"))
-  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: brands the validated notFound adapter for server({ notFound }).
-  return ((request: Request, pathname: string) =>
-    answerNotFound(
-      handler,
-      notFoundInput(request, pathname, undefined),
-      render,
-      failed,
-    )) as EdgeNotFound
-}
-
-/** A thrown `Response` is an early exit; any other failure is the flat 500, as on core. */
-const failureResponse = (err: unknown): Response =>
-  err instanceof Response ? err : render(plainError(500, "internal_error"))
-
 /** Create a compact edge server. */
-export function server(options?: EdgeOptions): EdgeServer {
-  return new EdgeServer(options)
+export function server<Env = unknown>(options?: EdgeOptions): EdgeServer<Env> {
+  return new EdgeServer<Env>(options)
 }
 
-export type { Method, NotFoundHandler, NotFoundInput, Params, QueryValue, StandardSchemaV1 }
-export { toFetchHandler }
+export type {
+  EdgeNotFound,
+  Method,
+  NotFoundHandler,
+  NotFoundInput,
+  Params,
+  Platform,
+  QueryValue,
+  StandardSchemaV1,
+}
+export { notFound, toFetchHandler }

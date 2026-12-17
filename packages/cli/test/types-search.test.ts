@@ -57,6 +57,19 @@ describe("types-search", () => {
     expect(names).toContain("rateLimit")
   })
 
+  test("identical re-exports leave room for distinct declarations in keyword search", () => {
+    const original = TYPES[2]!
+    const copy = { ...original, package: "nifra" }
+    const variant = { ...original, package: "other", signature: "export interface RouteSchema {}" }
+    const corpus = [original, copy, variant]
+    expect(searchTypes(corpus, "route schema", 2).map((hit) => hit.package)).toEqual([
+      original.package,
+      variant.package,
+    ])
+    expect(searchTypes(corpus, "route schema", 3)).toHaveLength(3)
+    expect(lookupType(corpus, original.name)).toEqual(corpus)
+  })
+
   test("query search splits PascalCase names for multi-term intent", () => {
     const matches = searchTypes(
       [

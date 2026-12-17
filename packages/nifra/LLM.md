@@ -11,7 +11,7 @@ The nifra full-stack framework - unscoped meta-entry that re-exports @nifrajs/co
 ## Key exports
 
 - **server** _(function)_ - `server: <Env = unknown>(options?: ServerOptions) => Server<EmptyRegistry, { readonly env: Env; }>`
-- **definePlugin** _(function)_ - `definePlugin: <In extends AnyServer, Out extends AnyServer>(name: string, apply: (app: In) => Out) => DefinePluginResult<In, Out>`
+- **definePlugin** _(function)_ - `definePlugin: <In extends PluginHost = AnyServer, Out extends PluginHost = In, Apply extends (app: In) => Out = (app: In) => Out>(name: str…`
 - **authenticated** _(function)_ - `authenticated: <Principal>(principal: Principal) => AuthenticationSuccess<Principal>`
 - **beforeHandler** _(function)_ - `beforeHandler: <H extends (context: Context) => unknown>(hook: H) => H`
 - **carryRequestLocals** _(function)_ - `carryRequestLocals: (from: Request, to: Request) => void`

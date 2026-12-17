@@ -457,7 +457,7 @@ describe("detectToolingDrift - the CLI answering vs the nifra the project builds
     try {
       await install(dir, "@nifrajs/core", "2.11.4")
       expect(await detectToolingDrift(dir, "2.11.0")).toBeUndefined()
-      const other = await projectDir("nifra-root-drift-core2-")
+      const other = await projectDir("nifra-root-drift-core-")
       try {
         await install(other, "@nifrajs/core", "3.0.1")
         expect(await detectToolingDrift(other, "2.11.0")).toEqual({

@@ -16,6 +16,7 @@ import { devtools } from "@nifrajs/devtools"
 import { createPubSub } from "@nifrajs/graphql"
 import { defineMcpTool, respondMcpHttp } from "@nifrajs/mcp"
 import { t } from "@nifrajs/schema"
+import { loadPortedLane } from "./isolated-lanes.ts"
 
 /** Read until the stream ends, errors, or passes `ceiling` units; returns what was delivered. */
 async function drain(body: ReadableStream<Uint8Array> | null, ceiling: number): Promise<number> {
@@ -62,16 +63,16 @@ const agent: AgentDefinition<
 
 const CHUNK = "x".repeat(200)
 
-const PRODUCERS: readonly Producer[] = [
-  {
-    name: "core sse()",
-    file: "packages/core/src/server/sse.ts",
+function sseProducer(name: string, file: string, produce: typeof sse): Producer {
+  return {
+    name,
+    file,
     unit: "bytes",
     cap: 4096,
     frame: 256,
     flood: async (cap, total) => {
       const app = server().get("/s", (c) =>
-        sse(
+        produce(
           c,
           (stream) => {
             for (let sent = 0; sent < total && !stream.signal.aborted; sent += CHUNK.length + 8)
@@ -84,7 +85,16 @@ const PRODUCERS: readonly Producer[] = [
       const res = await app.fetch(new Request("http://x/s"))
       return drain(res.body, total)
     },
-  },
+  }
+}
+
+const PRODUCERS: readonly Producer[] = [
+  sseProducer("core sse()", "packages/core/src/server/sse.ts", sse),
+  sseProducer(
+    "isolated sse()",
+    "packages/core/src/server/sse/stream.ts",
+    (await loadPortedLane("sse")).sse,
+  ),
   {
     name: "mountAgUI",
     file: "packages/ag-ui/src/index.ts",
@@ -252,7 +262,6 @@ const NOT_PRODUCERS: Readonly<Record<string, string>> = {
     "bounded by maxOutputBytes per response (a2a tests); its stream carries run evidence, not a flood a test can drive cheaply",
   "packages/coding-agent/src/rpc.ts":
     "pulled, not pushed: turn.send advances the backend only as the client reads, and a resumable follower is dropped past replayBytes (rpc-resume.test)",
-  "packages/core/src/server/server.ts": "content-type detection for the native lanes",
   "packages/client/src/client.ts":
     "the client reading a stream; its frame cap is the client-side twin",
   "packages/agent-app/src/transport.ts": "the browser client reading a stream",

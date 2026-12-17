@@ -3,7 +3,12 @@ import type { Jsonify } from "./jsonify.ts"
 import type { Result } from "./result.ts"
 
 /** Extract the accumulated route registry from a server's type (`typeof app`), ignoring its middleware context. */
-export type RegistryOf<App> = App extends Server<infer R, infer _Ctx> ? R : never
+export type RegistryOf<App> =
+  App extends Server<infer R, infer _Ctx>
+    ? R
+    : App extends { readonly "~nifraEdgeRoutes": infer Routes }
+      ? Routes
+      : never
 
 // --- per-method call signature ---
 

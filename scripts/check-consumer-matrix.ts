@@ -123,6 +123,15 @@ const TARGETS: readonly Target[] = [
     tsconfig: { lib: ["ES2022", "DOM", "DOM.Iterable"], types: ["bun", "node"] },
   },
   { name: "@nifrajs/core", entries: ["@nifrajs/core", "@nifrajs/core/server"] },
+  {
+    name: "@nifrajs/kit",
+    entries: [
+      "@nifrajs/kit",
+      "@nifrajs/kit/edge-kit",
+      "@nifrajs/kit/router",
+      "@nifrajs/kit/pattern",
+    ],
+  },
   { name: "@nifrajs/utils", entries: ["@nifrajs/utils"] },
   {
     name: "@nifrajs/authjs",

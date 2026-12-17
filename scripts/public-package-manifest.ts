@@ -20,6 +20,7 @@ export interface PublicPackageSpec {
  * the release gate can report the omission instead of silently ignoring it.
  */
 const LIBRARY_PACKAGE_DIRS = [
+  "kit",
   "core",
   "client",
   "cache",

@@ -5,7 +5,14 @@
  * derive + beforeHandle + afterHandle stack: the delta is the middleware overhead
  * and a check that the "compiled per-route chain" stays cheap.
  */
-import { server } from "@nifrajs/core/server"
+import { benchmarkTarget } from "../target.ts"
+
+const target = benchmarkTarget(process.argv.slice(2))
+if (target !== "core") throw Error("Expected a Server target")
+const { server }: typeof import("@nifrajs/core/server") =
+  process.argv.includes("--target") || process.argv.some((a) => a.startsWith("--target="))
+    ? await import(`../../packages/${target}/src/server.ts`)
+    : await import("@nifrajs/core/server")
 
 type FetchApp = { fetch: (req: Request) => Response | Promise<Response> }
 
@@ -98,9 +105,13 @@ if (CHECK) {
     failures.push(`${overheadPct.toFixed(1)}% > ${MAX_OVERHEAD_PERCENT}%`)
   if (!Number.isFinite(overheadNs) || overheadNs > MAX_OVERHEAD_NS)
     failures.push(`${overheadNs.toFixed(0)} ns/req > ${MAX_OVERHEAD_NS} ns/req`)
-  if (failures.length > 0)
+  if (failures.length > 0) {
+    if (process.argv.includes("--metrics")) console.log(JSON.stringify({ overheadNs, overheadPct }))
     throw new Error(`middleware performance gate failed: ${failures.join("; ")}`)
+  }
   console.log(
     `middleware performance gate passed (limits ${MAX_OVERHEAD_PERCENT}% / ${MAX_OVERHEAD_NS} ns/req)`,
   )
 }
+
+if (process.argv.includes("--metrics")) console.log(JSON.stringify({ overheadNs, overheadPct }))

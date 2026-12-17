@@ -1,9 +1,25 @@
 /** Scratch: per-request produce-side cost of app.fetch (no network). Median-of-7 sub-runs. */
 
-import { server } from "../../packages/core/dist/server.js"
-import { makeNifraApp } from "./_nifra-app.ts"
+import { benchmarkTarget } from "../target.ts"
+import { benchmarkRoutes } from "./_nifra-routes.ts"
 
-const app = makeNifraApp()
+const target = benchmarkTarget(process.argv.slice(2))
+async function setup() {
+  if (target === "edge") {
+    const { server }: typeof import("../../packages/edge/dist/index.js") = await import(
+      `../../packages/${target}/dist/index.js`
+    )
+    const app = server()
+      .get("/", () => ({ hello: "world" }))
+      .get("/users/:id", (c) => ({ id: c.params.id }))
+    return { app }
+  }
+  const { server }: typeof import("../../packages/core/dist/server.js") = await import(
+    `../../packages/${target}/dist/server.js`
+  )
+  return { app: benchmarkRoutes(server), server }
+}
+const { app, server } = await setup()
 const N = 400_000
 const WARMUP = 50_000
 const SUBRUNS = 7
@@ -37,28 +53,37 @@ async function medianNsPerOp(
   }
 }
 
+const metrics: Record<string, number> = {}
 for (const { name, make } of cases) {
   const { median, min } = await medianNsPerOp(app, make)
+  metrics[name.trim()] = median
   console.log(`${name} median ${median.toFixed(0)} / min ${min.toFixed(0)} ns/op`)
   if (CHECK && median > MAX_NS_PER_OP) {
     throw new Error(
-      `core hot-path performance gate failed: ${name.trim()} median ${median.toFixed(0)} ns/op > ${MAX_NS_PER_OP} ns/op`,
+      `${target} hot-path performance gate failed: ${name.trim()} median ${median.toFixed(0)} ns/op > ${MAX_NS_PER_OP} ns/op`,
     )
   }
 }
 
-const fast = server().get("/parity", () => ({ ok: true }))
-const general = server()
-  .beforeHandle(() => undefined)
-  .get("/parity", () => ({ ok: true }))
-const parityRequest = () => new Request("http://x/parity")
-const fastMedian = (await medianNsPerOp(fast, parityRequest)).median
-const generalMedian = (await medianNsPerOp(general, parityRequest)).median
-console.log(`GET /parity fast ${fastMedian.toFixed(0)} / general ${generalMedian.toFixed(0)} ns/op`)
-if (CHECK && fastMedian > generalMedian * MAX_FAST_PATH_RATIO) {
-  throw new Error(
-    `fast-path performance gate failed: fused ${fastMedian.toFixed(0)} ns/op > ${MAX_FAST_PATH_RATIO}× general ${generalMedian.toFixed(0)} ns/op`,
+// The compact server has no lifecycle hooks for the fast/general comparison.
+if (server) {
+  const fast = server().get("/parity", () => ({ ok: true }))
+  const general = server()
+    .beforeHandle(() => undefined)
+    .get("/parity", () => ({ ok: true }))
+  const parityRequest = () => new Request("http://x/parity")
+  const fastMedian = (await medianNsPerOp(fast, parityRequest)).median
+  const generalMedian = (await medianNsPerOp(general, parityRequest)).median
+  console.log(
+    `GET /parity fast ${fastMedian.toFixed(0)} / general ${generalMedian.toFixed(0)} ns/op`,
   )
+  Object.assign(metrics, { fastMedian, generalMedian, fastRatio: fastMedian / generalMedian })
+  if (CHECK && fastMedian > generalMedian * MAX_FAST_PATH_RATIO) {
+    throw new Error(
+      `fast-path performance gate failed: fused ${fastMedian.toFixed(0)} ns/op > ${MAX_FAST_PATH_RATIO}× general ${generalMedian.toFixed(0)} ns/op`,
+    )
+  }
 }
+if (CHECK) console.log(`${target} hot-path performance gate passed (budget ${MAX_NS_PER_OP} ns/op)`)
 
-if (CHECK) console.log(`core hot-path performance gate passed (budget ${MAX_NS_PER_OP} ns/op)`)
+if (process.argv.includes("--metrics")) console.log(JSON.stringify(metrics))
