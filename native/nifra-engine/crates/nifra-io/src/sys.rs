@@ -1458,6 +1458,21 @@ pub(crate) struct DispatchFlushResult {
     pub fire_writable: bool,
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) enum WriteStepOutcome {
+    Deferred(WriteResult),
+    Closed,
+    Direct {
+        result: WriteResult,
+        read_ended: bool,
+    },
+    Finish {
+        fa: FlushAction,
+        overflow: bool,
+        read_ended: bool,
+    },
+}
+
 #[inline]
 pub(crate) fn clone_live_tls(
     closed: bool,
@@ -1582,6 +1597,71 @@ macro_rules! impl_reactor_server_common {
                     &st.core.deferred,
                     include_corked,
                 )
+            }
+
+            pub fn tick_now(&self) -> std::time::Instant {
+                let mut st = self.state.borrow_mut();
+                let in_poll = st.in_poll_loop;
+                st.core.tick_now(in_poll)
+            }
+
+            pub fn write_to_conn(
+                &self,
+                conn_id: u32,
+                bytes: &[u8],
+                close_after: bool,
+                close_if_read_ended: bool,
+            ) -> $crate::uv::WriteResult {
+                self.write_to_conn_at(conn_id, bytes, close_after, close_if_read_ended, None)
+            }
+
+            pub fn write_to_conn_at(
+                &self,
+                conn_id: u32,
+                bytes: &[u8],
+                close_after: bool,
+                close_if_read_ended: bool,
+                now: Option<std::time::Instant>,
+            ) -> $crate::uv::WriteResult {
+                let mut st = self.state.borrow_mut();
+                let st_ref = &mut *st;
+                let (result, read_ended) = match st_ref.core.write_to_conn_step(
+                    &mut st_ref.conns,
+                    conn_id,
+                    bytes,
+                    close_after,
+                    close_if_read_ended,
+                    now,
+                    st_ref.in_poll_loop,
+                ) {
+                    $crate::sys::WriteStepOutcome::Deferred(res) => {
+                        if res == $crate::uv::WriteResult::Closed {
+                            st_ref.close_deferred_conn(conn_id);
+                        }
+                        return res;
+                    }
+                    $crate::sys::WriteStepOutcome::Closed => {
+                        return $crate::uv::WriteResult::Closed;
+                    }
+                    $crate::sys::WriteStepOutcome::Direct { result, read_ended } => {
+                        (result, read_ended)
+                    }
+                    $crate::sys::WriteStepOutcome::Finish {
+                        fa,
+                        overflow,
+                        read_ended,
+                    } => (
+                        st_ref.finish_write_action(conn_id, fa, overflow),
+                        read_ended,
+                    ),
+                };
+                if result != $crate::uv::WriteResult::Closed && read_ended {
+                    st_ref.core.turn_dirty = true;
+                    if !st_ref.in_poll_loop {
+                        st_ref.arm_check();
+                    }
+                }
+                result
             }
         }
     };
@@ -1779,6 +1859,54 @@ impl ReactorCore {
             read_ended,
             max_write,
         ))
+    }
+
+    #[cfg(target_os = "linux")]
+    #[inline]
+    #[allow(clippy::too_many_arguments)] // Shared reactor write step across epoll and io_uring backends
+    pub fn write_to_conn_step<T: HasConnCore>(
+        &mut self,
+        conns: &mut ConnSlab<T>,
+        conn_id: u32,
+        bytes: &[u8],
+        close_after: bool,
+        close_if_read_ended: bool,
+        now: Option<Instant>,
+        in_poll_loop: bool,
+    ) -> WriteStepOutcome {
+        let now = now.unwrap_or_else(|| self.tick_now(in_poll_loop));
+        let max_write = write_buf_limit(self.cfg);
+        if self.dispatching == Some(conn_id) {
+            if let Some(res) = self.try_queue_deferred_write(
+                conns,
+                conn_id,
+                bytes,
+                close_after,
+                close_if_read_ended,
+                max_write,
+            ) {
+                return WriteStepOutcome::Deferred(res);
+            }
+        }
+        let Some(conn) = conns.get_mut(conn_id) else {
+            return WriteStepOutcome::Closed;
+        };
+        let core = conn.core_mut();
+        let read_ended = core.read_ended;
+        let (fa, overflow) =
+            core.write_direct_or_queue(bytes, now, max_write, close_after, close_if_read_ended);
+        if fa == FlushAction::None && !overflow {
+            WriteStepOutcome::Direct {
+                result: core.write_result(),
+                read_ended,
+            }
+        } else {
+            WriteStepOutcome::Finish {
+                fa,
+                overflow,
+                read_ended,
+            }
+        }
     }
 
     #[inline]

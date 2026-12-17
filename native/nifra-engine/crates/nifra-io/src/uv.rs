@@ -331,7 +331,9 @@ impl UvServer {
         match &self.backend {
             ServerBackend::Uv(state) => Some(state.borrow_mut().core.tick_now(false)),
             #[cfg(target_os = "linux")]
-            ServerBackend::Epoll(_) | ServerBackend::Uring(_) => None,
+            ServerBackend::Epoll(ep) => Some(ep.tick_now()),
+            #[cfg(target_os = "linux")]
+            ServerBackend::Uring(ur) => Some(ur.tick_now()),
         }
     }
 
@@ -367,11 +369,11 @@ impl UvServer {
             ),
             #[cfg(target_os = "linux")]
             ServerBackend::Epoll(ep) => {
-                ep.write_to_conn(conn_id, bytes, force_close, close_if_read_ended)
+                ep.write_to_conn_at(conn_id, bytes, force_close, close_if_read_ended, now)
             }
             #[cfg(target_os = "linux")]
             ServerBackend::Uring(ur) => {
-                ur.write_to_conn(conn_id, bytes, force_close, close_if_read_ended)
+                ur.write_to_conn_at(conn_id, bytes, force_close, close_if_read_ended, now)
             }
         }
     }
@@ -709,20 +711,22 @@ impl UvPollState {
             st_ref.core.turn_dirty = true;
         }
         let max_write = write_buf_limit(st_ref.core.cfg);
-        if let Some(res) = st_ref.core.try_queue_deferred_write(
-            &st_ref.conns,
-            conn_id,
-            bytes,
-            close_after,
-            close_if_read_ended,
-            max_write,
-        ) {
-            if res == WriteResult::Closed {
-                if let Some(c) = st_ref.conns.remove(conn_id) {
-                    close_client_handle(uv, c.poll_handle);
+        if st_ref.core.dispatching == Some(conn_id) {
+            if let Some(res) = st_ref.core.try_queue_deferred_write(
+                &st_ref.conns,
+                conn_id,
+                bytes,
+                close_after,
+                close_if_read_ended,
+                max_write,
+            ) {
+                if res == WriteResult::Closed {
+                    if let Some(c) = st_ref.conns.remove(conn_id) {
+                        close_client_handle(uv, c.poll_handle);
+                    }
                 }
+                return res;
             }
-            return res;
         }
         let Some(conn) = st_ref.conns.get_mut(conn_id) else {
             return WriteResult::Closed;
@@ -1140,7 +1144,14 @@ unsafe extern "C" fn on_check_event(handle: *mut c_void) {
                 handler.on_writable(id);
             }
         }
-        let read_ended: Vec<_> = state_rc.borrow().read_ended.iter().copied().collect();
+        let read_ended: Vec<u32> = {
+            let st = state_rc.borrow();
+            if st.read_ended.is_empty() {
+                Vec::new()
+            } else {
+                st.read_ended.iter().copied().collect()
+            }
+        };
         for id in read_ended {
             handler.on_read_end(id);
         }

@@ -1077,14 +1077,27 @@ impl ConnMetaTable {
         }
     }
 
-    fn set_pending_head(&mut self, conn_id: u32, head: u32) {
+    fn set_pending_head_and_clear_h1(
+        &mut self,
+        conn_id: u32,
+        head: u32,
+        clear_h1_req_id: Option<u32>,
+    ) -> bool {
         if let Some(slot) = self.get_mut(conn_id) {
             slot.pending_head = head;
+            if clear_h1_req_id == Some(slot.h1_head)
+                && slot.h1_head != 0
+                && slot.h1_overflow.is_none()
+            {
+                slot.h1_head = 0;
+                return true;
+            }
         } else if head == 0 {
             self.retired_pending.remove(&conn_id);
         } else {
             self.retired_pending.insert(conn_id, head);
         }
+        false
     }
 
     fn clear_conn(&mut self, conn_id: u32) -> ClearedConn {
@@ -1143,6 +1156,7 @@ fn h1_write(
 
 /// Send `bytes` of request `req_id`'s HTTP/1.1 response in request order. `finish` marks the response
 /// complete; `keep_alive` is the request's own keep-alive. Returns `Closed` once the socket is gone.
+#[allow(clippy::too_many_arguments)] // Hot-path HTTP/1.1 response sender; avoids wrapping disjoint borrow arguments per flush
 fn h1_send(
     server: &UvServer,
     st: &mut UvHttpShared,
@@ -1386,23 +1400,47 @@ impl PendingSlab {
 
     #[inline]
     fn remove(&mut self, conn_meta: &mut ConnMetaTable, id: u32) -> Option<PendingReq> {
+        self.remove_with_h1_head(conn_meta, id, false)
+            .map(|(v, _)| v)
+    }
+
+    /// Remove `id` and, when `clear_h1_head` is true, also clear `slot.h1_head` in the same
+    /// `conn_meta` lookup when this request is the sole in-flight HTTP/1.1 head on its connection.
+    #[inline]
+    fn remove_with_h1_head(
+        &mut self,
+        conn_meta: &mut ConnMetaTable,
+        id: u32,
+        clear_h1_head: bool,
+    ) -> Option<(PendingReq, bool)> {
         if id == 0 {
             return None;
         }
         let idx = (id - 1) as usize;
         let slot = self.slots.get_mut(idx)?;
         let val = slot.take()?;
-        if let Some(prev) = self.get_mut(val.prev_on_conn) {
+        let clear_h1 = (clear_h1_head && val.h2_stream_id().is_none()).then_some(id);
+        let direct_h1 = if let Some(prev) = self.get_mut(val.prev_on_conn) {
             prev.next_on_conn = val.next_on_conn;
+            clear_h1.is_some_and(|req_id| {
+                conn_meta.get_mut(val.conn_id).is_some_and(|meta| {
+                    if meta.h1_overflow.is_none() && meta.h1_head == req_id {
+                        meta.h1_head = 0;
+                        true
+                    } else {
+                        false
+                    }
+                })
+            })
         } else {
-            conn_meta.set_pending_head(val.conn_id, val.next_on_conn);
-        }
+            conn_meta.set_pending_head_and_clear_h1(val.conn_id, val.next_on_conn, clear_h1)
+        };
         if let Some(next) = self.get_mut(val.next_on_conn) {
             next.prev_on_conn = val.prev_on_conn;
         }
         self.free.push(idx as u32);
         self.active -= 1;
-        Some(val)
+        Some((val, direct_h1))
     }
 
     fn remove_connection(&mut self, conn_meta: &mut ConnMetaTable, conn_id: u32) -> Vec<u32> {
@@ -1582,18 +1620,36 @@ impl UvHttpShared {
     }
 
     #[inline]
-    fn remove_pending(&mut self, req_id: u32) -> Option<PendingReq> {
-        let req = self.pending.remove(&mut self.conn_meta, req_id)?;
+    fn remove_pending_inner(
+        &mut self,
+        req_id: u32,
+        clear_h1_head: bool,
+    ) -> Option<(PendingReq, bool)> {
+        let (req, direct_h1) =
+            self.pending
+                .remove_with_h1_head(&mut self.conn_meta, req_id, clear_h1_head)?;
         if req.is_connect() && req.h2_stream_id().is_none() {
-            if let Some(slot) = self.conn_meta.get_mut(req.conn_id) {
-                if slot.h1_connect_req_id == req_id {
-                    slot.h1_connect_pending = false;
-                    slot.h1_connect_req_id = 0;
-                    slot.h1_connect_head.clear();
-                }
+            if let Some(slot) = self
+                .conn_meta
+                .get_mut(req.conn_id)
+                .filter(|s| s.h1_connect_req_id == req_id)
+            {
+                slot.h1_connect_pending = false;
+                slot.h1_connect_req_id = 0;
+                slot.h1_connect_head.clear();
             }
         }
-        Some(req)
+        Some((req, direct_h1))
+    }
+
+    #[inline]
+    fn remove_pending(&mut self, req_id: u32) -> Option<PendingReq> {
+        self.remove_pending_inner(req_id, false).map(|(r, _)| r)
+    }
+
+    #[inline]
+    fn remove_pending_h1(&mut self, req_id: u32) -> Option<(PendingReq, bool)> {
+        self.remove_pending_inner(req_id, true)
     }
 
     fn disconnect_pending(&mut self, conn_id: u32) -> Vec<u32> {
@@ -1971,13 +2027,13 @@ impl HttpUvCallbacks {
             && (read_buf.len() == 1 || read_buf.get(1) == Some(&b'R'));
         let check_special = match st.conn_meta.get_mut(conn_id) {
             Some(slot) => {
-                if slot.is_special_mode() {
+                if slot.is_special_mode() || maybe_h2_preface {
                     true
                 } else {
                     if let Some(r) = slot.chunk_resume.take() {
                         resume = *r;
                     }
-                    maybe_h2_preface
+                    false
                 }
             }
             None => maybe_h2_preface,
@@ -4557,6 +4613,9 @@ impl UvHttpServer {
         // SAFETY: Single-threaded event loop; JS does not mutate `out_data` while Rust is inside `flush_responses`.
         let data = unsafe { self.out_data.as_bytes() };
         let n = (count as usize).min(meta.len() / OUT_SLOT_U32S);
+        if n == 0 {
+            return;
+        }
         let (sec, date_text) = nifra_http::date::now_cached();
         let now = self.server.tick_now();
         let mut frame = std::mem::take(&mut st.scratch_frame);
@@ -4581,9 +4640,8 @@ impl UvHttpServer {
                 );
             }));
             if flushed.is_err() {
-                let removed = st.remove_pending(req_id).map(|p| p.conn_id);
-                let conn_id = slot_conn_id.or(removed);
-                if let Some(conn_id) = conn_id {
+                let removed_conn_id = st.remove_pending(req_id).map(|p| p.conn_id);
+                if let Some(conn_id) = slot_conn_id.or(removed_conn_id) {
                     self.server.close_conn(conn_id);
                 }
             }
@@ -6164,7 +6222,7 @@ impl UvHttpServer {
                 self.finish_planned(st, req_id, status, pairs, body, plan, frame)
             });
         }
-        let Some(pending) = st.remove_pending(req_id) else {
+        let Some((pending, direct_h1)) = st.remove_pending_h1(req_id) else {
             return false;
         };
         if let Some(slot_conn) = out_conn_id {
@@ -6190,6 +6248,15 @@ impl UvHttpServer {
             .write_prepared_at(template_id, sec, date_text, body, frame)
         {
             return false;
+        }
+        if direct_h1 {
+            return self.server.write_to_conn_h1_at(
+                pending.conn_id,
+                frame,
+                !pending.keep_alive(),
+                true,
+                now,
+            ) != WriteResult::Closed;
         }
         h1_send_at(
             &self.server,

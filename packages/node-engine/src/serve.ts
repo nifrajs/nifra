@@ -1167,7 +1167,8 @@ export function getPeerCertificate(request: Request, detailed = false): PeerCert
 /** Request view backed by the zero-copy `inData` slice with lazy FFI fallback for headers/bodies. */
 class RustBatchSource {
   readonly method: string
-  readonly urlParts: { readonly pathname: string; readonly search: string }
+  readonly pathname: string
+  readonly search: string
   aborted = false
   settled = false
   headWritten = false
@@ -1220,7 +1221,8 @@ class RustBatchSource {
     this.server = server
     this.id = id
     this.method = method
-    this.urlParts = { pathname, search }
+    this.pathname = pathname
+    this.search = search
     this.target = target
     this.authority = authority
     this.flags = flags
@@ -1242,6 +1244,10 @@ class RustBatchSource {
         max: maxBuffered,
       }
     }
+  }
+
+  get urlParts(): { readonly pathname: string; readonly search: string } {
+    return this
   }
 
   get requestId(): number {
@@ -2919,22 +2925,25 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     }
   }
 
+  const dispatchAll = (count: number): void => {
+    for (let i = 0; i < count; i++) {
+      try {
+        dispatchIsolated(i)
+      } catch (error) {
+        // An exception out of this callback is uncaught and ends the process.
+        report?.(error)
+        const reqId = bufs.inMeta[i * bufs.inSlotU32s] ?? 0
+        const source = inflight.get(reqId)
+        if (source === undefined) queueSync(reqId, tpl500, INTERNAL_ERROR_BODY)
+        else fail(source, error)
+      }
+    }
+  }
+
   const onBatch = (count: number): void => {
     batchDiagActive = hasHttpDiagnosticsSubscribers()
-    serveScope.runInAsyncScope(() => {
-      for (let i = 0; i < count; i++) {
-        try {
-          dispatchIsolated(i)
-        } catch (error) {
-          // An exception out of this callback is uncaught and ends the process.
-          report?.(error)
-          const reqId = bufs.inMeta[i * bufs.inSlotU32s] ?? 0
-          const source = inflight.get(reqId)
-          if (source === undefined) queueSync(reqId, tpl500, INTERNAL_ERROR_BODY)
-          else fail(source, error)
-        }
-      }
-    })
+    // Per-request scopes are created inside this one, so they inherit the context `serve()` captured.
+    serveScope.runInAsyncScope(dispatchAll, undefined, count)
 
     flush()
   }

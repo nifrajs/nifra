@@ -195,6 +195,21 @@ impl EpollState {
         self.queue_disconnect(conn_id);
         true
     }
+
+    #[inline]
+    fn close_deferred_conn(&mut self, conn_id: u32) {
+        self.remove_and_close_conn(conn_id);
+    }
+
+    #[inline]
+    fn finish_write_action(
+        &mut self,
+        conn_id: u32,
+        fa: FlushAction,
+        overflow: bool,
+    ) -> WriteResult {
+        finish_epoll_write_action(self, conn_id, fa, overflow)
+    }
 }
 
 /// Linux `epoll`-backed server handle matching `UvServer` method signatures.
@@ -343,46 +358,6 @@ impl EpollServer {
         }
 
         Ok(Self { state })
-    }
-
-    pub fn write_to_conn(
-        &self,
-        conn_id: u32,
-        bytes: &[u8],
-        close_after: bool,
-        close_if_read_ended: bool,
-    ) -> WriteResult {
-        let mut st = self.state.borrow_mut();
-        let st_ref = &mut *st;
-        let now = st_ref.core.tick_now(st_ref.in_poll_loop);
-        let max_write = write_buf_limit(st_ref.core.cfg);
-        if let Some(res) = st_ref.core.try_queue_deferred_write(
-            &st_ref.conns,
-            conn_id,
-            bytes,
-            close_after,
-            close_if_read_ended,
-            max_write,
-        ) {
-            if res == WriteResult::Closed {
-                st_ref.remove_and_close_conn(conn_id);
-            }
-            return res;
-        }
-        let Some(conn) = st_ref.conns.get_mut(conn_id) else {
-            return WriteResult::Closed;
-        };
-        let read_ended = conn.read_ended;
-        let (fa, overflow) =
-            conn.write_direct_or_queue(bytes, now, max_write, close_after, close_if_read_ended);
-        let result = finish_epoll_write_action(st_ref, conn_id, fa, overflow);
-        if result != WriteResult::Closed && read_ended {
-            st_ref.core.turn_dirty = true;
-            if !st_ref.in_poll_loop {
-                st_ref.arm_check();
-            }
-        }
-        result
     }
 
     pub fn close_conn(&self, conn_id: u32) -> bool {
@@ -777,7 +752,14 @@ unsafe fn drain_turn_and_side_effects(state_rc: &Rc<RefCell<EpollState>>) {
         }
         if run_turn {
             cb.on_turn_end();
-            let read_ended = state_rc.borrow().read_ended.clone();
+            let read_ended = {
+                let st = state_rc.borrow();
+                if st.read_ended.is_empty() {
+                    Vec::new()
+                } else {
+                    st.read_ended.clone()
+                }
+            };
             for id in read_ended {
                 cb.on_read_end(id);
             }
