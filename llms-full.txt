@@ -11736,8 +11736,11 @@ second run; a script that must run on every navigation belongs in a module.
 
 -
 **The body is code, and is not escaped.** Only `</script` and
-`<!--` are refused. Never build it from request, user or loader data: that
-is script injection, and it would also break the body's constancy.
+`<!--` are refused. Never interpolate route params, query values or other
+request, user or loader data into it: that is script injection, and it would also break the
+body's constancy. `unsafeInlineScript` with a nonce carries the same risk.
+Hand a per-request value to an external module, or put it in a data attribute that module
+reads.
 
 -
 **It needs a `createCspPolicy` policy.** With a header written by

@@ -664,8 +664,11 @@ export default function Contract() {
         </li>
         <li>
           <strong>The body is code, and is not escaped.</strong> Only <code>&lt;/script</code> and{" "}
-          <code>&lt;!--</code> are refused. Never build it from request, user or loader data: that
-          is script injection, and it would also break the body&apos;s constancy.
+          <code>&lt;!--</code> are refused. Never interpolate route params, query values or other
+          request, user or loader data into it: that is script injection, and it would also break the
+          body&apos;s constancy. <code>unsafeInlineScript</code> with a nonce carries the same risk.
+          Hand a per-request value to an external module, or put it in a data attribute that module
+          reads.
         </li>
         <li>
           <strong>It needs a <code>createCspPolicy</code> policy.</strong> With a header written by

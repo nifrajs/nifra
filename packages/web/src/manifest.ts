@@ -298,7 +298,9 @@ export interface Meta {
    * identical bodies once.
    *
    * The body is executable code and is written unescaped (only `</script` and `<!--` are refused),
-   * so never build it from request, user or loader data.
+   * so never interpolate route params, query values or any other request, user or loader data into
+   * it (`unsafeInlineScript` with a nonce carries the same risk). Hand a per-request value to an
+   * external module, or put it in a data attribute that module reads.
    *
    * The body must be the same string on every call of `meta` with the same inputs. A partially
    * prerendered shell kept in a shared store has its header resolved from `meta` again, so a body that
