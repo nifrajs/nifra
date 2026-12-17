@@ -83,6 +83,11 @@ export interface WorkerModule<Env> {
   scheduled?(controller: ScheduledController, env: Env, ctx: ExecutionContext): MaybePromise<void>
 }
 
+function isPending<T>(value: T | Promise<T>): value is Promise<T> {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Only reads `then` off an object result, to see whether it is callable.
+  return "then" in (value as object) && typeof (value as { then?: unknown }).then === "function"
+}
+
 /**
  * Adapt a nifra app to an edge "ExportedHandler" - use it as a Cloudflare Workers (or any
  * `fetch(request, env, ctx)` runtime) default export. It threads `env` + `ctx.waitUntil` into the
@@ -167,7 +172,7 @@ export function toFetchHandler<Env = unknown, Handler = unknown, Topics = unknow
         }
         const out = resolveWs(request, platform)
         // A thenable test, as in `validateStandard`, so a promise from another realm is awaited.
-        return "then" in out ? Promise.resolve(out).then(accept) : accept(out)
+        return isPending(out) ? Promise.resolve(out).then(accept) : accept(out)
       }
       return app.fetch(request, platform)
     },

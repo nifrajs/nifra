@@ -80,6 +80,11 @@ function normalizeStandardResult<Output>(
   return { ok: true, value: result.value }
 }
 
+function isPending<T>(value: T | Promise<T>): value is Promise<T> {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Only reads `then` off an object result, to see whether it is callable.
+  return "then" in (value as object) && typeof (value as { then?: unknown }).then === "function"
+}
+
 /** Run a Standard Schema and normalize the result. Sync validators stay sync; async validators are awaited. */
 export function validateStandard<Schema extends StandardSchemaV1>(
   schema: Schema,
@@ -89,10 +94,10 @@ export function validateStandard<Schema extends StandardSchemaV1>(
   const result = schema["~standard"].validate(value) as
     | StandardResult<InferOutput<Schema>>
     | Promise<StandardResult<InferOutput<Schema>>>
-  // A thenable test, not `instanceof Promise`: a promise from another realm (a vm context, a sandbox)
+  // A callable-`then` test, not `instanceof Promise`: a promise from another realm (a vm context, a sandbox)
   // would otherwise read as a result with no issues, and an invalid value would pass.
   // A same-realm promise keeps its own `then` (a subclass stays observable); a foreign one is adopted.
-  return "then" in result
+  return isPending(result)
     ? (result instanceof Promise ? result : Promise.resolve(result)).then(normalizeStandardResult)
     : normalizeStandardResult(result)
 }
