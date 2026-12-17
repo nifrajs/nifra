@@ -7,6 +7,7 @@ import {
   CONTEXT_SET,
   EMPTY_RESPONSE_CONTROLS,
   type HandlerResult,
+  hasHeaderName,
   isResponseResult,
   JSON_CONTENT_TYPE,
   NODE_BRIDGE_MARKER_KEYS,
@@ -289,9 +290,9 @@ export function withJsonContentType(
     if (!headers.has("content-type")) headers.set("content-type", JSON_CONTENT_TYPE)
     return headers
   }
-  // Exact-key lookup, one probe on the per-request path: a plain record is matched on the lowercase
-  // name only (the `Headers` branch above is case-insensitive).
-  return Object.hasOwn(headers, "content-type")
+  // The lowercase key is one probe; only a record without it scans for another spelling, so an
+  // explicit `Content-Type` is kept instead of gaining a second value.
+  return Object.hasOwn(headers, "content-type") || hasHeaderName(headers, "content-type")
     ? headers
     : { ...headers, "content-type": JSON_CONTENT_TYPE }
 }
