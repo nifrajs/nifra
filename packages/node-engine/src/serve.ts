@@ -80,6 +80,7 @@ const FLAG_IS_H2 = 1 << 7
 const FLAG_HOST_VALID = 1 << 8
 const FLAG_OVER_MAX_BODY = 1 << 9
 const FLAG_LARGE_BODY = 1 << 10
+const FLAG_CT_JSON = 1 << 11
 const FLAG_CHUNKED = 1 << 12
 const FLAG_HAS_CT = 1 << 13
 const FLAG_STREAM_BODY = 1 << 14
@@ -1996,12 +1997,16 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
   let openingWs: WsUpgrade | undefined
   const jsonTemplates = new Map<number, number>()
   const textTemplates = new Map<number, number>()
+  let tpl200Json = -1
+  let tpl200Text = -1
   let tpl400 = 0
   let tpl413 = 0
   let tpl500 = 0
   let tpl501 = 0
+  let batchDiagActive = false
 
   const jsonTemplate = (status: number): number => {
+    if (status === 200 && tpl200Json >= 0) return tpl200Json
     let id = jsonTemplates.get(status)
     if (id === undefined) {
       id = uvServer.prepareResponse(status, ["content-type", JSON_CONTENT_TYPE])
@@ -2038,6 +2043,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
   }
 
   const textTemplate = (status: number): number => {
+    if (status === 200 && tpl200Text >= 0) return tpl200Text
     let id = textTemplates.get(status)
     if (id === undefined) {
       id = uvServer.prepareResponse(status, ["content-type", "text/plain; charset=utf-8"])
@@ -2746,13 +2752,23 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     const ctLen = inMeta[b + 9] ?? 0
 
     const rawPath = inData.toString("latin1", pathOff, pathOff + pathLen)
-    const rawQuery = queryLen === 0 ? "" : inData.toString("latin1", queryOff, queryOff + queryLen)
-    const asSent = queryLen === 0 ? rawPath : `${rawPath}?${rawQuery}`
-    const target = resolveRequestTarget(asSent, policy.normalizeTarget)
-    const queryStart =
-      target === asSent ? (queryLen === 0 ? -1 : rawPath.length) : target.indexOf("?")
-    const pathname = queryStart === -1 ? target : target.slice(0, queryStart)
-    const search = queryStart === -1 ? "" : target.slice(queryStart)
+    let pathname: string
+    let search: string
+    let target: string
+    if (queryLen === 0 && !policy.normalizeTarget && rawPath.charCodeAt(0) === 47) {
+      pathname = rawPath
+      search = ""
+      target = rawPath
+    } else {
+      const rawQuery =
+        queryLen === 0 ? "" : inData.toString("latin1", queryOff, queryOff + queryLen)
+      const asSent = queryLen === 0 ? rawPath : `${rawPath}?${rawQuery}`
+      target = resolveRequestTarget(asSent, policy.normalizeTarget)
+      const queryStart =
+        target === asSent ? (queryLen === 0 ? -1 : rawPath.length) : target.indexOf("?")
+      pathname = queryStart === -1 ? target : target.slice(0, queryStart)
+      search = queryStart === -1 ? "" : target.slice(queryStart)
+    }
 
     let bodyText: string | null = null
     let bodyBytes: Uint8Array<ArrayBuffer> | null | undefined
@@ -2771,8 +2787,13 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     // Carried in the batch, which the next one overwrites; a request with a body is where it is read.
     let contentType: string | null | undefined
     if ((flags & FLAG_HAS_BODY) !== 0) {
-      contentType =
-        (flags & FLAG_HAS_CT) === 0 ? null : inData.toString("latin1", ctOff, ctOff + ctLen)
+      if ((flags & FLAG_HAS_CT) === 0) {
+        contentType = null
+      } else if ((flags & FLAG_CT_JSON) !== 0 && ctLen === 16) {
+        contentType = JSON_CONTENT_TYPE
+      } else {
+        contentType = inData.toString("latin1", ctOff, ctOff + ctLen)
+      }
     }
 
     const isWsHandshake = checkUpgrade && methodIdx === 0 && (flags & FLAG_IS_WS_UPGRADE) !== 0
@@ -2798,7 +2819,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       maxBodySize,
     )
     source.asyncScope = currentRequestScope
-    if (hasHttpDiagnosticsSubscribers()) {
+    if (batchDiagActive) {
       source.diag = beginHttpDiagnostics(source, source, serverHandleRef)
     }
 
@@ -2868,7 +2889,9 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       } else if (queueOutcome(reqId, outcome, isHead)) {
         source.responseStatus =
           outcome.kind === "response" ? outcome.response.status : outcome.status
-        finish(source)
+        source.settled = true
+        source.diag?.finish(source.responseStatus)
+        source.release()
       } else {
         inflight.set(reqId, source)
         writeComplexOutcome(source, outcome, isHead, defaultOutcomeContentType(outcome, isHead))
@@ -2897,6 +2920,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
   }
 
   const onBatch = (count: number): void => {
+    batchDiagActive = hasHttpDiagnosticsSubscribers()
     serveScope.runInAsyncScope(() => {
       for (let i = 0; i < count; i++) {
         try {
@@ -3364,6 +3388,8 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     )
   }
   maxOutBytes = outData.byteLength
+  tpl200Json = jsonTemplate(200)
+  tpl200Text = textTemplate(200)
   tpl400 = textTemplate(400)
   tpl413 = jsonTemplate(413)
   tpl500 = jsonTemplate(500)

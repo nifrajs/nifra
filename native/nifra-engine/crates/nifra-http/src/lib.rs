@@ -776,30 +776,27 @@ pub fn parse_http1_resume<'a>(
         // A field that frames or routes the request must be text; any other may be any bytes.
         // Only spaces and tabs surround a value (RFC 9110 section 5.6.3); `str::trim` would also
         // drop Unicode spaces a proxy ahead may keep.
-        let text = std::str::from_utf8(h.value);
-        let strict = || text.map_err(|_| ParseError::Malformed);
-        let val = text.unwrap_or("");
         match name.len() {
             4 if name.eq_ignore_ascii_case("host") => {
                 if host.is_some() {
                     return Err(ParseError::DuplicateHost);
                 }
-                host = Some(strict()?.trim_matches([' ', '\t']));
+                let text = std::str::from_utf8(h.value).map_err(|_| ParseError::Malformed)?;
+                host = Some(text.trim_matches([' ', '\t']));
             }
             7 if name.eq_ignore_ascii_case("upgrade") => {
-                if val
-                    .trim_matches([' ', '\t'])
-                    .eq_ignore_ascii_case("websocket")
-                {
+                if trim_ows(h.value).eq_ignore_ascii_case(b"websocket") {
                     is_ws_upgrade = true;
                 }
             }
             10 if name.eq_ignore_ascii_case("connection") => {
                 // A token list across every `Connection` field: `close` wins over `keep-alive`.
-                for token in val.split(',') {
-                    let token = token.trim_matches([' ', '\t']);
-                    close_seen |= token.eq_ignore_ascii_case("close");
-                    keep_alive_seen |= token.eq_ignore_ascii_case("keep-alive");
+                if let Ok(val) = std::str::from_utf8(h.value) {
+                    for token in val.split(',') {
+                        let token = token.trim_matches([' ', '\t']);
+                        close_seen |= token.eq_ignore_ascii_case("close");
+                        keep_alive_seen |= token.eq_ignore_ascii_case("keep-alive");
+                    }
                 }
             }
             12 if is_json_ct.is_none() && name.eq_ignore_ascii_case("content-type") => {
@@ -811,7 +808,8 @@ pub fn parse_http1_resume<'a>(
             6 if name.eq_ignore_ascii_case("origin") => browser_origin = true,
             14 if name.eq_ignore_ascii_case("sec-fetch-site") => browser_origin = true,
             14 if name.eq_ignore_ascii_case("content-length") => {
-                let parsed = parse_trimmed_u64(strict()?)?;
+                let text = std::str::from_utf8(h.value).map_err(|_| ParseError::Malformed)?;
+                let parsed = parse_trimmed_u64(text)?;
                 if let Some(prev) = content_length {
                     if prev != parsed {
                         return Err(ParseError::ConflictingContentLength);

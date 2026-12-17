@@ -326,6 +326,15 @@ impl UvServer {
         }
     }
 
+    /// Refresh and return the reactor's cached monotonic timestamp once for a batch of writes.
+    pub fn tick_now(&self) -> Option<std::time::Instant> {
+        match &self.backend {
+            ServerBackend::Uv(state) => Some(state.borrow_mut().core.tick_now(false)),
+            #[cfg(target_os = "linux")]
+            ServerBackend::Epoll(_) | ServerBackend::Uring(_) => None,
+        }
+    }
+
     /// HTTP/1.1 hot-path write that checks half-closed `read_ended` in the same connection lookup
     /// when `close_if_read_ended` is true, avoiding a separate `has_read_ended` lock/lookup.
     pub fn write_to_conn_h1(
@@ -335,10 +344,27 @@ impl UvServer {
         force_close: bool,
         close_if_read_ended: bool,
     ) -> WriteResult {
+        self.write_to_conn_h1_at(conn_id, bytes, force_close, close_if_read_ended, None)
+    }
+
+    /// Like [`Self::write_to_conn_h1`], reusing a batch-level timestamp `now` when supplied.
+    pub fn write_to_conn_h1_at(
+        &self,
+        conn_id: u32,
+        bytes: &[u8],
+        force_close: bool,
+        close_if_read_ended: bool,
+        now: Option<std::time::Instant>,
+    ) -> WriteResult {
         match &self.backend {
-            ServerBackend::Uv(state) => {
-                UvPollState::write_to_conn(state, conn_id, bytes, force_close, close_if_read_ended)
-            }
+            ServerBackend::Uv(state) => UvPollState::write_to_conn_at(
+                state,
+                conn_id,
+                bytes,
+                force_close,
+                close_if_read_ended,
+                now,
+            ),
             #[cfg(target_os = "linux")]
             ServerBackend::Epoll(ep) => {
                 ep.write_to_conn(conn_id, bytes, force_close, close_if_read_ended)
@@ -657,11 +683,29 @@ impl UvPollState {
         close_after: bool,
         close_if_read_ended: bool,
     ) -> WriteResult {
+        Self::write_to_conn_at(
+            state,
+            conn_id,
+            bytes,
+            close_after,
+            close_if_read_ended,
+            None,
+        )
+    }
+
+    fn write_to_conn_at(
+        state: &Rc<RefCell<Self>>,
+        conn_id: u32,
+        bytes: &[u8],
+        close_after: bool,
+        close_if_read_ended: bool,
+        now: Option<std::time::Instant>,
+    ) -> WriteResult {
         let mut st = state.borrow_mut();
         let st_ref = &mut *st;
         let uv = st_ref.core.uv;
-        let now = st_ref.core.tick_now(false);
-        if st_ref.read_ended.contains(&conn_id) {
+        let now = now.unwrap_or_else(|| st_ref.core.tick_now(false));
+        if !st_ref.read_ended.is_empty() && st_ref.read_ended.contains(&conn_id) {
             st_ref.core.turn_dirty = true;
         }
         let max_write = write_buf_limit(st_ref.core.cfg);
@@ -690,7 +734,24 @@ impl UvPollState {
             close_after,
             close_if_read_ended,
         );
-        finish_uv_write_action(st_ref, conn_id, uv, action, overflow)
+        if action == FlushAction::Close || overflow {
+            if let Some(c) = st_ref.conns.remove(conn_id) {
+                close_client_handle(uv, c.poll_handle);
+            }
+            return WriteResult::Closed;
+        }
+        let result = conn.core.write_result();
+        if action != FlushAction::None {
+            let poll_handle = conn.poll_handle;
+            let no_read = conn.core.read_ended || conn.core.is_read_paused();
+            apply_uv_flush_action(uv, poll_handle, no_read, action);
+            if action == FlushAction::DisarmWritable {
+                // A producer waiting for the queue to drain is woken at the turn's end.
+                st_ref.core.pending_writable.push(conn_id);
+                st_ref.core.turn_dirty = true;
+            }
+        }
+        result
     }
 
     fn set_read_paused(state: &Rc<RefCell<Self>>, conn_id: u32, paused: bool) -> bool {
@@ -1064,7 +1125,16 @@ unsafe extern "C" fn on_check_event(handle: *mut c_void) {
 
     if let Some(mut handler) = cb {
         handler.on_turn_end();
-        let writable = std::mem::take(&mut state_rc.borrow_mut().core.pending_writable);
+        let writable = {
+            let mut st = state_rc.borrow_mut();
+            if st.core.pending_writable.is_empty() && st.read_ended.is_empty() {
+                if !st.core.closed {
+                    st.core.callbacks = Some(handler);
+                }
+                return;
+            }
+            std::mem::take(&mut st.core.pending_writable)
+        };
         for id in writable {
             if state_rc.borrow().conns.get(id).is_some() {
                 handler.on_writable(id);
