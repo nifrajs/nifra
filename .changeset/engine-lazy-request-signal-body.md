@@ -2,4 +2,4 @@
 "@nifrajs/node-engine": patch
 ---
 
-The Web `Request` built for a route no longer creates its `signal` until `req.signal` is first read, and a buffered request body is read from the engine when first used rather than copied when the `Request` is built.
+Building the Web `Request` for a route is cheaper: `req.signal` is created when first read, request headers cross from the engine as one string instead of one per field, and a buffered request body is read from the engine when first used and handed to its first reader without another copy.

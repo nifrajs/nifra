@@ -130,3 +130,27 @@ test("a request that carried no body has none", async () => {
     await running.stop({ drainMs: 0 })
   }
 })
+
+for (const size of [70_000, 300_000]) {
+  test(`a ${size}-byte body read by the capped reader is still whole through the request`, async () => {
+    const seen = Promise.withResolvers<{ first: number; second: number; same: boolean }>()
+    const app = server().post("/", { wire: "raw" }, async (c) => {
+      const first = await c.boundedBody(1_000_000)
+      const second = await c.request.arrayBuffer()
+      seen.resolve({
+        first: first.byteLength,
+        second: second.byteLength,
+        same: Buffer.from(first).equals(Buffer.from(second)),
+      })
+      return c.text("ok")
+    })
+    const running = await serve(app, options)
+    try {
+      const body = Buffer.alloc(size, 0x62)
+      await (await fetch(`http://127.0.0.1:${running.port}/`, { method: "POST", body })).text()
+      assert.deepEqual(await within(seen.promise), { first: size, second: size, same: true })
+    } finally {
+      await running.stop({ drainMs: 0 })
+    }
+  })
+}
