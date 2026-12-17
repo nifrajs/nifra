@@ -114,6 +114,8 @@ class RecordHeadersView implements ResponseHeadersView {
     this.#target = target
   }
 
+  /** Indexes the record's mixed-case keys once. A native hook that later swaps the record for one
+   * spelled differently is not re-indexed, so a later `get` of the lowercase name can miss it. */
   #prepare(record: Record<string, string | readonly string[]>): void {
     this.#prepared = true
     if (hasLowercaseHeaderKeysMark(record)) return

@@ -124,6 +124,10 @@ function normalizedJsonValue(
   budget: JsonBudget,
   ancestors: Set<object>,
 ): unknown | typeof OMIT_JSON_VALUE {
+  // Known limits, measured against native `JSON.stringify`: a value `toJSON()` returns that is itself
+  // `JSON.rawJSON(...)` is written as an ordinary record, and a boxed Number or String whose
+  // `valueOf` is overridden is counted on its internal slot. Both need server-built response values
+  // that do this on purpose; request data cannot produce them.
   if (typeof value === "object" && value !== null && isRawJson?.(value) === true) {
     const raw = Reflect.get(value, "rawJSON")
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The runtime guard below verifies this optional JSON.rawJSON extension is callable before use.
