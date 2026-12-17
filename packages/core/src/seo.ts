@@ -1,18 +1,3 @@
-/**
- * `sitemap.xml` + `robots.txt` builders - pure, edge-safe string generators (no I/O, no runtime deps).
- * Wire them to a route on any runtime:
- *
- *   app.get("/sitemap.xml", () =>
- *     new Response(sitemap([{ url: "/" }, { url: "/about", priority: 0.8 }], { hostname: "https://x.com" }), {
- *       headers: { "content-type": "application/xml; charset=utf-8" },
- *     }))
- *
- *   app.get("/robots.txt", () =>
- *     new Response(robots({ rules: [{ userAgent: "*", disallow: ["/admin"] }], sitemap: "https://x.com/sitemap.xml" }), {
- *       headers: { "content-type": "text/plain; charset=utf-8" },
- *     }))
- */
-
 const XML_ESCAPES: Readonly<Record<string, string>> = {
   "&": "&amp;",
   "<": "&lt;",
@@ -23,9 +8,10 @@ const XML_ESCAPES: Readonly<Record<string, string>> = {
 
 /** Escape the five XML metacharacters - `<loc>` and `<lastmod>` carry app- or DB-derived strings. */
 function escapeXml(value: string): string {
-  return value.replace(/[&<>"']/g, (char) => XML_ESCAPES[char] as string)
+  return value.replace(/[&<>"']/g, (char) => XML_ESCAPES[char]!)
 }
 
+/** A change frequency recognized by the sitemap protocol. */
 export type SitemapChangeFreq =
   | "always"
   | "hourly"
@@ -45,6 +31,7 @@ const CHANGE_FREQS: ReadonlySet<string> = new Set([
   "never",
 ])
 
+/** A URL and its optional indexing hints. */
 export interface SitemapEntry {
   /** An absolute URL, or a path that `hostname` will make absolute. */
   readonly url: string
@@ -55,6 +42,7 @@ export interface SitemapEntry {
   readonly priority?: number
 }
 
+/** Provide a base URL for relative sitemap entries. */
 export interface SitemapOptions {
   /** Prepended to path-only `url`s (e.g. `"https://example.com"`). Sitemaps require absolute URLs. */
   readonly hostname?: string
@@ -102,6 +90,7 @@ function resolveLoc(url: string, base: string | undefined): string {
   return `${base}${url.startsWith("/") ? "" : "/"}${url}`
 }
 
+/** Access directives scoped to one or more crawlers. */
 export interface RobotsRule {
   /** A single user-agent token (`"*"`, `"Googlebot"`, …) or several sharing the same directives. */
   readonly userAgent: string | readonly string[]
@@ -111,6 +100,7 @@ export interface RobotsRule {
   readonly crawlDelay?: number
 }
 
+/** Configure crawler rules and sitemap locations. */
 export interface RobotsOptions {
   readonly rules: readonly RobotsRule[]
   /** One or more absolute `Sitemap:` URLs. */

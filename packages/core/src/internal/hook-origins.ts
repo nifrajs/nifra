@@ -21,6 +21,7 @@ export type HookKind =
   | "idempotency"
   | "responseContract"
 
+/** Identify the registration site of a hook. */
 export interface HookOrigin {
   readonly kind: HookKind
   /** The server the hook was registered on. */
@@ -47,6 +48,7 @@ export interface StaticHeadersTag {
   readonly plugin: string | undefined
 }
 
+/** Describe how a server adopted a child. */
 export interface AdoptionTag {
   readonly source: object
   readonly prefix: string | undefined
@@ -137,6 +139,7 @@ export function tagScoped(
   }
 }
 
+/** Associate static header metadata with its owner. */
 export function tagStatic(
   server: object,
   names: readonly string[],
@@ -150,6 +153,7 @@ export function tagStatic(
   else list.push(tag)
 }
 
+/** Record the adoption of a child server. */
 export function tagAdoption(target: object, source: object, prefix: string | undefined): void {
   const list = adoptions.get(target)
   const tag = { source, prefix }
@@ -157,6 +161,7 @@ export function tagAdoption(target: object, source: object, prefix: string | und
   else list.push(tag)
 }
 
+/** Record a merge whose authentication guarantees differ. */
 export function tagMergeAuthGap(target: object, gap: MergeAuthGapTag): void {
   const list = mergeAuthGaps.get(target)
   if (list === undefined) mergeAuthGaps.set(target, [gap])
@@ -179,20 +184,28 @@ export function enterPlugin(name: string | undefined): void {
   if (name !== undefined) applying = name
 }
 
+/** Restore the previous plugin attribution scope. */
 export function leavePlugin(): void {
   applying = outer.pop()
 }
 
+/** Look up the recorded registration site of a hook. */
 export const hookOriginOf = (hook: unknown): HookOrigin | undefined =>
   isRef(hook) ? origins.get(hook) : undefined
+/** Look up the scope in which a hook was installed. */
 export const hookScopeOf = (hook: unknown): HookScopeTag | undefined =>
   isRef(hook) ? scopes.get(hook) : undefined
+/** Read source metadata recorded during registration. */
 export const hookSourceOf = (hook: unknown): unknown =>
   isRef(hook) ? sources.get(hook) : undefined
+/** Retrieve the static headers associated with a server. */
 export const staticHeadersOf = (server: object): readonly StaticHeadersTag[] =>
   statics.get(server) ?? []
+/** List child adoptions in registration order. */
 export const adoptionsOf = (server: object): readonly AdoptionTag[] => adoptions.get(server) ?? []
+/** Retrieve merge sites with an authentication gap. */
 export const mergeAuthGapsOf = (server: object): readonly MergeAuthGapTag[] =>
   mergeAuthGaps.get(server) ?? []
+/** List the recorded route registration sites. */
 export const routeSitesOf = (server: object): ReadonlyMap<string, string> =>
   routeSites.get(server) ?? new Map()

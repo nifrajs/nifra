@@ -1,19 +1,11 @@
-/**
- * The opt-in Node-direct renderer plugin.
- *
- * `.use(nodeDirect())` enables `app.resolveNode()` for callers that invoke it themselves. Normal
- * `@nifrajs/node` serving supplies the renderer directly, so it never needs this; only direct
- * `resolveNode()` callers do. Same `.use()` install seam as `mcp()` / `idempotency()`.
- */
-import { INSTALL_NODE_DIRECT } from "./server/install.ts"
 import {
   nodeOutcomeFromResponse,
   nodeOutcomeToResponse,
   toNodeOutcome,
 } from "./server/node-outcome.ts"
 import type { NodeOutcomeRuntime } from "./server/node-outcome-hook.ts"
-import type { IdentityPlugin } from "./server/plugin.ts"
-import type { AnyServer } from "./server/server.ts"
+import { INSTALL_NODE_DIRECT } from "./server/runtime-config.ts"
+import type { IdentityPlugin } from "./server/server.ts"
 
 const NODE_OUTCOME_RUNTIME: NodeOutcomeRuntime = {
   toOutcome: toNodeOutcome,
@@ -33,11 +25,12 @@ interface NodeDirectInstallable {
 
 /** Enable `app.resolveNode()` for direct callers. Applying it twice is a no-op (named plugin dedupe). */
 export function nodeDirect(): IdentityPlugin {
-  const apply = <S extends AnyServer>(app: S): S => {
-    ;(app as NodeDirectInstallable)[INSTALL_NODE_DIRECT](NODE_OUTCOME_RUNTIME)
+  const apply = <S extends object>(app: S): S => {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The plugin receives a Server with this internal Symbol.for installer.
+    ;(app as S & NodeDirectInstallable)[INSTALL_NODE_DIRECT](NODE_OUTCOME_RUNTIME)
     return app
   }
-  return Object.assign(apply, { pluginName: "nifra:node-direct" }) as IdentityPlugin
+  return Object.assign(apply, { pluginName: "nifra:node-direct" })
 }
 
 export type { NodeServeOutcome } from "./server/node-outcome.ts"

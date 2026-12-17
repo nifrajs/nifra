@@ -1,7 +1,9 @@
 import type { SagaRecord, SagaState, SagaStepRecord, SagaStore } from "./durable-types.ts"
 
+/** Describe a versioned saga transition. */
 export type DurableSagaTransitionInput = Parameters<SagaStore["compareAndSet"]>[0]
 
+/** Define the storage rules for saga transitions. */
 export interface DurableSagaProtocol {
   transition(
     current: SagaRecord | undefined,
@@ -51,6 +53,7 @@ function withSagaStep(
   }
 }
 
+/** Apply the saga transition rules shared by storage backends. */
 export const durableSagaProtocol: DurableSagaProtocol = Object.freeze({
   transition: transitionSaga,
   withStep: withSagaStep,

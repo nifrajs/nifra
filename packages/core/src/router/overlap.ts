@@ -4,7 +4,7 @@ import {
   expandOptionalParams,
   type MixedPart,
   type ParamConstraint,
-} from "./pattern.ts"
+} from "@nifrajs/kit/pattern"
 
 type Token =
   | { readonly kind: "char"; readonly value: string }

@@ -1,24 +1,7 @@
-/**
- * The app's route table: one canonical fact per registered route, and the router built over them.
- *
- * ## Why this is not in the server kernel
- *
- * Nothing here knows what a `Server` is. It owns matching, reflection, assurance and native-compilation
- * input, and the kernel holds one instance - which is the whole relationship. The reason it lived in
- * `server.ts` is that `RouteEntry` used to be declared there, and until that vocabulary moved to
- * `internal/` this could not be split out without exporting the engine's internals as public types.
- *
- * ## Why this costs the request path nothing
- *
- * Per-request code calls `this.catalog.find(...)`: a property load and a method call on an instance.
- * Which module DECLARED the class does not enter into that. The only cross-module operation is the
- * `new RouteCatalog()` in the server's constructor, once per server; every other method here runs at
- * registration.
- */
-import type { CompiledRoutePattern } from "../router/pattern.ts"
-import { Router, type RouterMatch } from "../router/router.ts"
+import type { AssuranceDeclaration } from "@nifrajs/kit/assurance"
+import type { CompiledRoutePattern } from "@nifrajs/kit/pattern"
+import { Router, type RouterMatch } from "@nifrajs/kit/router/router"
 import type { RouteDescriptor } from "../server/server-types.ts"
-import type { AssuranceDeclaration } from "./route-assurance.ts"
 import type { RouteEntry } from "./route-execution.ts"
 
 /** One canonical runtime route fact. The catalog owns matching, reflection, assurance, tool metadata,
@@ -77,7 +60,7 @@ export class RouteCatalog {
     return this.matcher.find(method, path)
   }
 
-  entries(): readonly CatalogRoute[] {
+  entries(): CatalogRoute[] {
     return this.records
   }
 

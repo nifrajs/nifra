@@ -1,17 +1,7 @@
-/**
- * Bytes in a JSON answer, written as base64.
- *
- * `JSON.stringify` writes a `Uint8Array` as `{"0":1,"1":2,...}`, and nothing about that throws, so
- * finding one costs a walk of every answer. Only a route that asks pays for that walk: `t.bytes()` in
- * its `response` or `errors` has core hand {@link withBase64Bytes} the route's handler and the hooks
- * that can answer in its place, and every `Uint8Array` in what any of them returns or throws as an
- * answer becomes a base64 string before a later hook, contract or writer sees it. Nothing in the
- * server imports this module, so an app that never declares the field never bundles it.
- */
+import { define } from "@nifrajs/kit/server/json-response"
+import { isResponseResult, status } from "@nifrajs/kit/server/runtime-core"
 import { tagStandIn } from "../internal/hook-origins.ts"
-import type { AnswerStages, JsonReplyContext } from "./answer-step.ts"
-import { define } from "./json-shared.ts"
-import { isResponseResult, status } from "./runtime-core.ts"
+import type { AnswerStages, JsonReplyContext } from "./declarative-routes-core.ts"
 
 // Deeper than any real payload.
 const MAX_DEPTH = 64

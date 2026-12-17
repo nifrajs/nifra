@@ -1,9 +1,13 @@
 import type { ReconciliationScanOptions, ReconciliationScanPage } from "./durable-types.ts"
 
+/** Match a nonempty sequence of printable ASCII characters. */
 export const TOKEN = /^[!-~]+$/
+/** Match a bounded machine-readable error code. */
 export const ERROR_CODE = /^[a-z][a-z0-9_.-]{0,63}$/
+/** Encode text as UTF-8 before hashing. */
 export const encoder = new TextEncoder()
 
+/** Require a bounded printable identifier. */
 export function assertToken(value: string, label: string, maxLength = 255): void {
   if (
     typeof value !== "string" ||
@@ -15,28 +19,33 @@ export function assertToken(value: string, label: string, maxLength = 255): void
   }
 }
 
+/** Require a positive duration in whole milliseconds. */
 export function assertPositiveMs(value: number, label: string): void {
   if (!Number.isSafeInteger(value) || value < 1)
     throw new RangeError(`${label} must be a positive safe integer`)
 }
 
+/** Require a nonnegative safe timestamp. */
 export function assertTimestamp(value: number, label: string): void {
   if (!Number.isSafeInteger(value) || value < 0)
     throw new RangeError(`${label} must be a non-negative safe integer timestamp`)
 }
 
+/** Read and validate the configured clock. */
 export function readClock(clock: () => number, label: string): number {
   const value = clock()
   assertTimestamp(value, label)
   return value
 }
 
+/** Check timestamp arithmetic for overflow. */
 export function addDuration(timestamp: number, duration: number, label: string): number {
   const result = timestamp + duration
   assertTimestamp(result, label)
   return result
 }
 
+/** Encode bytes with the URL-safe base64 alphabet. */
 export function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = ""
   for (const byte of bytes) binary += String.fromCharCode(byte)
@@ -46,19 +55,24 @@ export function bytesToBase64Url(bytes: Uint8Array): string {
     .replace(/={1,2}$/u, "")
 }
 
+/** Compute a SHA-256 digest for a durable identifier. */
 export async function sha256(value: string): Promise<string> {
   return bytesToBase64Url(
     new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value))),
   )
 }
 
+/** Isolate stored values from caller mutations. */
 export function cloneValue<T>(value: T): T {
   return structuredClone(value)
 }
 
+/** Set the default number of records per reconciliation scan. */
 export const DEFAULT_RECONCILIATION_LIMIT = 100
+/** Cap the records returned by one reconciliation scan. */
 export const MAX_RECONCILIATION_LIMIT = 1_000
 
+/** Resolve a bounded scan size. */
 export function reconciliationLimit(value = DEFAULT_RECONCILIATION_LIMIT): number {
   if (!Number.isSafeInteger(value) || value < 1 || value > MAX_RECONCILIATION_LIMIT) {
     throw new RangeError(`reconciliation limit must be between 1 and ${MAX_RECONCILIATION_LIMIT}`)
@@ -84,6 +98,7 @@ function keysetPage<Record>(
   return Object.freeze({ records, cursor: last[0] })
 }
 
+/** Page through in-memory records matching the requested states. */
 export function memoryScan<
   Record extends { readonly state: State; readonly updatedAt: number },
   State extends string,
@@ -103,6 +118,7 @@ export function memoryScan<
   return keysetPage(matches, input.limit)
 }
 
+/** Index a record under its current state. */
 export function bucketAdd<State extends string>(
   byState: Map<State, Set<string>>,
   state: State,
@@ -116,6 +132,7 @@ export function bucketAdd<State extends string>(
   bucket.add(id)
 }
 
+/** Update the state index when a record changes. */
 export function bucketMove<State extends string>(
   byState: Map<State, Set<string>>,
   from: State,
@@ -127,6 +144,7 @@ export function bucketMove<State extends string>(
   bucketAdd(byState, to, id)
 }
 
+/** Read a page from a state index. */
 export function indexedScan<Record extends { readonly updatedAt: number }, State extends string>(
   byState: Map<State, Set<string>>,
   resolve: (id: string) => Record | undefined,
