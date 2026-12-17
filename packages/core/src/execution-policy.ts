@@ -25,6 +25,7 @@ export interface ExecutionPolicyAdapter {
   limitations(policy: ExecutionPolicy): readonly string[]
 }
 
+/** Validate and freeze a capability ceiling and its resource limits. */
 export function defineExecutionPolicy(policy: ExecutionPolicy): ExecutionPolicy {
   if (policy === null || typeof policy !== "object") {
     throw new TypeError("execution policy: policy must be an object")

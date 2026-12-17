@@ -3,22 +3,28 @@
 
 import { hasControlCharacter } from "./internal/control-character.ts"
 
+/** Map each access mode to its required capability. */
 export const DATA_CAPABILITIES = Object.freeze({
   read: "db.read",
   write: "db.write",
 } as const)
 
+/** A declared operation's access mode. */
 export type DataAccess = keyof typeof DATA_CAPABILITIES
+/** A capability required by a data operation. */
 export type DataCapability = (typeof DATA_CAPABILITIES)[DataAccess]
 
+/** Bind an operation's access mode to its input and output types. */
 export interface DataOperationSpec {
   readonly access: DataAccess
   readonly input?: unknown
   readonly output?: unknown
 }
 
+/** Operation specifications indexed by adapter method name. */
 export type DataOperationMap = Readonly<Record<string, DataOperationSpec>>
 
+/** Describe the operations available in one version of an adapter. */
 export interface DataContract<Operations extends DataOperationMap = DataOperationMap> {
   readonly version: string
   readonly operations: Operations
@@ -35,6 +41,7 @@ export interface RlsScope {
 /** Backward-compatible name for the request scope carried by every data operation. */
 export type DataScope = RlsScope
 
+/** Carry an operation and its input across the adapter boundary. */
 export interface DataRequest<Operation extends string = string, Input = unknown> {
   readonly operation: Operation
   readonly scope: DataScope
@@ -42,6 +49,7 @@ export interface DataRequest<Operation extends string = string, Input = unknown>
   readonly input: Input
 }
 
+/** A difference between two contract versions. */
 export interface DataDrift {
   readonly kind: "version" | "added" | "removed" | "access-changed"
   readonly operation?: string
@@ -62,16 +70,19 @@ type InputField<Input> = [Input] extends [never]
   ? { readonly input?: never }
   : { readonly input: Input }
 
+/** Infer a declared operation's input. */
 export type DataInput<
   Contract extends DataContract,
   Operation extends keyof Contract["operations"] & string,
 > = Contract["operations"][Operation] extends infer Definition ? InputOf<Definition> : never
 
+/** Infer a declared operation's result. */
 export type DataOutput<
   Contract extends DataContract,
   Operation extends keyof Contract["operations"] & string,
 > = Contract["operations"][Operation] extends infer Definition ? OutputOf<Definition> : unknown
 
+/** Couple the request input to the selected operation name. */
 export type DataRequestFor<
   Contract extends DataContract,
   Operation extends keyof Contract["operations"] & string,
@@ -81,6 +92,7 @@ export type DataRequestFor<
   readonly capability: CapabilityOf<Contract["operations"][Operation]>
 } & InputField<DataInput<Contract, Operation>>
 
+/** Invoke operations with the types of the declared contract. */
 export interface TypedDataPort<Contract extends DataContract> {
   execute<Operation extends keyof Contract["operations"] & string>(
     request: DataRequestFor<Contract, Operation>,
@@ -183,11 +195,12 @@ function assertToken(value: string, label: string): string {
 
 /** Create a bounded, opaque RLS/equivalent policy scope for a data adapter. */
 export function rlsScope(token: string, digest?: string): RlsScope {
-  const scope = {
-    token: assertToken(token, "scope token"),
-    ...(digest === undefined ? {} : { digest: assertToken(digest, "scope digest") }),
-  }
-  return Object.freeze(scope)
+  const value = assertToken(token, "scope token")
+  return Object.freeze(
+    digest === undefined
+      ? { token: value }
+      : { token: value, digest: assertToken(digest, "scope digest") },
+  )
 }
 
 /** Backward-compatible constructor for {@link RlsScope}. */
@@ -233,10 +246,12 @@ export function defineDataContract<const Operations extends DataOperationMap>(in
   }
   return Object.freeze({
     version: input.version,
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Every declared key and access mode was validated and copied. Type witnesses are erased.
     operations: Object.freeze(operations) as Operations,
   })
 }
 
+/** Serializable operation metadata for comparing adapter versions. */
 export interface DataContractSnapshot {
   readonly version: string
   readonly operations: Readonly<Record<string, { readonly access: DataAccess }>>

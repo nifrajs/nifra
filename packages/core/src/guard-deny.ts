@@ -1,22 +1,9 @@
-/**
- * The denial grammar the three auth packages' route guards share: what a guard rejects a missing
- * session with. `@nifrajs/auth`, `@nifrajs/authjs` and `@nifrajs/better-auth` each keep their own
- * options shape and their own redirect rejection; this subpath owns the `unauthenticated` response
- * type, its construction, and the two fail-loud dev-config checks, so the three cannot drift: a
- * fix made here holds for every guard family at once.
- *
- * The module imports only the status lane, so an app whose guards use it pays nothing besides the
- * grammar itself.
- */
-import { type ResponseResult, status } from "./server/runtime-core.ts"
+import { type ResponseResult, status } from "@nifrajs/kit/server/runtime-core"
 
 /** The body a guard sends when the app did not declare its own. */
 const UNAUTHORIZED = { ok: false, error: "unauthorized" } as const
 
-/**
- * The response a guard denies a missing session with, in place of the default `401` JSON. Every
- * nifra auth package's guard options named `unauthenticated` takes this shape.
- */
+/** Override the default response to a missing session. */
 export interface UnauthenticatedResponse {
   /** An error status, 400-599. Default `401`. */
   readonly status?: number
@@ -25,12 +12,7 @@ export interface UnauthenticatedResponse {
   /** Response headers, such as a `www-authenticate` challenge. */
   readonly headers?: Readonly<Record<string, string>>
 }
-
-/**
- * A dev-authored denial that is not an error status, or that competes with a redirect, fails loud.
- * A mutation-taking guard must say one thing, and `unauthenticated.status` must stay an HTTP error
- * status. `owner` names the package in the message: `[nifra/<owner>]`.
- */
+/** Validate an error status and reject conflicting redirect settings at registration. */
 export function assertUnauthenticated(
   options: { readonly redirectTo?: string; readonly unauthenticated?: UnauthenticatedResponse },
   owner: string,
@@ -47,11 +29,7 @@ export function assertUnauthenticated(
     )
   }
 }
-
-/**
- * The response one guard rejection carries: what the options declared, or the default `401` JSON
- * (`{ ok: false, error: "unauthorized" }`). An explicit `body` of `undefined` sends no body.
- */
+/** An explicit undefined body suppresses the default error payload. */
 export function unauthenticatedResult(custom: UnauthenticatedResponse | undefined): ResponseResult {
   if (custom === undefined) return status(401, UNAUTHORIZED)
   const body = "body" in custom ? custom.body : UNAUTHORIZED
