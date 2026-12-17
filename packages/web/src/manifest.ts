@@ -297,6 +297,9 @@ export interface Meta {
    * hash; the document stays nonce-free and cacheable. Layout and page scripts concatenate,
    * identical bodies once.
    *
+   * The body is executable code and is written unescaped (only `</script` and `<!--` are refused),
+   * so never build it from request, user or loader data.
+   *
    * The body must be the same string on every call of `meta` with the same inputs. A partially
    * prerendered shell kept in a shared store has its header resolved from `meta` again, so a body that
    * varies (a clock, a random value) is blocked by the browser there, and a policy refuses more than

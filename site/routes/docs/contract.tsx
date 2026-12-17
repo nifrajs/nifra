@@ -650,14 +650,22 @@ export default function Contract() {
           store is data, so its header is resolved from the route&apos;s <code>meta</code> again, and a
           body that differs between the two has a hash the browser does not find: the script is
           blocked. It fails closed, since nothing runs that was not declared. Outside production the
-          server names such a route in a warning. Use <code>unsafeInlineScript</code> with a nonce for
-          a body that has to vary.
+          server warns when a shell it built itself resolves different bodies on two calls of{" "}
+          <code>meta</code>; it cannot see a difference between two processes. A body that has to
+          vary per request cannot be part of a partially prerendered shell: use{" "}
+          <code>unsafeInlineScript</code> with a nonce on a route that is not prerendered, or move the
+          varying part out of the script (into a data attribute the constant body reads).
         </li>
         <li>
           <strong>It runs on a document load only.</strong> A client-side navigation replaces the
           managed head tags and does not run the script again, and a hash already sent in the header
           would not cover a different route&apos;s body anyway. A bootstrap that has run needs no
           second run; a script that must run on every navigation belongs in a module.
+        </li>
+        <li>
+          <strong>The body is code, and is not escaped.</strong> Only <code>&lt;/script</code> and{" "}
+          <code>&lt;!--</code> are refused. Never build it from request, user or loader data: that
+          is script injection, and it would also break the body&apos;s constancy.
         </li>
         <li>
           <strong>It needs a <code>createCspPolicy</code> policy.</strong> With a header written by

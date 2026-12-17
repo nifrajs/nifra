@@ -62,15 +62,6 @@ export function resolveChainMeta(
   )
 }
 
-/**
- * Merge a layout chain's heads, outermost first: `title`/`lang`/`dir` are nearest-wins, and
- * `meta`/`link`/`script` concatenate in chain order.
- *
- * Returns a fresh object whose identity is stable per `heads` *content* only when every entry is a
- * static (by-reference) `Meta` and there is exactly one - otherwise a new object each call. That is
- * fine: `headTags`'s memo is keyed on identity, so a per-request merge simply recomputes (its
- * content can vary with loader data anyway).
- */
 const NO_BODIES: readonly string[] = Object.freeze([])
 
 /**
@@ -83,6 +74,15 @@ export const constantScriptBodies = (head: Meta | undefined): readonly string[] 
     ? NO_BODIES
     : [...new Set(head.constantScript.map((s) => s.content))]
 
+/**
+ * Merge a layout chain's heads, outermost first: `title`/`lang`/`dir` are nearest-wins, and
+ * `meta`/`link`/`script` concatenate in chain order.
+ *
+ * Returns a fresh object whose identity is stable per `heads` *content* only when every entry is a
+ * static (by-reference) `Meta` and there is exactly one - otherwise a new object each call. That is
+ * fine: `headTags`'s memo is keyed on identity, so a per-request merge simply recomputes (its
+ * content can vary with loader data anyway).
+ */
 export function mergeHeads(heads: readonly Meta[]): Meta {
   // Single-head fast path (a route with no layout `meta`, by far the common case) - return the
   // resolved object by reference so headTags' identity-keyed memo hits across requests for static meta.

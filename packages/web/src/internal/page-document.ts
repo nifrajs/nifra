@@ -391,13 +391,7 @@ export function createDocumentRenderer<Env = unknown>(
           ? []
           : routeTags(hole.revalidateTags, { params, url: shellUrl() }, `${route.id}#${hole.name}`),
       loadShell: async (signal) => shellLoader({ ...shellContext, signal }),
-      constantScripts: (shellData) =>
-        resolveChainAndHead(
-          layouts,
-          undefined,
-          mod,
-          shellMetaArgs(shellData),
-        ).head.constantScript?.map((script) => script.content) ?? [],
+      constantScripts: (shellData) => constantScriptBodies(shellHeadOf(shellData).head),
       renderShellDocument: async (shellData, states) => {
         // Static and intercepting boundaries both need a state in the document; a hole's comes from `states`.
         const statics = boundaries.some((boundary) => !isHole(boundary))

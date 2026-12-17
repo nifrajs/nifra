@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { runInNewContext } from "node:vm"
-import { cspHeaderValue, prepareCspPolicy } from "../src/csp.ts"
+import { cspHeaderValue, prepareCspPolicy, prepareCspScripts } from "../src/csp.ts"
 import {
   createCspPolicy,
   createNonceResolver,
@@ -584,6 +584,36 @@ describe("head.constantScript", () => {
     expect(statuses.slice(0, 32).every((s) => s === 200)).toBe(true)
     expect(statuses[39]).toBe(500)
   })
+})
+
+test("two renders adding bodies while each other's digests are pending cannot pass the cap together", async () => {
+  const policy = createCspPolicy({ header })
+  await prepareCspScripts(
+    policy,
+    Array.from({ length: 31 }, (_, i) => `b${i}`),
+  )
+  const first = prepareCspScripts(policy, ["x"])
+  const second = prepareCspScripts(policy, ["y"])
+  const settled = await Promise.allSettled([first, second])
+  expect(settled.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"])
+})
+
+test("a body a layout and a page both declare is written once, as the first declaration's type", async () => {
+  const html = await (
+    await renderPage({
+      adapter,
+      chain: [null],
+      data: null,
+      clientEntry: "/c.js",
+      head: mergeHeads([
+        { constantScript: [{ content: "a()" }] },
+        { constantScript: [{ content: "a()", type: "module" }] },
+      ]),
+      csp: createCspPolicy({ header }),
+    })
+  ).text()
+  expect(html.match(/a\(\)<\/script>/g)).toHaveLength(1)
+  expect(html).toContain('<script type="text/javascript" data-nifra>a()</script>')
 })
 
 test("mergeHeads keeps constant scripts outermost first, and a body two heads share is written once", async () => {

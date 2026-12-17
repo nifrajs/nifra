@@ -1374,16 +1374,15 @@ function headTags(head: Meta | undefined, documentNonce?: string): string {
   // No nonce attribute: a nonce would make the document per-request, which is what this slot avoids.
   // The CSP policy authorizes the body by hash, or the app's own header does.
   if (head.constantScript !== undefined) {
-    // A layout and a page that declare the same script run it once.
+    // A layout and a page that declare the same body run it once, as the first declaration's type.
     const written = new Set<string>()
     for (const s of head.constantScript) {
       const type = s.type ?? "text/javascript"
       assertExecutableScriptType(type)
       assertExecutableScriptContent(s.content)
-      const tag = `<script type="${type}" data-nifra>${s.content}</script>`
-      if (written.has(tag)) continue
-      written.add(tag)
-      out += tag
+      if (written.has(s.content)) continue
+      written.add(s.content)
+      out += `<script type="${type}" data-nifra>${s.content}</script>`
     }
   }
   if (head.unsafeScript !== undefined)

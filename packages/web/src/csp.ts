@@ -196,6 +196,14 @@ export function prepareCspScripts(
     )
   }
   return Promise.all(fresh.map((body) => hashSource(body))).then((hashes) => {
+    // Another render may have added bodies while these were hashing, so the cap is checked again
+    // where they are committed (synchronously: nothing can interleave from here).
+    const adding = fresh.filter((body) => !known.has(body))
+    if (known.size + adding.length > MAX_CONSTANT_SCRIPTS) {
+      throw new TypeError(
+        `[nifra/web] more than ${MAX_CONSTANT_SCRIPTS} distinct head.constantScript bodies: a constant script must be the same string on every request`,
+      )
+    }
     fresh.forEach((body, i) => {
       // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: hashes and fresh come from the same map call, so every index is in range
       known.set(body, hashes[i] as string)

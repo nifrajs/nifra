@@ -1468,8 +1468,10 @@ export function createPprServer(config: PprServerConfig): PprServer {
     return header
   }
 
-  // A route's policy is fixed (hash sources, no nonce), so there is one entry per route at most.
+  // A route's policy is hash sources with no nonce, but a `meta` that picks a different subset of
+  // constant scripts per shell yields a policy per subset, so the map is capped (oldest out).
   // `Response` copies its init headers, so no response can change a shared one.
+  const MAX_HEADER_POLICIES = 64
   const headersByPolicy = new Map<string | undefined, Headers>()
   const documentHeaders = (csp: string | undefined): Headers => {
     let headers = headersByPolicy.get(csp)
@@ -1480,6 +1482,9 @@ export function createPprServer(config: PprServerConfig): PprServer {
         "x-accel-buffering": "no",
       })
       if (csp !== undefined) headers.set("content-security-policy", csp)
+      if (headersByPolicy.size >= MAX_HEADER_POLICIES) {
+        headersByPolicy.delete(headersByPolicy.keys().next().value)
+      }
       headersByPolicy.set(csp, headers)
     }
     return headers

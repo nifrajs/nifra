@@ -6079,6 +6079,7 @@ _No named exports (side-effect entrypoint)._
 - **memoizeSearchSchema** _(function)_ - `memoizeSearchSchema: <S extends StandardSchemaV1>(schema: S) => S`
   Reuse a deterministic search schema's validation within one server request. Opt in for validators that depend only on the input, leave it unchanged, and return plain search data. Every schema on a route's chain must be wrapped, or none of the chain is reused. Each reader gets its own copy. Use the …
 - **mergeHeads** _(function)_ - `mergeHeads: (heads: readonly Meta[]) => Meta`
+  Merge a layout chain's heads, outermost first: `title`/`lang`/`dir` are nearest-wins, and `meta`/`link`/`script` concatenate in chain order.
 - **nifraScriptHashes** _(function)_ - `nifraScriptHashes: (adapter: RenderAdapter) => Promise<readonly string[]>`
   The `'sha256-…'` sources for the constant inline scripts nifra writes into a document rendered with `adapter`: the pre-hydration form guard and the adapter's hydration head. For a CSP set outside the app (a proxy, a CDN rule); {@link createCspPolicy} computes the same list itself.
 - **normalizeCssLoading** _(function)_ - `normalizeCssLoading: (value: unknown) => CssLoadingMode`
@@ -6438,6 +6439,7 @@ _No named exports (side-effect entrypoint)._
 - **memoizeSearchSchema** _(function)_ - `memoizeSearchSchema: <S extends StandardSchemaV1>(schema: S) => S`
   Reuse a deterministic search schema's validation within one server request. Opt in for validators that depend only on the input, leave it unchanged, and return plain search data. Every schema on a route's chain must be wrapped, or none of the chain is reused. Each reader gets its own copy. Use the …
 - **mergeHeads** _(function)_ - `mergeHeads: (heads: readonly Meta[]) => Meta`
+  Merge a layout chain's heads, outermost first: `title`/`lang`/`dir` are nearest-wins, and `meta`/`link`/`script` concatenate in chain order.
 - **notFound** _(function)_ - `notFound: (options?: StatusPageOptions) => never`
   Render the nearest `_404` page at status **404**. `throw` it from a loader when the record does not exist.
 - **onHrefRefused** _(function)_ - `onHrefRefused: (report: (refusal: HrefRefusal) => void) => () => void`
