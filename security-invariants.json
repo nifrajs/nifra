@@ -56,9 +56,10 @@
       "statement": "Raw and multipart bodies are rejected at the read boundary once their byte budget is exceeded.",
       "tests": [
         "packages/core/test/body-parser.test.ts",
+        "packages/kit/test/transport.test.ts",
         "packages/middleware/test/body-limit.test.ts"
       ],
-      "mutationTargets": ["core-body-boundary"],
+      "mutationTargets": ["core-body-boundary", "kit-boundary"],
       "docs": "/docs/security"
     },
     {
@@ -67,9 +68,10 @@
       "statement": "Prototype-pollution keys cannot mutate the object or schema output used by a handler.",
       "tests": [
         "packages/core/test/proto-poisoning.test.ts",
+        "packages/kit/test/boundary.test.ts",
         "packages/testing/test/adversarial-inputs.test.ts"
       ],
-      "mutationTargets": ["core-body-boundary"],
+      "mutationTargets": ["core-body-boundary", "kit-boundary"],
       "docs": "/docs/security"
     },
     {

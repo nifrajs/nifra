@@ -118,6 +118,7 @@
         "@nifrajs/web": "workspace:*",
         "@nifrajs/web-preact": "workspace:*",
         "@nifrajs/web-react": "workspace:*",
+        "@nifrajs/web-rust": "workspace:*",
         "@nifrajs/web-solid": "workspace:*",
         "@nifrajs/web-svelte": "workspace:*",
         "@nifrajs/web-vanilla": "workspace:*",
@@ -393,6 +394,9 @@
     "packages/core": {
       "name": "@nifrajs/core",
       "version": "5.19.0",
+      "dependencies": {
+        "@nifrajs/kit": "workspace:*",
+      },
       "devDependencies": {
         "@nifrajs/test-utils": "workspace:*",
       },
@@ -461,11 +465,8 @@
     "packages/edge": {
       "name": "@nifrajs/edge",
       "version": "5.19.0",
-      "devDependencies": {
-        "@nifrajs/core": "workspace:*",
-      },
-      "peerDependencies": {
-        "@nifrajs/core": "workspace:^",
+      "dependencies": {
+        "@nifrajs/kit": "workspace:^",
       },
     },
     "packages/env": {
@@ -533,6 +534,10 @@
       "devDependencies": {
         "@nifrajs/testing": "workspace:*",
       },
+    },
+    "packages/kit": {
+      "name": "@nifrajs/kit",
+      "version": "5.19.0",
     },
     "packages/mcp": {
       "name": "@nifrajs/mcp",
@@ -1499,6 +1504,8 @@
     "@nifrajs/island-trigger": ["@nifrajs/island-trigger@workspace:packages/island-trigger"],
 
     "@nifrajs/jobs": ["@nifrajs/jobs@workspace:packages/jobs"],
+
+    "@nifrajs/kit": ["@nifrajs/kit@workspace:packages/kit"],
 
     "@nifrajs/mcp": ["@nifrajs/mcp@workspace:packages/mcp"],
 

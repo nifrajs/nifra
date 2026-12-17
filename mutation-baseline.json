@@ -1,984 +1,4 @@
 {
-  "packages/core/src/durable-saga.ts": [
-    {
-      "op": "binary !==->===",
-      "fn": "compensateOwned",
-      "code": "if (record.state !== \"compensating\")",
-      "from": "!=="
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "assertSagaDefinition",
-      "code": "typeof definition.compensators !== \"object\" ||",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "compensateOwned",
-      "code": "if (step.state === \"compensated\" || step.state === \"failed\") continue",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "step",
-      "code": "if (existing.state === \"executing\" || existing.state === \"ambiguous\") {",
-      "from": "||"
-    },
-    {
-      "op": "condition->false",
-      "fn": "committed",
-      "code": "if (index < 0) throw new SagaConcurrencyError(sagaId)",
-      "from": "index < 0"
-    },
-    {
-      "op": "condition->false",
-      "fn": "compensateOwned",
-      "code": "if (record.state !== \"compensating\")",
-      "from": "record.state !== \"compensating\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "compensateOwned",
-      "code": "if (step.state !== \"committed\" && step.state !== \"compensation-failed\") continue",
-      "from": "step.state !== \"committed\" && step.state !== \"compensation-failed\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "compensateOwned",
-      "code": "if (step.state === \"compensated\" || step.state === \"failed\") continue",
-      "from": "step.state === \"compensated\" || step.state === \"failed\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "createSagaEngine",
-      "code": "...(observer === undefined ? {} : { observers: [observer] }),",
-      "from": "observer === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "errorCode",
-      "code": ": began",
-      "from": "began"
-    },
-    {
-      "op": "condition->false",
-      "fn": "failed",
-      "code": ": failure.began",
-      "from": "failure.began"
-    },
-    {
-      "op": "condition->false",
-      "fn": "failed",
-      "code": "if (index < 0) throw new SagaConcurrencyError(sagaId)",
-      "from": "index < 0"
-    },
-    {
-      "op": "condition->false",
-      "fn": "failurePhase",
-      "code": "error instanceof SagaStepNotCommittedError ? \"failed\" : \"ambiguous\",",
-      "from": "error instanceof SagaStepNotCommittedError"
-    },
-    {
-      "op": "condition->false",
-      "fn": "loadOwned",
-      "code": "if (record.owner !== owner) throw new SagaConcurrencyError(sagaId)",
-      "from": "record.owner !== owner"
-    },
-    {
-      "op": "condition->false",
-      "fn": "resumeOwned",
-      "code": "if (error instanceof SagaConcurrencyError) throw error",
-      "from": "error instanceof SagaConcurrencyError"
-    },
-    {
-      "op": "condition->false",
-      "fn": "save",
-      "code": "...(update.owner === undefined",
-      "from": "update.owner === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "save",
-      "code": "if (next === undefined) throw new SagaConcurrencyError(current.sagaId)",
-      "from": "next === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "step",
-      "code": "if (existing.state === \"executing\" || existing.state === \"ambiguous\") {",
-      "from": "existing.state === \"executing\" || existing.state === \"ambiguous\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "step",
-      "code": "if (record.state !== \"running\") throw new SagaConcurrencyError(sagaId)",
-      "from": "record.state !== \"running\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "compensateOwned",
-      "code": "ambiguous.state === \"compensating\" ? ambiguous.compensationEffectId : ambiguous.effectId,",
-      "from": "ambiguous.state === \"compensating\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "compensateOwned",
-      "code": "if (record.state !== \"compensating\")",
-      "from": "record.state !== \"compensating\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "compensateOwned",
-      "code": "if (record.state !== \"manual-review\")",
-      "from": "record.state !== \"manual-review\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "compensateOwned",
-      "code": "if (record.state !== \"manual-review\")",
-      "from": "record.state !== \"manual-review\"",
-      "nth": 1
-    },
-    {
-      "op": "condition->true",
-      "fn": "errorCode",
-      "code": ": began",
-      "from": "began"
-    },
-    {
-      "op": "condition->true",
-      "fn": "failurePhase",
-      "code": "error instanceof SagaStepNotCommittedError ? \"failed\" : \"ambiguous\",",
-      "from": "error instanceof SagaStepNotCommittedError"
-    },
-    {
-      "op": "condition->true",
-      "fn": "reconcileSagasPage",
-      "code": "...(options.cursor === undefined ? {} : { cursor: options.cursor }),",
-      "from": "options.cursor === undefined"
-    },
-    {
-      "op": "condition->true",
-      "fn": "reconcileSagasPage",
-      "code": "ambiguous.state === \"compensating\"",
-      "from": "ambiguous.state === \"compensating\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "resumeOwned",
-      "code": "if (record.state === \"running\")",
-      "from": "record.state === \"running\""
-    },
-    {
-      "op": "delete statement",
-      "fn": "committed",
-      "code": "record = await loadOwned(sagaId, owner)",
-      "from": "record = await loadOwned(sagaId, owner)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "compensateOwned",
-      "code": "assertPositiveMs(maxAttempts, \"saga maxAttempts\")",
-      "from": "assertPositiveMs(maxAttempts, \"saga maxAttempts\")"
-    },
-    {
-      "op": "delete statement",
-      "fn": "compensateOwned",
-      "code": "record = await claim(record, owner)",
-      "from": "record = await claim(record, owner)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "compensateOwned",
-      "code": "record = await save(record, { ...record, state: \"compensating\", updatedAt: now() })",
-      "from": "record = await save(record, { ...record, state: \"compensating\", updatedAt: now() })"
-    },
-    {
-      "op": "delete statement",
-      "fn": "compensateOwned",
-      "code": "throwIfAborted(signal)",
-      "from": "throwIfAborted(signal)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "execute",
-      "code": "assertSagaDefinition(definition)",
-      "from": "assertSagaDefinition(definition)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "execute",
-      "code": "assertToken(sagaId, \"saga id\", 128)",
-      "from": "assertToken(sagaId, \"saga id\", 128)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "executing",
-      "code": "record = await save(record, withStep(record, index, step))",
-      "from": "record = await save(record, withStep(record, index, step))"
-    },
-    {
-      "op": "delete statement",
-      "fn": "failed",
-      "code": "record = await loadOwned(sagaId, owner)",
-      "from": "record = await loadOwned(sagaId, owner)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "load",
-      "code": "assertToken(record.definition, \"stored saga definition\", 128)",
-      "from": "assertToken(record.definition, \"stored saga definition\", 128)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "load",
-      "code": "effectIds.add(step.compensationEffectId)",
-      "from": "effectIds.add(step.compensationEffectId)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "loadFor",
-      "code": "assertSagaDefinition(definition)",
-      "from": "assertSagaDefinition(definition)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "loadFor",
-      "code": "assertToken(sagaId, \"saga id\", 128)",
-      "from": "assertToken(sagaId, \"saga id\", 128)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "loadFor",
-      "code": "throwIfAborted(signal)",
-      "from": "throwIfAborted(signal)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "resolveAmbiguity",
-      "code": "assertSagaDefinition(definition)",
-      "from": "assertSagaDefinition(definition)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "resolveAmbiguity",
-      "code": "assertToken(resolution.effectId, \"saga resolution effect id\", 64)",
-      "from": "assertToken(resolution.effectId, \"saga resolution effect id\", 64)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "resolveAmbiguity",
-      "code": "assertToken(resolution.step, \"saga resolution step\", 128)",
-      "from": "assertToken(resolution.step, \"saga resolution step\", 128)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "resolveAmbiguity",
-      "code": "assertToken(sagaId, \"saga id\", 128)",
-      "from": "assertToken(sagaId, \"saga id\", 128)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "resumeOwned",
-      "code": "record = await load(sagaId)",
-      "from": "record = await load(sagaId)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "resumeOwned",
-      "code": "record = await loadOwned(sagaId, owner)",
-      "from": "record = await loadOwned(sagaId, owner)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "resumeOwned",
-      "code": "throwIfAborted(signal)",
-      "from": "throwIfAborted(signal)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "step",
-      "code": "assertToken(name, \"saga step\", 128)",
-      "from": "assertToken(name, \"saga step\", 128)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "step",
-      "code": "record = await loadOwned(sagaId, owner)",
-      "from": "record = await loadOwned(sagaId, owner)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "step",
-      "code": "record = await save(record, { ...record, state: \"manual-review\", updatedAt: now() })",
-      "from": "record = await save(record, { ...record, state: \"manual-review\", updatedAt: now() })"
-    },
-    {
-      "op": "delete statement",
-      "fn": "step",
-      "code": "throwIfAborted(signal)",
-      "from": "throwIfAborted(signal)"
-    }
-  ],
-  "packages/core/src/server/idempotency-lane.ts": [
-    {
-      "op": "binary /->*",
-      "fn": "admit",
-      "code": "}, pendingTtlMs / 3)",
-      "from": "/"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "admit",
-      "code": "if (config === undefined || prepared === undefined)",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "admit",
-      "code": "if (key === null || !validIdempotencyKey(key)) {",
-      "from": "||"
-    },
-    {
-      "op": "condition->false",
-      "fn": "admit",
-      "code": "if (!(terminalError instanceof IdempotencyResponseTooLargeError)) throw terminalError",
-      "from": "!(terminalError instanceof IdempotencyResponseTooLargeError)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "admit",
-      "code": "if (config === undefined || prepared === undefined)",
-      "from": "config === undefined || prepared === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "admit",
-      "code": "jsonError(read.status, read.status === 413 ? \"payload_too_large\" : \"bad_request\"),",
-      "from": "read.status === 413"
-    },
-    {
-      "op": "condition->false",
-      "fn": "cancel",
-      "code": "if (ended) return",
-      "from": "ended"
-    },
-    {
-      "op": "condition->false",
-      "fn": "pull",
-      "code": "if (ended) return",
-      "from": "ended"
-    },
-    {
-      "op": "condition->true",
-      "fn": "admit",
-      "code": "if (begin.state === \"new\") {",
-      "from": "begin.state === \"new\""
-    },
-    {
-      "op": "condition->true",
-      "fn": "admit",
-      "code": "if (pendingTtlMs !== undefined) {",
-      "from": "pendingTtlMs !== undefined"
-    },
-    {
-      "op": "delete statement",
-      "fn": "admit",
-      "code": ";(heartbeat as { unref?: () => void }).unref?.()",
-      "from": "(heartbeat as { unref?: () => void }).unref?.()"
-    },
-    {
-      "op": "delete statement",
-      "fn": "admit",
-      "code": "contentType = decoded.contentType",
-      "from": "contentType = decoded.contentType"
-    },
-    {
-      "op": "delete statement",
-      "fn": "admit",
-      "code": "releaseGateHalf(prepared.body)",
-      "from": "releaseGateHalf(prepared.body)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "cancel",
-      "code": "controller.error(new DOMException(\"Request finished\", \"AbortError\"))",
-      "from": "controller.error(new DOMException(\"Request finished\", \"AbortError\"))"
-    },
-    {
-      "op": "delete statement",
-      "fn": "cancel",
-      "code": "ended = true",
-      "from": "ended = true"
-    },
-    {
-      "op": "delete statement",
-      "fn": "finishRequest",
-      "code": "releaseGateHalf(state.body)",
-      "from": "releaseGateHalf(state.body)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "finishRequest",
-      "code": "releaseGateHalf(state.route)",
-      "from": "releaseGateHalf(state.route)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "prepareRequest",
-      "code": "carryToCopy(request, prepared)",
-      "from": "carryToCopy(request, prepared)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "prepareRequest",
-      "code": "input?.cancel()",
-      "from": "input?.cancel()"
-    },
-    {
-      "op": "delete statement",
-      "fn": "releaseGateHalf",
-      "code": "body?.cancel().catch(() => {})",
-      "from": "body?.cancel().catch(() => {})"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "cancel",
-      "code": "ended = true",
-      "from": "true"
-    },
-    {
-      "op": "return undefined",
-      "fn": "admit",
-      "code": "if (ctx.signal.aborted) return wrapResponse(jsonError(503, \"request_timeout\"))",
-      "from": "return wrapResponse(jsonError(503, \"request_timeout\"))"
-    },
-    {
-      "op": "return undefined",
-      "fn": "admit",
-      "code": "return wrapResponse(jsonError(503, \"request_timeout\"))",
-      "from": "return wrapResponse(jsonError(503, \"request_timeout\"))"
-    }
-  ],
-  "packages/core/src/server/multipart.ts": [
-    {
-      "op": "binary !==->===",
-      "fn": "failureTable",
-      "code": "while (k > 0 && pattern[i] !== pattern[k]) k = table[k - 1]!",
-      "from": "!=="
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "closesEmptyPart",
-      "code": "bytes[at - 3] === LF &&",
-      "from": "&&"
-    },
-    {
-      "op": "binary &&->||",
-      "fn": "partHeaders",
-      "code": "if (bytes[position] === CR && bytes[position + 1] === LF) {",
-      "from": "&&"
-    },
-    {
-      "op": "binary +->-",
-      "fn": "partHeaders",
-      "code": "if (bytes[position] === CR && bytes[position + 1] === LF) {",
-      "from": "+"
-    },
-    {
-      "op": "binary +->-",
-      "fn": "startsWith",
-      "code": "if (at + prefix.length > bytes.length) return false",
-      "from": "+"
-    },
-    {
-      "op": "binary -->+",
-      "fn": "failureTable",
-      "code": "while (k > 0 && pattern[i] !== pattern[k]) k = table[k - 1]!",
-      "from": "-"
-    },
-    {
-      "op": "binary -->+",
-      "fn": "partsOf",
-      "code": "while (end !== -1 && (end - 2 < position || bytes[end - 2] !== CR || bytes[end - 1] !== LF))",
-      "from": "-"
-    },
-    {
-      "op": "binary -->+",
-      "fn": "scanDelimiters",
-      "code": "const last = bytes.length - size",
-      "from": "-"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "boundaryOf",
-      "code": "while (close < end && contentType.charCodeAt(close) !== QUOTE) {",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "boundaryOf",
-      "code": "while (i < end && isBlank(contentType.charCodeAt(i))) i++",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "boundaryOf",
-      "code": "while (i < end && isBlank(contentType.charCodeAt(i))) i++",
-      "from": "<",
-      "nth": 1
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "boundaryOf",
-      "code": "while (i < end) {",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "failureTable",
-      "code": "for (let i = 1, k = 0; i < pattern.length; i++) {",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "isomorphic",
-      "code": "for (let i = start; i < end; i += 4096) {",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "partHeaders",
-      "code": "while (start < end && isBlank(bytes[start]!)) start++",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "read",
-      "code": "for (let i = 0; i < boundary.length; i++) delimiter[i + 2] = boundary.charCodeAt(i)",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "safeFileName",
-      "code": "for (let i = 0; i < raw.length; i++) {",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "scanDelimiters",
-      "code": "while (k < size && bytes[i + k] === pattern[k]) k++",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "scanFrom",
-      "code": "for (let i = start, k = 0; i < bytes.length; i++) {",
-      "from": "<"
-    },
-    {
-      "op": "binary <-><=",
-      "fn": "scanUntil",
-      "code": "while (i < bytes.length) {",
-      "from": "<"
-    },
-    {
-      "op": "binary <=-><",
-      "fn": "scanDelimiters",
-      "code": "while (i <= last) {",
-      "from": "<="
-    },
-    {
-      "op": "binary ===->!==",
-      "fn": "failureTable",
-      "code": "if (pattern[i] === pattern[k]) k++",
-      "from": "==="
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "failureTable",
-      "code": "while (k > 0 && pattern[i] !== pattern[k]) k = table[k - 1]!",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "partHeaders",
-      "code": "while (end > position && isBlank(bytes[end - 1]!)) end--",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "partHeaders",
-      "code": "while (end > start && isBlank(bytes[end - 1]!)) end--",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "safeFileName",
-      "code": "if (name.length > MAX_FILE_NAME_LENGTH) {",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "safeFileName",
-      "code": "} else if (start > 0) name = raw.slice(start)",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "scanDelimiters",
-      "code": "if (at.length > 0 && closesEmptyPart(bytes, i)) empty++",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "scanDelimiters",
-      "code": "if (i === -1 || i > last) break",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "scanDelimiters",
-      "code": "if (work > bytes.length) return scanFrom(bytes, pattern, i, at, empty, limits)",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "scanFrom",
-      "code": "if (at.length > 0 && closesEmptyPart(bytes, i + 1 - size)) empty++",
-      "from": ">"
-    },
-    {
-      "op": "binary >->>=",
-      "fn": "startsWith",
-      "code": "if (at + prefix.length > bytes.length) return false",
-      "from": ">"
-    },
-    {
-      "op": "binary >=->>",
-      "fn": "closesEmptyPart",
-      "code": "at >= 6 &&",
-      "from": ">="
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "partHeaders",
-      "code": "if (bytes[position] !== CR || bytes[position + 1] !== LF) return undefined",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "partsOf",
-      "code": "if (bytes[position] !== CR || bytes[position + 1] !== LF) return undefined",
-      "from": "||"
-    },
-    {
-      "op": "binary ||->&&",
-      "fn": "scanDelimiters",
-      "code": "if (i === -1 || i > last) break",
-      "from": "||"
-    },
-    {
-      "op": "condition->false",
-      "fn": "boundaryOf",
-      "code": "if (semi === -1) return null",
-      "from": "semi === -1"
-    },
-    {
-      "op": "condition->false",
-      "fn": "createReader",
-      "code": "return mediaTypes === undefined",
-      "from": "mediaTypes === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "failureTable",
-      "code": "for (let i = 1, k = 0; i < pattern.length; i++) {",
-      "from": "i < pattern.length"
-    },
-    {
-      "op": "condition->false",
-      "fn": "failureTable",
-      "code": "if (pattern[i] === pattern[k]) k++",
-      "from": "pattern[i] === pattern[k]"
-    },
-    {
-      "op": "condition->false",
-      "fn": "failureTable",
-      "code": "while (k > 0 && pattern[i] !== pattern[k]) k = table[k - 1]!",
-      "from": "k > 0 && pattern[i] !== pattern[k]"
-    },
-    {
-      "op": "condition->false",
-      "fn": "multipartBody",
-      "code": "if (typeof schema === \"function\") {",
-      "from": "typeof schema === \"function\""
-    },
-    {
-      "op": "condition->false",
-      "fn": "partHeaders",
-      "code": "if (bytes[colon] !== COLON) return undefined",
-      "from": "bytes[colon] !== COLON"
-    },
-    {
-      "op": "condition->false",
-      "fn": "partHeaders",
-      "code": "if (file === undefined) return undefined",
-      "from": "file === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "partHeaders",
-      "code": "if (parsed === undefined) return undefined",
-      "from": "parsed === undefined"
-    },
-    {
-      "op": "condition->false",
-      "fn": "partHeaders",
-      "code": "if (start === end) return undefined",
-      "from": "start === end"
-    },
-    {
-      "op": "condition->false",
-      "fn": "partsOf",
-      "code": "if (bytes[position] !== CR || bytes[position + 1] !== LF) return undefined",
-      "from": "bytes[position] !== CR || bytes[position + 1] !== LF"
-    },
-    {
-      "op": "condition->false",
-      "fn": "partsOf",
-      "code": "if (end === -1) return undefined",
-      "from": "end === -1"
-    },
-    {
-      "op": "condition->false",
-      "fn": "quotedName",
-      "code": "if (bytes[close] !== QUOTE) return undefined",
-      "from": "bytes[close] !== QUOTE"
-    },
-    {
-      "op": "condition->false",
-      "fn": "scanDelimiters",
-      "code": "if (i === -1 || i > last) break",
-      "from": "i === -1 || i > last"
-    },
-    {
-      "op": "condition->false",
-      "fn": "scanDelimiters",
-      "code": "if (overLimits(at.length, empty, limits)) break",
-      "from": "overLimits(at.length, empty, limits)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "scanDelimiters",
-      "code": "if (work > bytes.length) return scanFrom(bytes, pattern, i, at, empty, limits)",
-      "from": "work > bytes.length"
-    },
-    {
-      "op": "condition->false",
-      "fn": "scanFrom",
-      "code": "if (overLimits(at.length, empty, limits)) break",
-      "from": "overLimits(at.length, empty, limits)"
-    },
-    {
-      "op": "condition->false",
-      "fn": "scanFrom",
-      "code": "while (k > 0 && byte !== pattern[k]) k = table[k - 1]!",
-      "from": "k > 0 && byte !== pattern[k]"
-    },
-    {
-      "op": "condition->false",
-      "fn": "spells",
-      "code": "for (let i = 0; i < lower.length; i++) if ((bytes[start + i]! | 0x20) !== lower[i]) return false",
-      "from": "(bytes[start + i]! | 0x20) !== lower[i]"
-    },
-    {
-      "op": "condition->false",
-      "fn": "spells",
-      "code": "for (let i = 0; i < lower.length; i++) if ((bytes[start + i]! | 0x20) !== lower[i]) return false",
-      "from": "i < lower.length"
-    },
-    {
-      "op": "condition->false",
-      "fn": "spells",
-      "code": "if (end - start !== lower.length) return false",
-      "from": "end - start !== lower.length"
-    },
-    {
-      "op": "condition->false",
-      "fn": "startsWith",
-      "code": "if (at + prefix.length > bytes.length) return false",
-      "from": "at + prefix.length > bytes.length"
-    },
-    {
-      "op": "condition->true",
-      "fn": "boundaryOf",
-      "code": "while (i < end) {",
-      "from": "i < end"
-    },
-    {
-      "op": "condition->true",
-      "fn": "failureTable",
-      "code": "if (pattern[i] === pattern[k]) k++",
-      "from": "pattern[i] === pattern[k]"
-    },
-    {
-      "op": "condition->true",
-      "fn": "partHeaders",
-      "code": "if (spells(bytes, start, end, CONTENT_TYPE)) {",
-      "from": "spells(bytes, start, end, CONTENT_TYPE)"
-    },
-    {
-      "op": "condition->true",
-      "fn": "quotedName",
-      "code": "if (bytes.subarray(from, close).includes(PERCENT)) {",
-      "from": "bytes.subarray(from, close).includes(PERCENT)"
-    },
-    {
-      "op": "condition->true",
-      "fn": "safeFileName",
-      "code": "if (dirty) {",
-      "from": "dirty"
-    },
-    {
-      "op": "condition->true",
-      "fn": "safeFileName",
-      "code": "if (name.length > MAX_FILE_NAME_LENGTH) {",
-      "from": "name.length > MAX_FILE_NAME_LENGTH"
-    },
-    {
-      "op": "condition->true",
-      "fn": "safeFileName",
-      "code": "} else if (isUnsafeNameCode(code)) dirty = true",
-      "from": "isUnsafeNameCode(code)"
-    },
-    {
-      "op": "condition->true",
-      "fn": "safeFileName",
-      "code": "} else if (start > 0) name = raw.slice(start)",
-      "from": "start > 0"
-    },
-    {
-      "op": "condition->true",
-      "fn": "scanDelimiters",
-      "code": "if (work > bytes.length) return scanFrom(bytes, pattern, i, at, empty, limits)",
-      "from": "work > bytes.length"
-    },
-    {
-      "op": "condition->true",
-      "fn": "scanDelimiters",
-      "code": "while (i <= last) {",
-      "from": "i <= last"
-    },
-    {
-      "op": "condition->true",
-      "fn": "scanFrom",
-      "code": "if (byte === pattern[k]) k++",
-      "from": "byte === pattern[k]"
-    },
-    {
-      "op": "condition->true",
-      "fn": "textOf",
-      "code": "if (byte >= 0x80) return UTF8.decode(bytes.subarray(start, end))",
-      "from": "byte >= 0x80"
-    },
-    {
-      "op": "delete statement",
-      "fn": "failureTable",
-      "code": "if (pattern[i] === pattern[k]) k++",
-      "from": "k++"
-    },
-    {
-      "op": "delete statement",
-      "fn": "failureTable",
-      "code": "table[i] = k",
-      "from": "table[i] = k"
-    },
-    {
-      "op": "delete statement",
-      "fn": "partHeaders",
-      "code": "name = null",
-      "from": "name = null"
-    },
-    {
-      "op": "delete statement",
-      "fn": "safeFileName",
-      "code": "dirty = false",
-      "from": "dirty = false"
-    },
-    {
-      "op": "delete statement",
-      "fn": "scanDelimiters",
-      "code": "i++",
-      "from": "i++"
-    },
-    {
-      "op": "delete statement",
-      "fn": "scanDelimiters",
-      "code": "work += k",
-      "from": "work += k"
-    },
-    {
-      "op": "delete statement",
-      "fn": "scanFrom",
-      "code": "k = 0",
-      "from": "k = 0"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "safeFileName",
-      "code": "dirty = false",
-      "from": "false"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "safeFileName",
-      "code": "let dirty = false",
-      "from": "false"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "spells",
-      "code": "for (let i = 0; i < lower.length; i++) if ((bytes[start + i]! | 0x20) !== lower[i]) return false",
-      "from": "false"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "startsWith",
-      "code": "if (at + prefix.length > bytes.length) return false",
-      "from": "false"
-    },
-    {
-      "op": "return undefined",
-      "fn": "spells",
-      "code": "for (let i = 0; i < lower.length; i++) if ((bytes[start + i]! | 0x20) !== lower[i]) return false",
-      "from": "return false"
-    },
-    {
-      "op": "return undefined",
-      "fn": "spells",
-      "code": "if (end - start !== lower.length) return false",
-      "from": "return false"
-    },
-    {
-      "op": "return undefined",
-      "fn": "startsWith",
-      "code": "for (let i = 0; i < prefix.length; i++) if (bytes[at + i] !== prefix[i]) return false",
-      "from": "return false"
-    },
-    {
-      "op": "return undefined",
-      "fn": "startsWith",
-      "code": "if (at + prefix.length > bytes.length) return false",
-      "from": "return false"
-    },
-    {
-      "op": "x++->x--",
-      "fn": "scanDelimiters",
-      "code": "i++",
-      "from": "i++"
-    }
-  ],
   "packages/mcp-db/src/internal/pg-grants.ts": [
     {
       "op": "condition->false",
@@ -4591,6 +3611,1002 @@
       "fn": "reloadActive",
       "code": "if (held === undefined) return { fields }",
       "from": "return { fields }"
+    }
+  ],
+  "packages/core/src/server/idempotency-lane/admit.ts": [
+    {
+      "op": "binary /->*",
+      "fn": "admit",
+      "code": "}, pendingTtlMs / 3)",
+      "from": "/"
+    },
+    {
+      "op": "binary ||->&&",
+      "fn": "admit",
+      "code": "if (config === undefined || prepared === undefined)",
+      "from": "||"
+    },
+    {
+      "op": "binary ||->&&",
+      "fn": "admit",
+      "code": "if (key === null || !validIdempotencyKey(key)) {",
+      "from": "||"
+    },
+    {
+      "op": "condition->false",
+      "fn": "admit",
+      "code": "if (!(terminalError instanceof IdempotencyResponseTooLargeError)) throw terminalError",
+      "from": "!(terminalError instanceof IdempotencyResponseTooLargeError)"
+    },
+    {
+      "op": "condition->false",
+      "fn": "admit",
+      "code": "if (config === undefined || prepared === undefined)",
+      "from": "config === undefined || prepared === undefined"
+    },
+    {
+      "op": "condition->false",
+      "fn": "admit",
+      "code": "jsonError(read.status, read.status === 413 ? \"payload_too_large\" : \"bad_request\"),",
+      "from": "read.status === 413"
+    },
+    {
+      "op": "condition->true",
+      "fn": "admit",
+      "code": "if (begin.state === \"new\") {",
+      "from": "begin.state === \"new\""
+    },
+    {
+      "op": "condition->true",
+      "fn": "admit",
+      "code": "if (pendingTtlMs !== undefined) {",
+      "from": "pendingTtlMs !== undefined"
+    },
+    {
+      "op": "delete statement",
+      "fn": "admit",
+      "code": ";(heartbeat as { unref?: () => void }).unref?.()",
+      "from": "(heartbeat as { unref?: () => void }).unref?.()"
+    },
+    {
+      "op": "delete statement",
+      "fn": "admit",
+      "code": "contentType = decoded.contentType",
+      "from": "contentType = decoded.contentType"
+    },
+    {
+      "op": "delete statement",
+      "fn": "admit",
+      "code": "releaseGateHalf(prepared.body)",
+      "from": "releaseGateHalf(prepared.body)"
+    },
+    {
+      "op": "return undefined",
+      "fn": "admit",
+      "code": "if (ctx.signal.aborted) return wrapResponse(jsonError(503, \"request_timeout\"))",
+      "from": "return wrapResponse(jsonError(503, \"request_timeout\"))"
+    },
+    {
+      "op": "return undefined",
+      "fn": "admit",
+      "code": "return wrapResponse(jsonError(503, \"request_timeout\"))",
+      "from": "return wrapResponse(jsonError(503, \"request_timeout\"))"
+    }
+  ],
+  "packages/core/src/server/idempotency-lane/request.ts": [
+    {
+      "op": "condition->false",
+      "fn": "cancel",
+      "code": "if (ended) return",
+      "from": "ended"
+    },
+    {
+      "op": "condition->false",
+      "fn": "pull",
+      "code": "if (ended) return",
+      "from": "ended"
+    },
+    {
+      "op": "delete statement",
+      "fn": "cancel",
+      "code": "controller.error(new DOMException(\"Request finished\", \"AbortError\"))",
+      "from": "controller.error(new DOMException(\"Request finished\", \"AbortError\"))"
+    },
+    {
+      "op": "delete statement",
+      "fn": "cancel",
+      "code": "ended = true",
+      "from": "ended = true"
+    },
+    {
+      "op": "delete statement",
+      "fn": "finishRequest",
+      "code": "releaseGateHalf(state.body)",
+      "from": "releaseGateHalf(state.body)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "finishRequest",
+      "code": "releaseGateHalf(state.route)",
+      "from": "releaseGateHalf(state.route)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "prepareRequest",
+      "code": "carryToCopy(request, prepared)",
+      "from": "carryToCopy(request, prepared)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "prepareRequest",
+      "code": "input?.cancel()",
+      "from": "input?.cancel()"
+    },
+    {
+      "op": "delete statement",
+      "fn": "releaseGateHalf",
+      "code": "body?.cancel().catch(() => {})",
+      "from": "body?.cancel().catch(() => {})"
+    },
+    {
+      "op": "flip boolean",
+      "fn": "cancel",
+      "code": "ended = true",
+      "from": "true"
+    }
+  ],
+  "packages/core/src/server/multipart.ts": [
+    {
+      "op": "binary !==->===",
+      "fn": "failureTable",
+      "code": "while (k > 0 && pattern[i] !== pattern[k]) k = table[k - 1]!",
+      "from": "!=="
+    },
+    {
+      "op": "binary &&->||",
+      "fn": "closesEmptyPart",
+      "code": "bytes[at - 3] === LF &&",
+      "from": "&&"
+    },
+    {
+      "op": "binary -->+",
+      "fn": "failureTable",
+      "code": "while (k > 0 && pattern[i] !== pattern[k]) k = table[k - 1]!",
+      "from": "-"
+    },
+    {
+      "op": "binary -->+",
+      "fn": "scanDelimiters",
+      "code": "const last = bytes.length - size",
+      "from": "-"
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "failureTable",
+      "code": "for (let i = 1, k = 0; i < pattern.length; i++) {",
+      "from": "<"
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "read",
+      "code": "for (let i = 0; i < boundary.length; i++) delimiter[i + 2] = boundary.charCodeAt(i)",
+      "from": "<"
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "scanDelimiters",
+      "code": "while (k < size && bytes[i + k] === pattern[k]) k++",
+      "from": "<"
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "scanFrom",
+      "code": "for (let i = start, k = 0; i < bytes.length; i++) {",
+      "from": "<"
+    },
+    {
+      "op": "binary <=-><",
+      "fn": "scanDelimiters",
+      "code": "while (i <= last) {",
+      "from": "<="
+    },
+    {
+      "op": "binary ===->!==",
+      "fn": "failureTable",
+      "code": "if (pattern[i] === pattern[k]) k++",
+      "from": "==="
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "failureTable",
+      "code": "while (k > 0 && pattern[i] !== pattern[k]) k = table[k - 1]!",
+      "from": ">"
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "scanDelimiters",
+      "code": "if (at.length > 0 && closesEmptyPart(bytes, i)) empty++",
+      "from": ">"
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "scanDelimiters",
+      "code": "if (i === -1 || i > last) break",
+      "from": ">"
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "scanDelimiters",
+      "code": "if (work > bytes.length) return scanFrom(bytes, pattern, i, at, empty, limits)",
+      "from": ">"
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "scanFrom",
+      "code": "if (at.length > 0 && closesEmptyPart(bytes, i + 1 - size)) empty++",
+      "from": ">"
+    },
+    {
+      "op": "binary >=->>",
+      "fn": "closesEmptyPart",
+      "code": "at >= 6 &&",
+      "from": ">="
+    },
+    {
+      "op": "binary ||->&&",
+      "fn": "scanDelimiters",
+      "code": "if (i === -1 || i > last) break",
+      "from": "||"
+    },
+    {
+      "op": "condition->false",
+      "fn": "createReader",
+      "code": "return mediaTypes === undefined",
+      "from": "mediaTypes === undefined"
+    },
+    {
+      "op": "condition->false",
+      "fn": "failureTable",
+      "code": "for (let i = 1, k = 0; i < pattern.length; i++) {",
+      "from": "i < pattern.length"
+    },
+    {
+      "op": "condition->false",
+      "fn": "failureTable",
+      "code": "if (pattern[i] === pattern[k]) k++",
+      "from": "pattern[i] === pattern[k]"
+    },
+    {
+      "op": "condition->false",
+      "fn": "failureTable",
+      "code": "while (k > 0 && pattern[i] !== pattern[k]) k = table[k - 1]!",
+      "from": "k > 0 && pattern[i] !== pattern[k]"
+    },
+    {
+      "op": "condition->false",
+      "fn": "multipartBody",
+      "code": "if (typeof schema === \"function\") {",
+      "from": "typeof schema === \"function\""
+    },
+    {
+      "op": "condition->false",
+      "fn": "scanDelimiters",
+      "code": "if (i === -1 || i > last) break",
+      "from": "i === -1 || i > last"
+    },
+    {
+      "op": "condition->false",
+      "fn": "scanDelimiters",
+      "code": "if (overLimits(at.length, empty, limits)) break",
+      "from": "overLimits(at.length, empty, limits)"
+    },
+    {
+      "op": "condition->false",
+      "fn": "scanDelimiters",
+      "code": "if (work > bytes.length) return scanFrom(bytes, pattern, i, at, empty, limits)",
+      "from": "work > bytes.length"
+    },
+    {
+      "op": "condition->false",
+      "fn": "scanFrom",
+      "code": "if (overLimits(at.length, empty, limits)) break",
+      "from": "overLimits(at.length, empty, limits)"
+    },
+    {
+      "op": "condition->false",
+      "fn": "scanFrom",
+      "code": "while (k > 0 && byte !== pattern[k]) k = table[k - 1]!",
+      "from": "k > 0 && byte !== pattern[k]"
+    },
+    {
+      "op": "condition->true",
+      "fn": "failureTable",
+      "code": "if (pattern[i] === pattern[k]) k++",
+      "from": "pattern[i] === pattern[k]"
+    },
+    {
+      "op": "condition->true",
+      "fn": "scanDelimiters",
+      "code": "if (work > bytes.length) return scanFrom(bytes, pattern, i, at, empty, limits)",
+      "from": "work > bytes.length"
+    },
+    {
+      "op": "condition->true",
+      "fn": "scanDelimiters",
+      "code": "while (i <= last) {",
+      "from": "i <= last"
+    },
+    {
+      "op": "condition->true",
+      "fn": "scanFrom",
+      "code": "if (byte === pattern[k]) k++",
+      "from": "byte === pattern[k]"
+    },
+    {
+      "op": "delete statement",
+      "fn": "failureTable",
+      "code": "if (pattern[i] === pattern[k]) k++",
+      "from": "k++"
+    },
+    {
+      "op": "delete statement",
+      "fn": "failureTable",
+      "code": "table[i] = k",
+      "from": "table[i] = k"
+    },
+    {
+      "op": "delete statement",
+      "fn": "scanDelimiters",
+      "code": "i++",
+      "from": "i++"
+    },
+    {
+      "op": "delete statement",
+      "fn": "scanDelimiters",
+      "code": "work += k",
+      "from": "work += k"
+    },
+    {
+      "op": "delete statement",
+      "fn": "scanFrom",
+      "code": "k = 0",
+      "from": "k = 0"
+    },
+    {
+      "op": "x++->x--",
+      "fn": "scanDelimiters",
+      "code": "i++",
+      "from": "i++"
+    }
+  ],
+  "packages/core/src/server/multipart/parts.ts": [
+    {
+      "op": "binary &&->||",
+      "fn": "partHeaders",
+      "code": "if (bytes[position] === CR && bytes[position + 1] === LF) {",
+      "from": "&&"
+    },
+    {
+      "op": "binary +->-",
+      "fn": "partHeaders",
+      "code": "if (bytes[position] === CR && bytes[position + 1] === LF) {",
+      "from": "+"
+    },
+    {
+      "op": "binary +->-",
+      "fn": "startsWith",
+      "code": "if (at + prefix.length > bytes.length) return false",
+      "from": "+"
+    },
+    {
+      "op": "binary -->+",
+      "fn": "partsOf",
+      "code": "while (end !== -1 && (end - 2 < position || bytes[end - 2] !== CR || bytes[end - 1] !== LF))",
+      "from": "-"
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "isomorphic",
+      "code": "for (let i = start; i < end; i += 4096) {",
+      "from": "<"
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "partHeaders",
+      "code": "while (start < end && isBlank(bytes[start]!)) start++",
+      "from": "<"
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "scanUntil",
+      "code": "while (i < bytes.length) {",
+      "from": "<"
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "partHeaders",
+      "code": "while (end > position && isBlank(bytes[end - 1]!)) end--",
+      "from": ">"
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "partHeaders",
+      "code": "while (end > start && isBlank(bytes[end - 1]!)) end--",
+      "from": ">"
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "startsWith",
+      "code": "if (at + prefix.length > bytes.length) return false",
+      "from": ">"
+    },
+    {
+      "op": "binary ||->&&",
+      "fn": "partHeaders",
+      "code": "if (bytes[position] !== CR || bytes[position + 1] !== LF) return undefined",
+      "from": "||"
+    },
+    {
+      "op": "binary ||->&&",
+      "fn": "partsOf",
+      "code": "if (bytes[position] !== CR || bytes[position + 1] !== LF) return undefined",
+      "from": "||"
+    },
+    {
+      "op": "condition->false",
+      "fn": "partHeaders",
+      "code": "if (bytes[colon] !== COLON) return undefined",
+      "from": "bytes[colon] !== COLON"
+    },
+    {
+      "op": "condition->false",
+      "fn": "partHeaders",
+      "code": "if (file === undefined) return undefined",
+      "from": "file === undefined"
+    },
+    {
+      "op": "condition->false",
+      "fn": "partHeaders",
+      "code": "if (parsed === undefined) return undefined",
+      "from": "parsed === undefined"
+    },
+    {
+      "op": "condition->false",
+      "fn": "partHeaders",
+      "code": "if (start === end) return undefined",
+      "from": "start === end"
+    },
+    {
+      "op": "condition->false",
+      "fn": "partsOf",
+      "code": "if (bytes[position] !== CR || bytes[position + 1] !== LF) return undefined",
+      "from": "bytes[position] !== CR || bytes[position + 1] !== LF"
+    },
+    {
+      "op": "condition->false",
+      "fn": "partsOf",
+      "code": "if (end === -1) return undefined",
+      "from": "end === -1"
+    },
+    {
+      "op": "condition->false",
+      "fn": "quotedName",
+      "code": "if (bytes[close] !== QUOTE) return undefined",
+      "from": "bytes[close] !== QUOTE"
+    },
+    {
+      "op": "condition->false",
+      "fn": "spells",
+      "code": "for (let i = 0; i < lower.length; i++) if ((bytes[start + i]! | 0x20) !== lower[i]) return false",
+      "from": "(bytes[start + i]! | 0x20) !== lower[i]"
+    },
+    {
+      "op": "condition->false",
+      "fn": "spells",
+      "code": "for (let i = 0; i < lower.length; i++) if ((bytes[start + i]! | 0x20) !== lower[i]) return false",
+      "from": "i < lower.length"
+    },
+    {
+      "op": "condition->false",
+      "fn": "spells",
+      "code": "if (end - start !== lower.length) return false",
+      "from": "end - start !== lower.length"
+    },
+    {
+      "op": "condition->false",
+      "fn": "startsWith",
+      "code": "if (at + prefix.length > bytes.length) return false",
+      "from": "at + prefix.length > bytes.length"
+    },
+    {
+      "op": "condition->true",
+      "fn": "partHeaders",
+      "code": "if (spells(bytes, start, end, CONTENT_TYPE)) {",
+      "from": "spells(bytes, start, end, CONTENT_TYPE)"
+    },
+    {
+      "op": "condition->true",
+      "fn": "quotedName",
+      "code": "if (bytes.subarray(from, close).includes(PERCENT)) {",
+      "from": "bytes.subarray(from, close).includes(PERCENT)"
+    },
+    {
+      "op": "condition->true",
+      "fn": "textOf",
+      "code": "if (byte >= 0x80) return UTF8.decode(bytes.subarray(start, end))",
+      "from": "byte >= 0x80"
+    },
+    {
+      "op": "delete statement",
+      "fn": "partHeaders",
+      "code": "name = null",
+      "from": "name = null"
+    },
+    {
+      "op": "flip boolean",
+      "fn": "spells",
+      "code": "for (let i = 0; i < lower.length; i++) if ((bytes[start + i]! | 0x20) !== lower[i]) return false",
+      "from": "false"
+    },
+    {
+      "op": "flip boolean",
+      "fn": "startsWith",
+      "code": "if (at + prefix.length > bytes.length) return false",
+      "from": "false"
+    },
+    {
+      "op": "return undefined",
+      "fn": "spells",
+      "code": "for (let i = 0; i < lower.length; i++) if ((bytes[start + i]! | 0x20) !== lower[i]) return false",
+      "from": "return false"
+    },
+    {
+      "op": "return undefined",
+      "fn": "spells",
+      "code": "if (end - start !== lower.length) return false",
+      "from": "return false"
+    },
+    {
+      "op": "return undefined",
+      "fn": "startsWith",
+      "code": "for (let i = 0; i < prefix.length; i++) if (bytes[at + i] !== prefix[i]) return false",
+      "from": "return false"
+    },
+    {
+      "op": "return undefined",
+      "fn": "startsWith",
+      "code": "if (at + prefix.length > bytes.length) return false",
+      "from": "return false"
+    }
+  ],
+  "packages/core/src/server/multipart/boundary.ts": [
+    {
+      "op": "binary <-><=",
+      "fn": "boundaryOf",
+      "code": "while (close < end && contentType.charCodeAt(close) !== QUOTE) {",
+      "from": "<"
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "boundaryOf",
+      "code": "while (i < end && isBlank(contentType.charCodeAt(i))) i++",
+      "from": "<"
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "boundaryOf",
+      "code": "while (i < end && isBlank(contentType.charCodeAt(i))) i++",
+      "from": "<",
+      "nth": 1
+    },
+    {
+      "op": "binary <-><=",
+      "fn": "boundaryOf",
+      "code": "while (i < end) {",
+      "from": "<"
+    },
+    {
+      "op": "condition->false",
+      "fn": "boundaryOf",
+      "code": "if (semi === -1) return null",
+      "from": "semi === -1"
+    },
+    {
+      "op": "condition->true",
+      "fn": "boundaryOf",
+      "code": "while (i < end) {",
+      "from": "i < end"
+    }
+  ],
+  "packages/core/src/server/multipart/files.ts": [
+    {
+      "op": "binary <-><=",
+      "fn": "safeFileName",
+      "code": "for (let i = 0; i < raw.length; i++) {",
+      "from": "<"
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "safeFileName",
+      "code": "if (name.length > MAX_FILE_NAME_LENGTH) {",
+      "from": ">"
+    },
+    {
+      "op": "binary >->>=",
+      "fn": "safeFileName",
+      "code": "} else if (start > 0) name = raw.slice(start)",
+      "from": ">"
+    },
+    {
+      "op": "condition->true",
+      "fn": "safeFileName",
+      "code": "if (dirty) {",
+      "from": "dirty"
+    },
+    {
+      "op": "condition->true",
+      "fn": "safeFileName",
+      "code": "if (name.length > MAX_FILE_NAME_LENGTH) {",
+      "from": "name.length > MAX_FILE_NAME_LENGTH"
+    },
+    {
+      "op": "condition->true",
+      "fn": "safeFileName",
+      "code": "} else if (isUnsafeNameCode(code)) dirty = true",
+      "from": "isUnsafeNameCode(code)"
+    },
+    {
+      "op": "condition->true",
+      "fn": "safeFileName",
+      "code": "} else if (start > 0) name = raw.slice(start)",
+      "from": "start > 0"
+    },
+    {
+      "op": "delete statement",
+      "fn": "safeFileName",
+      "code": "dirty = false",
+      "from": "dirty = false"
+    },
+    {
+      "op": "flip boolean",
+      "fn": "safeFileName",
+      "code": "dirty = false",
+      "from": "false"
+    },
+    {
+      "op": "flip boolean",
+      "fn": "safeFileName",
+      "code": "let dirty = false",
+      "from": "false"
+    }
+  ],
+  "packages/core/src/durable-saga/engine.ts": [
+    {
+      "op": "binary !==->===",
+      "fn": "compensateOwned",
+      "code": "if (record.state !== \"compensating\")",
+      "from": "!=="
+    },
+    {
+      "op": "binary ||->&&",
+      "fn": "compensateOwned",
+      "code": "if (step.state === \"compensated\" || step.state === \"failed\") continue",
+      "from": "||"
+    },
+    {
+      "op": "binary ||->&&",
+      "fn": "step",
+      "code": "if (existing.state === \"executing\" || existing.state === \"ambiguous\") {",
+      "from": "||"
+    },
+    {
+      "op": "condition->false",
+      "fn": "committed",
+      "code": "if (index < 0) throw new SagaConcurrencyError(sagaId)",
+      "from": "index < 0"
+    },
+    {
+      "op": "condition->false",
+      "fn": "compensateOwned",
+      "code": "if (record.state !== \"compensating\")",
+      "from": "record.state !== \"compensating\""
+    },
+    {
+      "op": "condition->false",
+      "fn": "compensateOwned",
+      "code": "if (step.state !== \"committed\" && step.state !== \"compensation-failed\") continue",
+      "from": "step.state !== \"committed\" && step.state !== \"compensation-failed\""
+    },
+    {
+      "op": "condition->false",
+      "fn": "compensateOwned",
+      "code": "if (step.state === \"compensated\" || step.state === \"failed\") continue",
+      "from": "step.state === \"compensated\" || step.state === \"failed\""
+    },
+    {
+      "op": "condition->false",
+      "fn": "createSagaEngine",
+      "code": "...(observer === undefined ? undefined : { observers: [observer] }),",
+      "from": "observer === undefined"
+    },
+    {
+      "op": "condition->false",
+      "fn": "errorCode",
+      "code": ": began",
+      "from": "began"
+    },
+    {
+      "op": "condition->false",
+      "fn": "failed",
+      "code": ": failure.began",
+      "from": "failure.began"
+    },
+    {
+      "op": "condition->false",
+      "fn": "failed",
+      "code": "if (index < 0) throw new SagaConcurrencyError(sagaId)",
+      "from": "index < 0"
+    },
+    {
+      "op": "condition->false",
+      "fn": "failurePhase",
+      "code": "error instanceof SagaStepNotCommittedError ? \"failed\" : \"ambiguous\",",
+      "from": "error instanceof SagaStepNotCommittedError"
+    },
+    {
+      "op": "condition->false",
+      "fn": "resumeOwned",
+      "code": "if (error instanceof SagaConcurrencyError) throw error",
+      "from": "error instanceof SagaConcurrencyError"
+    },
+    {
+      "op": "condition->false",
+      "fn": "step",
+      "code": "if (existing.state === \"executing\" || existing.state === \"ambiguous\") {",
+      "from": "existing.state === \"executing\" || existing.state === \"ambiguous\""
+    },
+    {
+      "op": "condition->false",
+      "fn": "step",
+      "code": "if (record.state !== \"running\") throw new SagaConcurrencyError(sagaId)",
+      "from": "record.state !== \"running\""
+    },
+    {
+      "op": "condition->true",
+      "fn": "compensateOwned",
+      "code": "ambiguous.state === \"compensating\" ? ambiguous.compensationEffectId : ambiguous.effectId,",
+      "from": "ambiguous.state === \"compensating\""
+    },
+    {
+      "op": "condition->true",
+      "fn": "compensateOwned",
+      "code": "if (record.state !== \"compensating\")",
+      "from": "record.state !== \"compensating\""
+    },
+    {
+      "op": "condition->true",
+      "fn": "compensateOwned",
+      "code": "if (record.state !== \"manual-review\")",
+      "from": "record.state !== \"manual-review\""
+    },
+    {
+      "op": "condition->true",
+      "fn": "compensateOwned",
+      "code": "if (record.state !== \"manual-review\")",
+      "from": "record.state !== \"manual-review\"",
+      "nth": 1
+    },
+    {
+      "op": "condition->true",
+      "fn": "errorCode",
+      "code": ": began",
+      "from": "began"
+    },
+    {
+      "op": "condition->true",
+      "fn": "failurePhase",
+      "code": "error instanceof SagaStepNotCommittedError ? \"failed\" : \"ambiguous\",",
+      "from": "error instanceof SagaStepNotCommittedError"
+    },
+    {
+      "op": "condition->true",
+      "fn": "resumeOwned",
+      "code": "if (record.state === \"running\")",
+      "from": "record.state === \"running\""
+    },
+    {
+      "op": "delete statement",
+      "fn": "committed",
+      "code": "record = await loadOwned(sagaId, owner)",
+      "from": "record = await loadOwned(sagaId, owner)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "compensateOwned",
+      "code": "assertPositiveMs(maxAttempts, \"saga maxAttempts\")",
+      "from": "assertPositiveMs(maxAttempts, \"saga maxAttempts\")"
+    },
+    {
+      "op": "delete statement",
+      "fn": "compensateOwned",
+      "code": "record = await claim(record, owner)",
+      "from": "record = await claim(record, owner)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "compensateOwned",
+      "code": "record = await save(record, { ...record, state: \"compensating\", updatedAt: now() })",
+      "from": "record = await save(record, { ...record, state: \"compensating\", updatedAt: now() })"
+    },
+    {
+      "op": "delete statement",
+      "fn": "compensateOwned",
+      "code": "throwIfAborted(signal)",
+      "from": "throwIfAborted(signal)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "execute",
+      "code": "assertSagaDefinition(definition)",
+      "from": "assertSagaDefinition(definition)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "execute",
+      "code": "assertToken(sagaId, \"saga id\", 128)",
+      "from": "assertToken(sagaId, \"saga id\", 128)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "executing",
+      "code": "record = await save(record, withStep(record, index, step))",
+      "from": "record = await save(record, withStep(record, index, step))"
+    },
+    {
+      "op": "delete statement",
+      "fn": "failed",
+      "code": "record = await loadOwned(sagaId, owner)",
+      "from": "record = await loadOwned(sagaId, owner)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "resumeOwned",
+      "code": "record = await load(sagaId)",
+      "from": "record = await load(sagaId)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "resumeOwned",
+      "code": "record = await loadOwned(sagaId, owner)",
+      "from": "record = await loadOwned(sagaId, owner)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "resumeOwned",
+      "code": "throwIfAborted(signal)",
+      "from": "throwIfAborted(signal)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "step",
+      "code": "assertToken(name, \"saga step\", 128)",
+      "from": "assertToken(name, \"saga step\", 128)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "step",
+      "code": "record = await loadOwned(sagaId, owner)",
+      "from": "record = await loadOwned(sagaId, owner)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "step",
+      "code": "record = await save(record, { ...record, state: \"manual-review\", updatedAt: now() })",
+      "from": "record = await save(record, { ...record, state: \"manual-review\", updatedAt: now() })"
+    },
+    {
+      "op": "delete statement",
+      "fn": "step",
+      "code": "throwIfAborted(signal)",
+      "from": "throwIfAborted(signal)"
+    }
+  ],
+  "packages/core/src/durable-saga/definition.ts": [
+    {
+      "op": "binary ||->&&",
+      "fn": "assertSagaDefinition",
+      "code": "typeof definition.compensators !== \"object\" ||",
+      "from": "||"
+    }
+  ],
+  "packages/core/src/durable-saga/session.ts": [
+    {
+      "op": "condition->false",
+      "fn": "loadOwned",
+      "code": "if (record.owner !== owner) throw new SagaConcurrencyError(sagaId)",
+      "from": "record.owner !== owner"
+    },
+    {
+      "op": "condition->false",
+      "fn": "save",
+      "code": "...(update.owner === undefined",
+      "from": "update.owner === undefined"
+    },
+    {
+      "op": "condition->false",
+      "fn": "save",
+      "code": "if (next === undefined) throw new SagaConcurrencyError(current.sagaId)",
+      "from": "next === undefined"
+    },
+    {
+      "op": "delete statement",
+      "fn": "load",
+      "code": "assertToken(record.definition, \"stored saga definition\", 128)",
+      "from": "assertToken(record.definition, \"stored saga definition\", 128)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "load",
+      "code": "effectIds.add(step.compensationEffectId)",
+      "from": "effectIds.add(step.compensationEffectId)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "loadFor",
+      "code": "assertSagaDefinition(definition)",
+      "from": "assertSagaDefinition(definition)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "loadFor",
+      "code": "assertToken(sagaId, \"saga id\", 128)",
+      "from": "assertToken(sagaId, \"saga id\", 128)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "loadFor",
+      "code": "throwIfAborted(signal)",
+      "from": "throwIfAborted(signal)"
+    }
+  ],
+  "packages/core/src/durable-saga/reconcile.ts": [
+    {
+      "op": "condition->true",
+      "fn": "reconcileSagasPage",
+      "code": "...(options.cursor === undefined ? undefined : { cursor: options.cursor }),",
+      "from": "options.cursor === undefined"
+    },
+    {
+      "op": "condition->true",
+      "fn": "reconcileSagasPage",
+      "code": "ambiguous.state === \"compensating\"",
+      "from": "ambiguous.state === \"compensating\""
+    }
+  ],
+  "packages/core/src/durable-saga/resolution.ts": [
+    {
+      "op": "delete statement",
+      "fn": "resolveAmbiguity",
+      "code": "assertSagaDefinition(definition)",
+      "from": "assertSagaDefinition(definition)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "resolveAmbiguity",
+      "code": "assertToken(resolution.effectId, \"saga resolution effect id\", 64)",
+      "from": "assertToken(resolution.effectId, \"saga resolution effect id\", 64)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "resolveAmbiguity",
+      "code": "assertToken(resolution.step, \"saga resolution step\", 128)",
+      "from": "assertToken(resolution.step, \"saga resolution step\", 128)"
+    },
+    {
+      "op": "delete statement",
+      "fn": "resolveAmbiguity",
+      "code": "assertToken(sagaId, \"saga id\", 128)",
+      "from": "assertToken(sagaId, \"saga id\", 128)"
     }
   ]
 }
