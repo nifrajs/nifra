@@ -293,6 +293,22 @@ impl UringState {
         }
         true
     }
+
+    #[inline]
+    fn close_deferred_conn(&mut self, conn_id: u32) {
+        self.remove_and_close_conn(conn_id);
+        self.submit_ring();
+    }
+
+    #[inline]
+    fn finish_write_action(
+        &mut self,
+        conn_id: u32,
+        fa: FlushAction,
+        overflow: bool,
+    ) -> WriteResult {
+        finish_uring_write_action(self, conn_id, fa, overflow)
+    }
 }
 
 #[derive(Clone)]
@@ -445,52 +461,6 @@ impl UringServer {
         }
 
         Ok(Self { state })
-    }
-
-    pub fn write_to_conn(
-        &self,
-        conn_id: u32,
-        bytes: &[u8],
-        close_after: bool,
-        close_if_read_ended: bool,
-    ) -> WriteResult {
-        let mut st = self.state.borrow_mut();
-        let st_ref = &mut *st;
-        let now = st_ref.core.tick_now(st_ref.in_poll_loop);
-        let max_write = write_buf_limit(st_ref.core.cfg);
-        if let Some(res) = st_ref.core.try_queue_deferred_write(
-            &st_ref.conns,
-            conn_id,
-            bytes,
-            close_after,
-            close_if_read_ended,
-            max_write,
-        ) {
-            if res == WriteResult::Closed {
-                st_ref.remove_and_close_conn(conn_id);
-                st_ref.submit_ring();
-            }
-            return res;
-        }
-        let Some(conn) = st_ref.conns.get_mut(conn_id) else {
-            return WriteResult::Closed;
-        };
-        let read_ended = conn.core.read_ended;
-        let (fa, overflow) = conn.core.write_direct_or_queue(
-            bytes,
-            now,
-            max_write,
-            close_after,
-            close_if_read_ended,
-        );
-        let result = finish_uring_write_action(st_ref, conn_id, fa, overflow);
-        if result != WriteResult::Closed && read_ended {
-            st_ref.core.turn_dirty = true;
-            if !st_ref.in_poll_loop {
-                st_ref.arm_check();
-            }
-        }
-        result
     }
 
     pub fn close_conn(&self, conn_id: u32) -> bool {

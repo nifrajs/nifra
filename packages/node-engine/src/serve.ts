@@ -80,6 +80,7 @@ const FLAG_IS_H2 = 1 << 7
 const FLAG_HOST_VALID = 1 << 8
 const FLAG_OVER_MAX_BODY = 1 << 9
 const FLAG_LARGE_BODY = 1 << 10
+const FLAG_CT_JSON = 1 << 11
 const FLAG_CHUNKED = 1 << 12
 const FLAG_HAS_CT = 1 << 13
 const FLAG_STREAM_BODY = 1 << 14
@@ -207,7 +208,8 @@ interface RustUvServer {
   getBatchBuffers(): RustBatchBuffers
   getMethod(reqId: number): string | null
   getHeader(reqId: number, name: string): string | null
-  getHeaders(reqId: number): string[]
+  /** `name\nvalue\nname\nvalue...`, names lowercase; empty for none. */
+  getHeaders(reqId: number): string
   getTrailers(reqId: number): string[]
   setResponseTrailers(reqId: number, flatTrailers: string[]): boolean
   writeInformational(reqId: number, status: number, flatHeaders?: string[] | null): boolean
@@ -819,6 +821,34 @@ function fixedHeaders(headers: readonly (readonly [string, string])[]): string[]
 
 const checkedNames = new Set<string>()
 
+/** One validated response header as `headerBlock` writes it: `line` is empty for a field the engine owns. */
+interface HeaderLine {
+  readonly line: string
+  readonly typed: boolean
+}
+
+// A response repeats the same few fields, so what checking one costs (a lower-casing, a name and a
+// value regex, a string join) is paid once per distinct name and value. Bounded: a field whose
+// value changes per request must not grow it.
+const HEADER_LINES_MAX = 256
+const BLOCK_TEMPLATES_MAX = 64
+const headerLines = new Map<string, Map<string, HeaderLine>>()
+let headerLineCount = 0
+
+function rememberHeaderLine(name: string, value: string, entry: HeaderLine): void {
+  if (headerLineCount >= HEADER_LINES_MAX) {
+    headerLines.clear()
+    headerLineCount = 0
+  }
+  let byValue = headerLines.get(name)
+  if (byValue === undefined) {
+    byValue = new Map()
+    headerLines.set(name, byValue)
+  }
+  byValue.set(value, entry)
+  headerLineCount += 1
+}
+
 /**
  * The header lines of a batched response, under the rules of `validateAndBuildFlatHeaders`.
  * `undefined` when one cannot be written: the unbatched writer then refuses it and answers.
@@ -839,13 +869,22 @@ function headerBlock(
         checkedNames.add(name)
       }
       const value = headers[name]
-      const skip = ownedHeader(name)
-      if (!skip && !typed && name.length === 12 && name.toLowerCase() === "content-type") {
-        typed = true
+      if (typeof value === "string") {
+        const seen = headerLines.get(name)?.get(value)
+        if (seen !== undefined) {
+          block += seen.line
+          if (seen.typed) typed = true
+          continue
+        }
       }
+      const skip = ownedHeader(name)
+      const isType = !skip && name.length === 12 && name.toLowerCase() === "content-type"
+      if (isType && !typed) typed = true
       if (typeof value === "string") {
         if (BAD_VALUE.test(value)) return undefined
-        if (!skip) block += `${name}: ${value}\r\n`
+        const line = skip ? "" : `${name}: ${value}\r\n`
+        block += line
+        rememberHeaderLine(name, value, { line, typed: isType })
       } else if (value !== undefined) {
         for (const each of value) {
           if (BAD_VALUE.test(each)) return undefined
@@ -915,7 +954,53 @@ function terminateReqBodyStream(state: ReqBodyStreamState, err: unknown): void {
   for (const wake of waiters) wake(true, err)
 }
 
+/**
+ * An exact-size copy that owns its whole buffer: a view's `.buffer` would expose the rest of a pooled
+ * Buffer. Not zero-filled first, as `new Uint8Array(n)` is, since every byte is overwritten.
+ */
+const copyOf = (bytes: Uint8Array): Uint8Array<ArrayBuffer> => {
+  const copy = Buffer.allocUnsafeSlow(bytes.byteLength)
+  copy.set(bytes)
+  return new Uint8Array(copy.buffer, copy.byteOffset, copy.byteLength)
+}
+
 type SourcedRequest = Request & { [SOURCE]?: RustBatchSource }
+
+/**
+ * A request whose `signal` is created when first read. Passing a signal to the `Request` constructor
+ * links it through undici's dependent-signal machinery, which costs more than the rest of the
+ * construction; a handler that never reads `req.signal` should not pay for it.
+ */
+class EngineRequest extends Request {}
+// Defined on the prototype: TypeScript refuses an accessor over the lib's `signal` property.
+Object.defineProperty(EngineRequest.prototype, "signal", {
+  configurable: true,
+  enumerable: true,
+  get(this: SourcedRequest): AbortSignal {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: every engine-built request is tagged with its source right after construction
+    return (this[SOURCE] as RustBatchSource).abortSignal()
+  },
+})
+
+// A clone is built by the platform from the request's internal signal, which this class never
+// connects to the connection; its signal reads from the source as the original's does.
+Object.defineProperty(EngineRequest.prototype, "clone", {
+  configurable: true,
+  writable: true,
+  value(this: SourcedRequest): Request {
+    const copy: SourcedRequest = Object.getPrototypeOf(EngineRequest.prototype).clone.call(this)
+    const source = this[SOURCE]
+    if (source !== undefined) {
+      copy[SOURCE] = source
+      Object.defineProperty(copy, "signal", {
+        configurable: true,
+        enumerable: true,
+        get: () => source.abortSignal(),
+      })
+    }
+    return copy
+  },
+})
 
 const limitBody = (request: Request): void => {
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the tag is optional, so an untagged Request reads as undefined
@@ -926,11 +1011,12 @@ const limitBody = (request: Request): void => {
  * A request over a streamed body. Its own readers keep the whole body, so they are bounded; reading
  * `body` is not, and nor are a route's capped reads, which shadow these and carry their own limit.
  */
-class StreamedRequest extends Request {}
+class StreamedRequest extends EngineRequest {}
 
-// `clone` is here too: a clone has the plain readers, so its source is limited as it is made.
+// `clone` is here too: a clone has the plain readers, so its source is limited as it is made. Each
+// wraps the `EngineRequest` method, so a clone still gets the connection's signal.
 for (const name of ["arrayBuffer", "bytes", "text", "json", "blob", "formData", "clone"]) {
-  const native: unknown = Reflect.get(Request.prototype, name)
+  const native: unknown = Reflect.get(EngineRequest.prototype, name)
   if (typeof native !== "function") continue
   Object.defineProperty(StreamedRequest.prototype, name, {
     configurable: true,
@@ -1112,7 +1198,8 @@ export function getPeerCertificate(request: Request, detailed = false): PeerCert
 /** Request view backed by the zero-copy `inData` slice with lazy FFI fallback for headers/bodies. */
 class RustBatchSource {
   readonly method: string
-  readonly urlParts: { readonly pathname: string; readonly search: string }
+  readonly pathname: string
+  readonly search: string
   aborted = false
   settled = false
   headWritten = false
@@ -1121,6 +1208,8 @@ class RustBatchSource {
   asyncScope: AsyncResource | undefined
   onAbort: (() => void) | undefined
   onWritable: (() => void) | undefined
+  /** Set only under `engine.eagerRequestSignal`, so the common request keeps its shape. */
+  eagerSignal: true | undefined
 
   private readonly server: RustUvServer
   private id: number
@@ -1141,6 +1230,7 @@ class RustBatchSource {
   private trailersValue: Record<string, string> | undefined
   private requestValue: Request | undefined
   private controller: AbortController | undefined
+  /** The built `Request` reads its body from this source on first use rather than owning a copy. */
 
   constructor(
     server: RustUvServer,
@@ -1161,7 +1251,8 @@ class RustBatchSource {
     this.server = server
     this.id = id
     this.method = method
-    this.urlParts = { pathname, search }
+    this.pathname = pathname
+    this.search = search
     this.target = target
     this.authority = authority
     this.flags = flags
@@ -1183,6 +1274,10 @@ class RustBatchSource {
         max: maxBuffered,
       }
     }
+  }
+
+  get urlParts(): { readonly pathname: string; readonly search: string } {
+    return this
   }
 
   get requestId(): number {
@@ -1270,6 +1365,14 @@ class RustBatchSource {
     }
   }
 
+  abortSignal(): AbortSignal {
+    if (this.controller === undefined) {
+      this.controller = new AbortController()
+      if (this.aborted) this.controller.abort()
+    }
+    return this.controller.signal
+  }
+
   abort(): void {
     if (this.aborted) return
     this.aborted = true
@@ -1302,21 +1405,20 @@ class RustBatchSource {
     if (this.urlValue === undefined) {
       if (this.method === "CONNECT") {
         const target =
-          this.target === "/"
-            ? (this.authority ??
-              (this.id >= 0 ? this.server.getHeader(this.id, "host") : null) ??
-              "localhost")
-            : this.target
+          this.target === "/" ? (this.authority ?? this.hostHeader() ?? "localhost") : this.target
         this.urlValue = `${this.protocol}://${target}`
       } else {
-        const host =
-          this.authority ??
-          (this.id >= 0 ? this.server.getHeader(this.id, "host") : null) ??
-          "localhost"
+        const host = this.authority ?? this.hostHeader() ?? "localhost"
         this.urlValue = `${this.protocol}://${host}${this.target}`
       }
     }
     return this.urlValue
+  }
+
+  /** The Host field: from the parsed headers when they exist, else one engine lookup. */
+  private hostHeader(): string | null {
+    if (this.headersValue !== undefined) return this.headersValue.get("host")
+    return this.id >= 0 ? this.server.getHeader(this.id, "host") : null
   }
 
   header(name: string): string | null {
@@ -1342,10 +1444,11 @@ class RustBatchSource {
 
   get headers(): Headers {
     if (this.headersValue === undefined) {
-      const pairs = this.id < 0 ? [] : this.server.getHeaders(this.id)
+      const block = this.id < 0 ? "" : this.server.getHeaders(this.id)
       const h = new Headers()
-      for (let i = 0; i < pairs.length; i += 2) {
-        h.append(pairs[i] ?? "", pairs[i + 1] ?? "")
+      if (block !== "") {
+        const parts = block.split("\n")
+        for (let i = 0; i + 1 < parts.length; i += 2) h.append(parts[i] ?? "", parts[i + 1] ?? "")
       }
       this.headersValue = h
     }
@@ -1515,18 +1618,18 @@ class RustBatchSource {
     }
     const bytes = this.toBytes()
     if (bytes === null) return Promise.resolve(NO_BODY)
-    // Exactly the body's bytes: `bytes` may be a view into a pooled Buffer.
-    const copy = new Uint8Array(bytes.byteLength)
-    copy.set(bytes)
-    return Promise.resolve(copy.buffer)
+    // A copy, never `bytes` itself: the request replays its body from `bytes`, and a caller may write
+    // to what it was given.
+    return Promise.resolve(copyOf(bytes).buffer)
   }
 
   bytes(): Promise<Uint8Array<ArrayBuffer>> {
     if (this.streamState !== undefined) {
       return this.drainStreamBytes().then((bytes) => new Uint8Array(bytes))
     }
-    // A copy, as `arrayBuffer()`: the view's `.buffer` would expose the rest of a pooled Buffer.
-    return Promise.resolve(new Uint8Array(this.toBytes() ?? NO_BODY_BYTES))
+    const bytes = this.toBytes() ?? NO_BODY_BYTES
+    // A copy, as `arrayBuffer()`.
+    return Promise.resolve(copyOf(bytes))
   }
 
   jsonNow(): { readonly value: unknown; readonly byteLength: number } | undefined {
@@ -1593,14 +1696,11 @@ class RustBatchSource {
 
   get request(): Request {
     if (this.requestValue === undefined) {
-      const controller = new AbortController()
-      if (this.aborted) controller.abort()
-      this.controller = controller
       const init: RequestInit & { duplex?: "half" } = {
         method: this.method,
         headers: this.headers,
-        signal: controller.signal,
       }
+      if (this.eagerSignal === true) init.signal = this.abortSignal()
       if (this.method !== "GET" && this.method !== "HEAD") {
         if (this.streamState !== undefined) {
           const stream = this.body
@@ -1608,9 +1708,24 @@ class RustBatchSource {
             init.body = stream
             init.duplex = "half"
           }
-        } else {
+        } else if (this.hasBufferedBody()) {
+          // The engine drops its copy when the client leaves or a reply is sent natively, so the bytes
+          // are taken now. Handing them to the constructor would copy them again for a route that reads
+          // them through the capped readers; a pull-driven stream copies only on first read. A byte
+          // stream, so a clone's branch gets its own chunk.
           const bytes = this.toBytes()
-          if (bytes !== null) init.body = bytes.slice()
+          init.body = new ReadableStream<Uint8Array<ArrayBuffer>>(
+            {
+              type: "bytes",
+              pull(controller) {
+                if (bytes !== null && bytes.byteLength > 0) controller.enqueue(copyOf(bytes))
+                controller.close()
+              },
+            },
+            // Zero: the default queue pulls once with no reader, copying a body nobody asked for.
+            { highWaterMark: 0 },
+          )
+          init.duplex = "half"
         }
       }
       const built: Request = FORBIDDEN_FETCH_METHODS.has(this.method.toUpperCase())
@@ -1627,10 +1742,10 @@ class RustBatchSource {
                       },
                     })
                   : null
-            return new RawMethodRequest(this, controller.signal, rawBody)
+            return new RawMethodRequest(this, this.abortSignal(), rawBody)
           })()
         : this.streamState === undefined
-          ? new Request(this.url, init)
+          ? new EngineRequest(this.url, init)
           : new StreamedRequest(this.url, init)
       // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: every engine-served request is tagged with its source for per-request controls (trailers, early hints, mTLS peer cert)
       ;(built as SourcedRequest)[SOURCE] = this
@@ -1638,6 +1753,12 @@ class RustBatchSource {
       return built
     }
     return this.requestValue
+  }
+
+  private hasBufferedBody(): boolean {
+    if (this.bodyText !== null) return true
+    if (this.bodyBytes !== undefined) return this.bodyBytes !== null
+    return (this.flags & FLAG_HAS_BODY) !== 0 && this.id >= 0
   }
 }
 
@@ -1904,12 +2025,16 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
   let openingWs: WsUpgrade | undefined
   const jsonTemplates = new Map<number, number>()
   const textTemplates = new Map<number, number>()
+  let tpl200Json = -1
+  let tpl200Text = -1
   let tpl400 = 0
   let tpl413 = 0
   let tpl500 = 0
   let tpl501 = 0
+  let batchDiagActive = false
 
   const jsonTemplate = (status: number): number => {
+    if (status === 200 && tpl200Json >= 0) return tpl200Json
     let id = jsonTemplates.get(status)
     if (id === undefined) {
       id = uvServer.prepareResponse(status, ["content-type", JSON_CONTENT_TYPE])
@@ -1918,7 +2043,35 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     return id
   }
 
+  // A reply that carries the same few header lines every time (a JSON content type on a text body,
+  // a cache policy) is prepared once and queued by id, as a reply with no headers is, so the engine
+  // does not re-read the same block per request. Bounded: a field that varies must not grow it.
+  const blockTemplates = new Map<number, Map<string, number>>()
+  let blockTemplateCount = 0
+  const blockTemplate = (status: number, block: string): number | undefined => {
+    const known = blockTemplates.get(status)?.get(block)
+    if (known !== undefined) return known
+    if (blockTemplateCount >= BLOCK_TEMPLATES_MAX) return undefined
+    const flat: string[] = []
+    for (const line of block.split("\r\n")) {
+      if (line === "") continue
+      const colon = line.indexOf(": ")
+      if (colon < 1) return undefined
+      flat.push(line.slice(0, colon), line.slice(colon + 2))
+    }
+    const id = uvServer.prepareResponse(status, flat)
+    let byBlock = blockTemplates.get(status)
+    if (byBlock === undefined) {
+      byBlock = new Map()
+      blockTemplates.set(status, byBlock)
+    }
+    byBlock.set(block, id)
+    blockTemplateCount += 1
+    return id
+  }
+
   const textTemplate = (status: number): number => {
+    if (status === 200 && tpl200Text >= 0) return tpl200Text
     let id = textTemplates.get(status)
     if (id === undefined) {
       id = uvServer.prepareResponse(status, ["content-type", "text/plain; charset=utf-8"])
@@ -2524,7 +2677,12 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     const type = outcome.kind === "json" ? JSON_CONTENT_TYPE : undefined
     const block = headerBlock(headers, cookies, type)
     // An empty block would read as a templated slot.
-    return block !== undefined && block !== "" && queueBlock(reqId, status, block, body)
+    if (block === undefined || block === "") return false
+    if (cookies === undefined) {
+      const template = blockTemplate(status, block)
+      if (template !== undefined) return queueSync(reqId, template, body)
+    }
+    return queueBlock(reqId, status, block, body)
   }
 
   const defaultOutcomeContentType = (
@@ -2622,13 +2780,23 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     const ctLen = inMeta[b + 9] ?? 0
 
     const rawPath = inData.toString("latin1", pathOff, pathOff + pathLen)
-    const rawQuery = queryLen === 0 ? "" : inData.toString("latin1", queryOff, queryOff + queryLen)
-    const asSent = queryLen === 0 ? rawPath : `${rawPath}?${rawQuery}`
-    const target = resolveRequestTarget(asSent, policy.normalizeTarget)
-    const queryStart =
-      target === asSent ? (queryLen === 0 ? -1 : rawPath.length) : target.indexOf("?")
-    const pathname = queryStart === -1 ? target : target.slice(0, queryStart)
-    const search = queryStart === -1 ? "" : target.slice(queryStart)
+    let pathname: string
+    let search: string
+    let target: string
+    if (queryLen === 0 && !policy.normalizeTarget && rawPath.charCodeAt(0) === 47) {
+      pathname = rawPath
+      search = ""
+      target = rawPath
+    } else {
+      const rawQuery =
+        queryLen === 0 ? "" : inData.toString("latin1", queryOff, queryOff + queryLen)
+      const asSent = queryLen === 0 ? rawPath : `${rawPath}?${rawQuery}`
+      target = resolveRequestTarget(asSent, policy.normalizeTarget)
+      const queryStart =
+        target === asSent ? (queryLen === 0 ? -1 : rawPath.length) : target.indexOf("?")
+      pathname = queryStart === -1 ? target : target.slice(0, queryStart)
+      search = queryStart === -1 ? "" : target.slice(queryStart)
+    }
 
     let bodyText: string | null = null
     let bodyBytes: Uint8Array<ArrayBuffer> | null | undefined
@@ -2647,8 +2815,13 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     // Carried in the batch, which the next one overwrites; a request with a body is where it is read.
     let contentType: string | null | undefined
     if ((flags & FLAG_HAS_BODY) !== 0) {
-      contentType =
-        (flags & FLAG_HAS_CT) === 0 ? null : inData.toString("latin1", ctOff, ctOff + ctLen)
+      if ((flags & FLAG_HAS_CT) === 0) {
+        contentType = null
+      } else if ((flags & FLAG_CT_JSON) !== 0 && ctLen === 16) {
+        contentType = JSON_CONTENT_TYPE
+      } else {
+        contentType = inData.toString("latin1", ctOff, ctOff + ctLen)
+      }
     }
 
     const isWsHandshake = checkUpgrade && methodIdx === 0 && (flags & FLAG_IS_WS_UPGRADE) !== 0
@@ -2674,7 +2847,8 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       maxBodySize,
     )
     source.asyncScope = currentRequestScope
-    if (hasHttpDiagnosticsSubscribers()) {
+    if (eagerRequestSignal === true) source.eagerSignal = true
+    if (batchDiagActive) {
       source.diag = beginHttpDiagnostics(source, source, serverHandleRef)
     }
 
@@ -2744,7 +2918,9 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       } else if (queueOutcome(reqId, outcome, isHead)) {
         source.responseStatus =
           outcome.kind === "response" ? outcome.response.status : outcome.status
-        finish(source)
+        source.settled = true
+        source.diag?.finish(source.responseStatus)
+        source.release()
       } else {
         inflight.set(reqId, source)
         writeComplexOutcome(source, outcome, isHead, defaultOutcomeContentType(outcome, isHead))
@@ -2772,21 +2948,25 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     }
   }
 
-  const onBatch = (count: number): void => {
-    serveScope.runInAsyncScope(() => {
-      for (let i = 0; i < count; i++) {
-        try {
-          dispatchIsolated(i)
-        } catch (error) {
-          // An exception out of this callback is uncaught and ends the process.
-          report?.(error)
-          const reqId = bufs.inMeta[i * bufs.inSlotU32s] ?? 0
-          const source = inflight.get(reqId)
-          if (source === undefined) queueSync(reqId, tpl500, INTERNAL_ERROR_BODY)
-          else fail(source, error)
-        }
+  const dispatchAll = (count: number): void => {
+    for (let i = 0; i < count; i++) {
+      try {
+        dispatchIsolated(i)
+      } catch (error) {
+        // An exception out of this callback is uncaught and ends the process.
+        report?.(error)
+        const reqId = bufs.inMeta[i * bufs.inSlotU32s] ?? 0
+        const source = inflight.get(reqId)
+        if (source === undefined) queueSync(reqId, tpl500, INTERNAL_ERROR_BODY)
+        else fail(source, error)
       }
-    })
+    }
+  }
+
+  const onBatch = (count: number): void => {
+    batchDiagActive = hasHttpDiagnosticsSubscribers()
+    // Per-request scopes are created inside this one, so they inherit the context `serve()` captured.
+    serveScope.runInAsyncScope(dispatchAll, undefined, count)
 
     flush()
   }
@@ -3046,6 +3226,10 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
   if (streamRequestBodies !== undefined && typeof streamRequestBodies !== "boolean") {
     throw new TypeError("@nifrajs/node-engine: `engine.streamRequestBodies` must be a boolean")
   }
+  const eagerRequestSignal = options.engine?.eagerRequestSignal
+  if (eagerRequestSignal !== undefined && typeof eagerRequestSignal !== "boolean") {
+    throw new TypeError("@nifrajs/node-engine: `engine.eagerRequestSignal` must be a boolean")
+  }
   const listenerFd = options.engine?.listenerFd
   if (
     listenerFd !== undefined &&
@@ -3240,6 +3424,8 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     )
   }
   maxOutBytes = outData.byteLength
+  tpl200Json = jsonTemplate(200)
+  tpl200Text = textTemplate(200)
   tpl400 = textTemplate(400)
   tpl413 = jsonTemplate(413)
   tpl500 = jsonTemplate(500)

@@ -24,7 +24,7 @@ const output = await Bun.build({
       setup(build) {
         for (const [name, bindings] of Object.entries(observers)) {
           if (!bindings.length) continue
-          build.onLoad({ filter: new RegExp(`/${name}\\.ts$`) }, async ({ path }) => ({
+          build.onLoad({ filter: new RegExp(`[\\\\/]${name}\\.ts$`) }, async ({ path }) => ({
             loader: "ts",
             contents: `${await Bun.file(path).text()}\nexport {${bindings.join(",")}}\n`,
           }))
@@ -36,7 +36,9 @@ const output = await Bun.build({
 if (!output.success) throw new AggregateError(output.logs)
 const bundles = new Map(
   await Promise.all(
-    output.outputs.map(async (file) => [file.path.split("/").at(-1), await file.text()] as const),
+    output.outputs.map(
+      async (file) => [file.path.split(/[\\/]/).at(-1), await file.text()] as const,
+    ),
   ),
 )
 

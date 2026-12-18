@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { cpSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, sep } from "node:path"
 import { version } from "../package.json"
 
 test("the detector reports both physical copies once and ignores hot reloads", () => {
@@ -31,8 +31,8 @@ test("the detector reports both physical copies once and ignores hot reloads", (
       else {
         expect(message.match(/is loaded/g)).toHaveLength(1)
         expect(message).toContain(version)
-        expect(message).toContain("left/")
-        expect(message).toContain("right/")
+        expect(message).toContain(`left${sep}`)
+        expect(message).toContain(`right${sep}`)
       }
     }
   } finally {

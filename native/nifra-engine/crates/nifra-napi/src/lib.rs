@@ -793,11 +793,6 @@ impl PendingReq {
         self.cold.as_ref().and_then(|c| c.custom_method.as_deref())
     }
 
-    #[inline]
-    fn body(&self) -> Option<&[u8]> {
-        self.cold.as_ref().and_then(|c| c.body.as_deref())
-    }
-
     fn parsed_head(&mut self, arena: &[u8]) -> &[String] {
         let raw = &self.raw_head;
         let cold = self.cold.get_or_insert_with(Default::default);
@@ -815,6 +810,21 @@ fn collect_validated_headers(head: &[u8]) -> Vec<String> {
             ]
         })
         .collect()
+}
+
+/// Every validated field as `name\nvalue\nname\nvalue...`, names lowercased. A validated field holds no
+/// LF, so one string crosses the boundary where a `Vec<String>` makes a JS string per element.
+fn joined_validated_headers(head: &[u8]) -> String {
+    let mut out = String::with_capacity(head.len());
+    for (name, value) in validated_headers(head) {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.extend(name.iter().map(|b| b.to_ascii_lowercase() as char));
+        out.push('\n');
+        out.push_str(&latin1_text(value));
+    }
+    out
 }
 
 fn validated_header(head: &[u8], name: &str) -> Option<String> {
@@ -932,6 +942,16 @@ struct ConnMetaSlot {
 }
 
 impl ConnMetaSlot {
+    #[inline(always)]
+    fn is_special_mode(&self) -> bool {
+        self.refuse_input
+            || self.ws.is_some()
+            || self.h1_tunnel.is_some()
+            || self.h1_connect_pending
+            || self.h2.is_some()
+            || self.h1_body_stream.is_some()
+    }
+
     #[inline]
     fn clear_for(&mut self, new_gen_id: u32) {
         self.gen_id = new_gen_id;
@@ -1057,14 +1077,27 @@ impl ConnMetaTable {
         }
     }
 
-    fn set_pending_head(&mut self, conn_id: u32, head: u32) {
+    fn set_pending_head_and_clear_h1(
+        &mut self,
+        conn_id: u32,
+        head: u32,
+        clear_h1_req_id: Option<u32>,
+    ) -> bool {
         if let Some(slot) = self.get_mut(conn_id) {
             slot.pending_head = head;
+            if clear_h1_req_id == Some(slot.h1_head)
+                && slot.h1_head != 0
+                && slot.h1_overflow.is_none()
+            {
+                slot.h1_head = 0;
+                return true;
+            }
         } else if head == 0 {
             self.retired_pending.remove(&conn_id);
         } else {
             self.retired_pending.insert(conn_id, head);
         }
+        false
     }
 
     fn clear_conn(&mut self, conn_id: u32) -> ClearedConn {
@@ -1123,6 +1156,7 @@ fn h1_write(
 
 /// Send `bytes` of request `req_id`'s HTTP/1.1 response in request order. `finish` marks the response
 /// complete; `keep_alive` is the request's own keep-alive. Returns `Closed` once the socket is gone.
+#[allow(clippy::too_many_arguments)] // Hot-path HTTP/1.1 response sender; avoids wrapping disjoint borrow arguments per flush
 fn h1_send(
     server: &UvServer,
     st: &mut UvHttpShared,
@@ -1132,20 +1166,35 @@ fn h1_send(
     finish: bool,
     keep_alive: bool,
 ) -> WriteResult {
+    h1_send_at(server, st, conn_id, req_id, bytes, finish, keep_alive, None)
+}
+
+// nifra-allow(unjustifiedAllow): one more argument than `h1_send`, the batch clock; a parameter struct would add a copy per reply
+#[allow(clippy::too_many_arguments)]
+fn h1_send_at(
+    server: &UvServer,
+    st: &mut UvHttpShared,
+    conn_id: u32,
+    req_id: u32,
+    bytes: &[u8],
+    finish: bool,
+    keep_alive: bool,
+    now: Option<std::time::Instant>,
+) -> WriteResult {
     let mut taken_order = {
         let Some(slot) = st.conn_meta.get_mut(conn_id) else {
-            return server.write_to_conn_h1(conn_id, bytes, finish && !keep_alive, finish);
+            return server.write_to_conn_h1_at(conn_id, bytes, finish && !keep_alive, finish, now);
         };
         if let Some(order) = slot.h1_overflow.take() {
             order
         } else if slot.h1_head == req_id {
             if finish {
                 slot.h1_head = 0;
-                return server.write_to_conn_h1(conn_id, bytes, !keep_alive, true);
+                return server.write_to_conn_h1_at(conn_id, bytes, !keep_alive, true, now);
             }
             return server.write_to_conn(conn_id, bytes, false);
         } else {
-            return server.write_to_conn_h1(conn_id, bytes, finish && !keep_alive, finish);
+            return server.write_to_conn_h1_at(conn_id, bytes, finish && !keep_alive, finish, now);
         }
     };
 
@@ -1351,23 +1400,47 @@ impl PendingSlab {
 
     #[inline]
     fn remove(&mut self, conn_meta: &mut ConnMetaTable, id: u32) -> Option<PendingReq> {
+        self.remove_with_h1_head(conn_meta, id, false)
+            .map(|(v, _)| v)
+    }
+
+    /// Remove `id` and, when `clear_h1_head` is true, also clear `slot.h1_head` in the same
+    /// `conn_meta` lookup when this request is the sole in-flight HTTP/1.1 head on its connection.
+    #[inline]
+    fn remove_with_h1_head(
+        &mut self,
+        conn_meta: &mut ConnMetaTable,
+        id: u32,
+        clear_h1_head: bool,
+    ) -> Option<(PendingReq, bool)> {
         if id == 0 {
             return None;
         }
         let idx = (id - 1) as usize;
         let slot = self.slots.get_mut(idx)?;
         let val = slot.take()?;
-        if let Some(prev) = self.get_mut(val.prev_on_conn) {
+        let clear_h1 = (clear_h1_head && val.h2_stream_id().is_none()).then_some(id);
+        let direct_h1 = if let Some(prev) = self.get_mut(val.prev_on_conn) {
             prev.next_on_conn = val.next_on_conn;
+            clear_h1.is_some_and(|req_id| {
+                conn_meta.get_mut(val.conn_id).is_some_and(|meta| {
+                    if meta.h1_overflow.is_none() && meta.h1_head == req_id {
+                        meta.h1_head = 0;
+                        true
+                    } else {
+                        false
+                    }
+                })
+            })
         } else {
-            conn_meta.set_pending_head(val.conn_id, val.next_on_conn);
-        }
+            conn_meta.set_pending_head_and_clear_h1(val.conn_id, val.next_on_conn, clear_h1)
+        };
         if let Some(next) = self.get_mut(val.next_on_conn) {
             next.prev_on_conn = val.prev_on_conn;
         }
         self.free.push(idx as u32);
         self.active -= 1;
-        Some(val)
+        Some((val, direct_h1))
     }
 
     fn remove_connection(&mut self, conn_meta: &mut ConnMetaTable, conn_id: u32) -> Vec<u32> {
@@ -1547,18 +1620,36 @@ impl UvHttpShared {
     }
 
     #[inline]
-    fn remove_pending(&mut self, req_id: u32) -> Option<PendingReq> {
-        let req = self.pending.remove(&mut self.conn_meta, req_id)?;
+    fn remove_pending_inner(
+        &mut self,
+        req_id: u32,
+        clear_h1_head: bool,
+    ) -> Option<(PendingReq, bool)> {
+        let (req, direct_h1) =
+            self.pending
+                .remove_with_h1_head(&mut self.conn_meta, req_id, clear_h1_head)?;
         if req.is_connect() && req.h2_stream_id().is_none() {
-            if let Some(slot) = self.conn_meta.get_mut(req.conn_id) {
-                if slot.h1_connect_req_id == req_id {
-                    slot.h1_connect_pending = false;
-                    slot.h1_connect_req_id = 0;
-                    slot.h1_connect_head.clear();
-                }
+            if let Some(slot) = self
+                .conn_meta
+                .get_mut(req.conn_id)
+                .filter(|s| s.h1_connect_req_id == req_id)
+            {
+                slot.h1_connect_pending = false;
+                slot.h1_connect_req_id = 0;
+                slot.h1_connect_head.clear();
             }
         }
-        Some(req)
+        Some((req, direct_h1))
+    }
+
+    #[inline]
+    fn remove_pending(&mut self, req_id: u32) -> Option<PendingReq> {
+        self.remove_pending_inner(req_id, false).map(|(r, _)| r)
+    }
+
+    #[inline]
+    fn remove_pending_h1(&mut self, req_id: u32) -> Option<(PendingReq, bool)> {
+        self.remove_pending_inner(req_id, true)
     }
 
     fn disconnect_pending(&mut self, conn_id: u32) -> Vec<u32> {
@@ -1635,8 +1726,8 @@ fn invoke_on_batch_unlocked(shared: &Rc<RefCell<UvHttpShared>>) {
     unsafe { call_js_u32(raw_env, on_batch_ref, count as u32) };
 
     // A stream reset while its request was still in that batch is aborted now, once JS has it.
-    let resets = {
-        let mut st = shared.borrow_mut();
+    let mut st = shared.borrow_mut();
+    if !st.reset_in_batch.is_empty() {
         let resets = std::mem::take(&mut st.reset_in_batch);
         let mut aborted = Vec::with_capacity(resets.len());
         for (id, conn_id, stream_id) in resets {
@@ -1649,12 +1740,12 @@ fn invoke_on_batch_unlocked(shared: &Rc<RefCell<UvHttpShared>>) {
                 aborted.push(id);
             }
         }
-        aborted
-    };
-    notify_each(shared, resets, |st| st.on_aborted_ref);
+        drop(st);
+        notify_each(shared, aborted, |st| st.on_aborted_ref);
+        st = shared.borrow_mut();
+    }
 
     // Promote any request that stayed async past `onBatch` out of the per-batch head arena.
-    let mut st = shared.borrow_mut();
     let UvHttpShared {
         ref mut pending,
         ref mut batch_heads,
@@ -1682,10 +1773,6 @@ fn invoke_on_batch_unlocked(shared: &Rc<RefCell<UvHttpShared>>) {
 
 unsafe fn call_js_ws_drain(raw_env: sys::napi_env, cb_ref: sys::napi_ref, socket_id: u32) {
     call_js_u32(raw_env, cb_ref, socket_id);
-}
-
-fn head_has_header_name(raw_head: &[u8], target: &str) -> bool {
-    validated_headers(raw_head).any(|(name, _)| name.eq_ignore_ascii_case(target.as_bytes()))
 }
 
 fn pending_accept_encoding(pending: &mut PendingReq, batch_heads: &[u8]) -> Option<String> {
@@ -1934,546 +2021,574 @@ impl HttpUvCallbacks {
         #[cfg(feature = "fault-injection")]
         assert!(!read_buf.starts_with(b"PANIC "), "injected fault");
         let mut st = self.shared.borrow_mut();
-
-        if st.conn_meta.get(conn_id).is_some_and(|s| s.refuse_input) {
-            return ConnAction::Continue {
-                consumed: read_buf.len(),
-            };
-        }
-
-        // If this connection has already upgraded to WebSocket, decode RFC 6455 frames directly.
-        if let Some(ws) = st
-            .conn_meta
-            .get_mut(conn_id)
-            .and_then(|s| s.ws.as_deref_mut())
-        {
-            ws.awaiting_pong.set(false);
-            let feed = ws.conn.feed(read_buf, write_buf);
-            let has_close = feed
-                .events
-                .iter()
-                .any(|e| matches!(e, WsEvent::Close { .. }));
-            if has_close {
-                ws.close_emitted = true;
-            }
-            drop(st);
-            for event in &feed.events {
-                let (raw_env, msg_ref, close_ref) = {
-                    let st = self.shared.borrow();
-                    (st.raw_env, st.on_ws_message_ref, st.on_ws_close_ref)
-                };
-                match event {
-                    // SAFETY: `self.shared` is unborrowed and `raw_env`/`msg_ref` are live on the loop thread.
-                    WsEvent::Text(_) | WsEvent::Binary(_) => unsafe {
-                        call_js_ws_message(raw_env, msg_ref, conn_id, event);
-                    },
-                    // SAFETY: `self.shared` borrow ends before invoking JS with live `raw_env`/`close_ref`.
-                    WsEvent::Close { code, reason } => unsafe {
-                        let topics = {
-                            let mut st = self.shared.borrow_mut();
-                            st.conn_meta
-                                .get_mut(conn_id)
-                                .and_then(|s| s.ws.as_deref_mut())
-                                .map(|w| std::mem::take(&mut w.topics))
-                                .unwrap_or_default()
-                        };
-                        if !topics.is_empty() {
-                            unsubscribe_all_ws_topics(
-                                &mut self.shared.borrow_mut(),
-                                conn_id,
-                                topics,
-                            );
-                        }
-                        call_js_ws_close(raw_env, close_ref, conn_id, *code, reason);
-                    },
+        let mut consumed = 0usize;
+        let mut resume = ChunkResume::default();
+        let maybe_h2_preface = read_buf.first() == Some(&b'P')
+            && (read_buf.len() == 1 || read_buf.get(1) == Some(&b'R'));
+        let check_special = match st.conn_meta.get_mut(conn_id) {
+            Some(slot) => {
+                if slot.is_special_mode() || maybe_h2_preface {
+                    true
+                } else {
+                    if let Some(r) = slot.chunk_resume.take() {
+                        resume = *r;
+                    }
+                    false
                 }
             }
-            return if feed.close_after_write {
-                ConnAction::CloseAfterWrite {
-                    consumed: feed.consumed,
-                }
-            } else {
-                ConnAction::Continue {
-                    consumed: feed.consumed,
-                }
-            };
-        }
-
-        // Active HTTP/1.1 CONNECT tunnel: forward raw socket bytes directly to JS.
-        if let Some(tunnel_id) = st
-            .conn_meta
-            .get(conn_id)
-            .and_then(|s| s.h1_tunnel.as_ref().map(|t| t.id))
-        {
-            let raw_env = st.raw_env;
-            let data_ref = st.on_connect_data_ref;
-            drop(st);
-            // SAFETY: `st` was dropped above and `raw_env`/`data_ref` are live on the loop thread.
-            unsafe { call_js_connect_data(raw_env, data_ref, tunnel_id, read_buf) };
-            return ConnAction::Continue {
-                consumed: read_buf.len(),
-            };
-        }
-
-        // Pending HTTP/1.1 CONNECT awaiting JS accept/reject: hold extra tunnel bytes instead of parsing HTTP.
-        if st
-            .conn_meta
-            .get(conn_id)
-            .is_some_and(|s| s.h1_connect_pending)
-        {
-            let max_head = st.limits.max_body_size.max(64 * 1024);
-            if let Some(slot) = st.conn_meta.get_mut(conn_id) {
-                let avail = max_head.saturating_sub(slot.h1_connect_head.len());
-                if read_buf.len() > avail {
-                    return ConnAction::CloseNow;
-                }
-                slot.h1_connect_head.extend_from_slice(read_buf);
-            }
-            return ConnAction::Continue {
-                consumed: read_buf.len(),
-            };
-        }
-
-        // Check HTTP/2 (existing H2 connection or incoming client preface when http2 is enabled).
-        let h2_mode = if st.conn_meta.get(conn_id).is_some_and(|s| s.h2.is_some()) {
-            1u8 // active H2
-        } else if st.http2_enabled {
-            if read_buf.starts_with(CLIENT_PREFACE) {
-                let cfg = st.h2_cfg;
-                st.conn_meta.ensure(conn_id).h2 = Some(Box::new(H2Conn::new(cfg)));
-                1u8
-            } else if read_buf.len() < CLIENT_PREFACE.len() && CLIENT_PREFACE.starts_with(read_buf)
-            {
-                2u8 // partial H2 preface, wait for more bytes
-            } else {
-                0u8
-            }
-        } else if read_buf.starts_with(b"PRI * HTTP/2.0") {
-            3u8 // H2 disabled: refuse H2 preface immediately
-        } else {
-            0u8
+            None => maybe_h2_preface,
         };
-        if h2_mode == 2 {
-            return ConnAction::Continue { consumed: 0 };
-        }
-        if h2_mode == 3 {
-            // RFC 9113 section 3.3: a server without prior-knowledge HTTP/2 answers the preface as the
-            // HTTP/1.1 request it looks like, with a 505, so the client sees a refusal and not a hang-up.
-            write_buffered_response(
-                write_buf,
-                505,
-                &[("content-type", "text/plain"), ("connection", "close")],
-                Some(b"HTTP/2 is not enabled"),
-            );
-            return ConnAction::CloseAfterWrite {
-                consumed: read_buf.len(),
-            };
-        }
-        if h2_mode == 1 {
-            let Some(h2) = st
+
+        if check_special {
+            if st.conn_meta.get(conn_id).is_some_and(|s| s.refuse_input) {
+                return ConnAction::Continue {
+                    consumed: read_buf.len(),
+                };
+            }
+
+            // If this connection has already upgraded to WebSocket, decode RFC 6455 frames directly.
+            if let Some(ws) = st
                 .conn_meta
                 .get_mut(conn_id)
-                .and_then(|s| s.h2.as_deref_mut())
-            else {
-                return ConnAction::CloseNow;
-            };
-            let feed = h2.feed(read_buf, write_buf);
-            drop(st);
-            for event in feed.events {
-                match event {
-                    H2Event::Request(req) => {
-                        let inline_body = !req.streaming_body
-                            && !req.is_ws_upgrade
-                            && req.body.len() <= nifra_http::abi::INLINE_BODY_MAX;
-                        let ct_len = h2_content_type(&req).map_or(0, str::len);
-                        let needed = req.path.len()
-                            + req.query.len()
-                            + ct_len
-                            + if inline_body { req.body.len() } else { 0 };
-                        if !has_batch_room(&self.shared.borrow(), needed) {
-                            invoke_on_batch_unlocked(&self.shared);
-                        }
-                        let is_streaming = req.streaming_body;
-                        let stream_id = req.stream_id;
-                        let mut st = self.shared.borrow_mut();
-                        if !pack_h2_into_shared(&mut st, conn_id, req) {
-                            if let Some(conn) = st
-                                .conn_meta
-                                .get_mut(conn_id)
-                                .and_then(|s| s.h2.as_deref_mut())
-                            {
-                                // INTERNAL_ERROR: this request did not fit the bridge's batch.
-                                conn.reset_stream(stream_id, 0x2, write_buf);
+                .and_then(|s| s.ws.as_deref_mut())
+            {
+                ws.awaiting_pong.set(false);
+                let feed = ws.conn.feed(read_buf, write_buf);
+                let has_close = feed
+                    .events
+                    .iter()
+                    .any(|e| matches!(e, WsEvent::Close { .. }));
+                if has_close {
+                    ws.close_emitted = true;
+                }
+                drop(st);
+                for event in &feed.events {
+                    let (raw_env, msg_ref, close_ref) = {
+                        let st = self.shared.borrow();
+                        (st.raw_env, st.on_ws_message_ref, st.on_ws_close_ref)
+                    };
+                    match event {
+                        // SAFETY: `self.shared` is unborrowed and `raw_env`/`msg_ref` are live on the loop thread.
+                        WsEvent::Text(_) | WsEvent::Binary(_) => unsafe {
+                            call_js_ws_message(raw_env, msg_ref, conn_id, event);
+                        },
+                        // SAFETY: `self.shared` borrow ends before invoking JS with live `raw_env`/`close_ref`.
+                        WsEvent::Close { code, reason } => unsafe {
+                            let topics = {
+                                let mut st = self.shared.borrow_mut();
+                                st.conn_meta
+                                    .get_mut(conn_id)
+                                    .and_then(|s| s.ws.as_deref_mut())
+                                    .map(|w| std::mem::take(&mut w.topics))
+                                    .unwrap_or_default()
+                            };
+                            if !topics.is_empty() {
+                                unsubscribe_all_ws_topics(
+                                    &mut self.shared.borrow_mut(),
+                                    conn_id,
+                                    topics,
+                                );
                             }
-                        } else if is_streaming {
-                            drop(st);
-                            invoke_on_batch_unlocked(&self.shared);
-                        }
+                            call_js_ws_close(raw_env, close_ref, conn_id, *code, reason);
+                        },
                     }
-                    H2Event::StreamData {
-                        stream_id,
-                        data,
-                        end_stream,
-                    } => {
-                        // Ensure any RequestHead already packed for this stream has reached JS first.
-                        if self.shared.borrow().batch_count > 0 {
-                            invoke_on_batch_unlocked(&self.shared);
-                        }
-                        let ws_feed = {
+                }
+                return if feed.close_after_write {
+                    ConnAction::CloseAfterWrite {
+                        consumed: feed.consumed,
+                    }
+                } else {
+                    ConnAction::Continue {
+                        consumed: feed.consumed,
+                    }
+                };
+            }
+
+            // Active HTTP/1.1 CONNECT tunnel: forward raw socket bytes directly to JS.
+            if let Some(tunnel_id) = st
+                .conn_meta
+                .get(conn_id)
+                .and_then(|s| s.h1_tunnel.as_ref().map(|t| t.id))
+            {
+                let raw_env = st.raw_env;
+                let data_ref = st.on_connect_data_ref;
+                drop(st);
+                // SAFETY: `st` was dropped above and `raw_env`/`data_ref` are live on the loop thread.
+                unsafe { call_js_connect_data(raw_env, data_ref, tunnel_id, read_buf) };
+                return ConnAction::Continue {
+                    consumed: read_buf.len(),
+                };
+            }
+
+            // Pending HTTP/1.1 CONNECT awaiting JS accept/reject: hold extra tunnel bytes instead of parsing HTTP.
+            if st
+                .conn_meta
+                .get(conn_id)
+                .is_some_and(|s| s.h1_connect_pending)
+            {
+                let max_head = st.limits.max_body_size.max(64 * 1024);
+                if let Some(slot) = st.conn_meta.get_mut(conn_id) {
+                    let avail = max_head.saturating_sub(slot.h1_connect_head.len());
+                    if read_buf.len() > avail {
+                        return ConnAction::CloseNow;
+                    }
+                    slot.h1_connect_head.extend_from_slice(read_buf);
+                }
+                return ConnAction::Continue {
+                    consumed: read_buf.len(),
+                };
+            }
+
+            // Check HTTP/2 (existing H2 connection or incoming client preface when http2 is enabled).
+            let h2_mode = if st.conn_meta.get(conn_id).is_some_and(|s| s.h2.is_some()) {
+                1u8 // active H2
+            } else if st.http2_enabled {
+                if read_buf.starts_with(CLIENT_PREFACE) {
+                    let cfg = st.h2_cfg;
+                    st.conn_meta.ensure(conn_id).h2 = Some(Box::new(H2Conn::new(cfg)));
+                    1u8
+                } else if read_buf.len() < CLIENT_PREFACE.len()
+                    && CLIENT_PREFACE.starts_with(read_buf)
+                {
+                    2u8 // partial H2 preface, wait for more bytes
+                } else {
+                    0u8
+                }
+            } else if read_buf.starts_with(b"PRI * HTTP/2.0") {
+                3u8 // H2 disabled: refuse H2 preface immediately
+            } else {
+                0u8
+            };
+            if h2_mode == 2 {
+                return ConnAction::Continue { consumed: 0 };
+            }
+            if h2_mode == 3 {
+                // RFC 9113 section 3.3: a server without prior-knowledge HTTP/2 answers the preface as the
+                // HTTP/1.1 request it looks like, with a 505, so the client sees a refusal and not a hang-up.
+                write_buffered_response(
+                    write_buf,
+                    505,
+                    &[("content-type", "text/plain"), ("connection", "close")],
+                    Some(b"HTTP/2 is not enabled"),
+                );
+                return ConnAction::CloseAfterWrite {
+                    consumed: read_buf.len(),
+                };
+            }
+            if h2_mode == 1 {
+                let Some(h2) = st
+                    .conn_meta
+                    .get_mut(conn_id)
+                    .and_then(|s| s.h2.as_deref_mut())
+                else {
+                    return ConnAction::CloseNow;
+                };
+                let feed = h2.feed(read_buf, write_buf);
+                drop(st);
+                for event in feed.events {
+                    match event {
+                        H2Event::Request(req) => {
+                            let inline_body = !req.streaming_body
+                                && !req.is_ws_upgrade
+                                && req.body.len() <= nifra_http::abi::INLINE_BODY_MAX;
+                            let ct_len = h2_content_type(&req).map_or(0, str::len);
+                            let needed = req.path.len()
+                                + req.query.len()
+                                + ct_len
+                                + if inline_body { req.body.len() } else { 0 };
+                            if !has_batch_room(&self.shared.borrow(), needed) {
+                                invoke_on_batch_unlocked(&self.shared);
+                            }
+                            let is_streaming = req.streaming_body;
+                            let stream_id = req.stream_id;
                             let mut st = self.shared.borrow_mut();
-                            let UvHttpShared {
-                                ref mut conn_meta,
-                                raw_env,
-                                on_ws_message_ref,
-                                on_ws_close_ref,
-                                ..
-                            } = *st;
-                            if let Some(slot) = conn_meta.get_mut(conn_id) {
-                                if let Some((socket_id, ws)) = slot.h2_ws.get_mut(&stream_id) {
-                                    let socket_id = *socket_id;
-                                    ws.awaiting_pong.set(false);
-                                    let mut out_ws = Vec::new();
-                                    let ws_res = ws.conn.feed(&data, &mut out_ws);
-                                    let mut cut = false;
-                                    if !out_ws.is_empty() {
-                                        if let Some(h2) = slot.h2.as_deref_mut() {
-                                            cut = !h2.write_reply(
-                                                stream_id,
-                                                &out_ws,
-                                                ws_res.close_after_write,
-                                                write_buf,
-                                            );
+                            if !pack_h2_into_shared(&mut st, conn_id, req) {
+                                if let Some(conn) = st
+                                    .conn_meta
+                                    .get_mut(conn_id)
+                                    .and_then(|s| s.h2.as_deref_mut())
+                                {
+                                    // INTERNAL_ERROR: this request did not fit the bridge's batch.
+                                    conn.reset_stream(stream_id, 0x2, write_buf);
+                                }
+                            } else if is_streaming {
+                                drop(st);
+                                invoke_on_batch_unlocked(&self.shared);
+                            }
+                        }
+                        H2Event::StreamData {
+                            stream_id,
+                            data,
+                            end_stream,
+                        } => {
+                            // Ensure any RequestHead already packed for this stream has reached JS first.
+                            if self.shared.borrow().batch_count > 0 {
+                                invoke_on_batch_unlocked(&self.shared);
+                            }
+                            let ws_feed = {
+                                let mut st = self.shared.borrow_mut();
+                                let UvHttpShared {
+                                    ref mut conn_meta,
+                                    raw_env,
+                                    on_ws_message_ref,
+                                    on_ws_close_ref,
+                                    ..
+                                } = *st;
+                                if let Some(slot) = conn_meta.get_mut(conn_id) {
+                                    if let Some((socket_id, ws)) = slot.h2_ws.get_mut(&stream_id) {
+                                        let socket_id = *socket_id;
+                                        ws.awaiting_pong.set(false);
+                                        let mut out_ws = Vec::new();
+                                        let ws_res = ws.conn.feed(&data, &mut out_ws);
+                                        let mut cut = false;
+                                        if !out_ws.is_empty() {
+                                            if let Some(h2) = slot.h2.as_deref_mut() {
+                                                cut = !h2.write_reply(
+                                                    stream_id,
+                                                    &out_ws,
+                                                    ws_res.close_after_write,
+                                                    write_buf,
+                                                );
+                                            }
                                         }
+                                        if ws_res
+                                            .events
+                                            .iter()
+                                            .any(|e| matches!(e, WsEvent::Close { .. }))
+                                        {
+                                            ws.close_emitted = true;
+                                        }
+                                        Some((
+                                            socket_id,
+                                            raw_env,
+                                            on_ws_message_ref,
+                                            on_ws_close_ref,
+                                            ws_res,
+                                            end_stream,
+                                            cut,
+                                        ))
+                                    } else {
+                                        None
                                     }
-                                    if ws_res
-                                        .events
-                                        .iter()
-                                        .any(|e| matches!(e, WsEvent::Close { .. }))
-                                    {
-                                        ws.close_emitted = true;
-                                    }
-                                    Some((
-                                        socket_id,
-                                        raw_env,
-                                        on_ws_message_ref,
-                                        on_ws_close_ref,
-                                        ws_res,
-                                        end_stream,
-                                        cut,
-                                    ))
                                 } else {
                                     None
                                 }
-                            } else {
-                                None
-                            }
-                        };
-                        if let Some((
-                            socket_id,
-                            raw_env,
-                            msg_ref,
-                            close_ref,
-                            ws_res,
-                            stream_end,
-                            cut,
-                        )) = ws_feed
-                        {
-                            for ev in &ws_res.events {
-                                match ev {
-                                    // SAFETY: `self.shared` is unborrowed and `raw_env`/`msg_ref` are live on the loop thread.
-                                    WsEvent::Text(_) | WsEvent::Binary(_) => unsafe {
-                                        call_js_ws_message(raw_env, msg_ref, socket_id, ev);
-                                    },
-                                    // SAFETY: `self.shared` borrow ends before invoking JS with live `raw_env`/`close_ref`.
-                                    WsEvent::Close { code, reason } => unsafe {
-                                        let mut st = self.shared.borrow_mut();
-                                        let _ = remove_h2_ws_stream(
-                                            &mut st, conn_id, stream_id, socket_id,
-                                        );
-                                        drop(st);
-                                        call_js_ws_close(
-                                            raw_env, close_ref, socket_id, *code, reason,
-                                        );
-                                    },
-                                }
-                            }
-                            if cut || (stream_end && !ws_res.close_after_write) {
-                                let ungraceful = {
-                                    let mut st = self.shared.borrow_mut();
-                                    remove_h2_ws_stream(&mut st, conn_id, stream_id, socket_id)
-                                        .is_some_and(|removed| !removed.close_emitted)
-                                };
-                                if ungraceful {
-                                    // SAFETY: `self.shared` is unborrowed and `raw_env`/`close_ref` are live on the loop thread.
-                                    unsafe {
-                                        call_js_ws_close(raw_env, close_ref, socket_id, 1006, "");
+                            };
+                            if let Some((
+                                socket_id,
+                                raw_env,
+                                msg_ref,
+                                close_ref,
+                                ws_res,
+                                stream_end,
+                                cut,
+                            )) = ws_feed
+                            {
+                                for ev in &ws_res.events {
+                                    match ev {
+                                        // SAFETY: `self.shared` is unborrowed and `raw_env`/`msg_ref` are live on the loop thread.
+                                        WsEvent::Text(_) | WsEvent::Binary(_) => unsafe {
+                                            call_js_ws_message(raw_env, msg_ref, socket_id, ev);
+                                        },
+                                        // SAFETY: `self.shared` borrow ends before invoking JS with live `raw_env`/`close_ref`.
+                                        WsEvent::Close { code, reason } => unsafe {
+                                            let mut st = self.shared.borrow_mut();
+                                            let _ = remove_h2_ws_stream(
+                                                &mut st, conn_id, stream_id, socket_id,
+                                            );
+                                            drop(st);
+                                            call_js_ws_close(
+                                                raw_env, close_ref, socket_id, *code, reason,
+                                            );
+                                        },
                                     }
                                 }
-                            }
-                            continue;
-                        }
-
-                        // The peer's END_STREAM closes only its sending direction.
-                        let tunnel_data = {
-                            let mut st = self.shared.borrow_mut();
-                            let active = st.conn_meta.get_mut(conn_id).and_then(|slot| {
-                                let tunnel = slot.h2_tunnels.get_mut(&stream_id)?;
-                                tunnel.peer_ended |= end_stream;
-                                let (id, ended) =
-                                    (tunnel.id, tunnel.peer_ended && tunnel.local_ended);
-                                if ended {
-                                    slot.h2_tunnels.remove(&stream_id);
-                                }
-                                Some((id, ended))
-                            });
-                            if let Some((id, ended)) = active {
-                                if ended {
-                                    st.tunnel_map.remove(&id);
-                                }
-                                Some((id, st.raw_env, st.on_connect_data_ref))
-                            } else {
-                                let pending_head = st.conn_meta.pending_head(conn_id);
-                                let request = st
-                                    .pending
-                                    .iter_connection(pending_head)
-                                    .find(|(_, p)| {
-                                        p.is_connect() && p.h2_stream_id() == Some(stream_id)
-                                    })
-                                    .map(|(id, _)| id);
-                                if let Some(id) = request {
-                                    let cap = st.limits.max_body_size.max(64 * 1024);
-                                    if let Some(request) = st.pending.get_mut(id) {
-                                        let cold =
-                                            request.cold.get_or_insert_with(Default::default);
-                                        cold.connect_peer_ended |= end_stream;
-                                        let body = cold.body.get_or_insert_with(Vec::new);
-                                        if data.len() > cap.saturating_sub(body.len()) {
-                                            if let Some(h2) = st
-                                                .conn_meta
-                                                .get_mut(conn_id)
-                                                .and_then(|slot| slot.h2.as_mut())
-                                            {
-                                                h2.reset_stream(stream_id, 0xb, write_buf);
-                                            }
-                                            if st.batch_req_ids.contains(&id) {
-                                                st.reset_in_batch.push((id, conn_id, stream_id));
-                                            } else {
-                                                st.remove_pending(id);
-                                                drop(st);
-                                                notify_each(&self.shared, vec![id], |st| {
-                                                    st.on_aborted_ref
-                                                });
-                                            }
-                                        } else {
-                                            body.extend_from_slice(&data);
+                                if cut || (stream_end && !ws_res.close_after_write) {
+                                    let ungraceful = {
+                                        let mut st = self.shared.borrow_mut();
+                                        remove_h2_ws_stream(&mut st, conn_id, stream_id, socket_id)
+                                            .is_some_and(|removed| !removed.close_emitted)
+                                    };
+                                    if ungraceful {
+                                        // SAFETY: `self.shared` is unborrowed and `raw_env`/`close_ref` are live on the loop thread.
+                                        unsafe {
+                                            call_js_ws_close(
+                                                raw_env, close_ref, socket_id, 1006, "",
+                                            );
                                         }
                                     }
-                                    continue;
                                 }
-                                None
+                                continue;
                             }
-                        };
-                        if let Some((id, env, data_ref)) = tunnel_data {
-                            if !data.is_empty() {
-                                // SAFETY: `self.shared` is unborrowed and `env`/`data_ref` are live on the loop thread.
-                                unsafe { call_js_connect_data(env, data_ref, id, &data) };
-                            }
-                            if end_stream {
-                                notify_tunnel_eof(&self.shared, id);
-                            }
-                            continue;
-                        }
 
-                        // Regular HTTP/2 streaming request body chunk.
-                        let target = {
-                            let st = self.shared.borrow();
-                            let req_id = st
-                                .pending
-                                .iter_connection(st.conn_meta.pending_head(conn_id))
-                                .find(|(_, p)| p.h2_stream_id() == Some(stream_id))
-                                .map(|(id, _)| id);
-                            req_id.map(|id| (id, st.raw_env, st.on_req_body_ref))
-                        };
-                        if let Some((req_id, raw_env, body_ref)) = target {
-                            // SAFETY: `self.shared` is unborrowed and `raw_env`/`body_ref` are live on the loop thread.
-                            unsafe {
-                                call_js_req_body(raw_env, body_ref, req_id, &data, end_stream)
+                            // The peer's END_STREAM closes only its sending direction.
+                            let tunnel_data = {
+                                let mut st = self.shared.borrow_mut();
+                                let active = st.conn_meta.get_mut(conn_id).and_then(|slot| {
+                                    let tunnel = slot.h2_tunnels.get_mut(&stream_id)?;
+                                    tunnel.peer_ended |= end_stream;
+                                    let (id, ended) =
+                                        (tunnel.id, tunnel.peer_ended && tunnel.local_ended);
+                                    if ended {
+                                        slot.h2_tunnels.remove(&stream_id);
+                                    }
+                                    Some((id, ended))
+                                });
+                                if let Some((id, ended)) = active {
+                                    if ended {
+                                        st.tunnel_map.remove(&id);
+                                    }
+                                    Some((id, st.raw_env, st.on_connect_data_ref))
+                                } else {
+                                    let pending_head = st.conn_meta.pending_head(conn_id);
+                                    let request = st
+                                        .pending
+                                        .iter_connection(pending_head)
+                                        .find(|(_, p)| {
+                                            p.is_connect() && p.h2_stream_id() == Some(stream_id)
+                                        })
+                                        .map(|(id, _)| id);
+                                    if let Some(id) = request {
+                                        let cap = st.limits.max_body_size.max(64 * 1024);
+                                        if let Some(request) = st.pending.get_mut(id) {
+                                            let cold =
+                                                request.cold.get_or_insert_with(Default::default);
+                                            cold.connect_peer_ended |= end_stream;
+                                            let body = cold.body.get_or_insert_with(Vec::new);
+                                            if data.len() > cap.saturating_sub(body.len()) {
+                                                if let Some(h2) = st
+                                                    .conn_meta
+                                                    .get_mut(conn_id)
+                                                    .and_then(|slot| slot.h2.as_mut())
+                                                {
+                                                    h2.reset_stream(stream_id, 0xb, write_buf);
+                                                }
+                                                if st.batch_req_ids.contains(&id) {
+                                                    st.reset_in_batch
+                                                        .push((id, conn_id, stream_id));
+                                                } else {
+                                                    st.remove_pending(id);
+                                                    drop(st);
+                                                    notify_each(&self.shared, vec![id], |st| {
+                                                        st.on_aborted_ref
+                                                    });
+                                                }
+                                            } else {
+                                                body.extend_from_slice(&data);
+                                            }
+                                        }
+                                        continue;
+                                    }
+                                    None
+                                }
+                            };
+                            if let Some((id, env, data_ref)) = tunnel_data {
+                                if !data.is_empty() {
+                                    // SAFETY: `self.shared` is unborrowed and `env`/`data_ref` are live on the loop thread.
+                                    unsafe { call_js_connect_data(env, data_ref, id, &data) };
+                                }
+                                if end_stream {
+                                    notify_tunnel_eof(&self.shared, id);
+                                }
+                                continue;
+                            }
+
+                            // Regular HTTP/2 streaming request body chunk.
+                            let target = {
+                                let st = self.shared.borrow();
+                                let req_id = st
+                                    .pending
+                                    .iter_connection(st.conn_meta.pending_head(conn_id))
+                                    .find(|(_, p)| p.h2_stream_id() == Some(stream_id))
+                                    .map(|(id, _)| id);
+                                req_id.map(|id| (id, st.raw_env, st.on_req_body_ref))
+                            };
+                            if let Some((req_id, raw_env, body_ref)) = target {
+                                // SAFETY: `self.shared` is unborrowed and `raw_env`/`body_ref` are live on the loop thread.
+                                unsafe {
+                                    call_js_req_body(raw_env, body_ref, req_id, &data, end_stream)
+                                };
+                            }
+                        }
+                        H2Event::StreamTrailers {
+                            stream_id,
+                            trailers,
+                        } => {
+                            if !trailers.is_empty() {
+                                let mut st = self.shared.borrow_mut();
+                                let pending_head = st.conn_meta.pending_head(conn_id);
+                                let req_id = st
+                                    .pending
+                                    .iter_connection(pending_head)
+                                    .find(|(_, p)| p.h2_stream_id() == Some(stream_id))
+                                    .map(|(id, _)| id);
+                                if let Some(req_id) = req_id {
+                                    if let Some(pending) = st.pending.get_mut(req_id) {
+                                        pending
+                                            .cold
+                                            .get_or_insert_with(Default::default)
+                                            .trailers = Some(trailers);
+                                    }
+                                }
+                            }
+                        }
+                        H2Event::StreamReset(stream_id) => {
+                            let (aborted, ws_closed, tunnel_closed) = {
+                                let mut st = self.shared.borrow_mut();
+                                let ids: Vec<u32> = st
+                                    .pending
+                                    .iter()
+                                    .filter(|(_, p)| {
+                                        p.conn_id == conn_id && p.h2_stream_id() == Some(stream_id)
+                                    })
+                                    .map(|(id, _)| id)
+                                    .collect();
+                                let mut aborted = Vec::with_capacity(ids.len());
+                                for id in ids {
+                                    if st.batch_req_ids.contains(&id) {
+                                        st.reset_in_batch.push((id, conn_id, stream_id));
+                                    } else {
+                                        st.remove_pending(id);
+                                        aborted.push(id);
+                                    }
+                                }
+                                let ws_closed = st
+                                    .conn_meta
+                                    .get_mut(conn_id)
+                                    .and_then(|s| s.h2_ws.remove(&stream_id))
+                                    .and_then(|(socket_id, mut ws)| {
+                                        st.h2_ws_map.remove(&socket_id);
+                                        let topics = std::mem::take(&mut ws.topics);
+                                        unsubscribe_all_ws_topics(&mut st, socket_id, topics);
+                                        (!ws.close_emitted).then_some((
+                                            socket_id,
+                                            st.raw_env,
+                                            st.on_ws_close_ref,
+                                        ))
+                                    });
+                                let tunnel_closed = st
+                                    .conn_meta
+                                    .get_mut(conn_id)
+                                    .and_then(|s| s.h2_tunnels.remove(&stream_id))
+                                    .map(|tunnel| {
+                                        st.tunnel_map.remove(&tunnel.id);
+                                        (tunnel.id, st.raw_env, st.on_connect_end_ref)
+                                    });
+                                (aborted, ws_closed, tunnel_closed)
+                            };
+                            notify_each(&self.shared, aborted, |st| st.on_aborted_ref);
+                            if let Some((socket_id, raw_env, close_ref)) = ws_closed {
+                                // SAFETY: `self.shared` is unborrowed and `raw_env`/`close_ref` are live on the loop thread.
+                                unsafe {
+                                    call_js_ws_close(raw_env, close_ref, socket_id, 1006, "")
+                                };
+                            }
+                            if let Some((tunnel_id, raw_env, end_ref)) = tunnel_closed {
+                                if !end_ref.is_null() {
+                                    // SAFETY: `self.shared` is unborrowed and `raw_env`/`end_ref` are live on the loop thread.
+                                    unsafe { call_js_u32(raw_env, end_ref, tunnel_id) };
+                                }
+                            }
+                        }
+                        H2Event::GoAway => {}
+                    }
+                }
+                // Streams whose response backlog drained after a WINDOW_UPDATE may write again.
+                for stream_id in feed.writable {
+                    let (ids, drain_ws, drain_tunnel) = {
+                        let mut st = self.shared.borrow_mut();
+                        let ids: Vec<u32> = st
+                            .pending
+                            .iter()
+                            .filter(|(_, p)| {
+                                p.conn_id == conn_id
+                                    && p.h2_stream_id() == Some(stream_id)
+                                    && p.streaming()
+                            })
+                            .map(|(id, _)| id)
+                            .collect();
+                        let drain_ws = st
+                            .conn_meta
+                            .get(conn_id)
+                            .and_then(|s| s.h2_ws.get(&stream_id))
+                            .map(|(socket_id, _)| (*socket_id, st.raw_env, st.on_ws_drain_ref));
+                        let drain_tunnel = st
+                            .conn_meta
+                            .get_mut(conn_id)
+                            .and_then(|slot| slot.h2_tunnels.get_mut(&stream_id))
+                            .and_then(|tunnel| {
+                                let was_waiting = std::mem::take(&mut tunnel.waiting_window);
+                                (was_waiting && !tunnel.waiting_socket).then_some(tunnel.id)
+                            });
+                        (ids, drain_ws, drain_tunnel)
+                    };
+                    notify_each(&self.shared, ids, |st| st.on_writable_ref);
+                    if let Some((socket_id, raw_env, drain_ref)) = drain_ws {
+                        // SAFETY: `self.shared` is unborrowed and `raw_env`/`drain_ref` are live on the loop thread.
+                        unsafe { call_js_ws_drain(raw_env, drain_ref, socket_id) };
+                    }
+                    if let Some(id) = drain_tunnel {
+                        notify_each(&self.shared, vec![id], |st| st.on_connect_drain_ref);
+                    }
+                }
+                return if feed.close_after_write {
+                    // The peer may still be sending; closing over unread frames resets the connection
+                    // and can lose the GOAWAY.
+                    self.shared
+                        .borrow_mut()
+                        .conn_meta
+                        .ensure(conn_id)
+                        .refuse_input = true;
+                    ConnAction::Refuse {
+                        consumed: feed.consumed,
+                    }
+                } else {
+                    ConnAction::Continue {
+                        consumed: feed.consumed,
+                    }
+                };
+            }
+
+            if st
+                .conn_meta
+                .get(conn_id)
+                .is_some_and(|s| s.h1_body_stream.is_some())
+            {
+                drop(st);
+                match deliver_h1_body_stream(&self.shared, conn_id, read_buf) {
+                    Ok((step_consumed, done)) => {
+                        consumed += step_consumed;
+                        if !done {
+                            return ConnAction::Continue { consumed };
+                        }
+                        st = self.shared.borrow_mut();
+                        if st.conn_meta.get(conn_id).is_some_and(|s| s.refuse_input) {
+                            return ConnAction::Continue {
+                                consumed: read_buf.len(),
                             };
                         }
                     }
-                    H2Event::StreamTrailers {
-                        stream_id,
-                        trailers,
-                    } => {
-                        if !trailers.is_empty() {
-                            let mut st = self.shared.borrow_mut();
-                            let pending_head = st.conn_meta.pending_head(conn_id);
-                            let req_id = st
-                                .pending
-                                .iter_connection(pending_head)
-                                .find(|(_, p)| p.h2_stream_id() == Some(stream_id))
-                                .map(|(id, _)| id);
-                            if let Some(req_id) = req_id {
-                                if let Some(pending) = st.pending.get_mut(req_id) {
-                                    pending.cold.get_or_insert_with(Default::default).trailers =
-                                        Some(trailers);
-                                }
-                            }
-                        }
+                    Err(_) => {
+                        return handle_h1_stream_body_error(
+                            &self.shared,
+                            conn_id,
+                            write_buf,
+                            read_buf.len(),
+                        );
                     }
-                    H2Event::StreamReset(stream_id) => {
-                        let (aborted, ws_closed, tunnel_closed) = {
-                            let mut st = self.shared.borrow_mut();
-                            let ids: Vec<u32> = st
-                                .pending
-                                .iter()
-                                .filter(|(_, p)| {
-                                    p.conn_id == conn_id && p.h2_stream_id() == Some(stream_id)
-                                })
-                                .map(|(id, _)| id)
-                                .collect();
-                            let mut aborted = Vec::with_capacity(ids.len());
-                            for id in ids {
-                                if st.batch_req_ids.contains(&id) {
-                                    st.reset_in_batch.push((id, conn_id, stream_id));
-                                } else {
-                                    st.remove_pending(id);
-                                    aborted.push(id);
-                                }
-                            }
-                            let ws_closed = st
-                                .conn_meta
-                                .get_mut(conn_id)
-                                .and_then(|s| s.h2_ws.remove(&stream_id))
-                                .and_then(|(socket_id, mut ws)| {
-                                    st.h2_ws_map.remove(&socket_id);
-                                    let topics = std::mem::take(&mut ws.topics);
-                                    unsubscribe_all_ws_topics(&mut st, socket_id, topics);
-                                    (!ws.close_emitted).then_some((
-                                        socket_id,
-                                        st.raw_env,
-                                        st.on_ws_close_ref,
-                                    ))
-                                });
-                            let tunnel_closed = st
-                                .conn_meta
-                                .get_mut(conn_id)
-                                .and_then(|s| s.h2_tunnels.remove(&stream_id))
-                                .map(|tunnel| {
-                                    st.tunnel_map.remove(&tunnel.id);
-                                    (tunnel.id, st.raw_env, st.on_connect_end_ref)
-                                });
-                            (aborted, ws_closed, tunnel_closed)
-                        };
-                        notify_each(&self.shared, aborted, |st| st.on_aborted_ref);
-                        if let Some((socket_id, raw_env, close_ref)) = ws_closed {
-                            // SAFETY: `self.shared` is unborrowed and `raw_env`/`close_ref` are live on the loop thread.
-                            unsafe { call_js_ws_close(raw_env, close_ref, socket_id, 1006, "") };
-                        }
-                        if let Some((tunnel_id, raw_env, end_ref)) = tunnel_closed {
-                            if !end_ref.is_null() {
-                                // SAFETY: `self.shared` is unborrowed and `raw_env`/`end_ref` are live on the loop thread.
-                                unsafe { call_js_u32(raw_env, end_ref, tunnel_id) };
-                            }
-                        }
-                    }
-                    H2Event::GoAway => {}
                 }
             }
-            // Streams whose response backlog drained after a WINDOW_UPDATE may write again.
-            for stream_id in feed.writable {
-                let (ids, drain_ws, drain_tunnel) = {
-                    let mut st = self.shared.borrow_mut();
-                    let ids: Vec<u32> = st
-                        .pending
-                        .iter()
-                        .filter(|(_, p)| {
-                            p.conn_id == conn_id
-                                && p.h2_stream_id() == Some(stream_id)
-                                && p.streaming()
-                        })
-                        .map(|(id, _)| id)
-                        .collect();
-                    let drain_ws = st
-                        .conn_meta
-                        .get(conn_id)
-                        .and_then(|s| s.h2_ws.get(&stream_id))
-                        .map(|(socket_id, _)| (*socket_id, st.raw_env, st.on_ws_drain_ref));
-                    let drain_tunnel = st
-                        .conn_meta
-                        .get_mut(conn_id)
-                        .and_then(|slot| slot.h2_tunnels.get_mut(&stream_id))
-                        .and_then(|tunnel| {
-                            let was_waiting = std::mem::take(&mut tunnel.waiting_window);
-                            (was_waiting && !tunnel.waiting_socket).then_some(tunnel.id)
-                        });
-                    (ids, drain_ws, drain_tunnel)
-                };
-                notify_each(&self.shared, ids, |st| st.on_writable_ref);
-                if let Some((socket_id, raw_env, drain_ref)) = drain_ws {
-                    // SAFETY: `self.shared` is unborrowed and `raw_env`/`drain_ref` are live on the loop thread.
-                    unsafe { call_js_ws_drain(raw_env, drain_ref, socket_id) };
-                }
-                if let Some(id) = drain_tunnel {
-                    notify_each(&self.shared, vec![id], |st| st.on_connect_drain_ref);
-                }
-            }
-            return if feed.close_after_write {
-                // The peer may still be sending; closing over unread frames resets the connection
-                // and can lose the GOAWAY.
-                self.shared
-                    .borrow_mut()
-                    .conn_meta
-                    .ensure(conn_id)
-                    .refuse_input = true;
-                ConnAction::Refuse {
-                    consumed: feed.consumed,
-                }
-            } else {
-                ConnAction::Continue {
-                    consumed: feed.consumed,
-                }
-            };
-        }
-
-        let mut consumed = 0usize;
-        if st
-            .conn_meta
-            .get(conn_id)
-            .is_some_and(|s| s.h1_body_stream.is_some())
-        {
-            drop(st);
-            match deliver_h1_body_stream(&self.shared, conn_id, read_buf) {
-                Ok((step_consumed, done)) => {
-                    consumed += step_consumed;
-                    if !done {
-                        return ConnAction::Continue { consumed };
-                    }
-                    st = self.shared.borrow_mut();
-                    if st.conn_meta.get(conn_id).is_some_and(|s| s.refuse_input) {
-                        return ConnAction::Continue {
-                            consumed: read_buf.len(),
-                        };
-                    }
-                }
-                Err(_) => {
-                    return handle_h1_stream_body_error(
-                        &self.shared,
-                        conn_id,
-                        write_buf,
-                        read_buf.len(),
-                    );
-                }
+            if let Some(r) = st
+                .conn_meta
+                .get_mut(conn_id)
+                .and_then(|s| s.chunk_resume.take())
+            {
+                resume = *r;
             }
         }
 
         let mut close_after = false;
         let limits = st.limits;
-        let mut resume = st
-            .conn_meta
-            .get_mut(conn_id)
-            .and_then(|s| s.chunk_resume.take())
-            .map_or_else(ChunkResume::default, |b| *b);
 
         loop {
             if consumed >= read_buf.len() {
@@ -2500,8 +2615,7 @@ impl HttpUvCallbacks {
                         && !req.is_ws_upgrade
                         && !req.over_max_body
                         && req.body.is_empty()
-                        && !head_has_header_name(req_head, "origin")
-                        && !head_has_header_name(req_head, "sec-fetch-site");
+                        && !req.browser_origin;
                     let fast_hit = if !can_fast_get && !can_fast_post {
                         false
                     } else if st
@@ -3200,10 +3314,24 @@ fn stage_batch_fields(
     // SAFETY: Single-threaded event loop; Rust holds exclusive access to `in_data` while staging a batch.
     let data = unsafe { st.in_data.as_bytes_mut() };
     let path = push_batch_bytes(data, &mut st.batch_data_pos, path_bytes);
-    let query = push_batch_bytes(data, &mut st.batch_data_pos, query_bytes);
-    let ct = push_batch_bytes(data, &mut st.batch_data_pos, ct_bytes);
+    let query = if query_bytes.is_empty() {
+        (0, 0)
+    } else {
+        push_batch_bytes(data, &mut st.batch_data_pos, query_bytes)
+    };
+    let ct = if ct_bytes.is_empty() {
+        (0, 0)
+    } else {
+        push_batch_bytes(data, &mut st.batch_data_pos, ct_bytes)
+    };
     let body = match body_slice {
-        Some(b) if inline_body => push_batch_bytes(data, &mut st.batch_data_pos, b),
+        Some(b) if inline_body => {
+            if b.is_empty() {
+                (0, 0)
+            } else {
+                push_batch_bytes(data, &mut st.batch_data_pos, b)
+            }
+        }
         Some(b) => (nifra_http::abi::LARGE_BODY_SENTINEL, b.len() as u32),
         None => (0, 0),
     };
@@ -3794,6 +3922,8 @@ pub struct UvHttpServer {
     port: u16,
     server: UvServer,
     shared: Rc<RefCell<UvHttpShared>>,
+    out_meta: Arc<SharedSlab>,
+    out_data: Arc<SharedSlab>,
     closed: Rc<Cell<bool>>,
     cleanup_raw_env: sys::napi_env,
     cleanup_slot: Rc<Cell<*mut EnvCleanupContext>>,
@@ -4007,9 +4137,9 @@ impl UvHttpServer {
         validated_header(pending.raw_head.as_bytes(batch_heads), &name)
     }
 
-    /// Lazily return all request headers as `[lowercaseName, value, ...]`.
+    /// Lazily return all request headers as one `name\nvalue\nname\nvalue...` string, names lowercase.
     #[napi(catch_unwind)]
-    pub fn get_headers(&self, req_id: u32) -> Vec<String> {
+    pub fn get_headers(&self, req_id: u32) -> String {
         let mut st = self.shared.borrow_mut();
         let UvHttpShared {
             ref mut pending,
@@ -4017,20 +4147,24 @@ impl UvHttpServer {
             ..
         } = *st;
         let Some(pending) = pending.get_mut(req_id) else {
-            return Vec::new();
+            return String::new();
         };
         if let Some(h2_hdrs) = pending.h2_headers() {
-            let mut out = Vec::with_capacity(h2_hdrs.len() * 2);
+            let mut out = String::new();
             for (k, v) in h2_hdrs {
-                out.push(k.to_string());
-                out.push(v.to_string());
+                if !out.is_empty() {
+                    out.push('\n');
+                }
+                out.push_str(k);
+                out.push('\n');
+                out.push_str(v);
             }
             return out;
         }
-        let headers = collect_validated_headers(pending.raw_head.as_bytes(batch_heads));
+        let headers = joined_validated_headers(pending.raw_head.as_bytes(batch_heads));
         #[cfg(feature = "fault-injection")]
         assert!(
-            !headers.iter().any(|part| part == "x-nifra-panic"),
+            !headers.split('\n').any(|part| part == "x-nifra-panic"),
             "injected fault"
         );
         headers
@@ -4039,9 +4173,10 @@ impl UvHttpServer {
     /// Lazily return the complete request body (used for bodies > 64 KiB or chunked uploads).
     #[napi(catch_unwind)]
     pub fn get_body(&self, req_id: u32) -> Option<Buffer> {
-        let st = self.shared.borrow();
-        let pending = st.pending.get(req_id)?;
-        pending.body().map(Buffer::from)
+        // Moved, not copied: the JS side caches what it is given, so it asks once.
+        let mut st = self.shared.borrow_mut();
+        let body = st.pending.get_mut(req_id)?.cold.as_mut()?.body.take()?;
+        Some(Buffer::from(body))
     }
 
     /// Set the fields an HTTP/2 response ends with, as `[name, value, ...]`, before its body ends.
@@ -4473,35 +4608,51 @@ impl UvHttpServer {
     #[napi(catch_unwind)]
     pub fn flush_responses(&self, count: u32) {
         let mut st = self.shared.borrow_mut();
-        let out_meta = Arc::clone(&st.out_meta);
-        let out_data = Arc::clone(&st.out_data);
         // SAFETY: Single-threaded event loop; JS does not mutate `out_meta` while Rust is inside `flush_responses`.
-        let meta = unsafe { out_meta.as_u32() };
+        let meta = unsafe { self.out_meta.as_u32() };
         // SAFETY: Single-threaded event loop; JS does not mutate `out_data` while Rust is inside `flush_responses`.
-        let data = unsafe { out_data.as_bytes() };
+        let data = unsafe { self.out_data.as_bytes() };
         let n = (count as usize).min(meta.len() / OUT_SLOT_U32S);
+        if n == 0 {
+            return;
+        }
         let (sec, date_text) = nifra_http::date::now_cached();
+        let now = self.server.tick_now();
         let mut frame = std::mem::take(&mut st.scratch_frame);
         let mut decoded = std::mem::take(&mut st.scratch_text);
         for i in 0..n {
             let req_id = meta[i * OUT_SLOT_U32S];
-            let conn_id = st.pending.get(req_id).map(|pending| pending.conn_id);
+            let mut slot_conn_id = None;
             // The other slots are other requests' answers; a panic costs only this one.
             let flushed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let (frame, decoded) = (&mut frame, &mut decoded);
-                self.flush_slot(&mut st, i, meta, data, sec, &date_text, frame, decoded);
+                let (frame, decoded, slot_conn_id) = (&mut frame, &mut decoded, &mut slot_conn_id);
+                self.flush_slot(
+                    &mut st,
+                    i,
+                    meta,
+                    data,
+                    sec,
+                    &date_text,
+                    now,
+                    frame,
+                    decoded,
+                    slot_conn_id,
+                );
             }));
             if flushed.is_err() {
-                st.remove_pending(req_id);
-                if let Some(conn_id) = conn_id {
+                let removed_conn_id = st.remove_pending(req_id).map(|p| p.conn_id);
+                if let Some(conn_id) = slot_conn_id.or(removed_conn_id) {
                     self.server.close_conn(conn_id);
                 }
             }
         }
         st.scratch_frame = frame;
         st.scratch_text = decoded;
+        let has_compression = !st.compression_staged.is_empty();
         drop(st);
-        self.submit_compression();
+        if has_compression {
+            self.submit_compression();
+        }
     }
 
     /// Respond to a single request using a prepared template.
@@ -4517,11 +4668,16 @@ impl UvHttpServer {
             body.as_ref(),
             sec,
             &date_text,
+            None,
             &mut frame,
+            None,
         );
         st.scratch_frame = frame;
+        let has_compression = !st.compression_staged.is_empty();
         drop(st);
-        self.submit_compression();
+        if has_compression {
+            self.submit_compression();
+        }
         sent
     }
 
@@ -6021,8 +6177,19 @@ impl UvHttpServer {
         body: &[u8],
         sec: u64,
         date_text: &[u8; nifra_http::date::IMF_LEN],
+        now: Option<std::time::Instant>,
         frame: &mut Vec<u8>,
+        out_conn_id: Option<&mut Option<u32>>,
     ) -> bool {
+        #[cfg(feature = "fault-injection")]
+        assert!(
+            !st.template_meta
+                .get(template_id as usize)
+                .is_some_and(|(_, headers)| headers
+                    .iter()
+                    .any(|(name, _)| name == "x-nifra-panic-flush")),
+            "injected fault"
+        );
         if st.compression.enabled && !available_response(st, req_id) {
             return false;
         }
@@ -6055,9 +6222,12 @@ impl UvHttpServer {
                 self.finish_planned(st, req_id, status, pairs, body, plan, frame)
             });
         }
-        let Some(pending) = st.remove_pending(req_id) else {
+        let Some((pending, direct_h1)) = st.remove_pending_h1(req_id) else {
             return false;
         };
+        if let Some(slot_conn) = out_conn_id {
+            *slot_conn = Some(pending.conn_id);
+        }
         frame.clear();
         if let Some(stream_id) = pending.h2_stream_id() {
             let (Some((status, headers)), Some(h2)) = (
@@ -6079,7 +6249,16 @@ impl UvHttpServer {
         {
             return false;
         }
-        h1_send(
+        if direct_h1 {
+            return self.server.write_to_conn_h1_at(
+                pending.conn_id,
+                frame,
+                !pending.keep_alive(),
+                true,
+                now,
+            ) != WriteResult::Closed;
+        }
+        h1_send_at(
             &self.server,
             st,
             pending.conn_id,
@@ -6087,6 +6266,7 @@ impl UvHttpServer {
             frame,
             true,
             pending.keep_alive(),
+            now,
         ) != WriteResult::Closed
     }
 
@@ -6100,8 +6280,10 @@ impl UvHttpServer {
         data: &[u8],
         sec: u64,
         date_text: &[u8; nifra_http::date::IMF_LEN],
+        now: Option<std::time::Instant>,
         frame: &mut Vec<u8>,
         decoded: &mut String,
+        out_conn_id: &mut Option<u32>,
     ) {
         let base = i * OUT_SLOT_U32S;
         let req_id = meta[base];
@@ -6120,7 +6302,17 @@ impl UvHttpServer {
             return;
         };
         if block_len == 0 {
-            self.finish_prepared(st, req_id, template_id, body, sec, date_text, frame);
+            self.finish_prepared(
+                st,
+                req_id,
+                template_id,
+                body,
+                sec,
+                date_text,
+                now,
+                frame,
+                Some(out_conn_id),
+            );
             return;
         }
 
@@ -6128,6 +6320,7 @@ impl UvHttpServer {
         let Some(pending) = st.pending.get(req_id) else {
             return;
         };
+        *out_conn_id = Some(pending.conn_id);
         if pending.h2_stream_id().is_some()
             || st.compression.enabled
             || cfg!(feature = "fault-injection")
@@ -6147,7 +6340,7 @@ impl UvHttpServer {
         } else if let Some(pending) = st.remove_pending(req_id) {
             frame.clear();
             write_block_response(frame, status, block, body);
-            let _ = h1_send(
+            let _ = h1_send_at(
                 &self.server,
                 st,
                 pending.conn_id,
@@ -6155,6 +6348,7 @@ impl UvHttpServer {
                 frame,
                 true,
                 pending.keep_alive(),
+                now,
             );
         }
     }
@@ -6501,6 +6695,10 @@ pub fn create_uv_server(
         scratch_frame: Vec::with_capacity(4096),
         scratch_text: String::new(),
     }));
+    let (out_meta, out_data) = {
+        let st = shared.borrow();
+        (Arc::clone(&st.out_meta), Arc::clone(&st.out_data))
+    };
 
     let callbacks = Box::new(HttpUvCallbacks {
         shared: Rc::clone(&shared),
@@ -6561,6 +6759,8 @@ pub fn create_uv_server(
         port: bound_port,
         server,
         shared,
+        out_meta,
+        out_data,
         closed,
         cleanup_raw_env: env.raw(),
         cleanup_slot,

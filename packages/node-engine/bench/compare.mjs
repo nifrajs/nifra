@@ -11,7 +11,7 @@ const env = process.env
 const rounds = Number(env.ROUNDS ?? 5)
 const duration = Number(env.DURATION ?? 6)
 const targets = (
-  env.TARGETS ??
+  env.TARGETS ||
   "raw-nifra-engine,raw-uws,raw-node,raw-moro-engine,nifra-engine,nifra-engine-host,nifra-uws,nifra-node,moro,nifra-engine#2"
 ).split(",")
 const out = env.OUT ?? "bench-out"
@@ -50,8 +50,27 @@ const workloads = {
     body: json("a".repeat(1024 - 11)),
     headers: { "Content-Type": "application/json" },
   },
+  // The routes of the web-frameworks benchmark that the nifra entries serve (entry-* targets).
+  entryroot: { method: "GET", path: "/" },
+  entryuser: { method: "GET", path: "/user/12345678" },
+  entrypost: { method: "POST", path: "/user", body: "" },
+  serialization: { method: "GET", path: "/serialization?seed=abcdefgh" },
+  deserialization: {
+    method: "POST",
+    path: "/deserialization",
+    body: JSON.stringify({ items: Array.from({ length: 100 }, (_, i) => ({ id: i * 7 + 1 })) }),
+    headers: { "Content-Type": "application/json" },
+  },
+  upload: {
+    method: "POST",
+    path: "/upload",
+    body: `--B0und4ry\r\nContent-Disposition: form-data; name="file"; filename="payload.bin"\r\nContent-Type: application/octet-stream\r\n\r\n${"a".repeat(262144)}\r\n--B0und4ry--\r\n`,
+    headers: { "Content-Type": "multipart/form-data; boundary=B0und4ry" },
+  },
 }
-const names = (env.WORKLOADS ?? Object.keys(workloads).join(",")).split(",")
+// The default run is the four legacy workloads, which every legacy target serves; the entry-* ones
+// answer other routes and are chosen by name.
+const names = (env.WORKLOADS || "get,getheavy,post13,post1k").split(",")
 
 mkdirSync(out, { recursive: true })
 // Quoted, not a long bracket: `[[==[` would open one as a table index.
@@ -177,7 +196,7 @@ for (const name of names) {
     results[name][target] === undefined
       ? undefined
       : median(results[name][target].map((r) => r.rps))
-  const moro = baseline("moro")
+  const moro = baseline("moro") ?? baseline("entry-moro")
   const uws = baseline("nifra-uws")
   const ratio = (med, base) => (base === undefined ? "-" : (med / base).toFixed(3))
   for (const [target, runs] of Object.entries(results[name])) {
