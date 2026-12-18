@@ -178,11 +178,11 @@ test("a body handed to the capped reader and then changed does not change what t
 })
 
 test("a request kept past a body-less reply still reads its large body", async () => {
-  let kept: Request | undefined
+  const kept = Promise.withResolvers<Request>()
   const running = await serve(
     {
       fetch(req) {
-        kept = req
+        kept.resolve(req)
         return new Response(null, { status: 204 })
       },
     },
@@ -192,7 +192,7 @@ test("a request kept past a body-less reply still reads its large body", async (
     const body = Buffer.alloc(300_000, 0x62)
     const res = await fetch(`http://127.0.0.1:${running.port}/`, { method: "POST", body })
     assert.equal(res.status, 204)
-    assert.equal((await within((kept as Request).arrayBuffer())).byteLength, 300_000)
+    assert.equal((await within((await kept.promise).arrayBuffer())).byteLength, 300_000)
   } finally {
     await running.stop({ drainMs: 0 })
   }
@@ -217,6 +217,37 @@ test("a clone of the request aborts when the client leaves", async () => {
   try {
     socket.on("error", () => {})
     socket.write("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    const signal = await within(seen.promise)
+    assert.equal(signal.aborted, false)
+    const aborted = once(signal, "abort")
+    socket.destroy()
+    await within(aborted)
+    assert.equal(signal.aborted, true)
+  } finally {
+    socket.destroy()
+    await running.stop({ drainMs: 0 })
+  }
+})
+
+test("a clone of a streamed request aborts when the client leaves", async () => {
+  const seen = Promise.withResolvers<AbortSignal>()
+  const running = await serve(
+    {
+      async fetch(req) {
+        const copy = req.clone()
+        seen.resolve(copy.signal)
+        await new Promise((resolve) =>
+          copy.signal.addEventListener("abort", resolve, { once: true }),
+        )
+        return new Response("gone")
+      },
+    },
+    { ...options, engine: { streamRequestBodies: true } },
+  )
+  const socket = connect(running.port, "127.0.0.1")
+  try {
+    socket.on("error", () => {})
+    socket.write("POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100000\r\n\r\nabc")
     const signal = await within(seen.promise)
     assert.equal(signal.aborted, false)
     const aborted = once(signal, "abort")

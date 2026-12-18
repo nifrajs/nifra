@@ -1013,9 +1013,10 @@ const limitBody = (request: Request): void => {
  */
 class StreamedRequest extends EngineRequest {}
 
-// `clone` is here too: a clone has the plain readers, so its source is limited as it is made.
+// `clone` is here too: a clone has the plain readers, so its source is limited as it is made. Each
+// wraps the `EngineRequest` method, so a clone still gets the connection's signal.
 for (const name of ["arrayBuffer", "bytes", "text", "json", "blob", "formData", "clone"]) {
-  const native: unknown = Reflect.get(Request.prototype, name)
+  const native: unknown = Reflect.get(EngineRequest.prototype, name)
   if (typeof native !== "function") continue
   Object.defineProperty(StreamedRequest.prototype, name, {
     configurable: true,
