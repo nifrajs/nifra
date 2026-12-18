@@ -856,7 +856,14 @@ fn flush_turn_end(state_rc: &Rc<RefCell<UringState>>) {
     }
     if turn_dirty {
         handler.on_turn_end();
-        let read_ended = state_rc.borrow().read_ended.clone();
+        let read_ended = {
+            let st = state_rc.borrow();
+            if st.read_ended.is_empty() {
+                Vec::new()
+            } else {
+                st.read_ended.clone()
+            }
+        };
         for id in read_ended {
             handler.on_read_end(id);
         }

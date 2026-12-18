@@ -2549,11 +2549,16 @@ impl HttpUvCallbacks {
                 };
             }
 
-            if st
-                .conn_meta
-                .get(conn_id)
-                .is_some_and(|s| s.h1_body_stream.is_some())
-            {
+            let mut has_body_stream = false;
+            if let Some(slot) = st.conn_meta.get_mut(conn_id) {
+                has_body_stream = slot.h1_body_stream.is_some();
+                if !has_body_stream {
+                    if let Some(r) = slot.chunk_resume.take() {
+                        resume = *r;
+                    }
+                }
+            }
+            if has_body_stream {
                 drop(st);
                 match deliver_h1_body_stream(&self.shared, conn_id, read_buf) {
                     Ok((step_consumed, done)) => {
@@ -2562,10 +2567,15 @@ impl HttpUvCallbacks {
                             return ConnAction::Continue { consumed };
                         }
                         st = self.shared.borrow_mut();
-                        if st.conn_meta.get(conn_id).is_some_and(|s| s.refuse_input) {
-                            return ConnAction::Continue {
-                                consumed: read_buf.len(),
-                            };
+                        if let Some(slot) = st.conn_meta.get_mut(conn_id) {
+                            if slot.refuse_input {
+                                return ConnAction::Continue {
+                                    consumed: read_buf.len(),
+                                };
+                            }
+                            if let Some(r) = slot.chunk_resume.take() {
+                                resume = *r;
+                            }
                         }
                     }
                     Err(_) => {
@@ -2578,13 +2588,6 @@ impl HttpUvCallbacks {
                     }
                 }
             }
-            if let Some(r) = st
-                .conn_meta
-                .get_mut(conn_id)
-                .and_then(|s| s.chunk_resume.take())
-            {
-                resume = *r;
-            }
         }
 
         let mut close_after = false;
@@ -2596,9 +2599,14 @@ impl HttpUvCallbacks {
             }
             match parse_http1_resume(&read_buf[consumed..], limits, &mut resume) {
                 Ok(ParseStatus::Complete(req)) => {
-                    if let Some(slot) = st.conn_meta.get_mut(conn_id) {
-                        slot.continue_checked = false;
-                    }
+                    let has_h1_pending = if let Some(slot) = st.conn_meta.get_mut(conn_id) {
+                        if slot.continue_checked {
+                            slot.continue_checked = false;
+                        }
+                        slot.has_h1_pending()
+                    } else {
+                        false
+                    };
                     let req_head = &read_buf[consumed..consumed + req.head_len];
                     consumed += req.total_bytes;
 
@@ -2618,11 +2626,7 @@ impl HttpUvCallbacks {
                         && !req.browser_origin;
                     let fast_hit = if !can_fast_get && !can_fast_post {
                         false
-                    } else if st
-                        .conn_meta
-                        .get(conn_id)
-                        .is_some_and(|s| s.has_h1_pending())
-                    {
+                    } else if has_h1_pending {
                         let mut frame = Vec::new();
                         let matched = if can_fast_get {
                             st.routes.try_match_get(req.path, &mut frame)
@@ -3365,6 +3369,40 @@ fn commit_in_meta_slot(
     st.batch_count += 1;
 }
 
+#[inline]
+fn batch_common_flags(
+    body_slice: &[u8],
+    inline_body: bool,
+    host_valid: bool,
+    over_max_body: bool,
+    is_json_ct: bool,
+    has_ct: bool,
+) -> u32 {
+    let mut flags = 0u32;
+    if !body_slice.is_empty() {
+        flags |= nifra_http::abi::FLAG_HAS_BODY;
+        if body_slice.is_ascii() {
+            flags |= nifra_http::abi::FLAG_IS_ASCII_BODY;
+        }
+    }
+    if host_valid {
+        flags |= nifra_http::abi::FLAG_HOST_VALID;
+    }
+    if over_max_body {
+        flags |= nifra_http::abi::FLAG_OVER_MAX_BODY;
+    }
+    if !inline_body {
+        flags |= nifra_http::abi::FLAG_LARGE_BODY;
+    }
+    if is_json_ct {
+        flags |= nifra_http::abi::FLAG_CT_JSON;
+    }
+    if has_ct {
+        flags |= nifra_http::abi::FLAG_HAS_CT;
+    }
+    flags
+}
+
 fn pack_into_shared(
     st: &mut UvHttpShared,
     req_id: u32,
@@ -3381,30 +3419,17 @@ fn pack_into_shared(
         return false;
     };
 
-    let mut flags = (req.method_idx as u32) & nifra_http::abi::METHOD_MASK;
-    if !body_slice.is_empty() {
-        flags |= nifra_http::abi::FLAG_HAS_BODY;
-        if body_slice.is_ascii() {
-            flags |= nifra_http::abi::FLAG_IS_ASCII_BODY;
-        }
-    }
+    let mut flags = ((req.method_idx as u32) & nifra_http::abi::METHOD_MASK)
+        | batch_common_flags(
+            body_slice,
+            inline_body,
+            req.host_valid,
+            req.over_max_body,
+            req.is_json_ct,
+            req.content_type.is_some(),
+        );
     if req.is_ws_upgrade {
         flags |= nifra_http::abi::FLAG_IS_WS_UPGRADE;
-    }
-    if req.host_valid {
-        flags |= nifra_http::abi::FLAG_HOST_VALID;
-    }
-    if req.over_max_body {
-        flags |= nifra_http::abi::FLAG_OVER_MAX_BODY;
-    }
-    if !inline_body {
-        flags |= nifra_http::abi::FLAG_LARGE_BODY;
-    }
-    if req.is_json_ct {
-        flags |= nifra_http::abi::FLAG_CT_JSON;
-    }
-    if req.content_type.is_some() {
-        flags |= nifra_http::abi::FLAG_HAS_CT;
     }
     if req.is_chunked {
         flags |= nifra_http::abi::FLAG_CHUNKED;
@@ -3425,42 +3450,53 @@ fn h2_content_type(req: &H2Request) -> Option<&str> {
 fn pack_h2_into_shared(st: &mut UvHttpShared, conn_id: u32, req: H2Request) -> bool {
     let content_type = h2_content_type(&req);
     // Header values were widened from latin-1, and the batch carries the bytes as sent.
-    let ct_bytes: Vec<u8> =
-        content_type.map_or_else(Vec::new, |v| v.chars().map(|c| c as u8).collect());
+    // Pure-ASCII values (essentially all Content-Type headers) need no re-encoding or allocation.
+    let mut ct_stack = [0u8; 128];
+    let ct_heap: Vec<u8>;
+    let ct_bytes: &[u8] = match content_type {
+        None => &[],
+        Some(v) if v.is_ascii() => v.as_bytes(),
+        Some(v) => {
+            let mut n = 0usize;
+            let mut overflow = false;
+            for c in v.chars() {
+                if n < ct_stack.len() {
+                    ct_stack[n] = c as u8;
+                    n += 1;
+                } else {
+                    overflow = true;
+                    break;
+                }
+            }
+            if !overflow {
+                &ct_stack[..n]
+            } else {
+                ct_heap = v.chars().map(|c| c as u8).collect();
+                &ct_heap
+            }
+        }
+    };
     let body_slice = req.body.as_slice();
     let Some((slot_base, path, query, ct, body, inline_body)) = stage_batch_fields(
         st,
         req.path.as_bytes(),
         req.query.as_bytes(),
-        &ct_bytes,
+        ct_bytes,
         Some(body_slice),
     ) else {
         return false;
     };
 
-    let mut flags =
-        ((req.method_idx as u32) & nifra_http::abi::METHOD_MASK) | nifra_http::abi::FLAG_IS_H2;
-    if !body_slice.is_empty() {
-        flags |= nifra_http::abi::FLAG_HAS_BODY;
-        if body_slice.is_ascii() {
-            flags |= nifra_http::abi::FLAG_IS_ASCII_BODY;
-        }
-    }
-    if req.host_valid {
-        flags |= nifra_http::abi::FLAG_HOST_VALID;
-    }
-    if req.over_max_body {
-        flags |= nifra_http::abi::FLAG_OVER_MAX_BODY;
-    }
-    if !inline_body {
-        flags |= nifra_http::abi::FLAG_LARGE_BODY;
-    }
-    if req.is_json_ct {
-        flags |= nifra_http::abi::FLAG_CT_JSON;
-    }
-    if content_type.is_some() {
-        flags |= nifra_http::abi::FLAG_HAS_CT;
-    }
+    let mut flags = ((req.method_idx as u32) & nifra_http::abi::METHOD_MASK)
+        | nifra_http::abi::FLAG_IS_H2
+        | batch_common_flags(
+            body_slice,
+            inline_body,
+            req.host_valid,
+            req.over_max_body,
+            req.is_json_ct,
+            content_type.is_some(),
+        );
     if req.is_ws_upgrade {
         flags |= nifra_http::abi::FLAG_IS_WS_UPGRADE;
     }
@@ -6337,19 +6373,29 @@ impl UvHttpServer {
                 "injected fault"
             );
             self.finish_buffered(st, req_id, status, &pairs, Some(body), frame);
-        } else if let Some(pending) = st.remove_pending(req_id) {
+        } else if let Some((pending, direct_h1)) = st.remove_pending_h1(req_id) {
             frame.clear();
             write_block_response(frame, status, block, body);
-            let _ = h1_send_at(
-                &self.server,
-                st,
-                pending.conn_id,
-                req_id,
-                frame,
-                true,
-                pending.keep_alive(),
-                now,
-            );
+            if direct_h1 {
+                let _ = self.server.write_to_conn_h1_at(
+                    pending.conn_id,
+                    frame,
+                    !pending.keep_alive(),
+                    true,
+                    now,
+                );
+            } else {
+                let _ = h1_send_at(
+                    &self.server,
+                    st,
+                    pending.conn_id,
+                    req_id,
+                    frame,
+                    true,
+                    pending.keep_alive(),
+                    now,
+                );
+            }
         }
     }
 }

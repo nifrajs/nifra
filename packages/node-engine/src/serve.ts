@@ -819,7 +819,8 @@ function fixedHeaders(headers: readonly (readonly [string, string])[]): string[]
   return flat
 }
 
-const checkedNames = new Set<string>()
+// Header name classification cache: 0 = normal, 1 = owned (date/content-length/transfer-encoding), 2 = content-type.
+const checkedNames = new Map<string, number>()
 
 /** One validated response header as `headerBlock` writes it: `line` is empty for a field the engine owns. */
 interface HeaderLine {
@@ -863,10 +864,18 @@ function headerBlock(
   if (headers !== undefined) {
     for (const name in headers) {
       if (!Object.hasOwn(headers, name)) continue
-      if (!checkedNames.has(name)) {
+      let kind = checkedNames.get(name)
+      if (kind === undefined) {
         if (!TOKEN.test(name)) return undefined
+        const lower = name.toLowerCase()
+        kind =
+          lower === "date" || lower === "content-length" || lower === "transfer-encoding"
+            ? 1
+            : lower === "content-type"
+              ? 2
+              : 0
         if (checkedNames.size >= 512) checkedNames.clear()
-        checkedNames.add(name)
+        checkedNames.set(name, kind)
       }
       const value = headers[name]
       if (typeof value === "string") {
@@ -877,9 +886,9 @@ function headerBlock(
           continue
         }
       }
-      const skip = ownedHeader(name)
-      const isType = !skip && name.length === 12 && name.toLowerCase() === "content-type"
-      if (isType && !typed) typed = true
+      const skip = kind === 1
+      const isType = kind === 2
+      if (isType) typed = true
       if (typeof value === "string") {
         if (BAD_VALUE.test(value)) return undefined
         const line = skip ? "" : `${name}: ${value}\r\n`
@@ -1230,8 +1239,6 @@ class RustBatchSource {
   private trailersValue: Record<string, string> | undefined
   private requestValue: Request | undefined
   private controller: AbortController | undefined
-  /** The built `Request` reads its body from this source on first use rather than owning a copy. */
-
   constructor(
     server: RustUvServer,
     id: number,

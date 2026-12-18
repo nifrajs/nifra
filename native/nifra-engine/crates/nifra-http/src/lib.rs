@@ -791,12 +791,10 @@ pub fn parse_http1_resume<'a>(
             }
             10 if name.eq_ignore_ascii_case("connection") => {
                 // A token list across every `Connection` field: `close` wins over `keep-alive`.
-                if let Ok(val) = std::str::from_utf8(h.value) {
-                    for token in val.split(',') {
-                        let token = token.trim_matches([' ', '\t']);
-                        close_seen |= token.eq_ignore_ascii_case("close");
-                        keep_alive_seen |= token.eq_ignore_ascii_case("keep-alive");
-                    }
+                for token in h.value.split(|&b| b == b',') {
+                    let token = trim_ows(token);
+                    close_seen |= token.eq_ignore_ascii_case(b"close");
+                    keep_alive_seen |= token.eq_ignore_ascii_case(b"keep-alive");
                 }
             }
             12 if is_json_ct.is_none() && name.eq_ignore_ascii_case("content-type") => {
