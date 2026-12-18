@@ -52,7 +52,11 @@ function emptyResponse(status: number, headers: Headers): Response {
 function ifRangeMatches(value: string | null, options: RangeResponseOptions): boolean {
   if (value === null) return true
   const item = value.trim()
-  if (options.etag !== undefined) return !item.startsWith("W/") && item === options.etag
+  // RFC 9110 section 13.1.5: If-Range carries either an entity-tag ("..." / W/"...") or an HTTP-date.
+  // Dispatch on the header syntax so a date validator still matches Last-Modified when ETag is also set.
+  if (item.startsWith('"') || item.startsWith("W/")) {
+    return options.etag !== undefined && !item.startsWith("W/") && item === options.etag
+  }
   // A date validator must match Last-Modified exactly (RFC 9110 section 13.1.5), not merely be later:
   // a representation replaced by one with an older timestamp would otherwise splice foreign bytes
   // into a resumed download.
