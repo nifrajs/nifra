@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { setTimeout as sleep } from "node:timers/promises"
 import { server } from "@nifrajs/core"
 import { serve } from "../src/index.ts"
 import { parseHead, raw } from "./support.ts"
@@ -111,6 +112,28 @@ test("validateHost answers every Host as a policed server that normalizes each o
   } finally {
     await fast.stop({ drainMs: 50 })
     await policed.stop({ drainMs: 50 })
+  }
+})
+
+test("validateHost: a URL first read after the response still carries the Host", async () => {
+  const seen = Promise.withResolvers<string>()
+  const running = await serve(
+    server().get("/late", (c) => {
+      c.waitUntil(
+        (async () => {
+          await sleep(30)
+          seen.resolve(c.req.url)
+        })(),
+      )
+      return { ok: true }
+    }),
+    { port: 0, hostname: "127.0.0.1", validateHost: true },
+  )
+  try {
+    assert.equal((await get(running.port, "example.test:8080", "/late")).status, 200)
+    assert.equal(await seen.promise, "http://example.test:8080/late")
+  } finally {
+    await running.stop({ drainMs: 50 })
   }
 })
 

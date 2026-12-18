@@ -3374,7 +3374,6 @@ fn batch_common_flags(
     body_slice: &[u8],
     inline_body: bool,
     host_valid: bool,
-    host_canonical: bool,
     over_max_body: bool,
     is_json_ct: bool,
     has_ct: bool,
@@ -3388,9 +3387,6 @@ fn batch_common_flags(
     }
     if host_valid {
         flags |= nifra_http::abi::FLAG_HOST_VALID;
-    }
-    if host_canonical {
-        flags |= nifra_http::abi::FLAG_HOST_CANONICAL;
     }
     if over_max_body {
         flags |= nifra_http::abi::FLAG_OVER_MAX_BODY;
@@ -3428,7 +3424,6 @@ fn pack_into_shared(
             body_slice,
             inline_body,
             req.host_valid,
-            req.host_canonical,
             req.over_max_body,
             req.is_json_ct,
             req.content_type.is_some(),
@@ -3498,7 +3493,6 @@ fn pack_h2_into_shared(st: &mut UvHttpShared, conn_id: u32, req: H2Request) -> b
             body_slice,
             inline_body,
             req.host_valid,
-            req.host_canonical,
             req.over_max_body,
             req.is_json_ct,
             content_type.is_some(),
@@ -3554,9 +3548,6 @@ fn pack_stream_head_into_shared(
     }
     if head.host_valid {
         flags |= nifra_http::abi::FLAG_HOST_VALID;
-    }
-    if head.host_canonical {
-        flags |= nifra_http::abi::FLAG_HOST_CANONICAL;
     }
     if head.is_json_ct {
         flags |= nifra_http::abi::FLAG_CT_JSON;

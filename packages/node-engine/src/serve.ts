@@ -84,7 +84,6 @@ const FLAG_CT_JSON = 1 << 11
 const FLAG_CHUNKED = 1 << 12
 const FLAG_HAS_CT = 1 << 13
 const FLAG_STREAM_BODY = 1 << 14
-const FLAG_HOST_CANONICAL = 1 << 15
 
 const DEFAULT_DRAIN_MS = 10_000
 const DRAIN_POLL_MS = 10
@@ -2744,18 +2743,15 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       }
     } else if (checkHost) {
       // The engine's syntax check is the cheap early refusal; the authority is then normalised as
-      // a Host policy would, so `EXAMPLE.COM:080` builds the same URL under either option. A Host
-      // the engine found already canonical (lowercase, no leading-zero port) needs no such pass.
+      // a Host policy would, so `EXAMPLE.COM:080` builds the same URL under either option.
       if ((flags & FLAG_HOST_VALID) === 0) {
         queueSync(reqId, tpl400, BAD_REQUEST_BODY)
         return
       }
-      if ((flags & FLAG_HOST_CANONICAL) === 0) {
-        authority = resolveRequestHost(uvServer.getHeader(reqId, "host") ?? undefined, policy)
-        if (authority === undefined) {
-          queueSync(reqId, tpl400, BAD_REQUEST_BODY)
-          return
-        }
+      authority = resolveRequestHost(uvServer.getHeader(reqId, "host") ?? undefined, policy)
+      if (authority === undefined) {
+        queueSync(reqId, tpl400, BAD_REQUEST_BODY)
+        return
       }
     } else if ((flags & FLAG_HOST_VALID) === 0) {
       // `validateHost` off leaves the Host unchecked, but the URL carries it: one holding a URL
