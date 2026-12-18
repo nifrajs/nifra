@@ -1208,6 +1208,8 @@ class RustBatchSource {
   asyncScope: AsyncResource | undefined
   onAbort: (() => void) | undefined
   onWritable: (() => void) | undefined
+  /** Set only under `engine.eagerRequestSignal`, so the common request keeps its shape. */
+  eagerSignal: true | undefined
 
   private readonly server: RustUvServer
   private id: number
@@ -1705,6 +1707,7 @@ class RustBatchSource {
         method: this.method,
         headers: this.headers,
       }
+      if (this.eagerSignal === true) init.signal = this.abortSignal()
       if (this.method !== "GET" && this.method !== "HEAD") {
         if (this.streamState !== undefined) {
           const stream = this.body
@@ -2853,6 +2856,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       maxBodySize,
     )
     source.asyncScope = currentRequestScope
+    if (eagerRequestSignal === true) source.eagerSignal = true
     if (batchDiagActive) {
       source.diag = beginHttpDiagnostics(source, source, serverHandleRef)
     }
@@ -3230,6 +3234,10 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
   const streamRequestBodies = options.engine?.streamRequestBodies
   if (streamRequestBodies !== undefined && typeof streamRequestBodies !== "boolean") {
     throw new TypeError("@nifrajs/node-engine: `engine.streamRequestBodies` must be a boolean")
+  }
+  const eagerRequestSignal = options.engine?.eagerRequestSignal
+  if (eagerRequestSignal !== undefined && typeof eagerRequestSignal !== "boolean") {
+    throw new TypeError("@nifrajs/node-engine: `engine.eagerRequestSignal` must be a boolean")
   }
   const listenerFd = options.engine?.listenerFd
   if (

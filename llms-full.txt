@@ -21891,7 +21891,7 @@ Resolves to an `EngineServer` once the port is bound. Invalid options throw befo
 | `wsDeflate` | Enable RFC 7692 WebSocket `permessage-deflate` compression (`true` or options); individual routes may override via `handler.deflate`. |
 | `allowedHosts`, `canonicalHost`, `normalizeTarget` | The same Host and target policy `@nifrajs/node` applies. |
 | `validateHost` | `true` checks every request's `Host`. Off by default; setting `allowedHosts` or `canonicalHost` turns it on. |
-| `engine` | Engine limits & streaming: `streamRequestBodies`, `wsMaxBackpressure`, `wsCloseOnBackpressureLimit`, `idleTimeoutMs`, `headersTimeoutMs`, `requestTimeoutMs`, `maxHeaderBytes`, `maxConnections`, `reusePort`. |
+| `engine` | Engine limits & streaming: `streamRequestBodies`, `eagerRequestSignal`, `wsMaxBackpressure`, `wsCloseOnBackpressureLimit`, `idleTimeoutMs`, `headersTimeoutMs`, `requestTimeoutMs`, `maxHeaderBytes`, `maxConnections`, `reusePort`. |
 | `gracefulSignals` | `true`, or stop options: SIGTERM and SIGINT call `stop()`. Off by default. |
 
 ### The server handle
@@ -21920,6 +21920,10 @@ The engine hands headers over one call at a time or all at once, and the second 
 Off by default, as `validateHost` is on the Bun and Deno server. With it off, `Host` is read only when `req.url` is asked for, as sent. It never takes part in routing here, which comes from the request target the engine parsed. A `Host` holding a path, query, fragment or userinfo delimiter is refused with a 400, and an empty one reads as `localhost`, so `req.url` never names a path the router did not see. What gets through is a `Host` the URL parser refuses, such as an out-of-range port: the request is answered, and reading `req.url` then throws.
 
 `validateHost: true` reads and checks every request's `Host` before the app runs: a malformed one is refused with a 400, and `req.url` is built from the normalized authority. It costs one engine call per request. Turn it on for a server that clients reach directly. Behind a proxy or CDN that already checks `Host`, leave it off. `allowedHosts` and `canonicalHost` need every `Host` read, so setting either turns it on, and `validateHost: false` beside them is refused. Fixed replies answered inside the engine are skipped while it is on, since they would not be checked.
+
+### Request signal
+
+`req.signal` is created when a handler first reads it, so a request nobody reads it from pays nothing. A `Request` made from the incoming one with `new Request(req)` has its own signal that the engine never reaches, so it does not abort when the client leaves, and work started from it (an upstream call) runs until it finishes. `req.signal`, `req.clone()` and `new Request(url, req)` are connected. A handler that forwards the request this way sets `engine.eagerRequestSignal: true`: the signal is connected as the request is built, at about 1 to 2 microseconds a request.
 
 ## Fixed replies
 

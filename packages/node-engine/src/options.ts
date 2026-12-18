@@ -202,6 +202,12 @@ export interface EngineTuning {
   readonly wsCloseOnBackpressureLimit?: boolean
   /** Stream HTTP/1.1 & HTTP/2 request bodies incrementally to `req.body` instead of buffering whole payloads. */
   readonly streamRequestBodies?: boolean
+  /**
+   * Connect each request to its connection when it is built, instead of when `req.signal` is first
+   * read, so a `Request` made from it (`new Request(req)`, `fetch(req)`) aborts when the client
+   * leaves. Costs about 1 to 2 microseconds per request; off by default.
+   */
+  readonly eagerRequestSignal?: boolean
   /** Inherit a pre-bound TCP listener descriptor (used by `serveCluster` with `sharedListener`). */
   readonly listenerFd?: number
   /** Bind with `SO_REUSEPORT` so several processes share the port. Off by default; `serveCluster` sets it. */

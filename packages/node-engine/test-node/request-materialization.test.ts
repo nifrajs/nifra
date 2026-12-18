@@ -260,6 +260,57 @@ test("a clone of a streamed request aborts when the client leaves", async () => 
   }
 })
 
+for (const [label, request, engine] of [
+  ["buffered", "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n", { eagerRequestSignal: true }],
+  [
+    "streamed",
+    "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100000\r\n\r\nabc",
+    { eagerRequestSignal: true, streamRequestBodies: true },
+  ],
+] as const) {
+  test(`with eagerRequestSignal, a ${label} request's Request copy aborts when the client leaves`, async () => {
+    const seen = Promise.withResolvers<AbortSignal>()
+    const running = await serve(
+      {
+        async fetch(req) {
+          const copy = new Request(req)
+          seen.resolve(copy.signal)
+          await new Promise((resolve) =>
+            copy.signal.addEventListener("abort", resolve, { once: true }),
+          )
+          return new Response("gone")
+        },
+      },
+      { ...options, engine },
+    )
+    const socket = connect(running.port, "127.0.0.1")
+    try {
+      socket.on("error", () => {})
+      socket.write(request)
+      const signal = await within(seen.promise)
+      assert.equal(signal.aborted, false)
+      const aborted = once(signal, "abort")
+      socket.destroy()
+      await within(aborted)
+      assert.equal(signal.aborted, true)
+    } finally {
+      socket.destroy()
+      await running.stop({ drainMs: 0 })
+    }
+  })
+}
+
+test("engine.eagerRequestSignal must be a boolean", () => {
+  assert.throws(
+    () =>
+      serve(
+        { fetch: () => new Response("x") },
+        { ...options, engine: JSON.parse('{"eagerRequestSignal":1}') },
+      ),
+    /eagerRequestSignal` must be a boolean/,
+  )
+})
+
 test("the transport body cap's copy of a request aborts when the client leaves", async () => {
   const seen = Promise.withResolvers<AbortSignal>()
   const running = await serve(
