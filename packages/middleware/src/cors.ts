@@ -96,7 +96,7 @@ function varyOnOrigin(value: string | null): string {
 export function cors(options: CorsOptions = {}): Middleware {
   const origin = options.origin ?? "*"
   const credentials = options.credentials ?? false
-  if (credentials && origin === "*") {
+  if (credentials && (origin === "*" || (Array.isArray(origin) && origin.includes("*")))) {
     throw new Error(
       'cors: `credentials: true` cannot be combined with `origin: "*"` - list explicit origin(s).',
     )
