@@ -11,6 +11,7 @@ members = [
   "crates/nifra-ui-macro",
   "crates/nifra-ui-ssr",
 ]
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.1.0"
