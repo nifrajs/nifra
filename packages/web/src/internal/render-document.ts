@@ -761,7 +761,8 @@ async function renderStreamedPage(
   // (React: on-shell-ready; Solid: synchronously), so a shell-render throw surfaces before any byte is
   // sent. A *mid*-stream failure errors the body instead.
   const enc = TEXT_ENCODER
-  const closeRoot = closeRootHtml === "</div>" ? CLOSE_ROOT_BYTES : enc.encode(closeRootHtml)
+  const closeRoot =
+    closeRootHtml === "</div>" ? CLOSE_ROOT_BYTES.slice() : enc.encode(closeRootHtml)
   const tail = enc.encode(tailHtml)
   const appStream =
     slots !== undefined

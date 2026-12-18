@@ -203,7 +203,7 @@ describe("Host authority and protocol policy", () => {
     const socket = connect(port, "127.0.0.1")
     let received = ""
     const waiting: Array<{ count: number; resolve: () => void }> = []
-    const heads = (): number => received.split("HTTP/1.1 ").length - 1
+    const heads = (): number => received.match(/HTTP\/1\.1 \d{3}/g)?.length ?? 0
     socket.on("data", (chunk) => {
       received += chunk.toString("latin1")
       for (const waiter of waiting) if (heads() >= waiter.count) waiter.resolve()
@@ -220,10 +220,7 @@ describe("Host authority and protocol policy", () => {
     socket.write(request)
     await answered(2)
     socket.destroy()
-    const statuses = received
-      .split("HTTP/1.1 ")
-      .slice(1)
-      .map((part) => part.slice(0, 3))
+    const statuses = (received.match(/HTTP\/1\.1 \d{3}/g) ?? []).map((line) => line.slice(-3))
     expect(statuses).toEqual(["200", "400"])
   })
 

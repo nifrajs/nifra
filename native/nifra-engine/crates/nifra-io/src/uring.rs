@@ -18,9 +18,9 @@ use crate::sys::{
     accept_next_client, alloc_handle, as_raw_sock, close_poll_handle, close_sock,
     flush_write_buf_core, free_boxed_poll_handle, free_handle, handle_ctx,
     impl_reactor_server_common, init_timer_handle, into_raw_sock, is_valid_sock, notify_writable,
-    poll_handle_ctx, read_into_conn, restore_callbacks, set_tcp_nodelay, uv_api, write_buf_limit,
-    ConnCore, ConnSlab, FlushAction, HasConnCore, OwnedSock, PreparedDispatch, RawSock,
-    ReactorCore, ReadOutcome, INVALID_SOCK, UV_READABLE,
+    poll_handle_ctx, read_into_conn, restore_callbacks, set_tcp_nodelay, uv_api, ConnCore,
+    ConnSlab, FlushAction, HasConnCore, OwnedSock, PreparedDispatch, RawSock, ReactorCore,
+    ReadOutcome, INVALID_SOCK, UV_READABLE,
 };
 use crate::uv::{UvCallbacks, WriteResult};
 use crate::SocketConfig;

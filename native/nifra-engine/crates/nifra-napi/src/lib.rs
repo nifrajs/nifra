@@ -2704,6 +2704,7 @@ impl HttpUvCallbacks {
                     let needed = req.path.len()
                         + req.query.len()
                         + req.content_type.map_or(0, <[u8]>::len)
+                        + req.host.filter(|h| h.is_ascii()).map_or(0, str::len)
                         + if inline_body { body_slice.len() } else { 0 };
                     if !has_batch_room(&st, needed) {
                         drop(st);
@@ -2834,7 +2835,8 @@ impl HttpUvCallbacks {
                     }
                     let needed = head.path.len()
                         + head.query.len()
-                        + head.content_type.map_or(0, <[u8]>::len);
+                        + head.content_type.map_or(0, <[u8]>::len)
+                        + head.host.filter(|h| h.is_ascii()).map_or(0, str::len);
                     if !has_batch_room(&st, needed) {
                         drop(st);
                         invoke_on_batch_unlocked(&self.shared);

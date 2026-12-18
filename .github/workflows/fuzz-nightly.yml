@@ -34,16 +34,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  select:
+    name: select targets
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      targets: ${{ steps.pick.outputs.targets }}
+    steps:
+      - id: pick
+        env:
+          TARGET: ${{ inputs.target || 'all' }}
+        run: |
+          case "$TARGET" in
+            all) echo 'targets=["http1","http2","ws"]' >> "$GITHUB_OUTPUT" ;;
+            http1|http2|ws) echo "targets=[\"$TARGET\"]" >> "$GITHUB_OUTPUT" ;;
+            *) echo "unknown fuzz target: $TARGET" >&2; exit 1 ;;
+          esac
+
   fuzz:
     name: fuzz (${{ matrix.target }})
-    if: >-
-      github.event_name != 'workflow_dispatch' ||
-      inputs.target == 'all' ||
-      inputs.target == matrix.target
+    needs: select
     strategy:
       fail-fast: false
       matrix:
-        target: [http1, http2, ws]
+        target: ${{ fromJSON(needs.select.outputs.targets) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
