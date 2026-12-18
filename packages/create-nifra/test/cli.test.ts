@@ -799,6 +799,49 @@ describe("scaffold - --db (Drizzle presets)", () => {
     expect(pkg.dependencies.postgres).toBeDefined()
   })
 
+  test("drizzle-neon uses @neondatabase/serverless, drizzle-orm/neon-http, and DIRECT_URL for migrations", async () => {
+    const dir = await freshDir("my-neon")
+    const res = await scaffold({ target: dir, db: "drizzle-neon" })
+    expect(res.db).toBe("drizzle-neon")
+
+    expect(await readFile(join(dir, "backend/db/schema.ts"), "utf8")).toContain("pgTable")
+    const client = await readFile(join(dir, "backend/db/index.ts"), "utf8")
+    expect(client).toContain("@neondatabase/serverless")
+    expect(client).toContain("drizzle-orm/neon-http")
+    expect(client).toContain("export const db")
+
+    const drizzleConfig = await readFile(join(dir, "drizzle.config.ts"), "utf8")
+    expect(drizzleConfig).toContain('dialect: "postgresql"')
+    expect(drizzleConfig).toContain("DIRECT_URL")
+
+    const env = await readFile(join(dir, ".env.example"), "utf8")
+    expect(env).toContain("DATABASE_URL")
+    expect(env).toContain("DIRECT_URL")
+    expect(env).toContain("neon.tech")
+
+    expect(JSON.parse(await readFile(join(dir, "package.json"), "utf8"))).toMatchObject({
+      dependencies: {
+        "drizzle-orm": expect.any(String),
+        "@neondatabase/serverless": expect.any(String),
+      },
+      devDependencies: { "drizzle-kit": expect.any(String) },
+      scripts: { "db:migrate": "drizzle-kit migrate" },
+    })
+
+    const md = await readFile(join(dir, "AGENTS.md"), "utf8")
+    expect(md).toContain("## Database (Drizzle + Neon Postgres)")
+    expect(md).toContain("@neondatabase/serverless")
+  })
+
+  test("drizzle-neon pins a Neon driver that drizzle-orm 0.38's HTTP adapter can call", async () => {
+    const dir = await freshDir("my-neon-pin")
+    await scaffold({ target: dir, db: "drizzle-neon" })
+    const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8"))
+    // 1.x rejects the `client(sql, params)` call form drizzle-orm < 0.44 uses.
+    expect(pkg.dependencies["@neondatabase/serverless"]).toMatch(/^\^0\.10\./)
+    expect(pkg.dependencies["drizzle-orm"]).toMatch(/^\^0\.38\./)
+  })
+
   test("drizzle-sqlite uses bun:sqlite (no extra driver dependency)", async () => {
     const dir = await freshDir("my-sqlite")
     await scaffold({ target: dir, db: "drizzle-sqlite" })
@@ -981,6 +1024,10 @@ describe("scaffold - --auth (better-auth, composes with --db)", () => {
     const dir = await freshDir("pg-auth")
     await scaffold({ target: dir, db: "drizzle-postgres", auth: "better-auth" })
     expect(await readFile(join(dir, "backend/auth.ts"), "utf8")).toContain('provider: "pg"')
+
+    const neonDir = await freshDir("neon-auth")
+    await scaffold({ target: neonDir, db: "drizzle-neon", auth: "better-auth" })
+    expect(await readFile(join(neonDir, "backend/auth.ts"), "utf8")).toContain('provider: "pg"')
   })
 
   test("uses the Prisma adapter for a Prisma DB (provider: postgresql, not Drizzle's pg)", async () => {
@@ -1030,8 +1077,15 @@ describe("run - db/auth next steps + --link dependency rewriting", () => {
     expect(message).toContain("better-auth") // preset tag in the header
   })
 
+  test("drizzle-neon next steps name both URLs; other presets name only DATABASE_URL", async () => {
+    const neon = await run([await freshDir("steps-neon-urls"), "--db", "drizzle-neon"])
+    expect(neon.message).toContain("DATABASE_URL + DIRECT_URL")
+    const sqlite = await run([await freshDir("steps-sqlite-urls"), "--db", "drizzle-sqlite"])
+    expect(sqlite.message).not.toContain("DIRECT_URL")
+  })
+
   test("every db preset's next steps run only scripts it scaffolded", async () => {
-    for (const db of ["drizzle-sqlite", "prisma-sqlite", "kysely-postgres"]) {
+    for (const db of ["drizzle-sqlite", "drizzle-neon", "prisma-sqlite", "kysely-postgres"]) {
       const dir = await freshDir(`steps-${db}`)
       const { code, message } = await run([dir, "--db", db])
       expect(code).toBe(0)

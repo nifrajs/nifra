@@ -9,6 +9,7 @@
  *   - drizzle-libsql   - SQLite that runs EVERYWHERE incl. the edge (local file, or Turso). The default
  *                        cross-runtime answer.
  *   - drizzle-postgres - Postgres (postgres.js) on Bun/Node/Deno.
+ *   - drizzle-neon     - Serverless Postgres via Neon (@neondatabase/serverless) on servers + edge.
  *   - drizzle-sqlite   - Bun's built-in `bun:sqlite` (sync, local file). Bun-only.
  *
  * The starter `notes` table follows the production-grade DB defaults for its dialect; what a dialect
@@ -21,6 +22,7 @@ import { dirname, join } from "node:path"
 export const DB_CHOICES = [
   "drizzle-libsql",
   "drizzle-postgres",
+  "drizzle-neon",
   "drizzle-sqlite",
   "prisma-postgres",
   "prisma-sqlite",
@@ -48,6 +50,8 @@ export interface DbPreset {
 }
 
 const DRIZZLE_ORM = "^0.38.3"
+// drizzle-orm 0.38 calls the Neon client as a function, which @neondatabase/serverless 1.x rejects; stay on 0.10.x until DRIZZLE_ORM moves past 0.44.
+const NEON_SERVERLESS = "^0.10.4"
 const DRIZZLE_KIT = "^0.30.4"
 const SCRIPTS: Readonly<Record<string, string>> = {
   "db:generate": "drizzle-kit generate",
@@ -201,6 +205,24 @@ export const db = drizzle(postgres(url), { schema })
 export * from "./schema.ts"
 `
 
+const NEON_CLIENT = `import { neon } from "@neondatabase/serverless"
+import { drizzle } from "drizzle-orm/neon-http"
+import * as schema from "./schema.ts"
+
+${WIRE_DOC}
+
+const url = process.env.DATABASE_URL
+if (url === undefined || url === "") {
+  throw new Error("DATABASE_URL is not set - copy .env.example to .env and fill it in.")
+}
+
+// Neon serverless HTTP driver - runs on Bun, Node, Deno, Cloudflare Workers, and Vercel Edge.
+// Need interactive \`db.transaction(...)\` or Postgres RLS \`set_config(..., true)\`? Swap to
+// \`import { Pool } from "@neondatabase/serverless"\` + \`drizzle-orm/neon-serverless\`.
+export const db = drizzle(neon(url), { schema })
+export * from "./schema.ts"
+`
+
 const SQLITE_CLIENT = `import { Database } from "bun:sqlite"
 import { drizzle } from "drizzle-orm/bun-sqlite"
 import * as schema from "./schema.ts"
@@ -244,6 +266,18 @@ export default defineConfig({
 })
 `
 
+const NEON_CONFIG = `import { defineConfig } from "drizzle-kit"
+
+export default defineConfig({
+  schema: "./backend/db/schema.ts",
+  out: "./backend/db/migrations",
+  dialect: "postgresql",
+  // Prefer Neon's unpooled DIRECT_URL for migrations (PgBouncer transaction mode breaks DDL).
+  // biome-ignore lint/style/noNonNullAssertion: drizzle-kit reads this from .env (Bun auto-loads it).
+  dbCredentials: { url: process.env.DIRECT_URL ?? process.env.DATABASE_URL! },
+})
+`
+
 const SQLITE_CONFIG = `import { defineConfig } from "drizzle-kit"
 
 export default defineConfig({
@@ -271,6 +305,13 @@ export default defineConfig({
 
 const PG_ENV = `# Postgres connection string (postgres.js). Never commit the real .env.
 DATABASE_URL="postgres://user:password@localhost:5432/app"
+`
+const NEON_ENV = `# Neon Postgres connection strings (https://neon.com). Never commit the real .env.
+# Pooled URL (-pooler host) for app queries:
+DATABASE_URL="postgresql://user:password@ep-example-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require"
+# Unpooled direct URL for drizzle-kit migrations. Same Neon branch as DATABASE_URL - migrations run
+# against this one, so a stale value migrates a different database than the app reads:
+DIRECT_URL="postgresql://user:password@ep-example.us-east-2.aws.neon.tech/neondb?sslmode=require"
 `
 const SQLITE_ENV = `# Path to the local SQLite file (Bun's bun:sqlite). Never commit the real .env.
 DATABASE_URL="local.db"
@@ -518,6 +559,24 @@ export const DB_PRESETS: Readonly<Record<DbChoice, DbPreset>> = {
       "backend/db/read-routes.ts": READ_ROUTES,
       "drizzle.config.ts": PG_CONFIG,
       ".env.example": PG_ENV,
+    },
+  },
+  "drizzle-neon": {
+    label: "Drizzle + Neon Postgres",
+    orm: "drizzle",
+    dialect: "postgres",
+    note: "Serverless Postgres via Neon (@neondatabase/serverless over HTTP) - runs on Bun, Node, Deno, Cloudflare Workers, and Vercel Edge.",
+    deps: { "drizzle-orm": DRIZZLE_ORM, "@neondatabase/serverless": NEON_SERVERLESS },
+    devDeps: { "drizzle-kit": DRIZZLE_KIT },
+    scripts: SCRIPTS,
+    files: {
+      "backend/db/schema.ts": PG_SCHEMA,
+      "backend/db/index.ts": NEON_CLIENT,
+      "backend/db/read.ts": DRIZZLE_READ,
+      "backend/db/write.ts": DRIZZLE_WRITE,
+      "backend/db/read-routes.ts": READ_ROUTES,
+      "drizzle.config.ts": NEON_CONFIG,
+      ".env.example": NEON_ENV,
     },
   },
   "drizzle-sqlite": {

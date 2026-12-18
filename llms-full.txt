@@ -7548,6 +7548,18 @@ app.post("/event", (c) => {
 })
 ```
 
+### Serverless Postgres on the edge
+
+Edge runtimes cannot open raw TCP pools, so pair edge deployments with an HTTP/serverless
+driver like
+[
+Neon
+](https://neon.com)
+(`@neondatabase/serverless`). Scaffold it with
+`bun create nifra my-app --db drizzle-neon` and see
+Databases → Neon for pooled vs direct
+URLs and Cloudflare Workers wiring.
+
 ### Validation on the edge
 
 Edge runtimes block dynamic code generation (`new Function`), which trips many
@@ -12631,6 +12643,7 @@ of inventing one.
 
 ```ts
 # Scaffold an app with the Drizzle layer already wired (schema, typed client, migrations, scripts, .env):
+bun create nifra notes-api --db drizzle-neon       # Serverless Postgres (Neon) - Bun/Node/Deno + edge
 bun create nifra notes-api --db drizzle-libsql     # SQLite everywhere incl. the edge (or Turso)
 bun create nifra notes-api --db drizzle-postgres   # Postgres (postgres.js) on Bun/Node/Deno
 bun create nifra notes-api --db drizzle-sqlite     # Bun's built-in bun:sqlite, local file
@@ -12747,6 +12760,74 @@ automatically, once each
 -
 Your loaders use the typed schema; no manual table names or inference
 
+### Neon (Serverless Postgres)
+
+If you're using
+[
+Neon
+](https://neon.com)
+for managed serverless Postgres across servers (Bun, Node, Deno) and edge runtimes
+(Cloudflare Workers, Vercel Edge), scaffold it with Drizzle - and optionally
+better-auth - in one command:
+
+```sh
+bun create nifra my-app --db drizzle-neon --auth better-auth
+```
+
+The scaffold wires `@neondatabase/serverless` with
+`drizzle-orm/neon-http`, so queries run over HTTP with no TCP pool to manage:
+
+```ts
+// doc-check: skip - illustrates @neondatabase/serverless + Drizzle; install those to run it.
+import { neon } from "@neondatabase/serverless"
+import { drizzle } from "drizzle-orm/neon-http"
+import { desc } from "drizzle-orm"
+import { server } from "@nifrajs/core/server"
+import { notes } from "./schema"
+
+// HTTP driver: lowest latency for single queries and works on Cloudflare Workers / Vercel Edge.
+const db = drizzle(neon(process.env.DATABASE_URL!))
+
+export const app = server()
+  .decorate("db", db)
+  .get("/notes", async (c) => c.db.select().from(notes).orderBy(desc(notes.createdAt)))
+```
+
+-
+**HTTP vs WebSockets:** keep `drizzle-orm/neon-http` for single-query speed
+and non-interactive batch transactions. Switch to `drizzle-orm/neon-serverless`
+(`Pool`) when you need interactive `db.transaction(...)` - including
+the Postgres RLS `scoped()` pattern below.
+
+-
+**Pooled vs direct URL:** use Neon's pooled `DATABASE_URL` (
+`-pooler` host) at runtime and the unpooled `DIRECT_URL` in
+`drizzle.config.ts` for migrations (PgBouncer transaction mode breaks DDL and
+prepared statements). The `drizzle-neon` scaffold configures both; set them to the
+same Neon branch, because `drizzle-kit` prefers `DIRECT_URL` and a
+stale value migrates a different database than the app reads.
+
+-
+**Cloudflare Workers & edge:** with `nodejs_compat` enabled and a
+compatibility date of 2025-04-01 or later (earlier dates also need
+`nodejs_compat_populate_process_env`), `process.env.DATABASE_URL`
+works as-is; without it, pass
+`neon(c.env.DATABASE_URL)` per request via `derive()`.
+
+-
+**Branching & coding agents:** Neon's per-branch Postgres pairs well with
+`nifra db` (`@nifrajs/mcp-db/postgres`) for read-only schema and
+query inspection - point `devDatabase` at a Neon dev branch's direct URL and
+allowlist its host in `allowHosts`.
+
+```sh
+# Pooled URL (-pooler host) for app queries (Bun/Node/Deno/Workers/Vercel):
+DATABASE_URL="postgresql://user:password@ep-example-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require"
+# Unpooled direct URL for drizzle-kit migrations. Same Neon branch as DATABASE_URL - migrations run
+# against this one, so a stale value migrates a different database than the app reads:
+DIRECT_URL="postgresql://user:password@ep-example.us-east-2.aws.neon.tech/neondb?sslmode=require"
+```
+
 ### Request-scoped multi-tenancy (Postgres RLS + Drizzle)
 
 For multi-tenant data, enforce isolation at the **database**, not in every `WHERE`
@@ -12792,12 +12873,17 @@ Enable RLS and the policy once, in a migration:
 ```ts
 -- migration: enable RLS + a policy that reads the tx-local GUC set above.
 ALTER TABLE notes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE notes FORCE ROW LEVEL SECURITY; -- the table owner is exempt from RLS without this
 CREATE POLICY tenant_isolation ON notes
   USING (user_id = current_setting('app.user_id', true)::uuid);
 ```
 
 The policy is the source of truth; `scoped()` just supplies the identity. Pair it with a
-UUIDv7 `user_id` and an index on it. Connect `c.session.userId` from
+UUIDv7 `user_id` and an index on it. RLS does not apply to superusers, roles with
+`BYPASSRLS`, or (without `FORCE`) the table owner, so run the app as a
+separate role that is none of these (check with
+`select rolbypassrls, rolsuper from pg_roles where rolname = current_user`), and
+test that a second tenant's `app.user_id` reads none of the first tenant's rows. Connect `c.session.userId` from
 @nifrajs/better-auth.
 
 ### Postgres (Raw Driver)
@@ -12853,22 +12939,35 @@ Bun
 
 `bun:sqlite` (built-in)
 
-`postgres`, `pg`, Drizzle, Prisma
+[
+Neon
+](https://neon.com)
+, `postgres`, `pg`, Drizzle, Prisma
 
 Node
 
 `better-sqlite3`
 
-`postgres`, `pg`, Drizzle, Prisma
+[
+Neon
+](https://neon.com)
+, `postgres`, `pg`, Drizzle, Prisma
 
 Deno
 libSQL
 
-`postgres`, Drizzle
+[
+Neon
+](https://neon.com)
+, `postgres`, Drizzle
 
 Cloudflare / edge
 Cloudflare D1, Turso/libSQL
-Neon serverless, Postgres over Hyperdrive, Prisma Accelerate
+
+[
+Neon serverless
+](https://neon.com)
+, Postgres over Hyperdrive, Prisma Accelerate
 
 On Cloudflare, bindings like D1 are **typed** through `c.env` - see
 Edge & bindings. For Workers MySQL/Postgres, Hyperdrive pools the

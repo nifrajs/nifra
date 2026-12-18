@@ -97,6 +97,19 @@ export default function Edge() {
       </p>
       <CodeBlock code={WAIT} />
 
+      <h2>Serverless Postgres on the edge</h2>
+      <p>
+        Edge runtimes cannot open raw TCP pools, so pair edge deployments with an HTTP/serverless
+        driver like{" "}
+        <a href="https://neon.com" rel="external">
+          Neon
+        </a>{" "}
+        (<code>@neondatabase/serverless</code>). Scaffold it with{" "}
+        <code>bun create nifra my-app --db drizzle-neon</code> and see{" "}
+        <a href={`${href({ to: "/docs/database" })}#neon`}>Databases → Neon</a> for pooled vs direct
+        URLs and Cloudflare Workers wiring.
+      </p>
+
       <h2>Validation on the edge</h2>
       <p>
         Edge runtimes block dynamic code generation (<code>new Function</code>), which trips many
