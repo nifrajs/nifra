@@ -21,7 +21,8 @@ const SAFE_GIT_REF_RE = /^[A-Za-z0-9._/~^-]+$/
 function readGitFileAtRef(cwd: string, baseRef: string, relPath: string): string | undefined {
   if (!SAFE_GIT_REF_RE.test(baseRef)) return undefined
   try {
-    return execFileSync("git", ["show", `${baseRef}:${relPath}`], {
+    const cleanRel = relPath.replace(/^\.\//, "")
+    return execFileSync("git", ["show", `${baseRef}:./${cleanRel}`], {
       cwd,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
@@ -74,6 +75,22 @@ function inferSimpleDomain(typeText: string | undefined, mod: DiscoveredModule):
   if (cleaned === "boolean") return v.bool()
   if (cleaned === "number") return v.int()
   if (cleaned === "string") return v.string()
+  if (cleaned.includes("|")) {
+    const parts = cleaned.split("|").map((p) => p.trim())
+    const literals: string[] = []
+    for (const part of parts) {
+      const m = /^["']([^"']+)["']$/.exec(part)
+      if (m?.[1] === undefined) {
+        literals.length = 0
+        break
+      }
+      literals.push(m[1])
+    }
+    if (literals.length > 0) {
+      const [first, ...rest] = literals
+      if (first !== undefined) return v.enum(first, ...rest)
+    }
+  }
   const alias = mod.typeAliases[cleaned]
   if (alias?.stringLiterals !== undefined && alias.stringLiterals.length > 0) {
     const [first, ...rest] = alias.stringLiterals

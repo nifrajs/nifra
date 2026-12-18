@@ -25,11 +25,7 @@ import {
   type TlaVerifyOptions,
   verifyTlaModel,
 } from "./tla-adapter.ts"
-import {
-  type DiffEquivalenceOptions,
-  type DiffEquivalenceResult,
-  extractDiffEquivalenceProofs,
-} from "./diff-equivalence.ts"
+import { extractDiffEquivalenceProofs } from "./diff-equivalence.ts"
 import {
   checkSqlTenantScope,
   type SqlTenantScopeOptions,
@@ -65,11 +61,7 @@ export {
   type TlaVerifyOptions,
   verifyTlaModel,
 } from "./tla-adapter.ts"
-export {
-  type DiffEquivalenceOptions,
-  type DiffEquivalenceResult,
-  extractDiffEquivalenceProofs,
-} from "./diff-equivalence.ts"
+export { extractDiffEquivalenceProofs } from "./diff-equivalence.ts"
 export { type PureSliceResult, slicePureDecisionCore } from "./slice.ts"
 export {
   checkSqlTenantScope,
@@ -145,10 +137,8 @@ export async function autoExtractProjectProofs(
         : { excludeInvariants: options.excludeInvariants },
     ),
     options.diffBaseRef === undefined
-      ? Promise.resolve<DiffEquivalenceResult>(
-          Object.freeze({ proofs: Object.freeze([]), skipped: Object.freeze([]) }),
-        )
-      : extractDiffEquivalenceProofs(cwd, project, { baseRef: options.diffBaseRef }),
+      ? Promise.resolve(Object.freeze({ proofs: Object.freeze([]), skipped: Object.freeze([]) }))
+      : Promise.resolve(extractDiffEquivalenceProofs(project, options.diffBaseRef)),
   ])
 
   const sqlScope = checkSqlTenantScope(

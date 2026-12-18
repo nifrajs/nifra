@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { execFileSync } from "node:child_process"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
+  autoExtractProjectProofs,
   BoundaryAssumptionError,
   checkSqlTenantScope,
   classifyTlaError,
@@ -169,6 +171,56 @@ describe("Track 1A & 1B: differential equivalence proofs & role monotonicity", (
         (o) => o.id === "policy.inverted#roleMonotonicity_member_to_admin" && o.status === "refuted",
       ),
     ).toBe(true)
+  })
+
+  test("extracts diff-equivalence proofs in monorepo subdirectories with inline string-literal unions", async () => {
+    const repoDir = await makeTempDir("nifra-diff-subdir-")
+    const appDir = join(repoDir, "examples", "demo-app")
+    const backendDir = join(appDir, "backend")
+    await mkdir(backendDir, { recursive: true })
+
+    const policyFile = join(backendDir, "policy.ts")
+    const baseSource = [
+      'export interface OrderActor {',
+      '  readonly tenantId: string',
+      '  readonly role: "admin" | "member" | "guest"',
+      '}',
+      'export interface OrderResource {',
+      '  readonly tenantId: string',
+      '}',
+      'export function canReadOrder(actor: OrderActor, resource: OrderResource): boolean {',
+      '  return actor.role !== "guest" && actor.tenantId === resource.tenantId',
+      '}',
+      '',
+    ].join("\n")
+    await writeFile(policyFile, baseSource, "utf8")
+
+    execFileSync("git", ["init", "-q"], { cwd: repoDir })
+    execFileSync("git", ["config", "user.email", "test@nifra.dev"], { cwd: repoDir })
+    execFileSync("git", ["config", "user.name", "Nifra Test"], { cwd: repoDir })
+    execFileSync("git", ["add", "."], { cwd: repoDir })
+    execFileSync("git", ["commit", "-q", "-m", "initial"], { cwd: repoDir })
+
+    // Mutate guard so admin is accidentally denied
+    const mutatedSource = baseSource.replace(
+      'actor.role !== "guest"',
+      'actor.role === "member"',
+    )
+    await writeFile(policyFile, mutatedSource, "utf8")
+
+    const extracted = await autoExtractProjectProofs(appDir, {
+      roots: ["."],
+      diffBaseRef: "HEAD",
+    })
+    const equivProof = extracted.proofs.find(
+      (p) => p.kind === "equivalence-proof" && p.id === "auto.diff.equivalence.backend.policy.canReadOrder",
+    )
+    expect(equivProof).toBeDefined()
+    if (equivProof?.kind === "equivalence-proof") {
+      const report = await verifyEquivalenceProof(equivProof)
+      expect(report.ok).toBe(false)
+      expect(report.diagnostics[0]?.code).toBe("NF-V105")
+    }
   })
 })
 
