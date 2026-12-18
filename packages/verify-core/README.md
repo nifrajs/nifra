@@ -1,0 +1,10 @@
+# `@nifrajs/verify-core`
+
+Framework-agnostic formal verification engine for TypeScript with **zero framework dependencies** (`dependencies: {}`). Works standalone in Next.js, Express, Hono, Fastify, React, Bun, or Node—and serves as the foundation for Nifra's `@nifrajs/verify` L5 adapter.
+
+## What's Included
+
+- **AST Subset & Frontend Boundary Gate** (`checkVerifiedSubset`): Enforces a deterministic, side-effect-free TypeScript subset (configurable directive, e.g. `"use verified"` or `"use nifra-verified"`) and blocks server/ORM imports (`node:*`, `bun:*`, `prisma`, `drizzle-orm`, `pg`, etc.) and raw HTML sinks (`innerHTML`, `dangerouslySetInnerHTML`) in frontend modules.
+- **Z3 SMT Proofs** (`definePolicyProof`, `defineContractProof`, `v`): Proves authorization/tenant isolation and arithmetic/contract postconditions across all symbolic inputs with concrete counterexamples.
+- **Finite-State & Interleaving Model Checkers** (`defineStateMachine`, `definePredictiveProof`, `defineSagaProof`): Exhaustive BFS checks for UI safety/liveness/identity-cache isolation, optimistic UI convergence, and crash/retry/compensation saga atomicity.
+- **Signed Proof Certificates & Standalone Runner** (`verifyProject`, `buildProofCertificate`, `signProofCertificate`, `verifyProofCertificateSignature`): Deterministic SHA-256 + Ed25519 certificates for CI gates and compliance attestation.

@@ -115,6 +115,7 @@
         "@nifrajs/middleware": "workspace:*",
         "@nifrajs/node": "workspace:*",
         "@nifrajs/schema": "workspace:*",
+        "@nifrajs/verify": "workspace:*",
         "@nifrajs/web": "workspace:*",
         "@nifrajs/web-preact": "workspace:*",
         "@nifrajs/web-react": "workspace:*",
@@ -334,6 +335,7 @@
         "@nifrajs/schema": "workspace:*",
         "@nifrajs/testing": "workspace:*",
         "@nifrajs/utils": "workspace:*",
+        "@nifrajs/verify": "workspace:*",
         "@nifrajs/web": "workspace:*",
         "@nifrajs/web-rust": "workspace:*",
       },
@@ -805,6 +807,30 @@
     "packages/utils": {
       "name": "@nifrajs/utils",
       "version": "5.20.0",
+    },
+    "packages/verify": {
+      "name": "@nifrajs/verify",
+      "version": "5.19.0",
+      "dependencies": {
+        "@nifrajs/core": "workspace:*",
+        "@nifrajs/verify-core": "workspace:*",
+      },
+      "devDependencies": {
+        "typescript": "^6.0.3",
+      },
+      "peerDependencies": {
+        "typescript": "^5.0.0 || ^6.0.0 || ^7.0.0",
+      },
+    },
+    "packages/verify-core": {
+      "name": "@nifrajs/verify-core",
+      "version": "5.19.0",
+      "devDependencies": {
+        "typescript": "^6.0.3",
+      },
+      "peerDependencies": {
+        "typescript": "^5.0.0 || ^6.0.0 || ^7.0.0",
+      },
     },
     "packages/web": {
       "name": "@nifrajs/web",
@@ -1562,6 +1588,10 @@
     "@nifrajs/uploads": ["@nifrajs/uploads@workspace:packages/uploads"],
 
     "@nifrajs/utils": ["@nifrajs/utils@workspace:packages/utils"],
+
+    "@nifrajs/verify": ["@nifrajs/verify@workspace:packages/verify"],
+
+    "@nifrajs/verify-core": ["@nifrajs/verify-core@workspace:packages/verify-core"],
 
     "@nifrajs/web": ["@nifrajs/web@workspace:packages/web"],
 

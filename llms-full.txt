@@ -23502,6 +23502,17 @@ import { isRecord, sha256Hex } from "@nifrajs/utils"
 
 See the [package LLM guide](./LLM.md) and the [full repository LLM context](../../llms-full.txt).
 
+## `@nifrajs/verify-core`
+
+Framework-agnostic formal verification engine for TypeScript with **zero framework dependencies** (`dependencies: {}`). Works standalone in Next.js, Express, Hono, Fastify, React, Bun, or Node—and serves as the foundation for Nifra's `@nifrajs/verify` L5 adapter.
+
+## What's Included
+
+- **AST Subset & Frontend Boundary Gate** (`checkVerifiedSubset`): Enforces a deterministic, side-effect-free TypeScript subset (configurable directive, e.g. `"use verified"` or `"use nifra-verified"`) and blocks server/ORM imports (`node:*`, `bun:*`, `prisma`, `drizzle-orm`, `pg`, etc.) and raw HTML sinks (`innerHTML`, `dangerouslySetInnerHTML`) in frontend modules.
+- **Z3 SMT Proofs** (`definePolicyProof`, `defineContractProof`, `v`): Proves authorization/tenant isolation and arithmetic/contract postconditions across all symbolic inputs with concrete counterexamples.
+- **Finite-State & Interleaving Model Checkers** (`defineStateMachine`, `definePredictiveProof`, `defineSagaProof`): Exhaustive BFS checks for UI safety/liveness/identity-cache isolation, optimistic UI convergence, and crash/retry/compensation saga atomicity.
+- **Signed Proof Certificates & Standalone Runner** (`verifyProject`, `buildProofCertificate`, `signProofCertificate`, `verifyProofCertificateSignature`): Deterministic SHA-256 + Ed25519 certificates for CI gates and compliance attestation.
+
 ## @nifrajs/web
 
 Framework-agnostic SSR core for nifra - the render seam + HTML document orchestration.
@@ -24297,6 +24308,14 @@ done-gate, or `nifra mcp` to give the agent live project tools.
 ## @nifrajs/utils
 
 `bytesToHex`, `concatBytes`, `escapeRegExp`, `isRecord`, `sha256Hex`
+
+## @nifrajs/verify
+
+`NIFRA_SERVER_ONLY_PACKAGES`, `NifraPresetOptions`, `checkNifraRouteProofCoverage`, `checkVerifiedSubset`, `nifraPreset`
+
+## @nifrajs/verify-core
+
+`AnyProofDefinition`, `AssumedBoundaryRecord`, `BoundaryAxiom`, `BuildProofCertificateInput`, `CertificateObligation`, `ContractProofDefinition`, `ContractProofInput`, `DischargedObligation`, `DiscoveredRoute`, `DomainType`, `FlattenedDomain`, `IdentityIsolationRule`, `ObligationKind`, `PolicyProofDefinition`, `PredictiveCheckOptions`, `PredictiveProofDefinition`, `ProofCertificate`, `ProofCertificateBody`, `ProofCertificateSignature`, `ProofCertificateSigner`, `ProofCertificateSolvers`, `ProofRunReport`, `RouteDiscoverer`, `RouteSelector`, `SagaCheckOptions`, `SagaProofDefinition`, `SagaStepSpec`, `SmtRunOptions`, `SmtRunResult`, `SmtStatus`, `SmtValue`, `StateMachineCheckOptions`, `StateMachineDefinition`, `StateMachineLivenessRule`, `SubsetCheckOptions`, `SubsetCheckResult`, `VerifiedModuleDigest`, `VerifyDiagnostic`, `VerifyDiagnosticCode`, `VerifyDiagnosticFix`, `VerifyPreset`, `VerifyProjectOptions`, `VerifyProjectResult`, `VerifySeverity`, `buildProofCertificate`, `canonicalJson`, `canonicalProofCertificate`, `checkVerifiedSubset`, `compileFunctionToSmt`, `defineBoundaryAxiom`, `defineContractProof`, `definePolicyProof`, `definePredictiveProof`, `defineSagaProof`, `defineStateMachine`, `flattenDomain`, `formatCounterexampleEvidence`, `getZ3Version`, `matchesRouteSelector`, `parseProofCertificate`, `parseProofCertificateSignature`, `parseZ3Model`, `resolveZ3Binary`, `runZ3`, `serializeProofCertificate`, `serializeProofCertificateSignature`, `signProofCertificate`, `v`, `verifyContractProof`, `verifyDiagnostic`, `verifyPolicyProof`, `verifyPredictiveCapability`, `verifyProject`, `verifyProofCertificateSignature`, `verifySaga`, `verifyStateMachine`
 
 ## @nifrajs/web
 

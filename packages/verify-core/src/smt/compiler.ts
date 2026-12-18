@@ -1,0 +1,396 @@
+/**
+ * Domain types and TypeScript AST -> SMT-LIB2 compiler for `@nifrajs/verify`.
+ *
+ * Lowers pure TypeScript functions (guards, preconditions, handlers, postconditions) written in
+ * the `"use nifra-verified"` subset into SMT-LIB2 declarations and assertions.
+ */
+
+import ts from "typescript"
+
+export type DomainType =
+  | { readonly kind: "bool" }
+  | { readonly kind: "int"; readonly min?: number; readonly max?: number }
+  | { readonly kind: "real"; readonly min?: number; readonly max?: number }
+  | { readonly kind: "string"; readonly nonEmpty?: boolean }
+  | { readonly kind: "enum"; readonly values: readonly string[] }
+  | { readonly kind: "object"; readonly fields: Readonly<Record<string, DomainType>> }
+
+/** Ergonomic builders for symbolic verification domains. */
+export const v = {
+  bool: (): DomainType => Object.freeze({ kind: "bool" }),
+  int: (bounds?: { readonly min?: number; readonly max?: number }): DomainType =>
+    Object.freeze({
+      kind: "int",
+      ...(bounds?.min === undefined ? {} : { min: bounds.min }),
+      ...(bounds?.max === undefined ? {} : { max: bounds.max }),
+    }),
+  real: (bounds?: { readonly min?: number; readonly max?: number }): DomainType =>
+    Object.freeze({
+      kind: "real",
+      ...(bounds?.min === undefined ? {} : { min: bounds.min }),
+      ...(bounds?.max === undefined ? {} : { max: bounds.max }),
+    }),
+  string: (opts?: { readonly nonEmpty?: boolean }): DomainType =>
+    Object.freeze({
+      kind: "string",
+      ...(opts?.nonEmpty === true ? { nonEmpty: true } : {}),
+    }),
+  enum: <const T extends readonly [string, ...string[]]>(...values: T): DomainType =>
+    Object.freeze({ kind: "enum", values: Object.freeze([...values]) }),
+  object: (fields: Readonly<Record<string, DomainType>>): DomainType =>
+    Object.freeze({ kind: "object", fields: Object.freeze({ ...fields }) }),
+} as const
+
+export type SmtValue =
+  | { readonly kind: "expr"; readonly smt: string }
+  | { readonly kind: "record"; readonly fields: Readonly<Record<string, SmtValue>> }
+
+export interface FlattenedDomain {
+  readonly declarations: readonly string[]
+  readonly constraints: readonly string[]
+  readonly env: ReadonlyMap<string, SmtValue>
+  readonly symbolToPath: ReadonlyMap<string, string>
+}
+
+function escapeSmtString(value: string): string {
+  return `"${value.replaceAll('"', '""')}"`
+}
+
+function formatNumber(n: number): string {
+  return n < 0 ? `(- ${Math.abs(n)})` : String(n)
+}
+
+const VALID_SMT_IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+function assertValidSmtIdent(name: string): void {
+  if (!VALID_SMT_IDENT.test(name)) {
+    throw new Error(`SMT compiler: invalid symbolic identifier "${name}"`)
+  }
+}
+
+function flattenType(
+  symPrefix: string,
+  pathPrefix: string,
+  type: DomainType,
+  declarations: string[],
+  constraints: string[],
+  symbolToPath: Map<string, string>,
+): SmtValue {
+  assertValidSmtIdent(symPrefix)
+  if (type.kind === "object") {
+    const fields: Record<string, SmtValue> = {}
+    for (const [field, fieldType] of Object.entries(type.fields)) {
+      assertValidSmtIdent(field)
+      fields[field] = flattenType(
+        `${symPrefix}__${field}`,
+        `${pathPrefix}.${field}`,
+        fieldType,
+        declarations,
+        constraints,
+        symbolToPath,
+      )
+    }
+    return { kind: "record", fields }
+  }
+
+  symbolToPath.set(symPrefix, pathPrefix)
+
+  if (type.kind === "bool") {
+    declarations.push(`(declare-const ${symPrefix} Bool)`)
+    return { kind: "expr", smt: symPrefix }
+  }
+  if (type.kind === "int") {
+    declarations.push(`(declare-const ${symPrefix} Int)`)
+    if (type.min !== undefined)
+      constraints.push(`(assert (>= ${symPrefix} ${formatNumber(type.min)}))`)
+    if (type.max !== undefined)
+      constraints.push(`(assert (<= ${symPrefix} ${formatNumber(type.max)}))`)
+    return { kind: "expr", smt: symPrefix }
+  }
+  if (type.kind === "real") {
+    declarations.push(`(declare-const ${symPrefix} Real)`)
+    if (type.min !== undefined)
+      constraints.push(`(assert (>= ${symPrefix} ${formatNumber(type.min)}))`)
+    if (type.max !== undefined)
+      constraints.push(`(assert (<= ${symPrefix} ${formatNumber(type.max)}))`)
+    return { kind: "expr", smt: symPrefix }
+  }
+  if (type.kind === "string") {
+    declarations.push(`(declare-const ${symPrefix} String)`)
+    if (type.nonEmpty === true) constraints.push(`(assert (> (str.len ${symPrefix}) 0))`)
+    return { kind: "expr", smt: symPrefix }
+  }
+  // enum -> String constrained to the finite set of literal values
+  declarations.push(`(declare-const ${symPrefix} String)`)
+  if (type.values.length === 1) {
+    constraints.push(`(assert (= ${symPrefix} ${escapeSmtString(type.values[0] as string)}))`)
+  } else {
+    const disjuncts = type.values.map((val) => `(= ${symPrefix} ${escapeSmtString(val)})`).join(" ")
+    constraints.push(`(assert (or ${disjuncts}))`)
+  }
+  return { kind: "expr", smt: symPrefix }
+}
+
+/** Flatten a named map of symbolic inputs into SMT-LIB2 declarations and domain constraints. */
+export function flattenDomain(domain: Readonly<Record<string, DomainType>>): FlattenedDomain {
+  const declarations: string[] = []
+  const constraints: string[] = []
+  const env = new Map<string, SmtValue>()
+  const symbolToPath = new Map<string, string>()
+
+  for (const [name, type] of Object.entries(domain)) {
+    env.set(name, flattenType(name, name, type, declarations, constraints, symbolToPath))
+  }
+
+  return Object.freeze({
+    declarations: Object.freeze(declarations),
+    constraints: Object.freeze(constraints),
+    env,
+    symbolToPath,
+  })
+}
+
+function expectExpr(value: SmtValue, context: string): string {
+  if (value.kind !== "expr") {
+    throw new Error(`SMT compiler: expected scalar expression for ${context}, got record`)
+  }
+  return value.smt
+}
+
+function mergeIte(cond: string, thenVal: SmtValue, elseVal: SmtValue): SmtValue {
+  if (thenVal.kind === "expr" && elseVal.kind === "expr") {
+    return { kind: "expr", smt: `(ite ${cond} ${thenVal.smt} ${elseVal.smt})` }
+  }
+  if (thenVal.kind === "record" && elseVal.kind === "record") {
+    const keys = new Set([...Object.keys(thenVal.fields), ...Object.keys(elseVal.fields)])
+    const fields: Record<string, SmtValue> = {}
+    for (const key of keys) {
+      const a = thenVal.fields[key]
+      const b = elseVal.fields[key]
+      if (a === undefined || b === undefined) {
+        throw new Error(
+          `SMT compiler: mismatched record field "${key}" across conditional branches`,
+        )
+      }
+      fields[key] = mergeIte(cond, a, b)
+    }
+    return { kind: "record", fields }
+  }
+  throw new Error("SMT compiler: incompatible branch types (scalar vs record)")
+}
+
+function compileExpression(expr: ts.Expression, env: ReadonlyMap<string, SmtValue>): SmtValue {
+  if (ts.isParenthesizedExpression(expr)) {
+    return compileExpression(expr.expression, env)
+  }
+  if (expr.kind === ts.SyntaxKind.TrueKeyword) return { kind: "expr", smt: "true" }
+  if (expr.kind === ts.SyntaxKind.FalseKeyword) return { kind: "expr", smt: "false" }
+  if (ts.isNumericLiteral(expr)) return { kind: "expr", smt: expr.text }
+  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) {
+    return { kind: "expr", smt: escapeSmtString(expr.text) }
+  }
+  if (ts.isIdentifier(expr)) {
+    const bound = env.get(expr.text)
+    if (bound === undefined) {
+      throw new Error(`SMT compiler: unbound identifier "${expr.text}"`)
+    }
+    return bound
+  }
+  if (ts.isPropertyAccessExpression(expr)) {
+    const obj = compileExpression(expr.expression, env)
+    if (obj.kind !== "record") {
+      throw new Error(`SMT compiler: cannot access property ".${expr.name.text}" on scalar value`)
+    }
+    const field = obj.fields[expr.name.text]
+    if (field === undefined) {
+      throw new Error(`SMT compiler: unknown field ".${expr.name.text}"`)
+    }
+    return field
+  }
+  if (ts.isObjectLiteralExpression(expr)) {
+    const fields: Record<string, SmtValue> = {}
+    for (const prop of expr.properties) {
+      if (ts.isPropertyAssignment(prop)) {
+        const key =
+          ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name) ? prop.name.text : undefined
+        if (key === undefined) throw new Error("SMT compiler: unsupported computed object key")
+        fields[key] = compileExpression(prop.initializer, env)
+      } else if (ts.isShorthandPropertyAssignment(prop)) {
+        const key = prop.name.text
+        const bound = env.get(key)
+        if (bound === undefined)
+          throw new Error(`SMT compiler: unbound shorthand property "${key}"`)
+        fields[key] = bound
+      } else if (ts.isSpreadAssignment(prop)) {
+        const spread = compileExpression(prop.expression, env)
+        if (spread.kind !== "record") throw new Error("SMT compiler: cannot spread non-record")
+        Object.assign(fields, spread.fields)
+      } else {
+        throw new Error("SMT compiler: unsupported object literal member")
+      }
+    }
+    return { kind: "record", fields }
+  }
+  if (ts.isPrefixUnaryExpression(expr)) {
+    const operand = expectExpr(compileExpression(expr.operand, env), "unary operand")
+    if (expr.operator === ts.SyntaxKind.ExclamationToken)
+      return { kind: "expr", smt: `(not ${operand})` }
+    if (expr.operator === ts.SyntaxKind.MinusToken) return { kind: "expr", smt: `(- ${operand})` }
+    if (expr.operator === ts.SyntaxKind.PlusToken) return { kind: "expr", smt: operand }
+    throw new Error(`SMT compiler: unsupported unary operator ${ts.SyntaxKind[expr.operator]}`)
+  }
+  if (ts.isBinaryExpression(expr)) {
+    const left = expectExpr(compileExpression(expr.left, env), "left operand")
+    const right = expectExpr(compileExpression(expr.right, env), "right operand")
+    switch (expr.operatorToken.kind) {
+      case ts.SyntaxKind.AmpersandAmpersandToken:
+        return { kind: "expr", smt: `(and ${left} ${right})` }
+      case ts.SyntaxKind.BarBarToken:
+        return { kind: "expr", smt: `(or ${left} ${right})` }
+      case ts.SyntaxKind.EqualsEqualsEqualsToken:
+        return { kind: "expr", smt: `(= ${left} ${right})` }
+      case ts.SyntaxKind.ExclamationEqualsEqualsToken:
+        return { kind: "expr", smt: `(not (= ${left} ${right}))` }
+      case ts.SyntaxKind.LessThanToken:
+        return { kind: "expr", smt: `(< ${left} ${right})` }
+      case ts.SyntaxKind.LessThanEqualsToken:
+        return { kind: "expr", smt: `(<= ${left} ${right})` }
+      case ts.SyntaxKind.GreaterThanToken:
+        return { kind: "expr", smt: `(> ${left} ${right})` }
+      case ts.SyntaxKind.GreaterThanEqualsToken:
+        return { kind: "expr", smt: `(>= ${left} ${right})` }
+      case ts.SyntaxKind.PlusToken:
+        return { kind: "expr", smt: `(+ ${left} ${right})` }
+      case ts.SyntaxKind.MinusToken:
+        return { kind: "expr", smt: `(- ${left} ${right})` }
+      case ts.SyntaxKind.AsteriskToken:
+        return { kind: "expr", smt: `(* ${left} ${right})` }
+      default:
+        throw new Error(
+          `SMT compiler: unsupported binary operator ${ts.SyntaxKind[expr.operatorToken.kind]}`,
+        )
+    }
+  }
+  if (ts.isConditionalExpression(expr)) {
+    const cond = expectExpr(compileExpression(expr.condition, env), "ternary condition")
+    const whenTrue = compileExpression(expr.whenTrue, env)
+    const whenFalse = compileExpression(expr.whenFalse, env)
+    return mergeIte(cond, whenTrue, whenFalse)
+  }
+
+  throw new Error(`SMT compiler: unsupported expression kind ${ts.SyntaxKind[expr.kind]}`)
+}
+
+function compileStatements(
+  statements: readonly ts.Statement[],
+  index: number,
+  env: ReadonlyMap<string, SmtValue>,
+): SmtValue {
+  if (index >= statements.length) {
+    throw new Error("SMT compiler: function body ended without a return statement")
+  }
+  const stmt = statements[index] as ts.Statement
+
+  if (ts.isReturnStatement(stmt)) {
+    if (stmt.expression === undefined) {
+      throw new Error("SMT compiler: bare return without value is unsupported")
+    }
+    return compileExpression(stmt.expression, env)
+  }
+
+  if (ts.isVariableStatement(stmt)) {
+    const nextEnv = new Map(env)
+    for (const decl of stmt.declarationList.declarations) {
+      if (!ts.isIdentifier(decl.name) || decl.initializer === undefined) {
+        throw new Error("SMT compiler: only simple initialized variable bindings are supported")
+      }
+      nextEnv.set(decl.name.text, compileExpression(decl.initializer, nextEnv))
+    }
+    return compileStatements(statements, index + 1, nextEnv)
+  }
+
+  if (ts.isIfStatement(stmt)) {
+    const cond = expectExpr(compileExpression(stmt.expression, env), "if condition")
+    const thenStmts = ts.isBlock(stmt.thenStatement)
+      ? [...stmt.thenStatement.statements, ...statements.slice(index + 1)]
+      : [stmt.thenStatement, ...statements.slice(index + 1)]
+    const elseStmts =
+      stmt.elseStatement === undefined
+        ? statements.slice(index + 1)
+        : ts.isBlock(stmt.elseStatement)
+          ? [...stmt.elseStatement.statements, ...statements.slice(index + 1)]
+          : [stmt.elseStatement, ...statements.slice(index + 1)]
+    const thenVal = compileStatements(thenStmts, 0, env)
+    const elseVal = compileStatements(elseStmts, 0, env)
+    return mergeIte(cond, thenVal, elseVal)
+  }
+
+  throw new Error(`SMT compiler: unsupported statement kind ${ts.SyntaxKind[stmt.kind]}`)
+}
+
+/**
+ * Compile a pure JS/TS function (passed directly as a function value or source string) into an
+ * `SmtValue` given symbolic parameter bindings.
+ */
+export function compileFunctionToSmt(
+  fn: Function | string,
+  argValues: readonly SmtValue[],
+): SmtValue {
+  const source = typeof fn === "string" ? fn : fn.toString()
+  // Wrap in parens so both arrow functions and `function (...) {}` parse as an expression.
+  const wrapped = `const __fn = (${source});`
+  const sf = ts.createSourceFile(
+    "verified-fn.ts",
+    wrapped,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  )
+  const first = sf.statements[0]
+  if (first === undefined || !ts.isVariableStatement(first)) {
+    throw new Error("SMT compiler: failed to parse function source")
+  }
+  const init = first.declarationList.declarations[0]?.initializer
+  const fnNode = init !== undefined && ts.isParenthesizedExpression(init) ? init.expression : init
+  if (fnNode === undefined || (!ts.isArrowFunction(fnNode) && !ts.isFunctionExpression(fnNode))) {
+    throw new Error("SMT compiler: expected arrow function or function expression")
+  }
+
+  const env = new Map<string, SmtValue>()
+  fnNode.parameters.forEach((param, idx) => {
+    const value = argValues[idx]
+    if (value === undefined) {
+      throw new Error(`SMT compiler: missing symbolic argument at index ${idx}`)
+    }
+    if (ts.isIdentifier(param.name)) {
+      env.set(param.name.text, value)
+    } else if (ts.isObjectBindingPattern(param.name)) {
+      if (value.kind !== "record") {
+        throw new Error(
+          `SMT compiler: destructured parameter at index ${idx} requires an object domain`,
+        )
+      }
+      for (const el of param.name.elements) {
+        if (!ts.isIdentifier(el.name)) {
+          throw new Error("SMT compiler: nested destructuring is not yet supported")
+        }
+        const propKey =
+          el.propertyName !== undefined && ts.isIdentifier(el.propertyName)
+            ? el.propertyName.text
+            : el.name.text
+        const field = value.fields[propKey]
+        if (field === undefined) {
+          throw new Error(`SMT compiler: unknown destructured property "${propKey}"`)
+        }
+        env.set(el.name.text, field)
+      }
+    } else {
+      throw new Error("SMT compiler: unsupported parameter binding pattern")
+    }
+  })
+
+  if (ts.isBlock(fnNode.body)) {
+    return compileStatements(fnNode.body.statements, 0, env)
+  }
+  return compileExpression(fnNode.body, env)
+}

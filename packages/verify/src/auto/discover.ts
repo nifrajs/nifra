@@ -1,0 +1,370 @@
+/**
+ * Phase 1: Directive-free project module & function discovery for zero-code L5 verification.
+ *
+ * Scans project TypeScript modules without requiring `"use nifra-verified"`, classifies which
+ * files satisfy the pure verifiable subset, extracts external I/O imports as inferred boundary
+ * axioms, and catalogs exported pure functions, state-machine transitions, and capabilities.
+ */
+
+import { existsSync } from "node:fs"
+import { lstat, readdir, readFile, realpath, stat } from "node:fs/promises"
+import { isAbsolute, join, relative, resolve } from "node:path"
+import { type BoundaryAxiom, defineBoundaryAxiom } from "@nifrajs/verify-core"
+import ts from "typescript"
+import { checkVerifiedSubset } from "../index.ts"
+
+const SKIPPED_DIRS = new Set([
+  "node_modules",
+  "dist",
+  "build",
+  "coverage",
+  ".git",
+  ".nifra",
+  ".next",
+  ".turbo",
+])
+
+/** Skip oversized generated files to keep discovery fast and bounded. */
+const MAX_FILE_BYTES = 512 * 1024
+
+const SOURCE_FILE_RE = /\.(?:ts|tsx)$/
+const TEST_FILE_RE = /\.(?:test|spec)\.(?:ts|tsx)$/
+const FRONTEND_PATH_RE = /(^|\/)(?:frontend|routes|client)\//
+
+function isInsideRoot(root: string, target: string): boolean {
+  const rel = relative(root, target)
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))
+}
+
+export interface DiscoveredFunction {
+  readonly name: string
+  readonly params: readonly {
+    readonly name: string
+    readonly typeText?: string
+  }[]
+  readonly returnTypeText?: string
+  readonly isAsync: boolean
+}
+
+export interface DiscoveredTypeAlias {
+  readonly name: string
+  readonly stringLiterals?: readonly string[]
+}
+
+export interface DiscoveredInterface {
+  readonly name: string
+  readonly fields: Readonly<Record<string, string>>
+}
+
+export interface DiscoveredModule {
+  readonly absPath: string
+  readonly relPath: string
+  readonly target: "backend" | "frontend"
+  readonly content: string
+  readonly hasDirective: boolean
+  readonly subsetOk: boolean
+  readonly exportedFunctions: readonly DiscoveredFunction[]
+  readonly exportedCapabilities: readonly string[]
+  readonly typeAliases: Readonly<Record<string, DiscoveredTypeAlias>>
+  readonly interfaces: Readonly<Record<string, DiscoveredInterface>>
+  readonly externalImports: readonly string[]
+}
+
+export interface DiscoveredProject {
+  readonly cwd: string
+  readonly modules: readonly DiscoveredModule[]
+  readonly pureModules: readonly DiscoveredModule[]
+  readonly inferredBoundaries: readonly BoundaryAxiom[]
+}
+
+export interface DiscoverProjectOptions {
+  /** Optional relative subdirectories or files to scan. Defaults to the project root. */
+  readonly roots?: readonly string[]
+  /** Skip files matching these relative paths (e.g. `nifra.assurance.ts`). */
+  readonly exclude?: ReadonlySet<string>
+}
+
+async function collectTsFiles(
+  dir: string,
+  root: string,
+  rootReal: string,
+  out: string[],
+): Promise<void> {
+  if (!existsSync(dir)) return
+  let entries: import("node:fs").Dirent[]
+  try {
+    entries = await readdir(dir, { withFileTypes: true })
+  } catch {
+    return
+  }
+  for (const entry of entries) {
+    // Reject symlinks to prevent directory traversal or escaping the project root
+    if (entry.isSymbolicLink()) continue
+    const abs = join(dir, entry.name)
+    if (!isInsideRoot(root, abs)) continue
+    if (entry.isDirectory()) {
+      if (SKIPPED_DIRS.has(entry.name) || entry.name.startsWith(".")) continue
+      try {
+        if (!isInsideRoot(rootReal, await realpath(abs))) continue
+      } catch {
+        continue
+      }
+      await collectTsFiles(abs, root, rootReal, out)
+    } else if (entry.isFile()) {
+      if (!SOURCE_FILE_RE.test(entry.name) || TEST_FILE_RE.test(entry.name)) continue
+      if (entry.name.endsWith(".d.ts")) continue
+      const rel = relative(root, abs).replaceAll("\\", "/")
+      if (rel === "nifra.assurance.ts" || rel.endsWith("/nifra.assurance.ts")) continue
+      out.push(abs)
+    }
+  }
+}
+
+function isExported(node: ts.Node): boolean {
+  if (!ts.canHaveModifiers(node)) return false
+  const modifiers = ts.getModifiers(node)
+  return modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) === true
+}
+
+function hasAsyncModifier(node: ts.Node): boolean {
+  if (!ts.canHaveModifiers(node)) return false
+  const modifiers = ts.getModifiers(node)
+  return modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) === true
+}
+
+function extractStringUnion(typeNode: ts.TypeNode): readonly string[] | undefined {
+  if (ts.isLiteralTypeNode(typeNode) && ts.isStringLiteral(typeNode.literal)) {
+    return [typeNode.literal.text]
+  }
+  if (ts.isUnionTypeNode(typeNode)) {
+    const literals: string[] = []
+    for (const member of typeNode.types) {
+      if (ts.isLiteralTypeNode(member) && ts.isStringLiteral(member.literal)) {
+        literals.push(member.literal.text)
+      } else {
+        return undefined
+      }
+    }
+    return literals.length > 0 ? literals : undefined
+  }
+  return undefined
+}
+
+function inspectModuleAst(absPath: string, relPath: string, content: string): DiscoveredModule {
+  const target: "backend" | "frontend" = FRONTEND_PATH_RE.test(relPath) ? "frontend" : "backend"
+  const subset = checkVerifiedSubset(relPath, content, {
+    requireDirective: false,
+    target,
+  })
+
+  const exportedFunctions: DiscoveredFunction[] = []
+  const exportedCapabilities: string[] = []
+  const typeAliases: Record<string, DiscoveredTypeAlias> = {}
+  const interfaces: Record<string, DiscoveredInterface> = {}
+  const externalImports: string[] = []
+
+  // Fast path: skip a second TypeScript AST parse when the file has neither exports nor imports
+  if (!content.includes("export") && !content.includes("import")) {
+    return Object.freeze({
+      absPath,
+      relPath,
+      target,
+      content,
+      hasDirective: subset.hasDirective,
+      subsetOk: subset.ok,
+      exportedFunctions: Object.freeze(exportedFunctions),
+      exportedCapabilities: Object.freeze(exportedCapabilities),
+      typeAliases: Object.freeze(typeAliases),
+      interfaces: Object.freeze(interfaces),
+      externalImports: Object.freeze(externalImports),
+    })
+  }
+
+  const scriptKind = relPath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  const sf = ts.createSourceFile(relPath, content, ts.ScriptTarget.Latest, true, scriptKind)
+
+  for (const stmt of sf.statements) {
+    if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier)) {
+      const spec = stmt.moduleSpecifier.text
+      if (!spec.startsWith(".") && !spec.startsWith("@nifrajs/")) {
+        externalImports.push(spec)
+      }
+      continue
+    }
+
+    if (ts.isTypeAliasDeclaration(stmt)) {
+      const literals = extractStringUnion(stmt.type)
+      typeAliases[stmt.name.text] = Object.freeze({
+        name: stmt.name.text,
+        ...(literals === undefined ? {} : { stringLiterals: Object.freeze(literals) }),
+      })
+      continue
+    }
+
+    if (ts.isInterfaceDeclaration(stmt)) {
+      const fields: Record<string, string> = {}
+      for (const member of stmt.members) {
+        if (
+          ts.isPropertySignature(member) &&
+          (ts.isIdentifier(member.name) || ts.isStringLiteral(member.name)) &&
+          member.type !== undefined
+        ) {
+          fields[member.name.text] = member.type.getText(sf).trim()
+        }
+      }
+      interfaces[stmt.name.text] = Object.freeze({
+        name: stmt.name.text,
+        fields: Object.freeze(fields),
+      })
+      continue
+    }
+
+    if (ts.isFunctionDeclaration(stmt) && stmt.name !== undefined && isExported(stmt)) {
+      const params = stmt.parameters.map((p) => {
+        const paramName = ts.isIdentifier(p.name) ? p.name.text : p.name.getText(sf)
+        const typeText = p.type?.getText(sf).trim()
+        return Object.freeze({
+          name: paramName,
+          ...(typeText === undefined ? {} : { typeText }),
+        })
+      })
+      const returnTypeText = stmt.type?.getText(sf).trim()
+      exportedFunctions.push(
+        Object.freeze({
+          name: stmt.name.text,
+          params: Object.freeze(params),
+          ...(returnTypeText === undefined ? {} : { returnTypeText }),
+          isAsync: hasAsyncModifier(stmt),
+        }),
+      )
+      continue
+    }
+
+    if (ts.isVariableStatement(stmt) && isExported(stmt)) {
+      for (const decl of stmt.declarationList.declarations) {
+        if (!ts.isIdentifier(decl.name) || decl.initializer === undefined) continue
+        if (
+          ts.isCallExpression(decl.initializer) &&
+          ts.isIdentifier(decl.initializer.expression) &&
+          decl.initializer.expression.text === "defineAgentCapability"
+        ) {
+          exportedCapabilities.push(decl.name.text)
+        } else if (
+          ts.isArrowFunction(decl.initializer) ||
+          ts.isFunctionExpression(decl.initializer)
+        ) {
+          const fn = decl.initializer
+          const params = fn.parameters.map((p) => {
+            const paramName = ts.isIdentifier(p.name) ? p.name.text : p.name.getText(sf)
+            const typeText = p.type?.getText(sf).trim()
+            return Object.freeze({
+              name: paramName,
+              ...(typeText === undefined ? {} : { typeText }),
+            })
+          })
+          const returnTypeText = fn.type?.getText(sf).trim()
+          exportedFunctions.push(
+            Object.freeze({
+              name: decl.name.text,
+              params: Object.freeze(params),
+              ...(returnTypeText === undefined ? {} : { returnTypeText }),
+              isAsync: hasAsyncModifier(fn),
+            }),
+          )
+        }
+      }
+    }
+  }
+
+  return Object.freeze({
+    absPath,
+    relPath,
+    target,
+    content,
+    hasDirective: subset.hasDirective,
+    subsetOk: subset.ok,
+    exportedFunctions: Object.freeze(exportedFunctions),
+    exportedCapabilities: Object.freeze(exportedCapabilities),
+    typeAliases: Object.freeze(typeAliases),
+    interfaces: Object.freeze(interfaces),
+    externalImports: Object.freeze(externalImports),
+  })
+}
+
+/**
+ * Discover TypeScript modules in a Nifra project without requiring `"use nifra-verified"`.
+ */
+export async function discoverVerifiableModules(
+  cwd: string,
+  options: DiscoverProjectOptions = {},
+): Promise<DiscoveredProject> {
+  const rootAbs = resolve(cwd)
+  let rootReal = rootAbs
+  try {
+    rootReal = await realpath(rootAbs)
+  } catch {
+    rootReal = rootAbs
+  }
+  const filePaths: string[] = []
+  const roots = options.roots ?? ["."]
+
+  for (const sub of roots) {
+    const abs = resolve(rootAbs, sub)
+    if (!isInsideRoot(rootAbs, abs) || !existsSync(abs)) continue
+    try {
+      const lst = await lstat(abs)
+      if (lst.isSymbolicLink()) continue
+      if (!isInsideRoot(rootReal, await realpath(abs))) continue
+    } catch {
+      continue
+    }
+    if (SOURCE_FILE_RE.test(abs)) {
+      filePaths.push(abs)
+    } else {
+      await collectTsFiles(abs, rootAbs, rootReal, filePaths)
+    }
+  }
+
+  const uniquePaths = [...new Set(filePaths)].sort()
+  const modules: DiscoveredModule[] = []
+  const pureModules: DiscoveredModule[] = []
+  const inferredBoundaries: BoundaryAxiom[] = []
+  const seenBoundaryIds = new Set<string>()
+
+  for (const absPath of uniquePaths) {
+    const relPath = relative(rootAbs, absPath).replaceAll("\\", "/")
+    if (options.exclude?.has(relPath)) continue
+    try {
+      const info = await stat(absPath)
+      if (info.size > MAX_FILE_BYTES) continue
+      if (!isInsideRoot(rootReal, await realpath(absPath))) continue
+    } catch {
+      continue
+    }
+    const content = await readFile(absPath, "utf8")
+    const mod = inspectModuleAst(absPath, relPath, content)
+    modules.push(mod)
+    if (mod.subsetOk) {
+      pureModules.push(mod)
+    }
+    for (const specifier of mod.externalImports) {
+      const id = `auto.boundary.${specifier.replace(/[^A-Za-z0-9_.-]/g, "_")}`
+      if (seenBoundaryIds.has(id)) continue
+      seenBoundaryIds.add(id)
+      inferredBoundaries.push(
+        defineBoundaryAxiom({
+          id,
+          module: relPath,
+          assumptions: [`External dependency "${specifier}" treated as an audited I/O boundary.`],
+        }),
+      )
+    }
+  }
+
+  return Object.freeze({
+    cwd: rootAbs,
+    modules: Object.freeze(modules),
+    pureModules: Object.freeze(pureModules),
+    inferredBoundaries: Object.freeze(inferredBoundaries),
+  })
+}

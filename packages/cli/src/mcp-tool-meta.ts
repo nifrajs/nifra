@@ -85,7 +85,7 @@ export const PROJECT_TOOL_META: Readonly<Record<string, ToolMeta>> = {
     fields: {
       config: CONFIG,
       seed: "Deterministic seed for the L4 invariant run. Default 1.",
-      min: "Fail when the project is below this level (0 to 4).",
+      min: "Fail when the project is below this level (0 to 5).",
       json: JSON_RESULT,
       dir: DIR,
     },
@@ -184,7 +184,7 @@ export const PROJECT_TOOL_META: Readonly<Record<string, ToolMeta>> = {
     annotations: EXECUTE,
     fields: {
       files: "The changed files to plan proofs for, project-relative.",
-      minLevel: "The verification level (0 to 4) the stop condition requires.",
+      minLevel: "The verification level (0 to 5) the stop condition requires.",
       run: "Execute the planned gates and return their results for the current source and build.",
       json: JSON_RESULT,
       dir: DIR,
@@ -234,7 +234,21 @@ export const PROJECT_TOOL_META: Readonly<Record<string, ToolMeta>> = {
   nifra_db_schema: { annotations: EXECUTE, fields: { json: JSON_RESULT } },
   nifra_db_query: { annotations: EXECUTE, fields: { json: JSON_RESULT } },
   nifra_db_role: { annotations: EXECUTE, fields: { json: JSON_RESULT } },
-  nifra_verify: { annotations: EXECUTE },
+  nifra_verify: {
+    annotations: EXECUTE,
+    fields: {
+      config: CONFIG,
+      emitCert:
+        "Emit the L5 Proof Certificate (nifra.proof.json) after all obligations are proved.",
+      verifyCert:
+        "Verify that the committed Proof Certificate matches the current L3 manifest and verified module hashes.",
+      release:
+        "Run the full repository release verification plan instead of L5 formal verification.",
+      json: JSON_RESULT,
+      sarif: "Return the formal verification diagnostics as a SARIF 2.1.0 log.",
+      dir: DIR,
+    },
+  },
   nifra_contract_proof: { annotations: READ },
   nifra_explain: { annotations: READ },
   nifra_inspect: { annotations: READ },

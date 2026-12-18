@@ -20,6 +20,7 @@ test("the stable catalog is the public command allowlist", () => {
     "review",
     "assure",
     "levels",
+    "verify",
     "capabilities",
     "manifest",
     "routes",
@@ -52,7 +53,6 @@ test("the stable catalog is the public command allowlist", () => {
     "db-role",
     "db-audit",
   ])
-  expect(names).not.toContain("verify")
 })
 
 test("CLI help/card projection and MCP descriptors read the same catalog", () => {
@@ -121,9 +121,24 @@ test("argv binding produces the same typed input shape MCP receives", () => {
     },
   )
   const levels = findCommandSpec("levels")!
-  expect(bindCommandArgv(levels, ["--min", "2", "--seed=7"])).toMatchObject({
-    min: 2,
+  expect(bindCommandArgv(levels, ["--min", "5", "--seed=7"])).toMatchObject({
+    min: 5,
     seed: 7,
+  })
+  const verify = findCommandSpec("verify")!
+  expect(
+    bindCommandArgv(verify, [
+      "--emit-cert",
+      "--verify-cert",
+      "--config",
+      "nifra.assurance.ts",
+      "--json",
+    ]),
+  ).toMatchObject({
+    emitCert: true,
+    verifyCert: true,
+    config: "nifra.assurance.ts",
+    json: true,
   })
   const migrate = findCommandSpec("migrate")!
   expect(

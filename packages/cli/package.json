@@ -80,6 +80,7 @@
     "@nifrajs/schema": "workspace:*",
     "@nifrajs/testing": "workspace:*",
     "@nifrajs/utils": "workspace:*",
+    "@nifrajs/verify": "workspace:*",
     "@nifrajs/web": "workspace:*",
     "@nifrajs/web-rust": "workspace:*"
   },

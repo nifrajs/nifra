@@ -1,0 +1,390 @@
+/**
+ * Phase 2: Zero-code backend formal proof extraction.
+ *
+ * Inspects reflected Nifra routes (`reflectRoutes`) and discovered pure backend modules to
+ * automatically synthesize:
+ *   1. Z3 SMT authorization policy proofs (`definePolicyProof`)
+ *   2. Z3 SMT route/handler schema-bound contract proofs (`defineContractProof`)
+ *   3. Multi-step write/capability saga interleaving proofs (`defineSagaProof`)
+ */
+
+import { pathToFileURL } from "node:url"
+import { type ReflectedRoute, reflectRoutes } from "@nifrajs/core/reflection"
+import {
+  type AnyProofDefinition,
+  type DomainType,
+  defineContractProof,
+  definePolicyProof,
+  defineSagaProof,
+  v,
+} from "@nifrajs/verify-core"
+import type { DiscoveredModule, DiscoveredProject } from "./discover.ts"
+import { buildResponseBoundPostcondition, schemaToDomainRecord } from "./schema-to-domain.ts"
+
+export interface BackendExtractOptions {
+  /** Reflected Nifra app (`server()`) instance, when available. */
+  readonly source?: unknown
+}
+
+export interface BackendExtractResult {
+  readonly proofs: readonly AnyProofDefinition[]
+  readonly includedModules: readonly string[]
+  readonly routesDiscovered: number
+  readonly routesAutoProved: number
+  readonly skipped: readonly string[]
+}
+
+const POLICY_FN_NAME_RE =
+  /^(?:can[A-Z]|authorize|isAllowed|allow[A-Z]|checkAuth|.*Guard$|.*Policy$)/
+const STRING_LITERAL_UNION_RE = /^["'][^"']+["'](?:\s*\|\s*["'][^"']+["'])+$/
+
+function parseFieldTypeToDomain(
+  fieldName: string,
+  typeText: string,
+  mod: DiscoveredModule,
+): DomainType | undefined {
+  const cleaned = typeText.replace(/^readonly\s+/, "").trim()
+  if (cleaned === "boolean") return v.bool()
+  if (cleaned === "number") return v.int()
+  if (cleaned === "string") {
+    const nonEmpty = /(?:^id$|Id$|tenant|role|key|token)/i.test(fieldName)
+    return v.string(nonEmpty ? { nonEmpty: true } : undefined)
+  }
+  if (STRING_LITERAL_UNION_RE.test(cleaned)) {
+    const values = cleaned
+      .split("|")
+      .map((part) => part.trim().slice(1, -1))
+      .filter((item) => item.length > 0)
+    const [first, ...rest] = values
+    if (first !== undefined) return v.enum(first, ...rest)
+  }
+  const alias = mod.typeAliases[cleaned]
+  if (alias?.stringLiterals !== undefined && alias.stringLiterals.length > 0) {
+    const [first, ...rest] = alias.stringLiterals
+    if (first !== undefined) return v.enum(first, ...rest)
+  }
+  const nested = mod.interfaces[cleaned]
+  if (nested !== undefined) {
+    return interfaceToDomain(nested.fields, mod)
+  }
+  return undefined
+}
+
+function interfaceToDomain(
+  fields: Readonly<Record<string, string>>,
+  mod: DiscoveredModule,
+): DomainType | undefined {
+  const lowered: Record<string, DomainType> = {}
+  for (const [name, typeText] of Object.entries(fields)) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) continue
+    const fieldDomain = parseFieldTypeToDomain(name, typeText, mod)
+    if (fieldDomain === undefined) return undefined
+    lowered[name] = fieldDomain
+  }
+  return Object.keys(lowered).length === 0 ? undefined : v.object(lowered)
+}
+
+const SAFE_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+function buildPolicyInvariants(
+  paramNames: readonly string[],
+  domains: Readonly<Record<string, DomainType>>,
+): Readonly<Record<string, (...args: unknown[]) => boolean>> {
+  const seenParams = new Set<string>()
+  for (const name of paramNames) {
+    if (!SAFE_IDENT_RE.test(name) || name === "__allowed" || seenParams.has(name)) {
+      return {}
+    }
+    seenParams.add(name)
+  }
+
+  const invariants: Record<string, (...args: unknown[]) => boolean> = {}
+  const tenantParams: string[] = []
+  let roleParam: string | undefined
+
+  for (const param of paramNames) {
+    const dom = domains[param]
+    if (dom?.kind !== "object") continue
+    if (dom.fields.tenantId !== undefined) tenantParams.push(param)
+    const roleField = dom.fields.role
+    if (
+      roleParam === undefined &&
+      roleField?.kind === "enum" &&
+      roleField.values.includes("guest")
+    ) {
+      roleParam = param
+    }
+  }
+
+  if (tenantParams.length >= 2) {
+    const left = tenantParams[0]!
+    const right = tenantParams[1]!
+    invariants.noCrossTenantAccess = new Function(
+      ...paramNames,
+      "__allowed",
+      `return !__allowed || ${left}.tenantId === ${right}.tenantId;`,
+    ) as (...args: unknown[]) => boolean
+  }
+
+  if (roleParam !== undefined) {
+    invariants.guestAlwaysDenied = new Function(
+      ...paramNames,
+      "__allowed",
+      `return ${roleParam}.role !== "guest" || !__allowed;`,
+    ) as (...args: unknown[]) => boolean
+  }
+
+  return invariants
+}
+
+function createModuleImporter(): (absPath: string) => Promise<Record<string, unknown> | undefined> {
+  const cache = new Map<string, Record<string, unknown> | undefined>()
+  return async (absPath: string) => {
+    if (cache.has(absPath)) return cache.get(absPath)
+    try {
+      const mod = (await import(pathToFileURL(absPath).href)) as Record<string, unknown>
+      cache.set(absPath, mod)
+      return mod
+    } catch {
+      cache.set(absPath, undefined)
+      return undefined
+    }
+  }
+}
+
+function defaultStateFromInterface(
+  fields: Readonly<Record<string, string>>,
+): Record<string, unknown> | undefined {
+  const state: Record<string, unknown> = {}
+  for (const [key, typeText] of Object.entries(fields)) {
+    const cleaned = typeText.replace(/^readonly\s+/, "").trim()
+    if (cleaned === "boolean") state[key] = false
+    else if (cleaned === "number") state[key] = 0
+    else if (cleaned === "string") state[key] = ""
+    else return undefined
+  }
+  return Object.keys(state).length === 0 ? undefined : state
+}
+
+function routeInputDomain(route: ReflectedRoute): Readonly<Record<string, DomainType>> | undefined {
+  return (
+    schemaToDomainRecord(route.schema?.body?.jsonSchema) ??
+    schemaToDomainRecord(route.schema?.query?.jsonSchema) ??
+    schemaToDomainRecord(route.schema?.params?.jsonSchema)
+  )
+}
+
+/**
+ * Automatically extract backend SMT policy proofs, schema-contract proofs, and pure saga
+ * proofs from a discovered Nifra project without requiring manual proof boilerplate.
+ */
+export async function extractBackendProofs(
+  project: DiscoveredProject,
+  options: BackendExtractOptions = {},
+): Promise<BackendExtractResult> {
+  const proofs: AnyProofDefinition[] = []
+  const includedModules = new Set<string>()
+  const skipped: string[] = []
+  const provedRouteKeys = new Set<string>()
+  const importModuleSafe = createModuleImporter()
+
+  const routes: readonly ReflectedRoute[] =
+    options.source === undefined ? [] : reflectRoutes(options.source)
+
+  const backendPureModules = project.pureModules.filter((mod) => mod.target === "backend")
+
+  // 1. Auto-extract Z3 SMT authorization policy proofs from pure backend boolean guards
+  for (const mod of backendPureModules) {
+    const policyFns = mod.exportedFunctions.filter(
+      (fn) =>
+        !fn.isAsync &&
+        fn.returnTypeText === "boolean" &&
+        fn.params.length >= 1 &&
+        (POLICY_FN_NAME_RE.test(fn.name) ||
+          fn.params.some(
+            (p) => p.typeText !== undefined && mod.interfaces[p.typeText] !== undefined,
+          )),
+    )
+    if (policyFns.length === 0) continue
+
+    const loaded = await importModuleSafe(mod.absPath)
+    if (loaded === undefined) {
+      skipped.push(`${mod.relPath}: could not import module for auto policy extraction`)
+      continue
+    }
+
+    for (const fnMeta of policyFns) {
+      const fnVal = loaded[fnMeta.name]
+      if (typeof fnVal !== "function") continue
+      const domains: Record<string, DomainType> = {}
+      let allLowered = true
+      for (const param of fnMeta.params) {
+        if (param.typeText === undefined) {
+          allLowered = false
+          break
+        }
+        const dom = parseFieldTypeToDomain(param.name, param.typeText, mod)
+        if (dom === undefined) {
+          allLowered = false
+          break
+        }
+        domains[param.name] = dom
+      }
+      if (!allLowered) continue
+
+      const paramNames = fnMeta.params.map((p) => p.name)
+      const invariants = buildPolicyInvariants(paramNames, domains)
+      if (Object.keys(invariants).length === 0) continue
+
+      includedModules.add(mod.relPath)
+      proofs.push(
+        definePolicyProof({
+          id: `auto.policy.${mod.relPath.replace(/\.tsx?$/, "").replaceAll("/", ".")}.${fnMeta.name}`,
+          module: mod.relPath,
+          domain: domains,
+          guard: fnVal as (...args: unknown[]) => boolean,
+          invariants,
+        }),
+      )
+    }
+  }
+
+  // 2. Auto-extract Z3 SMT contract proofs for routes whose input/response schemas match pure helpers
+  for (const route of routes) {
+    const routeKey = `${route.method.toUpperCase()} ${route.path}`
+    const inputDomains = routeInputDomain(route)
+    const responseSchema = route.schema?.response?.jsonSchema
+    if (inputDomains === undefined || responseSchema === undefined) continue
+
+    const inputKeys = Object.keys(inputDomains).sort().join(",")
+    for (const mod of backendPureModules) {
+      const matchingFn = mod.exportedFunctions.find(
+        (fn) =>
+          !fn.isAsync &&
+          fn.params.length > 0 &&
+          [...fn.params.map((p) => p.name)].sort().join(",") === inputKeys,
+      )
+      if (matchingFn === undefined) continue
+      const loaded = await importModuleSafe(mod.absPath)
+      const fnVal = loaded?.[matchingFn.name]
+      if (typeof fnVal !== "function") continue
+
+      const paramNames = matchingFn.params.map((p) => p.name)
+      const postcondition = buildResponseBoundPostcondition(responseSchema, paramNames)
+      if (postcondition === undefined) continue
+
+      const orderedInput: Record<string, DomainType> = {}
+      for (const name of paramNames) {
+        const dom = inputDomains[name]
+        if (dom !== undefined) orderedInput[name] = dom
+      }
+
+      includedModules.add(mod.relPath)
+      provedRouteKeys.add(routeKey)
+      proofs.push(
+        defineContractProof({
+          id: `auto.contract.${route.method.toLowerCase()}.${route.path.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "") || "root"}`,
+          module: mod.relPath,
+          route: { method: route.method, path: route.path },
+          input: orderedInput,
+          handler: fnVal as (...args: unknown[]) => unknown,
+          ensures: { responseBoundsHold: postcondition },
+        }),
+      )
+      break
+    }
+  }
+
+  // 3. Auto-extract real saga interleaving proofs from pure `execute<Step>` / `compensate<Step>` pairs
+  for (const mod of backendPureModules) {
+    const execFns = mod.exportedFunctions.filter(
+      (fn) => !fn.isAsync && fn.name.startsWith("execute") && fn.params.length === 1,
+    )
+    if (execFns.length === 0) continue
+
+    const byStateType = new Map<
+      string,
+      Array<{ readonly stepName: string; readonly execName: string; readonly compName: string }>
+    >()
+    for (const fn of execFns) {
+      const stem = fn.name.slice("execute".length)
+      const stateType = fn.params[0]?.typeText
+      if (stem.length === 0 || stateType === undefined || mod.interfaces[stateType] === undefined) {
+        continue
+      }
+      const compName = `compensate${stem}`
+      const hasComp = mod.exportedFunctions.some(
+        (cand) => !cand.isAsync && cand.name === compName && cand.params.length === 1,
+      )
+      if (!hasComp) continue
+      const list = byStateType.get(stateType) ?? []
+      list.push({ stepName: stem.toLowerCase(), execName: fn.name, compName })
+      byStateType.set(stateType, list)
+    }
+
+    if (byStateType.size === 0) continue
+    const loaded = await importModuleSafe(mod.absPath)
+    if (loaded === undefined) continue
+
+    for (const [stateType, stepSpecs] of byStateType.entries()) {
+      const iface = mod.interfaces[stateType]
+      if (iface === undefined) continue
+      const initialState = defaultStateFromInterface(iface.fields)
+      if (initialState === undefined) continue
+
+      const steps = stepSpecs
+        .map((spec) => {
+          const execute = loaded[spec.execName]
+          const compensate = loaded[spec.compName]
+          if (typeof execute !== "function" || typeof compensate !== "function") return undefined
+          return {
+            name: spec.stepName,
+            execute: execute as (state: Record<string, unknown>) => Record<string, unknown>,
+            compensate: compensate as (state: Record<string, unknown>) => Record<string, unknown>,
+          }
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== undefined)
+
+      if (steps.length === 0) continue
+
+      const boolFields = Object.entries(iface.fields)
+        .filter(([, typeText]) => typeText.replace(/^readonly\s+/, "").trim() === "boolean")
+        .map(([field]) => field)
+      const numFields = Object.entries(iface.fields)
+        .filter(([, typeText]) => typeText.replace(/^readonly\s+/, "").trim() === "number")
+        .map(([field]) => field)
+
+      const terminalInvariants: Record<string, (state: Record<string, unknown>) => boolean> = {}
+      if (boolFields.length >= 2) {
+        terminalInvariants.allOrNothingCommit = (state) => {
+          const values = boolFields.map((field) => Boolean(state[field]))
+          return values.every(Boolean) || values.every((val) => !val)
+        }
+      }
+      for (const field of numFields) {
+        terminalInvariants[`nonNegative_${field}`] = (state) =>
+          typeof state[field] === "number" && (state[field] as number) >= 0
+      }
+      if (Object.keys(terminalInvariants).length === 0) continue
+
+      includedModules.add(mod.relPath)
+      proofs.push(
+        defineSagaProof<Record<string, unknown>>({
+          id: `auto.saga.${mod.relPath.replace(/\.tsx?$/, "").replaceAll("/", ".")}.${stateType.toLowerCase()}`,
+          module: mod.relPath,
+          initialState,
+          steps,
+          terminalInvariants,
+        }),
+      )
+    }
+  }
+
+  return Object.freeze({
+    proofs: Object.freeze(proofs),
+    includedModules: Object.freeze([...includedModules].sort()),
+    routesDiscovered: routes.length,
+    routesAutoProved: provedRouteKeys.size,
+    skipped: Object.freeze(skipped),
+  })
+}

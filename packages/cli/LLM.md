@@ -42,7 +42,8 @@ _…and 70 more - see [`api-reference.md`](../../api-reference.md#nifrajscli) fo
 - nifra check [--lints-only] [--incremental] [--timings] [--json] [--sarif] - Run the typed-contract, source-lint, and dependency drift gate.
 - nifra review [--strict] [--diff <value>] [--sarif <value>] [--fix] [--dry-run] [--write] [--json] - Run the deterministic, evidence-backed Nifra review.
 - nifra assure [--config <value>] [--out <value>] [--json] [--bundle] [--strict] [--hydration] [--interact] - Evaluate route classification and fail-closed enforcement evidence.
-- nifra levels [--config <value>] [--seed <value>] [--min <value>] [--json] - Compute the cumulative L0 typed-contract through L4 invariant verification ladder.
+- nifra levels [--config <value>] [--seed <value>] [--min <value>] [--json] - Compute the cumulative L0 typed-contract through L5 formally verified ladder.
+- nifra verify [--config <value>] [--emit-cert] [--verify-cert] [--sign <value>] [--release] [--json] [--sarif] - Run L5 formal verification (AST subset, Z3 SMT policy/contract proofs, frontend state-machine and predictive UI checks) and emit/verify Proof Certificates, or pass --release for the repository release verification plan.
 - nifra capabilities <action> <method> <path> [--config <value>] [--out <value>] [--lockfile <value>] [--json] - Snapshot, check, or explain token-only capability provenance and lockfile drift.
 - nifra manifest <action> <before> <after> [--config <value>] [--out <value>] [--sign <value>] [--json] - Emit or diff the hash-verified route trust manifest.
 - nifra routes [--json] [--graph] [--modes] [--hooks] [--since <value>] [--target <value>] - List, graph, or target-check every page and API route the app serves, or the hooks each runs.

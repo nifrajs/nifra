@@ -6,8 +6,9 @@
  *   L2 capability lockfile - capability/effect assurance passes and the lockfile is in sync
  *   L3 route manifest      - the emitted manifest hash-verifies and matches the current app
  *   L4 invariant-tested    - every route passes through an explicitly isolated executor
+ *   L5 formally verified   - AST subset + Z3/model-checker proofs + Proof Certificate bound to L3
  *
- * A level counts only when every level below it holds - the ladder is cumulative, so "L3" is one
+ * A level counts only when every level below it holds - the ladder is cumulative, so "L5" is one
  * honest word for a whole posture. Levels are computed, never self-declared.
  */
 
@@ -50,7 +51,7 @@ export interface VerificationLevelsResult {
   /** Highest level whose whole ladder holds; -1 when even L0 fails. */
   readonly achieved: number
   readonly levels: readonly VerificationLevelStatus[]
-  /** Response/error runtime enforcement is reported separately from the cumulative L0-L4 ladder. */
+  /** Response/error runtime enforcement is reported separately from the cumulative L0-L5 ladder. */
   readonly responseContracts: ResponseContractStatus
 }
 
@@ -90,8 +91,8 @@ export async function collectVerificationLevels(
       return obj
     })(),
   )
-  const [typed, route, capabilities, manifest, invariants] = VERIFICATION_GATES
-  const through = options.throughLevel ?? invariants.level
+  const [typed, route, capabilities, manifest, invariants, formal] = VERIFICATION_GATES
+  const through = options.throughLevel ?? formal.level
   const statuses: LevelStatusDraft[] = []
 
   // L0 - typed contract (`nifra check`).
@@ -222,6 +223,26 @@ export async function collectVerificationLevels(
   }
   if (l4.setupWitnesses.length > 0) l4Status.setupWitnesses = l4.setupWitnesses
   statuses.push(l4Status)
+  if (through === invariants.level) return finalize(statuses, assurance.routes)
+
+  // L5 - formal verification (verifiable TS subset + Z3/model-checker proofs + Proof Certificate).
+  const l5Reasons: string[] = []
+  const { collectFormalVerification } = await import("./verify-tool.ts")
+  const l5 = await collectFormalVerification(cwd, {
+    source: config.source,
+    ...(config.verification === undefined ? {} : { verification: config.verification }),
+    ...(config.manifest?.path === undefined ? {} : { manifestPath: config.manifest.path }),
+    verifyCert: true,
+  })
+  if (!l5.ok) {
+    l5Reasons.push(...l5.diagnostics.map((d) => `${d.code}: ${d.message}`).slice(0, 5))
+  }
+  statuses.push({
+    level: formal.level,
+    name: formal.name,
+    ok: l5Reasons.length === 0,
+    reasons: l5Reasons,
+  })
 
   return finalize(statuses, assurance.routes)
 }
