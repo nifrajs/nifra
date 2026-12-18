@@ -311,6 +311,63 @@ test("engine.eagerRequestSignal must be a boolean", () => {
   )
 })
 
+test("a body not yet read is still whole after the client has left", async () => {
+  const size = 300_000
+  const started = Promise.withResolvers<void>()
+  const length = Promise.withResolvers<number>()
+  const running = await serve(
+    {
+      async fetch(req) {
+        started.resolve()
+        await new Promise((resolve) =>
+          req.signal.addEventListener("abort", resolve, { once: true }),
+        )
+        length.resolve((await req.arrayBuffer()).byteLength)
+        return new Response("gone")
+      },
+    },
+    options,
+  )
+  const socket = connect(running.port, "127.0.0.1")
+  try {
+    socket.on("error", () => {})
+    socket.write(
+      `POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: ${size}\r\n\r\n${"b".repeat(size)}`,
+    )
+    await within(started.promise)
+    socket.destroy()
+    assert.equal(await within(length.promise), size)
+  } finally {
+    socket.destroy()
+    await running.stop({ drainMs: 0 })
+  }
+})
+
+for (const size of [2, 300_000]) {
+  test(`a ${size}-byte body changed in one branch of a clone is unchanged in the other`, async () => {
+    const running = await serve(
+      {
+        async fetch(req) {
+          const copy = req.clone()
+          const chunk = await req.body?.getReader().read()
+          chunk?.value?.fill(0x7a)
+          return new Response(String((await copy.text()).split("b").length - 1))
+        },
+      },
+      options,
+    )
+    try {
+      const res = await fetch(`http://127.0.0.1:${running.port}/`, {
+        method: "POST",
+        body: Buffer.alloc(size, 0x62),
+      })
+      assert.equal(await res.text(), String(size))
+    } finally {
+      await running.stop({ drainMs: 0 })
+    }
+  })
+}
+
 test("the transport body cap's copy of a request aborts when the client leaves", async () => {
   const seen = Promise.withResolvers<AbortSignal>()
   const running = await serve(

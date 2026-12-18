@@ -1231,7 +1231,6 @@ class RustBatchSource {
   private requestValue: Request | undefined
   private controller: AbortController | undefined
   /** The built `Request` reads its body from this source on first use rather than owning a copy. */
-  private lazyBody = false
 
   constructor(
     server: RustUvServer,
@@ -1353,14 +1352,8 @@ class RustBatchSource {
     terminateReqBodyStream(state, refusal)
   }
 
-  /** Read the body a built `Request` still defers, before a native reply drops the engine's copy. */
-  captureBody(): void {
-    if (this.lazyBody && this.bodyBytes === undefined) this.toBytes()
-  }
-
   release(): void {
     const reqId = this.id
-    this.captureBody()
     this.id = -1
     const state = this.streamState
     if (state !== undefined && !state.ended) {
@@ -1716,15 +1709,16 @@ class RustBatchSource {
             init.duplex = "half"
           }
         } else if (this.hasBufferedBody()) {
-          // Copying the bytes into the constructor costs two passes and is dead weight for the route
-          // that reads them through the capped readers; a pull-driven stream pays only on first read.
-          const source = this
-          this.lazyBody = true
+          // The engine drops its copy when the client leaves or a reply is sent natively, so the bytes
+          // are taken now. Handing them to the constructor would copy them again for a route that reads
+          // them through the capped readers; a pull-driven stream copies only on first read. A byte
+          // stream, so a clone's branch gets its own chunk.
+          const bytes = this.toBytes()
           init.body = new ReadableStream<Uint8Array<ArrayBuffer>>(
             {
+              type: "bytes",
               pull(controller) {
-                const bytes = source.toBytes()
-                if (bytes !== null && bytes.byteLength > 0) controller.enqueue(bytes.slice())
+                if (bytes !== null && bytes.byteLength > 0) controller.enqueue(copyOf(bytes))
                 controller.close()
               },
             },
@@ -2099,7 +2093,6 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     if (!source.aborted && !source.settled) {
       // The engine throws when it fails here; this is the last handler, so it only reports.
       try {
-        source.captureBody()
         if (source.headWritten) {
           // A clean end would tell the client (and any cache) the truncated body is whole.
           uvServer.abortStream(source.requestId)
@@ -2125,7 +2118,6 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     defaultType: string | undefined,
     headLength?: number,
   ): void => {
-    source.captureBody()
     source.responseStatus = status
     const bodyless = isBodyless(status)
     const flat = validateAndBuildFlatHeaders(
@@ -2314,7 +2306,6 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     defaultBodyType?: string,
   ): void => {
     if (source.aborted || source.settled) return
-    source.captureBody()
     try {
       if (outcome.kind === "json" || outcome.kind === "body") {
         const { body, headers, status } = outcome
