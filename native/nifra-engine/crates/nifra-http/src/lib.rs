@@ -198,9 +198,9 @@ pub fn awaits_continue(buf: &[u8]) -> Option<bool> {
 
 /// Bitflags and slot constants shared verbatim between Rust and JS (`packages/node-engine`).
 pub mod abi {
-    /// 8 x u32 (32 bytes) per inbound request in `inMeta`.
-    pub const IN_SLOT_U32S: usize = 10;
-    /// 4 x u32 (16 bytes) per outbound response in `outMeta`.
+    /// 12 x u32 (48 bytes) per inbound request in `inMeta`.
+    pub const IN_SLOT_U32S: usize = 12;
+    /// 5 x u32 (20 bytes) per outbound response in `outMeta`.
     pub const OUT_SLOT_U32S: usize = 5;
 
     pub const METHOD_MASK: u32 = 0x0F;
@@ -218,6 +218,9 @@ pub mod abi {
     pub const FLAG_HAS_CT: u32 = 1 << 13;
     /// Request body streams incrementally via `onReqBody(reqId, chunk, end)` after head dispatch.
     pub const FLAG_STREAM_BODY: u32 = 1 << 14;
+    /// The request carried a `Host` (or `:authority`); its value is in the batch at slot words 10
+    /// and 11 (offset, length), avoiding a per-request N-API header lookup.
+    pub const FLAG_HAS_HOST: u32 = 1 << 15;
 
     /// Sentinel offset indicating the body exceeds the inline slab and must be read via `getBody(id)`.
     pub const LARGE_BODY_SENTINEL: u32 = u32::MAX;
@@ -264,7 +267,7 @@ impl Default for ParseLimits {
 }
 
 #[derive(Debug)]
-pub struct ParsedRequest<'a> {
+pub struct RequestHead<'a> {
     pub method_idx: u8,
     pub method: &'a str,
     pub path: &'a str,
@@ -277,32 +280,41 @@ pub struct ParsedRequest<'a> {
     pub http10: bool,
     pub is_chunked: bool,
     pub is_ws_upgrade: bool,
+    pub keep_alive: bool,
+    pub head_len: usize,
+}
+
+#[derive(Debug)]
+pub struct ParsedRequest<'a> {
+    pub head: RequestHead<'a>,
     /// The request carries `Origin` or `Sec-Fetch-Site`, so a browser sent it.
     pub browser_origin: bool,
-    pub keep_alive: bool,
     pub over_max_body: bool,
-    pub head_len: usize,
     pub body: Cow<'a, [u8]>,
     pub trailers: Vec<(String, String)>,
     pub total_bytes: usize,
 }
 
+impl<'a> std::ops::Deref for ParsedRequest<'a> {
+    type Target = RequestHead<'a>;
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.head
+    }
+}
+
 #[derive(Debug)]
 pub struct ParsedStreamHead<'a> {
-    pub method_idx: u8,
-    pub method: &'a str,
-    pub path: &'a str,
-    pub query: &'a str,
-    pub host: Option<&'a str>,
-    pub host_valid: bool,
-    pub is_json_ct: bool,
-    pub content_type: Option<&'a [u8]>,
-    pub http10: bool,
-    pub is_chunked: bool,
-    pub is_ws_upgrade: bool,
-    pub keep_alive: bool,
+    pub head: RequestHead<'a>,
     pub content_length: Option<u64>,
-    pub head_len: usize,
+}
+
+impl<'a> std::ops::Deref for ParsedStreamHead<'a> {
+    type Target = RequestHead<'a>;
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.head
+    }
 }
 
 #[derive(Debug)]
@@ -843,28 +855,32 @@ pub fn parse_http1_resume<'a>(
     let keep_alive = !close_seen && !(http10 && has_te) && (keep_alive_seen || default_keep_alive);
     let host_valid = host.is_some_and(is_valid_host);
 
+    let parsed_head = RequestHead {
+        method_idx: method_to_idx(method),
+        method,
+        path,
+        query,
+        host,
+        host_valid,
+        is_json_ct: method != "CONNECT" && is_json_ct.unwrap_or(false),
+        content_type,
+        http10,
+        is_chunked: method != "CONNECT" && is_chunked,
+        is_ws_upgrade: method != "CONNECT" && is_ws_upgrade,
+        keep_alive,
+        head_len,
+    };
+
     if method == "CONNECT" {
         if has_te || content_length.is_some_and(|cl| cl != 0) {
             return Err(ParseError::Malformed);
         }
         return Ok(ParseStatus::Complete(ParsedRequest {
-            method_idx: method_to_idx(method),
-            method,
-            path,
-            query,
-            host,
-            host_valid,
-            is_json_ct: false,
-            content_type,
-            http10,
-            is_chunked: false,
-            is_ws_upgrade: false,
+            head: parsed_head,
             browser_origin,
-            keep_alive,
             body: Cow::Borrowed(&[]),
             trailers: Vec::new(),
             over_max_body: false,
-            head_len,
             total_bytes: head_len,
         }));
     }
@@ -879,20 +895,8 @@ pub fn parse_http1_resume<'a>(
         };
         if should_stream {
             return Ok(ParseStatus::StreamHead(ParsedStreamHead {
-                method_idx: method_to_idx(method),
-                method,
-                path,
-                query,
-                host,
-                host_valid,
-                is_json_ct: is_json_ct.unwrap_or(false),
-                content_type,
-                http10,
-                is_chunked,
-                is_ws_upgrade,
-                keep_alive,
+                head: parsed_head,
                 content_length,
-                head_len,
             }));
         }
     }
@@ -937,21 +941,9 @@ pub fn parse_http1_resume<'a>(
     let over_max_body = body.len() > limits.max_body_size;
 
     Ok(ParseStatus::Complete(ParsedRequest {
-        method_idx: method_to_idx(method),
-        method,
-        path,
-        query,
-        host,
-        host_valid,
-        is_json_ct: is_json_ct.unwrap_or(false),
-        content_type,
-        http10,
-        is_chunked,
-        is_ws_upgrade,
+        head: parsed_head,
         browser_origin,
-        keep_alive,
         over_max_body,
-        head_len,
         body,
         trailers,
         total_bytes,
@@ -1785,9 +1777,12 @@ impl<'a> BatchPacker<'a> {
         let body_slice = req.body.as_ref();
         let inline_body = body_slice.len() <= abi::INLINE_BODY_MAX;
         let ct_bytes = req.content_type.unwrap_or_default();
+        let inline_host = req.host.filter(|h| h.is_ascii());
+        let host_bytes = inline_host.map_or(&[][..], str::as_bytes);
         let needed = path_bytes.len()
             + query_bytes.len()
             + ct_bytes.len()
+            + host_bytes.len()
             + if inline_body { body_slice.len() } else { 0 };
         if self.data_pos + needed > self.data.len() {
             return false;
@@ -1804,6 +1799,10 @@ impl<'a> BatchPacker<'a> {
         let ct_off = self.data_pos as u32;
         self.data[self.data_pos..self.data_pos + ct_bytes.len()].copy_from_slice(ct_bytes);
         self.data_pos += ct_bytes.len();
+
+        let host_off = self.data_pos as u32;
+        self.data[self.data_pos..self.data_pos + host_bytes.len()].copy_from_slice(host_bytes);
+        self.data_pos += host_bytes.len();
 
         let (body_off, body_len) = if inline_body {
             let off = self.data_pos as u32;
@@ -1842,6 +1841,9 @@ impl<'a> BatchPacker<'a> {
         if req.is_chunked {
             flags |= abi::FLAG_CHUNKED;
         }
+        if inline_host.is_some() {
+            flags |= abi::FLAG_HAS_HOST;
+        }
 
         self.meta[slot_base] = req_id;
         self.meta[slot_base + 1] = flags;
@@ -1853,6 +1855,8 @@ impl<'a> BatchPacker<'a> {
         self.meta[slot_base + 7] = body_len;
         self.meta[slot_base + 8] = ct_off;
         self.meta[slot_base + 9] = ct_bytes.len() as u32;
+        self.meta[slot_base + 10] = host_off;
+        self.meta[slot_base + 11] = host_bytes.len() as u32;
 
         self.count += 1;
         true

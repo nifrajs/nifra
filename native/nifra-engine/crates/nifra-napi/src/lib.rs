@@ -1550,6 +1550,8 @@ struct WsConnState {
     topics: Vec<String>,
 }
 
+type SharedHeaders = Rc<[(Box<str>, Box<str>)]>;
+
 struct UvHttpShared {
     raw_env: sys::napi_env,
     on_batch_ref: sys::napi_ref,
@@ -1585,7 +1587,7 @@ struct UvHttpShared {
     h2_cfg: H2Config,
     routes: FastRoutes,
     templates: PreparedTemplates,
-    template_meta: Vec<(u16, Vec<(String, String)>)>,
+    template_meta: Vec<(u16, SharedHeaders)>,
     bad_req_tpl: u32,
     too_large_tpl: u32,
     uri_too_large_tpl: u32,
@@ -1678,19 +1680,19 @@ fn with_flat_header_pairs<R>(hdr_vec: &[String], f: impl FnOnce(&[(&str, &str)])
 }
 
 #[inline]
-fn with_tuple_header_pairs<R>(
-    hdrs: &[(String, String)],
+fn with_tuple_header_pairs<S: AsRef<str>, R>(
+    hdrs: &[(S, S)],
     f: impl FnOnce(&[(&str, &str)]) -> R,
 ) -> R {
     let count = hdrs.len();
     if count <= 16 {
         let mut stack = [("", ""); 16];
         for (i, (k, v)) in hdrs.iter().enumerate() {
-            stack[i] = (k.as_str(), v.as_str());
+            stack[i] = (k.as_ref(), v.as_ref());
         }
         f(&stack[..count])
     } else {
-        let pairs: Vec<(&str, &str)> = hdrs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let pairs: Vec<(&str, &str)> = hdrs.iter().map(|(k, v)| (k.as_ref(), v.as_ref())).collect();
         f(&pairs)
     }
 }
@@ -1775,16 +1777,50 @@ unsafe fn call_js_ws_drain(raw_env: sys::napi_env, cb_ref: sys::napi_ref, socket
     call_js_u32(raw_env, cb_ref, socket_id);
 }
 
-fn pending_accept_encoding(pending: &mut PendingReq, batch_heads: &[u8]) -> Option<String> {
+fn negotiate_pending_encoding(
+    compression: CompressionCfg,
+    pending: &mut PendingReq,
+    batch_heads: &[u8],
+) -> (Option<nifra_http::compress::CompressionEncoding>, bool) {
     if let Some(hdrs) = pending.h2_headers() {
-        let values: Vec<&str> = hdrs
-            .iter()
-            .filter(|(name, _)| &**name == "accept-encoding")
-            .map(|(_, v)| &**v)
-            .collect();
-        return (!values.is_empty()).then(|| values.join(", "));
+        return nifra_http::compress::negotiate_representation_iter(
+            hdrs.iter()
+                .filter(|(name, _)| &**name == "accept-encoding")
+                .map(|(_, v)| &**v),
+            compression.brotli,
+            compression.gzip,
+            compression.deflate,
+            compression.zstd,
+        );
     }
-    validated_header(pending.raw_head.as_bytes(batch_heads), "accept-encoding")
+    let raw_head = pending.raw_head.as_bytes(batch_heads);
+    let mut non_utf8 = false;
+    let res = nifra_http::compress::negotiate_representation_iter(
+        validated_headers(raw_head)
+            .filter(|(name, _)| name.eq_ignore_ascii_case(b"accept-encoding"))
+            .filter_map(|(_, val)| match std::str::from_utf8(val) {
+                Ok(s) => Some(s),
+                Err(_) => {
+                    non_utf8 = true;
+                    None
+                }
+            }),
+        compression.brotli,
+        compression.gzip,
+        compression.deflate,
+        compression.zstd,
+    );
+    if !non_utf8 {
+        return res;
+    }
+    let ae = validated_header(raw_head, "accept-encoding");
+    nifra_http::compress::negotiate_representation(
+        ae.as_deref(),
+        compression.brotli,
+        compression.gzip,
+        compression.deflate,
+        compression.zstd,
+    )
 }
 
 fn unsubscribe_all_ws_topics(st: &mut UvHttpShared, socket_id: u32, topics: Vec<String>) {
@@ -2191,10 +2227,12 @@ impl HttpUvCallbacks {
                             let inline_body = !req.streaming_body
                                 && !req.is_ws_upgrade
                                 && req.body.len() <= nifra_http::abi::INLINE_BODY_MAX;
-                            let ct_len = h2_content_type(&req).map_or(0, str::len);
+                            let ct_len = h2_header(&req, "content-type").map_or(0, str::len);
+                            let host_len = h2_header(&req, "host").map_or(0, str::len);
                             let needed = req.path.len()
                                 + req.query.len()
                                 + ct_len
+                                + host_len
                                 + if inline_body { req.body.len() } else { 0 };
                             if !has_batch_room(&self.shared.borrow(), needed) {
                                 invoke_on_batch_unlocked(&self.shared);
@@ -3298,7 +3336,15 @@ fn push_batch_bytes(data: &mut [u8], pos: &mut usize, bytes: &[u8]) -> (u32, u32
     (off, bytes.len() as u32)
 }
 
-type StagedBatchFields = (usize, (u32, u32), (u32, u32), (u32, u32), (u32, u32), bool);
+struct StagedBatchFields {
+    slot_base: usize,
+    path: (u32, u32),
+    query: (u32, u32),
+    ct: (u32, u32),
+    host: (u32, u32),
+    body: (u32, u32),
+    inline_body: bool,
+}
 
 #[inline(always)]
 fn stage_batch_fields(
@@ -3306,6 +3352,7 @@ fn stage_batch_fields(
     path_bytes: &[u8],
     query_bytes: &[u8],
     ct_bytes: &[u8],
+    host_bytes: &[u8],
     body_slice: Option<&[u8]>,
 ) -> Option<StagedBatchFields> {
     let inline_body = body_slice.is_some_and(|b| b.len() <= nifra_http::abi::INLINE_BODY_MAX);
@@ -3313,7 +3360,8 @@ fn stage_batch_fields(
         Some(b) if inline_body => b.len(),
         _ => 0,
     };
-    let needed = path_bytes.len() + query_bytes.len() + ct_bytes.len() + body_needed;
+    let needed =
+        path_bytes.len() + query_bytes.len() + ct_bytes.len() + host_bytes.len() + body_needed;
     let slot_base = batch_slot_if_fits(st, needed)?;
     // SAFETY: Single-threaded event loop; Rust holds exclusive access to `in_data` while staging a batch.
     let data = unsafe { st.in_data.as_bytes_mut() };
@@ -3328,6 +3376,11 @@ fn stage_batch_fields(
     } else {
         push_batch_bytes(data, &mut st.batch_data_pos, ct_bytes)
     };
+    let host = if host_bytes.is_empty() {
+        (0, 0)
+    } else {
+        push_batch_bytes(data, &mut st.batch_data_pos, host_bytes)
+    };
     let body = match body_slice {
         Some(b) if inline_body => {
             if b.is_empty() {
@@ -3339,33 +3392,41 @@ fn stage_batch_fields(
         Some(b) => (nifra_http::abi::LARGE_BODY_SENTINEL, b.len() as u32),
         None => (0, 0),
     };
-    Some((slot_base, path, query, ct, body, inline_body))
+    Some(StagedBatchFields {
+        slot_base,
+        path,
+        query,
+        ct,
+        host,
+        body,
+        inline_body,
+    })
 }
 
 #[inline(always)]
-#[allow(clippy::too_many_arguments)] // Mirrors the fixed 10-u32 shared-memory batch slot layout.
 fn commit_in_meta_slot(
     st: &mut UvHttpShared,
-    slot_base: usize,
+    staged: &StagedBatchFields,
     req_id: u32,
     flags: u32,
-    path: (u32, u32),
-    query: (u32, u32),
-    body: (u32, u32),
-    ct: (u32, u32),
+    body_override: Option<(u32, u32)>,
 ) {
     // SAFETY: Single-threaded event loop; Rust holds exclusive access to `in_meta` while staging a batch.
     let meta = unsafe { st.in_meta.as_u32_mut() };
+    let slot_base = staged.slot_base;
+    let body = body_override.unwrap_or(staged.body);
     meta[slot_base] = req_id;
     meta[slot_base + 1] = flags;
-    meta[slot_base + 2] = path.0;
-    meta[slot_base + 3] = path.1;
-    meta[slot_base + 4] = query.0;
-    meta[slot_base + 5] = query.1;
+    meta[slot_base + 2] = staged.path.0;
+    meta[slot_base + 3] = staged.path.1;
+    meta[slot_base + 4] = staged.query.0;
+    meta[slot_base + 5] = staged.query.1;
     meta[slot_base + 6] = body.0;
     meta[slot_base + 7] = body.1;
-    meta[slot_base + 8] = ct.0;
-    meta[slot_base + 9] = ct.1;
+    meta[slot_base + 8] = staged.ct.0;
+    meta[slot_base + 9] = staged.ct.1;
+    meta[slot_base + 10] = staged.host.0;
+    meta[slot_base + 11] = staged.host.1;
     st.batch_count += 1;
 }
 
@@ -3409,11 +3470,13 @@ fn pack_into_shared(
     req: &nifra_http::ParsedRequest<'_>,
 ) -> bool {
     let body_slice = req.body.as_ref();
-    let Some((slot_base, path, query, ct, body, inline_body)) = stage_batch_fields(
+    let inline_host = req.host.filter(|h| h.is_ascii());
+    let Some(staged) = stage_batch_fields(
         st,
         req.path.as_bytes(),
         req.query.as_bytes(),
         req.content_type.unwrap_or_default(),
+        inline_host.map_or(&[], str::as_bytes),
         Some(body_slice),
     ) else {
         return false;
@@ -3422,7 +3485,7 @@ fn pack_into_shared(
     let mut flags = ((req.method_idx as u32) & nifra_http::abi::METHOD_MASK)
         | batch_common_flags(
             body_slice,
-            inline_body,
+            staged.inline_body,
             req.host_valid,
             req.over_max_body,
             req.is_json_ct,
@@ -3434,21 +3497,26 @@ fn pack_into_shared(
     if req.is_chunked {
         flags |= nifra_http::abi::FLAG_CHUNKED;
     }
+    if inline_host.is_some() {
+        flags |= nifra_http::abi::FLAG_HAS_HOST;
+    }
 
-    commit_in_meta_slot(st, slot_base, req_id, flags, path, query, body, ct);
+    commit_in_meta_slot(st, &staged, req_id, flags, None);
     true
 }
 
-/// The first `content-type` of an HTTP/2 request, as the header lookup would return it.
-fn h2_content_type(req: &H2Request) -> Option<&str> {
+/// First value of a named HTTP/2 request header, as the header lookup would return it.
+fn h2_header<'a>(req: &'a H2Request, target: &str) -> Option<&'a str> {
     req.headers
         .iter()
-        .find(|(name, _)| &**name == "content-type")
+        .find(|(name, _)| &**name == target)
         .map(|(_, value)| &**value)
 }
 
 fn pack_h2_into_shared(st: &mut UvHttpShared, conn_id: u32, req: H2Request) -> bool {
-    let content_type = h2_content_type(&req);
+    let content_type = h2_header(&req, "content-type");
+    // Only inline ASCII Host values; non-ASCII latin-1 falls back to `getHeader` in JS.
+    let inline_host = h2_header(&req, "host").filter(|v| v.is_ascii());
     // Header values were widened from latin-1, and the batch carries the bytes as sent.
     // Pure-ASCII values (essentially all Content-Type headers) need no re-encoding or allocation.
     let mut ct_stack = [0u8; 128];
@@ -3477,11 +3545,12 @@ fn pack_h2_into_shared(st: &mut UvHttpShared, conn_id: u32, req: H2Request) -> b
         }
     };
     let body_slice = req.body.as_slice();
-    let Some((slot_base, path, query, ct, body, inline_body)) = stage_batch_fields(
+    let Some(staged) = stage_batch_fields(
         st,
         req.path.as_bytes(),
         req.query.as_bytes(),
         ct_bytes,
+        inline_host.map_or(&[], str::as_bytes),
         Some(body_slice),
     ) else {
         return false;
@@ -3491,12 +3560,15 @@ fn pack_h2_into_shared(st: &mut UvHttpShared, conn_id: u32, req: H2Request) -> b
         | nifra_http::abi::FLAG_IS_H2
         | batch_common_flags(
             body_slice,
-            inline_body,
+            staged.inline_body,
             req.host_valid,
             req.over_max_body,
             req.is_json_ct,
             content_type.is_some(),
         );
+    if inline_host.is_some() {
+        flags |= nifra_http::abi::FLAG_HAS_HOST;
+    }
     if req.is_ws_upgrade {
         flags |= nifra_http::abi::FLAG_IS_WS_UPGRADE;
     }
@@ -3512,7 +3584,8 @@ fn pack_h2_into_shared(st: &mut UvHttpShared, conn_id: u32, req: H2Request) -> b
         h2_headers: Some(req.headers),
         trailers: (!req.trailers.is_empty()).then_some(req.trailers),
         query: (req.is_ws_upgrade && !req.query.is_empty()).then(|| Box::<str>::from(req.query)),
-        body: (!inline_body && !req.streaming_body && !req.is_ws_upgrade).then_some(req.body),
+        body: (!staged.inline_body && !req.streaming_body && !req.is_ws_upgrade)
+            .then_some(req.body),
         connect_peer_ended: false,
     });
     let mut pending = PendingReq::new(conn_id, true, HeadStorage::Empty, Some(cold));
@@ -3520,7 +3593,7 @@ fn pack_h2_into_shared(st: &mut UvHttpShared, conn_id: u32, req: H2Request) -> b
         pending.flags |= PENDING_CONNECT;
     }
     let req_id = st.insert_pending(pending);
-    commit_in_meta_slot(st, slot_base, req_id, flags, path, query, body, ct);
+    commit_in_meta_slot(st, &staged, req_id, flags, None);
     st.batch_req_ids.push(req_id);
     true
 }
@@ -3530,11 +3603,13 @@ fn pack_stream_head_into_shared(
     req_id: u32,
     head: &ParsedStreamHead<'_>,
 ) -> bool {
-    let Some((slot_base, path, query, ct, _, _)) = stage_batch_fields(
+    let inline_host = head.host.filter(|h| h.is_ascii());
+    let Some(staged) = stage_batch_fields(
         st,
         head.path.as_bytes(),
         head.query.as_bytes(),
         head.content_type.unwrap_or_default(),
+        inline_host.map_or(&[], str::as_bytes),
         None,
     ) else {
         return false;
@@ -3558,12 +3633,15 @@ fn pack_stream_head_into_shared(
     if head.is_chunked {
         flags |= nifra_http::abi::FLAG_CHUNKED;
     }
+    if inline_host.is_some() {
+        flags |= nifra_http::abi::FLAG_HAS_HOST;
+    }
 
     let body = (
         0,
         head.content_length.unwrap_or(0).min(u32::MAX as u64) as u32,
     );
-    commit_in_meta_slot(st, slot_base, req_id, flags, path, query, body, ct);
+    commit_in_meta_slot(st, &staged, req_id, flags, Some(body));
     true
 }
 
@@ -3625,14 +3703,8 @@ fn compression_plan(
         return None;
     }
     let append_vary = header_needs_vary_ae(pairs);
-    let ae = pending_accept_encoding(pending, batch_heads);
-    let (encoding, identity_allowed) = nifra_http::compress::negotiate_representation(
-        ae.as_deref(),
-        compression.brotli,
-        compression.gzip,
-        compression.deflate,
-        compression.zstd,
-    );
+    let (encoding, identity_allowed) =
+        negotiate_pending_encoding(compression, pending, batch_heads);
     (encoding.is_some() || append_vary || !identity_allowed).then_some(CompressionPlan {
         encoding,
         append_vary,
@@ -4624,9 +4696,9 @@ impl UvHttpServer {
         #[cfg(feature = "fault-injection")]
         assert_ne!(status, 299, "injected fault");
         let (id, owned) = with_flat_header_pairs(&flat_headers, |pairs| {
-            let owned: Vec<(String, String)> = pairs
+            let owned: Rc<[(Box<str>, Box<str>)]> = pairs
                 .iter()
-                .map(|&(k, v)| (k.to_owned(), v.to_owned()))
+                .map(|&(k, v)| (Box::<str>::from(k), Box::<str>::from(v)))
                 .collect();
             let id = self.shared.borrow_mut().templates.register(status, pairs);
             (id, owned)
@@ -4634,7 +4706,7 @@ impl UvHttpServer {
         let mut st = self.shared.borrow_mut();
         if st.template_meta.len() <= id as usize {
             st.template_meta
-                .resize_with(id as usize + 1, || (200, Vec::new()));
+                .resize_with(id as usize + 1, || (200, Rc::from([])));
         }
         st.template_meta[id as usize] = (status, owned);
         id
@@ -4656,30 +4728,35 @@ impl UvHttpServer {
         let now = self.server.tick_now();
         let mut frame = std::mem::take(&mut st.scratch_frame);
         let mut decoded = std::mem::take(&mut st.scratch_text);
-        for i in 0..n {
-            let req_id = meta[i * OUT_SLOT_U32S];
+        let mut i = 0usize;
+        while i < n {
             let mut slot_conn_id = None;
             // The other slots are other requests' answers; a panic costs only this one.
             let flushed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let (frame, decoded, slot_conn_id) = (&mut frame, &mut decoded, &mut slot_conn_id);
-                self.flush_slot(
-                    &mut st,
-                    i,
-                    meta,
-                    data,
-                    sec,
-                    &date_text,
-                    now,
-                    frame,
-                    decoded,
-                    slot_conn_id,
-                );
+                while i < n {
+                    slot_conn_id = None;
+                    self.flush_slot(
+                        &mut st,
+                        i,
+                        meta,
+                        data,
+                        sec,
+                        &date_text,
+                        now,
+                        &mut frame,
+                        &mut decoded,
+                        &mut slot_conn_id,
+                    );
+                    i += 1;
+                }
             }));
             if flushed.is_err() {
+                let req_id = meta[i * OUT_SLOT_U32S];
                 let removed_conn_id = st.remove_pending(req_id).map(|p| p.conn_id);
                 if let Some(conn_id) = slot_conn_id.or(removed_conn_id) {
                     self.server.close_conn(conn_id);
                 }
+                i += 1;
             }
         }
         st.scratch_frame = frame;
@@ -6223,7 +6300,7 @@ impl UvHttpServer {
                 .get(template_id as usize)
                 .is_some_and(|(_, headers)| headers
                     .iter()
-                    .any(|(name, _)| name == "x-nifra-panic-flush")),
+                    .any(|(name, _)| &**name == "x-nifra-panic-flush")),
             "injected fault"
         );
         if st.compression.enabled && !available_response(st, req_id) {
@@ -6668,20 +6745,13 @@ pub fn create_uv_server(
         templates.register(414, &[("content-type", "text/plain; charset=utf-8")]);
     let headers_too_large_tpl =
         templates.register(431, &[("content-type", "text/plain; charset=utf-8")]);
+    let text_plain_headers: Rc<[(Box<str>, Box<str>)]> =
+        Rc::from([("content-type".into(), "text/plain; charset=utf-8".into())]);
     let template_meta = vec![
-        (
-            400,
-            vec![("content-type".into(), "text/plain; charset=utf-8".into())],
-        ),
-        (413, vec![]),
-        (
-            414,
-            vec![("content-type".into(), "text/plain; charset=utf-8".into())],
-        ),
-        (
-            431,
-            vec![("content-type".into(), "text/plain; charset=utf-8".into())],
-        ),
+        (400, Rc::clone(&text_plain_headers)),
+        (413, Rc::from([])),
+        (414, Rc::clone(&text_plain_headers)),
+        (431, text_plain_headers),
     ];
 
     let shared = Rc::new(RefCell::new(UvHttpShared {

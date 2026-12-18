@@ -84,6 +84,7 @@ const FLAG_CT_JSON = 1 << 11
 const FLAG_CHUNKED = 1 << 12
 const FLAG_HAS_CT = 1 << 13
 const FLAG_STREAM_BODY = 1 << 14
+const FLAG_HAS_HOST = 1 << 15
 
 const DEFAULT_DRAIN_MS = 10_000
 const DRAIN_POLL_MS = 10
@@ -2734,9 +2735,19 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     const reqId = inMeta[b] ?? 0
     const flags = inMeta[b + 1] ?? 0
 
+    const hasInlineHost = (flags & FLAG_HAS_HOST) !== 0
+    const hostOff = hasInlineHost ? (inMeta[b + 10] ?? 0) : 0
+    const hostLen = hasInlineHost ? (inMeta[b + 11] ?? 0) : 0
+    const inlineHost = hasInlineHost
+      ? hostLen === 0
+        ? ""
+        : inData.toString("latin1", hostOff, hostOff + hostLen)
+      : undefined
+
     let authority: string | undefined
     if (policedHost) {
-      authority = resolveRequestHost(uvServer.getHeader(reqId, "host") ?? undefined, policy)
+      const rawHost = hasInlineHost ? inlineHost : (uvServer.getHeader(reqId, "host") ?? undefined)
+      authority = resolveRequestHost(rawHost, policy)
       if (authority === undefined) {
         queueSync(reqId, tpl400, BAD_REQUEST_BODY)
         return
@@ -2748,7 +2759,8 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
         queueSync(reqId, tpl400, BAD_REQUEST_BODY)
         return
       }
-      authority = resolveRequestHost(uvServer.getHeader(reqId, "host") ?? undefined, policy)
+      const rawHost = hasInlineHost ? inlineHost : (uvServer.getHeader(reqId, "host") ?? undefined)
+      authority = resolveRequestHost(rawHost, policy)
       if (authority === undefined) {
         queueSync(reqId, tpl400, BAD_REQUEST_BODY)
         return
@@ -2757,13 +2769,15 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       // `validateHost` off leaves the Host unchecked, but the URL carries it: one holding a URL
       // delimiter (or nothing, which swallows the first path segment) would give `req.url` a path
       // the router never saw. The flag spares the plain forms this engine call.
-      const sent = uvServer.getHeader(reqId, "host")
+      const sent = hasInlineHost ? (inlineHost ?? null) : uvServer.getHeader(reqId, "host")
       if (sent === "") {
         authority = "localhost"
       } else if (sent !== null && URL_DELIMITER.test(sent)) {
         queueSync(reqId, tpl400, BAD_REQUEST_BODY)
         return
       }
+    } else if (hasInlineHost) {
+      authority = inlineHost
     }
 
     if ((flags & FLAG_OVER_MAX_BODY) !== 0) {

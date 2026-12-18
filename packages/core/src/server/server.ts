@@ -2694,17 +2694,23 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     ctx: RawContext,
     run: () => MaybePromise<T>,
   ): MaybePromise<T> {
-    const dispatch = (index: number): MaybePromise<T> => {
-      if (index >= hooks.length) return run()
-      const hook = hooks[index]!
-      let called = false
-      return hook(ctx, () => {
-        if (called) throw new Error("around next() called multiple times")
-        called = true
-        return dispatch(index + 1)
-      })
-    }
-    return dispatch(0)
+    return this.dispatchAround(hooks, 0, ctx, run)
+  }
+
+  private dispatchAround<T>(
+    hooks: ReadonlyArray<RawAround>,
+    index: number,
+    ctx: RawContext,
+    run: () => MaybePromise<T>,
+  ): MaybePromise<T> {
+    if (index >= hooks.length) return run()
+    const hook = hooks[index]!
+    let called = false
+    return hook(ctx, () => {
+      if (called) throw new Error("around next() called multiple times")
+      called = true
+      return this.dispatchAround(hooks, index + 1, ctx, run)
+    })
   }
 
   // @ts-expect-error TS6133 -- invoked structurally by compiled plans (internal/route-execution.ts)

@@ -1983,6 +1983,84 @@ impl ReactorCore {
     }
 
     #[inline]
+    pub(crate) fn prepare_read_dispatch<C: HasConnCore>(
+        &mut self,
+        conns: &mut ConnSlab<C>,
+        read: &ReadOutcome,
+        conn_id: u32,
+    ) -> Option<PreparedDispatch> {
+        if !read.has_data() {
+            return None;
+        }
+        conns
+            .get_mut(conn_id)
+            .map(|c| self.prepare_dispatch(c.core_mut(), read.direct_len, conn_id))
+    }
+
+    /// Complete a dispatch, apply its output to `conn` (when still live), and recycle the
+    /// scratch/write buffers. Returns `None` if the server closed during the callback.
+    #[inline]
+    pub(crate) unsafe fn finish_conn_dispatch(
+        &mut self,
+        mut d: PreparedDispatch,
+        action: ConnAction,
+        run: DispatchRun,
+        conn: Option<&mut ConnCore>,
+        on_flush: impl FnMut(&mut ConnCore, FlushAction),
+    ) -> Option<Option<DispatchFlushResult>> {
+        let (action, deferred_bp) = self.complete_dispatch(&mut d, action)?;
+        let max_write = write_buf_limit(self.cfg);
+        let res = conn.map(|c| {
+            c.apply_dispatch_output(
+                action,
+                run.direct_len,
+                &run.scratch,
+                d.read_buf,
+                &d.cleartext_write,
+                max_write,
+                run.now,
+                run.poll_writable,
+                deferred_bp,
+                on_flush,
+            )
+        });
+        self.recycle_dispatch_buffers(d.cleartext_write, run.scratch);
+        Some(res)
+    }
+}
+
+pub(crate) struct DispatchRun {
+    pub direct_len: usize,
+    pub scratch: Vec<MaybeUninit<u8>>,
+    pub now: Instant,
+    pub poll_writable: bool,
+}
+
+impl PreparedDispatch {
+    #[inline]
+    pub(crate) unsafe fn invoke_run(
+        &mut self,
+        conn_id: u32,
+        direct_len: usize,
+        scratch: Vec<MaybeUninit<u8>>,
+        now: Instant,
+        poll_writable: bool,
+    ) -> (ConnAction, DispatchRun) {
+        let action = self.invoke(conn_id, direct_len, &scratch);
+        (
+            action,
+            DispatchRun {
+                direct_len,
+                scratch,
+                now,
+                poll_writable,
+            },
+        )
+    }
+}
+
+impl ReactorCore {
+    #[inline]
     pub fn cleanup_unix_guard(&mut self) {
         if let Some(mut guard) = self.unix_guard.take() {
             guard.cleanup_now();
@@ -2269,11 +2347,19 @@ mod write_tests {
 }
 
 /// Outcome of draining a readable socket into either the direct scratch slice or `ConnCore::read_buf`.
+#[derive(Default)]
 pub(crate) struct ReadOutcome {
     pub direct_len: usize,
     pub has_buf_plaintext: bool,
     pub read_ended: bool,
     pub remove: bool,
+}
+
+impl ReadOutcome {
+    #[inline]
+    pub(crate) fn has_data(&self) -> bool {
+        self.direct_len > 0 || self.has_buf_plaintext
+    }
 }
 
 /// Read available bytes from `core.fd` into `scratch` (direct zero-copy path when plaintext and

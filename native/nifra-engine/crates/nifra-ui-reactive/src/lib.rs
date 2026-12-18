@@ -192,13 +192,12 @@ impl Runtime {
     pub fn create_owner<R>(&mut self, f: impl FnOnce(&mut Self, OwnerId) -> R) -> (OwnerId, R) {
         let parent = self.current_owner;
         let owner_id = if let Some(reused) = self.free_owners.pop() {
-            self.owners[reused as usize] = Owner {
-                parent,
-                children: Vec::new(),
-                nodes: Vec::new(),
-                cleanups: Vec::new(),
-                disposed: false,
-            };
+            let slot = &mut self.owners[reused as usize];
+            slot.parent = parent;
+            slot.children.clear();
+            slot.nodes.clear();
+            slot.cleanups.clear();
+            slot.disposed = false;
             reused
         } else {
             let id = self.owners.len() as u32;
@@ -258,9 +257,12 @@ impl Runtime {
 
         let parent = self.owners[idx].parent;
         if parent != NONE && (parent as usize) < self.owners.len() {
-            self.owners[parent as usize]
-                .children
-                .retain(|&c| c != owner.0);
+            let parent_owner = &mut self.owners[parent as usize];
+            // When the parent itself is being disposed, its `children` list was already taken;
+            // skipping `retain` turns subtree disposal from O(N^2) into O(N).
+            if !parent_owner.disposed {
+                parent_owner.children.retain(|&c| c != owner.0);
+            }
         }
         if owner.0 != 0 {
             self.free_owners.push(owner.0);

@@ -58,6 +58,7 @@ import { EXECUTABLE_SCRIPT_TYPES, INERT_SCRIPT_TYPES } from "./script-types.ts"
 import type { HeadersLike } from "./status-page.ts"
 
 const TEXT_ENCODER = new TextEncoder()
+const CLOSE_ROOT_BYTES = TEXT_ENCODER.encode("</div>")
 
 type MaybePromise<T> = T | Promise<T>
 
@@ -575,8 +576,14 @@ export function renderPageResult(options: RenderPageInput): MaybePromise<Rendere
   // framework's own below, so `content-type` and the ISR channel stay authoritative - a caller must
   // not be able to mislabel the document or forge the freshness header by passing them here.
   if (extraHeaders !== undefined) {
-    for (const [name, value] of new Headers(extraHeaders)) {
-      if (name !== "content-type") headers[name] = value
+    if (extraHeaders instanceof Headers) {
+      for (const [name, value] of extraHeaders) {
+        if (name !== "content-type") headers[name] = value
+      }
+    } else {
+      for (const [name, value] of new Headers(extraHeaders)) {
+        if (name !== "content-type") headers[name] = value
+      }
     }
   }
   if (adapter.renderSlot !== undefined)
@@ -754,7 +761,7 @@ async function renderStreamedPage(
   // (React: on-shell-ready; Solid: synchronously), so a shell-render throw surfaces before any byte is
   // sent. A *mid*-stream failure errors the body instead.
   const enc = TEXT_ENCODER
-  const closeRoot = enc.encode(closeRootHtml)
+  const closeRoot = closeRootHtml === "</div>" ? CLOSE_ROOT_BYTES : enc.encode(closeRootHtml)
   const tail = enc.encode(tailHtml)
   const appStream =
     slots !== undefined
@@ -1255,10 +1262,17 @@ export function serializeData(data: unknown): string {
 
 /** Single-quoted JS string literal for script-safe JSON text, which has no raw line terminators. */
 function jsStringLiteral(json: string): string {
-  return `'${json.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`
+  const escaped =
+    json.indexOf("\\") === -1 && json.indexOf("'") === -1
+      ? json
+      : json.replaceAll("\\", "\\\\").replaceAll("'", "\\'")
+  return `'${escaped}'`
 }
 
 function escapeHtml(value: string): string {
+  if (value.indexOf("&") === -1 && value.indexOf("<") === -1 && value.indexOf(">") === -1) {
+    return value
+  }
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
 }
 

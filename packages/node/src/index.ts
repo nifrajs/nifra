@@ -1651,11 +1651,38 @@ function handle(
   staticHandler?: (request: Request) => Response | Promise<Response | undefined> | undefined,
   done?: () => void,
 ): void | Promise<void> {
+  // The TCP socket peer (the one address a client can't forge) → `c.clientIp`, unless the app's
+  // `clientIp` trust declaration derives it from the forwarding chain instead. `undefined` for an
+  // already-closed socket. The peer is constant for a socket's lifetime, so the platform object is
+  // built once per CONNECTION and reused across every keep-alive request on it. The validated Host
+  // for HTTP/1.x keep-alive requests is also cached per socket when the raw header and policy match.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: caches per-connection NodePlatform and validated Host under module-private symbols on `nodeReq.socket`.
+  const socket = nodeReq.socket as
+    | (typeof nodeReq.socket & {
+        [PLATFORM]?: NodePlatform
+        [HOST_CACHE]?: { rawHost: string; resolved: string; policy: HostPolicy }
+      })
+    | null
+
   resolveTarget(nodeReq, hostPolicy.normalizeTarget)
-  const host = requestHost(nodeReq, hostPolicy)
-  if (host === undefined) {
-    writeBadRequest(nodeRes)
-    return
+  let host: string | undefined
+  const raw = nodeReq.httpVersionMajor < 2 ? rawHost(nodeReq) : undefined
+  const cacheableHost = typeof raw === "string" && typeof hostPolicy.allowedHosts !== "function"
+  const cachedHost = cacheableHost ? socket?.[HOST_CACHE] : undefined
+  if (cachedHost !== undefined && cachedHost.rawHost === raw && cachedHost.policy === hostPolicy) {
+    host = cachedHost.resolved
+  } else {
+    host =
+      nodeReq.httpVersionMajor < 2
+        ? resolveRequestHost(raw, hostPolicy)
+        : requestHost(nodeReq, hostPolicy)
+    if (host === undefined) {
+      writeBadRequest(nodeRes)
+      return
+    }
+    if (cacheableHost && socket !== null) {
+      socket[HOST_CACHE] = { rawHost: raw, resolved: host, policy: hostPolicy }
+    }
   }
   let protocol: RequestProtocol
   try {
@@ -1665,12 +1692,6 @@ function handle(
     return
   }
 
-  // The TCP socket peer (the one address a client can't forge) → `c.clientIp`, unless the app's
-  // `clientIp` trust declaration derives it from the forwarding chain instead. `undefined` for an
-  // already-closed socket. The peer is constant for a socket's lifetime, so the platform object is
-  // built once per CONNECTION and reused across every keep-alive request on it.
-  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: caches per-connection NodePlatform under module-private symbol `PLATFORM` on `nodeReq.socket`.
-  const socket = nodeReq.socket as (typeof nodeReq.socket & { [PLATFORM]?: NodePlatform }) | null
   let platform = socket?.[PLATFORM]
   if (platform === undefined) {
     const peerAddress = socket?.remoteAddress
@@ -2167,6 +2188,7 @@ const byteLengthOf = (body: string | Uint8Array): number =>
 
 /** Per-connection cache slot for the socket-peer platform object (see `handle`). */
 const PLATFORM = Symbol("nifra.node.platform")
+const HOST_CACHE = Symbol("nifra.node.host")
 
 function protocolResolver(option: RequestProtocolOption | undefined): RequestProtocolResolver {
   if (option === undefined) return () => "http"

@@ -211,7 +211,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<DenoSer
     handled: () => void,
   ): Response | Promise<Response> {
     const clientIp = info.remoteAddr?.hostname
-    const platform = clientIp === undefined ? undefined : { clientIp }
+    const platform = clientIp === undefined ? undefined : platformForIp(clientIp)
     // WebSocket upgrade for a registered `app.ws()` route → Deno.upgradeWebSocket. The shared
     // resolveWebSocketUpgrade seam runs the route's upgrade() guard; pass falls through to HTTP.
     //
@@ -359,18 +359,35 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<DenoSer
   })
 }
 
+const PLATFORM_IP_CACHE = new Map<string, Readonly<{ clientIp: string }>>()
+
+function platformForIp(clientIp: string): Readonly<{ clientIp: string }> {
+  let cached = PLATFORM_IP_CACHE.get(clientIp)
+  if (cached === undefined) {
+    if (PLATFORM_IP_CACHE.size >= 512) PLATFORM_IP_CACHE.clear()
+    cached = Object.freeze({ clientIp })
+    PLATFORM_IP_CACHE.set(clientIp, cached)
+  }
+  return cached
+}
+
+const INTERNAL_ERROR_BODY = '{"ok":false,"error":"internal_error"}'
+const INTERNAL_ERROR_INIT: ResponseInit = {
+  status: 500,
+  headers: { "content-type": "application/json" },
+}
+const SERVER_CLOSING_BODY = '{"ok":false,"error":"server_closing"}'
+const SERVER_CLOSING_INIT: ResponseInit = {
+  status: 503,
+  headers: { connection: "close", "content-type": "application/json" },
+}
+
 function internalError(): Response {
-  return new Response('{"ok":false,"error":"internal_error"}', {
-    status: 500,
-    headers: { "content-type": "application/json" },
-  })
+  return new Response(INTERNAL_ERROR_BODY, INTERNAL_ERROR_INIT)
 }
 
 function serverClosing(): Response {
-  return new Response('{"ok":false,"error":"server_closing"}', {
-    status: 503,
-    headers: { connection: "close", "content-type": "application/json" },
-  })
+  return new Response(SERVER_CLOSING_BODY, SERVER_CLOSING_INIT)
 }
 
 /**

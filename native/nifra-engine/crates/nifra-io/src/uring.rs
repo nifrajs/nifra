@@ -20,7 +20,7 @@ use crate::sys::{
     impl_reactor_server_common, init_timer_handle, into_raw_sock, is_valid_sock, notify_writable,
     poll_handle_ctx, read_into_conn, restore_callbacks, set_tcp_nodelay, uv_api, write_buf_limit,
     ConnCore, ConnSlab, FlushAction, HasConnCore, OwnedSock, PreparedDispatch, RawSock,
-    ReactorCore, INVALID_SOCK, UV_READABLE,
+    ReactorCore, ReadOutcome, INVALID_SOCK, UV_READABLE,
 };
 use crate::uv::{UvCallbacks, WriteResult};
 use crate::SocketConfig;
@@ -629,9 +629,7 @@ unsafe fn drive_uring_conn(
     now: std::time::Instant,
 ) {
     let mut remove = (revents & (libc::POLLERR as u32 | libc::POLLNVAL as u32)) != 0;
-    let mut read_ended = false;
-    let mut direct_len = 0usize;
-    let mut has_buf_plaintext = false;
+    let mut read = ReadOutcome::default();
     let mut scratch;
     let mut fire_writable = false;
     let mut dispatch_state: Option<PreparedDispatch> = None;
@@ -646,27 +644,20 @@ unsafe fn drive_uring_conn(
         let want_read = (revents & (libc::POLLIN as u32 | libc::POLLHUP as u32)) != 0;
         if !remove && want_read {
             if let Some(conn) = st.conns.get_mut(conn_id) {
-                let outcome = read_into_conn(&mut conn.core, &mut scratch, now, |_| {});
-                direct_len = outcome.direct_len;
-                has_buf_plaintext = outcome.has_buf_plaintext;
-                read_ended = outcome.read_ended;
-                remove |= outcome.remove;
+                read = read_into_conn(&mut conn.core, &mut scratch, now, |_| {});
+                remove |= read.remove;
             }
         }
-        if read_ended {
+        if read.read_ended {
             st.read_ended.push(conn_id);
             st.core.turn_dirty = true;
         }
 
-        if !remove && (direct_len > 0 || has_buf_plaintext) {
+        if !remove && read.has_data() {
             let st_ref = &mut *st;
-            if let Some(c) = st_ref.conns.get_mut(conn_id) {
-                dispatch_state = Some(st_ref.core.prepare_dispatch(
-                    &mut c.core,
-                    direct_len,
-                    conn_id,
-                ));
-            }
+            dispatch_state = st_ref
+                .core
+                .prepare_read_dispatch(&mut st_ref.conns, &read, conn_id);
         } else if !remove {
             let st_ref = &mut *st;
             if let Some(conn) = st_ref.conns.get_mut(conn_id) {
@@ -697,36 +688,35 @@ unsafe fn drive_uring_conn(
     }
 
     if let Some(mut d) = dispatch_state {
-        let action = d.invoke(conn_id, direct_len, &scratch);
-
+        let (action, run) = d.invoke_run(
+            conn_id,
+            read.direct_len,
+            scratch,
+            now,
+            (revents & libc::POLLOUT as u32) != 0,
+        );
         let mut st = state_rc.borrow_mut();
         let st_ref = &mut *st;
-        let Some((action, deferred_bp)) = st_ref.core.complete_dispatch(&mut d, action) else {
+        let Some(res) = st_ref.core.finish_conn_dispatch(
+            d,
+            action,
+            run,
+            st_ref.conns.get_mut(conn_id).map(|c| &mut c.core),
+            |_, _| {},
+        ) else {
             return;
         };
-        let max_write = write_buf_limit(st_ref.core.cfg);
-        if let Some(conn) = st_ref.conns.get_mut(conn_id) {
-            let res = conn.core.apply_dispatch_output(
-                action,
-                direct_len,
-                &scratch,
-                d.read_buf,
-                &d.cleartext_write,
-                max_write,
-                now,
-                (revents & libc::POLLOUT as u32) != 0,
-                deferred_bp,
-                |_, _| {},
-            );
+        if let Some(res) = res {
             remove |= res.remove;
             fire_writable |= res.fire_writable;
-            if !remove && !sync_conn_poll(st_ref.ring.as_mut(), conn, conn_id, true) {
-                remove = true;
+            if !remove {
+                if let Some(conn) = st_ref.conns.get_mut(conn_id) {
+                    if !sync_conn_poll(st_ref.ring.as_mut(), conn, conn_id, true) {
+                        remove = true;
+                    }
+                }
             }
         }
-        st_ref
-            .core
-            .recycle_dispatch_buffers(d.cleartext_write, scratch);
         if remove {
             st_ref.remove_and_close_conn(conn_id);
         }

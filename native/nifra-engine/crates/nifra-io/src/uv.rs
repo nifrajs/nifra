@@ -21,8 +21,8 @@ use crate::sys::{
     into_raw_sock, is_valid_sock, notify_writable, poll_handle_ctx, read_into_conn,
     restore_callbacks, set_tcp_nodelay, tcp_into_owned_sock, tls_add_sni, tls_reload,
     tls_remove_sni, to_uv_os_sock, uv_api, write_buf_limit, ConnCore, ConnSlab, FlushAction,
-    HasConnCore, OwnedSock, PreparedDispatch, RawSock, ReactorCore, UvApi, INVALID_SOCK,
-    UV_READABLE, UV_WRITABLE,
+    HasConnCore, OwnedSock, PreparedDispatch, RawSock, ReactorCore, ReadOutcome, UvApi,
+    INVALID_SOCK, UV_READABLE, UV_WRITABLE,
 };
 #[cfg(target_os = "linux")]
 use crate::uring::UringServer;
@@ -1004,9 +1004,7 @@ unsafe extern "C" fn on_client_event(handle: *mut c_void, status: c_int, events:
     let state_rc = Rc::clone(&ctx.state);
 
     let mut remove = status < 0;
-    let mut read_ended = false;
-    let mut direct_len = 0usize;
-    let mut has_buf_plaintext = false;
+    let mut read = ReadOutcome::default();
     let mut scratch;
     let now;
     let mut fire_writable = false;
@@ -1022,13 +1020,10 @@ unsafe extern "C" fn on_client_event(handle: *mut c_void, status: c_int, events:
 
         if !remove && (events & UV_READABLE) != 0 {
             if let Some(conn) = st.conns.get_mut(conn_id) {
-                let outcome = read_into_conn(&mut conn.core, &mut scratch, now, |_| {});
-                direct_len = outcome.direct_len;
-                has_buf_plaintext = outcome.has_buf_plaintext;
-                read_ended = outcome.read_ended;
-                remove |= outcome.remove;
+                read = read_into_conn(&mut conn.core, &mut scratch, now, |_| {});
+                remove |= read.remove;
 
-                if read_ended {
+                if read.read_ended {
                     if conn.core.writable_armed {
                         (uv.poll_start)(conn.poll_handle, UV_WRITABLE, on_client_event);
                     } else {
@@ -1037,20 +1032,16 @@ unsafe extern "C" fn on_client_event(handle: *mut c_void, status: c_int, events:
                 }
             }
         }
-        if read_ended {
+        if read.read_ended {
             st.read_ended.insert(conn_id);
             st.core.turn_dirty = true;
         }
 
-        if !remove && (direct_len > 0 || has_buf_plaintext) {
+        if !remove && read.has_data() {
             let st_ref = &mut *st;
-            if let Some(c) = st_ref.conns.get_mut(conn_id) {
-                dispatch_state = Some(st_ref.core.prepare_dispatch(
-                    &mut c.core,
-                    direct_len,
-                    conn_id,
-                ));
-            }
+            dispatch_state = st_ref
+                .core
+                .prepare_read_dispatch(&mut st_ref.conns, &read, conn_id);
         } else if !remove {
             if let Some(conn) = st.conns.get_mut(conn_id) {
                 flush_uv_poll_write(uv, conn, events, &mut remove, &mut fire_writable);
@@ -1067,36 +1058,31 @@ unsafe extern "C" fn on_client_event(handle: *mut c_void, status: c_int, events:
     }
 
     if let Some(mut d) = dispatch_state {
-        let action = d.invoke(conn_id, direct_len, &scratch);
-
+        let (action, run) = d.invoke_run(
+            conn_id,
+            read.direct_len,
+            scratch,
+            now,
+            (events & UV_WRITABLE) != 0,
+        );
         let mut st = state_rc.borrow_mut();
         let st_ref = &mut *st;
-        let Some((action, deferred_bp)) = st_ref.core.complete_dispatch(&mut d, action) else {
+        let (poll_handle, conn_core) = match st_ref.conns.get_mut(conn_id) {
+            Some(c) => (c.poll_handle, Some(&mut c.core)),
+            None => (std::ptr::null_mut(), None),
+        };
+        let Some(res) = st_ref
+            .core
+            .finish_conn_dispatch(d, action, run, conn_core, |c, fa| {
+                apply_uv_flush_action(uv, poll_handle, c.read_ended || c.is_read_paused(), fa);
+            })
+        else {
             return;
         };
-        let max_write = write_buf_limit(st_ref.core.cfg);
-        if let Some(conn) = st_ref.conns.get_mut(conn_id) {
-            let poll_handle = conn.poll_handle;
-            let res = conn.core.apply_dispatch_output(
-                action,
-                direct_len,
-                &scratch,
-                d.read_buf,
-                &d.cleartext_write,
-                max_write,
-                now,
-                (events & UV_WRITABLE) != 0,
-                deferred_bp,
-                |c, fa| {
-                    apply_uv_flush_action(uv, poll_handle, c.read_ended || c.is_read_paused(), fa);
-                },
-            );
+        if let Some(res) = res {
             remove |= res.remove;
             fire_writable |= res.fire_writable;
         }
-        st_ref
-            .core
-            .recycle_dispatch_buffers(d.cleartext_write, scratch);
         if remove {
             if let Some(conn) = st_ref.conns.remove(conn_id) {
                 close_client_handle(uv, conn.poll_handle);
