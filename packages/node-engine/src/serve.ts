@@ -1230,8 +1230,6 @@ class RustBatchSource {
   private trailersValue: Record<string, string> | undefined
   private requestValue: Request | undefined
   private controller: AbortController | undefined
-  /** The built `Request` reads its body from this source on first use rather than owning a copy. */
-
   constructor(
     server: RustUvServer,
     id: number,
