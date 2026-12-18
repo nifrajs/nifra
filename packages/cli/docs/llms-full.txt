@@ -12790,7 +12790,7 @@ const db = drizzle(neon(process.env.DATABASE_URL!))
 
 export const app = server()
   .decorate("db", db)
-  .get("/notes", (c) => c.db.select().from(notes).orderBy(desc(notes.createdAt)))
+  .get("/notes", async (c) => c.db.select().from(notes).orderBy(desc(notes.createdAt)))
 ```
 
 -
@@ -12803,11 +12803,15 @@ the Postgres RLS `scoped()` pattern below.
 **Pooled vs direct URL:** use Neon's pooled `DATABASE_URL` (
 `-pooler` host) at runtime and the unpooled `DIRECT_URL` in
 `drizzle.config.ts` for migrations (PgBouncer transaction mode breaks DDL and
-prepared statements). The `drizzle-neon` scaffold configures both.
+prepared statements). The `drizzle-neon` scaffold configures both; set them to the
+same Neon branch, because `drizzle-kit` prefers `DIRECT_URL` and a
+stale value migrates a different database than the app reads.
 
 -
-**Cloudflare Workers & edge:** with `nodejs_compat` enabled,
-`process.env.DATABASE_URL` works as-is; without it, pass
+**Cloudflare Workers & edge:** with `nodejs_compat` enabled and a
+compatibility date of 2025-04-01 or later (earlier dates also need
+`nodejs_compat_populate_process_env`), `process.env.DATABASE_URL`
+works as-is; without it, pass
 `neon(c.env.DATABASE_URL)` per request via `derive()`.
 
 -
@@ -12819,7 +12823,8 @@ allowlist its host in `allowHosts`.
 ```sh
 # Pooled URL (-pooler host) for app queries (Bun/Node/Deno/Workers/Vercel):
 DATABASE_URL="postgresql://user:password@ep-example-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require"
-# Unpooled direct URL for drizzle-kit migrations:
+# Unpooled direct URL for drizzle-kit migrations. Same Neon branch as DATABASE_URL - migrations run
+# against this one, so a stale value migrates a different database than the app reads:
 DIRECT_URL="postgresql://user:password@ep-example.us-east-2.aws.neon.tech/neondb?sslmode=require"
 ```
 
@@ -12868,12 +12873,17 @@ Enable RLS and the policy once, in a migration:
 ```ts
 -- migration: enable RLS + a policy that reads the tx-local GUC set above.
 ALTER TABLE notes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE notes FORCE ROW LEVEL SECURITY; -- the table owner is exempt from RLS without this
 CREATE POLICY tenant_isolation ON notes
   USING (user_id = current_setting('app.user_id', true)::uuid);
 ```
 
 The policy is the source of truth; `scoped()` just supplies the identity. Pair it with a
-UUIDv7 `user_id` and an index on it. Connect `c.session.userId` from
+UUIDv7 `user_id` and an index on it. RLS does not apply to superusers, roles with
+`BYPASSRLS`, or (without `FORCE`) the table owner, so run the app as a
+separate role that is none of these (check with
+`select rolbypassrls, rolsuper from pg_roles where rolname = current_user`), and
+test that a second tenant's `app.user_id` reads none of the first tenant's rows. Connect `c.session.userId` from
 @nifrajs/better-auth.
 
 ### Postgres (Raw Driver)

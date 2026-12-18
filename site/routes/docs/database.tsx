@@ -104,11 +104,12 @@ const db = drizzle(neon(process.env.DATABASE_URL!))
 
 export const app = server()
   .decorate("db", db)
-  .get("/notes", (c) => c.db.select().from(notes).orderBy(desc(notes.createdAt)))`
+  .get("/notes", async (c) => c.db.select().from(notes).orderBy(desc(notes.createdAt)))`
 
 const NEON_ENV = `# Pooled URL (-pooler host) for app queries (Bun/Node/Deno/Workers/Vercel):
 DATABASE_URL="postgresql://user:password@ep-example-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require"
-# Unpooled direct URL for drizzle-kit migrations:
+# Unpooled direct URL for drizzle-kit migrations. Same Neon branch as DATABASE_URL - migrations run
+# against this one, so a stale value migrates a different database than the app reads:
 DIRECT_URL="postgresql://user:password@ep-example.us-east-2.aws.neon.tech/neondb?sslmode=require"`
 
 const DECORATE = `// backend/app.ts
@@ -153,6 +154,7 @@ app.get("/notes", (c) => scoped(c.session.userId, () => tenantDb().select().from
 
 const RLS_SQL = `-- migration: enable RLS + a policy that reads the tx-local GUC set above.
 ALTER TABLE notes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE notes FORCE ROW LEVEL SECURITY; -- the table owner is exempt from RLS without this
 CREATE POLICY tenant_isolation ON notes
   USING (user_id = current_setting('app.user_id', true)::uuid);`
 
@@ -253,11 +255,15 @@ export default function Database() {
           <b>Pooled vs direct URL:</b> use Neon's pooled <code>DATABASE_URL</code> (
           <code>-pooler</code> host) at runtime and the unpooled <code>DIRECT_URL</code> in{" "}
           <code>drizzle.config.ts</code> for migrations (PgBouncer transaction mode breaks DDL and
-          prepared statements). The <code>drizzle-neon</code> scaffold configures both.
+          prepared statements). The <code>drizzle-neon</code> scaffold configures both; set them to the
+          same Neon branch, because <code>drizzle-kit</code> prefers <code>DIRECT_URL</code> and a
+          stale value migrates a different database than the app reads.
         </li>
         <li>
-          <b>Cloudflare Workers &amp; edge:</b> with <code>nodejs_compat</code> enabled,{" "}
-          <code>process.env.DATABASE_URL</code> works as-is; without it, pass{" "}
+          <b>Cloudflare Workers &amp; edge:</b> with <code>nodejs_compat</code> enabled and a
+          compatibility date of 2025-04-01 or later (earlier dates also need{" "}
+          <code>nodejs_compat_populate_process_env</code>), <code>process.env.DATABASE_URL</code>{" "}
+          works as-is; without it, pass{" "}
           <code>neon(c.env.DATABASE_URL)</code> per request via <code>derive()</code>.
         </li>
         <li>
@@ -284,7 +290,11 @@ export default function Database() {
       <CodeBlock code={RLS_SQL} />
       <p className="caveat">
         The policy is the source of truth; <code>scoped()</code> just supplies the identity. Pair it with a{" "}
-        UUIDv7 <code>user_id</code> and an index on it. Connect <code>c.session.userId</code> from{" "}
+        UUIDv7 <code>user_id</code> and an index on it. RLS does not apply to superusers, roles with{" "}
+        <code>BYPASSRLS</code>, or (without <code>FORCE</code>) the table owner, so run the app as a
+        separate role that is none of these (check with{" "}
+        <code>select rolbypassrls, rolsuper from pg_roles where rolname = current_user</code>), and
+        test that a second tenant's <code>app.user_id</code> reads none of the first tenant's rows. Connect <code>c.session.userId</code> from{" "}
         <a href={href({ to: "/docs/auth" })}>@nifrajs/better-auth</a>.
       </p>
 

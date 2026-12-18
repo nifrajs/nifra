@@ -193,8 +193,12 @@ export async function run(argv: readonly string[]): Promise<{ code: 0 | 1; messa
   if (result.db !== undefined) {
     // After install: set the connection string. When auth is wired, generate its tables into the schema
     // FIRST, then create + apply the migration so the auth tables are included.
+    // The Neon preset reads DIRECT_URL for migrations ahead of DATABASE_URL, so the example's placeholder
+    // would win over a configured DATABASE_URL; both must name the same branch.
+    const urls =
+      result.db === "drizzle-neon" ? "DATABASE_URL + DIRECT_URL (same Neon branch)" : "DATABASE_URL"
     steps.push(
-      `cp .env.example .env # then set DATABASE_URL${result.auth ? " + BETTER_AUTH_SECRET" : ""}`,
+      `cp .env.example .env # then set ${urls}${result.auth ? " + BETTER_AUTH_SECRET" : ""}`,
     )
     if (result.auth !== undefined) {
       steps.push("bunx @better-auth/cli@latest generate --config backend/auth.ts # the auth tables")

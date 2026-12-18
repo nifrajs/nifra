@@ -50,6 +50,8 @@ export interface DbPreset {
 }
 
 const DRIZZLE_ORM = "^0.38.3"
+// drizzle-orm 0.38 calls the Neon client as a function, which @neondatabase/serverless 1.x rejects; stay on 0.10.x until DRIZZLE_ORM moves past 0.44.
+const NEON_SERVERLESS = "^0.10.4"
 const DRIZZLE_KIT = "^0.30.4"
 const SCRIPTS: Readonly<Record<string, string>> = {
   "db:generate": "drizzle-kit generate",
@@ -307,7 +309,8 @@ DATABASE_URL="postgres://user:password@localhost:5432/app"
 const NEON_ENV = `# Neon Postgres connection strings (https://neon.com). Never commit the real .env.
 # Pooled URL (-pooler host) for app queries:
 DATABASE_URL="postgresql://user:password@ep-example-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require"
-# Unpooled direct URL for drizzle-kit migrations:
+# Unpooled direct URL for drizzle-kit migrations. Same Neon branch as DATABASE_URL - migrations run
+# against this one, so a stale value migrates a different database than the app reads:
 DIRECT_URL="postgresql://user:password@ep-example.us-east-2.aws.neon.tech/neondb?sslmode=require"
 `
 const SQLITE_ENV = `# Path to the local SQLite file (Bun's bun:sqlite). Never commit the real .env.
@@ -563,7 +566,7 @@ export const DB_PRESETS: Readonly<Record<DbChoice, DbPreset>> = {
     orm: "drizzle",
     dialect: "postgres",
     note: "Serverless Postgres via Neon (@neondatabase/serverless over HTTP) - runs on Bun, Node, Deno, Cloudflare Workers, and Vercel Edge.",
-    deps: { "drizzle-orm": DRIZZLE_ORM, "@neondatabase/serverless": "^1.0.0" },
+    deps: { "drizzle-orm": DRIZZLE_ORM, "@neondatabase/serverless": NEON_SERVERLESS },
     devDeps: { "drizzle-kit": DRIZZLE_KIT },
     scripts: SCRIPTS,
     files: {

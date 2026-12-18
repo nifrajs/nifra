@@ -833,6 +833,15 @@ describe("scaffold - --db (Drizzle presets)", () => {
     expect(md).toContain("@neondatabase/serverless")
   })
 
+  test("drizzle-neon pins a Neon driver that drizzle-orm 0.38's HTTP adapter can call", async () => {
+    const dir = await freshDir("my-neon-pin")
+    await scaffold({ target: dir, db: "drizzle-neon" })
+    const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8"))
+    // 1.x rejects the `client(sql, params)` call form drizzle-orm < 0.44 uses.
+    expect(pkg.dependencies["@neondatabase/serverless"]).toMatch(/^\^0\.10\./)
+    expect(pkg.dependencies["drizzle-orm"]).toMatch(/^\^0\.38\./)
+  })
+
   test("drizzle-sqlite uses bun:sqlite (no extra driver dependency)", async () => {
     const dir = await freshDir("my-sqlite")
     await scaffold({ target: dir, db: "drizzle-sqlite" })
@@ -1066,6 +1075,13 @@ describe("run - db/auth next steps + --link dependency rewriting", () => {
     expect(message).toContain("bun run db:generate")
     expect(message).toContain("bun run db:migrate")
     expect(message).toContain("better-auth") // preset tag in the header
+  })
+
+  test("drizzle-neon next steps name both URLs; other presets name only DATABASE_URL", async () => {
+    const neon = await run([await freshDir("steps-neon-urls"), "--db", "drizzle-neon"])
+    expect(neon.message).toContain("DATABASE_URL + DIRECT_URL")
+    const sqlite = await run([await freshDir("steps-sqlite-urls"), "--db", "drizzle-sqlite"])
+    expect(sqlite.message).not.toContain("DIRECT_URL")
   })
 
   test("every db preset's next steps run only scripts it scaffolded", async () => {
