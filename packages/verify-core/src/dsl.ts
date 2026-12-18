@@ -24,6 +24,8 @@ export type ObligationKind =
   | "state-machine-liveness"
   | "predictive-ui"
   | "tla-model"
+  | "smt-equivalence"
+  | "sql-tenant-scope"
 
 export interface DischargedObligation {
   readonly id: string
@@ -65,6 +67,14 @@ export function defineBoundaryAxiom<TInput = unknown, TOutput = unknown>(
   })
 }
 
+/** Symbolic monotonicity rule: if `lowRole` is allowed, `highRole` must also be allowed. */
+export interface PolicyMonotonicityRule {
+  readonly param: string
+  readonly field: string
+  /** Ordered from lowest privilege to highest privilege (at least 2 values). */
+  readonly order: readonly string[]
+}
+
 export interface PolicyProofDefinition {
   readonly kind: "policy-proof"
   readonly id: string
@@ -75,6 +85,8 @@ export interface PolicyProofDefinition {
   readonly guard: (...args: never[]) => boolean
   /** Named invariants taking `(domain, allowed)` (or `(...domainArgs, allowed)`). */
   readonly invariants: Readonly<Record<string, (...args: never[]) => boolean>>
+  /** Optional role/privilege monotonicity rules verified symbolically via Z3. */
+  readonly monotonicity?: readonly PolicyMonotonicityRule[]
 }
 
 export function definePolicyProof(
@@ -171,28 +183,76 @@ export async function verifyPolicyProof(
     throw new Error(`verifyPolicyProof(${proof.id}): guard must return a boolean`)
   }
 
-  const results = await Promise.all(
-    Object.entries(proof.invariants).map(async ([invName, invFn]) => {
+  const invariantTasks = Object.entries(proof.invariants).map(async ([invName, invFn]) => {
+    const obligationId = `${proof.id}#${invName}`
+    const invArgs = domainArgsFor(invFn, keys, flat.env, { kind: "expr", smt: "__allowed" })
+    const invVal = compileFunctionToSmt(invFn, invArgs)
+    if (invVal.kind !== "expr") {
+      throw new Error(`verifyPolicyProof(${obligationId}): invariant must return a boolean`)
+    }
+
+    const smtBody = [
+      ...flat.declarations,
+      `(declare-const __allowed Bool)`,
+      ...flat.constraints,
+      `(assert (= __allowed ${guardVal.smt}))`,
+      `(assert (not ${invVal.smt}))`,
+    ].join("\n")
+
+    const specHash = sha256(smtBody)
+    const run = await runZ3(smtBody, options, flat.symbolToPath)
+    return { invName, obligationId, specHash, run }
+  })
+
+  const monotonicityTasks: Array<
+    Promise<{
+      readonly invName: string
+      readonly obligationId: string
+      readonly specHash: string
+      readonly run: Awaited<ReturnType<typeof runZ3>>
+    }>
+  > = []
+
+  for (const rule of proof.monotonicity ?? []) {
+    const baseParamVal = flat.env.get(rule.param)
+    if (baseParamVal?.kind !== "record" || baseParamVal.fields[rule.field] === undefined) continue
+    for (let i = 0; i + 1 < rule.order.length; i++) {
+      const lowRole = rule.order[i]!
+      const highRole = rule.order[i + 1]!
+      const invName = `roleMonotonicity_${lowRole}_to_${highRole}`
       const obligationId = `${proof.id}#${invName}`
-      const invArgs = domainArgsFor(invFn, keys, flat.env, { kind: "expr", smt: "__allowed" })
-      const invVal = compileFunctionToSmt(invFn, invArgs)
-      if (invVal.kind !== "expr") {
-        throw new Error(`verifyPolicyProof(${obligationId}): invariant must return a boolean`)
-      }
+      const lowEnv = new Map(flat.env)
+      lowEnv.set(rule.param, {
+        kind: "record",
+        fields: { ...baseParamVal.fields, [rule.field]: { kind: "expr", smt: JSON.stringify(lowRole) } },
+      })
+      const highEnv = new Map(flat.env)
+      highEnv.set(rule.param, {
+        kind: "record",
+        fields: { ...baseParamVal.fields, [rule.field]: { kind: "expr", smt: JSON.stringify(highRole) } },
+      })
+      const lowGuard = compileFunctionToSmt(proof.guard, domainArgsFor(proof.guard, keys, lowEnv))
+      const highGuard = compileFunctionToSmt(proof.guard, domainArgsFor(proof.guard, keys, highEnv))
+      if (lowGuard.kind !== "expr" || highGuard.kind !== "expr") continue
 
       const smtBody = [
         ...flat.declarations,
-        `(declare-const __allowed Bool)`,
         ...flat.constraints,
-        `(assert (= __allowed ${guardVal.smt}))`,
-        `(assert (not ${invVal.smt}))`,
+        `(assert (and ${lowGuard.smt} (not ${highGuard.smt})))`,
       ].join("\n")
-
       const specHash = sha256(smtBody)
-      const run = await runZ3(smtBody, options, flat.symbolToPath)
-      return { invName, obligationId, specHash, run }
-    }),
-  )
+      monotonicityTasks.push(
+        runZ3(smtBody, options, flat.symbolToPath).then((run) => ({
+          invName,
+          obligationId,
+          specHash,
+          run,
+        })),
+      )
+    }
+  }
+
+  const results = await Promise.all([...invariantTasks, ...monotonicityTasks])
 
   for (const { invName, obligationId, specHash, run } of results) {
     if (run.solverVersion !== undefined) solverVersion = run.solverVersion

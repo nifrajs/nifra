@@ -35,6 +35,7 @@ export interface AssumedBoundaryRecord {
   readonly module: string
   readonly runtimeSchemaEnforced: boolean
   readonly assumptions: readonly string[]
+  readonly enforcedConstraints?: readonly string[]
 }
 
 export interface ProofCertificateSolvers {

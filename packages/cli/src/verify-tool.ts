@@ -21,10 +21,13 @@ import {
   autoExtractProjectProofs,
   type BoundaryAxiom,
   buildProofCertificate,
+  computeProofCacheKey,
   type ContractProofDefinition,
   checkVerifiedSubset,
   type DischargedObligation,
+  type EquivalenceProofDefinition,
   type PolicyProofDefinition,
+  readCachedProof,
   type PredictiveProofDefinition,
   type ProofCertificate,
   parseProofCertificate,
@@ -39,12 +42,14 @@ import {
   type VerifyDiagnostic,
   verifyContractProof,
   verifyDiagnostic,
+  verifyEquivalenceProof,
   verifyPolicyProof,
   verifyPredictiveCapability,
   verifyProofCertificateSignature,
   verifySaga,
   verifyStateMachine,
   verifyTlaModel,
+  writeCachedProof,
 } from "@nifrajs/verify"
 import { loadAssuranceConfig } from "./assure.ts"
 import { type Diagnostic, toSarifLog } from "./diagnostics.ts"
@@ -67,6 +72,29 @@ export interface FormalVerificationResult {
   readonly autoCoverage?: AutoExtractCoverage
   /** Relative `.nifra/replays/` paths emitted for refuted proof obligations. */
   readonly replays?: readonly string[]
+  /** Number of proof obligations served from `.nifra/proof-cache/`. */
+  readonly cacheHits?: number
+  /** Structured agent repair payload when `--explain` is requested. */
+  readonly explain?: VerifyExplainReport
+}
+
+export interface VerifyExplainEntry {
+  readonly obligationId: string
+  readonly kind: DischargedObligation["kind"]
+  readonly module: string
+  readonly status: DischargedObligation["status"]
+  readonly counterexample?: Readonly<Record<string, string | number | boolean>>
+  readonly minimizedTrace?: readonly string[]
+  readonly error?: string
+  readonly suggestedFixes: readonly string[]
+}
+
+export interface VerifyExplainReport {
+  readonly ok: boolean
+  readonly failingObligations: readonly VerifyExplainEntry[]
+  readonly replays: readonly string[]
+  readonly readOnlySpecFiles: readonly string[]
+  readonly repairCommand: string
 }
 
 export interface CollectFormalVerificationOptions {
@@ -79,6 +107,16 @@ export interface CollectFormalVerificationOptions {
   readonly sign?: string
   /** Override zero-code auto-extraction (`true` by default unless `verification.auto === false`). */
   readonly auto?: boolean
+  /** Disable reading/writing `.nifra/proof-cache/`. Automatically forced off during `--sign`. */
+  readonly noCache?: boolean
+  /** Fail with `NF-V302` during `--verify-cert` if recorded solver versions differ from current solvers. */
+  readonly strictSolverVersion?: boolean
+  /** Git base ref (e.g. `"origin/main"`) for differential equivalence verification (`NF-V105`). */
+  readonly diff?: string
+  /** Attach a structured agent-repair `VerifyExplainReport` payload. */
+  readonly explain?: boolean
+  /** Replay a saved `.nifra/replays/verify-*.json` counterexample file. */
+  readonly replay?: string
 }
 
 function sha256Hex(content: string): string {
@@ -140,6 +178,124 @@ function isSagaProof(value: unknown): value is SagaProofDefinition {
     value !== null &&
     (value as { kind?: unknown }).kind === "saga-proof"
   )
+}
+
+function isEquivalenceProof(value: unknown): value is EquivalenceProofDefinition {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (value as { kind?: unknown }).kind === "equivalence-proof"
+  )
+}
+
+/**
+ * Minimize a counterexample action trace by removing consecutive duplicate/no-op steps
+ * while preserving the first and final violating step.
+ */
+export function minimizeCounterexampleTrace(trace: readonly string[]): readonly string[] {
+  if (trace.length <= 2) return Object.freeze([...trace])
+  const out: string[] = []
+  for (const step of trace) {
+    if (out.length === 0 || out[out.length - 1] !== step) {
+      out.push(step)
+    }
+  }
+  return Object.freeze(out)
+}
+
+/**
+ * Build a structured agent-repair payload (`--explain`) that pairs failing obligations with
+ * minimized traces, replay files, and explicit read-only spec guardrails.
+ */
+export function buildExplainReport(
+  result: Pick<FormalVerificationResult, "ok" | "obligations" | "diagnostics" | "replays">,
+): VerifyExplainReport {
+  const failingObligations: VerifyExplainEntry[] = []
+  for (const ob of result.obligations) {
+    if (ob.status === "proved") continue
+    const matchingDiags = result.diagnostics.filter(
+      (d) =>
+        d.file === ob.module ||
+        d.message.includes(ob.id) ||
+        (d.evidence?.some((e) => e.includes(ob.id)) ?? false),
+    )
+    const suggestedFixes = matchingDiags
+      .map((d) => d.fix?.recipe)
+      .filter((r): r is string => typeof r === "string" && r.length > 0)
+    const rawActions =
+      ob.counterexample !== undefined && typeof ob.counterexample.actions === "string"
+        ? ob.counterexample.actions
+            .split(" -> ")
+            .map((s) => s.trim())
+            .filter((s) => s.length > 0)
+        : undefined
+    failingObligations.push(
+      Object.freeze({
+        obligationId: ob.id,
+        kind: ob.kind,
+        module: ob.module,
+        status: ob.status,
+        ...(ob.counterexample === undefined ? {} : { counterexample: ob.counterexample }),
+        ...(rawActions === undefined
+          ? {}
+          : { minimizedTrace: minimizeCounterexampleTrace(rawActions) }),
+        ...(ob.error === undefined ? {} : { error: ob.error }),
+        suggestedFixes: Object.freeze([...new Set(suggestedFixes)]),
+      }),
+    )
+  }
+
+  return Object.freeze({
+    ok: result.ok,
+    failingObligations: Object.freeze(failingObligations),
+    replays: Object.freeze([...(result.replays ?? [])]),
+    readOnlySpecFiles: Object.freeze(["nifra.assurance.ts"]),
+    repairCommand:
+      result.replays !== undefined && result.replays.length > 0
+        ? `bunx nifra verify --replay ${result.replays[0]}`
+        : "bunx nifra verify --explain --json",
+  })
+}
+
+export interface ReplayRunResult {
+  readonly ok: boolean
+  readonly replayPath: string
+  readonly obligationId: string
+  readonly module?: string
+  readonly verification: FormalVerificationResult
+}
+
+/**
+ * Deterministically re-run formal verification for a saved `.nifra/replays/verify-*.json` file.
+ * Validates the replay path stays inside `cwd` before reading.
+ */
+export async function runVerifyReplay(
+  cwd: string,
+  replayPath: string,
+  options: Omit<CollectFormalVerificationOptions, "replay"> = {},
+): Promise<ReplayRunResult> {
+  const absReplay = resolve(cwd, replayPath)
+  if (!isInsideProject(cwd, absReplay)) {
+    throw new Error(`Replay path escapes project root: ${replayPath}`)
+  }
+  const raw = JSON.parse(await readFile(absReplay, "utf8")) as {
+    readonly gate?: unknown
+    readonly case?: unknown
+    readonly meta?: { readonly module?: unknown }
+  }
+  if (raw.gate !== "verify" || typeof raw.case !== "string") {
+    throw new Error(`Invalid verify replay file: ${replayPath}`)
+  }
+  const verification = await collectFormalVerification(cwd, { ...options, noCache: true })
+  const matching = verification.obligations.find((o) => o.id === raw.case)
+  const ok = matching !== undefined ? matching.status === "proved" : verification.ok
+  return Object.freeze({
+    ok,
+    replayPath,
+    obligationId: raw.case,
+    ...(typeof raw.meta?.module === "string" ? { module: raw.meta.module } : {}),
+    verification,
+  })
 }
 
 async function writeCounterexampleReplay(
@@ -216,6 +372,13 @@ export async function collectFormalVerification(
         ...(effectiveVerification.modelChecker === undefined
           ? {}
           : { modelChecker: effectiveVerification.modelChecker }),
+        ...(effectiveVerification.excludeInvariants === undefined
+          ? {}
+          : { excludeInvariants: effectiveVerification.excludeInvariants }),
+        ...(effectiveVerification.allowCrossTenantQueries === undefined
+          ? {}
+          : { allowCrossTenantQueries: effectiveVerification.allowCrossTenantQueries }),
+        ...(options.diff === undefined ? {} : { diffBaseRef: options.diff }),
       })
     : undefined
 
@@ -357,12 +520,57 @@ export async function collectFormalVerification(
       ? {}
       : { maxStates: effectiveVerification.maxStates }),
   }
+  // Merge static Drizzle SQL tenant-scope checks from auto-extraction (Track 2B)
+  if (autoReport !== undefined) {
+    obligations.push(...autoReport.sqlScope.obligations)
+    diagnostics.push(...autoReport.sqlScope.diagnostics)
+  }
+
   let usedSmt = false
   let usedModelChecker = false
   let usedTla = false
   let tlaVersion: string | undefined
+  let cacheHits = 0
+  const useCache = options.noCache !== true && options.sign === undefined
+  const moduleHashByPath = new Map(verifiedModules.map((m) => [m.path, m.sha256]))
   const provedRoutes = new Set<string>()
   const allProofs: readonly unknown[] = [...manualProofs, ...(autoReport?.proofs ?? [])]
+
+  const runWithCache = async <T extends { readonly ok: boolean; readonly obligations: readonly DischargedObligation[]; readonly diagnostics: readonly VerifyDiagnostic[] }>(
+    proofId: string,
+    kind: DischargedObligation["kind"],
+    moduleRel: string | undefined,
+    engineKey: string,
+    solverOptions: Readonly<Record<string, string | number | boolean>>,
+    specSeed: string,
+    execute: () => Promise<T>,
+  ): Promise<T> => {
+    if (!useCache) return execute()
+    const key = computeProofCacheKey({
+      obligationId: proofId,
+      kind,
+      specHash: sha256Hex(specSeed),
+      moduleSha256: (moduleRel !== undefined ? moduleHashByPath.get(moduleRel) : undefined) ?? "inline",
+      solverEngine: engineKey,
+      solverVersion: engineKey,
+      solverOptions,
+    })
+    const cached = await readCachedProof(cwd, key)
+    if (cached !== undefined && cached.status === "proved") {
+      cacheHits += 1
+      return Object.freeze({
+        ok: true,
+        obligations: Object.freeze([cached]),
+        diagnostics: Object.freeze([]),
+      }) as unknown as T
+    }
+    const fresh = await execute()
+    if (fresh.ok && fresh.obligations.length === 1 && fresh.obligations[0]?.status === "proved") {
+      await writeCachedProof(cwd, key, fresh.obligations[0])
+    }
+    return fresh
+  }
+
   for (const item of allProofs) {
     if (isPolicyProof(item)) {
       usedSmt = true
@@ -397,13 +605,40 @@ export async function collectFormalVerification(
       const report = verifySaga(item, mcOpts)
       obligations.push(...report.obligations)
       diagnostics.push(...report.diagnostics)
+    } else if (isEquivalenceProof(item)) {
+      usedSmt = true
+      const report = await runWithCache(
+        item.id,
+        "smt-equivalence",
+        item.module,
+        "z3-equivalence",
+        z3Opts,
+        `${item.id}:${String(item.before)}:${String(item.after)}`,
+        () => verifyEquivalenceProof(item, z3Opts),
+      )
+      if ("solverVersion" in report && typeof report.solverVersion === "string") {
+        solverVersion = report.solverVersion
+      }
+      obligations.push(...report.obligations)
+      diagnostics.push(...report.diagnostics)
     } else if (isTlaModelProof(item)) {
       usedTla = true
-      const report = await verifyTlaModel(item, {
+      const tlaOpts = {
         ...(effectiveVerification.maxStates === undefined ? {} : { maxStoredValues: effectiveVerification.maxStates }),
         ...(effectiveVerification.timeoutMs === undefined ? {} : { timeoutMs: effectiveVerification.timeoutMs }),
-      })
-      if (report.tlaVersion !== undefined) tlaVersion = report.tlaVersion
+      }
+      const report = await runWithCache(
+        item.id,
+        "tla-model",
+        item.module,
+        "tla-ts",
+        tlaOpts,
+        `${item.fileName}:${item.source}`,
+        () => verifyTlaModel(item, tlaOpts),
+      )
+      if ("tlaVersion" in report && typeof report.tlaVersion === "string") {
+        tlaVersion = report.tlaVersion
+      }
       obligations.push(...report.obligations)
       diagnostics.push(...report.diagnostics)
     } else {
@@ -693,6 +928,40 @@ export async function collectFormalVerification(
               }
             }
           }
+          if (options.strictSolverVersion === true) {
+            const recSmt = recorded.solvers.smt?.version
+            const curSmt = certificate.solvers.smt?.version
+            if (recSmt !== curSmt) {
+              diagnostics.push(
+                verifyDiagnostic({
+                  code: "NF-V302",
+                  severity: "error",
+                  message: `Strict solver version mismatch for SMT solver: certificate recorded "${recSmt ?? "none"}", current is "${curSmt ?? "none"}".`,
+                  evidence: [`recorded-smt:${recSmt ?? "none"}`, `current-smt:${curSmt ?? "none"}`],
+                  fix: {
+                    recipe: "Pin the exact Z3 version in CI or re-emit nifra.proof.json with the upgraded solver.",
+                    command: "bunx nifra verify --emit-cert",
+                  },
+                }),
+              )
+            }
+            const recMc = recorded.solvers.modelChecker?.version
+            const curMc = certificate.solvers.modelChecker?.version
+            if (recMc !== curMc) {
+              diagnostics.push(
+                verifyDiagnostic({
+                  code: "NF-V302",
+                  severity: "error",
+                  message: `Strict solver version mismatch for model checker: certificate recorded "${recMc ?? "none"}", current is "${curMc ?? "none"}".`,
+                  evidence: [`recorded-mc:${recMc ?? "none"}`, `current-mc:${curMc ?? "none"}`],
+                  fix: {
+                    recipe: "Pin the exact model-checker version in CI or re-emit nifra.proof.json.",
+                    command: "bunx nifra verify --emit-cert",
+                  },
+                }),
+              )
+            }
+          }
           if (
             JSON.stringify(recorded.assumedBoundaries) !==
             JSON.stringify(certificate.assumedBoundaries)
@@ -800,7 +1069,7 @@ export async function collectFormalVerification(
     }
   }
 
-  return Object.freeze({
+  const baseResult: FormalVerificationResult = Object.freeze({
     ok:
       diagnostics.length === 0 &&
       obligations.length > 0 &&
@@ -816,7 +1085,16 @@ export async function collectFormalVerification(
     ...(solverVersion === undefined ? {} : { solverVersion }),
     ...(autoReport === undefined ? {} : { autoCoverage: autoReport.coverage }),
     ...(replays.length === 0 ? {} : { replays: Object.freeze(replays) }),
+    ...(cacheHits === 0 ? {} : { cacheHits }),
   })
+
+  if (options.explain === true) {
+    return Object.freeze({
+      ...baseResult,
+      explain: buildExplainReport(baseResult),
+    })
+  }
+  return baseResult
 }
 
 export interface RunVerifyOptions extends CollectFormalVerificationOptions {
@@ -851,6 +1129,13 @@ export function renderFormalVerification(
   }
   if (result.replays !== undefined && result.replays.length > 0) {
     lines.push(`[nifra] counterexample replay(s): ${result.replays.join(", ")}`)
+  }
+  if (result.cacheHits !== undefined && result.cacheHits > 0) {
+    lines.push(`[nifra] proof cache hits: ${result.cacheHits}`)
+  }
+  if (result.explain !== undefined && result.explain.failingObligations.length > 0) {
+    lines.push(`[nifra] explain: ${result.explain.failingObligations.length} failing obligation(s); do not modify: ${result.explain.readOnlySpecFiles.join(", ")}`)
+    lines.push(`[nifra] repair replay command: ${result.explain.repairCommand}`)
   }
   if ((options.emitCert === true || options.sign !== undefined) && result.ok) {
     lines.push(`[nifra] emitted Proof Certificate: ${result.certificatePath}`)

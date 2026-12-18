@@ -15,6 +15,7 @@
  */
 
 import { createHash } from "node:crypto"
+import { createRequire } from "node:module"
 import {
   type DischargedObligation,
   type ProofRunReport,
@@ -29,6 +30,8 @@ export interface TlaModelProofDefinition {
   readonly module: string
   readonly fileName: string
   readonly source: string
+  /** Optional in-memory virtual files map for multi-file `*.tla.ts` specs (never follows symlinks). */
+  readonly files?: Readonly<Record<string, string>>
   readonly deadlock?: boolean
   readonly maxStoredValues?: number
   readonly maxHeapObjects?: number
@@ -43,8 +46,12 @@ export interface TlaVerifyOptions {
   readonly tlaModuleSpecifier?: string
 }
 
+export type TlaErrorClassification = "unsupported" | "typescript" | "syntax" | "other"
+
 export interface TlaProofRunReport extends ProofRunReport {
   readonly tlaVersion?: string
+  /** Set when TLA-ts rejected the module due to unsupported TS features or syntax rather than a real bug. */
+  readonly errorClassification?: TlaErrorClassification
 }
 
 interface TlaCompiledSpecLike {
@@ -78,7 +85,11 @@ interface TlaCheckResultLike {
 }
 
 interface TlaModuleApi {
-  readonly compile: (options: { readonly source: string; readonly fileName?: string }) => Promise<TlaCompiledSpecLike>
+  readonly compile: (options: {
+    readonly source: string
+    readonly fileName?: string
+    readonly files?: Readonly<Record<string, string>>
+  }) => Promise<TlaCompiledSpecLike>
   readonly check: (options: Record<string, unknown>) => Promise<TlaCheckResultLike>
   readonly formatValue?: (value: unknown) => string
 }
@@ -113,6 +124,31 @@ function isTlaModuleApi(value: unknown): value is TlaModuleApi {
 }
 
 const loadedTlaCache = new Map<string, TlaModuleApi | undefined>()
+let cachedTlaVersion: string | undefined
+
+function detectTlaPackageVersion(): string {
+  if (cachedTlaVersion !== undefined) return cachedTlaVersion
+  try {
+    const req = createRequire(import.meta.url)
+    const pkg = req("tla/package.json") as { readonly version?: unknown }
+    if (typeof pkg.version === "string" && pkg.version.length > 0) {
+      cachedTlaVersion = `tla@${pkg.version}`
+      return cachedTlaVersion
+    }
+  } catch {
+    // Fallback when tla is resolved via a custom specifier or test mock
+  }
+  cachedTlaVersion = "tla-ts"
+  return cachedTlaVersion
+}
+
+export function classifyTlaError(err: unknown): TlaErrorClassification {
+  const name = err instanceof Error ? err.constructor.name || err.name : ""
+  if (/Unsupported/i.test(name)) return "unsupported"
+  if (/TypeScript/i.test(name)) return "typescript"
+  if (/Syntax/i.test(name)) return "syntax"
+  return "other"
+}
 
 async function loadTlaApi(specifier = "tla"): Promise<TlaModuleApi | undefined> {
   if (loadedTlaCache.has(specifier)) return loadedTlaCache.get(specifier)
@@ -229,7 +265,11 @@ export async function verifyTlaModel(
   return enqueueTlaCheck(async () => {
     try {
       const compiled = await withTimeout(
-        api.compile({ source: proof.source, fileName: proof.fileName }),
+        api.compile({
+          source: proof.source,
+          fileName: proof.fileName,
+          ...(proof.files === undefined ? {} : { files: proof.files }),
+        }),
         timeoutMs,
         `compile ${proof.fileName}`,
       )
@@ -267,7 +307,7 @@ export async function verifyTlaModel(
           ok: true,
           obligations: Object.freeze([obligation]),
           diagnostics: Object.freeze([]),
-          tlaVersion: "tla-ts",
+          tlaVersion: detectTlaPackageVersion(),
         })
       }
 
@@ -310,17 +350,21 @@ export async function verifyTlaModel(
         ok: false,
         obligations: Object.freeze([obligation]),
         diagnostics: Object.freeze([diag]),
-        tlaVersion: "tla-ts",
+        tlaVersion: detectTlaPackageVersion(),
       })
     } catch (err) {
       const solverMs = Date.now() - started
       const message = err instanceof Error ? err.message : String(err)
+      const errorClassification = classifyTlaError(err)
       const diag = verifyDiagnostic({
         code: "NF-V301",
         severity: "error",
         file: proof.module,
-        message: `TLA-ts failed on "${proof.id}": ${message}`,
-        evidence: [`tla-error:${err instanceof Error ? err.constructor.name : "Error"}`],
+        message: `TLA-ts failed on "${proof.id}" (${errorClassification}): ${message}`,
+        evidence: [
+          `tla-error:${err instanceof Error ? err.constructor.name : "Error"}`,
+          `tla-classification:${errorClassification}`,
+        ],
       })
       return Object.freeze({
         ok: false,
@@ -336,7 +380,8 @@ export async function verifyTlaModel(
           }),
         ]),
         diagnostics: Object.freeze([diag]),
-        tlaVersion: "tla-ts",
+        tlaVersion: detectTlaPackageVersion(),
+        errorClassification,
       })
     }
   })

@@ -1,3 +1,15 @@
+export {
+  BoundaryAssumptionError,
+  type BoundaryValidator,
+  guardBoundary,
+  type StandardSchemaValidatorLike,
+} from "./boundary.ts"
+export {
+  computeProofCacheKey,
+  type ProofCacheKeyInput,
+  readCachedProof,
+  writeCachedProof,
+} from "./cache.ts"
 export { canonicalJson } from "./canonical-json.ts"
 export {
   type AssumedBoundaryRecord,
@@ -82,6 +94,11 @@ export {
   type SmtValue,
   v,
 } from "./smt/compiler.ts"
+export {
+  defineEquivalenceProof,
+  type EquivalenceProofDefinition,
+  verifyEquivalenceProof,
+} from "./smt/equivalence.ts"
 export {
   getZ3Version,
   parseZ3Model,

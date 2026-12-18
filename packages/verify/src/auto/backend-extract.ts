@@ -24,6 +24,8 @@ import { buildResponseBoundPostcondition, schemaToDomainRecord } from "./schema-
 export interface BackendExtractOptions {
   /** Reflected Nifra app (`server()`) instance, when available. */
   readonly source?: unknown
+  /** Auto-inferred invariant names to exclude (e.g. `["roleMonotonicity", "guestAlwaysDenied"]`). */
+  readonly excludeInvariants?: readonly string[]
 }
 
 export interface BackendExtractResult {
@@ -86,9 +88,31 @@ function interfaceToDomain(
 
 const SAFE_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 
+const STANDARD_ROLE_HIERARCHY = ["guest", "viewer", "member", "editor", "admin", "owner"] as const
+
+function detectRoleMonotonicity(
+  paramNames: readonly string[],
+  domains: Readonly<Record<string, DomainType>>,
+  excludeSet: ReadonlySet<string>,
+): readonly { readonly param: string; readonly field: string; readonly order: readonly string[] }[] {
+  if (excludeSet.has("roleMonotonicity")) return []
+  for (const param of paramNames) {
+    const dom = domains[param]
+    if (dom?.kind !== "object") continue
+    const roleField = dom.fields.role
+    if (roleField?.kind !== "enum") continue
+    const ordered = STANDARD_ROLE_HIERARCHY.filter((r) => roleField.values.includes(r))
+    if (ordered.length >= 2) {
+      return Object.freeze([Object.freeze({ param, field: "role", order: Object.freeze(ordered) })])
+    }
+  }
+  return []
+}
+
 function buildPolicyInvariants(
   paramNames: readonly string[],
   domains: Readonly<Record<string, DomainType>>,
+  excludeSet: ReadonlySet<string>,
 ): Readonly<Record<string, (...args: unknown[]) => boolean>> {
   const seenParams = new Set<string>()
   for (const name of paramNames) {
@@ -116,7 +140,7 @@ function buildPolicyInvariants(
     }
   }
 
-  if (tenantParams.length >= 2) {
+  if (tenantParams.length >= 2 && !excludeSet.has("noCrossTenantAccess")) {
     const left = tenantParams[0]!
     const right = tenantParams[1]!
     invariants.noCrossTenantAccess = new Function(
@@ -126,7 +150,7 @@ function buildPolicyInvariants(
     ) as (...args: unknown[]) => boolean
   }
 
-  if (roleParam !== undefined) {
+  if (roleParam !== undefined && !excludeSet.has("guestAlwaysDenied")) {
     invariants.guestAlwaysDenied = new Function(
       ...paramNames,
       "__allowed",
@@ -187,6 +211,7 @@ export async function extractBackendProofs(
   const skipped: string[] = []
   const provedRouteKeys = new Set<string>()
   const importModuleSafe = createModuleImporter()
+  const excludeSet = new Set<string>(options.excludeInvariants ?? [])
 
   const routes: readonly ReflectedRoute[] =
     options.source === undefined ? [] : reflectRoutes(options.source)
@@ -233,8 +258,9 @@ export async function extractBackendProofs(
       if (!allLowered) continue
 
       const paramNames = fnMeta.params.map((p) => p.name)
-      const invariants = buildPolicyInvariants(paramNames, domains)
+      const invariants = buildPolicyInvariants(paramNames, domains, excludeSet)
       if (Object.keys(invariants).length === 0) continue
+      const monotonicity = detectRoleMonotonicity(paramNames, domains, excludeSet)
 
       includedModules.add(mod.relPath)
       proofs.push(
@@ -244,6 +270,7 @@ export async function extractBackendProofs(
           domain: domains,
           guard: fnVal as (...args: unknown[]) => boolean,
           invariants,
+          ...(monotonicity.length === 0 ? {} : { monotonicity }),
         }),
       )
     }
@@ -355,7 +382,7 @@ export async function extractBackendProofs(
         .map(([field]) => field)
 
       const terminalInvariants: Record<string, (state: Record<string, unknown>) => boolean> = {}
-      if (boolFields.length >= 2) {
+      if (boolFields.length >= 2 && !excludeSet.has("allOrNothingCommit")) {
         terminalInvariants.allOrNothingCommit = (state) => {
           const values = boolFields.map((field) => Boolean(state[field]))
           return values.every(Boolean) || values.every((val) => !val)

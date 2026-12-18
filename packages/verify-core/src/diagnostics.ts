@@ -10,10 +10,13 @@ export type VerifyDiagnosticCode =
   | "NF-V102"
   | "NF-V103"
   | "NF-V104"
+  | "NF-V105"
+  | "NF-V106"
   | "NF-V201"
   | "NF-V202"
   | "NF-V203"
   | "NF-V301"
+  | "NF-V302"
 
 export interface VerifyDiagnosticFix {
   readonly recipe: string

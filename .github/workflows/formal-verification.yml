@@ -91,6 +91,12 @@ jobs:
         run: |
           bun ../../packages/cli/src/cli.ts verify --verify-cert --sarif > ../../nifra-verify.sarif
 
+      - name: Emit structured agent repair report on verification failure
+        if: steps.verify-example.outcome != 'success'
+        working-directory: examples/verified-app
+        run: |
+          bun ../../packages/cli/src/cli.ts verify --explain --json > ../../nifra-verify-explain.json || true
+
       - name: Upload L5 SARIF report to GitHub Code Scanning
         if: always() && hashFiles('nifra-verify.sarif') != ''
         uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3

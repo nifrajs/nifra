@@ -338,6 +338,11 @@ interface VerifyInput {
   readonly verifyCert?: boolean | undefined
   readonly sign?: string | undefined
   readonly release?: boolean | undefined
+  readonly noCache?: boolean | undefined
+  readonly strictSolverVersion?: boolean | undefined
+  readonly diff?: string | undefined
+  readonly explain?: boolean | undefined
+  readonly replay?: string | undefined
   readonly json?: boolean | undefined
   readonly sarif?: boolean | undefined
   readonly dir?: string | undefined
@@ -707,6 +712,11 @@ const VERIFY_SCHEMA = input<VerifyInput>(
     verifyCert: { type: "boolean" },
     sign: { type: "string" },
     release: { type: "boolean" },
+    noCache: { type: "boolean" },
+    strictSolverVersion: { type: "boolean" },
+    diff: { type: "string" },
+    explain: { type: "boolean" },
+    replay: { type: "string" },
     json: { type: "boolean" },
     sarif: { type: "boolean" },
     dir: { type: "string" },
@@ -714,9 +724,20 @@ const VERIFY_SCHEMA = input<VerifyInput>(
   (value) => {
     const raw = withDir(record(value))
     return {
-      ...parseBooleanFlags(raw, ["emitCert", "verifyCert", "release", "json", "sarif"]),
+      ...parseBooleanFlags(raw, [
+        "emitCert",
+        "verifyCert",
+        "release",
+        "noCache",
+        "strictSolverVersion",
+        "explain",
+        "json",
+        "sarif",
+      ]),
       config: optionalString(raw.config, "config"),
       sign: optionalString(raw.sign, "sign"),
+      diff: optionalString(raw.diff, "diff"),
+      replay: optionalString(raw.replay, "replay"),
       ...(raw.dir === undefined ? {} : { dir: raw.dir }),
     }
   },
@@ -1472,6 +1493,11 @@ const verifySpec: CommandSpec<VerifyInput, VerifyCommandOutput> = {
       { name: "verify-cert", field: "verifyCert", type: "boolean" },
       { name: "sign", field: "sign", type: "string" },
       { name: "release", field: "release", type: "boolean" },
+      { name: "no-cache", field: "noCache", type: "boolean" },
+      { name: "strict-solver-version", field: "strictSolverVersion", type: "boolean" },
+      { name: "diff", field: "diff", type: "string" },
+      { name: "explain", field: "explain", type: "boolean" },
+      { name: "replay", field: "replay", type: "string" },
       { name: "json", field: "json", type: "boolean" },
       { name: "sarif", field: "sarif", type: "boolean" },
     ],
@@ -1481,12 +1507,26 @@ const verifySpec: CommandSpec<VerifyInput, VerifyCommandOutput> = {
       const { collectReleaseVerification } = await import("./release-verification.ts")
       return collectReleaseVerification(ctx.cwd, { mode: "release" })
     }
+    if (value.replay !== undefined) {
+      const { runVerifyReplay } = await import("./verify-tool.ts")
+      const replayRes = await runVerifyReplay(ctx.cwd, value.replay, {
+        ...(value.config === undefined ? {} : { config: value.config }),
+        ...(value.explain === undefined ? {} : { explain: value.explain }),
+      })
+      return replayRes.verification
+    }
     const { collectFormalVerification } = await import("./verify-tool.ts")
     return collectFormalVerification(ctx.cwd, {
       ...(value.config === undefined ? {} : { config: value.config }),
       ...(value.emitCert === undefined ? {} : { emitCert: value.emitCert }),
       ...(value.verifyCert === undefined ? {} : { verifyCert: value.verifyCert }),
       ...(value.sign === undefined ? {} : { sign: value.sign }),
+      ...(value.noCache === undefined ? {} : { noCache: value.noCache }),
+      ...(value.strictSolverVersion === undefined
+        ? {}
+        : { strictSolverVersion: value.strictSolverVersion }),
+      ...(value.diff === undefined ? {} : { diff: value.diff }),
+      ...(value.explain === undefined ? {} : { explain: value.explain }),
     })
   },
   render: (out, input) => {

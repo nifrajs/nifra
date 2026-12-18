@@ -14,16 +14,28 @@ import {
   discoverVerifiableModules,
 } from "./discover.ts"
 import {
+  classifyTlaError,
   defineTlaModelProof,
   extractTlaProofs,
   isTlaAvailable,
+  type TlaErrorClassification,
   type TlaExtractResult,
   type TlaModelProofDefinition,
   type TlaProofRunReport,
   type TlaVerifyOptions,
   verifyTlaModel,
 } from "./tla-adapter.ts"
-import { extractUiProofs } from "./ui-extract.ts"
+import {
+  type DiffEquivalenceOptions,
+  type DiffEquivalenceResult,
+  extractDiffEquivalenceProofs,
+} from "./diff-equivalence.ts"
+import {
+  checkSqlTenantScope,
+  type SqlTenantScopeOptions,
+  type SqlTenantScopeResult,
+} from "./sql-scope.ts"
+import { extractUiProofs, type UiExtractOptions } from "./ui-extract.ts"
 
 export { extractBackendProofs, type BackendExtractOptions, type BackendExtractResult } from "./backend-extract.ts"
 export {
@@ -42,16 +54,29 @@ export {
   synthesizeRepresentativeInputs,
 } from "./schema-to-domain.ts"
 export {
+  classifyTlaError,
   defineTlaModelProof,
   extractTlaProofs,
   isTlaAvailable,
+  type TlaErrorClassification,
   type TlaExtractResult,
   type TlaModelProofDefinition,
   type TlaProofRunReport,
   type TlaVerifyOptions,
   verifyTlaModel,
 } from "./tla-adapter.ts"
-export { extractUiProofs, type UiExtractResult } from "./ui-extract.ts"
+export {
+  type DiffEquivalenceOptions,
+  type DiffEquivalenceResult,
+  extractDiffEquivalenceProofs,
+} from "./diff-equivalence.ts"
+export { type PureSliceResult, slicePureDecisionCore } from "./slice.ts"
+export {
+  checkSqlTenantScope,
+  type SqlTenantScopeOptions,
+  type SqlTenantScopeResult,
+} from "./sql-scope.ts"
+export { extractUiProofs, type UiExtractOptions, type UiExtractResult } from "./ui-extract.ts"
 
 export type AnyAutoProofDefinition = AnyProofDefinition | TlaModelProofDefinition
 
@@ -64,6 +89,12 @@ export interface AutoExtractOptions extends DiscoverProjectOptions {
   readonly modelChecker?: "auto" | "nifra-bmc" | "tla-ts"
   /** Optional override for resolving the `tla` package (used in isolated tests). */
   readonly tlaModuleSpecifier?: string
+  /** Auto-inferred invariant names to exclude (Track 1B). */
+  readonly excludeInvariants?: readonly string[]
+  /** Module relative paths exempted from Drizzle SQL tenant-scope checks (Track 2B). */
+  readonly allowCrossTenantQueries?: readonly string[]
+  /** Optional git base ref (e.g. `"origin/main"`) for differential equivalence extraction (Track 1A). */
+  readonly diffBaseRef?: string
 }
 
 export interface AutoExtractCoverage {
@@ -74,6 +105,8 @@ export interface AutoExtractCoverage {
   readonly stateMachinesAutoProved: number
   readonly predictiveCapabilitiesAutoProved: number
   readonly tlaModelsAutoProved: number
+  readonly diffEquivalenceProofs: number
+  readonly sqlScopeChecks: number
   readonly autoProofCount: number
   readonly skipped: readonly string[]
 }
@@ -85,6 +118,7 @@ export interface AutoExtractReport {
   /** Modules verified by the TLA-ts backend (hashed in Proof Certificate; checked by TLA-ts subset). */
   readonly tlaModules: readonly string[]
   readonly inferredBoundaries: readonly BoundaryAxiom[]
+  readonly sqlScope: SqlTenantScopeResult
   readonly coverage: AutoExtractCoverage
 }
 
@@ -97,10 +131,32 @@ export async function autoExtractProjectProofs(
   options: AutoExtractOptions = {},
 ): Promise<AutoExtractReport> {
   const project = await discoverVerifiableModules(cwd, options)
-  const [backend, ui] = await Promise.all([
-    extractBackendProofs(project, options.source === undefined ? {} : { source: options.source }),
-    extractUiProofs(project),
+  const [backend, ui, diffResult] = await Promise.all([
+    extractBackendProofs(project, {
+      ...(options.source === undefined ? {} : { source: options.source }),
+      ...(options.excludeInvariants === undefined
+        ? {}
+        : { excludeInvariants: options.excludeInvariants }),
+    }),
+    extractUiProofs(
+      project,
+      options.excludeInvariants === undefined
+        ? {}
+        : { excludeInvariants: options.excludeInvariants },
+    ),
+    options.diffBaseRef === undefined
+      ? Promise.resolve<DiffEquivalenceResult>(
+          Object.freeze({ proofs: Object.freeze([]), skipped: Object.freeze([]) }),
+        )
+      : extractDiffEquivalenceProofs(cwd, project, { baseRef: options.diffBaseRef }),
   ])
+
+  const sqlScope = checkSqlTenantScope(
+    project,
+    options.allowCrossTenantQueries === undefined
+      ? {}
+      : { allowCrossTenantQueries: options.allowCrossTenantQueries },
+  )
 
   const mode = options.modelChecker ?? "auto"
   const useTla =
@@ -113,7 +169,7 @@ export async function autoExtractProjectProofs(
   const existing = options.existingProofIds ?? new Set<string>()
   const seenIds = new Set<string>(existing)
   const proofs: AnyAutoProofDefinition[] = []
-  for (const proof of [...backend.proofs, ...ui.proofs, ...tla.proofs]) {
+  for (const proof of [...backend.proofs, ...ui.proofs, ...tla.proofs, ...diffResult.proofs]) {
     if (seenIds.has(proof.id)) continue
     seenIds.add(proof.id)
     proofs.push(proof)
@@ -123,7 +179,7 @@ export async function autoExtractProjectProofs(
     ...new Set([...backend.includedModules, ...ui.includedModules]),
   ].sort()
 
-  const skipped = [...backend.skipped, ...ui.skipped, ...tla.skipped]
+  const skipped = [...backend.skipped, ...ui.skipped, ...tla.skipped, ...diffResult.skipped]
 
   return Object.freeze({
     project,
@@ -131,6 +187,7 @@ export async function autoExtractProjectProofs(
     includedModules: Object.freeze(includedModules),
     tlaModules: tla.includedModules,
     inferredBoundaries: project.inferredBoundaries,
+    sqlScope,
     coverage: Object.freeze({
       modulesScanned: project.modules.length,
       pureModulesFound: project.pureModules.length,
@@ -139,6 +196,8 @@ export async function autoExtractProjectProofs(
       stateMachinesAutoProved: ui.stateMachinesAutoProved,
       predictiveCapabilitiesAutoProved: ui.predictiveCapabilitiesAutoProved,
       tlaModelsAutoProved: tla.proofs.length,
+      diffEquivalenceProofs: diffResult.proofs.length,
+      sqlScopeChecks: sqlScope.obligations.length,
       autoProofCount: proofs.length,
       skipped: Object.freeze(skipped),
     }),

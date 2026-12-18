@@ -260,7 +260,16 @@ function createModuleImporter(): (absPath: string) => Promise<Record<string, unk
  * Automatically extract UI state-machine and predictive-UI model-checking obligations from
  * discovered frontend modules and exported `@nifrajs/webmcp` capabilities.
  */
-export async function extractUiProofs(project: DiscoveredProject): Promise<UiExtractResult> {
+export interface UiExtractOptions {
+  /** Auto-inferred invariant names to exclude (e.g. `["noPrototypePollution"]`). */
+  readonly excludeInvariants?: readonly string[]
+}
+
+export async function extractUiProofs(
+  project: DiscoveredProject,
+  options: UiExtractOptions = {},
+): Promise<UiExtractResult> {
+  const excludeSet = new Set<string>(options.excludeInvariants ?? [])
   const proofs: AnyProofDefinition[] = []
   const includedModules = new Set<string>()
   const skipped: string[] = []
@@ -501,9 +510,11 @@ export async function extractUiProofs(project: DiscoveredProject): Promise<UiExt
             })
             return reconciled.state
           },
-          invariants: {
-            noPrototypePollution: () => Reflect.get(Object.prototype, "polluted") === undefined,
-          },
+          invariants: excludeSet.has("noPrototypePollution")
+            ? {}
+            : {
+                noPrototypePollution: () => Reflect.get(Object.prototype, "polluted") === undefined,
+              },
         }),
       )
     }
