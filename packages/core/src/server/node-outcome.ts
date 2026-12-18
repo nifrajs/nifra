@@ -249,9 +249,14 @@ function applySetToNodeHeaders(
     for (const name in ambient) {
       const lower = name.toLowerCase()
       if (RESPONSE_OWNED_HEADERS.has(lower)) continue
-      own ??= new Set(
-        headers === undefined ? [] : Object.keys(headers).map((key) => key.toLowerCase()),
-      )
+      if (own === undefined) {
+        own = new Set<string>()
+        if (headers !== undefined) {
+          for (const key in headers) {
+            if (Object.hasOwn(headers, key)) own.add(key.toLowerCase())
+          }
+        }
+      }
       if (own.has(lower)) continue
       own.add(lower)
       out ??= copy()

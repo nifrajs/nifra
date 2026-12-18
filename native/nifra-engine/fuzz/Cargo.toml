@@ -1,0 +1,34 @@
+[package]
+name = "nifra-engine-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+nifra-http = { path = "../crates/nifra-http" }
+nifra-ws = { path = "../crates/nifra-ws" }
+
+[[bin]]
+name = "http1"
+path = "fuzz_targets/http1.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "http2"
+path = "fuzz_targets/http2.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ws"
+path = "fuzz_targets/ws.rs"
+test = false
+doc = false
+bench = false

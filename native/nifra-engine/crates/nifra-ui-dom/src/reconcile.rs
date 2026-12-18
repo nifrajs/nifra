@@ -106,20 +106,38 @@ fn reconcile_keyed_inner<K: Ord + Copy>(
     }
 
     // 3. Map remaining new keys -> local index in `0..remaining_new`.
+    const SMALL_STACK_LIMIT: usize = 16;
     let remaining_new = new_end - start;
-    let mut new_index_by_key: BTreeMap<K, usize> = BTreeMap::new();
-    for (offset, item) in new[start..new_end].iter().enumerate() {
-        new_index_by_key.insert(item.key, offset);
-    }
+    let mut stack_sources = [0usize; SMALL_STACK_LIMIT];
+    let mut heap_sources: Vec<usize>;
+    let sources: &mut [usize] = if remaining_new <= SMALL_STACK_LIMIT {
+        &mut stack_sources[..remaining_new]
+    } else {
+        heap_sources = vec![0usize; remaining_new];
+        &mut heap_sources
+    };
 
-    // `sources[i]` = old index + 1 for `new[start + i]`, or 0 if newly created.
-    let mut sources = vec![0usize; remaining_new];
+    let new_index_by_key: Option<BTreeMap<K, usize>> = if remaining_new > SMALL_STACK_LIMIT {
+        let mut map = BTreeMap::new();
+        for (offset, item) in new[start..new_end].iter().enumerate() {
+            map.insert(item.key, offset);
+        }
+        Some(map)
+    } else {
+        None
+    };
+
+    let new_slice = &new[start..new_end];
     let mut moved = false;
     let mut max_new_idx = 0usize;
 
     for (old_offset, old_item) in old[start..old_end].iter().enumerate() {
-        if let Some(&new_offset) = new_index_by_key.get(&old_item.key) {
-            if old_item.node_id == new[start + new_offset].node_id {
+        let found = match new_index_by_key {
+            Some(ref map) => map.get(&old_item.key).copied(),
+            None => new_slice.iter().rposition(|n| n.key == old_item.key),
+        };
+        if let Some(new_offset) = found {
+            if old_item.node_id == new_slice[new_offset].node_id {
                 sources[new_offset] = start + old_offset + 1;
                 if new_offset < max_new_idx {
                     moved = true;
@@ -137,7 +155,7 @@ fn reconcile_keyed_inner<K: Ord + Copy>(
 
     // 4. Compute LIS over surviving nodes if any relative order changed.
     let lis = if moved {
-        longest_increasing_subsequence(&sources)
+        longest_increasing_subsequence(sources)
     } else {
         Vec::new()
     };

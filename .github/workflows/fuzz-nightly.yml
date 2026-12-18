@@ -1,0 +1,107 @@
+name: Fuzz nightly
+
+# Coverage-guided libFuzzer (`cargo-fuzz`) pass over the native Rust protocol parsers
+# (`nifra-http` HTTP/1.1 + HTTP/2 and `nifra-ws` WebSocket) with overflow checks and debug
+# assertions enabled. Runs every night and on manual dispatch; any crashing input is uploaded
+# as a build artifact for deterministic reproduction.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      max_total_time:
+        description: Seconds to fuzz each target
+        type: string
+        default: "300"
+      target:
+        description: Fuzz target to run
+        type: choice
+        default: all
+        options:
+          - all
+          - http1
+          - http2
+          - ws
+
+permissions: {}
+
+env:
+  CARGO_INCREMENTAL: "0"
+
+concurrency:
+  group: fuzz-nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  select:
+    name: select targets
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      targets: ${{ steps.pick.outputs.targets }}
+    steps:
+      - id: pick
+        env:
+          TARGET: ${{ inputs.target || 'all' }}
+        run: |
+          case "$TARGET" in
+            all) echo 'targets=["http1","http2","ws"]' >> "$GITHUB_OUTPUT" ;;
+            http1|http2|ws) echo "targets=[\"$TARGET\"]" >> "$GITHUB_OUTPUT" ;;
+            *) echo "unknown fuzz target: $TARGET" >&2; exit 1 ;;
+          esac
+
+  fuzz:
+    name: fuzz (${{ matrix.target }})
+    needs: select
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.select.outputs.targets) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust nightly and cargo-fuzz
+        run: |
+          rustup toolchain install nightly --profile minimal --component llvm-tools-preview
+          cargo install cargo-fuzz --locked
+
+      - name: Run libFuzzer target
+        working-directory: native/nifra-engine
+        env:
+          TARGET: ${{ matrix.target }}
+          MAX_TOTAL_TIME: ${{ inputs.max_total_time || '300' }}
+          CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
+          CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: "true"
+        run: |
+          case "$MAX_TOTAL_TIME" in
+            ""|*[!0-9]*)
+              echo "max_total_time must be a positive integer, got: $MAX_TOTAL_TIME" >&2
+              exit 1
+              ;;
+          esac
+          if [ "$MAX_TOTAL_TIME" -le 0 ]; then
+            echo "max_total_time must be > 0" >&2
+            exit 1
+          fi
+          mkdir -p "fuzz/corpus/$TARGET"
+          cargo +nightly fuzz run "$TARGET" "fuzz/corpus/$TARGET" "fuzz/seeds/$TARGET" -- \
+            -max_total_time="$MAX_TOTAL_TIME" \
+            -max_len=16384 \
+            -rss_limit_mb=2048
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: failure()
+        with:
+          name: fuzz-crash-${{ matrix.target }}
+          path: native/nifra-engine/fuzz/artifacts/${{ matrix.target }}
+          if-no-files-found: ignore

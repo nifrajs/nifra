@@ -55,23 +55,60 @@ impl HtmlWriter {
 
     #[inline(always)]
     fn write_escaped<const ESCAPE_QUOTE: bool>(&mut self, input: &str) {
+        #[inline(always)]
+        fn has_byte(word: u64, byte: u8) -> bool {
+            let x = word ^ u64::from_ne_bytes([byte; 8]);
+            (x.wrapping_sub(0x0101_0101_0101_0101) & !x & 0x8080_8080_8080_8080) != 0
+        }
+
         let bytes = input.as_bytes();
+        let len = bytes.len();
         let mut last = 0usize;
-        for (i, &b) in bytes.iter().enumerate() {
-            let esc: &[u8] = match b {
+        let mut i = 0usize;
+
+        while i < len {
+            // Skip clean 8-byte spans without per-byte branching.
+            while i + 8 <= len {
+                let word = u64::from_ne_bytes([
+                    bytes[i],
+                    bytes[i + 1],
+                    bytes[i + 2],
+                    bytes[i + 3],
+                    bytes[i + 4],
+                    bytes[i + 5],
+                    bytes[i + 6],
+                    bytes[i + 7],
+                ]);
+                if has_byte(word, b'&')
+                    || has_byte(word, b'<')
+                    || has_byte(word, b'>')
+                    || (ESCAPE_QUOTE && has_byte(word, b'"'))
+                {
+                    break;
+                }
+                i += 8;
+            }
+            if i >= len {
+                break;
+            }
+            let esc: &[u8] = match bytes[i] {
                 b'&' => b"&amp;",
                 b'"' if ESCAPE_QUOTE => b"&quot;",
                 b'<' => b"&lt;",
                 b'>' => b"&gt;",
-                _ => continue,
+                _ => {
+                    i += 1;
+                    continue;
+                }
             };
             if i > last {
                 self.buf.extend_from_slice(&bytes[last..i]);
             }
             self.buf.extend_from_slice(esc);
-            last = i + 1;
+            i += 1;
+            last = i;
         }
-        if last < bytes.len() {
+        if last < len {
             self.buf.extend_from_slice(&bytes[last..]);
         }
     }
@@ -90,16 +127,34 @@ impl HtmlWriter {
 
     /// Writes a `u32` directly as ASCII decimal bytes without `core::fmt` overhead.
     pub fn write_u32(&mut self, mut n: u32) {
-        if n == 0 {
-            self.buf.push(b'0');
+        const DEC_DIGITS_LUT: &[u8; 200] = b"\
+            0001020304050607080910111213141516171819\
+            2021222324252627282930313233343536373839\
+            4041424344454647484950515253545556575859\
+            6061626364656667686970717273747576777879\
+            8081828384858687888990919293949596979899";
+
+        if n < 10 {
+            self.buf.push(b'0' + n as u8);
             return;
         }
         let mut tmp = [0u8; 10];
         let mut i = 10usize;
-        while n > 0 {
+        while n >= 100 {
+            let rem = ((n % 100) * 2) as usize;
+            n /= 100;
+            i -= 2;
+            tmp[i] = DEC_DIGITS_LUT[rem];
+            tmp[i + 1] = DEC_DIGITS_LUT[rem + 1];
+        }
+        if n >= 10 {
+            let rem = (n * 2) as usize;
+            i -= 2;
+            tmp[i] = DEC_DIGITS_LUT[rem];
+            tmp[i + 1] = DEC_DIGITS_LUT[rem + 1];
+        } else {
             i -= 1;
-            tmp[i] = b'0' + (n % 10) as u8;
-            n /= 10;
+            tmp[i] = b'0' + n as u8;
         }
         self.buf.extend_from_slice(&tmp[i..]);
     }

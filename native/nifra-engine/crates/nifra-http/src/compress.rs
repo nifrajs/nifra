@@ -52,9 +52,28 @@ pub fn negotiate_representation(
     allow_deflate: bool,
     allow_zstd: bool,
 ) -> (Option<CompressionEncoding>, bool) {
-    let Some(raw) = accept_encoding else {
-        return (None, true);
-    };
+    negotiate_representation_iter(
+        accept_encoding,
+        allow_br,
+        allow_gzip,
+        allow_deflate,
+        allow_zstd,
+    )
+}
+
+/// Like [`negotiate_representation`], streaming multiple `Accept-Encoding` header values directly
+/// without joining them into an intermediate `String`.
+pub fn negotiate_representation_iter<'a, I>(
+    accept_encodings: I,
+    allow_br: bool,
+    allow_gzip: bool,
+    allow_deflate: bool,
+    allow_zstd: bool,
+) -> (Option<CompressionEncoding>, bool)
+where
+    I: IntoIterator<Item = &'a str>,
+{
+    let mut saw_any = false;
     let mut q_zstd = -1.0f32;
     let mut q_br = -1.0f32;
     let mut q_gzip = -1.0f32;
@@ -62,20 +81,26 @@ pub fn negotiate_representation(
     let mut q_star = -1.0f32;
     let mut q_identity = -1.0f32;
 
-    for (token, q) in encoding_offers(raw) {
-        if token.eq_ignore_ascii_case("zstd") {
-            q_zstd = q_zstd.max(q);
-        } else if token.eq_ignore_ascii_case("br") {
-            q_br = q_br.max(q);
-        } else if token.eq_ignore_ascii_case("gzip") || token.eq_ignore_ascii_case("x-gzip") {
-            q_gzip = q_gzip.max(q);
-        } else if token.eq_ignore_ascii_case("deflate") {
-            q_deflate = q_deflate.max(q);
-        } else if token.eq_ignore_ascii_case("identity") {
-            q_identity = q_identity.max(q);
-        } else if token == "*" {
-            q_star = q_star.max(q);
+    for raw in accept_encodings {
+        saw_any = true;
+        for (token, q) in encoding_offers(raw) {
+            if token.eq_ignore_ascii_case("zstd") {
+                q_zstd = q_zstd.max(q);
+            } else if token.eq_ignore_ascii_case("br") {
+                q_br = q_br.max(q);
+            } else if token.eq_ignore_ascii_case("gzip") || token.eq_ignore_ascii_case("x-gzip") {
+                q_gzip = q_gzip.max(q);
+            } else if token.eq_ignore_ascii_case("deflate") {
+                q_deflate = q_deflate.max(q);
+            } else if token.eq_ignore_ascii_case("identity") {
+                q_identity = q_identity.max(q);
+            } else if token == "*" {
+                q_star = q_star.max(q);
+            }
         }
+    }
+    if !saw_any {
+        return (None, true);
     }
 
     let eff = |specific: f32, allowed: bool| -> f32 {

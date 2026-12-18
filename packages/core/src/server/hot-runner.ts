@@ -399,11 +399,20 @@ export function buildFusedWeb<Ctx>(
       )
     }
   }
+  const applyDeco = compileDecorations(decorations)
   return (source, params, search, signal, budget, platform, nativeContext) => {
-    const ctx = nativeContext
-      ? RequestContext.native(source, params, search, maxBodyBytes, platform, state.protoPoisoning)
-      : fusedContext(state, source, params, search, signal, budget, platform, maxBodyBytes)
-    if (decorations !== undefined) Object.assign(ctx, decorations)
+    const ctx = buildDecoratedContext(
+      state,
+      source,
+      params,
+      search,
+      signal,
+      budget,
+      platform,
+      maxBodyBytes,
+      nativeContext,
+      applyDeco,
+    )
     let result: unknown
     try {
       result = handler(ctx)
@@ -530,11 +539,20 @@ export function buildFusedQueryWeb<Ctx>(
       return state.wrapWebResponse(plainValidationError(validation.issues))
     return runHandler(ctx, validation.value)
   }
+  const applyDeco = compileDecorations(decorations)
   return (source, params, search, signal, budget, platform, nativeContext) => {
-    const ctx = nativeContext
-      ? RequestContext.native(source, params, search, maxBodyBytes, platform, state.protoPoisoning)
-      : fusedContext(state, source, params, search, signal, budget, platform, maxBodyBytes)
-    if (decorations !== undefined) Object.assign(ctx, decorations)
+    const ctx = buildDecoratedContext(
+      state,
+      source,
+      params,
+      search,
+      signal,
+      budget,
+      platform,
+      maxBodyBytes,
+      nativeContext,
+      applyDeco,
+    )
     if (paramsSchema === undefined) return runQuery(ctx)
     let validation: MaybePromise<StandardResult<unknown>>
     try {
@@ -580,12 +598,13 @@ export function buildFusedBodyRunner<Ctx>(
     wrapResponse: Wrap<T>,
   ): T => bareError(state, err, ctx, finalize, wrapResponse)
 
+  const applyDeco = compileDecorations(decorations)
   const runHandler = <T>(
     ctx: RawContext,
     finalize: Finalize<T>,
     wrapResponse: Wrap<T>,
   ): MaybePromise<T> => {
-    if (decorations !== undefined) Object.assign(ctx, decorations)
+    if (applyDeco !== undefined) applyDeco(ctx)
     let output: MaybePromise<HandlerResult>
     try {
       output = handler(ctx)
@@ -2145,4 +2164,60 @@ export function deriveClientIp<Ctx>(
 ): Platform<EnvOf<Ctx>> | undefined {
   const derived = resolveClientIp(platform?.clientIp, requestOf(source), state.clientIpTrust)
   return { ...platform, clientIp: derived }
+}
+
+function buildDecoratedContext<Ctx>(
+  state: RunnerHost<Ctx>,
+  source: RequestSource,
+  params: Record<string, string>,
+  search: string | undefined,
+  signal: AbortSignal,
+  budget: RequestBudget,
+  platform: Platform | undefined,
+  maxBodyBytes: number,
+  nativeContext: boolean | undefined,
+  applyDeco: ((ctx: RawContext) => void) | undefined,
+): RequestContext {
+  const ctx = nativeContext
+    ? RequestContext.native(source, params, search, maxBodyBytes, platform, state.protoPoisoning)
+    : fusedContext(state, source, params, search, signal, budget, platform, maxBodyBytes)
+  if (applyDeco !== undefined) applyDeco(ctx)
+  return ctx
+}
+
+function compileDecorations(
+  decorations: Record<string, unknown> | undefined,
+): ((ctx: RawContext) => void) | undefined {
+  if (decorations === undefined) return undefined
+  // Symbol keys carry the capability guard and effect ledger; `Object.assign` copied them, `Object.entries` does not.
+  const entries: [string | symbol, unknown][] = Reflect.ownKeys(decorations)
+    .filter((key) => Object.prototype.propertyIsEnumerable.call(decorations, key))
+    .map((key) => [key, Reflect.get(decorations, key)])
+  if (entries.length === 0) return undefined
+  const asRecord = (ctx: RawContext): Record<string | symbol, unknown> =>
+    // biome-ignore lint/plugin/noChainedTypeAssertions: RawContext has no string index signature; decorations are validated app-level keys written onto the fresh per-request context.
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: RawContext is a freshly allocated mutable object; keys come from app.decorate() at boot.
+    ctx as unknown as Record<string | symbol, unknown>
+  if (entries.length === 1) {
+    const [k0, v0] = entries[0]!
+    return (ctx) => {
+      asRecord(ctx)[k0] = v0
+    }
+  }
+  if (entries.length === 2) {
+    const [k0, v0] = entries[0]!
+    const [k1, v1] = entries[1]!
+    return (ctx) => {
+      const target = asRecord(ctx)
+      target[k0] = v0
+      target[k1] = v1
+    }
+  }
+  return (ctx) => {
+    const target = asRecord(ctx)
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i]!
+      target[entry[0]] = entry[1]
+    }
+  }
 }

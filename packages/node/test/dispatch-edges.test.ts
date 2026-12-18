@@ -196,6 +196,34 @@ describe("Host authority and protocol policy", () => {
     expect((await fetch(`${base}/`, { headers: { host: "boom.example" } })).status).toBe(400)
   })
 
+  test("an allowedHosts callback is asked again for each request on a keep-alive socket", async () => {
+    let allow = true
+    const base = await served(originApp, { allowedHosts: () => allow })
+    const port = Number(new URL(base).port)
+    const socket = connect(port, "127.0.0.1")
+    let received = ""
+    const waiting: Array<{ count: number; resolve: () => void }> = []
+    const heads = (): number => received.match(/HTTP\/1\.1 \d{3}/g)?.length ?? 0
+    socket.on("data", (chunk) => {
+      received += chunk.toString("latin1")
+      for (const waiter of waiting) if (heads() >= waiter.count) waiter.resolve()
+    })
+    const request = "GET / HTTP/1.1\r\nHost: tenant.example\r\n\r\n"
+    const answered = (count: number): Promise<void> =>
+      new Promise((resolve) => {
+        if (heads() >= count) resolve()
+        else waiting.push({ count, resolve })
+      })
+    socket.write(request)
+    await answered(1)
+    allow = false
+    socket.write(request)
+    await answered(2)
+    socket.destroy()
+    const statuses = (received.match(/HTTP\/1\.1 \d{3}/g) ?? []).map((line) => line.slice(-3))
+    expect(statuses).toEqual(["200", "400"])
+  })
+
   test("an invalid canonicalHost is refused at startup", async () => {
     await expect(
       Promise.resolve().then(() =>

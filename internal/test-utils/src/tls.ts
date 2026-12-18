@@ -75,10 +75,11 @@ function pem(label: string, bytes: Uint8Array): string {
 
 /** Mint a fresh certificate and key. Each call uses a new key pair and serial number. */
 export async function selfSignedCertificate(): Promise<SelfSignedCertificate> {
-  const keys = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
+  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
     "sign",
     "verify",
-  ])) as CryptoKeyPair
+  ])
+  if (!("publicKey" in keys)) throw new Error("expected ECDSA CryptoKeyPair")
   const spki = new Uint8Array(await crypto.subtle.exportKey("spki", keys.publicKey))
   const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", keys.privateKey))
   const serial = crypto.getRandomValues(new Uint8Array(16))

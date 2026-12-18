@@ -46,6 +46,7 @@ if (window.location.hash !== "")
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id)
   if (node === null) throw new Error(`workbench: missing element #${id}`)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: element ids in index.html match the caller's HTMLElement subtype T.
   return node as T
 }
 
@@ -130,8 +131,10 @@ function describeEvent(view: AgentEventView): string {
       return `#${view.seq} session.failed · ${view.errorCode}${view.recoverable ? " · recoverable" : ""}`
     case "session.stopped":
       return `#${view.seq} session.stopped`
-    default:
-      return `#${(view as { seq: number }).seq} ${(view as { kind: string }).kind}`
+    default: {
+      const fallback: { seq: number; kind: string } = view
+      return `#${fallback.seq} ${fallback.kind}`
+    }
   }
 }
 
@@ -518,16 +521,20 @@ async function refreshList(
 
 function readName(item: unknown): string | undefined {
   if (typeof item === "string") return item
-  if (typeof item === "object" && item !== null) {
-    const name = (item as Record<string, unknown>).name
-    if (typeof name === "string") return name
+  if (
+    typeof item === "object" &&
+    item !== null &&
+    "name" in item &&
+    typeof item.name === "string"
+  ) {
+    return item.name
   }
   return undefined
 }
 
 function readCapabilities(item: unknown): string {
-  if (typeof item !== "object" || item === null) return ""
-  const caps = (item as Record<string, unknown>).capabilities
+  if (typeof item !== "object" || item === null || !("capabilities" in item)) return ""
+  const caps = item.capabilities
   return Array.isArray(caps) ? caps.filter((c) => typeof c === "string").join(" · ") : ""
 }
 

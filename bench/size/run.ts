@@ -400,7 +400,10 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // Keeping request replacement chains acyclic crosses five feature caps by 8 to 50 B gzip
   // (Bun 1.4.4). Each crossed cap moves up one 0.1 KiB step.
   // The two-pass request-target check with the routing changes: bare 43,329 B (Bun 1.4.5).
-  "nifra-bare": 42.4,
+  // Boot-compiled context decorations and the closure-free `around` dispatch (Bun 1.4.4, CI): bare 43,566 B,
+  // effect-ledger 45,426 B, mcp 43,788 B, sse 44,396 B, valibot 44,538 B, typebox-t 72,902 B, typebox-form
+  // 77,893 B. Each cap takes the next 0.1 KiB step.
+  "nifra-bare": 42.6,
   // Owned request-body cancellation and the gate's error boundary: 40,086 -> 40,337 B (Bun 1.4.3).
   // Resident-text single-use guard: measured 40,868 / 36,694 / 37,287 B for idempotency / MCP / SSE.
   // Add 0.05 KiB only to the three caps the security fix crosses.
@@ -435,29 +438,29 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // The router's dynamic-match admission window: effect-ledger 44,167 B, mcp 42,403 B, sse 43,010 B and
   // typebox-t 71,587 B (Bun 1.4.4), each the next 0.1 KiB step. Interleaved hot dynamic paths: 10 -> 33 M finds/s.
   // Linear-time JWT redaction pattern: effect-ledger 44,546 B (Bun 1.4.4), 2 B over the 43.5 cap.
-  "nifra-effect-ledger": 44.3,
+  "nifra-effect-ledger": 44.4,
   // The same `listen()` disposal crossed the mcp and sse caps (41,496 B and 42,097 B on the first cut,
   // Bun 1.4.4). Each takes the next 0.1 KiB step.
   // Logging an Error's name and message through the sensitive-key rules (Bun 1.4.4): mcp 42,814 B.
-  "nifra-mcp": 42.6,
+  "nifra-mcp": 42.8,
   // The kernel's idempotency gate dispatch: 36,758 -> 36,764 B, over a 3.6 B margin (Bun 1.4.3).
   // Logging an Error's name and message through the sensitive-key rules (Bun 1.4.4): sse 43,428 B.
-  "nifra-sse": 43.2,
+  "nifra-sse": 43.4,
   // Suppressing custom error names in production brings this row to 43,113 B (Bun 1.4.4).
   // Spelling out the request-target path characters: valibot 44,340 B (Bun 1.4.5).
-  "nifra-valibot": 43.4,
+  "nifra-valibot": 43.5,
   // Merged ordinary-input and own-only TypeBox validation: 69,894 B measured for typebox-t (Bun 1.4.4).
   // The WebSocket topic adapter adds 0.3 KiB to the TypeBox body-schema variant.
   // The same `listen()` disposal: typebox-t 70,670 B (Bun 1.4.4).
   // Logging an Error's name and message through the sensitive-key rules (Bun 1.4.4): typebox-t 71,993 B.
-  "nifra-typebox-t": 71.1,
+  "nifra-typebox-t": 71.2,
   // t.integer() bounded to the safe-integer range: typebox-form 68,734 -> 68,765 B (Bun 1.4.4).
   // A derive result that cannot be merged answered through the fused lanes' error path, and a JSON
   // body continuation run outside the parse guard: typebox-form 73,082 -> 73,119 B (Bun 1.4.4); only
   // this cap is crossed. A GET/HEAD native slot skipping the framing mark: typebox-form 74,037 B.
   // Merged ordinary-input and own-only validation measured 74,897 B for TypeBox-form (Bun 1.4.4).
   // The WebSocket topic adapter adds 0.3 KiB to the TypeBox-form variant.
-  "nifra-typebox-form": 75.9,
+  "nifra-typebox-form": 76.1,
   "nifra-agent-review": 5.2,
   // An intercept boundary keeps the page and its target apart (reloads, cache, actions, form owner,
   // closeBoundary): 16,559 -> 17,437 B; a revalidation's terminal status renders its status route:
