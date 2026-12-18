@@ -87,9 +87,29 @@ export async function loader({ params }: Route.LoaderArgs) {
 }`
 
 const SCAFFOLD = `# Scaffold an app with the Drizzle layer already wired (schema, typed client, migrations, scripts, .env):
+bun create nifra notes-api --db drizzle-neon       # Serverless Postgres (Neon) - Bun/Node/Deno + edge
 bun create nifra notes-api --db drizzle-libsql     # SQLite everywhere incl. the edge (or Turso)
 bun create nifra notes-api --db drizzle-postgres   # Postgres (postgres.js) on Bun/Node/Deno
 bun create nifra notes-api --db drizzle-sqlite     # Bun's built-in bun:sqlite, local file`
+
+const NEON = `// doc-check: skip - illustrates @neondatabase/serverless + Drizzle; install those to run it.
+import { neon } from "@neondatabase/serverless"
+import { drizzle } from "drizzle-orm/neon-http"
+import { desc } from "drizzle-orm"
+import { server } from "@nifrajs/core/server"
+import { notes } from "./schema"
+
+// HTTP driver: lowest latency for single queries and works on Cloudflare Workers / Vercel Edge.
+const db = drizzle(neon(process.env.DATABASE_URL!))
+
+export const app = server()
+  .decorate("db", db)
+  .get("/notes", (c) => c.db.select().from(notes).orderBy(desc(notes.createdAt)))`
+
+const NEON_ENV = `# Pooled URL (-pooler host) for app queries (Bun/Node/Deno/Workers/Vercel):
+DATABASE_URL="postgresql://user:password@ep-example-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require"
+# Unpooled direct URL for drizzle-kit migrations:
+DIRECT_URL="postgresql://user:password@ep-example.us-east-2.aws.neon.tech/neondb?sslmode=require"`
 
 const DECORATE = `// backend/app.ts
 import { server } from "@nifrajs/core/server"
@@ -181,7 +201,7 @@ export default function Database() {
 
       <h2>Postgres with Drizzle (Recommended)</h2>
       <p>
-        Drizzle gives you a **fully typed schema**, auto-generated SQL migrations, and a composable query
+        Drizzle gives you a <b>fully typed schema</b>, auto-generated SQL migrations, and a composable query
         builder. Define your schema once, run <code>bunx drizzle-kit generate</code> to create
         migrations, and Nifra's loaders use fully-typed queries:
       </p>
@@ -205,6 +225,49 @@ export default function Database() {
           Your loaders use the typed schema; no manual table names or inference
         </li>
       </ol>
+
+      <h2 id="neon">Neon (Serverless Postgres)</h2>
+      <p>
+        If you're using{" "}
+        <a href="https://neon.com" rel="external">
+          Neon
+        </a>{" "}
+        for managed serverless Postgres across servers (Bun, Node, Deno) and edge runtimes
+        (Cloudflare Workers, Vercel Edge), scaffold it with Drizzle - and optionally{" "}
+        <a href={href({ to: "/docs/auth" })}>better-auth</a> - in one command:
+      </p>
+      <CodeBlock code={`bun create nifra my-app --db drizzle-neon --auth better-auth`} lang="sh" />
+      <p>
+        The scaffold wires <code>@neondatabase/serverless</code> with{" "}
+        <code>drizzle-orm/neon-http</code>, so queries run over HTTP with no TCP pool to manage:
+      </p>
+      <CodeBlock code={NEON} />
+      <ul>
+        <li>
+          <b>HTTP vs WebSockets:</b> keep <code>drizzle-orm/neon-http</code> for single-query speed
+          and non-interactive batch transactions. Switch to <code>drizzle-orm/neon-serverless</code>{" "}
+          (<code>Pool</code>) when you need interactive <code>db.transaction(...)</code> - including
+          the Postgres RLS <code>scoped()</code> pattern below.
+        </li>
+        <li>
+          <b>Pooled vs direct URL:</b> use Neon's pooled <code>DATABASE_URL</code> (
+          <code>-pooler</code> host) at runtime and the unpooled <code>DIRECT_URL</code> in{" "}
+          <code>drizzle.config.ts</code> for migrations (PgBouncer transaction mode breaks DDL and
+          prepared statements). The <code>drizzle-neon</code> scaffold configures both.
+        </li>
+        <li>
+          <b>Cloudflare Workers &amp; edge:</b> with <code>nodejs_compat</code> enabled,{" "}
+          <code>process.env.DATABASE_URL</code> works as-is; without it, pass{" "}
+          <code>neon(c.env.DATABASE_URL)</code> per request via <code>derive()</code>.
+        </li>
+        <li>
+          <b>Branching &amp; coding agents:</b> Neon's per-branch Postgres pairs well with{" "}
+          <code>nifra db</code> (<code>@nifrajs/mcp-db/postgres</code>) for read-only schema and
+          query inspection - point <code>devDatabase</code> at a Neon dev branch's direct URL and
+          allowlist its host in <code>allowHosts</code>.
+        </li>
+      </ul>
+      <CodeBlock code={NEON_ENV} lang="sh" />
 
       <h2>Request-scoped multi-tenancy (Postgres RLS + Drizzle)</h2>
       <p>
@@ -262,7 +325,10 @@ export default function Database() {
               <code>bun:sqlite</code> (built-in)
             </td>
             <td>
-              <code>postgres</code>, <code>pg</code>, Drizzle, Prisma
+              <a href="https://neon.com" rel="external">
+                Neon
+              </a>
+              , <code>postgres</code>, <code>pg</code>, Drizzle, Prisma
             </td>
           </tr>
           <tr>
@@ -271,20 +337,31 @@ export default function Database() {
               <code>better-sqlite3</code>
             </td>
             <td>
-              <code>postgres</code>, <code>pg</code>, Drizzle, Prisma
+              <a href="https://neon.com" rel="external">
+                Neon
+              </a>
+              , <code>postgres</code>, <code>pg</code>, Drizzle, Prisma
             </td>
           </tr>
           <tr>
             <td>Deno</td>
             <td>libSQL</td>
             <td>
-              <code>postgres</code>, Drizzle
+              <a href="https://neon.com" rel="external">
+                Neon
+              </a>
+              , <code>postgres</code>, Drizzle
             </td>
           </tr>
           <tr className="hl">
             <td>Cloudflare / edge</td>
             <td>Cloudflare D1, Turso/libSQL</td>
-            <td>Neon serverless, Postgres over Hyperdrive, Prisma Accelerate</td>
+            <td>
+              <a href="https://neon.com" rel="external">
+                Neon serverless
+              </a>
+              , Postgres over Hyperdrive, Prisma Accelerate
+            </td>
           </tr>
         </tbody>
       </table>
