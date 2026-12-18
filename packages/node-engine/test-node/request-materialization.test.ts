@@ -6,6 +6,7 @@ import { connect } from "node:net"
 import { test } from "node:test"
 import { setTimeout as sleep } from "node:timers/promises"
 import { server } from "@nifrajs/core"
+import { capBodyBytes } from "@nifrajs/core/edge-kit"
 import { serve } from "../src/index.ts"
 
 const options = { port: 0, hostname: "127.0.0.1" } as const
@@ -160,6 +161,8 @@ test("a body handed to the capped reader and then changed does not change what t
   const app = server().post("/", { wire: "raw" }, async (c) => {
     const first = await c.boundedBody(1_000_000)
     first[0] = 0x7a
+    if (first.buffer.byteLength !== first.byteLength)
+      throw new Error("the reader exposed a larger buffer")
     const replayed = new Uint8Array(await c.request.arrayBuffer())
     seen.resolve({ first: first[0] ?? -1, replayed: replayed[0] ?? -1 })
     return c.text("ok")
@@ -214,6 +217,37 @@ test("a clone of the request aborts when the client leaves", async () => {
   try {
     socket.on("error", () => {})
     socket.write("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    const signal = await within(seen.promise)
+    assert.equal(signal.aborted, false)
+    const aborted = once(signal, "abort")
+    socket.destroy()
+    await within(aborted)
+    assert.equal(signal.aborted, true)
+  } finally {
+    socket.destroy()
+    await running.stop({ drainMs: 0 })
+  }
+})
+
+test("the transport body cap's copy of a request aborts when the client leaves", async () => {
+  const seen = Promise.withResolvers<AbortSignal>()
+  const running = await serve(
+    {
+      async fetch(req) {
+        const capped = capBodyBytes(req, 1000)
+        seen.resolve(capped.signal)
+        await new Promise((resolve) =>
+          capped.signal.addEventListener("abort", resolve, { once: true }),
+        )
+        return new Response("gone")
+      },
+    },
+    options,
+  )
+  const socket = connect(running.port, "127.0.0.1")
+  try {
+    socket.on("error", () => {})
+    socket.write("POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\nabcd")
     const signal = await within(seen.promise)
     assert.equal(signal.aborted, false)
     const aborted = once(signal, "abort")

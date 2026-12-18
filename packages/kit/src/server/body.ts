@@ -212,6 +212,9 @@ export function capBodyBytes(request: Request, maxBytes: number): Request {
       }),
     ),
     duplex: "half",
+    // The platform copies a request's internal signal, which a request whose `signal` is a getter (the
+    // node engine's, created on first read) does not connect to its connection.
+    signal: request.signal,
   }
   const capped = new Request(request, init)
   carryToCopy(request, capped)

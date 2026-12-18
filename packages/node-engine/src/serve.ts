@@ -954,6 +954,16 @@ function terminateReqBodyStream(state: ReqBodyStreamState, err: unknown): void {
   for (const wake of waiters) wake(true, err)
 }
 
+/**
+ * An exact-size copy that owns its whole buffer: a view's `.buffer` would expose the rest of a pooled
+ * Buffer. Not zero-filled first, as `new Uint8Array(n)` is, since every byte is overwritten.
+ */
+const copyOf = (bytes: Uint8Array): Uint8Array<ArrayBuffer> => {
+  const copy = Buffer.allocUnsafeSlow(bytes.byteLength)
+  copy.set(bytes)
+  return new Uint8Array(copy.buffer, copy.byteOffset, copy.byteLength)
+}
+
 type SourcedRequest = Request & { [SOURCE]?: RustBatchSource }
 
 /**
@@ -1613,10 +1623,8 @@ class RustBatchSource {
     const bytes = this.toBytes()
     if (bytes === null) return Promise.resolve(NO_BODY)
     // A copy, never `bytes` itself: the request replays its body from `bytes`, and a caller may write
-    // to what it was given. Exactly the body's bytes: `bytes` may be a view into a pooled Buffer.
-    const copy = new Uint8Array(bytes.byteLength)
-    copy.set(bytes)
-    return Promise.resolve(copy.buffer)
+    // to what it was given.
+    return Promise.resolve(copyOf(bytes).buffer)
   }
 
   bytes(): Promise<Uint8Array<ArrayBuffer>> {
@@ -1624,8 +1632,8 @@ class RustBatchSource {
       return this.drainStreamBytes().then((bytes) => new Uint8Array(bytes))
     }
     const bytes = this.toBytes() ?? NO_BODY_BYTES
-    // A copy, as `arrayBuffer()`: the view's `.buffer` would expose the rest of a pooled Buffer.
-    return Promise.resolve(new Uint8Array(bytes))
+    // A copy, as `arrayBuffer()`.
+    return Promise.resolve(copyOf(bytes))
   }
 
   jsonNow(): { readonly value: unknown; readonly byteLength: number } | undefined {
