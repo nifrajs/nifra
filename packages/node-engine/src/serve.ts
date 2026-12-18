@@ -84,6 +84,7 @@ const FLAG_CT_JSON = 1 << 11
 const FLAG_CHUNKED = 1 << 12
 const FLAG_HAS_CT = 1 << 13
 const FLAG_STREAM_BODY = 1 << 14
+const FLAG_HOST_CANONICAL = 1 << 15
 
 const DEFAULT_DRAIN_MS = 10_000
 const DRAIN_POLL_MS = 10
@@ -819,7 +820,8 @@ function fixedHeaders(headers: readonly (readonly [string, string])[]): string[]
   return flat
 }
 
-const checkedNames = new Set<string>()
+// Header name classification cache: 0 = normal, 1 = owned (date/content-length/transfer-encoding), 2 = content-type.
+const checkedNames = new Map<string, number>()
 
 /** One validated response header as `headerBlock` writes it: `line` is empty for a field the engine owns. */
 interface HeaderLine {
@@ -863,10 +865,18 @@ function headerBlock(
   if (headers !== undefined) {
     for (const name in headers) {
       if (!Object.hasOwn(headers, name)) continue
-      if (!checkedNames.has(name)) {
+      let kind = checkedNames.get(name)
+      if (kind === undefined) {
         if (!TOKEN.test(name)) return undefined
+        const lower = name.toLowerCase()
+        kind =
+          lower === "date" || lower === "content-length" || lower === "transfer-encoding"
+            ? 1
+            : lower === "content-type"
+              ? 2
+              : 0
         if (checkedNames.size >= 512) checkedNames.clear()
-        checkedNames.add(name)
+        checkedNames.set(name, kind)
       }
       const value = headers[name]
       if (typeof value === "string") {
@@ -877,9 +887,9 @@ function headerBlock(
           continue
         }
       }
-      const skip = ownedHeader(name)
-      const isType = !skip && name.length === 12 && name.toLowerCase() === "content-type"
-      if (isType && !typed) typed = true
+      const skip = kind === 1
+      const isType = kind === 2
+      if (isType) typed = true
       if (typeof value === "string") {
         if (BAD_VALUE.test(value)) return undefined
         const line = skip ? "" : `${name}: ${value}\r\n`
@@ -2734,15 +2744,18 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       }
     } else if (checkHost) {
       // The engine's syntax check is the cheap early refusal; the authority is then normalised as
-      // a Host policy would, so `EXAMPLE.COM:080` builds the same URL under either option.
+      // a Host policy would, so `EXAMPLE.COM:080` builds the same URL under either option. A Host
+      // the engine found already canonical (lowercase, no leading-zero port) needs no such pass.
       if ((flags & FLAG_HOST_VALID) === 0) {
         queueSync(reqId, tpl400, BAD_REQUEST_BODY)
         return
       }
-      authority = resolveRequestHost(uvServer.getHeader(reqId, "host") ?? undefined, policy)
-      if (authority === undefined) {
-        queueSync(reqId, tpl400, BAD_REQUEST_BODY)
-        return
+      if ((flags & FLAG_HOST_CANONICAL) === 0) {
+        authority = resolveRequestHost(uvServer.getHeader(reqId, "host") ?? undefined, policy)
+        if (authority === undefined) {
+          queueSync(reqId, tpl400, BAD_REQUEST_BODY)
+          return
+        }
       }
     } else if ((flags & FLAG_HOST_VALID) === 0) {
       // `validateHost` off leaves the Host unchecked, but the URL carries it: one holding a URL

@@ -218,6 +218,8 @@ pub mod abi {
     pub const FLAG_HAS_CT: u32 = 1 << 13;
     /// Request body streams incrementally via `onReqBody(reqId, chunk, end)` after head dispatch.
     pub const FLAG_STREAM_BODY: u32 = 1 << 14;
+    /// `Host` is valid and already canonical (lowercase, no leading-zero port), matching JS normalization.
+    pub const FLAG_HOST_CANONICAL: u32 = 1 << 15;
 
     /// Sentinel offset indicating the body exceeds the inline slab and must be read via `getBody(id)`.
     pub const LARGE_BODY_SENTINEL: u32 = u32::MAX;
@@ -271,6 +273,7 @@ pub struct ParsedRequest<'a> {
     pub query: &'a str,
     pub host: Option<&'a str>,
     pub host_valid: bool,
+    pub host_canonical: bool,
     pub is_json_ct: bool,
     /// First `Content-Type` value, trimmed, as sent.
     pub content_type: Option<&'a [u8]>,
@@ -289,20 +292,21 @@ pub struct ParsedRequest<'a> {
 
 #[derive(Debug)]
 pub struct ParsedStreamHead<'a> {
+    pub head_len: usize,
+    pub content_length: Option<u64>,
     pub method_idx: u8,
     pub method: &'a str,
     pub path: &'a str,
     pub query: &'a str,
     pub host: Option<&'a str>,
     pub host_valid: bool,
+    pub host_canonical: bool,
     pub is_json_ct: bool,
     pub content_type: Option<&'a [u8]>,
     pub http10: bool,
     pub is_chunked: bool,
     pub is_ws_upgrade: bool,
     pub keep_alive: bool,
-    pub content_length: Option<u64>,
-    pub head_len: usize,
 }
 
 #[derive(Debug)]
@@ -329,53 +333,72 @@ pub fn method_to_idx(method: &str) -> u8 {
 /// Fast RFC 9110 Host syntax check (rejects spaces, `@`, `/`, control chars, invalid port).
 #[inline]
 pub fn is_valid_host(host: &str) -> bool {
+    classify_host(host).0
+}
+
+/// Single-pass Host check returning `(valid, canonical)`. `canonical` is true only when `valid`
+/// is true and the host is already normalized (lowercase ASCII, no leading-zero port).
+#[inline]
+pub fn classify_host(host: &str) -> (bool, bool) {
     let bytes = host.as_bytes();
     if bytes.is_empty() {
-        return false;
+        return (false, false);
     }
     if bytes[0] == b'[' {
         let Some(end) = memchr::memchr(b']', &bytes[1..]) else {
-            return false;
+            return (false, false);
         };
         let address = &host[1..1 + end];
         if address.parse::<std::net::Ipv6Addr>().is_err() {
-            return false;
+            return (false, false);
         }
+        let lower = !address.bytes().any(|b| b.is_ascii_uppercase());
         let suffix = &bytes[2 + end..];
         if suffix.is_empty() {
-            return true;
+            return (true, lower);
         }
-        return suffix[0] == b':' && is_valid_port_bytes(&suffix[1..]);
+        if suffix[0] != b':' {
+            return (false, false);
+        }
+        let (port_valid, port_canonical) = classify_port_bytes(&suffix[1..]);
+        return (port_valid, port_valid && lower && port_canonical);
     }
 
+    let mut has_upper = false;
     let mut idx = 0usize;
     while idx < bytes.len() {
         let b = bytes[idx];
         if b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_') {
+            has_upper |= b.is_ascii_uppercase();
             idx += 1;
             continue;
         }
         if b == b':' {
-            return idx > 0 && is_valid_port_bytes(&bytes[idx + 1..]);
+            if idx == 0 {
+                return (false, false);
+            }
+            let (port_valid, port_canonical) = classify_port_bytes(&bytes[idx + 1..]);
+            return (port_valid, port_valid && !has_upper && port_canonical);
         }
-        return false;
+        return (false, false);
     }
-    true
+    (true, !has_upper)
 }
 
 #[inline]
-fn is_valid_port_bytes(port: &[u8]) -> bool {
+fn classify_port_bytes(port: &[u8]) -> (bool, bool) {
     if port.is_empty() || port.len() > 5 {
-        return false;
+        return (false, false);
     }
     let mut val = 0u32;
     for &b in port {
         if !b.is_ascii_digit() {
-            return false;
+            return (false, false);
         }
         val = val * 10 + u32::from(b - b'0');
     }
-    val <= u32::from(u16::MAX)
+    let valid = val <= u32::from(u16::MAX);
+    (valid, valid && (port.len() == 1 || port[0] != b'0'))
 }
 
 /// Validate an RFC 9110 HTTP header name (tchar token).
@@ -791,12 +814,10 @@ pub fn parse_http1_resume<'a>(
             }
             10 if name.eq_ignore_ascii_case("connection") => {
                 // A token list across every `Connection` field: `close` wins over `keep-alive`.
-                if let Ok(val) = std::str::from_utf8(h.value) {
-                    for token in val.split(',') {
-                        let token = token.trim_matches([' ', '\t']);
-                        close_seen |= token.eq_ignore_ascii_case("close");
-                        keep_alive_seen |= token.eq_ignore_ascii_case("keep-alive");
-                    }
+                for token in h.value.split(|&b| b == b',') {
+                    let token = trim_ows(token);
+                    close_seen |= token.eq_ignore_ascii_case(b"close");
+                    keep_alive_seen |= token.eq_ignore_ascii_case(b"keep-alive");
                 }
             }
             12 if is_json_ct.is_none() && name.eq_ignore_ascii_case("content-type") => {
@@ -843,7 +864,7 @@ pub fn parse_http1_resume<'a>(
     // HTTP/1.0 has no transfer codings, so its framing is suspect and the connection ends with this
     // request (RFC 9112 section 6.1).
     let keep_alive = !close_seen && !(http10 && has_te) && (keep_alive_seen || default_keep_alive);
-    let host_valid = host.is_some_and(is_valid_host);
+    let (host_valid, host_canonical) = host.map_or((false, false), classify_host);
 
     if method == "CONNECT" {
         if has_te || content_length.is_some_and(|cl| cl != 0) {
@@ -856,6 +877,7 @@ pub fn parse_http1_resume<'a>(
             query,
             host,
             host_valid,
+            host_canonical,
             is_json_ct: false,
             content_type,
             http10,
@@ -887,6 +909,7 @@ pub fn parse_http1_resume<'a>(
                 query,
                 host,
                 host_valid,
+                host_canonical,
                 is_json_ct: is_json_ct.unwrap_or(false),
                 content_type,
                 http10,
@@ -945,6 +968,7 @@ pub fn parse_http1_resume<'a>(
         query,
         host,
         host_valid,
+        host_canonical,
         is_json_ct: is_json_ct.unwrap_or(false),
         content_type,
         http10,
@@ -1829,6 +1853,9 @@ impl<'a> BatchPacker<'a> {
         if req.host_valid {
             flags |= abi::FLAG_HOST_VALID;
         }
+        if req.host_canonical {
+            flags |= abi::FLAG_HOST_CANONICAL;
+        }
         if req.over_max_body {
             flags |= abi::FLAG_OVER_MAX_BODY;
         }
@@ -1863,6 +1890,37 @@ impl<'a> BatchPacker<'a> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn classify_host_marks_canonical_only_for_hosts_already_normalized() {
+        // (host, valid, canonical): canonical means lowercase and no leading-zero port.
+        let cases = [
+            ("example.test", true, true),
+            ("Example.test", true, false),
+            ("example.test:80", true, true),
+            ("example.test:0", true, true),
+            ("example.test:080", true, false),
+            ("example.test:00", true, false),
+            ("example.test:65535", true, true),
+            ("example.test:65536", false, false),
+            ("example.test:", false, false),
+            ("example.test:8a", false, false),
+            ("a_b-c.d9", true, true),
+            (":80", false, false),
+            ("", false, false),
+            ("[::1]", true, true),
+            ("[::1]:0443", true, false),
+            ("[::FFFF:1.2.3.4]", true, false),
+            ("[::ffff:1.2.3.4]:99", true, true),
+            ("[1:2]", false, false),
+            ("[::1", false, false),
+            ("[::1]x", false, false),
+        ];
+        for (host, valid, canonical) in cases {
+            assert_eq!(classify_host(host), (valid, canonical), "{host}");
+            assert_eq!(is_valid_host(host), valid, "{host}");
+        }
+    }
+
     #[test]
     fn browser_origin_is_flagged_from_either_header_in_any_case() {
         let parse = |head: &str| match parse_http1(head.as_bytes(), ParseLimits::default()) {

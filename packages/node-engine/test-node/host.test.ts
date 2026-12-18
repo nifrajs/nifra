@@ -61,6 +61,59 @@ test("validateHost: true refuses a malformed Host and normalizes a valid one", a
   }
 })
 
+test("validateHost answers every Host as a policed server that normalizes each one does", async () => {
+  const hosts = [
+    "example.test",
+    "Example.TEST",
+    "EXAMPLE.COM:080",
+    "example.test:8080",
+    "example.test:0080",
+    "example.test:80",
+    "example.test:0",
+    "example.test:00",
+    "example.test:65535",
+    "example.test:65536",
+    "example.test:099999",
+    "example.test:",
+    "example.test:8a",
+    "example.test:1:2",
+    "example.test.",
+    "a_b-c.d9",
+    "9.9.9.9:0443",
+    ":80",
+    "[::1]",
+    "[::1]:8080",
+    "[::1]:0443",
+    "[::FFFF:1.2.3.4]",
+    "[::ffff:1.2.3.4]:99",
+    "[0:0:0:0:0:0:0:1]",
+    "[1:2]",
+    "[::1",
+    "[::1]x",
+    "[fe80::1%25eth0]",
+    "exa mple.test",
+    "ex%61mple.test",
+    "exämple.test",
+  ]
+  const fast = await serve(app(), { port: 0, hostname: "127.0.0.1", validateHost: true })
+  const policed = await serve(app(), {
+    port: 0,
+    hostname: "127.0.0.1",
+    allowedHosts: () => true,
+  })
+  try {
+    for (const host of hosts) {
+      const a = await get(fast.port, host, "/v")
+      const b = await get(policed.port, host, "/v")
+      assert.equal(a.status, b.status, `${host}: status`)
+      if (a.status === 200) assert.equal(JSON.parse(a.body).url, JSON.parse(b.body).url, host)
+    }
+  } finally {
+    await fast.stop({ drainMs: 50 })
+    await policed.stop({ drainMs: 50 })
+  }
+})
+
 test("a Host policy turns the check on", async () => {
   const running = await serve(app(), {
     port: 0,

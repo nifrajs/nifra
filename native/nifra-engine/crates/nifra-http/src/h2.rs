@@ -8,9 +8,16 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::hpack_encoder::{encode_stateless, HpackEncoder};
-use crate::{is_valid_header_name, is_valid_host, method_to_idx};
+use crate::{is_valid_header_name, method_to_idx};
 
 pub const CLIENT_PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+
+fn classify_h2_host(headers: &[(HeaderStr, HeaderStr)]) -> (bool, bool) {
+    headers
+        .iter()
+        .find(|(name, _)| &**name == "host")
+        .map_or((false, false), |(_, value)| crate::classify_host(value))
+}
 
 // RFC 9113 §6 frame types.
 const FRAME_DATA: u8 = 0x0;
@@ -140,6 +147,7 @@ pub struct H2Request {
     pub query: String,
     pub authority: Option<String>,
     pub host_valid: bool,
+    pub host_canonical: bool,
     pub is_json_ct: bool,
     pub over_max_body: bool,
     pub is_ws_upgrade: bool,
@@ -1751,11 +1759,7 @@ impl H2Conn {
             }
         } else if is_ws_connect || is_connect_tunnel || streaming {
             self.open_response_streams.insert(stream_id, ());
-            let host_valid = st
-                .headers
-                .iter()
-                .find(|(name, _)| &**name == "host")
-                .is_some_and(|(_, value)| is_valid_host(value));
+            let (host_valid, host_canonical) = classify_h2_host(&st.headers);
             let method_idx = if is_ws_connect {
                 0
             } else {
@@ -1773,6 +1777,7 @@ impl H2Conn {
                 query: st.query.clone(),
                 authority: st.authority.clone(),
                 host_valid,
+                host_canonical,
                 is_json_ct: st.is_json_ct,
                 over_max_body: false,
                 is_ws_upgrade: is_ws_connect,
@@ -1814,11 +1819,7 @@ impl H2Conn {
                 .declared_cl
                 .is_some_and(|cl| cl > self.cfg.max_body_size as u64);
         // Judged on the value the request's URL is built from, which a `host` field overrides.
-        let host_valid = st
-            .headers
-            .iter()
-            .find(|(name, _)| &**name == "host")
-            .is_some_and(|(_, value)| is_valid_host(value));
+        let (host_valid, host_canonical) = classify_h2_host(&st.headers);
         let method_idx = method_to_idx(&st.method);
         res.events.push(H2Event::Request(H2Request {
             stream_id,
@@ -1828,6 +1829,7 @@ impl H2Conn {
             query: st.query,
             authority: st.authority,
             host_valid,
+            host_canonical,
             is_json_ct: st.is_json_ct,
             over_max_body,
             is_ws_upgrade: false,
