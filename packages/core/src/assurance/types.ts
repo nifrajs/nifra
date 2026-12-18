@@ -116,6 +116,8 @@ export interface AssuranceSizeBudget {
 export interface FormalVerificationConfig {
   /** Automatically extract backend & UI proof obligations with zero extra proof code. Default: `true`. */
   readonly auto?: boolean
+  /** Model-checker backend for UI/stateful proofs (`"auto"` uses `tla-ts` when installed, falling back to `"nifra-bmc"`). */
+  readonly modelChecker?: "auto" | "nifra-bmc" | "tla-ts"
   /** Relative file paths of `"use nifra-verified"` modules to check against the AST subset gate. */
   readonly include?: readonly string[]
   /** Policy and contract proof definitions exported by the app. */

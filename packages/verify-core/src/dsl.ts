@@ -23,6 +23,7 @@ export type ObligationKind =
   | "state-machine-safety"
   | "state-machine-liveness"
   | "predictive-ui"
+  | "tla-model"
 
 export interface DischargedObligation {
   readonly id: string

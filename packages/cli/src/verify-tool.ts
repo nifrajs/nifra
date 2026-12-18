@@ -31,6 +31,7 @@ import {
   parseProofCertificateSignature,
   type SagaProofDefinition,
   type StateMachineDefinition,
+  type TlaModelProofDefinition,
   serializeProofCertificate,
   serializeProofCertificateSignature,
   signProofCertificate,
@@ -43,6 +44,7 @@ import {
   verifyProofCertificateSignature,
   verifySaga,
   verifyStateMachine,
+  verifyTlaModel,
 } from "@nifrajs/verify"
 import { loadAssuranceConfig } from "./assure.ts"
 import { type Diagnostic, toSarifLog } from "./diagnostics.ts"
@@ -128,6 +130,10 @@ function isPredictiveProof(value: unknown): value is PredictiveProofDefinition {
   )
 }
 
+function isTlaModelProof(value: unknown): value is TlaModelProofDefinition {
+  return typeof value === "object" && value !== null && (value as { kind?: unknown }).kind === "tla-model"
+}
+
 function isSagaProof(value: unknown): value is SagaProofDefinition {
   return (
     typeof value === "object" &&
@@ -207,6 +213,9 @@ export async function collectFormalVerification(
     ? await autoExtractProjectProofs(cwd, {
         ...(source === undefined ? {} : { source }),
         existingProofIds: manualProofIds,
+        ...(effectiveVerification.modelChecker === undefined
+          ? {}
+          : { modelChecker: effectiveVerification.modelChecker }),
       })
     : undefined
 
@@ -271,14 +280,14 @@ export async function collectFormalVerification(
   // 1. AST subset check + module hashing (deduplicate by canonical relative path; manual includes require directive)
   const includeMap = new Map<
     string,
-    { readonly fileSpec: string; readonly absPath: string; requireDirective: boolean }
+    { readonly fileSpec: string; readonly absPath: string; requireDirective: boolean; skipPureSubset: boolean }
   >()
   for (const fileSpec of effectiveVerification.include ?? []) {
     const absPath = resolve(cwd, fileSpec)
     const key = isInsideProject(cwd, absPath)
       ? relative(cwd, absPath).replaceAll("\\", "/")
       : fileSpec
-    includeMap.set(key, { fileSpec, absPath, requireDirective: true })
+    includeMap.set(key, { fileSpec, absPath, requireDirective: true, skipPureSubset: false })
   }
   for (const fileSpec of autoReport?.includedModules ?? []) {
     const absPath = resolve(cwd, fileSpec)
@@ -286,11 +295,18 @@ export async function collectFormalVerification(
       ? relative(cwd, absPath).replaceAll("\\", "/")
       : fileSpec
     if (!includeMap.has(key)) {
-      includeMap.set(key, { fileSpec, absPath, requireDirective: false })
+      includeMap.set(key, { fileSpec, absPath, requireDirective: false, skipPureSubset: false })
+    }
+  }
+  for (const fileSpec of autoReport?.tlaModules ?? []) {
+    const absPath = resolve(cwd, fileSpec)
+    const key = isInsideProject(cwd, absPath) ? relative(cwd, absPath).replaceAll("\\", "/") : fileSpec
+    if (!includeMap.has(key)) {
+      includeMap.set(key, { fileSpec, absPath, requireDirective: false, skipPureSubset: true })
     }
   }
 
-  for (const { fileSpec, absPath, requireDirective } of includeMap.values()) {
+  for (const { fileSpec, absPath, requireDirective, skipPureSubset } of includeMap.values()) {
     const relPath = relative(cwd, absPath).replaceAll("\\", "/")
     if (!isInsideProject(cwd, absPath)) {
       diagnostics.push(
@@ -317,11 +333,13 @@ export async function collectFormalVerification(
       continue
     }
     const content = await readFile(absPath, "utf8")
-    const subset = checkVerifiedSubset(relPath, content, {
-      requireDirective,
-      allowedBoundaries: boundaryIds,
-    })
-    diagnostics.push(...subset.diagnostics)
+    if (!skipPureSubset) {
+      const subset = checkVerifiedSubset(relPath, content, {
+        requireDirective,
+        allowedBoundaries: boundaryIds,
+      })
+      diagnostics.push(...subset.diagnostics)
+    }
     verifiedModules.push(Object.freeze({ path: relPath, sha256: sha256Hex(content) }))
   }
 
@@ -341,6 +359,8 @@ export async function collectFormalVerification(
   }
   let usedSmt = false
   let usedModelChecker = false
+  let usedTla = false
+  let tlaVersion: string | undefined
   const provedRoutes = new Set<string>()
   const allProofs: readonly unknown[] = [...manualProofs, ...(autoReport?.proofs ?? [])]
   for (const item of allProofs) {
@@ -375,6 +395,15 @@ export async function collectFormalVerification(
     } else if (isSagaProof(item)) {
       usedModelChecker = true
       const report = verifySaga(item, mcOpts)
+      obligations.push(...report.obligations)
+      diagnostics.push(...report.diagnostics)
+    } else if (isTlaModelProof(item)) {
+      usedTla = true
+      const report = await verifyTlaModel(item, {
+        ...(effectiveVerification.maxStates === undefined ? {} : { maxStoredValues: effectiveVerification.maxStates }),
+        ...(effectiveVerification.timeoutMs === undefined ? {} : { timeoutMs: effectiveVerification.timeoutMs }),
+      })
+      if (report.tlaVersion !== undefined) tlaVersion = report.tlaVersion
       obligations.push(...report.obligations)
       diagnostics.push(...report.diagnostics)
     } else {
@@ -478,11 +507,11 @@ export async function collectFormalVerification(
               },
             }
           : {}),
-        ...(usedModelChecker
+        ...(usedModelChecker || usedTla
           ? {
               modelChecker: {
-                engine: "nifra-bmc",
-                version: "1.0.0",
+                engine: usedTla ? (usedModelChecker ? "nifra-bmc+tla-ts" : "tla-ts") : "nifra-bmc",
+                version: usedTla ? (tlaVersion ?? "tla-ts") : "1.0.0",
                 maxStates: effectiveVerification.maxStates ?? 50_000,
               },
             }
