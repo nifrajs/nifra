@@ -819,15 +819,14 @@ describe("scaffold - --db (Drizzle presets)", () => {
     expect(env).toContain("DIRECT_URL")
     expect(env).toContain("neon.tech")
 
-    const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8")) as {
-      dependencies: Record<string, string>
-      devDependencies: Record<string, string>
-      scripts: Record<string, string>
-    }
-    expect(pkg.dependencies["drizzle-orm"]).toBeDefined()
-    expect(pkg.dependencies["@neondatabase/serverless"]).toBeDefined()
-    expect(pkg.devDependencies["drizzle-kit"]).toBeDefined()
-    expect(pkg.scripts["db:migrate"]).toBe("drizzle-kit migrate")
+    expect(JSON.parse(await readFile(join(dir, "package.json"), "utf8"))).toMatchObject({
+      dependencies: {
+        "drizzle-orm": expect.any(String),
+        "@neondatabase/serverless": expect.any(String),
+      },
+      devDependencies: { "drizzle-kit": expect.any(String) },
+      scripts: { "db:migrate": "drizzle-kit migrate" },
+    })
 
     const md = await readFile(join(dir, "AGENTS.md"), "utf8")
     expect(md).toContain("## Database (Drizzle + Neon Postgres)")
