@@ -3,6 +3,7 @@
 use napi_derive::napi;
 use nifra_http2::compress::CompressionConfig;
 use nifra_http2::h1::ParseLimits;
+use nifra_http2::h2::H2Config;
 use nifra_io2::SocketConfig;
 use nifra_ws2::WsDeflateConfig;
 
@@ -25,9 +26,25 @@ pub struct WsDeflateOptions {
     pub enabled: Option<bool>,
     pub server_no_context_takeover: Option<bool>,
     pub client_no_context_takeover: Option<bool>,
+    pub server_max_window_bits: Option<u32>,
+    pub client_max_window_bits: Option<u32>,
+    pub shared_compressor: Option<bool>,
     pub threshold: Option<u32>,
     pub max_decompressed_size: Option<u32>,
     pub level: Option<u32>,
+}
+
+#[napi(object)]
+#[derive(Default)]
+pub struct Http2Options {
+    pub max_concurrent_streams: Option<u32>,
+    pub initial_window_size: Option<u32>,
+    pub connection_window_size: Option<u32>,
+    pub max_frame_size: Option<u32>,
+    pub header_table_size: Option<u32>,
+    pub max_send_buffer: Option<u32>,
+    pub ping_interval_ms: Option<u32>,
+    pub ping_timeout_ms: Option<u32>,
 }
 
 #[napi(object)]
@@ -41,6 +58,7 @@ pub struct Engine2Options {
     pub max_body_size: Option<u32>,
     pub oversize_window: Option<u32>,
     pub http2: Option<bool>,
+    pub http2_options: Option<Http2Options>,
     pub reuse_port: Option<bool>,
     pub idle_timeout_ms: Option<u32>,
     pub request_timeout_ms: Option<u32>,
@@ -61,6 +79,27 @@ pub struct Engine2Options {
 }
 
 impl Engine2Options {
+    pub fn h2_config(&self) -> H2Config {
+        let d = H2Config::default();
+        let Some(ref o) = self.http2_options else {
+            return d;
+        };
+        H2Config {
+            max_concurrent_streams: o
+                .max_concurrent_streams
+                .map_or(d.max_concurrent_streams, |v| v as usize),
+            initial_window_size: o.initial_window_size.unwrap_or(d.initial_window_size),
+            connection_window_size: o.connection_window_size.unwrap_or(d.connection_window_size),
+            max_frame_size: o.max_frame_size.map_or(d.max_frame_size, |v| v as usize),
+            header_table_size: o
+                .header_table_size
+                .map_or(d.header_table_size, |v| v as usize),
+            max_send_buffer: o.max_send_buffer.map_or(d.max_send_buffer, |v| v as usize),
+            ping_interval_ms: o.ping_interval_ms.map_or(d.ping_interval_ms, u64::from),
+            ping_timeout_ms: o.ping_timeout_ms.map_or(d.ping_timeout_ms, u64::from),
+        }
+    }
+
     pub fn parse_limits(&self) -> ParseLimits {
         let d = ParseLimits::default();
         ParseLimits {
@@ -106,6 +145,13 @@ impl Engine2Options {
                     client_no_context_takeover: c
                         .client_no_context_takeover
                         .unwrap_or(d.client_no_context_takeover),
+                    server_max_window_bits: c
+                        .server_max_window_bits
+                        .map_or(d.server_max_window_bits, |v| v.min(255) as u8),
+                    client_max_window_bits: c
+                        .client_max_window_bits
+                        .map_or(d.client_max_window_bits, |v| v.min(255) as u8),
+                    shared_compressor: c.shared_compressor.unwrap_or(d.shared_compressor),
                     threshold: c.threshold.map_or(d.threshold, |v| v as usize),
                     max_decompressed_size: c
                         .max_decompressed_size

@@ -89,14 +89,7 @@ impl UvCallbacks for H1Callbacks {
             match parse_http1_resume(&read_buf[consumed..], limits, &mut resume) {
                 Ok(ParseStatus::Incomplete) => break,
                 Ok(ParseStatus::ExpectContinue) => {
-                    let has_earlier = st.conns.get_mut(conn_id).is_some_and(|c| !c.is_empty());
-                    if has_earlier {
-                        st.conns
-                            .ensure(conn_id)
-                            .push_parked(b"HTTP/1.1 100 Continue\r\n\r\n".to_vec(), false);
-                    } else {
-                        write_buf.extend_from_slice(b"HTTP/1.1 100 Continue\r\n\r\n");
-                    }
+                    emit_expect_continue(&mut st, conn_id, write_buf);
                     break;
                 }
                 Ok(ParseStatus::HeadStream {
@@ -325,8 +318,9 @@ impl UvCallbacks for H1Callbacks {
                     if matches!(err, ParseError::Http2Preface) && st.http2_enabled && consumed == 0
                     {
                         let limits = st.limits;
+                        let h2_config = st.h2_config;
                         st.conns.ensure(conn_id).h2 =
-                            Some(Box::new(crate::h2::H2State::new(limits)));
+                            Some(Box::new(crate::h2::H2State::new(limits, h2_config)));
                         drop(st);
                         return crate::h2::on_h2_data(&self.shared, conn_id, read_buf, write_buf);
                     }
@@ -491,8 +485,40 @@ impl UvCallbacks for H1Callbacks {
         }
     }
 
+    fn on_conn_tick(
+        &mut self,
+        conn_id: u32,
+        now_ms: u64,
+        last_active_ms: u64,
+        idle_ms: u64,
+        out_reply: &mut Vec<u8>,
+    ) -> bool {
+        let mut st = self.shared.borrow_mut();
+        let Some(conn) = st.conns.get_mut(conn_id) else {
+            return false;
+        };
+        if let Some(ref mut h2) = conn.h2 {
+            return h2.conn.tick_keepalive(now_ms, last_active_ms, out_reply);
+        }
+        if let Some(ref mut ws) = conn.ws {
+            return ws.tick_idle(now_ms, last_active_ms, idle_ms, out_reply);
+        }
+        false
+    }
+
     fn on_disconnect(&mut self, conn_id: u32) {
         handle_disconnect(&self.shared, conn_id);
+    }
+}
+
+pub(crate) fn emit_expect_continue(st: &mut SharedState, conn_id: u32, write_buf: &mut Vec<u8>) {
+    let has_earlier = st.conns.get_mut(conn_id).is_some_and(|c| !c.is_empty());
+    if has_earlier {
+        st.conns
+            .ensure(conn_id)
+            .push_parked(b"HTTP/1.1 100 Continue\r\n\r\n".to_vec(), false);
+    } else {
+        write_buf.extend_from_slice(b"HTTP/1.1 100 Continue\r\n\r\n");
     }
 }
 

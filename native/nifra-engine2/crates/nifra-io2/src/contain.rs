@@ -63,6 +63,20 @@ impl UvCallbacks for Contained {
         });
     }
 
+    fn on_conn_tick(
+        &mut self,
+        conn_id: u32,
+        now_ms: u64,
+        last_active_ms: u64,
+        idle_ms: u64,
+        out_reply: &mut Vec<u8>,
+    ) -> bool {
+        contain(true, || {
+            self.0
+                .on_conn_tick(conn_id, now_ms, last_active_ms, idle_ms, out_reply)
+        })
+    }
+
     fn on_disconnect(&mut self, conn_id: u32) {
         contain((), || self.0.on_disconnect(conn_id));
     }
@@ -99,6 +113,9 @@ mod tests {
         fn expire_h2_streams(&mut self, _: u32, _: u64, _: u64, _: &mut Vec<u8>) {
             panic!("expire_h2_streams panic")
         }
+        fn on_conn_tick(&mut self, _: u32, _: u64, _: u64, _: u64, _: &mut Vec<u8>) -> bool {
+            panic!("on_conn_tick panic")
+        }
         fn on_disconnect(&mut self, _: u32) {
             panic!("on_disconnect panic")
         }
@@ -118,6 +135,7 @@ mod tests {
         assert_eq!(handler.body_receiving_id(1), None);
         assert!(!handler.is_header_complete(1));
         handler.expire_h2_streams(1, 1000, 500, &mut out);
+        assert!(handler.on_conn_tick(1, 1000, 500, 1000, &mut out));
         handler.on_disconnect(1);
     }
 }

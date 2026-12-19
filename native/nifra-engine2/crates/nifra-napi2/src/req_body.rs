@@ -170,14 +170,7 @@ pub(crate) fn start_head_stream(
         return StartHeadOutcome::Failed;
     }
     if expect_continue {
-        let has_earlier = st.conns.get_mut(conn_id).is_some_and(|c| !c.is_empty());
-        if has_earlier {
-            st.conns
-                .ensure(conn_id)
-                .push_parked(b"HTTP/1.1 100 Continue\r\n\r\n".to_vec(), false);
-        } else {
-            write_buf.extend_from_slice(b"HTTP/1.1 100 Continue\r\n\r\n");
-        }
+        crate::dispatch::emit_expect_continue(&mut st, conn_id, write_buf);
     }
     st.batch_req_ids.push(req_id);
     let conn = st.conns.ensure(conn_id);

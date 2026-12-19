@@ -31,6 +31,7 @@ pub const ERR_FRAME_SIZE_ERROR: u32 = 0x6;
 pub const ERR_REFUSED_STREAM: u32 = 0x7;
 pub const ERR_CANCEL: u32 = 0x8;
 pub const ERR_COMPRESSION_ERROR: u32 = 0x9;
+pub const ERR_ENHANCE_YOUR_CALM: u32 = 0xb;
 
 pub const SETTINGS_HEADER_TABLE_SIZE: u16 = 0x1;
 pub const SETTINGS_ENABLE_PUSH: u16 = 0x2;
@@ -90,6 +91,11 @@ pub fn write_settings(out: &mut Vec<u8>, pairs: &[(u16, u32)]) {
 
 pub fn write_settings_ack(out: &mut Vec<u8>) {
     write_frame_header(out, 0, TYPE_SETTINGS, FLAG_ACK, 0);
+}
+
+pub fn write_ping(out: &mut Vec<u8>, opaque: &[u8; 8]) {
+    write_frame_header(out, 8, TYPE_PING, 0, 0);
+    out.extend_from_slice(opaque);
 }
 
 pub fn write_ping_ack(out: &mut Vec<u8>, opaque: &[u8; 8]) {

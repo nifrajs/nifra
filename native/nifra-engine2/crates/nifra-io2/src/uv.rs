@@ -93,6 +93,18 @@ pub trait UvCallbacks {
         _out_reply: &mut Vec<u8>,
     ) {
     }
+    /// Periodic per-connection protocol maintenance (H2 PING keepalive, WS idle ping).
+    /// Returns `true` if the connection should close after writing `out_reply`.
+    fn on_conn_tick(
+        &mut self,
+        _conn_id: u32,
+        _now_ms: u64,
+        _last_active_ms: u64,
+        _idle_ms: u64,
+        _out_reply: &mut Vec<u8>,
+    ) -> bool {
+        false
+    }
     fn on_disconnect(&mut self, conn_id: u32);
 }
 

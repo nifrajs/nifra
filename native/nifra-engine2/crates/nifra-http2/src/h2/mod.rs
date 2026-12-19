@@ -11,10 +11,12 @@ pub mod hpack;
 mod hpack_table;
 pub mod stream;
 
-pub use conn::{H2Conn, MAX_CONCURRENT_STREAMS};
+pub use conn::{H2Config, H2Conn, MAX_CONCURRENT_STREAMS};
 pub use flow::DataOutcome;
 pub use frame::CLIENT_PREFACE;
-pub use hpack::{encode_response_header_block, encode_response_headers, HpackDecoder};
+pub use hpack::{
+    encode_response_header_block, encode_response_headers, HpackDecoder, HpackEncoder,
+};
 pub use stream::{H2Event, H2Request};
 
 /// Fast non-cryptographic multiply-shift hasher for bounded `u32` HTTP/2 stream IDs

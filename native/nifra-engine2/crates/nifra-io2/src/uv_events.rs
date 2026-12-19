@@ -474,7 +474,7 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
         let req_ms = st.cfg.request_timeout_ms;
         let hdr_ms = st.cfg.headers_timeout_ms;
         let resp_ms = st.cfg.response_timeout_ms;
-        if st.closed || (idle_ms == 0 && req_ms == 0 && hdr_ms == 0 && resp_ms == 0) {
+        if st.closed {
             return;
         }
         let partial_limit = match (req_ms, hdr_ms) {
@@ -490,33 +490,41 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
             ..
         } = *st;
         let mut ids = Vec::new();
-        let mut h2_reply = Vec::new();
+        let mut tick_reply = Vec::new();
         for (id, conn) in conns.iter_mut() {
-            if req_ms > 0 {
-                if let Some(ref mut cb) = cbs {
-                    h2_reply.clear();
-                    cb.expire_h2_streams(id, now, req_ms, &mut h2_reply);
-                    if !h2_reply.is_empty() {
-                        match conn.core.write_direct_or_queue(
-                            &h2_reply,
-                            false,
-                            tls_enc_scratch,
-                            max_write,
-                        ) {
-                            FlushAction::Close => {
-                                ids.push(id);
-                                continue;
-                            }
-                            FlushAction::ArmWritable => {
-                                if conn.write_stall_since_ms.is_none() {
-                                    conn.write_stall_since_ms = Some(now);
-                                }
-                                sync_poll_mask(uv, conn);
-                            }
-                            _ => {}
+            if let Some(ref mut cb) = cbs {
+                tick_reply.clear();
+                if req_ms > 0 {
+                    cb.expire_h2_streams(id, now, req_ms, &mut tick_reply);
+                }
+                let tick_close =
+                    cb.on_conn_tick(id, now, conn.last_active_ms, idle_ms, &mut tick_reply);
+                if !tick_reply.is_empty() || tick_close {
+                    match conn.core.write_direct_or_queue(
+                        &tick_reply,
+                        tick_close,
+                        tls_enc_scratch,
+                        max_write,
+                    ) {
+                        FlushAction::Close => {
+                            ids.push(id);
+                            continue;
                         }
+                        FlushAction::ArmWritable => {
+                            if conn.write_stall_since_ms.is_none() {
+                                conn.write_stall_since_ms = Some(now);
+                            }
+                            sync_poll_mask(uv, conn);
+                        }
+                        _ => {}
+                    }
+                    if tick_close {
+                        continue;
                     }
                 }
+            }
+            if idle_ms == 0 && req_ms == 0 && hdr_ms == 0 && resp_ms == 0 {
+                continue;
             }
             let has_pending_output = conn.core.pending_write_bytes() > 0;
             if has_pending_output {

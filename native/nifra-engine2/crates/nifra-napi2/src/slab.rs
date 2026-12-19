@@ -385,6 +385,15 @@ impl ConnMetaTable {
     }
 
     #[inline]
+    pub fn get(&self, conn_id: u32) -> Option<&ConnH1State> {
+        let idx = (conn_id & nifra_io2::conn::SLOT_MASK) as usize;
+        self.slots
+            .get(idx)?
+            .as_ref()
+            .filter(|s| s.conn_id == conn_id)
+    }
+
+    #[inline]
     pub fn get_mut(&mut self, conn_id: u32) -> Option<&mut ConnH1State> {
         let idx = (conn_id & nifra_io2::conn::SLOT_MASK) as usize;
         self.slots

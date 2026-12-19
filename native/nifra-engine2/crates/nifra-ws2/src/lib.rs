@@ -145,5 +145,66 @@ mod tests {
             negotiate_deflate("permessage-deflate; server_no_context_takeover=1", &cfg).is_none()
         );
         assert!(negotiate_deflate("permessage-deflate; unknown_param=1", &cfg).is_none());
+
+        // Reject invalid server_max_window_bits == 8 in server config.
+        let bad_cfg = WsDeflateConfig {
+            enabled: true,
+            server_max_window_bits: 8,
+            ..Default::default()
+        };
+        assert!(negotiate_deflate("permessage-deflate", &bad_cfg).is_none());
+    }
+
+    #[test]
+    fn shared_compressor_roundtrips_multiple_messages_statelessly() {
+        let cfg = WsDeflateConfig {
+            enabled: true,
+            shared_compressor: true,
+            threshold: 16,
+            ..Default::default()
+        };
+        let ws = WsConn::new(4096).with_deflate(Some(cfg));
+        for msg in [
+            "alpha beta gamma delta ".repeat(10),
+            "0123456789 ".repeat(20),
+            "repeated text payload ".repeat(15),
+        ] {
+            let mut frame = Vec::new();
+            ws.encode_outbound(OP_TEXT, msg.as_bytes(), &mut frame);
+            assert_eq!(
+                frame[0] & 0x40,
+                0x40,
+                "RSV1 must be set on compressed frame"
+            );
+            let payload = if (frame[1] & 0x7F) < 126 {
+                &frame[2..]
+            } else {
+                &frame[4..]
+            };
+            let plain = decompress_message(payload, 4096).expect("valid raw deflate");
+            assert_eq!(plain, msg.as_bytes());
+        }
+    }
+
+    #[test]
+    fn idle_ping_sends_ping_and_closes_on_timeout() {
+        let mut ws = WsConn::new(4096);
+        let mut reply = Vec::new();
+        assert!(!ws.tick_idle(2_000, 0, 4_000, &mut reply));
+        assert_eq!(reply, vec![0x80 | OP_PING, 0]);
+
+        reply.clear();
+        assert!(!ws.tick_idle(3_000, 0, 4_000, &mut reply));
+        assert!(reply.is_empty());
+
+        let mut events = Vec::new();
+        let pong = mask_client_frame(OP_PONG, true, &[]);
+        let (_, close) = ws.feed(&pong, &mut events, &mut reply);
+        assert!(!close);
+
+        reply.clear();
+        assert!(ws.tick_idle(9_000, 3_000, 4_000, &mut reply));
+        assert_eq!(reply[0], 0x80 | OP_CLOSE);
+        assert_eq!(u16::from_be_bytes([reply[2], reply[3]]), 1001);
     }
 }
