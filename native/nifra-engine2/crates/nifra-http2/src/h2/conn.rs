@@ -22,6 +22,7 @@ use super::{U32Map, U32Set};
 
 /// Concurrent streams the server allows per connection (advertised in `SETTINGS`).
 pub const MAX_CONCURRENT_STREAMS: usize = 128;
+const MAX_TIMED_OUT_STREAMS: usize = 512;
 
 struct HeaderContinuation {
     stream_id: u32,
@@ -42,6 +43,7 @@ pub struct H2Conn {
     pub(super) protocol_open: U32Set,
     pub(super) connect_streams: U32Set,
     timed_out_streams: U32Set,
+    timed_out_order: std::collections::VecDeque<u32>,
     continuation: Option<HeaderContinuation>,
     pub(super) hpack_scratch: Vec<u8>,
     headers_scratch: Vec<(String, String)>,
@@ -68,6 +70,7 @@ impl H2Conn {
             protocol_open: U32Set::default(),
             connect_streams: U32Set::default(),
             timed_out_streams: U32Set::default(),
+            timed_out_order: std::collections::VecDeque::new(),
             continuation: None,
             hpack_scratch: Vec::with_capacity(256),
             headers_scratch: Vec::with_capacity(16),
@@ -116,7 +119,16 @@ impl H2Conn {
         if self.streams.remove(&stream_id).is_none() {
             return false;
         }
-        self.timed_out_streams.insert(stream_id);
+        if self.timed_out_streams.insert(stream_id) {
+            self.timed_out_order.push_back(stream_id);
+            while self.timed_out_streams.len() > MAX_TIMED_OUT_STREAMS {
+                if let Some(oldest) = self.timed_out_order.pop_front() {
+                    self.timed_out_streams.remove(&oldest);
+                } else {
+                    break;
+                }
+            }
+        }
         self.flow.remove_stream(stream_id);
         self.protocol_open.remove(&stream_id);
         self.connect_streams.remove(&stream_id);
@@ -480,8 +492,12 @@ impl H2Conn {
                 self.reset_stream(stream_id, code, out_events, out_reply);
                 return Ok(());
             }
+            let is_connect = stream.method == "CONNECT";
             self.protocol_open.insert(stream_id);
             self.emit(out_events, stream_id, stream);
+            if is_connect {
+                out_events.push(H2Event::ConnectClose(stream_id));
+            }
         } else if stream.method == "CONNECT" {
             self.connect_streams.insert(stream_id);
             self.protocol_open.insert(stream_id);
@@ -519,6 +535,9 @@ impl H2Conn {
             return Ok(());
         }
         let Some(stream) = self.streams.get_mut(&hdr.stream_id) else {
+            if (hdr.flags & FLAG_END_STREAM) != 0 {
+                self.timed_out_streams.remove(&hdr.stream_id);
+            }
             return Ok(());
         };
         if !stream.over_max_body {

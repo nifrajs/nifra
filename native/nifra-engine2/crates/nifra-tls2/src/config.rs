@@ -10,8 +10,12 @@ use aws_lc_rs::digest::{Context, SHA256};
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use rustls::crypto::{aws_lc_rs as tls_aws_lc_rs, SupportedKxGroup};
 use rustls::server::{ProducesTickets, WebPkiClientVerifier};
+use rustls::sign::CertifiedKey;
 use rustls::version::{TLS12, TLS13};
-use rustls::{RootCertStore, ServerConfig, SupportedCipherSuite, SupportedProtocolVersion};
+use rustls::{
+    CipherSuite, ProtocolVersion, RootCertStore, ServerConfig, SignatureScheme,
+    SupportedCipherSuite, SupportedProtocolVersion,
+};
 
 use crate::pem::{build_certified_key, parse_certs, parse_crls};
 use crate::sni::SniResolver;
@@ -47,6 +51,7 @@ struct TicketState {
     ticketer: Arc<dyn ProducesTickets>,
     policy_digest: [u8; 32],
     shared_keys: Option<Vec<u8>>,
+    allowed_schemes: Vec<SignatureScheme>,
 }
 
 struct TicketKey {
@@ -226,7 +231,7 @@ impl TlsHolder {
                     None,
                 ),
             };
-        let (cfg, sni) = build_bundle(input, Arc::clone(&ticketer))?;
+        let (cfg, sni, allowed_schemes) = build_bundle(input, Arc::clone(&ticketer))?;
         Ok(Self {
             config: ArcSwap::from_pointee(cfg),
             sni: ArcSwap::from(sni),
@@ -234,6 +239,7 @@ impl TlsHolder {
                 ticketer,
                 policy_digest: fp,
                 shared_keys,
+                allowed_schemes,
             }),
         })
     }
@@ -276,12 +282,13 @@ impl TlsHolder {
                     }
                 }
             };
-        let (cfg, sni) = build_bundle(input, Arc::clone(&next_ticketer))?;
+        let (cfg, sni, allowed_schemes) = build_bundle(input, Arc::clone(&next_ticketer))?;
         self.sni.store(sni);
         self.config.store(Arc::new(cfg));
         guard.ticketer = next_ticketer;
         guard.policy_digest = fp;
         guard.shared_keys = next_shared;
+        guard.allowed_schemes = allowed_schemes;
         Ok(())
     }
 
@@ -292,6 +299,8 @@ impl TlsHolder {
         key_pem: &[u8],
     ) -> io::Result<()> {
         let ck = build_certified_key(cert_pem, key_pem)?;
+        let guard = self.ticket_state.lock().unwrap_or_else(|e| e.into_inner());
+        validate_certified_key_schemes(&ck, &guard.allowed_schemes)?;
         if !self.sni.load().add_server_name(server_name, ck) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -306,14 +315,131 @@ impl TlsHolder {
     }
 }
 
+fn allowed_signature_schemes(
+    versions: &[&'static SupportedProtocolVersion],
+    suites: &[SupportedCipherSuite],
+) -> Vec<SignatureScheme> {
+    let mut out = Vec::with_capacity(11);
+    let mut push = |scheme: SignatureScheme| {
+        if !out.contains(&scheme) {
+            out.push(scheme);
+        }
+    };
+    let has_tls13 = versions
+        .iter()
+        .any(|v| v.version == ProtocolVersion::TLSv1_3)
+        && suites
+            .iter()
+            .any(|s| matches!(s, SupportedCipherSuite::Tls13(_)));
+    if has_tls13 {
+        for s in [
+            SignatureScheme::RSA_PSS_SHA256,
+            SignatureScheme::RSA_PSS_SHA384,
+            SignatureScheme::RSA_PSS_SHA512,
+            SignatureScheme::ECDSA_NISTP256_SHA256,
+            SignatureScheme::ECDSA_NISTP384_SHA384,
+            SignatureScheme::ECDSA_NISTP521_SHA512,
+            SignatureScheme::ED25519,
+            SignatureScheme::ED448,
+        ] {
+            push(s);
+        }
+    }
+    if versions
+        .iter()
+        .any(|v| v.version == ProtocolVersion::TLSv1_2)
+    {
+        let mut has_rsa = false;
+        let mut has_ecdsa = false;
+        for suite in suites {
+            if let SupportedCipherSuite::Tls12(s) = suite {
+                match s.common.suite {
+                    CipherSuite::TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+                    | CipherSuite::TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+                    | CipherSuite::TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256 => has_rsa = true,
+                    CipherSuite::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+                    | CipherSuite::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+                    | CipherSuite::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 => {
+                        has_ecdsa = true
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if has_rsa {
+            for s in [
+                SignatureScheme::RSA_PSS_SHA256,
+                SignatureScheme::RSA_PSS_SHA384,
+                SignatureScheme::RSA_PSS_SHA512,
+                SignatureScheme::RSA_PKCS1_SHA256,
+                SignatureScheme::RSA_PKCS1_SHA384,
+                SignatureScheme::RSA_PKCS1_SHA512,
+            ] {
+                push(s);
+            }
+        }
+        if has_ecdsa {
+            for s in [
+                SignatureScheme::ECDSA_NISTP256_SHA256,
+                SignatureScheme::ECDSA_NISTP384_SHA384,
+                SignatureScheme::ECDSA_NISTP521_SHA512,
+                SignatureScheme::ED25519,
+                SignatureScheme::ED448,
+            ] {
+                push(s);
+            }
+        }
+    }
+    out
+}
+
+fn validate_certified_key_schemes(
+    ck: &CertifiedKey,
+    allowed: &[SignatureScheme],
+) -> io::Result<()> {
+    if allowed.is_empty() || ck.key.choose_scheme(allowed).is_none() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "TLS certificate signing key is incompatible with configured protocol versions and cipher suites",
+        ));
+    }
+    Ok(())
+}
+
 fn build_bundle(
     input: &TlsConfigInput,
     ticketer: Arc<dyn ProducesTickets>,
-) -> io::Result<(ServerConfig, Arc<SniResolver>)> {
+) -> io::Result<(ServerConfig, Arc<SniResolver>, Vec<SignatureScheme>)> {
+    let mut provider = tls_aws_lc_rs::default_provider();
+    if let Some(suites) =
+        resolve_cipher_suites(input.ciphers.as_deref(), input.ciphersuites.as_deref())?
+    {
+        provider.cipher_suites = suites;
+    }
+    if let Some(groups) = resolve_kx_groups(input.ecdh_curve.as_deref())? {
+        provider.kx_groups = groups;
+    }
+    let versions = select_versions(input.min_version.as_deref(), input.max_version.as_deref())?;
+    let has_usable_kx = versions.iter().any(|v| {
+        provider
+            .kx_groups
+            .iter()
+            .any(|g| g.usable_for_version(v.version))
+    });
+    if !has_usable_kx {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "no configured ECDH/KEM curve is usable for the enabled TLS versions",
+        ));
+    }
+    let allowed_schemes = allowed_signature_schemes(&versions, &provider.cipher_suites);
+
     let default_key = build_certified_key(&input.cert_pem, &input.key_pem)?;
+    validate_certified_key_schemes(&default_key, &allowed_schemes)?;
     let sni = Arc::new(SniResolver::new(default_key));
     for entry in &input.sni {
         let ck = build_certified_key(&entry.cert_pem, &entry.key_pem)?;
+        validate_certified_key_schemes(&ck, &allowed_schemes)?;
         if !sni.add_server_name(&entry.server_name, ck) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -321,8 +447,14 @@ fn build_bundle(
             ));
         }
     }
-    let cfg = build_server_config(input, Arc::clone(&sni), ticketer)?;
-    Ok((cfg, sni))
+    let cfg = build_server_config(
+        input,
+        Arc::new(provider),
+        &versions,
+        Arc::clone(&sni),
+        ticketer,
+    )?;
+    Ok((cfg, sni, allowed_schemes))
 }
 
 fn select_versions(
@@ -537,34 +669,29 @@ fn resolve_kx_groups(
 
 fn build_server_config(
     input: &TlsConfigInput,
+    provider: Arc<rustls::crypto::CryptoProvider>,
+    versions: &[&'static SupportedProtocolVersion],
     sni: Arc<SniResolver>,
     ticketer: Arc<dyn ProducesTickets>,
 ) -> io::Result<ServerConfig> {
-    let mut provider = tls_aws_lc_rs::default_provider();
-    if let Some(suites) =
-        resolve_cipher_suites(input.ciphers.as_deref(), input.ciphersuites.as_deref())?
-    {
-        provider.cipher_suites = suites;
-    }
-    if let Some(groups) = resolve_kx_groups(input.ecdh_curve.as_deref())? {
-        provider.kx_groups = groups;
-    }
-    let provider = Arc::new(provider);
-    let versions = select_versions(input.min_version.as_deref(), input.max_version.as_deref())?;
     let parsed_crls = input.crl_pem.as_deref().map(parse_crls).transpose()?;
-    let parsed_ca = input.ca_pem.as_deref().map(parse_certs).transpose()?;
 
     let builder = ServerConfig::builder_with_provider(Arc::clone(&provider))
-        .with_protocol_versions(&versions)
+        .with_protocol_versions(versions)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
 
     let mut cfg = if input.request_cert {
-        let ca_certs = parsed_ca.ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "requestCert requires ca or ca_file_name trust anchors",
-            )
-        })?;
+        let ca_certs = input
+            .ca_pem
+            .as_deref()
+            .map(parse_certs)
+            .transpose()?
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "requestCert requires ca or ca_file_name trust anchors",
+                )
+            })?;
         let mut roots = RootCertStore::empty();
         for cert in ca_certs {
             roots

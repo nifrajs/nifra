@@ -68,6 +68,8 @@ export class Engine2Source {
   private headersValue: Headers | undefined
   private requestValue: Request | undefined
   private controller: AbortController | undefined
+  private trailersSnapshot: Readonly<Record<string, string>> | undefined
+  private readonly eagerSignal: boolean
 
   constructor(
     server: Engine2NativeServer,
@@ -83,6 +85,7 @@ export class Engine2Source {
     bodyText: string | null,
     bodyBytes: Uint8Array<ArrayBuffer> | null | undefined,
     contentType: string | null | undefined,
+    eagerSignal = false,
   ) {
     this.server = server
     this.id = id
@@ -97,6 +100,7 @@ export class Engine2Source {
     this.bodyText = bodyText
     this.bodyBytes = bodyBytes
     this.contentType = contentType
+    this.eagerSignal = eagerSignal
   }
 
   /** Reset fields in place for zero-allocation sync-path reuse. */
@@ -134,6 +138,7 @@ export class Engine2Source {
     this.headersValue = undefined
     this.requestValue = undefined
     this.controller = undefined
+    this.trailersSnapshot = undefined
     this.onAbort = undefined
     this.onWritable = undefined
   }
@@ -171,9 +176,10 @@ export class Engine2Source {
   }
 
   get trailers(): Readonly<Record<string, string>> {
+    if (this.trailersSnapshot !== undefined) return this.trailersSnapshot
     if (this.id < 0 || !this.isH2) return {}
     const flat = this.server.getTrailers(this.id)
-    const out: Record<string, string> = {}
+    const out: Record<string, string> = Object.create(null)
     for (let i = 0; i + 1 < flat.length; i += 2) {
       const name = flat[i]
       if (name !== undefined && name.length > 0) out[name] = flat[i + 1] ?? ""
@@ -196,6 +202,9 @@ export class Engine2Source {
   }
 
   release(): void {
+    if (this.id >= 0 && this.isH2 && this.trailersSnapshot === undefined) {
+      this.trailersSnapshot = this.trailers
+    }
     if (this.diag !== undefined) {
       this.diag.finish(this.responseStatus)
       this.diag = undefined
@@ -403,6 +412,7 @@ export class Engine2Source {
         const init: RequestInit & { duplex?: "half" } = {
           method: this.method,
           headers: this.headers,
+          ...(this.eagerSignal && { signal: this.abortSignal() }),
         }
         if (this.method !== "GET" && this.method !== "HEAD") {
           if (this.bodyStream !== undefined) {

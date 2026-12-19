@@ -29,6 +29,9 @@ pub(crate) fn normalize_server_name(raw: &str) -> Option<String> {
     if labels.split('.').any(str::is_empty) {
         return None;
     }
+    if rustls::pki_types::DnsName::try_from(labels).is_err() {
+        return None;
+    }
     Some(trimmed)
 }
 

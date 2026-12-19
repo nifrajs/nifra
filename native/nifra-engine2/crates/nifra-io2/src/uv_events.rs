@@ -261,6 +261,7 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
             || st.cfg.headers_timeout_ms > 0
             || st.cfg.response_timeout_ms > 0;
         let now = monotonic_ms();
+        let max_write = st.cfg.max_write_buf_bytes;
         let UvPollState {
             ref mut conns,
             ref mut tls_enc_scratch,
@@ -278,8 +279,11 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
                             conn.req_stream_id = None;
                         } else if body_req_id.is_some() {
                             if conn.req_stream_id != body_req_id {
+                                let was_streaming = conn.req_stream_id.is_some();
                                 conn.req_stream_id = body_req_id;
-                                conn.req_start_ms = Some(now);
+                                if was_streaming || conn.req_start_ms.is_none() {
+                                    conn.req_start_ms = Some(now);
+                                }
                             } else if conn.req_start_ms.is_none() {
                                 conn.req_start_ms = Some(now);
                             }
@@ -294,10 +298,12 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
                         }
                     }
                     if !reply_bytes.is_empty() {
-                        match conn
-                            .core
-                            .write_direct_or_queue(&reply_bytes, false, tls_enc_scratch)
-                        {
+                        match conn.core.write_direct_or_queue(
+                            &reply_bytes,
+                            false,
+                            tls_enc_scratch,
+                            max_write,
+                        ) {
                             FlushAction::Close => close_now = true,
                             FlushAction::ArmWritable => {
                                 if conn.write_stall_since_ms.is_none() {
@@ -320,10 +326,12 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
                 }
                 ConnAction::CloseAfterWrite { consumed } => {
                     conn.core.consume_read(consumed);
-                    match conn
-                        .core
-                        .write_direct_or_queue(&reply_bytes, true, tls_enc_scratch)
-                    {
+                    match conn.core.write_direct_or_queue(
+                        &reply_bytes,
+                        true,
+                        tls_enc_scratch,
+                        max_write,
+                    ) {
                         FlushAction::Close => close_now = true,
                         FlushAction::ArmWritable => sync_poll_mask(uv, conn),
                         _ => {}
@@ -450,6 +458,7 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
             (r, 0) => r,
             (r, h) => r.min(h),
         };
+        let max_write = st.cfg.max_write_buf_bytes;
         let mut cbs = st.callbacks.take();
         let UvPollState {
             ref mut conns,
@@ -464,10 +473,12 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
                     h2_reply.clear();
                     cb.expire_h2_streams(id, now, req_ms, &mut h2_reply);
                     if !h2_reply.is_empty() {
-                        match conn
-                            .core
-                            .write_direct_or_queue(&h2_reply, false, tls_enc_scratch)
-                        {
+                        match conn.core.write_direct_or_queue(
+                            &h2_reply,
+                            false,
+                            tls_enc_scratch,
+                            max_write,
+                        ) {
                             FlushAction::Close => {
                                 ids.push(id);
                                 continue;

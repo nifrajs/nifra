@@ -507,7 +507,14 @@ fn finish_h1_fast_batched(
             &mut parked,
         ) {
             if let Some(conn) = st.conns.get_mut(conn_id) {
-                conn.park_frame(req_id, parked, close_after);
+                let mut park_close = close_after;
+                if conn.pending_connect_req_id == Some(req_id) {
+                    conn.pending_connect_req_id = None;
+                    conn.tunnel_head = None;
+                    conn.refuse_input = true;
+                    park_close = true;
+                }
+                conn.park_frame(req_id, parked, park_close);
             }
         }
         return true;
@@ -543,8 +550,8 @@ fn finish_h1_fast_batched(
             conn.refuse_input = true;
             should_close = true;
         }
-        if conn.pending_connect {
-            conn.pending_connect = false;
+        if conn.pending_connect_req_id == Some(req_id) {
+            conn.pending_connect_req_id = None;
             conn.tunnel_head = None;
             conn.refuse_input = true;
             should_close = true;
@@ -609,7 +616,14 @@ fn deliver_h1_frame_with(
     };
     if !conn.is_head(req_id) {
         // Out-of-order pipelined response: park until it reaches the front of the FIFO queue.
-        conn.park_frame(req_id, frame.clone(), close_after);
+        let mut park_close = close_after;
+        if conn.pending_connect_req_id == Some(req_id) {
+            conn.pending_connect_req_id = None;
+            conn.tunnel_head = None;
+            conn.refuse_input = true;
+            park_close = true;
+        }
+        conn.park_frame(req_id, frame.clone(), park_close);
         return true;
     }
     let mut should_close = close_after;
@@ -622,8 +636,8 @@ fn deliver_h1_frame_with(
         conn.refuse_input = true;
         should_close = true;
     }
-    if conn.pending_connect {
-        conn.pending_connect = false;
+    if conn.pending_connect_req_id == Some(req_id) {
+        conn.pending_connect_req_id = None;
         conn.tunnel_head = None;
         conn.refuse_input = true;
         should_close = true;

@@ -213,8 +213,8 @@ pub(crate) fn stream_end(
             conn.refuse_input = true;
             should_close = true;
         }
-        if conn.pending_connect {
-            conn.pending_connect = false;
+        if conn.pending_connect_req_id == Some(req_id) {
+            conn.pending_connect_req_id = None;
             conn.tunnel_head = None;
             conn.refuse_input = true;
             should_close = true;

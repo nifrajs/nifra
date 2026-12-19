@@ -87,7 +87,7 @@ pub(crate) fn tunnel_accept(
     let conn = st.conns.ensure(conn_id);
     conn.head_req_id = 0;
     conn.queue.clear();
-    conn.pending_connect = false;
+    conn.pending_connect_req_id = None;
     conn.tunnel = true;
     Some(conn_id)
 }
@@ -104,16 +104,17 @@ pub(crate) fn flush_pending_connect_events(shared: &Rc<RefCell<SharedState>>, tu
                 .and_then(|h2| h2.pending_connect_events.remove(&stream_id))
                 .unwrap_or_default()
         } else {
-            let extra = st
+            let (extra, eof) = st
                 .conns
                 .get_mut(tunnel_id)
-                .and_then(|c| c.tunnel_head.take());
+                .map_or((None, false), |c| (c.tunnel_head.take(), c.eof_close));
             let mut b = PendingConnectBuffer::default();
             if let Some(bytes) = extra {
                 if !bytes.is_empty() {
                     b.chunks.push(bytes);
                 }
             }
+            b.eof = eof;
             b
         };
         (buf, st.raw_env, st.on_tunnel_data_ref, st.on_tunnel_eof_ref)

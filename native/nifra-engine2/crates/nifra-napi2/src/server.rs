@@ -558,7 +558,10 @@ impl Engine2Server {
         let headers = ops::get_headers(&self.shared.borrow(), req_id);
         #[cfg(feature = "fault-injection")]
         assert!(
-            !headers.split('\n').any(|part| part == "x-nifra-panic"),
+            !headers
+                .split('\0')
+                .step_by(2)
+                .any(|name| name == "x-nifra-panic"),
             "injected fault"
         );
         headers
