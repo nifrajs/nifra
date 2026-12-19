@@ -105,6 +105,7 @@ impl UvCallbacks for H1Callbacks {
                     expect_continue,
                 }) => {
                     let req_head = &read_buf[consumed..consumed + req.head_len];
+                    let head_fresh = consumed > 0;
                     consumed += req.head_len;
                     if st
                         .conns
@@ -113,6 +114,7 @@ impl UvCallbacks for H1Callbacks {
                     {
                         return ConnAction::CloseNow;
                     }
+                    st.conns.ensure(conn_id).body_head_fresh = head_fresh;
                     drop(st);
                     match crate::req_body::start_head_stream(
                         &self.shared,
@@ -443,6 +445,11 @@ impl UvCallbacks for H1Callbacks {
         st.conns
             .get_mut(conn_id)
             .and_then(|c| c.body_stream.as_ref().map(|bs| bs.req_id))
+    }
+
+    fn body_head_fresh(&mut self, conn_id: u32) -> bool {
+        let mut st = self.shared.borrow_mut();
+        st.conns.get_mut(conn_id).is_some_and(|c| c.body_head_fresh)
     }
 
     fn is_header_complete(&mut self, conn_id: u32) -> bool {

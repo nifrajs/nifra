@@ -75,6 +75,11 @@ pub trait UvCallbacks {
     fn body_receiving_id(&mut self, _conn_id: u32) -> Option<u32> {
         None
     }
+    /// Whether the active streamed body's request head began in the read that delivered it, after
+    /// bytes of an earlier request, so it cannot share that request's header deadline.
+    fn body_head_fresh(&mut self, _conn_id: u32) -> bool {
+        false
+    }
     /// Returns `true` when headers for the current partial request have already finished parsing.
     fn is_header_complete(&mut self, _conn_id: u32) -> bool {
         false

@@ -43,6 +43,10 @@ impl UvCallbacks for Contained {
         contain(None, || self.0.body_receiving_id(conn_id))
     }
 
+    fn body_head_fresh(&mut self, conn_id: u32) -> bool {
+        contain(false, || self.0.body_head_fresh(conn_id))
+    }
+
     fn is_header_complete(&mut self, conn_id: u32) -> bool {
         contain(false, || self.0.is_header_complete(conn_id))
     }
