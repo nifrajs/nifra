@@ -202,43 +202,7 @@ pub(crate) fn stream_end(
         write_final_chunk(&mut frame);
     }
 
-    let mut promoted = None;
-    if let Some(conn) = st.conns.get_mut(conn_id) {
-        if conn
-            .body_stream
-            .as_ref()
-            .is_some_and(|bs| bs.req_id == req_id)
-        {
-            conn.body_stream = None;
-            conn.refuse_input = true;
-            should_close = true;
-        }
-        if conn.pending_connect_req_id == Some(req_id) {
-            conn.pending_connect_req_id = None;
-            conn.tunnel_head = None;
-            conn.refuse_input = true;
-            should_close = true;
-        }
-        if conn.is_head(req_id) {
-            conn.finish_head(&mut frame, &mut should_close);
-            promoted = (conn.head_req_id != 0).then_some(conn.head_req_id);
-        }
-        if !should_close && conn.eof_close && conn.is_empty() {
-            should_close = true;
-        }
-    }
-    if !should_close {
-        if let Some(next_id) = promoted {
-            if st
-                .pending
-                .get(next_id)
-                .and_then(|p| p.cold.as_ref())
-                .is_some_and(|c| c.waiting_head)
-            {
-                st.deferred_writables.push(next_id);
-            }
-        }
-    }
+    crate::flush::complete_h1_head(st, conn_id, req_id, &mut frame, &mut should_close);
     let res = server.write_to_conn(conn_id, &frame, should_close);
     st.scratch_frame = frame;
     if res == WriteResult::Closed {
@@ -322,15 +286,23 @@ fn write_h1_head_frame(
     if !st.conns.get_mut(conn_id).is_some_and(|c| c.is_head(req_id)) {
         return None;
     }
-    let pairs: Vec<(&str, &str)> = flat_headers
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|[k, v]| (k.as_str(), v.as_str()))
-        .collect();
+    let chunks = flat_headers.as_chunks::<2>().0;
     let mut frame = std::mem::take(&mut st.scratch_frame);
     frame.clear();
-    let res = encode(&mut frame, &pairs).then(|| server.write_to_conn(conn_id, &frame, false));
+    let ok = if chunks.len() <= 16 {
+        let mut stack_pairs = [("", ""); 16];
+        for (slot, [k, v]) in stack_pairs.iter_mut().zip(chunks.iter()) {
+            *slot = (k.as_str(), v.as_str());
+        }
+        encode(&mut frame, &stack_pairs[..chunks.len()])
+    } else {
+        let pairs: Vec<(&str, &str)> = chunks
+            .iter()
+            .map(|[k, v]| (k.as_str(), v.as_str()))
+            .collect();
+        encode(&mut frame, &pairs)
+    };
+    let res = ok.then(|| server.write_to_conn(conn_id, &frame, false));
     st.scratch_frame = frame;
     res
 }
@@ -345,13 +317,49 @@ pub(crate) fn negotiate_response_encoding(
     if !cfg.enabled || body_len < cfg.min_bytes {
         return None;
     }
-    if existing_headers_block
-        .windows(16)
-        .any(|w| w.eq_ignore_ascii_case(b"content-encoding"))
-    {
+    if block_has_header(existing_headers_block, b"content-encoding") {
         return None;
     }
     let ae = find_header_value(raw_head, "accept-encoding")?;
     let enc = negotiate_encoding(ae, cfg);
     (enc != ContentEncoding::Identity).then_some(enc)
+}
+
+fn block_has_header(block: &[u8], name: &[u8]) -> bool {
+    let mut rest = block;
+    while !rest.is_empty() {
+        let line_end = rest
+            .windows(2)
+            .position(|w| w == b"\r\n")
+            .unwrap_or(rest.len());
+        let line = &rest[..line_end];
+        if let Some(colon) = line.iter().position(|&b| b == b':') {
+            if line[..colon].eq_ignore_ascii_case(name) {
+                return true;
+            }
+        }
+        rest = if line_end + 2 <= rest.len() {
+            &rest[line_end + 2..]
+        } else {
+            &[]
+        };
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::block_has_header;
+
+    #[test]
+    fn block_has_header_matches_name_only_case_insensitively() {
+        assert!(block_has_header(
+            b"Content-Type: text/plain\r\nContent-Encoding: gzip\r\n",
+            b"content-encoding"
+        ));
+        assert!(!block_has_header(
+            b"X-Note: content-encoding\r\nVary: Accept-Encoding\r\n",
+            b"content-encoding"
+        ));
+    }
 }

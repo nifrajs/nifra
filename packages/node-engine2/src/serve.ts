@@ -16,6 +16,7 @@ import type {
   Engine2NativeOptions,
   EngineServer,
   FetchHandler,
+  Http2Options,
   ServeOptions,
   TlsOptions,
   TlsSniEntry,
@@ -148,8 +149,53 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
   assertU32("wsMaxMessageSize", wsMaxMessageSize)
   assertU32("wsMaxBackpressure", options.engine?.wsMaxBackpressure)
   assertU32("wsMaxLifetimeMs", options.engine?.wsMaxLifetimeMs)
+  const http2Enabled = typeof options.http2 === "object" ? true : options.http2
+  const http2Options: Http2Options | undefined =
+    typeof options.http2 === "object" ? options.http2 : undefined
+  if (http2Options !== undefined) {
+    assertU32("http2.maxConcurrentStreams", http2Options.maxConcurrentStreams)
+    assertU32("http2.initialWindowSize", http2Options.initialWindowSize)
+    assertU32("http2.maxFrameSize", http2Options.maxFrameSize)
+    assertU32("http2.maxHeaderListSize", http2Options.maxHeaderListSize)
+    assertU32("http2.headerTableSize", http2Options.headerTableSize)
+    assertU32("http2.maxSendBuffer", http2Options.maxSendBuffer)
+    assertU32("http2.keepAliveIntervalMs", http2Options.keepAliveIntervalMs)
+    assertU32("http2.keepAliveTimeoutMs", http2Options.keepAliveTimeoutMs)
+  }
   const compression = normalizeCompression(options.compression)
   const wsDeflate = normalizeWsDeflate(options.wsDeflate ?? options.engine?.wsDeflate)
+  if (wsDeflate !== undefined) {
+    assertU32("wsDeflate.threshold", wsDeflate.threshold)
+    assertU32("wsDeflate.maxDecompressedSize", wsDeflate.maxDecompressedSize)
+    if (
+      wsDeflate.serverMaxWindowBits !== undefined &&
+      (!Number.isInteger(wsDeflate.serverMaxWindowBits) ||
+        wsDeflate.serverMaxWindowBits < 9 ||
+        wsDeflate.serverMaxWindowBits > 15)
+    ) {
+      throw new RangeError(
+        "@nifrajs/node-engine2: `wsDeflate.serverMaxWindowBits` must be an integer between 9 and 15",
+      )
+    }
+    if (
+      wsDeflate.clientMaxWindowBits !== undefined &&
+      (!Number.isInteger(wsDeflate.clientMaxWindowBits) ||
+        wsDeflate.clientMaxWindowBits < 8 ||
+        wsDeflate.clientMaxWindowBits > 15)
+    ) {
+      throw new RangeError(
+        "@nifrajs/node-engine2: `wsDeflate.clientMaxWindowBits` must be an integer between 8 and 15",
+      )
+    }
+    if (
+      wsDeflate.level !== undefined &&
+      (!Number.isInteger(wsDeflate.level) || wsDeflate.level < 0 || wsDeflate.level > 9)
+    ) {
+      throw new RangeError(
+        "@nifrajs/node-engine2: `wsDeflate.level` must be an integer between 0 and 9",
+      )
+    }
+  }
   let activeTls: TlsOptions | undefined = options.tls
   const nativeTls = activeTls !== undefined ? normalizeTlsOptions(activeTls) : undefined
   const nativeOpts: Engine2NativeOptions = {
@@ -162,7 +208,8 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     ...(options.engine?.maxHeaders !== undefined && { maxHeaders: options.engine.maxHeaders }),
     ...(maxBodySize !== undefined && { maxBodySize }),
     ...(options.oversizeWindow !== undefined && { oversizeWindow: options.oversizeWindow }),
-    ...(options.http2 !== undefined && { http2: options.http2 }),
+    ...(http2Enabled !== undefined && { http2: http2Enabled }),
+    ...(http2Options !== undefined && { http2Options }),
     ...(options.engine?.reusePort !== undefined && { reusePort: options.engine.reusePort }),
     ...(options.engine?.idleTimeoutMs !== undefined && {
       idleTimeoutMs: options.engine.idleTimeoutMs,

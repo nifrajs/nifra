@@ -156,6 +156,226 @@ fn latin1_len(s: &str) -> usize {
     }
 }
 
+type DynEntry = (Box<[u8]>, Box<[u8]>);
+
+/// Stateful RFC 7541 HPACK response encoder with bounded dynamic table.
+/// Steady-state repeated headers hit the dynamic table with zero heap allocations.
+pub struct HpackEncoder {
+    dynamic: VecDeque<DynEntry>,
+    dyn_size: usize,
+    max_size: usize,
+    local_cap: usize,
+    pending_size_update: Option<usize>,
+    min_size_update: Option<usize>,
+}
+
+impl HpackEncoder {
+    pub fn new(local_cap: usize) -> Self {
+        let initial = local_cap.min(4096);
+        Self {
+            dynamic: VecDeque::new(),
+            dyn_size: 0,
+            max_size: initial,
+            local_cap,
+            pending_size_update: None,
+            min_size_update: None,
+        }
+    }
+
+    /// Apply a peer `SETTINGS_HEADER_TABLE_SIZE` update and queue RFC 7541 §6.3 size update(s).
+    pub fn set_peer_max_size(&mut self, peer_max: usize) {
+        let target = peer_max.min(self.local_cap);
+        if let Some(prev) = self.pending_size_update {
+            let cur_min = self.min_size_update.unwrap_or(prev);
+            self.min_size_update = Some(cur_min.min(target));
+        }
+        self.max_size = target;
+        self.evict();
+        self.pending_size_update = Some(target);
+    }
+
+    #[inline]
+    fn emit_pending_size_updates(&mut self, out: &mut Vec<u8>) {
+        if let Some(final_sz) = self.pending_size_update.take() {
+            if let Some(min_sz) = self.min_size_update.take() {
+                if min_sz < final_sz {
+                    encode_int(0x20, 5, min_sz, out);
+                }
+            }
+            encode_int(0x20, 5, final_sz, out);
+        }
+    }
+
+    #[inline]
+    fn find_dynamic(&self, name: &[u8], val: &[u8]) -> (Option<usize>, Option<usize>) {
+        let mut name_match = None;
+        for (pos, (k, v)) in self.dynamic.iter().enumerate() {
+            if k.eq_ignore_ascii_case(name) {
+                let idx = STATIC_LEN + 1 + pos;
+                if v.as_ref() == val {
+                    return (Some(idx), Some(idx));
+                }
+                if name_match.is_none() {
+                    name_match = Some(idx);
+                }
+            }
+        }
+        (None, name_match)
+    }
+
+    #[inline]
+    fn is_indexable(name: &str, val_len: usize) -> bool {
+        if val_len > 128 {
+            return false;
+        }
+        !(name.eq_ignore_ascii_case("date")
+            || name.eq_ignore_ascii_case("content-length")
+            || name.eq_ignore_ascii_case("set-cookie")
+            || name.eq_ignore_ascii_case("cookie")
+            || name.eq_ignore_ascii_case("authorization")
+            || name.eq_ignore_ascii_case("etag")
+            || name.eq_ignore_ascii_case("x-request-id")
+            || name.eq_ignore_ascii_case("age")
+            || name.eq_ignore_ascii_case("expires")
+            || name.eq_ignore_ascii_case("last-modified"))
+    }
+
+    fn insert(&mut self, name: &str, val_bytes: &[u8]) {
+        let entry_size = name.len() + val_bytes.len() + ENTRY_OVERHEAD;
+        if entry_size > self.max_size {
+            self.dynamic.clear();
+            self.dyn_size = 0;
+            return;
+        }
+        let lower_name: Box<[u8]> = name.bytes().map(|b| b.to_ascii_lowercase()).collect();
+        let val_box: Box<[u8]> = val_bytes.into();
+        self.dynamic.push_front((lower_name, val_box));
+        self.dyn_size += entry_size;
+        self.evict();
+    }
+
+    fn evict(&mut self) {
+        while self.dyn_size > self.max_size {
+            if let Some((k, v)) = self.dynamic.pop_back() {
+                self.dyn_size -= k.len() + v.len() + ENTRY_OVERHEAD;
+            } else {
+                self.dyn_size = 0;
+                break;
+            }
+        }
+    }
+
+    #[inline]
+    fn encode_field_bytes(&mut self, name: &str, val_bytes: &[u8], out: &mut Vec<u8>) {
+        if is_h2_forbidden_header(name) {
+            return;
+        }
+        let (exact_idx, dyn_name_idx) = if self.dynamic.is_empty() {
+            (None, None)
+        } else {
+            self.find_dynamic(name.as_bytes(), val_bytes)
+        };
+        if let Some(idx) = exact_idx {
+            encode_int(0x80, 7, idx, out);
+            return;
+        }
+        let name_idx = static_name_index(name).or(dyn_name_idx);
+        let entry_size = name.len() + val_bytes.len() + ENTRY_OVERHEAD;
+        if self.max_size > 0
+            && entry_size <= self.max_size
+            && Self::is_indexable(name, val_bytes.len())
+        {
+            if let Some(idx) = name_idx {
+                encode_int(0x40, 6, idx, out);
+            } else {
+                out.push(0x40);
+                encode_lowercase_string(name.as_bytes(), out);
+            }
+            encode_raw_string(val_bytes, out);
+            self.insert(name, val_bytes);
+        } else {
+            if let Some(idx) = name_idx {
+                encode_int(0x00, 4, idx, out);
+            } else {
+                out.push(0x00);
+                encode_lowercase_string(name.as_bytes(), out);
+            }
+            encode_raw_string(val_bytes, out);
+        }
+    }
+
+    fn encode_pairs(&mut self, pairs: &[(&str, &str)], out: &mut Vec<u8>) {
+        for &(name, val) in pairs {
+            if val.is_ascii() {
+                self.encode_field_bytes(name, val.as_bytes(), out);
+            } else {
+                let octets: Vec<u8> = val.chars().map(|c| c as u8).collect();
+                self.encode_field_bytes(name, &octets, out);
+            }
+        }
+    }
+
+    /// Encode response `:status` and raw HTTP/1.1 header block using the dynamic table.
+    pub fn encode_response_header_block(
+        &mut self,
+        status: u16,
+        block: &[u8],
+        date_text: &[u8],
+        body_len: usize,
+        out: &mut Vec<u8>,
+    ) {
+        self.emit_pending_size_updates(out);
+        encode_block_with(status, block, date_text, body_len, out, |k, v, dst| {
+            self.encode_field_bytes(k, v, dst);
+        });
+    }
+
+    /// Encode response `:status` and header slice using the dynamic table.
+    pub fn encode_response_headers(
+        &mut self,
+        status: u16,
+        headers: &[(&str, &str)],
+        out: &mut Vec<u8>,
+    ) {
+        self.emit_pending_size_updates(out);
+        encode_status(status, out);
+        self.encode_pairs(headers, out);
+    }
+
+    /// Encode trailing headers using the dynamic table.
+    pub fn encode_trailers(&mut self, trailers: &[(&str, &str)], out: &mut Vec<u8>) {
+        self.emit_pending_size_updates(out);
+        self.encode_pairs(trailers, out);
+    }
+}
+
+fn encode_block_with(
+    status: u16,
+    block: &[u8],
+    date_text: &[u8],
+    body_len: usize,
+    out: &mut Vec<u8>,
+    mut emit_field: impl FnMut(&str, &[u8], &mut Vec<u8>),
+) {
+    encode_status(status, out);
+    let mut has_cl = false;
+    for (key, val_bytes) in iter_header_block(block) {
+        if key.eq_ignore_ascii_case("content-length") {
+            has_cl = true;
+        }
+        emit_field(key, val_bytes, out);
+    }
+    if !date_text.is_empty() {
+        encode_int(0x00, 4, 33, out);
+        encode_raw_string(date_text, out);
+    }
+    if !matches!(status, 100..=199 | 204 | 304) && !(body_len == 0 && has_cl) {
+        encode_int(0x00, 4, 28, out);
+        let mut buf = itoa::Buffer::new();
+        encode_raw_string(buf.format(body_len).as_bytes(), out);
+    }
+}
+
 fn encode_status(status: u16, out: &mut Vec<u8>) {
     match status {
         200 => out.push(0x80 | 8),
@@ -231,23 +451,14 @@ pub fn encode_response_header_block(
     body_len: usize,
     out: &mut Vec<u8>,
 ) {
-    encode_status(status, out);
-    let mut has_cl = false;
-    for (key, val_bytes) in iter_header_block(block) {
-        if key.eq_ignore_ascii_case("content-length") {
-            has_cl = true;
-        }
-        encode_header_field_bytes(key, val_bytes, out);
-    }
-    if !date_text.is_empty() {
-        encode_int(0x00, 4, 33, out);
-        encode_raw_string(date_text, out);
-    }
-    if !matches!(status, 100..=199 | 204 | 304) && !(body_len == 0 && has_cl) {
-        encode_int(0x00, 4, 28, out);
-        let mut buf = itoa::Buffer::new();
-        encode_raw_string(buf.format(body_len).as_bytes(), out);
-    }
+    encode_block_with(
+        status,
+        block,
+        date_text,
+        body_len,
+        out,
+        encode_header_field_bytes,
+    );
 }
 
 /// Encode HTTP/2 trailer fields (no `:status` pseudo-header) into an HPACK header block.

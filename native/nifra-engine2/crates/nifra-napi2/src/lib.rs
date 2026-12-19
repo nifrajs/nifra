@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use napi_derive::napi;
 
 pub use init::create_engine2_server;
-pub use options::{CompressionOptions, Engine2Options, WsDeflateOptions};
+pub use options::{CompressionOptions, Engine2Options, Http2Options, WsDeflateOptions};
 pub use server::Engine2Server;
 pub use tls::{TlsServerOptions, TlsSniOptions};
 

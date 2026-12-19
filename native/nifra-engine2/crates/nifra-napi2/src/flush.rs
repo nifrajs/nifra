@@ -223,19 +223,39 @@ fn finish_response(
     let Some(mut pending) = take_pending(st, req_id, &mut stamp.out_conn_id) else {
         return false;
     };
-    #[cfg(feature = "fault-injection")]
-    {
-        let raw = pending.raw_head.as_bytes(&st.batch_heads);
-        assert!(
-            !raw.windows(b"x-nifra-panic-flush".len())
-                .any(|w| w.eq_ignore_ascii_case(b"x-nifra-panic-flush")),
-            "injected fault"
-        );
-    }
+    check_panic_flush(&pending, &st.batch_heads);
+    let try_comp = !body.is_empty()
+        && st.compression.enabled
+        && body.len() >= st.compression.min_bytes
+        && nifra_http2::h1::find_header_value(
+            pending.raw_head.as_bytes(&st.batch_heads),
+            "accept-encoding",
+        )
+        .is_some();
     if let Some(stream_id) = pending.h2_stream_id() {
         let trailers = pending.take_res_trailers();
         let outcome = match kind {
             FlushKind::Prepared(tpl) => {
+                if try_comp {
+                    if let Some((status, hdrs)) = st.templates.meta(tpl) {
+                        let copy = hdrs.to_vec();
+                        if let Some(written) = try_deliver_compressed_h2(
+                            server,
+                            st,
+                            &pending,
+                            stream_id,
+                            H2CompressPayload {
+                                status,
+                                headers_block: &copy,
+                                body,
+                                trailers: &trailers,
+                            },
+                            stamp,
+                        ) {
+                            return written;
+                        }
+                    }
+                }
                 let SharedState {
                     ref templates,
                     ref mut conns,
@@ -257,18 +277,37 @@ fn finish_response(
                     stamp.frame,
                 )
             }
-            FlushKind::Block(status, block) => crate::h2::finish_h2_block_on_conns(
-                server,
-                &mut st.conns,
-                pending.conn_id,
-                stream_id,
-                status,
-                block,
-                body,
-                &trailers,
-                stamp.date_text,
-                stamp.frame,
-            ),
+            FlushKind::Block(status, block) => {
+                if try_comp {
+                    if let Some(written) = try_deliver_compressed_h2(
+                        server,
+                        st,
+                        &pending,
+                        stream_id,
+                        H2CompressPayload {
+                            status,
+                            headers_block: block,
+                            body,
+                            trailers: &trailers,
+                        },
+                        stamp,
+                    ) {
+                        return written;
+                    }
+                }
+                crate::h2::finish_h2_block_on_conns(
+                    server,
+                    &mut st.conns,
+                    pending.conn_id,
+                    stream_id,
+                    status,
+                    block,
+                    body,
+                    &trailers,
+                    stamp.date_text,
+                    stamp.frame,
+                )
+            }
         };
         if outcome == crate::h2::H2BlockWrite::Closed {
             crate::dispatch_events::abort_conn_siblings(st, pending.conn_id);
@@ -276,8 +315,6 @@ fn finish_response(
         return outcome == crate::h2::H2BlockWrite::Written;
     }
     stamp.frame.clear();
-    let try_comp =
-        !body.is_empty() && st.compression.enabled && body.len() >= st.compression.min_bytes;
     match kind {
         FlushKind::Prepared(tpl) => {
             if try_comp {
@@ -339,6 +376,40 @@ fn take_pending(
     Some(pending)
 }
 
+fn negotiate_compression_header(
+    pending: &PendingReq,
+    st: &SharedState,
+    headers_block: &[u8],
+    body_len: usize,
+) -> Option<(nifra_http2::compress::ContentEncoding, &'static str)> {
+    let raw_head = pending.raw_head.as_bytes(&st.batch_heads);
+    let enc = crate::stream::negotiate_response_encoding(
+        raw_head,
+        headers_block,
+        body_len,
+        &st.compression,
+    )?;
+    Some((enc, enc.header_value()?))
+}
+
+fn queue_compress_work(
+    server: &UvServer,
+    enc: nifra_http2::compress::ContentEncoding,
+    body: &[u8],
+    on_done: impl FnOnce(Vec<u8>, Option<Vec<u8>>) + 'static,
+) -> bool {
+    let body_owned = body.to_vec();
+    server
+        .queue_work(
+            move || {
+                let compressed = compress_bytes(enc, &body_owned);
+                (body_owned, compressed)
+            },
+            move |(orig_body, compressed)| on_done(orig_body, compressed),
+        )
+        .is_ok()
+}
+
 fn build_compressed_headers(headers_block: &[u8], enc_header: &str) -> Vec<u8> {
     let mut ext_block = Vec::with_capacity(headers_block.len() + 64);
     ext_block.extend_from_slice(headers_block);
@@ -348,6 +419,107 @@ fn build_compressed_headers(headers_block: &[u8], enc_header: &str) -> Vec<u8> {
     ext_block
 }
 
+struct H2CompressPayload<'a> {
+    status: u16,
+    headers_block: &'a [u8],
+    body: &'a [u8],
+    trailers: &'a [(String, String)],
+}
+
+fn try_deliver_compressed_h2(
+    server: &UvServer,
+    st: &mut SharedState,
+    pending: &PendingReq,
+    stream_id: u32,
+    payload: H2CompressPayload<'_>,
+    stamp: &mut FlushStamp<'_>,
+) -> Option<bool> {
+    let H2CompressPayload {
+        status,
+        headers_block,
+        body,
+        trailers,
+    } = payload;
+    let (enc, enc_hdr) = negotiate_compression_header(pending, st, headers_block, body.len())?;
+
+    if body.len() >= OFFLOAD_COMPRESS_BYTES {
+        let headers_owned = headers_block.to_vec();
+        let trailers_owned = trailers.to_vec();
+        let conn_id = pending.conn_id;
+        let server_cb = server.clone();
+        let shared_cb = Rc::clone(stamp.shared);
+        if queue_compress_work(server, enc, body, move |orig_body, compressed| {
+            let mut st = shared_cb.borrow_mut();
+            let still_active = st
+                .conns
+                .get(conn_id)
+                .and_then(|c| c.h2.as_ref())
+                .is_some_and(|h2| h2.active_streams.contains_key(&stream_id));
+            if !still_active {
+                return;
+            }
+            let mut frame = std::mem::take(&mut st.scratch_frame);
+            frame.clear();
+            let (_, date_text) = date::now_cached();
+            let outcome = if let Some(comp) = compressed {
+                let ext_block = build_compressed_headers(&headers_owned, enc_hdr);
+                crate::h2::finish_h2_block_on_conns(
+                    &server_cb,
+                    &mut st.conns,
+                    conn_id,
+                    stream_id,
+                    status,
+                    &ext_block,
+                    &comp,
+                    &trailers_owned,
+                    &date_text,
+                    &mut frame,
+                )
+            } else {
+                crate::h2::finish_h2_block_on_conns(
+                    &server_cb,
+                    &mut st.conns,
+                    conn_id,
+                    stream_id,
+                    status,
+                    &headers_owned,
+                    &orig_body,
+                    &trailers_owned,
+                    &date_text,
+                    &mut frame,
+                )
+            };
+            st.scratch_frame = frame;
+            if outcome == crate::h2::H2BlockWrite::Closed {
+                crate::dispatch_events::abort_conn_siblings(&mut st, conn_id);
+            }
+            drop(st);
+            fire_deferred_all(&shared_cb);
+        }) {
+            return Some(true);
+        }
+    }
+
+    let compressed = compress_bytes(enc, body)?;
+    let ext_block = build_compressed_headers(headers_block, enc_hdr);
+    let outcome = crate::h2::finish_h2_block_on_conns(
+        server,
+        &mut st.conns,
+        pending.conn_id,
+        stream_id,
+        status,
+        &ext_block,
+        &compressed,
+        trailers,
+        stamp.date_text,
+        stamp.frame,
+    );
+    if outcome == crate::h2::H2BlockWrite::Closed {
+        crate::dispatch_events::abort_conn_siblings(st, pending.conn_id);
+    }
+    Some(outcome == crate::h2::H2BlockWrite::Written)
+}
+
 fn try_deliver_compressed_h1(
     server: &UvServer,
     st: &mut SharedState,
@@ -355,64 +527,40 @@ fn try_deliver_compressed_h1(
     (status, headers_block, body): (u16, &[u8], &[u8]),
     stamp: &mut FlushStamp<'_>,
 ) -> bool {
-    let raw_head = pending.raw_head.as_bytes(&st.batch_heads);
-    let Some(enc) = crate::stream::negotiate_response_encoding(
-        raw_head,
-        headers_block,
-        body.len(),
-        &st.compression,
-    ) else {
-        return false;
-    };
-    let Some(enc_hdr) = enc.header_value() else {
+    let Some((enc, enc_hdr)) = negotiate_compression_header(pending, st, headers_block, body.len())
+    else {
         return false;
     };
 
     if body.len() >= OFFLOAD_COMPRESS_BYTES {
-        let body_owned = body.to_vec();
         let headers_owned = headers_block.to_vec();
         let conn_id = pending.conn_id;
         let close_after = !pending.keep_alive;
         let server_cb = server.clone();
         let shared_cb = Rc::clone(stamp.shared);
-        let queued = server.queue_work(
-            move || {
-                let compressed = compress_bytes(enc, &body_owned);
-                (body_owned, compressed)
-            },
-            move |(orig_body, compressed)| {
-                let mut st = shared_cb.borrow_mut();
-                let mut frame = std::mem::take(&mut st.scratch_frame);
-                frame.clear();
-                let (_, date_text) = date::now_cached();
-                if let Some(comp) = compressed {
-                    let ext_block = build_compressed_headers(&headers_owned, enc_hdr);
-                    write_block_response_at(&mut frame, status, &ext_block, &date_text, &comp);
-                } else {
-                    write_block_response_at(
-                        &mut frame,
-                        status,
-                        &headers_owned,
-                        &date_text,
-                        &orig_body,
-                    );
-                }
-                deliver_h1_frame(
-                    &server_cb,
-                    &mut st,
-                    conn_id,
-                    req_id,
-                    &mut frame,
-                    close_after,
-                );
-                st.scratch_frame = frame;
-                drop(st);
-                crate::server_ops::fire_deferred_aborts(&shared_cb);
-                crate::server_ops::fire_deferred_tunnel_closes(&shared_cb);
-                crate::server_ops::fire_deferred_writables(&shared_cb);
-            },
-        );
-        if queued.is_ok() {
+        if queue_compress_work(server, enc, body, move |orig_body, compressed| {
+            let mut st = shared_cb.borrow_mut();
+            let mut frame = std::mem::take(&mut st.scratch_frame);
+            frame.clear();
+            let (_, date_text) = date::now_cached();
+            if let Some(comp) = compressed {
+                let ext_block = build_compressed_headers(&headers_owned, enc_hdr);
+                write_block_response_at(&mut frame, status, &ext_block, &date_text, &comp);
+            } else {
+                write_block_response_at(&mut frame, status, &headers_owned, &date_text, &orig_body);
+            }
+            deliver_h1_frame(
+                &server_cb,
+                &mut st,
+                conn_id,
+                req_id,
+                &mut frame,
+                close_after,
+            );
+            st.scratch_frame = frame;
+            drop(st);
+            fire_deferred_all(&shared_cb);
+        }) {
             return true;
         }
     }
@@ -485,15 +633,7 @@ fn finish_h1_fast_batched(
     let Some(pending) = take_pending(st, req_id, &mut stamp.out_conn_id) else {
         return false;
     };
-    #[cfg(feature = "fault-injection")]
-    {
-        let raw = pending.raw_head.as_bytes(&st.batch_heads);
-        assert!(
-            !raw.windows(b"x-nifra-panic-flush".len())
-                .any(|w| w.eq_ignore_ascii_case(b"x-nifra-panic-flush")),
-            "injected fault"
-        );
-    }
+    check_panic_flush(&pending, &st.batch_heads);
     let conn_id = pending.conn_id;
     let close_after = !pending.keep_alive;
     let is_head = st.conns.get_mut(conn_id).is_some_and(|c| c.is_head(req_id));
@@ -539,41 +679,7 @@ fn finish_h1_fast_batched(
         return true;
     }
     let mut should_close = close_after;
-    let mut promoted = None;
-    if let Some(conn) = st.conns.get_mut(conn_id) {
-        if conn
-            .body_stream
-            .as_ref()
-            .is_some_and(|bs| bs.req_id == req_id)
-        {
-            conn.body_stream = None;
-            conn.refuse_input = true;
-            should_close = true;
-        }
-        if conn.pending_connect_req_id == Some(req_id) {
-            conn.pending_connect_req_id = None;
-            conn.tunnel_head = None;
-            conn.refuse_input = true;
-            should_close = true;
-        }
-        conn.finish_head(stamp.frame, &mut should_close);
-        promoted = (conn.head_req_id != 0).then_some(conn.head_req_id);
-        if !should_close && conn.eof_close && conn.is_empty() {
-            should_close = true;
-        }
-    }
-    if !should_close {
-        if let Some(next_id) = promoted {
-            if st
-                .pending
-                .get(next_id)
-                .and_then(|p| p.cold.as_ref())
-                .is_some_and(|c| c.waiting_head)
-            {
-                st.deferred_writables.push(next_id);
-            }
-        }
-    }
+    complete_h1_head(st, conn_id, req_id, stamp.frame, &mut should_close);
     *run_valid_len = stamp.frame.len();
     if should_close || stamp.frame.len() >= COALESCE_FLUSH_BYTES {
         flush_coalesced_run(writer, st, conn_id, stamp.frame, should_close);
@@ -627,27 +733,71 @@ fn deliver_h1_frame_with(
         return true;
     }
     let mut should_close = close_after;
-    if conn
-        .body_stream
-        .as_ref()
-        .is_some_and(|bs| bs.req_id == req_id)
+    complete_h1_head(st, conn_id, req_id, frame, &mut should_close);
+    let res = write_fn(conn_id, frame, should_close);
+    if res == nifra_io2::WriteResult::Closed {
+        crate::dispatch_events::abort_conn_siblings(st, conn_id);
+        return should_close;
+    }
+    if should_close {
+        crate::dispatch_events::abort_conn_siblings(st, conn_id);
+    }
+    true
+}
+
+#[inline]
+#[allow(unused_variables)]
+fn check_panic_flush(pending: &PendingReq, batch_heads: &[u8]) {
+    #[cfg(feature = "fault-injection")]
     {
-        conn.body_stream = None;
-        conn.refuse_input = true;
-        should_close = true;
+        let raw = pending.raw_head.as_bytes(batch_heads);
+        assert!(
+            !raw.windows(b"x-nifra-panic-flush".len())
+                .any(|w| w.eq_ignore_ascii_case(b"x-nifra-panic-flush")),
+            "injected fault"
+        );
     }
-    if conn.pending_connect_req_id == Some(req_id) {
-        conn.pending_connect_req_id = None;
-        conn.tunnel_head = None;
-        conn.refuse_input = true;
-        should_close = true;
+}
+
+fn fire_deferred_all(shared: &Rc<RefCell<SharedState>>) {
+    crate::server_ops::fire_deferred_aborts(shared);
+    crate::server_ops::fire_deferred_tunnel_closes(shared);
+    crate::server_ops::fire_deferred_writables(shared);
+}
+
+pub(crate) fn complete_h1_head(
+    st: &mut SharedState,
+    conn_id: u32,
+    req_id: u32,
+    frame: &mut Vec<u8>,
+    should_close: &mut bool,
+) {
+    let mut promoted = None;
+    if let Some(conn) = st.conns.get_mut(conn_id) {
+        if conn
+            .body_stream
+            .as_ref()
+            .is_some_and(|bs| bs.req_id == req_id)
+        {
+            conn.body_stream = None;
+            conn.refuse_input = true;
+            *should_close = true;
+        }
+        if conn.pending_connect_req_id == Some(req_id) {
+            conn.pending_connect_req_id = None;
+            conn.tunnel_head = None;
+            conn.refuse_input = true;
+            *should_close = true;
+        }
+        if conn.is_head(req_id) {
+            conn.finish_head(frame, should_close);
+            promoted = (conn.head_req_id != 0).then_some(conn.head_req_id);
+        }
+        if !*should_close && conn.eof_close && conn.is_empty() {
+            *should_close = true;
+        }
     }
-    conn.finish_head(frame, &mut should_close);
-    let promoted = (conn.head_req_id != 0).then_some(conn.head_req_id);
-    if !should_close && conn.eof_close && conn.is_empty() {
-        should_close = true;
-    }
-    if !should_close {
+    if !*should_close {
         if let Some(next_id) = promoted {
             if st
                 .pending
@@ -659,15 +809,6 @@ fn deliver_h1_frame_with(
             }
         }
     }
-    let res = write_fn(conn_id, frame, should_close);
-    if res == nifra_io2::WriteResult::Closed {
-        crate::dispatch_events::abort_conn_siblings(st, conn_id);
-        return should_close;
-    }
-    if should_close {
-        crate::dispatch_events::abort_conn_siblings(st, conn_id);
-    }
-    true
 }
 
 #[inline]

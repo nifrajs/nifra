@@ -125,7 +125,10 @@ export function normalizeTlsOptions(tls: TlsOptions): NativeTlsOptions {
   }
 }
 
-function parseCertChain(chain: readonly Buffer[], detailed: boolean): PeerCertificateInfo | null {
+export function parseCertChain(
+  chain: readonly Buffer[],
+  detailed: boolean,
+): PeerCertificateInfo | null {
   const leaf = chain[0]
   if (leaf === undefined) return null
   const toInfo = (der: Buffer, issuerCert?: PeerCertificateInfo): PeerCertificateInfo => {

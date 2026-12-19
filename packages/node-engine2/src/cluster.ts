@@ -112,6 +112,14 @@ function recodeTls(tls: ServeOptions["tls"], codec: (v: unknown) => unknown): Se
       // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: codec is symmetric encodePem/decodePem pair over PEM fields
       ca: codec(tls.ca) as NonNullable<ServeOptions["tls"]>["ca"],
     }),
+    ...(tls.crl !== undefined && {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: codec is symmetric encodePem/decodePem pair over CRL PEM fields
+      crl: codec(tls.crl) as NonNullable<ServeOptions["tls"]>["crl"],
+    }),
+    ...(tls.ticketKeys !== undefined && {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: codec is symmetric encodePem/decodePem pair over ticketKeys binary field
+      ticketKeys: codec(tls.ticketKeys) as NonNullable<ServeOptions["tls"]>["ticketKeys"],
+    }),
     ...(tls.serverNames !== undefined && {
       serverNames: tls.serverNames.map((entry) => ({
         ...entry,

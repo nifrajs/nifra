@@ -31,6 +31,7 @@ pub(crate) struct SharedState {
     pub ws_deflate: nifra_ws2::WsDeflateConfig,
     pub ws_pubsub: crate::ws_pubsub::WsPubSub,
     pub http2_enabled: bool,
+    pub h2_config: nifra_http2::h2::H2Config,
     pub limits: ParseLimits,
     pub compression: nifra_http2::compress::CompressionConfig,
     pub templates: PreparedTemplates,

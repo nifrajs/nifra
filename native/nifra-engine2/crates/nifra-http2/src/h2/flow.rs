@@ -2,15 +2,17 @@
 
 use std::collections::VecDeque;
 
-use super::frame::{write_data_frames, write_rst_stream, ERR_CANCEL, ERR_FLOW_CONTROL_ERROR};
+use super::frame::{
+    write_data_frames, write_rst_stream, ERR_ENHANCE_YOUR_CALM, ERR_FLOW_CONTROL_ERROR,
+};
 use super::U32Map;
 
 const INITIAL_WINDOW_SIZE: i64 = 65_535;
 const MAX_FLOW_WINDOW: i64 = 0x7FFF_FFFF;
 /// Largest backlog one stream may park behind a closed window before it is reset.
 const MAX_STREAM_QUEUE_BYTES: usize = 16 * 1024 * 1024;
-/// Largest backlog a whole connection may park behind closed windows before a stream is reset.
-const MAX_CONN_QUEUE_BYTES: usize = 64 * 1024 * 1024;
+/// Default per-connection queued outbound response budget before resetting with ENHANCE_YOUR_CALM.
+pub const DEFAULT_MAX_SEND_BUFFER: usize = 16 * 1024 * 1024;
 /// Streams tracked at once; `WINDOW_UPDATE` for unseen ids is ignored beyond this so a peer cannot
 /// grow the map (and the per-update scan) without bound.
 const MAX_TRACKED_STREAMS: usize = 1024;
@@ -52,6 +54,7 @@ pub enum DataOutcome {
 pub(crate) struct FlowControl {
     conn_window: i64,
     initial_window: i64,
+    max_send_buffer: usize,
     streams: U32Map<StreamTx>,
     queued_total: usize,
     drained: Vec<u32>,
@@ -64,6 +67,7 @@ impl Default for FlowControl {
         Self {
             conn_window: INITIAL_WINDOW_SIZE,
             initial_window: INITIAL_WINDOW_SIZE,
+            max_send_buffer: DEFAULT_MAX_SEND_BUFFER,
             streams: U32Map::default(),
             queued_total: 0,
             drained: Vec::new(),
@@ -107,6 +111,10 @@ impl FlowControl {
 
     pub fn queued_bytes(&self) -> usize {
         self.queued_total
+    }
+
+    pub fn set_max_send_buffer(&mut self, max_bytes: usize) {
+        self.max_send_buffer = max_bytes.max(16 * 1024);
     }
 
     pub fn register_stream(&mut self, stream_id: u32) {
@@ -184,7 +192,7 @@ impl FlowControl {
     ) -> DataOutcome {
         if !self.streams.contains_key(&stream_id) {
             if self.streams.len() >= MAX_TRACKED_STREAMS {
-                write_rst_stream(out, stream_id, ERR_CANCEL);
+                write_rst_stream(out, stream_id, ERR_ENHANCE_YOUR_CALM);
                 return DataOutcome::Overflow;
             }
             self.streams
@@ -241,11 +249,12 @@ impl FlowControl {
         let Some(st) = self.streams.get_mut(&stream_id) else {
             return DataOutcome::Sent;
         };
-        if st.queue.len().saturating_add(data.len()) > MAX_STREAM_QUEUE_BYTES
-            || self.queued_total.saturating_add(data.len()) > MAX_CONN_QUEUE_BYTES
+        let stream_cap = MAX_STREAM_QUEUE_BYTES.min(self.max_send_buffer);
+        if st.queue.len().saturating_add(data.len()) > stream_cap
+            || self.queued_total.saturating_add(data.len()) > self.max_send_buffer
         {
             self.remove_stream(stream_id);
-            write_rst_stream(out, stream_id, ERR_CANCEL);
+            write_rst_stream(out, stream_id, ERR_ENHANCE_YOUR_CALM);
             return DataOutcome::Overflow;
         }
         st.queue.extend(data);

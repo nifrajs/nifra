@@ -28,6 +28,12 @@ pub struct H2Request {
 #[allow(clippy::large_enum_variant)]
 pub enum H2Event {
     Request(H2Request),
+    HeadStream(H2Request),
+    BodyChunk {
+        stream_id: u32,
+        data: Vec<u8>,
+        end_stream: bool,
+    },
     ConnectData(u32, Vec<u8>),
     ConnectClose(u32),
     Reset(u32),

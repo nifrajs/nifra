@@ -6,11 +6,13 @@ export type {
   Engine2Tuning as EngineTuning,
   EngineServer,
   FetchHandler,
+  Http2Options,
   PeerCertificateInfo,
   ProbeResult,
   ServeOptions,
   TlsOptions,
   TlsSniEntry,
+  WsDeflateOptions,
 } from "./abi.ts"
 export {
   bindSharedListenerSocket,
@@ -44,3 +46,11 @@ export {
 } from "./requests.ts"
 export { serve } from "./serve.ts"
 export { getPeerCertificate } from "./tls.ts"
+export type {
+  EngineSocket,
+  NifraWs,
+  NifraWsData,
+  NifraWsHandler,
+  WsPubSub,
+  WsUpgradeOutcome,
+} from "./ws.ts"

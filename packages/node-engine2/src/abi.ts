@@ -55,9 +55,23 @@ export interface WsDeflateOptions {
   readonly enabled?: boolean
   readonly serverNoContextTakeover?: boolean
   readonly clientNoContextTakeover?: boolean
+  readonly serverMaxWindowBits?: number
+  readonly clientMaxWindowBits?: number
+  readonly sharedCompressor?: boolean
   readonly threshold?: number
   readonly maxDecompressedSize?: number
   readonly level?: number
+}
+
+export interface Http2Options {
+  readonly maxConcurrentStreams?: number
+  readonly initialWindowSize?: number
+  readonly maxFrameSize?: number
+  readonly maxHeaderListSize?: number
+  readonly headerTableSize?: number
+  readonly maxSendBuffer?: number
+  readonly keepAliveIntervalMs?: number
+  readonly keepAliveTimeoutMs?: number
 }
 
 export interface ProbeResult {
@@ -146,6 +160,7 @@ export interface Engine2NativeOptions {
   readonly maxBodySize?: number
   readonly oversizeWindow?: number
   readonly http2?: boolean
+  readonly http2Options?: Http2Options
   readonly reusePort?: boolean
   readonly idleTimeoutMs?: number
   readonly requestTimeoutMs?: number
@@ -316,7 +331,7 @@ export interface ServeOptions {
   readonly allowedHosts?: readonly string[]
   readonly canonicalHost?: string
   readonly normalizeTarget?: boolean
-  readonly http2?: boolean
+  readonly http2?: boolean | Http2Options
   readonly fallback?: boolean
   readonly gracefulSignals?: boolean | NodeStopOptions
   readonly static?:

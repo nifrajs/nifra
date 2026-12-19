@@ -121,22 +121,40 @@ impl Engine2Server {
         )
     }
 
+    fn pending_conn_h2(st: &SharedState, req_id: u32) -> Option<(u32, Option<u32>)> {
+        st.pending
+            .get(req_id)
+            .map(|p| (p.conn_id, p.h2_stream_id()))
+    }
+
     #[napi(catch_unwind)]
     pub fn pause_request_body(&self, req_id: u32) -> bool {
-        self.shared
-            .borrow()
-            .pending
-            .get(req_id)
-            .is_some_and(|p| self.server.pause_read(p.conn_id))
+        let mut st = self.shared.borrow_mut();
+        let Some((conn_id, h2_sid)) = Self::pending_conn_h2(&st, req_id) else {
+            return false;
+        };
+        if let Some(sid) = h2_sid {
+            crate::h2::h2_pause_stream_body(&mut st, conn_id, sid)
+        } else {
+            self.server.pause_read(conn_id)
+        }
     }
 
     #[napi(catch_unwind)]
     pub fn resume_request_body(&self, req_id: u32) -> bool {
-        self.shared
-            .borrow()
-            .pending
-            .get(req_id)
-            .is_some_and(|p| self.server.resume_read(p.conn_id))
+        let ok = {
+            let mut st = self.shared.borrow_mut();
+            let Some((conn_id, h2_sid)) = Self::pending_conn_h2(&st, req_id) else {
+                return false;
+            };
+            if let Some(sid) = h2_sid {
+                crate::h2::h2_resume_stream_body(&self.server, &mut st, conn_id, sid)
+            } else {
+                self.server.resume_read(conn_id)
+            }
+        };
+        ops::fire_deferred_aborts(&self.shared);
+        ok
     }
 
     #[napi]

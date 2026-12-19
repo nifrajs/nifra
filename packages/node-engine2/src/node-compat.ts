@@ -25,6 +25,7 @@ export interface NodeMiddlewareContextLike {
 }
 
 const HEAD_END = Buffer.from("\r\n\r\n")
+const MAX_COMPAT_HEAD_BYTES = 64 * 1024
 const BODYLESS_STATUSES = new Set([204, 205, 304])
 
 interface CompatOutput {
@@ -126,8 +127,18 @@ export class CompatSocket extends Duplex {
           this.headBuffer.byteLength > 0 ? Buffer.concat([this.headBuffer, bytes]) : bytes
         const end = head.indexOf(HEAD_END)
         if (end < 0) {
+          if (head.byteLength > MAX_COMPAT_HEAD_BYTES) {
+            this.headBuffer = undefined
+            callback(new Error("Node response header block too large"))
+            return
+          }
           this.headBuffer = head
           callback()
+          return
+        }
+        if (end > MAX_COMPAT_HEAD_BYTES) {
+          this.headBuffer = undefined
+          callback(new Error("Node response header block too large"))
           return
         }
         bytes = head.subarray(end + HEAD_END.byteLength)
@@ -139,16 +150,38 @@ export class CompatSocket extends Duplex {
           callback(new Error("Invalid Node response status"))
           return
         }
-        const headers = new Headers()
-        for (const field of fields) {
-          const colon = field.indexOf(":")
-          headers.append(field.slice(0, colon), field.slice(colon + 1).trim())
-        }
         if (status < 200 && status !== 101) {
-          this.source?.writeInformational(status, Object.fromEntries(headers))
+          const infoHeaders: Record<string, string | string[]> = Object.create(null)
+          for (const field of fields) {
+            const colon = field.indexOf(":")
+            if (colon < 1) {
+              callback(new Error("Invalid Node response header"))
+              return
+            }
+            const name = field.slice(0, colon)
+            const value = field.slice(colon + 1).trim()
+            const prev = infoHeaders[name]
+            if (prev === undefined) {
+              infoHeaders[name] = value
+            } else if (Array.isArray(prev)) {
+              prev.push(value)
+            } else {
+              infoHeaders[name] = [prev, value]
+            }
+          }
+          this.source?.writeInformational(status, infoHeaders)
           this.headBuffer = Buffer.alloc(0)
           if (bytes.byteLength === 0) break
           continue
+        }
+        const headers = new Headers()
+        for (const field of fields) {
+          const colon = field.indexOf(":")
+          if (colon < 1) {
+            callback(new Error("Invalid Node response header"))
+            return
+          }
+          headers.append(field.slice(0, colon), field.slice(colon + 1).trim())
         }
         this.headBuffer = undefined
         if (

@@ -1,12 +1,15 @@
 //! RFC 7692 `permessage-deflate` negotiation and bounded raw DEFLATE/INFLATE codec.
 
-use std::io::{Read, Write};
+use std::cell::RefCell;
+use std::io::Write;
 
-use flate2::read::DeflateDecoder;
 use flate2::write::DeflateEncoder;
-use flate2::Compression;
+use flate2::{Compress, Compression, Decompress, FlushCompress, FlushDecompress, Status};
 
 const TAIL: [u8; 4] = [0x00, 0x00, 0xFF, 0xFF];
+const MAX_SCRATCH_CAP: usize = 64 * 1024;
+/// Upper bound on compress calls per message, so a stalled encoder cannot spin the event loop.
+const MAX_COMPRESS_ROUNDS: usize = 64;
 
 /// Configuration for RFC 7692 `permessage-deflate` on WebSocket connections.
 #[derive(Clone, Copy, Debug)]
@@ -14,6 +17,9 @@ pub struct WsDeflateConfig {
     pub enabled: bool,
     pub server_no_context_takeover: bool,
     pub client_no_context_takeover: bool,
+    pub server_max_window_bits: u8,
+    pub client_max_window_bits: u8,
+    pub shared_compressor: bool,
     pub threshold: usize,
     pub max_decompressed_size: usize,
     pub level: u32,
@@ -25,11 +31,24 @@ impl Default for WsDeflateConfig {
             enabled: false,
             server_no_context_takeover: true,
             client_no_context_takeover: true,
+            server_max_window_bits: 15,
+            client_max_window_bits: 15,
+            shared_compressor: true,
             threshold: 1024,
             max_decompressed_size: 16 * 1024 * 1024,
             level: 6,
         }
     }
+}
+
+struct SharedDeflate {
+    level: u32,
+    compress: Compress,
+    scratch: Vec<u8>,
+}
+
+thread_local! {
+    static SHARED_DEFLATE: RefCell<Option<SharedDeflate>> = const { RefCell::new(None) };
 }
 
 /// Negotiate `permessage-deflate` from a client's `Sec-WebSocket-Extensions` header.
@@ -38,8 +57,14 @@ pub fn negotiate_deflate(header_val: &str, cfg: &WsDeflateConfig) -> Option<Stri
     if !cfg.enabled {
         return None;
     }
+    // RFC 7692 / zlib raw deflate cannot safely emit window_bits == 8; require 9..=15.
+    if !(9..=15).contains(&cfg.server_max_window_bits)
+        || !(8..=15).contains(&cfg.client_max_window_bits)
+    {
+        return None;
+    }
     let mut accepted = false;
-    let mut client_max_window_bits = false;
+    let mut client_mwb_response: Option<u8> = None;
     for offer in header_val.split(',') {
         let mut parts = offer.split(';');
         let Some(name) = parts.next() else {
@@ -49,7 +74,7 @@ pub fn negotiate_deflate(header_val: &str, cfg: &WsDeflateConfig) -> Option<Stri
             continue;
         }
         let mut ok = true;
-        let mut saw_client_mwb = false;
+        let mut offer_client_mwb: Option<u8> = None;
         for param in parts {
             let param = param.trim();
             if param.is_empty() {
@@ -67,8 +92,9 @@ pub fn negotiate_deflate(header_val: &str, cfg: &WsDeflateConfig) -> Option<Stri
                     break;
                 }
             } else if k.eq_ignore_ascii_case("server_max_window_bits") {
-                match v {
-                    Some("15") => {}
+                match v.and_then(|s| s.parse::<u8>().ok()) {
+                    // Raw deflate encoder uses a 15-bit window; only accept if client allows 15.
+                    Some(15) if cfg.server_max_window_bits == 15 => {}
                     _ => {
                         ok = false;
                         break;
@@ -76,11 +102,18 @@ pub fn negotiate_deflate(header_val: &str, cfg: &WsDeflateConfig) -> Option<Stri
                 }
             } else if k.eq_ignore_ascii_case("client_max_window_bits") {
                 match v {
-                    None => saw_client_mwb = true,
+                    None => {
+                        offer_client_mwb = Some(cfg.client_max_window_bits);
+                    }
                     Some(bits) => {
                         if let Ok(n) = bits.parse::<u8>() {
                             if (8..=15).contains(&n) {
-                                saw_client_mwb = false;
+                                let negotiated = n.min(cfg.client_max_window_bits);
+                                if negotiated < n {
+                                    offer_client_mwb = Some(negotiated);
+                                } else {
+                                    offer_client_mwb = None;
+                                }
                             } else {
                                 ok = false;
                                 break;
@@ -98,19 +131,20 @@ pub fn negotiate_deflate(header_val: &str, cfg: &WsDeflateConfig) -> Option<Stri
         }
         if ok {
             accepted = true;
-            client_max_window_bits = saw_client_mwb;
+            client_mwb_response = offer_client_mwb;
             break;
         }
     }
     if !accepted {
         return None;
     }
-    // Always negotiate stateless no-context-takeover so each message compresses/decompresses
-    // independently with zero per-connection sliding-window memory overhead.
+    // Stateless per-message compression always signals no-context-takeover so every message
+    // compresses/decompresses independently with zero per-connection sliding-window memory.
     let mut out =
         String::from("permessage-deflate; server_no_context_takeover; client_no_context_takeover");
-    if client_max_window_bits {
-        out.push_str("; client_max_window_bits=15");
+    if let Some(bits) = client_mwb_response {
+        out.push_str("; client_max_window_bits=");
+        out.push_str(&bits.to_string());
     }
     Some(out)
 }
@@ -128,6 +162,70 @@ pub fn compress_message(payload: &[u8], level: u32) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Compress a WebSocket message using a thread-local reusable stateless raw DEFLATE compressor
+/// (zero compressor allocation per message). Calls `f` with the compressed slice if smaller than `payload`.
+pub fn with_compressed_message<R>(
+    payload: &[u8],
+    cfg: &WsDeflateConfig,
+    f: impl FnOnce(&[u8]) -> R,
+) -> Option<R> {
+    if !cfg.shared_compressor {
+        let comp = compress_message(payload, cfg.level)?;
+        return (comp.len() < payload.len()).then(|| f(&comp));
+    }
+    let level = cfg.level.min(9);
+    SHARED_DEFLATE.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let state = slot.get_or_insert_with(|| SharedDeflate {
+            level,
+            compress: Compress::new(Compression::new(level), false),
+            scratch: Vec::with_capacity(4096),
+        });
+        if state.level != level {
+            state.level = level;
+            state.compress = Compress::new(Compression::new(level), false);
+        } else {
+            state.compress.reset();
+        }
+        state.scratch.clear();
+
+        let mut in_pos = 0usize;
+        // A sync flush is complete only once the output ends with the empty stored block; stopping
+        // earlier (for example when the scratch filled) would silently truncate the message.
+        for _ in 0..MAX_COMPRESS_ROUNDS {
+            if state.scratch.capacity() - state.scratch.len() < 1024 {
+                state.scratch.reserve(payload.len().max(1024));
+            }
+            let before_in = state.compress.total_in() as usize;
+            let status = state
+                .compress
+                .compress_vec(&payload[in_pos..], &mut state.scratch, FlushCompress::Sync)
+                .ok()?;
+            in_pos += (state.compress.total_in() as usize) - before_in;
+            if in_pos >= payload.len()
+                && matches!(status, Status::Ok | Status::StreamEnd)
+                && state.scratch.ends_with(&TAIL)
+            {
+                break;
+            }
+        }
+        if in_pos < payload.len() || !state.scratch.ends_with(&TAIL) {
+            state.scratch.clear();
+            return None;
+        }
+        if state.scratch.ends_with(&TAIL) {
+            let new_len = state.scratch.len() - TAIL.len();
+            state.scratch.truncate(new_len);
+        }
+        let result = (state.scratch.len() < payload.len()).then(|| f(&state.scratch));
+        state.scratch.clear();
+        if state.scratch.capacity() > MAX_SCRATCH_CAP {
+            state.scratch.shrink_to(MAX_SCRATCH_CAP);
+        }
+        result
+    })
+}
+
 /// Decompress a raw DEFLATE WebSocket payload with a hard byte ceiling (`max_size`).
 /// Returns `Err(1009)` if decompressed output exceeds `max_size`, or `Err(1007)` on corrupt deflate.
 pub fn decompress_message(payload: &[u8], max_size: usize) -> Result<Vec<u8>, u16> {
@@ -135,18 +233,97 @@ pub fn decompress_message(payload: &[u8], max_size: usize) -> Result<Vec<u8>, u1
     with_tail.extend_from_slice(payload);
     with_tail.extend_from_slice(&TAIL);
 
-    let mut dec = DeflateDecoder::new(&with_tail[..]);
+    let mut dec = Decompress::new(false);
     let mut out = Vec::with_capacity(payload.len().saturating_mul(2).min(max_size));
     let mut buf = [0u8; 8192];
+    let mut in_pos = 0usize;
     loop {
-        let n = dec.read(&mut buf).map_err(|_| 1007u16)?;
-        if n == 0 {
-            break;
+        let before_in = dec.total_in() as usize;
+        let before_out = dec.total_out() as usize;
+        let status = dec
+            .decompress(&with_tail[in_pos..], &mut buf, FlushDecompress::Sync)
+            .map_err(|_| 1007u16)?;
+        let delta_in = (dec.total_in() as usize) - before_in;
+        let delta_out = (dec.total_out() as usize) - before_out;
+        in_pos += delta_in;
+        if delta_out > 0 {
+            if out.len().saturating_add(delta_out) > max_size {
+                return Err(1009);
+            }
+            out.extend_from_slice(&buf[..delta_out]);
         }
-        if out.len().saturating_add(n) > max_size {
-            return Err(1009);
+        match status {
+            Status::StreamEnd => break,
+            Status::Ok | Status::BufError => {
+                if in_pos >= with_tail.len() && delta_out == 0 {
+                    break;
+                }
+                if delta_in == 0 && delta_out == 0 {
+                    return Err(1007);
+                }
+            }
         }
-        out.extend_from_slice(&buf[..n]);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+    fn base64ish(seed: &mut u32, n: usize) -> Vec<u8> {
+        (0..n)
+            .map(|_| {
+                *seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                B64[((*seed >> 24) % 64) as usize]
+            })
+            .collect()
+    }
+
+    /// Output larger than the 4 KiB initial scratch, with a match reaching back across it.
+    fn long_distance_sample() -> Vec<u8> {
+        let mut seed = 12345;
+        let block = base64ish(&mut seed, 4000);
+        let mut v = block.clone();
+        v.extend(std::iter::repeat_n(b'x', 50));
+        v.extend(base64ish(&mut seed, 2667));
+        v.extend(block);
+        v
+    }
+
+    fn shared_roundtrip(data: &[u8]) -> Option<Vec<u8>> {
+        let mut comp = Vec::new();
+        with_compressed_message(data, &WsDeflateConfig::default(), |c| {
+            comp.extend_from_slice(c)
+        })?;
+        Some(decompress_message(&comp, 1 << 24).expect("decodes"))
+    }
+
+    #[test]
+    fn shared_compressor_keeps_messages_whose_output_outgrows_the_scratch() {
+        let data = long_distance_sample();
+        assert_eq!(shared_roundtrip(&data).as_deref(), Some(data.as_slice()));
+    }
+
+    #[test]
+    fn shared_compressor_roundtrips_every_size_across_the_scratch_boundary() {
+        let mut seed = 7;
+        for n in [
+            1usize, 15, 16, 17, 1023, 1024, 3000, 4095, 4096, 4097, 8192, 20_000, 70_000,
+        ] {
+            let data = base64ish(&mut seed, n);
+            if let Some(out) = shared_roundtrip(&data) {
+                assert_eq!(out, data, "size {n}");
+            }
+        }
+    }
+
+    #[test]
+    fn unshared_compressor_keeps_long_distance_messages() {
+        let data = long_distance_sample();
+        let comp = compress_message(&data, 6).expect("compressed");
+        assert_eq!(decompress_message(&comp, 1 << 24).expect("decodes"), data);
+    }
 }

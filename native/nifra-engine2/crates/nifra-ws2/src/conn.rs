@@ -1,6 +1,6 @@
 //! Incremental RFC 6455 + RFC 7692 WebSocket server connection state machine.
 
-use crate::deflate::{compress_message, decompress_message, WsDeflateConfig};
+use crate::deflate::{decompress_message, with_compressed_message, WsDeflateConfig};
 use crate::frame::{
     encode_close, encode_frame, encode_frame_rsv1, is_valid_close_code, OP_BINARY, OP_CLOSE,
     OP_CONT, OP_PING, OP_PONG, OP_TEXT,
@@ -21,6 +21,7 @@ pub struct WsConn {
     frag_compressed: bool,
     frag_buf: Vec<u8>,
     close_sent: bool,
+    ping_sent: bool,
     deflate: Option<WsDeflateConfig>,
     cork_buf: Option<Vec<u8>>,
 }
@@ -33,9 +34,36 @@ impl WsConn {
             frag_compressed: false,
             frag_buf: Vec::new(),
             close_sent: false,
+            ping_sent: false,
             deflate: None,
             cork_buf: None,
         }
+    }
+
+    /// Periodic idle-timeout check: sends a zero-alloc RFC 6455 `Ping` at half of `idle_ms` and
+    /// closes with code 1001 if no inbound frame arrives before `idle_ms` elapses.
+    pub fn tick_idle(
+        &mut self,
+        now_ms: u64,
+        last_active_ms: u64,
+        idle_ms: u64,
+        out_reply: &mut Vec<u8>,
+    ) -> bool {
+        if idle_ms == 0 || self.close_sent {
+            return false;
+        }
+        let elapsed = now_ms.saturating_sub(last_active_ms);
+        if elapsed >= idle_ms {
+            self.close_sent = true;
+            encode_close(1001, "idle timeout", out_reply);
+            return true;
+        }
+        let ping_at = (idle_ms / 2).max(1_000);
+        if !self.ping_sent && elapsed >= ping_at {
+            self.ping_sent = true;
+            encode_frame(OP_PING, &[], true, out_reply);
+        }
+        false
     }
 
     pub fn with_deflate(mut self, cfg: Option<WsDeflateConfig>) -> Self {
@@ -83,13 +111,14 @@ impl WsConn {
     /// payload meets `threshold`.
     pub fn encode_outbound(&self, opcode: u8, payload: &[u8], out: &mut Vec<u8>) {
         if let Some(cfg) = self.deflate {
-            if (opcode == OP_TEXT || opcode == OP_BINARY) && payload.len() >= cfg.threshold {
-                if let Some(comp) = compress_message(payload, cfg.level) {
-                    if comp.len() < payload.len() {
-                        encode_frame_rsv1(opcode, &comp, true, true, out);
-                        return;
-                    }
-                }
+            if (opcode == OP_TEXT || opcode == OP_BINARY)
+                && payload.len() >= cfg.threshold
+                && with_compressed_message(payload, &cfg, |comp| {
+                    encode_frame_rsv1(opcode, comp, true, true, out);
+                })
+                .is_some()
+            {
+                return;
             }
         }
         encode_frame(opcode, payload, true, out);
@@ -178,6 +207,7 @@ impl WsConn {
                 *byte ^= mask[i & 3];
             }
             pos = frame_end;
+            self.ping_sent = false;
 
             match opcode {
                 OP_PING => {

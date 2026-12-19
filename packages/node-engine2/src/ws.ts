@@ -4,12 +4,23 @@
  */
 import type { AsyncResource } from "node:async_hooks"
 import type { NodeServeOutcome } from "@nifrajs/node/transport"
-import type { Engine2NativeServer, FetchHandler } from "./abi.ts"
+import type { Engine2NativeServer, FetchHandler, HeaderRecord, PeerCertificateInfo } from "./abi.ts"
 import type { Engine2Source } from "./source.ts"
+import { validateFlatHeaders } from "./stream-writer.ts"
+import { parseCertChain } from "./tls.ts"
 
 const INSTALL_NATIVE_PUBLISH = Symbol.for("@nifrajs/core/install-native-publish")
 
 export type NifraWsData = string | Uint8Array
+
+export interface EngineSocket {
+  readonly id: number
+  headers(): Headers
+  query(): URLSearchParams
+  remoteAddress(): string | null
+  getBufferedAmount(): number
+  getPeerCertificate(detailed?: boolean): PeerCertificateInfo | null
+}
 
 export interface NifraWs {
   send(data: string | ArrayBufferView | ArrayBuffer): void
@@ -20,7 +31,7 @@ export interface NifraWs {
   getBufferedAmount?(): number
   cork?(callback: () => void): void
   data: unknown
-  readonly raw: unknown
+  readonly raw: EngineSocket
 }
 
 export interface WsPubSub {
@@ -52,6 +63,8 @@ export type WsUpgradeOutcome =
       readonly handler: NifraWsHandler
       readonly data: unknown
       readonly pubsub: WsPubSub
+      readonly protocol?: string
+      readonly headers?: HeaderRecord
       readonly maxPayloadBytes?: number
       sender?(
         handler: NifraWsHandler,
@@ -116,10 +129,22 @@ function toPayloadBuffer(payload: string | ArrayBufferView | ArrayBuffer): {
   }
 }
 
+function parseHeadersBlock(block: string): Headers {
+  const h = new Headers()
+  if (block !== "") {
+    const parts = block.split("\0")
+    for (let i = 0; i + 1 < parts.length; i += 2) {
+      const name = parts[i]
+      if (name !== undefined && name.length > 0) h.append(name, parts[i + 1] ?? "")
+    }
+  }
+  return h
+}
+
 class Engine2Ws implements NifraWs {
   readyState = 1
   data: unknown
-  readonly raw: { readonly id: number }
+  readonly raw: EngineSocket
   readonly send: (data: string | ArrayBufferView | ArrayBuffer) => void
   readonly #server: Engine2NativeServer
   readonly #id: number
@@ -140,14 +165,41 @@ class Engine2Ws implements NifraWs {
         ) => (payload: string | ArrayBufferView | ArrayBuffer) => void)
       | undefined,
     onError: (err: unknown) => void,
+    rawHeadersBlock: string,
+    search: string,
+    initialClientIp: string | null,
   ) {
     this.#server = server
     this.#id = id
     this.data = data
     this.#pubsub = pubsub
-    this.raw = { id }
+    let cachedHeaders: Headers | undefined
+    let cachedQuery: URLSearchParams | undefined
+    this.raw = {
+      id,
+      headers: (): Headers => {
+        cachedHeaders ??= parseHeadersBlock(rawHeadersBlock)
+        return cachedHeaders
+      },
+      query: (): URLSearchParams => {
+        cachedQuery ??= new URLSearchParams(search)
+        return cachedQuery
+      },
+      remoteAddress: (): string | null =>
+        this.#server.wsGetRemoteAddress?.(this.#id) ?? initialClientIp,
+      getBufferedAmount: (): number => this.getBufferedAmount(),
+      getPeerCertificate: (detailed = false): PeerCertificateInfo | null => {
+        const chain = this.#server.wsGetPeerCertificates?.(this.#id)
+        if (chain === null || chain === undefined || chain.length === 0) return null
+        return parseCertChain(chain, detailed)
+      },
+    }
     const rawSend = (payload: string | ArrayBufferView | ArrayBuffer): void => {
       if (this.readyState !== 1) return
+      if (typeof payload === "string" && this.#server.wsSendText !== undefined) {
+        this.#server.wsSendText(this.#id, payload)
+        return
+      }
       const { isBinary, buf } = toPayloadBuffer(payload)
       this.#server.wsSend(this.#id, isBinary, buf)
     }
@@ -234,8 +286,11 @@ export class WsRegistry {
     const installer = pubsub[INSTALL_NATIVE_PUBLISH]
     if (typeof installer === "function") {
       installer((topic, payload, exclude) => {
-        const { isBinary, buf } = toPayloadBuffer(payload)
         const excludeId = exclude instanceof Engine2Ws ? exclude.id : null
+        if (typeof payload === "string" && this.#server.wsPublishText !== undefined) {
+          return this.#server.wsPublishText(topic, payload, excludeId)
+        }
+        const { isBinary, buf } = toPayloadBuffer(payload)
         return this.#server.wsPublish(topic, isBinary, buf, excludeId)
       })
     }
@@ -264,7 +319,14 @@ export class WsRegistry {
         onReject(outcome.response)
         return
       }
-      const wsId = this.#server.wsUpgrade(source.requestId, null, null)
+      const rawHeadersBlock = this.#server.getHeaders(source.requestId)
+      const search = source.search
+      const initialIp = source.clientIp ?? null
+      const flatHeaders =
+        outcome.headers !== undefined
+          ? validateFlatHeaders(101, outcome.headers, undefined, undefined)
+          : null
+      const wsId = this.#server.wsUpgrade(source.requestId, outcome.protocol ?? null, flatHeaders)
       if (wsId === null) {
         onReject(new Response("Bad WebSocket Upgrade", { status: 400 }))
         return
@@ -291,6 +353,9 @@ export class WsRegistry {
         outcome.handler,
         outcome.sender,
         reportWsError,
+        rawHeadersBlock,
+        search,
+        initialIp,
       )
       const lifetimeTimer =
         this.#maxLifetimeMs > 0
@@ -314,7 +379,12 @@ export class WsRegistry {
     }
 
     try {
-      const result = resolver.call(this.#app, source.request)
+      const clientIp = source.clientIp
+      const result = resolver.call(
+        this.#app,
+        source.request,
+        clientIp !== undefined ? { clientIp } : undefined,
+      )
       if (result instanceof Promise) {
         inflight.set(source.requestId, source)
         result.then(handleOutcome, onFail)

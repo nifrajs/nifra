@@ -79,6 +79,7 @@ pub fn create_engine2_server(
         ws_deflate,
         ws_pubsub: crate::ws_pubsub::WsPubSub::default(),
         http2_enabled,
+        h2_config: opts.h2_config(),
         limits: opts.parse_limits(),
         compression: opts.compression_config(),
         templates,
