@@ -310,6 +310,7 @@ export class ResponseQueue {
                 : body.byteLength
           if (knownLen !== undefined) block += `content-length: ${knownLen}\r\n`
         }
+        source.captureTrailers()
         this.server.respondBlock(source.requestId, status, block, buf)
         onDone(source)
         return
@@ -330,6 +331,7 @@ export class ResponseQueue {
         if (isHead && !isBodyless(status) && headers["content-length"] !== undefined) {
           block += `content-length: ${headers["content-length"]}\r\n`
         }
+        source.captureTrailers()
         this.server.respondBlock(source.requestId, status, block, EMPTY_BUF)
         onDone(source)
         return

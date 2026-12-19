@@ -96,6 +96,8 @@ pub(crate) struct ClientConn {
     pub poll_handle: *mut c_void,
     pub last_active_ms: u64,
     pub req_start_ms: Option<u64>,
+    /// The previous read ended inside a request head, so a body that starts now belongs to it.
+    pub headers_partial: bool,
     pub req_stream_id: Option<u32>,
     pub write_stall_since_ms: Option<u64>,
 }

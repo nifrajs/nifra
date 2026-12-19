@@ -419,17 +419,22 @@ fn build_bundle(
     if let Some(groups) = resolve_kx_groups(input.ecdh_curve.as_deref())? {
         provider.kx_groups = groups;
     }
-    let versions = select_versions(input.min_version.as_deref(), input.max_version.as_deref())?;
-    let has_usable_kx = versions.iter().any(|v| {
+    let mut versions = select_versions(input.min_version.as_deref(), input.max_version.as_deref())?;
+    // A version negotiates only with a suite and a key-exchange group that both belong to it.
+    versions.retain(|v| {
         provider
-            .kx_groups
+            .cipher_suites
             .iter()
-            .any(|g| g.usable_for_version(v.version))
+            .any(|suite| suite.version().version == v.version)
+            && provider
+                .kx_groups
+                .iter()
+                .any(|g| g.usable_for_version(v.version))
     });
-    if !has_usable_kx {
+    if versions.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "no configured ECDH/KEM curve is usable for the enabled TLS versions",
+            "no enabled TLS version has both a configured cipher suite and a usable ECDH/KEM curve",
         ));
     }
     let allowed_schemes = allowed_signature_schemes(&versions, &provider.cipher_suites);

@@ -184,7 +184,15 @@ export class Engine2Source {
       const name = flat[i]
       if (name !== undefined && name.length > 0) out[name] = flat[i + 1] ?? ""
     }
+    // Trailers arrive once, with the end of the body: a non-empty set is final, and so is any set
+    // read when no body stream is still open. An empty read before EOF must stay uncached.
+    if (flat.length > 0 || this.bodyStream === undefined) this.trailersSnapshot = out
     return out
+  }
+
+  /** Keeps the trailers readable after the native response completes and drops the request id. */
+  captureTrailers(): void {
+    if (this.id >= 0 && this.isH2 && this.trailersSnapshot === undefined) void this.trailers
   }
 
   setResponseTrailers(trailers: HeaderRecord): boolean {

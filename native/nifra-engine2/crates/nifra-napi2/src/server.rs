@@ -41,11 +41,37 @@ impl Engine2Server {
         }
     }
 
+    /// Runs one request-scoped native step. A panic leaves the request half-finished with no
+    /// response coming, so the connection is closed and its other requests are aborted.
+    fn contain_request<R>(
+        &self,
+        req_id: u32,
+        on_panic: R,
+        step: impl FnOnce(&mut SharedState) -> R,
+    ) -> R {
+        let conn_id = self.shared.borrow().pending.get(req_id).map(|p| p.conn_id);
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            step(&mut self.shared.borrow_mut())
+        }));
+        match outcome {
+            Ok(value) => value,
+            Err(_) => {
+                let mut st = self.shared.borrow_mut();
+                let failed = conn_id.or_else(|| st.remove_pending(req_id).map(|p| p.conn_id));
+                if let Some(cid) = failed {
+                    self.server.close_conn(cid);
+                    crate::dispatch_events::abort_conn_siblings(&mut st, cid);
+                }
+                on_panic
+            }
+        }
+    }
+
     fn with_flush_stamp(
         &self,
+        st: &mut SharedState,
         f: impl FnOnce(&UvServer, &mut SharedState, &mut FlushStamp<'_>) -> bool,
     ) -> bool {
-        let mut st = self.shared.borrow_mut();
         let mut frame = std::mem::take(&mut st.scratch_frame);
         let (sec, date_text) = date::now_cached();
         let mut stamp = FlushStamp {
@@ -55,7 +81,7 @@ impl Engine2Server {
             out_conn_id: None,
             shared: &self.shared,
         };
-        let ok = f(&self.server, &mut st, &mut stamp);
+        let ok = f(&self.server, st, &mut stamp);
         st.scratch_frame = frame;
         ok
     }
@@ -427,8 +453,10 @@ impl Engine2Server {
 
     #[napi(catch_unwind)]
     pub fn respond_prepared(&self, req_id: u32, template_id: u32, body: Buffer) -> bool {
-        let ok = self.with_flush_stamp(|server, st, stamp| {
-            finish_prepared(server, st, req_id, template_id, body.as_ref(), stamp)
+        let ok = self.contain_request(req_id, false, |st| {
+            self.with_flush_stamp(st, |server, st, stamp| {
+                finish_prepared(server, st, req_id, template_id, body.as_ref(), stamp)
+            })
         });
         ops::fire_deferred_aborts(&self.shared);
         ops::fire_deferred_tunnel_closes(&self.shared);
@@ -453,16 +481,18 @@ impl Engine2Server {
             }
             block_bytes.push(c as u8);
         }
-        let ok = self.with_flush_stamp(|server, st, stamp| {
-            finish_block(
-                server,
-                st,
-                req_id,
-                status as u16,
-                &block_bytes,
-                body.as_ref(),
-                stamp,
-            )
+        let ok = self.contain_request(req_id, false, |st| {
+            self.with_flush_stamp(st, |server, st, stamp| {
+                finish_block(
+                    server,
+                    st,
+                    req_id,
+                    status as u16,
+                    &block_bytes,
+                    body.as_ref(),
+                    stamp,
+                )
+            })
         });
         ops::fire_deferred_aborts(&self.shared);
         ops::fire_deferred_tunnel_closes(&self.shared);
@@ -480,14 +510,9 @@ impl Engine2Server {
     ) -> u32 {
         let hdrs = flat_headers.unwrap_or_default();
         let cl = content_length.and_then(|v| (v >= 0.0 && v.is_finite()).then_some(v as u64));
-        let ok = stream_write_head(
-            &self.server,
-            &mut self.shared.borrow_mut(),
-            req_id,
-            status as u16,
-            &hdrs,
-            cl,
-        );
+        let ok = self.contain_request(req_id, 0, |st| {
+            stream_write_head(&self.server, st, req_id, status as u16, &hdrs, cl)
+        });
         ops::fire_deferred_aborts(&self.shared);
         ops::fire_deferred_tunnel_closes(&self.shared);
         ok
@@ -495,12 +520,9 @@ impl Engine2Server {
 
     #[napi(catch_unwind)]
     pub fn write(&self, req_id: u32, chunk: Buffer) -> bool {
-        let ok = stream_write_chunk(
-            &self.server,
-            &mut self.shared.borrow_mut(),
-            req_id,
-            chunk.as_ref(),
-        );
+        let ok = self.contain_request(req_id, false, |st| {
+            stream_write_chunk(&self.server, st, req_id, chunk.as_ref())
+        });
         ops::fire_deferred_aborts(&self.shared);
         ops::fire_deferred_tunnel_closes(&self.shared);
         ok
@@ -508,12 +530,9 @@ impl Engine2Server {
 
     #[napi(catch_unwind)]
     pub fn end(&self, req_id: u32, chunk: Option<Buffer>) -> bool {
-        let ok = stream_end(
-            &self.server,
-            &mut self.shared.borrow_mut(),
-            req_id,
-            chunk.as_deref(),
-        );
+        let ok = self.contain_request(req_id, false, |st| {
+            stream_end(&self.server, st, req_id, chunk.as_deref())
+        });
         ops::fire_deferred_aborts(&self.shared);
         ops::fire_deferred_tunnel_closes(&self.shared);
         ops::fire_deferred_writables(&self.shared);
@@ -522,7 +541,7 @@ impl Engine2Server {
 
     #[napi(catch_unwind)]
     pub fn abort_stream(&self, req_id: u32) -> bool {
-        let ok = stream_abort(&self.server, &mut self.shared.borrow_mut(), req_id);
+        let ok = self.contain_request(req_id, false, |st| stream_abort(&self.server, st, req_id));
         ops::fire_deferred_aborts(&self.shared);
         ops::fire_deferred_tunnel_closes(&self.shared);
         ok
@@ -536,13 +555,9 @@ impl Engine2Server {
         flat_headers: Option<Vec<String>>,
     ) -> bool {
         let hdrs = flat_headers.unwrap_or_default();
-        let ok = send_informational(
-            &self.server,
-            &mut self.shared.borrow_mut(),
-            req_id,
-            status as u16,
-            &hdrs,
-        );
+        let ok = self.contain_request(req_id, false, |st| {
+            send_informational(&self.server, st, req_id, status as u16, &hdrs)
+        });
         ops::fire_deferred_aborts(&self.shared);
         ops::fire_deferred_tunnel_closes(&self.shared);
         ok

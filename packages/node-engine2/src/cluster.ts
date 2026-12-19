@@ -408,7 +408,9 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
           if (reloadErr !== undefined) {
             fresh.retiring = true
             if (!fresh.worker.isDead()) fresh.worker.process.kill("SIGKILL")
-            throw new Error(`@nifrajs/node-engine2: replacement TLS sync failed: ${reloadErr}`)
+            throw new Error(
+              `@nifrajs/node-engine2: reloadTls is not applied by the replacement worker: ${reloadErr}`,
+            )
           }
         }
       } catch (err) {
@@ -447,7 +449,9 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
     }
     const targets = [...slots.values()].filter((s) => s.listening)
     if (targets.length === 0) {
-      throw new Error("@nifrajs/node-engine2: reloadTls has no listening workers to validate TLS")
+      throw new Error(
+        "@nifrajs/node-engine2: reloadTls is not applied: no listening workers to validate TLS",
+      )
     }
     const nextVersion = tls !== undefined ? currentTlsVersion + 1 : currentTlsVersion
     const results = await Promise.all(
@@ -455,7 +459,7 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
     )
     const failures = results.filter((e): e is string => e !== undefined)
     if (failures.length > 0) {
-      throw new Error(`@nifrajs/node-engine2: reloadTls failed: ${failures.join("; ")}`)
+      throw new Error(`@nifrajs/node-engine2: reloadTls is not applied by ${failures.join("; ")}`)
     }
     if (tls !== undefined) {
       currentTls = tls
