@@ -14,6 +14,7 @@ import {
 import {
   BAD_REQUEST_BODY,
   type Engine2NativeServer,
+  type EngineServer,
   type FetchHandler,
   FLAG_CT_JSON,
   FLAG_HAS_BODY,
@@ -33,6 +34,8 @@ import {
   type SharedBuffers,
 } from "./abi.ts"
 import type { ConnectRegistry } from "./connect.ts"
+import { beginHttpDiagnostics, hasHttpDiagnosticsSubscribers } from "./diagnostics.ts"
+import type { RequestBodyStreamRegistry } from "./req-body-stream.ts"
 import type { ResponseQueue } from "./response-queue.ts"
 import { Engine2Source } from "./source.ts"
 import type { WsRegistry } from "./ws.ts"
@@ -49,15 +52,19 @@ export interface DispatchConfig {
   readonly policy: Parameters<typeof resolveRequestHost>[1] & { readonly normalizeTarget: boolean }
   readonly policedHost: boolean
   readonly checkHost: boolean
+  readonly maxBodySize: number
   readonly staticResolver: StaticRequestResolver | undefined
   readonly wsRegistry: WsRegistry | undefined
   readonly connectRegistry: ConnectRegistry | undefined
+  readonly reqBodyRegistry: RequestBodyStreamRegistry | undefined
+  readonly serverHandleRef: { current: EngineServer | undefined }
   readonly report: ((error: unknown) => void) | undefined
 }
 
 export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => void {
   const { app, server, bufs, queue, inflight, protocol, policy, policedHost, checkHost } = cfg
-  const { staticResolver, wsRegistry, connectRegistry, report } = cfg
+  const { maxBodySize, staticResolver, wsRegistry, connectRegistry, reqBodyRegistry } = cfg
+  const { serverHandleRef, report } = cfg
   const { inMeta, inData, inSlotU32s } = bufs
   const resolveNodeSource = app.resolveNodeSource
   const normalizeTarget = policy.normalizeTarget
@@ -65,6 +72,7 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
   const requestScope = needsRequestScope()
   let currentRequestScope: AsyncResource | undefined
   let pooledSource: Engine2Source | undefined
+  let batchDiagActive = false
 
   const finish = (source: Engine2Source): void => {
     if (source.settled) return
@@ -74,6 +82,10 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
   }
 
   const fail = (source: Engine2Source, error: unknown): void => {
+    if (error instanceof Response && !source.aborted && !source.settled && !source.headWritten) {
+      settleOutcome(source, { kind: "response", response: error }, source.method === "HEAD")
+      return
+    }
     report?.(error)
     if (!source.aborted && !source.settled) {
       try {
@@ -149,14 +161,14 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
 
   const dispatchBatched = (i: number): void => {
     const b = i * inSlotU32s
-    const reqId = inMeta[b] as number
-    const flags = inMeta[b + 1] as number
+    const reqId = inMeta[b] ?? 0
+    const flags = inMeta[b + 1] ?? 0
 
     let authority: string | undefined
     if (policedHost || checkHost || (flags & FLAG_HOST_VALID) === 0) {
       const hasInlineHost = (flags & FLAG_HAS_HOST) !== 0
-      const hostOff = hasInlineHost ? (inMeta[b + 10] as number) : 0
-      const hostLen = hasInlineHost ? (inMeta[b + 11] as number) : 0
+      const hostOff = hasInlineHost ? (inMeta[b + 10] ?? 0) : 0
+      const hostLen = hasInlineHost ? (inMeta[b + 11] ?? 0) : 0
       const inlineHost = hasInlineHost
         ? hostLen === 0
           ? ""
@@ -197,14 +209,11 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
     }
 
     const methodIdx = flags & METHOD_MASK
-    const method =
-      methodIdx < METHODS.length
-        ? (METHODS[methodIdx] as string)
-        : (server.getMethod(reqId) ?? "GET")
+    const method = METHODS[methodIdx] ?? server.getMethod(reqId) ?? "GET"
     const isHead = methodIdx === 5
-    const pathOff = inMeta[b + 2] as number
-    const pathLen = inMeta[b + 3] as number
-    const queryLen = inMeta[b + 5] as number
+    const pathOff = inMeta[b + 2] ?? 0
+    const pathLen = inMeta[b + 3] ?? 0
+    const queryLen = inMeta[b + 5] ?? 0
 
     const rawPath = inData.toString("latin1", pathOff, pathOff + pathLen)
     let pathname: string
@@ -215,14 +224,13 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
       if (queryLen === 0) {
         search = ""
       } else {
-        const queryOff = inMeta[b + 4] as number
+        const queryOff = inMeta[b + 4] ?? 0
         search = `?${inData.toString("latin1", queryOff, queryOff + queryLen)}`
       }
     } else {
+      const queryOff = inMeta[b + 4] ?? 0
       const rawQuery =
-        queryLen === 0
-          ? ""
-          : inData.toString("latin1", inMeta[b + 4] as number, (inMeta[b + 4] as number) + queryLen)
+        queryLen === 0 ? "" : inData.toString("latin1", queryOff, queryOff + queryLen)
       const asSent = queryLen === 0 ? rawPath : `${rawPath}?${rawQuery}`
       target = resolveRequestTarget(asSent, normalizeTarget)
       const qIdx = target === asSent ? (queryLen === 0 ? -1 : rawPath.length) : target.indexOf("?")
@@ -235,9 +243,9 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
     let bodyBytes: Uint8Array<ArrayBuffer> | null | undefined = null
     let contentType: string | null | undefined
     if ((flags & FLAG_HAS_BODY) !== 0) {
-      bodyLen = inMeta[b + 7] as number
+      bodyLen = inMeta[b + 7] ?? 0
       if ((flags & (FLAG_LARGE_BODY | FLAG_STREAM_BODY)) === 0) {
-        const bodyOff = inMeta[b + 6] as number
+        const bodyOff = inMeta[b + 6] ?? 0
         if ((flags & FLAG_IS_ASCII_BODY) !== 0) {
           bodyText = inData.toString("latin1", bodyOff, bodyOff + bodyLen)
         } else {
@@ -250,11 +258,11 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
       if ((flags & FLAG_HAS_CT) === 0) {
         contentType = null
       } else {
-        const ctLen = inMeta[b + 9] as number
+        const ctLen = inMeta[b + 9] ?? 0
         if ((flags & FLAG_CT_JSON) !== 0 && ctLen === 16) {
           contentType = JSON_CONTENT_TYPE
         } else {
-          const ctOff = inMeta[b + 8] as number
+          const ctOff = inMeta[b + 8] ?? 0
           contentType = inData.toString("latin1", ctOff, ctOff + ctLen)
         }
       }
@@ -295,6 +303,12 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
         contentType,
       )
       source.asyncScope = currentRequestScope
+    }
+    if (reqBodyRegistry !== undefined && (flags & FLAG_STREAM_BODY) !== 0) {
+      source.attachBodyStream(reqBodyRegistry.create(reqId), maxBodySize)
+    }
+    if (batchDiagActive && serverHandleRef.current !== undefined) {
+      source.diag = beginHttpDiagnostics(source, serverHandleRef.current)
     }
 
     try {
@@ -385,6 +399,7 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
   }
 
   return (count: number): void => {
+    batchDiagActive = hasHttpDiagnosticsSubscribers()
     if (requestScope) serveScope.runInAsyncScope(dispatchAll, undefined, count)
     else dispatchAll(count)
     queue.flush()

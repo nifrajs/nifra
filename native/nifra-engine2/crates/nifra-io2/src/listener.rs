@@ -1,12 +1,43 @@
-//! Non-blocking TCP listener binding and accept helpers.
+//! Non-blocking TCP, Unix domain socket, and inherited-fd listener helpers.
 
 #![cfg(unix)]
 
 use std::io;
 use std::net::{IpAddr, SocketAddr, TcpListener};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
+use std::os::unix::fs::FileTypeExt;
 
-use socket2::{Domain, Protocol, Socket, Type};
+use socket2::{Domain, Protocol, SockAddr, Socket, Type};
+
+/// Source describing how a server listener socket is acquired.
+pub enum ListenerSource<'a> {
+    Tcp { host: &'a str, port: u16 },
+    Unix(&'a str),
+    InheritedFd(i32),
+}
+
+/// Open a listener from `source` and return `(fd, actual_port, unix_path_for_cleanup)`.
+pub fn open_listener(
+    source: ListenerSource<'_>,
+    backlog: i32,
+    reuse_port: bool,
+) -> io::Result<(OwnedFd, u16, Option<String>)> {
+    match source {
+        ListenerSource::Tcp { host, port } => {
+            let (fd, actual_port) = bind_tcp_listener(host, port, backlog, reuse_port)?;
+            Ok((fd, actual_port, None))
+        }
+        ListenerSource::Unix(path) => {
+            let fd = bind_unix_listener(path, backlog)?;
+            let cleanup = (!path.starts_with('\0')).then(|| path.to_owned());
+            Ok((fd, 0, cleanup))
+        }
+        ListenerSource::InheritedFd(raw_fd) => {
+            let (fd, actual_port) = adopt_listener_fd(raw_fd)?;
+            Ok((fd, actual_port, None))
+        }
+    }
+}
 
 /// Bind a non-blocking TCP listener and return `(fd, actual_port)`.
 pub fn bind_tcp_listener(
@@ -26,7 +57,6 @@ pub fn bind_tcp_listener(
     };
     let sock = Socket::new(domain, Type::STREAM, Some(Protocol::TCP))?;
     sock.set_reuse_address(true)?;
-    #[cfg(unix)]
     if reuse_port {
         let _ = sock.set_reuse_port(true);
     }
@@ -37,6 +67,85 @@ pub fn bind_tcp_listener(
     let actual_port = listener.local_addr()?.port();
     let owned: OwnedFd = listener.into();
     Ok((owned, actual_port))
+}
+
+/// Bind a passive TCP listener and return its raw descriptor and bound port for cluster IPC.
+pub fn bind_shared_listener(host: &str, port: u16, backlog: i32) -> io::Result<(i32, u16)> {
+    let (owned, actual_port) = bind_tcp_listener(host, port, backlog, false)?;
+    Ok((owned.into_raw_fd(), actual_port))
+}
+
+/// Duplicate a listener descriptor (`F_DUPFD_CLOEXEC`) for handing off across IPC boundaries.
+pub fn dup_listener_fd(raw_fd: i32) -> io::Result<i32> {
+    if raw_fd < 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "listener fd must be non-negative",
+        ));
+    }
+    // SAFETY: `fcntl(F_DUPFD_CLOEXEC)` safely duplicates a live descriptor or returns -1 (EBADF).
+    let dup = unsafe { libc::fcntl(raw_fd, libc::F_DUPFD_CLOEXEC, 0) };
+    if dup < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(dup)
+}
+
+/// Bind a non-blocking Unix domain stream socket at `path`, removing any stale socket file first.
+pub fn bind_unix_listener(path: &str, backlog: i32) -> io::Result<OwnedFd> {
+    if path.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "unix socket path must not be empty",
+        ));
+    }
+    if !path.starts_with('\0') {
+        if let Ok(meta) = std::fs::symlink_metadata(path) {
+            if meta.file_type().is_socket() {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+    let addr = SockAddr::unix(path)?;
+    let sock = Socket::new(Domain::UNIX, Type::STREAM, None)?;
+    sock.set_nonblocking(true)?;
+    sock.bind(&addr)?;
+    sock.listen(backlog.max(128))?;
+    Ok(sock.into())
+}
+
+/// Duplicate an inherited listener fd, mark it non-blocking, and inspect its bound port if IP.
+pub fn adopt_listener_fd(raw_fd: i32) -> io::Result<(OwnedFd, u16)> {
+    let dup = dup_listener_fd(raw_fd)?;
+    // SAFETY: `dup` is a freshly duplicated owned descriptor.
+    let owned = unsafe { OwnedFd::from_raw_fd(dup) };
+    set_nonblocking(owned.as_raw_fd());
+    let port = query_socket_port(owned.as_raw_fd());
+    Ok((owned, port))
+}
+
+fn query_socket_port(fd: libc::c_int) -> u16 {
+    // SAFETY: `sockaddr_storage` is a plain C struct safe to zero-initialize.
+    let mut storage: libc::sockaddr_storage = unsafe { std::mem::zeroed() };
+    let mut len = std::mem::size_of::<libc::sockaddr_storage>() as libc::socklen_t;
+    // SAFETY: `getsockname` writes into `storage` bounded by `len`.
+    let rc = unsafe { libc::getsockname(fd, (&raw mut storage).cast(), &mut len) };
+    if rc != 0 {
+        return 0;
+    }
+    match libc::c_int::from(storage.ss_family) {
+        libc::AF_INET => {
+            // SAFETY: `ss_family == AF_INET` guarantees `sockaddr_in` layout.
+            let addr = unsafe { *(&raw const storage).cast::<libc::sockaddr_in>() };
+            u16::from_be(addr.sin_port)
+        }
+        libc::AF_INET6 => {
+            // SAFETY: `ss_family == AF_INET6` guarantees `sockaddr_in6` layout.
+            let addr = unsafe { *(&raw const storage).cast::<libc::sockaddr_in6>() };
+            u16::from_be(addr.sin6_port)
+        }
+        _ => 0,
+    }
 }
 
 /// Accept one non-blocking client socket, setting `O_NONBLOCK` and `TCP_NODELAY`.
@@ -62,13 +171,20 @@ pub fn accept_nonblocking(listener_fd: &OwnedFd) -> io::Result<Option<OwnedFd>> 
     }
 }
 
-fn set_nonblocking_and_nodelay(fd: libc::c_int) {
-    // SAFETY: Standard `fcntl` and `setsockopt` calls on an owned TCP socket descriptor.
+fn set_nonblocking(fd: libc::c_int) {
+    // SAFETY: Standard `fcntl` on a valid descriptor.
     unsafe {
         let flags = libc::fcntl(fd, libc::F_GETFL, 0);
         if flags >= 0 {
             libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
         }
+    }
+}
+
+fn set_nonblocking_and_nodelay(fd: libc::c_int) {
+    set_nonblocking(fd);
+    // SAFETY: Standard `setsockopt` on an accepted client descriptor (EOPNOTSUPP on Unix sockets is harmless).
+    unsafe {
         let one: libc::c_int = 1;
         libc::setsockopt(
             fd,

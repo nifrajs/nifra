@@ -1,6 +1,7 @@
 //! RFC 9113 HTTP/2 + RFC 7541 HPACK implementation for `nifra-http2`.
 
 pub mod conn;
+mod conn_out;
 mod flow;
 pub mod frame;
 pub mod hpack;
@@ -161,9 +162,17 @@ mod tests {
         };
         let mut first = Vec::new();
         conn.encode_head(1, 200, &[], true, &mut first);
-        assert_eq!(block_of(&first)[0], 0x20, "table size update to 0 comes first");
+        assert_eq!(
+            block_of(&first)[0],
+            0x20,
+            "table size update to 0 comes first"
+        );
         let mut second = Vec::new();
         conn.encode_head(3, 200, &[], true, &mut second);
-        assert_eq!(block_of(&second), vec![0x88], "only the first block carries it");
+        assert_eq!(
+            block_of(&second),
+            vec![0x88],
+            "only the first block carries it"
+        );
     }
 }

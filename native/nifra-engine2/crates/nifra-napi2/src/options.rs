@@ -1,9 +1,10 @@
-//! N-API server startup options (`Engine2Options`, `CompressionOptions`) and config builders.
+//! N-API server startup options (`Engine2Options`, `CompressionOptions`, `WsDeflateOptions`) and config builders.
 
 use napi_derive::napi;
 use nifra_http2::compress::CompressionConfig;
 use nifra_http2::h1::ParseLimits;
 use nifra_io2::SocketConfig;
+use nifra_ws2::WsDeflateConfig;
 
 use crate::tls::TlsServerOptions;
 
@@ -15,6 +16,17 @@ pub struct CompressionOptions {
     pub gzip: Option<bool>,
     pub deflate: Option<bool>,
     pub min_bytes: Option<u32>,
+}
+
+#[napi(object)]
+#[derive(Default)]
+pub struct WsDeflateOptions {
+    pub enabled: Option<bool>,
+    pub server_no_context_takeover: Option<bool>,
+    pub client_no_context_takeover: Option<bool>,
+    pub threshold: Option<u32>,
+    pub max_decompressed_size: Option<u32>,
+    pub level: Option<u32>,
 }
 
 #[napi(object)]
@@ -31,7 +43,15 @@ pub struct Engine2Options {
     pub reuse_port: Option<bool>,
     pub idle_timeout_ms: Option<u32>,
     pub request_timeout_ms: Option<u32>,
+    pub headers_timeout_ms: Option<u32>,
+    pub response_timeout_ms: Option<u32>,
     pub ws_max_message_size: Option<u32>,
+    pub ws_max_backpressure: Option<u32>,
+    pub ws_close_on_backpressure_limit: Option<bool>,
+    pub ws_deflate: Option<WsDeflateOptions>,
+    pub stream_request_bodies: Option<bool>,
+    pub unix_path: Option<String>,
+    pub listener_fd: Option<i32>,
     pub compression: Option<CompressionOptions>,
     pub tls: Option<TlsServerOptions>,
 }
@@ -49,6 +69,7 @@ impl Engine2Options {
             oversize_window: self
                 .oversize_window
                 .map_or(d.oversize_window, |v| v as usize),
+            stream_body: self.stream_request_bodies.unwrap_or(d.stream_body),
         }
     }
 
@@ -67,6 +88,28 @@ impl Engine2Options {
             })
     }
 
+    pub fn ws_deflate_config(&self) -> WsDeflateConfig {
+        self.ws_deflate
+            .as_ref()
+            .map_or_else(WsDeflateConfig::default, |c| {
+                let d = WsDeflateConfig::default();
+                WsDeflateConfig {
+                    enabled: c.enabled.unwrap_or(true),
+                    server_no_context_takeover: c
+                        .server_no_context_takeover
+                        .unwrap_or(d.server_no_context_takeover),
+                    client_no_context_takeover: c
+                        .client_no_context_takeover
+                        .unwrap_or(d.client_no_context_takeover),
+                    threshold: c.threshold.map_or(d.threshold, |v| v as usize),
+                    max_decompressed_size: c
+                        .max_decompressed_size
+                        .map_or(d.max_decompressed_size, |v| v as usize),
+                    level: c.level.unwrap_or(d.level),
+                }
+            })
+    }
+
     pub fn socket_config(&self) -> SocketConfig {
         let d = SocketConfig::default();
         SocketConfig {
@@ -79,6 +122,12 @@ impl Engine2Options {
             request_timeout_ms: self
                 .request_timeout_ms
                 .map_or(d.request_timeout_ms, u64::from),
+            headers_timeout_ms: self
+                .headers_timeout_ms
+                .map_or(d.headers_timeout_ms, u64::from),
+            response_timeout_ms: self
+                .response_timeout_ms
+                .map_or(d.response_timeout_ms, u64::from),
         }
     }
 }

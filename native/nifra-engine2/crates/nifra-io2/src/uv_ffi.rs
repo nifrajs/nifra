@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 pub(crate) const UV_CHECK: c_int = 2;
 pub(crate) const UV_POLL: c_int = 8;
 pub(crate) const UV_TIMER: c_int = 13;
+pub(crate) const UV_WORK_REQ: c_int = 7;
 
 pub(crate) const UV_READABLE: c_int = 1;
 pub(crate) const UV_WRITABLE: c_int = 2;
@@ -19,6 +20,8 @@ pub(crate) type UvPollCb = unsafe extern "C" fn(handle: *mut c_void, status: c_i
 pub(crate) type UvCheckCb = unsafe extern "C" fn(handle: *mut c_void);
 pub(crate) type UvTimerCb = unsafe extern "C" fn(handle: *mut c_void);
 pub(crate) type UvCloseCb = unsafe extern "C" fn(handle: *mut c_void);
+pub(crate) type UvWorkCb = unsafe extern "C" fn(req: *mut c_void);
+pub(crate) type UvAfterWorkCb = unsafe extern "C" fn(req: *mut c_void, status: c_int);
 
 pub(crate) struct UvApi {
     pub handle_get_data: unsafe extern "C" fn(*const c_void) -> *mut c_void,
@@ -35,9 +38,14 @@ pub(crate) struct UvApi {
     pub unref: unsafe extern "C" fn(*mut c_void),
     pub close: unsafe extern "C" fn(*mut c_void, UvCloseCb),
     pub is_closing: unsafe extern "C" fn(*const c_void) -> c_int,
+    pub req_get_data: unsafe extern "C" fn(*const c_void) -> *mut c_void,
+    pub req_set_data: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    pub queue_work:
+        unsafe extern "C" fn(*mut c_void, *mut c_void, UvWorkCb, UvAfterWorkCb) -> c_int,
     pub poll_size: usize,
     pub check_size: usize,
     pub timer_size: usize,
+    pub work_req_size: usize,
 }
 
 // SAFETY: `UvApi` holds only immutable function pointers and handle sizes resolved once.
@@ -65,11 +73,13 @@ pub(crate) fn uv_api() -> io::Result<&'static UvApi> {
         unsafe {
             let handle_size: unsafe extern "C" fn(c_int) -> usize =
                 resolve_sym(b"uv_handle_size\0")?;
+            let req_size: unsafe extern "C" fn(c_int) -> usize = resolve_sym(b"uv_req_size\0")?;
             let poll_size = handle_size(UV_POLL);
             let check_size = handle_size(UV_CHECK);
             let timer_size = handle_size(UV_TIMER);
-            if poll_size == 0 || check_size == 0 || timer_size == 0 {
-                return Err("uv_handle_size returned 0".into());
+            let work_req_size = req_size(UV_WORK_REQ);
+            if poll_size == 0 || check_size == 0 || timer_size == 0 || work_req_size == 0 {
+                return Err("uv_handle_size/uv_req_size returned 0".into());
             }
             Ok(UvApi {
                 handle_get_data: resolve_sym(b"uv_handle_get_data\0")?,
@@ -86,9 +96,13 @@ pub(crate) fn uv_api() -> io::Result<&'static UvApi> {
                 unref: resolve_sym(b"uv_unref\0")?,
                 close: resolve_sym(b"uv_close\0")?,
                 is_closing: resolve_sym(b"uv_is_closing\0")?,
+                req_get_data: resolve_sym(b"uv_req_get_data\0")?,
+                req_set_data: resolve_sym(b"uv_req_set_data\0")?,
+                queue_work: resolve_sym(b"uv_queue_work\0")?,
                 poll_size,
                 check_size,
                 timer_size,
+                work_req_size,
             })
         }
     });

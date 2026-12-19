@@ -70,10 +70,12 @@ export const RawMethodRequest: new (
     readonly referrerPolicy: Request["referrerPolicy"] = ""
     readonly duplex = "half" as const
     declare readonly textStream: Request["textStream"]
+    private readonly source: Engine2Source
     private bodyConsumed = false
     private bodyValue: Request["body"]
 
     constructor(source: Engine2Source, signal: AbortSignal, body: Request["body"]) {
+      this.source = source
       this.method = source.method
       this.url = source.url
       this.headers = source.headers
@@ -124,14 +126,18 @@ export const RawMethodRequest: new (
       if (this.bodyUsed) throw new TypeError("Request body is already used")
       const [original, copy] = this.bodyValue?.tee() ?? [null, null]
       this.bodyValue = original
-      const src = (this as SourcedRequest)[SOURCE]
-      if (src === undefined) throw new TypeError("Missing engine source")
-      return new RawMethodRequest(src, this.signal, copy)
+      return new RawMethodRequest(this.source, this.signal, copy)
     }
   }
   Object.setPrototypeOf(RawMethodRequest.prototype, NativeRequest.prototype)
   return RawMethodRequest
 })()
+
+/** Read the internal `Engine2Source` attached to an engine2 `Request`, if any. */
+export function getRequestSource(request: Request): Engine2Source | undefined {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: optional engine source symbol tag
+  return (request as SourcedRequest)[SOURCE]
+}
 
 /** Send an HTTP `1xx` informational response (e.g. `103 Early Hints`) before the final head. */
 export function writeInformational(
@@ -139,8 +145,7 @@ export function writeInformational(
   status: number,
   headers: Readonly<Record<string, string | readonly string[]>> = {},
 ): boolean {
-  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: optional engine source tag
-  return (request as SourcedRequest)[SOURCE]?.writeInformational(status, headers) ?? false
+  return getRequestSource(request)?.writeInformational(status, headers) ?? false
 }
 
 /** Send a `103 Early Hints` informational response before the final response for `request`. */
@@ -149,4 +154,17 @@ export function writeEarlyHints(
   hints: Readonly<Record<string, string | readonly string[]>>,
 ): boolean {
   return writeInformational(request, 103, hints)
+}
+
+/** Attach HTTP/2 trailing headers to be sent after the final DATA frame for `request`. */
+export function setResponseTrailers(
+  request: Request,
+  trailers: Readonly<Record<string, string | readonly string[]>>,
+): boolean {
+  return getRequestSource(request)?.setResponseTrailers(trailers) ?? false
+}
+
+/** Read HTTP/2 request trailers delivered on `request` (empty object for HTTP/1.1). */
+export function getRequestTrailers(request: Request): Readonly<Record<string, string>> {
+  return getRequestSource(request)?.trailers ?? {}
 }

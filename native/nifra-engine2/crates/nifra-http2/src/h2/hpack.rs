@@ -44,16 +44,7 @@ impl HpackDecoder {
                 out.push((k.to_owned(), v.to_owned()));
             } else if (first & 0x40) != 0 {
                 // Literal Header Field with Incremental Indexing (6.2.1)
-                let (idx, n) = decode_int(&input[pos..], 6)?;
-                pos += n;
-                let name = if idx == 0 {
-                    let (s, consumed) = decode_string(&input[pos..])?;
-                    pos += consumed;
-                    s
-                } else {
-                    self.get_indexed(idx)?.0.to_owned()
-                };
-                let (val, consumed) = decode_string(&input[pos..])?;
+                let (name, val, consumed) = self.decode_literal_field(&input[pos..], 6)?;
                 pos += consumed;
                 self.insert(name.clone(), val.clone());
                 out.push((name, val));
@@ -68,16 +59,7 @@ impl HpackDecoder {
                 self.evict();
             } else {
                 // Literal without indexing (6.2.2) or never indexed (6.2.3)
-                let (idx, n) = decode_int(&input[pos..], 4)?;
-                pos += n;
-                let name = if idx == 0 {
-                    let (s, consumed) = decode_string(&input[pos..])?;
-                    pos += consumed;
-                    s
-                } else {
-                    self.get_indexed(idx)?.0.to_owned()
-                };
-                let (val, consumed) = decode_string(&input[pos..])?;
+                let (name, val, consumed) = self.decode_literal_field(&input[pos..], 4)?;
                 pos += consumed;
                 out.push((name, val));
             }
@@ -86,6 +68,24 @@ impl HpackDecoder {
             }
         }
         Ok(out)
+    }
+
+    fn decode_literal_field(
+        &self,
+        input: &[u8],
+        prefix_bits: u8,
+    ) -> Result<(String, String, usize), &'static str> {
+        let (idx, mut pos) = decode_int(input, prefix_bits)?;
+        let name = if idx == 0 {
+            let (s, consumed) = decode_string(&input[pos..])?;
+            pos += consumed;
+            s
+        } else {
+            self.get_indexed(idx)?.0.to_owned()
+        };
+        let (val, consumed) = decode_string(&input[pos..])?;
+        pos += consumed;
+        Ok((name, val, pos))
     }
 
     fn get_indexed(&self, idx: usize) -> Result<(&str, &str), &'static str> {
@@ -144,6 +144,15 @@ pub fn encode_response_headers(status: u16, headers: &[(&str, &str)], out: &mut 
         }
     }
 
+    encode_header_fields(headers, out);
+}
+
+/// Encode HTTP/2 trailer fields (no `:status` pseudo-header) into an HPACK header block.
+pub fn encode_trailers(trailers: &[(&str, &str)], out: &mut Vec<u8>) {
+    encode_header_fields(trailers, out);
+}
+
+fn encode_header_fields(headers: &[(&str, &str)], out: &mut Vec<u8>) {
     for &(name, val) in headers {
         // RFC 9113 §8.2.2: skip connection-specific HTTP/1.1 headers.
         if is_h2_forbidden_header(name) {

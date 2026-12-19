@@ -7,6 +7,7 @@ license.workspace = true
 description = "WebSocket upgrade, framing, and close-code state machine for Nifra engine v2."
 
 [dependencies]
+flate2.workspace = true
 
 [lints]
 workspace = true

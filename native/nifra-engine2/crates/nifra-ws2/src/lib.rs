@@ -1,13 +1,15 @@
-//! WebSocket upgrade, framing, fragmentation, and close-code validation for Nifra engine v2.
+//! WebSocket upgrade, framing, fragmentation, RFC 7692 deflate, and close-code validation for Nifra engine v2.
 
 pub mod conn;
+pub mod deflate;
 pub mod frame;
 pub mod handshake;
 
 pub use conn::{WsConn, WsEvent};
+pub use deflate::{compress_message, decompress_message, negotiate_deflate, WsDeflateConfig};
 pub use frame::{
-    encode_close, encode_frame, is_valid_close_code, OP_BINARY, OP_CLOSE, OP_CONT, OP_PING,
-    OP_PONG, OP_TEXT,
+    encode_close, encode_frame, encode_frame_rsv1, is_valid_close_code, OP_BINARY, OP_CLOSE,
+    OP_CONT, OP_PING, OP_PONG, OP_TEXT,
 };
 pub use handshake::{compute_accept_key, write_upgrade_response};
 
@@ -15,9 +17,10 @@ pub use handshake::{compute_accept_key, write_upgrade_response};
 mod tests {
     use super::*;
 
-    fn mask_client_frame(opcode: u8, fin: bool, payload: &[u8]) -> Vec<u8> {
+    fn mask_client_frame_rsv1(opcode: u8, fin: bool, rsv1: bool, payload: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
-        out.push(if fin { 0x80 | opcode } else { opcode });
+        let b0 = (if fin { 0x80 } else { 0 }) | (if rsv1 { 0x40 } else { 0 }) | (opcode & 0x0F);
+        out.push(b0);
         let mask = [0x37u8, 0xFA, 0x21, 0x3D];
         if payload.len() < 126 {
             out.push(0x80 | (payload.len() as u8));
@@ -30,6 +33,10 @@ mod tests {
             out.push(b ^ mask[i & 3]);
         }
         out
+    }
+
+    fn mask_client_frame(opcode: u8, fin: bool, payload: &[u8]) -> Vec<u8> {
+        mask_client_frame_rsv1(opcode, fin, false, payload)
     }
 
     #[test]
@@ -67,5 +74,56 @@ mod tests {
         assert!(close);
         assert_eq!(events, vec![WsEvent::ProtocolError(1009)]);
         assert!(!reply.is_empty());
+    }
+
+    #[test]
+    fn permessage_deflate_roundtrip_and_zip_bomb_cap() {
+        let cfg = WsDeflateConfig {
+            enabled: true,
+            threshold: 32,
+            max_decompressed_size: 4096,
+            ..Default::default()
+        };
+        assert!(negotiate_deflate("permessage-deflate; client_max_window_bits", &cfg).is_some());
+
+        let mut ws = WsConn::new(4096).with_deflate(Some(cfg));
+        let plain = "hello permessage-deflate! ".repeat(40);
+        let comp = compress_message(plain.as_bytes(), 6).unwrap();
+        assert!(comp.len() < plain.len());
+
+        let wire = mask_client_frame_rsv1(OP_TEXT, true, true, &comp);
+        let mut events = Vec::new();
+        let mut reply = Vec::new();
+        let (consumed, close) = ws.feed(&wire, &mut events, &mut reply);
+        assert_eq!(consumed, wire.len());
+        assert!(!close);
+        assert_eq!(events, vec![WsEvent::Text(plain.into_bytes())]);
+
+        // Zip bomb exceeding max_decompressed_size -> 1009
+        let bomb = vec![b'A'; 8192];
+        let bomb_comp = compress_message(&bomb, 9).unwrap();
+        assert!(bomb_comp.len() < 1024);
+        let bomb_wire = mask_client_frame_rsv1(OP_BINARY, true, true, &bomb_comp);
+        events.clear();
+        reply.clear();
+        let (_, bomb_close) = ws.feed(&bomb_wire, &mut events, &mut reply);
+        assert!(bomb_close);
+        assert_eq!(events, vec![WsEvent::ProtocolError(1009)]);
+    }
+
+    #[test]
+    fn corking_batches_frames() {
+        let mut ws = WsConn::new(4096);
+        ws.cork_begin();
+        let mut f = Vec::new();
+        ws.encode_outbound(OP_TEXT, b"one", &mut f);
+        assert!(ws.push_corked(&f));
+        f.clear();
+        ws.encode_outbound(OP_TEXT, b"two", &mut f);
+        assert!(ws.push_corked(&f));
+        assert!(ws.cork_buffered_len() > 6);
+        let flushed = ws.cork_end().unwrap();
+        assert_eq!(ws.cork_buffered_len(), 0);
+        assert_eq!(flushed.len(), 10);
     }
 }

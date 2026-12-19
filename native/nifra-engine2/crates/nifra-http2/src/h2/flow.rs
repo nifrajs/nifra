@@ -153,7 +153,13 @@ impl FlowControl {
             return DataOutcome::Sent;
         }
         if send_len < data.len() {
-            return self.park(stream_id, &data[send_len..], end_stream, max_frame_size, out);
+            return self.park(
+                stream_id,
+                &data[send_len..],
+                end_stream,
+                max_frame_size,
+                out,
+            );
         }
         if end_stream {
             st.end_stream = true;

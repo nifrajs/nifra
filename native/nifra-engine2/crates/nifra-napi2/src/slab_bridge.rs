@@ -90,3 +90,30 @@ pub(crate) fn slab_to_u32_array_raw(env: Env, slab: &Arc<SharedSlab>) -> Result<
     }
     Ok(ta)
 }
+
+pub(crate) fn build_shared_buffers_obj(
+    env: Env,
+    in_meta: &Arc<SharedSlab>,
+    in_data: &Arc<SharedSlab>,
+    out_meta: &Arc<SharedSlab>,
+    out_data: &Arc<SharedSlab>,
+) -> Result<Object> {
+    let mut obj = env.create_object()?;
+    set_raw_prop(
+        env,
+        &mut obj,
+        "inMeta",
+        slab_to_u32_array_raw(env, in_meta)?,
+    )?;
+    set_raw_prop(env, &mut obj, "inData", slab_to_buffer_raw(env, in_data)?)?;
+    set_raw_prop(
+        env,
+        &mut obj,
+        "outMeta",
+        slab_to_u32_array_raw(env, out_meta)?,
+    )?;
+    set_raw_prop(env, &mut obj, "outData", slab_to_buffer_raw(env, out_data)?)?;
+    obj.set_named_property("inSlotU32s", nifra_http2::abi::IN_SLOT_U32S as u32)?;
+    obj.set_named_property("outSlotU32s", nifra_http2::abi::OUT_SLOT_U32S as u32)?;
+    Ok(obj)
+}

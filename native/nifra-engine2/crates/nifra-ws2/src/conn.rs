@@ -1,8 +1,9 @@
-//! Incremental RFC 6455 WebSocket server connection state machine.
+//! Incremental RFC 6455 + RFC 7692 WebSocket server connection state machine.
 
+use crate::deflate::{compress_message, decompress_message, WsDeflateConfig};
 use crate::frame::{
-    encode_close, encode_frame, is_valid_close_code, OP_BINARY, OP_CLOSE, OP_CONT, OP_PING,
-    OP_PONG, OP_TEXT,
+    encode_close, encode_frame, encode_frame_rsv1, is_valid_close_code, OP_BINARY, OP_CLOSE,
+    OP_CONT, OP_PING, OP_PONG, OP_TEXT,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -13,12 +14,15 @@ pub enum WsEvent {
     ProtocolError(u16),
 }
 
-/// Per-connection RFC 6455 WebSocket decoder + fragmentation reassembler.
+/// Per-connection RFC 6455 WebSocket decoder + fragmentation reassembler + cork buffer.
 pub struct WsConn {
     max_message_size: usize,
     frag_opcode: u8,
+    frag_compressed: bool,
     frag_buf: Vec<u8>,
     close_sent: bool,
+    deflate: Option<WsDeflateConfig>,
+    cork_buf: Option<Vec<u8>>,
 }
 
 impl WsConn {
@@ -26,9 +30,17 @@ impl WsConn {
         Self {
             max_message_size: max_message_size.max(1024),
             frag_opcode: 0,
+            frag_compressed: false,
             frag_buf: Vec::new(),
             close_sent: false,
+            deflate: None,
+            cork_buf: None,
         }
+    }
+
+    pub fn with_deflate(mut self, cfg: Option<WsDeflateConfig>) -> Self {
+        self.deflate = cfg.filter(|c| c.enabled);
+        self
     }
 
     pub fn mark_close_sent(&mut self) {
@@ -37,6 +49,50 @@ impl WsConn {
 
     pub fn close_sent(&self) -> bool {
         self.close_sent
+    }
+
+    pub fn deflate_enabled(&self) -> bool {
+        self.deflate.is_some()
+    }
+
+    pub fn cork_begin(&mut self) {
+        if self.cork_buf.is_none() {
+            self.cork_buf = Some(Vec::with_capacity(4096));
+        }
+    }
+
+    pub fn cork_end(&mut self) -> Option<Vec<u8>> {
+        self.cork_buf.take().filter(|b| !b.is_empty())
+    }
+
+    pub fn cork_buffered_len(&self) -> usize {
+        self.cork_buf.as_ref().map_or(0, Vec::len)
+    }
+
+    /// Append encoded frame bytes to the cork buffer if corked; returns `true` if buffered.
+    pub fn push_corked(&mut self, bytes: &[u8]) -> bool {
+        if let Some(buf) = self.cork_buf.as_mut() {
+            buf.extend_from_slice(bytes);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Encode an outbound text/binary message, applying RFC 7692 deflate when negotiated and
+    /// payload meets `threshold`.
+    pub fn encode_outbound(&self, opcode: u8, payload: &[u8], out: &mut Vec<u8>) {
+        if let Some(cfg) = self.deflate {
+            if (opcode == OP_TEXT || opcode == OP_BINARY) && payload.len() >= cfg.threshold {
+                if let Some(comp) = compress_message(payload, cfg.level) {
+                    if comp.len() < payload.len() {
+                        encode_frame_rsv1(opcode, &comp, true, true, out);
+                        return;
+                    }
+                }
+            }
+        }
+        encode_frame(opcode, payload, true, out);
     }
 
     /// Parse all complete client frames from `input`.
@@ -52,11 +108,16 @@ impl WsConn {
             let b0 = input[pos];
             let b1 = input[pos + 1];
             let fin = (b0 & 0x80) != 0;
-            let rsv = b0 & 0x70;
+            let rsv1 = (b0 & 0x40) != 0;
+            let rsv23 = b0 & 0x30;
             let opcode = b0 & 0x0F;
             let masked = (b1 & 0x80) != 0;
 
-            if rsv != 0 || !masked {
+            if rsv23 != 0 || !masked {
+                return self.fail(1002, pos, out_events, out_reply);
+            }
+            let is_ctrl = (opcode & 0x08) != 0;
+            if rsv1 && (self.deflate.is_none() || is_ctrl || opcode == OP_CONT) {
                 return self.fail(1002, pos, out_events, out_reply);
             }
 
@@ -92,7 +153,6 @@ impl WsConn {
                 n => n as usize,
             };
 
-            let is_ctrl = (opcode & 0x08) != 0;
             if is_ctrl && (!fin || payload_len > 125) {
                 return self.fail(1002, pos, out_events, out_reply);
             }
@@ -152,16 +212,12 @@ impl WsConn {
                         return self.fail(1002, pos, out_events, out_reply);
                     }
                     if fin {
-                        if opcode == OP_TEXT && std::str::from_utf8(&payload).is_err() {
-                            return self.fail(1007, pos, out_events, out_reply);
+                        if let Err(code) = self.emit_message(opcode, rsv1, payload, out_events) {
+                            return self.fail(code, pos, out_events, out_reply);
                         }
-                        out_events.push(if opcode == OP_TEXT {
-                            WsEvent::Text(payload)
-                        } else {
-                            WsEvent::Binary(payload)
-                        });
                     } else {
                         self.frag_opcode = opcode;
+                        self.frag_compressed = rsv1;
                         self.frag_buf = payload;
                     }
                 }
@@ -172,22 +228,46 @@ impl WsConn {
                     self.frag_buf.extend_from_slice(&payload);
                     if fin {
                         let op = self.frag_opcode;
+                        let comp = self.frag_compressed;
                         self.frag_opcode = 0;
+                        self.frag_compressed = false;
                         let msg = std::mem::take(&mut self.frag_buf);
-                        if op == OP_TEXT && std::str::from_utf8(&msg).is_err() {
-                            return self.fail(1007, pos, out_events, out_reply);
+                        if let Err(code) = self.emit_message(op, comp, msg, out_events) {
+                            return self.fail(code, pos, out_events, out_reply);
                         }
-                        out_events.push(if op == OP_TEXT {
-                            WsEvent::Text(msg)
-                        } else {
-                            WsEvent::Binary(msg)
-                        });
                     }
                 }
                 _ => return self.fail(1002, pos, out_events, out_reply),
             }
         }
         (pos, false)
+    }
+
+    fn emit_message(
+        &self,
+        opcode: u8,
+        compressed: bool,
+        payload: Vec<u8>,
+        out_events: &mut Vec<WsEvent>,
+    ) -> Result<(), u16> {
+        let data = if compressed {
+            let cap = self
+                .deflate
+                .map_or(self.max_message_size, |c| c.max_decompressed_size)
+                .min(self.max_message_size);
+            decompress_message(&payload, cap)?
+        } else {
+            payload
+        };
+        if opcode == OP_TEXT && std::str::from_utf8(&data).is_err() {
+            return Err(1007);
+        }
+        out_events.push(if opcode == OP_TEXT {
+            WsEvent::Text(data)
+        } else {
+            WsEvent::Binary(data)
+        });
+        Ok(())
     }
 
     fn fail(

@@ -42,6 +42,7 @@ pub struct ConnCore {
     pub write_buf: Vec<u8>,
     pub write_pos: usize,
     pub read_ended: bool,
+    pub read_paused: bool,
     pub close_after_write: bool,
     pub writable_armed: bool,
     /// Boxed on-demand TLS session (`None` on plaintext connections: zero extra allocation).
@@ -56,6 +57,7 @@ impl ConnCore {
             write_buf: Vec::new(),
             write_pos: 0,
             read_ended: false,
+            read_paused: false,
             close_after_write: false,
             writable_armed: false,
             tls: None,

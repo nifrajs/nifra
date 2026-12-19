@@ -19,6 +19,7 @@ use crate::slab::{HeadStorage, PendingCold, PendingReq};
 pub(crate) struct H2State {
     pub conn: H2Conn,
     pub active_streams: HashMap<u32, u32>,
+    pub tunnel_streams: HashMap<u32, u32>,
 }
 
 impl H2State {
@@ -26,6 +27,7 @@ impl H2State {
         Self {
             conn: H2Conn::new(limits),
             active_streams: HashMap::new(),
+            tunnel_streams: HashMap::new(),
         }
     }
 }
@@ -52,19 +54,58 @@ pub(crate) fn on_h2_data(
     };
 
     let mut aborted = Vec::new();
+    let mut tunnel_closed = Vec::new();
     for ev in events {
         match ev {
             H2Event::Reset(stream_id) => {
                 let mut st = shared.borrow_mut();
-                let req_id = st
+                let (req_id, tun_id) = st
                     .conns
                     .get_mut(conn_id)
                     .and_then(|c| c.h2.as_mut())
-                    .and_then(|h2| h2.active_streams.remove(&stream_id));
+                    .map_or((None, None), |h2| {
+                        (
+                            h2.active_streams.remove(&stream_id),
+                            h2.tunnel_streams.remove(&stream_id),
+                        )
+                    });
                 if let Some(id) = req_id {
                     if st.remove_pending(id).is_some() {
                         aborted.push((st.raw_env, st.on_aborted_ref, id));
                     }
+                }
+                if let Some(tid) = tun_id {
+                    st.h2_tunnels.remove(&tid);
+                    tunnel_closed.push((st.raw_env, st.on_tunnel_close_ref, tid));
+                }
+            }
+            H2Event::ConnectData(stream_id, data) => {
+                let (env, data_ref, tid) = {
+                    let mut st = shared.borrow_mut();
+                    let tid = st
+                        .conns
+                        .get_mut(conn_id)
+                        .and_then(|c| c.h2.as_ref())
+                        .and_then(|h2| h2.tunnel_streams.get(&stream_id).copied());
+                    (st.raw_env, st.on_tunnel_data_ref, tid)
+                };
+                if let Some(tid) = tid {
+                    if !data_ref.is_null() && !data.is_empty() {
+                        // SAFETY: Event-loop thread with `shared` unborrowed.
+                        unsafe { crate::callbacks::call_js_tunnel_data(env, data_ref, tid, &data) };
+                    }
+                }
+            }
+            H2Event::ConnectClose(stream_id) => {
+                let mut st = shared.borrow_mut();
+                let tid = st
+                    .conns
+                    .get_mut(conn_id)
+                    .and_then(|c| c.h2.as_mut())
+                    .and_then(|h2| h2.tunnel_streams.remove(&stream_id));
+                if let Some(tid) = tid {
+                    st.h2_tunnels.remove(&tid);
+                    tunnel_closed.push((st.raw_env, st.on_tunnel_close_ref, tid));
                 }
             }
             H2Event::Request(req) => enqueue_h2_request(shared, conn_id, req, write_buf),
@@ -75,6 +116,12 @@ pub(crate) fn on_h2_data(
         if !aborted_ref.is_null() {
             // SAFETY: Event-loop thread with `shared` unborrowed.
             unsafe { crate::callbacks::call_js_u32(env, aborted_ref, req_id) };
+        }
+    }
+    for (env, close_ref, tid) in tunnel_closed {
+        if !close_ref.is_null() {
+            // SAFETY: Event-loop thread with `shared` unborrowed.
+            unsafe { crate::callbacks::call_js_u32(env, close_ref, tid) };
         }
     }
 
@@ -151,6 +198,7 @@ fn enqueue_h2_request(
 
     let saved_body = (!inline_body && !req.body.is_empty()).then(|| req.body.clone());
     let custom_method = (req.method_idx >= 7).then(|| Box::<str>::from(req.method.as_str()));
+    let req_trailers = (!req.trailers.is_empty()).then(|| req.trailers.clone());
     let stream_id = req.stream_id;
     let Some(req_id) = st.insert_pending(PendingReq {
         conn_id,
@@ -159,8 +207,9 @@ fn enqueue_h2_request(
         cold: Some(Box::new(PendingCold {
             custom_method,
             body: saved_body,
-            stream: None,
             h2_stream_id: Some(stream_id),
+            req_trailers,
+            ..Default::default()
         })),
     }) else {
         if let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) {
@@ -169,7 +218,7 @@ fn enqueue_h2_request(
         return;
     };
 
-    if pack_h1_into_batch(&mut st, req_id, &parsed, inline_host) {
+    if pack_h1_into_batch(&mut st, req_id, &parsed, inline_host, abi::FLAG_IS_H2) {
         st.batch_req_ids.push(req_id);
         if let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) {
             h2.active_streams.insert(stream_id, req_id);
@@ -193,6 +242,7 @@ pub(crate) fn finish_h2_block(
     status: u16,
     block: &[u8],
     body: &[u8],
+    trailers: &[(String, String)],
     date_text: &[u8; date::IMF_LEN],
     frame: &mut Vec<u8>,
 ) -> bool {
@@ -209,9 +259,13 @@ pub(crate) fn finish_h2_block(
     if !matches!(status, 100..=199 | 204 | 304) {
         hdrs.push(("content-length", &cl_str));
     }
+    let trailer_pairs: Vec<(&str, &str)> = trailers
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
     frame.clear();
     h2.conn
-        .encode_response(stream_id, status, &hdrs, body, frame);
+        .encode_response_with_trailers(stream_id, status, &hdrs, body, &trailer_pairs, frame);
     let res = server.write_to_conn(conn_id, frame, false);
     if res == WriteResult::Closed {
         st.conns.remove(conn_id);
@@ -258,7 +312,7 @@ pub(crate) fn h2_write_head(
     true
 }
 
-/// Encode and write an HTTP/2 `DATA` frame (with optional `END_STREAM`).
+/// Encode and write an HTTP/2 `DATA` frame (with optional `END_STREAM` and response trailers).
 #[cold]
 pub(crate) fn h2_write_data(
     server: &UvServer,
@@ -267,6 +321,7 @@ pub(crate) fn h2_write_data(
     stream_id: u32,
     chunk: &[u8],
     end_stream: bool,
+    trailers: &[(String, String)],
 ) -> bool {
     let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
         return false;
@@ -274,10 +329,21 @@ pub(crate) fn h2_write_data(
     if end_stream {
         h2.active_streams.remove(&stream_id);
     }
-    let mut frame = Vec::with_capacity(chunk.len() + 32);
-    let outcome = h2
-        .conn
-        .encode_data(stream_id, chunk, end_stream, &mut frame);
+    let has_trailers = end_stream && !trailers.is_empty();
+    let mut frame = Vec::with_capacity(chunk.len() + 64);
+    let outcome = if chunk.is_empty() && has_trailers {
+        DataOutcome::Sent
+    } else {
+        h2.conn
+            .encode_data(stream_id, chunk, end_stream && !has_trailers, &mut frame)
+    };
+    if has_trailers && outcome == DataOutcome::Sent {
+        let pairs: Vec<(&str, &str)> = trailers
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        h2.conn.encode_trailers(stream_id, &pairs, &mut frame);
+    }
     let overflowed = outcome == DataOutcome::Overflow;
     let aborted_req = if overflowed {
         h2.active_streams.remove(&stream_id)

@@ -22,6 +22,7 @@ export const FLAG_STREAM_BODY = 1 << 10
 export const FLAG_CHUNKED = 1 << 11
 export const FLAG_HAS_CT = 1 << 12
 export const FLAG_HAS_HOST = 1 << 13
+export const FLAG_IS_H2 = 1 << 14
 
 export const JSON_CONTENT_TYPE = Response.json(0).headers.get("content-type") ?? "application/json"
 export const TEXT_CONTENT_TYPE = "text/plain; charset=utf-8"
@@ -47,6 +48,25 @@ export interface CompressionOptions {
   readonly gzip?: boolean
   readonly deflate?: boolean
   readonly minBytes?: number
+}
+
+export interface WsDeflateOptions {
+  readonly enabled?: boolean
+  readonly serverNoContextTakeover?: boolean
+  readonly clientNoContextTakeover?: boolean
+  readonly threshold?: number
+  readonly maxDecompressedSize?: number
+  readonly level?: number
+}
+
+export interface ProbeResult {
+  readonly ok: boolean
+  readonly version: string
+  readonly platform: string
+  readonly arch: string
+  readonly transport: string
+  readonly reason?: string
+  readonly capabilities: Readonly<Record<string, boolean>>
 }
 
 export interface PeerCertificateInfo {
@@ -115,7 +135,15 @@ export interface Engine2NativeOptions {
   readonly reusePort?: boolean
   readonly idleTimeoutMs?: number
   readonly requestTimeoutMs?: number
+  readonly headersTimeoutMs?: number
+  readonly responseTimeoutMs?: number
   readonly wsMaxMessageSize?: number
+  readonly wsMaxBackpressure?: number
+  readonly wsCloseOnBackpressureLimit?: boolean
+  readonly wsDeflate?: WsDeflateOptions
+  readonly streamRequestBodies?: boolean
+  readonly unixPath?: string
+  readonly listenerFd?: number
   readonly compression?: CompressionOptions
   readonly tls?: NativeTlsOptions
 }
@@ -127,12 +155,24 @@ export interface Engine2NativeServer {
     onWritable?: ((reqId: number) => void) | null,
     onAborted?: ((reqId: number) => void) | null,
   ): void
+  setReqBodyCallback(
+    onReqBody?: ((reqId: number, chunk: Buffer, isLast: boolean) => void) | null,
+  ): void
+  pauseRequestBody(reqId: number): boolean
+  resumeRequestBody(reqId: number): boolean
   setWsCallbacks(
     onMessage?: ((wsId: number, isBinary: boolean, payload: Buffer) => void) | null,
     onClose?: ((wsId: number, code: number, reason: string) => void) | null,
+    onDrain?: ((wsId: number) => void) | null,
   ): void
   wsUpgrade(reqId: number, protocol?: string | null, flatHeaders?: string[] | null): number | null
   wsSend(wsId: number, isBinary: boolean, payload: Buffer): boolean
+  wsCorkBegin(wsId: number): boolean
+  wsCorkEnd(wsId: number): boolean
+  wsGetBufferedAmount(wsId: number): number
+  wsSubscribe(wsId: number, topic: string): boolean
+  wsUnsubscribe(wsId: number, topic: string): boolean
+  wsPublish(topic: string, isBinary: boolean, payload: Buffer, excludeId?: number | null): number
   wsClose(wsId: number, code?: number | null, reason?: string | null): boolean
   setTunnelCallbacks(
     onData?: ((connId: number, chunk: Buffer) => void) | null,
@@ -142,6 +182,9 @@ export interface Engine2NativeServer {
   tunnelWrite(connId: number, data: Buffer): boolean
   tunnelClose(connId: number): boolean
   registerTemplate(status: number, headers: string[]): number
+  setStaticRoute(path: string, status: number, flatHeaders: string[], body: Buffer): void
+  setStaticPostRoute(path: string, status: number, flatHeaders: string[], body: Buffer): void
+  setParamRoute(prefix: string, suffix: string, status: number, flatHeaders: string[]): void
   flushResponses(count: number): void
   respondPrepared(reqId: number, templateId: number, body: Buffer): boolean
   respondBlock(reqId: number, status: number, block: string, body: Buffer): boolean
@@ -158,6 +201,8 @@ export interface Engine2NativeServer {
   getHeader(reqId: number, name: string): string | null
   getHeaders(reqId: number): string
   getBody(reqId: number): Buffer<ArrayBuffer> | null
+  getTrailers(reqId: number): string[]
+  setResponseTrailers(reqId: number, flatTrailers: string[]): boolean
   getMethod(reqId: number): string | null
   getPeerCerts(reqId: number): Buffer[] | null
   reloadTls(tls: NativeTlsOptions): void
@@ -170,6 +215,13 @@ export interface Engine2NativeServer {
 
 export interface Engine2Addon {
   engine2Version(): string
+  probe(): ProbeResult
+  bindSharedListener(
+    host?: string | null,
+    port?: number | null,
+    backlog?: number | null,
+  ): { readonly fd: number; readonly port: number }
+  dupListenerFd(fd: number): number
   createEngine2Server(
     host: string,
     port: number,
@@ -201,7 +253,15 @@ export interface Engine2Tuning {
   readonly reusePort?: boolean
   readonly idleTimeoutMs?: number
   readonly requestTimeoutMs?: number
+  readonly headersTimeoutMs?: number
+  readonly responseTimeoutMs?: number
   readonly wsMaxMessageSize?: number
+  readonly wsMaxBackpressure?: number
+  readonly wsCloseOnBackpressureLimit?: boolean
+  readonly wsMaxLifetimeMs?: number
+  readonly wsDeflate?: boolean | WsDeflateOptions
+  readonly streamRequestBodies?: boolean
+  readonly listenerFd?: number
 }
 
 export type ConnectHandler = (
@@ -212,6 +272,7 @@ export type ConnectHandler = (
 
 export interface ServeOptions {
   readonly port?: number
+  readonly path?: string
   readonly onConnect?: ConnectHandler
   readonly hostname?: string
   readonly protocol?: "http" | "https"
@@ -225,6 +286,7 @@ export interface ServeOptions {
   readonly normalizeTarget?: boolean
   readonly http2?: boolean
   readonly fallback?: boolean
+  readonly gracefulSignals?: boolean | NodeStopOptions
   readonly static?:
     | ReturnType<typeof serveStatic>
     | ((req: Request) => Response | undefined | Promise<Response | undefined>)
@@ -234,6 +296,7 @@ export interface ServeOptions {
 
 export interface EngineServer {
   readonly port: number
+  readonly path?: string
   stop(options?: NodeStopOptions): Promise<void>
   reloadTls(tls?: TlsOptions): void
   addServerName(entry: TlsSniEntry): void

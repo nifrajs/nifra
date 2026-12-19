@@ -11,7 +11,7 @@ use nifra_http2::abi::{
     IN_SLOT_U32S, OUT_SLOT_U32S,
 };
 use nifra_http2::h1::PreparedTemplates;
-use nifra_io2::UvServer;
+use nifra_io2::{ListenerSource, UvServer};
 
 use crate::batch::SharedState;
 use crate::dispatch::H1Callbacks;
@@ -55,6 +55,9 @@ pub fn create_engine2_server(
     let overloaded_tpl = templates.register(503, &plain);
 
     let ws_max_message_size = opts.ws_max_message_size.unwrap_or(16 * 1024 * 1024) as usize;
+    let ws_max_backpressure = opts.ws_max_backpressure.unwrap_or(0) as usize;
+    let ws_close_on_backpressure_limit = opts.ws_close_on_backpressure_limit.unwrap_or(false);
+    let ws_deflate = opts.ws_deflate_config();
     let shared = Rc::new(RefCell::new(SharedState {
         raw_env: env.raw(),
         on_batch_ref,
@@ -62,13 +65,20 @@ pub fn create_engine2_server(
         on_aborted_ref: std::ptr::null_mut(),
         on_ws_message_ref: std::ptr::null_mut(),
         on_ws_close_ref: std::ptr::null_mut(),
+        on_ws_drain_ref: std::ptr::null_mut(),
         on_tunnel_data_ref: std::ptr::null_mut(),
         on_tunnel_close_ref: std::ptr::null_mut(),
+        on_req_body_ref: std::ptr::null_mut(),
         ws_max_message_size,
+        ws_max_backpressure,
+        ws_close_on_backpressure_limit,
+        ws_deflate,
+        ws_pubsub: crate::ws_pubsub::WsPubSub::default(),
         http2_enabled,
         limits: opts.parse_limits(),
         compression: opts.compression_config(),
         templates,
+        fast_routes: nifra_http2::h1::FastRouteTable::default(),
         bad_req_tpl,
         uri_too_large_tpl,
         headers_too_large_tpl,
@@ -88,17 +98,27 @@ pub fn create_engine2_server(
         scratch_frame: Vec::with_capacity(4096),
         deferred_aborts: Vec::new(),
         pending_writable: Vec::new(),
+        h2_tunnels: std::collections::HashMap::new(),
     }));
 
     let callbacks = Box::new(H1Callbacks {
         shared: Rc::clone(&shared),
     });
+    let source = if let Some(fd) = opts.listener_fd {
+        ListenerSource::InheritedFd(fd)
+    } else if let Some(ref path) = opts.unix_path {
+        ListenerSource::Unix(path.as_str())
+    } else {
+        ListenerSource::Tcp {
+            host: &host,
+            port: port as u16,
+        }
+    };
     // SAFETY: `uv_loop` is live on this Node.js thread.
     let server = unsafe {
-        UvServer::start(
+        UvServer::start_with_source(
             uv_loop.cast(),
-            &host,
-            port as u16,
+            source,
             opts.socket_config(),
             tls_holder,
             callbacks,

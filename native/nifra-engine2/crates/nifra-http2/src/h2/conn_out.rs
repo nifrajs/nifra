@@ -1,0 +1,166 @@
+//! Outbound HTTP/2 response, trailer, DATA, RST_STREAM encoders, and SETTINGS handler for `H2Conn`.
+
+use super::conn::H2Conn;
+use super::flow::DataOutcome;
+use super::frame::{
+    write_headers_block, write_rst_stream, write_settings_ack, FrameHeader, DEFAULT_MAX_FRAME_SIZE,
+    ERR_FRAME_SIZE_ERROR, ERR_NO_ERROR, ERR_PROTOCOL_ERROR, ERR_REFUSED_STREAM, FLAG_ACK,
+    MAX_ALLOWED_FRAME_SIZE, SETTINGS_HEADER_TABLE_SIZE, SETTINGS_INITIAL_WINDOW_SIZE,
+    SETTINGS_MAX_FRAME_SIZE,
+};
+use super::hpack::{encode_response_headers, encode_trailers};
+
+impl H2Conn {
+    /// Encode a complete HTTP/2 response (HEADERS + optional DATA + optional trailing HEADERS).
+    pub fn encode_response(
+        &mut self,
+        stream_id: u32,
+        status: u16,
+        headers: &[(&str, &str)],
+        body: &[u8],
+        out: &mut Vec<u8>,
+    ) {
+        self.encode_response_with_trailers(stream_id, status, headers, body, &[], out);
+    }
+
+    /// Encode a complete HTTP/2 response with optional trailing HEADERS frame.
+    pub fn encode_response_with_trailers(
+        &mut self,
+        stream_id: u32,
+        status: u16,
+        headers: &[(&str, &str)],
+        body: &[u8],
+        trailers: &[(&str, &str)],
+        out: &mut Vec<u8>,
+    ) {
+        let has_trailers = !trailers.is_empty();
+        self.encode_head(
+            stream_id,
+            status,
+            headers,
+            body.is_empty() && !has_trailers,
+            out,
+        );
+        if !body.is_empty() {
+            let outcome = self.flow.write_data(
+                stream_id,
+                body,
+                !has_trailers,
+                self.peer_max_frame_size,
+                out,
+            );
+            if has_trailers && outcome == DataOutcome::Sent {
+                self.encode_trailers(stream_id, trailers, out);
+            }
+        } else if has_trailers {
+            self.encode_trailers(stream_id, trailers, out);
+        }
+    }
+
+    /// Encode HTTP/2 response HEADERS frame (for streaming or 1xx informational).
+    pub fn encode_head(
+        &mut self,
+        stream_id: u32,
+        status: u16,
+        headers: &[(&str, &str)],
+        end_stream: bool,
+        out: &mut Vec<u8>,
+    ) {
+        self.hpack_scratch.clear();
+        if std::mem::take(&mut self.announce_table_size) {
+            // Dynamic Table Size Update to 0: this encoder never uses the dynamic table.
+            self.hpack_scratch.push(0x20);
+        }
+        encode_response_headers(status, headers, &mut self.hpack_scratch);
+        write_headers_block(
+            out,
+            stream_id,
+            &self.hpack_scratch,
+            end_stream,
+            self.peer_max_frame_size,
+        );
+    }
+
+    /// Encode trailing HTTP/2 HEADERS frame with `END_STREAM | END_HEADERS`.
+    pub fn encode_trailers(
+        &mut self,
+        stream_id: u32,
+        trailers: &[(&str, &str)],
+        out: &mut Vec<u8>,
+    ) {
+        self.hpack_scratch.clear();
+        encode_trailers(trailers, &mut self.hpack_scratch);
+        write_headers_block(
+            out,
+            stream_id,
+            &self.hpack_scratch,
+            true,
+            self.peer_max_frame_size,
+        );
+    }
+
+    pub fn encode_data(
+        &mut self,
+        stream_id: u32,
+        chunk: &[u8],
+        end_stream: bool,
+        out: &mut Vec<u8>,
+    ) -> DataOutcome {
+        self.flow
+            .write_data(stream_id, chunk, end_stream, self.peer_max_frame_size, out)
+    }
+
+    /// Refuse a stream the application cannot take (`REFUSED_STREAM`: safe for the peer to retry).
+    pub fn encode_refused(&mut self, stream_id: u32, out: &mut Vec<u8>) {
+        write_rst_stream(out, stream_id, ERR_REFUSED_STREAM);
+    }
+
+    pub fn encode_rst(&mut self, stream_id: u32, out: &mut Vec<u8>) {
+        self.flow.remove_stream(stream_id);
+        write_rst_stream(out, stream_id, ERR_NO_ERROR);
+    }
+
+    pub(super) fn handle_settings(
+        &mut self,
+        hdr: FrameHeader,
+        payload: &[u8],
+        out_reply: &mut Vec<u8>,
+    ) -> Result<(), u32> {
+        if hdr.stream_id != 0 {
+            return Err(ERR_PROTOCOL_ERROR);
+        }
+        if (hdr.flags & FLAG_ACK) != 0 {
+            return if payload.is_empty() {
+                Ok(())
+            } else {
+                Err(ERR_FRAME_SIZE_ERROR)
+            };
+        }
+        if !payload.len().is_multiple_of(6) {
+            return Err(ERR_FRAME_SIZE_ERROR);
+        }
+        for chunk in payload.as_chunks::<6>().0 {
+            let id = u16::from_be_bytes([chunk[0], chunk[1]]);
+            let val = u32::from_be_bytes([chunk[2], chunk[3], chunk[4], chunk[5]]);
+            match id {
+                SETTINGS_HEADER_TABLE_SIZE => self.announce_table_size = true,
+                SETTINGS_MAX_FRAME_SIZE => {
+                    let sz = val as usize;
+                    if !(DEFAULT_MAX_FRAME_SIZE..=MAX_ALLOWED_FRAME_SIZE).contains(&sz) {
+                        return Err(ERR_PROTOCOL_ERROR);
+                    }
+                    self.peer_max_frame_size = sz;
+                }
+                SETTINGS_INITIAL_WINDOW_SIZE => {
+                    if val > 0x7FFF_FFFF {
+                        return Err(ERR_PROTOCOL_ERROR);
+                    }
+                    self.flow.on_initial_window_change(val);
+                }
+                _ => {}
+            }
+        }
+        write_settings_ack(out_reply);
+        Ok(())
+    }
+}

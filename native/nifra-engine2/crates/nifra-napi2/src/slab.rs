@@ -20,7 +20,9 @@ unsafe impl Sync for SharedSlab {}
 
 impl SharedSlab {
     pub fn new(len: usize, align: usize) -> Arc<Self> {
-        let layout = Layout::from_size_align(len.max(align), align).expect("valid slab layout");
+        let Ok(layout) = Layout::from_size_align(len.max(align), align) else {
+            std::process::abort();
+        };
         // SAFETY: `layout` has non-zero size and power-of-two alignment.
         let ptr = unsafe { alloc_zeroed(layout) };
         assert!(!ptr.is_null(), "oom allocating shared slab");
@@ -90,11 +92,14 @@ pub(crate) struct StreamState {
     pub head_written: bool,
 }
 
+#[derive(Default)]
 pub(crate) struct PendingCold {
     pub custom_method: Option<Box<str>>,
     pub body: Option<Vec<u8>>,
     pub stream: Option<StreamState>,
     pub h2_stream_id: Option<u32>,
+    pub req_trailers: Option<Vec<(String, String)>>,
+    pub res_trailers: Option<Vec<(String, String)>>,
 }
 
 pub(crate) struct PendingReq {
@@ -108,6 +113,14 @@ impl PendingReq {
     #[inline]
     pub fn h2_stream_id(&self) -> Option<u32> {
         self.cold.as_ref().and_then(|c| c.h2_stream_id)
+    }
+
+    #[inline]
+    pub fn take_res_trailers(&mut self) -> Vec<(String, String)> {
+        self.cold
+            .as_mut()
+            .and_then(|c| c.res_trailers.take())
+            .unwrap_or_default()
     }
 }
 
@@ -215,6 +228,8 @@ pub(crate) struct ConnH1State {
     pub ws: Option<Box<nifra_ws2::WsConn>>,
     /// Boxed on-demand HTTP/2 state (`None` on HTTP/1.1 connections: zero allocation).
     pub h2: Option<Box<crate::h2::H2State>>,
+    /// Boxed on-demand streaming request body state (`None` unless `streamRequestBodies` is active).
+    pub body_stream: Option<Box<crate::req_body::ReqBodyStream>>,
 }
 
 impl ConnH1State {
@@ -229,6 +244,7 @@ impl ConnH1State {
             queue: VecDeque::new(),
             ws: None,
             h2: None,
+            body_stream: None,
         }
     }
 
@@ -351,10 +367,10 @@ impl ConnMetaTable {
             self.slots.resize_with(idx + 1, || None);
         }
         let slot = &mut self.slots[idx];
-        if slot.as_ref().is_none_or(|s| s.conn_id != conn_id) {
-            *slot = Some(ConnH1State::new(conn_id));
+        if slot.as_ref().is_some_and(|s| s.conn_id != conn_id) {
+            *slot = None;
         }
-        slot.as_mut().expect("just initialized")
+        slot.get_or_insert_with(|| ConnH1State::new(conn_id))
     }
 
     #[inline]
@@ -367,13 +383,13 @@ impl ConnMetaTable {
     }
 
     pub fn remove(&mut self, conn_id: u32) -> Option<ConnH1State> {
-        let idx = (conn_id & nifra_io2::conn::SLOT_MASK) as usize;
-        let slot = self.slots.get_mut(idx)?;
-        if slot.as_ref().is_some_and(|s| s.conn_id == conn_id) {
-            slot.take()
-        } else {
-            None
-        }
+        let slot = self
+            .slots
+            .get_mut((conn_id & nifra_io2::conn::SLOT_MASK) as usize)?;
+        slot.as_ref()
+            .is_some_and(|s| s.conn_id == conn_id)
+            .then(|| slot.take())
+            .flatten()
     }
 
     pub fn clear(&mut self) {
@@ -382,32 +398,5 @@ impl ConnMetaTable {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn req() -> PendingReq {
-        PendingReq {
-            conn_id: 1,
-            keep_alive: true,
-            raw_head: HeadStorage::Owned(Box::new([])),
-            cold: None,
-        }
-    }
-
-    #[test]
-    fn pending_slab_refuses_instead_of_aliasing_ids_past_capacity() {
-        let mut slab = PendingSlab::with_capacity(16);
-        let mut ids = Vec::with_capacity(REQ_MAX_SLOTS);
-        for _ in 0..REQ_MAX_SLOTS {
-            ids.push(slab.insert(req()).expect("slot available"));
-        }
-        assert!(slab.insert(req()).is_none(), "slab must refuse once full");
-        let unique: std::collections::HashSet<u32> = ids.iter().copied().collect();
-        assert_eq!(unique.len(), REQ_MAX_SLOTS, "every id is distinct");
-        let first = ids[0];
-        assert!(slab.remove(first).is_some());
-        let reused = slab.insert(req()).expect("freed slot is reusable");
-        assert_ne!(reused, first, "a reused slot gets a new generation");
-        assert!(slab.get(first).is_none(), "stale id no longer resolves");
-    }
-}
+#[path = "slab_tests.rs"]
+mod tests;

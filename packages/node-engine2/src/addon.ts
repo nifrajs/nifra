@@ -52,3 +52,41 @@ export function isEngine2Available(): boolean {
     return false
   }
 }
+
+export const isNativeAvailable = isEngine2Available
+
+export function probe(): import("./abi.ts").ProbeResult {
+  try {
+    return loadEngine2Addon().probe()
+  } catch (error) {
+    return {
+      ok: false,
+      version: "0.0.0",
+      platform: process.platform,
+      arch: process.arch,
+      transport: "unavailable",
+      reason: error instanceof Error ? error.message : String(error),
+      capabilities: {},
+    }
+  }
+}
+
+export function bindSharedListenerSocket(
+  port: number,
+  host?: string,
+  backlog?: number,
+): { readonly fd: number; readonly port: number } | undefined {
+  try {
+    return loadEngine2Addon().bindSharedListener(host ?? "127.0.0.1", port, backlog ?? null)
+  } catch {
+    return undefined
+  }
+}
+
+export function dupSharedListenerFd(fd: number): number | undefined {
+  try {
+    return loadEngine2Addon().dupListenerFd(fd)
+  } catch {
+    return undefined
+  }
+}

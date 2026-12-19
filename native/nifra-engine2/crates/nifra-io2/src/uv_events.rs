@@ -13,23 +13,41 @@ use nifra_http2::date;
 use crate::conn::{ConnCore, FlushAction, ReadOutcome};
 use crate::listener::accept_nonblocking;
 use crate::uv::{ClientConn, ConnAction, UvPollState};
+use crate::uv_close::close_client_handle;
 use crate::uv_ffi::{alloc_handle, free_handle, uv_api, UvApi, UV_READABLE, UV_WRITABLE};
 
-struct ClientCtx {
-    state: Rc<RefCell<UvPollState>>,
-    conn_id: u32,
+pub(crate) struct ClientCtx {
+    pub state: Rc<RefCell<UvPollState>>,
+    pub conn_id: u32,
 }
 
-pub(crate) fn close_client_handle(uv: &UvApi, handle: *mut c_void) {
-    if handle.is_null() {
-        return;
+pub(crate) fn sync_poll_mask(uv: &UvApi, conn: &ClientConn) {
+    let mut mask = 0;
+    if !conn.core.read_ended && !conn.core.read_paused {
+        mask |= UV_READABLE;
     }
-    // SAFETY: `handle` is an initialized `uv_poll_t` owned by this server.
+    if conn.core.writable_armed {
+        mask |= UV_WRITABLE;
+    }
+    // SAFETY: `conn.poll_handle` is an active poll handle on this loop.
     unsafe {
-        if (uv.is_closing)(handle) == 0 {
-            (uv.poll_stop)(handle);
-            (uv.close)(handle, on_client_close);
+        if mask == 0 {
+            (uv.poll_stop)(conn.poll_handle);
+        } else {
+            (uv.poll_start)(conn.poll_handle, mask, on_client_event);
         }
+    }
+}
+
+/// Clone the `Rc<RefCell<UvPollState>>` stored in a libuv handle's data pointer.
+///
+/// # Safety
+/// `handle` must be an initialized libuv handle whose data pointer is null or a leaked `Box<Rc<RefCell<UvPollState>>>`.
+unsafe fn clone_poll_state(uv: &UvApi, handle: *mut c_void) -> Option<Rc<RefCell<UvPollState>>> {
+    // SAFETY: Caller guarantees `handle` data is null or a live `Rc<RefCell<UvPollState>>` pointer.
+    unsafe {
+        let ptr = (uv.handle_get_data)(handle).cast::<Rc<RefCell<UvPollState>>>();
+        (!ptr.is_null()).then(|| Rc::clone(&*ptr))
     }
 }
 
@@ -43,12 +61,8 @@ pub(crate) unsafe extern "C" fn on_listener_event(
     }
     let Ok(uv) = uv_api() else { return };
     // SAFETY: `handle` data holds a leaked `Box<Rc<RefCell<UvPollState>>>`.
-    let state = unsafe {
-        let ptr = (uv.handle_get_data)(handle).cast::<Rc<RefCell<UvPollState>>>();
-        if ptr.is_null() {
-            return;
-        }
-        Rc::clone(&*ptr)
+    let Some(state) = (unsafe { clone_poll_state(uv, handle) }) else {
+        return;
     };
     let mut st = state.borrow_mut();
     if st.closed {
@@ -140,16 +154,7 @@ pub(crate) unsafe extern "C" fn on_client_event(handle: *mut c_void, status: c_i
                 match conn.core.flush_queued() {
                     FlushAction::Close => close_now = true,
                     FlushAction::DisarmWritable => {
-                        let ph = conn.poll_handle;
-                        let read_ended = conn.core.read_ended;
-                        // SAFETY: `ph` is active on this loop.
-                        unsafe {
-                            if read_ended {
-                                (uv.poll_stop)(ph);
-                            } else {
-                                (uv.poll_start)(ph, UV_READABLE, on_client_event);
-                            }
-                        }
+                        sync_poll_mask(uv, conn);
                         notify_writable = true;
                     }
                     _ => {}
@@ -187,14 +192,7 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
         };
         let outcome = conn.core.read_nonblocking(read_scratch);
         if conn.core.writable_armed && outcome != ReadOutcome::Error {
-            let ph = conn.poll_handle;
-            let mask = if conn.core.read_ended {
-                UV_WRITABLE
-            } else {
-                UV_READABLE | UV_WRITABLE
-            };
-            // SAFETY: `ph` is an active poll handle on this loop.
-            unsafe { (uv.poll_start)(ph, mask, on_client_event) };
+            sync_poll_mask(uv, conn);
         }
         match outcome {
             ReadOutcome::Data => {
@@ -202,16 +200,7 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
                 (outcome, callbacks.take(), buf)
             }
             ReadOutcome::Eof => {
-                let ph = conn.poll_handle;
-                let armed_w = conn.core.writable_armed;
-                // SAFETY: `ph` is an active poll handle on this loop.
-                unsafe {
-                    if armed_w {
-                        (uv.poll_start)(ph, UV_WRITABLE, on_client_event);
-                    } else {
-                        (uv.poll_stop)(ph);
-                    }
-                }
+                sync_poll_mask(uv, conn);
                 (outcome, callbacks.take(), Vec::new())
             }
             ReadOutcome::WouldBlock | ReadOutcome::Error => (outcome, None, Vec::new()),
@@ -253,7 +242,10 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
         let mut st = state.borrow_mut();
         st.callbacks = cbs;
         st.turn_dirty = true;
-        let has_to = st.cfg.idle_timeout_ms > 0 || st.cfg.request_timeout_ms > 0;
+        let has_to = st.cfg.idle_timeout_ms > 0
+            || st.cfg.request_timeout_ms > 0
+            || st.cfg.headers_timeout_ms > 0
+            || st.cfg.response_timeout_ms > 0;
         let now = st.cached_now_ms;
         if let Some(conn) = st.conns.get_mut(conn_id) {
             conn.core.read_buf = read_buf_snap;
@@ -279,13 +271,7 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
                     conn.core.consume_read(consumed);
                     match conn.core.write_direct_or_queue(&reply_bytes, true) {
                         FlushAction::Close => close_now = true,
-                        FlushAction::ArmWritable => {
-                            let ph = conn.poll_handle;
-                            // SAFETY: `ph` is active on this loop.
-                            unsafe {
-                                (uv.poll_start)(ph, UV_READABLE | UV_WRITABLE, on_client_event);
-                            }
-                        }
+                        FlushAction::ArmWritable => sync_poll_mask(uv, conn),
                         _ => {}
                     }
                 }
@@ -325,12 +311,8 @@ fn remove_and_notify_disconnect(state: &Rc<RefCell<UvPollState>>, conn_id: u32) 
 pub(crate) unsafe extern "C" fn on_check_event(handle: *mut c_void) {
     let Ok(uv) = uv_api() else { return };
     // SAFETY: `handle` data holds a leaked `Box<Rc<RefCell<UvPollState>>>`.
-    let state = unsafe {
-        let ptr = (uv.handle_get_data)(handle).cast::<Rc<RefCell<UvPollState>>>();
-        if ptr.is_null() {
-            return;
-        }
-        Rc::clone(&*ptr)
+    let Some(state) = (unsafe { clone_poll_state(uv, handle) }) else {
+        return;
     };
     let mut cbs = {
         let mut st = state.borrow_mut();
@@ -358,39 +340,44 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
     date::set_cached_secs(now / 1000);
     let Ok(uv) = uv_api() else { return };
     // SAFETY: `handle` data holds a leaked `Box<Rc<RefCell<UvPollState>>>`.
-    let state = unsafe {
-        let ptr = (uv.handle_get_data)(handle).cast::<Rc<RefCell<UvPollState>>>();
-        if ptr.is_null() {
-            return;
-        }
-        Rc::clone(&*ptr)
+    let Some(state) = (unsafe { clone_poll_state(uv, handle) }) else {
+        return;
     };
     let expired = {
         let mut st = state.borrow_mut();
         st.cached_now_ms = now;
         resume_listener_if_paused(&mut st);
-        if st.closed || (st.cfg.idle_timeout_ms == 0 && st.cfg.request_timeout_ms == 0) {
-            return;
-        }
         let idle_ms = st.cfg.idle_timeout_ms;
         let req_ms = st.cfg.request_timeout_ms;
+        let hdr_ms = st.cfg.headers_timeout_ms;
+        let resp_ms = st.cfg.response_timeout_ms;
+        if st.closed || (idle_ms == 0 && req_ms == 0 && hdr_ms == 0 && resp_ms == 0) {
+            return;
+        }
+        let partial_limit = match (req_ms, hdr_ms) {
+            (0, h) => h,
+            (r, 0) => r,
+            (r, h) => r.min(h),
+        };
         let mut cbs = st.callbacks.take();
         let mut ids = Vec::new();
         for (id, conn) in st.conns.iter() {
             let partial = conn.req_start_ms.is_some() && !conn.core.read_buf.is_empty();
-            if req_ms > 0
+            if partial_limit > 0
                 && partial
-                && now.saturating_sub(conn.req_start_ms.unwrap_or(now)) >= req_ms
+                && now.saturating_sub(conn.req_start_ms.unwrap_or(now)) >= partial_limit
             {
                 ids.push(id);
                 continue;
             }
-            if idle_ms > 0
-                && !partial
-                && now.saturating_sub(conn.last_active_ms) >= idle_ms
-                && cbs.as_mut().is_none_or(|cb| cb.is_conn_idle(id))
-            {
-                ids.push(id);
+            if !partial {
+                let elapsed = now.saturating_sub(conn.last_active_ms);
+                let idle = cbs.as_mut().is_none_or(|cb| cb.is_conn_idle(id));
+                if (idle && idle_ms > 0 && elapsed >= idle_ms)
+                    || (!idle && resp_ms > 0 && elapsed >= resp_ms)
+                {
+                    ids.push(id);
+                }
             }
         }
         st.callbacks = cbs;
@@ -398,49 +385,5 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
     };
     for id in expired {
         remove_and_notify_disconnect(&state, id);
-    }
-}
-
-unsafe extern "C" fn on_client_close(handle: *mut c_void) {
-    let Ok(uv) = uv_api() else { return };
-    // SAFETY: Handle is closed; reclaim `ClientCtx` and handle memory once.
-    unsafe {
-        let ptr = (uv.handle_get_data)(handle).cast::<ClientCtx>();
-        if !ptr.is_null() {
-            drop(Box::from_raw(ptr));
-        }
-        free_handle(handle, uv.poll_size);
-    }
-}
-unsafe fn free_state_handle(handle: *mut c_void, size: usize) {
-    let Ok(uv) = uv_api() else { return };
-    // SAFETY: Handle is closed; reclaim `Rc` box and handle memory once.
-    unsafe {
-        let ptr = (uv.handle_get_data)(handle).cast::<Rc<RefCell<UvPollState>>>();
-        if !ptr.is_null() {
-            drop(Box::from_raw(ptr));
-        }
-        free_handle(handle, size);
-    }
-}
-pub(crate) unsafe extern "C" fn on_state_handle_close(h: *mut c_void) {
-    if let Ok(uv) = uv_api() {
-        unsafe {
-            free_state_handle(h, uv.poll_size);
-        }
-    }
-}
-pub(crate) unsafe extern "C" fn on_check_handle_close(h: *mut c_void) {
-    if let Ok(uv) = uv_api() {
-        unsafe {
-            free_state_handle(h, uv.check_size);
-        }
-    }
-}
-pub(crate) unsafe extern "C" fn on_timer_handle_close(h: *mut c_void) {
-    if let Ok(uv) = uv_api() {
-        unsafe {
-            free_state_handle(h, uv.timer_size);
-        }
     }
 }

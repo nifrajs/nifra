@@ -15,7 +15,9 @@ fn parses_get_and_rejects_smuggling_cases() {
             assert!(p.host_valid);
             assert!(p.keep_alive);
         }
-        ParseStatus::Incomplete => panic!("expected complete"),
+        ParseStatus::Incomplete | ParseStatus::ExpectContinue | ParseStatus::HeadStream { .. } => {
+            panic!("expected complete")
+        }
     }
 
     assert_eq!(
@@ -69,8 +71,13 @@ fn feed_incrementally(wire: &[u8], step: usize) -> Result<Option<usize>, ParseEr
                 assert!(!p.over_max_body);
                 return Ok(Some(p.body.len()));
             }
-            ParseStatus::Incomplete if end == wire.len() => return Ok(None),
-            ParseStatus::Incomplete => end = (end + step).min(wire.len()),
+            ParseStatus::Incomplete | ParseStatus::ExpectContinue if end == wire.len() => {
+                return Ok(None);
+            }
+            ParseStatus::Incomplete | ParseStatus::ExpectContinue => {
+                end = (end + step).min(wire.len());
+            }
+            ParseStatus::HeadStream { .. } => return Err(ParseError::Malformed),
         }
     }
 }
@@ -101,5 +108,27 @@ fn oversized_chunked_bodies_end_instead_of_buffering_forever() {
         Ok(ParseStatus::Complete(p)) => assert!(p.over_max_body),
         Err(ParseError::Malformed) => {}
         _ => panic!("an oversized chunked body must be flagged or refused"),
+    }
+}
+
+#[test]
+fn expect_100_continue_fires_once_before_body() {
+    let mut r = ChunkResume::default();
+    let head =
+        b"POST /upload HTTP/1.1\r\nHost: x\r\nExpect: 100-continue\r\nContent-Length: 5\r\n\r\n";
+    assert!(matches!(
+        parse_http1_resume(head, ParseLimits::default(), &mut r),
+        Ok(ParseStatus::ExpectContinue)
+    ));
+    // Calling again before body arrives must return Incomplete (not a duplicate 100 Continue).
+    assert!(matches!(
+        parse_http1_resume(head, ParseLimits::default(), &mut r),
+        Ok(ParseStatus::Incomplete)
+    ));
+    let mut full = head.to_vec();
+    full.extend_from_slice(b"hello");
+    match parse_http1_resume(&full, ParseLimits::default(), &mut r) {
+        Ok(ParseStatus::Complete(p)) => assert_eq!(p.body.as_ref(), b"hello"),
+        _ => panic!("expected complete request after body"),
     }
 }

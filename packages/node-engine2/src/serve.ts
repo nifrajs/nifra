@@ -19,17 +19,22 @@ import type {
   ServeOptions,
   TlsOptions,
   TlsSniEntry,
+  WsDeflateOptions,
 } from "./abi.ts"
 import { isEngine2Available, loadEngine2Addon } from "./addon.ts"
 import { ConnectRegistry } from "./connect.ts"
 import { createBatchDispatcher } from "./dispatch.ts"
 import { serveWithNodeFallback } from "./fallback.ts"
+import { bodyCeiling, payloadCeiling, registerFastRoutes } from "./options-helpers.ts"
+import { RequestBodyStreamRegistry } from "./req-body-stream.ts"
 import { ResponseQueue } from "./response-queue.ts"
 import type { Engine2Source } from "./source.ts"
 import { normalizeSniEntry, normalizeTlsOptions } from "./tls.ts"
 import { WsRegistry } from "./ws.ts"
 
 const DEFAULT_DRAIN_MS = 10_000
+const DEFAULT_MAX_BODY_SIZE = 1_048_576
+const MAX_NATIVE_LENGTH = 0xffff_ffff
 const DRAIN_POLL_MS = 10
 
 function normalizeCompression(
@@ -40,9 +45,33 @@ function normalizeCompression(
   return opt
 }
 
+function normalizeWsDeflate(
+  opt: boolean | WsDeflateOptions | undefined,
+): WsDeflateOptions | undefined {
+  if (opt === undefined) return undefined
+  if (typeof opt === "boolean") return { enabled: opt }
+  return opt
+}
+
 export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<EngineServer> {
+  const unixPath = options.path
+  const listenerFd = options.engine?.listenerFd
+  if (unixPath !== undefined) {
+    if (typeof unixPath !== "string" || unixPath.length === 0) {
+      throw new TypeError("@nifrajs/node-engine2: `path` must be a non-empty socket path")
+    }
+    if (options.port !== undefined) {
+      throw new TypeError("@nifrajs/node-engine2: `path` and `port` cannot both be specified")
+    }
+  }
+  if (
+    listenerFd !== undefined &&
+    (typeof listenerFd !== "number" || !Number.isInteger(listenerFd) || listenerFd < 0)
+  ) {
+    throw new TypeError("@nifrajs/node-engine2: `engine.listenerFd` must be a non-negative integer")
+  }
   const port = options.port ?? 0
-  if (typeof port !== "number" || !Number.isInteger(port) || port < 0) {
+  if (unixPath === undefined && (typeof port !== "number" || !Number.isInteger(port) || port < 0)) {
     throw new TypeError("@nifrajs/node-engine2: `port` must be a non-negative integer")
   }
   const hasHostPolicy = options.allowedHosts !== undefined || options.canonicalHost !== undefined
@@ -90,17 +119,30 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     }
   }
   const maxHeaderBytes = options.engine?.maxHeaderBytes ?? options.engine?.maxHeadSize
+  const wsDeclared = options.engine?.wsMaxMessageSize ?? payloadCeiling(app)
+  const wsMaxMessageSize =
+    wsDeclared === undefined ? undefined : Math.min(wsDeclared, MAX_NATIVE_LENGTH)
+  const maxBodySize =
+    options.maxBodySize ??
+    (bodyCeiling(app) !== undefined
+      ? Math.min(Math.max(DEFAULT_MAX_BODY_SIZE, bodyCeiling(app) ?? 0), MAX_NATIVE_LENGTH)
+      : undefined)
   assertU32("backlog", options.engine?.backlog)
   assertU32("maxConnections", options.engine?.maxConnections)
   assertU32("maxUriSize", options.engine?.maxUriSize)
   assertU32("maxHeaderBytes", maxHeaderBytes)
   assertU32("maxHeaders", options.engine?.maxHeaders)
-  assertU32("maxBodySize", options.maxBodySize)
+  assertU32("maxBodySize", maxBodySize)
   assertU32("oversizeWindow", options.oversizeWindow)
   assertU32("idleTimeoutMs", options.engine?.idleTimeoutMs)
   assertU32("requestTimeoutMs", options.engine?.requestTimeoutMs)
-  assertU32("wsMaxMessageSize", options.engine?.wsMaxMessageSize)
+  assertU32("headersTimeoutMs", options.engine?.headersTimeoutMs)
+  assertU32("responseTimeoutMs", options.engine?.responseTimeoutMs)
+  assertU32("wsMaxMessageSize", wsMaxMessageSize)
+  assertU32("wsMaxBackpressure", options.engine?.wsMaxBackpressure)
+  assertU32("wsMaxLifetimeMs", options.engine?.wsMaxLifetimeMs)
   const compression = normalizeCompression(options.compression)
+  const wsDeflate = normalizeWsDeflate(options.engine?.wsDeflate)
   let activeTls: TlsOptions | undefined = options.tls
   const nativeTls = activeTls !== undefined ? normalizeTlsOptions(activeTls) : undefined
   const nativeOpts: Engine2NativeOptions = {
@@ -111,7 +153,7 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     ...(options.engine?.maxUriSize !== undefined && { maxUriSize: options.engine.maxUriSize }),
     ...(maxHeaderBytes !== undefined && { maxHeaderBytes }),
     ...(options.engine?.maxHeaders !== undefined && { maxHeaders: options.engine.maxHeaders }),
-    ...(options.maxBodySize !== undefined && { maxBodySize: options.maxBodySize }),
+    ...(maxBodySize !== undefined && { maxBodySize }),
     ...(options.oversizeWindow !== undefined && { oversizeWindow: options.oversizeWindow }),
     ...(options.http2 !== undefined && { http2: options.http2 }),
     ...(options.engine?.reusePort !== undefined && { reusePort: options.engine.reusePort }),
@@ -121,9 +163,25 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     ...(options.engine?.requestTimeoutMs !== undefined && {
       requestTimeoutMs: options.engine.requestTimeoutMs,
     }),
-    ...(options.engine?.wsMaxMessageSize !== undefined && {
-      wsMaxMessageSize: options.engine.wsMaxMessageSize,
+    ...(options.engine?.headersTimeoutMs !== undefined && {
+      headersTimeoutMs: options.engine.headersTimeoutMs,
     }),
+    ...(options.engine?.responseTimeoutMs !== undefined && {
+      responseTimeoutMs: options.engine.responseTimeoutMs,
+    }),
+    ...(wsMaxMessageSize !== undefined && { wsMaxMessageSize }),
+    ...(options.engine?.wsMaxBackpressure !== undefined && {
+      wsMaxBackpressure: options.engine.wsMaxBackpressure,
+    }),
+    ...(options.engine?.wsCloseOnBackpressureLimit !== undefined && {
+      wsCloseOnBackpressureLimit: options.engine.wsCloseOnBackpressureLimit,
+    }),
+    ...(wsDeflate !== undefined && { wsDeflate }),
+    ...(options.engine?.streamRequestBodies !== undefined && {
+      streamRequestBodies: options.engine.streamRequestBodies,
+    }),
+    ...(unixPath !== undefined && { unixPath }),
+    ...(listenerFd !== undefined && { listenerFd }),
     ...(compression !== undefined && { compression }),
     ...(nativeTls !== undefined && { tls: nativeTls }),
   }
@@ -138,8 +196,9 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
   try {
     nativeServer = addon.createEngine2Server(host, port, onBatch, nativeOpts)
   } catch (cause) {
+    const label = unixPath ?? `port ${port}`
     return Promise.reject(
-      new Error(`@nifrajs/node-engine2: port ${port} is not available to listen on`, { cause }),
+      new Error(`@nifrajs/node-engine2: ${label} is not available to listen on`, { cause }),
     )
   }
 
@@ -156,12 +215,18 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     }
   }
 
+  const reqBodyRegistry =
+    options.engine?.streamRequestBodies === true
+      ? new RequestBodyStreamRegistry(nativeServer)
+      : undefined
+
   nativeServer.setStreamCallbacks(
     (reqId: number) => {
       const source = inflight.get(reqId)
       if (source !== undefined) invokeHook(source, source.onWritable)
     },
     (reqId: number) => {
+      reqBodyRegistry?.abort(reqId)
       const source = inflight.get(reqId)
       if (source !== undefined) {
         if (source.asyncScope !== undefined) {
@@ -177,13 +242,18 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
 
   const wsRegistry =
     app.resolveWebSocketUpgrade !== undefined
-      ? new WsRegistry(nativeServer, app, report)
+      ? new WsRegistry(nativeServer, app, report, options.engine?.wsMaxLifetimeMs ?? 0)
       : undefined
   const connectRegistry =
     options.onConnect !== undefined
       ? new ConnectRegistry(nativeServer, options.onConnect)
       : undefined
 
+  if (!checkHost && !policy.normalizeTarget) {
+    registerFastRoutes(app, nativeServer, staticResolver !== undefined)
+  }
+
+  const serverHandleRef: { current: EngineServer | undefined } = { current: undefined }
   onBatchImpl = createBatchDispatcher({
     app,
     server: nativeServer,
@@ -194,20 +264,37 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     policy,
     policedHost,
     checkHost,
+    maxBodySize: maxBodySize ?? DEFAULT_MAX_BODY_SIZE,
     staticResolver,
     wsRegistry,
     connectRegistry,
+    reqBodyRegistry,
+    serverHandleRef,
     report,
   })
+
+  const signals = options.gracefulSignals === true ? {} : options.gracefulSignals || undefined
+  const onSignal = (): void => {
+    void stop(signals)
+  }
+  if (signals !== undefined) {
+    process.once("SIGTERM", onSignal)
+    process.once("SIGINT", onSignal)
+  }
 
   let closed = false
   let shutdown: Promise<void> | undefined
   const stopOnce = async ({ drainMs = DEFAULT_DRAIN_MS, delayMs = 0 }: NodeStopOptions) => {
     if (closed) return
     closed = true
+    if (signals !== undefined) {
+      process.removeListener("SIGTERM", onSignal)
+      process.removeListener("SIGINT", onSignal)
+    }
     try {
       await lifecycle("stopping")
       nativeServer.stopListening()
+      reqBodyRegistry?.closeAll()
       wsRegistry?.closeAll()
       connectRegistry?.closeAll()
       if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs))
@@ -231,8 +318,9 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     return shutdown
   }
 
-  return Promise.resolve({
+  const serverHandle: EngineServer = {
     port: nativeServer.port,
+    ...(unixPath !== undefined && { path: unixPath }),
     stop,
     reloadTls(next?: TlsOptions) {
       if (closed) throw new Error("@nifrajs/node-engine2: server is closed")
@@ -252,5 +340,7 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
       return nativeServer.removeServerName(serverName)
     },
     [Symbol.asyncDispose]: () => stop(),
-  })
+  }
+  serverHandleRef.current = serverHandle
+  return Promise.resolve(serverHandle)
 }

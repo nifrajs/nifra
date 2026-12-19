@@ -1,4 +1,4 @@
-//! WebSocket upgrade, send, close, and inbound frame dispatch for `nifra-napi2`.
+//! WebSocket upgrade, send, corking, backpressure, close, and inbound frame dispatch for `nifra-napi2`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -6,7 +6,7 @@ use std::rc::Rc;
 use nifra_http2::h1::find_header_value;
 use nifra_io2::{ConnAction, UvServer, WriteResult};
 use nifra_ws2::{
-    compute_accept_key, encode_close, encode_frame, write_upgrade_response, WsConn, WsEvent,
+    compute_accept_key, encode_close, negotiate_deflate, write_upgrade_response, WsConn, WsEvent,
     OP_BINARY, OP_TEXT,
 };
 
@@ -21,7 +21,7 @@ pub(crate) fn ws_upgrade(
     protocol: Option<&str>,
     flat_headers: &[String],
 ) -> Option<u32> {
-    let accept = {
+    let (accept, negotiated_ext) = {
         let pending = st.pending.get_mut(req_id)?;
         let cid = pending.conn_id;
         if st
@@ -40,16 +40,23 @@ pub(crate) fn ws_upgrade(
         if !is_valid_ws_key(key.as_bytes()) {
             return None;
         }
-        compute_accept_key(key)
+        let ext = find_header_value(raw_head, "sec-websocket-extensions")
+            .and_then(|b| std::str::from_utf8(b).ok())
+            .and_then(|v| negotiate_deflate(v, &st.ws_deflate));
+        (compute_accept_key(key), ext)
     };
     let pending = st.remove_pending(req_id)?;
     let conn_id = pending.conn_id;
-    let extra: Vec<(String, String)> = flat_headers
+    let mut extra: Vec<(String, String)> = flat_headers
         .as_chunks::<2>()
         .0
         .iter()
         .map(|[k, v]| (k.clone(), v.clone()))
         .collect();
+    let deflate_active = negotiated_ext.is_some();
+    if let Some(ext_val) = negotiated_ext {
+        extra.push(("sec-websocket-extensions".to_owned(), ext_val));
+    }
 
     let mut frame = std::mem::take(&mut st.scratch_frame);
     frame.clear();
@@ -62,11 +69,55 @@ pub(crate) fn ws_upgrade(
     }
 
     let max_msg = st.ws_max_message_size;
+    let deflate_cfg = deflate_active.then_some(st.ws_deflate);
     let conn = st.conns.ensure(conn_id);
     conn.head_req_id = 0;
     conn.queue.clear();
-    conn.ws = Some(Box::new(WsConn::new(max_msg)));
+    conn.ws = Some(Box::new(WsConn::new(max_msg).with_deflate(deflate_cfg)));
     Some(conn_id)
+}
+
+/// Write pre-encoded WebSocket frame bytes to `ws_id`, honoring corking and backpressure limits.
+pub(crate) fn write_ws_bytes(
+    server: &UvServer,
+    st: &mut SharedState,
+    ws_id: u32,
+    bytes: &[u8],
+) -> bool {
+    let max_bp = st.ws_max_backpressure;
+    let close_on_bp = st.ws_close_on_backpressure_limit;
+    let Some(conn) = st.conns.get_mut(ws_id) else {
+        return false;
+    };
+    let Some(ws) = conn.ws.as_mut() else {
+        return false;
+    };
+    if ws.close_sent() {
+        return false;
+    }
+    if max_bp > 0 {
+        let queued = server.pending_write_bytes(ws_id) + ws.cork_buffered_len();
+        if queued + bytes.len() > max_bp {
+            if close_on_bp {
+                ws.mark_close_sent();
+                let mut close_frame = Vec::with_capacity(8);
+                encode_close(1008, "backpressure limit exceeded", &mut close_frame);
+                let _ = server.write_to_conn(ws_id, &close_frame, true);
+                st.ws_pubsub.unsubscribe_all(ws_id);
+            }
+            return false;
+        }
+    }
+    if ws.push_corked(bytes) {
+        return true;
+    }
+    let res = server.write_to_conn(ws_id, bytes, false);
+    if res == WriteResult::Closed {
+        st.conns.remove(ws_id);
+        st.ws_pubsub.unsubscribe_all(ws_id);
+        return false;
+    }
+    true
 }
 
 /// Send a text or binary WebSocket message to `ws_id`.
@@ -77,23 +128,59 @@ pub(crate) fn ws_send(
     is_binary: bool,
     payload: &[u8],
 ) -> bool {
-    let Some(conn) = st.conns.get_mut(ws_id) else {
-        return false;
-    };
-    if conn.ws.as_ref().is_none_or(|w| w.close_sent()) {
-        return false;
-    }
     let mut frame = std::mem::take(&mut st.scratch_frame);
     frame.clear();
     let opcode = if is_binary { OP_BINARY } else { OP_TEXT };
-    encode_frame(opcode, payload, true, &mut frame);
-    let res = server.write_to_conn(ws_id, &frame, false);
+    {
+        let Some(ws) = st.conns.get_mut(ws_id).and_then(|c| c.ws.as_ref()) else {
+            st.scratch_frame = frame;
+            return false;
+        };
+        if ws.close_sent() {
+            st.scratch_frame = frame;
+            return false;
+        }
+        ws.encode_outbound(opcode, payload, &mut frame);
+    }
+    let ok = write_ws_bytes(server, st, ws_id, &frame);
     st.scratch_frame = frame;
+    ok
+}
+
+pub(crate) fn ws_cork_begin(st: &mut SharedState, ws_id: u32) -> bool {
+    let Some(ws) = st.conns.get_mut(ws_id).and_then(|c| c.ws.as_mut()) else {
+        return false;
+    };
+    ws.cork_begin();
+    true
+}
+
+pub(crate) fn ws_cork_end(server: &UvServer, st: &mut SharedState, ws_id: u32) -> bool {
+    let Some(buf) = st
+        .conns
+        .get_mut(ws_id)
+        .and_then(|c| c.ws.as_mut())
+        .and_then(|w| w.cork_end())
+    else {
+        return true;
+    };
+    let res = server.write_to_conn(ws_id, &buf, false);
     if res == WriteResult::Closed {
         st.conns.remove(ws_id);
+        st.ws_pubsub.unsubscribe_all(ws_id);
         return false;
     }
     true
+}
+
+pub(crate) fn ws_get_buffered_amount(server: &UvServer, st: &mut SharedState, ws_id: u32) -> u32 {
+    let corked = st
+        .conns
+        .get_mut(ws_id)
+        .and_then(|c| c.ws.as_ref())
+        .map_or(0, |w| w.cork_buffered_len());
+    let queued = server.pending_write_bytes(ws_id);
+    (queued + corked).min(u32::MAX as usize) as u32
 }
 
 /// Send a WebSocket Close frame and close the connection after flushing.
@@ -114,8 +201,12 @@ pub(crate) fn ws_close(
         return true;
     }
     ws.mark_close_sent();
+    st.ws_pubsub.unsubscribe_all(ws_id);
     let mut frame = std::mem::take(&mut st.scratch_frame);
     frame.clear();
+    if let Some(corked) = ws.cork_end() {
+        frame.extend_from_slice(&corked);
+    }
     encode_close(code, reason, &mut frame);
     let res = server.write_to_conn(ws_id, &frame, true);
     st.scratch_frame = frame;
@@ -145,6 +236,7 @@ pub(crate) fn on_ws_data(
         let (c, sc) = ws.feed(read_buf, &mut events, write_buf);
         if sc {
             conn.ws = None;
+            st.ws_pubsub.unsubscribe_all(conn_id);
         }
         (c, sc, st.raw_env, st.on_ws_message_ref, st.on_ws_close_ref)
     };

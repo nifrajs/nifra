@@ -1,6 +1,7 @@
 //! Shared server state, HTTP/1.1 batch packing, and `onBatch` dispatch + `BatchSlice` promotion.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -18,13 +19,20 @@ pub(crate) struct SharedState {
     pub on_aborted_ref: sys::napi_ref,
     pub on_ws_message_ref: sys::napi_ref,
     pub on_ws_close_ref: sys::napi_ref,
+    pub on_ws_drain_ref: sys::napi_ref,
     pub on_tunnel_data_ref: sys::napi_ref,
     pub on_tunnel_close_ref: sys::napi_ref,
+    pub on_req_body_ref: sys::napi_ref,
     pub ws_max_message_size: usize,
+    pub ws_max_backpressure: usize,
+    pub ws_close_on_backpressure_limit: bool,
+    pub ws_deflate: nifra_ws2::WsDeflateConfig,
+    pub ws_pubsub: crate::ws_pubsub::WsPubSub,
     pub http2_enabled: bool,
     pub limits: ParseLimits,
     pub compression: nifra_http2::compress::CompressionConfig,
     pub templates: PreparedTemplates,
+    pub fast_routes: nifra_http2::h1::FastRouteTable,
     pub bad_req_tpl: u32,
     pub uri_too_large_tpl: u32,
     pub headers_too_large_tpl: u32,
@@ -48,6 +56,8 @@ pub(crate) struct SharedState {
     /// Requests whose HTTP/2 writer may resume; woken at the end of the loop turn, after this
     /// read's own reply bytes are on the wire, so resumed data cannot overtake queued frames.
     pub pending_writable: Vec<u32>,
+    /// Active HTTP/2 CONNECT tunnels: `tunnel_id -> (conn_id, stream_id)`.
+    pub h2_tunnels: HashMap<u32, (u32, u32)>,
 }
 
 impl SharedState {
@@ -83,6 +93,7 @@ pub(crate) fn pack_h1_into_batch(
     req_id: u32,
     req: &ParsedRequest<'_>,
     inline_host: Option<&str>,
+    extra_flags: u32,
 ) -> bool {
     let path_b = req.path.as_bytes();
     let query_b = req.query.as_bytes();
@@ -99,53 +110,37 @@ pub(crate) fn pack_h1_into_batch(
         return false;
     }
 
-    // SAFETY: Single-threaded event loop; JS is not running while Rust packs `in_data`/`in_meta`.
-    // `has_batch_room(needed)` verified `pos + needed <= data.len()` and `slot < max_slots`.
     let mut pos = st.batch_data_pos;
-    let data_ptr = unsafe { st.in_data.as_bytes_mut().as_mut_ptr() };
-
-    let path_off = pos as u32;
-    let path_len = path_b.len();
-    if path_len != 0 {
-        unsafe { std::ptr::copy_nonoverlapping(path_b.as_ptr(), data_ptr.add(pos), path_len) };
-        pos += path_len;
-    }
-
-    let query_off = pos as u32;
-    let query_len = query_b.len();
-    if query_len != 0 {
-        unsafe { std::ptr::copy_nonoverlapping(query_b.as_ptr(), data_ptr.add(pos), query_len) };
-        pos += query_len;
-    }
-
-    let ct_off = pos as u32;
-    let ct_len = ct_b.len();
-    if ct_len != 0 {
-        unsafe { std::ptr::copy_nonoverlapping(ct_b.as_ptr(), data_ptr.add(pos), ct_len) };
-        pos += ct_len;
-    }
-
-    let host_off = pos as u32;
-    let host_len = host_b.len();
-    if host_len != 0 {
-        unsafe { std::ptr::copy_nonoverlapping(host_b.as_ptr(), data_ptr.add(pos), host_len) };
-        pos += host_len;
-    }
-
-    let (body_off, body_len) = if inline_body {
-        let off = pos as u32;
-        let len = body_b.len();
-        if len != 0 {
-            unsafe { std::ptr::copy_nonoverlapping(body_b.as_ptr(), data_ptr.add(pos), len) };
-            pos += len;
-        }
-        (off, len as u32)
-    } else {
-        (abi::LARGE_BODY_SENTINEL, body_b.len() as u32)
+    // SAFETY: Single-threaded event loop; JS is not running while Rust packs `in_data`.
+    // `has_batch_room(needed)` verified `pos + needed <= in_data.len()`.
+    let (path_off, query_off, ct_off, host_off, body_off, body_len) = unsafe {
+        let data_ptr = st.in_data.as_bytes_mut().as_mut_ptr();
+        let copy = |src: &[u8], cursor: &mut usize| -> u32 {
+            let off = *cursor as u32;
+            if !src.is_empty() {
+                std::ptr::copy_nonoverlapping(src.as_ptr(), data_ptr.add(*cursor), src.len());
+                *cursor += src.len();
+            }
+            off
+        };
+        let path_off = copy(path_b, &mut pos);
+        let query_off = copy(query_b, &mut pos);
+        let ct_off = copy(ct_b, &mut pos);
+        let host_off = copy(host_b, &mut pos);
+        let (body_off, body_len) = if inline_body {
+            (copy(body_b, &mut pos), body_b.len() as u32)
+        } else {
+            (abi::LARGE_BODY_SENTINEL, body_b.len() as u32)
+        };
+        (path_off, query_off, ct_off, host_off, body_off, body_len)
     };
     st.batch_data_pos = pos;
+    let path_len = path_b.len();
+    let query_len = query_b.len();
+    let ct_len = ct_b.len();
+    let host_len = host_b.len();
 
-    let mut flags = u32::from(req.method_idx) & abi::METHOD_MASK;
+    let mut flags = (u32::from(req.method_idx) & abi::METHOD_MASK) | extra_flags;
     if !body_b.is_empty() {
         flags |= abi::FLAG_HAS_BODY;
         if body_b.is_ascii() {
@@ -177,8 +172,8 @@ pub(crate) fn pack_h1_into_batch(
         flags |= abi::FLAG_HAS_HOST;
     }
 
-    // SAFETY: Single-threaded event loop; slot index is bounds-checked by `has_batch_room`.
     let b = st.batch_count * abi::IN_SLOT_U32S;
+    // SAFETY: Single-threaded event loop; slot index is bounds-checked by `has_batch_room`.
     unsafe {
         let m = st.in_meta.as_u32_mut().as_mut_ptr().add(b);
         m.write(req_id);

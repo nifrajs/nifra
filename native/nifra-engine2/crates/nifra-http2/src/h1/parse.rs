@@ -19,6 +19,7 @@ pub struct ParseLimits {
     pub max_headers: usize,
     pub max_body_size: usize,
     pub oversize_window: usize,
+    pub stream_body: bool,
 }
 
 impl Default for ParseLimits {
@@ -29,6 +30,7 @@ impl Default for ParseLimits {
             max_headers: 100,
             max_body_size: 1024 * 1024,
             oversize_window: 64 * 1024,
+            stream_body: false,
         }
     }
 }
@@ -45,8 +47,22 @@ pub enum ParseError {
     Http2Preface,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StreamBodyKind {
+    Fixed(u64),
+    Chunked,
+}
+
 pub enum ParseStatus<'a> {
     Incomplete,
+    /// Headers parsed with `Expect: 100-continue` and body still arriving; send `100 Continue`.
+    ExpectContinue,
+    /// Headers parsed in streaming-body mode; body bytes follow incrementally.
+    HeadStream {
+        req: ParsedRequest<'a>,
+        kind: StreamBodyKind,
+        expect_continue: bool,
+    },
     Complete(ParsedRequest<'a>),
 }
 
@@ -160,6 +176,7 @@ pub fn parse_http1_resume<'a>(
     let mut is_chunked = false;
     let mut has_te = false;
     let mut is_ws_upgrade = false;
+    let mut expect_continue = false;
     let mut close_seen = false;
     let mut keep_alive_seen = false;
     let http10 = req.version == Some(0);
@@ -173,6 +190,11 @@ pub fn parse_http1_resume<'a>(
                 }
                 let text = std::str::from_utf8(h.value).map_err(|_| ParseError::Malformed)?;
                 host = Some(text.trim_matches([' ', '\t']));
+            }
+            6 if name.eq_ignore_ascii_case("expect") => {
+                if trim_ows(h.value).eq_ignore_ascii_case(b"100-continue") {
+                    expect_continue = true;
+                }
             }
             7 if name.eq_ignore_ascii_case("upgrade") => {
                 if trim_ows(h.value).eq_ignore_ascii_case(b"websocket") {
@@ -227,6 +249,40 @@ pub fn parse_http1_resume<'a>(
     let mut keep_alive = !close_seen && !(http10 && has_te) && (keep_alive_seen || !http10);
     let host_valid = host.is_some_and(is_valid_host);
 
+    if limits.stream_body && !is_ws_upgrade {
+        let stream_kind = if is_chunked {
+            Some(StreamBodyKind::Chunked)
+        } else {
+            content_length
+                .filter(|&cl| cl > 0)
+                .map(StreamBodyKind::Fixed)
+        };
+        if let Some(kind) = stream_kind {
+            return Ok(ParseStatus::HeadStream {
+                req: ParsedRequest {
+                    method_idx: method_to_idx(method),
+                    method,
+                    path,
+                    query,
+                    host,
+                    host_valid,
+                    content_type,
+                    is_json_ct: method != "CONNECT" && is_json_ct.unwrap_or(false),
+                    is_ws_upgrade,
+                    is_chunked,
+                    keep_alive,
+                    http10,
+                    over_max_body: false,
+                    head_len,
+                    total_bytes: head_len,
+                    body: Cow::Borrowed(&[][..]),
+                },
+                kind,
+                expect_continue: expect_continue && !http10,
+            });
+        }
+    }
+
     let (body, total_bytes, over_max_body) =
         if let Some((consumed, decoded, over)) = resumed_chunked {
             let over_body = over || decoded.len() > limits.max_body_size;
@@ -234,7 +290,13 @@ pub fn parse_http1_resume<'a>(
         } else if is_chunked {
             resume.chunked_head_len = Some(head_len);
             match decode_chunked(&buf[head_len..], hard_cap, framing_cap, resume) {
-                ChunkedStatus::Incomplete => return Ok(ParseStatus::Incomplete),
+                ChunkedStatus::Incomplete => {
+                    if expect_continue && !http10 && !resume.expect_continue_sent {
+                        resume.expect_continue_sent = true;
+                        return Ok(ParseStatus::ExpectContinue);
+                    }
+                    return Ok(ParseStatus::Incomplete);
+                }
                 ChunkedStatus::Malformed => return Err(ParseError::Malformed),
                 ChunkedStatus::Complete {
                     consumed,
@@ -257,6 +319,10 @@ pub fn parse_http1_resume<'a>(
                 (Cow::Borrowed(&[][..]), buf.len(), true)
             } else if buf.len() < total {
                 resume.fixed_total = Some(total);
+                if expect_continue && !http10 && !over_body && !resume.expect_continue_sent {
+                    resume.expect_continue_sent = true;
+                    return Ok(ParseStatus::ExpectContinue);
+                }
                 return Ok(ParseStatus::Incomplete);
             } else {
                 resume.fixed_total = None;
@@ -287,35 +353,11 @@ pub fn parse_http1_resume<'a>(
     }))
 }
 
-/// Find the first header value matching ASCII case-insensitive `target` in a validated raw head.
-pub fn find_header_value<'a>(raw_head: &'a [u8], target: &str) -> Option<&'a [u8]> {
-    let target_bytes = target.as_bytes();
-    let line_end = memchr::memchr(b'\n', raw_head)?;
-    let mut pos = line_end + 1;
-    while pos < raw_head.len() {
-        let end = memchr::memchr(b'\n', &raw_head[pos..]).map_or(raw_head.len(), |r| pos + r);
-        let line = raw_head[pos..end]
-            .strip_suffix(b"\r")
-            .unwrap_or(&raw_head[pos..end]);
-        pos = end + 1;
-        if line.is_empty() {
-            break;
-        }
-        if let Some(colon) = memchr::memchr(b':', line) {
-            if line[..colon].eq_ignore_ascii_case(target_bytes) {
-                return Some(trim_ows(&line[colon + 1..]));
-            }
-        }
-    }
-    None
-}
-
-/// Collect all headers from a validated raw head as `name\0value\0...` latin-1 text.
-pub fn collect_headers_block(raw_head: &[u8]) -> String {
+#[inline]
+fn for_each_header_line<'a>(raw_head: &'a [u8], mut f: impl FnMut(&'a [u8], &'a [u8]) -> bool) {
     let Some(first_nl) = memchr::memchr(b'\n', raw_head) else {
-        return String::new();
+        return;
     };
-    let mut out = String::with_capacity(raw_head.len().saturating_sub(first_nl));
     let mut pos = first_nl + 1;
     while pos < raw_head.len() {
         let end = memchr::memchr(b'\n', &raw_head[pos..]).map_or(raw_head.len(), |r| pos + r);
@@ -327,16 +369,41 @@ pub fn collect_headers_block(raw_head: &[u8]) -> String {
             break;
         }
         if let Some(colon) = memchr::memchr(b':', line) {
-            for &b in &line[..colon] {
-                out.push(char::from(b.to_ascii_lowercase()));
+            if !f(&line[..colon], trim_ows(&line[colon + 1..])) {
+                break;
             }
-            out.push('\0');
-            for &b in trim_ows(&line[colon + 1..]) {
-                out.push(char::from(b));
-            }
-            out.push('\0');
         }
     }
+}
+
+/// Find the first header value matching ASCII case-insensitive `target` in a validated raw head.
+pub fn find_header_value<'a>(raw_head: &'a [u8], target: &str) -> Option<&'a [u8]> {
+    let target_bytes = target.as_bytes();
+    let mut found = None;
+    for_each_header_line(raw_head, |name, value| {
+        if name.eq_ignore_ascii_case(target_bytes) {
+            found = Some(value);
+            return false;
+        }
+        true
+    });
+    found
+}
+
+/// Collect all headers from a validated raw head as `name\0value\0...` latin-1 text.
+pub fn collect_headers_block(raw_head: &[u8]) -> String {
+    let mut out = String::with_capacity(raw_head.len());
+    for_each_header_line(raw_head, |name, value| {
+        for &b in name {
+            out.push(char::from(b.to_ascii_lowercase()));
+        }
+        out.push('\0');
+        for &b in value {
+            out.push(char::from(b));
+        }
+        out.push('\0');
+        true
+    });
     out
 }
 

@@ -4,7 +4,15 @@
  * routes pay zero unused allocations, and supports zero-alloc reuse on sync paths.
  */
 import type { AsyncResource } from "node:async_hooks"
-import { type Engine2NativeServer, FLAG_CHUNKED, FLAG_HAS_BODY, type HeaderRecord } from "./abi.ts"
+import {
+  type Engine2NativeServer,
+  FLAG_CHUNKED,
+  FLAG_HAS_BODY,
+  FLAG_IS_H2,
+  type HeaderRecord,
+} from "./abi.ts"
+import type { HttpDiagnosticsHandle } from "./diagnostics.ts"
+import { applyBoundedBodyReaders, readStreamBounded } from "./req-body-stream.ts"
 import {
   EngineRequest,
   FORBIDDEN_FETCH_METHODS,
@@ -38,6 +46,7 @@ export class Engine2Source {
   settled = false
   headWritten = false
   responseStatus = 200
+  diag: HttpDiagnosticsHandle | undefined
   asyncScope: AsyncResource | undefined
   onAbort: (() => void) | undefined
   onWritable: (() => void) | undefined
@@ -51,6 +60,8 @@ export class Engine2Source {
   private bodyLen: number
   private bodyText: string | null
   private bodyBytes: Uint8Array<ArrayBuffer> | null | undefined
+  private bodyStream: ReadableStream<Uint8Array<ArrayBuffer>> | undefined
+  private maxBodySize = 1_048_576
   private contentType: string | null | undefined
   private urlValue: string | undefined
   private headersValue: Headers | undefined
@@ -115,8 +126,15 @@ export class Engine2Source {
     this.contentType = contentType
     this.settled = false
     this.responseStatus = 200
+    this.diag = undefined
     this.asyncScope = asyncScope
+    this.bodyStream = undefined
     this.urlValue = undefined
+  }
+
+  attachBodyStream(stream: ReadableStream<Uint8Array<ArrayBuffer>>, maxBodySize: number): void {
+    this.bodyStream = stream
+    this.maxBodySize = maxBodySize
   }
 
   /** Returns `true` only when no JS references (`Request`, `Headers`, `AbortController`) or hooks escaped. */
@@ -125,6 +143,7 @@ export class Engine2Source {
       this.settled &&
       !this.aborted &&
       !this.headWritten &&
+      this.bodyStream === undefined &&
       this.requestValue === undefined &&
       this.headersValue === undefined &&
       this.controller === undefined &&
@@ -141,12 +160,37 @@ export class Engine2Source {
     return this.id
   }
 
+  get isH2(): boolean {
+    return (this.flags & FLAG_IS_H2) !== 0
+  }
+
+  get trailers(): Readonly<Record<string, string>> {
+    if (this.id < 0 || !this.isH2) return {}
+    const flat = this.server.getTrailers(this.id)
+    const out: Record<string, string> = {}
+    for (let i = 0; i + 1 < flat.length; i += 2) {
+      const name = flat[i]
+      if (name !== undefined && name.length > 0) out[name] = flat[i + 1] ?? ""
+    }
+    return out
+  }
+
+  setResponseTrailers(trailers: HeaderRecord): boolean {
+    if (this.aborted || this.settled || this.id < 0 || !this.isH2) return false
+    const flat = validateFlatHeaders(200, trailers, undefined, undefined)
+    return this.server.setResponseTrailers(this.id, flat)
+  }
+
   peerCerts(): Buffer[] | null {
     return this.id < 0 ? null : this.server.getPeerCerts(this.id)
   }
 
   release(): void {
     this.id = -1
+    if (this.diag !== undefined) {
+      this.diag.finish(this.responseStatus)
+      this.diag = undefined
+    }
     this.onAbort = undefined
     this.onWritable = undefined
   }
@@ -243,6 +287,7 @@ export class Engine2Source {
   }
 
   get body(): Request["body"] {
+    if (this.bodyStream !== undefined) return this.bodyStream
     const bytes = this.toBytes()
     if (bytes === null) return null
     return new ReadableStream<Uint8Array<ArrayBuffer>>({
@@ -254,17 +299,28 @@ export class Engine2Source {
   }
 
   arrayBuffer(): Promise<ArrayBuffer> {
+    if (this.bodyStream !== undefined) {
+      return readStreamBounded(this.bodyStream, this.maxBodySize).then((b) => b.buffer)
+    }
     const bytes = this.toBytes()
     if (bytes === null) return Promise.resolve(NO_BODY)
     return Promise.resolve(copyBytes(bytes).buffer)
   }
 
   bytes(): Promise<Uint8Array<ArrayBuffer>> {
+    if (this.bodyStream !== undefined) {
+      return readStreamBounded(this.bodyStream, this.maxBodySize)
+    }
     const bytes = this.toBytes() ?? NO_BODY_BYTES
     return Promise.resolve(copyBytes(bytes))
   }
 
   text(): Promise<string> {
+    if (this.bodyStream !== undefined) {
+      return readStreamBounded(this.bodyStream, this.maxBodySize).then((b) =>
+        Buffer.from(b).toString("utf8"),
+      )
+    }
     if (this.bodyText !== null) return Promise.resolve(this.bodyText)
     const bytes = this.toBytes()
     if (bytes === null) return Promise.resolve("")
@@ -283,6 +339,9 @@ export class Engine2Source {
   }
 
   json(): Promise<unknown> {
+    if (this.bodyStream !== undefined) {
+      return readStreamBounded(this.bodyStream, this.maxBodySize).then((b) => parseJsonBytes(b))
+    }
     try {
       return Promise.resolve(this.jsonNow().value)
     } catch (err) {
@@ -291,6 +350,12 @@ export class Engine2Source {
   }
 
   jsonWithByteLength(): Promise<{ readonly value: unknown; readonly byteLength: number }> {
+    if (this.bodyStream !== undefined) {
+      return readStreamBounded(this.bodyStream, this.maxBodySize).then((b) => ({
+        value: parseJsonBytes(b),
+        byteLength: b.byteLength,
+      }))
+    }
     try {
       return Promise.resolve(this.jsonNow())
     } catch (err) {
@@ -328,12 +393,18 @@ export class Engine2Source {
           headers: this.headers,
         }
         if (this.method !== "GET" && this.method !== "HEAD") {
-          const bytes = this.toBytes()
-          if (bytes !== null && bytes.byteLength > 0) {
-            init.body = copyBytes(bytes)
+          if (this.bodyStream !== undefined) {
+            init.body = this.bodyStream
+            init.duplex = "half"
+          } else {
+            const bytes = this.toBytes()
+            if (bytes !== null && bytes.byteLength > 0) {
+              init.body = copyBytes(bytes)
+            }
           }
         }
         req = new EngineRequest(this.url, init)
+        if (this.bodyStream !== undefined) applyBoundedBodyReaders(req, this.maxBodySize)
       }
       req[SOURCE] = this
       this.requestValue = req

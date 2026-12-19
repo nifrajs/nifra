@@ -1,14 +1,36 @@
 //! Batched and single-request HTTP/1.1 response flushing with strict FIFO pipeline ordering.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use nifra_http2::abi::OUT_SLOT_U32S;
+use nifra_http2::compress::compress_bytes;
 use nifra_http2::date;
 use nifra_http2::h1::write_block_response_at;
 use nifra_io2::UvServer;
 
 use crate::batch::SharedState;
+use crate::slab::PendingReq;
+
+/// Payloads at or above 64 KiB are compressed on libuv's worker pool to keep the event loop snappy.
+const OFFLOAD_COMPRESS_BYTES: usize = 64 * 1024;
+
+/// Cached HTTP date stamp + reusable frame scratch buffer for response flushing.
+pub(crate) struct FlushStamp<'a> {
+    pub sec: u64,
+    pub date_text: &'a [u8; date::IMF_LEN],
+    pub frame: &'a mut Vec<u8>,
+    pub out_conn_id: Option<&'a mut Option<u32>>,
+    pub shared: &'a Rc<RefCell<SharedState>>,
+}
 
 /// Flush `count` synchronous responses from `outMeta` + `outData` with per-slot panic isolation.
-pub(crate) fn flush_batch(server: &UvServer, st: &mut SharedState, count: u32) {
+pub(crate) fn flush_batch(
+    server: &UvServer,
+    shared: &Rc<RefCell<SharedState>>,
+    st: &mut SharedState,
+    count: u32,
+) {
     // SAFETY: `SharedSlab` heap memory lives inside `st` for the entire call and is immutable here.
     let meta = unsafe {
         std::slice::from_raw_parts(
@@ -38,20 +60,17 @@ pub(crate) fn flush_batch(server: &UvServer, st: &mut SharedState, count: u32) {
                 let data_off = meta[base + 2] as usize;
                 let body_len = meta[base + 3] as usize;
                 let block_len = meta[base + 4] as usize;
+                let mut stamp = FlushStamp {
+                    sec,
+                    date_text: &date_text,
+                    frame: &mut frame,
+                    out_conn_id: Some(&mut slot_conn_id),
+                    shared,
+                };
 
                 if block_len == 0 {
                     let body = data.get(data_off..data_off + body_len).unwrap_or(&[]);
-                    finish_prepared(
-                        server,
-                        st,
-                        req_id,
-                        tpl_or_status,
-                        body,
-                        sec,
-                        &date_text,
-                        &mut frame,
-                        Some(&mut slot_conn_id),
-                    );
+                    finish_prepared(server, st, req_id, tpl_or_status, body, &mut stamp);
                 } else {
                     let block = data.get(data_off..data_off + block_len).unwrap_or(&[]);
                     let body_off = data_off + block_len;
@@ -63,9 +82,7 @@ pub(crate) fn flush_batch(server: &UvServer, st: &mut SharedState, count: u32) {
                         tpl_or_status as u16,
                         block,
                         body,
-                        &date_text,
-                        &mut frame,
-                        Some(&mut slot_conn_id),
+                        &mut stamp,
                     );
                 }
                 i += 1;
@@ -85,84 +102,29 @@ pub(crate) fn flush_batch(server: &UvServer, st: &mut SharedState, count: u32) {
     st.scratch_frame = frame;
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(crate) enum FlushKind<'a> {
+    Prepared(u32),
+    Block(u16, &'a [u8]),
+}
+
 pub(crate) fn finish_prepared(
     server: &UvServer,
     st: &mut SharedState,
     req_id: u32,
     template_id: u32,
     body: &[u8],
-    sec: u64,
-    date_text: &[u8; date::IMF_LEN],
-    frame: &mut Vec<u8>,
-    out_conn_id: Option<&mut Option<u32>>,
+    stamp: &mut FlushStamp<'_>,
 ) -> bool {
-    let Some(pending) = st.remove_pending(req_id) else {
-        return false;
-    };
-    if let Some(slot) = out_conn_id {
-        *slot = Some(pending.conn_id);
-    }
-    if let Some(stream_id) = pending.h2_stream_id() {
-        let Some((status, tpl_headers)) = st.templates.meta(template_id) else {
-            return false;
-        };
-        let hdr_copy = tpl_headers.to_vec();
-        return crate::h2::finish_h2_block(
-            server,
-            st,
-            pending.conn_id,
-            stream_id,
-            status,
-            &hdr_copy,
-            body,
-            date_text,
-            frame,
-        );
-    }
-    frame.clear();
-    if !body.is_empty() && st.compression.enabled && body.len() >= st.compression.min_bytes {
-        if let Some((status, tpl_headers)) = st.templates.meta(template_id) {
-            let raw_head = pending.raw_head.as_bytes(&st.batch_heads);
-            if let Some((enc, compressed)) =
-                crate::stream::maybe_compress_body(raw_head, tpl_headers, body, &st.compression)
-            {
-                let mut ext_block = Vec::with_capacity(tpl_headers.len() + 64);
-                ext_block.extend_from_slice(tpl_headers);
-                ext_block.extend_from_slice(b"content-encoding: ");
-                ext_block.extend_from_slice(enc.as_bytes());
-                ext_block.extend_from_slice(b"\r\nvary: accept-encoding\r\n");
-                write_block_response_at(frame, status, &ext_block, date_text, &compressed);
-                deliver_h1_frame(
-                    server,
-                    st,
-                    pending.conn_id,
-                    req_id,
-                    frame,
-                    !pending.keep_alive,
-                );
-                return true;
-            }
-        }
-    }
-    if !st
-        .templates
-        .write_prepared_at(template_id, sec, date_text, body, frame)
-    {
-        return false;
-    }
-    deliver_h1_frame(
+    finish_response(
         server,
         st,
-        pending.conn_id,
         req_id,
-        frame,
-        !pending.keep_alive,
-    );
-    true
+        FlushKind::Prepared(template_id),
+        body,
+        stamp,
+    )
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn finish_block(
     server: &UvServer,
     st: &mut SharedState,
@@ -170,59 +132,234 @@ pub(crate) fn finish_block(
     status: u16,
     block: &[u8],
     body: &[u8],
-    date_text: &[u8; date::IMF_LEN],
-    frame: &mut Vec<u8>,
-    out_conn_id: Option<&mut Option<u32>>,
+    stamp: &mut FlushStamp<'_>,
 ) -> bool {
-    let Some(pending) = st.remove_pending(req_id) else {
+    finish_response(
+        server,
+        st,
+        req_id,
+        FlushKind::Block(status, block),
+        body,
+        stamp,
+    )
+}
+
+fn finish_response(
+    server: &UvServer,
+    st: &mut SharedState,
+    req_id: u32,
+    kind: FlushKind<'_>,
+    body: &[u8],
+    stamp: &mut FlushStamp<'_>,
+) -> bool {
+    let Some(mut pending) = take_pending(st, req_id, &mut stamp.out_conn_id) else {
         return false;
     };
-    if let Some(slot) = out_conn_id {
-        *slot = Some(pending.conn_id);
-    }
     if let Some(stream_id) = pending.h2_stream_id() {
-        return crate::h2::finish_h2_block(
-            server,
-            st,
-            pending.conn_id,
-            stream_id,
-            status,
-            block,
-            body,
-            date_text,
-            frame,
-        );
-    }
-    frame.clear();
-    if !body.is_empty() && st.compression.enabled && body.len() >= st.compression.min_bytes {
-        let raw_head = pending.raw_head.as_bytes(&st.batch_heads);
-        if let Some((enc, compressed)) =
-            crate::stream::maybe_compress_body(raw_head, block, body, &st.compression)
-        {
-            let mut ext_block = Vec::with_capacity(block.len() + 64);
-            ext_block.extend_from_slice(block);
-            ext_block.extend_from_slice(b"content-encoding: ");
-            ext_block.extend_from_slice(enc.as_bytes());
-            ext_block.extend_from_slice(b"\r\nvary: accept-encoding\r\n");
-            write_block_response_at(frame, status, &ext_block, date_text, &compressed);
-            deliver_h1_frame(
+        return match kind {
+            FlushKind::Prepared(tpl) => {
+                let Some((status, hdrs)) = st.templates.meta(tpl) else {
+                    return false;
+                };
+                let copy = hdrs.to_vec();
+                finish_h2_pending(
+                    server,
+                    st,
+                    &mut pending,
+                    stream_id,
+                    (status, &copy, body),
+                    stamp,
+                )
+            }
+            FlushKind::Block(status, block) => finish_h2_pending(
                 server,
                 st,
-                pending.conn_id,
-                req_id,
-                frame,
-                !pending.keep_alive,
-            );
-            return true;
+                &mut pending,
+                stream_id,
+                (status, block, body),
+                stamp,
+            ),
+        };
+    }
+    stamp.frame.clear();
+    let try_comp =
+        !body.is_empty() && st.compression.enabled && body.len() >= st.compression.min_bytes;
+    match kind {
+        FlushKind::Prepared(tpl) => {
+            if try_comp {
+                if let Some((status, hdrs)) = st.templates.meta(tpl) {
+                    let copy = hdrs.to_vec();
+                    if try_deliver_compressed_h1(
+                        server,
+                        st,
+                        (&pending, req_id),
+                        (status, &copy, body),
+                        stamp,
+                    ) {
+                        return true;
+                    }
+                }
+            }
+            if !st
+                .templates
+                .write_prepared_at(tpl, stamp.sec, stamp.date_text, body, stamp.frame)
+            {
+                return false;
+            }
+        }
+        FlushKind::Block(status, block) => {
+            if try_comp
+                && try_deliver_compressed_h1(
+                    server,
+                    st,
+                    (&pending, req_id),
+                    (status, block, body),
+                    stamp,
+                )
+            {
+                return true;
+            }
+            write_block_response_at(stamp.frame, status, block, stamp.date_text, body);
         }
     }
-    write_block_response_at(frame, status, block, date_text, body);
     deliver_h1_frame(
         server,
         st,
         pending.conn_id,
         req_id,
-        frame,
+        stamp.frame,
+        !pending.keep_alive,
+    );
+    true
+}
+
+fn finish_h2_pending(
+    server: &UvServer,
+    st: &mut SharedState,
+    pending: &mut PendingReq,
+    stream_id: u32,
+    (status, headers, body): (u16, &[u8], &[u8]),
+    stamp: &mut FlushStamp<'_>,
+) -> bool {
+    let trailers = pending.take_res_trailers();
+    crate::h2::finish_h2_block(
+        server,
+        st,
+        pending.conn_id,
+        stream_id,
+        status,
+        headers,
+        body,
+        &trailers,
+        stamp.date_text,
+        stamp.frame,
+    )
+}
+
+#[inline]
+fn take_pending(
+    st: &mut SharedState,
+    req_id: u32,
+    out_conn_id: &mut Option<&mut Option<u32>>,
+) -> Option<PendingReq> {
+    let pending = st.remove_pending(req_id)?;
+    if let Some(slot) = out_conn_id.as_deref_mut() {
+        *slot = Some(pending.conn_id);
+    }
+    Some(pending)
+}
+
+fn build_compressed_headers(headers_block: &[u8], enc_header: &str) -> Vec<u8> {
+    let mut ext_block = Vec::with_capacity(headers_block.len() + 64);
+    ext_block.extend_from_slice(headers_block);
+    ext_block.extend_from_slice(b"content-encoding: ");
+    ext_block.extend_from_slice(enc_header.as_bytes());
+    ext_block.extend_from_slice(b"\r\nvary: accept-encoding\r\n");
+    ext_block
+}
+
+fn try_deliver_compressed_h1(
+    server: &UvServer,
+    st: &mut SharedState,
+    (pending, req_id): (&PendingReq, u32),
+    (status, headers_block, body): (u16, &[u8], &[u8]),
+    stamp: &mut FlushStamp<'_>,
+) -> bool {
+    let raw_head = pending.raw_head.as_bytes(&st.batch_heads);
+    let Some(enc) = crate::stream::negotiate_response_encoding(
+        raw_head,
+        headers_block,
+        body.len(),
+        &st.compression,
+    ) else {
+        return false;
+    };
+    let Some(enc_hdr) = enc.header_value() else {
+        return false;
+    };
+
+    if body.len() >= OFFLOAD_COMPRESS_BYTES {
+        let body_owned = body.to_vec();
+        let headers_owned = headers_block.to_vec();
+        let conn_id = pending.conn_id;
+        let close_after = !pending.keep_alive;
+        let server_cb = server.clone();
+        let shared_cb = Rc::clone(stamp.shared);
+        let queued = server.queue_work(
+            move || {
+                let compressed = compress_bytes(enc, &body_owned);
+                (body_owned, compressed)
+            },
+            move |(orig_body, compressed)| {
+                let mut st = shared_cb.borrow_mut();
+                let mut frame = std::mem::take(&mut st.scratch_frame);
+                frame.clear();
+                let (_, date_text) = date::now_cached();
+                if let Some(comp) = compressed {
+                    let ext_block = build_compressed_headers(&headers_owned, enc_hdr);
+                    write_block_response_at(&mut frame, status, &ext_block, &date_text, &comp);
+                } else {
+                    write_block_response_at(
+                        &mut frame,
+                        status,
+                        &headers_owned,
+                        &date_text,
+                        &orig_body,
+                    );
+                }
+                deliver_h1_frame(
+                    &server_cb,
+                    &mut st,
+                    conn_id,
+                    req_id,
+                    &mut frame,
+                    close_after,
+                );
+                st.scratch_frame = frame;
+            },
+        );
+        if queued.is_ok() {
+            return true;
+        }
+    }
+
+    let Some(compressed) = compress_bytes(enc, body) else {
+        return false;
+    };
+    let ext_block = build_compressed_headers(headers_block, enc_hdr);
+    write_block_response_at(
+        stamp.frame,
+        status,
+        &ext_block,
+        stamp.date_text,
+        &compressed,
+    );
+    deliver_h1_frame(
+        server,
+        st,
+        pending.conn_id,
+        req_id,
+        stamp.frame,
         !pending.keep_alive,
     );
     true

@@ -34,3 +34,4 @@ pub const FLAG_STREAM_BODY: u32 = 1 << 10;
 pub const FLAG_CHUNKED: u32 = 1 << 11;
 pub const FLAG_HAS_CT: u32 = 1 << 12;
 pub const FLAG_HAS_HOST: u32 = 1 << 13;
+pub const FLAG_IS_H2: u32 = 1 << 14;

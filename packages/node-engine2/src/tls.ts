@@ -11,10 +11,13 @@ import type {
   TlsOptions,
   TlsSniEntry,
 } from "./abi.ts"
-import { SOURCE, type SourcedRequest } from "./requests.ts"
-import type { Engine2Source } from "./source.ts"
+import { getRequestSource } from "./requests.ts"
 
 type PemInput = string | ArrayBuffer | Uint8Array
+
+function isPemList(v: PemInput | readonly PemInput[]): v is readonly PemInput[] {
+  return Array.isArray(v)
+}
 
 function toPemBuffer(
   inline: PemInput | undefined,
@@ -39,11 +42,11 @@ function toCaBuffer(
   filePath: string | undefined,
 ): Buffer | undefined {
   if (inline !== undefined) {
-    if (Array.isArray(inline)) {
+    if (isPemList(inline)) {
       const parts = inline.map((item) => toPemBuffer(item, undefined, "ca"))
       return Buffer.concat(parts)
     }
-    return toPemBuffer(inline as PemInput, undefined, "ca")
+    return toPemBuffer(inline, undefined, "ca")
   }
   if (filePath !== undefined) return readFileSync(filePath)
   return undefined
@@ -108,7 +111,7 @@ function parseCertChain(chain: readonly Buffer[], detailed: boolean): PeerCertif
  * if the connection is plaintext or no client certificate was presented.
  */
 export function getPeerCertificate(request: Request, detailed = false): PeerCertificateInfo | null {
-  const source = (request as SourcedRequest)[SOURCE] as Engine2Source | undefined
+  const source = getRequestSource(request)
   if (source === undefined) return null
   const chain = source.peerCerts()
   if (chain === null || chain.length === 0) return null

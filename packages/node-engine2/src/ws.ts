@@ -7,6 +7,8 @@ import type { NodeServeOutcome } from "@nifrajs/node/transport"
 import type { Engine2NativeServer, FetchHandler } from "./abi.ts"
 import type { Engine2Source } from "./source.ts"
 
+const INSTALL_NATIVE_PUBLISH = Symbol.for("@nifrajs/core/install-native-publish")
+
 export type NifraWsData = string | Uint8Array
 
 export interface NifraWs {
@@ -25,6 +27,13 @@ export interface WsPubSub {
   subscribe(topic: string, ws: NifraWs): void
   unsubscribe(topic: string, ws: NifraWs): void
   unsubscribeAll(ws: NifraWs): void
+  [INSTALL_NATIVE_PUBLISH]?: (
+    fn: (
+      topic: string,
+      payload: string | ArrayBufferView | ArrayBuffer,
+      exclude?: NifraWs,
+    ) => number,
+  ) => void
 }
 
 export interface NifraWsHandler {
@@ -56,6 +65,7 @@ interface ActiveWs {
   readonly handler: NifraWsHandler
   readonly pubsub: WsPubSub
   readonly asyncScope: AsyncResource | undefined
+  readonly lifetimeTimer: ReturnType<typeof setTimeout> | undefined
   closed: boolean
 }
 
@@ -83,6 +93,7 @@ class Engine2Ws implements NifraWs {
   readonly #server: Engine2NativeServer
   readonly #id: number
   readonly #pubsub: WsPubSub
+  #corkDepth = 0
 
   constructor(
     server: Engine2NativeServer,
@@ -112,6 +123,10 @@ class Engine2Ws implements NifraWs {
     this.send = sender ? sender(handler, rawSend, onError) : rawSend
   }
 
+  get id(): number {
+    return this.#id
+  }
+
   close(code?: number, reason?: string): void {
     if (this.readyState >= 2) return
     this.readyState = 2
@@ -119,19 +134,37 @@ class Engine2Ws implements NifraWs {
   }
 
   subscribe(topic: string): void {
+    this.#server.wsSubscribe(this.#id, topic)
     this.#pubsub.subscribe(topic, this)
   }
 
   unsubscribe(topic: string): void {
+    this.#server.wsUnsubscribe(this.#id, topic)
     this.#pubsub.unsubscribe(topic, this)
   }
 
   getBufferedAmount(): number {
-    return 0
+    if (this.readyState >= 2) return 0
+    return this.#server.wsGetBufferedAmount(this.#id)
   }
 
   cork(callback: () => void): void {
-    callback()
+    if (this.readyState !== 1) {
+      callback()
+      return
+    }
+    if (this.#corkDepth === 0) {
+      this.#server.wsCorkBegin(this.#id)
+    }
+    this.#corkDepth++
+    try {
+      callback()
+    } finally {
+      this.#corkDepth--
+      if (this.#corkDepth === 0) {
+        this.#server.wsCorkEnd(this.#id)
+      }
+    }
   }
 }
 
@@ -139,24 +172,42 @@ export class WsRegistry {
   readonly #server: Engine2NativeServer
   readonly #app: FetchHandler
   readonly #sockets = new Map<number, ActiveWs>()
+  readonly #installedPubSubs = new WeakSet<WsPubSub>()
   readonly #report: ((err: unknown) => void) | undefined
+  readonly #maxLifetimeMs: number
 
   constructor(
     server: Engine2NativeServer,
     app: FetchHandler,
     report: ((err: unknown) => void) | undefined,
+    maxLifetimeMs = 0,
   ) {
     this.#server = server
     this.#app = app
     this.#report = report
+    this.#maxLifetimeMs = maxLifetimeMs
     server.setWsCallbacks(
       (wsId, isBinary, payload) => this.#onMessage(wsId, isBinary, payload),
       (wsId, code, reason) => this.#onClose(wsId, code, reason),
+      (wsId) => this.#onDrain(wsId),
     )
   }
 
   get activeCount(): number {
     return this.#sockets.size
+  }
+
+  #ensureNativePublish(pubsub: WsPubSub): void {
+    if (this.#installedPubSubs.has(pubsub)) return
+    this.#installedPubSubs.add(pubsub)
+    const installer = pubsub[INSTALL_NATIVE_PUBLISH]
+    if (typeof installer === "function") {
+      installer((topic, payload, exclude) => {
+        const { isBinary, buf } = toPayloadBuffer(payload)
+        const excludeId = exclude instanceof Engine2Ws ? exclude.id : null
+        return this.#server.wsPublish(topic, isBinary, buf, excludeId)
+      })
+    }
   }
 
   tryUpgrade(
@@ -191,6 +242,7 @@ export class WsRegistry {
       inflight.delete(source.requestId)
       const scope = source.asyncScope
       source.release()
+      this.#ensureNativePublish(outcome.pubsub)
 
       const reportWsError = (err: unknown): void => {
         const active = this.#sockets.get(wsId)
@@ -209,11 +261,19 @@ export class WsRegistry {
         outcome.sender,
         reportWsError,
       )
+      const lifetimeTimer =
+        this.#maxLifetimeMs > 0
+          ? setTimeout(() => {
+              ws.close(1001, "max lifetime exceeded")
+            }, this.#maxLifetimeMs)
+          : undefined
+      lifetimeTimer?.unref()
       const entry: ActiveWs = {
         ws,
         handler: outcome.handler,
         pubsub: outcome.pubsub,
         asyncScope: scope,
+        lifetimeTimer,
         closed: false,
       }
       this.#sockets.set(wsId, entry)
@@ -237,6 +297,7 @@ export class WsRegistry {
 
   closeAll(): void {
     for (const [id, entry] of this.#sockets) {
+      if (entry.lifetimeTimer !== undefined) clearTimeout(entry.lifetimeTimer)
       entry.ws.readyState = 3
       if (!entry.closed) {
         entry.closed = true
@@ -258,9 +319,19 @@ export class WsRegistry {
     this.#invoke(entry, () => fn(entry.ws, data))
   }
 
+  #onDrain(wsId: number): void {
+    const entry = this.#sockets.get(wsId)
+    if (entry === undefined || entry.closed) return
+    const fn = entry.handler.drain
+    if (fn !== undefined) {
+      this.#invoke(entry, () => fn(entry.ws))
+    }
+  }
+
   #onClose(wsId: number, code: number, reason: string): void {
     const entry = this.#sockets.get(wsId)
     if (entry === undefined || entry.closed) return
+    if (entry.lifetimeTimer !== undefined) clearTimeout(entry.lifetimeTimer)
     entry.closed = true
     entry.ws.readyState = 3
     this.#sockets.delete(wsId)

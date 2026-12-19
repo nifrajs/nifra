@@ -333,6 +333,9 @@ dependencies = [
 [[package]]
 name = "nifra-ws2"
 version = "0.1.0"
+dependencies = [
+ "flate2",
+]
 
 [[package]]
 name = "once_cell"

@@ -15,11 +15,18 @@ pub fn is_valid_close_code(code: u16) -> bool {
 
 /// Encode an unmasked server-to-client RFC 6455 frame into `out`.
 pub fn encode_frame(opcode: u8, payload: &[u8], fin: bool, out: &mut Vec<u8>) {
-    let first = if fin {
-        0x80 | (opcode & 0x0F)
-    } else {
-        opcode & 0x0F
-    };
+    encode_frame_rsv1(opcode, payload, fin, false, out);
+}
+
+/// Encode an unmasked server-to-client RFC 6455 frame with optional RSV1 (`permessage-deflate`).
+pub fn encode_frame_rsv1(opcode: u8, payload: &[u8], fin: bool, rsv1: bool, out: &mut Vec<u8>) {
+    let mut first = opcode & 0x0F;
+    if fin {
+        first |= 0x80;
+    }
+    if rsv1 {
+        first |= 0x40;
+    }
     out.push(first);
     let len = payload.len();
     if len < 126 {

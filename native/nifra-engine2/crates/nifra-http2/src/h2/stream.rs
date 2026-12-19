@@ -17,26 +17,20 @@ pub struct H2Request {
     pub content_type: Option<String>,
     pub raw_head: Vec<u8>,
     pub body: Vec<u8>,
+    pub trailers: Vec<(String, String)>,
     pub over_max_body: bool,
+    pub protocol: Option<String>,
 }
 
 #[derive(Debug)]
 pub enum H2Event {
     Request(H2Request),
+    ConnectData(u32, Vec<u8>),
+    ConnectClose(u32),
     Reset(u32),
 }
 
-pub(crate) struct PartialStream {
-    pub method: String,
-    pub path: String,
-    pub query: String,
-    pub host: Option<String>,
-    pub host_valid: bool,
-    pub content_type: Option<String>,
-    pub raw_head: Vec<u8>,
-    pub body: Vec<u8>,
-    pub over_max_body: bool,
-}
+pub(crate) type PartialStream = H2Request;
 
 /// Original octets of a decoded HPACK string (decoding maps every octet to the `char` of the same value).
 fn latin1_bytes(s: &str) -> Vec<u8> {
@@ -52,6 +46,7 @@ pub(crate) fn build_partial_stream(headers: &[(String, String)]) -> Result<Parti
     let mut method = String::new();
     let mut raw_target = String::new();
     let mut authority: Option<String> = None;
+    let mut protocol: Option<String> = None;
     let mut host_hdr: Option<String> = None;
     let mut content_type: Option<String> = None;
     let mut raw_head = Vec::with_capacity(256);
@@ -61,6 +56,7 @@ pub(crate) fn build_partial_stream(headers: &[(String, String)]) -> Result<Parti
             ":method" => method = v.clone(),
             ":path" => raw_target = v.clone(),
             ":authority" => authority = Some(v.clone()),
+            ":protocol" => protocol = Some(v.clone()),
             ":scheme" => {}
             _ if k.starts_with(':') => return Err(ERR_PROTOCOL_ERROR),
             _ => {
@@ -72,8 +68,20 @@ pub(crate) fn build_partial_stream(headers: &[(String, String)]) -> Result<Parti
             }
         }
     }
-    if method.is_empty() || raw_target.is_empty() {
+    let is_connect = method == "CONNECT";
+    if method.is_empty() {
         return Err(ERR_PROTOCOL_ERROR);
+    }
+    if protocol.is_some() && !is_connect {
+        return Err(ERR_PROTOCOL_ERROR);
+    }
+    if raw_target.is_empty() {
+        if is_connect && protocol.is_none() {
+            // RFC 9113 §8.5 standard CONNECT omits :path and requires :authority.
+            raw_target = authority.clone().ok_or(ERR_PROTOCOL_ERROR)?;
+        } else {
+            return Err(ERR_PROTOCOL_ERROR);
+        }
     }
 
     // Synthesize an HTTP/1.1-compatible raw_head (original octets) for `getHeader`/`getHeaders`.
@@ -85,6 +93,11 @@ pub(crate) fn build_partial_stream(headers: &[(String, String)]) -> Result<Parti
     if let Some(ref h) = effective_host {
         raw_head.extend_from_slice(b"host: ");
         raw_head.extend_from_slice(&latin1_bytes(h));
+        raw_head.extend_from_slice(b"\r\n");
+    }
+    if let Some(ref proto) = protocol {
+        raw_head.extend_from_slice(b":protocol: ");
+        raw_head.extend_from_slice(&latin1_bytes(proto));
         raw_head.extend_from_slice(b"\r\n");
     }
     for (k, v) in headers {
@@ -106,9 +119,12 @@ pub(crate) fn build_partial_stream(headers: &[(String, String)]) -> Result<Parti
     let host_valid = effective_host.as_deref().is_none_or(is_valid_host);
     let effective_host = effective_host.and_then(|h| latin1_to_utf8(&h));
     let content_type = content_type.and_then(|ct| latin1_to_utf8(&ct));
+    let protocol = protocol.and_then(|p| latin1_to_utf8(&p));
 
-    Ok(PartialStream {
+    Ok(H2Request {
+        stream_id: 0,
         method,
+        method_idx: 7,
         path,
         query,
         host: effective_host,
@@ -116,12 +132,30 @@ pub(crate) fn build_partial_stream(headers: &[(String, String)]) -> Result<Parti
         content_type,
         raw_head,
         body: Vec::new(),
+        trailers: Vec::new(),
         over_max_body: false,
+        protocol,
     })
 }
 
-pub(crate) fn into_h2_request(stream_id: u32, s: PartialStream) -> H2Request {
-    let method_idx = match s.method.as_str() {
+pub(crate) fn append_trailers(
+    stream: &mut PartialStream,
+    headers: &[(String, String)],
+) -> Result<(), u32> {
+    for (k, v) in headers {
+        if k.starts_with(':') {
+            return Err(ERR_PROTOCOL_ERROR);
+        }
+        let name = latin1_to_utf8(k).ok_or(ERR_PROTOCOL_ERROR)?;
+        let value = latin1_to_utf8(v).ok_or(ERR_PROTOCOL_ERROR)?;
+        stream.trailers.push((name, value));
+    }
+    Ok(())
+}
+
+pub(crate) fn into_h2_request(stream_id: u32, mut req: PartialStream) -> H2Request {
+    req.stream_id = stream_id;
+    req.method_idx = match req.method.as_str() {
         "GET" => 0,
         "POST" => 1,
         "PUT" => 2,
@@ -131,19 +165,7 @@ pub(crate) fn into_h2_request(stream_id: u32, s: PartialStream) -> H2Request {
         "OPTIONS" => 6,
         _ => 7,
     };
-    H2Request {
-        stream_id,
-        method: s.method,
-        method_idx,
-        path: s.path,
-        query: s.query,
-        host: s.host,
-        host_valid: s.host_valid,
-        content_type: s.content_type,
-        raw_head: s.raw_head,
-        body: s.body,
-        over_max_body: s.over_max_body,
-    }
+    req
 }
 
 pub(crate) fn strip_padding(payload: &[u8], flags: u8) -> Result<&[u8], u32> {
@@ -190,6 +212,9 @@ mod tests {
             (":method".to_owned(), "GET".to_owned()),
             (":path".to_owned(), latin1(&[b'/', 0xff, 0xfe])),
         ];
-        assert_eq!(build_partial_stream(&headers).err(), Some(ERR_PROTOCOL_ERROR));
+        assert_eq!(
+            build_partial_stream(&headers).err(),
+            Some(ERR_PROTOCOL_ERROR)
+        );
     }
 }

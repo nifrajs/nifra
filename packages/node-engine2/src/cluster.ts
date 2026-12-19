@@ -121,7 +121,7 @@ async function runWorker(
     server = await serve(await app(), {
       ...rest,
       port: init.port,
-      ...(init.tls !== undefined ? { tls: init.tls } : {}),
+      ...(init.tls !== undefined && { tls: init.tls }),
       engine: { ...options.engine, reusePort: true },
     })
   } catch (err) {
@@ -158,7 +158,7 @@ async function runWorker(
     process.send?.({
       nifra: "reloaded",
       id: msg.id,
-      ...(error !== undefined ? { error } : {}),
+      ...(error !== undefined && { error }),
     } satisfies ToPrimary)
   })
   process.on("SIGINT", () => void shutdown({}))
@@ -219,7 +219,7 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
         const reply: ToWorker = {
           nifra: "init",
           port: options.port,
-          ...(currentTls !== undefined ? { tls: currentTls } : {}),
+          ...(currentTls !== undefined && { tls: currentTls }),
         }
         worker.send(reply, () => {})
       } else if (msg.nifra === "listening") {
@@ -331,7 +331,7 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
             const timer = setTimeout(() => finish(slot.worker.id, "timeout"), ACK_TIMEOUT_MS)
             acks.set(id, finish)
             slot.worker.send(
-              { nifra: "reloadTls", id, ...(tls !== undefined ? { tls } : {}) } satisfies ToWorker,
+              { nifra: "reloadTls", id, ...(tls !== undefined && { tls }) } satisfies ToWorker,
               (err) => {
                 if (err !== null) finish(slot.worker.id, "unreachable")
               },

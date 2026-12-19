@@ -5,53 +5,59 @@ use std::rc::Rc;
 
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use nifra_http2::abi::{IN_SLOT_U32S, OUT_SLOT_U32S};
 use nifra_http2::date;
-use nifra_http2::h1::{collect_headers_block, find_header_value};
 use nifra_io2::UvServer;
 
 use crate::batch::SharedState;
-use crate::callbacks::{call_js_u32, delete_cb_ref, replace_cb_ref};
+use crate::callbacks::{replace_cb_ref, EnvCleanupHook};
 use crate::connect::{tunnel_accept, tunnel_close, tunnel_write};
-use crate::flush::{finish_block, finish_prepared, flush_batch};
-use crate::slab_bridge::{set_raw_prop, slab_to_buffer_raw, slab_to_u32_array_raw};
+use crate::flush::{finish_block, finish_prepared, flush_batch, FlushStamp};
+use crate::server_ops as ops;
+use crate::slab_bridge::build_shared_buffers_obj;
 use crate::stream::{
     send_informational, stream_abort, stream_end, stream_write_chunk, stream_write_head,
 };
-use crate::tls::{to_tls_input, TlsServerOptions, TlsSniOptions};
-use crate::ws::{ws_close, ws_send, ws_upgrade};
+use crate::tls::{TlsServerOptions, TlsSniOptions};
+use crate::ws::{
+    ws_close, ws_cork_begin, ws_cork_end, ws_get_buffered_amount, ws_send, ws_upgrade,
+};
+use crate::ws_pubsub::ws_publish;
 
 #[napi]
 pub struct Engine2Server {
     server: UvServer,
     shared: Rc<RefCell<SharedState>>,
+    cleanup: RefCell<EnvCleanupHook>,
 }
 
 impl Engine2Server {
-    /// Tell JS about requests the engine aborted while handling its own write call.
-    fn fire_deferred_aborts(&self) {
-        let (env, aborted_ref, ids) = {
-            let mut st = self.shared.borrow_mut();
-            if st.deferred_aborts.is_empty() {
-                return;
-            }
-            (
-                st.raw_env,
-                st.on_aborted_ref,
-                std::mem::take(&mut st.deferred_aborts),
-            )
-        };
-        if aborted_ref.is_null() {
-            return;
-        }
-        for id in ids {
-            // SAFETY: Event-loop thread with `shared` unborrowed.
-            unsafe { call_js_u32(env, aborted_ref, id) };
+    pub(crate) fn new(server: UvServer, shared: Rc<RefCell<SharedState>>) -> Self {
+        let raw_env = shared.borrow().raw_env;
+        let cleanup = RefCell::new(EnvCleanupHook::register(raw_env, &server));
+        Self {
+            server,
+            shared,
+            cleanup,
         }
     }
 
-    pub(crate) fn new(server: UvServer, shared: Rc<RefCell<SharedState>>) -> Self {
-        Self { server, shared }
+    fn with_flush_stamp(
+        &self,
+        f: impl FnOnce(&UvServer, &mut SharedState, &mut FlushStamp<'_>) -> bool,
+    ) -> bool {
+        let mut st = self.shared.borrow_mut();
+        let mut frame = std::mem::take(&mut st.scratch_frame);
+        let (sec, date_text) = date::now_cached();
+        let mut stamp = FlushStamp {
+            sec,
+            date_text: &date_text,
+            frame: &mut frame,
+            out_conn_id: None,
+            shared: &self.shared,
+        };
+        let ok = f(&self.server, &mut st, &mut stamp);
+        st.scratch_frame = frame;
+        ok
     }
 }
 
@@ -65,34 +71,7 @@ impl Engine2Server {
     #[napi]
     pub fn shared_buffers(&self, env: Env) -> Result<Object> {
         let st = self.shared.borrow();
-        let mut obj = env.create_object()?;
-        set_raw_prop(
-            env,
-            &mut obj,
-            "inMeta",
-            slab_to_u32_array_raw(env, &st.in_meta)?,
-        )?;
-        set_raw_prop(
-            env,
-            &mut obj,
-            "inData",
-            slab_to_buffer_raw(env, &st.in_data)?,
-        )?;
-        set_raw_prop(
-            env,
-            &mut obj,
-            "outMeta",
-            slab_to_u32_array_raw(env, &st.out_meta)?,
-        )?;
-        set_raw_prop(
-            env,
-            &mut obj,
-            "outData",
-            slab_to_buffer_raw(env, &st.out_data)?,
-        )?;
-        obj.set_named_property("inSlotU32s", IN_SLOT_U32S as u32)?;
-        obj.set_named_property("outSlotU32s", OUT_SLOT_U32S as u32)?;
-        Ok(obj)
+        build_shared_buffers_obj(env, &st.in_meta, &st.in_data, &st.out_meta, &st.out_data)
     }
 
     #[napi]
@@ -104,8 +83,34 @@ impl Engine2Server {
     ) -> Result<()> {
         let mut st = self.shared.borrow_mut();
         replace_cb_ref(env, &mut st.on_writable_ref, on_writable)?;
-        replace_cb_ref(env, &mut st.on_aborted_ref, on_aborted)?;
-        Ok(())
+        replace_cb_ref(env, &mut st.on_aborted_ref, on_aborted)
+    }
+
+    #[napi]
+    pub fn set_req_body_callback(&self, env: Env, on_req_body: Option<JsFunction>) -> Result<()> {
+        replace_cb_ref(
+            env,
+            &mut self.shared.borrow_mut().on_req_body_ref,
+            on_req_body,
+        )
+    }
+
+    #[napi(catch_unwind)]
+    pub fn pause_request_body(&self, req_id: u32) -> bool {
+        self.shared
+            .borrow()
+            .pending
+            .get(req_id)
+            .is_some_and(|p| self.server.pause_read(p.conn_id))
+    }
+
+    #[napi(catch_unwind)]
+    pub fn resume_request_body(&self, req_id: u32) -> bool {
+        self.shared
+            .borrow()
+            .pending
+            .get(req_id)
+            .is_some_and(|p| self.server.resume_read(p.conn_id))
     }
 
     #[napi]
@@ -114,11 +119,12 @@ impl Engine2Server {
         env: Env,
         on_message: Option<JsFunction>,
         on_close: Option<JsFunction>,
+        on_drain: Option<JsFunction>,
     ) -> Result<()> {
         let mut st = self.shared.borrow_mut();
         replace_cb_ref(env, &mut st.on_ws_message_ref, on_message)?;
         replace_cb_ref(env, &mut st.on_ws_close_ref, on_close)?;
-        Ok(())
+        replace_cb_ref(env, &mut st.on_ws_drain_ref, on_drain)
     }
 
     #[napi(catch_unwind)]
@@ -128,9 +134,14 @@ impl Engine2Server {
         protocol: Option<String>,
         flat_headers: Option<Vec<String>>,
     ) -> Option<u32> {
-        let mut st = self.shared.borrow_mut();
         let hdrs = flat_headers.unwrap_or_default();
-        ws_upgrade(&self.server, &mut st, req_id, protocol.as_deref(), &hdrs)
+        ws_upgrade(
+            &self.server,
+            &mut self.shared.borrow_mut(),
+            req_id,
+            protocol.as_deref(),
+            &hdrs,
+        )
     }
 
     #[napi(catch_unwind)]
@@ -145,13 +156,64 @@ impl Engine2Server {
     }
 
     #[napi(catch_unwind)]
+    pub fn ws_cork_begin(&self, ws_id: u32) -> bool {
+        ws_cork_begin(&mut self.shared.borrow_mut(), ws_id)
+    }
+
+    #[napi(catch_unwind)]
+    pub fn ws_cork_end(&self, ws_id: u32) -> bool {
+        ws_cork_end(&self.server, &mut self.shared.borrow_mut(), ws_id)
+    }
+
+    #[napi(catch_unwind)]
+    pub fn ws_get_buffered_amount(&self, ws_id: u32) -> u32 {
+        ws_get_buffered_amount(&self.server, &mut self.shared.borrow_mut(), ws_id)
+    }
+
+    #[napi(catch_unwind)]
+    pub fn ws_subscribe(&self, ws_id: u32, topic: String) -> bool {
+        let mut st = self.shared.borrow_mut();
+        if st.conns.get_mut(ws_id).is_none_or(|c| c.ws.is_none()) {
+            return false;
+        }
+        st.ws_pubsub.subscribe(ws_id, &topic);
+        true
+    }
+
+    #[napi(catch_unwind)]
+    pub fn ws_unsubscribe(&self, ws_id: u32, topic: String) -> bool {
+        self.shared
+            .borrow_mut()
+            .ws_pubsub
+            .unsubscribe(ws_id, &topic);
+        true
+    }
+
+    #[napi(catch_unwind)]
+    pub fn ws_publish(
+        &self,
+        topic: String,
+        is_binary: bool,
+        payload: Buffer,
+        exclude_id: Option<u32>,
+    ) -> u32 {
+        ws_publish(
+            &self.server,
+            &mut self.shared.borrow_mut(),
+            &topic,
+            is_binary,
+            payload.as_ref(),
+            exclude_id,
+        )
+    }
+
+    #[napi(catch_unwind)]
     pub fn ws_close(&self, ws_id: u32, code: Option<u32>, reason: Option<String>) -> bool {
-        let c = code.unwrap_or(1000) as u16;
         ws_close(
             &self.server,
             &mut self.shared.borrow_mut(),
             ws_id,
-            c,
+            code.unwrap_or(1000) as u16,
             reason.as_deref().unwrap_or(""),
         )
     }
@@ -165,8 +227,7 @@ impl Engine2Server {
     ) -> Result<()> {
         let mut st = self.shared.borrow_mut();
         replace_cb_ref(env, &mut st.on_tunnel_data_ref, on_data)?;
-        replace_cb_ref(env, &mut st.on_tunnel_close_ref, on_close)?;
-        Ok(())
+        replace_cb_ref(env, &mut st.on_tunnel_close_ref, on_close)
     }
 
     #[napi(catch_unwind)]
@@ -196,60 +257,78 @@ impl Engine2Server {
 
     #[napi]
     pub fn register_template(&self, status: u32, headers: Vec<String>) -> u32 {
-        let mut pairs = Vec::with_capacity(headers.len() / 2);
-        for [k, v] in headers.as_chunks::<2>().0 {
-            pairs.push((k.as_str(), v.as_str()));
-        }
-        self.shared
-            .borrow_mut()
-            .templates
-            .register(status as u16, &pairs)
+        ops::register_template(&mut self.shared.borrow_mut(), status, &headers)
+    }
+
+    #[napi]
+    pub fn set_static_route(
+        &self,
+        path: String,
+        status: u32,
+        flat_headers: Vec<String>,
+        body: Buffer,
+    ) {
+        let mut st = self.shared.borrow_mut();
+        let tpl = ops::register_template(&mut st, status, &flat_headers);
+        st.fast_routes.set_static_get(path, tpl, body.to_vec());
+    }
+
+    #[napi]
+    pub fn set_static_post_route(
+        &self,
+        path: String,
+        status: u32,
+        flat_headers: Vec<String>,
+        body: Buffer,
+    ) {
+        let mut st = self.shared.borrow_mut();
+        let tpl = ops::register_template(&mut st, status, &flat_headers);
+        st.fast_routes.set_static_post(path, tpl, body.to_vec());
+    }
+
+    #[napi]
+    pub fn set_param_route(
+        &self,
+        prefix: String,
+        suffix: String,
+        status: u32,
+        flat_headers: Vec<String>,
+    ) {
+        let mut st = self.shared.borrow_mut();
+        let tpl = ops::register_template(&mut st, status, &flat_headers);
+        st.fast_routes.set_param_get(prefix, suffix, tpl);
     }
 
     #[napi(catch_unwind)]
     pub fn flush_responses(&self, count: u32) {
-        let mut st = self.shared.borrow_mut();
-        flush_batch(&self.server, &mut st, count);
+        flush_batch(
+            &self.server,
+            &self.shared,
+            &mut self.shared.borrow_mut(),
+            count,
+        );
     }
 
     #[napi(catch_unwind)]
     pub fn respond_prepared(&self, req_id: u32, template_id: u32, body: Buffer) -> bool {
-        let mut st = self.shared.borrow_mut();
-        let mut frame = std::mem::take(&mut st.scratch_frame);
-        let (sec, date_text) = date::now_cached();
-        let ok = finish_prepared(
-            &self.server,
-            &mut st,
-            req_id,
-            template_id,
-            body.as_ref(),
-            sec,
-            &date_text,
-            &mut frame,
-            None,
-        );
-        st.scratch_frame = frame;
-        ok
+        self.with_flush_stamp(|server, st, stamp| {
+            finish_prepared(server, st, req_id, template_id, body.as_ref(), stamp)
+        })
     }
 
     #[napi(catch_unwind)]
     pub fn respond_block(&self, req_id: u32, status: u32, block: String, body: Buffer) -> bool {
-        let mut st = self.shared.borrow_mut();
-        let mut frame = std::mem::take(&mut st.scratch_frame);
-        let (_, date_text) = date::now_cached();
-        let ok = finish_block(
-            &self.server,
-            &mut st,
-            req_id,
-            status as u16,
-            block.as_bytes(),
-            body.as_ref(),
-            &date_text,
-            &mut frame,
-            None,
-        );
-        st.scratch_frame = frame;
-        ok
+        self.with_flush_stamp(|server, st, stamp| {
+            finish_block(
+                server,
+                st,
+                req_id,
+                status as u16,
+                block.as_bytes(),
+                body.as_ref(),
+                stamp,
+            )
+        })
     }
 
     #[napi(catch_unwind)]
@@ -260,36 +339,45 @@ impl Engine2Server {
         flat_headers: Option<Vec<String>>,
         content_length: Option<f64>,
     ) -> bool {
-        let mut st = self.shared.borrow_mut();
         let hdrs = flat_headers.unwrap_or_default();
         let cl = content_length.and_then(|v| (v >= 0.0 && v.is_finite()).then_some(v as u64));
-        stream_write_head(&self.server, &mut st, req_id, status as u16, &hdrs, cl)
+        stream_write_head(
+            &self.server,
+            &mut self.shared.borrow_mut(),
+            req_id,
+            status as u16,
+            &hdrs,
+            cl,
+        )
     }
 
     #[napi(catch_unwind)]
     pub fn write(&self, req_id: u32, chunk: Buffer) -> bool {
-        let ok = {
-            let mut st = self.shared.borrow_mut();
-            stream_write_chunk(&self.server, &mut st, req_id, chunk.as_ref())
-        };
-        self.fire_deferred_aborts();
+        let ok = stream_write_chunk(
+            &self.server,
+            &mut self.shared.borrow_mut(),
+            req_id,
+            chunk.as_ref(),
+        );
+        ops::fire_deferred_aborts(&self.shared);
         ok
     }
 
     #[napi(catch_unwind)]
     pub fn end(&self, req_id: u32, chunk: Option<Buffer>) -> bool {
-        let ok = {
-            let mut st = self.shared.borrow_mut();
-            stream_end(&self.server, &mut st, req_id, chunk.as_deref())
-        };
-        self.fire_deferred_aborts();
+        let ok = stream_end(
+            &self.server,
+            &mut self.shared.borrow_mut(),
+            req_id,
+            chunk.as_deref(),
+        );
+        ops::fire_deferred_aborts(&self.shared);
         ok
     }
 
     #[napi(catch_unwind)]
     pub fn abort_stream(&self, req_id: u32) -> bool {
-        let mut st = self.shared.borrow_mut();
-        stream_abort(&self.server, &mut st, req_id)
+        stream_abort(&self.server, &mut self.shared.borrow_mut(), req_id)
     }
 
     #[napi(catch_unwind)]
@@ -299,90 +387,64 @@ impl Engine2Server {
         status: u32,
         flat_headers: Option<Vec<String>>,
     ) -> bool {
-        let mut st = self.shared.borrow_mut();
         let hdrs = flat_headers.unwrap_or_default();
-        send_informational(&self.server, &mut st, req_id, status as u16, &hdrs)
+        send_informational(
+            &self.server,
+            &mut self.shared.borrow_mut(),
+            req_id,
+            status as u16,
+            &hdrs,
+        )
     }
 
     #[napi]
     pub fn get_header(&self, req_id: u32, name: String) -> Option<String> {
-        let st = self.shared.borrow();
-        let pending = st.pending.get(req_id)?;
-        let raw = pending.raw_head.as_bytes(&st.batch_heads);
-        let val = find_header_value(raw, &name)?;
-        Some(val.iter().map(|&b| char::from(b)).collect())
+        ops::get_header(&self.shared.borrow(), req_id, &name)
     }
 
     #[napi]
     pub fn get_headers(&self, req_id: u32) -> String {
-        let st = self.shared.borrow();
-        let Some(pending) = st.pending.get(req_id) else {
-            return String::new();
-        };
-        collect_headers_block(pending.raw_head.as_bytes(&st.batch_heads))
+        ops::get_headers(&self.shared.borrow(), req_id)
     }
 
     #[napi]
     pub fn get_body(&self, req_id: u32) -> Option<Buffer> {
-        let mut st = self.shared.borrow_mut();
-        let body = st.pending.get_mut(req_id)?.cold.as_mut()?.body.take()?;
-        Some(Buffer::from(body))
+        ops::get_body(&mut self.shared.borrow_mut(), req_id)
+    }
+
+    #[napi]
+    pub fn get_trailers(&self, req_id: u32) -> Vec<String> {
+        ops::get_trailers(&self.shared.borrow(), req_id)
+    }
+
+    #[napi]
+    pub fn set_response_trailers(&self, req_id: u32, flat_trailers: Vec<String>) -> bool {
+        ops::set_response_trailers(&mut self.shared.borrow_mut(), req_id, &flat_trailers)
     }
 
     #[napi]
     pub fn get_method(&self, req_id: u32) -> Option<String> {
-        let st = self.shared.borrow();
-        let method = st
-            .pending
-            .get(req_id)?
-            .cold
-            .as_ref()?
-            .custom_method
-            .as_deref()?;
-        Some(method.to_owned())
+        ops::get_method(&self.shared.borrow(), req_id)
     }
 
     #[napi]
     pub fn get_peer_certs(&self, req_id: u32) -> Option<Vec<Buffer>> {
-        let conn_id = self.shared.borrow().pending.get(req_id)?.conn_id;
-        let chain = self.server.peer_certificates_der(conn_id)?;
-        Some(chain.into_iter().map(Buffer::from).collect())
+        ops::get_peer_certs(&self.server, &self.shared.borrow(), req_id)
     }
 
     #[napi]
     pub fn reload_tls(&self, tls: TlsServerOptions) -> Result<()> {
-        let holder = self
-            .server
-            .tls_holder()
-            .ok_or_else(|| Error::from_reason("server is not running with TLS"))?;
-        let alpn_h2 = self.shared.borrow().http2_enabled;
-        holder
-            .reload(&to_tls_input(&tls, alpn_h2))
-            .map_err(|e| Error::from_reason(format!("TLS reload: {e}")))
+        ops::reload_tls(&self.server, &self.shared.borrow(), &tls)
     }
 
     #[napi]
     pub fn add_server_name(&self, entry: TlsSniOptions) -> Result<()> {
-        let holder = self
-            .server
-            .tls_holder()
-            .ok_or_else(|| Error::from_reason("server is not running with TLS"))?;
-        holder
-            .add_server_name(
-                &entry.server_name,
-                entry.cert_pem.as_ref(),
-                entry.key_pem.as_ref(),
-            )
-            .map_err(|e| Error::from_reason(format!("TLS addServerName: {e}")))
+        ops::add_server_name(&self.server, &entry)
     }
 
     #[napi]
     pub fn remove_server_name(&self, server_name: String) -> Result<bool> {
-        let holder = self
-            .server
-            .tls_holder()
-            .ok_or_else(|| Error::from_reason("server is not running with TLS"))?;
-        Ok(holder.remove_server_name(&server_name))
+        ops::remove_server_name(&self.server, &server_name)
     }
 
     #[napi]
@@ -397,18 +459,8 @@ impl Engine2Server {
 
     #[napi]
     pub fn close(&self) {
+        self.cleanup.borrow_mut().disarm();
         self.server.close_all();
-        let mut st = self.shared.borrow_mut();
-        st.pending.clear();
-        st.conns.clear();
-        st.batch_slice_pending = 0;
-        let raw_env = st.raw_env;
-        delete_cb_ref(raw_env, &mut st.on_batch_ref);
-        delete_cb_ref(raw_env, &mut st.on_writable_ref);
-        delete_cb_ref(raw_env, &mut st.on_aborted_ref);
-        delete_cb_ref(raw_env, &mut st.on_ws_message_ref);
-        delete_cb_ref(raw_env, &mut st.on_ws_close_ref);
-        delete_cb_ref(raw_env, &mut st.on_tunnel_data_ref);
-        delete_cb_ref(raw_env, &mut st.on_tunnel_close_ref);
+        ops::close_server_state(&mut self.shared.borrow_mut());
     }
 }

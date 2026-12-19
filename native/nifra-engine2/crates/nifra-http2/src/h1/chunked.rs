@@ -11,6 +11,7 @@ pub struct ChunkResume {
     pub(crate) pos: usize,
     pub(crate) decoded: Vec<u8>,
     pub(crate) over_limit: bool,
+    pub(crate) expect_continue_sent: bool,
 }
 
 impl ChunkResume {
@@ -167,6 +168,114 @@ fn parse_hex_size(raw: &[u8]) -> Option<usize> {
         acc = acc.checked_mul(16)?.checked_add(digit)?;
     }
     Some(acc)
+}
+
+#[derive(Clone, Copy, Debug)]
+enum StreamChunkPhase {
+    SizeLine,
+    Data(usize),
+    DataCrlf,
+    Trailers,
+    Done,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StreamChunkStep {
+    NeedMore,
+    Done,
+    Malformed,
+}
+
+/// Incremental zero-buffering chunked decoder for streaming request bodies.
+#[derive(Clone, Debug)]
+pub struct StreamChunkDecoder {
+    phase: StreamChunkPhase,
+}
+
+impl Default for StreamChunkDecoder {
+    fn default() -> Self {
+        Self {
+            phase: StreamChunkPhase::SizeLine,
+        }
+    }
+}
+
+impl StreamChunkDecoder {
+    pub fn feed(&mut self, buf: &[u8], out: &mut Vec<u8>) -> (usize, StreamChunkStep) {
+        let mut pos = 0usize;
+        loop {
+            let rest = &buf[pos..];
+            match self.phase {
+                StreamChunkPhase::SizeLine => {
+                    let Some(crlf) = find_crlf(rest) else {
+                        return if rest.len() > MAX_CHUNK_LINE {
+                            (pos, StreamChunkStep::Malformed)
+                        } else {
+                            (pos, StreamChunkStep::NeedMore)
+                        };
+                    };
+                    if crlf > MAX_CHUNK_LINE {
+                        return (pos, StreamChunkStep::Malformed);
+                    }
+                    let line = &rest[..crlf];
+                    let size_part = memchr::memchr(b';', line).map_or(line, |i| &line[..i]);
+                    let Some(len) = parse_hex_size(size_part) else {
+                        return (pos, StreamChunkStep::Malformed);
+                    };
+                    pos += crlf + 2;
+                    self.phase = if len == 0 {
+                        StreamChunkPhase::Trailers
+                    } else {
+                        StreamChunkPhase::Data(len)
+                    };
+                }
+                StreamChunkPhase::Data(rem) => {
+                    if rest.is_empty() {
+                        return (pos, StreamChunkStep::NeedMore);
+                    }
+                    let take = rem.min(rest.len());
+                    out.extend_from_slice(&rest[..take]);
+                    pos += take;
+                    self.phase = if take == rem {
+                        StreamChunkPhase::DataCrlf
+                    } else {
+                        StreamChunkPhase::Data(rem - take)
+                    };
+                }
+                StreamChunkPhase::DataCrlf => {
+                    if rest.len() < 2 {
+                        return (pos, StreamChunkStep::NeedMore);
+                    }
+                    if &rest[..2] != b"\r\n" {
+                        return (pos, StreamChunkStep::Malformed);
+                    }
+                    pos += 2;
+                    self.phase = StreamChunkPhase::SizeLine;
+                }
+                StreamChunkPhase::Trailers => {
+                    if rest.len() < 2 {
+                        return (pos, StreamChunkStep::NeedMore);
+                    }
+                    if rest.starts_with(b"\r\n") {
+                        pos += 2;
+                        self.phase = StreamChunkPhase::Done;
+                        return (pos, StreamChunkStep::Done);
+                    }
+                    if let Some(end) = find_crlf_crlf(rest) {
+                        pos += end + 4;
+                        self.phase = StreamChunkPhase::Done;
+                        return (pos, StreamChunkStep::Done);
+                    }
+                    return if rest.len() > MAX_CHUNK_LINE * 4 {
+                        (pos, StreamChunkStep::Malformed)
+                    } else {
+                        (pos, StreamChunkStep::NeedMore)
+                    };
+                }
+                StreamChunkPhase::Done => return (pos, StreamChunkStep::Done),
+            }
+        }
+    }
 }
 
 #[cfg(test)]
