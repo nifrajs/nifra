@@ -13,7 +13,6 @@ crate-type = ["cdylib", "rlib"]
 fault-injection = []
 
 [dependencies]
-bytes.workspace = true
 napi.workspace = true
 napi-derive.workspace = true
 nifra-http2 = { path = "../nifra-http2" }

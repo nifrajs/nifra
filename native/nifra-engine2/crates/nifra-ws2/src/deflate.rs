@@ -38,23 +38,79 @@ pub fn negotiate_deflate(header_val: &str, cfg: &WsDeflateConfig) -> Option<Stri
     if !cfg.enabled {
         return None;
     }
-    let offered = header_val.split(',').any(|offer| {
-        offer
-            .split(';')
-            .next()
-            .is_some_and(|tok| tok.trim().eq_ignore_ascii_case("permessage-deflate"))
-    });
-    if !offered {
+    let mut accepted = false;
+    let mut client_max_window_bits = false;
+    for offer in header_val.split(',') {
+        let mut parts = offer.split(';');
+        let Some(name) = parts.next() else {
+            continue;
+        };
+        if !name.trim().eq_ignore_ascii_case("permessage-deflate") {
+            continue;
+        }
+        let mut ok = true;
+        let mut saw_client_mwb = false;
+        for param in parts {
+            let param = param.trim();
+            if param.is_empty() {
+                continue;
+            }
+            let (k, v) = match param.split_once('=') {
+                Some((k, v)) => (k.trim(), Some(v.trim().trim_matches('"'))),
+                None => (param, None),
+            };
+            if k.eq_ignore_ascii_case("server_no_context_takeover")
+                || k.eq_ignore_ascii_case("client_no_context_takeover")
+            {
+                if v.is_some() {
+                    ok = false;
+                    break;
+                }
+            } else if k.eq_ignore_ascii_case("server_max_window_bits") {
+                match v {
+                    Some("15") => {}
+                    _ => {
+                        ok = false;
+                        break;
+                    }
+                }
+            } else if k.eq_ignore_ascii_case("client_max_window_bits") {
+                match v {
+                    None => saw_client_mwb = true,
+                    Some(bits) => {
+                        if let Ok(n) = bits.parse::<u8>() {
+                            if (8..=15).contains(&n) {
+                                saw_client_mwb = false;
+                            } else {
+                                ok = false;
+                                break;
+                            }
+                        } else {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+            } else {
+                ok = false;
+                break;
+            }
+        }
+        if ok {
+            accepted = true;
+            client_max_window_bits = saw_client_mwb;
+            break;
+        }
+    }
+    if !accepted {
         return None;
     }
     // Always negotiate stateless no-context-takeover so each message compresses/decompresses
     // independently with zero per-connection sliding-window memory overhead.
-    let mut out = String::from("permessage-deflate");
-    if cfg.server_no_context_takeover {
-        out.push_str("; server_no_context_takeover");
-    }
-    if cfg.client_no_context_takeover {
-        out.push_str("; client_no_context_takeover");
+    let mut out =
+        String::from("permessage-deflate; server_no_context_takeover; client_no_context_takeover");
+    if client_max_window_bits {
+        out.push_str("; client_max_window_bits=15");
     }
     Some(out)
 }

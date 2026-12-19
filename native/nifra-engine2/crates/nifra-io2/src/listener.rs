@@ -5,7 +5,7 @@
 use std::io;
 use std::net::{IpAddr, SocketAddr, TcpListener};
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
-use std::os::unix::fs::FileTypeExt;
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
 
 use socket2::{Domain, Protocol, SockAddr, Socket, Type};
 
@@ -16,12 +16,32 @@ pub enum ListenerSource<'a> {
     InheritedFd(i32),
 }
 
-/// Open a listener from `source` and return `(fd, actual_port, unix_path_for_cleanup)`.
+/// Absolute Unix socket path and optional `(dev, ino)` identity captured at bind time.
+pub type UnixSocketCleanup = (String, Option<(u64, u64)>);
+
+/// Remove a Unix domain socket file only if it still refers to the socket created by bind.
+pub fn remove_owned_unix_socket(cleanup: UnixSocketCleanup) {
+    let (path, expected) = cleanup;
+    let Ok(meta) = std::fs::symlink_metadata(&path) else {
+        return;
+    };
+    if !meta.file_type().is_socket() {
+        return;
+    }
+    if let Some((dev, ino)) = expected {
+        if meta.dev() != dev || meta.ino() != ino {
+            return;
+        }
+    }
+    let _ = std::fs::remove_file(path);
+}
+
+/// Open a listener from `source` and return `(fd, actual_port, unix_socket_cleanup)`.
 pub fn open_listener(
     source: ListenerSource<'_>,
     backlog: i32,
     reuse_port: bool,
-) -> io::Result<(OwnedFd, u16, Option<String>)> {
+) -> io::Result<(OwnedFd, u16, Option<UnixSocketCleanup>)> {
     match source {
         ListenerSource::Tcp { host, port } => {
             let (fd, actual_port) = bind_tcp_listener(host, port, backlog, reuse_port)?;
@@ -29,7 +49,16 @@ pub fn open_listener(
         }
         ListenerSource::Unix(path) => {
             let fd = bind_unix_listener(path, backlog)?;
-            let cleanup = (!path.starts_with('\0')).then(|| path.to_owned());
+            let cleanup = if !path.starts_with('\0') {
+                let abs = std::path::absolute(path)
+                    .map_or_else(|_| path.to_owned(), |p| p.to_string_lossy().into_owned());
+                let ident = std::fs::symlink_metadata(&abs)
+                    .ok()
+                    .map(|m| (m.dev(), m.ino()));
+                Some((abs, ident))
+            } else {
+                None
+            };
             Ok((fd, 0, cleanup))
         }
         ListenerSource::InheritedFd(raw_fd) => {
@@ -102,7 +131,24 @@ pub fn bind_unix_listener(path: &str, backlog: i32) -> io::Result<OwnedFd> {
     if !path.starts_with('\0') {
         if let Ok(meta) = std::fs::symlink_metadata(path) {
             if meta.file_type().is_socket() {
-                let _ = std::fs::remove_file(path);
+                match std::os::unix::net::UnixStream::connect(path) {
+                    Ok(_) => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::AddrInUse,
+                            "unix socket address already in use",
+                        ));
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => {
+                        let _ = std::fs::remove_file(path);
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(_) => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::AddrInUse,
+                            "unix socket address already in use",
+                        ));
+                    }
+                }
             }
         }
     }

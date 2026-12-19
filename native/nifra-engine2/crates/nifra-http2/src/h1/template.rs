@@ -115,7 +115,8 @@ pub fn write_block_response_at(
     date_text: &[u8; date::IMF_LEN],
     body: &[u8],
 ) {
-    let omit_cl = matches!(status, 100..=199 | 204 | 304);
+    let omit_cl = matches!(status, 100..=199 | 204 | 304)
+        || (body.is_empty() && has_content_length_header(block));
     let mut num = itoa::Buffer::new();
     let len_bytes = num.format(body.len()).as_bytes();
     out.reserve(64 + block.len() + date::IMF_LEN + len_bytes.len() + body.len());
@@ -131,6 +132,23 @@ pub fn write_block_response_at(
         out.extend_from_slice(b"\r\n\r\n");
         out.extend_from_slice(body);
     }
+}
+
+#[inline]
+fn has_content_length_header(block: &[u8]) -> bool {
+    let mut pos = 0usize;
+    while pos < block.len() {
+        let end = block[pos..]
+            .windows(2)
+            .position(|w| w == b"\r\n")
+            .map_or(block.len(), |r| pos + r);
+        let line = &block[pos..end];
+        if line.len() >= 15 && line[..15].eq_ignore_ascii_case(b"content-length:") {
+            return true;
+        }
+        pos = (end + 2).min(block.len());
+    }
+    false
 }
 
 #[inline]

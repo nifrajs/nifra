@@ -70,6 +70,7 @@ pub fn create_engine2_server(
         on_ws_drain_ref: std::ptr::null_mut(),
         on_tunnel_data_ref: std::ptr::null_mut(),
         on_tunnel_close_ref: std::ptr::null_mut(),
+        on_tunnel_drain_ref: std::ptr::null_mut(),
         on_req_body_ref: std::ptr::null_mut(),
         ws_max_message_size,
         ws_max_backpressure,
@@ -100,8 +101,11 @@ pub fn create_engine2_server(
         scratch_frame: Vec::with_capacity(4096),
         deferred_aborts: Vec::new(),
         deferred_ws_closes: Vec::new(),
+        deferred_tunnel_closes: Vec::new(),
+        deferred_writables: Vec::new(),
         pending_writable: Vec::new(),
         h2_tunnels: std::collections::HashMap::new(),
+        next_h2_tunnel_id: 0x8000_0001,
     }));
 
     let callbacks = Box::new(H1Callbacks {

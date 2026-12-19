@@ -8,25 +8,59 @@ import type { Engine2Source } from "./source.ts"
 
 const EMPTY_HEAD = Buffer.alloc(0)
 
+interface TunnelEntry {
+  readonly socket: Duplex
+  readPaused: boolean
+  pendingWriteCb: ((err?: Error | null) => void) | undefined
+}
+
+type EarlyTunnelEvent =
+  | { readonly kind: "data"; readonly connId: number; readonly chunk: Buffer }
+  | { readonly kind: "close"; readonly connId: number }
+
 export class ConnectRegistry {
   readonly #server: Engine2NativeServer
   readonly #handler: ConnectHandler
-  readonly #tunnels = new Map<number, Duplex>()
+  readonly #tunnels = new Map<number, TunnelEntry>()
+  #acceptingEvents: EarlyTunnelEvent[] | undefined
 
   constructor(server: Engine2NativeServer, handler: ConnectHandler) {
     this.#server = server
     this.#handler = handler
     server.setTunnelCallbacks(
       (connId, chunk) => {
-        const sock = this.#tunnels.get(connId)
-        if (sock !== undefined && !sock.destroyed) sock.push(chunk)
+        const entry = this.#tunnels.get(connId)
+        if (entry === undefined) {
+          this.#acceptingEvents?.push({ kind: "data", connId, chunk })
+          return
+        }
+        if (entry.socket.destroyed) return
+        if (!entry.socket.push(chunk) && !entry.readPaused) {
+          if (this.#server.tunnelPauseRead(connId)) {
+            entry.readPaused = true
+          }
+        }
       },
       (connId) => {
-        const sock = this.#tunnels.get(connId)
-        if (sock !== undefined) {
-          this.#tunnels.delete(connId)
-          if (!sock.destroyed) sock.push(null)
+        const entry = this.#tunnels.get(connId)
+        if (entry === undefined) {
+          this.#acceptingEvents?.push({ kind: "close", connId })
+          return
         }
+        this.#tunnels.delete(connId)
+        if (entry.pendingWriteCb !== undefined) {
+          const cb = entry.pendingWriteCb
+          entry.pendingWriteCb = undefined
+          cb(new Error("CONNECT tunnel closed"))
+        }
+        if (!entry.socket.destroyed) entry.socket.push(null)
+      },
+      (connId) => {
+        const entry = this.#tunnels.get(connId)
+        if (entry === undefined || entry.pendingWriteCb === undefined) return
+        const cb = entry.pendingWriteCb
+        entry.pendingWriteCb = undefined
+        cb()
       },
     )
   }
@@ -42,6 +76,7 @@ export class ConnectRegistry {
     let destroyedEarly = false
     const server = this.#server
     const tunnels = this.#tunnels
+    let tunnelEntry: TunnelEntry | undefined
 
     const settleSource = (): void => {
       source.settled = true
@@ -53,14 +88,50 @@ export class ConnectRegistry {
       if (accepted) return connId
       if (destroyedEarly) return null
       accepted = true
-      connId = server.tunnelAccept(source.requestId, sendEstablished)
+      const early: EarlyTunnelEvent[] = []
+      const prevAccepting = this.#acceptingEvents
+      this.#acceptingEvents = early
+      try {
+        connId = server.tunnelAccept(source.requestId, sendEstablished)
+      } finally {
+        this.#acceptingEvents = prevAccepting
+      }
+      if (connId === null) {
+        if (!source.settled) {
+          onReject(new Response("CONNECT rejected", { status: 500 }))
+        }
+        return null
+      }
       settleSource()
-      if (connId !== null) tunnels.set(connId, socket)
+      tunnelEntry = { socket, readPaused: false, pendingWriteCb: undefined }
+      tunnels.set(connId, tunnelEntry)
+      for (const ev of early) {
+        if (ev.connId !== connId) continue
+        if (ev.kind === "data") {
+          if (!socket.destroyed) {
+            if (!socket.push(ev.chunk) && !tunnelEntry.readPaused) {
+              if (server.tunnelPauseRead(connId)) {
+                tunnelEntry.readPaused = true
+              }
+            }
+          }
+        } else {
+          tunnels.delete(connId)
+          connId = null
+          if (!socket.destroyed) socket.push(null)
+          break
+        }
+      }
       return connId
     }
 
     const socket = new Duplex({
-      read() {},
+      read() {
+        if (tunnelEntry !== undefined && tunnelEntry.readPaused && connId !== null) {
+          tunnelEntry.readPaused = false
+          server.tunnelResumeRead(connId)
+        }
+      },
       write(chunk: Buffer | string, encoding: BufferEncoding, cb: (err?: Error | null) => void) {
         const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding)
         // If the handler writes raw HTTP/1.1 200 itself, don't prepend another status line.
@@ -77,10 +148,15 @@ export class ConnectRegistry {
           cb(new Error("CONNECT tunnel closed"))
           return
         }
-        if (!server.tunnelWrite(id, buf)) {
+        const status = server.tunnelWrite(id, buf)
+        if (status === 0) {
           tunnels.delete(id)
           connId = null
           cb(new Error("CONNECT tunnel write failed"))
+          return
+        }
+        if (status === 2 && tunnelEntry !== undefined) {
+          tunnelEntry.pendingWriteCb = cb
           return
         }
         cb()
@@ -90,18 +166,24 @@ export class ConnectRegistry {
         if (id !== null) {
           tunnels.delete(id)
           connId = null
-          server.tunnelClose(id)
+          server.tunnelClose(id, true)
         }
         cb()
       },
       destroy(err: Error | null, cb: (err?: Error | null) => void) {
+        if (tunnelEntry !== undefined && tunnelEntry.pendingWriteCb !== undefined) {
+          const pending = tunnelEntry.pendingWriteCb
+          tunnelEntry.pendingWriteCb = undefined
+          pending(err ?? new Error("CONNECT tunnel destroyed"))
+        }
         if (connId !== null) {
           const id = connId
           connId = null
           tunnels.delete(id)
-          server.tunnelClose(id)
+          server.tunnelClose(id, false)
         } else if (!accepted && !source.settled) {
           destroyedEarly = true
+          server.abortStream(source.requestId)
           settleSource()
         }
         cb(err)
@@ -121,8 +203,9 @@ export class ConnectRegistry {
       }
     }
 
+    const head = server.tunnelTakeHead(source.requestId) ?? EMPTY_HEAD
     try {
-      const result = this.#handler(source.request, socket, EMPTY_HEAD)
+      const result = this.#handler(source.request, socket, head)
       if (result instanceof Promise) {
         if (!accepted && !source.settled && !destroyedEarly) {
           inflight.set(source.requestId, source)
@@ -141,9 +224,14 @@ export class ConnectRegistry {
   }
 
   closeAll(): void {
-    for (const [id, sock] of this.#tunnels) {
-      this.#server.tunnelClose(id)
-      sock.destroy()
+    for (const [id, entry] of this.#tunnels) {
+      if (entry.pendingWriteCb !== undefined) {
+        const cb = entry.pendingWriteCb
+        entry.pendingWriteCb = undefined
+        cb(new Error("CONNECT tunnel closed"))
+      }
+      this.#server.tunnelClose(id, false)
+      entry.socket.destroy()
     }
     this.#tunnels.clear()
   }

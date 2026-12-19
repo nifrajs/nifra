@@ -201,14 +201,16 @@ impl Engine2Server {
         payload: Buffer,
         exclude_id: Option<u32>,
     ) -> u32 {
-        ws_publish(
+        let count = ws_publish(
             &self.server,
             &mut self.shared.borrow_mut(),
             &topic,
             is_binary,
             payload.as_ref(),
             exclude_id,
-        )
+        );
+        ops::fire_deferred_ws_closes(&self.shared);
+        count
     }
 
     #[napi(catch_unwind)]
@@ -230,35 +232,78 @@ impl Engine2Server {
         env: Env,
         on_data: Option<JsFunction>,
         on_close: Option<JsFunction>,
+        on_drain: Option<JsFunction>,
     ) -> Result<()> {
         let mut st = self.shared.borrow_mut();
         replace_cb_ref(env, &mut st.on_tunnel_data_ref, on_data)?;
-        replace_cb_ref(env, &mut st.on_tunnel_close_ref, on_close)
+        replace_cb_ref(env, &mut st.on_tunnel_close_ref, on_close)?;
+        replace_cb_ref(env, &mut st.on_tunnel_drain_ref, on_drain)
+    }
+
+    #[napi(catch_unwind)]
+    pub fn tunnel_pause_read(&self, tunnel_id: u32) -> bool {
+        if tunnel_id & 0x8000_0000 != 0 {
+            return false;
+        }
+        self.server.pause_read(tunnel_id)
+    }
+
+    #[napi(catch_unwind)]
+    pub fn tunnel_resume_read(&self, tunnel_id: u32) -> bool {
+        if tunnel_id & 0x8000_0000 != 0 {
+            return false;
+        }
+        self.server.resume_read(tunnel_id)
+    }
+
+    #[napi(catch_unwind)]
+    pub fn tunnel_take_head(&self, req_id: u32) -> Option<Buffer> {
+        let mut st = self.shared.borrow_mut();
+        let conn_id = st.pending.get(req_id)?.conn_id;
+        let head = st.conns.get_mut(conn_id)?.tunnel_head.take()?;
+        Some(Buffer::from(head))
     }
 
     #[napi(catch_unwind)]
     pub fn tunnel_accept(&self, req_id: u32, send_established: bool) -> Option<u32> {
-        tunnel_accept(
+        let res = tunnel_accept(
             &self.server,
             &mut self.shared.borrow_mut(),
             req_id,
             send_established,
-        )
+        );
+        ops::fire_deferred_aborts(&self.shared);
+        ops::fire_deferred_tunnel_closes(&self.shared);
+        if let Some(tid) = res {
+            crate::connect::flush_pending_connect_events(&self.shared, tid);
+        }
+        res
     }
 
     #[napi(catch_unwind)]
-    pub fn tunnel_write(&self, conn_id: u32, data: Buffer) -> bool {
-        tunnel_write(
+    pub fn tunnel_write(&self, conn_id: u32, data: Buffer) -> u32 {
+        let status = tunnel_write(
             &self.server,
             &mut self.shared.borrow_mut(),
             conn_id,
             data.as_ref(),
-        )
+        );
+        ops::fire_deferred_aborts(&self.shared);
+        ops::fire_deferred_tunnel_closes(&self.shared);
+        status
     }
 
     #[napi(catch_unwind)]
-    pub fn tunnel_close(&self, conn_id: u32) -> bool {
-        tunnel_close(&self.server, &mut self.shared.borrow_mut(), conn_id)
+    pub fn tunnel_close(&self, conn_id: u32, graceful: Option<bool>) -> bool {
+        let ok = tunnel_close(
+            &self.server,
+            &mut self.shared.borrow_mut(),
+            conn_id,
+            graceful.unwrap_or(false),
+        );
+        ops::fire_deferred_aborts(&self.shared);
+        ops::fire_deferred_tunnel_closes(&self.shared);
+        ok
     }
 
     #[napi]
@@ -314,6 +359,8 @@ impl Engine2Server {
             count,
         );
         ops::fire_deferred_aborts(&self.shared);
+        ops::fire_deferred_tunnel_closes(&self.shared);
+        ops::fire_deferred_writables(&self.shared);
     }
 
     #[napi(catch_unwind)]
@@ -322,24 +369,43 @@ impl Engine2Server {
             finish_prepared(server, st, req_id, template_id, body.as_ref(), stamp)
         });
         ops::fire_deferred_aborts(&self.shared);
+        ops::fire_deferred_tunnel_closes(&self.shared);
+        ops::fire_deferred_writables(&self.shared);
         ok
     }
 
     #[napi(catch_unwind)]
-    pub fn respond_block(&self, req_id: u32, status: u32, block: String, body: Buffer) -> bool {
+    pub fn respond_block(
+        &self,
+        req_id: u32,
+        status: u32,
+        block: String,
+        body: Buffer,
+    ) -> Result<bool> {
+        let mut block_bytes = Vec::with_capacity(block.len());
+        for c in block.chars() {
+            if c as u32 > 0xFF {
+                return Err(Error::from_reason(
+                    "header block contains non-Latin-1 character",
+                ));
+            }
+            block_bytes.push(c as u8);
+        }
         let ok = self.with_flush_stamp(|server, st, stamp| {
             finish_block(
                 server,
                 st,
                 req_id,
                 status as u16,
-                block.as_bytes(),
+                &block_bytes,
                 body.as_ref(),
                 stamp,
             )
         });
         ops::fire_deferred_aborts(&self.shared);
-        ok
+        ops::fire_deferred_tunnel_closes(&self.shared);
+        ops::fire_deferred_writables(&self.shared);
+        Ok(ok)
     }
 
     #[napi(catch_unwind)]
@@ -349,17 +415,20 @@ impl Engine2Server {
         status: u32,
         flat_headers: Option<Vec<String>>,
         content_length: Option<f64>,
-    ) -> bool {
+    ) -> u32 {
         let hdrs = flat_headers.unwrap_or_default();
         let cl = content_length.and_then(|v| (v >= 0.0 && v.is_finite()).then_some(v as u64));
-        stream_write_head(
+        let ok = stream_write_head(
             &self.server,
             &mut self.shared.borrow_mut(),
             req_id,
             status as u16,
             &hdrs,
             cl,
-        )
+        );
+        ops::fire_deferred_aborts(&self.shared);
+        ops::fire_deferred_tunnel_closes(&self.shared);
+        ok
     }
 
     #[napi(catch_unwind)]
@@ -371,6 +440,7 @@ impl Engine2Server {
             chunk.as_ref(),
         );
         ops::fire_deferred_aborts(&self.shared);
+        ops::fire_deferred_tunnel_closes(&self.shared);
         ok
     }
 
@@ -383,6 +453,8 @@ impl Engine2Server {
             chunk.as_deref(),
         );
         ops::fire_deferred_aborts(&self.shared);
+        ops::fire_deferred_tunnel_closes(&self.shared);
+        ops::fire_deferred_writables(&self.shared);
         ok
     }
 
@@ -390,6 +462,7 @@ impl Engine2Server {
     pub fn abort_stream(&self, req_id: u32) -> bool {
         let ok = stream_abort(&self.server, &mut self.shared.borrow_mut(), req_id);
         ops::fire_deferred_aborts(&self.shared);
+        ops::fire_deferred_tunnel_closes(&self.shared);
         ok
     }
 
@@ -401,13 +474,16 @@ impl Engine2Server {
         flat_headers: Option<Vec<String>>,
     ) -> bool {
         let hdrs = flat_headers.unwrap_or_default();
-        send_informational(
+        let ok = send_informational(
             &self.server,
             &mut self.shared.borrow_mut(),
             req_id,
             status as u16,
             &hdrs,
-        )
+        );
+        ops::fire_deferred_aborts(&self.shared);
+        ops::fire_deferred_tunnel_closes(&self.shared);
+        ok
     }
 
     #[napi]

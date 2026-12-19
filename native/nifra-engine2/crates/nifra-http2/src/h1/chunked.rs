@@ -86,6 +86,9 @@ pub(crate) fn decode_chunked(
                 resume.pos = pos;
                 return ChunkedStatus::Incomplete;
             };
+            if end_trailers + 4 > MAX_CHUNK_LINE * 4 {
+                return ChunkedStatus::Malformed;
+            }
             let consumed = data_start + end_trailers + 4;
             let body = std::mem::take(&mut resume.decoded);
             let over_limit = resume.over_limit;
@@ -262,6 +265,9 @@ impl StreamChunkDecoder {
                         return (pos, StreamChunkStep::Done);
                     }
                     if let Some(end) = find_crlf_crlf(rest) {
+                        if end + 4 > MAX_CHUNK_LINE * 4 {
+                            return (pos, StreamChunkStep::Malformed);
+                        }
                         pos += end + 4;
                         self.phase = StreamChunkPhase::Done;
                         return (pos, StreamChunkStep::Done);

@@ -113,6 +113,12 @@ pub(crate) fn feed_req_body(
     }
 }
 
+pub(crate) enum StartHeadOutcome {
+    Started(BodyFeedOutcome),
+    Overloaded,
+    Failed,
+}
+
 /// Start streaming a parsed HTTP/1.1 request head, flush the batch so JS registers the stream,
 /// and immediately feed any trailing body bytes already present in `trailing`.
 #[cold]
@@ -126,11 +132,8 @@ pub(crate) fn start_head_stream(
     expect_continue: bool,
     trailing: &[u8],
     write_buf: &mut Vec<u8>,
-) -> Option<BodyFeedOutcome> {
+) -> StartHeadOutcome {
     let mut st = shared.borrow_mut();
-    if expect_continue {
-        write_buf.extend_from_slice(b"HTTP/1.1 100 Continue\r\n\r\n");
-    }
     let (inline_host, needed) = crate::dispatch::batch_head_bytes(req);
     if !st.has_batch_room(needed) {
         drop(st);
@@ -145,12 +148,14 @@ pub(crate) fn start_head_stream(
         })
     });
     let keep_alive = req.keep_alive;
-    let req_id = st.insert_pending(crate::slab::PendingReq {
+    let Some(req_id) = st.insert_pending(crate::slab::PendingReq {
         conn_id,
         keep_alive,
         raw_head: crate::slab::HeadStorage::Owned(req_head.into()),
         cold,
-    })?;
+    }) else {
+        return StartHeadOutcome::Overloaded;
+    };
     if !crate::batch::pack_h1_into_batch(
         &mut st,
         req_id,
@@ -159,7 +164,17 @@ pub(crate) fn start_head_stream(
         nifra_http2::abi::FLAG_STREAM_BODY,
     ) {
         st.remove_pending(req_id);
-        return None;
+        return StartHeadOutcome::Failed;
+    }
+    if expect_continue {
+        let has_earlier = st.conns.get_mut(conn_id).is_some_and(|c| !c.is_empty());
+        if has_earlier {
+            st.conns
+                .ensure(conn_id)
+                .push_parked(b"HTTP/1.1 100 Continue\r\n\r\n".to_vec(), false);
+        } else {
+            write_buf.extend_from_slice(b"HTTP/1.1 100 Continue\r\n\r\n");
+        }
     }
     st.batch_req_ids.push(req_id);
     let conn = st.conns.ensure(conn_id);
@@ -168,8 +183,8 @@ pub(crate) fn start_head_stream(
     drop(st);
     crate::batch::invoke_on_batch_unlocked(shared);
     if trailing.is_empty() {
-        Some(BodyFeedOutcome::NeedMore { consumed: 0 })
+        StartHeadOutcome::Started(BodyFeedOutcome::NeedMore { consumed: 0 })
     } else {
-        Some(feed_req_body(shared, conn_id, trailing))
+        StartHeadOutcome::Started(feed_req_body(shared, conn_id, trailing))
     }
 }

@@ -13,7 +13,7 @@ use nifra_http2::date::ClockLeaseGuard;
 use nifra_tls2::TlsHolder;
 
 use crate::conn::{ConnCore, ConnSlab, WriteResult};
-use crate::listener::{open_listener, ListenerSource};
+use crate::listener::{open_listener, remove_owned_unix_socket, ListenerSource, UnixSocketCleanup};
 use crate::uv_close::{
     close_client_handle, on_check_handle_close, on_state_handle_close, on_timer_handle_close,
 };
@@ -69,6 +69,23 @@ pub trait UvCallbacks {
     fn is_conn_idle(&mut self, _conn_id: u32) -> bool {
         true
     }
+    /// Returns `true` while a streamed HTTP/1 request body is still arriving on `conn_id`.
+    fn is_body_receiving(&mut self, _conn_id: u32) -> bool {
+        false
+    }
+    /// Returns `true` when headers for the current partial request have already finished parsing.
+    fn is_header_complete(&mut self, _conn_id: u32) -> bool {
+        false
+    }
+    /// Expire incomplete HTTP/2 streams that exceeded `req_ms`, writing `RST_STREAM` frames to `out_reply`.
+    fn expire_h2_streams(
+        &mut self,
+        _conn_id: u32,
+        _now_ms: u64,
+        _req_ms: u64,
+        _out_reply: &mut Vec<u8>,
+    ) {
+    }
     fn on_disconnect(&mut self, conn_id: u32);
 }
 
@@ -77,13 +94,14 @@ pub(crate) struct ClientConn {
     pub poll_handle: *mut c_void,
     pub last_active_ms: u64,
     pub req_start_ms: Option<u64>,
+    pub write_stall_since_ms: Option<u64>,
 }
 
 pub(crate) struct UvPollState {
     pub uv: &'static UvApi,
     pub uv_loop: *mut c_void,
     pub listener_fd: Option<OwnedFd>,
-    pub unix_path: Option<String>,
+    pub unix_path: Option<UnixSocketCleanup>,
     pub listener_poll: *mut c_void,
     pub listener_paused: bool,
     pub check_handle: *mut c_void,
@@ -93,7 +111,11 @@ pub(crate) struct UvPollState {
     pub tls: Option<Arc<TlsHolder>>,
     pub cfg: SocketConfig,
     pub read_scratch: Vec<u8>,
+    pub reply_scratch: Vec<u8>,
+    pub tls_out_scratch: Vec<u8>,
+    pub tls_enc_scratch: Vec<u8>,
     pub cached_now_ms: u64,
+    pub pending_work: usize,
     pub turn_dirty: bool,
     pub closed: bool,
     _clock_lease: ClockLeaseGuard,
@@ -167,7 +189,11 @@ impl UvServer {
             tls,
             cfg,
             read_scratch: vec![0u8; READ_SCRATCH_SIZE],
+            reply_scratch: Vec::new(),
+            tls_out_scratch: Vec::new(),
+            tls_enc_scratch: Vec::new(),
             cached_now_ms: initial_now_ms,
+            pending_work: 0,
             turn_dirty: false,
             closed: false,
             _clock_lease: ClockLeaseGuard::new(),
@@ -301,24 +327,43 @@ impl UvServer {
         A: FnOnce(T) + 'static,
     {
         let (uv, uv_loop, closed) = {
-            let st = self.state.borrow();
+            let mut st = self.state.borrow_mut();
+            if st.closed {
+                return Err(io::Error::other("server closed"));
+            }
+            st.pending_work = st.pending_work.saturating_add(1);
             (st.uv, st.uv_loop, st.closed)
         };
-        if closed {
-            return Err(io::Error::other("server closed"));
-        }
+        let _ = closed;
+        let state = Rc::clone(&self.state);
         // SAFETY: `uv_loop` is live on this Node.js event-loop thread.
-        unsafe { crate::uv_work::queue_uv_work(uv, uv_loop, work, after) }
+        let res = unsafe {
+            crate::uv_work::queue_uv_work(uv, uv_loop, work, move |val| {
+                {
+                    let mut st = state.borrow_mut();
+                    st.pending_work = st.pending_work.saturating_sub(1);
+                }
+                after(val);
+            })
+        };
+        if res.is_err() {
+            let mut st = self.state.borrow_mut();
+            st.pending_work = st.pending_work.saturating_sub(1);
+        }
+        res
     }
 
     /// Stop accepting new connections while letting existing ones drain.
     pub fn stop_listening(&self) {
-        let (uv, lp, lfd, unix_path) = {
+        let (uv, lp, th, was_paused, lfd, unix_path) = {
             let mut st = self.state.borrow_mut();
             let lp = std::mem::replace(&mut st.listener_poll, std::ptr::null_mut());
+            let was_paused = st.listener_paused;
+            st.listener_paused = false;
+            let th = st.timer_handle;
             let lfd = st.listener_fd.take();
             let unix_path = st.unix_path.take();
-            (st.uv, lp, lfd, unix_path)
+            (st.uv, lp, th, was_paused, lfd, unix_path)
         };
         // SAFETY: Stop and close poll handle before closing listener fd.
         unsafe {
@@ -326,17 +371,20 @@ impl UvServer {
                 (uv.poll_stop)(lp);
                 (uv.close)(lp, on_state_handle_close);
             }
+            if was_paused && !th.is_null() && (uv.is_closing)(th) == 0 {
+                (uv.unref)(th);
+            }
         }
         drop(lfd);
-        if let Some(path) = unix_path {
-            let _ = std::fs::remove_file(path);
+        if let Some(cleanup) = unix_path {
+            remove_owned_unix_socket(cleanup);
         }
     }
 
-    /// Returns `true` if any active connection still has queued unsent bytes.
+    /// Returns `true` if any active connection still has queued unsent bytes or offloaded work.
     pub fn has_unsent_output(&self) -> bool {
         let st = self.state.borrow();
-        st.conns.any(|c| c.core.pending_write_bytes() > 0)
+        st.pending_work > 0 || st.conns.any(|c| c.core.pending_write_bytes() > 0)
     }
 
     pub fn close_all(&self) {
@@ -346,6 +394,7 @@ impl UvServer {
                 return;
             }
             st.closed = true;
+            st.listener_paused = false;
             let drained = st.conns.drain_all();
             let cbs = st.callbacks.take();
             let lp = std::mem::replace(&mut st.listener_poll, std::ptr::null_mut());
@@ -376,8 +425,8 @@ impl UvServer {
         }
         drop(drained);
         drop(lfd);
-        if let Some(path) = unix_path {
-            let _ = std::fs::remove_file(path);
+        if let Some(cleanup) = unix_path {
+            remove_owned_unix_socket(cleanup);
         }
         drop(cbs);
     }

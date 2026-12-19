@@ -9,7 +9,8 @@ use nifra_tls2::TlsSession;
 
 pub use crate::slab::{ConnSlab, SLOT_BITS, SLOT_MASK};
 
-const SHRINK_THRESHOLD: usize = 64 * 1024;
+pub(crate) const SHRINK_THRESHOLD: usize = 64 * 1024;
+const READ_DIRECT_CHUNK: usize = 16 * 1024;
 const MAX_WRITE_BUF_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,20 +86,28 @@ impl ConnCore {
         }
     }
 
-    /// Non-blocking read into `self.read_buf` using a scratch buffer.
-    pub fn read_nonblocking(&mut self, scratch: &mut [u8]) -> ReadOutcome {
+    /// Non-blocking read directly into `self.read_buf` spare capacity (using `scratch` + `tls_out` only for TLS).
+    pub fn read_nonblocking(&mut self, scratch: &mut [u8], tls_out: &mut Vec<u8>) -> ReadOutcome {
         if self.tls.is_some() {
-            return self.read_nonblocking_tls(scratch);
+            return self.read_nonblocking_tls(scratch, tls_out);
         }
         let fd = self.fd.as_raw_fd();
         let mut got_any = false;
         loop {
-            // SAFETY: `fd` is an open non-blocking socket and `scratch` is valid writable memory.
-            let n = unsafe { libc::read(fd, scratch.as_mut_ptr().cast(), scratch.len()) };
+            let len = self.read_buf.len();
+            if self.read_buf.capacity() - len < 4096 {
+                self.read_buf.reserve(READ_DIRECT_CHUNK);
+            }
+            let avail = self.read_buf.capacity() - len;
+            // SAFETY: `fd` is an open non-blocking socket, `reserve` guarantees `avail >= READ_DIRECT_CHUNK`
+            // writable bytes starting at `as_mut_ptr().add(len)`, and `set_len` only exposes initialized bytes read.
+            let n = unsafe { libc::read(fd, self.read_buf.as_mut_ptr().add(len).cast(), avail) };
             if n > 0 {
-                self.read_buf.extend_from_slice(&scratch[..n as usize]);
+                let got = n as usize;
+                // SAFETY: Kernel initialized exactly `got <= avail` bytes at `read_buf[len..len + got]`.
+                unsafe { self.read_buf.set_len(len + got) };
                 got_any = true;
-                if (n as usize) < scratch.len() || self.read_buf.len() >= 256 * 1024 {
+                if got < avail || self.read_buf.len() >= 256 * 1024 {
                     return ReadOutcome::Data;
                 }
                 continue;
@@ -127,20 +136,21 @@ impl ConnCore {
     }
 
     #[cold]
-    fn read_nonblocking_tls(&mut self, scratch: &mut [u8]) -> ReadOutcome {
+    fn read_nonblocking_tls(&mut self, scratch: &mut [u8], tls_out: &mut Vec<u8>) -> ReadOutcome {
         let fd = self.fd.as_raw_fd();
         let before_plain = self.read_buf.len();
-        let mut tls_out = Vec::new();
+        tls_out.clear();
         let mut eof = false;
+        let mut failed = false;
         loop {
             // SAFETY: `fd` is an open non-blocking socket and `scratch` is valid writable memory.
             let n = unsafe { libc::read(fd, scratch.as_mut_ptr().cast(), scratch.len()) };
             if n > 0 {
                 let Some(ref mut tls) = self.tls else {
-                    return ReadOutcome::Error;
+                    failed = true;
+                    break;
                 };
-                match tls.read_ciphertext(&scratch[..n as usize], &mut self.read_buf, &mut tls_out)
-                {
+                match tls.read_ciphertext(&scratch[..n as usize], &mut self.read_buf, tls_out) {
                     Ok(peer_closed) => {
                         if peer_closed {
                             self.read_ended = true;
@@ -150,9 +160,10 @@ impl ConnCore {
                     }
                     Err(_) => {
                         if !tls_out.is_empty() {
-                            let _ = self.write_raw_direct_or_queue(&tls_out, true);
+                            let _ = self.write_raw_direct_or_queue(tls_out, true);
                         }
-                        return ReadOutcome::Error;
+                        failed = true;
+                        break;
                     }
                 }
                 if (n as usize) < scratch.len() || self.read_buf.len() >= 256 * 1024 {
@@ -172,14 +183,19 @@ impl ConnCore {
             if err.kind() == io::ErrorKind::WouldBlock {
                 break;
             }
-            return ReadOutcome::Error;
+            failed = true;
+            break;
         }
-        if !tls_out.is_empty()
-            && self.write_raw_direct_or_queue(&tls_out, false) == FlushAction::Close
-        {
-            return ReadOutcome::Error;
+        let flush_err = !failed
+            && !tls_out.is_empty()
+            && self.write_raw_direct_or_queue(tls_out, false) == FlushAction::Close;
+        tls_out.clear();
+        if tls_out.capacity() > SHRINK_THRESHOLD {
+            tls_out.shrink_to(4096);
         }
-        if self.read_buf.len() > before_plain {
+        if failed || flush_err {
+            ReadOutcome::Error
+        } else if self.read_buf.len() > before_plain {
             ReadOutcome::Data
         } else if eof {
             ReadOutcome::Eof
@@ -188,27 +204,44 @@ impl ConnCore {
         }
     }
 
-    /// Attempt a direct non-blocking write (encrypting via TLS when active); otherwise queue.
-    pub fn write_direct_or_queue(&mut self, bytes: &[u8], close_after: bool) -> FlushAction {
+    /// Attempt a direct non-blocking write (encrypting via TLS into `tls_enc` when active); otherwise queue.
+    pub fn write_direct_or_queue(
+        &mut self,
+        bytes: &[u8],
+        close_after: bool,
+        tls_enc: &mut Vec<u8>,
+    ) -> FlushAction {
         if self.tls.is_some() {
-            return self.write_tls_direct_or_queue(bytes, close_after);
+            return self.write_tls_direct_or_queue(bytes, close_after, tls_enc);
         }
         self.write_raw_direct_or_queue(bytes, close_after)
     }
 
     #[cold]
-    fn write_tls_direct_or_queue(&mut self, bytes: &[u8], close_after: bool) -> FlushAction {
-        let mut encrypted = Vec::with_capacity(bytes.len() + 64);
+    fn write_tls_direct_or_queue(
+        &mut self,
+        bytes: &[u8],
+        close_after: bool,
+        encrypted: &mut Vec<u8>,
+    ) -> FlushAction {
+        encrypted.clear();
+        encrypted.reserve(bytes.len() + 64);
         let Some(ref mut tls) = self.tls else {
             return FlushAction::Close;
         };
-        if tls.encrypt_plaintext(bytes, &mut encrypted).is_err() {
+        if tls.encrypt_plaintext(bytes, encrypted).is_err() {
+            encrypted.clear();
             return FlushAction::Close;
         }
         if close_after {
-            let _ = tls.send_close_notify(&mut encrypted);
+            let _ = tls.send_close_notify(encrypted);
         }
-        self.write_raw_direct_or_queue(&encrypted, close_after)
+        let action = self.write_raw_direct_or_queue(encrypted, close_after);
+        encrypted.clear();
+        if encrypted.capacity() > SHRINK_THRESHOLD {
+            encrypted.shrink_to(4096);
+        }
+        action
     }
 
     fn write_raw_direct_or_queue(&mut self, bytes: &[u8], close_after: bool) -> FlushAction {

@@ -2,11 +2,13 @@
  * Lazy-signal `EngineRequest`, `RawMethodRequest` (for TRACE/CONNECT/TRACK),
  * and per-request informational (`1xx` / `103 Early Hints`) helpers.
  */
+import { applyBoundedBodyReaders } from "./req-body-stream.ts"
 import type { Engine2Source } from "./source.ts"
 
 export const SOURCE = Symbol.for("@nifrajs/node-engine2/source")
+export const MAX_BODY_LIMIT = Symbol.for("@nifrajs/node-engine2/max-body-limit")
 
-export type SourcedRequest = Request & { [SOURCE]?: Engine2Source }
+export type SourcedRequest = Request & { [SOURCE]?: Engine2Source; [MAX_BODY_LIMIT]?: number }
 
 /**
  * Request subclass whose `signal` is allocated lazily on first access so
@@ -33,6 +35,11 @@ function cloneEngineRequest(req: SourcedRequest): Request {
       enumerable: true,
       get: () => source.abortSignal(),
     })
+  }
+  const maxBody = req[MAX_BODY_LIMIT]
+  if (maxBody !== undefined) {
+    copy[MAX_BODY_LIMIT] = maxBody
+    applyBoundedBodyReaders(copy, maxBody)
   }
   Object.defineProperty(copy, "clone", {
     configurable: true,
@@ -85,11 +92,16 @@ export const RawMethodRequest: new (
     private bodyConsumed = false
     private bodyValue: Request["body"]
 
-    constructor(source: Engine2Source, signal: AbortSignal, body: Request["body"]) {
+    constructor(
+      source: Engine2Source,
+      signal: AbortSignal,
+      body: Request["body"],
+      headers?: Headers,
+    ) {
       this.source = source
       this.method = source.method
       this.url = source.url
-      this.headers = new Headers(source.headers)
+      this.headers = new Headers(headers ?? source.headers)
       this.signal = signal
       this.bodyValue = body
     }
@@ -99,7 +111,7 @@ export const RawMethodRequest: new (
     }
 
     get bodyUsed(): boolean {
-      return this.bodyConsumed
+      return this.bodyValue !== null && this.bodyConsumed
     }
 
     private consume(): Response {
@@ -140,7 +152,19 @@ export const RawMethodRequest: new (
       if (this.bodyUsed) throw new TypeError("Request body is already used")
       const [original, copy] = this.bodyValue?.tee() ?? [null, null]
       this.bodyValue = original
-      return new RawMethodRequest(this.source, this.signal, copy)
+      const cloned: SourcedRequest = new RawMethodRequest(
+        this.source,
+        this.signal,
+        copy,
+        this.headers,
+      )
+      cloned[SOURCE] = this.source
+      const maxBody = (this as SourcedRequest)[MAX_BODY_LIMIT]
+      if (maxBody !== undefined) {
+        cloned[MAX_BODY_LIMIT] = maxBody
+        applyBoundedBodyReaders(cloned, maxBody)
+      }
+      return cloned
     }
   }
   Object.setPrototypeOf(RawMethodRequest.prototype, NativeRequest.prototype)

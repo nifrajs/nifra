@@ -297,7 +297,6 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     try {
       await lifecycle("stopping")
       nativeServer.stopListening()
-      reqBodyRegistry?.closeAll()
       wsRegistry?.closeAll()
       connectRegistry?.closeAll()
       if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs))
@@ -306,6 +305,7 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
         await new Promise((r) => setTimeout(r, DRAIN_POLL_MS))
       }
     } finally {
+      reqBodyRegistry?.closeAll()
       nativeServer.close()
       for (const source of inflight.values()) {
         source.abort()
@@ -320,6 +320,8 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     shutdown ??= stopOnce(stopOptions)
     return shutdown
   }
+
+  const normalizeSniKey = (name: string): string => name.trim().toLowerCase().replace(/\.+$/, "")
 
   const serverHandle: EngineServer = {
     port: nativeServer.port,
@@ -338,9 +340,9 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
       if (closed) throw new Error("@nifrajs/node-engine2: server is closed")
       nativeServer.addServerName(normalizeSniEntry(entry))
       if (activeTls !== undefined) {
-        const key = entry.serverName.trim().toLowerCase()
+        const key = normalizeSniKey(entry.serverName)
         const existing = (activeTls.serverNames ?? []).filter(
-          (e) => e.serverName.trim().toLowerCase() !== key,
+          (e) => normalizeSniKey(e.serverName) !== key,
         )
         activeTls = { ...activeTls, serverNames: [...existing, entry] }
       }
@@ -349,12 +351,10 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
       if (closed) throw new Error("@nifrajs/node-engine2: server is closed")
       const removed = nativeServer.removeServerName(serverName)
       if (removed && activeTls?.serverNames !== undefined) {
-        const key = serverName.trim().toLowerCase()
+        const key = normalizeSniKey(serverName)
         activeTls = {
           ...activeTls,
-          serverNames: activeTls.serverNames.filter(
-            (e) => e.serverName.trim().toLowerCase() !== key,
-          ),
+          serverNames: activeTls.serverNames.filter((e) => normalizeSniKey(e.serverName) !== key),
         }
       }
       return removed

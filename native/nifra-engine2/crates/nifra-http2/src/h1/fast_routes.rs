@@ -54,6 +54,9 @@ impl FastRouteTable {
         date_text: &[u8; IMF_LEN],
         out: &mut Vec<u8>,
     ) -> bool {
+        if over_max_body {
+            return false;
+        }
         if method_idx == 0 {
             if !query.is_empty() {
                 return false;

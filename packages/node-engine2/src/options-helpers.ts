@@ -179,6 +179,14 @@ export function registerFastRoutes(
       const colonIdx = path.lastIndexOf(":")
       if (colonIdx <= 0) continue
       const prefix = path.slice(0, colonIdx)
+      const overlaps = all.some(
+        (other) =>
+          other !== route &&
+          other.method === "GET" &&
+          typeof other.path === "string" &&
+          other.path.startsWith(prefix),
+      )
+      if (overlaps) continue
       server.setParamRoute(prefix, "", 200, [
         "content-type",
         "text/plain; charset=utf-8",

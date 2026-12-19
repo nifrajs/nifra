@@ -13,7 +13,7 @@ mod uv_write;
 pub use conn::{ConnCore, FlushAction, ReadOutcome, WriteResult};
 pub use listener::{bind_shared_listener, dup_listener_fd, ListenerSource};
 pub use slab::ConnSlab;
-pub use uv::{ConnAction, SocketConfig, UvCallbacks, UvServer};
+pub use uv::{ConnAction, SocketConfig, UvBatchWriter, UvCallbacks, UvServer};
 
 /// Engine v2 IO transport marker.
 pub const IO_ABI_VERSION: u32 = 2;

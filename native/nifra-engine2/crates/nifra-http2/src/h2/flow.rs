@@ -18,6 +18,8 @@ struct StreamTx {
     window: i64,
     queue: VecDeque<u8>,
     end_stream: bool,
+    /// Trailing headers waiting for queued DATA to drain before emitting END_STREAM.
+    trailers: Option<Vec<(String, String)>>,
     /// The caller was told to stop writing; it is woken once the queue empties.
     blocked: bool,
 }
@@ -28,6 +30,7 @@ impl StreamTx {
             window,
             queue: VecDeque::new(),
             end_stream: false,
+            trailers: None,
             blocked: false,
         }
     }
@@ -51,6 +54,8 @@ pub(crate) struct FlowControl {
     streams: BTreeMap<u32, StreamTx>,
     queued_total: usize,
     drained: Vec<u32>,
+    completed: Vec<u32>,
+    ready_trailers: Vec<(u32, Vec<(String, String)>)>,
 }
 
 impl Default for FlowControl {
@@ -61,6 +66,8 @@ impl Default for FlowControl {
             streams: BTreeMap::new(),
             queued_total: 0,
             drained: Vec::new(),
+            completed: Vec::new(),
+            ready_trailers: Vec::new(),
         }
     }
 }
@@ -69,6 +76,22 @@ impl FlowControl {
     /// Streams whose parked backlog emptied since the last call (their writer may resume).
     pub fn take_drained(&mut self) -> Vec<u32> {
         std::mem::take(&mut self.drained)
+    }
+
+    /// Streams whose final DATA with `END_STREAM` left the queue since the last call.
+    pub fn take_completed(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.completed)
+    }
+
+    /// Streams whose queued DATA finished and whose trailing HEADERS are now ready to emit.
+    pub fn take_ready_trailers(&mut self) -> Vec<(u32, Vec<(String, String)>)> {
+        std::mem::take(&mut self.ready_trailers)
+    }
+
+    pub fn set_trailers(&mut self, stream_id: u32, trailers: Vec<(String, String)>) {
+        if let Some(st) = self.streams.get_mut(&stream_id) {
+            st.trailers = Some(trailers);
+        }
     }
 
     pub fn queued_bytes(&self) -> usize {
@@ -263,13 +286,22 @@ impl FlowControl {
             } else if done_now {
                 write_data_frames(out, stream_id, &[], true, max_frame_size);
             }
+            let mut emit_trailers = false;
+            if st.queue.is_empty() && st.trailers.is_some() {
+                if let Some(trailers) = st.trailers.take() {
+                    self.ready_trailers.push((stream_id, trailers));
+                    emit_trailers = true;
+                    remove = true;
+                }
+            }
             if st.queue.is_empty() && st.blocked {
                 st.blocked = false;
-                if !done_now {
+                if !done_now && !emit_trailers {
                     self.drained.push(stream_id);
                 }
             }
             if done_now {
+                self.completed.push(stream_id);
                 remove = true;
             }
         }

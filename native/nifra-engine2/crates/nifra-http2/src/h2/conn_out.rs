@@ -49,10 +49,19 @@ impl H2Conn {
                 self.peer_max_frame_size,
                 out,
             );
-            if has_trailers && outcome == DataOutcome::Sent {
-                self.encode_trailers(stream_id, trailers, out);
-            }
-            if outcome == DataOutcome::Sent && !has_trailers {
+            if has_trailers {
+                if outcome == DataOutcome::Sent {
+                    self.encode_trailers(stream_id, trailers, out);
+                } else if outcome == DataOutcome::Backpressured {
+                    let owned = trailers
+                        .iter()
+                        .map(|&(k, v)| (k.to_owned(), v.to_owned()))
+                        .collect();
+                    self.flow.set_trailers(stream_id, owned);
+                } else if outcome == DataOutcome::Overflow {
+                    self.protocol_open.remove(&stream_id);
+                }
+            } else if outcome == DataOutcome::Sent || outcome == DataOutcome::Overflow {
                 self.protocol_open.remove(&stream_id);
             }
         } else if has_trailers {
@@ -99,6 +108,9 @@ impl H2Conn {
         out: &mut Vec<u8>,
     ) {
         self.hpack_scratch.clear();
+        if std::mem::take(&mut self.announce_table_size) {
+            self.hpack_scratch.push(0x20);
+        }
         encode_trailers(trailers, &mut self.hpack_scratch);
         write_headers_block(
             out,
@@ -109,6 +121,11 @@ impl H2Conn {
         );
         self.flow.remove_stream(stream_id);
         self.protocol_open.remove(&stream_id);
+    }
+
+    /// Queue trailing headers behind flow-blocked DATA until the queue drains.
+    pub fn queue_trailers(&mut self, stream_id: u32, trailers: Vec<(String, String)>) {
+        self.flow.set_trailers(stream_id, trailers);
     }
 
     pub fn encode_data(
@@ -186,6 +203,7 @@ impl H2Conn {
             self.flow
                 .on_initial_window_change(val, self.peer_max_frame_size, out_reply)?;
         }
+        self.flush_ready_trailers(out_reply);
         Ok(())
     }
 }

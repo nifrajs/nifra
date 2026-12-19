@@ -177,10 +177,14 @@ export interface Engine2NativeServer {
   setTunnelCallbacks(
     onData?: ((connId: number, chunk: Buffer) => void) | null,
     onClose?: ((connId: number) => void) | null,
+    onDrain?: ((connId: number) => void) | null,
   ): void
+  tunnelPauseRead(connId: number): boolean
+  tunnelResumeRead(connId: number): boolean
+  tunnelTakeHead(reqId: number): Buffer | null
   tunnelAccept(reqId: number, sendEstablished: boolean): number | null
-  tunnelWrite(connId: number, data: Buffer): boolean
-  tunnelClose(connId: number): boolean
+  tunnelWrite(connId: number, data: Buffer): number
+  tunnelClose(connId: number, graceful?: boolean | null): boolean
   registerTemplate(status: number, headers: string[]): number
   setStaticRoute(path: string, status: number, flatHeaders: string[], body: Buffer): void
   setStaticPostRoute(path: string, status: number, flatHeaders: string[], body: Buffer): void
@@ -193,7 +197,7 @@ export interface Engine2NativeServer {
     status: number,
     flatHeaders?: string[] | null,
     contentLength?: number | null,
-  ): boolean
+  ): number
   write(reqId: number, chunk: Buffer): boolean
   end(reqId: number, chunk?: Buffer | null): boolean
   abortStream(reqId: number): void

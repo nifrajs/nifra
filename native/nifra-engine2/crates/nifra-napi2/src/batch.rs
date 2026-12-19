@@ -22,6 +22,7 @@ pub(crate) struct SharedState {
     pub on_ws_drain_ref: sys::napi_ref,
     pub on_tunnel_data_ref: sys::napi_ref,
     pub on_tunnel_close_ref: sys::napi_ref,
+    pub on_tunnel_drain_ref: sys::napi_ref,
     pub on_req_body_ref: sys::napi_ref,
     pub ws_max_message_size: usize,
     pub ws_max_backpressure: usize,
@@ -55,11 +56,17 @@ pub(crate) struct SharedState {
     pub deferred_aborts: Vec<u32>,
     /// WebSocket connections closed during a JS-initiated write; JS is told once the borrow ends.
     pub deferred_ws_closes: Vec<(u32, u16, String)>,
+    /// HTTP/2 CONNECT tunnels closed during a JS-initiated write; JS is told once the borrow ends.
+    pub deferred_tunnel_closes: Vec<u32>,
+    /// Requests promoted to FIFO head while waiting to stream; woken once the borrow ends.
+    pub deferred_writables: Vec<u32>,
     /// Requests whose HTTP/2 writer may resume; woken at the end of the loop turn, after this
     /// read's own reply bytes are on the wire, so resumed data cannot overtake queued frames.
     pub pending_writable: Vec<u32>,
     /// Active HTTP/2 CONNECT tunnels: `tunnel_id -> (conn_id, stream_id)`.
     pub h2_tunnels: HashMap<u32, (u32, u32)>,
+    /// Monotonic counter for HTTP/2 CONNECT tunnel IDs (high bit set).
+    pub next_h2_tunnel_id: u32,
 }
 
 impl SharedState {

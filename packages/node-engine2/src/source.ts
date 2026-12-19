@@ -16,6 +16,7 @@ import { applyBoundedBodyReaders, readStreamBounded } from "./req-body-stream.ts
 import {
   EngineRequest,
   FORBIDDEN_FETCH_METHODS,
+  MAX_BODY_LIMIT,
   RawMethodRequest,
   SOURCE,
   type SourcedRequest,
@@ -191,11 +192,11 @@ export class Engine2Source {
   }
 
   release(): void {
-    this.id = -1
     if (this.diag !== undefined) {
       this.diag.finish(this.responseStatus)
       this.diag = undefined
     }
+    this.id = -1
     this.onAbort = undefined
     this.onWritable = undefined
   }
@@ -334,7 +335,8 @@ export class Engine2Source {
     )
   }
 
-  jsonNow(): { readonly value: unknown; readonly byteLength: number } {
+  jsonNow(): { readonly value: unknown; readonly byteLength: number } | undefined {
+    if (this.bodyStream !== undefined) return undefined
     if (this.bodyText !== null) {
       return { value: JSON.parse(this.bodyText), byteLength: this.bodyText.length }
     }
@@ -348,7 +350,8 @@ export class Engine2Source {
       return readStreamBounded(this.bodyStream, this.maxBodySize).then((b) => parseJsonBytes(b))
     }
     try {
-      return Promise.resolve(this.jsonNow().value)
+      const sync = this.jsonNow()
+      return Promise.resolve(sync?.value)
     } catch (err) {
       return Promise.reject(err)
     }
@@ -362,7 +365,7 @@ export class Engine2Source {
       }))
     }
     try {
-      return Promise.resolve(this.jsonNow())
+      return Promise.resolve(this.jsonNow() ?? { value: JSON.parse(""), byteLength: 0 })
     } catch (err) {
       return Promise.reject(err)
     }
@@ -409,7 +412,10 @@ export class Engine2Source {
           }
         }
         req = new EngineRequest(this.url, init)
-        if (this.bodyStream !== undefined) applyBoundedBodyReaders(req, this.maxBodySize)
+      }
+      if (this.bodyStream !== undefined) {
+        req[MAX_BODY_LIMIT] = this.maxBodySize
+        applyBoundedBodyReaders(req, this.maxBodySize)
       }
       req[SOURCE] = this
       this.requestValue = req

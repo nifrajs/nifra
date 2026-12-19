@@ -18,9 +18,6 @@ pub(crate) struct WsPubSub {
 
 impl WsPubSub {
     pub fn subscribe(&mut self, conn_id: u32, topic: &str) {
-        if topic.is_empty() {
-            return;
-        }
         let added = self
             .by_conn
             .entry(conn_id)

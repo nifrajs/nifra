@@ -100,8 +100,9 @@ export class RequestBodyStreamRegistry {
       entry.controller.enqueue(copy)
       entry.queuedBytes += copy.byteLength
       if (!isLast && !entry.paused && entry.queuedBytes >= STREAM_BODY_HIGH_WATER) {
-        entry.paused = true
-        this.server.pauseRequestBody(reqId)
+        if (this.server.pauseRequestBody(reqId)) {
+          entry.paused = true
+        }
       }
     }
     if (isLast) {
@@ -116,6 +117,22 @@ export class RequestBodyStreamRegistry {
       } catch {
         // stream already cancelled or errored
       }
+    }
+  }
+
+  retire(reqId: number): void {
+    const entry = this.entries.get(reqId)
+    if (entry === undefined || entry.done) return
+    entry.done = true
+    this.entries.delete(reqId)
+    if (entry.paused) {
+      entry.paused = false
+      this.server.resumeRequestBody(reqId)
+    }
+    try {
+      entry.controller?.close()
+    } catch {
+      // stream already cancelled or errored
     }
   }
 
@@ -138,15 +155,22 @@ export class RequestBodyStreamRegistry {
   }
 }
 
+const UTF8_DECODER = new TextDecoder("utf-8")
+
 /**
  * Override buffered convenience readers (`text`/`json`/`bytes`/`arrayBuffer`/`blob`/`formData`)
  * on a streaming `Request` to enforce `maxBodySize` with a 413 `Response` while `req.body`
  * streams unboundedly.
  */
 export function applyBoundedBodyReaders(request: Request, maxBodySize: number): void {
+  let consumed = false
   const readBounded = async (): Promise<Uint8Array<ArrayBuffer>> => {
     const body = request.body
     if (body === null) return new Uint8Array(0)
+    if (consumed || request.bodyUsed) {
+      throw new TypeError("Body is unusable: Body has already been read")
+    }
+    consumed = true
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: ReadableStream from RequestBodyStreamRegistry yields Uint8Array<ArrayBuffer>
     return readStreamBounded(body as ReadableStream<Uint8Array<ArrayBuffer>>, maxBodySize)
   }
@@ -159,8 +183,8 @@ export function applyBoundedBodyReaders(request: Request, maxBodySize: number): 
   }
   define("bytes", () => readBounded())
   define("arrayBuffer", async () => (await readBounded()).buffer)
-  define("text", async () => Buffer.from(await readBounded()).toString("utf8"))
-  define("json", async () => JSON.parse(Buffer.from(await readBounded()).toString("utf8")))
+  define("text", async () => UTF8_DECODER.decode(await readBounded()))
+  define("json", async () => JSON.parse(UTF8_DECODER.decode(await readBounded())))
   define(
     "blob",
     async () =>

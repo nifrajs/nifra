@@ -16,13 +16,25 @@ use crate::batch::{invoke_on_batch_unlocked, pack_h1_into_batch, SharedState};
 use crate::dispatch_events::{abort_conn_siblings, invalidate_batch_req};
 use crate::slab::{HeadStorage, PendingCold, PendingReq};
 
+/// Buffered event for a pending HTTP/2 CONNECT stream not yet accepted by JS.
+pub(crate) enum PendingConnectEvent {
+    Data(Vec<u8>),
+    Close,
+}
+
+const MAX_PENDING_CONNECT_EVENTS: usize = 64;
+
 /// Boxed per-connection HTTP/2 state allocated strictly on demand.
 pub(crate) struct H2State {
     pub conn: H2Conn,
     pub active_streams: HashMap<u32, u32>,
     pub tunnel_streams: HashMap<u32, u32>,
+    /// Bounded early events for CONNECT streams received before JS calls `tunnelAccept`.
+    pub pending_connect_events: HashMap<u32, Vec<PendingConnectEvent>>,
     /// Streams currently paused on HTTP/2 flow-control capacity (skip on socket drain).
     pub flow_blocked: HashSet<u32>,
+    /// Start timestamp (`monotonic_ms`) for incomplete inbound HTTP/2 streams.
+    pub receiving_since: HashMap<u32, u64>,
 }
 
 impl H2State {
@@ -31,7 +43,9 @@ impl H2State {
             conn: H2Conn::new(limits),
             active_streams: HashMap::new(),
             tunnel_streams: HashMap::new(),
+            pending_connect_events: HashMap::new(),
             flow_blocked: HashSet::new(),
+            receiving_since: HashMap::new(),
         }
     }
 }
@@ -66,6 +80,7 @@ pub(crate) fn on_h2_data(
                     .and_then(|c| c.h2.as_mut())
                     .map_or((None, None), |h2| {
                         h2.flow_blocked.remove(&stream_id);
+                        h2.pending_connect_events.remove(&stream_id);
                         (
                             h2.active_streams.remove(&stream_id),
                             h2.tunnel_streams.remove(&stream_id),
@@ -88,8 +103,18 @@ pub(crate) fn on_h2_data(
                     let tid = st
                         .conns
                         .get_mut(conn_id)
-                        .and_then(|c| c.h2.as_ref())
-                        .and_then(|h2| h2.tunnel_streams.get(&stream_id).copied());
+                        .and_then(|c| c.h2.as_mut())
+                        .and_then(|h2| {
+                            if let Some(&tid) = h2.tunnel_streams.get(&stream_id) {
+                                Some(tid)
+                            } else {
+                                let q = h2.pending_connect_events.entry(stream_id).or_default();
+                                if q.len() < MAX_PENDING_CONNECT_EVENTS {
+                                    q.push(PendingConnectEvent::Data(data.clone()));
+                                }
+                                None
+                            }
+                        });
                     (st.raw_env, st.on_tunnel_data_ref, tid)
                 };
                 if let Some(tid) = tid {
@@ -105,7 +130,17 @@ pub(crate) fn on_h2_data(
                     .conns
                     .get_mut(conn_id)
                     .and_then(|c| c.h2.as_mut())
-                    .and_then(|h2| h2.tunnel_streams.remove(&stream_id));
+                    .and_then(|h2| {
+                        if let Some(tid) = h2.tunnel_streams.remove(&stream_id) {
+                            Some(tid)
+                        } else {
+                            let q = h2.pending_connect_events.entry(stream_id).or_default();
+                            if q.len() < MAX_PENDING_CONNECT_EVENTS {
+                                q.push(PendingConnectEvent::Close);
+                            }
+                            None
+                        }
+                    });
                 if let Some(tid) = tid {
                     st.h2_tunnels.remove(&tid);
                     tunnel_closed.push(tid);
@@ -139,6 +174,7 @@ pub(crate) fn on_h2_data(
     }
 
     // Streams whose parked response bytes just left: their writers resume at the end of the turn.
+    let mut drained_tunnels = Vec::new();
     {
         let mut st = shared.borrow_mut();
         let resumed: Vec<u32> = st
@@ -146,17 +182,30 @@ pub(crate) fn on_h2_data(
             .get_mut(conn_id)
             .and_then(|c| c.h2.as_mut())
             .map(|h2| {
-                h2.conn
-                    .take_drained()
-                    .iter()
-                    .filter_map(|sid| {
-                        h2.flow_blocked.remove(sid);
-                        h2.active_streams.get(sid).copied()
-                    })
-                    .collect()
+                let mut out = Vec::new();
+                for sid in h2.conn.take_drained() {
+                    h2.flow_blocked.remove(&sid);
+                    if let Some(&rid) = h2.active_streams.get(&sid) {
+                        out.push(rid);
+                    } else if let Some(&tid) = h2.tunnel_streams.get(&sid) {
+                        drained_tunnels.push(tid);
+                    }
+                }
+                out
             })
             .unwrap_or_default();
         st.pending_writable.extend(resumed);
+    }
+    for tid in drained_tunnels {
+        let (env, drain_ref) = {
+            let st = shared.borrow();
+            (st.raw_env, st.on_tunnel_drain_ref)
+        };
+        if drain_ref.is_null() {
+            break;
+        }
+        // SAFETY: Event-loop thread with `shared` unborrowed.
+        unsafe { crate::callbacks::call_js_u32(env, drain_ref, tid) };
     }
 
     if should_close {
@@ -178,9 +227,10 @@ fn enqueue_h2_request(
         .host
         .as_deref()
         .filter(|h| req.host_valid || h.is_ascii());
+    let raw_ct = nifra_http2::h1::find_header_value(&req.raw_head, "content-type");
     let needed = req.path.len()
         + req.query.len()
-        + req.content_type.as_deref().map_or(0, str::len)
+        + raw_ct.map_or(0, <[u8]>::len)
         + inline_host.map_or(0, str::len)
         + if inline_body { req.body.len() } else { 0 };
     if !st.has_batch_room(needed) {
@@ -189,7 +239,6 @@ fn enqueue_h2_request(
         st = shared.borrow_mut();
     }
 
-    let raw_ct = nifra_http2::h1::find_header_value(&req.raw_head, "content-type");
     let is_json_ct = raw_ct
         .is_some_and(|ct| ct.len() >= 16 && ct[..16].eq_ignore_ascii_case(b"application/json"));
     let parsed = ParsedRequest {
@@ -273,8 +322,11 @@ pub(crate) fn finish_h2_block(
     if !date_str.is_empty() {
         hdrs.push(("date", date_str));
     }
+    let has_cl = hdrs
+        .iter()
+        .any(|(k, _)| k.eq_ignore_ascii_case("content-length"));
     let cl_str = body.len().to_string();
-    if !matches!(status, 100..=199 | 204 | 304) {
+    if !matches!(status, 100..=199 | 204 | 304) && !(body.is_empty() && has_cl) {
         hdrs.push(("content-length", &cl_str));
     }
     let trailer_pairs: Vec<(&str, &str)> = trailers
@@ -344,10 +396,12 @@ pub(crate) fn h2_write_data(
     let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
         return false;
     };
-    if end_stream {
-        h2.active_streams.remove(&stream_id);
+    let removed_req = if end_stream {
         h2.flow_blocked.remove(&stream_id);
-    }
+        h2.active_streams.remove(&stream_id)
+    } else {
+        None
+    };
     let has_trailers = end_stream && !trailers.is_empty();
     let mut frame = Vec::with_capacity(chunk.len() + 64);
     let outcome = if chunk.is_empty() && has_trailers {
@@ -359,36 +413,86 @@ pub(crate) fn h2_write_data(
     if outcome == DataOutcome::Backpressured && !end_stream {
         h2.flow_blocked.insert(stream_id);
     }
-    if has_trailers && outcome == DataOutcome::Sent {
-        let pairs: Vec<(&str, &str)> = trailers
-            .iter()
-            .map(|(k, v)| (k.as_str(), v.as_str()))
-            .collect();
-        h2.conn.encode_trailers(stream_id, &pairs, &mut frame);
+    if has_trailers {
+        if outcome == DataOutcome::Sent {
+            let pairs: Vec<(&str, &str)> = trailers
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect();
+            h2.conn.encode_trailers(stream_id, &pairs, &mut frame);
+        } else if outcome == DataOutcome::Backpressured {
+            h2.conn.queue_trailers(stream_id, trailers.to_vec());
+        }
     }
     let overflowed = outcome == DataOutcome::Overflow;
     let aborted_req = if overflowed {
         h2.flow_blocked.remove(&stream_id);
-        h2.active_streams.remove(&stream_id)
+        removed_req.or_else(|| h2.active_streams.remove(&stream_id))
     } else {
         None
     };
     let res = server.write_to_conn(conn_id, &frame, false);
     if res == WriteResult::Closed {
         abort_conn_siblings(st, conn_id);
+        if let Some(req_id) = removed_req {
+            st.deferred_aborts.push(req_id);
+        }
         return false;
     }
     if overflowed {
-        // The stream was reset (backlog limit). Report "accepted" so the writer's loop reaches its
-        // aborted check instead of waiting for a drain that will never come.
+        // The stream was reset (backlog limit). Queue abort so the writer is notified.
         if let Some(req_id) = aborted_req {
-            if st.remove_pending(req_id).is_some() {
-                st.deferred_aborts.push(req_id);
-            }
+            st.remove_pending(req_id);
+            st.deferred_aborts.push(req_id);
         }
-        return true;
+        return !end_stream;
     }
     outcome == DataOutcome::Sent && res != WriteResult::Backpressured
+}
+
+/// Write HTTP/2 CONNECT tunnel DATA, returning `0` (closed), `1` (accepted), or `2` (backpressured).
+#[cold]
+pub(crate) fn h2_write_tunnel_data(
+    server: &UvServer,
+    st: &mut SharedState,
+    conn_id: u32,
+    stream_id: u32,
+    chunk: &[u8],
+) -> u32 {
+    let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
+        return 0;
+    };
+    let mut frame = Vec::with_capacity(chunk.len() + 64);
+    let outcome = h2.conn.encode_data(stream_id, chunk, false, &mut frame);
+    if outcome == DataOutcome::Backpressured {
+        h2.flow_blocked.insert(stream_id);
+    }
+    let overflowed = outcome == DataOutcome::Overflow;
+    let overflow_tid = if overflowed {
+        h2.flow_blocked.remove(&stream_id);
+        h2.tunnel_streams.remove(&stream_id)
+    } else {
+        None
+    };
+    let res = server.write_to_conn(conn_id, &frame, false);
+    if res == WriteResult::Closed {
+        if let Some(tid) = overflow_tid {
+            st.h2_tunnels.remove(&tid);
+        }
+        abort_conn_siblings(st, conn_id);
+        return 0;
+    }
+    if overflowed {
+        if let Some(tid) = overflow_tid {
+            st.h2_tunnels.remove(&tid);
+        }
+        return 0;
+    }
+    if outcome == DataOutcome::Backpressured || res == WriteResult::Backpressured {
+        2
+    } else {
+        1
+    }
 }
 
 /// Send `RST_STREAM` for an aborted HTTP/2 stream without closing the whole H2 connection.

@@ -9,33 +9,62 @@ use nifra_io2::ConnAction;
 use crate::batch::SharedState;
 
 pub(crate) fn handle_writable(shared: &Rc<RefCell<SharedState>>, conn_id: u32) {
-    let (env, ws_drain_ref, req_ids) = {
+    let (env, ws_drain_ref, tunnel_drain_ref, h2_tunnel_ids, req_ids) = {
         let mut st = shared.borrow_mut();
-        let (env, cb_ref) = (st.raw_env, st.on_writable_ref);
+        let (env, cb_ref, tun_drain_cb) = (st.raw_env, st.on_writable_ref, st.on_tunnel_drain_ref);
         let mut ws_drain = std::ptr::null_mut();
+        let mut tun_drain = std::ptr::null_mut();
+        let mut h2_tuns = Vec::new();
         let mut ids = Vec::new();
         if let Some(conn) = st.conns.get_mut(conn_id) {
             if conn.ws.is_some() {
                 ws_drain = st.on_ws_drain_ref;
-            } else if !cb_ref.is_null() {
-                if let Some(h2) = conn.h2.as_ref() {
-                    // Skip streams blocked on HTTP/2 flow-control windows; they wake on take_drained().
+            } else if conn.tunnel {
+                tun_drain = tun_drain_cb;
+            } else if let Some(h2) = conn.h2.as_ref() {
+                // Skip streams blocked on HTTP/2 flow-control windows; they wake on take_drained().
+                if !cb_ref.is_null() {
                     ids.extend(
                         h2.active_streams
                             .iter()
                             .filter(|(sid, _)| !h2.flow_blocked.contains(*sid))
                             .map(|(_, &rid)| rid),
                     );
-                } else if let Some(id) = conn.front_req_id() {
+                }
+                if !tun_drain_cb.is_null() {
+                    h2_tuns.extend(
+                        h2.tunnel_streams
+                            .iter()
+                            .filter(|(sid, _)| !h2.flow_blocked.contains(*sid))
+                            .map(|(_, &tid)| tid),
+                    );
+                }
+            } else if !cb_ref.is_null() {
+                if let Some(id) = conn.front_req_id() {
                     ids.push(id);
                 }
             }
         }
-        (env, ws_drain, ids)
+        (env, ws_drain, tun_drain, h2_tuns, ids)
     };
     if !ws_drain_ref.is_null() {
         // SAFETY: Event-loop thread with `shared` unborrowed.
         unsafe { crate::callbacks::call_js_u32(env, ws_drain_ref, conn_id) };
+    }
+    if !tunnel_drain_ref.is_null() {
+        // SAFETY: Event-loop thread with `shared` unborrowed.
+        unsafe { crate::callbacks::call_js_u32(env, tunnel_drain_ref, conn_id) };
+    }
+    for tid in h2_tunnel_ids {
+        let (env, drain_ref) = {
+            let st = shared.borrow();
+            (st.raw_env, st.on_tunnel_drain_ref)
+        };
+        if drain_ref.is_null() {
+            break;
+        }
+        // SAFETY: Event-loop thread with `shared` unborrowed.
+        unsafe { crate::callbacks::call_js_u32(env, drain_ref, tid) };
     }
     for req_id in req_ids {
         let (env, cb_ref) = {
@@ -81,10 +110,11 @@ fn remove_conn_and_drain(st: &mut SharedState, conn_id: u32) -> (bool, bool, Vec
 }
 
 /// Remove a connection's metadata and queue abort notifications for any still-pending sibling
-/// requests (and invalidate any undispatched batch rows for them).
+/// requests (and invalidate any undispatched batch rows for them) plus closed H2 tunnels.
 pub(crate) fn abort_conn_siblings(st: &mut SharedState, conn_id: u32) {
-    let (_, _, aborted, _) = remove_conn_and_drain(st, conn_id);
+    let (_, _, aborted, h2_tuns) = remove_conn_and_drain(st, conn_id);
     st.deferred_aborts.extend(aborted);
+    st.deferred_tunnel_closes.extend(h2_tuns);
 }
 
 /// Zero out an undispatched inbound batch row's `req_id` if it has not been handed to JS yet.

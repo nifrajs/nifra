@@ -334,6 +334,7 @@ pub fn parse_http1_resume<'a>(
                 // the connection so unread body bytes can never be parsed as new requests.
                 keep_alive = false;
                 resume.fixed_total = None;
+                resume.expect_continue_sent = false;
                 (Cow::Borrowed(&[][..]), buf.len(), true)
             } else if buf.len() < total {
                 resume.fixed_total = Some(total);
@@ -344,10 +345,12 @@ pub fn parse_http1_resume<'a>(
                 return Ok(ParseStatus::Incomplete);
             } else {
                 resume.fixed_total = None;
+                resume.expect_continue_sent = false;
                 (Cow::Borrowed(&buf[head_len..total]), total, over_body)
             }
         } else {
             resume.fixed_total = None;
+            resume.expect_continue_sent = false;
             (Cow::Borrowed(&[][..]), head_len, false)
         };
 

@@ -190,9 +190,7 @@ pub(crate) fn append_trailers(
         if k.starts_with(':') || has_field_delimiter(k) || has_field_delimiter(v) {
             return Err(ERR_PROTOCOL_ERROR);
         }
-        let name = latin1_to_utf8(k).ok_or(ERR_PROTOCOL_ERROR)?;
-        let value = latin1_to_utf8(v).ok_or(ERR_PROTOCOL_ERROR)?;
-        stream.trailers.push((name, value));
+        stream.trailers.push((k.clone(), v.clone()));
     }
     Ok(())
 }
