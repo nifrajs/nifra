@@ -40,7 +40,8 @@ pub struct H2Conn {
     last_stream_id: u32,
     streams: U32Map<PartialStream>,
     pub(super) protocol_open: U32Set,
-    connect_streams: U32Set,
+    pub(super) connect_streams: U32Set,
+    timed_out_streams: U32Set,
     continuation: Option<HeaderContinuation>,
     pub(super) hpack_scratch: Vec<u8>,
     headers_scratch: Vec<(String, String)>,
@@ -66,6 +67,7 @@ impl H2Conn {
             streams: U32Map::default(),
             protocol_open: U32Set::default(),
             connect_streams: U32Set::default(),
+            timed_out_streams: U32Set::default(),
             continuation: None,
             hpack_scratch: Vec::with_capacity(256),
             headers_scratch: Vec::with_capacity(16),
@@ -114,8 +116,10 @@ impl H2Conn {
         if self.streams.remove(&stream_id).is_none() {
             return false;
         }
+        self.timed_out_streams.insert(stream_id);
         self.flow.remove_stream(stream_id);
         self.protocol_open.remove(&stream_id);
+        self.connect_streams.remove(&stream_id);
         write_rst_stream(out_reply, stream_id, ERR_NO_ERROR);
         true
     }
@@ -136,14 +140,23 @@ impl H2Conn {
         self.flow.has_pending_events()
     }
 
+    /// Reap streams whose terminal DATA finished draining so admission sees freed slots immediately.
+    pub(super) fn reap_completed(&mut self) {
+        if !self.flow.has_pending_events() {
+            return;
+        }
+        for sid in self.flow.take_completed() {
+            self.protocol_open.remove(&sid);
+            self.connect_streams.remove(&sid);
+        }
+    }
+
     /// Streams whose parked response bytes drained since the last call (writers may resume).
     pub fn take_drained(&mut self) -> Vec<u32> {
         if !self.flow.has_pending_events() {
             return Vec::new();
         }
-        for sid in self.flow.take_completed() {
-            self.protocol_open.remove(&sid);
-        }
+        self.reap_completed();
         self.flow.take_drained()
     }
 
@@ -281,6 +294,7 @@ impl H2Conn {
                     self.reset_stream(hdr.stream_id, ERR_FLOW_CONTROL_ERROR, out_events, out_reply);
                 } else {
                     self.flush_ready_trailers(out_reply);
+                    self.reap_completed();
                 }
                 Ok(())
             }
@@ -332,6 +346,7 @@ impl H2Conn {
 
     fn retire_stream(&mut self, stream_id: u32, out_events: &mut Vec<H2Event>) {
         self.streams.remove(&stream_id);
+        self.timed_out_streams.remove(&stream_id);
         self.connect_streams.remove(&stream_id);
         self.flow.remove_stream(stream_id);
         if self.protocol_open.remove(&stream_id) {
@@ -436,10 +451,17 @@ impl H2Conn {
             self.emit(out_events, stream_id, stream);
             return Ok(());
         }
+        if self.timed_out_streams.contains(&stream_id) {
+            if end_stream {
+                self.timed_out_streams.remove(&stream_id);
+            }
+            return Ok(());
+        }
         if stream_id <= self.last_stream_id {
             return Err(ERR_PROTOCOL_ERROR);
         }
         self.last_stream_id = stream_id;
+        self.reap_completed();
         if self.peer_goaway
             || self.streams.len()
                 + self
@@ -523,5 +545,166 @@ impl H2Conn {
     fn emit(&mut self, out_events: &mut Vec<H2Event>, stream_id: u32, stream: PartialStream) {
         self.emitted += 1;
         out_events.push(H2Event::Request(into_h2_request(stream_id, stream)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::h2::frame::write_frame_header;
+
+    fn h2_frame(frame_type: u8, flags: u8, stream_id: u32, payload: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(FRAME_HEADER_LEN + payload.len());
+        write_frame_header(&mut out, payload.len(), frame_type, flags, stream_id);
+        out.extend_from_slice(payload);
+        out
+    }
+
+    fn post_headers_block() -> Vec<u8> {
+        // :method POST (index 3), :scheme http (index 6), :path / (index 4), :authority localhost
+        let mut block = vec![0x83, 0x86, 0x84, 0x01, 9];
+        block.extend_from_slice(b"localhost");
+        block
+    }
+
+    fn get_headers_block() -> Vec<u8> {
+        // :method GET (index 2), :scheme http (index 6), :path / (index 4), :authority localhost
+        let mut block = vec![0x82, 0x86, 0x84, 0x01, 9];
+        block.extend_from_slice(b"localhost");
+        block
+    }
+
+    #[test]
+    fn late_trailers_on_timed_out_stream_keep_conn_and_hpack_alive() {
+        let mut conn = H2Conn::new(ParseLimits::default());
+        let mut events = Vec::new();
+        let mut reply = Vec::new();
+
+        let mut init = CLIENT_PREFACE.to_vec();
+        init.extend_from_slice(&h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS,
+            1,
+            &post_headers_block(),
+        ));
+        let (_, close) = conn.feed(&init, &mut events, &mut reply);
+        assert!(!close);
+        assert!(conn.is_receiving_stream(1));
+
+        reply.clear();
+        assert!(conn.reset_timed_out_stream(1, &mut reply));
+        assert!(!conn.is_receiving_stream(1));
+
+        // Peer sends late trailers on stream 1 with literal-with-incremental-indexing (0x40),
+        // split across HEADERS + CONTINUATION, then a new stream 3 referencing dynamic index 62.
+        let mut trailer_block = vec![0x40, 6];
+        trailer_block.extend_from_slice(b"x-late");
+        trailer_block.push(3);
+        trailer_block.extend_from_slice(b"val");
+
+        let mut next_block = get_headers_block();
+        next_block.push(0x80 | 62); // dynamic table index 62 ("x-late: val")
+
+        let mut wire = Vec::new();
+        wire.extend_from_slice(&h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_STREAM,
+            1,
+            &trailer_block[..4],
+        ));
+        wire.extend_from_slice(&h2_frame(
+            TYPE_CONTINUATION,
+            FLAG_END_HEADERS,
+            1,
+            &trailer_block[4..],
+        ));
+        wire.extend_from_slice(&h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS | FLAG_END_STREAM,
+            3,
+            &next_block,
+        ));
+
+        events.clear();
+        reply.clear();
+        let (_, close) = conn.feed(&wire, &mut events, &mut reply);
+        assert!(!close, "late trailers on timed-out stream must not GOAWAY");
+        assert_eq!(events.len(), 1);
+        match &events[0] {
+            H2Event::Request(req) => {
+                assert_eq!(req.stream_id, 3);
+                assert!(
+                    req.raw_head
+                        .windows(b"x-late: val".len())
+                        .any(|w| w == b"x-late: val"),
+                    "HPACK dynamic table must stay synchronized across discarded trailers"
+                );
+            }
+            other => panic!("expected Request for stream 3, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn settings_window_drain_frees_stream_slot_before_same_feed_headers() {
+        let mut conn = H2Conn::new(ParseLimits::default());
+        let mut events = Vec::new();
+        let mut reply = Vec::new();
+
+        // Preface + peer SETTINGS INITIAL_WINDOW_SIZE = 0 so responses park in flow control.
+        let mut init = CLIENT_PREFACE.to_vec();
+        let mut settings_zero = Vec::new();
+        write_settings(&mut settings_zero, &[(SETTINGS_INITIAL_WINDOW_SIZE, 0)]);
+        init.extend_from_slice(&settings_zero);
+        let (_, close) = conn.feed(&init, &mut events, &mut reply);
+        assert!(!close);
+
+        // Open MAX_CONCURRENT_STREAMS (128) GET streams and encode parked responses for all of them.
+        let hdrs = get_headers_block();
+        let mut req_wire = Vec::new();
+        for i in 0..MAX_CONCURRENT_STREAMS {
+            let sid = (i as u32) * 2 + 1;
+            req_wire.extend_from_slice(&h2_frame(
+                TYPE_HEADERS,
+                FLAG_END_HEADERS | FLAG_END_STREAM,
+                sid,
+                &hdrs,
+            ));
+        }
+        events.clear();
+        reply.clear();
+        let (_, close) = conn.feed(&req_wire, &mut events, &mut reply);
+        assert!(!close);
+        assert_eq!(events.len(), MAX_CONCURRENT_STREAMS);
+        conn.set_dispatched_open(0);
+        for i in 0..MAX_CONCURRENT_STREAMS {
+            let sid = (i as u32) * 2 + 1;
+            conn.encode_response(sid, 200, &[], b"ok", &mut reply);
+        }
+        assert_eq!(conn.protocol_open_len(), MAX_CONCURRENT_STREAMS);
+
+        // In the SAME feed() call, peer raises INITIAL_WINDOW_SIZE to drain all 128 responses
+        // and opens stream 257 immediately after.
+        let mut burst = Vec::new();
+        write_settings(&mut burst, &[(SETTINGS_INITIAL_WINDOW_SIZE, 65_535)]);
+        let next_sid = (MAX_CONCURRENT_STREAMS as u32) * 2 + 1;
+        burst.extend_from_slice(&h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS | FLAG_END_STREAM,
+            next_sid,
+            &hdrs,
+        ));
+        events.clear();
+        reply.clear();
+        let (_, close) = conn.feed(&burst, &mut events, &mut reply);
+        assert!(!close);
+        assert_eq!(
+            events.len(),
+            1,
+            "stream {next_sid} must be admitted after same-feed SETTINGS drain"
+        );
+        match &events[0] {
+            H2Event::Request(req) => assert_eq!(req.stream_id, next_sid),
+            other => panic!("expected Request for stream {next_sid}, got {other:?}"),
+        }
     }
 }

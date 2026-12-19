@@ -81,6 +81,7 @@ impl H2Conn {
         if end_head {
             self.flow.remove_stream(stream_id);
             self.protocol_open.remove(&stream_id);
+            self.connect_streams.remove(&stream_id);
             return;
         }
         self.finish_response_body_and_trailers(stream_id, body, trailers, out);
@@ -113,15 +114,18 @@ impl H2Conn {
                     self.flow.set_trailers(stream_id, owned);
                 } else if outcome == DataOutcome::Overflow {
                     self.protocol_open.remove(&stream_id);
+                    self.connect_streams.remove(&stream_id);
                 }
             } else if outcome == DataOutcome::Sent || outcome == DataOutcome::Overflow {
                 self.protocol_open.remove(&stream_id);
+                self.connect_streams.remove(&stream_id);
             }
         } else if has_trailers {
             self.encode_trailers(stream_id, trailers, out);
         } else {
             self.flow.remove_stream(stream_id);
             self.protocol_open.remove(&stream_id);
+            self.connect_streams.remove(&stream_id);
         }
     }
 
@@ -150,6 +154,7 @@ impl H2Conn {
         if end_stream {
             self.flow.remove_stream(stream_id);
             self.protocol_open.remove(&stream_id);
+            self.connect_streams.remove(&stream_id);
         }
     }
 
@@ -174,6 +179,7 @@ impl H2Conn {
         );
         self.flow.remove_stream(stream_id);
         self.protocol_open.remove(&stream_id);
+        self.connect_streams.remove(&stream_id);
     }
 
     /// Queue trailing headers behind flow-blocked DATA until the queue drains.
@@ -193,6 +199,7 @@ impl H2Conn {
                 .write_data(stream_id, chunk, end_stream, self.peer_max_frame_size, out);
         if outcome == DataOutcome::Overflow || (end_stream && outcome == DataOutcome::Sent) {
             self.protocol_open.remove(&stream_id);
+            self.connect_streams.remove(&stream_id);
         }
         outcome
     }
@@ -201,12 +208,14 @@ impl H2Conn {
     pub fn encode_refused(&mut self, stream_id: u32, out: &mut Vec<u8>) {
         self.flow.remove_stream(stream_id);
         self.protocol_open.remove(&stream_id);
+        self.connect_streams.remove(&stream_id);
         write_rst_stream(out, stream_id, ERR_REFUSED_STREAM);
     }
 
     pub fn encode_rst(&mut self, stream_id: u32, out: &mut Vec<u8>) {
         self.flow.remove_stream(stream_id);
         self.protocol_open.remove(&stream_id);
+        self.connect_streams.remove(&stream_id);
         write_rst_stream(out, stream_id, ERR_NO_ERROR);
     }
 
@@ -257,6 +266,7 @@ impl H2Conn {
                 .on_initial_window_change(val, self.peer_max_frame_size, out_reply)?;
         }
         self.flush_ready_trailers(out_reply);
+        self.reap_completed();
         Ok(())
     }
 }

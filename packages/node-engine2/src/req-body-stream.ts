@@ -35,7 +35,7 @@ export async function readStreamBounded(
       if (value === undefined || value.byteLength === 0) continue
       total += value.byteLength
       if (total > maxBytes) {
-        await reader.cancel().catch(() => {})
+        void reader.cancel().catch(() => {})
         throw payloadTooLargeResponse()
       }
       chunks.push(value)
@@ -169,6 +169,9 @@ export function applyBoundedBodyReaders(request: Request, maxBodySize: number): 
     if (body === null) return new Uint8Array(0)
     if (consumed || request.bodyUsed) {
       throw new TypeError("Body is unusable: Body has already been read")
+    }
+    if (body.locked) {
+      throw new TypeError("Body is unusable: Body is locked")
     }
     consumed = true
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: ReadableStream from RequestBodyStreamRegistry yields Uint8Array<ArrayBuffer>

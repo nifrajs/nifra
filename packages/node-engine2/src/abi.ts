@@ -45,6 +45,7 @@ export interface SharedBuffers {
 export interface CompressionOptions {
   readonly enabled?: boolean
   readonly brotli?: boolean
+  readonly zstd?: boolean
   readonly gzip?: boolean
   readonly deflate?: boolean
   readonly minBytes?: number
@@ -90,6 +91,7 @@ export interface TlsSniEntry {
   readonly key?: string | ArrayBuffer | Uint8Array
   readonly cert_file_name?: string
   readonly key_file_name?: string
+  readonly passphrase?: string
 }
 
 export interface TlsOptions {
@@ -97,12 +99,19 @@ export interface TlsOptions {
   readonly key?: string | ArrayBuffer | Uint8Array
   readonly cert_file_name?: string
   readonly key_file_name?: string
+  readonly passphrase?: string
   readonly ca?: string | ArrayBuffer | Uint8Array | readonly (string | ArrayBuffer | Uint8Array)[]
   readonly ca_file_name?: string
+  readonly crl?: string | ArrayBuffer | Uint8Array | readonly (string | ArrayBuffer | Uint8Array)[]
+  readonly crl_file_name?: string
   readonly requestCert?: boolean
   readonly rejectUnauthorized?: boolean
   readonly minVersion?: "TLSv1.2" | "TLSv1.3"
   readonly maxVersion?: "TLSv1.2" | "TLSv1.3"
+  readonly ciphers?: string
+  readonly ciphersuites?: string
+  readonly ecdhCurve?: string
+  readonly ticketKeys?: string | ArrayBuffer | Uint8Array
   readonly serverNames?: readonly TlsSniEntry[]
 }
 
@@ -116,10 +125,15 @@ export interface NativeTlsOptions {
   readonly certPem: Buffer
   readonly keyPem: Buffer
   readonly caPem?: Buffer
+  readonly crlPem?: Buffer
   readonly requestCert?: boolean
   readonly rejectUnauthorized?: boolean
   readonly minVersion?: string
   readonly maxVersion?: string
+  readonly ciphers?: string
+  readonly ciphersuites?: string
+  readonly ecdhCurve?: string
+  readonly ticketKeys?: Buffer
   readonly sni?: NativeTlsSniEntry[]
 }
 
@@ -137,6 +151,9 @@ export interface Engine2NativeOptions {
   readonly requestTimeoutMs?: number
   readonly headersTimeoutMs?: number
   readonly responseTimeoutMs?: number
+  readonly responseBackpressureLimit?: number
+  readonly maxPendingBytes?: number
+  readonly writeHighWaterMark?: number
   readonly wsMaxMessageSize?: number
   readonly wsMaxBackpressure?: number
   readonly wsCloseOnBackpressureLimit?: boolean
@@ -167,17 +184,23 @@ export interface Engine2NativeServer {
   ): void
   wsUpgrade(reqId: number, protocol?: string | null, flatHeaders?: string[] | null): number | null
   wsSend(wsId: number, isBinary: boolean, payload: Buffer): boolean
+  wsSendText?(wsId: number, payload: string): boolean
+  wsSendBatch?(wsId: number, isBinary: boolean, payloads: Buffer[]): number
   wsCorkBegin(wsId: number): boolean
   wsCorkEnd(wsId: number): boolean
   wsGetBufferedAmount(wsId: number): number
   wsSubscribe(wsId: number, topic: string): boolean
   wsUnsubscribe(wsId: number, topic: string): boolean
   wsPublish(topic: string, isBinary: boolean, payload: Buffer, excludeId?: number | null): number
+  wsPublishText?(topic: string, payload: string, excludeId?: number | null): number
+  wsGetRemoteAddress?(wsId: number): string | null
+  wsGetPeerCertificates?(wsId: number): Buffer[] | null
   wsClose(wsId: number, code?: number | null, reason?: string | null): boolean
   setTunnelCallbacks(
     onData?: ((connId: number, chunk: Buffer) => void) | null,
     onClose?: ((connId: number) => void) | null,
     onDrain?: ((connId: number) => void) | null,
+    onEof?: ((connId: number) => void) | null,
   ): void
   tunnelPauseRead(connId: number): boolean
   tunnelResumeRead(connId: number): boolean
@@ -209,6 +232,7 @@ export interface Engine2NativeServer {
   setResponseTrailers(reqId: number, flatTrailers: string[]): boolean
   getMethod(reqId: number): string | null
   getPeerCerts(reqId: number): Buffer[] | null
+  getRemoteAddress?(reqId: number): string | null
   reloadTls(tls: NativeTlsOptions): void
   addServerName(entry: NativeTlsSniEntry): void
   removeServerName(serverName: string): boolean
@@ -259,6 +283,10 @@ export interface Engine2Tuning {
   readonly requestTimeoutMs?: number
   readonly headersTimeoutMs?: number
   readonly responseTimeoutMs?: number
+  readonly responseBackpressureLimit?: number
+  readonly maxPendingBytes?: number
+  readonly writeHighWaterMark?: number
+  readonly eagerRequestSignal?: boolean
   readonly wsMaxMessageSize?: number
   readonly wsMaxBackpressure?: number
   readonly wsCloseOnBackpressureLimit?: boolean
@@ -295,6 +323,8 @@ export interface ServeOptions {
     | ReturnType<typeof serveStatic>
     | ((req: Request) => Response | undefined | Promise<Response | undefined>)
   readonly compression?: boolean | CompressionOptions
+  readonly wsDeflate?: boolean | WsDeflateOptions
+  readonly wsMaxMessageSize?: number
   readonly engine?: Engine2Tuning
 }
 

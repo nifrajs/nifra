@@ -158,6 +158,40 @@ impl Engine2Server {
     }
 
     #[napi(catch_unwind)]
+    pub fn ws_send_text(&self, ws_id: u32, payload: String) -> bool {
+        let ok = ws_send(
+            &self.server,
+            &mut self.shared.borrow_mut(),
+            ws_id,
+            false,
+            payload.as_bytes(),
+        );
+        ops::fire_deferred_ws_closes(&self.shared);
+        ok
+    }
+
+    #[napi(catch_unwind)]
+    pub fn ws_send_batch(&self, ws_id: u32, is_binary: bool, payloads: Vec<Buffer>) -> u32 {
+        let mut sent = 0u32;
+        {
+            let mut st = self.shared.borrow_mut();
+            let _ = ws_cork_begin(&mut st, ws_id);
+            for p in &payloads {
+                if ws_send(&self.server, &mut st, ws_id, is_binary, p.as_ref()) {
+                    sent = sent.saturating_add(1);
+                } else {
+                    break;
+                }
+            }
+            if !ws_cork_end(&self.server, &mut st, ws_id) {
+                sent = 0;
+            }
+        }
+        ops::fire_deferred_ws_closes(&self.shared);
+        sent
+    }
+
+    #[napi(catch_unwind)]
     pub fn ws_cork_begin(&self, ws_id: u32) -> bool {
         ws_cork_begin(&mut self.shared.borrow_mut(), ws_id)
     }
@@ -214,6 +248,30 @@ impl Engine2Server {
     }
 
     #[napi(catch_unwind)]
+    pub fn ws_publish_text(&self, topic: String, payload: String, exclude_id: Option<u32>) -> u32 {
+        let count = ws_publish(
+            &self.server,
+            &mut self.shared.borrow_mut(),
+            &topic,
+            false,
+            payload.as_bytes(),
+            exclude_id,
+        );
+        ops::fire_deferred_ws_closes(&self.shared);
+        count
+    }
+
+    #[napi]
+    pub fn ws_get_remote_address(&self, ws_id: u32) -> Option<String> {
+        ops::ws_get_remote_address(&self.server, &mut self.shared.borrow_mut(), ws_id)
+    }
+
+    #[napi]
+    pub fn ws_get_peer_certificates(&self, ws_id: u32) -> Option<Vec<Buffer>> {
+        ops::ws_get_peer_certs(&self.server, &mut self.shared.borrow_mut(), ws_id)
+    }
+
+    #[napi(catch_unwind)]
     pub fn ws_close(&self, ws_id: u32, code: Option<u32>, reason: Option<String>) -> bool {
         let ok = ws_close(
             &self.server,
@@ -233,11 +291,13 @@ impl Engine2Server {
         on_data: Option<JsFunction>,
         on_close: Option<JsFunction>,
         on_drain: Option<JsFunction>,
+        on_eof: Option<JsFunction>,
     ) -> Result<()> {
         let mut st = self.shared.borrow_mut();
         replace_cb_ref(env, &mut st.on_tunnel_data_ref, on_data)?;
         replace_cb_ref(env, &mut st.on_tunnel_close_ref, on_close)?;
-        replace_cb_ref(env, &mut st.on_tunnel_drain_ref, on_drain)
+        replace_cb_ref(env, &mut st.on_tunnel_drain_ref, on_drain)?;
+        replace_cb_ref(env, &mut st.on_tunnel_eof_ref, on_eof)
     }
 
     #[napi(catch_unwind)]
@@ -306,8 +366,10 @@ impl Engine2Server {
         ok
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn register_template(&self, status: u32, headers: Vec<String>) -> u32 {
+        #[cfg(feature = "fault-injection")]
+        assert_ne!(status, 299, "injected fault");
         ops::register_template(&mut self.shared.borrow_mut(), status, &headers)
     }
 
@@ -491,9 +553,15 @@ impl Engine2Server {
         ops::get_header(&self.shared.borrow(), req_id, &name)
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn get_headers(&self, req_id: u32) -> String {
-        ops::get_headers(&self.shared.borrow(), req_id)
+        let headers = ops::get_headers(&self.shared.borrow(), req_id);
+        #[cfg(feature = "fault-injection")]
+        assert!(
+            !headers.split('\n').any(|part| part == "x-nifra-panic"),
+            "injected fault"
+        );
+        headers
     }
 
     #[napi]
@@ -519,6 +587,11 @@ impl Engine2Server {
     #[napi]
     pub fn get_peer_certs(&self, req_id: u32) -> Option<Vec<Buffer>> {
         ops::get_peer_certs(&self.server, &self.shared.borrow(), req_id)
+    }
+
+    #[napi]
+    pub fn get_remote_address(&self, req_id: u32) -> Option<String> {
+        ops::get_remote_address(&self.server, &self.shared.borrow(), req_id)
     }
 
     #[napi]

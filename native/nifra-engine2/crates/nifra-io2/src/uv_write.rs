@@ -41,6 +41,7 @@ pub(crate) fn write_to_state(
     bytes: &[u8],
     close_after: bool,
 ) -> WriteResult {
+    let max_write = st.cfg.max_write_buf_bytes;
     let UvPollState {
         uv,
         ref mut conns,
@@ -54,10 +55,16 @@ pub(crate) fn write_to_state(
         .core
         .write_direct_or_queue(bytes, close_after, tls_enc_scratch);
     let pending = conn.core.pending_write_bytes();
+    if max_write > 0 && pending > max_write {
+        if let Some(c) = conns.remove(conn_id) {
+            close_client_handle(uv, c.poll_handle);
+        }
+        return WriteResult::Closed;
+    }
     if pending == 0 {
         conn.write_stall_since_ms = None;
     } else if conn.write_stall_since_ms.is_none() {
-        conn.write_stall_since_ms = Some(st.cached_now_ms);
+        conn.write_stall_since_ms = Some(crate::uv_events::monotonic_ms());
     }
     match action {
         FlushAction::Close => {

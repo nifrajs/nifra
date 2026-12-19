@@ -2,10 +2,13 @@
 
 #![cfg(unix)]
 
+use std::ffi::CString;
 use std::io;
 use std::net::{IpAddr, SocketAddr, TcpListener};
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::path::{Path, PathBuf};
 
 use socket2::{Domain, Protocol, SockAddr, Socket, Type};
 
@@ -17,11 +20,49 @@ pub enum ListenerSource<'a> {
 }
 
 /// Absolute Unix socket path and optional `(dev, ino)` identity captured at bind time.
-pub type UnixSocketCleanup = (String, Option<(u64, u64)>);
+pub type UnixSocketCleanup = (PathBuf, Option<(u64, u64)>);
+
+/// Advisory parent-directory flock serializing Unix socket bind, stale-removal, and shutdown unlink.
+#[allow(dead_code)]
+struct UnixDirLock(Option<OwnedFd>);
+
+impl UnixDirLock {
+    fn acquire(path: &Path) -> Self {
+        let dir = match path.parent() {
+            Some(p) if !p.as_os_str().is_empty() => p,
+            _ => Path::new("."),
+        };
+        let Ok(cdir) = CString::new(dir.as_os_str().as_bytes()) else {
+            return Self(None);
+        };
+        // SAFETY: `cdir` is a valid NUL-terminated path opened read-only as a directory.
+        let fd = unsafe {
+            libc::open(
+                cdir.as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            return Self(None);
+        }
+        // SAFETY: `fd` is a newly opened directory descriptor owned by `owned`.
+        let owned = unsafe { OwnedFd::from_raw_fd(fd) };
+        loop {
+            // SAFETY: `flock(LOCK_EX)` on an open directory fd serializes socket pathname changes.
+            if unsafe { libc::flock(owned.as_raw_fd(), libc::LOCK_EX) } == 0 {
+                return Self(Some(owned));
+            }
+            if io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+                return Self(None);
+            }
+        }
+    }
+}
 
 /// Remove a Unix domain socket file only if it still refers to the socket created by bind.
 pub fn remove_owned_unix_socket(cleanup: UnixSocketCleanup) {
     let (path, expected) = cleanup;
+    let _lock = UnixDirLock::acquire(&path);
     let Ok(meta) = std::fs::symlink_metadata(&path) else {
         return;
     };
@@ -48,18 +89,18 @@ pub fn open_listener(
             Ok((fd, actual_port, None))
         }
         ListenerSource::Unix(path) => {
-            let fd = bind_unix_listener(path, backlog)?;
-            let cleanup = if !path.starts_with('\0') {
-                let abs = std::path::absolute(path)
-                    .map_or_else(|_| path.to_owned(), |p| p.to_string_lossy().into_owned());
+            if !path.starts_with('\0') {
+                let abs = std::path::absolute(path).unwrap_or_else(|_| PathBuf::from(path));
+                let _lock = UnixDirLock::acquire(&abs);
+                let fd = bind_unix_listener_unlocked(path, backlog)?;
                 let ident = std::fs::symlink_metadata(&abs)
                     .ok()
                     .map(|m| (m.dev(), m.ino()));
-                Some((abs, ident))
+                Ok((fd, 0, Some((abs, ident))))
             } else {
-                None
-            };
-            Ok((fd, 0, cleanup))
+                let fd = bind_unix_listener_unlocked(path, backlog)?;
+                Ok((fd, 0, None))
+            }
         }
         ListenerSource::InheritedFd(raw_fd) => {
             let (fd, actual_port) = adopt_listener_fd(raw_fd)?;
@@ -120,8 +161,39 @@ pub fn dup_listener_fd(raw_fd: i32) -> io::Result<i32> {
     Ok(dup)
 }
 
+fn probe_unix_socket_in_use(path: &str) -> io::Result<bool> {
+    let addr = SockAddr::unix(path)?;
+    let sock = Socket::new(Domain::UNIX, Type::STREAM, None)?;
+    sock.set_nonblocking(true)?;
+    match sock.connect(&addr) {
+        Ok(()) => Ok(true),
+        Err(e)
+            if e.kind() == io::ErrorKind::ConnectionRefused
+                || e.kind() == io::ErrorKind::NotFound =>
+        {
+            Ok(false)
+        }
+        Err(e)
+            if e.kind() == io::ErrorKind::WouldBlock
+                || e.raw_os_error() == Some(libc::EINPROGRESS) =>
+        {
+            Ok(true)
+        }
+        Err(_) => Ok(true),
+    }
+}
+
 /// Bind a non-blocking Unix domain stream socket at `path`, removing any stale socket file first.
 pub fn bind_unix_listener(path: &str, backlog: i32) -> io::Result<OwnedFd> {
+    if !path.starts_with('\0') && !path.is_empty() {
+        let abs = std::path::absolute(path).unwrap_or_else(|_| PathBuf::from(path));
+        let _lock = UnixDirLock::acquire(&abs);
+        return bind_unix_listener_unlocked(path, backlog);
+    }
+    bind_unix_listener_unlocked(path, backlog)
+}
+
+fn bind_unix_listener_unlocked(path: &str, backlog: i32) -> io::Result<OwnedFd> {
     if path.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -131,24 +203,13 @@ pub fn bind_unix_listener(path: &str, backlog: i32) -> io::Result<OwnedFd> {
     if !path.starts_with('\0') {
         if let Ok(meta) = std::fs::symlink_metadata(path) {
             if meta.file_type().is_socket() {
-                match std::os::unix::net::UnixStream::connect(path) {
-                    Ok(_) => {
-                        return Err(io::Error::new(
-                            io::ErrorKind::AddrInUse,
-                            "unix socket address already in use",
-                        ));
-                    }
-                    Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => {
-                        let _ = std::fs::remove_file(path);
-                    }
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                    Err(_) => {
-                        return Err(io::Error::new(
-                            io::ErrorKind::AddrInUse,
-                            "unix socket address already in use",
-                        ));
-                    }
+                if probe_unix_socket_in_use(path)? {
+                    return Err(io::Error::new(
+                        io::ErrorKind::AddrInUse,
+                        "unix socket address already in use",
+                    ));
                 }
+                let _ = std::fs::remove_file(path);
             }
         }
     }
@@ -308,7 +369,10 @@ mod tests {
         let (fd2, _, cleanup2) =
             open_listener(ListenerSource::Unix(&rel), 16, false).expect("rebind unix");
         remove_owned_unix_socket((abs_path, ident1));
-        assert!(path.exists(), "old cleanup must not unlink replacement socket");
+        assert!(
+            path.exists(),
+            "old cleanup must not unlink replacement socket"
+        );
 
         drop(fd2);
         if let Some(c2) = cleanup2 {

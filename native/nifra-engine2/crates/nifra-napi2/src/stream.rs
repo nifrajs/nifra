@@ -204,8 +204,18 @@ pub(crate) fn stream_end(
 
     let mut promoted = None;
     if let Some(conn) = st.conns.get_mut(conn_id) {
-        if conn.body_stream.as_ref().is_some_and(|bs| bs.req_id == req_id) {
+        if conn
+            .body_stream
+            .as_ref()
+            .is_some_and(|bs| bs.req_id == req_id)
+        {
             conn.body_stream = None;
+            conn.refuse_input = true;
+            should_close = true;
+        }
+        if conn.pending_connect {
+            conn.pending_connect = false;
+            conn.tunnel_head = None;
             conn.refuse_input = true;
             should_close = true;
         }
@@ -231,12 +241,12 @@ pub(crate) fn stream_end(
     }
     let res = server.write_to_conn(conn_id, &frame, should_close);
     st.scratch_frame = frame;
-    if res == WriteResult::Closed && !should_close {
+    if res == WriteResult::Closed {
         crate::dispatch_events::abort_conn_siblings(st, conn_id);
-        return false;
+        return should_close;
     }
-    if should_close || res == WriteResult::Closed {
-        st.conns.remove(conn_id);
+    if should_close {
+        crate::dispatch_events::abort_conn_siblings(st, conn_id);
     }
     true
 }

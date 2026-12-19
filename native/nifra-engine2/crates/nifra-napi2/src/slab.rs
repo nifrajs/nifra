@@ -224,6 +224,7 @@ pub(crate) struct ConnH1State {
     pub refuse_input: bool,
     pub eof_close: bool,
     pub tunnel: bool,
+    pub pending_connect: bool,
     /// Single-in-flight head request ID (`0` when idle); avoids `VecDeque` allocation unless pipelined.
     pub head_req_id: u32,
     pub queue: VecDeque<H1QueueEntry>,
@@ -245,6 +246,7 @@ impl ConnH1State {
             refuse_input: false,
             eof_close: false,
             tunnel: false,
+            pending_connect: false,
             head_req_id: 0,
             queue: VecDeque::new(),
             ws: None,

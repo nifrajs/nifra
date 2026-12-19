@@ -130,6 +130,7 @@ impl Engine2Options {
             response_timeout_ms: self
                 .response_timeout_ms
                 .map_or(d.response_timeout_ms, u64::from),
+            max_write_buf_bytes: d.max_write_buf_bytes,
         }
     }
 }

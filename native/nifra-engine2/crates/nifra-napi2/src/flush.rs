@@ -223,6 +223,15 @@ fn finish_response(
     let Some(mut pending) = take_pending(st, req_id, &mut stamp.out_conn_id) else {
         return false;
     };
+    #[cfg(feature = "fault-injection")]
+    {
+        let raw = pending.raw_head.as_bytes(&st.batch_heads);
+        assert!(
+            !raw.windows(b"x-nifra-panic-flush".len())
+                .any(|w| w.eq_ignore_ascii_case(b"x-nifra-panic-flush")),
+            "injected fault"
+        );
+    }
     if let Some(stream_id) = pending.h2_stream_id() {
         let trailers = pending.take_res_trailers();
         let outcome = match kind {
@@ -442,14 +451,8 @@ fn flush_coalesced_run(
     }
     let res = writer.write_conn(conn_id, frame, should_close);
     frame.clear();
-    if res == nifra_io2::WriteResult::Closed {
-        if !should_close {
-            crate::dispatch_events::abort_conn_siblings(st, conn_id);
-        } else {
-            st.conns.remove(conn_id);
-        }
-    } else if should_close {
-        st.conns.remove(conn_id);
+    if should_close || res == nifra_io2::WriteResult::Closed {
+        crate::dispatch_events::abort_conn_siblings(st, conn_id);
     }
 }
 
@@ -482,6 +485,15 @@ fn finish_h1_fast_batched(
     let Some(pending) = take_pending(st, req_id, &mut stamp.out_conn_id) else {
         return false;
     };
+    #[cfg(feature = "fault-injection")]
+    {
+        let raw = pending.raw_head.as_bytes(&st.batch_heads);
+        assert!(
+            !raw.windows(b"x-nifra-panic-flush".len())
+                .any(|w| w.eq_ignore_ascii_case(b"x-nifra-panic-flush")),
+            "injected fault"
+        );
+    }
     let conn_id = pending.conn_id;
     let close_after = !pending.keep_alive;
     let is_head = st.conns.get_mut(conn_id).is_some_and(|c| c.is_head(req_id));
@@ -528,6 +540,12 @@ fn finish_h1_fast_batched(
             .is_some_and(|bs| bs.req_id == req_id)
         {
             conn.body_stream = None;
+            conn.refuse_input = true;
+            should_close = true;
+        }
+        if conn.pending_connect {
+            conn.pending_connect = false;
+            conn.tunnel_head = None;
             conn.refuse_input = true;
             should_close = true;
         }
@@ -604,6 +622,12 @@ fn deliver_h1_frame_with(
         conn.refuse_input = true;
         should_close = true;
     }
+    if conn.pending_connect {
+        conn.pending_connect = false;
+        conn.tunnel_head = None;
+        conn.refuse_input = true;
+        should_close = true;
+    }
     conn.finish_head(frame, &mut should_close);
     let promoted = (conn.head_req_id != 0).then_some(conn.head_req_id);
     if !should_close && conn.eof_close && conn.is_empty() {
@@ -623,13 +647,11 @@ fn deliver_h1_frame_with(
     }
     let res = write_fn(conn_id, frame, should_close);
     if res == nifra_io2::WriteResult::Closed {
-        if !should_close {
-            crate::dispatch_events::abort_conn_siblings(st, conn_id);
-            return false;
-        }
-        st.conns.remove(conn_id);
-    } else if should_close {
-        st.conns.remove(conn_id);
+        crate::dispatch_events::abort_conn_siblings(st, conn_id);
+        return should_close;
+    }
+    if should_close {
+        crate::dispatch_events::abort_conn_siblings(st, conn_id);
     }
     true
 }

@@ -18,7 +18,7 @@ use crate::uv_close::close_client_handle;
 use crate::uv_ffi::{alloc_handle, free_handle, uv_api, UvApi, UV_READABLE, UV_WRITABLE};
 
 #[inline]
-fn monotonic_ms() -> u64 {
+pub(crate) fn monotonic_ms() -> u64 {
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
@@ -121,6 +121,7 @@ pub(crate) unsafe extern "C" fn on_listener_event(
             poll_handle,
             last_active_ms: now,
             req_start_ms: None,
+            req_stream_id: None,
             write_stall_since_ms: None,
         }) else {
             // SAFETY: Handle was just allocated and never initialized with libuv.
@@ -248,7 +249,7 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
     } else {
         ConnAction::CloseNow
     };
-    let body_receiving = cbs.as_mut().is_some_and(|cb| cb.is_body_receiving(conn_id));
+    let body_req_id = cbs.as_mut().and_then(|cb| cb.body_receiving_id(conn_id));
     let mut close_now = false;
     let mut eof_after_data = false;
     {
@@ -272,14 +273,24 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
                     conn.core.consume_read(consumed);
                     if has_to {
                         conn.last_active_ms = now;
-                        if conn.core.read_buf.is_empty() && !body_receiving {
+                        if conn.core.read_buf.is_empty() && body_req_id.is_none() {
                             conn.req_start_ms = None;
-                        } else if body_receiving {
-                            if conn.req_start_ms.is_none() {
+                            conn.req_stream_id = None;
+                        } else if body_req_id.is_some() {
+                            if conn.req_stream_id != body_req_id {
+                                conn.req_stream_id = body_req_id;
+                                conn.req_start_ms = Some(now);
+                            } else if conn.req_start_ms.is_none() {
                                 conn.req_start_ms = Some(now);
                             }
-                        } else if consumed > 0 || conn.req_start_ms.is_none() {
-                            conn.req_start_ms = Some(now);
+                        } else {
+                            if conn.req_stream_id.is_some()
+                                || consumed > 0
+                                || conn.req_start_ms.is_none()
+                            {
+                                conn.req_stream_id = None;
+                                conn.req_start_ms = Some(now);
+                            }
                         }
                     }
                     if !reply_bytes.is_empty() {
@@ -453,11 +464,10 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
                     h2_reply.clear();
                     cb.expire_h2_streams(id, now, req_ms, &mut h2_reply);
                     if !h2_reply.is_empty() {
-                        match conn.core.write_direct_or_queue(
-                            &h2_reply,
-                            false,
-                            tls_enc_scratch,
-                        ) {
+                        match conn
+                            .core
+                            .write_direct_or_queue(&h2_reply, false, tls_enc_scratch)
+                        {
                             FlushAction::Close => {
                                 ids.push(id);
                                 continue;
@@ -473,7 +483,19 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
                     }
                 }
             }
-            let body_receiving = cbs.as_mut().is_some_and(|cb| cb.is_body_receiving(id));
+            let has_pending_output = conn.core.pending_write_bytes() > 0;
+            if has_pending_output {
+                let stall_since = *conn.write_stall_since_ms.get_or_insert(now);
+                if resp_ms > 0 && now.saturating_sub(stall_since) >= resp_ms {
+                    ids.push(id);
+                    continue;
+                }
+            } else {
+                conn.write_stall_since_ms = None;
+            }
+            let body_receiving = cbs
+                .as_mut()
+                .is_some_and(|cb| cb.body_receiving_id(id).is_some());
             let partial =
                 conn.req_start_ms.is_some() && (!conn.core.read_buf.is_empty() || body_receiving);
             if partial {
@@ -484,18 +506,8 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
                     ids.push(id);
                     continue;
                 }
-            }
-            if !partial {
+            } else if !has_pending_output {
                 let elapsed = now.saturating_sub(conn.last_active_ms);
-                let has_pending_output = conn.core.pending_write_bytes() > 0;
-                if has_pending_output {
-                    let stall_since = *conn.write_stall_since_ms.get_or_insert(now);
-                    if resp_ms > 0 && now.saturating_sub(stall_since) >= resp_ms {
-                        ids.push(id);
-                    }
-                    continue;
-                }
-                conn.write_stall_since_ms = None;
                 let idle = cbs.as_mut().is_none_or(|cb| cb.is_conn_idle(id));
                 if (idle && idle_ms > 0 && elapsed >= idle_ms)
                     || (!idle && resp_ms > 0 && elapsed >= resp_ms)

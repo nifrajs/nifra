@@ -185,6 +185,34 @@ pub(crate) fn get_peer_certs(
     Some(chain.into_iter().map(Buffer::from).collect())
 }
 
+pub(crate) fn get_remote_address(
+    server: &UvServer,
+    st: &SharedState,
+    req_id: u32,
+) -> Option<String> {
+    let conn_id = st.pending.get(req_id)?.conn_id;
+    server.peer_addr(conn_id)
+}
+
+pub(crate) fn ws_get_peer_certs(
+    server: &UvServer,
+    st: &mut SharedState,
+    ws_id: u32,
+) -> Option<Vec<Buffer>> {
+    st.conns.get_mut(ws_id)?.ws.as_ref()?;
+    let chain = server.peer_certificates_der(ws_id)?;
+    Some(chain.into_iter().map(Buffer::from).collect())
+}
+
+pub(crate) fn ws_get_remote_address(
+    server: &UvServer,
+    st: &mut SharedState,
+    ws_id: u32,
+) -> Option<String> {
+    st.conns.get_mut(ws_id)?.ws.as_ref()?;
+    server.peer_addr(ws_id)
+}
+
 pub(crate) fn reload_tls(
     server: &UvServer,
     st: &SharedState,
@@ -232,5 +260,6 @@ pub(crate) fn close_server_state(st: &mut SharedState) {
     delete_cb_ref(raw_env, &mut st.on_tunnel_data_ref);
     delete_cb_ref(raw_env, &mut st.on_tunnel_close_ref);
     delete_cb_ref(raw_env, &mut st.on_tunnel_drain_ref);
+    delete_cb_ref(raw_env, &mut st.on_tunnel_eof_ref);
     delete_cb_ref(raw_env, &mut st.on_req_body_ref);
 }
