@@ -1,0 +1,135 @@
+//! N-API server startup options (`Engine2Options`, `CompressionOptions`, `WsDeflateOptions`) and config builders.
+
+use napi_derive::napi;
+use nifra_http2::compress::CompressionConfig;
+use nifra_http2::h1::ParseLimits;
+use nifra_io2::SocketConfig;
+use nifra_ws2::WsDeflateConfig;
+
+use crate::tls::TlsServerOptions;
+
+#[napi(object)]
+#[derive(Default)]
+pub struct CompressionOptions {
+    pub enabled: Option<bool>,
+    pub brotli: Option<bool>,
+    pub gzip: Option<bool>,
+    pub deflate: Option<bool>,
+    pub min_bytes: Option<u32>,
+}
+
+#[napi(object)]
+#[derive(Default)]
+pub struct WsDeflateOptions {
+    pub enabled: Option<bool>,
+    pub server_no_context_takeover: Option<bool>,
+    pub client_no_context_takeover: Option<bool>,
+    pub threshold: Option<u32>,
+    pub max_decompressed_size: Option<u32>,
+    pub level: Option<u32>,
+}
+
+#[napi(object)]
+#[derive(Default)]
+pub struct Engine2Options {
+    pub backlog: Option<u32>,
+    pub max_connections: Option<u32>,
+    pub max_uri_size: Option<u32>,
+    pub max_header_bytes: Option<u32>,
+    pub max_headers: Option<u32>,
+    pub max_body_size: Option<u32>,
+    pub oversize_window: Option<u32>,
+    pub http2: Option<bool>,
+    pub reuse_port: Option<bool>,
+    pub idle_timeout_ms: Option<u32>,
+    pub request_timeout_ms: Option<u32>,
+    pub headers_timeout_ms: Option<u32>,
+    pub response_timeout_ms: Option<u32>,
+    pub ws_max_message_size: Option<u32>,
+    pub ws_max_backpressure: Option<u32>,
+    pub ws_close_on_backpressure_limit: Option<bool>,
+    pub ws_deflate: Option<WsDeflateOptions>,
+    pub stream_request_bodies: Option<bool>,
+    pub unix_path: Option<String>,
+    pub listener_fd: Option<i32>,
+    pub compression: Option<CompressionOptions>,
+    pub tls: Option<TlsServerOptions>,
+}
+
+impl Engine2Options {
+    pub fn parse_limits(&self) -> ParseLimits {
+        let d = ParseLimits::default();
+        ParseLimits {
+            max_uri_size: self.max_uri_size.map_or(d.max_uri_size, |v| v as usize),
+            max_header_bytes: self
+                .max_header_bytes
+                .map_or(d.max_header_bytes, |v| v as usize),
+            max_headers: self.max_headers.map_or(d.max_headers, |v| v as usize),
+            max_body_size: self.max_body_size.map_or(d.max_body_size, |v| v as usize),
+            oversize_window: self
+                .oversize_window
+                .map_or(d.oversize_window, |v| v as usize),
+            stream_body: self.stream_request_bodies.unwrap_or(d.stream_body),
+        }
+    }
+
+    pub fn compression_config(&self) -> CompressionConfig {
+        self.compression
+            .as_ref()
+            .map_or_else(CompressionConfig::default, |c| {
+                let d = CompressionConfig::default();
+                CompressionConfig {
+                    enabled: c.enabled.unwrap_or(true),
+                    brotli: c.brotli.unwrap_or(d.brotli),
+                    gzip: c.gzip.unwrap_or(d.gzip),
+                    deflate: c.deflate.unwrap_or(d.deflate),
+                    min_bytes: c.min_bytes.map_or(d.min_bytes, |v| v as usize),
+                }
+            })
+    }
+
+    pub fn ws_deflate_config(&self) -> WsDeflateConfig {
+        self.ws_deflate
+            .as_ref()
+            .map_or_else(WsDeflateConfig::default, |c| {
+                let d = WsDeflateConfig::default();
+                WsDeflateConfig {
+                    enabled: c.enabled.unwrap_or(true),
+                    server_no_context_takeover: c
+                        .server_no_context_takeover
+                        .unwrap_or(d.server_no_context_takeover),
+                    client_no_context_takeover: c
+                        .client_no_context_takeover
+                        .unwrap_or(d.client_no_context_takeover),
+                    threshold: c.threshold.map_or(d.threshold, |v| v as usize),
+                    max_decompressed_size: c
+                        .max_decompressed_size
+                        .map_or(d.max_decompressed_size, |v| v as usize),
+                    level: c.level.unwrap_or(d.level),
+                }
+            })
+    }
+
+    pub fn socket_config(&self) -> SocketConfig {
+        let d = SocketConfig::default();
+        SocketConfig {
+            backlog: self
+                .backlog
+                .map_or(d.backlog, |v| v.min(i32::MAX as u32) as i32),
+            max_connections: self
+                .max_connections
+                .map_or(d.max_connections, |v| v as usize),
+            reuse_port: self.reuse_port.unwrap_or(d.reuse_port),
+            idle_timeout_ms: self.idle_timeout_ms.map_or(d.idle_timeout_ms, u64::from),
+            request_timeout_ms: self
+                .request_timeout_ms
+                .map_or(d.request_timeout_ms, u64::from),
+            headers_timeout_ms: self
+                .headers_timeout_ms
+                .map_or(d.headers_timeout_ms, u64::from),
+            response_timeout_ms: self
+                .response_timeout_ms
+                .map_or(d.response_timeout_ms, u64::from),
+        }
+    }
+}

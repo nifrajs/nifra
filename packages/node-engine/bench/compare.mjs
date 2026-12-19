@@ -12,7 +12,7 @@ const rounds = Number(env.ROUNDS ?? 5)
 const duration = Number(env.DURATION ?? 6)
 const targets = (
   env.TARGETS ||
-  "raw-nifra-engine,raw-uws,raw-node,raw-moro-engine,nifra-engine,nifra-engine-host,nifra-uws,nifra-node,moro,nifra-engine#2"
+  "raw-nifra-engine,raw-uws,raw-node,raw-moro-engine,nifra-engine,nifra-engine2,nifra-engine-host,nifra-uws,nifra-node,moro,nifra-engine#2,nifra-engine2#2"
 ).split(",")
 const out = env.OUT ?? "bench-out"
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -188,8 +188,8 @@ for (const name of names) {
 
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]
 const rows = [
-  "| workload | target | median rps | spread | vs moro | vs uws | bad | max steal |",
-  "|---|---|---:|---:|---:|---:|---:|---:|",
+  "| workload | target | median rps | spread | vs moro | vs uws | vs v1 | bad | max steal |",
+  "|---|---|---:|---:|---:|---:|---:|---:|---:|",
 ]
 for (const name of names) {
   const baseline = (target) =>
@@ -198,12 +198,13 @@ for (const name of names) {
       : median(results[name][target].map((r) => r.rps))
   const moro = baseline("moro") ?? baseline("entry-moro")
   const uws = baseline("nifra-uws")
+  const v1 = baseline("nifra-engine")
   const ratio = (med, base) => (base === undefined ? "-" : (med / base).toFixed(3))
   for (const [target, runs] of Object.entries(results[name])) {
     const med = median(runs.map((r) => r.rps))
     const spread = (Math.max(...runs.map((r) => r.rps)) - Math.min(...runs.map((r) => r.rps))) / med
     rows.push(
-      `| ${name} | ${target} | ${Math.round(med)} | ${(100 * spread).toFixed(1)}% | ${ratio(med, moro)} | ${ratio(med, uws)} | ${runs.filter((r) => r.bad).length} | ${Math.max(...runs.map((r) => r.steal)).toFixed(1)}% |`,
+      `| ${name} | ${target} | ${Math.round(med)} | ${(100 * spread).toFixed(1)}% | ${ratio(med, moro)} | ${ratio(med, uws)} | ${ratio(med, v1)} | ${runs.filter((r) => r.bad).length} | ${Math.max(...runs.map((r) => r.steal)).toFixed(1)}% |`,
     )
   }
 }

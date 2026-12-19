@@ -1,0 +1,451 @@
+//! HTTP/1.1 connection read dispatcher (`UvCallbacks` implementation).
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use nifra_http2::abi;
+use nifra_http2::date;
+use nifra_http2::h1::{parse_http1_resume, ChunkResume, ParseError, ParseStatus};
+use nifra_io2::{ConnAction, UvCallbacks};
+
+use crate::batch::{invoke_on_batch_unlocked, pack_h1_into_batch, SharedState};
+use crate::dispatch_events::{handle_disconnect, handle_writable, refuse_h1};
+use crate::slab::{HeadStorage, PendingCold, PendingReq};
+
+const MAX_PIPELINED: usize = 1024;
+
+pub(crate) struct H1Callbacks {
+    pub shared: Rc<RefCell<SharedState>>,
+}
+
+impl UvCallbacks for H1Callbacks {
+    fn on_data(&mut self, conn_id: u32, read_buf: &[u8], write_buf: &mut Vec<u8>) -> ConnAction {
+        let mut consumed = 0usize;
+        let mut st = self.shared.borrow_mut();
+        if let Some(conn) = st.conns.get_mut(conn_id) {
+            if conn.h2.is_some() {
+                drop(st);
+                return crate::h2::on_h2_data(&self.shared, conn_id, read_buf, write_buf);
+            }
+            if conn.ws.is_some() {
+                drop(st);
+                return crate::ws::on_ws_data(&self.shared, conn_id, read_buf, write_buf);
+            }
+            if conn.tunnel {
+                drop(st);
+                return crate::connect::on_tunnel_data(&self.shared, conn_id, read_buf);
+            }
+            if conn.body_stream.is_some() {
+                drop(st);
+                match crate::req_body::feed_req_body(&self.shared, conn_id, read_buf) {
+                    crate::req_body::BodyFeedOutcome::NeedMore { consumed: c } => {
+                        return ConnAction::Continue { consumed: c };
+                    }
+                    crate::req_body::BodyFeedOutcome::Done {
+                        consumed: c,
+                        close_input,
+                    } => {
+                        if close_input {
+                            return ConnAction::Continue {
+                                consumed: read_buf.len(),
+                            };
+                        }
+                        consumed = c;
+                    }
+                    crate::req_body::BodyFeedOutcome::Malformed => return ConnAction::CloseNow,
+                }
+                st = self.shared.borrow_mut();
+            }
+        }
+        let mut resume = if let Some(conn) = st.conns.get_mut(conn_id) {
+            if conn.refuse_input {
+                return ConnAction::Continue {
+                    consumed: read_buf.len(),
+                };
+            }
+            std::mem::take(&mut conn.resume)
+        } else {
+            ChunkResume::default()
+        };
+        let limits = st.limits;
+
+        while consumed < read_buf.len() {
+            match parse_http1_resume(&read_buf[consumed..], limits, &mut resume) {
+                Ok(ParseStatus::Incomplete) => break,
+                Ok(ParseStatus::ExpectContinue) => {
+                    let has_earlier = st.conns.get_mut(conn_id).is_some_and(|c| !c.is_empty());
+                    if has_earlier {
+                        st.conns
+                            .ensure(conn_id)
+                            .push_parked(b"HTTP/1.1 100 Continue\r\n\r\n".to_vec(), false);
+                    } else {
+                        write_buf.extend_from_slice(b"HTTP/1.1 100 Continue\r\n\r\n");
+                    }
+                    break;
+                }
+                Ok(ParseStatus::HeadStream {
+                    req,
+                    kind,
+                    expect_continue,
+                }) => {
+                    let req_head = &read_buf[consumed..consumed + req.head_len];
+                    consumed += req.head_len;
+                    if st
+                        .conns
+                        .get_mut(conn_id)
+                        .is_some_and(|c| c.in_flight_len() >= MAX_PIPELINED)
+                    {
+                        return ConnAction::CloseNow;
+                    }
+                    drop(st);
+                    match crate::req_body::start_head_stream(
+                        &self.shared,
+                        conn_id,
+                        &req,
+                        req_head,
+                        kind,
+                        expect_continue,
+                        &read_buf[consumed..],
+                        write_buf,
+                    ) {
+                        crate::req_body::StartHeadOutcome::Overloaded => {
+                            let mut st = self.shared.borrow_mut();
+                            let tpl = st.overloaded_tpl;
+                            return refuse_h1(
+                                &mut st,
+                                conn_id,
+                                tpl,
+                                b"Service Unavailable",
+                                write_buf,
+                                read_buf.len(),
+                            );
+                        }
+                        crate::req_body::StartHeadOutcome::Failed => {
+                            let mut st = self.shared.borrow_mut();
+                            let tpl = st.headers_too_large_tpl;
+                            return refuse_h1(
+                                &mut st,
+                                conn_id,
+                                tpl,
+                                b"Request Header Fields Too Large",
+                                write_buf,
+                                read_buf.len(),
+                            );
+                        }
+                        crate::req_body::StartHeadOutcome::Started(
+                            crate::req_body::BodyFeedOutcome::NeedMore { consumed: c },
+                        ) => {
+                            return ConnAction::Continue {
+                                consumed: consumed + c,
+                            };
+                        }
+                        crate::req_body::StartHeadOutcome::Started(
+                            crate::req_body::BodyFeedOutcome::Done {
+                                consumed: c,
+                                close_input,
+                            },
+                        ) => {
+                            consumed += c;
+                            if close_input {
+                                return ConnAction::Continue {
+                                    consumed: read_buf.len(),
+                                };
+                            }
+                        }
+                        crate::req_body::StartHeadOutcome::Started(
+                            crate::req_body::BodyFeedOutcome::Malformed,
+                        ) => {
+                            return ConnAction::CloseNow;
+                        }
+                    }
+                    st = self.shared.borrow_mut();
+                    if resume.is_active() {
+                        resume = ChunkResume::default();
+                    }
+                }
+                Ok(ParseStatus::Complete(req)) => {
+                    let req_head = &read_buf[consumed..consumed + req.head_len];
+                    consumed += req.total_bytes;
+
+                    if !st.fast_routes.is_empty()
+                        && !req.is_ws_upgrade
+                        && st.conns.get_mut(conn_id).is_none_or(|c| c.is_empty())
+                    {
+                        let (sec, date_text) = date::now_cached();
+                        let SharedState {
+                            ref fast_routes,
+                            ref mut templates,
+                            ..
+                        } = *st;
+                        if fast_routes.try_respond(
+                            req.method_idx,
+                            req.path,
+                            req.query,
+                            req.over_max_body,
+                            templates,
+                            sec,
+                            &date_text,
+                            write_buf,
+                        ) {
+                            if resume.is_active() {
+                                resume = ChunkResume::default();
+                            }
+                            if !req.keep_alive {
+                                st.conns.ensure(conn_id).refuse_input = true;
+                                return ConnAction::CloseAfterWrite { consumed };
+                            }
+                            continue;
+                        }
+                    }
+
+                    if st
+                        .conns
+                        .get_mut(conn_id)
+                        .is_some_and(|c| c.in_flight_len() >= MAX_PIPELINED)
+                    {
+                        return ConnAction::CloseNow;
+                    }
+
+                    let body_slice = req.body.as_ref();
+                    let inline_body = body_slice.len() <= abi::INLINE_BODY_MAX;
+                    let (inline_host, head_bytes) = batch_head_bytes(&req);
+                    let needed = head_bytes + if inline_body { body_slice.len() } else { 0 };
+                    if !st.has_batch_room(needed) {
+                        drop(st);
+                        invoke_on_batch_unlocked(&self.shared);
+                        st = self.shared.borrow_mut();
+                    }
+
+                    let saved_body = if inline_body || body_slice.is_empty() {
+                        None
+                    } else {
+                        Some(body_slice.to_vec())
+                    };
+                    let custom_method = (req.method_idx >= 7).then(|| Box::<str>::from(req.method));
+                    let cold = (saved_body.is_some() || custom_method.is_some()).then(|| {
+                        Box::new(PendingCold {
+                            custom_method,
+                            body: saved_body,
+                            ..Default::default()
+                        })
+                    });
+
+                    let head_off = st.batch_heads.len() as u32;
+                    let head_len = req_head.len();
+                    st.batch_heads.reserve(head_len);
+                    // SAFETY: `reserve(head_len)` guarantees spare capacity; `req_head` does not alias `batch_heads`.
+                    unsafe {
+                        let dst = st.batch_heads.as_mut_ptr().add(head_off as usize);
+                        std::ptr::copy_nonoverlapping(req_head.as_ptr(), dst, head_len);
+                        st.batch_heads.set_len(head_off as usize + head_len);
+                    }
+                    let raw_head = HeadStorage::BatchSlice {
+                        off: head_off,
+                        len: head_len as u32,
+                    };
+                    let keep_alive = req.keep_alive;
+                    let Some(req_id) = st.insert_pending(PendingReq {
+                        conn_id,
+                        keep_alive,
+                        raw_head,
+                        cold,
+                    }) else {
+                        st.batch_heads.truncate(head_off as usize);
+                        let tpl = st.overloaded_tpl;
+                        return refuse_h1(
+                            &mut st,
+                            conn_id,
+                            tpl,
+                            b"Service Unavailable",
+                            write_buf,
+                            read_buf.len(),
+                        );
+                    };
+
+                    let is_connect = req.method.eq_ignore_ascii_case("CONNECT");
+                    if pack_h1_into_batch(&mut st, req_id, &req, inline_host, 0) {
+                        st.batch_req_ids.push(req_id);
+                        let conn = st.conns.ensure(conn_id);
+                        conn.push_req(req_id);
+                        if is_connect {
+                            if consumed < read_buf.len() {
+                                conn.tunnel_head = Some(read_buf[consumed..].to_vec());
+                                consumed = read_buf.len();
+                            }
+                            if resume.is_active() {
+                                resume = ChunkResume::default();
+                            }
+                            break;
+                        }
+                        if !keep_alive {
+                            conn.refuse_input = true;
+                            if resume.is_active() {
+                                resume = ChunkResume::default();
+                            }
+                            break;
+                        }
+                    } else {
+                        st.remove_pending(req_id);
+                        st.batch_heads.truncate(head_off as usize);
+                        let tpl = st.headers_too_large_tpl;
+                        return refuse_h1(
+                            &mut st,
+                            conn_id,
+                            tpl,
+                            b"Request Header Fields Too Large",
+                            write_buf,
+                            read_buf.len(),
+                        );
+                    }
+
+                    if resume.is_active() {
+                        resume = ChunkResume::default();
+                    }
+                }
+                Err(err) => {
+                    if matches!(err, ParseError::Http2Preface) && st.http2_enabled && consumed == 0
+                    {
+                        let limits = st.limits;
+                        st.conns.ensure(conn_id).h2 =
+                            Some(Box::new(crate::h2::H2State::new(limits)));
+                        drop(st);
+                        return crate::h2::on_h2_data(&self.shared, conn_id, read_buf, write_buf);
+                    }
+                    let (tpl, body): (u32, &[u8]) = match err {
+                        ParseError::Http2Preface if !st.http2_enabled => {
+                            (st.h2_unsupported_tpl, b"HTTP Version Not Supported")
+                        }
+                        ParseError::UriTooLarge => (st.uri_too_large_tpl, b"URI Too Long"),
+                        ParseError::HeadersTooLarge => {
+                            (st.headers_too_large_tpl, b"Request Header Fields Too Large")
+                        }
+                        _ => (st.bad_req_tpl, b"Bad Request"),
+                    };
+                    return refuse_h1(&mut st, conn_id, tpl, body, write_buf, read_buf.len());
+                }
+            }
+        }
+
+        if resume.is_active() {
+            st.conns.ensure(conn_id).resume = resume;
+        }
+        ConnAction::Continue { consumed }
+    }
+
+    fn on_turn_end(&mut self) {
+        invoke_on_batch_unlocked(&self.shared);
+        let resumed = {
+            let mut st = self.shared.borrow_mut();
+            if st.pending_writable.is_empty() {
+                return;
+            }
+            std::mem::take(&mut st.pending_writable)
+        };
+        for req_id in resumed {
+            let (env, cb_ref) = {
+                let st = self.shared.borrow();
+                (st.raw_env, st.on_writable_ref)
+            };
+            if cb_ref.is_null() {
+                break;
+            }
+            // SAFETY: Event-loop thread with `shared` unborrowed; callback ref reacquired per iteration.
+            unsafe { crate::callbacks::call_js_u32(env, cb_ref, req_id) };
+        }
+    }
+
+    fn on_eof(&mut self, conn_id: u32) -> bool {
+        let mut st = self.shared.borrow_mut();
+        let Some(conn) = st.conns.get_mut(conn_id) else {
+            return true;
+        };
+        if let Some(ref h2) = conn.h2 {
+            let h2_busy = !h2.active_streams.is_empty() || !h2.tunnel_streams.is_empty();
+            return !h2_busy;
+        }
+        if conn.is_empty() || conn.body_stream.is_some() {
+            true
+        } else {
+            conn.eof_close = true;
+            false
+        }
+    }
+
+    fn on_writable(&mut self, conn_id: u32) {
+        handle_writable(&self.shared, conn_id);
+    }
+
+    fn is_conn_idle(&mut self, conn_id: u32) -> bool {
+        let mut st = self.shared.borrow_mut();
+        st.conns.get_mut(conn_id).is_none_or(|c| {
+            let h2_idle = c.h2.as_ref().is_none_or(|h2| {
+                h2.active_streams.is_empty()
+                    && h2.tunnel_streams.is_empty()
+                    && h2.conn.receiving_len() == 0
+                    && h2.conn.queued_output_bytes() == 0
+            });
+            c.is_empty() && c.ws.is_none() && h2_idle && c.body_stream.is_none() && !c.tunnel
+        })
+    }
+
+    fn is_body_receiving(&mut self, conn_id: u32) -> bool {
+        let mut st = self.shared.borrow_mut();
+        st.conns
+            .get_mut(conn_id)
+            .is_some_and(|c| c.body_stream.is_some())
+    }
+
+    fn is_header_complete(&mut self, conn_id: u32) -> bool {
+        let mut st = self.shared.borrow_mut();
+        st.conns.get_mut(conn_id).is_some_and(|c| {
+            c.resume.is_active()
+                || c.body_stream.is_some()
+                || c.h2.as_ref().is_some_and(|h2| h2.conn.receiving_len() > 0)
+        })
+    }
+
+    fn expire_h2_streams(
+        &mut self,
+        conn_id: u32,
+        now_ms: u64,
+        req_ms: u64,
+        out_reply: &mut Vec<u8>,
+    ) {
+        let mut st = self.shared.borrow_mut();
+        let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
+            return;
+        };
+        if h2.conn.receiving_len() == 0 {
+            h2.receiving_since.clear();
+            return;
+        }
+        let active = h2.conn.receiving_stream_ids();
+        h2.receiving_since.retain(|sid, _| active.contains(sid));
+        let mut expired = Vec::new();
+        for sid in active {
+            let since = *h2.receiving_since.entry(sid).or_insert(now_ms);
+            if now_ms.saturating_sub(since) >= req_ms {
+                expired.push(sid);
+            }
+        }
+        for sid in expired {
+            h2.receiving_since.remove(&sid);
+            h2.conn.reset_timed_out_stream(sid, out_reply);
+        }
+    }
+
+    fn on_disconnect(&mut self, conn_id: u32) {
+        handle_disconnect(&self.shared, conn_id);
+    }
+}
+
+pub(crate) fn batch_head_bytes<'a>(
+    req: &nifra_http2::h1::ParsedRequest<'a>,
+) -> (Option<&'a str>, usize) {
+    let inline_host = req.host.filter(|h| req.host_valid || h.is_ascii());
+    let needed = req.path.len()
+        + req.query.len()
+        + req.content_type.map_or(0, <[u8]>::len)
+        + inline_host.map_or(0, str::len);
+    (inline_host, needed)
+}

@@ -1,0 +1,513 @@
+//! `libuv` event and handle-close callbacks for `UvServer`.
+
+#![cfg(unix)]
+
+use std::cell::RefCell;
+use std::ffi::{c_int, c_void};
+use std::os::fd::AsRawFd;
+use std::rc::Rc;
+use std::sync::OnceLock;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use nifra_http2::date;
+
+use crate::conn::{ConnCore, FlushAction, ReadOutcome};
+use crate::listener::accept_nonblocking;
+use crate::uv::{ClientConn, ConnAction, UvPollState};
+use crate::uv_close::close_client_handle;
+use crate::uv_ffi::{alloc_handle, free_handle, uv_api, UvApi, UV_READABLE, UV_WRITABLE};
+
+#[inline]
+fn monotonic_ms() -> u64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
+
+pub(crate) struct ClientCtx {
+    pub state: Rc<RefCell<UvPollState>>,
+    pub conn_id: u32,
+}
+
+pub(crate) fn sync_poll_mask(uv: &UvApi, conn: &ClientConn) {
+    let mut mask = 0;
+    if !conn.core.read_ended && !conn.core.read_paused {
+        mask |= UV_READABLE;
+    }
+    if conn.core.writable_armed {
+        mask |= UV_WRITABLE;
+    }
+    // SAFETY: `conn.poll_handle` is an active poll handle on this loop.
+    unsafe {
+        if mask == 0 {
+            (uv.poll_stop)(conn.poll_handle);
+        } else {
+            (uv.poll_start)(conn.poll_handle, mask, on_client_event);
+        }
+    }
+}
+
+/// Clone the `Rc<RefCell<UvPollState>>` stored in a libuv handle's data pointer.
+///
+/// # Safety
+/// `handle` must be an initialized libuv handle whose data pointer is null or a leaked `Box<Rc<RefCell<UvPollState>>>`.
+unsafe fn clone_poll_state(uv: &UvApi, handle: *mut c_void) -> Option<Rc<RefCell<UvPollState>>> {
+    // SAFETY: Caller guarantees `handle` data is null or a live `Rc<RefCell<UvPollState>>` pointer.
+    unsafe {
+        let ptr = (uv.handle_get_data)(handle).cast::<Rc<RefCell<UvPollState>>>();
+        (!ptr.is_null()).then(|| Rc::clone(&*ptr))
+    }
+}
+
+pub(crate) unsafe extern "C" fn on_listener_event(
+    handle: *mut c_void,
+    status: c_int,
+    _events: c_int,
+) {
+    if status < 0 {
+        return;
+    }
+    let Ok(uv) = uv_api() else { return };
+    // SAFETY: `handle` data holds a leaked `Box<Rc<RefCell<UvPollState>>>`.
+    let Some(state) = (unsafe { clone_poll_state(uv, handle) }) else {
+        return;
+    };
+    let mut st = state.borrow_mut();
+    if st.closed {
+        return;
+    }
+    while let Some(lfd) = st.listener_fd.as_ref() {
+        let client_fd = match accept_nonblocking(lfd) {
+            Ok(Some(fd)) => fd,
+            Ok(None) => break,
+            Err(e) if matches!(e.raw_os_error(), Some(libc::EMFILE | libc::ENFILE)) => {
+                // Pause level-triggered listener polling until an fd closes or the timer ticks.
+                if !st.listener_poll.is_null() && !st.listener_paused {
+                    // SAFETY: `listener_poll` and `timer_handle` are active handles on this loop.
+                    unsafe {
+                        (uv.poll_stop)(st.listener_poll);
+                        if !st.timer_handle.is_null() {
+                            (uv.ref_)(st.timer_handle);
+                        }
+                    }
+                    st.listener_paused = true;
+                }
+                break;
+            }
+            Err(_) => break,
+        };
+        if st.conns.len() >= st.cfg.max_connections {
+            drop(client_fd);
+            continue;
+        }
+        let Ok(poll_handle) = alloc_handle(uv.poll_size) else {
+            drop(client_fd);
+            break;
+        };
+        let mut core = ConnCore::new(client_fd);
+        if let Some(ref holder) = st.tls {
+            match nifra_tls2::TlsSession::new(holder.current_config()) {
+                Ok(sess) => core.tls = Some(Box::new(sess)),
+                Err(_) => {
+                    // SAFETY: Handle was just allocated and never initialized with libuv.
+                    unsafe { free_handle(poll_handle, uv.poll_size) };
+                    continue;
+                }
+            }
+        }
+        let raw_fd = core.fd.as_raw_fd();
+        let now = monotonic_ms();
+        let Some(conn_id) = st.conns.insert(ClientConn {
+            core,
+            poll_handle,
+            last_active_ms: now,
+            req_start_ms: None,
+            write_stall_since_ms: None,
+        }) else {
+            // SAFETY: Handle was just allocated and never initialized with libuv.
+            unsafe { free_handle(poll_handle, uv.poll_size) };
+            break;
+        };
+        // SAFETY: `uv_loop` and `raw_fd` are valid on this thread.
+        unsafe {
+            if (uv.poll_init_socket)(st.uv_loop, poll_handle, raw_fd) != 0 {
+                st.conns.remove(conn_id);
+                free_handle(poll_handle, uv.poll_size);
+                continue;
+            }
+            let ctx = Box::into_raw(Box::new(ClientCtx {
+                state: Rc::clone(&state),
+                conn_id,
+            }));
+            (uv.handle_set_data)(poll_handle, ctx.cast());
+            (uv.poll_start)(poll_handle, UV_READABLE, on_client_event);
+        }
+    }
+}
+
+pub(crate) unsafe extern "C" fn on_client_event(handle: *mut c_void, status: c_int, events: c_int) {
+    let Ok(uv) = uv_api() else { return };
+    // SAFETY: `handle` data holds a leaked `Box<ClientCtx>`.
+    let (state, conn_id) = unsafe {
+        let ptr = (uv.handle_get_data)(handle).cast::<ClientCtx>();
+        if ptr.is_null() {
+            return;
+        }
+        (Rc::clone(&(*ptr).state), (*ptr).conn_id)
+    };
+    if status < 0 {
+        remove_and_notify_disconnect(&state, conn_id);
+        return;
+    }
+    if (events & UV_WRITABLE) != 0 {
+        let mut close_now = false;
+        let mut notify_writable = false;
+        {
+            let mut st = state.borrow_mut();
+            if let Some(conn) = st.conns.get_mut(conn_id) {
+                let before = conn.core.pending_write_bytes();
+                let act = conn.core.flush_queued();
+                let after = conn.core.pending_write_bytes();
+                if after == 0 {
+                    conn.write_stall_since_ms = None;
+                } else if after < before || conn.write_stall_since_ms.is_none() {
+                    conn.write_stall_since_ms = Some(monotonic_ms());
+                }
+                match act {
+                    FlushAction::Close => close_now = true,
+                    FlushAction::DisarmWritable => {
+                        sync_poll_mask(uv, conn);
+                        notify_writable = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if close_now {
+            remove_and_notify_disconnect(&state, conn_id);
+            return;
+        }
+        if notify_writable {
+            let mut cbs = state.borrow_mut().callbacks.take();
+            if let Some(ref mut cb) = cbs {
+                cb.on_writable(conn_id);
+            }
+            state.borrow_mut().callbacks = cbs;
+        }
+    }
+    if (events & UV_READABLE) != 0 {
+        handle_readable(&state, uv, conn_id);
+    }
+}
+
+fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
+    let (outcome, mut cbs, read_buf_snap, mut reply_bytes) = {
+        let mut st = state.borrow_mut();
+        let UvPollState {
+            ref mut conns,
+            ref mut read_scratch,
+            ref mut reply_scratch,
+            ref mut tls_out_scratch,
+            ref mut callbacks,
+            ..
+        } = *st;
+        let Some(conn) = conns.get_mut(conn_id) else {
+            return;
+        };
+        let outcome = conn.core.read_nonblocking(read_scratch, tls_out_scratch);
+        if conn.core.writable_armed && outcome != ReadOutcome::Error {
+            sync_poll_mask(uv, conn);
+        }
+        match outcome {
+            ReadOutcome::Data => {
+                let buf = std::mem::take(&mut conn.core.read_buf);
+                let mut reply = std::mem::take(reply_scratch);
+                reply.clear();
+                (outcome, callbacks.take(), buf, reply)
+            }
+            ReadOutcome::Eof => {
+                sync_poll_mask(uv, conn);
+                (outcome, callbacks.take(), Vec::new(), Vec::new())
+            }
+            ReadOutcome::WouldBlock | ReadOutcome::Error => (outcome, None, Vec::new(), Vec::new()),
+        }
+    };
+    match outcome {
+        ReadOutcome::Error => {
+            remove_and_notify_disconnect(state, conn_id);
+            return;
+        }
+        ReadOutcome::Eof => {
+            finish_eof(state, conn_id, cbs);
+            return;
+        }
+        ReadOutcome::WouldBlock => return,
+        ReadOutcome::Data => {}
+    }
+    let action = if let Some(ref mut cb) = cbs {
+        cb.on_data(conn_id, &read_buf_snap, &mut reply_bytes)
+    } else {
+        ConnAction::CloseNow
+    };
+    let body_receiving = cbs.as_mut().is_some_and(|cb| cb.is_body_receiving(conn_id));
+    let mut close_now = false;
+    let mut eof_after_data = false;
+    {
+        let mut st = state.borrow_mut();
+        st.callbacks = cbs;
+        st.turn_dirty = true;
+        let has_to = st.cfg.idle_timeout_ms > 0
+            || st.cfg.request_timeout_ms > 0
+            || st.cfg.headers_timeout_ms > 0
+            || st.cfg.response_timeout_ms > 0;
+        let now = monotonic_ms();
+        let UvPollState {
+            ref mut conns,
+            ref mut tls_enc_scratch,
+            ..
+        } = *st;
+        if let Some(conn) = conns.get_mut(conn_id) {
+            conn.core.read_buf = read_buf_snap;
+            match action {
+                ConnAction::Continue { consumed } => {
+                    conn.core.consume_read(consumed);
+                    if has_to {
+                        conn.last_active_ms = now;
+                        if conn.core.read_buf.is_empty() && !body_receiving {
+                            conn.req_start_ms = None;
+                        } else if body_receiving {
+                            if conn.req_start_ms.is_none() {
+                                conn.req_start_ms = Some(now);
+                            }
+                        } else if consumed > 0 || conn.req_start_ms.is_none() {
+                            conn.req_start_ms = Some(now);
+                        }
+                    }
+                    if !reply_bytes.is_empty() {
+                        match conn
+                            .core
+                            .write_direct_or_queue(&reply_bytes, false, tls_enc_scratch)
+                        {
+                            FlushAction::Close => close_now = true,
+                            FlushAction::ArmWritable => {
+                                if conn.write_stall_since_ms.is_none() {
+                                    conn.write_stall_since_ms = Some(now);
+                                }
+                                sync_poll_mask(uv, conn);
+                            }
+                            _ => {}
+                        }
+                        if conn.core.pending_write_bytes() == 0 {
+                            conn.write_stall_since_ms = None;
+                        } else if conn.write_stall_since_ms.is_none() {
+                            conn.write_stall_since_ms = Some(now);
+                        }
+                    }
+                    if !close_now && conn.core.read_ended {
+                        sync_poll_mask(uv, conn);
+                        eof_after_data = true;
+                    }
+                }
+                ConnAction::CloseAfterWrite { consumed } => {
+                    conn.core.consume_read(consumed);
+                    match conn
+                        .core
+                        .write_direct_or_queue(&reply_bytes, true, tls_enc_scratch)
+                    {
+                        FlushAction::Close => close_now = true,
+                        FlushAction::ArmWritable => sync_poll_mask(uv, conn),
+                        _ => {}
+                    }
+                }
+                ConnAction::CloseNow => close_now = true,
+            }
+        }
+        reply_bytes.clear();
+        if reply_bytes.capacity() > crate::conn::SHRINK_THRESHOLD {
+            reply_bytes.shrink_to(4096);
+        }
+        st.reply_scratch = reply_bytes;
+    }
+    if close_now {
+        remove_and_notify_disconnect(state, conn_id);
+        return;
+    }
+    if eof_after_data {
+        let cbs = state.borrow_mut().callbacks.take();
+        finish_eof(state, conn_id, cbs);
+    }
+}
+
+fn finish_eof(
+    state: &Rc<RefCell<UvPollState>>,
+    conn_id: u32,
+    mut cbs: Option<Box<dyn crate::uv::UvCallbacks>>,
+) {
+    let can_close = cbs.as_mut().is_none_or(|cb| cb.on_eof(conn_id));
+    state.borrow_mut().callbacks = cbs;
+    let has_pending_write = state
+        .borrow_mut()
+        .conns
+        .get_mut(conn_id)
+        .is_some_and(|c| c.core.pending_write_bytes() > 0);
+    if can_close && !has_pending_write {
+        remove_and_notify_disconnect(state, conn_id);
+    } else if can_close {
+        if let Some(conn) = state.borrow_mut().conns.get_mut(conn_id) {
+            conn.core.close_after_write = true;
+        }
+    }
+}
+
+fn resume_listener_if_paused(st: &mut UvPollState) {
+    if st.listener_paused && !st.closed && !st.listener_poll.is_null() {
+        st.listener_paused = false;
+        // SAFETY: `listener_poll` was stopped by `on_listener_event` and is still open.
+        unsafe {
+            (st.uv.poll_start)(st.listener_poll, UV_READABLE, on_listener_event);
+            if !st.timer_handle.is_null() {
+                (st.uv.unref)(st.timer_handle);
+            }
+        }
+    }
+}
+
+fn remove_and_notify_disconnect(state: &Rc<RefCell<UvPollState>>, conn_id: u32) {
+    let mut cbs = {
+        let mut st = state.borrow_mut();
+        let uv = st.uv;
+        if let Some(c) = st.conns.remove(conn_id) {
+            close_client_handle(uv, c.poll_handle);
+            resume_listener_if_paused(&mut st);
+        }
+        st.callbacks.take()
+    };
+    if let Some(ref mut cb) = cbs {
+        cb.on_disconnect(conn_id);
+    }
+    state.borrow_mut().callbacks = cbs;
+}
+
+pub(crate) unsafe extern "C" fn on_check_event(handle: *mut c_void) {
+    let Ok(uv) = uv_api() else { return };
+    // SAFETY: `handle` data holds a leaked `Box<Rc<RefCell<UvPollState>>>`.
+    let Some(state) = (unsafe { clone_poll_state(uv, handle) }) else {
+        return;
+    };
+    let mut cbs = {
+        let mut st = state.borrow_mut();
+        if !st.turn_dirty || st.closed {
+            return;
+        }
+        st.turn_dirty = false;
+        st.callbacks.take()
+    };
+    if let Some(ref mut cb) = cbs {
+        cb.on_turn_end();
+    }
+    state.borrow_mut().callbacks = cbs;
+}
+
+#[inline]
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
+    let wall_now = now_ms();
+    date::set_cached_secs(wall_now / 1000);
+    let now = monotonic_ms();
+    let Ok(uv) = uv_api() else { return };
+    // SAFETY: `handle` data holds a leaked `Box<Rc<RefCell<UvPollState>>>`.
+    let Some(state) = (unsafe { clone_poll_state(uv, handle) }) else {
+        return;
+    };
+    let expired = {
+        let mut st = state.borrow_mut();
+        st.cached_now_ms = now;
+        resume_listener_if_paused(&mut st);
+        let idle_ms = st.cfg.idle_timeout_ms;
+        let req_ms = st.cfg.request_timeout_ms;
+        let hdr_ms = st.cfg.headers_timeout_ms;
+        let resp_ms = st.cfg.response_timeout_ms;
+        if st.closed || (idle_ms == 0 && req_ms == 0 && hdr_ms == 0 && resp_ms == 0) {
+            return;
+        }
+        let partial_limit = match (req_ms, hdr_ms) {
+            (0, h) => h,
+            (r, 0) => r,
+            (r, h) => r.min(h),
+        };
+        let mut cbs = st.callbacks.take();
+        let UvPollState {
+            ref mut conns,
+            ref mut tls_enc_scratch,
+            ..
+        } = *st;
+        let mut ids = Vec::new();
+        let mut h2_reply = Vec::new();
+        for (id, conn) in conns.iter_mut() {
+            if req_ms > 0 {
+                if let Some(ref mut cb) = cbs {
+                    h2_reply.clear();
+                    cb.expire_h2_streams(id, now, req_ms, &mut h2_reply);
+                    if !h2_reply.is_empty() {
+                        match conn.core.write_direct_or_queue(
+                            &h2_reply,
+                            false,
+                            tls_enc_scratch,
+                        ) {
+                            FlushAction::Close => {
+                                ids.push(id);
+                                continue;
+                            }
+                            FlushAction::ArmWritable => {
+                                if conn.write_stall_since_ms.is_none() {
+                                    conn.write_stall_since_ms = Some(now);
+                                }
+                                sync_poll_mask(uv, conn);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            let body_receiving = cbs.as_mut().is_some_and(|cb| cb.is_body_receiving(id));
+            let partial =
+                conn.req_start_ms.is_some() && (!conn.core.read_buf.is_empty() || body_receiving);
+            if partial {
+                let hdr_done =
+                    body_receiving || cbs.as_mut().is_some_and(|cb| cb.is_header_complete(id));
+                let limit = if hdr_done { req_ms } else { partial_limit };
+                if limit > 0 && now.saturating_sub(conn.req_start_ms.unwrap_or(now)) >= limit {
+                    ids.push(id);
+                    continue;
+                }
+            }
+            if !partial {
+                let elapsed = now.saturating_sub(conn.last_active_ms);
+                let has_pending_output = conn.core.pending_write_bytes() > 0;
+                if has_pending_output {
+                    let stall_since = *conn.write_stall_since_ms.get_or_insert(now);
+                    if resp_ms > 0 && now.saturating_sub(stall_since) >= resp_ms {
+                        ids.push(id);
+                    }
+                    continue;
+                }
+                conn.write_stall_since_ms = None;
+                let idle = cbs.as_mut().is_none_or(|cb| cb.is_conn_idle(id));
+                if (idle && idle_ms > 0 && elapsed >= idle_ms)
+                    || (!idle && resp_ms > 0 && elapsed >= resp_ms)
+                {
+                    ids.push(id);
+                }
+            }
+        }
+        st.callbacks = cbs;
+        ids
+    };
+    for id in expired {
+        remove_and_notify_disconnect(&state, id);
+    }
+}
