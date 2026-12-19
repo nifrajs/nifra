@@ -318,3 +318,162 @@ test(
     assert.match(await declaredLengthReply(["abc"], 3), /^HTTP\/1\.1 200[\s\S]*abc$/)
   },
 )
+
+const CHUNK = new Uint8Array(64 * 1024)
+
+function endlessBody() {
+  return new ReadableStream({
+    pull(controller) {
+      controller.enqueue(CHUNK)
+    },
+  })
+}
+
+test(
+  "round5 #1: a failed write on one HTTP/1.1 request aborts the pipelined request behind it",
+  BOUND,
+  async () => {
+    const secondEntered = defer()
+    const secondAborted = defer()
+    const srv = await serveEngine(
+      {
+        fetch(req) {
+          if (new URL(req.url).pathname === "/second") {
+            req.signal.addEventListener("abort", () => secondAborted.resolve())
+            secondEntered.resolve()
+            return new Promise(() => {})
+          }
+          return new Response(endlessBody())
+        },
+      },
+      LOCAL_SETTINGS,
+    )
+    try {
+      const socket = net.connect(srv.port, "127.0.0.1")
+      socket.on("error", () => {})
+      socket.pause()
+      socket.write("GET /big HTTP/1.1\r\nHost: x\r\n\r\nGET /second HTTP/1.1\r\nHost: x\r\n\r\n")
+      await secondEntered.promise
+      socket.resetAndDestroy()
+      await secondAborted.promise
+    } finally {
+      await srv.stop({ force: true })
+    }
+  },
+)
+
+test(
+  "round5 #2: a failed write on one HTTP/2 stream aborts the stream beside it",
+  BOUND,
+  async () => {
+    const secondEntered = defer()
+    const secondAborted = defer()
+    const srv = await serveEngine(
+      {
+        fetch(req) {
+          if (new URL(req.url).pathname === "/second") {
+            req.signal.addEventListener("abort", () => secondAborted.resolve())
+            secondEntered.resolve()
+            return new Promise(() => {})
+          }
+          return new Response(endlessBody())
+        },
+      },
+      { ...LOCAL_SETTINGS, http2: true },
+    )
+    const client = http2.connect(`http://127.0.0.1:${srv.port}`)
+    client.on("error", () => {})
+    try {
+      const big = client.request({ ":path": "/big" })
+      big.on("error", () => {})
+      big.pause()
+      const second = client.request({ ":path": "/second" })
+      second.on("error", () => {})
+      second.resume()
+      await secondEntered.promise
+      client.socket.resetAndDestroy()
+      await secondAborted.promise
+    } finally {
+      client.destroy()
+      await srv.stop({ force: true })
+    }
+  },
+)
+
+test(
+  "round5 #3: handlers behind a connection that died in the same batch never run on a live request",
+  BOUND,
+  async () => {
+    const seen = []
+    const first = defer()
+    const srv = await serveEngine(
+      {
+        fetch(req) {
+          const path = new URL(req.url).pathname
+          seen.push([path, req.signal.aborted])
+          if (path === "/c") first.resolve()
+          return path === "/a" ? new Response(new Uint8Array(8 * 1024 * 1024)) : new Response(path)
+        },
+      },
+      LOCAL_SETTINGS,
+    )
+    try {
+      const socket = net.connect(srv.port, "127.0.0.1")
+      socket.on("error", () => {})
+      socket.pause()
+      socket.write(
+        "GET /a HTTP/1.1\r\nHost: x\r\n\r\nGET /b HTTP/1.1\r\nHost: x\r\n\r\nGET /c HTTP/1.1\r\nHost: x\r\n\r\n",
+      )
+      await first.promise
+      socket.resetAndDestroy()
+      for (const [path, aborted] of seen) {
+        assert.equal(aborted, false, `${path} must not start with an aborted signal`)
+      }
+    } finally {
+      await srv.stop({ force: true })
+    }
+  },
+)
+
+test(
+  "round5 #4: a large final chunk behind a tiny window and a tiny backlog limit is delivered whole",
+  BOUND,
+  async () => {
+    const total = 1024 + 4 * 1024 * 1024
+    const srv = await serveEngine(
+      {
+        fetch() {
+          const body = new ReadableStream({
+            start(controller) {
+              controller.enqueue(new Uint8Array(1024))
+              controller.enqueue(new Uint8Array(4 * 1024 * 1024))
+              controller.close()
+            },
+          })
+          return new Response(body, { headers: { "content-length": String(total) } })
+        },
+      },
+      { ...LOCAL_SETTINGS, http2: true, engine: { responseBackpressureLimit: 1024 } },
+    )
+    const client = http2.connect(`http://127.0.0.1:${srv.port}`, {
+      settings: { initialWindowSize: 1024 },
+    })
+    client.on("error", () => {})
+    try {
+      const stream = client.request({ ":path": "/x" })
+      let received = 0
+      stream.on("data", (d) => {
+        received += d.length
+      })
+      const closed = defer()
+      stream.on("error", () => {})
+      stream.on("close", () => closed.resolve())
+      await closed.promise
+      assert.equal(stream.rstCode, 0)
+      assert.equal(received, total)
+    } finally {
+      client.destroy()
+      await srv.stop({ force: true })
+    }
+  },
+)
