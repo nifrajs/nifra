@@ -113,4 +113,13 @@ mod tests {
     fn abi_version_matches_http2_crate() {
         assert_eq!(nifra_http2::ABI_VERSION, 2);
     }
+
+    #[test]
+    fn bind_shared_listener_rejects_port_above_u16_max() {
+        let Err(err) = super::bind_shared_listener(Some("127.0.0.1".into()), Some(65_536), None)
+        else {
+            panic!("expected out-of-range port error");
+        };
+        assert!(err.reason.contains("65535"));
+    }
 }

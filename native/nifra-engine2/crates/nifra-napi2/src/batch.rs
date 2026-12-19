@@ -232,7 +232,7 @@ pub(crate) fn invoke_on_batch_unlocked(shared: &Rc<RefCell<SharedState>>) {
                 if let HeadStorage::BatchSlice { off, len } = req.raw_head {
                     let start = off as usize;
                     let end = start + len as usize;
-                    let owned: Box<[u8]> = batch_heads.get(start..end).unwrap_or(&[]).into();
+                    let owned = batch_heads.get(start..end).unwrap_or(&[]).to_vec();
                     req.raw_head = HeadStorage::Owned(owned);
                 }
             }

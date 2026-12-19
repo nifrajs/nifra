@@ -213,4 +213,20 @@ mod tests {
         let expected = b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ndate: Sun, 06 Nov 1994 08:49:37 GMT\r\ncontent-length: 11\r\n\r\n{\"ok\":true}";
         assert_eq!(out.as_slice(), expected);
     }
+
+    #[test]
+    fn write_block_response_preserves_head_content_length() {
+        let date = date::imf_fixdate(784_111_777);
+        let mut out = Vec::new();
+        write_block_response_at(
+            &mut out,
+            200,
+            b"content-type: text/plain\r\ncontent-length: 42\r\n",
+            &date,
+            b"",
+        );
+        let wire = String::from_utf8(out).unwrap();
+        assert!(wire.contains("content-length: 42\r\n"));
+        assert_eq!(wire.matches("content-length:").count(), 1);
+    }
 }

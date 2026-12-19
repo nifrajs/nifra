@@ -1,8 +1,9 @@
 //! Outbound HTTP/2 connection and per-stream flow-control windowing (RFC 9113 §5.2).
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 
 use super::frame::{write_data_frames, write_rst_stream, ERR_CANCEL, ERR_FLOW_CONTROL_ERROR};
+use super::U32Map;
 
 const INITIAL_WINDOW_SIZE: i64 = 65_535;
 const MAX_FLOW_WINDOW: i64 = 0x7FFF_FFFF;
@@ -51,7 +52,7 @@ pub enum DataOutcome {
 pub(crate) struct FlowControl {
     conn_window: i64,
     initial_window: i64,
-    streams: BTreeMap<u32, StreamTx>,
+    streams: U32Map<StreamTx>,
     queued_total: usize,
     drained: Vec<u32>,
     completed: Vec<u32>,
@@ -63,7 +64,7 @@ impl Default for FlowControl {
         Self {
             conn_window: INITIAL_WINDOW_SIZE,
             initial_window: INITIAL_WINDOW_SIZE,
-            streams: BTreeMap::new(),
+            streams: U32Map::default(),
             queued_total: 0,
             drained: Vec::new(),
             completed: Vec::new(),
@@ -73,6 +74,16 @@ impl Default for FlowControl {
 }
 
 impl FlowControl {
+    #[inline]
+    pub fn has_pending_events(&self) -> bool {
+        !self.drained.is_empty() || !self.completed.is_empty()
+    }
+
+    #[inline]
+    pub fn has_ready_trailers(&self) -> bool {
+        !self.ready_trailers.is_empty()
+    }
+
     /// Streams whose parked backlog emptied since the last call (their writer may resume).
     pub fn take_drained(&mut self) -> Vec<u32> {
         std::mem::take(&mut self.drained)

@@ -8,7 +8,7 @@ use super::frame::{
     MAX_ALLOWED_FRAME_SIZE, SETTINGS_HEADER_TABLE_SIZE, SETTINGS_INITIAL_WINDOW_SIZE,
     SETTINGS_MAX_FRAME_SIZE,
 };
-use super::hpack::{encode_response_headers, encode_trailers};
+use super::hpack::{encode_response_header_block, encode_response_headers, encode_trailers};
 
 impl H2Conn {
     /// Encode a complete HTTP/2 response (HEADERS + optional DATA + optional trailing HEADERS).
@@ -41,6 +41,59 @@ impl H2Conn {
             body.is_empty() && !has_trailers,
             out,
         );
+        self.finish_response_body_and_trailers(stream_id, body, trailers, out);
+    }
+
+    /// Encode a complete HTTP/2 response directly from an HTTP/1.1 header block (`name: val\r\n`)
+    /// with zero per-header heap allocations.
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode_response_block_with_trailers(
+        &mut self,
+        stream_id: u32,
+        status: u16,
+        block: &[u8],
+        date_text: &[u8],
+        body: &[u8],
+        trailers: &[(&str, &str)],
+        out: &mut Vec<u8>,
+    ) {
+        let has_trailers = !trailers.is_empty();
+        let end_head = body.is_empty() && !has_trailers;
+        self.hpack_scratch.clear();
+        if std::mem::take(&mut self.announce_table_size) {
+            // Dynamic Table Size Update to 0: this encoder never uses the dynamic table.
+            self.hpack_scratch.push(0x20);
+        }
+        encode_response_header_block(
+            status,
+            block,
+            date_text,
+            body.len(),
+            &mut self.hpack_scratch,
+        );
+        write_headers_block(
+            out,
+            stream_id,
+            &self.hpack_scratch,
+            end_head,
+            self.peer_max_frame_size,
+        );
+        if end_head {
+            self.flow.remove_stream(stream_id);
+            self.protocol_open.remove(&stream_id);
+            return;
+        }
+        self.finish_response_body_and_trailers(stream_id, body, trailers, out);
+    }
+
+    fn finish_response_body_and_trailers(
+        &mut self,
+        stream_id: u32,
+        body: &[u8],
+        trailers: &[(&str, &str)],
+        out: &mut Vec<u8>,
+    ) {
+        let has_trailers = !trailers.is_empty();
         if !body.is_empty() {
             let outcome = self.flow.write_data(
                 stream_id,

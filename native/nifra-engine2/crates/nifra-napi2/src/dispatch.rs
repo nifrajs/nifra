@@ -419,10 +419,10 @@ impl UvCallbacks for H1Callbacks {
             h2.receiving_since.clear();
             return;
         }
-        let active = h2.conn.receiving_stream_ids();
-        h2.receiving_since.retain(|sid, _| active.contains(sid));
+        h2.receiving_since
+            .retain(|&sid, _| h2.conn.is_receiving_stream(sid));
         let mut expired = Vec::new();
-        for sid in active {
+        for sid in h2.conn.receiving_stream_ids_iter() {
             let since = *h2.receiving_since.entry(sid).or_insert(now_ms);
             if now_ms.saturating_sub(since) >= req_ms {
                 expired.push(sid);

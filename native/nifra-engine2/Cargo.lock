@@ -306,6 +306,7 @@ dependencies = [
 name = "nifra-napi2"
 version = "0.1.0"
 dependencies = [
+ "itoa",
  "napi",
  "napi-build",
  "napi-derive",

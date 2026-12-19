@@ -175,4 +175,22 @@ mod tests {
         assert!(text
             .contains("transfer-encoding: chunked\r\n\r\n6\r\nhello \r\n5\r\nworld\r\n0\r\n\r\n"));
     }
+
+    #[test]
+    fn http10_unknown_length_uses_close_delimited_head() {
+        let mut out = Vec::new();
+        let date = *b"Thu, 01 Jan 1970 00:00:00 GMT";
+        write_stream_head_versioned(
+            &mut out,
+            200,
+            &[("content-type", "text/plain")],
+            None,
+            &date,
+            false,
+            true,
+        );
+        let text = String::from_utf8(out).unwrap();
+        assert!(!text.contains("transfer-encoding: chunked"));
+        assert!(text.contains("connection: close\r\n"));
+    }
 }

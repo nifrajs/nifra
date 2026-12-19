@@ -277,3 +277,43 @@ fn set_nonblocking_and_nodelay(fd: libc::c_int) {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_sock_path(tag: &str) -> std::path::PathBuf {
+        std::path::PathBuf::from(format!("/tmp/nifra-io2-{tag}-{}.sock", std::process::id()))
+    }
+
+    #[test]
+    fn open_listener_resolves_absolute_unix_cleanup_path_and_protects_live_or_replaced_socket() {
+        let path = temp_sock_path("unix-guard");
+        let _ = std::fs::remove_file(&path);
+        let rel = path.to_string_lossy().into_owned();
+
+        let (fd1, port, cleanup1) =
+            open_listener(ListenerSource::Unix(&rel), 16, false).expect("bind unix");
+        assert_eq!(port, 0);
+        let (abs_path, ident1) = cleanup1.clone().expect("cleanup metadata");
+        assert!(std::path::Path::new(&abs_path).is_absolute());
+        assert!(ident1.is_some());
+
+        let err = bind_unix_listener(&rel, 16).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AddrInUse);
+        assert!(path.exists());
+
+        drop(fd1);
+        let _ = std::fs::remove_file(&path);
+        let (fd2, _, cleanup2) =
+            open_listener(ListenerSource::Unix(&rel), 16, false).expect("rebind unix");
+        remove_owned_unix_socket((abs_path, ident1));
+        assert!(path.exists(), "old cleanup must not unlink replacement socket");
+
+        drop(fd2);
+        if let Some(c2) = cleanup2 {
+            remove_owned_unix_socket(c2);
+        }
+        assert!(!path.exists());
+    }
+}

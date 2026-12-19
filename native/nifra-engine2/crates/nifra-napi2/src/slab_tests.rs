@@ -4,7 +4,7 @@ fn req() -> PendingReq {
     PendingReq {
         conn_id: 1,
         keep_alive: true,
-        raw_head: HeadStorage::Owned(Box::new([])),
+        raw_head: HeadStorage::Owned(Vec::new()),
         cold: None,
     }
 }

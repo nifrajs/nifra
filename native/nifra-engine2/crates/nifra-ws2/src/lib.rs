@@ -126,4 +126,22 @@ mod tests {
         assert_eq!(ws.cork_buffered_len(), 0);
         assert_eq!(flushed.len(), 10);
     }
+
+    #[test]
+    fn negotiate_deflate_validates_params_and_preserves_client_window_bits() {
+        let cfg = WsDeflateConfig {
+            enabled: true,
+            ..Default::default()
+        };
+        let resp = negotiate_deflate("permessage-deflate; client_max_window_bits", &cfg).unwrap();
+        assert!(resp.contains("client_max_window_bits=15"));
+        let resp_val =
+            negotiate_deflate("permessage-deflate; client_max_window_bits=12", &cfg).unwrap();
+        assert!(!resp_val.contains("client_max_window_bits=15"));
+
+        assert!(negotiate_deflate("permessage-deflate; server_max_window_bits=10", &cfg).is_none());
+        assert!(negotiate_deflate("permessage-deflate; client_max_window_bits=7", &cfg).is_none());
+        assert!(negotiate_deflate("permessage-deflate; server_no_context_takeover=1", &cfg).is_none());
+        assert!(negotiate_deflate("permessage-deflate; unknown_param=1", &cfg).is_none());
+    }
 }

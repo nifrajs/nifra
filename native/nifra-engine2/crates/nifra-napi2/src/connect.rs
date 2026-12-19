@@ -14,13 +14,20 @@ const H2_TUNNEL_BIT: u32 = 0x8000_0000;
 
 /// Allocate a unique HTTP/2 tunnel ID with the high bit set, independent of pending request IDs.
 fn alloc_h2_tunnel_id(st: &mut SharedState) -> u32 {
+    alloc_h2_tunnel_id_from(&mut st.next_h2_tunnel_id, &st.h2_tunnels)
+}
+
+fn alloc_h2_tunnel_id_from(
+    next_h2_tunnel_id: &mut u32,
+    h2_tunnels: &std::collections::HashMap<u32, (u32, u32)>,
+) -> u32 {
     loop {
-        let id = st.next_h2_tunnel_id | H2_TUNNEL_BIT;
-        st.next_h2_tunnel_id = st.next_h2_tunnel_id.wrapping_add(1) | H2_TUNNEL_BIT;
+        let id = *next_h2_tunnel_id | H2_TUNNEL_BIT;
+        *next_h2_tunnel_id = next_h2_tunnel_id.wrapping_add(1) | H2_TUNNEL_BIT;
         if id == H2_TUNNEL_BIT {
             continue;
         }
-        if !st.h2_tunnels.contains_key(&id) {
+        if !h2_tunnels.contains_key(&id) {
             return id;
         }
     }
@@ -209,5 +216,35 @@ pub(crate) fn on_tunnel_data(
     }
     ConnAction::Continue {
         consumed: read_buf.len(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn alloc_h2_tunnel_id_is_unique_sets_high_bit_and_skips_active_ids() {
+        let mut next_h2_tunnel_id = H2_TUNNEL_BIT;
+        let mut h2_tunnels: HashMap<u32, (u32, u32)> = HashMap::new();
+
+        let id1 = alloc_h2_tunnel_id_from(&mut next_h2_tunnel_id, &h2_tunnels);
+        assert_eq!(id1, H2_TUNNEL_BIT | 1);
+        h2_tunnels.insert(id1, (1, 1));
+
+        let id2 = alloc_h2_tunnel_id_from(&mut next_h2_tunnel_id, &h2_tunnels);
+        assert_eq!(id2, H2_TUNNEL_BIT | 2);
+        h2_tunnels.insert(id2, (1, 3));
+
+        next_h2_tunnel_id = u32::MAX;
+        let id_max = alloc_h2_tunnel_id_from(&mut next_h2_tunnel_id, &h2_tunnels);
+        assert_eq!(id_max, u32::MAX);
+        h2_tunnels.insert(id_max, (2, 1));
+
+        let id_wrapped = alloc_h2_tunnel_id_from(&mut next_h2_tunnel_id, &h2_tunnels);
+        assert_eq!(id_wrapped, H2_TUNNEL_BIT | 3);
+        assert_ne!(id_wrapped, H2_TUNNEL_BIT);
+        assert!(!h2_tunnels.contains_key(&id_wrapped));
     }
 }

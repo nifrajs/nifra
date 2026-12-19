@@ -315,4 +315,22 @@ mod tests {
             ChunkedStatus::Malformed
         ));
     }
+
+    #[test]
+    fn rejects_oversized_chunked_trailers_in_both_decoders() {
+        let mut wire = b"0\r\nX-Pad: ".to_vec();
+        wire.extend(std::iter::repeat_n(b'a', MAX_CHUNK_LINE * 4));
+        wire.extend_from_slice(b"\r\n\r\n");
+
+        let mut r = ChunkResume::default();
+        assert!(matches!(
+            decode_chunked(&wire, 1024, wire.len() + 64, &mut r),
+            ChunkedStatus::Malformed
+        ));
+
+        let mut stream_dec = StreamChunkDecoder::default();
+        let mut out = Vec::new();
+        let (_, step) = stream_dec.feed(&wire, &mut out);
+        assert_eq!(step, StreamChunkStep::Malformed);
+    }
 }

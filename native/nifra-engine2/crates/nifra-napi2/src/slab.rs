@@ -69,8 +69,8 @@ impl Drop for SharedSlab {
 pub(crate) enum HeadStorage {
     /// Zero-alloc slice into `SharedState::batch_heads` for the duration of `onBatch`.
     BatchSlice { off: u32, len: u32 },
-    /// Promoted heap copy for requests that stay async past `onBatch`.
-    Owned(Box<[u8]>),
+    /// Promoted heap buffer for requests that stay async past `onBatch` or come from HTTP/2.
+    Owned(Vec<u8>),
 }
 
 impl HeadStorage {

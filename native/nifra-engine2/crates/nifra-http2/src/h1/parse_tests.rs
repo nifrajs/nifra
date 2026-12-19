@@ -132,3 +132,24 @@ fn expect_100_continue_fires_once_before_body() {
         _ => panic!("expected complete request after body"),
     }
 }
+
+#[test]
+fn expect_100_continue_resets_after_fixed_length_request() {
+    let mut r = ChunkResume::default();
+    let head =
+        b"POST /upload HTTP/1.1\r\nHost: x\r\nExpect: 100-continue\r\nContent-Length: 3\r\n\r\n";
+    assert!(matches!(
+        parse_http1_resume(head, ParseLimits::default(), &mut r),
+        Ok(ParseStatus::ExpectContinue)
+    ));
+    let mut full = head.to_vec();
+    full.extend_from_slice(b"abc");
+    assert!(matches!(
+        parse_http1_resume(&full, ParseLimits::default(), &mut r),
+        Ok(ParseStatus::Complete(_))
+    ));
+    assert!(matches!(
+        parse_http1_resume(head, ParseLimits::default(), &mut r),
+        Ok(ParseStatus::ExpectContinue)
+    ));
+}

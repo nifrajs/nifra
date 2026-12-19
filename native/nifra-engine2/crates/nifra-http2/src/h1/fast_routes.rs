@@ -156,4 +156,37 @@ mod tests {
         ));
         assert!(out.ends_with(b"\r\n\r\nok"));
     }
+
+    #[test]
+    fn oversized_body_bypasses_static_and_param_get_routes() {
+        let mut templates = PreparedTemplates::default();
+        let tpl = templates.register(200, &[("content-type", "text/plain")]);
+        let mut table = FastRouteTable::default();
+        table.set_static_get("/ping".into(), tpl, b"pong".to_vec());
+        table.set_param_get("/users/".into(), String::new(), tpl);
+
+        let (sec, date_text) = date::now_cached();
+        let mut out = Vec::new();
+        assert!(!table.try_respond(
+            0,
+            "/ping",
+            "",
+            true,
+            &mut templates,
+            sec,
+            &date_text,
+            &mut out
+        ));
+        assert!(!table.try_respond(
+            0,
+            "/users/42",
+            "",
+            true,
+            &mut templates,
+            sec,
+            &date_text,
+            &mut out
+        ));
+        assert!(out.is_empty());
+    }
 }

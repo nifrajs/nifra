@@ -224,30 +224,47 @@ fn finish_response(
         return false;
     };
     if let Some(stream_id) = pending.h2_stream_id() {
-        return match kind {
+        let trailers = pending.take_res_trailers();
+        let outcome = match kind {
             FlushKind::Prepared(tpl) => {
-                let Some((status, hdrs)) = st.templates.meta(tpl) else {
+                let SharedState {
+                    ref templates,
+                    ref mut conns,
+                    ..
+                } = *st;
+                let Some((status, hdrs)) = templates.meta(tpl) else {
                     return false;
                 };
-                let copy = hdrs.to_vec();
-                finish_h2_pending(
+                crate::h2::finish_h2_block_on_conns(
                     server,
-                    st,
-                    &mut pending,
+                    conns,
+                    pending.conn_id,
                     stream_id,
-                    (status, &copy, body),
-                    stamp,
+                    status,
+                    hdrs,
+                    body,
+                    &trailers,
+                    stamp.date_text,
+                    stamp.frame,
                 )
             }
-            FlushKind::Block(status, block) => finish_h2_pending(
+            FlushKind::Block(status, block) => crate::h2::finish_h2_block_on_conns(
                 server,
-                st,
-                &mut pending,
+                &mut st.conns,
+                pending.conn_id,
                 stream_id,
-                (status, block, body),
-                stamp,
+                status,
+                block,
+                body,
+                &trailers,
+                stamp.date_text,
+                stamp.frame,
             ),
         };
+        if outcome == crate::h2::H2BlockWrite::Closed {
+            crate::dispatch_events::abort_conn_siblings(st, pending.conn_id);
+        }
+        return outcome == crate::h2::H2BlockWrite::Written;
     }
     stamp.frame.clear();
     let try_comp =
@@ -297,29 +314,6 @@ fn finish_response(
         req_id,
         stamp.frame,
         !pending.keep_alive,
-    )
-}
-
-fn finish_h2_pending(
-    server: &UvServer,
-    st: &mut SharedState,
-    pending: &mut PendingReq,
-    stream_id: u32,
-    (status, headers, body): (u16, &[u8], &[u8]),
-    stamp: &mut FlushStamp<'_>,
-) -> bool {
-    let trailers = pending.take_res_trailers();
-    crate::h2::finish_h2_block(
-        server,
-        st,
-        pending.conn_id,
-        stream_id,
-        status,
-        headers,
-        body,
-        &trailers,
-        stamp.date_text,
-        stamp.frame,
     )
 }
 
@@ -528,7 +522,11 @@ fn finish_h1_fast_batched(
     let mut should_close = close_after;
     let mut promoted = None;
     if let Some(conn) = st.conns.get_mut(conn_id) {
-        if conn.body_stream.as_ref().is_some_and(|bs| bs.req_id == req_id) {
+        if conn
+            .body_stream
+            .as_ref()
+            .is_some_and(|bs| bs.req_id == req_id)
+        {
             conn.body_stream = None;
             conn.refuse_input = true;
             should_close = true;
@@ -597,7 +595,11 @@ fn deliver_h1_frame_with(
         return true;
     }
     let mut should_close = close_after;
-    if conn.body_stream.as_ref().is_some_and(|bs| bs.req_id == req_id) {
+    if conn
+        .body_stream
+        .as_ref()
+        .is_some_and(|bs| bs.req_id == req_id)
+    {
         conn.body_stream = None;
         conn.refuse_input = true;
         should_close = true;
