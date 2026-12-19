@@ -1,5 +1,11 @@
 # @nifrajs/otel
 
+## 5.20.0
+
+### Patch Changes
+
+- 797851b: Clear non-test/non-benchmark anti-slop findings across 17 packages and eliminate within-package clones in agent and agent-protocol (no public API behavior changes).
+
 ## 5.19.0
 
 No changes in this release.

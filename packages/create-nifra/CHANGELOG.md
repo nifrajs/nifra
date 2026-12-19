@@ -1,5 +1,13 @@
 # create-nifra
 
+## 5.20.0
+
+### Patch Changes
+
+- a39b0a6: The `## MCP server` section of a generated `AGENTS.md` names `nifra_run` and `nifra_render`, and says how to verify a change without starting a dev server.
+- 797851b: Clear non-test/non-benchmark anti-slop findings across 17 packages and eliminate within-package clones in agent and agent-protocol (no public API behavior changes).
+- 84f5670: Add `nifra browse` and the `nifra_browse` MCP tool: build the app, serve it on a loopback port, run `goto`/`tap`/`fill`/`press`/`expect` steps in a real browser and report the page, browser errors and server errors, with no dev server. `playwrightEngine({ onProblem })` reports console errors, uncaught errors, failed requests and 4xx/5xx answers.
+
 ## 5.19.0
 
 No changes in this release.

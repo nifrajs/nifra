@@ -1,5 +1,14 @@
 # @nifrajs/agent-app
 
+## 5.20.0
+
+### Patch Changes
+
+- 797851b: Clear non-test/non-benchmark anti-slop findings across 17 packages and eliminate within-package clones in agent and agent-protocol (no public API behavior changes).
+- Updated dependencies [797851b]
+  - @nifrajs/agent-protocol@5.20.0
+  - @nifrajs/utils@5.20.0
+
 ## 5.19.0
 
 ### Patch Changes

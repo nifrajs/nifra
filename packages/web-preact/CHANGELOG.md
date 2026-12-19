@@ -1,5 +1,20 @@
 # @nifrajs/web-preact
 
+## 5.20.0
+
+### Patch Changes
+
+- 797851b: Clear non-test/non-benchmark anti-slop findings across 17 packages and eliminate within-package clones in agent and agent-protocol (no public API behavior changes).
+- Updated dependencies [31a8d06]
+- Updated dependencies [c4eab72]
+- Updated dependencies [48997d1]
+- Updated dependencies [725b079]
+- Updated dependencies [c4eab72]
+- Updated dependencies [4a149f1]
+- Updated dependencies [eb626b2]
+  - @nifrajs/web@5.20.0
+  - @nifrajs/core@5.20.0
+
 ## 5.19.0
 
 ### Patch Changes

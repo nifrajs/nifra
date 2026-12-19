@@ -1,5 +1,15 @@
 # @nifrajs/mock
 
+## 5.20.0
+
+### Patch Changes
+
+- 7cfaa40: Clear non-test/non-benchmark anti-slop findings across 27 packages (internal type-narrowing, property-assignment, and boundary-safety-comment cleanup; no public API behavior changes).
+- Updated dependencies [c4eab72]
+- Updated dependencies [725b079]
+- Updated dependencies [4a149f1]
+  - @nifrajs/core@5.20.0
+
 ## 5.19.0
 
 ### Patch Changes

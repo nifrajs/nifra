@@ -1,5 +1,12 @@
 # @nifrajs/content
 
+## 5.20.0
+
+### Patch Changes
+
+- 7cfaa40: Clear non-test/non-benchmark anti-slop findings across 27 packages (internal type-narrowing, property-assignment, and boundary-safety-comment cleanup; no public API behavior changes).
+- @nifrajs/utils@5.20.0
+
 ## 5.19.0
 
 ### Patch Changes

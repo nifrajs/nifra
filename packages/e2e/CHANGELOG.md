@@ -1,5 +1,23 @@
 # @nifrajs/e2e
 
+## 5.20.0
+
+### Minor Changes
+
+- 84f5670: Add `nifra browse` and the `nifra_browse` MCP tool: build the app, serve it on a loopback port, run `goto`/`tap`/`fill`/`press`/`expect` steps in a real browser and report the page, browser errors and server errors, with no dev server. `playwrightEngine({ onProblem })` reports console errors, uncaught errors, failed requests and 4xx/5xx answers.
+
+### Patch Changes
+
+- Updated dependencies [59783af]
+- Updated dependencies [5a62dab]
+- Updated dependencies [c4eab72]
+- Updated dependencies [725b079]
+- Updated dependencies [c4eab72]
+- Updated dependencies [4a149f1]
+  - @nifrajs/node@5.20.0
+  - @nifrajs/testing@5.20.0
+  - @nifrajs/core@5.20.0
+
 ## 5.19.0
 
 ### Patch Changes

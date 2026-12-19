@@ -1,5 +1,41 @@
 # @nifrajs/cli
 
+## 5.20.0
+
+### Minor Changes
+
+- 84f5670: Add `nifra browse` and the `nifra_browse` MCP tool: build the app, serve it on a loopback port, run `goto`/`tap`/`fill`/`press`/`expect` steps in a real browser and report the page, browser errors and server errors, with no dev server. `playwrightEngine({ onProblem })` reports console errors, uncaught errors, failed requests and 4xx/5xx answers.
+
+### Patch Changes
+
+- a39b0a6: The `## MCP server` section of a generated `AGENTS.md` names `nifra_run` and `nifra_render`, and says how to verify a change without starting a dev server.
+- c4eab72: Show distinct declarations first in type searches when several packages export the same signature. Exact name lookups still list every package.
+- 1af4a7e: `nifra upgrade` knows the 5.20 release: it pins the packages to 5.20.0 and lists the changes an app can observe, such as `@nifrajs/kit`, `signCookie`, `engine.eagerRequestSignal`, `constantScript` and `nifra browse`.
+- Updated dependencies [7cfaa40]
+- Updated dependencies [797851b]
+- Updated dependencies [59783af]
+- Updated dependencies [5a62dab]
+- Updated dependencies [31a8d06]
+- Updated dependencies [c4eab72]
+- Updated dependencies [c4eab72]
+- Updated dependencies [48997d1]
+- Updated dependencies [725b079]
+- Updated dependencies [c4eab72]
+- Updated dependencies [4a149f1]
+- Updated dependencies [eb626b2]
+  - @nifrajs/mcp-db@5.20.0
+  - @nifrajs/runner@5.20.0
+  - @nifrajs/agent-review@5.20.0
+  - @nifrajs/client@5.20.0
+  - @nifrajs/i18n@5.20.0
+  - @nifrajs/mcp@5.20.0
+  - @nifrajs/schema@5.20.0
+  - @nifrajs/testing@5.20.0
+  - @nifrajs/web@5.20.0
+  - @nifrajs/core@5.20.0
+  - @nifrajs/web-rust@5.20.0
+  - @nifrajs/utils@5.20.0
+
 ## 5.19.0
 
 ### Patch Changes

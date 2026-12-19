@@ -1,5 +1,19 @@
 # @nifrajs/core
 
+## 5.20.0
+
+### Minor Changes
+
+- c4eab72: Build the server on `@nifrajs/kit`, the request boundary it shares with `@nifrajs/edge`. The public API and subpath exports are unchanged.
+- 725b079: Add `signCookie(name, value, secret)` and `unsignCookie(name, signed, secret)`. The signature covers the cookie name, so a value signed for one cookie does not verify as another that shares the secret. `signValue` and `unsignValue` are unchanged.
+
+### Patch Changes
+
+- 4a149f1: Shut down the coding-agent CLI and release its signal handlers when a command fails. Apply the configured prototype-key policy to properties on arrays returned by custom body decoders.
+- Updated dependencies [75a4787]
+- Updated dependencies [c4eab72]
+  - @nifrajs/kit@5.20.0
+
 ## 5.19.0
 
 ### Minor Changes

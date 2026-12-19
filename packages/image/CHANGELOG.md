@@ -1,5 +1,12 @@
 # @nifrajs/image
 
+## 5.20.0
+
+### Patch Changes
+
+- 797851b: Clear non-test/non-benchmark anti-slop findings across 17 packages and eliminate within-package clones in agent and agent-protocol (no public API behavior changes).
+- c4eab72: Generate WebSocket contracts, response helpers, and static file handling from the shared sources. The wire format and public API stay unchanged.
+
 ## 5.19.0
 
 ### Patch Changes

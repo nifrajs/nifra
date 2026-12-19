@@ -1,5 +1,15 @@
 # @nifrajs/client
 
+## 5.20.0
+
+### Minor Changes
+
+- c4eab72: Infer path parameters, body inputs and response data from typed edge route chains.
+
+### Patch Changes
+
+- 797851b: Clear non-test/non-benchmark anti-slop findings across 17 packages and eliminate within-package clones in agent and agent-protocol (no public API behavior changes).
+
 ## 5.19.0
 
 ### Patch Changes

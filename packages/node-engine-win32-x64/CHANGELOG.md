@@ -1,5 +1,9 @@
 # @nifrajs/node-engine-win32-x64
 
+## 5.20.0
+
+No changes in this release.
+
 ## 5.19.0
 
 No changes in this release.
