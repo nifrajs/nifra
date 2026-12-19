@@ -664,6 +664,20 @@
       "name": "@nifrajs/node-engine-win32-x64",
       "version": "5.19.0",
     },
+    "packages/node-engine2": {
+      "name": "@nifrajs/node-engine2",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@nifrajs/core": "workspace:*",
+        "@nifrajs/node": "workspace:*",
+        "@nifrajs/node-engine": "workspace:*",
+        "@nifrajs/schema": "workspace:*",
+        "typescript": "^6.0.3",
+      },
+      "peerDependencies": {
+        "@nifrajs/node": "^5.14.0",
+      },
+    },
     "packages/node-uws": {
       "name": "@nifrajs/node-uws",
       "version": "5.19.0",
@@ -1532,6 +1546,8 @@
     "@nifrajs/node-engine-linux-x64-musl": ["@nifrajs/node-engine-linux-x64-musl@workspace:packages/node-engine-linux-x64-musl"],
 
     "@nifrajs/node-engine-win32-x64": ["@nifrajs/node-engine-win32-x64@workspace:packages/node-engine-win32-x64"],
+
+    "@nifrajs/node-engine2": ["@nifrajs/node-engine2@workspace:packages/node-engine2"],
 
     "@nifrajs/node-uws": ["@nifrajs/node-uws@workspace:packages/node-uws"],
 
