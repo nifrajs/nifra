@@ -5,7 +5,7 @@
 import type { AsyncResource } from "node:async_hooks"
 import type { NodeServeOutcome } from "@nifrajs/node/transport"
 import type { Engine2NativeServer, FetchHandler, HeaderRecord, PeerCertificateInfo } from "./abi.ts"
-import type { Engine2Source } from "./source.ts"
+import { type Engine2Source, parseHeadersBlock } from "./source.ts"
 import { validateFlatHeaders } from "./stream-writer.ts"
 import { parseCertChain } from "./tls.ts"
 
@@ -127,18 +127,6 @@ function toPayloadBuffer(payload: string | ArrayBufferView | ArrayBuffer): {
     isBinary: true,
     buf: Buffer.from(payload.buffer, payload.byteOffset, payload.byteLength),
   }
-}
-
-function parseHeadersBlock(block: string): Headers {
-  const h = new Headers()
-  if (block !== "") {
-    const parts = block.split("\0")
-    for (let i = 0; i + 1 < parts.length; i += 2) {
-      const name = parts[i]
-      if (name !== undefined && name.length > 0) h.append(name, parts[i + 1] ?? "")
-    }
-  }
-  return h
 }
 
 class Engine2Ws implements NifraWs {

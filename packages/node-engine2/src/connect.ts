@@ -138,7 +138,7 @@ export class ConnectRegistry {
 
     const socket = new Duplex({
       read() {
-        if (tunnelEntry !== undefined && tunnelEntry.readPaused && connId !== null) {
+        if (tunnelEntry?.readPaused && connId !== null) {
           tunnelEntry.readPaused = false
           server.tunnelResumeRead(connId)
         }

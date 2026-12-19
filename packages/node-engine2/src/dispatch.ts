@@ -283,7 +283,7 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
     }
 
     let source: Engine2Source
-    if (pooledSource !== undefined && pooledSource.canReuse()) {
+    if (pooledSource?.canReuse()) {
       source = pooledSource
       pooledSource = undefined
       source.reset(

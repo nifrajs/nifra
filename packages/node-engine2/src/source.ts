@@ -39,6 +39,19 @@ function parseJsonBytes(bytes: Uint8Array): unknown {
   )
 }
 
+/** Decode the engine's `name\0value\0...` header block into a `Headers`. */
+export function parseHeadersBlock(block: string): Headers {
+  const h = new Headers()
+  if (block !== "") {
+    const parts = block.split("\0")
+    for (let i = 0; i + 1 < parts.length; i += 2) {
+      const name = parts[i]
+      if (name !== undefined && name.length > 0) h.append(name, parts[i + 1] ?? "")
+    }
+  }
+  return h
+}
+
 export class Engine2Source {
   method: string
   pathname: string
@@ -283,16 +296,7 @@ export class Engine2Source {
 
   get headers(): Headers {
     if (this.headersValue === undefined) {
-      const block = this.id < 0 ? "" : this.server.getHeaders(this.id)
-      const h = new Headers()
-      if (block !== "") {
-        const parts = block.split("\0")
-        for (let i = 0; i + 1 < parts.length; i += 2) {
-          const name = parts[i]
-          if (name !== undefined && name.length > 0) h.append(name, parts[i + 1] ?? "")
-        }
-      }
-      this.headersValue = h
+      this.headersValue = parseHeadersBlock(this.id < 0 ? "" : this.server.getHeaders(this.id))
     }
     return this.headersValue
   }

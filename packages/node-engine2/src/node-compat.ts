@@ -366,7 +366,7 @@ export function createNodeCompat(request: Request): NodeCompatPair {
     }
   })
   req.rawHeaders = rawHeaders
-  if (source !== undefined && source.isH2) {
+  if (source?.isH2) {
     Object.defineProperty(req, "trailers", {
       configurable: true,
       enumerable: true,
@@ -473,7 +473,7 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   return (
     value !== null &&
     (typeof value === "object" || typeof value === "function") &&
-    typeof (value as { then?: unknown }).then === "function"
+    typeof Reflect.get(value, "then") === "function"
   )
 }
 

@@ -302,14 +302,14 @@ impl UvServer {
         }
         match i32::from(storage.ss_family) {
             libc::AF_INET => {
-                // SAFETY: `ss_family == AF_INET` guarantees `storage` holds a `sockaddr_in`.
                 let addr: libc::sockaddr_in =
+                    // SAFETY: `ss_family == AF_INET` guarantees `storage` holds a `sockaddr_in`.
                     unsafe { std::ptr::read_unaligned((&raw const storage).cast()) };
                 Some(std::net::Ipv4Addr::from(u32::from_be(addr.sin_addr.s_addr)).to_string())
             }
             libc::AF_INET6 => {
-                // SAFETY: `ss_family == AF_INET6` guarantees `storage` holds a `sockaddr_in6`.
                 let addr: libc::sockaddr_in6 =
+                    // SAFETY: `ss_family == AF_INET6` guarantees `storage` holds a `sockaddr_in6`.
                     unsafe { std::ptr::read_unaligned((&raw const storage).cast()) };
                 Some(std::net::Ipv6Addr::from(addr.sin6_addr.s6_addr).to_string())
             }
