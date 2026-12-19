@@ -222,6 +222,8 @@ pub(crate) struct ConnH1State {
     pub conn_id: u32,
     pub resume: ChunkResume,
     pub refuse_input: bool,
+    /// The streamed body now arriving belongs to a head that began in the read that delivered it.
+    pub body_head_fresh: bool,
     pub eof_close: bool,
     pub tunnel: bool,
     pub pending_connect_req_id: Option<u32>,
@@ -244,6 +246,7 @@ impl ConnH1State {
             conn_id,
             resume: ChunkResume::default(),
             refuse_input: false,
+            body_head_fresh: false,
             eof_close: false,
             tunnel: false,
             pending_connect_req_id: None,

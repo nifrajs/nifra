@@ -17,6 +17,18 @@ use crate::uv::{ClientConn, ConnAction, UvPollState};
 use crate::uv_close::close_client_handle;
 use crate::uv_ffi::{alloc_handle, free_handle, uv_api, UvApi, UV_READABLE, UV_WRITABLE};
 
+/// Whether a streamed body that just became active starts a new header deadline. It continues the
+/// running one only when its head spilled over from the previous read and began there, not after
+/// bytes of an earlier request in the read that finished it.
+fn restarts_header_deadline(
+    was_streaming: bool,
+    head_carried_over: bool,
+    head_fresh: bool,
+    has_deadline: bool,
+) -> bool {
+    was_streaming || !head_carried_over || head_fresh || !has_deadline
+}
+
 #[inline]
 pub(crate) fn monotonic_ms() -> u64 {
     static START: OnceLock<Instant> = OnceLock::new();
@@ -251,6 +263,8 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
         ConnAction::CloseNow
     };
     let body_req_id = cbs.as_mut().and_then(|cb| cb.body_receiving_id(conn_id));
+    let head_fresh =
+        body_req_id.is_some() && cbs.as_mut().is_some_and(|cb| cb.body_head_fresh(conn_id));
     let mut close_now = false;
     let mut eof_after_data = false;
     {
@@ -286,10 +300,12 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
                             if conn.req_stream_id != body_req_id {
                                 let was_streaming = conn.req_stream_id.is_some();
                                 conn.req_stream_id = body_req_id;
-                                if was_streaming
-                                    || !head_carried_over
-                                    || conn.req_start_ms.is_none()
-                                {
+                                if restarts_header_deadline(
+                                    was_streaming,
+                                    head_carried_over,
+                                    head_fresh,
+                                    conn.req_start_ms.is_some(),
+                                ) {
                                     conn.req_start_ms = Some(now);
                                 }
                             } else if conn.req_start_ms.is_none() {
@@ -540,5 +556,19 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
     };
     for id in expired {
         remove_and_notify_disconnect(&state, id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::restarts_header_deadline;
+
+    #[test]
+    fn header_deadline_survives_only_the_requests_own_head() {
+        assert!(!restarts_header_deadline(false, true, false, true));
+        assert!(restarts_header_deadline(false, true, true, true));
+        assert!(restarts_header_deadline(false, false, false, true));
+        assert!(restarts_header_deadline(true, true, false, true));
+        assert!(restarts_header_deadline(false, true, false, false));
     }
 }

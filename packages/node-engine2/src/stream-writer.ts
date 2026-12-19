@@ -82,6 +82,16 @@ interface ByteReader {
   cancel(): Promise<void>
 }
 
+/** A body that ends before it is sent must still match its declared length, as the streamed path enforces. */
+function assertBufferedLength(declared: number | undefined, actual: number): void {
+  if (declared === undefined || declared === actual) return
+  throw new RangeError(
+    actual > declared
+      ? "response body is longer than its Content-Length"
+      : "response body is shorter than its Content-Length",
+  )
+}
+
 async function drainReader(
   server: Engine2NativeServer,
   source: Engine2Source,
@@ -266,6 +276,7 @@ export async function writeResponseSmart(
   const first = await reader.read()
   if (source.aborted) return
   if (first.done) {
+    assertBufferedLength(declared, 0)
     source.captureTrailers()
     server.respondBlock(source.requestId, status, flatToBlock(flat), EMPTY_BUF)
     return
@@ -294,6 +305,7 @@ export async function writeResponseSmart(
     }
     if (race !== "pending") {
       if (race.done) {
+        assertBufferedLength(declared, first.value.byteLength)
         const buf = Buffer.from(first.value.buffer, first.value.byteOffset, first.value.byteLength)
         source.captureTrailers()
         server.respondBlock(source.requestId, status, flatToBlock(flat), buf)
