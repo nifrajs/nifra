@@ -69,8 +69,8 @@ impl Drop for SharedSlab {
 pub(crate) enum HeadStorage {
     /// Zero-alloc slice into `SharedState::batch_heads` for the duration of `onBatch`.
     BatchSlice { off: u32, len: u32 },
-    /// Promoted heap copy for requests that stay async past `onBatch`.
-    Owned(Box<[u8]>),
+    /// Promoted heap buffer for requests that stay async past `onBatch` or come from HTTP/2.
+    Owned(Vec<u8>),
 }
 
 impl HeadStorage {
@@ -90,6 +90,7 @@ impl HeadStorage {
 pub(crate) struct StreamState {
     pub chunked: bool,
     pub head_written: bool,
+    pub close_delimited: bool,
 }
 
 #[derive(Default)]
@@ -100,6 +101,8 @@ pub(crate) struct PendingCold {
     pub h2_stream_id: Option<u32>,
     pub req_trailers: Option<Vec<(String, String)>>,
     pub res_trailers: Option<Vec<(String, String)>>,
+    /// True when a pipelined HTTP/1.1 streaming `writeHead` is waiting for FIFO promotion.
+    pub waiting_head: bool,
 }
 
 pub(crate) struct PendingReq {
@@ -230,6 +233,8 @@ pub(crate) struct ConnH1State {
     pub h2: Option<Box<crate::h2::H2State>>,
     /// Boxed on-demand streaming request body state (`None` unless `streamRequestBodies` is active).
     pub body_stream: Option<Box<crate::req_body::ReqBodyStream>>,
+    /// Trailing bytes already read after an HTTP/1.1 `CONNECT` header (passed as `head` to JS).
+    pub tunnel_head: Option<Vec<u8>>,
 }
 
 impl ConnH1State {
@@ -245,6 +250,7 @@ impl ConnH1State {
             ws: None,
             h2: None,
             body_stream: None,
+            tunnel_head: None,
         }
     }
 

@@ -32,7 +32,20 @@ impl HpackDecoder {
         max_headers: usize,
         max_header_bytes: usize,
     ) -> Result<Vec<(String, String)>, &'static str> {
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(16);
+        self.decode_into(input, max_headers, max_header_bytes, &mut out)?;
+        Ok(out)
+    }
+
+    /// Decode an HPACK header block into a caller-provided reusable buffer.
+    pub fn decode_into(
+        &mut self,
+        input: &[u8],
+        max_headers: usize,
+        max_header_bytes: usize,
+        out: &mut Vec<(String, String)>,
+    ) -> Result<(), &'static str> {
+        out.clear();
         let mut pos = 0usize;
         let mut decoded_bytes = 0usize;
 
@@ -43,14 +56,13 @@ impl HpackDecoder {
                 let (idx, n) = decode_int(&input[pos..], 7)?;
                 pos += n;
                 let (k, v) = self.get_indexed(idx)?;
-                decoded_bytes = decoded_bytes.saturating_add(k.chars().count() + v.chars().count());
+                decoded_bytes = decoded_bytes.saturating_add(latin1_len(k) + latin1_len(v));
                 out.push((k.to_owned(), v.to_owned()));
             } else if (first & 0x40) != 0 {
                 // Literal Header Field with Incremental Indexing (6.2.1)
                 let (name, val, consumed) = self.decode_literal_field(&input[pos..], 6)?;
                 pos += consumed;
-                decoded_bytes =
-                    decoded_bytes.saturating_add(name.chars().count() + val.chars().count());
+                decoded_bytes = decoded_bytes.saturating_add(latin1_len(&name) + latin1_len(&val));
                 self.insert(name.clone(), val.clone());
                 out.push((name, val));
             } else if (first & 0x20) != 0 {
@@ -66,8 +78,7 @@ impl HpackDecoder {
                 // Literal without indexing (6.2.2) or never indexed (6.2.3)
                 let (name, val, consumed) = self.decode_literal_field(&input[pos..], 4)?;
                 pos += consumed;
-                decoded_bytes =
-                    decoded_bytes.saturating_add(name.chars().count() + val.chars().count());
+                decoded_bytes = decoded_bytes.saturating_add(latin1_len(&name) + latin1_len(&val));
                 out.push((name, val));
             }
             if max_headers > 0 && out.len() > max_headers {
@@ -77,7 +88,7 @@ impl HpackDecoder {
                 return Err("headers too large");
             }
         }
-        Ok(out)
+        Ok(())
     }
 
     fn decode_literal_field(
@@ -113,7 +124,7 @@ impl HpackDecoder {
     }
 
     fn insert(&mut self, name: String, val: String) {
-        let entry_size = name.chars().count() + val.chars().count() + ENTRY_OVERHEAD;
+        let entry_size = latin1_len(&name) + latin1_len(&val) + ENTRY_OVERHEAD;
         if entry_size > self.max_table_size {
             self.dynamic.clear();
             self.dyn_size = 0;
@@ -127,7 +138,7 @@ impl HpackDecoder {
     fn evict(&mut self) {
         while self.dyn_size > self.max_table_size {
             if let Some((k, v)) = self.dynamic.pop_back() {
-                self.dyn_size -= k.chars().count() + v.chars().count() + ENTRY_OVERHEAD;
+                self.dyn_size -= latin1_len(&k) + latin1_len(&v) + ENTRY_OVERHEAD;
             } else {
                 self.dyn_size = 0;
                 break;
@@ -136,8 +147,16 @@ impl HpackDecoder {
     }
 }
 
-/// Encode response `:status` and lowercase headers into an HPACK header block.
-pub fn encode_response_headers(status: u16, headers: &[(&str, &str)], out: &mut Vec<u8>) {
+#[inline]
+fn latin1_len(s: &str) -> usize {
+    if s.is_ascii() {
+        s.len()
+    } else {
+        s.chars().count()
+    }
+}
+
+fn encode_status(status: u16, out: &mut Vec<u8>) {
     match status {
         200 => out.push(0x80 | 8),
         204 => out.push(0x80 | 9),
@@ -153,13 +172,101 @@ pub fn encode_response_headers(status: u16, headers: &[(&str, &str)], out: &mut 
             encode_raw_string(buf.format(status).as_bytes(), out);
         }
     }
+}
 
+/// Encode response `:status` and lowercase headers into an HPACK header block.
+pub fn encode_response_headers(status: u16, headers: &[(&str, &str)], out: &mut Vec<u8>) {
+    encode_status(status, out);
     encode_header_fields(headers, out);
+}
+
+#[inline]
+fn find_crlf(slice: &[u8]) -> Option<usize> {
+    let mut off = 0usize;
+    while let Some(pos) = memchr::memchr(b'\r', &slice[off..]) {
+        let idx = off + pos;
+        if slice.get(idx + 1) == Some(&b'\n') {
+            return Some(idx);
+        }
+        off = idx + 1;
+    }
+    None
+}
+
+/// Zero-allocation iterator over `name: value\r\n` entries in an HTTP/1.1 header block,
+/// skipping empty/non-UTF-8 names and HTTP/2 connection-specific forbidden headers.
+pub fn iter_header_block(block: &[u8]) -> impl Iterator<Item = (&str, &[u8])> {
+    let mut pos = 0usize;
+    std::iter::from_fn(move || {
+        while pos < block.len() {
+            let end = find_crlf(&block[pos..]).map_or(block.len(), |r| pos + r);
+            let line = &block[pos..end];
+            pos = (end + 2).min(block.len());
+            let Some(colon) = memchr::memchr(b':', line) else {
+                continue;
+            };
+            let key_bytes = line[..colon].trim_ascii();
+            if key_bytes.is_empty() {
+                continue;
+            }
+            let Ok(key) = std::str::from_utf8(key_bytes) else {
+                continue;
+            };
+            if is_h2_forbidden_header(key) {
+                continue;
+            }
+            let val_bytes = line[colon + 1..].trim_ascii();
+            return Some((key, val_bytes));
+        }
+        None
+    })
+}
+
+/// Encode response `:status`, a raw HTTP/1.1 header block (`name: val\r\n`), optional `date`,
+/// and `content-length` directly into an HPACK header block with zero heap allocations.
+pub fn encode_response_header_block(
+    status: u16,
+    block: &[u8],
+    date_text: &[u8],
+    body_len: usize,
+    out: &mut Vec<u8>,
+) {
+    encode_status(status, out);
+    let mut has_cl = false;
+    for (key, val_bytes) in iter_header_block(block) {
+        if key.eq_ignore_ascii_case("content-length") {
+            has_cl = true;
+        }
+        encode_header_field_bytes(key, val_bytes, out);
+    }
+    if !date_text.is_empty() {
+        encode_int(0x00, 4, 33, out);
+        encode_raw_string(date_text, out);
+    }
+    if !matches!(status, 100..=199 | 204 | 304) && !(body_len == 0 && has_cl) {
+        encode_int(0x00, 4, 28, out);
+        let mut buf = itoa::Buffer::new();
+        encode_raw_string(buf.format(body_len).as_bytes(), out);
+    }
 }
 
 /// Encode HTTP/2 trailer fields (no `:status` pseudo-header) into an HPACK header block.
 pub fn encode_trailers(trailers: &[(&str, &str)], out: &mut Vec<u8>) {
     encode_header_fields(trailers, out);
+}
+
+#[inline]
+fn encode_header_field_bytes(name: &str, val_bytes: &[u8], out: &mut Vec<u8>) {
+    if is_h2_forbidden_header(name) {
+        return;
+    }
+    if let Some(static_idx) = static_name_index(name) {
+        encode_int(0x00, 4, static_idx, out);
+    } else {
+        out.push(0x00);
+        encode_lowercase_string(name.as_bytes(), out);
+    }
+    encode_raw_string(val_bytes, out);
 }
 
 fn encode_header_fields(headers: &[(&str, &str)], out: &mut Vec<u8>) {
@@ -254,7 +361,14 @@ fn decode_string(input: &[u8]) -> Result<(String, usize), &'static str> {
     if huffman {
         let mut decoded = Vec::with_capacity(raw.len() * 2);
         huffman_decode(raw, &mut decoded)?;
-        Ok((decoded.into_iter().map(char::from).collect(), end))
+        let s = if decoded.is_ascii() {
+            String::from_utf8(decoded).unwrap_or_default()
+        } else {
+            decoded.into_iter().map(char::from).collect()
+        };
+        Ok((s, end))
+    } else if raw.is_ascii() {
+        Ok((std::str::from_utf8(raw).unwrap_or_default().to_owned(), end))
     } else {
         Ok((raw.iter().map(|&b| char::from(b)).collect(), end))
     }

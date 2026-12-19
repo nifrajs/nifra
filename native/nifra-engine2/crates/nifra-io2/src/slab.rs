@@ -111,6 +111,14 @@ impl<T> ConnSlab<T> {
             Some((id, val))
         })
     }
+
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (u32, &mut T)> {
+        self.slots.iter_mut().enumerate().filter_map(|(idx, s)| {
+            let val = s.value.as_mut()?;
+            let id = ((u32::from(s.gen)) << SLOT_BITS) | (idx as u32);
+            Some((id, val))
+        })
+    }
 }
 
 #[cfg(test)]

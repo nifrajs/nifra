@@ -60,13 +60,43 @@ export type WsUpgradeOutcome =
       ): (payload: string | ArrayBufferView | ArrayBuffer) => void
     }
 
+const MAX_TIMER_DELAY_MS = 2_147_483_647
+
+interface CancellableTimer {
+  cancel(): void
+}
+
+function scheduleLifetimeTimer(ms: number, onExpire: () => void): CancellableTimer {
+  let remaining = ms
+  let handle: ReturnType<typeof setTimeout> | undefined
+  let cancelled = false
+  const arm = (): void => {
+    if (cancelled) return
+    const delay = remaining > MAX_TIMER_DELAY_MS ? MAX_TIMER_DELAY_MS : remaining
+    remaining -= delay
+    handle = setTimeout(() => {
+      if (cancelled) return
+      if (remaining > 0) arm()
+      else onExpire()
+    }, delay)
+    handle.unref()
+  }
+  arm()
+  return {
+    cancel() {
+      cancelled = true
+      if (handle !== undefined) clearTimeout(handle)
+    },
+  }
+}
+
 interface ActiveWs {
   readonly ws: Engine2Ws
   readonly handler: NifraWsHandler
   readonly pubsub: WsPubSub
   readonly maxPayloadBytes: number | undefined
   readonly asyncScope: AsyncResource | undefined
-  readonly lifetimeTimer: ReturnType<typeof setTimeout> | undefined
+  readonly lifetimeTimer: CancellableTimer | undefined
   closed: boolean
 }
 
@@ -264,11 +294,10 @@ export class WsRegistry {
       )
       const lifetimeTimer =
         this.#maxLifetimeMs > 0
-          ? setTimeout(() => {
+          ? scheduleLifetimeTimer(this.#maxLifetimeMs, () => {
               ws.close(1001, "max lifetime exceeded")
-            }, this.#maxLifetimeMs)
+            })
           : undefined
-      lifetimeTimer?.unref()
       const entry: ActiveWs = {
         ws,
         handler: outcome.handler,
@@ -299,7 +328,7 @@ export class WsRegistry {
 
   closeAll(): void {
     for (const [id, entry] of this.#sockets) {
-      if (entry.lifetimeTimer !== undefined) clearTimeout(entry.lifetimeTimer)
+      entry.lifetimeTimer?.cancel()
       entry.ws.readyState = 3
       if (!entry.closed) {
         entry.closed = true
@@ -337,7 +366,7 @@ export class WsRegistry {
   #onClose(wsId: number, code: number, reason: string): void {
     const entry = this.#sockets.get(wsId)
     if (entry === undefined || entry.closed) return
-    if (entry.lifetimeTimer !== undefined) clearTimeout(entry.lifetimeTimer)
+    entry.lifetimeTimer?.cancel()
     entry.closed = true
     entry.ws.readyState = 3
     this.#sockets.delete(wsId)

@@ -73,10 +73,12 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
   let currentRequestScope: AsyncResource | undefined
   let pooledSource: Engine2Source | undefined
   let batchDiagActive = false
+  let inBatchDispatch = false
 
   const finish = (source: Engine2Source): void => {
     if (source.settled) return
     source.settled = true
+    reqBodyRegistry?.retire(source.requestId)
     inflight.delete(source.requestId)
     source.release()
   }
@@ -151,9 +153,10 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
     } else if (queue.queueOutcome(source.requestId, outcome, isHead)) {
       source.responseStatus = outcome.kind === "response" ? outcome.response.status : outcome.status
       source.settled = true
-      inflight.delete(source.requestId)
+      reqBodyRegistry?.retire(source.requestId)
+      if (!inBatchDispatch) inflight.delete(source.requestId)
       source.release()
-      queue.flushSoon()
+      if (!inBatchDispatch) queue.flushSoon()
       if (pooledSource === undefined && source.canReuse()) pooledSource = source
     } else {
       inflight.set(source.requestId, source)
@@ -272,7 +275,7 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
     }
 
     let source: Engine2Source
-    if (pooledSource !== undefined) {
+    if (pooledSource !== undefined && pooledSource.canReuse()) {
       source = pooledSource
       pooledSource = undefined
       source.reset(
@@ -369,6 +372,7 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
         queue.queueSync(reqId, queue.tpl500, INTERNAL_ERROR_BODY)
       }
       source.settled = true
+      reqBodyRegistry?.retire(reqId)
       source.release()
     }
   }
@@ -389,19 +393,25 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
   }
 
   const dispatchAll = (count: number): void => {
-    for (let i = 0; i < count; i++) {
-      try {
-        dispatchIsolated(i)
-      } catch (error) {
-        if (report !== undefined) {
-          if (requestScope) report(error)
-          else serveScope.runInAsyncScope(report, undefined, error)
+    inBatchDispatch = true
+    try {
+      for (let i = 0; i < count; i++) {
+        try {
+          dispatchIsolated(i)
+        } catch (error) {
+          if (report !== undefined) {
+            if (requestScope) report(error)
+            else serveScope.runInAsyncScope(report, undefined, error)
+          }
+          const reqId = bufs.inMeta[i * bufs.inSlotU32s] ?? 0
+          const source = inflight.get(reqId)
+          if (source === undefined) queue.queueSync(reqId, queue.tpl500, INTERNAL_ERROR_BODY)
+          else fail(source, error)
         }
-        const reqId = bufs.inMeta[i * bufs.inSlotU32s] ?? 0
-        const source = inflight.get(reqId)
-        if (source === undefined) queue.queueSync(reqId, queue.tpl500, INTERNAL_ERROR_BODY)
-        else fail(source, error)
       }
+    } finally {
+      inBatchDispatch = false
+      queue.flush()
     }
   }
 
@@ -409,6 +419,5 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
     batchDiagActive = hasHttpDiagnosticsSubscribers()
     if (requestScope) serveScope.runInAsyncScope(dispatchAll, undefined, count)
     else dispatchAll(count)
-    queue.flush()
   }
 }

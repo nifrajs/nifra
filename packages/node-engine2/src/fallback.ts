@@ -29,6 +29,19 @@ export async function serveWithNodeFallback(
       "@nifrajs/node-engine2: `http2` is not supported by `@nifrajs/node` fallback",
     )
   }
+  if (options.path !== undefined) {
+    throw new TypeError(
+      "@nifrajs/node-engine2: `path` is not supported by `@nifrajs/node` fallback",
+    )
+  }
+  if (options.engine?.listenerFd !== undefined) {
+    throw new TypeError(
+      "@nifrajs/node-engine2: `engine.listenerFd` is not supported by `@nifrajs/node` fallback",
+    )
+  }
+  if (options.tls !== undefined) {
+    throw new TypeError("@nifrajs/node-engine2: `tls` is not supported by `@nifrajs/node` fallback")
+  }
   type NodeServeOpts = Parameters<typeof serveNode>[1]
   const nodeOpts: { -readonly [K in keyof NodeServeOpts]: NodeServeOpts[K] } = {
     port: options.port ?? 0,
@@ -40,6 +53,7 @@ export async function serveWithNodeFallback(
   if (options.allowedHosts !== undefined) nodeOpts.allowedHosts = options.allowedHosts
   if (options.canonicalHost !== undefined) nodeOpts.canonicalHost = options.canonicalHost
   if (options.normalizeTarget !== undefined) nodeOpts.normalizeTarget = options.normalizeTarget
+  if (options.gracefulSignals !== undefined) nodeOpts.gracefulSignals = options.gracefulSignals
 
   const nodeServer = await serveNode(app, nodeOpts)
   const noTls = (): never => {

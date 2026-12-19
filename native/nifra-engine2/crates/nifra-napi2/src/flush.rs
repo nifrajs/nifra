@@ -7,13 +7,14 @@ use nifra_http2::abi::OUT_SLOT_U32S;
 use nifra_http2::compress::compress_bytes;
 use nifra_http2::date;
 use nifra_http2::h1::write_block_response_at;
-use nifra_io2::UvServer;
+use nifra_io2::{UvBatchWriter, UvServer};
 
 use crate::batch::SharedState;
 use crate::slab::PendingReq;
 
 /// Payloads at or above 64 KiB are compressed on libuv's worker pool to keep the event loop snappy.
 const OFFLOAD_COMPRESS_BYTES: usize = 64 * 1024;
+const COALESCE_FLUSH_BYTES: usize = 64 * 1024;
 
 /// Cached HTTP date stamp + reusable frame scratch buffer for response flushing.
 pub(crate) struct FlushStamp<'a> {
@@ -50,24 +51,83 @@ pub(crate) fn flush_batch(
     let mut i = 0usize;
 
     while i < n {
+        let mut fallback = false;
         let mut slot_conn_id = None;
-        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            while i < n {
-                slot_conn_id = None;
-                let base = i * OUT_SLOT_U32S;
-                let req_id = meta[base];
-                let tpl_or_status = meta[base + 1];
-                let data_off = meta[base + 2] as usize;
-                let body_len = meta[base + 3] as usize;
-                let block_len = meta[base + 4] as usize;
+        let mut run_conn_id: Option<u32> = None;
+        let mut run_valid_len = 0usize;
+        let panicked = server.with_batch_writer(|mut writer| {
+            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                while i < n {
+                    slot_conn_id = None;
+                    let (req_id, tpl_or_status, data_off, body_len, block_len) =
+                        read_out_slot(meta, i);
+                    if block_len != 0 {
+                        fallback = true;
+                        break;
+                    }
+                    let body = data.get(data_off..data_off + body_len).unwrap_or(&[]);
+                    let mut stamp = FlushStamp {
+                        sec,
+                        date_text: &date_text,
+                        frame: &mut frame,
+                        out_conn_id: Some(&mut slot_conn_id),
+                        shared,
+                    };
+                    if !finish_h1_fast_batched(
+                        &mut writer,
+                        st,
+                        req_id,
+                        tpl_or_status,
+                        body,
+                        &mut stamp,
+                        &mut run_conn_id,
+                        &mut run_valid_len,
+                    ) {
+                        fallback = true;
+                        break;
+                    }
+                    i += 1;
+                }
+                if let Some(prev_cid) = run_conn_id.take() {
+                    frame.truncate(run_valid_len);
+                    flush_coalesced_run(&mut writer, st, prev_cid, &mut frame, false);
+                    run_valid_len = 0;
+                }
+            }));
+            if res.is_err() {
+                let req_id = meta[i * OUT_SLOT_U32S];
+                let conn_id = slot_conn_id.or_else(|| st.remove_pending(req_id).map(|p| p.conn_id));
+                if let Some(prev_cid) = run_conn_id.take() {
+                    if conn_id != Some(prev_cid) {
+                        frame.truncate(run_valid_len);
+                        flush_coalesced_run(&mut writer, st, prev_cid, &mut frame, false);
+                    }
+                }
+                frame.clear();
+                run_valid_len = 0;
+                if let Some(cid) = conn_id {
+                    writer.close_conn(cid);
+                    crate::dispatch_events::abort_conn_siblings(st, cid);
+                }
+                return true;
+            }
+            false
+        });
+        if panicked {
+            i += 1;
+            continue;
+        }
+        if fallback {
+            let mut fb_conn_id = None;
+            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let (req_id, tpl_or_status, data_off, body_len, block_len) = read_out_slot(meta, i);
                 let mut stamp = FlushStamp {
                     sec,
                     date_text: &date_text,
                     frame: &mut frame,
-                    out_conn_id: Some(&mut slot_conn_id),
+                    out_conn_id: Some(&mut fb_conn_id),
                     shared,
                 };
-
                 if block_len == 0 {
                     let body = data.get(data_off..data_off + body_len).unwrap_or(&[]);
                     finish_prepared(server, st, req_id, tpl_or_status, body, &mut stamp);
@@ -85,20 +145,23 @@ pub(crate) fn flush_batch(
                         &mut stamp,
                     );
                 }
-                i += 1;
-            }
-        }));
-        if res.is_err() {
-            let req_id = meta[i * OUT_SLOT_U32S];
-            let conn_id = slot_conn_id.or_else(|| st.remove_pending(req_id).map(|p| p.conn_id));
-            if let Some(cid) = conn_id {
-                server.close_conn(cid);
-                crate::dispatch_events::abort_conn_siblings(st, cid);
+            }));
+            if res.is_err() {
+                let req_id = meta[i * OUT_SLOT_U32S];
+                let conn_id = fb_conn_id.or_else(|| st.remove_pending(req_id).map(|p| p.conn_id));
+                if let Some(cid) = conn_id {
+                    server.close_conn(cid);
+                    crate::dispatch_events::abort_conn_siblings(st, cid);
+                }
             }
             i += 1;
         }
     }
 
+    frame.clear();
+    if frame.capacity() > COALESCE_FLUSH_BYTES {
+        frame.shrink_to(4096);
+    }
     st.scratch_frame = frame;
 }
 
@@ -161,30 +224,47 @@ fn finish_response(
         return false;
     };
     if let Some(stream_id) = pending.h2_stream_id() {
-        return match kind {
+        let trailers = pending.take_res_trailers();
+        let outcome = match kind {
             FlushKind::Prepared(tpl) => {
-                let Some((status, hdrs)) = st.templates.meta(tpl) else {
+                let SharedState {
+                    ref templates,
+                    ref mut conns,
+                    ..
+                } = *st;
+                let Some((status, hdrs)) = templates.meta(tpl) else {
                     return false;
                 };
-                let copy = hdrs.to_vec();
-                finish_h2_pending(
+                crate::h2::finish_h2_block_on_conns(
                     server,
-                    st,
-                    &mut pending,
+                    conns,
+                    pending.conn_id,
                     stream_id,
-                    (status, &copy, body),
-                    stamp,
+                    status,
+                    hdrs,
+                    body,
+                    &trailers,
+                    stamp.date_text,
+                    stamp.frame,
                 )
             }
-            FlushKind::Block(status, block) => finish_h2_pending(
+            FlushKind::Block(status, block) => crate::h2::finish_h2_block_on_conns(
                 server,
-                st,
-                &mut pending,
+                &mut st.conns,
+                pending.conn_id,
                 stream_id,
-                (status, block, body),
-                stamp,
+                status,
+                block,
+                body,
+                &trailers,
+                stamp.date_text,
+                stamp.frame,
             ),
         };
+        if outcome == crate::h2::H2BlockWrite::Closed {
+            crate::dispatch_events::abort_conn_siblings(st, pending.conn_id);
+        }
+        return outcome == crate::h2::H2BlockWrite::Written;
     }
     stamp.frame.clear();
     let try_comp =
@@ -234,29 +314,6 @@ fn finish_response(
         req_id,
         stamp.frame,
         !pending.keep_alive,
-    )
-}
-
-fn finish_h2_pending(
-    server: &UvServer,
-    st: &mut SharedState,
-    pending: &mut PendingReq,
-    stream_id: u32,
-    (status, headers, body): (u16, &[u8], &[u8]),
-    stamp: &mut FlushStamp<'_>,
-) -> bool {
-    let trailers = pending.take_res_trailers();
-    crate::h2::finish_h2_block(
-        server,
-        st,
-        pending.conn_id,
-        stream_id,
-        status,
-        headers,
-        body,
-        &trailers,
-        stamp.date_text,
-        stamp.frame,
     )
 }
 
@@ -340,6 +397,10 @@ fn try_deliver_compressed_h1(
                     close_after,
                 );
                 st.scratch_frame = frame;
+                drop(st);
+                crate::server_ops::fire_deferred_aborts(&shared_cb);
+                crate::server_ops::fire_deferred_tunnel_closes(&shared_cb);
+                crate::server_ops::fire_deferred_writables(&shared_cb);
             },
         );
         if queued.is_ok() {
@@ -368,8 +429,157 @@ fn try_deliver_compressed_h1(
     )
 }
 
+#[inline]
+fn flush_coalesced_run(
+    writer: &mut UvBatchWriter<'_>,
+    st: &mut SharedState,
+    conn_id: u32,
+    frame: &mut Vec<u8>,
+    should_close: bool,
+) {
+    if frame.is_empty() && !should_close {
+        return;
+    }
+    let res = writer.write_conn(conn_id, frame, should_close);
+    frame.clear();
+    if res == nifra_io2::WriteResult::Closed {
+        if !should_close {
+            crate::dispatch_events::abort_conn_siblings(st, conn_id);
+        } else {
+            st.conns.remove(conn_id);
+        }
+    } else if should_close {
+        st.conns.remove(conn_id);
+    }
+}
+
+/// Fast path for uncompressed prepared HTTP/1.1 replies inside `flush_batch`, reusing `writer`
+/// and coalescing consecutive in-order writes for the same `conn_id` into `stamp.frame`.
+/// Returns `false` to fall back to the general path (H2, compression, missing template/pending).
+#[allow(clippy::too_many_arguments)]
+fn finish_h1_fast_batched(
+    writer: &mut UvBatchWriter<'_>,
+    st: &mut SharedState,
+    req_id: u32,
+    template_id: u32,
+    body: &[u8],
+    stamp: &mut FlushStamp<'_>,
+    run_conn_id: &mut Option<u32>,
+    run_valid_len: &mut usize,
+) -> bool {
+    if !body.is_empty() && st.compression.enabled && body.len() >= st.compression.min_bytes {
+        return false;
+    }
+    if st.templates.meta(template_id).is_none() {
+        return false;
+    }
+    let Some(pending) = st.pending.get(req_id) else {
+        return false;
+    };
+    if pending.h2_stream_id().is_some() {
+        return false;
+    }
+    let Some(pending) = take_pending(st, req_id, &mut stamp.out_conn_id) else {
+        return false;
+    };
+    let conn_id = pending.conn_id;
+    let close_after = !pending.keep_alive;
+    let is_head = st.conns.get_mut(conn_id).is_some_and(|c| c.is_head(req_id));
+    if !is_head {
+        let mut parked = Vec::with_capacity(128 + body.len());
+        if st.templates.write_prepared_at(
+            template_id,
+            stamp.sec,
+            stamp.date_text,
+            body,
+            &mut parked,
+        ) {
+            if let Some(conn) = st.conns.get_mut(conn_id) {
+                conn.park_frame(req_id, parked, close_after);
+            }
+        }
+        return true;
+    }
+    if let Some(prev_cid) = *run_conn_id {
+        if prev_cid != conn_id {
+            stamp.frame.truncate(*run_valid_len);
+            flush_coalesced_run(writer, st, prev_cid, stamp.frame, false);
+            *run_conn_id = None;
+            *run_valid_len = 0;
+        }
+    } else {
+        stamp.frame.clear();
+        *run_valid_len = 0;
+    }
+    let before = stamp.frame.len();
+    if !st
+        .templates
+        .write_prepared_at(template_id, stamp.sec, stamp.date_text, body, stamp.frame)
+    {
+        stamp.frame.truncate(before);
+        return true;
+    }
+    let mut should_close = close_after;
+    let mut promoted = None;
+    if let Some(conn) = st.conns.get_mut(conn_id) {
+        if conn
+            .body_stream
+            .as_ref()
+            .is_some_and(|bs| bs.req_id == req_id)
+        {
+            conn.body_stream = None;
+            conn.refuse_input = true;
+            should_close = true;
+        }
+        conn.finish_head(stamp.frame, &mut should_close);
+        promoted = (conn.head_req_id != 0).then_some(conn.head_req_id);
+        if !should_close && conn.eof_close && conn.is_empty() {
+            should_close = true;
+        }
+    }
+    if !should_close {
+        if let Some(next_id) = promoted {
+            if st
+                .pending
+                .get(next_id)
+                .and_then(|p| p.cold.as_ref())
+                .is_some_and(|c| c.waiting_head)
+            {
+                st.deferred_writables.push(next_id);
+            }
+        }
+    }
+    *run_valid_len = stamp.frame.len();
+    if should_close || stamp.frame.len() >= COALESCE_FLUSH_BYTES {
+        flush_coalesced_run(writer, st, conn_id, stamp.frame, should_close);
+        *run_conn_id = None;
+        *run_valid_len = 0;
+    } else {
+        *run_conn_id = Some(conn_id);
+    }
+    true
+}
+
 fn deliver_h1_frame(
     server: &UvServer,
+    st: &mut SharedState,
+    conn_id: u32,
+    req_id: u32,
+    frame: &mut Vec<u8>,
+    close_after: bool,
+) -> bool {
+    deliver_h1_frame_with(
+        |cid, bytes, close| server.write_to_conn(cid, bytes, close),
+        st,
+        conn_id,
+        req_id,
+        frame,
+        close_after,
+    )
+}
+
+fn deliver_h1_frame_with(
+    mut write_fn: impl FnMut(u32, &[u8], bool) -> nifra_io2::WriteResult,
     st: &mut SharedState,
     conn_id: u32,
     req_id: u32,
@@ -385,11 +595,33 @@ fn deliver_h1_frame(
         return true;
     }
     let mut should_close = close_after;
+    if conn
+        .body_stream
+        .as_ref()
+        .is_some_and(|bs| bs.req_id == req_id)
+    {
+        conn.body_stream = None;
+        conn.refuse_input = true;
+        should_close = true;
+    }
     conn.finish_head(frame, &mut should_close);
+    let promoted = (conn.head_req_id != 0).then_some(conn.head_req_id);
     if !should_close && conn.eof_close && conn.is_empty() {
         should_close = true;
     }
-    let res = server.write_to_conn(conn_id, frame, should_close);
+    if !should_close {
+        if let Some(next_id) = promoted {
+            if st
+                .pending
+                .get(next_id)
+                .and_then(|p| p.cold.as_ref())
+                .is_some_and(|c| c.waiting_head)
+            {
+                st.deferred_writables.push(next_id);
+            }
+        }
+    }
+    let res = write_fn(conn_id, frame, should_close);
     if res == nifra_io2::WriteResult::Closed {
         if !should_close {
             crate::dispatch_events::abort_conn_siblings(st, conn_id);
@@ -400,4 +632,16 @@ fn deliver_h1_frame(
         st.conns.remove(conn_id);
     }
     true
+}
+
+#[inline]
+fn read_out_slot(meta: &[u32], i: usize) -> (u32, u32, usize, usize, usize) {
+    let base = i * OUT_SLOT_U32S;
+    (
+        meta[base],
+        meta[base + 1],
+        meta[base + 2] as usize,
+        meta[base + 3] as usize,
+        meta[base + 4] as usize,
+    )
 }

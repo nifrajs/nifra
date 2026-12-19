@@ -231,6 +231,7 @@ pub(crate) fn on_ws_data(
     let Some(ws) = st.conns.get_mut(conn_id).and_then(|c| c.ws.as_mut()) else {
         return ConnAction::CloseNow;
     };
+    let was_open_before_feed = !ws.close_sent();
     let mut events = Vec::new();
     let (consumed, should_close) = ws.feed(read_buf, &mut events, write_buf);
     if should_close {
@@ -241,14 +242,18 @@ pub(crate) fn on_ws_data(
     }
     drop(st);
 
+    let mut saw_close_event = false;
     for ev in events {
         let (raw_env, msg_ref, close_ref, ws_open) = {
             let mut st = shared.borrow_mut();
-            let open = st
-                .conns
-                .get_mut(conn_id)
-                .and_then(|c| c.ws.as_ref())
-                .is_some_and(|w| !w.close_sent());
+            let open = was_open_before_feed
+                && !saw_close_event
+                && (should_close
+                    || st
+                        .conns
+                        .get_mut(conn_id)
+                        .and_then(|c| c.ws.as_ref())
+                        .is_some_and(|w| !w.close_sent()));
             (st.raw_env, st.on_ws_message_ref, st.on_ws_close_ref, open)
         };
         match ev {
@@ -265,12 +270,14 @@ pub(crate) fn on_ws_data(
                 }
             }
             WsEvent::Close(code, reason) => {
+                saw_close_event = true;
                 if !close_ref.is_null() {
                     // SAFETY: Event-loop thread with `shared` unborrowed.
                     unsafe { call_js_ws_close(raw_env, close_ref, conn_id, code, &reason) };
                 }
             }
             WsEvent::ProtocolError(code) => {
+                saw_close_event = true;
                 if !close_ref.is_null() {
                     // SAFETY: Event-loop thread with `shared` unborrowed.
                     unsafe { call_js_ws_close(raw_env, close_ref, conn_id, code, "") };

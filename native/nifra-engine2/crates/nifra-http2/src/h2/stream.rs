@@ -35,23 +35,37 @@ pub enum H2Event {
 
 pub(crate) type PartialStream = H2Request;
 
-/// Original octets of a decoded HPACK string (decoding maps every octet to the `char` of the same value).
-fn latin1_bytes(s: &str) -> Vec<u8> {
-    s.chars().map(|c| c as u8).collect()
+/// Appends the original octets of a decoded HPACK string straight into `out` without allocating.
+#[inline]
+fn push_latin1(out: &mut Vec<u8>, s: &str) {
+    if s.is_ascii() {
+        out.extend_from_slice(s.as_bytes());
+    } else {
+        out.reserve(s.chars().count());
+        for c in s.chars() {
+            out.push(c as u8);
+        }
+    }
 }
 
-/// The octets of `s` as UTF-8 text, or `None` when they are not valid UTF-8.
-fn latin1_to_utf8(s: &str) -> Option<String> {
-    String::from_utf8(latin1_bytes(s)).ok()
+/// Converts a decoded HPACK string into UTF-8 text, reusing the buffer without allocating on ASCII.
+#[inline]
+fn latin1_to_utf8_owned(s: String) -> Option<String> {
+    if s.is_ascii() {
+        Some(s)
+    } else {
+        let bytes: Vec<u8> = s.chars().map(|c| c as u8).collect();
+        String::from_utf8(bytes).ok()
+    }
 }
 
+#[inline]
 fn has_field_delimiter(s: &str) -> bool {
-    s.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0'))
-        || s.chars().any(|c| matches!(c, '\r' | '\n' | '\0'))
+    memchr::memchr3(b'\r', b'\n', 0, s.as_bytes()).is_some()
 }
 
 pub(crate) fn build_partial_stream(
-    headers: &[(String, String)],
+    headers: &mut [(String, String)],
     max_uri_size: usize,
 ) -> Result<PartialStream, u32> {
     let mut method = String::new();
@@ -59,29 +73,29 @@ pub(crate) fn build_partial_stream(
     let mut authority: Option<String> = None;
     let mut protocol: Option<String> = None;
     let mut host_hdr: Option<String> = None;
-    let mut content_type: Option<String> = None;
+    let mut content_type_idx: Option<usize> = None;
     let mut declared_content_length: Option<u64> = None;
-    let mut cookies: Vec<String> = Vec::new();
+    let mut has_cookie = false;
     let mut raw_head = Vec::with_capacity(256);
 
-    for (k, v) in headers {
+    for (i, (k, v)) in headers.iter_mut().enumerate() {
         if has_field_delimiter(k) || has_field_delimiter(v) {
             return Err(ERR_PROTOCOL_ERROR);
         }
         match k.as_str() {
-            ":method" => method = v.clone(),
-            ":path" => raw_target = v.clone(),
-            ":authority" => authority = Some(v.clone()),
-            ":protocol" => protocol = Some(v.clone()),
+            ":method" => method = std::mem::take(v),
+            ":path" => raw_target = std::mem::take(v),
+            ":authority" => authority = Some(std::mem::take(v)),
+            ":protocol" => protocol = Some(std::mem::take(v)),
             ":scheme" => {}
             _ if k.starts_with(':') => return Err(ERR_PROTOCOL_ERROR),
             _ => {
                 if k == "host" {
-                    host_hdr = Some(v.clone());
+                    host_hdr = Some(std::mem::take(v));
                 } else if k == "content-type" {
-                    content_type = Some(v.clone());
+                    content_type_idx = Some(i);
                 } else if k == "cookie" {
-                    cookies.push(v.clone());
+                    has_cookie = true;
                 } else if k == "content-length" {
                     let cl_str = v.trim();
                     let cl = cl_str.parse::<u64>().map_err(|_| ERR_PROTOCOL_ERROR)?;
@@ -112,57 +126,78 @@ pub(crate) fn build_partial_stream(
         }
     }
 
-    let raw_target_bytes = latin1_bytes(&raw_target);
-    if max_uri_size > 0 && raw_target_bytes.len() > max_uri_size {
-        return Err(ERR_PROTOCOL_ERROR);
-    }
-
     // Synthesize an HTTP/1.1-compatible raw_head (original octets) for `getHeader`/`getHeaders`.
-    raw_head.extend_from_slice(method.as_bytes());
-    raw_head.push(b' ');
-    raw_head.extend_from_slice(&raw_target_bytes);
-    raw_head.extend_from_slice(b" HTTP/2.0\r\n");
+    let mut target = if raw_target.is_ascii() {
+        if max_uri_size > 0 && raw_target.len() > max_uri_size {
+            return Err(ERR_PROTOCOL_ERROR);
+        }
+        raw_head.extend_from_slice(method.as_bytes());
+        raw_head.push(b' ');
+        raw_head.extend_from_slice(raw_target.as_bytes());
+        raw_head.extend_from_slice(b" HTTP/2.0\r\n");
+        raw_target
+    } else {
+        let raw_target_bytes: Vec<u8> = raw_target.chars().map(|c| c as u8).collect();
+        if max_uri_size > 0 && raw_target_bytes.len() > max_uri_size {
+            return Err(ERR_PROTOCOL_ERROR);
+        }
+        raw_head.extend_from_slice(method.as_bytes());
+        raw_head.push(b' ');
+        raw_head.extend_from_slice(&raw_target_bytes);
+        raw_head.extend_from_slice(b" HTTP/2.0\r\n");
+        String::from_utf8(raw_target_bytes).map_err(|_| ERR_PROTOCOL_ERROR)?
+    };
+
     let effective_host = authority.or(host_hdr);
     if let Some(ref h) = effective_host {
         raw_head.extend_from_slice(b"host: ");
-        raw_head.extend_from_slice(&latin1_bytes(h));
+        push_latin1(&mut raw_head, h);
         raw_head.extend_from_slice(b"\r\n");
     }
     if let Some(ref proto) = protocol {
         raw_head.extend_from_slice(b":protocol: ");
-        raw_head.extend_from_slice(&latin1_bytes(proto));
+        push_latin1(&mut raw_head, proto);
         raw_head.extend_from_slice(b"\r\n");
     }
-    for (k, v) in headers {
+    for (k, v) in headers.iter() {
         if k.starts_with(':') || k == "host" || k == "cookie" {
             continue;
         }
-        raw_head.extend_from_slice(&latin1_bytes(k));
+        push_latin1(&mut raw_head, k);
         raw_head.extend_from_slice(b": ");
-        raw_head.extend_from_slice(&latin1_bytes(v));
+        push_latin1(&mut raw_head, v);
         raw_head.extend_from_slice(b"\r\n");
     }
-    if !cookies.is_empty() {
+    if has_cookie {
         raw_head.extend_from_slice(b"cookie: ");
-        for (i, c) in cookies.iter().enumerate() {
-            if i > 0 {
-                raw_head.extend_from_slice(b"; ");
+        let mut first = true;
+        for (k, v) in headers.iter() {
+            if k == "cookie" {
+                if !first {
+                    raw_head.extend_from_slice(b"; ");
+                }
+                first = false;
+                push_latin1(&mut raw_head, v);
             }
-            raw_head.extend_from_slice(&latin1_bytes(c));
         }
         raw_head.extend_from_slice(b"\r\n");
     }
     raw_head.extend_from_slice(b"\r\n");
 
-    let target = String::from_utf8(raw_target_bytes).map_err(|_| ERR_PROTOCOL_ERROR)?;
     let (path, query) = match target.find('?') {
-        Some(idx) => (target[..idx].to_owned(), target[idx + 1..].to_owned()),
+        Some(idx) => {
+            let query = target[idx + 1..].to_owned();
+            target.truncate(idx);
+            (target, query)
+        }
         None => (target, String::new()),
     };
     let host_valid = effective_host.as_deref().is_none_or(is_valid_host);
-    let effective_host = effective_host.and_then(|h| latin1_to_utf8(&h));
-    let content_type = content_type.and_then(|ct| latin1_to_utf8(&ct));
-    let protocol = protocol.and_then(|p| latin1_to_utf8(&p));
+    let effective_host = effective_host.and_then(latin1_to_utf8_owned);
+    let content_type = content_type_idx
+        .map(|i| std::mem::take(&mut headers[i].1))
+        .and_then(latin1_to_utf8_owned);
+    let protocol = protocol.and_then(latin1_to_utf8_owned);
 
     Ok(H2Request {
         stream_id: 0,
@@ -184,15 +219,16 @@ pub(crate) fn build_partial_stream(
 
 pub(crate) fn append_trailers(
     stream: &mut PartialStream,
-    headers: &[(String, String)],
+    headers: &mut [(String, String)],
 ) -> Result<(), u32> {
-    for (k, v) in headers {
+    for (k, v) in headers.iter() {
         if k.starts_with(':') || has_field_delimiter(k) || has_field_delimiter(v) {
             return Err(ERR_PROTOCOL_ERROR);
         }
-        let name = latin1_to_utf8(k).ok_or(ERR_PROTOCOL_ERROR)?;
-        let value = latin1_to_utf8(v).ok_or(ERR_PROTOCOL_ERROR)?;
-        stream.trailers.push((name, value));
+    }
+    stream.trailers.reserve(headers.len());
+    for (k, v) in headers.iter_mut() {
+        stream.trailers.push((std::mem::take(k), std::mem::take(v)));
     }
     Ok(())
 }
@@ -248,12 +284,12 @@ mod tests {
 
     #[test]
     fn non_ascii_octets_survive_into_the_head_and_the_path() {
-        let headers = vec![
+        let mut headers = vec![
             (":method".to_owned(), "GET".to_owned()),
             (":path".to_owned(), latin1("/caf\u{e9}?q=\u{e9}".as_bytes())),
             ("x-name".to_owned(), latin1(&[b'J', 0xc3, 0xa9])),
         ];
-        let partial = build_partial_stream(&headers, 0).expect("valid request");
+        let partial = build_partial_stream(&mut headers, 0).expect("valid request");
         assert_eq!(partial.path, "/caf\u{e9}");
         assert_eq!(partial.query, "q=\u{e9}");
         assert!(partial
@@ -264,64 +300,98 @@ mod tests {
 
     #[test]
     fn a_path_that_is_not_utf8_is_a_protocol_error() {
-        let headers = vec![
+        let mut headers = vec![
             (":method".to_owned(), "GET".to_owned()),
             (":path".to_owned(), latin1(&[b'/', 0xff, 0xfe])),
         ];
         assert_eq!(
-            build_partial_stream(&headers, 0).err(),
+            build_partial_stream(&mut headers, 0).err(),
             Some(ERR_PROTOCOL_ERROR)
         );
     }
 
     #[test]
     fn rejects_crlf_and_nul_in_headers_and_pseudoheaders() {
-        let bad = vec![
+        let mut bad = vec![
             (":method".to_owned(), "GET".to_owned()),
             (":path".to_owned(), "/".to_owned()),
             ("x-note".to_owned(), "ok\r\nx-extra: yes".to_owned()),
         ];
         assert_eq!(
-            build_partial_stream(&bad, 0).err(),
+            build_partial_stream(&mut bad, 0).err(),
             Some(ERR_PROTOCOL_ERROR)
         );
 
-        let bad_nul = vec![
+        let mut bad_nul = vec![
             (":method".to_owned(), "GET".to_owned()),
             (":path".to_owned(), "/a\0b".to_owned()),
         ];
         assert_eq!(
-            build_partial_stream(&bad_nul, 0).err(),
+            build_partial_stream(&mut bad_nul, 0).err(),
             Some(ERR_PROTOCOL_ERROR)
         );
     }
 
     #[test]
     fn joins_multiple_cookie_headers_and_enforces_max_uri_size() {
-        let headers = vec![
+        let mut headers = vec![
             (":method".to_owned(), "GET".to_owned()),
             (":path".to_owned(), "/1234".to_owned()),
             ("cookie".to_owned(), "a=1".to_owned()),
             ("cookie".to_owned(), "b=2".to_owned()),
         ];
-        let partial = build_partial_stream(&headers, 5).expect("fits max_uri_size");
+        let partial = build_partial_stream(&mut headers, 5).expect("fits max_uri_size");
         let head = String::from_utf8(partial.raw_head).expect("utf8 head");
         assert!(head.contains("cookie: a=1; b=2\r\n"));
+
+        let mut headers2 = vec![
+            (":method".to_owned(), "GET".to_owned()),
+            (":path".to_owned(), "/1234".to_owned()),
+            ("cookie".to_owned(), "a=1".to_owned()),
+            ("cookie".to_owned(), "b=2".to_owned()),
+        ];
         assert_eq!(
-            build_partial_stream(&headers, 4).err(),
+            build_partial_stream(&mut headers2, 4).err(),
             Some(ERR_PROTOCOL_ERROR)
         );
     }
 
     #[test]
     fn retains_and_validates_content_length() {
-        let headers = vec![
+        let mut headers = vec![
             (":method".to_owned(), "POST".to_owned()),
             (":path".to_owned(), "/".to_owned()),
             ("content-length".to_owned(), "1".to_owned()),
         ];
-        let partial = build_partial_stream(&headers, 0).expect("valid header");
+        let partial = build_partial_stream(&mut headers, 0).expect("valid header");
         assert_eq!(partial.declared_content_length, Some(1));
         assert_eq!(validate_content_length(&partial), Err(ERR_PROTOCOL_ERROR));
+    }
+
+    #[test]
+    fn joins_three_duplicate_cookies_including_non_ascii_without_extra_cookie_lines() {
+        let mut headers = vec![
+            (":method".to_owned(), "GET".to_owned()),
+            (":path".to_owned(), "/items".to_owned()),
+            ("cookie".to_owned(), "a=1".to_owned()),
+            ("x-custom".to_owned(), latin1(b"caf\xE9")),
+            ("cookie".to_owned(), "b=2".to_owned()),
+            ("cookie".to_owned(), latin1(b"c=\xE9")),
+        ];
+        let partial = build_partial_stream(&mut headers, 0).expect("valid request");
+        assert!(partial
+            .raw_head
+            .windows(b"cookie: a=1; b=2; c=\xE9\r\n".len())
+            .any(|w| w == b"cookie: a=1; b=2; c=\xE9\r\n"));
+        assert!(partial
+            .raw_head
+            .windows(b"x-custom: caf\xE9\r\n".len())
+            .any(|w| w == b"x-custom: caf\xE9\r\n"));
+        let cookie_headers = partial
+            .raw_head
+            .windows(b"cookie: ".len())
+            .filter(|w| *w == b"cookie: ")
+            .count();
+        assert_eq!(cookie_headers, 1);
     }
 }

@@ -23,16 +23,12 @@ perf = { level = "deny", priority = -1 }
 
 [workspace.dependencies]
 arc-swap = "1"
-aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 brotli = "9"
-bytes = "1"
-fastwebsockets = "0.10"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 httparse = "1.9"
 itoa = "1"
 libc = "0.2"
 memchr = "2"
-mio = { version = "1", features = ["os-poll", "net"] }
 napi = { version = "2", default-features = false, features = ["napi9"] }
 napi-build = "2"
 napi-derive = "2"

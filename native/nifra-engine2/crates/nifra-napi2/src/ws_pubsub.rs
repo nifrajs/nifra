@@ -18,9 +18,6 @@ pub(crate) struct WsPubSub {
 
 impl WsPubSub {
     pub fn subscribe(&mut self, conn_id: u32, topic: &str) {
-        if topic.is_empty() {
-            return;
-        }
         let added = self
             .by_conn
             .entry(conn_id)
@@ -116,4 +113,18 @@ pub(crate) fn ws_publish(
         }
     }
     delivered
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allows_empty_topic_subscription() {
+        let mut ps = WsPubSub::default();
+        ps.subscribe(7, "");
+        assert_eq!(ps.subscribers("", None), vec![7]);
+        ps.unsubscribe(7, "");
+        assert!(ps.subscribers("", None).is_empty());
+    }
 }

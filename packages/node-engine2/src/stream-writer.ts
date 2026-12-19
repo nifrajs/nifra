@@ -135,6 +135,26 @@ async function drainReader(
   server.end(source.requestId, null)
 }
 
+async function writeHeadWait(
+  server: Engine2NativeServer,
+  source: Engine2Source,
+  status: number,
+  flat: string[],
+  contentLength: number | null,
+  setUnblock: (fn: (() => void) | undefined) => void,
+): Promise<boolean> {
+  for (;;) {
+    const r = server.writeHead(source.requestId, status, flat, contentLength)
+    if (r === 1) return true
+    if (r === 0 || source.aborted) return false
+    await new Promise<void>((resolve) => {
+      setUnblock(resolve)
+    })
+    setUnblock(undefined)
+    if (source.aborted) return false
+  }
+}
+
 export async function pumpBuffer(
   server: Engine2NativeServer,
   source: Engine2Source,
@@ -152,7 +172,13 @@ export async function pumpBuffer(
   let unblock: (() => void) | undefined
   source.onAbort = () => unblock?.()
   source.onWritable = () => unblock?.()
-  if (!server.writeHead(source.requestId, status, flat, len)) return
+  if (
+    !(await writeHeadWait(server, source, status, flat, len, (fn) => {
+      unblock = fn
+    }))
+  ) {
+    return
+  }
   source.headWritten = true
   if (len === 0) {
     server.end(source.requestId, null)
@@ -199,7 +225,11 @@ export async function pumpStream(
   }
 
   const flat = validateFlatHeaders(status, headers, cookies, defaultType)
-  if (!server.writeHead(source.requestId, status, flat, declared ?? null)) {
+  if (
+    !(await writeHeadWait(server, source, status, flat, declared ?? null, (fn) => {
+      unblock = fn
+    }))
+  ) {
     void reader.cancel().catch(() => {})
     return
   }
@@ -265,7 +295,11 @@ export async function writeResponseSmart(
         server.respondBlock(source.requestId, status, flatToBlock(flat), buf)
         return
       }
-      if (!server.writeHead(source.requestId, status, flat, declared ?? null)) {
+      if (
+        !(await writeHeadWait(server, source, status, flat, declared ?? null, (fn) => {
+          unblock = fn
+        }))
+      ) {
         void reader.cancel().catch(() => {})
         return
       }
@@ -278,7 +312,11 @@ export async function writeResponseSmart(
     }
     pendingRead = nextRead
   }
-  if (!server.writeHead(source.requestId, status, flat, declared ?? null)) {
+  if (
+    !(await writeHeadWait(server, source, status, flat, declared ?? null, (fn) => {
+      unblock = fn
+    }))
+  ) {
     void reader.cancel().catch(() => {})
     return
   }

@@ -41,15 +41,27 @@ pub(crate) fn write_to_state(
     bytes: &[u8],
     close_after: bool,
 ) -> WriteResult {
-    let uv = st.uv;
-    let Some(conn) = st.conns.get_mut(conn_id) else {
+    let UvPollState {
+        uv,
+        ref mut conns,
+        ref mut tls_enc_scratch,
+        ..
+    } = *st;
+    let Some(conn) = conns.get_mut(conn_id) else {
         return WriteResult::Closed;
     };
-    let action = conn.core.write_direct_or_queue(bytes, close_after);
+    let action = conn
+        .core
+        .write_direct_or_queue(bytes, close_after, tls_enc_scratch);
     let pending = conn.core.pending_write_bytes();
+    if pending == 0 {
+        conn.write_stall_since_ms = None;
+    } else if conn.write_stall_since_ms.is_none() {
+        conn.write_stall_since_ms = Some(st.cached_now_ms);
+    }
     match action {
         FlushAction::Close => {
-            if let Some(c) = st.conns.remove(conn_id) {
+            if let Some(c) = conns.remove(conn_id) {
                 close_client_handle(uv, c.poll_handle);
             }
             WriteResult::Closed

@@ -20,11 +20,16 @@ export function beginHttpDiagnostics(
   source: Engine2Source,
   server: EngineServer,
 ): HttpDiagnosticsHandle {
+  let cachedHeaders: Record<string, string> | undefined
+  const readHeaders = (): Record<string, string> => {
+    cachedHeaders ??= Object.fromEntries(source.headers.entries())
+    return cachedHeaders
+  }
   const request = {
     method: source.method,
     url: `${source.pathname}${source.search}`,
     get headers() {
-      return Object.fromEntries(source.headers.entries())
+      return readHeaders()
     },
   }
   const response = { statusCode: 200 }
@@ -38,6 +43,7 @@ export function beginHttpDiagnostics(
       finished = true
       response.statusCode = statusCode
       if (resFinish.hasSubscribers) {
+        readHeaders()
         resFinish.publish({ request, response, server })
       }
     },

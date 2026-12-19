@@ -73,7 +73,14 @@ impl UvCallbacks for H1Callbacks {
             match parse_http1_resume(&read_buf[consumed..], limits, &mut resume) {
                 Ok(ParseStatus::Incomplete) => break,
                 Ok(ParseStatus::ExpectContinue) => {
-                    write_buf.extend_from_slice(b"HTTP/1.1 100 Continue\r\n\r\n");
+                    let has_earlier = st.conns.get_mut(conn_id).is_some_and(|c| !c.is_empty());
+                    if has_earlier {
+                        st.conns
+                            .ensure(conn_id)
+                            .push_parked(b"HTTP/1.1 100 Continue\r\n\r\n".to_vec(), false);
+                    } else {
+                        write_buf.extend_from_slice(b"HTTP/1.1 100 Continue\r\n\r\n");
+                    }
                     break;
                 }
                 Ok(ParseStatus::HeadStream {
@@ -101,16 +108,43 @@ impl UvCallbacks for H1Callbacks {
                         &read_buf[consumed..],
                         write_buf,
                     ) {
-                        None => return ConnAction::CloseNow,
-                        Some(crate::req_body::BodyFeedOutcome::NeedMore { consumed: c }) => {
+                        crate::req_body::StartHeadOutcome::Overloaded => {
+                            let mut st = self.shared.borrow_mut();
+                            let tpl = st.overloaded_tpl;
+                            return refuse_h1(
+                                &mut st,
+                                conn_id,
+                                tpl,
+                                b"Service Unavailable",
+                                write_buf,
+                                read_buf.len(),
+                            );
+                        }
+                        crate::req_body::StartHeadOutcome::Failed => {
+                            let mut st = self.shared.borrow_mut();
+                            let tpl = st.headers_too_large_tpl;
+                            return refuse_h1(
+                                &mut st,
+                                conn_id,
+                                tpl,
+                                b"Request Header Fields Too Large",
+                                write_buf,
+                                read_buf.len(),
+                            );
+                        }
+                        crate::req_body::StartHeadOutcome::Started(
+                            crate::req_body::BodyFeedOutcome::NeedMore { consumed: c },
+                        ) => {
                             return ConnAction::Continue {
                                 consumed: consumed + c,
                             };
                         }
-                        Some(crate::req_body::BodyFeedOutcome::Done {
-                            consumed: c,
-                            close_input,
-                        }) => {
+                        crate::req_body::StartHeadOutcome::Started(
+                            crate::req_body::BodyFeedOutcome::Done {
+                                consumed: c,
+                                close_input,
+                            },
+                        ) => {
                             consumed += c;
                             if close_input {
                                 return ConnAction::Continue {
@@ -118,7 +152,9 @@ impl UvCallbacks for H1Callbacks {
                                 };
                             }
                         }
-                        Some(crate::req_body::BodyFeedOutcome::Malformed) => {
+                        crate::req_body::StartHeadOutcome::Started(
+                            crate::req_body::BodyFeedOutcome::Malformed,
+                        ) => {
                             return ConnAction::CloseNow;
                         }
                     }
@@ -226,10 +262,21 @@ impl UvCallbacks for H1Callbacks {
                         );
                     };
 
+                    let is_connect = req.method.eq_ignore_ascii_case("CONNECT");
                     if pack_h1_into_batch(&mut st, req_id, &req, inline_host, 0) {
                         st.batch_req_ids.push(req_id);
                         let conn = st.conns.ensure(conn_id);
                         conn.push_req(req_id);
+                        if is_connect {
+                            if consumed < read_buf.len() {
+                                conn.tunnel_head = Some(read_buf[consumed..].to_vec());
+                                consumed = read_buf.len();
+                            }
+                            if resume.is_active() {
+                                resume = ChunkResume::default();
+                            }
+                            break;
+                        }
                         if !keep_alive {
                             conn.refuse_input = true;
                             if resume.is_active() {
@@ -339,6 +386,52 @@ impl UvCallbacks for H1Callbacks {
             });
             c.is_empty() && c.ws.is_none() && h2_idle && c.body_stream.is_none() && !c.tunnel
         })
+    }
+
+    fn is_body_receiving(&mut self, conn_id: u32) -> bool {
+        let mut st = self.shared.borrow_mut();
+        st.conns
+            .get_mut(conn_id)
+            .is_some_and(|c| c.body_stream.is_some())
+    }
+
+    fn is_header_complete(&mut self, conn_id: u32) -> bool {
+        let mut st = self.shared.borrow_mut();
+        st.conns.get_mut(conn_id).is_some_and(|c| {
+            c.resume.is_active()
+                || c.body_stream.is_some()
+                || c.h2.as_ref().is_some_and(|h2| h2.conn.receiving_len() > 0)
+        })
+    }
+
+    fn expire_h2_streams(
+        &mut self,
+        conn_id: u32,
+        now_ms: u64,
+        req_ms: u64,
+        out_reply: &mut Vec<u8>,
+    ) {
+        let mut st = self.shared.borrow_mut();
+        let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
+            return;
+        };
+        if h2.conn.receiving_len() == 0 {
+            h2.receiving_since.clear();
+            return;
+        }
+        h2.receiving_since
+            .retain(|&sid, _| h2.conn.is_receiving_stream(sid));
+        let mut expired = Vec::new();
+        for sid in h2.conn.receiving_stream_ids_iter() {
+            let since = *h2.receiving_since.entry(sid).or_insert(now_ms);
+            if now_ms.saturating_sub(since) >= req_ms {
+                expired.push(sid);
+            }
+        }
+        for sid in expired {
+            h2.receiving_since.remove(&sid);
+            h2.conn.reset_timed_out_stream(sid, out_reply);
+        }
     }
 
     fn on_disconnect(&mut self, conn_id: u32) {

@@ -53,6 +53,48 @@ pub(crate) fn fire_deferred_ws_closes(shared: &Rc<RefCell<SharedState>>) {
     }
 }
 
+pub(crate) fn fire_deferred_tunnel_closes(shared: &Rc<RefCell<SharedState>>) {
+    let ids = {
+        let mut st = shared.borrow_mut();
+        if st.deferred_tunnel_closes.is_empty() {
+            return;
+        }
+        std::mem::take(&mut st.deferred_tunnel_closes)
+    };
+    for tid in ids {
+        let (env, close_ref) = {
+            let st = shared.borrow();
+            (st.raw_env, st.on_tunnel_close_ref)
+        };
+        if close_ref.is_null() {
+            return;
+        }
+        // SAFETY: Event-loop thread with `shared` unborrowed.
+        unsafe { call_js_u32(env, close_ref, tid) };
+    }
+}
+
+pub(crate) fn fire_deferred_writables(shared: &Rc<RefCell<SharedState>>) {
+    let ids = {
+        let mut st = shared.borrow_mut();
+        if st.deferred_writables.is_empty() {
+            return;
+        }
+        std::mem::take(&mut st.deferred_writables)
+    };
+    for id in ids {
+        let (env, writable_ref) = {
+            let st = shared.borrow();
+            (st.raw_env, st.on_writable_ref)
+        };
+        if writable_ref.is_null() {
+            return;
+        }
+        // SAFETY: Event-loop thread with `shared` unborrowed.
+        unsafe { call_js_u32(env, writable_ref, id) };
+    }
+}
+
 pub(crate) fn register_template(st: &mut SharedState, status: u32, headers: &[String]) -> u32 {
     let mut pairs = Vec::with_capacity(headers.len() / 2);
     for [k, v] in headers.as_chunks::<2>().0 {
@@ -189,5 +231,6 @@ pub(crate) fn close_server_state(st: &mut SharedState) {
     delete_cb_ref(raw_env, &mut st.on_ws_drain_ref);
     delete_cb_ref(raw_env, &mut st.on_tunnel_data_ref);
     delete_cb_ref(raw_env, &mut st.on_tunnel_close_ref);
+    delete_cb_ref(raw_env, &mut st.on_tunnel_drain_ref);
     delete_cb_ref(raw_env, &mut st.on_req_body_ref);
 }

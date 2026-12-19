@@ -60,7 +60,8 @@ pub fn bind_shared_listener(
     backlog: Option<u32>,
 ) -> napi::Result<SharedListenerResult> {
     let bind_host = host.as_deref().unwrap_or("127.0.0.1");
-    let bind_port = port.unwrap_or(0) as u16;
+    let bind_port = u16::try_from(port.unwrap_or(0))
+        .map_err(|_| napi::Error::from_reason("port must be between 0 and 65535"))?;
     let bind_backlog = backlog.unwrap_or(511) as i32;
     let (fd, actual_port) = nifra_io2::bind_shared_listener(bind_host, bind_port, bind_backlog)
         .map_err(|e| napi::Error::from_reason(e.to_string()))?;
@@ -111,5 +112,14 @@ mod tests {
     #[test]
     fn abi_version_matches_http2_crate() {
         assert_eq!(nifra_http2::ABI_VERSION, 2);
+    }
+
+    #[test]
+    fn bind_shared_listener_rejects_port_above_u16_max() {
+        let Err(err) = super::bind_shared_listener(Some("127.0.0.1".into()), Some(65_536), None)
+        else {
+            panic!("expected out-of-range port error");
+        };
+        assert!(err.reason.contains("65535"));
     }
 }

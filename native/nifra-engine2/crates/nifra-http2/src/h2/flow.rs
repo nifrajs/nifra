@@ -1,8 +1,9 @@
 //! Outbound HTTP/2 connection and per-stream flow-control windowing (RFC 9113 §5.2).
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 
 use super::frame::{write_data_frames, write_rst_stream, ERR_CANCEL, ERR_FLOW_CONTROL_ERROR};
+use super::U32Map;
 
 const INITIAL_WINDOW_SIZE: i64 = 65_535;
 const MAX_FLOW_WINDOW: i64 = 0x7FFF_FFFF;
@@ -18,6 +19,8 @@ struct StreamTx {
     window: i64,
     queue: VecDeque<u8>,
     end_stream: bool,
+    /// Trailing headers waiting for queued DATA to drain before emitting END_STREAM.
+    trailers: Option<Vec<(String, String)>>,
     /// The caller was told to stop writing; it is woken once the queue empties.
     blocked: bool,
 }
@@ -28,6 +31,7 @@ impl StreamTx {
             window,
             queue: VecDeque::new(),
             end_stream: false,
+            trailers: None,
             blocked: false,
         }
     }
@@ -48,9 +52,11 @@ pub enum DataOutcome {
 pub(crate) struct FlowControl {
     conn_window: i64,
     initial_window: i64,
-    streams: BTreeMap<u32, StreamTx>,
+    streams: U32Map<StreamTx>,
     queued_total: usize,
     drained: Vec<u32>,
+    completed: Vec<u32>,
+    ready_trailers: Vec<(u32, Vec<(String, String)>)>,
 }
 
 impl Default for FlowControl {
@@ -58,17 +64,45 @@ impl Default for FlowControl {
         Self {
             conn_window: INITIAL_WINDOW_SIZE,
             initial_window: INITIAL_WINDOW_SIZE,
-            streams: BTreeMap::new(),
+            streams: U32Map::default(),
             queued_total: 0,
             drained: Vec::new(),
+            completed: Vec::new(),
+            ready_trailers: Vec::new(),
         }
     }
 }
 
 impl FlowControl {
+    #[inline]
+    pub fn has_pending_events(&self) -> bool {
+        !self.drained.is_empty() || !self.completed.is_empty()
+    }
+
+    #[inline]
+    pub fn has_ready_trailers(&self) -> bool {
+        !self.ready_trailers.is_empty()
+    }
+
     /// Streams whose parked backlog emptied since the last call (their writer may resume).
     pub fn take_drained(&mut self) -> Vec<u32> {
         std::mem::take(&mut self.drained)
+    }
+
+    /// Streams whose final DATA with `END_STREAM` left the queue since the last call.
+    pub fn take_completed(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.completed)
+    }
+
+    /// Streams whose queued DATA finished and whose trailing HEADERS are now ready to emit.
+    pub fn take_ready_trailers(&mut self) -> Vec<(u32, Vec<(String, String)>)> {
+        std::mem::take(&mut self.ready_trailers)
+    }
+
+    pub fn set_trailers(&mut self, stream_id: u32, trailers: Vec<(String, String)>) {
+        if let Some(st) = self.streams.get_mut(&stream_id) {
+            st.trailers = Some(trailers);
+        }
     }
 
     pub fn queued_bytes(&self) -> usize {
@@ -263,13 +297,22 @@ impl FlowControl {
             } else if done_now {
                 write_data_frames(out, stream_id, &[], true, max_frame_size);
             }
+            let mut emit_trailers = false;
+            if st.queue.is_empty() && st.trailers.is_some() {
+                if let Some(trailers) = st.trailers.take() {
+                    self.ready_trailers.push((stream_id, trailers));
+                    emit_trailers = true;
+                    remove = true;
+                }
+            }
             if st.queue.is_empty() && st.blocked {
                 st.blocked = false;
-                if !done_now {
+                if !done_now && !emit_trailers {
                     self.drained.push(stream_id);
                 }
             }
             if done_now {
+                self.completed.push(stream_id);
                 remove = true;
             }
         }

@@ -439,7 +439,8 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
     return next
   }
 
-  const reloadTls = async (tls?: NonNullable<ServeOptions["tls"]>): Promise<void> => {
+  let reloadChain: Promise<void> = Promise.resolve()
+  const runReloadTls = async (tls?: NonNullable<ServeOptions["tls"]>): Promise<void> => {
     const targetTls = tls ?? currentTls
     if (targetTls === undefined) {
       throw new Error("@nifrajs/node-engine2: cluster is not running with TLS")
@@ -460,6 +461,12 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
       currentTls = tls
       currentTlsVersion = nextVersion
     }
+  }
+
+  const reloadTls = (tls?: NonNullable<ServeOptions["tls"]>): Promise<void> => {
+    const next = reloadChain.then(() => runReloadTls(tls))
+    reloadChain = next.catch(() => {})
+    return next
   }
 
   return {
