@@ -347,7 +347,7 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     ...(unixPath !== undefined && { path: unixPath }),
     stop,
     reloadTls(next?: TlsOptions) {
-      if (closed) throw new Error("@nifrajs/node-engine2: server is closed")
+      if (closed) throw new Error("@nifrajs/node-engine2: the server is not running")
       const target = next ?? activeTls
       if (target === undefined) {
         throw new Error("@nifrajs/node-engine2: server is not running with TLS")
@@ -356,7 +356,7 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
       activeTls = target
     },
     addServerName(entry: TlsSniEntry) {
-      if (closed) throw new Error("@nifrajs/node-engine2: server is closed")
+      if (closed) throw new Error("@nifrajs/node-engine2: the server is not running")
       nativeServer.addServerName(normalizeSniEntry(entry))
       if (activeTls !== undefined) {
         const key = normalizeSniKey(entry.serverName)
@@ -367,7 +367,7 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
       }
     },
     removeServerName(serverName: string) {
-      if (closed) throw new Error("@nifrajs/node-engine2: server is closed")
+      if (closed) throw new Error("@nifrajs/node-engine2: the server is not running")
       const removed = nativeServer.removeServerName(serverName)
       if (removed && activeTls?.serverNames !== undefined) {
         const key = normalizeSniKey(serverName)

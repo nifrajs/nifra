@@ -121,6 +121,7 @@ pub(crate) unsafe extern "C" fn on_listener_event(
             poll_handle,
             last_active_ms: now,
             req_start_ms: None,
+            headers_partial: false,
             req_stream_id: None,
             write_stall_since_ms: None,
         }) else {
@@ -272,6 +273,10 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
             match action {
                 ConnAction::Continue { consumed } => {
                     conn.core.consume_read(consumed);
+                    let head_carried_over = std::mem::replace(
+                        &mut conn.headers_partial,
+                        body_req_id.is_none() && !conn.core.read_buf.is_empty(),
+                    );
                     if has_to {
                         conn.last_active_ms = now;
                         if conn.core.read_buf.is_empty() && body_req_id.is_none() {
@@ -281,7 +286,10 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
                             if conn.req_stream_id != body_req_id {
                                 let was_streaming = conn.req_stream_id.is_some();
                                 conn.req_stream_id = body_req_id;
-                                if was_streaming || conn.req_start_ms.is_none() {
+                                if was_streaming
+                                    || !head_carried_over
+                                    || conn.req_start_ms.is_none()
+                                {
                                     conn.req_start_ms = Some(now);
                                 }
                             } else if conn.req_start_ms.is_none() {

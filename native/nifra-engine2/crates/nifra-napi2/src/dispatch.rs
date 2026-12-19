@@ -398,6 +398,21 @@ impl UvCallbacks for H1Callbacks {
             let h2_busy = !h2.active_streams.is_empty() || !h2.tunnel_streams.is_empty();
             return !h2_busy;
         }
+        if conn.tunnel {
+            // The peer's FIN ends only its sending side; the handler may still reply.
+            let (env, eof_ref) = (st.raw_env, st.on_tunnel_eof_ref);
+            drop(st);
+            if !eof_ref.is_null() {
+                // SAFETY: Event-loop thread with `shared` unborrowed.
+                unsafe { crate::callbacks::call_js_u32(env, eof_ref, conn_id) };
+            }
+            return false;
+        }
+        if conn.pending_connect_req_id.is_some() {
+            // Replayed as end-of-input once the handler accepts the tunnel.
+            conn.eof_close = true;
+            return false;
+        }
         if conn.is_empty() || conn.body_stream.is_some() {
             true
         } else {

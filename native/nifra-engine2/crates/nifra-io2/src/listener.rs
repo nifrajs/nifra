@@ -29,6 +29,15 @@ struct UnixDirLock(OwnedFd);
 impl UnixDirLock {
     /// Non-blocking exclusive lock on the parent directory; fails fast with `WouldBlock` when busy.
     fn try_acquire(path: &Path) -> io::Result<Self> {
+        Self::acquire(path, libc::LOCK_EX | libc::LOCK_NB)
+    }
+
+    /// Waits for the lock; only for threads that are not the event loop.
+    fn acquire_blocking(path: &Path) -> io::Result<Self> {
+        Self::acquire(path, libc::LOCK_EX)
+    }
+
+    fn acquire(path: &Path, operation: libc::c_int) -> io::Result<Self> {
         let dir = match path.parent() {
             Some(p) if !p.as_os_str().is_empty() => p,
             _ => Path::new("."),
@@ -49,8 +58,8 @@ impl UnixDirLock {
         // SAFETY: `fd` is a newly opened directory descriptor owned by `owned`.
         let owned = unsafe { OwnedFd::from_raw_fd(fd) };
         loop {
-            // SAFETY: Non-blocking `flock(LOCK_EX | LOCK_NB)` serializes pathname changes without blocking.
-            if unsafe { libc::flock(owned.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            // SAFETY: `flock` on an owned directory descriptor serializes pathname changes.
+            if unsafe { libc::flock(owned.as_raw_fd(), operation) } == 0 {
                 return Ok(Self(owned));
             }
             let err = io::Error::last_os_error();
@@ -63,19 +72,37 @@ impl UnixDirLock {
 
 /// Remove a Unix domain socket file only if it still refers to the socket created by bind.
 /// Never blocks the event loop or unlinks without holding the directory lock.
-pub fn remove_owned_unix_socket(cleanup: UnixSocketCleanup) {
-    let (path, expected) = cleanup;
-    let Ok(_lock) = UnixDirLock::try_acquire(&path) else {
-        return;
-    };
-    let Ok(meta) = std::fs::symlink_metadata(&path) else {
+pub fn remove_owned_unix_socket(cleanup: UnixSocketCleanup) -> Option<std::thread::JoinHandle<()>> {
+    match UnixDirLock::try_acquire(&cleanup.0) {
+        Ok(_lock) => {
+            unlink_if_owned(&cleanup);
+            None
+        }
+        Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
+            // A concurrent bind or unlink holds the lock only briefly: finish off the event loop.
+            std::thread::Builder::new()
+                .name("nifra-unix-cleanup".into())
+                .spawn(move || {
+                    if let Ok(_lock) = UnixDirLock::acquire_blocking(&cleanup.0) {
+                        unlink_if_owned(&cleanup);
+                    }
+                })
+                .ok()
+        }
+        Err(_) => None,
+    }
+}
+
+/// The caller holds the parent-directory lock. The identity is checked again before unlinking.
+fn unlink_if_owned((path, expected): &UnixSocketCleanup) {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
         return;
     };
     if !meta.file_type().is_socket() {
         return;
     }
     if let Some((dev, ino)) = expected {
-        if meta.dev() != dev || meta.ino() != ino {
+        if meta.dev() != *dev || meta.ino() != *ino {
             return;
         }
     }
@@ -384,5 +411,27 @@ mod tests {
             remove_owned_unix_socket(c2);
         }
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn cleanup_waits_off_the_caller_when_the_directory_lock_is_busy() {
+        // A private directory: the lock is per directory, so sharing /tmp would stall the other tests.
+        let dir = std::path::PathBuf::from(format!("/tmp/nifra-io2-busy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("private directory");
+        let path = dir.join("busy.sock");
+        let _ = std::fs::remove_file(&path);
+        let rel = path.to_string_lossy().into_owned();
+        let (fd, _, cleanup) =
+            open_listener(ListenerSource::Unix(&rel), 16, false).expect("bind unix");
+        let cleanup = cleanup.expect("cleanup metadata");
+        drop(fd);
+
+        let held = UnixDirLock::try_acquire(&cleanup.0).expect("hold the directory lock");
+        let pending = remove_owned_unix_socket(cleanup).expect("deferred cleanup");
+        assert!(path.exists(), "the socket stays while the lock is held");
+        drop(held);
+        pending.join().expect("cleanup thread");
+        assert!(!path.exists(), "the deferred cleanup removes the socket");
+        let _ = std::fs::remove_dir(&dir);
     }
 }

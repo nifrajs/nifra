@@ -144,6 +144,7 @@ async function writeHeadWait(
   setUnblock: (fn: (() => void) | undefined) => void,
 ): Promise<boolean> {
   for (;;) {
+    source.captureTrailers()
     const r = server.writeHead(source.requestId, status, flat, contentLength)
     if (r === 1) return true
     if (r === 0 || source.aborted) return false
@@ -265,6 +266,7 @@ export async function writeResponseSmart(
   const first = await reader.read()
   if (source.aborted) return
   if (first.done) {
+    source.captureTrailers()
     server.respondBlock(source.requestId, status, flatToBlock(flat), EMPTY_BUF)
     return
   }
@@ -275,6 +277,7 @@ export async function writeResponseSmart(
   ) {
     const buf = Buffer.from(first.value.buffer, first.value.byteOffset, first.value.byteLength)
     void reader.cancel().catch(() => {})
+    source.captureTrailers()
     server.respondBlock(source.requestId, status, flatToBlock(flat), buf)
     return
   }
@@ -292,6 +295,7 @@ export async function writeResponseSmart(
     if (race !== "pending") {
       if (race.done) {
         const buf = Buffer.from(first.value.buffer, first.value.byteOffset, first.value.byteLength)
+        source.captureTrailers()
         server.respondBlock(source.requestId, status, flatToBlock(flat), buf)
         return
       }

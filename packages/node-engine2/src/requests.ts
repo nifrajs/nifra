@@ -2,6 +2,7 @@
  * Lazy-signal `EngineRequest`, `RawMethodRequest` (for TRACE/CONNECT/TRACK),
  * and per-request informational (`1xx` / `103 Early Hints`) helpers.
  */
+import { Readable } from "node:stream"
 import { applyBoundedBodyReaders } from "./req-body-stream.ts"
 import type { Engine2Source } from "./source.ts"
 
@@ -24,6 +25,12 @@ Object.defineProperty(EngineRequest.prototype, "signal", {
     return (this[SOURCE] as Engine2Source).abortSignal()
   },
 })
+
+/** Node's own disturbance state, which also covers readers and iterators the engine never wrapped. */
+function isBodyDisturbed(body: NonNullable<Request["body"]>): boolean {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Readable.isDisturbed accepts web streams at runtime; its typings omit the Fetch ReadableStream overload
+  return Readable.isDisturbed(body as unknown as Readable)
+}
 
 function cloneEngineRequest(req: SourcedRequest): Request {
   const copy: SourcedRequest = Object.getPrototypeOf(EngineRequest.prototype).clone.call(req)
@@ -90,7 +97,6 @@ export const RawMethodRequest: new (
     declare readonly textStream: Request["textStream"]
     private readonly source: Engine2Source
     private bodyConsumed = false
-    private bodyDisturbed = false
     private bodyValue: Request["body"]
 
     constructor(
@@ -104,51 +110,7 @@ export const RawMethodRequest: new (
       this.url = source.url
       this.headers = new Headers(headers ?? source.headers)
       this.signal = signal
-      this.bodyValue = this.trackBody(body)
-    }
-
-    private trackBody(body: Request["body"]): Request["body"] {
-      if (body === null) return null
-      const markDisturbed = (): void => {
-        this.bodyDisturbed = true
-      }
-      const origGetReader = body.getReader.bind(body)
-      const origCancel = body.cancel.bind(body)
-      Object.defineProperty(body, "getReader", {
-        configurable: true,
-        writable: true,
-        value: (...args: Parameters<ReadableStream["getReader"]>) => {
-          const reader = origGetReader(...args)
-          const origRead = reader.read
-          const origReaderCancel = reader.cancel
-          Object.defineProperty(reader, "read", {
-            configurable: true,
-            writable: true,
-            value: (...readArgs: unknown[]) => {
-              markDisturbed()
-              return Reflect.apply(origRead, reader, readArgs)
-            },
-          })
-          Object.defineProperty(reader, "cancel", {
-            configurable: true,
-            writable: true,
-            value: (reason?: unknown) => {
-              markDisturbed()
-              return Reflect.apply(origReaderCancel, reader, [reason])
-            },
-          })
-          return reader
-        },
-      })
-      Object.defineProperty(body, "cancel", {
-        configurable: true,
-        writable: true,
-        value: (reason?: unknown) => {
-          markDisturbed()
-          return origCancel(reason)
-        },
-      })
-      return body
+      this.bodyValue = body
     }
 
     get body(): Request["body"] {
@@ -156,14 +118,15 @@ export const RawMethodRequest: new (
     }
 
     get bodyUsed(): boolean {
-      return this.bodyValue !== null && (this.bodyConsumed || this.bodyDisturbed)
+      return this.bodyValue !== null && (this.bodyConsumed || isBodyDisturbed(this.bodyValue))
     }
 
     private consume(): Response {
       if (this.bodyValue === null) {
         return new Response(null, { headers: this.headers })
       }
-      if (this.bodyConsumed || this.bodyDisturbed) throw new TypeError("Body already used")
+      if (this.bodyConsumed || isBodyDisturbed(this.bodyValue))
+        throw new TypeError("Body already used")
       if (this.bodyValue.locked) throw new TypeError("Body is locked")
       this.bodyConsumed = true
       return new Response(this.bodyValue, { headers: this.headers })
@@ -197,7 +160,7 @@ export const RawMethodRequest: new (
     clone(): Request {
       if (this.bodyUsed) throw new TypeError("Request body is already used")
       const [original, copy] = this.bodyValue?.tee() ?? [null, null]
-      this.bodyValue = this.trackBody(original)
+      this.bodyValue = original
       const cloned: SourcedRequest = new RawMethodRequest(
         this.source,
         this.signal,
