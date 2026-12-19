@@ -1,0 +1,195 @@
+//! HTTP/2 stream request assembly and response encoding helpers.
+
+use crate::h1::is_valid_host;
+
+use super::frame::{ERR_FRAME_SIZE_ERROR, ERR_PROTOCOL_ERROR, FLAG_PADDED};
+
+/// Complete HTTP/2 request ready to pack into the engine batch slab.
+#[derive(Debug)]
+pub struct H2Request {
+    pub stream_id: u32,
+    pub method: String,
+    pub method_idx: u8,
+    pub path: String,
+    pub query: String,
+    pub host: Option<String>,
+    pub host_valid: bool,
+    pub content_type: Option<String>,
+    pub raw_head: Vec<u8>,
+    pub body: Vec<u8>,
+    pub over_max_body: bool,
+}
+
+#[derive(Debug)]
+pub enum H2Event {
+    Request(H2Request),
+    Reset(u32),
+}
+
+pub(crate) struct PartialStream {
+    pub method: String,
+    pub path: String,
+    pub query: String,
+    pub host: Option<String>,
+    pub host_valid: bool,
+    pub content_type: Option<String>,
+    pub raw_head: Vec<u8>,
+    pub body: Vec<u8>,
+    pub over_max_body: bool,
+}
+
+/// Original octets of a decoded HPACK string (decoding maps every octet to the `char` of the same value).
+fn latin1_bytes(s: &str) -> Vec<u8> {
+    s.chars().map(|c| c as u8).collect()
+}
+
+/// The octets of `s` as UTF-8 text, or `None` when they are not valid UTF-8.
+fn latin1_to_utf8(s: &str) -> Option<String> {
+    String::from_utf8(latin1_bytes(s)).ok()
+}
+
+pub(crate) fn build_partial_stream(headers: &[(String, String)]) -> Result<PartialStream, u32> {
+    let mut method = String::new();
+    let mut raw_target = String::new();
+    let mut authority: Option<String> = None;
+    let mut host_hdr: Option<String> = None;
+    let mut content_type: Option<String> = None;
+    let mut raw_head = Vec::with_capacity(256);
+
+    for (k, v) in headers {
+        match k.as_str() {
+            ":method" => method = v.clone(),
+            ":path" => raw_target = v.clone(),
+            ":authority" => authority = Some(v.clone()),
+            ":scheme" => {}
+            _ if k.starts_with(':') => return Err(ERR_PROTOCOL_ERROR),
+            _ => {
+                if k == "host" {
+                    host_hdr = Some(v.clone());
+                } else if k == "content-type" {
+                    content_type = Some(v.clone());
+                }
+            }
+        }
+    }
+    if method.is_empty() || raw_target.is_empty() {
+        return Err(ERR_PROTOCOL_ERROR);
+    }
+
+    // Synthesize an HTTP/1.1-compatible raw_head (original octets) for `getHeader`/`getHeaders`.
+    raw_head.extend_from_slice(method.as_bytes());
+    raw_head.push(b' ');
+    raw_head.extend_from_slice(&latin1_bytes(&raw_target));
+    raw_head.extend_from_slice(b" HTTP/2.0\r\n");
+    let effective_host = authority.or(host_hdr);
+    if let Some(ref h) = effective_host {
+        raw_head.extend_from_slice(b"host: ");
+        raw_head.extend_from_slice(&latin1_bytes(h));
+        raw_head.extend_from_slice(b"\r\n");
+    }
+    for (k, v) in headers {
+        if k.starts_with(':') || k == "host" {
+            continue;
+        }
+        raw_head.extend_from_slice(&latin1_bytes(k));
+        raw_head.extend_from_slice(b": ");
+        raw_head.extend_from_slice(&latin1_bytes(v));
+        raw_head.extend_from_slice(b"\r\n");
+    }
+    raw_head.extend_from_slice(b"\r\n");
+
+    let target = latin1_to_utf8(&raw_target).ok_or(ERR_PROTOCOL_ERROR)?;
+    let (path, query) = match target.find('?') {
+        Some(idx) => (target[..idx].to_owned(), target[idx + 1..].to_owned()),
+        None => (target, String::new()),
+    };
+    let host_valid = effective_host.as_deref().is_none_or(is_valid_host);
+    let effective_host = effective_host.and_then(|h| latin1_to_utf8(&h));
+    let content_type = content_type.and_then(|ct| latin1_to_utf8(&ct));
+
+    Ok(PartialStream {
+        method,
+        path,
+        query,
+        host: effective_host,
+        host_valid,
+        content_type,
+        raw_head,
+        body: Vec::new(),
+        over_max_body: false,
+    })
+}
+
+pub(crate) fn into_h2_request(stream_id: u32, s: PartialStream) -> H2Request {
+    let method_idx = match s.method.as_str() {
+        "GET" => 0,
+        "POST" => 1,
+        "PUT" => 2,
+        "DELETE" => 3,
+        "PATCH" => 4,
+        "HEAD" => 5,
+        "OPTIONS" => 6,
+        _ => 7,
+    };
+    H2Request {
+        stream_id,
+        method: s.method,
+        method_idx,
+        path: s.path,
+        query: s.query,
+        host: s.host,
+        host_valid: s.host_valid,
+        content_type: s.content_type,
+        raw_head: s.raw_head,
+        body: s.body,
+        over_max_body: s.over_max_body,
+    }
+}
+
+pub(crate) fn strip_padding(payload: &[u8], flags: u8) -> Result<&[u8], u32> {
+    if (flags & FLAG_PADDED) == 0 {
+        return Ok(payload);
+    }
+    let Some((&pad_len, rest)) = payload.split_first() else {
+        return Err(ERR_FRAME_SIZE_ERROR);
+    };
+    let pad = pad_len as usize;
+    if pad > rest.len() {
+        return Err(ERR_PROTOCOL_ERROR);
+    }
+    Ok(&rest[..rest.len() - pad])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn latin1(bytes: &[u8]) -> String {
+        bytes.iter().map(|&b| char::from(b)).collect()
+    }
+
+    #[test]
+    fn non_ascii_octets_survive_into_the_head_and_the_path() {
+        let headers = vec![
+            (":method".to_owned(), "GET".to_owned()),
+            (":path".to_owned(), latin1("/caf\u{e9}?q=\u{e9}".as_bytes())),
+            ("x-name".to_owned(), latin1(&[b'J', 0xc3, 0xa9])),
+        ];
+        let partial = build_partial_stream(&headers).expect("valid request");
+        assert_eq!(partial.path, "/caf\u{e9}");
+        assert_eq!(partial.query, "q=\u{e9}");
+        assert!(partial
+            .raw_head
+            .windows(5)
+            .any(|w| w == [b'J', 0xc3, 0xa9, b'\r', b'\n']));
+    }
+
+    #[test]
+    fn a_path_that_is_not_utf8_is_a_protocol_error() {
+        let headers = vec![
+            (":method".to_owned(), "GET".to_owned()),
+            (":path".to_owned(), latin1(&[b'/', 0xff, 0xfe])),
+        ];
+        assert_eq!(build_partial_stream(&headers).err(), Some(ERR_PROTOCOL_ERROR));
+    }
+}

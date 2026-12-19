@@ -1,0 +1,344 @@
+//! Cold-path HTTP/2 connection & stream bridge for `nifra-napi2`.
+//! Zero allocations on HTTP/1.1 connections (`ConnH1State::h2` stays `None`).
+
+use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use nifra_http2::abi;
+use nifra_http2::date;
+use nifra_http2::h1::{ParseLimits, ParsedRequest};
+use nifra_http2::h2::{DataOutcome, H2Conn, H2Event, H2Request};
+use nifra_io2::{ConnAction, UvServer, WriteResult};
+
+use crate::batch::{invoke_on_batch_unlocked, pack_h1_into_batch, SharedState};
+use crate::slab::{HeadStorage, PendingCold, PendingReq};
+
+/// Boxed per-connection HTTP/2 state allocated strictly on demand.
+pub(crate) struct H2State {
+    pub conn: H2Conn,
+    pub active_streams: HashMap<u32, u32>,
+}
+
+impl H2State {
+    pub fn new(limits: ParseLimits) -> Self {
+        Self {
+            conn: H2Conn::new(limits),
+            active_streams: HashMap::new(),
+        }
+    }
+}
+
+/// Cold-path inbound data dispatcher for HTTP/2 connections.
+#[cold]
+pub(crate) fn on_h2_data(
+    shared: &Rc<RefCell<SharedState>>,
+    conn_id: u32,
+    read_buf: &[u8],
+    write_buf: &mut Vec<u8>,
+) -> ConnAction {
+    let mut events = Vec::new();
+    let (consumed, should_close) = {
+        let mut st = shared.borrow_mut();
+        let Some(conn) = st.conns.get_mut(conn_id) else {
+            return ConnAction::CloseNow;
+        };
+        let Some(h2) = conn.h2.as_mut() else {
+            return ConnAction::CloseNow;
+        };
+        h2.conn.set_dispatched_open(h2.active_streams.len());
+        h2.conn.feed(read_buf, &mut events, write_buf)
+    };
+
+    let mut aborted = Vec::new();
+    for ev in events {
+        match ev {
+            H2Event::Reset(stream_id) => {
+                let mut st = shared.borrow_mut();
+                let req_id = st
+                    .conns
+                    .get_mut(conn_id)
+                    .and_then(|c| c.h2.as_mut())
+                    .and_then(|h2| h2.active_streams.remove(&stream_id));
+                if let Some(id) = req_id {
+                    if st.remove_pending(id).is_some() {
+                        aborted.push((st.raw_env, st.on_aborted_ref, id));
+                    }
+                }
+            }
+            H2Event::Request(req) => enqueue_h2_request(shared, conn_id, req, write_buf),
+        }
+    }
+
+    for (env, aborted_ref, req_id) in aborted {
+        if !aborted_ref.is_null() {
+            // SAFETY: Event-loop thread with `shared` unborrowed.
+            unsafe { crate::callbacks::call_js_u32(env, aborted_ref, req_id) };
+        }
+    }
+
+    // Streams whose parked response bytes just left: their writers resume at the end of the turn.
+    {
+        let mut st = shared.borrow_mut();
+        let resumed: Vec<u32> = st
+            .conns
+            .get_mut(conn_id)
+            .and_then(|c| c.h2.as_mut())
+            .map(|h2| {
+                h2.conn
+                    .take_drained()
+                    .iter()
+                    .filter_map(|sid| h2.active_streams.get(sid).copied())
+                    .collect()
+            })
+            .unwrap_or_default();
+        st.pending_writable.extend(resumed);
+    }
+
+    if should_close {
+        ConnAction::CloseAfterWrite { consumed }
+    } else {
+        ConnAction::Continue { consumed }
+    }
+}
+
+fn enqueue_h2_request(
+    shared: &Rc<RefCell<SharedState>>,
+    conn_id: u32,
+    req: H2Request,
+    write_buf: &mut Vec<u8>,
+) {
+    let mut st = shared.borrow_mut();
+    let inline_body = req.body.len() <= abi::INLINE_BODY_MAX;
+    let inline_host = req
+        .host
+        .as_deref()
+        .filter(|h| req.host_valid || h.is_ascii());
+    let needed = req.path.len()
+        + req.query.len()
+        + req.content_type.as_deref().map_or(0, str::len)
+        + inline_host.map_or(0, str::len)
+        + if inline_body { req.body.len() } else { 0 };
+    if !st.has_batch_room(needed) {
+        drop(st);
+        invoke_on_batch_unlocked(shared);
+        st = shared.borrow_mut();
+    }
+
+    let is_json_ct = req
+        .content_type
+        .as_deref()
+        .is_some_and(|ct| ct.len() >= 16 && ct[..16].eq_ignore_ascii_case("application/json"));
+    let parsed = ParsedRequest {
+        method: &req.method,
+        method_idx: req.method_idx,
+        path: &req.path,
+        query: &req.query,
+        host: req.host.as_deref(),
+        host_valid: req.host_valid,
+        content_type: req.content_type.as_deref().map(str::as_bytes),
+        is_json_ct,
+        is_ws_upgrade: false,
+        is_chunked: false,
+        keep_alive: true,
+        http10: false,
+        over_max_body: req.over_max_body,
+        head_len: req.raw_head.len(),
+        total_bytes: req.raw_head.len() + req.body.len(),
+        body: Cow::Borrowed(&req.body),
+    };
+
+    let saved_body = (!inline_body && !req.body.is_empty()).then(|| req.body.clone());
+    let custom_method = (req.method_idx >= 7).then(|| Box::<str>::from(req.method.as_str()));
+    let stream_id = req.stream_id;
+    let Some(req_id) = st.insert_pending(PendingReq {
+        conn_id,
+        keep_alive: true,
+        raw_head: HeadStorage::Owned(req.raw_head.clone().into_boxed_slice()),
+        cold: Some(Box::new(PendingCold {
+            custom_method,
+            body: saved_body,
+            stream: None,
+            h2_stream_id: Some(stream_id),
+        })),
+    }) else {
+        if let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) {
+            h2.conn.encode_refused(stream_id, write_buf);
+        }
+        return;
+    };
+
+    if pack_h1_into_batch(&mut st, req_id, &parsed, inline_host) {
+        st.batch_req_ids.push(req_id);
+        if let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) {
+            h2.active_streams.insert(stream_id, req_id);
+        }
+    } else {
+        st.remove_pending(req_id);
+        if let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) {
+            h2.conn.encode_refused(stream_id, write_buf);
+        }
+    }
+}
+
+/// Encode and write a complete HTTP/2 response from an HTTP/1.1 header block (`name: val\r\n`).
+#[cold]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn finish_h2_block(
+    server: &UvServer,
+    st: &mut SharedState,
+    conn_id: u32,
+    stream_id: u32,
+    status: u16,
+    block: &[u8],
+    body: &[u8],
+    date_text: &[u8; date::IMF_LEN],
+    frame: &mut Vec<u8>,
+) -> bool {
+    let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
+        return false;
+    };
+    h2.active_streams.remove(&stream_id);
+    let mut hdrs = parse_header_block(block);
+    let date_str = std::str::from_utf8(date_text).unwrap_or("");
+    if !date_str.is_empty() {
+        hdrs.push(("date", date_str));
+    }
+    let cl_str = body.len().to_string();
+    if !matches!(status, 100..=199 | 204 | 304) {
+        hdrs.push(("content-length", &cl_str));
+    }
+    frame.clear();
+    h2.conn
+        .encode_response(stream_id, status, &hdrs, body, frame);
+    let res = server.write_to_conn(conn_id, frame, false);
+    if res == WriteResult::Closed {
+        st.conns.remove(conn_id);
+        return false;
+    }
+    true
+}
+
+/// Encode and write HTTP/2 streaming `HEADERS` frame.
+#[cold]
+pub(crate) fn h2_write_head(
+    server: &UvServer,
+    st: &mut SharedState,
+    conn_id: u32,
+    stream_id: u32,
+    status: u16,
+    flat_headers: &[String],
+    content_length: Option<u64>,
+) -> bool {
+    let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
+        return false;
+    };
+    let mut pairs = Vec::with_capacity(flat_headers.len() / 2 + 2);
+    for [k, v] in flat_headers.as_chunks::<2>().0 {
+        pairs.push((k.as_str(), v.as_str()));
+    }
+    let (_, date_text) = date::now_cached();
+    let date_str = std::str::from_utf8(&date_text).unwrap_or("");
+    if !date_str.is_empty() {
+        pairs.push(("date", date_str));
+    }
+    let cl_str = content_length.map(|cl| cl.to_string());
+    if let Some(ref s) = cl_str {
+        pairs.push(("content-length", s.as_str()));
+    }
+    let mut frame = Vec::with_capacity(256);
+    h2.conn
+        .encode_head(stream_id, status, &pairs, false, &mut frame);
+    let res = server.write_to_conn(conn_id, &frame, false);
+    if res == WriteResult::Closed {
+        st.conns.remove(conn_id);
+        return false;
+    }
+    true
+}
+
+/// Encode and write an HTTP/2 `DATA` frame (with optional `END_STREAM`).
+#[cold]
+pub(crate) fn h2_write_data(
+    server: &UvServer,
+    st: &mut SharedState,
+    conn_id: u32,
+    stream_id: u32,
+    chunk: &[u8],
+    end_stream: bool,
+) -> bool {
+    let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
+        return false;
+    };
+    if end_stream {
+        h2.active_streams.remove(&stream_id);
+    }
+    let mut frame = Vec::with_capacity(chunk.len() + 32);
+    let outcome = h2
+        .conn
+        .encode_data(stream_id, chunk, end_stream, &mut frame);
+    let overflowed = outcome == DataOutcome::Overflow;
+    let aborted_req = if overflowed {
+        h2.active_streams.remove(&stream_id)
+    } else {
+        None
+    };
+    let res = server.write_to_conn(conn_id, &frame, false);
+    if res == WriteResult::Closed {
+        st.conns.remove(conn_id);
+        return false;
+    }
+    if overflowed {
+        // The stream was reset (backlog limit). Report "accepted" so the writer's loop reaches its
+        // aborted check instead of waiting for a drain that will never come.
+        if let Some(req_id) = aborted_req {
+            if st.remove_pending(req_id).is_some() {
+                st.deferred_aborts.push(req_id);
+            }
+        }
+        return true;
+    }
+    outcome == DataOutcome::Sent && res != WriteResult::Backpressured
+}
+
+/// Send `RST_STREAM` for an aborted HTTP/2 stream without closing the whole H2 connection.
+#[cold]
+pub(crate) fn h2_abort_stream(
+    server: &UvServer,
+    st: &mut SharedState,
+    conn_id: u32,
+    stream_id: u32,
+) -> bool {
+    let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
+        return false;
+    };
+    h2.active_streams.remove(&stream_id);
+    let mut frame = Vec::with_capacity(16);
+    h2.conn.encode_rst(stream_id, &mut frame);
+    server.write_to_conn(conn_id, &frame, false) != WriteResult::Closed
+}
+
+fn is_h2_forbidden_header(name: &str) -> bool {
+    name.eq_ignore_ascii_case("connection")
+        || name.eq_ignore_ascii_case("keep-alive")
+        || name.eq_ignore_ascii_case("proxy-connection")
+        || name.eq_ignore_ascii_case("transfer-encoding")
+        || name.eq_ignore_ascii_case("upgrade")
+}
+
+fn parse_header_block(block: &[u8]) -> Vec<(&str, &str)> {
+    let mut out = Vec::new();
+    let Ok(text) = std::str::from_utf8(block) else {
+        return out;
+    };
+    for line in text.split("\r\n") {
+        if let Some((k, v)) = line.split_once(':') {
+            let key = k.trim();
+            if !key.is_empty() && !is_h2_forbidden_header(key) {
+                out.push((key, v.trim()));
+            }
+        }
+    }
+    out
+}

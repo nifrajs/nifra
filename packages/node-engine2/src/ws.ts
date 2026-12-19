@@ -1,0 +1,315 @@
+/**
+ * WebSocket bridge (`NifraWs` / `resolveWebSocketUpgrade`) for `@nifrajs/node-engine2`.
+ * Allocated strictly on demand when `app.resolveWebSocketUpgrade` is present.
+ */
+import type { AsyncResource } from "node:async_hooks"
+import type { NodeServeOutcome } from "@nifrajs/node/transport"
+import type { Engine2NativeServer, FetchHandler } from "./abi.ts"
+import type { Engine2Source } from "./source.ts"
+
+export type NifraWsData = string | Uint8Array
+
+export interface NifraWs {
+  send(data: string | ArrayBufferView | ArrayBuffer): void
+  close(code?: number, reason?: string): void
+  readonly readyState: number
+  subscribe(topic: string): void
+  unsubscribe(topic: string): void
+  getBufferedAmount?(): number
+  cork?(callback: () => void): void
+  data: unknown
+  readonly raw: unknown
+}
+
+export interface WsPubSub {
+  subscribe(topic: string, ws: NifraWs): void
+  unsubscribe(topic: string, ws: NifraWs): void
+  unsubscribeAll(ws: NifraWs): void
+}
+
+export interface NifraWsHandler {
+  open?(ws: NifraWs): void | Promise<void>
+  message?(ws: NifraWs, data: NifraWsData): void | Promise<void>
+  close?(ws: NifraWs, code: number, reason: string): void | Promise<void>
+  drain?(ws: NifraWs): void | Promise<void>
+  error?(ws: NifraWs, error: unknown): void | Promise<void>
+}
+
+export type WsUpgradeOutcome =
+  | { readonly kind: "pass" }
+  | { readonly kind: "reject"; readonly response: Response }
+  | {
+      readonly kind: "upgrade"
+      readonly handler: NifraWsHandler
+      readonly data: unknown
+      readonly pubsub: WsPubSub
+      readonly maxPayloadBytes?: number
+      sender?(
+        handler: NifraWsHandler,
+        send: (payload: string | ArrayBufferView | ArrayBuffer) => void,
+        onError: (error: unknown) => void,
+      ): (payload: string | ArrayBufferView | ArrayBuffer) => void
+    }
+
+interface ActiveWs {
+  readonly ws: Engine2Ws
+  readonly handler: NifraWsHandler
+  readonly pubsub: WsPubSub
+  readonly asyncScope: AsyncResource | undefined
+  closed: boolean
+}
+
+function toPayloadBuffer(payload: string | ArrayBufferView | ArrayBuffer): {
+  readonly isBinary: boolean
+  readonly buf: Buffer
+} {
+  if (typeof payload === "string") {
+    return { isBinary: false, buf: Buffer.from(payload, "utf8") }
+  }
+  if (payload instanceof ArrayBuffer) {
+    return { isBinary: true, buf: Buffer.from(payload) }
+  }
+  return {
+    isBinary: true,
+    buf: Buffer.from(payload.buffer, payload.byteOffset, payload.byteLength),
+  }
+}
+
+class Engine2Ws implements NifraWs {
+  readyState = 1
+  data: unknown
+  readonly raw: { readonly id: number }
+  readonly send: (data: string | ArrayBufferView | ArrayBuffer) => void
+  readonly #server: Engine2NativeServer
+  readonly #id: number
+  readonly #pubsub: WsPubSub
+
+  constructor(
+    server: Engine2NativeServer,
+    id: number,
+    data: unknown,
+    pubsub: WsPubSub,
+    handler: NifraWsHandler,
+    sender:
+      | ((
+          handler: NifraWsHandler,
+          send: (payload: string | ArrayBufferView | ArrayBuffer) => void,
+          onError: (error: unknown) => void,
+        ) => (payload: string | ArrayBufferView | ArrayBuffer) => void)
+      | undefined,
+    onError: (err: unknown) => void,
+  ) {
+    this.#server = server
+    this.#id = id
+    this.data = data
+    this.#pubsub = pubsub
+    this.raw = { id }
+    const rawSend = (payload: string | ArrayBufferView | ArrayBuffer): void => {
+      if (this.readyState !== 1) return
+      const { isBinary, buf } = toPayloadBuffer(payload)
+      this.#server.wsSend(this.#id, isBinary, buf)
+    }
+    this.send = sender ? sender(handler, rawSend, onError) : rawSend
+  }
+
+  close(code?: number, reason?: string): void {
+    if (this.readyState >= 2) return
+    this.readyState = 2
+    this.#server.wsClose(this.#id, code ?? 1000, reason ?? "")
+  }
+
+  subscribe(topic: string): void {
+    this.#pubsub.subscribe(topic, this)
+  }
+
+  unsubscribe(topic: string): void {
+    this.#pubsub.unsubscribe(topic, this)
+  }
+
+  getBufferedAmount(): number {
+    return 0
+  }
+
+  cork(callback: () => void): void {
+    callback()
+  }
+}
+
+export class WsRegistry {
+  readonly #server: Engine2NativeServer
+  readonly #app: FetchHandler
+  readonly #sockets = new Map<number, ActiveWs>()
+  readonly #report: ((err: unknown) => void) | undefined
+
+  constructor(
+    server: Engine2NativeServer,
+    app: FetchHandler,
+    report: ((err: unknown) => void) | undefined,
+  ) {
+    this.#server = server
+    this.#app = app
+    this.#report = report
+    server.setWsCallbacks(
+      (wsId, isBinary, payload) => this.#onMessage(wsId, isBinary, payload),
+      (wsId, code, reason) => this.#onClose(wsId, code, reason),
+    )
+  }
+
+  get activeCount(): number {
+    return this.#sockets.size
+  }
+
+  tryUpgrade(
+    source: Engine2Source,
+    isHead: boolean,
+    onPass: () => void,
+    onReject: (response: Response) => void,
+    onFail: (error: unknown) => void,
+    inflight: Map<number, Engine2Source>,
+  ): void {
+    const resolver = this.#app.resolveWebSocketUpgrade
+    if (resolver === undefined) {
+      onPass()
+      return
+    }
+    const handleOutcome = (outcome: WsUpgradeOutcome): void => {
+      if (source.aborted || source.settled) return
+      if (outcome.kind === "pass") {
+        onPass()
+        return
+      }
+      if (outcome.kind === "reject") {
+        onReject(outcome.response)
+        return
+      }
+      const wsId = this.#server.wsUpgrade(source.requestId, null, null)
+      if (wsId === null) {
+        onReject(new Response("Bad WebSocket Upgrade", { status: 400 }))
+        return
+      }
+      source.settled = true
+      inflight.delete(source.requestId)
+      const scope = source.asyncScope
+      source.release()
+
+      const reportWsError = (err: unknown): void => {
+        const active = this.#sockets.get(wsId)
+        if (active?.handler.error) {
+          this.#invoke(active, () => active.handler.error?.(active.ws, err))
+        } else {
+          this.#report?.(err)
+        }
+      }
+      const ws = new Engine2Ws(
+        this.#server,
+        wsId,
+        outcome.data,
+        outcome.pubsub,
+        outcome.handler,
+        outcome.sender,
+        reportWsError,
+      )
+      const entry: ActiveWs = {
+        ws,
+        handler: outcome.handler,
+        pubsub: outcome.pubsub,
+        asyncScope: scope,
+        closed: false,
+      }
+      this.#sockets.set(wsId, entry)
+      if (outcome.handler.open) {
+        this.#invoke(entry, () => outcome.handler.open?.(ws))
+      }
+    }
+
+    try {
+      const result = resolver.call(this.#app, source.request)
+      if (result instanceof Promise) {
+        inflight.set(source.requestId, source)
+        result.then(handleOutcome, onFail)
+      } else {
+        handleOutcome(result)
+      }
+    } catch (err) {
+      if (!isHead) onFail(err)
+    }
+  }
+
+  closeAll(): void {
+    for (const [id, entry] of this.#sockets) {
+      entry.ws.readyState = 3
+      if (!entry.closed) {
+        entry.closed = true
+        entry.pubsub.unsubscribeAll(entry.ws)
+      }
+      this.#server.wsClose(id, 1001, "Server shutting down")
+    }
+    this.#sockets.clear()
+  }
+
+  #onMessage(wsId: number, isBinary: boolean, payload: Buffer): void {
+    const entry = this.#sockets.get(wsId)
+    if (entry === undefined || entry.closed) return
+    const fn = entry.handler.message
+    if (fn === undefined) return
+    const data: NifraWsData = isBinary
+      ? new Uint8Array(payload.buffer, payload.byteOffset, payload.byteLength)
+      : payload.toString("utf8")
+    this.#invoke(entry, () => fn(entry.ws, data))
+  }
+
+  #onClose(wsId: number, code: number, reason: string): void {
+    const entry = this.#sockets.get(wsId)
+    if (entry === undefined || entry.closed) return
+    entry.closed = true
+    entry.ws.readyState = 3
+    this.#sockets.delete(wsId)
+    entry.pubsub.unsubscribeAll(entry.ws)
+    const fn = entry.handler.close
+    if (fn !== undefined) {
+      this.#invoke(entry, () => fn(entry.ws, code, reason))
+    }
+  }
+
+  #invoke(entry: ActiveWs, fn: () => void | Promise<void>): void {
+    const run = (): void => {
+      try {
+        const res = fn()
+        if (res instanceof Promise) {
+          res.catch((err: unknown) => {
+            if (entry.handler.error) {
+              try {
+                void entry.handler.error(entry.ws, err)
+              } catch (e) {
+                this.#report?.(e)
+              }
+            } else {
+              this.#report?.(err)
+            }
+          })
+        }
+      } catch (err) {
+        if (entry.handler.error) {
+          try {
+            void entry.handler.error(entry.ws, err)
+          } catch (e) {
+            this.#report?.(e)
+          }
+        } else {
+          this.#report?.(err)
+        }
+      }
+    }
+    if (entry.asyncScope !== undefined) {
+      entry.asyncScope.runInAsyncScope(run)
+    } else {
+      run()
+    }
+  }
+}
+
+export type WsOutcomeSettler = (
+  source: Engine2Source,
+  outcome: NodeServeOutcome,
+  isHead: boolean,
+) => void

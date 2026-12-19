@@ -1,0 +1,47 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/nifra-io2",
+  "crates/nifra-tls2",
+  "crates/nifra-http2",
+  "crates/nifra-ws2",
+  "crates/nifra-napi2",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.88"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+perf = { level = "deny", priority = -1 }
+
+[workspace.dependencies]
+arc-swap = "1"
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+brotli = "9"
+bytes = "1"
+fastwebsockets = "0.10"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+httparse = "1.9"
+itoa = "1"
+libc = "0.2"
+memchr = "2"
+mio = { version = "1", features = ["os-poll", "net"] }
+napi = { version = "2", default-features = false, features = ["napi9"] }
+napi-build = "2"
+napi-derive = "2"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+socket2 = { version = "0.5", features = ["all"] }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+opt-level = 3
+# `panic` unwinds so that one connection's panic is caught instead of ending the process.
+strip = "symbols"

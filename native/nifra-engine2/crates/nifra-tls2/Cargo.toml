@@ -1,0 +1,14 @@
+[package]
+name = "nifra-tls2"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "TLS/ALPN/SNI/mTLS subsystem for Nifra engine v2."
+
+[dependencies]
+arc-swap.workspace = true
+rustls.workspace = true
+
+[lints]
+workspace = true

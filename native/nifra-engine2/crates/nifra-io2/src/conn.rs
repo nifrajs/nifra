@@ -1,0 +1,311 @@
+//! Connection state and direct-write/queue logic (with zero-alloc optional TLS).
+
+#![cfg(unix)]
+
+use std::io;
+use std::os::fd::{AsRawFd, OwnedFd};
+
+use nifra_tls2::TlsSession;
+
+pub use crate::slab::{ConnSlab, SLOT_BITS, SLOT_MASK};
+
+const SHRINK_THRESHOLD: usize = 64 * 1024;
+const MAX_WRITE_BUF_BYTES: usize = 16 * 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriteResult {
+    Written,
+    Backpressured,
+    Closed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlushAction {
+    None,
+    ArmWritable,
+    DisarmWritable,
+    Close,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadOutcome {
+    Data,
+    WouldBlock,
+    Eof,
+    Error,
+}
+
+/// Per-connection socket and read/write buffers.
+pub struct ConnCore {
+    pub fd: OwnedFd,
+    pub read_buf: Vec<u8>,
+    pub write_buf: Vec<u8>,
+    pub write_pos: usize,
+    pub read_ended: bool,
+    pub close_after_write: bool,
+    pub writable_armed: bool,
+    /// Boxed on-demand TLS session (`None` on plaintext connections: zero extra allocation).
+    pub tls: Option<Box<TlsSession>>,
+}
+
+impl ConnCore {
+    pub fn new(fd: OwnedFd) -> Self {
+        Self {
+            fd,
+            read_buf: Vec::with_capacity(4096),
+            write_buf: Vec::new(),
+            write_pos: 0,
+            read_ended: false,
+            close_after_write: false,
+            writable_armed: false,
+            tls: None,
+        }
+    }
+
+    #[inline]
+    pub fn pending_write_bytes(&self) -> usize {
+        self.write_buf.len().saturating_sub(self.write_pos)
+    }
+
+    #[inline]
+    pub fn consume_read(&mut self, n: usize) {
+        if n == 0 {
+            return;
+        }
+        if n >= self.read_buf.len() {
+            self.read_buf.clear();
+            if self.read_buf.capacity() > SHRINK_THRESHOLD {
+                self.read_buf.shrink_to(4096);
+            }
+        } else {
+            self.read_buf.copy_within(n.., 0);
+            self.read_buf.truncate(self.read_buf.len() - n);
+        }
+    }
+
+    /// Non-blocking read into `self.read_buf` using a scratch buffer.
+    pub fn read_nonblocking(&mut self, scratch: &mut [u8]) -> ReadOutcome {
+        if self.tls.is_some() {
+            return self.read_nonblocking_tls(scratch);
+        }
+        let fd = self.fd.as_raw_fd();
+        let mut got_any = false;
+        loop {
+            // SAFETY: `fd` is an open non-blocking socket and `scratch` is valid writable memory.
+            let n = unsafe { libc::read(fd, scratch.as_mut_ptr().cast(), scratch.len()) };
+            if n > 0 {
+                self.read_buf.extend_from_slice(&scratch[..n as usize]);
+                got_any = true;
+                if (n as usize) < scratch.len() || self.read_buf.len() >= 256 * 1024 {
+                    return ReadOutcome::Data;
+                }
+                continue;
+            }
+            if n == 0 {
+                self.read_ended = true;
+                return if got_any {
+                    ReadOutcome::Data
+                } else {
+                    ReadOutcome::Eof
+                };
+            }
+            let err = io::Error::last_os_error();
+            if err.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            if err.kind() == io::ErrorKind::WouldBlock {
+                return if got_any {
+                    ReadOutcome::Data
+                } else {
+                    ReadOutcome::WouldBlock
+                };
+            }
+            return ReadOutcome::Error;
+        }
+    }
+
+    #[cold]
+    fn read_nonblocking_tls(&mut self, scratch: &mut [u8]) -> ReadOutcome {
+        let fd = self.fd.as_raw_fd();
+        let before_plain = self.read_buf.len();
+        let mut tls_out = Vec::new();
+        let mut eof = false;
+        loop {
+            // SAFETY: `fd` is an open non-blocking socket and `scratch` is valid writable memory.
+            let n = unsafe { libc::read(fd, scratch.as_mut_ptr().cast(), scratch.len()) };
+            if n > 0 {
+                let Some(ref mut tls) = self.tls else {
+                    return ReadOutcome::Error;
+                };
+                match tls.read_ciphertext(&scratch[..n as usize], &mut self.read_buf, &mut tls_out)
+                {
+                    Ok(peer_closed) => {
+                        if peer_closed {
+                            self.read_ended = true;
+                            eof = true;
+                            break;
+                        }
+                    }
+                    Err(_) => {
+                        if !tls_out.is_empty() {
+                            let _ = self.write_raw_direct_or_queue(&tls_out, true);
+                        }
+                        return ReadOutcome::Error;
+                    }
+                }
+                if (n as usize) < scratch.len() || self.read_buf.len() >= 256 * 1024 {
+                    break;
+                }
+                continue;
+            }
+            if n == 0 {
+                self.read_ended = true;
+                eof = true;
+                break;
+            }
+            let err = io::Error::last_os_error();
+            if err.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            if err.kind() == io::ErrorKind::WouldBlock {
+                break;
+            }
+            return ReadOutcome::Error;
+        }
+        if !tls_out.is_empty()
+            && self.write_raw_direct_or_queue(&tls_out, false) == FlushAction::Close
+        {
+            return ReadOutcome::Error;
+        }
+        if self.read_buf.len() > before_plain {
+            ReadOutcome::Data
+        } else if eof {
+            ReadOutcome::Eof
+        } else {
+            ReadOutcome::WouldBlock
+        }
+    }
+
+    /// Attempt a direct non-blocking write (encrypting via TLS when active); otherwise queue.
+    pub fn write_direct_or_queue(&mut self, bytes: &[u8], close_after: bool) -> FlushAction {
+        if self.tls.is_some() {
+            return self.write_tls_direct_or_queue(bytes, close_after);
+        }
+        self.write_raw_direct_or_queue(bytes, close_after)
+    }
+
+    #[cold]
+    fn write_tls_direct_or_queue(&mut self, bytes: &[u8], close_after: bool) -> FlushAction {
+        let mut encrypted = Vec::with_capacity(bytes.len() + 64);
+        let Some(ref mut tls) = self.tls else {
+            return FlushAction::Close;
+        };
+        if tls.encrypt_plaintext(bytes, &mut encrypted).is_err() {
+            return FlushAction::Close;
+        }
+        if close_after {
+            let _ = tls.send_close_notify(&mut encrypted);
+        }
+        self.write_raw_direct_or_queue(&encrypted, close_after)
+    }
+
+    fn write_raw_direct_or_queue(&mut self, bytes: &[u8], close_after: bool) -> FlushAction {
+        if close_after {
+            self.close_after_write = true;
+        }
+        let fd = self.fd.as_raw_fd();
+        let mut slice = bytes;
+        if self.pending_write_bytes() == 0 && !slice.is_empty() {
+            loop {
+                // SAFETY: `fd` is an open non-blocking socket and `slice` is valid readable memory.
+                let n = unsafe { libc::write(fd, slice.as_ptr().cast(), slice.len()) };
+                if n > 0 {
+                    slice = &slice[n as usize..];
+                    if slice.is_empty() {
+                        return if self.close_after_write {
+                            FlushAction::Close
+                        } else {
+                            FlushAction::None
+                        };
+                    }
+                    continue;
+                }
+                if n == 0 {
+                    return FlushAction::Close;
+                }
+                let err = io::Error::last_os_error();
+                if err.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                if err.kind() == io::ErrorKind::WouldBlock {
+                    break;
+                }
+                return FlushAction::Close;
+            }
+        }
+        if !slice.is_empty() {
+            if self.pending_write_bytes().saturating_add(slice.len()) > MAX_WRITE_BUF_BYTES {
+                return FlushAction::Close;
+            }
+            self.write_buf.extend_from_slice(slice);
+        }
+        if self.pending_write_bytes() == 0 {
+            return if self.close_after_write {
+                FlushAction::Close
+            } else {
+                FlushAction::None
+            };
+        }
+        if !self.writable_armed {
+            self.writable_armed = true;
+            FlushAction::ArmWritable
+        } else {
+            FlushAction::None
+        }
+    }
+
+    /// Flush queued bytes when the socket becomes writable.
+    pub fn flush_queued(&mut self) -> FlushAction {
+        let fd = self.fd.as_raw_fd();
+        while self.write_pos < self.write_buf.len() {
+            let slice = &self.write_buf[self.write_pos..];
+            // SAFETY: `fd` is an open non-blocking socket and `slice` is valid readable memory.
+            let n = unsafe { libc::write(fd, slice.as_ptr().cast(), slice.len()) };
+            if n > 0 {
+                self.write_pos += n as usize;
+                continue;
+            }
+            if n == 0 {
+                return FlushAction::Close;
+            }
+            let err = io::Error::last_os_error();
+            if err.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            if err.kind() == io::ErrorKind::WouldBlock {
+                if self.write_pos >= SHRINK_THRESHOLD {
+                    let rem = self.write_buf.len() - self.write_pos;
+                    self.write_buf.copy_within(self.write_pos.., 0);
+                    self.write_buf.truncate(rem);
+                    self.write_pos = 0;
+                }
+                return FlushAction::None;
+            }
+            return FlushAction::Close;
+        }
+        self.write_buf.clear();
+        self.write_pos = 0;
+        if self.write_buf.capacity() > SHRINK_THRESHOLD {
+            self.write_buf.shrink_to(4096);
+        }
+        if self.close_after_write {
+            return FlushAction::Close;
+        }
+        if self.writable_armed {
+            self.writable_armed = false;
+            FlushAction::DisarmWritable
+        } else {
+            FlushAction::None
+        }
+    }
+}

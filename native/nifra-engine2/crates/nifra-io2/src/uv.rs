@@ -1,0 +1,372 @@
+//! Zero-hop `libuv` (`uv_poll_t` + `uv_check_t` + `uv_timer_t`) server running on Node's loop.
+
+#![cfg(unix)]
+
+use std::cell::RefCell;
+use std::ffi::c_void;
+use std::io;
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use nifra_http2::date::ClockLeaseGuard;
+use nifra_tls2::TlsHolder;
+
+use crate::conn::{ConnCore, ConnSlab, FlushAction, WriteResult};
+use crate::listener::bind_tcp_listener;
+use crate::uv_events::{
+    close_client_handle, on_check_event, on_check_handle_close, on_client_event, on_listener_event,
+    on_state_handle_close, on_timer_event, on_timer_handle_close,
+};
+use crate::uv_ffi::{alloc_handle, free_handle, uv_api, UvApi, UV_READABLE, UV_WRITABLE};
+
+const READ_SCRATCH_SIZE: usize = 64 * 1024;
+const DATE_TICK_MS: u64 = 250;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnAction {
+    Continue { consumed: usize },
+    CloseAfterWrite { consumed: usize },
+    CloseNow,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SocketConfig {
+    pub backlog: i32,
+    pub max_connections: usize,
+    pub reuse_port: bool,
+    pub idle_timeout_ms: u64,
+    pub request_timeout_ms: u64,
+}
+
+impl Default for SocketConfig {
+    fn default() -> Self {
+        Self {
+            backlog: 511,
+            max_connections: 10_000,
+            reuse_port: false,
+            idle_timeout_ms: 60_000,
+            request_timeout_ms: 30_000,
+        }
+    }
+}
+
+/// Callback hooks invoked synchronously on Node's main V8/libuv thread.
+pub trait UvCallbacks {
+    fn on_data(&mut self, conn_id: u32, read_buf: &[u8], write_buf: &mut Vec<u8>) -> ConnAction;
+    fn on_turn_end(&mut self);
+    /// Peer sent TCP FIN (read EOF). Return `true` to close immediately, `false` to keep open for in-flight replies.
+    fn on_eof(&mut self, conn_id: u32) -> bool;
+    /// Queued write buffer drained below backpressure threshold.
+    fn on_writable(&mut self, _conn_id: u32) {}
+    /// Returns `true` when the connection has no active in-flight requests or upgraded protocol.
+    fn is_conn_idle(&mut self, _conn_id: u32) -> bool {
+        true
+    }
+    fn on_disconnect(&mut self, conn_id: u32);
+}
+
+pub(crate) struct ClientConn {
+    pub core: ConnCore,
+    pub poll_handle: *mut c_void,
+    pub last_active_ms: u64,
+    pub req_start_ms: Option<u64>,
+}
+
+pub(crate) struct UvPollState {
+    pub uv: &'static UvApi,
+    pub uv_loop: *mut c_void,
+    pub listener_fd: Option<OwnedFd>,
+    pub listener_poll: *mut c_void,
+    pub listener_paused: bool,
+    pub check_handle: *mut c_void,
+    pub timer_handle: *mut c_void,
+    pub conns: ConnSlab<ClientConn>,
+    pub callbacks: Option<Box<dyn UvCallbacks>>,
+    pub tls: Option<Arc<TlsHolder>>,
+    pub cfg: SocketConfig,
+    pub read_scratch: Vec<u8>,
+    pub cached_now_ms: u64,
+    pub turn_dirty: bool,
+    pub closed: bool,
+    _clock_lease: ClockLeaseGuard,
+}
+
+/// Zero-hop HTTP/1.1 + HTTP/2 + TLS server handle attached directly to Node.js's `uv_loop_t`.
+#[derive(Clone)]
+pub struct UvServer {
+    state: Rc<RefCell<UvPollState>>,
+    port: u16,
+}
+
+impl UvServer {
+    /// Start listening on `host:port` attached to Node's `uv_loop`.
+    ///
+    /// # Safety
+    /// `uv_loop` must be a valid `uv_loop_t*` on the current thread.
+    pub unsafe fn start(
+        uv_loop: *mut c_void,
+        host: &str,
+        port: u16,
+        cfg: SocketConfig,
+        tls: Option<Arc<TlsHolder>>,
+        callbacks: Box<dyn UvCallbacks>,
+    ) -> io::Result<Self> {
+        let uv = uv_api()?;
+        let (listener_fd, actual_port) =
+            bind_tcp_listener(host, port, cfg.backlog, cfg.reuse_port)?;
+        let listener_poll = alloc_handle(uv.poll_size)?;
+        let check_handle = alloc_handle(uv.check_size)?;
+        let timer_handle = alloc_handle(uv.timer_size)?;
+        let initial_now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+
+        let state = Rc::new(RefCell::new(UvPollState {
+            uv,
+            uv_loop,
+            listener_fd: Some(listener_fd),
+            listener_poll,
+            listener_paused: false,
+            check_handle,
+            timer_handle,
+            conns: ConnSlab::with_capacity(256),
+            callbacks: Some(callbacks),
+            tls,
+            cfg,
+            read_scratch: vec![0u8; READ_SCRATCH_SIZE],
+            cached_now_ms: initial_now_ms,
+            turn_dirty: false,
+            closed: false,
+            _clock_lease: ClockLeaseGuard::new(),
+        }));
+
+        // SAFETY: Handles are freshly allocated and `uv_loop` is live on this thread.
+        unsafe {
+            let lfd = state.borrow().listener_fd.as_ref().unwrap().as_raw_fd();
+            if (uv.poll_init_socket)(uv_loop, listener_poll, lfd) != 0 {
+                free_handle(listener_poll, uv.poll_size);
+                free_handle(check_handle, uv.check_size);
+                free_handle(timer_handle, uv.timer_size);
+                return Err(io::Error::other("uv_poll_init_socket(listener) failed"));
+            }
+            let lctx = Box::into_raw(Box::new(Rc::clone(&state)));
+            (uv.handle_set_data)(listener_poll, lctx.cast());
+            (uv.poll_start)(listener_poll, UV_READABLE, on_listener_event);
+
+            (uv.check_init)(uv_loop, check_handle);
+            let cctx = Box::into_raw(Box::new(Rc::clone(&state)));
+            (uv.handle_set_data)(check_handle, cctx.cast());
+            (uv.check_start)(check_handle, on_check_event);
+            (uv.unref)(check_handle);
+
+            (uv.timer_init)(uv_loop, timer_handle);
+            let tctx = Box::into_raw(Box::new(Rc::clone(&state)));
+            (uv.handle_set_data)(timer_handle, tctx.cast());
+            let mut tick_ms = DATE_TICK_MS;
+            if cfg.idle_timeout_ms > 0 {
+                tick_ms = tick_ms.min((cfg.idle_timeout_ms / 2).max(25));
+            }
+            if cfg.request_timeout_ms > 0 {
+                tick_ms = tick_ms.min((cfg.request_timeout_ms / 2).max(25));
+            }
+            (uv.timer_start)(timer_handle, on_timer_event, tick_ms, tick_ms);
+            (uv.unref)(timer_handle);
+        }
+
+        Ok(Self {
+            state,
+            port: actual_port,
+        })
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    pub fn tls_holder(&self) -> Option<Arc<TlsHolder>> {
+        self.state.borrow().tls.clone()
+    }
+
+    pub fn alpn_protocol(&self, conn_id: u32) -> Option<Vec<u8>> {
+        let mut st = self.state.borrow_mut();
+        st.conns
+            .get_mut(conn_id)?
+            .core
+            .tls
+            .as_deref()
+            .and_then(|t| t.alpn_protocol().map(<[u8]>::to_vec))
+    }
+
+    pub fn peer_certificates_der(&self, conn_id: u32) -> Option<Vec<Vec<u8>>> {
+        let mut st = self.state.borrow_mut();
+        st.conns
+            .get_mut(conn_id)?
+            .core
+            .tls
+            .as_deref()
+            .and_then(|t| t.peer_certificates_der())
+    }
+
+    /// Execute `f` with a single `RefCell` borrow of the poll state for batched response writes.
+    #[inline]
+    pub fn with_batch_writer<R>(&self, f: impl FnOnce(UvBatchWriter<'_>) -> R) -> R {
+        let mut st = self.state.borrow_mut();
+        f(UvBatchWriter { st: &mut st })
+    }
+
+    pub fn write_to_conn(&self, conn_id: u32, bytes: &[u8], close_after: bool) -> WriteResult {
+        let mut st = self.state.borrow_mut();
+        write_to_state(&mut st, conn_id, bytes, close_after)
+    }
+
+    pub fn close_conn(&self, conn_id: u32) -> bool {
+        let mut st = self.state.borrow_mut();
+        close_conn_in_state(&mut st, conn_id)
+    }
+
+    /// Stop accepting new TCP connections while letting existing ones drain.
+    pub fn stop_listening(&self) {
+        let (uv, lp, lfd) = {
+            let mut st = self.state.borrow_mut();
+            let lp = std::mem::replace(&mut st.listener_poll, std::ptr::null_mut());
+            let lfd = st.listener_fd.take();
+            (st.uv, lp, lfd)
+        };
+        // SAFETY: Stop and close poll handle before closing listener fd.
+        unsafe {
+            if !lp.is_null() && (uv.is_closing)(lp) == 0 {
+                (uv.poll_stop)(lp);
+                (uv.close)(lp, on_state_handle_close);
+            }
+        }
+        drop(lfd);
+    }
+
+    /// Returns `true` if any active connection still has queued unsent bytes.
+    pub fn has_unsent_output(&self) -> bool {
+        let st = self.state.borrow();
+        st.conns.any(|c| c.core.pending_write_bytes() > 0)
+    }
+
+    pub fn close_all(&self) {
+        let (uv, drained, cbs, lp, ch, th, lfd) = {
+            let mut st = self.state.borrow_mut();
+            if st.closed {
+                return;
+            }
+            st.closed = true;
+            let drained = st.conns.drain_all();
+            let cbs = st.callbacks.take();
+            let lp = std::mem::replace(&mut st.listener_poll, std::ptr::null_mut());
+            let ch = std::mem::replace(&mut st.check_handle, std::ptr::null_mut());
+            let th = std::mem::replace(&mut st.timer_handle, std::ptr::null_mut());
+            let lfd = st.listener_fd.take();
+            (st.uv, drained, cbs, lp, ch, th, lfd)
+        };
+        // Stop and close poll handles BEFORE dropping OS file descriptors (required on kqueue).
+        for (_, conn) in &drained {
+            close_client_handle(uv, conn.poll_handle);
+        }
+        // SAFETY: Handles belong to this server and are closed once.
+        unsafe {
+            if !lp.is_null() && (uv.is_closing)(lp) == 0 {
+                (uv.poll_stop)(lp);
+                (uv.close)(lp, on_state_handle_close);
+            }
+            if !ch.is_null() && (uv.is_closing)(ch) == 0 {
+                (uv.check_stop)(ch);
+                (uv.close)(ch, on_check_handle_close);
+            }
+            if !th.is_null() && (uv.is_closing)(th) == 0 {
+                (uv.timer_stop)(th);
+                (uv.close)(th, on_timer_handle_close);
+            }
+        }
+        drop(drained);
+        drop(lfd);
+        drop(cbs);
+    }
+}
+
+/// Scoped writer holding a single `RefCell` borrow of `UvPollState` for a response batch.
+pub struct UvBatchWriter<'a> {
+    st: &'a mut UvPollState,
+}
+
+impl UvBatchWriter<'_> {
+    #[inline]
+    pub fn write_conn(&mut self, conn_id: u32, bytes: &[u8], close_after: bool) -> WriteResult {
+        write_to_state(self.st, conn_id, bytes, close_after)
+    }
+
+    #[inline]
+    pub fn close_conn(&mut self, conn_id: u32) -> bool {
+        close_conn_in_state(self.st, conn_id)
+    }
+}
+
+#[inline]
+fn close_conn_in_state(st: &mut UvPollState, conn_id: u32) -> bool {
+    let uv = st.uv;
+    if let Some(c) = st.conns.remove(conn_id) {
+        close_client_handle(uv, c.poll_handle);
+        return true;
+    }
+    false
+}
+
+#[inline]
+fn write_to_state(
+    st: &mut UvPollState,
+    conn_id: u32,
+    bytes: &[u8],
+    close_after: bool,
+) -> WriteResult {
+    let uv = st.uv;
+    let Some(conn) = st.conns.get_mut(conn_id) else {
+        return WriteResult::Closed;
+    };
+    let action = conn.core.write_direct_or_queue(bytes, close_after);
+    let poll_handle = conn.poll_handle;
+    let pending = conn.core.pending_write_bytes();
+    let read_ended = conn.core.read_ended;
+    match action {
+        FlushAction::Close => {
+            if let Some(c) = st.conns.remove(conn_id) {
+                close_client_handle(uv, c.poll_handle);
+            }
+            WriteResult::Closed
+        }
+        FlushAction::ArmWritable => {
+            let mask = if read_ended {
+                UV_WRITABLE
+            } else {
+                UV_READABLE | UV_WRITABLE
+            };
+            // SAFETY: `poll_handle` is active on this loop.
+            unsafe {
+                (uv.poll_start)(poll_handle, mask, on_client_event);
+            }
+            WriteResult::Backpressured
+        }
+        FlushAction::DisarmWritable => {
+            // SAFETY: `poll_handle` is active on this loop.
+            unsafe {
+                if read_ended {
+                    (uv.poll_stop)(poll_handle);
+                } else {
+                    (uv.poll_start)(poll_handle, UV_READABLE, on_client_event);
+                }
+            }
+            WriteResult::Written
+        }
+        FlushAction::None => {
+            if pending > 0 {
+                WriteResult::Backpressured
+            } else {
+                WriteResult::Written
+            }
+        }
+    }
+}

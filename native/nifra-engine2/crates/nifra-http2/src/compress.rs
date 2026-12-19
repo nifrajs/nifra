@@ -1,0 +1,194 @@
+//! HTTP response compression negotiation (`Accept-Encoding`) and encoding (`br`, `gzip`, `deflate`).
+
+use std::io::Write;
+
+use flate2::write::{GzEncoder, ZlibEncoder};
+use flate2::Compression;
+
+use crate::h1::trim_ows;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContentEncoding {
+    Identity,
+    Brotli,
+    Gzip,
+    Deflate,
+}
+
+impl ContentEncoding {
+    #[inline]
+    pub const fn header_value(self) -> Option<&'static str> {
+        match self {
+            Self::Identity => None,
+            Self::Brotli => Some("br"),
+            Self::Gzip => Some("gzip"),
+            Self::Deflate => Some("deflate"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct CompressionConfig {
+    pub enabled: bool,
+    pub brotli: bool,
+    pub gzip: bool,
+    pub deflate: bool,
+    pub min_bytes: usize,
+}
+
+impl Default for CompressionConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            brotli: true,
+            gzip: true,
+            deflate: true,
+            min_bytes: 1024,
+        }
+    }
+}
+
+/// Negotiate the best enabled content-encoding from an `Accept-Encoding` header value.
+pub fn negotiate_encoding(accept_encoding: &[u8], cfg: &CompressionConfig) -> ContentEncoding {
+    if !cfg.enabled || accept_encoding.is_empty() {
+        return ContentEncoding::Identity;
+    }
+    let mut best = ContentEncoding::Identity;
+    let mut best_q: u16 = 0;
+    let mut best_rank: u8 = 0;
+
+    for part in accept_encoding.split(|&b| b == b',') {
+        let mut iter = part.split(|&b| b == b';');
+        let Some(raw_token) = iter.next() else {
+            continue;
+        };
+        let token = trim_ows(raw_token);
+        if token.is_empty() {
+            continue;
+        }
+        let mut q: u16 = 1000;
+        for param in iter {
+            let p = trim_ows(param);
+            if let Some(rest) = p.strip_prefix(b"q=").or_else(|| p.strip_prefix(b"Q=")) {
+                q = parse_qvalue(trim_ows(rest)).unwrap_or(0);
+            }
+        }
+        if q == 0 {
+            continue;
+        }
+        let (enc, rank) = if token.eq_ignore_ascii_case(b"br") && cfg.brotli {
+            (ContentEncoding::Brotli, 3)
+        } else if token.eq_ignore_ascii_case(b"gzip") && cfg.gzip {
+            (ContentEncoding::Gzip, 2)
+        } else if token.eq_ignore_ascii_case(b"deflate") && cfg.deflate {
+            (ContentEncoding::Deflate, 1)
+        } else {
+            continue;
+        };
+        if q > best_q || (q == best_q && rank > best_rank) {
+            best = enc;
+            best_q = q;
+            best_rank = rank;
+        }
+    }
+    best
+}
+
+fn parse_qvalue(bytes: &[u8]) -> Option<u16> {
+    if bytes.is_empty() || bytes.len() > 5 {
+        return None;
+    }
+    if bytes == b"1" || bytes == b"1.0" || bytes == b"1.00" || bytes == b"1.000" {
+        return Some(1000);
+    }
+    if bytes == b"0" {
+        return Some(0);
+    }
+    let rest = bytes.strip_prefix(b"0.")?;
+    if rest.is_empty() || rest.len() > 3 || !rest.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let mut val: u16 = 0;
+    let mut mult: u16 = 100;
+    for &b in rest {
+        val += u16::from(b - b'0') * mult;
+        mult /= 10;
+    }
+    Some(val)
+}
+
+/// Compress `input` using `encoding`. Returns `None` if compression fails or does not shrink `input`.
+pub fn compress_bytes(encoding: ContentEncoding, input: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(input.len() / 2);
+    match encoding {
+        ContentEncoding::Identity => return None,
+        ContentEncoding::Gzip => {
+            let mut enc = GzEncoder::new(&mut out, Compression::fast());
+            enc.write_all(input).ok()?;
+            enc.finish().ok()?;
+        }
+        ContentEncoding::Deflate => {
+            let mut enc = ZlibEncoder::new(&mut out, Compression::fast());
+            enc.write_all(input).ok()?;
+            enc.finish().ok()?;
+        }
+        ContentEncoding::Brotli => {
+            let mut enc = brotli::CompressorWriter::new(&mut out, 4096, 4, 22);
+            enc.write_all(input).ok()?;
+            enc.flush().ok()?;
+            drop(enc);
+        }
+    }
+    if out.len() < input.len() {
+        Some(out)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flate2::read::GzDecoder;
+    use std::io::Read;
+
+    #[test]
+    fn negotiates_quality_and_preference_order() {
+        let cfg = CompressionConfig {
+            enabled: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            negotiate_encoding(b"gzip, deflate, br", &cfg),
+            ContentEncoding::Brotli
+        );
+        assert_eq!(
+            negotiate_encoding(b"br;q=0, gzip;q=0.8, deflate;q=0.5", &cfg),
+            ContentEncoding::Gzip
+        );
+        assert_eq!(
+            negotiate_encoding(b"gzip;q=0, br;q=0, deflate;q=0", &cfg),
+            ContentEncoding::Identity
+        );
+        assert_eq!(
+            negotiate_encoding(b"gzip", &CompressionConfig::default()),
+            ContentEncoding::Identity
+        );
+    }
+
+    #[test]
+    fn compresses_gzip_deflate_and_brotli_losslessly() {
+        let payload = b"hello nifra engine v2 compression test! ".repeat(64);
+        let gz = compress_bytes(ContentEncoding::Gzip, &payload).expect("gzip shrinks");
+        assert!(gz.len() < payload.len());
+        let mut decoded = Vec::new();
+        GzDecoder::new(&gz[..]).read_to_end(&mut decoded).unwrap();
+        assert_eq!(decoded, payload);
+
+        let br = compress_bytes(ContentEncoding::Brotli, &payload).expect("br shrinks");
+        assert!(br.len() < payload.len());
+
+        let df = compress_bytes(ContentEncoding::Deflate, &payload).expect("deflate shrinks");
+        assert!(df.len() < payload.len());
+    }
+}

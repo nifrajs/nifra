@@ -1345,7 +1345,6 @@ fn refuse_request(
 struct PendingSlab {
     slots: Vec<Option<PendingReq>>,
     free: Vec<u32>,
-    active: usize,
 }
 
 impl PendingSlab {
@@ -1353,20 +1352,18 @@ impl PendingSlab {
         Self {
             slots: Vec::with_capacity(cap),
             free: Vec::with_capacity(cap),
-            active: 0,
         }
     }
 
-    #[inline]
+    #[cfg(test)]
     fn is_empty(&self) -> bool {
-        self.active == 0
+        self.slots.len() == self.free.len()
     }
 
     #[inline]
     fn insert(&mut self, conn_meta: &mut ConnMetaTable, mut req: PendingReq) -> u32 {
         let slot = conn_meta.ensure(req.conn_id);
         req.next_on_conn = slot.pending_head;
-        self.active += 1;
         let id = if let Some(idx) = self.free.pop() {
             self.slots[idx as usize] = Some(req);
             idx + 1
@@ -1439,7 +1436,6 @@ impl PendingSlab {
             next.prev_on_conn = val.prev_on_conn;
         }
         self.free.push(idx as u32);
-        self.active -= 1;
         Some((val, direct_h1))
     }
 
@@ -1474,7 +1470,6 @@ impl PendingSlab {
     fn clear(&mut self) {
         self.slots.clear();
         self.free.clear();
-        self.active = 0;
     }
 }
 
@@ -1602,6 +1597,8 @@ struct UvHttpShared {
     batch_data_pos: usize,
     batch_heads: Vec<u8>,
     batch_req_ids: Vec<u32>,
+    /// Number of currently pending requests whose `raw_head` is still a `HeadStorage::BatchSlice`.
+    batch_slice_pending: usize,
     /// Requests (id, connection, stream) whose stream was reset before the batch carrying them
     /// reached JS: their ids stay held until after it, so no later request reuses one in that batch.
     reset_in_batch: Vec<(u32, u32, u32)>,
@@ -1618,6 +1615,9 @@ struct UvHttpShared {
 impl UvHttpShared {
     #[inline]
     fn insert_pending(&mut self, req: PendingReq) -> u32 {
+        if matches!(req.raw_head, HeadStorage::BatchSlice { .. }) {
+            self.batch_slice_pending += 1;
+        }
         self.pending.insert(&mut self.conn_meta, req)
     }
 
@@ -1630,6 +1630,9 @@ impl UvHttpShared {
         let (req, direct_h1) =
             self.pending
                 .remove_with_h1_head(&mut self.conn_meta, req_id, clear_h1_head)?;
+        if matches!(req.raw_head, HeadStorage::BatchSlice { .. }) {
+            self.batch_slice_pending = self.batch_slice_pending.saturating_sub(1);
+        }
         if req.is_connect() && req.h2_stream_id().is_none() {
             if let Some(slot) = self
                 .conn_meta
@@ -1752,9 +1755,10 @@ fn invoke_on_batch_unlocked(shared: &Rc<RefCell<UvHttpShared>>) {
         ref mut pending,
         ref mut batch_heads,
         ref mut batch_req_ids,
+        ref mut batch_slice_pending,
         ..
     } = *st;
-    if !pending.is_empty() {
+    if *batch_slice_pending > 0 {
         for &req_id in batch_req_ids.iter() {
             if let Some(req) = pending.get_mut(req_id) {
                 if let HeadStorage::BatchSlice { off, len } = req.raw_head {
@@ -1765,6 +1769,7 @@ fn invoke_on_batch_unlocked(shared: &Rc<RefCell<UvHttpShared>>) {
                 }
             }
         }
+        *batch_slice_pending = 0;
     }
     batch_req_ids.clear();
     batch_heads.clear();
@@ -2701,10 +2706,11 @@ impl HttpUvCallbacks {
 
                     let body_slice = req.body.as_ref();
                     let inline_body = body_slice.len() <= nifra_http::abi::INLINE_BODY_MAX;
+                    let inline_host = req.host.filter(|h| req.host_valid || h.is_ascii());
                     let needed = req.path.len()
                         + req.query.len()
                         + req.content_type.map_or(0, <[u8]>::len)
-                        + req.host.filter(|h| h.is_ascii()).map_or(0, str::len)
+                        + inline_host.map_or(0, str::len)
                         + if inline_body { body_slice.len() } else { 0 };
                     if !has_batch_room(&st, needed) {
                         drop(st);
@@ -2778,7 +2784,7 @@ impl HttpUvCallbacks {
                         pending.flags |= PENDING_CONNECT;
                     }
                     let req_id = st.insert_pending(pending);
-                    if pack_into_shared(&mut st, req_id, &req) {
+                    if pack_into_shared(&mut st, req_id, &req, inline_host) {
                         st.batch_req_ids.push(req_id);
                         st.conn_meta.ensure(conn_id).push_h1(req_id);
                     } else {
@@ -2833,10 +2839,11 @@ impl HttpUvCallbacks {
                     {
                         return ConnAction::CloseNow;
                     }
+                    let inline_host = head.host.filter(|h| head.host_valid || h.is_ascii());
                     let needed = head.path.len()
                         + head.query.len()
                         + head.content_type.map_or(0, <[u8]>::len)
-                        + head.host.filter(|h| h.is_ascii()).map_or(0, str::len);
+                        + inline_host.map_or(0, str::len);
                     if !has_batch_room(&st, needed) {
                         drop(st);
                         invoke_on_batch_unlocked(&self.shared);
@@ -2867,7 +2874,7 @@ impl HttpUvCallbacks {
                     let keep_alive = head.keep_alive;
                     let is_chunked = head.is_chunked;
                     let cl = head.content_length;
-                    if !pack_stream_head_into_shared(&mut st, req_id, &head) {
+                    if !pack_stream_head_into_shared(&mut st, req_id, &head, inline_host) {
                         st.remove_pending(req_id);
                         st.batch_heads.truncate(head_off as usize);
                         let template = st.headers_too_large_tpl;
@@ -3470,9 +3477,9 @@ fn pack_into_shared(
     st: &mut UvHttpShared,
     req_id: u32,
     req: &nifra_http::ParsedRequest<'_>,
+    inline_host: Option<&str>,
 ) -> bool {
     let body_slice = req.body.as_ref();
-    let inline_host = req.host.filter(|h| h.is_ascii());
     let Some(staged) = stage_batch_fields(
         st,
         req.path.as_bytes(),
@@ -3604,8 +3611,8 @@ fn pack_stream_head_into_shared(
     st: &mut UvHttpShared,
     req_id: u32,
     head: &ParsedStreamHead<'_>,
+    inline_host: Option<&str>,
 ) -> bool {
-    let inline_host = head.host.filter(|h| h.is_ascii());
     let Some(staged) = stage_batch_fields(
         st,
         head.path.as_bytes(),
@@ -4015,6 +4022,7 @@ fn shutdown_uv_server(server: &UvServer, shared: &Rc<RefCell<UvHttpShared>>, clo
     st.h2_ws_map.clear();
     st.tunnel_map.clear();
     st.pending.clear();
+    st.batch_slice_pending = 0;
     st.conn_meta.clear_all();
 }
 
@@ -6805,6 +6813,7 @@ pub fn create_uv_server(
         batch_data_pos: 0,
         batch_heads: Vec::with_capacity(64 * 1024),
         batch_req_ids: Vec::with_capacity(DEFAULT_IN_SLOTS),
+        batch_slice_pending: 0,
         reset_in_batch: Vec::new(),
         pending: PendingSlab::with_capacity(256),
         conn_meta: ConnMetaTable::with_capacity(256),

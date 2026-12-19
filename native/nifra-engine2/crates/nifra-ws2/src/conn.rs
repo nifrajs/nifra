@@ -1,0 +1,207 @@
+//! Incremental RFC 6455 WebSocket server connection state machine.
+
+use crate::frame::{
+    encode_close, encode_frame, is_valid_close_code, OP_BINARY, OP_CLOSE, OP_CONT, OP_PING,
+    OP_PONG, OP_TEXT,
+};
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum WsEvent {
+    Text(Vec<u8>),
+    Binary(Vec<u8>),
+    Close(u16, String),
+    ProtocolError(u16),
+}
+
+/// Per-connection RFC 6455 WebSocket decoder + fragmentation reassembler.
+pub struct WsConn {
+    max_message_size: usize,
+    frag_opcode: u8,
+    frag_buf: Vec<u8>,
+    close_sent: bool,
+}
+
+impl WsConn {
+    pub fn new(max_message_size: usize) -> Self {
+        Self {
+            max_message_size: max_message_size.max(1024),
+            frag_opcode: 0,
+            frag_buf: Vec::new(),
+            close_sent: false,
+        }
+    }
+
+    pub fn mark_close_sent(&mut self) {
+        self.close_sent = true;
+    }
+
+    pub fn close_sent(&self) -> bool {
+        self.close_sent
+    }
+
+    /// Parse all complete client frames from `input`.
+    /// Returns `(consumed_bytes, should_close_after_write)`.
+    pub fn feed(
+        &mut self,
+        input: &[u8],
+        out_events: &mut Vec<WsEvent>,
+        out_reply: &mut Vec<u8>,
+    ) -> (usize, bool) {
+        let mut pos = 0usize;
+        while pos + 2 <= input.len() {
+            let b0 = input[pos];
+            let b1 = input[pos + 1];
+            let fin = (b0 & 0x80) != 0;
+            let rsv = b0 & 0x70;
+            let opcode = b0 & 0x0F;
+            let masked = (b1 & 0x80) != 0;
+
+            if rsv != 0 || !masked {
+                return self.fail(1002, pos, out_events, out_reply);
+            }
+
+            let mut hdr_len = 2usize;
+            let payload_len = match b1 & 0x7F {
+                126 => {
+                    if pos + 4 > input.len() {
+                        break;
+                    }
+                    hdr_len = 4;
+                    u16::from_be_bytes([input[pos + 2], input[pos + 3]]) as usize
+                }
+                127 => {
+                    if pos + 10 > input.len() {
+                        break;
+                    }
+                    hdr_len = 10;
+                    let raw = u64::from_be_bytes([
+                        input[pos + 2],
+                        input[pos + 3],
+                        input[pos + 4],
+                        input[pos + 5],
+                        input[pos + 6],
+                        input[pos + 7],
+                        input[pos + 8],
+                        input[pos + 9],
+                    ]);
+                    if (raw >> 63) != 0 {
+                        return self.fail(1002, pos, out_events, out_reply);
+                    }
+                    raw as usize
+                }
+                n => n as usize,
+            };
+
+            let is_ctrl = (opcode & 0x08) != 0;
+            if is_ctrl && (!fin || payload_len > 125) {
+                return self.fail(1002, pos, out_events, out_reply);
+            }
+            if !is_ctrl && self.frag_buf.len().saturating_add(payload_len) > self.max_message_size {
+                return self.fail(1009, pos, out_events, out_reply);
+            }
+
+            let mask_off = pos + hdr_len;
+            let payload_off = mask_off + 4;
+            let frame_end = payload_off.saturating_add(payload_len);
+            if frame_end > input.len() {
+                break;
+            }
+
+            let mask = [
+                input[mask_off],
+                input[mask_off + 1],
+                input[mask_off + 2],
+                input[mask_off + 3],
+            ];
+            let mut payload = input[payload_off..frame_end].to_vec();
+            for (i, byte) in payload.iter_mut().enumerate() {
+                *byte ^= mask[i & 3];
+            }
+            pos = frame_end;
+
+            match opcode {
+                OP_PING => {
+                    encode_frame(OP_PONG, &payload, true, out_reply);
+                }
+                OP_PONG => {}
+                OP_CLOSE => {
+                    let (code, reason) = match payload.len() {
+                        0 => (1005u16, String::new()),
+                        1 => return self.fail(1002, pos, out_events, out_reply),
+                        _ => {
+                            let c = u16::from_be_bytes([payload[0], payload[1]]);
+                            if !is_valid_close_code(c) {
+                                return self.fail(1002, pos, out_events, out_reply);
+                            }
+                            let Ok(r) = std::str::from_utf8(&payload[2..]) else {
+                                return self.fail(1007, pos, out_events, out_reply);
+                            };
+                            (c, r.to_owned())
+                        }
+                    };
+                    if !self.close_sent {
+                        self.close_sent = true;
+                        let reply_code = if code == 1005 { 1000 } else { code };
+                        encode_close(reply_code, "", out_reply);
+                    }
+                    out_events.push(WsEvent::Close(code, reason));
+                    return (pos, true);
+                }
+                OP_TEXT | OP_BINARY => {
+                    if self.frag_opcode != 0 {
+                        return self.fail(1002, pos, out_events, out_reply);
+                    }
+                    if fin {
+                        if opcode == OP_TEXT && std::str::from_utf8(&payload).is_err() {
+                            return self.fail(1007, pos, out_events, out_reply);
+                        }
+                        out_events.push(if opcode == OP_TEXT {
+                            WsEvent::Text(payload)
+                        } else {
+                            WsEvent::Binary(payload)
+                        });
+                    } else {
+                        self.frag_opcode = opcode;
+                        self.frag_buf = payload;
+                    }
+                }
+                OP_CONT => {
+                    if self.frag_opcode == 0 {
+                        return self.fail(1002, pos, out_events, out_reply);
+                    }
+                    self.frag_buf.extend_from_slice(&payload);
+                    if fin {
+                        let op = self.frag_opcode;
+                        self.frag_opcode = 0;
+                        let msg = std::mem::take(&mut self.frag_buf);
+                        if op == OP_TEXT && std::str::from_utf8(&msg).is_err() {
+                            return self.fail(1007, pos, out_events, out_reply);
+                        }
+                        out_events.push(if op == OP_TEXT {
+                            WsEvent::Text(msg)
+                        } else {
+                            WsEvent::Binary(msg)
+                        });
+                    }
+                }
+                _ => return self.fail(1002, pos, out_events, out_reply),
+            }
+        }
+        (pos, false)
+    }
+
+    fn fail(
+        &mut self,
+        code: u16,
+        consumed: usize,
+        out_events: &mut Vec<WsEvent>,
+        out_reply: &mut Vec<u8>,
+    ) -> (usize, bool) {
+        if !self.close_sent {
+            self.close_sent = true;
+            encode_close(code, "", out_reply);
+        }
+        out_events.push(WsEvent::ProtocolError(code));
+        (consumed, true)
+    }
+}

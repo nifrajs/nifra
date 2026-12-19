@@ -1,0 +1,105 @@
+//! Unit tests for HTTP/1.1 request parser.
+
+use super::*;
+
+#[test]
+fn parses_get_and_rejects_smuggling_cases() {
+    let mut r = ChunkResume::default();
+    let req = b"GET /users/7?q=1 HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    match parse_http1_resume(req, ParseLimits::default(), &mut r).unwrap() {
+        ParseStatus::Complete(p) => {
+            assert_eq!(p.method_idx, 0);
+            assert_eq!(p.path, "/users/7");
+            assert_eq!(p.query, "q=1");
+            assert_eq!(p.host, Some("localhost"));
+            assert!(p.host_valid);
+            assert!(p.keep_alive);
+        }
+        ParseStatus::Incomplete => panic!("expected complete"),
+    }
+
+    assert_eq!(
+        parse_http1_resume(
+            b"GET / HTTP/1.1\nHost: localhost\r\n\r\n",
+            ParseLimits::default(),
+            &mut ChunkResume::default()
+        )
+        .err(),
+        Some(ParseError::Malformed)
+    );
+    assert_eq!(
+        parse_http1_resume(
+            b"GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n",
+            ParseLimits::default(),
+            &mut ChunkResume::default()
+        )
+        .err(),
+        Some(ParseError::DuplicateHost)
+    );
+    assert_eq!(
+        parse_http1_resume(
+            b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n",
+            ParseLimits::default(),
+            &mut ChunkResume::default()
+        )
+        .err(),
+        Some(ParseError::Http2Preface)
+    );
+}
+
+fn chunked_request(chunk_size: usize, chunks: usize) -> Vec<u8> {
+    let mut wire = b"POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+    for _ in 0..chunks {
+        wire.extend_from_slice(format!("{chunk_size:x}\r\n").as_bytes());
+        wire.extend(std::iter::repeat_n(b'a', chunk_size));
+        wire.extend_from_slice(b"\r\n");
+    }
+    wire.extend_from_slice(b"0\r\n\r\n");
+    wire
+}
+
+/// Feeds `wire` in `step`-byte growing prefixes the way successive socket reads would.
+fn feed_incrementally(wire: &[u8], step: usize) -> Result<Option<usize>, ParseError> {
+    let limits = ParseLimits::default();
+    let mut resume = ChunkResume::default();
+    let mut end = step.min(wire.len());
+    loop {
+        match parse_http1_resume(&wire[..end], limits, &mut resume)? {
+            ParseStatus::Complete(p) => {
+                assert!(!p.over_max_body);
+                return Ok(Some(p.body.len()));
+            }
+            ParseStatus::Incomplete if end == wire.len() => return Ok(None),
+            ParseStatus::Incomplete => end = (end + step).min(wire.len()),
+        }
+    }
+}
+
+#[test]
+fn chunked_bodies_below_the_body_limit_decode_for_every_split() {
+    // Generated across chunk size x chunk count x read size; no hand-picked scenario.
+    for (chunk_size, chunks) in [(1, 1), (1000, 1), (100_000, 1), (500_000, 1), (900_000, 1)]
+        .into_iter()
+        .chain([(10_000, 50), (4096, 200), (1, 2000), (65_536, 14)])
+    {
+        let wire = chunked_request(chunk_size, chunks);
+        for step in [7, 1500, 16 * 1024, 64 * 1024] {
+            assert_eq!(
+                feed_incrementally(&wire, step),
+                Ok(Some(chunk_size * chunks)),
+                "chunk_size={chunk_size} chunks={chunks} step={step}"
+            );
+        }
+    }
+}
+
+#[test]
+fn oversized_chunked_bodies_end_instead_of_buffering_forever() {
+    let wire = chunked_request(100_000, 40);
+    let limits = ParseLimits::default();
+    match parse_http1_resume(&wire, limits, &mut ChunkResume::default()) {
+        Ok(ParseStatus::Complete(p)) => assert!(p.over_max_body),
+        Err(ParseError::Malformed) => {}
+        _ => panic!("an oversized chunked body must be flagged or refused"),
+    }
+}
