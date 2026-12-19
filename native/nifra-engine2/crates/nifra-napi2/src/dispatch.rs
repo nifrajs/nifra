@@ -20,6 +20,9 @@ pub(crate) struct H1Callbacks {
 
 impl UvCallbacks for H1Callbacks {
     fn on_data(&mut self, conn_id: u32, read_buf: &[u8], write_buf: &mut Vec<u8>) -> ConnAction {
+        #[cfg(feature = "fault-injection")]
+        assert!(!read_buf.starts_with(b"PANIC "), "injected fault");
+
         let mut consumed = 0usize;
         let mut st = self.shared.borrow_mut();
         if let Some(conn) = st.conns.get_mut(conn_id) {
@@ -34,6 +37,19 @@ impl UvCallbacks for H1Callbacks {
             if conn.tunnel {
                 drop(st);
                 return crate::connect::on_tunnel_data(&self.shared, conn_id, read_buf);
+            }
+            if conn.pending_connect {
+                const MAX_PENDING_CONNECT_BYTES: usize = 256 * 1024;
+                if !read_buf.is_empty() {
+                    let head = conn.tunnel_head.get_or_insert_with(Vec::new);
+                    if head.len().saturating_add(read_buf.len()) > MAX_PENDING_CONNECT_BYTES {
+                        return ConnAction::CloseNow;
+                    }
+                    head.extend_from_slice(read_buf);
+                }
+                return ConnAction::Continue {
+                    consumed: read_buf.len(),
+                };
             }
             if conn.body_stream.is_some() {
                 drop(st);
@@ -268,6 +284,7 @@ impl UvCallbacks for H1Callbacks {
                         let conn = st.conns.ensure(conn_id);
                         conn.push_req(req_id);
                         if is_connect {
+                            conn.pending_connect = true;
                             if consumed < read_buf.len() {
                                 conn.tunnel_head = Some(read_buf[consumed..].to_vec());
                                 consumed = read_buf.len();
@@ -334,12 +351,19 @@ impl UvCallbacks for H1Callbacks {
 
     fn on_turn_end(&mut self) {
         invoke_on_batch_unlocked(&self.shared);
-        let resumed = {
+        let (resumed, drained_tunnels) = {
             let mut st = self.shared.borrow_mut();
-            if st.pending_writable.is_empty() {
-                return;
-            }
-            std::mem::take(&mut st.pending_writable)
+            let resumed = if st.pending_writable.is_empty() {
+                Vec::new()
+            } else {
+                std::mem::take(&mut st.pending_writable)
+            };
+            let tunnels = if st.pending_tunnel_drain.is_empty() {
+                Vec::new()
+            } else {
+                std::mem::take(&mut st.pending_tunnel_drain)
+            };
+            (resumed, tunnels)
         };
         for req_id in resumed {
             let (env, cb_ref) = {
@@ -351,6 +375,17 @@ impl UvCallbacks for H1Callbacks {
             }
             // SAFETY: Event-loop thread with `shared` unborrowed; callback ref reacquired per iteration.
             unsafe { crate::callbacks::call_js_u32(env, cb_ref, req_id) };
+        }
+        for tid in drained_tunnels {
+            let (env, drain_ref) = {
+                let st = self.shared.borrow();
+                (st.raw_env, st.on_tunnel_drain_ref)
+            };
+            if drain_ref.is_null() {
+                break;
+            }
+            // SAFETY: Event-loop thread with `shared` unborrowed; callback ref reacquired per iteration.
+            unsafe { crate::callbacks::call_js_u32(env, drain_ref, tid) };
         }
     }
 
@@ -388,11 +423,11 @@ impl UvCallbacks for H1Callbacks {
         })
     }
 
-    fn is_body_receiving(&mut self, conn_id: u32) -> bool {
+    fn body_receiving_id(&mut self, conn_id: u32) -> Option<u32> {
         let mut st = self.shared.borrow_mut();
         st.conns
             .get_mut(conn_id)
-            .is_some_and(|c| c.body_stream.is_some())
+            .and_then(|c| c.body_stream.as_ref().map(|bs| bs.req_id))
     }
 
     fn is_header_complete(&mut self, conn_id: u32) -> bool {

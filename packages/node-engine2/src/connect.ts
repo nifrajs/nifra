@@ -16,6 +16,7 @@ interface TunnelEntry {
 
 type EarlyTunnelEvent =
   | { readonly kind: "data"; readonly connId: number; readonly chunk: Buffer }
+  | { readonly kind: "eof"; readonly connId: number }
   | { readonly kind: "close"; readonly connId: number }
 
 export class ConnectRegistry {
@@ -61,6 +62,14 @@ export class ConnectRegistry {
         const cb = entry.pendingWriteCb
         entry.pendingWriteCb = undefined
         cb()
+      },
+      (connId) => {
+        const entry = this.#tunnels.get(connId)
+        if (entry === undefined) {
+          this.#acceptingEvents?.push({ kind: "eof", connId })
+          return
+        }
+        if (!entry.socket.destroyed) entry.socket.push(null)
       },
     )
   }
@@ -115,6 +124,8 @@ export class ConnectRegistry {
               }
             }
           }
+        } else if (ev.kind === "eof") {
+          if (!socket.destroyed) socket.push(null)
         } else {
           tunnels.delete(connId)
           connId = null

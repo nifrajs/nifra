@@ -122,7 +122,8 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     }
   }
   const maxHeaderBytes = options.engine?.maxHeaderBytes ?? options.engine?.maxHeadSize
-  const wsDeclared = options.engine?.wsMaxMessageSize ?? payloadCeiling(app)
+  const wsDeclared =
+    options.wsMaxMessageSize ?? options.engine?.wsMaxMessageSize ?? payloadCeiling(app)
   const wsMaxMessageSize =
     wsDeclared === undefined ? undefined : Math.min(wsDeclared, MAX_NATIVE_LENGTH)
   const maxBodySize =
@@ -141,11 +142,14 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
   assertU32("requestTimeoutMs", options.engine?.requestTimeoutMs)
   assertU32("headersTimeoutMs", options.engine?.headersTimeoutMs)
   assertU32("responseTimeoutMs", options.engine?.responseTimeoutMs)
+  assertU32("responseBackpressureLimit", options.engine?.responseBackpressureLimit)
+  assertU32("maxPendingBytes", options.engine?.maxPendingBytes)
+  assertU32("writeHighWaterMark", options.engine?.writeHighWaterMark)
   assertU32("wsMaxMessageSize", wsMaxMessageSize)
   assertU32("wsMaxBackpressure", options.engine?.wsMaxBackpressure)
   assertU32("wsMaxLifetimeMs", options.engine?.wsMaxLifetimeMs)
   const compression = normalizeCompression(options.compression)
-  const wsDeflate = normalizeWsDeflate(options.engine?.wsDeflate)
+  const wsDeflate = normalizeWsDeflate(options.wsDeflate ?? options.engine?.wsDeflate)
   let activeTls: TlsOptions | undefined = options.tls
   const nativeTls = activeTls !== undefined ? normalizeTlsOptions(activeTls) : undefined
   const nativeOpts: Engine2NativeOptions = {
@@ -171,6 +175,15 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     }),
     ...(options.engine?.responseTimeoutMs !== undefined && {
       responseTimeoutMs: options.engine.responseTimeoutMs,
+    }),
+    ...(options.engine?.responseBackpressureLimit !== undefined && {
+      responseBackpressureLimit: options.engine.responseBackpressureLimit,
+    }),
+    ...(options.engine?.maxPendingBytes !== undefined && {
+      maxPendingBytes: options.engine.maxPendingBytes,
+    }),
+    ...(options.engine?.writeHighWaterMark !== undefined && {
+      writeHighWaterMark: options.engine.writeHighWaterMark,
     }),
     ...(wsMaxMessageSize !== undefined && { wsMaxMessageSize }),
     ...(options.engine?.wsMaxBackpressure !== undefined && {
@@ -321,7 +334,12 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     return shutdown
   }
 
-  const normalizeSniKey = (name: string): string => name.trim().toLowerCase().replace(/\.+$/, "")
+  const normalizeSniKey = (name: string): string => {
+    const trimmed = name.trim().toLowerCase()
+    let end = trimmed.length
+    while (end > 0 && trimmed.charCodeAt(end - 1) === 46) end--
+    return end === trimmed.length ? trimmed : trimmed.slice(0, end)
+  }
 
   const serverHandle: EngineServer = {
     port: nativeServer.port,

@@ -7,7 +7,7 @@ use nifra_io2::{ConnAction, UvServer, WriteResult};
 
 use crate::batch::SharedState;
 use crate::callbacks::call_js_tunnel_data;
-use crate::h2::{h2_write_data, h2_write_head, h2_write_tunnel_data, PendingConnectEvent};
+use crate::h2::{h2_write_data, h2_write_head, h2_write_tunnel_data, PendingConnectBuffer};
 
 /// High-bit tag separating HTTP/2 tunnel IDs from HTTP/1.1 `conn_id` tunnel IDs.
 const H2_TUNNEL_BIT: u32 = 0x8000_0000;
@@ -87,54 +87,46 @@ pub(crate) fn tunnel_accept(
     let conn = st.conns.ensure(conn_id);
     conn.head_req_id = 0;
     conn.queue.clear();
+    conn.pending_connect = false;
     conn.tunnel = true;
     Some(conn_id)
 }
 
-/// Flush any early HTTP/2 CONNECT DATA/Close events buffered before JS accepted the tunnel.
+/// Flush any early CONNECT DATA/EOF buffered before JS accepted the tunnel (HTTP/1.1 or HTTP/2).
 #[cold]
 pub(crate) fn flush_pending_connect_events(shared: &Rc<RefCell<SharedState>>, tunnel_id: u32) {
-    let (events, raw_env, data_ref, close_ref) = {
+    let (buf, raw_env, data_ref, eof_ref) = {
         let mut st = shared.borrow_mut();
-        let Some(&(conn_id, stream_id)) = st.h2_tunnels.get(&tunnel_id) else {
-            return;
+        let buf = if let Some(&(conn_id, stream_id)) = st.h2_tunnels.get(&tunnel_id) {
+            st.conns
+                .get_mut(conn_id)
+                .and_then(|c| c.h2.as_mut())
+                .and_then(|h2| h2.pending_connect_events.remove(&stream_id))
+                .unwrap_or_default()
+        } else {
+            let extra = st
+                .conns
+                .get_mut(tunnel_id)
+                .and_then(|c| c.tunnel_head.take());
+            let mut b = PendingConnectBuffer::default();
+            if let Some(bytes) = extra {
+                if !bytes.is_empty() {
+                    b.chunks.push(bytes);
+                }
+            }
+            b
         };
-        let events = st
-            .conns
-            .get_mut(conn_id)
-            .and_then(|c| c.h2.as_mut())
-            .and_then(|h2| h2.pending_connect_events.remove(&stream_id))
-            .unwrap_or_default();
-        (
-            events,
-            st.raw_env,
-            st.on_tunnel_data_ref,
-            st.on_tunnel_close_ref,
-        )
+        (buf, st.raw_env, st.on_tunnel_data_ref, st.on_tunnel_eof_ref)
     };
-    for ev in events {
-        match ev {
-            PendingConnectEvent::Data(data) => {
-                if !data_ref.is_null() && !data.is_empty() {
-                    // SAFETY: Event-loop thread with `shared` unborrowed.
-                    unsafe { call_js_tunnel_data(raw_env, data_ref, tunnel_id, &data) };
-                }
-            }
-            PendingConnectEvent::Close => {
-                let mut st = shared.borrow_mut();
-                if let Some((cid, sid)) = st.h2_tunnels.remove(&tunnel_id) {
-                    if let Some(h2) = st.conns.get_mut(cid).and_then(|c| c.h2.as_mut()) {
-                        h2.tunnel_streams.remove(&sid);
-                    }
-                }
-                drop(st);
-                if !close_ref.is_null() {
-                    // SAFETY: Event-loop thread with `shared` unborrowed.
-                    unsafe { crate::callbacks::call_js_u32(raw_env, close_ref, tunnel_id) };
-                }
-                break;
-            }
+    for data in buf.chunks {
+        if !data_ref.is_null() && !data.is_empty() {
+            // SAFETY: Event-loop thread with `shared` unborrowed.
+            unsafe { call_js_tunnel_data(raw_env, data_ref, tunnel_id, &data) };
         }
+    }
+    if buf.eof && !eof_ref.is_null() {
+        // SAFETY: Event-loop thread with `shared` unborrowed.
+        unsafe { crate::callbacks::call_js_u32(raw_env, eof_ref, tunnel_id) };
     }
 }
 

@@ -51,7 +51,10 @@ pub(crate) fn feed_req_body(
     let (env, cb_ref, req_id, chunk, is_last, consumed, close_input, malformed) = {
         let mut st = shared.borrow_mut();
         let Some(conn) = st.conns.get_mut(conn_id) else {
-            return BodyFeedOutcome::Malformed;
+            return BodyFeedOutcome::Done {
+                consumed: input.len(),
+                close_input: true,
+            };
         };
         let Some(bs) = conn.body_stream.as_mut() else {
             return BodyFeedOutcome::Done {

@@ -41,6 +41,7 @@ pub struct SocketConfig {
     pub request_timeout_ms: u64,
     pub headers_timeout_ms: u64,
     pub response_timeout_ms: u64,
+    pub max_write_buf_bytes: usize,
 }
 
 impl Default for SocketConfig {
@@ -53,6 +54,7 @@ impl Default for SocketConfig {
             request_timeout_ms: 30_000,
             headers_timeout_ms: 60_000,
             response_timeout_ms: 0,
+            max_write_buf_bytes: 16 * 1024 * 1024,
         }
     }
 }
@@ -69,9 +71,9 @@ pub trait UvCallbacks {
     fn is_conn_idle(&mut self, _conn_id: u32) -> bool {
         true
     }
-    /// Returns `true` while a streamed HTTP/1 request body is still arriving on `conn_id`.
-    fn is_body_receiving(&mut self, _conn_id: u32) -> bool {
-        false
+    /// Returns the active streamed request ID while an HTTP/1 request body is still arriving.
+    fn body_receiving_id(&mut self, _conn_id: u32) -> Option<u32> {
+        None
     }
     /// Returns `true` when headers for the current partial request have already finished parsing.
     fn is_header_complete(&mut self, _conn_id: u32) -> bool {
@@ -94,6 +96,7 @@ pub(crate) struct ClientConn {
     pub poll_handle: *mut c_void,
     pub last_active_ms: u64,
     pub req_start_ms: Option<u64>,
+    pub req_stream_id: Option<u32>,
     pub write_stall_since_ms: Option<u64>,
 }
 
@@ -170,9 +173,7 @@ impl UvServer {
         let listener_poll = alloc_handle(uv.poll_size)?;
         let check_handle = alloc_handle(uv.check_size)?;
         let timer_handle = alloc_handle(uv.timer_size)?;
-        let initial_now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis() as u64);
+        let initial_now_ms = crate::uv_events::monotonic_ms();
 
         let lfd = listener_fd.as_raw_fd();
         let state = Rc::new(RefCell::new(UvPollState {
@@ -267,6 +268,34 @@ impl UvServer {
             .tls
             .as_deref()
             .and_then(|t| t.peer_certificates_der())
+    }
+
+    /// Lazily query the connected peer's IP address via `getpeername` (zero cost on accept).
+    pub fn peer_addr(&self, conn_id: u32) -> Option<String> {
+        let mut st = self.state.borrow_mut();
+        let fd = st.conns.get_mut(conn_id)?.core.fd.as_raw_fd();
+        // SAFETY: `sockaddr_storage` is a plain C POD struct valid when zero-initialized.
+        let mut storage: libc::sockaddr_storage = unsafe { std::mem::zeroed() };
+        let mut len = std::mem::size_of::<libc::sockaddr_storage>() as libc::socklen_t;
+        // SAFETY: `fd` is an open socket and `storage` is a valid buffer of size `len`.
+        if unsafe { libc::getpeername(fd, (&raw mut storage).cast(), &raw mut len) } != 0 {
+            return None;
+        }
+        match i32::from(storage.ss_family) {
+            libc::AF_INET => {
+                // SAFETY: `ss_family == AF_INET` guarantees `storage` holds a `sockaddr_in`.
+                let addr: libc::sockaddr_in =
+                    unsafe { std::ptr::read_unaligned((&raw const storage).cast()) };
+                Some(std::net::Ipv4Addr::from(u32::from_be(addr.sin_addr.s_addr)).to_string())
+            }
+            libc::AF_INET6 => {
+                // SAFETY: `ss_family == AF_INET6` guarantees `storage` holds a `sockaddr_in6`.
+                let addr: libc::sockaddr_in6 =
+                    unsafe { std::ptr::read_unaligned((&raw const storage).cast()) };
+                Some(std::net::Ipv6Addr::from(addr.sin6_addr.s6_addr).to_string())
+            }
+            _ => None,
+        }
     }
 
     /// Execute `f` with a single `RefCell` borrow of the poll state for batched response writes.

@@ -71,6 +71,7 @@ pub fn create_engine2_server(
         on_tunnel_data_ref: std::ptr::null_mut(),
         on_tunnel_close_ref: std::ptr::null_mut(),
         on_tunnel_drain_ref: std::ptr::null_mut(),
+        on_tunnel_eof_ref: std::ptr::null_mut(),
         on_req_body_ref: std::ptr::null_mut(),
         ws_max_message_size,
         ws_max_backpressure,
@@ -104,6 +105,7 @@ pub fn create_engine2_server(
         deferred_tunnel_closes: Vec::new(),
         deferred_writables: Vec::new(),
         pending_writable: Vec::new(),
+        pending_tunnel_drain: Vec::new(),
         h2_tunnels: std::collections::HashMap::new(),
         next_h2_tunnel_id: 0x8000_0001,
     }));
