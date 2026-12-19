@@ -23,9 +23,7 @@ export const HAS_NATIVE_ENGINE =
 
 // A missing addon skips locally but must never pass silently in CI.
 if (!HAS_NATIVE_ENGINE && process.env.CI !== undefined) {
-  throw new Error(
-    `native engine (${TARGET_ENGINE}) is not built; refusing to skip its tests in CI`,
-  )
+  throw new Error(`native engine (${TARGET_ENGINE}) is not built; refusing to skip its tests in CI`)
 }
 
 export const NATIVE_TEST_OPTS = {

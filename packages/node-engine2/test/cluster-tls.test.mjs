@@ -19,9 +19,23 @@ function makeCerts() {
     execFileSync(
       "openssl",
       [
-        "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
-        "-keyout", `${name}.key`, "-out", `${name}.crt`, "-days", "1", "-subj", `/CN=${cn}`,
-        "-addext", `subjectAltName=DNS:${cn},IP:127.0.0.1`,
+        "req",
+        "-x509",
+        "-newkey",
+        "ec",
+        "-pkeyopt",
+        "ec_paramgen_curve:prime256v1",
+        "-nodes",
+        "-keyout",
+        `${name}.key`,
+        "-out",
+        `${name}.crt`,
+        "-days",
+        "1",
+        "-subj",
+        `/CN=${cn}`,
+        "-addext",
+        `subjectAltName=DNS:${cn},IP:127.0.0.1`,
       ],
       { cwd: dir, stdio: "pipe" },
     )
@@ -126,20 +140,24 @@ test("cluster: PEM Buffers survive the IPC hop and workers serve TLS", OPTS, asy
   }
 })
 
-test("cluster: reloadTls reaches every worker and concurrent reloads settle on one cert", OPTS, async () => {
-  const c = await startCluster()
-  try {
-    await c.ask("reload rotated")
-    assert.deepEqual([...(await cnSet(c.port))], ["rotated.test"])
+test(
+  "cluster: reloadTls reaches every worker and concurrent reloads settle on one cert",
+  OPTS,
+  async () => {
+    const c = await startCluster()
+    try {
+      await c.ask("reload rotated")
+      assert.deepEqual([...(await cnSet(c.port))], ["rotated.test"])
 
-    const raced = await c.ask("race")
-    assert.deepEqual(raced.ok, [true, true])
-    // The later call wins on every worker: no worker keeps the cert from the earlier one.
-    assert.deepEqual([...(await cnSet(c.port))], ["primary.test"])
-  } finally {
-    await c.stop()
-  }
-})
+      const raced = await c.ask("race")
+      assert.deepEqual(raced.ok, [true, true])
+      // The later call wins on every worker: no worker keeps the cert from the earlier one.
+      assert.deepEqual([...(await cnSet(c.port))], ["primary.test"])
+    } finally {
+      await c.stop()
+    }
+  },
+)
 
 test("cluster: restart and crash respawn start workers on the reloaded cert", OPTS, async () => {
   const c = await startCluster()

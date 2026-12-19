@@ -129,7 +129,9 @@ test("Unix domain socket (options.path) serves HTTP and cleans up on stop", { sk
   assert.equal(existsSync(sockPath), false)
 })
 
-test("bindSharedListenerSocket + dupSharedListenerFd + engine.listenerFd serves requests", { skip }, async () => {
+test("bindSharedListenerSocket + dupSharedListenerFd + engine.listenerFd serves requests", {
+  skip,
+}, async () => {
   const bound = bindSharedListenerSocket(0, "127.0.0.1")
   assert.ok(bound !== undefined && bound.fd >= 0 && bound.port > 0)
   const dup = dupSharedListenerFd(bound.fd)
@@ -204,7 +206,9 @@ test("HTTP/2 request and response trailers round-trip", { skip }, async () => {
   }
 })
 
-test("engine.streamRequestBodies streams unbounded req.body while capping req.text() with 413", { skip }, async () => {
+test("engine.streamRequestBodies streams unbounded req.body while capping req.text() with 413", {
+  skip,
+}, async () => {
   const srv = await serve(
     {
       async fetch(req) {
@@ -245,7 +249,9 @@ test("engine.streamRequestBodies streams unbounded req.body while capping req.te
   }
 })
 
-test("WebSocket cork, bufferedAmount, permessage-deflate, and native pubsub", { skip }, async () => {
+test("WebSocket cork, bufferedAmount, permessage-deflate, and native pubsub", {
+  skip,
+}, async () => {
   const INSTALL_NATIVE_PUBLISH = Symbol.for("@nifrajs/core/install-native-publish")
   let nativePublish = null
   const pubsub = {
@@ -359,7 +365,9 @@ test("WebSocket cork, bufferedAmount, permessage-deflate, and native pubsub", { 
   }
 })
 
-test("HTTP/2 Extended CONNECT (RFC 8441) advertises setting and relays tunnel bytes", { skip }, async () => {
+test("HTTP/2 Extended CONNECT (RFC 8441) advertises setting and relays tunnel bytes", {
+  skip,
+}, async () => {
   const srv = await serve(
     {
       fetch() {

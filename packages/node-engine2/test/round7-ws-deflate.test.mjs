@@ -48,16 +48,24 @@ for (const [name, engine] of [
   ["default compressor", { wsDeflate: { enabled: true, threshold: 16 } }],
   ["unshared compressor", { wsDeflate: { enabled: true, threshold: 16, sharedCompressor: false } }],
 ]) {
-  test(`round7: permessage-deflate echoes a long-distance-match text message intact (${name})`, NATIVE_TEST_OPTS, async () => {
-    const payload = longDistancePayload()
-    assert.equal(await echoOnce(engine, payload, DEFLATE), payload)
-  })
+  test(
+    `round7: permessage-deflate echoes a long-distance-match text message intact (${name})`,
+    NATIVE_TEST_OPTS,
+    async () => {
+      const payload = longDistancePayload()
+      assert.equal(await echoOnce(engine, payload, DEFLATE), payload)
+    },
+  )
 
-  test(`round7: permessage-deflate echoes repeated and binary payloads intact (${name})`, NATIVE_TEST_OPTS, async () => {
-    const repeated = longDistancePayload().repeat(30)
-    assert.equal(await echoOnce(engine, repeated, DEFLATE), repeated)
-    const binary = Buffer.from(longDistancePayload().repeat(5))
-    const back = await echoOnce(engine, binary, DEFLATE)
-    assert.ok(Buffer.isBuffer(back) && back.equals(binary))
-  })
+  test(
+    `round7: permessage-deflate echoes repeated and binary payloads intact (${name})`,
+    NATIVE_TEST_OPTS,
+    async () => {
+      const repeated = longDistancePayload().repeat(30)
+      assert.equal(await echoOnce(engine, repeated, DEFLATE), repeated)
+      const binary = Buffer.from(longDistancePayload().repeat(5))
+      const back = await echoOnce(engine, binary, DEFLATE)
+      assert.ok(Buffer.isBuffer(back) && back.equals(binary))
+    },
+  )
 }

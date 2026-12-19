@@ -82,43 +82,51 @@ test("HTTP/2 survives a client advertising a zero HPACK table", NATIVE_TEST_OPTS
   }
 })
 
-test("HTTP/2 and HTTP/1 present the same bytes for a non-ASCII header", NATIVE_TEST_OPTS, async () => {
-  const app = {
-    fetch: (req) =>
-      new Response(JSON.stringify([...(req.headers.get("x-name") ?? "")].map((c) => c.charCodeAt(0)))),
-  }
-  const server = await serveEngine(app, { ...LOCAL_SETTINGS, http2: true })
-  try {
-    const viaH1 = await new Promise((resolve, reject) => {
-      const socket = open(server.port)
-      const parts = []
-      socket.on("data", (d) => parts.push(d))
-      socket.on("close", () => resolve(Buffer.concat(parts).toString("latin1").split("\r\n\r\n")[1]))
-      socket.on("error", reject)
-      socket.write(
-        Buffer.concat([
-          Buffer.from("GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nx-name: Jos"),
-          Buffer.from([0xc3, 0xa9]),
-          Buffer.from("\r\n\r\n"),
-        ]),
-      )
-    })
-    const session = http2.connect(`http://127.0.0.1:${server.port}`)
-    const viaH2 = await new Promise((resolve, reject) => {
-      const req = session.request({ ":path": "/", "x-name": "JosÃ©" })
-      let body = ""
-      req.on("data", (d) => {
-        body += d
+test(
+  "HTTP/2 and HTTP/1 present the same bytes for a non-ASCII header",
+  NATIVE_TEST_OPTS,
+  async () => {
+    const app = {
+      fetch: (req) =>
+        new Response(
+          JSON.stringify([...(req.headers.get("x-name") ?? "")].map((c) => c.charCodeAt(0))),
+        ),
+    }
+    const server = await serveEngine(app, { ...LOCAL_SETTINGS, http2: true })
+    try {
+      const viaH1 = await new Promise((resolve, reject) => {
+        const socket = open(server.port)
+        const parts = []
+        socket.on("data", (d) => parts.push(d))
+        socket.on("close", () =>
+          resolve(Buffer.concat(parts).toString("latin1").split("\r\n\r\n")[1]),
+        )
+        socket.on("error", reject)
+        socket.write(
+          Buffer.concat([
+            Buffer.from("GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nx-name: Jos"),
+            Buffer.from([0xc3, 0xa9]),
+            Buffer.from("\r\n\r\n"),
+          ]),
+        )
       })
-      req.on("close", () => resolve(body))
-      req.on("error", reject)
-    })
-    session.close()
-    assert.equal(viaH2, viaH1)
-  } finally {
-    await server.stop({ drainMs: 100 })
-  }
-})
+      const session = http2.connect(`http://127.0.0.1:${server.port}`)
+      const viaH2 = await new Promise((resolve, reject) => {
+        const req = session.request({ ":path": "/", "x-name": "JosÃ©" })
+        let body = ""
+        req.on("data", (d) => {
+          body += d
+        })
+        req.on("close", () => resolve(body))
+        req.on("error", reject)
+      })
+      session.close()
+      assert.equal(viaH2, viaH1)
+    } finally {
+      await server.stop({ drainMs: 100 })
+    }
+  },
+)
 
 function h2Frame(type, flags, streamId, payload) {
   const frame = Buffer.alloc(9 + payload.length)

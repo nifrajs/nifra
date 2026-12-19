@@ -19,17 +19,17 @@ function pickFreePort() {
   })
 }
 
-test(
-  "serveCluster spawns 2 SO_REUSEPORT workers, serves traffic, and stops cleanly",
-  { skip: TARGET_ENGINE !== "v2" || !ENGINE2_AVAILABLE, timeout: 10_000 },
-  async () => {
-    const port = await pickFreePort()
-    const coreServerUrl = import.meta.resolve("@nifrajs/core/server")
-    const clusterUrl = new URL("../dist/cluster.js", import.meta.url).href
-    const tmpDir = mkdtempSync(path.join(os.tmpdir(), "nifra-cluster-test-"))
-    const scriptPath = path.join(tmpDir, "cluster-entry.mjs")
+test("serveCluster spawns 2 SO_REUSEPORT workers, serves traffic, and stops cleanly", {
+  skip: TARGET_ENGINE !== "v2" || !ENGINE2_AVAILABLE,
+  timeout: 10_000,
+}, async () => {
+  const port = await pickFreePort()
+  const coreServerUrl = import.meta.resolve("@nifrajs/core/server")
+  const clusterUrl = new URL("../dist/cluster.js", import.meta.url).href
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "nifra-cluster-test-"))
+  const scriptPath = path.join(tmpDir, "cluster-entry.mjs")
 
-    const script = `
+  const script = `
 import assert from "node:assert/strict"
 import { server as createApp } from ${JSON.stringify(coreServerUrl)}
 import { serveCluster } from ${JSON.stringify(clusterUrl)}
@@ -52,22 +52,21 @@ if (node.role === "primary") {
   console.log("CLUSTER_OK")
 }
 `
-    writeFileSync(scriptPath, script, "utf8")
-    try {
-      const out = await new Promise((resolve, reject) => {
-        execFile(
-          process.execPath,
-          [scriptPath],
-          { env: process.env, timeout: 10_000 },
-          (err, stdout, stderr) => {
-            if (err) reject(new Error(`${err.message}\n${stderr}`))
-            else resolve(stdout.trim())
-          },
-        )
-      })
-      assert.equal(out, "CLUSTER_OK")
-    } finally {
-      rmSync(tmpDir, { recursive: true, force: true })
-    }
-  },
-)
+  writeFileSync(scriptPath, script, "utf8")
+  try {
+    const out = await new Promise((resolve, reject) => {
+      execFile(
+        process.execPath,
+        [scriptPath],
+        { env: process.env, timeout: 10_000 },
+        (err, stdout, stderr) => {
+          if (err) reject(new Error(`${err.message}\n${stderr}`))
+          else resolve(stdout.trim())
+        },
+      )
+    })
+    assert.equal(out, "CLUSTER_OK")
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true })
+  }
+})

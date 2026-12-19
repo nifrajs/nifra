@@ -6,7 +6,9 @@ import { serve } from "../dist/index.js"
 const skip = process.env.NIFRA_TEST_ENGINE !== "v2"
 const ECHO_PARAM_SYM = Symbol.for("@nifrajs/core/echo-param")
 
-test("Native declarative fast routes answer GET, POST, and param echo without JS dispatch", { skip }, async () => {
+test("Native declarative fast routes answer GET, POST, and param echo without JS dispatch", {
+  skip,
+}, async () => {
   let jsCalls = 0
   const echoHandler = () => {
     jsCalls += 1
@@ -92,7 +94,9 @@ test("Native declarative fast routes answer GET, POST, and param echo without JS
   }
 })
 
-test("Off-thread compression (>= 64 KiB) compresses losslessly and preserves HTTP/1.1 FIFO", { skip }, async () => {
+test("Off-thread compression (>= 64 KiB) compresses losslessly and preserves HTTP/1.1 FIFO", {
+  skip,
+}, async () => {
   const bigPayload = "nifra-engine2-offthread-compress-".repeat(3000) // ~99 KiB
   const srv = await serve(
     {

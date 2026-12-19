@@ -47,57 +47,72 @@ async function fetchText(port, path = "/ok", headers = "") {
   return seen.text()
 }
 
-test("fault injection: a panic while reading a connection closes only that connection", OPTS, async () => {
-  const srv = await serveEngine({ fetch: () => new Response("alive") }, LOCAL_SETTINGS)
-  try {
-    const bad = net.connect(srv.port, "127.0.0.1")
-    const seen = collect(bad)
-    bad.write("PANIC trigger\r\n\r\n")
-    await seen.closed
-    assert.doesNotMatch(seen.text(), /alive/)
-    assert.match(await fetchText(srv.port), /alive/)
-  } finally {
-    await srv.stop({ force: true })
-  }
-})
+test(
+  "fault injection: a panic while reading a connection closes only that connection",
+  OPTS,
+  async () => {
+    const srv = await serveEngine({ fetch: () => new Response("alive") }, LOCAL_SETTINGS)
+    try {
+      const bad = net.connect(srv.port, "127.0.0.1")
+      const seen = collect(bad)
+      bad.write("PANIC trigger\r\n\r\n")
+      await seen.closed
+      assert.doesNotMatch(seen.text(), /alive/)
+      assert.match(await fetchText(srv.port), /alive/)
+    } finally {
+      await srv.stop({ force: true })
+    }
+  },
+)
 
-test("fault injection: a panic inside getHeaders answers 500 and the server keeps serving", OPTS, async () => {
-  const srv = await serveEngine({ fetch: (req) => new Response(`ok:${[...req.headers].length > 0}`) }, LOCAL_SETTINGS)
-  try {
-    assert.match(await fetchText(srv.port, "/ok", "x-nifra-panic: 1\r\n"), /^HTTP\/1\.1 500/)
-    assert.match(await fetchText(srv.port), /ok:true/)
-  } finally {
-    await srv.stop({ force: true })
-  }
-})
-
-test("fault injection: a panic while flushing a response closes the connection and aborts the request behind it", OPTS, async () => {
-  const secondEntered = defer()
-  const secondAborted = defer()
-  const srv = await serveEngine(
-    {
-      fetch(req) {
-        if (new URL(req.url).pathname === "/second") {
-          req.signal.addEventListener("abort", () => secondAborted.resolve())
-          secondEntered.resolve()
-          return new Promise(() => {})
-        }
-        return new Response("first")
-      },
-    },
-    LOCAL_SETTINGS,
-  )
-  try {
-    const socket = net.connect(srv.port, "127.0.0.1")
-    const seen = collect(socket)
-    socket.write(
-      "GET /first HTTP/1.1\r\nHost: x\r\nx-nifra-panic-flush: 1\r\n\r\nGET /second HTTP/1.1\r\nHost: x\r\n\r\n",
+test(
+  "fault injection: a panic inside getHeaders answers 500 and the server keeps serving",
+  OPTS,
+  async () => {
+    const srv = await serveEngine(
+      { fetch: (req) => new Response(`ok:${[...req.headers].length > 0}`) },
+      LOCAL_SETTINGS,
     )
-    await seen.closed
-    assert.doesNotMatch(seen.text(), /first/)
-    await secondAborted.promise
-    assert.match(await fetchText(srv.port), /first/)
-  } finally {
-    await srv.stop({ force: true })
-  }
-})
+    try {
+      assert.match(await fetchText(srv.port, "/ok", "x-nifra-panic: 1\r\n"), /^HTTP\/1\.1 500/)
+      assert.match(await fetchText(srv.port), /ok:true/)
+    } finally {
+      await srv.stop({ force: true })
+    }
+  },
+)
+
+test(
+  "fault injection: a panic while flushing a response closes the connection and aborts the request behind it",
+  OPTS,
+  async () => {
+    const secondEntered = defer()
+    const secondAborted = defer()
+    const srv = await serveEngine(
+      {
+        fetch(req) {
+          if (new URL(req.url).pathname === "/second") {
+            req.signal.addEventListener("abort", () => secondAborted.resolve())
+            secondEntered.resolve()
+            return new Promise(() => {})
+          }
+          return new Response("first")
+        },
+      },
+      LOCAL_SETTINGS,
+    )
+    try {
+      const socket = net.connect(srv.port, "127.0.0.1")
+      const seen = collect(socket)
+      socket.write(
+        "GET /first HTTP/1.1\r\nHost: x\r\nx-nifra-panic-flush: 1\r\n\r\nGET /second HTTP/1.1\r\nHost: x\r\n\r\n",
+      )
+      await seen.closed
+      assert.doesNotMatch(seen.text(), /first/)
+      await secondAborted.promise
+      assert.match(await fetchText(srv.port), /first/)
+    } finally {
+      await srv.stop({ force: true })
+    }
+  },
+)

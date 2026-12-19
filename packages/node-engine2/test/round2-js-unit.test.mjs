@@ -2,22 +2,14 @@ import assert from "node:assert/strict"
 import diagnosticsChannel from "node:diagnostics_channel"
 import { test } from "node:test"
 import { server as nifraServer } from "@nifrajs/core/server"
-import {
-  FLAG_CT_JSON,
-  FLAG_HAS_BODY,
-  FLAG_IS_ASCII_BODY,
-  FLAG_STREAM_BODY,
-} from "../dist/abi.js"
+import { FLAG_CT_JSON, FLAG_HAS_BODY, FLAG_IS_ASCII_BODY, FLAG_STREAM_BODY } from "../dist/abi.js"
 import { ConnectRegistry } from "../dist/connect.js"
 import { beginHttpDiagnostics } from "../dist/diagnostics.js"
 import { createBatchDispatcher } from "../dist/dispatch.js"
 import { serveWithNodeFallback } from "../dist/fallback.js"
 import { registerFastRoutes } from "../dist/options-helpers.js"
-import {
-  applyBoundedBodyReaders,
-  RequestBodyStreamRegistry,
-} from "../dist/req-body-stream.js"
-import { getRequestSource, RawMethodRequest, SOURCE } from "../dist/requests.js"
+import { applyBoundedBodyReaders, RequestBodyStreamRegistry } from "../dist/req-body-stream.js"
+import { getRequestSource, SOURCE } from "../dist/requests.js"
 import { ResponseQueue } from "../dist/response-queue.js"
 import { Engine2Source } from "../dist/source.js"
 import { pumpBuffer } from "../dist/stream-writer.js"
@@ -322,7 +314,9 @@ test("A42: registerFastRoutes excludes echo routes that overlap another applicat
     .get("/items/special", () => ({ special: true }))
 
   registerFastRoutes(app, mockServer, false)
-  const hasParamItems = registered.some(([kind, prefix]) => kind === "param" && prefix === "/items/")
+  const hasParamItems = registered.some(
+    ([kind, prefix]) => kind === "param" && prefix === "/items/",
+  )
   assert.equal(hasParamItems, false, "overlapping param echo route must not be registered")
 })
 
@@ -358,7 +352,11 @@ test("A43 + A49 + A50: RequestBodyStreamRegistry retires unread uploads, rejects
     duplex: "half",
   })
   applyBoundedBodyReaders(req3, 1024)
-  native.callbacks.onReqBody(12, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("hi")]), true)
+  native.callbacks.onReqBody(
+    12,
+    Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("hi")]),
+    true,
+  )
   assert.equal(await req3.text(), "hi")
 })
 
@@ -373,7 +371,10 @@ test("A44 + A51 + C30 + C31: EngineRequest and RawMethodRequest clone limits, cu
   const req1 = src1.request
   const clone1 = req1.clone()
   native.callbacks.onReqBody(20, Buffer.from("1234567890"), true)
-  await assert.rejects(() => clone1.text(), (err) => err?.status === 413 || /413|too large/i.test(String(err)))
+  await assert.rejects(
+    () => clone1.text(),
+    (err) => err?.status === 413 || /413|too large/i.test(String(err)),
+  )
 
   // A51: clone() copies mutated headers, not stale native headers
   const src2 = makeSource(native, { id: 21, method: "GET" })
@@ -432,7 +433,10 @@ test("A46 + A47: Engine2Source skips sync JSON when bodyStream is attached and a
   src2.attachBodyStream(s2, 4)
   const req2 = src2.request
   native.callbacks.onReqBody(31, Buffer.from("exceeds-limit"), true)
-  await assert.rejects(() => req2.text(), (err) => err?.status === 413 || /413|too large/i.test(String(err)))
+  await assert.rejects(
+    () => req2.text(),
+    (err) => err?.status === 413 || /413|too large/i.test(String(err)),
+  )
 })
 
 test("A48: diagnostics captures request headers before source release", () => {
@@ -478,20 +482,7 @@ test("B12 + B13: dispatch deletes completed source before release and Engine2Sou
   })
   src.release()
   assert.equal(src.header("x-custom"), null)
-  src.reset(
-    61,
-    "GET",
-    "/new",
-    "",
-    undefined,
-    "new.test",
-    0,
-    0,
-    null,
-    null,
-    null,
-    undefined,
-  )
+  src.reset(61, "GET", "/new", "", undefined, "new.test", 0, 0, null, null, null, undefined)
   assert.equal(src.requestId, 61)
   assert.equal(src.pathname, "/new")
   assert.equal(src.aborted, false)
@@ -552,7 +543,15 @@ test("B14: pumpBuffer waits for FIFO promotion when writeHead returns 2 instead 
     },
   })
   const src = makeSource(native, { id: 88, method: "GET" })
-  const p = pumpBuffer(native, src, 200, undefined, undefined, Buffer.from("streamed"), "text/plain")
+  const p = pumpBuffer(
+    native,
+    src,
+    200,
+    undefined,
+    undefined,
+    Buffer.from("streamed"),
+    "text/plain",
+  )
   assert.equal(headCalls, 1)
   assert.equal(chunks.length, 0)
   assert.equal(ended, false)
@@ -583,7 +582,14 @@ test("B15 + A53 + C29 + C32: WsRegistry enforces payload limit, handles huge max
   })
   let received = 0
   let capturedPeer = null
-  const mockPubsub = { subscribe() {}, unsubscribe() {}, unsubscribeAll() {}, publish() { return 0 } }
+  const mockPubsub = {
+    subscribe() {},
+    unsubscribe() {},
+    unsubscribeAll() {},
+    publish() {
+      return 0
+    },
+  }
   const app1 = {
     resolveWebSocketUpgrade() {
       return {
@@ -652,7 +658,14 @@ test("B15 + A53 + C29 + C32: WsRegistry enforces payload limit, handles huge max
   }
   const reg2 = new WsRegistry(native, app2, undefined, 0)
   const src2 = makeSource(native, { id: 2, method: "GET", pathname: "/ws" })
-  reg2.tryUpgrade(src2, false, () => {}, () => {}, () => {}, new Map([[2, src2]]))
+  reg2.tryUpgrade(
+    src2,
+    false,
+    () => {},
+    () => {},
+    () => {},
+    new Map([[2, src2]]),
+  )
   native.callbacks.onWsMsg(502, false, Buffer.from("ok"))
   await new Promise((r) => setImmediate(r))
   process.off("unhandledRejection", onUnhandled)
@@ -667,7 +680,12 @@ test("B16: ResponseQueue skips sync fast path for HEAD so writeComplexOutcome pr
   const blocks = []
   const native = makeMockNativeServer({
     respondBlock(reqId, status, block, body) {
-      blocks.push({ reqId, status, block: Buffer.from(block).toString("latin1"), body: Buffer.from(body) })
+      blocks.push({
+        reqId,
+        status,
+        block: Buffer.from(block).toString("latin1"),
+        body: Buffer.from(body),
+      })
       return true
     },
   })
