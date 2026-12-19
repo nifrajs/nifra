@@ -1,5 +1,24 @@
 # @nifrajs/web
 
+## 5.20.0
+
+### Minor Changes
+
+- 48997d1: A route or layout `meta` can declare `constantScript: [{ content }]`: an inline script with a fixed body, such as a theme bootstrap that sets a class before first paint. It carries no nonce and the `createCspPolicy` header lists its sha256, so the document stays identical for every visitor. A partially prerendered shell's header lists them too, resolved from the route's `meta` and never read back from the shell's bytes. A body that would close the element (`</script`, `<!--`) or a policy holding more than 32 distinct bodies is refused.
+
+### Patch Changes
+
+- 31a8d06: Clear anti-slop findings and eliminate within-package clones across `packages/web/src` (no public API behavior changes).
+- c4eab72: Generate WebSocket contracts, response helpers, and static file handling from the shared sources. The wire format and public API stay unchanged.
+- eb626b2: Add `@nifrajs/web-rust` for Rust/WASM SSR islands, canvas islands, 3-lane binary DOM bridge, and Serde contract generation, and register `NIFRA_WASM_BRIDGE` in the diagnostic catalog.
+- Updated dependencies [7cfaa40]
+- Updated dependencies [c4eab72]
+- Updated dependencies [725b079]
+- Updated dependencies [4a149f1]
+  - @nifrajs/island-trigger@5.20.0
+  - @nifrajs/core@5.20.0
+  - @nifrajs/utils@5.20.0
+
 ## 5.19.0
 
 ### Minor Changes

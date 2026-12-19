@@ -1,5 +1,11 @@
 # @nifrajs/schema
 
+## 5.20.0
+
+### Patch Changes
+
+- 59783af: Clear non-test/non-benchmark anti-slop findings across node and schema and eliminate within-package clones in node (no public API behavior changes).
+
 ## 5.19.0
 
 ### Patch Changes

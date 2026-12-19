@@ -1,5 +1,11 @@
 # @nifrajs/node-uws
 
+## 5.20.0
+
+### Patch Changes
+
+- c4eab72: Generate WebSocket contracts, response helpers, and static file handling from the shared sources. The wire format and public API stay unchanged.
+
 ## 5.19.0
 
 No changes in this release.

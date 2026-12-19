@@ -1,5 +1,18 @@
 # @nifrajs/edge
 
+## 5.20.0
+
+### Minor Changes
+
+- c4eab72: Add `@nifrajs/edge/full` (lifecycle hooks, `group` and `merge`) and `@nifrajs/edge/inputs` (validated query, params, headers, cookies and response), and depend on `@nifrajs/kit` for the shared request boundary.
+
+### Patch Changes
+
+- 7cfaa40: Clear non-test/non-benchmark anti-slop findings across 27 packages (internal type-narrowing, property-assignment, and boundary-safety-comment cleanup; no public API behavior changes).
+- Updated dependencies [75a4787]
+- Updated dependencies [c4eab72]
+  - @nifrajs/kit@5.20.0
+
 ## 5.19.0
 
 No changes in this release.

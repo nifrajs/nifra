@@ -1,5 +1,14 @@
 # nifra
 
+## 5.20.0
+
+### Patch Changes
+
+- Updated dependencies [c4eab72]
+- Updated dependencies [725b079]
+- Updated dependencies [4a149f1]
+  - @nifrajs/core@5.20.0
+
 ## 5.19.0
 
 ### Patch Changes

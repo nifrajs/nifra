@@ -3,112 +3,112 @@
   "heroSsr": [
     {
       "name": "Nifra + React (Node)",
-      "version": "5.19.0",
-      "reqs": 21118,
+      "version": "5.20.0",
+      "reqs": 9662,
       "you": true
     },
     {
       "name": "Next.js (Node)",
       "version": "16.4.6",
-      "reqs": 838
+      "reqs": 643
     },
     {
       "name": "Remix / React Router (Node)",
       "version": "8.5.1",
-      "reqs": 1681
+      "reqs": 1430
     }
   ],
   "frontend": [
     {
       "name": "Nifra + React (Bun)",
-      "version": "5.19.0",
-      "reqs": 28414,
+      "version": "5.20.0",
+      "reqs": 15204,
       "you": true
     },
     {
       "name": "Nifra + React (Node)",
-      "version": "5.19.0",
-      "reqs": 21118,
+      "version": "5.20.0",
+      "reqs": 9662,
       "you": true
     },
     {
       "name": "Next.js (Node)",
       "version": "16.4.6",
-      "reqs": 838
+      "reqs": 643
     },
     {
       "name": "Remix / React Router (Node)",
       "version": "8.5.1",
-      "reqs": 1681
+      "reqs": 1430
     },
     {
       "name": "Nifra + Solid (Bun)",
-      "version": "5.19.0",
-      "reqs": 24136,
+      "version": "5.20.0",
+      "reqs": 13282,
       "you": true
     },
     {
       "name": "Nifra + Solid (Node)",
-      "version": "5.19.0",
-      "reqs": 14829,
+      "version": "5.20.0",
+      "reqs": 7603,
       "you": true
     },
     {
       "name": "SolidStart (Node)",
       "version": "2.2.2",
-      "reqs": 7496
+      "reqs": 3881
     },
     {
       "name": "Nifra + Vue (Bun)",
-      "version": "5.19.0",
-      "reqs": 29122,
+      "version": "5.20.0",
+      "reqs": 14015,
       "you": true
     },
     {
       "name": "Nifra + Vue (Node)",
-      "version": "5.19.0",
-      "reqs": 15435,
+      "version": "5.20.0",
+      "reqs": 7529,
       "you": true
     },
     {
       "name": "Nuxt (Node)",
       "version": "4.6.4",
-      "reqs": 1311
+      "reqs": 1095
     },
     {
       "name": "Nifra + Svelte (Bun)",
-      "version": "5.19.0",
-      "reqs": 37821,
+      "version": "5.20.0",
+      "reqs": 19798,
       "you": true
     },
     {
       "name": "Nifra + Svelte (Node)",
-      "version": "5.19.0",
-      "reqs": 24727,
+      "version": "5.20.0",
+      "reqs": 11281,
       "you": true
     },
     {
       "name": "SvelteKit (Node)",
       "version": "3.2.0",
-      "reqs": 4370
+      "reqs": 2814
     },
     {
       "name": "Nifra + Preact (Bun)",
-      "version": "5.19.0",
-      "reqs": 32018,
+      "version": "5.20.0",
+      "reqs": 18221,
       "you": true
     },
     {
       "name": "Nifra + Preact (Node)",
-      "version": "5.19.0",
-      "reqs": 22099,
+      "version": "5.20.0",
+      "reqs": 11179,
       "you": true
     }
   ],
   "multipliers": [
     {
       "fw": "React",
-      "mult": "26×",
+      "mult": "15×",
       "rival": "Next.js",
       "rivalVersion": "16.4.6"
     },
@@ -120,13 +120,13 @@
     },
     {
       "fw": "Vue",
-      "mult": "12×",
+      "mult": "6.9×",
       "rival": "Nuxt",
       "rivalVersion": "4.6.4"
     },
     {
       "fw": "Svelte",
-      "mult": "5.8×",
+      "mult": "4×",
       "rival": "SvelteKit",
       "rivalVersion": "3.2.0"
     }
@@ -134,26 +134,26 @@
   "http": [
     {
       "name": "Nifra",
-      "version": "5.19.0",
-      "reqs": 40171,
+      "version": "5.20.0",
+      "reqs": 124641,
       "you": true
     },
     {
       "name": "Fastify",
       "version": "5.12.8",
-      "reqs": 37027,
+      "reqs": 117624,
       "you": false
     },
     {
       "name": "Hono",
       "version": "4.13.18",
-      "reqs": 33449,
+      "reqs": 112764,
       "you": false
     },
     {
       "name": "Express",
       "version": "5.3.0",
-      "reqs": 17069,
+      "reqs": 61165,
       "you": false
     }
   ],
@@ -164,36 +164,36 @@
       "rows": [
         {
           "name": "Nifra",
-          "version": "5.19.0",
-          "getRoot": "91,950",
-          "getUsers": "89,141",
-          "getSearch": "79,354",
-          "postUsers": "55,775",
+          "version": "5.20.0",
+          "getRoot": "193,821",
+          "getUsers": "191,369",
+          "getSearch": "172,216",
+          "postUsers": "138,808",
           "nifra": true
         },
         {
           "name": "Fastify",
           "version": "5.12.8",
-          "getRoot": "44,761",
-          "getUsers": "43,331",
-          "getSearch": "39,183",
-          "postUsers": "28,646"
+          "getRoot": "126,716",
+          "getUsers": "124,963",
+          "getSearch": "117,437",
+          "postUsers": "93,645"
         },
         {
           "name": "Elysia",
           "version": "1.4.32",
-          "getRoot": "92,225",
-          "getUsers": "90,918",
-          "getSearch": "80,194",
-          "postUsers": "52,875"
+          "getRoot": "192,039",
+          "getUsers": "191,862",
+          "getSearch": "175,817",
+          "postUsers": "135,011"
         },
         {
           "name": "Hono",
           "version": "4.13.18",
-          "getRoot": "78,848",
-          "getUsers": "72,946",
-          "getSearch": "51,913",
-          "postUsers": "41,350"
+          "getRoot": "173,131",
+          "getUsers": "164,622",
+          "getSearch": "130,390",
+          "postUsers": "118,065"
         }
       ]
     },
@@ -203,62 +203,62 @@
       "rows": [
         {
           "name": "Nifra",
-          "version": "5.19.0",
-          "getRoot": "42,106",
-          "getUsers": "40,171",
-          "getSearch": "37,901",
-          "postUsers": "24,173",
+          "version": "5.20.0",
+          "getRoot": "126,210",
+          "getUsers": "124,641",
+          "getSearch": "116,989",
+          "postUsers": "86,582",
           "nifra": true
         },
         {
           "name": "Nifra + uWebSockets",
-          "version": "5.19.0",
-          "getRoot": "97,475",
-          "getUsers": "92,804",
-          "getSearch": "84,464",
-          "postUsers": "48,506",
+          "version": "5.20.0",
+          "getRoot": "201,028",
+          "getUsers": "196,223",
+          "getSearch": "181,433",
+          "postUsers": "122,701",
           "nifra": true
         },
         {
           "name": "Nifra + Rust engine",
-          "version": "5.19.0",
-          "getRoot": "113,724",
-          "getUsers": "109,007",
-          "getSearch": "98,380",
-          "postUsers": "93,820",
+          "version": "5.20.0",
+          "getRoot": "235,731",
+          "getUsers": "230,991",
+          "getSearch": "211,010",
+          "postUsers": "204,978",
           "nifra": true
         },
         {
           "name": "Fastify",
           "version": "5.12.8",
-          "getRoot": "37,749",
-          "getUsers": "37,027",
-          "getSearch": "35,802",
-          "postUsers": "23,334"
+          "getRoot": "119,726",
+          "getUsers": "117,624",
+          "getSearch": "112,634",
+          "postUsers": "83,121"
         },
         {
           "name": "Elysia",
           "version": "1.4.32",
-          "getRoot": "27,728",
-          "getUsers": "25,673",
-          "getSearch": "25,766",
-          "postUsers": "13,509"
+          "getRoot": "96,099",
+          "getUsers": "92,140",
+          "getSearch": "88,602",
+          "postUsers": "54,320"
         },
         {
           "name": "Express",
           "version": "5.3.0",
-          "getRoot": "17,998",
-          "getUsers": "17,069",
-          "getSearch": "16,972",
-          "postUsers": "12,154"
+          "getRoot": "61,628",
+          "getUsers": "61,165",
+          "getSearch": "59,460",
+          "postUsers": "45,984"
         },
         {
           "name": "Hono",
           "version": "4.13.18",
-          "getRoot": "35,852",
-          "getUsers": "33,449",
-          "getSearch": "24,530",
-          "postUsers": "19,121"
+          "getRoot": "116,492",
+          "getUsers": "112,764",
+          "getSearch": "83,927",
+          "postUsers": "71,020"
         }
       ]
     },
@@ -268,36 +268,36 @@
       "rows": [
         {
           "name": "Nifra",
-          "version": "5.19.0",
-          "getRoot": "87,552",
-          "getUsers": "84,798",
-          "getSearch": "79,117",
-          "postUsers": "52,922",
+          "version": "5.20.0",
+          "getRoot": "180,404",
+          "getUsers": "176,225",
+          "getSearch": "167,967",
+          "postUsers": "133,312",
           "nifra": true
         },
         {
           "name": "Fastify",
           "version": "5.12.8",
-          "getRoot": "29,705",
-          "getUsers": "28,713",
-          "getSearch": "27,743",
-          "postUsers": "28,047"
+          "getRoot": "78,163",
+          "getUsers": "77,114",
+          "getSearch": "75,608",
+          "postUsers": "62,494"
         },
         {
           "name": "Elysia",
           "version": "1.4.32",
-          "getRoot": "81,741",
-          "getUsers": "73,541",
-          "getSearch": "72,753",
-          "postUsers": "37,389"
+          "getRoot": "172,271",
+          "getUsers": "163,373",
+          "getSearch": "159,025",
+          "postUsers": "102,651"
         },
         {
           "name": "Hono",
           "version": "4.13.18",
-          "getRoot": "86,022",
-          "getUsers": "79,757",
-          "getSearch": "51,967",
-          "postUsers": "45,110"
+          "getRoot": "178,481",
+          "getUsers": "170,339",
+          "getSearch": "129,313",
+          "postUsers": "117,436"
         }
       ]
     }
@@ -310,8 +310,8 @@
     },
     {
       "name": "Nifra",
-      "version": "5.19.0",
-      "kb": 42.3,
+      "version": "5.20.0",
+      "kb": 42.5,
       "you": true
     },
     {
@@ -336,40 +336,40 @@
       "rows": [
         {
           "name": "Nifra + React (Bun)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "bun",
-          "rps": 28414,
-          "p50ms": 1.67,
-          "p99ms": 3.43,
-          "jsGzKb": 92.2,
+          "rps": 15204,
+          "p50ms": 3.06,
+          "p99ms": 6.42,
+          "jsGzKb": 92.4,
           "nifra": true
         },
         {
           "name": "Nifra + React (Node)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "node",
-          "rps": 21118,
-          "p50ms": 2.24,
-          "p99ms": 4.06,
-          "jsGzKb": 92.2,
+          "rps": 9662,
+          "p50ms": 4.88,
+          "p99ms": 10.01,
+          "jsGzKb": 92.4,
           "nifra": true
         },
         {
           "name": "Next.js (Node)",
           "version": "16.4.6",
           "runtime": "node",
-          "rps": 838,
-          "p50ms": 57.25,
-          "p99ms": 104.45,
+          "rps": 643,
+          "p50ms": 75.87,
+          "p99ms": 122.58,
           "jsGzKb": 172
         },
         {
           "name": "Remix / React Router (Node)",
           "version": "8.5.1",
           "runtime": "node",
-          "rps": 1681,
-          "p50ms": 29.26,
-          "p99ms": 51.05,
+          "rps": 1430,
+          "p50ms": 34.08,
+          "p99ms": 61.46,
           "jsGzKb": 107.1
         }
       ]
@@ -379,31 +379,31 @@
       "rows": [
         {
           "name": "Nifra + Solid (Bun)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "bun",
-          "rps": 24136,
-          "p50ms": 2.14,
-          "p99ms": 4.24,
-          "jsGzKb": 48.2,
+          "rps": 13282,
+          "p50ms": 3.79,
+          "p99ms": 7.25,
+          "jsGzKb": 48.4,
           "nifra": true
         },
         {
           "name": "Nifra + Solid (Node)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "node",
-          "rps": 14829,
-          "p50ms": 2.9,
-          "p99ms": 7.25,
-          "jsGzKb": 48.2,
+          "rps": 7603,
+          "p50ms": 5.9,
+          "p99ms": 13.74,
+          "jsGzKb": 48.4,
           "nifra": true
         },
         {
           "name": "SolidStart (Node)",
           "version": "2.2.2",
           "runtime": "node",
-          "rps": 7496,
-          "p50ms": 4.86,
-          "p99ms": 18.45,
+          "rps": 3881,
+          "p50ms": 8.89,
+          "p99ms": 36.6,
           "jsGzKb": 14.7
         }
       ]
@@ -413,32 +413,32 @@
       "rows": [
         {
           "name": "Nifra + Vue (Bun)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "bun",
-          "rps": 29122,
-          "p50ms": 1.52,
-          "p99ms": 3.39,
-          "jsGzKb": 52.6,
+          "rps": 14015,
+          "p50ms": 3.35,
+          "p99ms": 7.12,
+          "jsGzKb": 52.8,
           "nifra": true
         },
         {
           "name": "Nifra + Vue (Node)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "node",
-          "rps": 15435,
-          "p50ms": 2.66,
-          "p99ms": 9.31,
-          "jsGzKb": 52.6,
+          "rps": 7529,
+          "p50ms": 5.81,
+          "p99ms": 14.5,
+          "jsGzKb": 52.8,
           "nifra": true
         },
         {
           "name": "Nuxt (Node)",
           "version": "4.6.4",
           "runtime": "node",
-          "rps": 1311,
-          "p50ms": 38.37,
-          "p99ms": 68.9,
-          "jsGzKb": 76.5
+          "rps": 1095,
+          "p50ms": 43.11,
+          "p99ms": 86.47,
+          "jsGzKb": 76.7
         }
       ]
     },
@@ -447,31 +447,31 @@
       "rows": [
         {
           "name": "Nifra + Svelte (Bun)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "bun",
-          "rps": 37821,
-          "p50ms": 1.21,
-          "p99ms": 2.66,
-          "jsGzKb": 44.8,
+          "rps": 19798,
+          "p50ms": 2.34,
+          "p99ms": 5.03,
+          "jsGzKb": 45,
           "nifra": true
         },
         {
           "name": "Nifra + Svelte (Node)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "node",
-          "rps": 24727,
-          "p50ms": 1.92,
-          "p99ms": 3.71,
-          "jsGzKb": 44.8,
+          "rps": 11281,
+          "p50ms": 4.2,
+          "p99ms": 8.45,
+          "jsGzKb": 45,
           "nifra": true
         },
         {
           "name": "SvelteKit (Node)",
           "version": "3.2.0",
           "runtime": "node",
-          "rps": 4370,
-          "p50ms": 9.95,
-          "p99ms": 27.35,
+          "rps": 2814,
+          "p50ms": 16.22,
+          "p99ms": 36.2,
           "jsGzKb": 33
         }
       ]
@@ -481,31 +481,31 @@
       "rows": [
         {
           "name": "Nifra + Preact (Bun)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "bun",
-          "rps": 32018,
-          "p50ms": 1.49,
-          "p99ms": 3.03,
-          "jsGzKb": 29.4,
+          "rps": 18221,
+          "p50ms": 2.56,
+          "p99ms": 5.34,
+          "jsGzKb": 29.7,
           "nifra": true
         },
         {
           "name": "Nifra + Preact (Node)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "node",
-          "rps": 22099,
-          "p50ms": 2.06,
-          "p99ms": 4.36,
-          "jsGzKb": 29.4,
+          "rps": 11179,
+          "p50ms": 4.13,
+          "p99ms": 8.66,
+          "jsGzKb": 29.7,
           "nifra": true
         },
         {
           "name": "Raw Preact render (Node, ceiling)",
           "version": "6.8.3",
           "runtime": "node",
-          "rps": 35888,
-          "p50ms": 1.34,
-          "p99ms": 2.47,
+          "rps": 17434,
+          "p50ms": 2.73,
+          "p99ms": 5.58,
           "jsGzKb": 4.7
         }
       ]
@@ -517,70 +517,70 @@
       "rows": [
         {
           "name": "Nifra + React SSG (Bun)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "bun",
-          "rps": 114594,
-          "p50ms": 0.42,
-          "p99ms": 0.76,
-          "jsGzKb": 92.2,
+          "rps": 63278,
+          "p50ms": 0.74,
+          "p99ms": 1.55,
+          "jsGzKb": 92.4,
           "nifra": true
         },
         {
           "name": "Nifra + React ISR (Bun)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "bun",
-          "rps": 102009,
-          "p50ms": 0.46,
-          "p99ms": 1.43,
-          "jsGzKb": 91.6,
+          "rps": 54817,
+          "p50ms": 0.85,
+          "p99ms": 2,
+          "jsGzKb": 91.8,
           "nifra": true
         },
         {
           "name": "Nifra + React SSG files on a static host",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "bun",
-          "rps": 50577,
-          "p50ms": 0.97,
-          "p99ms": 1.29,
-          "jsGzKb": 92.2,
+          "rps": 18884,
+          "p50ms": 2.63,
+          "p99ms": 2.95,
+          "jsGzKb": 92.4,
           "nifra": true
         },
         {
           "name": "Nifra + React SSG (Node)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "node",
-          "rps": 45059,
-          "p50ms": 1.09,
-          "p99ms": 1.86,
-          "jsGzKb": 92.2,
+          "rps": 16133,
+          "p50ms": 2.97,
+          "p99ms": 5.94,
+          "jsGzKb": 92.4,
           "nifra": true
         },
         {
           "name": "Next.js static (Node)",
           "version": "16.4.6",
           "runtime": "node",
-          "rps": 4380,
-          "p50ms": 10.73,
-          "p99ms": 26.24,
+          "rps": 2735,
+          "p50ms": 16.95,
+          "p99ms": 36.57,
           "jsGzKb": 172
         },
         {
           "name": "Nifra + React ISR (Node)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "node",
-          "rps": 27857,
-          "p50ms": 1.49,
-          "p99ms": 6.86,
-          "jsGzKb": 91.6,
+          "rps": 10502,
+          "p50ms": 4.32,
+          "p99ms": 10.72,
+          "jsGzKb": 91.8,
           "nifra": true
         },
         {
           "name": "Next.js ISR (Node)",
           "version": "16.4.6",
           "runtime": "node",
-          "rps": 4293,
-          "p50ms": 10.72,
-          "p99ms": 27.42,
+          "rps": 2777,
+          "p50ms": 16.56,
+          "p99ms": 36.4,
           "jsGzKb": 172
         }
       ]
@@ -590,41 +590,41 @@
       "rows": [
         {
           "name": "Nifra + Solid SSG (Bun)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "bun",
-          "rps": 112047,
-          "p50ms": 0.42,
-          "p99ms": 0.81,
-          "jsGzKb": 48.2,
+          "rps": 62428,
+          "p50ms": 0.75,
+          "p99ms": 1.57,
+          "jsGzKb": 48.4,
           "nifra": true
         },
         {
           "name": "Nifra + Solid SSG files on a static host",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "bun",
-          "rps": 49039,
-          "p50ms": 0.99,
-          "p99ms": 1.33,
-          "jsGzKb": 48.2,
+          "rps": 18767,
+          "p50ms": 2.64,
+          "p99ms": 2.95,
+          "jsGzKb": 48.4,
           "nifra": true
         },
         {
           "name": "Nifra + Solid SSG (Node)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "node",
-          "rps": 44186,
-          "p50ms": 1.09,
-          "p99ms": 1.92,
-          "jsGzKb": 48.2,
+          "rps": 16134,
+          "p50ms": 2.97,
+          "p99ms": 5.93,
+          "jsGzKb": 48.4,
           "nifra": true
         },
         {
           "name": "SolidStart static (Node)",
           "version": "2.2.2",
           "runtime": "node",
-          "rps": 25969,
-          "p50ms": 1.89,
-          "p99ms": 2.46,
+          "rps": 12025,
+          "p50ms": 4.06,
+          "p99ms": 6.53,
           "jsGzKb": 14.2
         }
       ]
@@ -634,42 +634,42 @@
       "rows": [
         {
           "name": "Nifra + Vue SSG (Bun)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "bun",
-          "rps": 109537,
-          "p50ms": 0.42,
-          "p99ms": 1.33,
-          "jsGzKb": 52.6,
+          "rps": 62679,
+          "p50ms": 0.74,
+          "p99ms": 1.78,
+          "jsGzKb": 52.8,
           "nifra": true
         },
         {
           "name": "Nifra + Vue SSG files on a static host",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "bun",
-          "rps": 50170,
-          "p50ms": 0.98,
-          "p99ms": 1.29,
-          "jsGzKb": 52.6,
+          "rps": 18884,
+          "p50ms": 2.63,
+          "p99ms": 2.94,
+          "jsGzKb": 52.8,
           "nifra": true
         },
         {
           "name": "Nifra + Vue SSG (Node)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "node",
-          "rps": 44151,
-          "p50ms": 1.08,
-          "p99ms": 1.89,
-          "jsGzKb": 52.6,
+          "rps": 16213,
+          "p50ms": 2.96,
+          "p99ms": 5.9,
+          "jsGzKb": 52.8,
           "nifra": true
         },
         {
           "name": "Nuxt static (Node)",
           "version": "4.6.4",
           "runtime": "node",
-          "rps": 20588,
-          "p50ms": 2.27,
-          "p99ms": 4.12,
-          "jsGzKb": 70.9
+          "rps": 10251,
+          "p50ms": 4.65,
+          "p99ms": 7.94,
+          "jsGzKb": 71.2
         }
       ]
     },
@@ -678,41 +678,41 @@
       "rows": [
         {
           "name": "Nifra + Svelte SSG (Bun)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "bun",
-          "rps": 114565,
-          "p50ms": 0.41,
-          "p99ms": 0.78,
-          "jsGzKb": 44.8,
+          "rps": 63530,
+          "p50ms": 0.74,
+          "p99ms": 1.54,
+          "jsGzKb": 45,
           "nifra": true
         },
         {
           "name": "Nifra + Svelte SSG files on a static host",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "bun",
-          "rps": 50023,
-          "p50ms": 0.98,
-          "p99ms": 1.28,
-          "jsGzKb": 44.8,
+          "rps": 18860,
+          "p50ms": 2.63,
+          "p99ms": 2.95,
+          "jsGzKb": 45,
           "nifra": true
         },
         {
           "name": "Nifra + Svelte SSG (Node)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "node",
-          "rps": 45323,
-          "p50ms": 1.04,
-          "p99ms": 1.84,
-          "jsGzKb": 44.8,
+          "rps": 16148,
+          "p50ms": 2.97,
+          "p99ms": 5.93,
+          "jsGzKb": 45,
           "nifra": true
         },
         {
           "name": "SvelteKit static (Node)",
           "version": "3.2.0",
           "runtime": "node",
-          "rps": 13131,
-          "p50ms": 3.23,
-          "p99ms": 10.01,
+          "rps": 7763,
+          "p50ms": 5.86,
+          "p99ms": 13.82,
           "jsGzKb": 33.2
         }
       ]
@@ -722,32 +722,32 @@
       "rows": [
         {
           "name": "Nifra + Preact SSG (Bun)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "bun",
-          "rps": 115101,
-          "p50ms": 0.41,
-          "p99ms": 0.76,
-          "jsGzKb": 29.4,
+          "rps": 63296,
+          "p50ms": 0.75,
+          "p99ms": 1.54,
+          "jsGzKb": 29.7,
           "nifra": true
         },
         {
           "name": "Nifra + Preact SSG files on a static host",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "bun",
-          "rps": 49926,
-          "p50ms": 0.98,
-          "p99ms": 1.3,
-          "jsGzKb": 29.4,
+          "rps": 18856,
+          "p50ms": 2.63,
+          "p99ms": 2.97,
+          "jsGzKb": 29.7,
           "nifra": true
         },
         {
           "name": "Nifra + Preact SSG (Node)",
-          "version": "5.19.0",
+          "version": "5.20.0",
           "runtime": "node",
-          "rps": 44434,
-          "p50ms": 1.09,
-          "p99ms": 1.89,
-          "jsGzKb": 29.4,
+          "rps": 16119,
+          "p50ms": 2.97,
+          "p99ms": 5.93,
+          "jsGzKb": 29.7,
           "nifra": true
         }
       ]
@@ -760,32 +760,32 @@
       "rows": [
         {
           "name": "Nifra",
-          "version": "5.19.0",
-          "get": "45,698",
-          "post": "39,127",
-          "body": "34,974",
+          "version": "5.20.0",
+          "get": "105,304",
+          "post": "106,077",
+          "body": "78,782",
           "nifra": true
         },
         {
           "name": "Fastify",
           "version": "5.12.8",
-          "get": "28,243",
-          "post": "22,650",
-          "body": "26,408"
+          "get": "78,769",
+          "post": "72,941",
+          "body": "68,692"
         },
         {
           "name": "Elysia",
           "version": "1.4.32",
-          "get": "36,488",
-          "post": "31,127",
-          "body": "27,732"
+          "get": "95,956",
+          "post": "93,602",
+          "body": "69,684"
         },
         {
           "name": "Hono",
           "version": "4.13.18",
-          "get": "32,792",
-          "post": "31,188",
-          "body": "22,412"
+          "get": "86,766",
+          "post": "89,478",
+          "body": "56,468"
         }
       ]
     },
@@ -795,55 +795,55 @@
       "rows": [
         {
           "name": "Nifra",
-          "version": "5.19.0",
-          "get": "25,326",
-          "post": "19,768",
-          "body": "23,294",
+          "version": "5.20.0",
+          "get": "77,242",
+          "post": "69,089",
+          "body": "66,951",
           "nifra": true
         },
         {
           "name": "Nifra + uWebSockets",
-          "version": "5.19.0",
-          "get": "45,243",
-          "post": "32,247",
-          "body": "38,824",
+          "version": "5.20.0",
+          "get": "102,332",
+          "post": "88,719",
+          "body": "83,208",
           "nifra": true
         },
         {
           "name": "Nifra + Rust engine",
-          "version": "5.19.0",
-          "get": "56,651",
-          "post": "60,168",
-          "body": "48,180",
+          "version": "5.20.0",
+          "get": "104,009",
+          "post": "116,419",
+          "body": "85,949",
           "nifra": true
         },
         {
           "name": "Fastify",
           "version": "5.12.8",
-          "get": "24,577",
-          "post": "19,177",
-          "body": "23,102"
+          "get": "73,871",
+          "post": "68,142",
+          "body": "66,572"
         },
         {
           "name": "Elysia",
           "version": "1.4.32",
-          "get": "13,659",
-          "post": "10,173",
-          "body": "9,183"
+          "get": "48,447",
+          "post": "38,616",
+          "body": "33,515"
         },
         {
           "name": "Express",
           "version": "5.3.0",
-          "get": "12,723",
-          "post": "10,895",
-          "body": "12,949"
+          "get": "43,425",
+          "post": "38,894",
+          "body": "42,223"
         },
         {
           "name": "Hono",
           "version": "4.13.18",
-          "get": "13,415",
-          "post": "12,382",
-          "body": "7,366"
+          "get": "47,154",
+          "post": "45,705",
+          "body": "22,310"
         }
       ]
     },
@@ -853,108 +853,108 @@
       "rows": [
         {
           "name": "Nifra",
-          "version": "5.19.0",
-          "get": "25,988",
-          "post": "28,112",
-          "body": "21,292",
+          "version": "5.20.0",
+          "get": "67,559",
+          "post": "77,969",
+          "body": "54,557",
           "nifra": true
         },
         {
           "name": "Fastify",
           "version": "5.12.8",
-          "get": "20,714",
-          "post": "22,372",
-          "body": "19,504"
+          "get": "54,236",
+          "post": "50,169",
+          "body": "48,229"
         },
         {
           "name": "Elysia",
           "version": "1.4.32",
-          "get": "18,958",
-          "post": "18,186",
-          "body": "13,240"
+          "get": "55,635",
+          "post": "54,291",
+          "body": "39,101"
         },
         {
           "name": "Hono",
           "version": "4.13.18",
-          "get": "19,185",
-          "post": "22,443",
-          "body": "9,781"
+          "get": "54,346",
+          "post": "63,812",
+          "body": "24,201"
         }
       ]
     }
   ],
   "httpWorkloadsCaptured": {
-    "date": "2026-12-08",
-    "nifraVersion": "5.19.0",
+    "date": "2026-12-19",
+    "nifraVersion": "5.20.0",
     "bun": "1.4.4",
     "node": "26.13.0",
     "deno": "2.9.7",
     "oha": "1.16.0",
-    "source": "GitHub Actions accuracy run #48072491471",
-    "sourceUrl": "https://github.com/nifrajs/nifra/actions/runs/48072491471",
+    "source": "GitHub Actions accuracy run #50517359345",
+    "sourceUrl": "https://github.com/nifrajs/nifra/actions/runs/50517359345",
     "machines": {
       "bun": {
         "runner": "ubuntu-26.04",
-        "cpu": "AMD EPYC 7763 64-Core Processor",
+        "cpu": "Intel(R) Xeon(R) 6975P-C",
         "vcpus": 4
       },
       "node": {
         "runner": "ubuntu-26.04",
-        "cpu": "AMD EPYC 7763 64-Core Processor",
+        "cpu": "Intel(R) Xeon(R) 6975P-C",
         "vcpus": 4
       },
       "deno": {
         "runner": "ubuntu-26.04",
-        "cpu": "AMD EPYC 7763 64-Core Processor",
+        "cpu": "Intel(R) Xeon(R) 6975P-C",
         "vcpus": 4
       }
     }
   },
   "httpRealworldCaptured": {
-    "date": "2026-12-08",
-    "nifraVersion": "5.19.0",
+    "date": "2026-12-19",
+    "nifraVersion": "5.20.0",
     "bun": "1.4.4",
     "node": "26.13.0",
     "deno": "2.9.7",
     "oha": "1.16.0",
-    "source": "GitHub Actions accuracy run #48072491471",
-    "sourceUrl": "https://github.com/nifrajs/nifra/actions/runs/48072491471",
+    "source": "GitHub Actions accuracy run #50517359345",
+    "sourceUrl": "https://github.com/nifrajs/nifra/actions/runs/50517359345",
     "machines": {
       "bun": {
         "runner": "ubuntu-26.04",
-        "cpu": "AMD EPYC 7763 64-Core Processor",
+        "cpu": "Intel(R) Xeon(R) 6975P-C",
         "vcpus": 4
       },
       "node": {
         "runner": "ubuntu-26.04",
-        "cpu": "AMD EPYC 7763 64-Core Processor",
+        "cpu": "Intel(R) Xeon(R) 6975P-C",
         "vcpus": 4
       },
       "deno": {
         "runner": "ubuntu-26.04",
-        "cpu": "AMD EPYC 7763 64-Core Processor",
+        "cpu": "Intel(R) Xeon(R) 6975P-C",
         "vcpus": 4
       }
     }
   },
   "ssrCaptured": {
-    "date": "2026-12-08",
-    "nifraVersion": "5.19.0",
+    "date": "2026-12-19",
+    "nifraVersion": "5.20.0",
     "bun": "1.4.4",
     "node": "26.13.0",
     "deno": "2.9.7",
     "oha": "1.16.0",
-    "source": "GitHub Actions accuracy run #48072491471; SSR payloads rebuilt from Nifra 5.18.1",
-    "sourceUrl": "https://github.com/nifrajs/nifra/actions/runs/48072491471",
+    "source": "GitHub Actions accuracy run #50517359345; SSR payloads rebuilt from Nifra 5.20.0",
+    "sourceUrl": "https://github.com/nifrajs/nifra/actions/runs/50517359345",
     "machines": {
       "bun": {
         "runner": "ubuntu-26.04",
-        "cpu": "Intel(R) Xeon(R) 6973P-C",
+        "cpu": "AMD EPYC 7763 64-Core Processor",
         "vcpus": 4
       },
       "node": {
         "runner": "ubuntu-26.04",
-        "cpu": "Intel(R) Xeon(R) 6973P-C",
+        "cpu": "AMD EPYC 7763 64-Core Processor",
         "vcpus": 4
       }
     }
@@ -1018,14 +1018,14 @@
   },
   "httpMemory": {
     "node": {
-      "date": "2026-12-08",
+      "date": "2026-12-19",
       "runtime": "node",
       "runtimeVersion": "26.13.0",
       "node": "26.13.0",
-      "platform": "linux 7.0.0-1020-azure",
-      "cpu": "AMD EPYC 9V74 80-Core Processor",
-      "revision": "97ccbf9c9dd2cb53d66ebbd7d7f1515dfdb005af",
-      "workspaceArtifactSHA256": "b54283357a39246cefa168324386412a0b19308337be51985acdb0e025c4b139",
+      "platform": "linux 7.0.0-1024-azure",
+      "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "revision": "8210849b1ef116b5ff98b76493a5223571660d61",
+      "workspaceArtifactSHA256": "18c155de638be8f61fb4348896a2892bf4c581124959b1f4bb687e45d0bc07ee",
       "protocol": "fresh-native-node-v1",
       "rounds": 5,
       "requestsPerPhase": 50000,
@@ -1033,84 +1033,84 @@
       "rows": [
         {
           "name": "Nifra",
-          "version": "5.19.0",
-          "readyRssMiB": 99.59765625,
-          "getRssMiB": 120.48046875,
-          "postRssMiB": 121.48046875,
-          "postHeapMiB": 14.192665100097656,
-          "peakRssMiB": 121.48046875,
-          "postRssMinMiB": 120.63671875,
-          "postRssMaxMiB": 124.14453125,
+          "version": "5.20.0",
+          "readyRssMiB": 100.76953125,
+          "getRssMiB": 121.4765625,
+          "postRssMiB": 122.7265625,
+          "postHeapMiB": 14.427467346191406,
+          "peakRssMiB": 122.7265625,
+          "postRssMinMiB": 121.28515625,
+          "postRssMaxMiB": 124.34375,
           "nifra": true
         },
         {
           "name": "Nifra + uWebSockets",
-          "version": "5.19.0",
-          "readyRssMiB": 100.078125,
-          "getRssMiB": 110.296875,
-          "postRssMiB": 112.171875,
-          "postHeapMiB": 13.76470947265625,
-          "peakRssMiB": 112.171875,
-          "postRssMinMiB": 111.625,
-          "postRssMaxMiB": 115.140625,
+          "version": "5.20.0",
+          "readyRssMiB": 101.80859375,
+          "getRssMiB": 111.43359375,
+          "postRssMiB": 112.578125,
+          "postHeapMiB": 13.897590637207031,
+          "peakRssMiB": 112.578125,
+          "postRssMinMiB": 111.93359375,
+          "postRssMaxMiB": 112.87890625,
           "nifra": true
         },
         {
           "name": "Fastify",
           "version": "5.12.8",
-          "readyRssMiB": 106.10546875,
-          "getRssMiB": 125.8203125,
-          "postRssMiB": 126.37109375,
-          "postHeapMiB": 16.865928649902344,
-          "peakRssMiB": 126.37109375,
-          "postRssMinMiB": 126.27734375,
-          "postRssMaxMiB": 126.9453125
+          "readyRssMiB": 106.2890625,
+          "getRssMiB": 126.94140625,
+          "postRssMiB": 128.0390625,
+          "postHeapMiB": 16.893089294433594,
+          "peakRssMiB": 128.0390625,
+          "postRssMinMiB": 127.21875,
+          "postRssMaxMiB": 129.42578125
         },
         {
           "name": "Elysia",
           "version": "1.4.32",
-          "readyRssMiB": 104.4296875,
-          "getRssMiB": 124.9453125,
-          "postRssMiB": 183.86328125,
-          "postHeapMiB": 11.501457214355469,
-          "peakRssMiB": 187.77734375,
-          "postRssMinMiB": 180.64453125,
-          "postRssMaxMiB": 187.453125
+          "readyRssMiB": 104.58984375,
+          "getRssMiB": 125.21484375,
+          "postRssMiB": 201.71484375,
+          "postHeapMiB": 16.618499755859375,
+          "peakRssMiB": 201.71484375,
+          "postRssMinMiB": 200.84765625,
+          "postRssMaxMiB": 207.375
         },
         {
           "name": "Hono",
           "version": "4.13.18",
-          "readyRssMiB": 96.73046875,
-          "getRssMiB": 116.171875,
-          "postRssMiB": 123.75,
-          "postHeapMiB": 12.852287292480469,
-          "peakRssMiB": 123.75,
-          "postRssMinMiB": 122.99609375,
-          "postRssMaxMiB": 123.90234375
+          "readyRssMiB": 96.609375,
+          "getRssMiB": 116.234375,
+          "postRssMiB": 124.109375,
+          "postHeapMiB": 12.851043701171875,
+          "peakRssMiB": 124.109375,
+          "postRssMinMiB": 123.921875,
+          "postRssMaxMiB": 126.28125
         },
         {
           "name": "Express",
           "version": "5.3.0",
-          "readyRssMiB": 102.0234375,
-          "getRssMiB": 124.82421875,
-          "postRssMiB": 127.69921875,
-          "postHeapMiB": 14.915237426757812,
-          "peakRssMiB": 127.69921875,
-          "postRssMinMiB": 127.42578125,
-          "postRssMaxMiB": 128.5859375
+          "readyRssMiB": 102.1484375,
+          "getRssMiB": 124.4921875,
+          "postRssMiB": 128.1015625,
+          "postHeapMiB": 14.910758972167969,
+          "peakRssMiB": 128.1015625,
+          "postRssMinMiB": 127.25390625,
+          "postRssMaxMiB": 129.171875
         }
       ],
-      "sourceUrl": "https://github.com/nifrajs/nifra/actions/runs/48072491471"
+      "sourceUrl": "https://github.com/nifrajs/nifra/actions/runs/50517359345"
     },
     "bun": {
-      "date": "2026-12-08",
+      "date": "2026-12-19",
       "runtime": "bun",
       "runtimeVersion": "1.4.4",
       "node": "26.13.0",
-      "platform": "linux 7.0.0-1020-azure",
-      "cpu": "AMD EPYC 9V74 80-Core Processor",
-      "revision": "97ccbf9c9dd2cb53d66ebbd7d7f1515dfdb005af",
-      "workspaceArtifactSHA256": "b54283357a39246cefa168324386412a0b19308337be51985acdb0e025c4b139",
+      "platform": "linux 7.0.0-1024-azure",
+      "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "revision": "8210849b1ef116b5ff98b76493a5223571660d61",
+      "workspaceArtifactSHA256": "18c155de638be8f61fb4348896a2892bf4c581124959b1f4bb687e45d0bc07ee",
       "protocol": "fresh-native-bun-v1",
       "rounds": 5,
       "requestsPerPhase": 50000,
@@ -1118,72 +1118,72 @@
       "rows": [
         {
           "name": "Nifra",
-          "version": "5.19.0",
-          "readyRssMiB": 37.55859375,
-          "getRssMiB": 48.171875,
-          "postRssMiB": 50.6015625,
-          "postHeapMiB": 1.961745262145996,
-          "peakRssMiB": 58.15234375,
-          "postRssMinMiB": 49.28125,
-          "postRssMaxMiB": 51.42578125,
+          "version": "5.20.0",
+          "readyRssMiB": 38.6796875,
+          "getRssMiB": 48.2265625,
+          "postRssMiB": 51.83984375,
+          "postHeapMiB": 2.0639705657958984,
+          "peakRssMiB": 61.4765625,
+          "postRssMinMiB": 49.91015625,
+          "postRssMaxMiB": 52.29296875,
           "nifra": true
         },
         {
           "name": "Fastify",
           "version": "5.12.8",
-          "readyRssMiB": 62.3359375,
-          "getRssMiB": 75.22265625,
-          "postRssMiB": 77.9765625,
-          "postHeapMiB": 8.099264144897461,
-          "peakRssMiB": 89.796875,
-          "postRssMinMiB": 77.4765625,
-          "postRssMaxMiB": 78.72265625
+          "readyRssMiB": 62.6875,
+          "getRssMiB": 76.56640625,
+          "postRssMiB": 80.01953125,
+          "postHeapMiB": 8.178709030151367,
+          "peakRssMiB": 91.234375,
+          "postRssMinMiB": 77.8046875,
+          "postRssMaxMiB": 81.05078125
         },
         {
           "name": "Elysia",
           "version": "1.4.32",
-          "readyRssMiB": 45.60546875,
-          "getRssMiB": 51.0234375,
-          "postRssMiB": 54.375,
-          "postHeapMiB": 3.0263376235961914,
-          "peakRssMiB": 65.12890625,
-          "postRssMinMiB": 53.3046875,
-          "postRssMaxMiB": 54.96484375
+          "readyRssMiB": 46.1015625,
+          "getRssMiB": 51.64453125,
+          "postRssMiB": 54.35546875,
+          "postHeapMiB": 3.03745174407959,
+          "peakRssMiB": 65.62890625,
+          "postRssMinMiB": 52.8125,
+          "postRssMaxMiB": 54.88671875
         },
         {
           "name": "Hono",
           "version": "4.13.18",
-          "readyRssMiB": 35.765625,
-          "getRssMiB": 46.74609375,
-          "postRssMiB": 48.60546875,
-          "postHeapMiB": 1.5667428970336914,
-          "peakRssMiB": 59.89453125,
-          "postRssMinMiB": 48.23828125,
-          "postRssMaxMiB": 49.62890625
+          "readyRssMiB": 36.3203125,
+          "getRssMiB": 47.12109375,
+          "postRssMiB": 49.4296875,
+          "postHeapMiB": 1.5858373641967773,
+          "peakRssMiB": 59.69921875,
+          "postRssMinMiB": 48.140625,
+          "postRssMaxMiB": 49.6796875
         },
         {
           "name": "Express",
           "version": "5.3.0",
-          "readyRssMiB": 52.6484375,
-          "getRssMiB": 69.84765625,
-          "postRssMiB": 73.8828125,
-          "postHeapMiB": 5.7361955642700195,
-          "peakRssMiB": 87.4609375,
-          "postRssMinMiB": 73.33984375,
-          "postRssMaxMiB": 75.4921875
+          "readyRssMiB": 52.65234375,
+          "getRssMiB": 70.734375,
+          "postRssMiB": 74.96875,
+          "postHeapMiB": 5.749091148376465,
+          "peakRssMiB": 88.015625,
+          "postRssMinMiB": 72.93359375,
+          "postRssMaxMiB": 75.82421875
         }
       ],
-      "sourceUrl": "https://github.com/nifrajs/nifra/actions/runs/48072491471"
+      "sourceUrl": "https://github.com/nifrajs/nifra/actions/runs/50517359345"
     },
     "deno": {
-      "date": "2026-12-08",
+      "date": "2026-12-19",
       "runtime": "deno",
       "runtimeVersion": "2.9.7",
       "node": "26.13.0",
-      "platform": "linux 7.0.0-1020-azure",
-      "cpu": "AMD EPYC 9V74 80-Core Processor",
-      "revision": "97ccbf9c9dd2cb53d66ebbd7d7f1515dfdb005af",
-      "workspaceArtifactSHA256": "b54283357a39246cefa168324386412a0b19308337be51985acdb0e025c4b139",
+      "platform": "linux 7.0.0-1024-azure",
+      "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "revision": "8210849b1ef116b5ff98b76493a5223571660d61",
+      "workspaceArtifactSHA256": "18c155de638be8f61fb4348896a2892bf4c581124959b1f4bb687e45d0bc07ee",
       "protocol": "fresh-native-deno-v1",
       "rounds": 5,
       "requestsPerPhase": 50000,
@@ -1191,62 +1191,62 @@
       "rows": [
         {
           "name": "Nifra",
-          "version": "5.19.0",
-          "readyRssMiB": 57.515625,
-          "getRssMiB": 70.84375,
-          "postRssMiB": 71.91015625,
-          "postHeapMiB": 6.2528533935546875,
-          "peakRssMiB": 72.62890625,
-          "postRssMinMiB": 70.41796875,
-          "postRssMaxMiB": 79.70703125,
+          "version": "5.20.0",
+          "readyRssMiB": 57.23046875,
+          "getRssMiB": 70.37890625,
+          "postRssMiB": 71.703125,
+          "postHeapMiB": 6.332191467285156,
+          "peakRssMiB": 72.35546875,
+          "postRssMinMiB": 69.1796875,
+          "postRssMaxMiB": 79.31640625,
           "nifra": true
         },
         {
           "name": "Fastify",
           "version": "5.12.8",
-          "readyRssMiB": 76.93359375,
-          "getRssMiB": 169.8046875,
-          "postRssMiB": 182.984375,
-          "postHeapMiB": 11.828506469726562,
-          "peakRssMiB": 183.59375,
-          "postRssMinMiB": 177.0859375,
-          "postRssMaxMiB": 184.1875
+          "readyRssMiB": 77.00390625,
+          "getRssMiB": 174.87890625,
+          "postRssMiB": 182.90234375,
+          "postHeapMiB": 11.857421875,
+          "peakRssMiB": 183.41796875,
+          "postRssMinMiB": 180.78125,
+          "postRssMaxMiB": 185.87890625
         },
         {
           "name": "Elysia",
           "version": "1.4.32",
-          "readyRssMiB": 66.06640625,
-          "getRssMiB": 80.55859375,
-          "postRssMiB": 135.1953125,
-          "postHeapMiB": 9.762832641601562,
-          "peakRssMiB": 135.0625,
-          "postRssMinMiB": 133.55078125,
-          "postRssMaxMiB": 135.71875
+          "readyRssMiB": 66.01171875,
+          "getRssMiB": 78.15234375,
+          "postRssMiB": 133.48046875,
+          "postHeapMiB": 9.814888000488281,
+          "peakRssMiB": 133.45703125,
+          "postRssMinMiB": 132.0078125,
+          "postRssMaxMiB": 135.57421875
         },
         {
           "name": "Hono",
           "version": "4.13.18",
-          "readyRssMiB": 57.0625,
-          "getRssMiB": 74.609375,
-          "postRssMiB": 75.29296875,
-          "postHeapMiB": 6.150932312011719,
-          "peakRssMiB": 75.77734375,
-          "postRssMinMiB": 74,
-          "postRssMaxMiB": 75.6328125
+          "readyRssMiB": 57.0859375,
+          "getRssMiB": 74.41015625,
+          "postRssMiB": 75.2578125,
+          "postHeapMiB": 6.205474853515625,
+          "peakRssMiB": 76.30859375,
+          "postRssMinMiB": 74.16015625,
+          "postRssMaxMiB": 76.32421875
         },
         {
           "name": "Express",
           "version": "5.3.0",
-          "readyRssMiB": 71.296875,
-          "getRssMiB": 167.89453125,
-          "postRssMiB": 173.11328125,
-          "postHeapMiB": 9.88897705078125,
-          "peakRssMiB": 174.63671875,
-          "postRssMinMiB": 172.8046875,
-          "postRssMaxMiB": 176.5703125
+          "readyRssMiB": 71.453125,
+          "getRssMiB": 169.6953125,
+          "postRssMiB": 176.328125,
+          "postHeapMiB": 9.948432922363281,
+          "peakRssMiB": 177.70703125,
+          "postRssMinMiB": 174.55859375,
+          "postRssMaxMiB": 178.4609375
         }
       ],
-      "sourceUrl": "https://github.com/nifrajs/nifra/actions/runs/48072491471"
+      "sourceUrl": "https://github.com/nifrajs/nifra/actions/runs/50517359345"
     }
   }
 }

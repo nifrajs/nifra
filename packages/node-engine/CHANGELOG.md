@@ -1,5 +1,18 @@
 # @nifrajs/node-engine
 
+## 5.20.0
+
+### Patch Changes
+
+- f199ac8: Response header names are classified once and remembered.
+- 502a85d: Fewer lookups and borrows per request on the HTTP/1 path: connection state is read once for plain traffic, headers the parser ignores are no longer checked for UTF-8, a batch of replies shares one clock reading, and an `application/json` content type is not decoded again.
+- 62845d2: A request body that spans several reads is received straight into its buffer, and that buffer is kept for the next large body instead of being shrunk to scratch size and regrown, which mapped and faulted in a fresh region for every upload.
+- 288096c: Building the Web `Request` for a route is cheaper: `req.signal` is created when first read, request headers cross from the engine as one string instead of one per field, and a buffered request body is copied into the `Request` when first read.
+- 2a2e214: A fixed POST reply answered by the engine no longer re-reads the request's headers to look for `Origin` and `Sec-Fetch-Site`: the parser notes them as it reads the head.
+- b0537cd: A reply that carries the same header lines on every request is cheaper: each distinct header name and value is checked once, and a reply whose header block repeats is queued through a prepared response instead of re-reading the block per request.
+- c9ebbc8: `engine.eagerRequestSignal: true` connects each request to its connection as it is built, so a `Request` made from it with `new Request(req)` aborts when the client leaves. Off by default; it costs about 1 to 2 microseconds a request.
+- c4eab72: Generate WebSocket contracts, response helpers, and static file handling from the shared sources. The wire format and public API stay unchanged.
+
 ## 5.19.0
 
 ### Patch Changes

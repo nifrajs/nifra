@@ -1,5 +1,24 @@
 # @nifrajs/testing
 
+## 5.20.0
+
+### Patch Changes
+
+- 5a62dab: Clear non-test/non-benchmark anti-slop findings across testing, coding-agent, and middleware, and eliminate within-package clones in coding-agent and middleware (no public API behavior changes).
+- Updated dependencies [7cfaa40]
+- Updated dependencies [797851b]
+- Updated dependencies [c4eab72]
+- Updated dependencies [c4eab72]
+- Updated dependencies [725b079]
+- Updated dependencies [4a149f1]
+  - @nifrajs/mock@5.20.0
+  - @nifrajs/webmcp@5.20.0
+  - @nifrajs/agent@5.20.0
+  - @nifrajs/client@5.20.0
+  - @nifrajs/mcp@5.20.0
+  - @nifrajs/core@5.20.0
+  - @nifrajs/utils@5.20.0
+
 ## 5.19.0
 
 ### Patch Changes

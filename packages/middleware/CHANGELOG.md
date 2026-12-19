@@ -1,5 +1,15 @@
 # @nifrajs/middleware
 
+## 5.20.0
+
+### Patch Changes
+
+- 5a62dab: Clear non-test/non-benchmark anti-slop findings across testing, coding-agent, and middleware, and eliminate within-package clones in coding-agent and middleware (no public API behavior changes).
+- c4eab72: Share response chunk handling and rate-limit logic across middleware. Existing options and response formats are unchanged.
+- Updated dependencies [59783af]
+  - @nifrajs/schema@5.20.0
+  - @nifrajs/utils@5.20.0
+
 ## 5.19.0
 
 ### Patch Changes

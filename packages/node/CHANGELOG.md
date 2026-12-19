@@ -1,5 +1,12 @@
 # @nifrajs/node
 
+## 5.20.0
+
+### Patch Changes
+
+- 59783af: Clear non-test/non-benchmark anti-slop findings across node and schema and eliminate within-package clones in node (no public API behavior changes).
+- c4eab72: Generate WebSocket contracts, response helpers, and static file handling from the shared sources. The wire format and public API stay unchanged.
+
 ## 5.19.0
 
 ### Patch Changes

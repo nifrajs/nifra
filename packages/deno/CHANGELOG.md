@@ -1,5 +1,12 @@
 # @nifrajs/deno
 
+## 5.20.0
+
+### Patch Changes
+
+- 7cfaa40: Clear non-test/non-benchmark anti-slop findings across 27 packages (internal type-narrowing, property-assignment, and boundary-safety-comment cleanup; no public API behavior changes).
+- c4eab72: Generate WebSocket contracts, response helpers, and static file handling from the shared sources. The wire format and public API stay unchanged.
+
 ## 5.19.0
 
 No changes in this release.

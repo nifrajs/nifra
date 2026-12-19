@@ -1,5 +1,24 @@
 # @nifrajs/coding-agent
 
+## 5.20.0
+
+### Patch Changes
+
+- 5a62dab: Clear non-test/non-benchmark anti-slop findings across testing, coding-agent, and middleware, and eliminate within-package clones in coding-agent and middleware (no public API behavior changes).
+- 4a149f1: Shut down the coding-agent CLI and release its signal handlers when a command fails. Apply the configured prototype-key policy to properties on arrays returned by custom body decoders.
+- Updated dependencies [7cfaa40]
+- Updated dependencies [797851b]
+- Updated dependencies [c4eab72]
+- Updated dependencies [725b079]
+- Updated dependencies [4a149f1]
+  - @nifrajs/jobs@5.20.0
+  - @nifrajs/pi@5.20.0
+  - @nifrajs/agent@5.20.0
+  - @nifrajs/agent-protocol@5.20.0
+  - @nifrajs/agent-review@5.20.0
+  - @nifrajs/core@5.20.0
+  - @nifrajs/utils@5.20.0
+
 ## 5.19.0
 
 ### Patch Changes
