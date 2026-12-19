@@ -71,8 +71,11 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     throw new TypeError("@nifrajs/node-engine2: `engine.listenerFd` must be a non-negative integer")
   }
   const port = options.port ?? 0
-  if (unixPath === undefined && (typeof port !== "number" || !Number.isInteger(port) || port < 0)) {
-    throw new TypeError("@nifrajs/node-engine2: `port` must be a non-negative integer")
+  if (
+    unixPath === undefined &&
+    (typeof port !== "number" || !Number.isInteger(port) || port < 0 || port > 65535)
+  ) {
+    throw new TypeError("@nifrajs/node-engine2: `port` must be an integer between 0 and 65535")
   }
   const hasHostPolicy = options.allowedHosts !== undefined || options.canonicalHost !== undefined
   if (options.validateHost === false && hasHostPolicy) {
@@ -334,10 +337,27 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     addServerName(entry: TlsSniEntry) {
       if (closed) throw new Error("@nifrajs/node-engine2: server is closed")
       nativeServer.addServerName(normalizeSniEntry(entry))
+      if (activeTls !== undefined) {
+        const key = entry.serverName.trim().toLowerCase()
+        const existing = (activeTls.serverNames ?? []).filter(
+          (e) => e.serverName.trim().toLowerCase() !== key,
+        )
+        activeTls = { ...activeTls, serverNames: [...existing, entry] }
+      }
     },
     removeServerName(serverName: string) {
       if (closed) throw new Error("@nifrajs/node-engine2: server is closed")
-      return nativeServer.removeServerName(serverName)
+      const removed = nativeServer.removeServerName(serverName)
+      if (removed && activeTls?.serverNames !== undefined) {
+        const key = serverName.trim().toLowerCase()
+        activeTls = {
+          ...activeTls,
+          serverNames: activeTls.serverNames.filter(
+            (e) => e.serverName.trim().toLowerCase() !== key,
+          ),
+        }
+      }
+      return removed
     },
     [Symbol.asyncDispose]: () => stop(),
   }

@@ -53,6 +53,8 @@ pub(crate) struct SharedState {
     pub scratch_frame: Vec<u8>,
     /// Requests aborted by the engine during a JS-initiated write; JS is told once the borrow ends.
     pub deferred_aborts: Vec<u32>,
+    /// WebSocket connections closed during a JS-initiated write; JS is told once the borrow ends.
+    pub deferred_ws_closes: Vec<(u32, u16, String)>,
     /// Requests whose HTTP/2 writer may resume; woken at the end of the loop turn, after this
     /// read's own reply bytes are on the wire, so resumed data cannot overtake queued frames.
     pub pending_writable: Vec<u32>,

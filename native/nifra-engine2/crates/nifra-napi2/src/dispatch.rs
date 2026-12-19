@@ -172,12 +172,8 @@ impl UvCallbacks for H1Callbacks {
 
                     let body_slice = req.body.as_ref();
                     let inline_body = body_slice.len() <= abi::INLINE_BODY_MAX;
-                    let inline_host = req.host.filter(|h| req.host_valid || h.is_ascii());
-                    let needed = req.path.len()
-                        + req.query.len()
-                        + req.content_type.map_or(0, <[u8]>::len)
-                        + inline_host.map_or(0, str::len)
-                        + if inline_body { body_slice.len() } else { 0 };
+                    let (inline_host, head_bytes) = batch_head_bytes(&req);
+                    let needed = head_bytes + if inline_body { body_slice.len() } else { 0 };
                     if !st.has_batch_room(needed) {
                         drop(st);
                         invoke_on_batch_unlocked(&self.shared);
@@ -291,22 +287,22 @@ impl UvCallbacks for H1Callbacks {
 
     fn on_turn_end(&mut self) {
         invoke_on_batch_unlocked(&self.shared);
-        let (env, cb_ref, resumed) = {
+        let resumed = {
             let mut st = self.shared.borrow_mut();
             if st.pending_writable.is_empty() {
                 return;
             }
-            (
-                st.raw_env,
-                st.on_writable_ref,
-                std::mem::take(&mut st.pending_writable),
-            )
+            std::mem::take(&mut st.pending_writable)
         };
-        if cb_ref.is_null() {
-            return;
-        }
         for req_id in resumed {
-            // SAFETY: Event-loop thread with `shared` unborrowed.
+            let (env, cb_ref) = {
+                let st = self.shared.borrow();
+                (st.raw_env, st.on_writable_ref)
+            };
+            if cb_ref.is_null() {
+                break;
+            }
+            // SAFETY: Event-loop thread with `shared` unborrowed; callback ref reacquired per iteration.
             unsafe { crate::callbacks::call_js_u32(env, cb_ref, req_id) };
         }
     }
@@ -316,6 +312,10 @@ impl UvCallbacks for H1Callbacks {
         let Some(conn) = st.conns.get_mut(conn_id) else {
             return true;
         };
+        if let Some(ref h2) = conn.h2 {
+            let h2_busy = !h2.active_streams.is_empty() || !h2.tunnel_streams.is_empty();
+            return !h2_busy;
+        }
         if conn.is_empty() || conn.body_stream.is_some() {
             true
         } else {
@@ -331,11 +331,28 @@ impl UvCallbacks for H1Callbacks {
     fn is_conn_idle(&mut self, conn_id: u32) -> bool {
         let mut st = self.shared.borrow_mut();
         st.conns.get_mut(conn_id).is_none_or(|c| {
-            c.is_empty() && c.ws.is_none() && c.h2.is_none() && c.body_stream.is_none() && !c.tunnel
+            let h2_idle = c.h2.as_ref().is_none_or(|h2| {
+                h2.active_streams.is_empty()
+                    && h2.tunnel_streams.is_empty()
+                    && h2.conn.receiving_len() == 0
+                    && h2.conn.queued_output_bytes() == 0
+            });
+            c.is_empty() && c.ws.is_none() && h2_idle && c.body_stream.is_none() && !c.tunnel
         })
     }
 
     fn on_disconnect(&mut self, conn_id: u32) {
         handle_disconnect(&self.shared, conn_id);
     }
+}
+
+pub(crate) fn batch_head_bytes<'a>(
+    req: &nifra_http2::h1::ParsedRequest<'a>,
+) -> (Option<&'a str>, usize) {
+    let inline_host = req.host.filter(|h| req.host_valid || h.is_ascii());
+    let needed = req.path.len()
+        + req.query.len()
+        + req.content_type.map_or(0, <[u8]>::len)
+        + inline_host.map_or(0, str::len);
+    (inline_host, needed)
 }

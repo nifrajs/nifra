@@ -293,13 +293,22 @@ export class ResponseQueue {
           )
           return
         }
-        const block = buildHeaderBlock(
+        let block = buildHeaderBlock(
           headers,
           cookies,
           bodyless || body === null ? undefined : defaultType,
         )
         if (block === undefined) {
           throw new TypeError("Invalid response header")
+        }
+        if (isHead && !isBodyless(status)) {
+          const knownLen =
+            body === null || body === undefined
+              ? undefined
+              : typeof body === "string"
+                ? Buffer.byteLength(body)
+                : body.byteLength
+          if (knownLen !== undefined) block += `content-length: ${knownLen}\r\n`
         }
         this.server.respondBlock(source.requestId, status, block, buf)
         onDone(source)
@@ -316,8 +325,11 @@ export class ResponseQueue {
       const cookies = response.headers.getSetCookie()
       if (response.body === null || isBodyless(status) || isHead) {
         if (isHead) void response.body?.cancel().catch(() => undefined)
-        const block = buildHeaderBlock(headers, cookies, undefined)
+        let block = buildHeaderBlock(headers, cookies, undefined)
         if (block === undefined) throw new TypeError("Invalid response header")
+        if (isHead && !isBodyless(status) && headers["content-length"] !== undefined) {
+          block += `content-length: ${headers["content-length"]}\r\n`
+        }
         this.server.respondBlock(source.requestId, status, block, EMPTY_BUF)
         onDone(source)
         return

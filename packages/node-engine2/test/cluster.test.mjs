@@ -5,7 +5,7 @@ import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { test } from "node:test"
-import { NATIVE_TEST_OPTS } from "./helpers/targets.mjs"
+import { ENGINE2_AVAILABLE, TARGET_ENGINE } from "./helpers/targets.mjs"
 
 function pickFreePort() {
   return new Promise((resolve, reject) => {
@@ -21,7 +21,7 @@ function pickFreePort() {
 
 test(
   "serveCluster spawns 2 SO_REUSEPORT workers, serves traffic, and stops cleanly",
-  NATIVE_TEST_OPTS,
+  { skip: TARGET_ENGINE !== "v2" || !ENGINE2_AVAILABLE, timeout: 10_000 },
   async () => {
     const port = await pickFreePort()
     const coreServerUrl = import.meta.resolve("@nifrajs/core/server")

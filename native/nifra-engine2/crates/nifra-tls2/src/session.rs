@@ -65,13 +65,28 @@ impl TlsSession {
     }
 
     /// Encrypt application plaintext bytes and append TLS records to `out_tls_write`.
+    /// Writes incrementally and drains TLS output between writes so chunks larger than
+    /// rustls's internal buffer (64 KiB) do not fail with `WriteZero`.
     pub fn encrypt_plaintext(
         &mut self,
         plain: &[u8],
         out_tls_write: &mut Vec<u8>,
     ) -> io::Result<()> {
-        if !plain.is_empty() {
-            self.conn.writer().write_all(plain)?;
+        let mut off = 0usize;
+        while off < plain.len() {
+            let n = self.conn.writer().write(&plain[off..])?;
+            if n == 0 {
+                if !self.conn.wants_write() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::WriteZero,
+                        "rustls refused plaintext write",
+                    ));
+                }
+                self.drain_tls_output(out_tls_write)?;
+                continue;
+            }
+            off += n;
+            self.drain_tls_output(out_tls_write)?;
         }
         self.drain_tls_output(out_tls_write)
     }

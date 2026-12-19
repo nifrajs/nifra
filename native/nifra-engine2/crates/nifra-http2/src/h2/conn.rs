@@ -8,15 +8,17 @@ use super::flow::FlowControl;
 use super::frame::{
     write_goaway, write_ping_ack, write_rst_stream, write_settings, write_window_update,
     FrameHeader, CLIENT_PREFACE, DEFAULT_MAX_FRAME_SIZE, ERR_COMPRESSION_ERROR,
-    ERR_FRAME_SIZE_ERROR, ERR_PROTOCOL_ERROR, ERR_REFUSED_STREAM, FLAG_ACK, FLAG_END_HEADERS,
-    FLAG_END_STREAM, FLAG_PRIORITY, FRAME_HEADER_LEN, SETTINGS_ENABLE_CONNECT_PROTOCOL,
-    SETTINGS_INITIAL_WINDOW_SIZE, SETTINGS_MAX_CONCURRENT_STREAMS, SETTINGS_MAX_FRAME_SIZE,
-    TYPE_CONTINUATION, TYPE_DATA, TYPE_GOAWAY, TYPE_HEADERS, TYPE_PING, TYPE_PRIORITY,
-    TYPE_PUSH_PROMISE, TYPE_RST_STREAM, TYPE_SETTINGS, TYPE_WINDOW_UPDATE,
+    ERR_FLOW_CONTROL_ERROR, ERR_FRAME_SIZE_ERROR, ERR_NO_ERROR, ERR_PROTOCOL_ERROR,
+    ERR_REFUSED_STREAM, FLAG_ACK, FLAG_END_HEADERS, FLAG_END_STREAM, FLAG_PRIORITY,
+    FRAME_HEADER_LEN, SETTINGS_ENABLE_CONNECT_PROTOCOL, SETTINGS_INITIAL_WINDOW_SIZE,
+    SETTINGS_MAX_CONCURRENT_STREAMS, SETTINGS_MAX_FRAME_SIZE, TYPE_CONTINUATION, TYPE_DATA,
+    TYPE_GOAWAY, TYPE_HEADERS, TYPE_PING, TYPE_PRIORITY, TYPE_PUSH_PROMISE, TYPE_RST_STREAM,
+    TYPE_SETTINGS, TYPE_WINDOW_UPDATE,
 };
 use super::hpack::HpackDecoder;
 use super::stream::{
-    append_trailers, build_partial_stream, into_h2_request, strip_padding, H2Event, PartialStream,
+    append_trailers, build_partial_stream, into_h2_request, strip_padding, validate_content_length,
+    H2Event, PartialStream,
 };
 
 /// Concurrent streams the server allows per connection (advertised in `SETTINGS`).
@@ -32,11 +34,13 @@ struct HeaderContinuation {
 pub struct H2Conn {
     preface_done: bool,
     closing: bool,
+    peer_goaway: bool,
     limits: ParseLimits,
     decoder: HpackDecoder,
     pub(super) peer_max_frame_size: usize,
     last_stream_id: u32,
     streams: HashMap<u32, PartialStream>,
+    pub(super) protocol_open: HashSet<u32>,
     connect_streams: HashSet<u32>,
     continuation: Option<HeaderContinuation>,
     pub(super) hpack_scratch: Vec<u8>,
@@ -54,11 +58,13 @@ impl H2Conn {
         Self {
             preface_done: false,
             closing: false,
+            peer_goaway: false,
             limits,
             decoder: HpackDecoder::new(4096),
             peer_max_frame_size: DEFAULT_MAX_FRAME_SIZE,
             last_stream_id: 0,
             streams: HashMap::new(),
+            protocol_open: HashSet::new(),
             connect_streams: HashSet::new(),
             continuation: None,
             hpack_scratch: Vec::with_capacity(256),
@@ -75,9 +81,39 @@ impl H2Conn {
         self.dispatched_open = open;
     }
 
+    /// Streams whose response `END_STREAM` has not yet left the flow-control queue or been reset.
+    pub fn protocol_open_len(&self) -> usize {
+        self.protocol_open.len()
+    }
+
+    /// Streams currently waiting for request body / trailing headers.
+    pub fn receiving_len(&self) -> usize {
+        self.streams.len()
+    }
+
+    /// Bytes currently parked in HTTP/2 outbound flow-control queues.
+    pub fn queued_output_bytes(&self) -> usize {
+        self.flow.queued_bytes()
+    }
+
+    /// Whether the peer sent a `GOAWAY` frame.
+    pub fn peer_goaway(&self) -> bool {
+        self.peer_goaway
+    }
+
     /// Streams whose parked response bytes drained since the last call (writers may resume).
     pub fn take_drained(&mut self) -> Vec<u32> {
-        self.flow.take_drained()
+        let drained = self.flow.take_drained();
+        for &sid in &drained {
+            if !self.flow_has_stream(sid) {
+                self.protocol_open.remove(&sid);
+            }
+        }
+        drained
+    }
+
+    fn flow_has_stream(&self, sid: u32) -> bool {
+        self.streams.contains_key(&sid) || self.connect_streams.contains(&sid)
     }
 
     pub fn peer_max_frame_size(&self) -> usize {
@@ -188,11 +224,17 @@ impl H2Conn {
                     if hdr.stream_id == 0 {
                         return Err(ERR_PROTOCOL_ERROR);
                     }
-                    write_rst_stream(out_reply, hdr.stream_id, ERR_PROTOCOL_ERROR);
+                    self.reset_stream(hdr.stream_id, ERR_PROTOCOL_ERROR, out_events, out_reply);
                     return Ok(());
                 }
-                self.flow
-                    .on_window_update(hdr.stream_id, inc, self.peer_max_frame_size, out_reply);
+                if !self.flow.on_window_update(
+                    hdr.stream_id,
+                    inc,
+                    self.peer_max_frame_size,
+                    out_reply,
+                )? {
+                    self.reset_stream(hdr.stream_id, ERR_FLOW_CONTROL_ERROR, out_events, out_reply);
+                }
                 Ok(())
             }
             TYPE_PRIORITY => {
@@ -208,17 +250,18 @@ impl H2Conn {
                 if payload.len() != 4 {
                     return Err(ERR_FRAME_SIZE_ERROR);
                 }
-                self.streams.remove(&hdr.stream_id);
-                self.connect_streams.remove(&hdr.stream_id);
-                self.flow.remove_stream(hdr.stream_id);
-                out_events.push(H2Event::Reset(hdr.stream_id));
+                self.retire_stream(hdr.stream_id, out_events);
                 Ok(())
             }
             TYPE_GOAWAY => {
                 if hdr.stream_id != 0 || payload.len() < 8 {
                     return Err(ERR_PROTOCOL_ERROR);
                 }
-                self.closing = true;
+                let err_code = u32::from_be_bytes([payload[4], payload[5], payload[6], payload[7]]);
+                self.peer_goaway = true;
+                if err_code != ERR_NO_ERROR {
+                    self.closing = true;
+                }
                 Ok(())
             }
             TYPE_PUSH_PROMISE => Err(ERR_PROTOCOL_ERROR),
@@ -227,6 +270,25 @@ impl H2Conn {
             TYPE_DATA => self.handle_data(hdr, payload, out_events, out_reply),
             _ => Ok(()),
         }
+    }
+
+    fn reset_stream(
+        &mut self,
+        stream_id: u32,
+        code: u32,
+        out_events: &mut Vec<H2Event>,
+        out_reply: &mut Vec<u8>,
+    ) {
+        write_rst_stream(out_reply, stream_id, code);
+        self.retire_stream(stream_id, out_events);
+    }
+
+    fn retire_stream(&mut self, stream_id: u32, out_events: &mut Vec<H2Event>) {
+        self.streams.remove(&stream_id);
+        self.connect_streams.remove(&stream_id);
+        self.flow.remove_stream(stream_id);
+        self.protocol_open.remove(&stream_id);
+        out_events.push(H2Event::Reset(stream_id));
     }
 
     fn handle_headers(
@@ -250,7 +312,7 @@ impl H2Conn {
         if (hdr.flags & FLAG_END_HEADERS) != 0 {
             self.finish_headers(hdr.stream_id, slice, end_stream, out_events, out_reply)
         } else {
-            if slice.len() > self.limits.max_header_bytes {
+            if self.limits.max_header_bytes > 0 && slice.len() > self.limits.max_header_bytes {
                 return Err(ERR_COMPRESSION_ERROR);
             }
             self.continuation = Some(HeaderContinuation {
@@ -272,7 +334,9 @@ impl H2Conn {
         let Some(mut cont) = self.continuation.take() else {
             return Err(ERR_PROTOCOL_ERROR);
         };
-        if cont.buf.len() + payload.len() > self.limits.max_header_bytes {
+        if self.limits.max_header_bytes > 0
+            && cont.buf.len() + payload.len() > self.limits.max_header_bytes
+        {
             return Err(ERR_COMPRESSION_ERROR);
         }
         cont.buf.extend_from_slice(payload);
@@ -300,13 +364,14 @@ impl H2Conn {
     ) -> Result<(), u32> {
         let headers = self
             .decoder
-            .decode(block, self.limits.max_headers)
+            .decode(block, self.limits.max_headers, self.limits.max_header_bytes)
             .map_err(|_| ERR_COMPRESSION_ERROR)?;
         if let Some(mut stream) = self.streams.remove(&stream_id) {
             if !end_stream {
                 return Err(ERR_PROTOCOL_ERROR);
             }
             append_trailers(&mut stream, &headers)?;
+            validate_content_length(&stream)?;
             self.emit(out_events, stream_id, stream);
             return Ok(());
         }
@@ -314,15 +379,29 @@ impl H2Conn {
             return Err(ERR_PROTOCOL_ERROR);
         }
         self.last_stream_id = stream_id;
-        if self.streams.len() + self.dispatched_open + self.emitted >= MAX_CONCURRENT_STREAMS {
+        if self.peer_goaway
+            || self.streams.len()
+                + self
+                    .protocol_open
+                    .len()
+                    .max(self.dispatched_open + self.emitted)
+                >= MAX_CONCURRENT_STREAMS
+        {
             write_rst_stream(out_reply, stream_id, ERR_REFUSED_STREAM);
             return Ok(());
         }
-        let stream = build_partial_stream(&headers)?;
+        let stream = build_partial_stream(&headers, self.limits.max_uri_size)?;
+        self.flow.register_stream(stream_id);
         if end_stream {
+            if let Err(code) = validate_content_length(&stream) {
+                self.flow.remove_stream(stream_id);
+                return Err(code);
+            }
+            self.protocol_open.insert(stream_id);
             self.emit(out_events, stream_id, stream);
         } else if stream.method == "CONNECT" {
             self.connect_streams.insert(stream_id);
+            self.protocol_open.insert(stream_id);
             self.emit(out_events, stream_id, stream);
         } else {
             self.streams.insert(stream_id, stream);
@@ -369,6 +448,8 @@ impl H2Conn {
         }
         if (hdr.flags & FLAG_END_STREAM) != 0 {
             if let Some(done) = self.streams.remove(&hdr.stream_id) {
+                validate_content_length(&done)?;
+                self.protocol_open.insert(hdr.stream_id);
                 self.emit(out_events, hdr.stream_id, done);
             }
         }

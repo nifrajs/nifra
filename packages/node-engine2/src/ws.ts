@@ -64,6 +64,7 @@ interface ActiveWs {
   readonly ws: Engine2Ws
   readonly handler: NifraWsHandler
   readonly pubsub: WsPubSub
+  readonly maxPayloadBytes: number | undefined
   readonly asyncScope: AsyncResource | undefined
   readonly lifetimeTimer: ReturnType<typeof setTimeout> | undefined
   closed: boolean
@@ -212,7 +213,7 @@ export class WsRegistry {
 
   tryUpgrade(
     source: Engine2Source,
-    isHead: boolean,
+    _isHead: boolean,
     onPass: () => void,
     onReject: (response: Response) => void,
     onFail: (error: unknown) => void,
@@ -272,6 +273,7 @@ export class WsRegistry {
         ws,
         handler: outcome.handler,
         pubsub: outcome.pubsub,
+        maxPayloadBytes: outcome.maxPayloadBytes,
         asyncScope: scope,
         lifetimeTimer,
         closed: false,
@@ -291,7 +293,7 @@ export class WsRegistry {
         handleOutcome(result)
       }
     } catch (err) {
-      if (!isHead) onFail(err)
+      onFail(err)
     }
   }
 
@@ -310,7 +312,11 @@ export class WsRegistry {
 
   #onMessage(wsId: number, isBinary: boolean, payload: Buffer): void {
     const entry = this.#sockets.get(wsId)
-    if (entry === undefined || entry.closed) return
+    if (entry === undefined || entry.closed || entry.ws.readyState !== 1) return
+    if (entry.maxPayloadBytes !== undefined && payload.byteLength > entry.maxPayloadBytes) {
+      entry.ws.close(1009, "Message too big")
+      return
+    }
     const fn = entry.handler.message
     if (fn === undefined) return
     const data: NifraWsData = isBinary
@@ -342,33 +348,30 @@ export class WsRegistry {
     }
   }
 
+  #callErrorHook(entry: ActiveWs, err: unknown): void {
+    if (!entry.handler.error) {
+      this.#report?.(err)
+      return
+    }
+    try {
+      const res = entry.handler.error(entry.ws, err)
+      if (res instanceof Promise) {
+        res.catch((e: unknown) => this.#report?.(e))
+      }
+    } catch (e) {
+      this.#report?.(e)
+    }
+  }
+
   #invoke(entry: ActiveWs, fn: () => void | Promise<void>): void {
     const run = (): void => {
       try {
         const res = fn()
         if (res instanceof Promise) {
-          res.catch((err: unknown) => {
-            if (entry.handler.error) {
-              try {
-                void entry.handler.error(entry.ws, err)
-              } catch (e) {
-                this.#report?.(e)
-              }
-            } else {
-              this.#report?.(err)
-            }
-          })
+          res.catch((err: unknown) => this.#callErrorHook(entry, err))
         }
       } catch (err) {
-        if (entry.handler.error) {
-          try {
-            void entry.handler.error(entry.ws, err)
-          } catch (e) {
-            this.#report?.(e)
-          }
-        } else {
-          this.#report?.(err)
-        }
+        this.#callErrorHook(entry, err)
       }
     }
     if (entry.asyncScope !== undefined) {

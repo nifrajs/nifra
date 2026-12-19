@@ -12,23 +12,44 @@ use crate::callbacks::{call_js_u32, delete_cb_ref};
 use crate::tls::{to_tls_input, TlsServerOptions, TlsSniOptions};
 
 pub(crate) fn fire_deferred_aborts(shared: &Rc<RefCell<SharedState>>) {
-    let (env, aborted_ref, ids) = {
+    let ids = {
         let mut st = shared.borrow_mut();
         if st.deferred_aborts.is_empty() {
             return;
         }
-        (
-            st.raw_env,
-            st.on_aborted_ref,
-            std::mem::take(&mut st.deferred_aborts),
-        )
+        std::mem::take(&mut st.deferred_aborts)
     };
-    if aborted_ref.is_null() {
-        return;
-    }
     for id in ids {
+        let (env, aborted_ref) = {
+            let st = shared.borrow();
+            (st.raw_env, st.on_aborted_ref)
+        };
+        if aborted_ref.is_null() {
+            return;
+        }
         // SAFETY: Event-loop thread with `shared` unborrowed.
         unsafe { call_js_u32(env, aborted_ref, id) };
+    }
+}
+
+pub(crate) fn fire_deferred_ws_closes(shared: &Rc<RefCell<SharedState>>) {
+    let closes = {
+        let mut st = shared.borrow_mut();
+        if st.deferred_ws_closes.is_empty() {
+            return;
+        }
+        std::mem::take(&mut st.deferred_ws_closes)
+    };
+    for (ws_id, code, reason) in closes {
+        let (env, close_ref) = {
+            let st = shared.borrow();
+            (st.raw_env, st.on_ws_close_ref)
+        };
+        if close_ref.is_null() {
+            return;
+        }
+        // SAFETY: Event-loop thread with `shared` unborrowed.
+        unsafe { crate::callbacks::call_js_ws_close(env, close_ref, ws_id, code, &reason) };
     }
 }
 

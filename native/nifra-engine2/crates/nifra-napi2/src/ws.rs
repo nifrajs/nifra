@@ -115,6 +115,7 @@ pub(crate) fn write_ws_bytes(
     if res == WriteResult::Closed {
         st.conns.remove(ws_id);
         st.ws_pubsub.unsubscribe_all(ws_id);
+        st.deferred_ws_closes.push((ws_id, 1006, String::new()));
         return false;
     }
     true
@@ -168,6 +169,7 @@ pub(crate) fn ws_cork_end(server: &UvServer, st: &mut SharedState, ws_id: u32) -
     if res == WriteResult::Closed {
         st.conns.remove(ws_id);
         st.ws_pubsub.unsubscribe_all(ws_id);
+        st.deferred_ws_closes.push((ws_id, 1006, String::new()));
         return false;
     }
     true
@@ -183,7 +185,7 @@ pub(crate) fn ws_get_buffered_amount(server: &UvServer, st: &mut SharedState, ws
     (queued + corked).min(u32::MAX as usize) as u32
 }
 
-/// Send a WebSocket Close frame and close the connection after flushing.
+/// Send a WebSocket Close frame and wait for the peer's Close response (RFC 6455 closing handshake).
 pub(crate) fn ws_close(
     server: &UvServer,
     st: &mut SharedState,
@@ -208,10 +210,11 @@ pub(crate) fn ws_close(
         frame.extend_from_slice(&corked);
     }
     encode_close(code, reason, &mut frame);
-    let res = server.write_to_conn(ws_id, &frame, true);
+    let res = server.write_to_conn(ws_id, &frame, false);
     st.scratch_frame = frame;
     if res == WriteResult::Closed {
         st.conns.remove(ws_id);
+        st.deferred_ws_closes.push((ws_id, code, reason.to_owned()));
     }
     true
 }
@@ -224,40 +227,54 @@ pub(crate) fn on_ws_data(
     read_buf: &[u8],
     write_buf: &mut Vec<u8>,
 ) -> ConnAction {
-    let mut events = Vec::new();
-    let (consumed, should_close, raw_env, msg_ref, close_ref) = {
-        let mut st = shared.borrow_mut();
-        let Some(conn) = st.conns.get_mut(conn_id) else {
-            return ConnAction::CloseNow;
-        };
-        let Some(ws) = conn.ws.as_mut() else {
-            return ConnAction::CloseNow;
-        };
-        let (c, sc) = ws.feed(read_buf, &mut events, write_buf);
-        if sc {
-            conn.ws = None;
-            st.ws_pubsub.unsubscribe_all(conn_id);
-        }
-        (c, sc, st.raw_env, st.on_ws_message_ref, st.on_ws_close_ref)
+    let mut st = shared.borrow_mut();
+    let Some(ws) = st.conns.get_mut(conn_id).and_then(|c| c.ws.as_mut()) else {
+        return ConnAction::CloseNow;
     };
+    let mut events = Vec::new();
+    let (consumed, should_close) = ws.feed(read_buf, &mut events, write_buf);
+    if should_close {
+        if let Some(conn) = st.conns.get_mut(conn_id) {
+            conn.ws = None;
+        }
+        st.ws_pubsub.unsubscribe_all(conn_id);
+    }
+    drop(st);
 
     for ev in events {
+        let (raw_env, msg_ref, close_ref, ws_open) = {
+            let mut st = shared.borrow_mut();
+            let open = st
+                .conns
+                .get_mut(conn_id)
+                .and_then(|c| c.ws.as_ref())
+                .is_some_and(|w| !w.close_sent());
+            (st.raw_env, st.on_ws_message_ref, st.on_ws_close_ref, open)
+        };
         match ev {
             WsEvent::Text(data) => {
-                // SAFETY: Event-loop thread with `shared` unborrowed.
-                unsafe { call_js_ws_message(raw_env, msg_ref, conn_id, false, &data) };
+                if ws_open && !msg_ref.is_null() {
+                    // SAFETY: Event-loop thread with `shared` unborrowed.
+                    unsafe { call_js_ws_message(raw_env, msg_ref, conn_id, false, &data) };
+                }
             }
             WsEvent::Binary(data) => {
-                // SAFETY: Event-loop thread with `shared` unborrowed.
-                unsafe { call_js_ws_message(raw_env, msg_ref, conn_id, true, &data) };
+                if ws_open && !msg_ref.is_null() {
+                    // SAFETY: Event-loop thread with `shared` unborrowed.
+                    unsafe { call_js_ws_message(raw_env, msg_ref, conn_id, true, &data) };
+                }
             }
             WsEvent::Close(code, reason) => {
-                // SAFETY: Event-loop thread with `shared` unborrowed.
-                unsafe { call_js_ws_close(raw_env, close_ref, conn_id, code, &reason) };
+                if !close_ref.is_null() {
+                    // SAFETY: Event-loop thread with `shared` unborrowed.
+                    unsafe { call_js_ws_close(raw_env, close_ref, conn_id, code, &reason) };
+                }
             }
             WsEvent::ProtocolError(code) => {
-                // SAFETY: Event-loop thread with `shared` unborrowed.
-                unsafe { call_js_ws_close(raw_env, close_ref, conn_id, code, "") };
+                if !close_ref.is_null() {
+                    // SAFETY: Event-loop thread with `shared` unborrowed.
+                    unsafe { call_js_ws_close(raw_env, close_ref, conn_id, code, "") };
+                }
             }
         }
     }
@@ -270,6 +287,14 @@ pub(crate) fn on_ws_data(
 }
 
 fn is_valid_ws_upgrade_headers(raw_head: &[u8]) -> bool {
+    let first_line_end = raw_head
+        .windows(2)
+        .position(|w| w == b"\r\n")
+        .unwrap_or(raw_head.len());
+    let req_line = &raw_head[..first_line_end];
+    if !req_line.starts_with(b"GET ") || !req_line.ends_with(b" HTTP/1.1") {
+        return false;
+    }
     let upgrade_ok = find_header_value(raw_head, "upgrade")
         .is_some_and(|v| v.eq_ignore_ascii_case(b"websocket"));
     let conn_ok = find_header_value(raw_head, "connection").is_some_and(|v| {

@@ -36,5 +36,12 @@ pub fn build_certified_key(cert_pem: &[u8], key_pem: &[u8]) -> io::Result<Arc<Ce
     let key = parse_private_key(key_pem)?;
     let signing_key = aws_lc_rs::sign::any_supported_type(&key)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("invalid key: {e}")))?;
-    Ok(Arc::new(CertifiedKey::new(certs, signing_key)))
+    let ck = CertifiedKey::new(certs, signing_key);
+    ck.keys_match().map_err(|e| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("cert/key mismatch: {e}"),
+        )
+    })?;
+    Ok(Arc::new(ck))
 }

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use super::frame::{write_data_frames, write_rst_stream, ERR_CANCEL};
+use super::frame::{write_data_frames, write_rst_stream, ERR_CANCEL, ERR_FLOW_CONTROL_ERROR};
 
 const INITIAL_WINDOW_SIZE: i64 = 65_535;
 const MAX_FLOW_WINDOW: i64 = 0x7FFF_FFFF;
@@ -71,13 +71,39 @@ impl FlowControl {
         std::mem::take(&mut self.drained)
     }
 
-    pub fn on_initial_window_change(&mut self, new_initial: u32) {
+    pub fn queued_bytes(&self) -> usize {
+        self.queued_total
+    }
+
+    pub fn register_stream(&mut self, stream_id: u32) {
+        if !self.streams.contains_key(&stream_id) && self.streams.len() < MAX_TRACKED_STREAMS {
+            self.streams
+                .insert(stream_id, StreamTx::new(self.initial_window));
+        }
+    }
+
+    pub fn on_initial_window_change(
+        &mut self,
+        new_initial: u32,
+        max_frame_size: usize,
+        out: &mut Vec<u8>,
+    ) -> Result<(), u32> {
         let new_val = i64::from(new_initial);
         let delta = new_val - self.initial_window;
+        for st in self.streams.values() {
+            let next = st.window.saturating_add(delta);
+            if next > MAX_FLOW_WINDOW {
+                return Err(ERR_FLOW_CONTROL_ERROR);
+            }
+        }
         self.initial_window = new_val;
         for st in self.streams.values_mut() {
             st.window = st.window.saturating_add(delta);
         }
+        if delta > 0 {
+            self.flush_all(max_frame_size, out);
+        }
+        Ok(())
     }
 
     pub fn remove_stream(&mut self, stream_id: u32) {
@@ -92,23 +118,25 @@ impl FlowControl {
         inc: u32,
         max_frame_size: usize,
         out: &mut Vec<u8>,
-    ) {
+    ) -> Result<bool, u32> {
         let delta = i64::from(inc);
         if stream_id == 0 {
-            self.conn_window = (self.conn_window + delta).min(MAX_FLOW_WINDOW);
+            if self.conn_window + delta > MAX_FLOW_WINDOW {
+                return Err(ERR_FLOW_CONTROL_ERROR);
+            }
+            self.conn_window += delta;
             self.flush_all(max_frame_size, out);
+            Ok(true)
         } else {
-            if !self.streams.contains_key(&stream_id) {
-                if self.streams.len() >= MAX_TRACKED_STREAMS {
-                    return;
-                }
-                self.streams
-                    .insert(stream_id, StreamTx::new(self.initial_window));
+            let Some(st) = self.streams.get_mut(&stream_id) else {
+                return Ok(true);
+            };
+            if st.window + delta > MAX_FLOW_WINDOW {
+                return Ok(false);
             }
-            if let Some(st) = self.streams.get_mut(&stream_id) {
-                st.window = (st.window + delta).min(MAX_FLOW_WINDOW);
-            }
+            st.window += delta;
             self.flush_stream(stream_id, max_frame_size, out);
+            Ok(true)
         }
     }
 
@@ -262,13 +290,14 @@ mod tests {
         let mut flow = FlowControl::default();
         let mut out = Vec::new();
         let data = vec![7u8; 200_000];
+        flow.register_stream(1);
         assert_eq!(
             flow.write_data(1, &data, false, FRAME, &mut out),
             DataOutcome::Backpressured
         );
         assert!(flow.take_drained().is_empty());
-        flow.on_window_update(1, 300_000, FRAME, &mut out);
-        flow.on_window_update(0, 300_000, FRAME, &mut out);
+        assert_eq!(flow.on_window_update(1, 300_000, FRAME, &mut out), Ok(true));
+        assert_eq!(flow.on_window_update(0, 300_000, FRAME, &mut out), Ok(true));
         assert_eq!(flow.take_drained(), vec![1]);
         assert_eq!(flow.queued_total, 0);
     }
@@ -295,7 +324,10 @@ mod tests {
         let mut flow = FlowControl::default();
         let mut out = Vec::new();
         for i in 0..(MAX_TRACKED_STREAMS as u32 * 4) {
-            flow.on_window_update(2 * i + 1, 1, FRAME, &mut out);
+            assert_eq!(
+                flow.on_window_update(2 * i + 1, 1, FRAME, &mut out),
+                Ok(true)
+            );
         }
         assert!(flow.streams.len() <= MAX_TRACKED_STREAMS);
     }

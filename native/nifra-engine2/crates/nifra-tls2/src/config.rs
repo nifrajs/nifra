@@ -35,21 +35,15 @@ pub struct TlsConfigInput {
 /// Lock-free holder for the active `rustls::ServerConfig` and runtime-mutable `SniResolver`.
 pub struct TlsHolder {
     config: ArcSwap<ServerConfig>,
-    sni: Arc<SniResolver>,
+    sni: ArcSwap<SniResolver>,
 }
 
 impl TlsHolder {
     pub fn new(input: &TlsConfigInput) -> io::Result<Self> {
-        let default_key = build_certified_key(&input.cert_pem, &input.key_pem)?;
-        let sni = Arc::new(SniResolver::new(default_key));
-        for entry in &input.sni {
-            let ck = build_certified_key(&entry.cert_pem, &entry.key_pem)?;
-            sni.add_server_name(&entry.server_name, ck);
-        }
-        let cfg = build_server_config(input, Arc::clone(&sni))?;
+        let (cfg, sni) = build_bundle(input)?;
         Ok(Self {
             config: ArcSwap::from_pointee(cfg),
-            sni,
+            sni: ArcSwap::from(sni),
         })
     }
 
@@ -60,19 +54,11 @@ impl TlsHolder {
     }
 
     /// Atomically replace the active TLS config and certificates without dropping live connections.
+    /// Builds a fresh `SniResolver` so connections accepted under the previous config keep its
+    /// resolver alongside its protocol policy.
     pub fn reload(&self, input: &TlsConfigInput) -> io::Result<()> {
-        let default_key = build_certified_key(&input.cert_pem, &input.key_pem)?;
-        let mut parsed_sni = Vec::with_capacity(input.sni.len());
-        for entry in &input.sni {
-            let ck = build_certified_key(&entry.cert_pem, &entry.key_pem)?;
-            parsed_sni.push((entry.server_name.as_str(), ck));
-        }
-        let cfg = build_server_config(input, Arc::clone(&self.sni))?;
-        self.sni.set_default(default_key);
-        self.sni.clear_server_names();
-        for (name, ck) in parsed_sni {
-            self.sni.add_server_name(name, ck);
-        }
+        let (cfg, sni) = build_bundle(input)?;
+        self.sni.store(sni);
         self.config.store(Arc::new(cfg));
         Ok(())
     }
@@ -84,13 +70,34 @@ impl TlsHolder {
         key_pem: &[u8],
     ) -> io::Result<()> {
         let ck = build_certified_key(cert_pem, key_pem)?;
-        self.sni.add_server_name(server_name, ck);
+        if !self.sni.load().add_server_name(server_name, ck) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "serverName cannot be empty",
+            ));
+        }
         Ok(())
     }
 
     pub fn remove_server_name(&self, server_name: &str) -> bool {
-        self.sni.remove_server_name(server_name)
+        self.sni.load().remove_server_name(server_name)
     }
+}
+
+fn build_bundle(input: &TlsConfigInput) -> io::Result<(ServerConfig, Arc<SniResolver>)> {
+    let default_key = build_certified_key(&input.cert_pem, &input.key_pem)?;
+    let sni = Arc::new(SniResolver::new(default_key));
+    for entry in &input.sni {
+        let ck = build_certified_key(&entry.cert_pem, &entry.key_pem)?;
+        if !sni.add_server_name(&entry.server_name, ck) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "SNI serverName cannot be empty",
+            ));
+        }
+    }
+    let cfg = build_server_config(input, Arc::clone(&sni))?;
+    Ok((cfg, sni))
 }
 
 fn select_versions(

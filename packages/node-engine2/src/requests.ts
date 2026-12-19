@@ -23,21 +23,32 @@ Object.defineProperty(EngineRequest.prototype, "signal", {
   },
 })
 
+function cloneEngineRequest(req: SourcedRequest): Request {
+  const copy: SourcedRequest = Object.getPrototypeOf(EngineRequest.prototype).clone.call(req)
+  const source = req[SOURCE]
+  if (source !== undefined) {
+    copy[SOURCE] = source
+    Object.defineProperty(copy, "signal", {
+      configurable: true,
+      enumerable: true,
+      get: () => source.abortSignal(),
+    })
+  }
+  Object.defineProperty(copy, "clone", {
+    configurable: true,
+    writable: true,
+    value(this: SourcedRequest): Request {
+      return cloneEngineRequest(this)
+    },
+  })
+  return copy
+}
+
 Object.defineProperty(EngineRequest.prototype, "clone", {
   configurable: true,
   writable: true,
   value(this: SourcedRequest): Request {
-    const copy: SourcedRequest = Object.getPrototypeOf(EngineRequest.prototype).clone.call(this)
-    const source = this[SOURCE]
-    if (source !== undefined) {
-      copy[SOURCE] = source
-      Object.defineProperty(copy, "signal", {
-        configurable: true,
-        enumerable: true,
-        get: () => source.abortSignal(),
-      })
-    }
-    return copy
+    return cloneEngineRequest(this)
   },
 })
 
@@ -78,7 +89,7 @@ export const RawMethodRequest: new (
       this.source = source
       this.method = source.method
       this.url = source.url
-      this.headers = source.headers
+      this.headers = new Headers(source.headers)
       this.signal = signal
       this.bodyValue = body
     }
@@ -88,16 +99,19 @@ export const RawMethodRequest: new (
     }
 
     get bodyUsed(): boolean {
-      return this.bodyConsumed || (this.bodyValue?.locked ?? false)
+      return this.bodyConsumed
     }
 
     private consume(): Response {
-      if (this.bodyUsed) throw new TypeError("Body already used")
+      if (this.bodyValue === null) {
+        return new Response(null, { headers: this.headers })
+      }
+      if (this.bodyConsumed) throw new TypeError("Body already used")
       this.bodyConsumed = true
       return new Response(this.bodyValue, { headers: this.headers })
     }
 
-    arrayBuffer(): Promise<ArrayBuffer> {
+    async arrayBuffer(): Promise<ArrayBuffer> {
       return this.consume().arrayBuffer()
     }
 
@@ -105,19 +119,19 @@ export const RawMethodRequest: new (
       return new Uint8Array(await this.arrayBuffer())
     }
 
-    text(): Promise<string> {
+    async text(): Promise<string> {
       return this.consume().text()
     }
 
-    json(): Promise<unknown> {
+    async json(): Promise<unknown> {
       return this.consume().json()
     }
 
-    blob(): Promise<Blob> {
+    async blob(): Promise<Blob> {
       return this.consume().blob()
     }
 
-    formData(): Promise<Awaited<ReturnType<Request["formData"]>>> {
+    async formData(): Promise<Awaited<ReturnType<Request["formData"]>>> {
       // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Bun and Node Web FormData share identical runtime API
       return this.consume().formData() as ReturnType<Request["formData"]>
     }

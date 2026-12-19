@@ -52,8 +52,14 @@ impl H2Conn {
             if has_trailers && outcome == DataOutcome::Sent {
                 self.encode_trailers(stream_id, trailers, out);
             }
+            if outcome == DataOutcome::Sent && !has_trailers {
+                self.protocol_open.remove(&stream_id);
+            }
         } else if has_trailers {
             self.encode_trailers(stream_id, trailers, out);
+        } else {
+            self.flow.remove_stream(stream_id);
+            self.protocol_open.remove(&stream_id);
         }
     }
 
@@ -79,6 +85,10 @@ impl H2Conn {
             end_stream,
             self.peer_max_frame_size,
         );
+        if end_stream {
+            self.flow.remove_stream(stream_id);
+            self.protocol_open.remove(&stream_id);
+        }
     }
 
     /// Encode trailing HTTP/2 HEADERS frame with `END_STREAM | END_HEADERS`.
@@ -97,6 +107,8 @@ impl H2Conn {
             true,
             self.peer_max_frame_size,
         );
+        self.flow.remove_stream(stream_id);
+        self.protocol_open.remove(&stream_id);
     }
 
     pub fn encode_data(
@@ -106,17 +118,25 @@ impl H2Conn {
         end_stream: bool,
         out: &mut Vec<u8>,
     ) -> DataOutcome {
-        self.flow
-            .write_data(stream_id, chunk, end_stream, self.peer_max_frame_size, out)
+        let outcome =
+            self.flow
+                .write_data(stream_id, chunk, end_stream, self.peer_max_frame_size, out);
+        if outcome == DataOutcome::Overflow || (end_stream && outcome == DataOutcome::Sent) {
+            self.protocol_open.remove(&stream_id);
+        }
+        outcome
     }
 
     /// Refuse a stream the application cannot take (`REFUSED_STREAM`: safe for the peer to retry).
     pub fn encode_refused(&mut self, stream_id: u32, out: &mut Vec<u8>) {
+        self.flow.remove_stream(stream_id);
+        self.protocol_open.remove(&stream_id);
         write_rst_stream(out, stream_id, ERR_REFUSED_STREAM);
     }
 
     pub fn encode_rst(&mut self, stream_id: u32, out: &mut Vec<u8>) {
         self.flow.remove_stream(stream_id);
+        self.protocol_open.remove(&stream_id);
         write_rst_stream(out, stream_id, ERR_NO_ERROR);
     }
 
@@ -139,6 +159,7 @@ impl H2Conn {
         if !payload.len().is_multiple_of(6) {
             return Err(ERR_FRAME_SIZE_ERROR);
         }
+        let mut window_updates = Vec::new();
         for chunk in payload.as_chunks::<6>().0 {
             let id = u16::from_be_bytes([chunk[0], chunk[1]]);
             let val = u32::from_be_bytes([chunk[2], chunk[3], chunk[4], chunk[5]]);
@@ -155,12 +176,16 @@ impl H2Conn {
                     if val > 0x7FFF_FFFF {
                         return Err(ERR_PROTOCOL_ERROR);
                     }
-                    self.flow.on_initial_window_change(val);
+                    window_updates.push(val);
                 }
                 _ => {}
             }
         }
         write_settings_ack(out_reply);
+        for val in window_updates {
+            self.flow
+                .on_initial_window_change(val, self.peer_max_frame_size, out_reply)?;
+        }
         Ok(())
     }
 }

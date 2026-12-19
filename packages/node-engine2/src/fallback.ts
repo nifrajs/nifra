@@ -19,6 +19,16 @@ export async function serveWithNodeFallback(
       "@nifrajs/node-engine2: `oversizeWindow` is not supported by `@nifrajs/node` fallback",
     )
   }
+  if (options.onConnect !== undefined) {
+    throw new TypeError(
+      "@nifrajs/node-engine2: `onConnect` is not supported by `@nifrajs/node` fallback",
+    )
+  }
+  if (options.http2 === true) {
+    throw new TypeError(
+      "@nifrajs/node-engine2: `http2` is not supported by `@nifrajs/node` fallback",
+    )
+  }
   type NodeServeOpts = Parameters<typeof serveNode>[1]
   const nodeOpts: { -readonly [K in keyof NodeServeOpts]: NodeServeOpts[K] } = {
     port: options.port ?? 0,

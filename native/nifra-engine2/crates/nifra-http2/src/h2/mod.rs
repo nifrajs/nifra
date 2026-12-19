@@ -32,7 +32,7 @@ mod tests {
             0x82, 0x86, 0x84, 0x41, 0x8c, 0xf1, 0xe3, 0xc2, 0xe5, 0xf2, 0x3a, 0x6b, 0xa0, 0xab,
             0x90, 0xf4, 0xff,
         ];
-        let hdrs = dec.decode(&block, 64).expect("decode C.4.1");
+        let hdrs = dec.decode(&block, 64, 16 * 1024).expect("decode C.4.1");
         assert_eq!(hdrs[0], (":method".into(), "GET".into()));
         assert_eq!(hdrs[3], (":authority".into(), "www.example.com".into()));
     }

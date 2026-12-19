@@ -35,16 +35,25 @@ impl SniResolver {
     }
 
     /// Add or replace an SNI entry (`example.com` or `*.example.com`).
-    pub fn add_server_name(&self, server_name: &str, key: Arc<CertifiedKey>) {
+    pub fn add_server_name(&self, server_name: &str, key: Arc<CertifiedKey>) -> bool {
         let norm = normalize_name(server_name);
         if let Some(suffix) = norm.strip_prefix("*.") {
+            if suffix.is_empty() {
+                return false;
+            }
             if let Ok(mut map) = self.wildcard.write() {
                 map.insert(suffix.to_owned(), key);
+                return true;
             }
+            false
         } else if !norm.is_empty() {
             if let Ok(mut map) = self.exact.write() {
                 map.insert(norm, key);
+                return true;
             }
+            false
+        } else {
+            false
         }
     }
 

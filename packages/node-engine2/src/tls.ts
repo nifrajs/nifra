@@ -44,7 +44,9 @@ function toCaBuffer(
   if (inline !== undefined) {
     if (isPemList(inline)) {
       const parts = inline.map((item) => toPemBuffer(item, undefined, "ca"))
-      return Buffer.concat(parts)
+      return Buffer.concat(
+        parts.flatMap((part, i) => (i === 0 ? [part] : [Buffer.from("\n"), part])),
+      )
     }
     return toPemBuffer(inline, undefined, "ca")
   }

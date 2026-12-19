@@ -6,7 +6,8 @@ use std::cell::RefCell;
 use std::ffi::{c_int, c_void};
 use std::os::fd::AsRawFd;
 use std::rc::Rc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::OnceLock;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use nifra_http2::date;
 
@@ -15,6 +16,12 @@ use crate::listener::accept_nonblocking;
 use crate::uv::{ClientConn, ConnAction, UvPollState};
 use crate::uv_close::close_client_handle;
 use crate::uv_ffi::{alloc_handle, free_handle, uv_api, UvApi, UV_READABLE, UV_WRITABLE};
+
+#[inline]
+fn monotonic_ms() -> u64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
 
 pub(crate) struct ClientCtx {
     pub state: Rc<RefCell<UvPollState>>,
@@ -75,8 +82,13 @@ pub(crate) unsafe extern "C" fn on_listener_event(
             Err(e) if matches!(e.raw_os_error(), Some(libc::EMFILE | libc::ENFILE)) => {
                 // Pause level-triggered listener polling until an fd closes or the timer ticks.
                 if !st.listener_poll.is_null() && !st.listener_paused {
-                    // SAFETY: `listener_poll` is the active listener handle on this loop.
-                    unsafe { (uv.poll_stop)(st.listener_poll) };
+                    // SAFETY: `listener_poll` and `timer_handle` are active handles on this loop.
+                    unsafe {
+                        (uv.poll_stop)(st.listener_poll);
+                        if !st.timer_handle.is_null() {
+                            (uv.ref_)(st.timer_handle);
+                        }
+                    }
                     st.listener_paused = true;
                 }
                 break;
@@ -103,7 +115,7 @@ pub(crate) unsafe extern "C" fn on_listener_event(
             }
         }
         let raw_fd = core.fd.as_raw_fd();
-        let now = st.cached_now_ms;
+        let now = monotonic_ms();
         let Some(conn_id) = st.conns.insert(ClientConn {
             core,
             poll_handle,
@@ -212,20 +224,7 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
             return;
         }
         ReadOutcome::Eof => {
-            let can_close = cbs.as_mut().is_none_or(|cb| cb.on_eof(conn_id));
-            state.borrow_mut().callbacks = cbs;
-            let has_pending_write = state
-                .borrow_mut()
-                .conns
-                .get_mut(conn_id)
-                .is_some_and(|c| c.core.pending_write_bytes() > 0);
-            if can_close && !has_pending_write {
-                remove_and_notify_disconnect(state, conn_id);
-            } else if can_close {
-                if let Some(conn) = state.borrow_mut().conns.get_mut(conn_id) {
-                    conn.core.close_after_write = true;
-                }
-            }
+            finish_eof(state, conn_id, cbs);
             return;
         }
         ReadOutcome::WouldBlock => return,
@@ -238,6 +237,7 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
         ConnAction::CloseNow
     };
     let mut close_now = false;
+    let mut eof_after_data = false;
     {
         let mut st = state.borrow_mut();
         st.callbacks = cbs;
@@ -246,7 +246,7 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
             || st.cfg.request_timeout_ms > 0
             || st.cfg.headers_timeout_ms > 0
             || st.cfg.response_timeout_ms > 0;
-        let now = st.cached_now_ms;
+        let now = monotonic_ms();
         if let Some(conn) = st.conns.get_mut(conn_id) {
             conn.core.read_buf = read_buf_snap;
             match action {
@@ -256,15 +256,20 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
                         conn.last_active_ms = now;
                         if conn.core.read_buf.is_empty() {
                             conn.req_start_ms = None;
-                        } else if conn.req_start_ms.is_none() {
+                        } else if consumed > 0 || conn.req_start_ms.is_none() {
                             conn.req_start_ms = Some(now);
                         }
                     }
-                    if !reply_bytes.is_empty()
-                        && conn.core.write_direct_or_queue(&reply_bytes, false)
-                            == FlushAction::Close
-                    {
-                        close_now = true;
+                    if !reply_bytes.is_empty() {
+                        match conn.core.write_direct_or_queue(&reply_bytes, false) {
+                            FlushAction::Close => close_now = true,
+                            FlushAction::ArmWritable => sync_poll_mask(uv, conn),
+                            _ => {}
+                        }
+                    }
+                    if !close_now && conn.core.read_ended {
+                        sync_poll_mask(uv, conn);
+                        eof_after_data = true;
                     }
                 }
                 ConnAction::CloseAfterWrite { consumed } => {
@@ -281,6 +286,32 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
     }
     if close_now {
         remove_and_notify_disconnect(state, conn_id);
+        return;
+    }
+    if eof_after_data {
+        let cbs = state.borrow_mut().callbacks.take();
+        finish_eof(state, conn_id, cbs);
+    }
+}
+
+fn finish_eof(
+    state: &Rc<RefCell<UvPollState>>,
+    conn_id: u32,
+    mut cbs: Option<Box<dyn crate::uv::UvCallbacks>>,
+) {
+    let can_close = cbs.as_mut().is_none_or(|cb| cb.on_eof(conn_id));
+    state.borrow_mut().callbacks = cbs;
+    let has_pending_write = state
+        .borrow_mut()
+        .conns
+        .get_mut(conn_id)
+        .is_some_and(|c| c.core.pending_write_bytes() > 0);
+    if can_close && !has_pending_write {
+        remove_and_notify_disconnect(state, conn_id);
+    } else if can_close {
+        if let Some(conn) = state.borrow_mut().conns.get_mut(conn_id) {
+            conn.core.close_after_write = true;
+        }
     }
 }
 
@@ -288,7 +319,12 @@ fn resume_listener_if_paused(st: &mut UvPollState) {
     if st.listener_paused && !st.closed && !st.listener_poll.is_null() {
         st.listener_paused = false;
         // SAFETY: `listener_poll` was stopped by `on_listener_event` and is still open.
-        unsafe { (st.uv.poll_start)(st.listener_poll, UV_READABLE, on_listener_event) };
+        unsafe {
+            (st.uv.poll_start)(st.listener_poll, UV_READABLE, on_listener_event);
+            if !st.timer_handle.is_null() {
+                (st.uv.unref)(st.timer_handle);
+            }
+        }
     }
 }
 
@@ -336,8 +372,9 @@ fn now_ms() -> u64 {
 }
 
 pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
-    let now = now_ms();
-    date::set_cached_secs(now / 1000);
+    let wall_now = now_ms();
+    date::set_cached_secs(wall_now / 1000);
+    let now = monotonic_ms();
     let Ok(uv) = uv_api() else { return };
     // SAFETY: `handle` data holds a leaked `Box<Rc<RefCell<UvPollState>>>`.
     let Some(state) = (unsafe { clone_poll_state(uv, handle) }) else {
@@ -372,9 +409,10 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
             }
             if !partial {
                 let elapsed = now.saturating_sub(conn.last_active_ms);
-                let idle = cbs.as_mut().is_none_or(|cb| cb.is_conn_idle(id));
+                let has_pending_output = conn.core.pending_write_bytes() > 0;
+                let idle = !has_pending_output && cbs.as_mut().is_none_or(|cb| cb.is_conn_idle(id));
                 if (idle && idle_ms > 0 && elapsed >= idle_ms)
-                    || (!idle && resp_ms > 0 && elapsed >= resp_ms)
+                    || (!idle && !has_pending_output && resp_ms > 0 && elapsed >= resp_ms)
                 {
                     ids.push(id);
                 }

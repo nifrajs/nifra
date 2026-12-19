@@ -39,16 +39,22 @@ export class ConnectRegistry {
   ): void {
     let connId: number | null = null
     let accepted = false
+    let destroyedEarly = false
     const server = this.#server
     const tunnels = this.#tunnels
 
-    const ensureAccepted = (sendEstablished: boolean): number | null => {
-      if (accepted) return connId
-      accepted = true
-      connId = server.tunnelAccept(source.requestId, sendEstablished)
+    const settleSource = (): void => {
       source.settled = true
       inflight.delete(source.requestId)
       source.release()
+    }
+
+    const ensureAccepted = (sendEstablished: boolean): number | null => {
+      if (accepted) return connId
+      if (destroyedEarly) return null
+      accepted = true
+      connId = server.tunnelAccept(source.requestId, sendEstablished)
+      settleSource()
       if (connId !== null) tunnels.set(connId, socket)
       return connId
     }
@@ -71,31 +77,46 @@ export class ConnectRegistry {
           cb(new Error("CONNECT tunnel closed"))
           return
         }
-        server.tunnelWrite(id, buf)
+        if (!server.tunnelWrite(id, buf)) {
+          tunnels.delete(id)
+          connId = null
+          cb(new Error("CONNECT tunnel write failed"))
+          return
+        }
         cb()
       },
       final(cb: (err?: Error | null) => void) {
-        if (connId !== null) {
-          tunnels.delete(connId)
-          server.tunnelClose(connId)
+        const id = connId ?? (accepted || destroyedEarly ? null : ensureAccepted(true))
+        if (id !== null) {
+          tunnels.delete(id)
+          connId = null
+          server.tunnelClose(id)
         }
         cb()
       },
       destroy(err: Error | null, cb: (err?: Error | null) => void) {
         if (connId !== null) {
-          tunnels.delete(connId)
-          server.tunnelClose(connId)
+          const id = connId
+          connId = null
+          tunnels.delete(id)
+          server.tunnelClose(id)
+        } else if (!accepted && !source.settled) {
+          destroyedEarly = true
+          settleSource()
         }
         cb(err)
       },
     })
+    socket.on("error", () => {
+      // Registry-owned listener prevents uncaught stream errors after acceptance.
+    })
 
     const finish = (outcome: undefined | Response): void => {
       if (outcome instanceof Response) {
-        if (!accepted && !source.settled) onReject(outcome)
+        if (!accepted && !source.settled && !destroyedEarly) onReject(outcome)
         return
       }
-      if (!accepted && !source.settled) {
+      if (!accepted && !source.settled && !destroyedEarly) {
         ensureAccepted(true)
       }
     }
@@ -103,7 +124,9 @@ export class ConnectRegistry {
     try {
       const result = this.#handler(source.request, socket, EMPTY_HEAD)
       if (result instanceof Promise) {
-        inflight.set(source.requestId, source)
+        if (!accepted && !source.settled && !destroyedEarly) {
+          inflight.set(source.requestId, source)
+        }
         result.then(finish, (err: unknown) => {
           if (!accepted) onFail(err)
           else socket.destroy(err instanceof Error ? err : new Error(String(err)))

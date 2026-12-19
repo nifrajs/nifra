@@ -232,11 +232,11 @@ export interface Engine2Addon {
 
 export interface FetchHandler {
   fetch(request: Request, source?: unknown): Response | Promise<Response>
-  resolveNodeSource?: (
+  resolveNodeSource?(
     source: unknown,
     raw: unknown,
     runtime: unknown,
-  ) => NodeServeOutcome | Promise<NodeServeOutcome>
+  ): NodeServeOutcome | Promise<NodeServeOutcome>
   resolveWebSocketUpgrade?: (
     request: Request,
     platform?: { readonly clientIp?: string },

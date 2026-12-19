@@ -148,15 +148,28 @@ fn query_socket_port(fd: libc::c_int) -> u16 {
     }
 }
 
-/// Accept one non-blocking client socket, setting `O_NONBLOCK` and `TCP_NODELAY`.
+/// Accept one non-blocking client socket, setting `FD_CLOEXEC`, `O_NONBLOCK`, and `TCP_NODELAY`.
 pub fn accept_nonblocking(listener_fd: &OwnedFd) -> io::Result<Option<OwnedFd>> {
     let fd = listener_fd.as_raw_fd();
     loop {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        // SAFETY: `fd` is a valid listening socket; null addr pointers ignore peer address.
+        let client = unsafe {
+            libc::accept4(
+                fd,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
+            )
+        };
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
         // SAFETY: `fd` is a valid listening socket; null addr pointers ignore peer address.
         let client = unsafe { libc::accept(fd, std::ptr::null_mut(), std::ptr::null_mut()) };
         if client >= 0 {
             // SAFETY: `client` is a newly accepted valid file descriptor.
             let owned = unsafe { OwnedFd::from_raw_fd(client) };
+            #[cfg(not(any(target_os = "linux", target_os = "android")))]
+            set_cloexec(owned.as_raw_fd())?;
             set_nonblocking_and_nodelay(owned.as_raw_fd());
             return Ok(Some(owned));
         }
@@ -169,6 +182,21 @@ pub fn accept_nonblocking(listener_fd: &OwnedFd) -> io::Result<Option<OwnedFd>> 
         }
         return Err(err);
     }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn set_cloexec(fd: libc::c_int) -> io::Result<()> {
+    // SAFETY: Standard `fcntl` on a valid descriptor.
+    unsafe {
+        let flags = libc::fcntl(fd, libc::F_GETFD, 0);
+        if flags < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
 }
 
 fn set_nonblocking(fd: libc::c_int) {

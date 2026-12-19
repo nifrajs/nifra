@@ -130,6 +130,11 @@ export class Engine2Source {
     this.asyncScope = asyncScope
     this.bodyStream = undefined
     this.urlValue = undefined
+    this.headersValue = undefined
+    this.requestValue = undefined
+    this.controller = undefined
+    this.onAbort = undefined
+    this.onWritable = undefined
   }
 
   attachBodyStream(stream: ReadableStream<Uint8Array<ArrayBuffer>>, maxBodySize: number): void {

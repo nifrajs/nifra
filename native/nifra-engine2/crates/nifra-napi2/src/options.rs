@@ -113,7 +113,9 @@ impl Engine2Options {
     pub fn socket_config(&self) -> SocketConfig {
         let d = SocketConfig::default();
         SocketConfig {
-            backlog: self.backlog.map_or(d.backlog, |v| v as i32),
+            backlog: self
+                .backlog
+                .map_or(d.backlog, |v| v.min(i32::MAX as u32) as i32),
             max_connections: self
                 .max_connections
                 .map_or(d.max_connections, |v| v as usize),

@@ -395,6 +395,10 @@ impl ConnMetaTable {
     pub fn clear(&mut self) {
         self.slots.clear();
     }
+
+    pub fn iter(&self) -> impl Iterator<Item = &ConnH1State> {
+        self.slots.iter().filter_map(|s| s.as_ref())
+    }
 }
 
 #[cfg(test)]

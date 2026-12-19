@@ -24,7 +24,13 @@ impl PreparedTemplates {
         for &(name, val) in headers {
             prefix.extend_from_slice(name.as_bytes());
             prefix.extend_from_slice(b": ");
-            prefix.extend_from_slice(val.as_bytes());
+            if val.is_ascii() {
+                prefix.extend_from_slice(val.as_bytes());
+            } else {
+                for c in val.chars() {
+                    prefix.push(c as u8);
+                }
+            }
             prefix.extend_from_slice(b"\r\n");
         }
         let headers_block = prefix[hdr_start..].to_vec();
@@ -58,6 +64,7 @@ impl PreparedTemplates {
         let Some(entry) = self.entries.get_mut(template_id as usize) else {
             return false;
         };
+        let omit_cl = matches!(entry.status, 100..=199 | 204 | 304);
         if entry.cached_sec != sec {
             entry.cached_head.clear();
             entry
@@ -66,8 +73,16 @@ impl PreparedTemplates {
             entry.cached_head.extend_from_slice(&entry.prefix);
             entry.cached_head.extend_from_slice(b"date: ");
             entry.cached_head.extend_from_slice(date_text);
-            entry.cached_head.extend_from_slice(b"\r\ncontent-length: ");
+            if omit_cl {
+                entry.cached_head.extend_from_slice(b"\r\n\r\n");
+            } else {
+                entry.cached_head.extend_from_slice(b"\r\ncontent-length: ");
+            }
             entry.cached_sec = sec;
+        }
+        if omit_cl {
+            out.extend_from_slice(&entry.cached_head);
+            return true;
         }
         let mut num = itoa::Buffer::new();
         let len_bytes = num.format(body.len()).as_bytes();
@@ -100,6 +115,7 @@ pub fn write_block_response_at(
     date_text: &[u8; date::IMF_LEN],
     body: &[u8],
 ) {
+    let omit_cl = matches!(status, 100..=199 | 204 | 304);
     let mut num = itoa::Buffer::new();
     let len_bytes = num.format(body.len()).as_bytes();
     out.reserve(64 + block.len() + date::IMF_LEN + len_bytes.len() + body.len());
@@ -107,10 +123,14 @@ pub fn write_block_response_at(
     out.extend_from_slice(block);
     out.extend_from_slice(b"date: ");
     out.extend_from_slice(date_text);
-    out.extend_from_slice(b"\r\ncontent-length: ");
-    out.extend_from_slice(len_bytes);
-    out.extend_from_slice(b"\r\n\r\n");
-    out.extend_from_slice(body);
+    if omit_cl {
+        out.extend_from_slice(b"\r\n\r\n");
+    } else {
+        out.extend_from_slice(b"\r\ncontent-length: ");
+        out.extend_from_slice(len_bytes);
+        out.extend_from_slice(b"\r\n\r\n");
+        out.extend_from_slice(body);
+    }
 }
 
 #[inline]

@@ -101,16 +101,19 @@ pub fn parse_http1_resume<'a>(
     if resume.fixed_total.is_some_and(|total| buf.len() < total) {
         return Ok(ParseStatus::Incomplete);
     }
-    if buf.len() >= H2_PREFACE.len() && buf[0] == b'P' && buf.starts_with(H2_PREFACE) {
-        return Err(ParseError::Http2Preface);
+    if buf.len() >= H2_PREFACE.len() {
+        if buf[0] == b'P' && buf.starts_with(H2_PREFACE) {
+            return Err(ParseError::Http2Preface);
+        }
+    } else if !buf.is_empty() && buf[0] == b'P' && H2_PREFACE.starts_with(buf) {
+        return Ok(ParseStatus::Incomplete);
     }
 
     let hard_cap = limits.max_body_size.saturating_add(limits.oversize_window);
-    // Bounds buffered chunk framing (not the decoded body): data held for an incomplete chunk plus
-    // per-chunk overhead can legitimately reach the body cap, so allow twice `hard_cap` over the head.
+    // Bounds buffered chunk framing (not the decoded body): a 1-byte chunk takes 6 wire bytes.
     let framing_cap = limits
         .max_header_bytes
-        .saturating_add(hard_cap.saturating_mul(2));
+        .saturating_add(hard_cap.saturating_mul(6));
 
     let resumed_chunked = if let Some(head_len) = resume.chunked_head_len {
         let Some(body) = buf.get(head_len..) else {
@@ -130,8 +133,23 @@ pub fn parse_http1_resume<'a>(
     };
 
     let mut headers_inline = [const { MaybeUninit::uninit() }; MAX_HEADERS_INLINE];
+    let mut headers_heap: Vec<httparse::Header<'a>>;
     let mut req = httparse::Request::new(&mut []);
     let parsed = req.parse_with_uninit_headers(buf, &mut headers_inline);
+    let parsed = if matches!(parsed, Err(httparse::Error::TooManyHeaders))
+        && (limits.max_headers == 0 || limits.max_headers > MAX_HEADERS_INLINE)
+    {
+        let cap = if limits.max_headers > 0 {
+            limits.max_headers
+        } else {
+            (limits.max_header_bytes / 4).max(MAX_HEADERS_INLINE + 1)
+        };
+        headers_heap = vec![httparse::EMPTY_HEADER; cap];
+        req = httparse::Request::new(&mut headers_heap);
+        req.parse(buf)
+    } else {
+        parsed
+    };
     let head_len = match parsed {
         Ok(httparse::Status::Complete(n)) => {
             if n > limits.max_header_bytes
@@ -355,10 +373,14 @@ pub fn parse_http1_resume<'a>(
 
 #[inline]
 fn for_each_header_line<'a>(raw_head: &'a [u8], mut f: impl FnMut(&'a [u8], &'a [u8]) -> bool) {
-    let Some(first_nl) = memchr::memchr(b'\n', raw_head) else {
+    let mut start = 0usize;
+    while raw_head[start..].starts_with(b"\r\n") {
+        start += 2;
+    }
+    let Some(first_nl) = memchr::memchr(b'\n', &raw_head[start..]) else {
         return;
     };
-    let mut pos = first_nl + 1;
+    let mut pos = start + first_nl + 1;
     while pos < raw_head.len() {
         let end = memchr::memchr(b'\n', &raw_head[pos..]).map_or(raw_head.len(), |r| pos + r);
         let line = raw_head[pos..end]

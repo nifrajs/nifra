@@ -73,14 +73,14 @@ pub fn is_authority_target(target: &str) -> bool {
 /// Validate request-target form against the method (origin-form, asterisk-form, authority-form).
 #[inline]
 pub fn is_routable_target(method: &str, target: &str) -> bool {
+    if method == "CONNECT" {
+        return is_authority_target(target);
+    }
     if target.starts_with('/') {
         return true;
     }
     if method == "OPTIONS" && target == "*" {
         return true;
-    }
-    if method == "CONNECT" {
-        return is_authority_target(target);
     }
     false
 }

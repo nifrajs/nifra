@@ -110,7 +110,7 @@ async function drainReader(
         server.end(source.requestId, buf)
         return true
       }
-      if (!server.write(source.requestId, buf)) {
+      if (!server.write(source.requestId, buf) && !source.aborted) {
         await new Promise<void>((resolve) => {
           setUnblock(resolve)
         })
@@ -166,7 +166,7 @@ export async function pumpBuffer(
       server.end(source.requestId, buf)
       return
     }
-    if (!server.write(source.requestId, buf)) {
+    if (!server.write(source.requestId, buf) && !source.aborted) {
       await new Promise<void>((resolve) => {
         unblock = resolve
       })

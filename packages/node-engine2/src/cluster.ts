@@ -74,13 +74,71 @@ const isToPrimary = (m: unknown): m is ToPrimary =>
   isObj(m) &&
   (m.nifra === "hello" || m.nifra === "listening" || m.nifra === "error" || m.nifra === "reloaded")
 
+function encodePem(v: unknown): unknown {
+  if (typeof v === "string" || v === undefined) return v
+  if (Array.isArray(v)) return v.map(encodePem)
+  if (v instanceof Uint8Array) {
+    return { __nifraB64: Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString("base64") }
+  }
+  if (v instanceof ArrayBuffer) {
+    return { __nifraB64: Buffer.from(v).toString("base64") }
+  }
+  return v
+}
+
+function decodePem(v: unknown): unknown {
+  if (typeof v === "string" || v === undefined) return v
+  if (Array.isArray(v)) return v.map(decodePem)
+  if (isObj(v) && typeof v.__nifraB64 === "string") {
+    return Buffer.from(v.__nifraB64, "base64")
+  }
+  return v
+}
+
+function recodeTls(tls: ServeOptions["tls"], codec: (v: unknown) => unknown): ServeOptions["tls"] {
+  if (tls === undefined) return undefined
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: codec preserves exactOptionalPropertyTypes shape of ServeOptions["tls"]
+  return {
+    ...tls,
+    ...(tls.cert !== undefined && {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: codec is symmetric encodePem/decodePem pair over PEM fields
+      cert: codec(tls.cert) as NonNullable<ServeOptions["tls"]>["cert"],
+    }),
+    ...(tls.key !== undefined && {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: codec is symmetric encodePem/decodePem pair over PEM fields
+      key: codec(tls.key) as NonNullable<ServeOptions["tls"]>["key"],
+    }),
+    ...(tls.ca !== undefined && {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: codec is symmetric encodePem/decodePem pair over PEM fields
+      ca: codec(tls.ca) as NonNullable<ServeOptions["tls"]>["ca"],
+    }),
+    ...(tls.serverNames !== undefined && {
+      serverNames: tls.serverNames.map((entry) => ({
+        ...entry,
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: codec is symmetric encodePem/decodePem pair over SNI cert Buffer
+        ...(entry.cert !== undefined && { cert: codec(entry.cert) as Buffer }),
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: codec is symmetric encodePem/decodePem pair over SNI key Buffer
+        ...(entry.key !== undefined && { key: codec(entry.key) as Buffer }),
+      })),
+    }),
+  } as NonNullable<ServeOptions["tls"]>
+}
+
+const encodeTls = (tls: ServeOptions["tls"]): ServeOptions["tls"] => recodeTls(tls, encodePem)
+const decodeTls = (tls: ServeOptions["tls"]): ServeOptions["tls"] => recodeTls(tls, decodePem)
+
 export function serveCluster(
   app: () => FetchHandler | Promise<FetchHandler>,
   options: ClusterOptions,
 ): Promise<ClusterPrimary | ClusterWorker> {
-  if (typeof options.port !== "number" || !Number.isInteger(options.port) || options.port < 1) {
+  if (
+    typeof options.port !== "number" ||
+    !Number.isInteger(options.port) ||
+    options.port < 1 ||
+    options.port > 65535
+  ) {
     return Promise.reject(
-      new TypeError("@nifrajs/node-engine2: a cluster needs a fixed positive `port`"),
+      new TypeError("@nifrajs/node-engine2: a cluster needs a fixed positive `port` (1..65535)"),
     )
   }
   const workers = options.workers ?? availableParallelism()
@@ -109,7 +167,7 @@ async function runWorker(
         if (msg.nifra === "stop") process.exit(0)
         if (msg.nifra !== "init") return
         process.removeListener("message", onMsg)
-        resolve({ port: msg.port, tls: msg.tls })
+        resolve({ port: msg.port, tls: decodeTls(msg.tls) })
       }
       process.on("message", onMsg)
       process.send?.({ nifra: "hello" } satisfies ToPrimary)
@@ -151,7 +209,7 @@ async function runWorker(
     if (msg.nifra !== "reloadTls") return
     let error: string | undefined
     try {
-      server.reloadTls(msg.tls)
+      server.reloadTls(decodeTls(msg.tls))
     } catch (e) {
       error = e instanceof Error ? e.message : String(e)
     }
@@ -173,6 +231,8 @@ interface Slot {
   readonly startedAt: number
   listening: boolean
   retiring: boolean
+  replacing: boolean
+  tlsVersion: number
   readonly ready: Promise<void>
 }
 
@@ -185,6 +245,8 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
   let quickExits = 0
   let nextAck = 1
   let currentTls = options.tls
+  let currentTlsVersion = 0
+  let restartChain: Promise<void> = Promise.resolve()
 
   const emit = (ev: ClusterWorkerEvent): void => {
     try {
@@ -208,6 +270,8 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
       startedAt: Date.now(),
       listening: false,
       retiring: false,
+      replacing: false,
+      tlsVersion: currentTlsVersion,
       ready,
     }
     slots.set(worker.id, slot)
@@ -216,10 +280,12 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
       if (!isToPrimary(msg)) return
       if (msg.nifra === "hello") {
         if (!worker.isConnected()) return
+        slot.tlsVersion = currentTlsVersion
+        const encodedTls = encodeTls(currentTls)
         const reply: ToWorker = {
           nifra: "init",
           port: options.port,
-          ...(currentTls !== undefined && { tls: currentTls }),
+          ...(encodedTls !== undefined && { tls: encodedTls }),
         }
         worker.send(reply, () => {})
       } else if (msg.nifra === "listening") {
@@ -234,7 +300,7 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
     })
     worker.once("exit", (code, signal) => {
       slots.delete(worker.id)
-      const unexpected = !stopping && !slot.retiring
+      const unexpected = !stopping && !slot.retiring && !slot.replacing
       quickExits = Date.now() - slot.startedAt < QUICK_EXIT_MS && unexpected ? quickExits + 1 : 0
       const again =
         unexpected && respawn && (slot.listening || replacement) && quickExits <= MAX_QUICK_EXITS
@@ -293,56 +359,107 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
     throw err
   }
 
-  const restart = async (opts: ClusterRestartOptions = {}): Promise<void> => {
+  const sendReloadToSlot = (
+    slot: Slot,
+    targetTls: NonNullable<ServeOptions["tls"]>,
+    version: number,
+  ): Promise<string | undefined> =>
+    new Promise((resolve) => {
+      const id = nextAck++
+      const encoded = encodeTls(targetTls)
+      const finish = (wid: number, error: string | undefined): void => {
+        clearTimeout(timer)
+        acks.delete(id)
+        if (error === undefined) {
+          slot.tlsVersion = version
+          resolve(undefined)
+        } else {
+          resolve(`worker ${wid}: ${error}`)
+        }
+      }
+      const timer = setTimeout(() => finish(slot.worker.id, "timeout"), ACK_TIMEOUT_MS)
+      acks.set(id, finish)
+      slot.worker.send(
+        {
+          nifra: "reloadTls",
+          id,
+          ...(encoded !== undefined && { tls: encoded }),
+        } satisfies ToWorker,
+        (err) => {
+          if (err !== null) finish(slot.worker.id, "unreachable")
+        },
+      )
+    })
+
+  const runRestart = async (opts: ClusterRestartOptions = {}): Promise<void> => {
     const { startTimeoutMs = DEFAULT_START_TIMEOUT_MS, ...stopOptions } = opts
     const retiring = [...slots.values()].filter((s) => s.listening)
+    const retireBudget =
+      (stopOptions.drainMs ?? DEFAULT_DRAIN_MS) + (stopOptions.delayMs ?? 0) + KILL_GRACE_MS
     for (const old of retiring) {
-      if (stopping || old.worker.isDead()) continue
-      const fresh = spawn()
+      if (stopping || old.worker.isDead() || old.replacing) continue
+      old.replacing = true
+      const fresh = spawn(true)
       const timer = setTimeout(() => fresh.worker.process.kill("SIGKILL"), startTimeoutMs)
       try {
         await fresh.ready
+        if (currentTls !== undefined && fresh.tlsVersion < currentTlsVersion) {
+          const reloadErr = await sendReloadToSlot(fresh, currentTls, currentTlsVersion)
+          if (reloadErr !== undefined) {
+            fresh.retiring = true
+            if (!fresh.worker.isDead()) fresh.worker.process.kill("SIGKILL")
+            throw new Error(`@nifrajs/node-engine2: replacement TLS sync failed: ${reloadErr}`)
+          }
+        }
+      } catch (err) {
+        old.replacing = false
+        throw err
       } finally {
         clearTimeout(timer)
       }
       old.retiring = true
       const done = exited(old.worker)
+      const killer = setTimeout(() => {
+        if (!old.worker.isDead()) old.worker.process.kill("SIGKILL")
+      }, retireBudget)
       old.worker.send({ nifra: "stop", options: stopOptions } satisfies ToWorker, (err) => {
         if (err !== null && !old.worker.isDead()) old.worker.process.kill("SIGTERM")
       })
-      await done
+      try {
+        await done
+      } finally {
+        clearTimeout(killer)
+      }
     }
   }
 
+  const restart = (opts: ClusterRestartOptions = {}): Promise<void> => {
+    const next = restartChain.then(() => runRestart(opts))
+    restartChain = next.catch(() => {})
+    return next
+  }
+
   const reloadTls = async (tls?: NonNullable<ServeOptions["tls"]>): Promise<void> => {
+    const targetTls = tls ?? currentTls
+    if (targetTls === undefined) {
+      throw new Error("@nifrajs/node-engine2: cluster is not running with TLS")
+    }
     const targets = [...slots.values()].filter((s) => s.listening)
-    const failures: string[] = []
-    await Promise.all(
-      targets.map(
-        (slot) =>
-          new Promise<void>((resolve) => {
-            const id = nextAck++
-            const finish = (wid: number, error: string | undefined): void => {
-              clearTimeout(timer)
-              acks.delete(id)
-              if (error !== undefined) failures.push(`worker ${wid}: ${error}`)
-              resolve()
-            }
-            const timer = setTimeout(() => finish(slot.worker.id, "timeout"), ACK_TIMEOUT_MS)
-            acks.set(id, finish)
-            slot.worker.send(
-              { nifra: "reloadTls", id, ...(tls !== undefined && { tls }) } satisfies ToWorker,
-              (err) => {
-                if (err !== null) finish(slot.worker.id, "unreachable")
-              },
-            )
-          }),
-      ),
+    if (targets.length === 0) {
+      throw new Error("@nifrajs/node-engine2: reloadTls has no listening workers to validate TLS")
+    }
+    const nextVersion = tls !== undefined ? currentTlsVersion + 1 : currentTlsVersion
+    const results = await Promise.all(
+      targets.map((slot) => sendReloadToSlot(slot, targetTls, nextVersion)),
     )
+    const failures = results.filter((e): e is string => e !== undefined)
     if (failures.length > 0) {
       throw new Error(`@nifrajs/node-engine2: reloadTls failed: ${failures.join("; ")}`)
     }
-    if (tls !== undefined) currentTls = tls
+    if (tls !== undefined) {
+      currentTls = tls
+      currentTlsVersion = nextVersion
+    }
   }
 
   return {

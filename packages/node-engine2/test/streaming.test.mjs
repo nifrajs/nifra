@@ -1,8 +1,13 @@
 import assert from "node:assert/strict"
 import net from "node:net"
 import { test } from "node:test"
-import { writeEarlyHints } from "../dist/index.js"
-import { LOCAL_SETTINGS, NATIVE_TEST_OPTS, sendRaw, serveEngine } from "./helpers/targets.mjs"
+import {
+  LOCAL_SETTINGS,
+  NATIVE_TEST_OPTS,
+  sendRaw,
+  serveEngine,
+  writeEarlyHints,
+} from "./helpers/targets.mjs"
 
 test("streams multi-chunk ReadableStream responses", NATIVE_TEST_OPTS, async () => {
   const server = await serveEngine(

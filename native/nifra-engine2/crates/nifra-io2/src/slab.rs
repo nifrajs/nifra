@@ -76,8 +76,10 @@ impl<T> ConnSlab<T> {
             return None;
         }
         let val = slot.value.take()?;
-        slot.gen = if slot.gen >= MAX_GEN { 1 } else { slot.gen + 1 };
-        self.free.push(idx as u32);
+        if slot.gen < MAX_GEN {
+            slot.gen += 1;
+            self.free.push(idx as u32);
+        }
         self.active -= 1;
         Some(val)
     }
@@ -87,8 +89,10 @@ impl<T> ConnSlab<T> {
         for (idx, slot) in self.slots.iter_mut().enumerate() {
             if let Some(val) = slot.value.take() {
                 let id = ((u32::from(slot.gen)) << SLOT_BITS) | (idx as u32);
-                slot.gen = if slot.gen >= MAX_GEN { 1 } else { slot.gen + 1 };
-                self.free.push(idx as u32);
+                if slot.gen < MAX_GEN {
+                    slot.gen += 1;
+                    self.free.push(idx as u32);
+                }
                 out.push((id, val));
             }
         }

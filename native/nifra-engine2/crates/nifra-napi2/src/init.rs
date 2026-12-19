@@ -28,6 +28,8 @@ pub fn create_engine2_server(
     on_batch: JsFunction,
     options: Option<Engine2Options>,
 ) -> Result<Engine2Server> {
+    let port_u16 = u16::try_from(port)
+        .map_err(|_| Error::from_reason(format!("port out of range (0..=65535): {port}")))?;
     let opts = options.unwrap_or_default();
     let http2_enabled = opts.http2.unwrap_or(false);
     let tls_holder = build_tls_holder(opts.tls.as_ref(), http2_enabled)?;
@@ -97,6 +99,7 @@ pub fn create_engine2_server(
         conns: ConnMetaTable::with_capacity(256),
         scratch_frame: Vec::with_capacity(4096),
         deferred_aborts: Vec::new(),
+        deferred_ws_closes: Vec::new(),
         pending_writable: Vec::new(),
         h2_tunnels: std::collections::HashMap::new(),
     }));
@@ -111,7 +114,7 @@ pub fn create_engine2_server(
     } else {
         ListenerSource::Tcp {
             host: &host,
-            port: port as u16,
+            port: port_u16,
         }
     };
     // SAFETY: `uv_loop` is live on this Node.js thread.

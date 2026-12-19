@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use nifra_http2::abi;
@@ -13,6 +13,7 @@ use nifra_http2::h2::{DataOutcome, H2Conn, H2Event, H2Request};
 use nifra_io2::{ConnAction, UvServer, WriteResult};
 
 use crate::batch::{invoke_on_batch_unlocked, pack_h1_into_batch, SharedState};
+use crate::dispatch_events::{abort_conn_siblings, invalidate_batch_req};
 use crate::slab::{HeadStorage, PendingCold, PendingReq};
 
 /// Boxed per-connection HTTP/2 state allocated strictly on demand.
@@ -20,6 +21,8 @@ pub(crate) struct H2State {
     pub conn: H2Conn,
     pub active_streams: HashMap<u32, u32>,
     pub tunnel_streams: HashMap<u32, u32>,
+    /// Streams currently paused on HTTP/2 flow-control capacity (skip on socket drain).
+    pub flow_blocked: HashSet<u32>,
 }
 
 impl H2State {
@@ -28,6 +31,7 @@ impl H2State {
             conn: H2Conn::new(limits),
             active_streams: HashMap::new(),
             tunnel_streams: HashMap::new(),
+            flow_blocked: HashSet::new(),
         }
     }
 }
@@ -43,10 +47,7 @@ pub(crate) fn on_h2_data(
     let mut events = Vec::new();
     let (consumed, should_close) = {
         let mut st = shared.borrow_mut();
-        let Some(conn) = st.conns.get_mut(conn_id) else {
-            return ConnAction::CloseNow;
-        };
-        let Some(h2) = conn.h2.as_mut() else {
+        let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
             return ConnAction::CloseNow;
         };
         h2.conn.set_dispatched_open(h2.active_streams.len());
@@ -64,19 +65,21 @@ pub(crate) fn on_h2_data(
                     .get_mut(conn_id)
                     .and_then(|c| c.h2.as_mut())
                     .map_or((None, None), |h2| {
+                        h2.flow_blocked.remove(&stream_id);
                         (
                             h2.active_streams.remove(&stream_id),
                             h2.tunnel_streams.remove(&stream_id),
                         )
                     });
                 if let Some(id) = req_id {
+                    invalidate_batch_req(&mut st, id);
                     if st.remove_pending(id).is_some() {
-                        aborted.push((st.raw_env, st.on_aborted_ref, id));
+                        aborted.push(id);
                     }
                 }
                 if let Some(tid) = tun_id {
                     st.h2_tunnels.remove(&tid);
-                    tunnel_closed.push((st.raw_env, st.on_tunnel_close_ref, tid));
+                    tunnel_closed.push(tid);
                 }
             }
             H2Event::ConnectData(stream_id, data) => {
@@ -105,24 +108,34 @@ pub(crate) fn on_h2_data(
                     .and_then(|h2| h2.tunnel_streams.remove(&stream_id));
                 if let Some(tid) = tid {
                     st.h2_tunnels.remove(&tid);
-                    tunnel_closed.push((st.raw_env, st.on_tunnel_close_ref, tid));
+                    tunnel_closed.push(tid);
                 }
             }
             H2Event::Request(req) => enqueue_h2_request(shared, conn_id, req, write_buf),
         }
     }
 
-    for (env, aborted_ref, req_id) in aborted {
-        if !aborted_ref.is_null() {
-            // SAFETY: Event-loop thread with `shared` unborrowed.
-            unsafe { crate::callbacks::call_js_u32(env, aborted_ref, req_id) };
+    for req_id in aborted {
+        let (env, aborted_ref) = {
+            let st = shared.borrow();
+            (st.raw_env, st.on_aborted_ref)
+        };
+        if aborted_ref.is_null() {
+            break;
         }
+        // SAFETY: Event-loop thread with `shared` unborrowed.
+        unsafe { crate::callbacks::call_js_u32(env, aborted_ref, req_id) };
     }
-    for (env, close_ref, tid) in tunnel_closed {
-        if !close_ref.is_null() {
-            // SAFETY: Event-loop thread with `shared` unborrowed.
-            unsafe { crate::callbacks::call_js_u32(env, close_ref, tid) };
+    for tid in tunnel_closed {
+        let (env, close_ref) = {
+            let st = shared.borrow();
+            (st.raw_env, st.on_tunnel_close_ref)
+        };
+        if close_ref.is_null() {
+            break;
         }
+        // SAFETY: Event-loop thread with `shared` unborrowed.
+        unsafe { crate::callbacks::call_js_u32(env, close_ref, tid) };
     }
 
     // Streams whose parked response bytes just left: their writers resume at the end of the turn.
@@ -136,7 +149,10 @@ pub(crate) fn on_h2_data(
                 h2.conn
                     .take_drained()
                     .iter()
-                    .filter_map(|sid| h2.active_streams.get(sid).copied())
+                    .filter_map(|sid| {
+                        h2.flow_blocked.remove(sid);
+                        h2.active_streams.get(sid).copied()
+                    })
                     .collect()
             })
             .unwrap_or_default();
@@ -173,10 +189,9 @@ fn enqueue_h2_request(
         st = shared.borrow_mut();
     }
 
-    let is_json_ct = req
-        .content_type
-        .as_deref()
-        .is_some_and(|ct| ct.len() >= 16 && ct[..16].eq_ignore_ascii_case("application/json"));
+    let raw_ct = nifra_http2::h1::find_header_value(&req.raw_head, "content-type");
+    let is_json_ct = raw_ct
+        .is_some_and(|ct| ct.len() >= 16 && ct[..16].eq_ignore_ascii_case(b"application/json"));
     let parsed = ParsedRequest {
         method: &req.method,
         method_idx: req.method_idx,
@@ -184,7 +199,7 @@ fn enqueue_h2_request(
         query: &req.query,
         host: req.host.as_deref(),
         host_valid: req.host_valid,
-        content_type: req.content_type.as_deref().map(str::as_bytes),
+        content_type: raw_ct,
         is_json_ct,
         is_ws_upgrade: false,
         is_chunked: false,
@@ -246,11 +261,14 @@ pub(crate) fn finish_h2_block(
     date_text: &[u8; date::IMF_LEN],
     frame: &mut Vec<u8>,
 ) -> bool {
-    let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
+    let Some(h2) = release_h2_stream(st, conn_id, stream_id) else {
         return false;
     };
-    h2.active_streams.remove(&stream_id);
-    let mut hdrs = parse_header_block(block);
+    let owned_hdrs = parse_header_block(block);
+    let mut hdrs: Vec<(&str, &str)> = owned_hdrs
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
     let date_str = std::str::from_utf8(date_text).unwrap_or("");
     if !date_str.is_empty() {
         hdrs.push(("date", date_str));
@@ -268,7 +286,7 @@ pub(crate) fn finish_h2_block(
         .encode_response_with_trailers(stream_id, status, &hdrs, body, &trailer_pairs, frame);
     let res = server.write_to_conn(conn_id, frame, false);
     if res == WriteResult::Closed {
-        st.conns.remove(conn_id);
+        abort_conn_siblings(st, conn_id);
         return false;
     }
     true
@@ -306,7 +324,7 @@ pub(crate) fn h2_write_head(
         .encode_head(stream_id, status, &pairs, false, &mut frame);
     let res = server.write_to_conn(conn_id, &frame, false);
     if res == WriteResult::Closed {
-        st.conns.remove(conn_id);
+        abort_conn_siblings(st, conn_id);
         return false;
     }
     true
@@ -328,6 +346,7 @@ pub(crate) fn h2_write_data(
     };
     if end_stream {
         h2.active_streams.remove(&stream_id);
+        h2.flow_blocked.remove(&stream_id);
     }
     let has_trailers = end_stream && !trailers.is_empty();
     let mut frame = Vec::with_capacity(chunk.len() + 64);
@@ -337,6 +356,9 @@ pub(crate) fn h2_write_data(
         h2.conn
             .encode_data(stream_id, chunk, end_stream && !has_trailers, &mut frame)
     };
+    if outcome == DataOutcome::Backpressured && !end_stream {
+        h2.flow_blocked.insert(stream_id);
+    }
     if has_trailers && outcome == DataOutcome::Sent {
         let pairs: Vec<(&str, &str)> = trailers
             .iter()
@@ -346,13 +368,14 @@ pub(crate) fn h2_write_data(
     }
     let overflowed = outcome == DataOutcome::Overflow;
     let aborted_req = if overflowed {
+        h2.flow_blocked.remove(&stream_id);
         h2.active_streams.remove(&stream_id)
     } else {
         None
     };
     let res = server.write_to_conn(conn_id, &frame, false);
     if res == WriteResult::Closed {
-        st.conns.remove(conn_id);
+        abort_conn_siblings(st, conn_id);
         return false;
     }
     if overflowed {
@@ -376,13 +399,23 @@ pub(crate) fn h2_abort_stream(
     conn_id: u32,
     stream_id: u32,
 ) -> bool {
-    let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
+    let Some(h2) = release_h2_stream(st, conn_id, stream_id) else {
         return false;
     };
-    h2.active_streams.remove(&stream_id);
     let mut frame = Vec::with_capacity(16);
     h2.conn.encode_rst(stream_id, &mut frame);
-    server.write_to_conn(conn_id, &frame, false) != WriteResult::Closed
+    let alive = server.write_to_conn(conn_id, &frame, false) != WriteResult::Closed;
+    if !alive {
+        abort_conn_siblings(st, conn_id);
+    }
+    alive
+}
+
+fn release_h2_stream(st: &mut SharedState, conn_id: u32, stream_id: u32) -> Option<&mut H2State> {
+    let h2 = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut())?;
+    h2.active_streams.remove(&stream_id);
+    h2.flow_blocked.remove(&stream_id);
+    Some(h2)
 }
 
 fn is_h2_forbidden_header(name: &str) -> bool {
@@ -393,17 +426,30 @@ fn is_h2_forbidden_header(name: &str) -> bool {
         || name.eq_ignore_ascii_case("upgrade")
 }
 
-fn parse_header_block(block: &[u8]) -> Vec<(&str, &str)> {
+fn parse_header_block(block: &[u8]) -> Vec<(String, String)> {
     let mut out = Vec::new();
-    let Ok(text) = std::str::from_utf8(block) else {
-        return out;
-    };
-    for line in text.split("\r\n") {
-        if let Some((k, v)) = line.split_once(':') {
-            let key = k.trim();
-            if !key.is_empty() && !is_h2_forbidden_header(key) {
-                out.push((key, v.trim()));
+    let mut pos = 0usize;
+    while pos < block.len() {
+        let end = block[pos..]
+            .windows(2)
+            .position(|w| w == b"\r\n")
+            .map_or(block.len(), |r| pos + r);
+        let line = &block[pos..end];
+        pos = (end + 2).min(block.len());
+        if let Some(colon) = line.iter().position(|&b| b == b':') {
+            let key_bytes = line[..colon].trim_ascii();
+            let val_bytes = line[colon + 1..].trim_ascii();
+            if key_bytes.is_empty() {
+                continue;
             }
+            let Ok(key) = std::str::from_utf8(key_bytes) else {
+                continue;
+            };
+            if is_h2_forbidden_header(key) {
+                continue;
+            }
+            let val: String = val_bytes.iter().map(|&b| char::from(b)).collect();
+            out.push((key.to_owned(), val));
         }
     }
     out

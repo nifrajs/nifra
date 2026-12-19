@@ -20,9 +20,12 @@ pub struct H2Request {
     pub trailers: Vec<(String, String)>,
     pub over_max_body: bool,
     pub protocol: Option<String>,
+    pub declared_content_length: Option<u64>,
 }
 
 #[derive(Debug)]
+// nifra-allow(unjustifiedAllow): H2Event::Request is the dominant variant; boxing adds a heap alloc per request.
+#[allow(clippy::large_enum_variant)]
 pub enum H2Event {
     Request(H2Request),
     ConnectData(u32, Vec<u8>),
@@ -42,16 +45,29 @@ fn latin1_to_utf8(s: &str) -> Option<String> {
     String::from_utf8(latin1_bytes(s)).ok()
 }
 
-pub(crate) fn build_partial_stream(headers: &[(String, String)]) -> Result<PartialStream, u32> {
+fn has_field_delimiter(s: &str) -> bool {
+    s.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0'))
+        || s.chars().any(|c| matches!(c, '\r' | '\n' | '\0'))
+}
+
+pub(crate) fn build_partial_stream(
+    headers: &[(String, String)],
+    max_uri_size: usize,
+) -> Result<PartialStream, u32> {
     let mut method = String::new();
     let mut raw_target = String::new();
     let mut authority: Option<String> = None;
     let mut protocol: Option<String> = None;
     let mut host_hdr: Option<String> = None;
     let mut content_type: Option<String> = None;
+    let mut declared_content_length: Option<u64> = None;
+    let mut cookies: Vec<String> = Vec::new();
     let mut raw_head = Vec::with_capacity(256);
 
     for (k, v) in headers {
+        if has_field_delimiter(k) || has_field_delimiter(v) {
+            return Err(ERR_PROTOCOL_ERROR);
+        }
         match k.as_str() {
             ":method" => method = v.clone(),
             ":path" => raw_target = v.clone(),
@@ -64,6 +80,18 @@ pub(crate) fn build_partial_stream(headers: &[(String, String)]) -> Result<Parti
                     host_hdr = Some(v.clone());
                 } else if k == "content-type" {
                     content_type = Some(v.clone());
+                } else if k == "cookie" {
+                    cookies.push(v.clone());
+                } else if k == "content-length" {
+                    let cl_str = v.trim();
+                    let cl = cl_str.parse::<u64>().map_err(|_| ERR_PROTOCOL_ERROR)?;
+                    if let Some(prev) = declared_content_length {
+                        if prev != cl {
+                            return Err(ERR_PROTOCOL_ERROR);
+                        }
+                    } else {
+                        declared_content_length = Some(cl);
+                    }
                 }
             }
         }
@@ -84,10 +112,15 @@ pub(crate) fn build_partial_stream(headers: &[(String, String)]) -> Result<Parti
         }
     }
 
+    let raw_target_bytes = latin1_bytes(&raw_target);
+    if max_uri_size > 0 && raw_target_bytes.len() > max_uri_size {
+        return Err(ERR_PROTOCOL_ERROR);
+    }
+
     // Synthesize an HTTP/1.1-compatible raw_head (original octets) for `getHeader`/`getHeaders`.
     raw_head.extend_from_slice(method.as_bytes());
     raw_head.push(b' ');
-    raw_head.extend_from_slice(&latin1_bytes(&raw_target));
+    raw_head.extend_from_slice(&raw_target_bytes);
     raw_head.extend_from_slice(b" HTTP/2.0\r\n");
     let effective_host = authority.or(host_hdr);
     if let Some(ref h) = effective_host {
@@ -101,7 +134,7 @@ pub(crate) fn build_partial_stream(headers: &[(String, String)]) -> Result<Parti
         raw_head.extend_from_slice(b"\r\n");
     }
     for (k, v) in headers {
-        if k.starts_with(':') || k == "host" {
+        if k.starts_with(':') || k == "host" || k == "cookie" {
             continue;
         }
         raw_head.extend_from_slice(&latin1_bytes(k));
@@ -109,9 +142,19 @@ pub(crate) fn build_partial_stream(headers: &[(String, String)]) -> Result<Parti
         raw_head.extend_from_slice(&latin1_bytes(v));
         raw_head.extend_from_slice(b"\r\n");
     }
+    if !cookies.is_empty() {
+        raw_head.extend_from_slice(b"cookie: ");
+        for (i, c) in cookies.iter().enumerate() {
+            if i > 0 {
+                raw_head.extend_from_slice(b"; ");
+            }
+            raw_head.extend_from_slice(&latin1_bytes(c));
+        }
+        raw_head.extend_from_slice(b"\r\n");
+    }
     raw_head.extend_from_slice(b"\r\n");
 
-    let target = latin1_to_utf8(&raw_target).ok_or(ERR_PROTOCOL_ERROR)?;
+    let target = String::from_utf8(raw_target_bytes).map_err(|_| ERR_PROTOCOL_ERROR)?;
     let (path, query) = match target.find('?') {
         Some(idx) => (target[..idx].to_owned(), target[idx + 1..].to_owned()),
         None => (target, String::new()),
@@ -135,6 +178,7 @@ pub(crate) fn build_partial_stream(headers: &[(String, String)]) -> Result<Parti
         trailers: Vec::new(),
         over_max_body: false,
         protocol,
+        declared_content_length,
     })
 }
 
@@ -143,12 +187,24 @@ pub(crate) fn append_trailers(
     headers: &[(String, String)],
 ) -> Result<(), u32> {
     for (k, v) in headers {
-        if k.starts_with(':') {
+        if k.starts_with(':') || has_field_delimiter(k) || has_field_delimiter(v) {
             return Err(ERR_PROTOCOL_ERROR);
         }
         let name = latin1_to_utf8(k).ok_or(ERR_PROTOCOL_ERROR)?;
         let value = latin1_to_utf8(v).ok_or(ERR_PROTOCOL_ERROR)?;
         stream.trailers.push((name, value));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_content_length(stream: &PartialStream) -> Result<(), u32> {
+    if stream.over_max_body {
+        return Ok(());
+    }
+    if let Some(declared) = stream.declared_content_length {
+        if declared != stream.body.len() as u64 {
+            return Err(ERR_PROTOCOL_ERROR);
+        }
     }
     Ok(())
 }
@@ -197,7 +253,7 @@ mod tests {
             (":path".to_owned(), latin1("/caf\u{e9}?q=\u{e9}".as_bytes())),
             ("x-name".to_owned(), latin1(&[b'J', 0xc3, 0xa9])),
         ];
-        let partial = build_partial_stream(&headers).expect("valid request");
+        let partial = build_partial_stream(&headers, 0).expect("valid request");
         assert_eq!(partial.path, "/caf\u{e9}");
         assert_eq!(partial.query, "q=\u{e9}");
         assert!(partial
@@ -213,8 +269,59 @@ mod tests {
             (":path".to_owned(), latin1(&[b'/', 0xff, 0xfe])),
         ];
         assert_eq!(
-            build_partial_stream(&headers).err(),
+            build_partial_stream(&headers, 0).err(),
             Some(ERR_PROTOCOL_ERROR)
         );
+    }
+
+    #[test]
+    fn rejects_crlf_and_nul_in_headers_and_pseudoheaders() {
+        let bad = vec![
+            (":method".to_owned(), "GET".to_owned()),
+            (":path".to_owned(), "/".to_owned()),
+            ("x-note".to_owned(), "ok\r\nx-extra: yes".to_owned()),
+        ];
+        assert_eq!(
+            build_partial_stream(&bad, 0).err(),
+            Some(ERR_PROTOCOL_ERROR)
+        );
+
+        let bad_nul = vec![
+            (":method".to_owned(), "GET".to_owned()),
+            (":path".to_owned(), "/a\0b".to_owned()),
+        ];
+        assert_eq!(
+            build_partial_stream(&bad_nul, 0).err(),
+            Some(ERR_PROTOCOL_ERROR)
+        );
+    }
+
+    #[test]
+    fn joins_multiple_cookie_headers_and_enforces_max_uri_size() {
+        let headers = vec![
+            (":method".to_owned(), "GET".to_owned()),
+            (":path".to_owned(), "/1234".to_owned()),
+            ("cookie".to_owned(), "a=1".to_owned()),
+            ("cookie".to_owned(), "b=2".to_owned()),
+        ];
+        let partial = build_partial_stream(&headers, 5).expect("fits max_uri_size");
+        let head = String::from_utf8(partial.raw_head).expect("utf8 head");
+        assert!(head.contains("cookie: a=1; b=2\r\n"));
+        assert_eq!(
+            build_partial_stream(&headers, 4).err(),
+            Some(ERR_PROTOCOL_ERROR)
+        );
+    }
+
+    #[test]
+    fn retains_and_validates_content_length() {
+        let headers = vec![
+            (":method".to_owned(), "POST".to_owned()),
+            (":path".to_owned(), "/".to_owned()),
+            ("content-length".to_owned(), "1".to_owned()),
+        ];
+        let partial = build_partial_stream(&headers, 0).expect("valid header");
+        assert_eq!(partial.declared_content_length, Some(1));
+        assert_eq!(validate_content_length(&partial), Err(ERR_PROTOCOL_ERROR));
     }
 }

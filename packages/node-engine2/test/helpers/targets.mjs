@@ -1,23 +1,22 @@
-import { existsSync } from "node:fs"
 import { createConnection } from "node:net"
-import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
 import { serve as serveNode } from "@nifrajs/node"
-import { serve as serveV1 } from "../../../node-engine/dist/index.js"
-import { serve as serveV2 } from "../../dist/index.js"
+import {
+  getPeerCertificate as getPeerCertificateV1,
+  serve as serveV1,
+  writeEarlyHints as writeEarlyHintsV1,
+} from "../../../node-engine/dist/index.js"
+import {
+  getPeerCertificate as getPeerCertificateV2,
+  isEngine2Available,
+  serve as serveV2,
+  writeEarlyHints as writeEarlyHintsV2,
+} from "../../dist/index.js"
 
 export const LOCAL_SETTINGS = { port: 0, hostname: "127.0.0.1" }
 
 export const TARGET_ENGINE = process.env.NIFRA_TEST_ENGINE ?? "v1"
 
-const here = dirname(fileURLToPath(import.meta.url))
-const ENGINE2_LIBRARY =
-  process.platform === "darwin" ? "libnifra_napi2.dylib" : "libnifra_napi2.so"
-const ENGINE2_BUILT = ["release", "debug"].some((profile) =>
-  existsSync(join(here, "../../../../native/nifra-engine2/target", profile, ENGINE2_LIBRARY)),
-)
-
-export const ENGINE2_AVAILABLE = process.env.NIFRA_RUST_ENGINE2_PATH !== undefined || ENGINE2_BUILT
+export const ENGINE2_AVAILABLE = isEngine2Available()
 
 export const HAS_NATIVE_ENGINE =
   TARGET_ENGINE === "v2" ? ENGINE2_AVAILABLE : process.env.NIFRA_RUST_ENGINE_PATH !== undefined
@@ -35,6 +34,9 @@ export const NATIVE_TEST_OPTS = {
 }
 
 export const serveEngine = TARGET_ENGINE === "v2" ? serveV2 : serveV1
+export const writeEarlyHints = TARGET_ENGINE === "v2" ? writeEarlyHintsV2 : writeEarlyHintsV1
+export const getPeerCertificate =
+  TARGET_ENGINE === "v2" ? getPeerCertificateV2 : getPeerCertificateV1
 export { serveNode }
 
 /** Sends a raw HTTP/1.1 byte payload over TCP and collects the full response until close or idle. */

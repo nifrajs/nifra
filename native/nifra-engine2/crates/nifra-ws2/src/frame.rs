@@ -10,7 +10,7 @@ pub const OP_PONG: u8 = 0xA;
 /// RFC 6455 §7.4.1 valid wire close status codes.
 #[inline]
 pub fn is_valid_close_code(code: u16) -> bool {
-    matches!(code, 1000..=1003 | 1007..=1011 | 3000..=4999)
+    matches!(code, 1000..=1003 | 1007..=1014 | 3000..=4999)
 }
 
 /// Encode an unmasked server-to-client RFC 6455 frame into `out`.

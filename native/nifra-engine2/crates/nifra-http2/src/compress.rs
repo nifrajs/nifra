@@ -53,9 +53,10 @@ pub fn negotiate_encoding(accept_encoding: &[u8], cfg: &CompressionConfig) -> Co
     if !cfg.enabled || accept_encoding.is_empty() {
         return ContentEncoding::Identity;
     }
-    let mut best = ContentEncoding::Identity;
-    let mut best_q: u16 = 0;
-    let mut best_rank: u8 = 0;
+    let mut br_q: Option<u16> = None;
+    let mut gzip_q: Option<u16> = None;
+    let mut deflate_q: Option<u16> = None;
+    let mut wild_q: Option<u16> = None;
 
     for part in accept_encoding.split(|&b| b == b',') {
         let mut iter = part.split(|&b| b == b';');
@@ -73,19 +74,43 @@ pub fn negotiate_encoding(accept_encoding: &[u8], cfg: &CompressionConfig) -> Co
                 q = parse_qvalue(trim_ows(rest)).unwrap_or(0);
             }
         }
-        if q == 0 {
-            continue;
+        if token.eq_ignore_ascii_case(b"br") {
+            br_q = Some(q);
+        } else if token.eq_ignore_ascii_case(b"gzip") {
+            gzip_q = Some(q);
+        } else if token.eq_ignore_ascii_case(b"deflate") {
+            deflate_q = Some(q);
+        } else if token == b"*" {
+            wild_q = Some(q);
         }
-        let (enc, rank) = if token.eq_ignore_ascii_case(b"br") && cfg.brotli {
-            (ContentEncoding::Brotli, 3)
-        } else if token.eq_ignore_ascii_case(b"gzip") && cfg.gzip {
-            (ContentEncoding::Gzip, 2)
-        } else if token.eq_ignore_ascii_case(b"deflate") && cfg.deflate {
-            (ContentEncoding::Deflate, 1)
-        } else {
-            continue;
-        };
-        if q > best_q || (q == best_q && rank > best_rank) {
+    }
+
+    let candidates = [
+        (
+            cfg.brotli,
+            ContentEncoding::Brotli,
+            br_q.or(wild_q).unwrap_or(0),
+            3u8,
+        ),
+        (
+            cfg.gzip,
+            ContentEncoding::Gzip,
+            gzip_q.or(wild_q).unwrap_or(0),
+            2u8,
+        ),
+        (
+            cfg.deflate,
+            ContentEncoding::Deflate,
+            deflate_q.or(wild_q).unwrap_or(0),
+            1u8,
+        ),
+    ];
+
+    let mut best = ContentEncoding::Identity;
+    let mut best_q: u16 = 0;
+    let mut best_rank: u8 = 0;
+    for (enabled, enc, q, rank) in candidates {
+        if enabled && q > 0 && (q > best_q || (q == best_q && rank > best_rank)) {
             best = enc;
             best_q = q;
             best_rank = rank;
@@ -98,10 +123,10 @@ fn parse_qvalue(bytes: &[u8]) -> Option<u16> {
     if bytes.is_empty() || bytes.len() > 5 {
         return None;
     }
-    if bytes == b"1" || bytes == b"1.0" || bytes == b"1.00" || bytes == b"1.000" {
+    if bytes == b"1" || bytes == b"1." || bytes == b"1.0" || bytes == b"1.00" || bytes == b"1.000" {
         return Some(1000);
     }
-    if bytes == b"0" {
+    if bytes == b"0" || bytes == b"0." {
         return Some(0);
     }
     let rest = bytes.strip_prefix(b"0.")?;

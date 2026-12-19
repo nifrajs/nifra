@@ -131,11 +131,7 @@ pub(crate) fn start_head_stream(
     if expect_continue {
         write_buf.extend_from_slice(b"HTTP/1.1 100 Continue\r\n\r\n");
     }
-    let inline_host = req.host.filter(|h| req.host_valid || h.is_ascii());
-    let needed = req.path.len()
-        + req.query.len()
-        + req.content_type.map_or(0, <[u8]>::len)
-        + inline_host.map_or(0, str::len);
+    let (inline_host, needed) = crate::dispatch::batch_head_bytes(req);
     if !st.has_batch_room(needed) {
         drop(st);
         crate::batch::invoke_on_batch_unlocked(shared);

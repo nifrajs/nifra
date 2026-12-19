@@ -74,8 +74,10 @@ function flattenSafeHeaders(headers: Iterable<readonly [string, string]>): strin
 }
 
 function routeHasMiddleware(route: Record<string, unknown>): boolean {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: catalog entries carry plain object metadata; guarded immediately below
   const entry = route.entry as Record<string, unknown> | undefined
   if (!entry) return true
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: descriptor is optional metadata checked via Array.isArray
   const desc = route.descriptor as { capabilities?: readonly unknown[] } | undefined
   const arr = (v: unknown) => Array.isArray(v) && v.length > 0
   return (
@@ -95,16 +97,15 @@ function routeHasMiddleware(route: Record<string, unknown>): boolean {
   )
 }
 
+import type { Engine2NativeServer } from "./abi.ts"
+
 /** Register eligible staticResponse() and echoParam() routes directly in Rust (0 JS calls). */
 export function registerFastRoutes(
   app: object,
-  server: {
-    setStaticRoute(path: string, status: number, flatHeaders: string[], body: Buffer): void
-    setStaticPostRoute(path: string, status: number, flatHeaders: string[], body: Buffer): void
-    setParamRoute(prefix: string, suffix: string, status: number, flatHeaders: string[]): void
-  },
+  server: Pick<Engine2NativeServer, "setStaticRoute" | "setStaticPostRoute" | "setParamRoute">,
   hasStatic: boolean,
 ): void {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: catalog.entries is runtime-checked with typeof === "function" below
   const catalog = Reflect.get(app, "catalog") as
     | { entries?: () => readonly Record<string, unknown>[] }
     | undefined
@@ -139,9 +140,12 @@ export function registerFastRoutes(
     if ((method !== "GET" && method !== "POST") || typeof path !== "string") continue
     if (method === "GET" && hasStatic) continue
     if (routeHasMiddleware(route)) continue
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: routeHasMiddleware returned false so route.entry is verified truthy
     const entry = route.entry as Record<string, unknown>
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: optional pattern metadata with defaulted paramNames array
     const pattern = route.pattern as { paramNames?: readonly string[] } | undefined
     const params = pattern?.paramNames ?? []
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: staticResponse is produced by Nifra route builder when present
     const reply = entry.staticResponse as
       | { status: number; headers: Iterable<readonly [string, string]>; body?: Uint8Array | string }
       | undefined

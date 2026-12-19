@@ -3,7 +3,19 @@
 use crate::date::IMF_LEN;
 use crate::h1::reason_phrase;
 
-/// Write a streaming HTTP/1.1 response head. Uses `content-length` when known, else `chunked`.
+fn write_header_value_latin1(out: &mut Vec<u8>, val: &str) {
+    if val.is_ascii() {
+        out.extend_from_slice(val.as_bytes());
+    } else {
+        out.reserve(val.chars().count());
+        for c in val.chars() {
+            out.push(c as u8);
+        }
+    }
+}
+
+/// Write a streaming HTTP/1.1 response head. Uses `content-length` when known, `chunked` for
+/// HTTP/1.1 unknown length, or close-delimited raw bytes for HTTP/1.0 unknown length.
 pub fn write_stream_head(
     out: &mut Vec<u8>,
     status: u16,
@@ -11,6 +23,28 @@ pub fn write_stream_head(
     content_length: Option<u64>,
     date_text: &[u8; IMF_LEN],
     close_after: bool,
+) {
+    write_stream_head_versioned(
+        out,
+        status,
+        headers,
+        content_length,
+        date_text,
+        close_after,
+        false,
+    );
+}
+
+/// Version-aware variant of `write_stream_head` (`http10` uses close-delimited raw bytes when
+/// `content_length` is unknown).
+pub fn write_stream_head_versioned(
+    out: &mut Vec<u8>,
+    status: u16,
+    headers: &[(&str, &str)],
+    content_length: Option<u64>,
+    date_text: &[u8; IMF_LEN],
+    close_after: bool,
+    http10: bool,
 ) {
     let mut status_buf = itoa::Buffer::new();
     let status_s = status_buf.format(status);
@@ -32,20 +66,23 @@ pub fn write_stream_head(
         }
         out.extend_from_slice(name.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(val.as_bytes());
+        write_header_value_latin1(out, val);
         out.extend_from_slice(b"\r\n");
     }
 
-    if let Some(len) = content_length {
-        let mut len_buf = itoa::Buffer::new();
-        out.extend_from_slice(b"content-length: ");
-        out.extend_from_slice(len_buf.format(len).as_bytes());
-        out.extend_from_slice(b"\r\n");
-    } else if !matches!(status, 100..=199 | 204 | 205 | 304) {
-        out.extend_from_slice(b"transfer-encoding: chunked\r\n");
+    let bodyless = matches!(status, 100..=199 | 204 | 205 | 304);
+    if !bodyless {
+        if let Some(len) = content_length {
+            let mut len_buf = itoa::Buffer::new();
+            out.extend_from_slice(b"content-length: ");
+            out.extend_from_slice(len_buf.format(len).as_bytes());
+            out.extend_from_slice(b"\r\n");
+        } else if !http10 {
+            out.extend_from_slice(b"transfer-encoding: chunked\r\n");
+        }
     }
 
-    if close_after {
+    if close_after || (http10 && content_length.is_none() && !bodyless) {
         out.extend_from_slice(b"connection: close\r\n");
     }
     out.extend_from_slice(b"\r\n");
@@ -86,7 +123,7 @@ pub fn write_informational_frame(out: &mut Vec<u8>, status: u16, headers: &[(&st
     for &(name, val) in headers {
         out.extend_from_slice(name.as_bytes());
         out.extend_from_slice(b": ");
-        out.extend_from_slice(val.as_bytes());
+        write_header_value_latin1(out, val);
         out.extend_from_slice(b"\r\n");
     }
     out.extend_from_slice(b"\r\n");

@@ -146,13 +146,15 @@ impl Engine2Server {
 
     #[napi(catch_unwind)]
     pub fn ws_send(&self, ws_id: u32, is_binary: bool, payload: Buffer) -> bool {
-        ws_send(
+        let ok = ws_send(
             &self.server,
             &mut self.shared.borrow_mut(),
             ws_id,
             is_binary,
             payload.as_ref(),
-        )
+        );
+        ops::fire_deferred_ws_closes(&self.shared);
+        ok
     }
 
     #[napi(catch_unwind)]
@@ -162,7 +164,9 @@ impl Engine2Server {
 
     #[napi(catch_unwind)]
     pub fn ws_cork_end(&self, ws_id: u32) -> bool {
-        ws_cork_end(&self.server, &mut self.shared.borrow_mut(), ws_id)
+        let ok = ws_cork_end(&self.server, &mut self.shared.borrow_mut(), ws_id);
+        ops::fire_deferred_ws_closes(&self.shared);
+        ok
     }
 
     #[napi(catch_unwind)]
@@ -209,13 +213,15 @@ impl Engine2Server {
 
     #[napi(catch_unwind)]
     pub fn ws_close(&self, ws_id: u32, code: Option<u32>, reason: Option<String>) -> bool {
-        ws_close(
+        let ok = ws_close(
             &self.server,
             &mut self.shared.borrow_mut(),
             ws_id,
             code.unwrap_or(1000) as u16,
             reason.as_deref().unwrap_or(""),
-        )
+        );
+        ops::fire_deferred_ws_closes(&self.shared);
+        ok
     }
 
     #[napi]
@@ -307,18 +313,21 @@ impl Engine2Server {
             &mut self.shared.borrow_mut(),
             count,
         );
+        ops::fire_deferred_aborts(&self.shared);
     }
 
     #[napi(catch_unwind)]
     pub fn respond_prepared(&self, req_id: u32, template_id: u32, body: Buffer) -> bool {
-        self.with_flush_stamp(|server, st, stamp| {
+        let ok = self.with_flush_stamp(|server, st, stamp| {
             finish_prepared(server, st, req_id, template_id, body.as_ref(), stamp)
-        })
+        });
+        ops::fire_deferred_aborts(&self.shared);
+        ok
     }
 
     #[napi(catch_unwind)]
     pub fn respond_block(&self, req_id: u32, status: u32, block: String, body: Buffer) -> bool {
-        self.with_flush_stamp(|server, st, stamp| {
+        let ok = self.with_flush_stamp(|server, st, stamp| {
             finish_block(
                 server,
                 st,
@@ -328,7 +337,9 @@ impl Engine2Server {
                 body.as_ref(),
                 stamp,
             )
-        })
+        });
+        ops::fire_deferred_aborts(&self.shared);
+        ok
     }
 
     #[napi(catch_unwind)]
@@ -377,7 +388,9 @@ impl Engine2Server {
 
     #[napi(catch_unwind)]
     pub fn abort_stream(&self, req_id: u32) -> bool {
-        stream_abort(&self.server, &mut self.shared.borrow_mut(), req_id)
+        let ok = stream_abort(&self.server, &mut self.shared.borrow_mut(), req_id);
+        ops::fire_deferred_aborts(&self.shared);
+        ok
     }
 
     #[napi(catch_unwind)]
@@ -454,7 +467,13 @@ impl Engine2Server {
 
     #[napi]
     pub fn has_unsent_output(&self) -> bool {
-        self.server.has_unsent_output()
+        if self.server.has_unsent_output() {
+            return true;
+        }
+        self.shared.borrow().conns.iter().any(|c| {
+            c.h2.as_ref()
+                .is_some_and(|h2| h2.conn.queued_output_bytes() > 0)
+        })
     }
 
     #[napi]

@@ -30,9 +30,11 @@ impl HpackDecoder {
         &mut self,
         input: &[u8],
         max_headers: usize,
+        max_header_bytes: usize,
     ) -> Result<Vec<(String, String)>, &'static str> {
         let mut out = Vec::new();
         let mut pos = 0usize;
+        let mut decoded_bytes = 0usize;
 
         while pos < input.len() {
             let first = input[pos];
@@ -41,11 +43,14 @@ impl HpackDecoder {
                 let (idx, n) = decode_int(&input[pos..], 7)?;
                 pos += n;
                 let (k, v) = self.get_indexed(idx)?;
+                decoded_bytes = decoded_bytes.saturating_add(k.chars().count() + v.chars().count());
                 out.push((k.to_owned(), v.to_owned()));
             } else if (first & 0x40) != 0 {
                 // Literal Header Field with Incremental Indexing (6.2.1)
                 let (name, val, consumed) = self.decode_literal_field(&input[pos..], 6)?;
                 pos += consumed;
+                decoded_bytes =
+                    decoded_bytes.saturating_add(name.chars().count() + val.chars().count());
                 self.insert(name.clone(), val.clone());
                 out.push((name, val));
             } else if (first & 0x20) != 0 {
@@ -61,10 +66,15 @@ impl HpackDecoder {
                 // Literal without indexing (6.2.2) or never indexed (6.2.3)
                 let (name, val, consumed) = self.decode_literal_field(&input[pos..], 4)?;
                 pos += consumed;
+                decoded_bytes =
+                    decoded_bytes.saturating_add(name.chars().count() + val.chars().count());
                 out.push((name, val));
             }
-            if out.len() > max_headers {
+            if max_headers > 0 && out.len() > max_headers {
                 return Err("too many headers");
+            }
+            if max_header_bytes > 0 && decoded_bytes > max_header_bytes {
+                return Err("headers too large");
             }
         }
         Ok(out)
@@ -103,7 +113,7 @@ impl HpackDecoder {
     }
 
     fn insert(&mut self, name: String, val: String) {
-        let entry_size = name.len() + val.len() + ENTRY_OVERHEAD;
+        let entry_size = name.chars().count() + val.chars().count() + ENTRY_OVERHEAD;
         if entry_size > self.max_table_size {
             self.dynamic.clear();
             self.dyn_size = 0;
@@ -117,7 +127,7 @@ impl HpackDecoder {
     fn evict(&mut self) {
         while self.dyn_size > self.max_table_size {
             if let Some((k, v)) = self.dynamic.pop_back() {
-                self.dyn_size -= k.len() + v.len() + ENTRY_OVERHEAD;
+                self.dyn_size -= k.chars().count() + v.chars().count() + ENTRY_OVERHEAD;
             } else {
                 self.dyn_size = 0;
                 break;
@@ -164,7 +174,12 @@ fn encode_header_fields(headers: &[(&str, &str)], out: &mut Vec<u8>) {
             out.push(0x00);
             encode_lowercase_string(name.as_bytes(), out);
         }
-        encode_raw_string(val.as_bytes(), out);
+        if val.is_ascii() {
+            encode_raw_string(val.as_bytes(), out);
+        } else {
+            let octets: Vec<u8> = val.chars().map(|c| c as u8).collect();
+            encode_raw_string(&octets, out);
+        }
     }
 }
 

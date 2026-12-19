@@ -28,7 +28,7 @@ pub struct WsConn {
 impl WsConn {
     pub fn new(max_message_size: usize) -> Self {
         Self {
-            max_message_size: max_message_size.max(1024),
+            max_message_size,
             frag_opcode: 0,
             frag_compressed: false,
             frag_buf: Vec::new(),
@@ -250,6 +250,9 @@ impl WsConn {
         payload: Vec<u8>,
         out_events: &mut Vec<WsEvent>,
     ) -> Result<(), u16> {
+        if self.close_sent {
+            return Ok(());
+        }
         let data = if compressed {
             let cap = self
                 .deflate

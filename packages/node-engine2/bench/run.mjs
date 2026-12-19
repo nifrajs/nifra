@@ -9,16 +9,7 @@ const POST_LUA = path.join(__dirname, "post.lua")
 const TARGETS = [
   { name: "@nifrajs/node", env: { BENCH_ENGINE: "node" } },
   { name: "node-engine (v1)", env: { BENCH_ENGINE: "v1" } },
-  {
-    name: "node-engine2 (v2)",
-    env: {
-      BENCH_ENGINE: "v2",
-      NIFRA_RUST_ENGINE2_PATH: path.resolve(
-        __dirname,
-        "../../../native/nifra-engine2/target/release/libnifra_napi2.dylib",
-      ),
-    },
-  },
+  { name: "node-engine2 (v2)", env: { BENCH_ENGINE: "v2" } },
 ]
 
 const CASES = [
@@ -61,8 +52,14 @@ function parseWrk(out) {
   const rps = Number(out.match(/Requests\/sec:\s+([\d.]+)/)?.[1] ?? 0)
   const p50 = out.match(/50%\s+([\d.]+\w+)/)?.[1] ?? "-"
   const p99 = out.match(/99%\s+([\d.]+\w+)/)?.[1] ?? "-"
-  const errs = out.match(/Non-2xx or 3xx responses:\s+(\d+)/)?.[1] ?? "0"
-  return { rps, p50, p99, errs: Number(errs) }
+  const statusErrs = Number(out.match(/Non-2xx or 3xx responses:\s+(\d+)/)?.[1] ?? 0)
+  const sockMatch = out.match(
+    /Socket errors:\s+connect\s+(\d+),\s+read\s+(\d+),\s+write\s+(\d+),\s+timeout\s+(\d+)/,
+  )
+  const sockErrs = sockMatch
+    ? Number(sockMatch[1]) + Number(sockMatch[2]) + Number(sockMatch[3]) + Number(sockMatch[4])
+    : 0
+  return { rps, p50, p99, errs: statusErrs + sockErrs }
 }
 
 const results = []

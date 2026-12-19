@@ -16,5 +16,6 @@ pub use parse::{
 pub use smuggling::{is_valid_host, method_to_idx, trim_ows};
 pub use stream_frame::{
     write_chunk, write_final_chunk, write_informational_frame, write_stream_head,
+    write_stream_head_versioned,
 };
 pub use template::{reason_phrase, write_block_response_at, PreparedTemplates};

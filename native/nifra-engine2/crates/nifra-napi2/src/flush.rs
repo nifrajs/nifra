@@ -93,7 +93,7 @@ pub(crate) fn flush_batch(
             let conn_id = slot_conn_id.or_else(|| st.remove_pending(req_id).map(|p| p.conn_id));
             if let Some(cid) = conn_id {
                 server.close_conn(cid);
-                st.conns.remove(cid);
+                crate::dispatch_events::abort_conn_siblings(st, cid);
             }
             i += 1;
         }
@@ -152,6 +152,11 @@ fn finish_response(
     body: &[u8],
     stamp: &mut FlushStamp<'_>,
 ) -> bool {
+    if let FlushKind::Prepared(tpl) = kind {
+        if st.templates.meta(tpl).is_none() {
+            return false;
+        }
+    }
     let Some(mut pending) = take_pending(st, req_id, &mut stamp.out_conn_id) else {
         return false;
     };
@@ -229,8 +234,7 @@ fn finish_response(
         req_id,
         stamp.frame,
         !pending.keep_alive,
-    );
-    true
+    )
 }
 
 fn finish_h2_pending(
@@ -361,8 +365,7 @@ fn try_deliver_compressed_h1(
         req_id,
         stamp.frame,
         !pending.keep_alive,
-    );
-    true
+    )
 }
 
 fn deliver_h1_frame(
@@ -372,14 +375,14 @@ fn deliver_h1_frame(
     req_id: u32,
     frame: &mut Vec<u8>,
     close_after: bool,
-) {
+) -> bool {
     let Some(conn) = st.conns.get_mut(conn_id) else {
-        return;
+        return false;
     };
     if !conn.is_head(req_id) {
         // Out-of-order pipelined response: park until it reaches the front of the FIFO queue.
         conn.park_frame(req_id, frame.clone(), close_after);
-        return;
+        return true;
     }
     let mut should_close = close_after;
     conn.finish_head(frame, &mut should_close);
@@ -387,7 +390,14 @@ fn deliver_h1_frame(
         should_close = true;
     }
     let res = server.write_to_conn(conn_id, frame, should_close);
-    if should_close || res == nifra_io2::WriteResult::Closed {
+    if res == nifra_io2::WriteResult::Closed {
+        if !should_close {
+            crate::dispatch_events::abort_conn_siblings(st, conn_id);
+            return false;
+        }
+        st.conns.remove(conn_id);
+    } else if should_close {
         st.conns.remove(conn_id);
     }
+    true
 }

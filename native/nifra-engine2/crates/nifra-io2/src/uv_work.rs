@@ -49,21 +49,34 @@ where
     Ok(())
 }
 
+/// # Safety
+/// `req` must be a live `uv_work_t*` initialized by `queue_uv_work`.
+unsafe fn work_data<T, W, A>(req: *mut c_void) -> Option<(&'static UvApi, *mut WorkBox<T, W, A>)>
+where
+    T: Send + 'static,
+    W: FnOnce() -> T + Send + 'static,
+    A: FnOnce(T) + 'static,
+{
+    let uv = crate::uv_ffi::uv_api().ok()?;
+    // SAFETY: Caller guarantees `req` is a valid `uv_work_t*` set in `queue_uv_work`.
+    let ptr = unsafe { (uv.req_get_data)(req) }.cast::<WorkBox<T, W, A>>();
+    Some((uv, ptr))
+}
+
 unsafe extern "C" fn on_work<T, W, A>(req: *mut c_void)
 where
     T: Send + 'static,
     W: FnOnce() -> T + Send + 'static,
     A: FnOnce(T) + 'static,
 {
-    // SAFETY: Runs on libuv worker thread; only touches `work` (Send) and `result` (Send).
-    let uv = match crate::uv_ffi::uv_api() {
-        Ok(api) => api,
-        Err(_) => return,
+    // SAFETY: Runs on libuv worker thread; `req` was set by `queue_uv_work`.
+    let Some((_uv, ptr)) = (unsafe { work_data::<T, W, A>(req) }) else {
+        return;
     };
-    let ptr = unsafe { (uv.req_get_data)(req) }.cast::<WorkBox<T, W, A>>();
     if ptr.is_null() {
         return;
     }
+    // SAFETY: Runs exclusively on libuv worker thread while the loop holds no borrow of `WorkBox`.
     let wb = unsafe { &mut *ptr };
     if let Some(f) = wb.work.take() {
         wb.result = Some(f());
@@ -76,16 +89,16 @@ where
     W: FnOnce() -> T + Send + 'static,
     A: FnOnce(T) + 'static,
 {
-    // SAFETY: Runs on the main event-loop thread; owns and frees both `WorkBox` and `req`.
-    let uv = match crate::uv_ffi::uv_api() {
-        Ok(api) => api,
-        Err(_) => return,
+    // SAFETY: Runs on the main event-loop thread; `req` was set by `queue_uv_work`.
+    let Some((uv, ptr)) = (unsafe { work_data::<T, W, A>(req) }) else {
+        return;
     };
-    let ptr = unsafe { (uv.req_get_data)(req) }.cast::<WorkBox<T, W, A>>();
+    // SAFETY: libuv has finished with `req` and we allocated it with `uv.work_req_size`.
     unsafe { free_handle(req, uv.work_req_size) };
     if ptr.is_null() {
         return;
     }
+    // SAFETY: Worker finished and `on_after_work` runs once on the event-loop thread, reclaiming `Box`.
     let mut wb = unsafe { Box::from_raw(ptr) };
     let _ = wb.uv;
     if status == 0 {

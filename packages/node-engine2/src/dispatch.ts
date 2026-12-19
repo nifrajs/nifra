@@ -151,7 +151,9 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
     } else if (queue.queueOutcome(source.requestId, outcome, isHead)) {
       source.responseStatus = outcome.kind === "response" ? outcome.response.status : outcome.status
       source.settled = true
+      inflight.delete(source.requestId)
       source.release()
+      queue.flushSoon()
       if (pooledSource === undefined && source.canReuse()) pooledSource = source
     } else {
       inflight.set(source.requestId, source)
@@ -162,6 +164,7 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
   const dispatchBatched = (i: number): void => {
     const b = i * inSlotU32s
     const reqId = inMeta[b] ?? 0
+    if (reqId === 0) return
     const flags = inMeta[b + 1] ?? 0
 
     let authority: string | undefined
@@ -341,10 +344,14 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
           if (hit instanceof Promise) {
             inflight.set(reqId, source)
             hit.then(
-              (r) =>
-                r !== undefined
-                  ? settleOutcome(source, r, isHead)
-                  : dispatchOutcome(source, outcomeOf(source), isHead),
+              (r) => {
+                try {
+                  if (r !== undefined) settleOutcome(source, r, isHead)
+                  else dispatchOutcome(source, outcomeOf(source), isHead)
+                } catch (err) {
+                  fail(source, err)
+                }
+              },
               (err: unknown) => fail(source, err),
             )
             return

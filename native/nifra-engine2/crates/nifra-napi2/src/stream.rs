@@ -4,7 +4,7 @@
 use nifra_http2::compress::{negotiate_encoding, CompressionConfig, ContentEncoding};
 use nifra_http2::date;
 use nifra_http2::h1::{
-    find_header_value, write_chunk, write_final_chunk, write_informational_frame, write_stream_head,
+    find_header_value, write_chunk, write_final_chunk, write_informational_frame,
 };
 use nifra_io2::{UvServer, WriteResult};
 
@@ -20,22 +20,32 @@ pub(crate) fn stream_write_head(
     flat_headers: &[String],
     content_length: Option<u64>,
 ) -> bool {
-    let Some(pending) = st.pending.get_mut(req_id) else {
+    let Some(pending) = st.pending.get(req_id) else {
         return false;
     };
     let conn_id = pending.conn_id;
     let keep_alive = pending.keep_alive;
     let h2_stream = pending.h2_stream_id();
-    let chunked = content_length.is_none() && !matches!(status, 100..=199 | 204 | 205 | 304);
-    let cold = pending.cold.get_or_insert_with(Box::<PendingCold>::default);
-    if cold.stream.as_ref().is_some_and(|s| s.head_written) {
+    let http10 = h2_stream.is_none() && is_http10_head(pending.raw_head.as_bytes(&st.batch_heads));
+    let chunked =
+        !http10 && content_length.is_none() && !matches!(status, 100..=199 | 204 | 205 | 304);
+    if pending
+        .cold
+        .as_ref()
+        .and_then(|c| c.stream)
+        .is_some_and(|s| s.head_written)
+    {
         return false;
     }
-    cold.stream = Some(StreamState {
-        chunked,
-        head_written: true,
-    });
     if let Some(stream_id) = h2_stream {
+        if let Some(p) = st.pending.get_mut(req_id) {
+            p.cold
+                .get_or_insert_with(Box::<PendingCold>::default)
+                .stream = Some(StreamState {
+                chunked: false,
+                head_written: true,
+            });
+        }
         return crate::h2::h2_write_head(
             server,
             st,
@@ -49,13 +59,14 @@ pub(crate) fn stream_write_head(
     let Some(res) =
         write_h1_head_frame(server, st, conn_id, req_id, flat_headers, |frame, pairs| {
             let (_, date_text) = date::now_cached();
-            write_stream_head(
+            nifra_http2::h1::write_stream_head_versioned(
                 frame,
                 status,
                 pairs,
                 content_length,
                 &date_text,
                 !keep_alive,
+                http10,
             );
             true
         })
@@ -67,7 +78,23 @@ pub(crate) fn stream_write_head(
         st.conns.remove(conn_id);
         return false;
     }
+    if let Some(p) = st.pending.get_mut(req_id) {
+        p.cold
+            .get_or_insert_with(Box::<PendingCold>::default)
+            .stream = Some(StreamState {
+            chunked,
+            head_written: true,
+        });
+    }
     true
+}
+
+fn is_http10_head(raw_head: &[u8]) -> bool {
+    let end = raw_head
+        .windows(2)
+        .position(|w| w == b"\r\n")
+        .unwrap_or(raw_head.len());
+    raw_head[..end].ends_with(b" HTTP/1.0")
 }
 
 /// Write a streaming chunk. Returns `true` when socket is ready for more, `false` on backpressure.
@@ -109,7 +136,8 @@ pub(crate) fn stream_write_chunk(
     };
     if res == WriteResult::Closed {
         st.remove_pending(req_id);
-        st.conns.remove(conn_id);
+        st.deferred_aborts.push(req_id);
+        crate::dispatch_events::abort_conn_siblings(st, conn_id);
         return false;
     }
     res == WriteResult::Written
@@ -131,7 +159,7 @@ pub(crate) fn stream_end(
     let conn_id = pending.conn_id;
     if let Some(stream_id) = pending.h2_stream_id() {
         let trailers = pending.take_res_trailers();
-        crate::h2::h2_write_data(
+        let ok = crate::h2::h2_write_data(
             server,
             st,
             conn_id,
@@ -140,7 +168,7 @@ pub(crate) fn stream_end(
             true,
             &trailers,
         );
-        return true;
+        return ok;
     }
     let mut should_close = !pending.keep_alive;
     let mut frame = std::mem::take(&mut st.scratch_frame);
@@ -184,13 +212,7 @@ pub(crate) fn stream_abort(server: &UvServer, st: &mut SharedState, req_id: u32)
         return crate::h2::h2_abort_stream(server, st, conn_id, stream_id);
     }
     server.close_conn(conn_id);
-    if let Some(mut conn) = st.conns.remove(conn_id) {
-        let mut ids = Vec::new();
-        conn.drain_req_ids(&mut ids);
-        for id in ids {
-            st.remove_pending(id);
-        }
-    }
+    crate::dispatch_events::abort_conn_siblings(st, conn_id);
     true
 }
 

@@ -5,10 +5,6 @@ import { fileURLToPath } from "node:url"
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const SERVER_SCRIPT = path.join(__dirname, "server.mjs")
 const POST_LUA = path.join(__dirname, "post.lua")
-const ENGINE2_DYLIB = path.resolve(
-  __dirname,
-  "../../../native/nifra-engine2/target/release/libnifra_napi2.dylib",
-)
 
 const CASES = [
   { name: "GET /json", path: "/json", lua: null },
@@ -47,17 +43,21 @@ function runWrk(url, durationSec, lua) {
   const rps = Math.round(Number(out.match(/Requests\/sec:\s+([\d.]+)/)?.[1] ?? 0))
   const p50 = out.match(/50%\s+([\d.]+\w+)/)?.[1] ?? "-"
   const p99 = out.match(/99%\s+([\d.]+\w+)/)?.[1] ?? "-"
-  const errs = Number(out.match(/Non-2xx or 3xx responses:\s+(\d+)/)?.[1] ?? 0)
-  return { rps, p50, p99, errs }
+  const statusErrs = Number(out.match(/Non-2xx or 3xx responses:\s+(\d+)/)?.[1] ?? 0)
+  const sockMatch = out.match(
+    /Socket errors:\s+connect\s+(\d+),\s+read\s+(\d+),\s+write\s+(\d+),\s+timeout\s+(\d+)/,
+  )
+  const sockErrs = sockMatch
+    ? Number(sockMatch[1]) + Number(sockMatch[2]) + Number(sockMatch[3]) + Number(sockMatch[4])
+    : 0
+  return { rps, p50, p99, errs: statusErrs + sockErrs }
 }
 
-const v1 = await startServer({ BENCH_ENGINE: "v1" })
-const v2 = await startServer({
-  BENCH_ENGINE: "v2",
-  NIFRA_RUST_ENGINE2_PATH: ENGINE2_DYLIB,
-})
-
+let v1
+let v2
 try {
+  v1 = await startServer({ BENCH_ENGINE: "v1" })
+  v2 = await startServer({ BENCH_ENGINE: "v2" })
   for (const c of CASES) {
     const u1 = `http://127.0.0.1:${v1.port}${c.path}`
     const u2 = `http://127.0.0.1:${v2.port}${c.path}`
@@ -84,6 +84,6 @@ try {
     )
   }
 } finally {
-  v1.child.kill("SIGTERM")
-  v2.child.kill("SIGTERM")
+  v1?.child.kill("SIGTERM")
+  v2?.child.kill("SIGTERM")
 }
