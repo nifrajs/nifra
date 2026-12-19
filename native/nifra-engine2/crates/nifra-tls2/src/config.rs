@@ -1,16 +1,22 @@
-//! `rustls` server configuration builder and lock-free `ArcSwap` hot-reload holder.
+//! `rustls` server configuration builder, policy validation, shared session tickets,
+//! and lock-free `ArcSwap` hot-reload holder.
 
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use arc_swap::ArcSwap;
-use rustls::crypto::aws_lc_rs;
-use rustls::server::WebPkiClientVerifier;
+use aws_lc_rs::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
+use aws_lc_rs::digest::{Context, SHA256};
+use aws_lc_rs::rand::{SecureRandom, SystemRandom};
+use rustls::crypto::{aws_lc_rs as tls_aws_lc_rs, SupportedKxGroup};
+use rustls::server::{ProducesTickets, WebPkiClientVerifier};
 use rustls::version::{TLS12, TLS13};
-use rustls::{RootCertStore, ServerConfig, SupportedProtocolVersion};
+use rustls::{RootCertStore, ServerConfig, SupportedCipherSuite, SupportedProtocolVersion};
 
-use crate::pem::{build_certified_key, parse_certs};
+use crate::pem::{build_certified_key, parse_certs, parse_crls};
 use crate::sni::SniResolver;
+
+const TICKET_LIFETIME_SECS: u32 = 6 * 60 * 60;
 
 #[derive(Clone, Debug)]
 pub struct TlsSniInput {
@@ -24,26 +30,211 @@ pub struct TlsConfigInput {
     pub cert_pem: Vec<u8>,
     pub key_pem: Vec<u8>,
     pub ca_pem: Option<Vec<u8>>,
+    pub crl_pem: Option<Vec<u8>>,
     pub request_cert: bool,
     pub reject_unauthorized: bool,
     pub min_version: Option<String>,
     pub max_version: Option<String>,
+    pub ciphers: Option<String>,
+    pub ciphersuites: Option<String>,
+    pub ecdh_curve: Option<String>,
+    pub ticket_keys: Option<Vec<u8>>,
     pub alpn_h2: bool,
     pub sni: Vec<TlsSniInput>,
+}
+
+struct TicketState {
+    ticketer: Arc<dyn ProducesTickets>,
+    policy_digest: [u8; 32],
+    shared_keys: Option<Vec<u8>>,
+}
+
+struct TicketKey {
+    name: [u8; 16],
+    aead: LessSafeKey,
+}
+
+/// Cross-worker TLS session ticketer backed by AES-256-GCM (`aws-lc-rs`) using shared keys.
+///
+/// Key material consists of one or more 48-byte entries (`16B key_name || 32B AES-256-GCM key`),
+/// newest first. The first entry seals new tickets; every entry opens them so keys can rotate
+/// cleanly across cluster workers. Tickets bind both `key_name` and the TLS security `policy_digest`
+/// in AEAD AAD and enforce a 6-hour lifetime stamp inside the sealed payload.
+struct SharedKeyTicketer {
+    keys: Vec<TicketKey>,
+    policy_digest: [u8; 32],
+    rng: SystemRandom,
+}
+
+impl std::fmt::Debug for SharedKeyTicketer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SharedKeyTicketer").finish_non_exhaustive()
+    }
+}
+
+fn unix_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+#[inline]
+fn ticket_aad(key_name: &[u8; 16], policy_digest: &[u8; 32]) -> [u8; 48] {
+    let mut aad = [0u8; 48];
+    aad[..16].copy_from_slice(key_name);
+    aad[16..].copy_from_slice(policy_digest);
+    aad
+}
+
+impl SharedKeyTicketer {
+    fn from_bytes_with_policy(raw: &[u8], policy_digest: [u8; 32]) -> io::Result<Self> {
+        if raw.is_empty() || !raw.len().is_multiple_of(48) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "TLS ticket keys must be one or more 48-byte entries (16-byte name + 32-byte key)",
+            ));
+        }
+        let mut keys: Vec<TicketKey> = Vec::with_capacity(raw.len() / 48);
+        for entry in raw.as_chunks::<48>().0 {
+            let mut name = [0u8; 16];
+            name.copy_from_slice(&entry[..16]);
+            if keys.iter().any(|k| k.name == name) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "duplicate TLS ticket key name",
+                ));
+            }
+            let unbound = UnboundKey::new(&AES_256_GCM, &entry[16..]).map_err(|_| {
+                io::Error::new(io::ErrorKind::InvalidInput, "invalid TLS ticket key")
+            })?;
+            keys.push(TicketKey {
+                name,
+                aead: LessSafeKey::new(unbound),
+            });
+        }
+        Ok(Self {
+            keys,
+            policy_digest,
+            rng: SystemRandom::new(),
+        })
+    }
+
+    fn seal(&self, issued: u64, plain: &[u8]) -> Option<Vec<u8>> {
+        let key = self.keys.first()?;
+        let mut nonce_bytes = [0u8; 12];
+        self.rng.fill(&mut nonce_bytes).ok()?;
+        let nonce = Nonce::assume_unique_for_key(nonce_bytes);
+        let mut in_out = Vec::with_capacity(8 + plain.len() + 16);
+        in_out.extend_from_slice(&issued.to_be_bytes());
+        in_out.extend_from_slice(plain);
+        let aad = ticket_aad(&key.name, &self.policy_digest);
+        key.aead
+            .seal_in_place_append_tag(nonce, Aad::from(&aad), &mut in_out)
+            .ok()?;
+        let mut ticket = Vec::with_capacity(16 + 12 + in_out.len());
+        ticket.extend_from_slice(&key.name);
+        ticket.extend_from_slice(&nonce_bytes);
+        ticket.extend_from_slice(&in_out);
+        Some(ticket)
+    }
+}
+
+impl ProducesTickets for SharedKeyTicketer {
+    fn enabled(&self) -> bool {
+        true
+    }
+
+    fn lifetime(&self) -> u32 {
+        TICKET_LIFETIME_SECS
+    }
+
+    fn encrypt(&self, plain: &[u8]) -> Option<Vec<u8>> {
+        self.seal(unix_secs(), plain)
+    }
+
+    fn decrypt(&self, cipher: &[u8]) -> Option<Vec<u8>> {
+        if cipher.len() < 16 + 12 + 16 {
+            return None;
+        }
+        let key = self.keys.iter().find(|k| cipher[..16] == k.name)?;
+        let mut nonce_bytes = [0u8; 12];
+        nonce_bytes.copy_from_slice(&cipher[16..28]);
+        let nonce = Nonce::assume_unique_for_key(nonce_bytes);
+        let mut buf = cipher[28..].to_vec();
+        let aad = ticket_aad(&key.name, &self.policy_digest);
+        let plain = key
+            .aead
+            .open_in_place(nonce, Aad::from(&aad), &mut buf)
+            .ok()?;
+        let (issued, rest) = plain.split_first_chunk::<8>()?;
+        let age = unix_secs().saturating_sub(u64::from_be_bytes(*issued));
+        (age <= u64::from(TICKET_LIFETIME_SECS)).then(|| rest.to_vec())
+    }
+}
+
+fn feed_opt_bytes(ctx: &mut Context, bytes: Option<&[u8]>) {
+    match bytes {
+        Some(slice) => {
+            ctx.update(&[1]);
+            ctx.update(&(slice.len() as u64).to_be_bytes());
+            ctx.update(slice);
+        }
+        None => ctx.update(&[0]),
+    }
+}
+
+/// Deterministic SHA-256 digest of TLS authentication & security policy (excludes leaf cert/key and
+/// `ticket_keys` so cert-only renewals and ticket-key rotations preserve sessions under equal policy).
+fn policy_digest(input: &TlsConfigInput) -> [u8; 32] {
+    let mut ctx = Context::new(&SHA256);
+    ctx.update(b"nifra-tls2-policy-v1");
+    feed_opt_bytes(&mut ctx, input.ca_pem.as_deref());
+    feed_opt_bytes(&mut ctx, input.crl_pem.as_deref());
+    ctx.update(&[
+        u8::from(input.request_cert),
+        u8::from(input.reject_unauthorized),
+    ]);
+    feed_opt_bytes(&mut ctx, input.min_version.as_deref().map(str::as_bytes));
+    feed_opt_bytes(&mut ctx, input.max_version.as_deref().map(str::as_bytes));
+    feed_opt_bytes(&mut ctx, input.ciphers.as_deref().map(str::as_bytes));
+    feed_opt_bytes(&mut ctx, input.ciphersuites.as_deref().map(str::as_bytes));
+    feed_opt_bytes(&mut ctx, input.ecdh_curve.as_deref().map(str::as_bytes));
+    let digest = ctx.finish();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(digest.as_ref());
+    out
 }
 
 /// Lock-free holder for the active `rustls::ServerConfig` and runtime-mutable `SniResolver`.
 pub struct TlsHolder {
     config: ArcSwap<ServerConfig>,
     sni: ArcSwap<SniResolver>,
+    ticket_state: Mutex<TicketState>,
 }
 
 impl TlsHolder {
     pub fn new(input: &TlsConfigInput) -> io::Result<Self> {
-        let (cfg, sni) = build_bundle(input)?;
+        let fp = policy_digest(input);
+        let (ticketer, shared_keys): (Arc<dyn ProducesTickets>, Option<Vec<u8>>) =
+            match &input.ticket_keys {
+                Some(bytes) => (
+                    Arc::new(SharedKeyTicketer::from_bytes_with_policy(bytes, fp)?),
+                    Some(bytes.clone()),
+                ),
+                None => (
+                    tls_aws_lc_rs::Ticketer::new().map_err(|e| io::Error::other(e.to_string()))?,
+                    None,
+                ),
+            };
+        let (cfg, sni) = build_bundle(input, Arc::clone(&ticketer))?;
         Ok(Self {
             config: ArcSwap::from_pointee(cfg),
             sni: ArcSwap::from(sni),
+            ticket_state: Mutex::new(TicketState {
+                ticketer,
+                policy_digest: fp,
+                shared_keys,
+            }),
         })
     }
 
@@ -54,12 +245,43 @@ impl TlsHolder {
     }
 
     /// Atomically replace the active TLS config and certificates without dropping live connections.
-    /// Builds a fresh `SniResolver` so connections accepted under the previous config keep its
-    /// resolver alongside its protocol policy.
+    /// Session tickets survive cert/key rotation when security policy is unchanged; any change to
+    /// mTLS/CRL, protocol bounds, cipher suites, or curves rotates the ticketer.
     pub fn reload(&self, input: &TlsConfigInput) -> io::Result<()> {
-        let (cfg, sni) = build_bundle(input)?;
+        let fp = policy_digest(input);
+        let mut guard = self.ticket_state.lock().unwrap_or_else(|e| e.into_inner());
+        let (next_ticketer, next_shared): (Arc<dyn ProducesTickets>, Option<Vec<u8>>) =
+            match &input.ticket_keys {
+                Some(bytes) => {
+                    if guard.policy_digest == fp
+                        && guard.shared_keys.as_deref() == Some(bytes.as_slice())
+                    {
+                        (Arc::clone(&guard.ticketer), Some(bytes.clone()))
+                    } else {
+                        (
+                            Arc::new(SharedKeyTicketer::from_bytes_with_policy(bytes, fp)?),
+                            Some(bytes.clone()),
+                        )
+                    }
+                }
+                None => {
+                    if guard.shared_keys.is_none() && guard.policy_digest == fp {
+                        (Arc::clone(&guard.ticketer), None)
+                    } else {
+                        (
+                            tls_aws_lc_rs::Ticketer::new()
+                                .map_err(|e| io::Error::other(e.to_string()))?,
+                            None,
+                        )
+                    }
+                }
+            };
+        let (cfg, sni) = build_bundle(input, Arc::clone(&next_ticketer))?;
         self.sni.store(sni);
         self.config.store(Arc::new(cfg));
+        guard.ticketer = next_ticketer;
+        guard.policy_digest = fp;
+        guard.shared_keys = next_shared;
         Ok(())
     }
 
@@ -73,7 +295,7 @@ impl TlsHolder {
         if !self.sni.load().add_server_name(server_name, ck) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "serverName cannot be empty",
+                format!("invalid SNI serverName: {server_name}"),
             ));
         }
         Ok(())
@@ -84,7 +306,10 @@ impl TlsHolder {
     }
 }
 
-fn build_bundle(input: &TlsConfigInput) -> io::Result<(ServerConfig, Arc<SniResolver>)> {
+fn build_bundle(
+    input: &TlsConfigInput,
+    ticketer: Arc<dyn ProducesTickets>,
+) -> io::Result<(ServerConfig, Arc<SniResolver>)> {
     let default_key = build_certified_key(&input.cert_pem, &input.key_pem)?;
     let sni = Arc::new(SniResolver::new(default_key));
     for entry in &input.sni {
@@ -92,11 +317,11 @@ fn build_bundle(input: &TlsConfigInput) -> io::Result<(ServerConfig, Arc<SniReso
         if !sni.add_server_name(&entry.server_name, ck) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "SNI serverName cannot be empty",
+                format!("invalid SNI serverName: {}", entry.server_name),
             ));
         }
     }
-    let cfg = build_server_config(input, Arc::clone(&sni))?;
+    let cfg = build_server_config(input, Arc::clone(&sni), ticketer)?;
     Ok((cfg, sni))
 }
 
@@ -105,9 +330,9 @@ fn select_versions(
     max_ver: Option<&str>,
 ) -> io::Result<Vec<&'static SupportedProtocolVersion>> {
     let parse_ver = |v: &str| -> io::Result<u8> {
-        match v {
-            "TLSv1.2" => Ok(12),
-            "TLSv1.3" => Ok(13),
+        match v.trim() {
+            "TLSv1.2" | "1.2" => Ok(12),
+            "TLSv1.3" | "1.3" => Ok(13),
             other => Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!("unsupported TLS version: {other}"),
@@ -132,24 +357,225 @@ fn select_versions(
     Ok(out)
 }
 
-fn build_server_config(input: &TlsConfigInput, sni: Arc<SniResolver>) -> io::Result<ServerConfig> {
-    let provider = Arc::new(aws_lc_rs::default_provider());
+fn match_cipher_suite(token: &str) -> Option<SupportedCipherSuite> {
+    let u = token.trim().to_ascii_uppercase();
+    match u.as_str() {
+        "TLS_AES_256_GCM_SHA384" | "TLS13_AES_256_GCM_SHA384" => {
+            Some(tls_aws_lc_rs::cipher_suite::TLS13_AES_256_GCM_SHA384)
+        }
+        "TLS_AES_128_GCM_SHA256" | "TLS13_AES_128_GCM_SHA256" => {
+            Some(tls_aws_lc_rs::cipher_suite::TLS13_AES_128_GCM_SHA256)
+        }
+        "TLS_CHACHA20_POLY1305_SHA256" | "TLS13_CHACHA20_POLY1305_SHA256" => {
+            Some(tls_aws_lc_rs::cipher_suite::TLS13_CHACHA20_POLY1305_SHA256)
+        }
+        "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384" | "ECDHE-ECDSA-AES256-GCM-SHA384" => {
+            Some(tls_aws_lc_rs::cipher_suite::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384)
+        }
+        "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256" | "ECDHE-ECDSA-AES128-GCM-SHA256" => {
+            Some(tls_aws_lc_rs::cipher_suite::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256)
+        }
+        "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256" | "ECDHE-ECDSA-CHACHA20-POLY1305" => {
+            Some(tls_aws_lc_rs::cipher_suite::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256)
+        }
+        "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384" | "ECDHE-RSA-AES256-GCM-SHA384" => {
+            Some(tls_aws_lc_rs::cipher_suite::TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384)
+        }
+        "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256" | "ECDHE-RSA-AES128-GCM-SHA256" => {
+            Some(tls_aws_lc_rs::cipher_suite::TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+        }
+        "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256" | "ECDHE-RSA-CHACHA20-POLY1305" => {
+            Some(tls_aws_lc_rs::cipher_suite::TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256)
+        }
+        _ => None,
+    }
+}
+
+fn push_unique_suite(out: &mut Vec<SupportedCipherSuite>, suite: SupportedCipherSuite) {
+    if !out.contains(&suite) {
+        out.push(suite);
+    }
+}
+
+fn expand_cipher_selector(token: &str, out: &mut Vec<SupportedCipherSuite>) -> io::Result<()> {
+    if token.eq_ignore_ascii_case("HIGH") || token.eq_ignore_ascii_case("DEFAULT") {
+        for &suite in tls_aws_lc_rs::DEFAULT_CIPHER_SUITES {
+            push_unique_suite(out, suite);
+        }
+        return Ok(());
+    }
+    if token.eq_ignore_ascii_case("TLSv1.3") {
+        for suite in [
+            tls_aws_lc_rs::cipher_suite::TLS13_AES_256_GCM_SHA384,
+            tls_aws_lc_rs::cipher_suite::TLS13_AES_128_GCM_SHA256,
+            tls_aws_lc_rs::cipher_suite::TLS13_CHACHA20_POLY1305_SHA256,
+        ] {
+            push_unique_suite(out, suite);
+        }
+        return Ok(());
+    }
+    if token.eq_ignore_ascii_case("TLSv1.2") {
+        for suite in [
+            tls_aws_lc_rs::cipher_suite::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+            tls_aws_lc_rs::cipher_suite::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+            tls_aws_lc_rs::cipher_suite::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+            tls_aws_lc_rs::cipher_suite::TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+            tls_aws_lc_rs::cipher_suite::TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+            tls_aws_lc_rs::cipher_suite::TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+        ] {
+            push_unique_suite(out, suite);
+        }
+        return Ok(());
+    }
+    let suite = match_cipher_suite(token).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("unsupported TLS cipher suite: {token}"),
+        )
+    })?;
+    push_unique_suite(out, suite);
+    Ok(())
+}
+
+fn resolve_cipher_suites(
+    ciphers: Option<&str>,
+    ciphersuites: Option<&str>,
+) -> io::Result<Option<Vec<SupportedCipherSuite>>> {
+    if ciphers.is_none() && ciphersuites.is_none() {
+        return Ok(None);
+    }
+    let mut selected = Vec::new();
+    let mut excluded = Vec::new();
+    let mut saw_positive = false;
+
+    for raw in [ciphers, ciphersuites].into_iter().flatten() {
+        for part in raw.split([':', ',', ' ', '\t']) {
+            let token = part.trim();
+            if token.is_empty() {
+                continue;
+            }
+            if let Some(neg) = token.strip_prefix('!') {
+                if neg.is_empty() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("unsupported TLS cipher suite: {token}"),
+                    ));
+                }
+                expand_cipher_selector(neg, &mut excluded).map_err(|_| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("unsupported TLS cipher suite: {token}"),
+                    )
+                })?;
+                continue;
+            }
+            saw_positive = true;
+            expand_cipher_selector(token, &mut selected)?;
+        }
+    }
+
+    if !saw_positive {
+        selected.extend_from_slice(tls_aws_lc_rs::DEFAULT_CIPHER_SUITES);
+    }
+    selected.retain(|s| !excluded.contains(s));
+    if selected.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "no supported TLS cipher suites remain",
+        ));
+    }
+    Ok(Some(selected))
+}
+
+fn match_kx_group(token: &str) -> Option<&'static dyn SupportedKxGroup> {
+    match token.trim().to_ascii_uppercase().as_str() {
+        "X25519" => Some(tls_aws_lc_rs::kx_group::X25519),
+        "P-256" | "PRIME256V1" | "SECP256R1" => Some(tls_aws_lc_rs::kx_group::SECP256R1),
+        "P-384" | "SECP384R1" => Some(tls_aws_lc_rs::kx_group::SECP384R1),
+        "X25519MLKEM768" => Some(tls_aws_lc_rs::kx_group::X25519MLKEM768),
+        "SECP256R1MLKEM768" => Some(tls_aws_lc_rs::kx_group::SECP256R1MLKEM768),
+        "MLKEM768" => Some(tls_aws_lc_rs::kx_group::MLKEM768),
+        "MLKEM1024" => Some(tls_aws_lc_rs::kx_group::MLKEM1024),
+        _ => None,
+    }
+}
+
+fn resolve_kx_groups(
+    curve: Option<&str>,
+) -> io::Result<Option<Vec<&'static dyn SupportedKxGroup>>> {
+    let Some(raw) = curve else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("auto") {
+        return Ok(Some(tls_aws_lc_rs::ALL_KX_GROUPS.to_vec()));
+    }
+    let mut selected: Vec<&'static dyn SupportedKxGroup> = Vec::new();
+    for part in trimmed.split([':', ',', ' ', '\t']) {
+        let token = part.trim();
+        if token.is_empty() {
+            continue;
+        }
+        let group = match_kx_group(token).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("unsupported ECDH/KEM curve: {token}"),
+            )
+        })?;
+        if !selected.iter().any(|g| g.name() == group.name()) {
+            selected.push(group);
+        }
+    }
+    if selected.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "ecdhCurve must name at least one curve",
+        ));
+    }
+    Ok(Some(selected))
+}
+
+fn build_server_config(
+    input: &TlsConfigInput,
+    sni: Arc<SniResolver>,
+    ticketer: Arc<dyn ProducesTickets>,
+) -> io::Result<ServerConfig> {
+    let mut provider = tls_aws_lc_rs::default_provider();
+    if let Some(suites) =
+        resolve_cipher_suites(input.ciphers.as_deref(), input.ciphersuites.as_deref())?
+    {
+        provider.cipher_suites = suites;
+    }
+    if let Some(groups) = resolve_kx_groups(input.ecdh_curve.as_deref())? {
+        provider.kx_groups = groups;
+    }
+    let provider = Arc::new(provider);
     let versions = select_versions(input.min_version.as_deref(), input.max_version.as_deref())?;
+    let parsed_crls = input.crl_pem.as_deref().map(parse_crls).transpose()?;
+    let parsed_ca = input.ca_pem.as_deref().map(parse_certs).transpose()?;
+
     let builder = ServerConfig::builder_with_provider(Arc::clone(&provider))
         .with_protocol_versions(&versions)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
 
     let mut cfg = if input.request_cert {
+        let ca_certs = parsed_ca.ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "requestCert requires ca or ca_file_name trust anchors",
+            )
+        })?;
         let mut roots = RootCertStore::empty();
-        if let Some(ca_pem) = input.ca_pem.as_deref() {
-            for cert in parse_certs(ca_pem)? {
-                roots
-                    .add(cert)
-                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
-            }
+        for cert in ca_certs {
+            roots
+                .add(cert)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
         }
-        let verifier_builder =
+        let mut verifier_builder =
             WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider);
+        if let Some(crls) = parsed_crls {
+            verifier_builder = verifier_builder.with_crls(crls);
+        }
         let verifier = if input.reject_unauthorized {
             verifier_builder.build()
         } else {
@@ -168,5 +594,98 @@ fn build_server_config(input: &TlsConfigInput, sni: Arc<SniResolver>) -> io::Res
     } else {
         vec![b"http/1.1".to_vec()]
     };
+    cfg.ticketer = ticketer;
     Ok(cfg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sni::normalize_server_name;
+
+    #[test]
+    fn shared_ticket_keys_round_trip_and_reject_tampering_or_expiry() {
+        let key = [0x42u8; 48];
+        let a = SharedKeyTicketer::from_bytes_with_policy(&key, [0x01; 32]).unwrap();
+        let b = SharedKeyTicketer::from_bytes_with_policy(&key, [0x01; 32]).unwrap();
+        let other_policy = SharedKeyTicketer::from_bytes_with_policy(&key, [0x02; 32]).unwrap();
+
+        let mut ticket = a.encrypt(b"session-state").unwrap();
+        assert_eq!(b.decrypt(&ticket).as_deref(), Some(&b"session-state"[..]));
+        assert!(other_policy.decrypt(&ticket).is_none());
+
+        let last = ticket.len() - 1;
+        ticket[last] ^= 0xff;
+        assert!(b.decrypt(&ticket).is_none());
+
+        let now = unix_secs();
+        let lifetime = u64::from(TICKET_LIFETIME_SECS);
+        let stale = a.seal(now.saturating_sub(lifetime + 5), b"old").unwrap();
+        assert!(a.decrypt(&stale).is_none());
+    }
+
+    #[test]
+    fn rotated_ticket_keys_and_malformed_material() {
+        let old = [0x11u8; 48];
+        let new = [0x22u8; 48];
+        let before = SharedKeyTicketer::from_bytes_with_policy(&old, [0; 32]).unwrap();
+        let ticket = before.encrypt(b"resume").unwrap();
+
+        let ring = [new.as_slice(), old.as_slice()].concat();
+        let rotating = SharedKeyTicketer::from_bytes_with_policy(&ring, [0; 32]).unwrap();
+        assert_eq!(rotating.decrypt(&ticket).as_deref(), Some(&b"resume"[..]));
+        let fresh = rotating.encrypt(b"fresh").unwrap();
+        assert_eq!(&fresh[..16], &new[..16]);
+
+        let retired = SharedKeyTicketer::from_bytes_with_policy(&new, [0; 32]).unwrap();
+        assert!(retired.decrypt(&ticket).is_none());
+        assert_eq!(retired.decrypt(&fresh).as_deref(), Some(&b"fresh"[..]));
+
+        for bad in [vec![], vec![1u8; 47], vec![1u8; 49], vec![1u8; 96]] {
+            assert!(SharedKeyTicketer::from_bytes_with_policy(&bad, [0; 32]).is_err());
+        }
+    }
+
+    #[test]
+    fn policy_validation_for_versions_ciphers_curves_crls_and_sni() {
+        assert!(select_versions(Some("TLSv1.3"), Some("TLSv1.2")).is_err());
+        assert!(select_versions(Some("SSLv3"), None).is_err());
+        assert_eq!(select_versions(Some("1.2"), Some("1.3")).unwrap().len(), 2);
+
+        assert!(resolve_cipher_suites(Some("RC4-MD5"), None).is_err());
+        let tls13 = resolve_cipher_suites(Some("TLSv1.3:TLSv1.2:!TLSv1.2"), None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(tls13.len(), 3);
+        assert!(resolve_cipher_suites(Some("DEFAULT:!UNKNOWN"), None).is_err());
+
+        assert!(resolve_kx_groups(Some("secp192r1")).is_err());
+        assert_eq!(
+            resolve_kx_groups(Some("X25519:P-256"))
+                .unwrap()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(resolve_kx_groups(Some("auto")).unwrap().is_some());
+
+        let mixed = b"-----BEGIN CERTIFICATE-----\nAQID\n-----END CERTIFICATE-----\n\
+-----BEGIN X509 CRL-----\nBAUG\n-----END X509 CRL-----\n";
+        let crls = parse_crls(mixed).unwrap();
+        assert_eq!(crls.len(), 1);
+        assert_eq!(crls[0].as_ref(), &[4, 5, 6]);
+        assert!(parse_crls(b"not a crl").is_err());
+
+        assert_eq!(
+            normalize_server_name("Example.COM.").as_deref(),
+            Some("example.com")
+        );
+        assert_eq!(
+            normalize_server_name("*.Example.com").as_deref(),
+            Some("*.example.com")
+        );
+        assert!(normalize_server_name("*.localhost").is_none());
+        assert!(normalize_server_name("*.*.example.com").is_none());
+        assert!(normalize_server_name("foo..bar").is_none());
+    }
 }

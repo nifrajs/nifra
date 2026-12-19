@@ -8,6 +8,7 @@ description = "TLS/ALPN/SNI/mTLS subsystem for Nifra engine v2."
 
 [dependencies]
 arc-swap.workspace = true
+aws-lc-rs.workspace = true
 rustls.workspace = true
 
 [lints]

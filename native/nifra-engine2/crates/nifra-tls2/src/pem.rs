@@ -1,11 +1,11 @@
-//! PEM certificate and private key parsing using `rustls::pki_types::pem::PemObject`.
+//! PEM certificate, CRL, and private key parsing using `rustls::pki_types::pem::PemObject`.
 
 use std::io;
 use std::sync::Arc;
 
 use rustls::crypto::aws_lc_rs;
 use rustls::pki_types::pem::PemObject;
-use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use rustls::pki_types::{CertificateDer, CertificateRevocationListDer, PrivateKeyDer};
 use rustls::sign::CertifiedKey;
 
 /// Parse one or more PEM-encoded X.509 certificates.
@@ -22,6 +22,22 @@ pub fn parse_certs(pem: &[u8]) -> io::Result<Vec<CertificateDer<'static>>> {
         ));
     }
     Ok(certs)
+}
+
+/// Parse one or more PEM-encoded X.509 certificate revocation lists (CRLs).
+pub fn parse_crls(pem: &[u8]) -> io::Result<Vec<CertificateRevocationListDer<'static>>> {
+    let mut crls = Vec::new();
+    for item in CertificateRevocationListDer::pem_slice_iter(pem) {
+        let crl = item.map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+        crls.push(crl);
+    }
+    if crls.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "no valid PEM CRL entries found",
+        ));
+    }
+    Ok(crls)
 }
 
 /// Parse a PEM-encoded PKCS#8, PKCS#1 RSA, or SEC1 EC private key.

@@ -141,7 +141,9 @@ mod tests {
 
         assert!(negotiate_deflate("permessage-deflate; server_max_window_bits=10", &cfg).is_none());
         assert!(negotiate_deflate("permessage-deflate; client_max_window_bits=7", &cfg).is_none());
-        assert!(negotiate_deflate("permessage-deflate; server_no_context_takeover=1", &cfg).is_none());
+        assert!(
+            negotiate_deflate("permessage-deflate; server_no_context_takeover=1", &cfg).is_none()
+        );
         assert!(negotiate_deflate("permessage-deflate; unknown_param=1", &cfg).is_none());
     }
 }

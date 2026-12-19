@@ -7,6 +7,7 @@ members = [
   "crates/nifra-ws2",
   "crates/nifra-napi2",
 ]
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.1.0"
@@ -23,6 +24,7 @@ perf = { level = "deny", priority = -1 }
 
 [workspace.dependencies]
 arc-swap = "1"
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 brotli = "9"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 httparse = "1.9"

@@ -13,6 +13,7 @@ use crate::tls::TlsServerOptions;
 pub struct CompressionOptions {
     pub enabled: Option<bool>,
     pub brotli: Option<bool>,
+    pub zstd: Option<bool>,
     pub gzip: Option<bool>,
     pub deflate: Option<bool>,
     pub min_bytes: Option<u32>,
@@ -45,6 +46,9 @@ pub struct Engine2Options {
     pub request_timeout_ms: Option<u32>,
     pub headers_timeout_ms: Option<u32>,
     pub response_timeout_ms: Option<u32>,
+    pub response_backpressure_limit: Option<u32>,
+    pub max_pending_bytes: Option<u32>,
+    pub write_high_water_mark: Option<u32>,
     pub ws_max_message_size: Option<u32>,
     pub ws_max_backpressure: Option<u32>,
     pub ws_close_on_backpressure_limit: Option<bool>,
@@ -81,6 +85,7 @@ impl Engine2Options {
                 CompressionConfig {
                     enabled: c.enabled.unwrap_or(true),
                     brotli: c.brotli.unwrap_or(d.brotli),
+                    zstd: c.zstd.unwrap_or(d.zstd),
                     gzip: c.gzip.unwrap_or(d.gzip),
                     deflate: c.deflate.unwrap_or(d.deflate),
                     min_bytes: c.min_bytes.map_or(d.min_bytes, |v| v as usize),
@@ -112,6 +117,11 @@ impl Engine2Options {
 
     pub fn socket_config(&self) -> SocketConfig {
         let d = SocketConfig::default();
+        let max_write_buf_bytes = self
+            .response_backpressure_limit
+            .or(self.max_pending_bytes)
+            .or(self.write_high_water_mark)
+            .map_or(d.max_write_buf_bytes, |v| v as usize);
         SocketConfig {
             backlog: self
                 .backlog
@@ -130,7 +140,7 @@ impl Engine2Options {
             response_timeout_ms: self
                 .response_timeout_ms
                 .map_or(d.response_timeout_ms, u64::from),
-            max_write_buf_bytes: d.max_write_buf_bytes,
+            max_write_buf_bytes,
         }
     }
 }

@@ -1,0 +1,524 @@
+import { IncomingMessage, type OutgoingHttpHeaders, ServerResponse } from "node:http"
+import type { Socket } from "node:net"
+import { Duplex } from "node:stream"
+import type { FetchHandler, PeerCertificateInfo } from "./abi.ts"
+import { getRequestSource } from "./requests.ts"
+import type { Engine2Source } from "./source.ts"
+import { getPeerCertificate } from "./tls.ts"
+
+export type NodeRequestListener = (req: IncomingMessage, res: ServerResponse) => void
+
+export type NodeMiddleware = (
+  req: IncomingMessage,
+  res: ServerResponse,
+  next: (error?: unknown) => void,
+) => void
+
+export interface NodeMiddlewareContextLike {
+  readonly req: Request
+  readonly set?: {
+    status?: number
+    readonly headers: Record<string, string>
+    /** @internal Raw Set-Cookie values consumed by the core response writer. */
+    _cookies?: string[]
+  }
+}
+
+const HEAD_END = Buffer.from("\r\n\r\n")
+const BODYLESS_STATUSES = new Set([204, 205, 304])
+
+interface CompatOutput {
+  head(status: number, statusText: string, headers: Headers): void
+  body(bytes: Buffer, callback: (error?: Error | null) => void): void
+  end(): void
+}
+
+class ChunkedOutput {
+  private remaining = 0
+  private separator = 0
+  private sizeLine = ""
+  private ended = false
+
+  read(bytes: Buffer): Buffer {
+    const pieces: Buffer[] = []
+    let offset = 0
+    while (offset < bytes.byteLength && !this.ended) {
+      if (this.remaining > 0) {
+        const length = Math.min(this.remaining, bytes.byteLength - offset)
+        pieces.push(bytes.subarray(offset, offset + length))
+        this.remaining -= length
+        offset += length
+        if (this.remaining === 0) this.separator = 2
+      } else if (this.separator > 0) {
+        const length = Math.min(this.separator, bytes.byteLength - offset)
+        this.separator -= length
+        offset += length
+      } else {
+        const newline = bytes.indexOf(10, offset)
+        if (newline === -1) {
+          this.sizeLine += bytes.toString("ascii", offset)
+          break
+        }
+        this.sizeLine += bytes.toString("ascii", offset, newline)
+        this.remaining = Number.parseInt(this.sizeLine, 16)
+        this.sizeLine = ""
+        offset = newline + 1
+        if (this.remaining === 0) this.ended = true
+      }
+    }
+    return pieces.length === 1 ? (pieces[0] ?? Buffer.alloc(0)) : Buffer.concat(pieces)
+  }
+}
+
+/**
+ * Minimal `net.Socket` / `tls.TLSSocket`-compatible Duplex stream backing Node's
+ * `IncomingMessage` and `ServerResponse` inside `@nifrajs/node-engine2`.
+ */
+export class CompatSocket extends Duplex {
+  readonly remoteAddress: string
+  readonly remoteFamily: string
+  readonly remotePort = 0
+  readonly encrypted: boolean
+  readonly authorized: boolean
+  private readonly request: Request
+  private readonly source: Engine2Source | undefined
+  private readonly output: CompatOutput | undefined
+  private headBuffer: Buffer | undefined = Buffer.alloc(0)
+  private chunked: ChunkedOutput | undefined
+
+  constructor(
+    remoteAddress: string,
+    encrypted: boolean,
+    request: Request,
+    source: Engine2Source | undefined,
+    output?: CompatOutput,
+  ) {
+    super()
+    this.remoteAddress = remoteAddress
+    this.remoteFamily = remoteAddress.includes(":") ? "IPv6" : "IPv4"
+    this.encrypted = encrypted
+    this.request = request
+    this.source = source
+    this.authorized = getPeerCertificate(request) != null
+    this.output = output
+  }
+
+  getPeerCertificate(detailed = false): PeerCertificateInfo | NonNullable<unknown> {
+    return getPeerCertificate(this.request, detailed) ?? {}
+  }
+
+  override _read(): void {}
+
+  override _write(
+    chunk: Buffer | Uint8Array | string,
+    encoding: BufferEncoding,
+    callback: (error?: Error | null) => void,
+  ): void {
+    try {
+      let bytes = Buffer.isBuffer(chunk)
+        ? chunk
+        : typeof chunk === "string"
+          ? Buffer.from(chunk, encoding)
+          : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+      while (this.headBuffer !== undefined) {
+        const head =
+          this.headBuffer.byteLength > 0 ? Buffer.concat([this.headBuffer, bytes]) : bytes
+        const end = head.indexOf(HEAD_END)
+        if (end < 0) {
+          this.headBuffer = head
+          callback()
+          return
+        }
+        bytes = head.subarray(end + HEAD_END.byteLength)
+        const [statusLine = "", ...fields] = head.toString("latin1", 0, end).split("\r\n")
+        const [, statusCode = "", statusText = ""] =
+          /^HTTP\/1\.[01] (\d{3})(?: (.*))?$/.exec(statusLine) ?? []
+        const status = Number(statusCode)
+        if (status < 100) {
+          callback(new Error("Invalid Node response status"))
+          return
+        }
+        const headers = new Headers()
+        for (const field of fields) {
+          const colon = field.indexOf(":")
+          headers.append(field.slice(0, colon), field.slice(colon + 1).trim())
+        }
+        if (status < 200 && status !== 101) {
+          this.source?.writeInformational(status, Object.fromEntries(headers))
+          this.headBuffer = Buffer.alloc(0)
+          if (bytes.byteLength === 0) break
+          continue
+        }
+        this.headBuffer = undefined
+        if (
+          headers.get("transfer-encoding")?.toLowerCase().split(",").at(-1)?.trim() === "chunked"
+        ) {
+          this.chunked = new ChunkedOutput()
+        }
+        for (const name of ["connection", "keep-alive", "transfer-encoding", "trailer"]) {
+          headers.delete(name)
+        }
+        this.output?.head(status, statusText, headers)
+      }
+      if (this.headBuffer === undefined && this.output !== undefined && bytes.byteLength > 0) {
+        this.output.body(this.chunked?.read(bytes) ?? bytes, callback)
+      } else {
+        callback()
+      }
+    } catch (error) {
+      callback(
+        error instanceof Error ? error : new Error("Node response write failed", { cause: error }),
+      )
+    }
+  }
+
+  override _final(callback: (error?: Error | null) => void): void {
+    this.output?.end()
+    callback()
+  }
+
+  setTimeout(): this {
+    return this
+  }
+
+  setNoDelay(): this {
+    return this
+  }
+
+  setKeepAlive(): this {
+    return this
+  }
+
+  address(): { readonly address: string; readonly family: string; readonly port: number } {
+    return {
+      address: this.remoteAddress,
+      family: this.remoteFamily,
+      port: this.remotePort,
+    }
+  }
+}
+
+export interface NodeCompatPair {
+  readonly req: IncomingMessage
+  readonly res: ServerResponse
+  readonly socket: CompatSocket
+  readonly response: Promise<Response>
+  headersForResponse(): Headers
+}
+
+function buildHeadersFromOutgoing(outgoing: OutgoingHttpHeaders): Headers {
+  const headers = new Headers()
+  for (const [name, value] of Object.entries(outgoing)) {
+    if (value === undefined) continue
+    if (Array.isArray(value)) {
+      for (const item of value) headers.append(name, String(item))
+    } else {
+      headers.set(name, String(value))
+    }
+  }
+  return headers
+}
+
+function normalizeTrailers(
+  headers: OutgoingHttpHeaders | readonly [string, string][],
+): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (Array.isArray(headers)) {
+    for (const entry of headers) {
+      const k = entry[0]
+      const v = entry[1]
+      if (typeof k === "string" && v !== undefined) out[k] = String(v)
+    }
+    return out
+  }
+  for (const [k, v] of Object.entries(headers)) {
+    if (v !== undefined) out[k] = Array.isArray(v) ? v.join(", ") : String(v)
+  }
+  return out
+}
+
+/**
+ * Create a genuine Node `IncomingMessage` and `ServerResponse` pair wired to a Web `Request`
+ * (and underlying `@nifrajs/node-engine2` request metadata when served by `serve()`).
+ */
+export function createNodeCompat(request: Request): NodeCompatPair {
+  const source = getRequestSource(request)
+  const parsedUrl = new URL(request.url)
+  let controller: ReadableStreamDefaultController<Uint8Array<ArrayBuffer>> | undefined
+  let resumeWrite: ((error?: Error | null) => void) | undefined
+  let committedHeaders: Headers | undefined
+  const response = Promise.withResolvers<Response>()
+  const unwindWrite = (error?: Error): void => {
+    const callback = resumeWrite
+    resumeWrite = undefined
+    callback?.(error)
+  }
+  const socket = new CompatSocket(
+    source?.clientIp ?? "127.0.0.1",
+    parsedUrl.protocol === "https:",
+    request,
+    source,
+    {
+      head(status, statusText, headers) {
+        const body =
+          request.method === "HEAD" || BODYLESS_STATUSES.has(status)
+            ? null
+            : new ReadableStream<Uint8Array<ArrayBuffer>>({
+                start(stream) {
+                  controller = stream
+                },
+                pull() {
+                  unwindWrite()
+                },
+                cancel() {
+                  controller = undefined
+                  socket.destroy()
+                  unwindWrite(new Error("Response body cancelled"))
+                },
+              })
+        const result = new Response(body, { status, statusText, headers })
+        committedHeaders = headers
+        response.resolve(result)
+      },
+      body(bytes, callback) {
+        if (controller === undefined || bytes.byteLength === 0) {
+          callback()
+          return
+        }
+        controller.enqueue(Uint8Array.from(bytes))
+        if ((controller.desiredSize ?? 0) > 0) callback()
+        else resumeWrite = callback
+      },
+      end() {
+        controller?.close()
+        controller = undefined
+      },
+    },
+  )
+  const onSocketFailure = (error: Error): void => {
+    if (committedHeaders === undefined) response.reject(error)
+    controller?.error(error)
+    controller = undefined
+    unwindWrite(error)
+  }
+  socket.on("error", onSocketFailure)
+  socket.once("close", () => onSocketFailure(new Error("Node response socket closed")))
+
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion lint/plugin/noChainedTypeAssertions: IncomingMessage uses the stream methods and peer fields provided by CompatSocket; Rust owns the real socket.
+  const req = new IncomingMessage(socket as unknown as Socket)
+  req.method = request.method
+  req.url = `${parsedUrl.pathname}${parsedUrl.search}`
+  req.httpVersion = source?.isH2 ? "2.0" : "1.1"
+  req.httpVersionMajor = source?.isH2 ? 2 : 1
+  req.httpVersionMinor = source?.isH2 ? 0 : 1
+
+  const rawHeaders: string[] = []
+  request.headers.forEach((value, name) => {
+    rawHeaders.push(name, value)
+    const prev = req.headers[name]
+    if (prev === undefined) {
+      req.headers[name] = value
+    } else if (Array.isArray(prev)) {
+      prev.push(value)
+    } else if (name === "set-cookie") {
+      req.headers[name] = [prev, value]
+    } else {
+      req.headers[name] = `${prev}, ${value}`
+    }
+  })
+  req.rawHeaders = rawHeaders
+  if (source !== undefined && source.isH2) {
+    Object.defineProperty(req, "trailers", {
+      configurable: true,
+      enumerable: true,
+      get() {
+        const copy: Record<string, string> = Object.create(null)
+        for (const [k, v] of Object.entries(source.trailers)) copy[k] = v
+        return copy
+      },
+    })
+  }
+
+  let reader:
+    | Pick<ReadableStreamDefaultReader<Uint8Array<ArrayBuffer>>, "read" | "cancel" | "releaseLock">
+    | undefined
+  let pumping = false
+  const releaseReader = (cancel: boolean): void => {
+    const current = reader
+    reader = undefined
+    if (current === undefined) return
+    if (cancel) void current.cancel().catch(() => undefined)
+    current.releaseLock()
+  }
+  const pump = async (): Promise<void> => {
+    if (pumping || req.complete || req.destroyed) return
+    pumping = true
+    try {
+      reader ??= request.body?.getReader()
+      while (reader !== undefined && !req.destroyed) {
+        const next = await reader.read()
+        if (next.done) break
+        const { buffer, byteOffset, byteLength } = next.value
+        if (byteLength > 0 && !req.push(Buffer.from(buffer, byteOffset, byteLength))) return
+      }
+      releaseReader(false)
+      if (!req.destroyed) {
+        req.complete = true
+        req.push(null)
+      }
+    } catch (error) {
+      req.destroy(
+        error instanceof Error ? error : new Error("Request body error", { cause: error }),
+      )
+    } finally {
+      pumping = false
+    }
+  }
+
+  req._read = () => {
+    void pump()
+  }
+  req.on("error", (error: Error) => socket.destroy(error))
+
+  const abort = (): void => {
+    if (!req.complete) req.destroy(new Error("Request aborted"))
+    socket.destroy(new Error("Request aborted"))
+  }
+  const cleanup = (): void => {
+    request.signal.removeEventListener("abort", abort)
+    releaseReader(true)
+  }
+  socket.once("close", cleanup)
+  request.signal.addEventListener("abort", abort, { once: true })
+  if (request.signal.aborted) abort()
+
+  const res = new ServerResponse(req)
+  res.useChunkedEncodingByDefault = false
+  res.assignSocket(req.socket)
+  res.on("finish", () => {
+    cleanup()
+    if (!socket.writableEnded) socket.end()
+  })
+
+  if (source !== undefined) {
+    res.writeEarlyHints = (hints, callback) => {
+      source.writeInformational(103, hints)
+      callback?.()
+    }
+    const origAddTrailers = ServerResponse.prototype.addTrailers
+    res.addTrailers = function addCompatTrailers(
+      this: ServerResponse,
+      headers: OutgoingHttpHeaders | readonly [string, string][],
+    ): void {
+      source.setResponseTrailers(normalizeTrailers(headers))
+      origAddTrailers.call(this, headers)
+    }
+  }
+
+  return {
+    req,
+    res,
+    socket,
+    response: response.promise,
+    headersForResponse: () =>
+      committedHeaders === undefined
+        ? buildHeadersFromOutgoing(res.getHeaders())
+        : new Headers(committedHeaders),
+  }
+}
+
+/**
+ * Wrap a Node `http.RequestListener` (e.g. Express) into a Web `FetchHandler` + fetch function.
+ */
+export function fromNodeHandler(
+  handler: NodeRequestListener,
+): FetchHandler & ((request: Request) => Promise<Response>) {
+  const fetchFn = (request: Request): Promise<Response> => {
+    const pair = createNodeCompat(request)
+    try {
+      handler(pair.req, pair.res)
+    } catch (err) {
+      pair.socket.destroy(
+        err instanceof Error ? err : new Error("Node handler failed", { cause: err }),
+      )
+    }
+    return pair.response
+  }
+  return Object.assign(fetchFn, { fetch: fetchFn })
+}
+
+/**
+ * Run one or more Node/Express-style `(req, res, next)` middlewares inside a Nifra hook or Fetch pipeline.
+ */
+export function fromNodeMiddleware(
+  ...middlewares: readonly NodeMiddleware[]
+): (target: Request | NodeMiddlewareContextLike) => Promise<Response | undefined> {
+  return async (target: Request | NodeMiddlewareContextLike): Promise<Response | undefined> => {
+    const context = "req" in target ? target : undefined
+    const request = "req" in target ? target.req : target
+    const pair = createNodeCompat(request)
+
+    let settled = false
+    return new Promise<Response | undefined>((resolve, reject) => {
+      const cleanup = (outcome?: Response): void => {
+        if (settled) return
+        settled = true
+        if (outcome !== undefined) {
+          resolve(outcome)
+          return
+        }
+        if (context?.set !== undefined) {
+          if (pair.res.statusCode !== 200) context.set.status = pair.res.statusCode
+          const outHeaders = pair.res.getHeaders()
+          for (const [k, v] of Object.entries(outHeaders)) {
+            if (v !== undefined) {
+              if (k.toLowerCase() === "set-cookie") {
+                context.set._cookies ??= []
+                context.set._cookies.push(...(Array.isArray(v) ? v.map(String) : [String(v)]))
+              } else {
+                context.set.headers[k.toLowerCase()] = Array.isArray(v) ? v.join(", ") : String(v)
+              }
+            }
+          }
+        }
+        resolve(undefined)
+      }
+
+      const fail = (error: unknown): void => {
+        if (settled) return
+        settled = true
+        reject(error)
+      }
+      void pair.response.then(cleanup, fail)
+
+      let idx = 0
+      const step = (err?: unknown): void => {
+        if (settled || pair.res.writableEnded) return
+        if (err !== undefined) {
+          const error =
+            err instanceof Error ? err : new Error("Node middleware failed", { cause: err })
+          fail(error)
+          pair.socket.destroy(error)
+          return
+        }
+        const mw = middlewares[idx++]
+        if (mw === undefined) {
+          cleanup(undefined)
+          return
+        }
+        try {
+          mw(pair.req, pair.res, step)
+        } catch (caught) {
+          const error =
+            caught instanceof Error
+              ? caught
+              : new Error("Node middleware failed", { cause: caught })
+          fail(error)
+          pair.socket.destroy(error)
+        }
+      }
+
+      step()
+    })
+  }
+}

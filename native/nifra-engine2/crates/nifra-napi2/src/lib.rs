@@ -97,12 +97,20 @@ pub fn probe() -> ProbeResult {
     capabilities.insert("h2Trailers".into(), true);
     capabilities.insert("wsDeflate".into(), true);
     capabilities.insert("wsPubSub".into(), true);
+    capabilities.insert("panicContainment".into(), true);
+    capabilities.insert("zstd".into(), true);
+    capabilities.insert("tlsCrl".into(), true);
+    capabilities.insert("tlsPolicy".into(), true);
+    capabilities.insert(
+        "ioUringAvailable".into(),
+        nifra_io2::probe_uring_available(),
+    );
     ProbeResult {
         ok: true,
         version: engine2_version(),
         platform: std::env::consts::OS.to_owned(),
         arch: std::env::consts::ARCH.to_owned(),
-        transport: "libuv-poll".to_owned(),
+        transport: nifra_io2::detect_transport().as_str().to_owned(),
         capabilities,
     }
 }

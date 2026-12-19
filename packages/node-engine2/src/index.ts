@@ -28,6 +28,13 @@ export type {
   ClusterWorkerInfo,
 } from "./cluster.ts"
 export { serveCluster } from "./cluster.ts"
+export type {
+  NodeCompatPair,
+  NodeMiddleware,
+  NodeMiddlewareContextLike,
+  NodeRequestListener,
+} from "./node-compat.ts"
+export { createNodeCompat, fromNodeHandler, fromNodeMiddleware } from "./node-compat.ts"
 export { bodyCeiling, mayServeSockets, payloadCeiling } from "./options-helpers.ts"
 export {
   getRequestTrailers,
