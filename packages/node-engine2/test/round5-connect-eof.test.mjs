@@ -1,0 +1,235 @@
+import assert from "node:assert/strict"
+import http2 from "node:http2"
+import net from "node:net"
+import { test } from "node:test"
+import { getRequestTrailers } from "../dist/index.js"
+import { LOCAL_SETTINGS, NATIVE_TEST_OPTS, serveEngine } from "./helpers/targets.mjs"
+
+// A hang becomes a failure through the test timeout; nothing waits on a clock for a behaviour.
+const BOUND = { ...NATIVE_TEST_OPTS, timeout: 12000 }
+
+function defer() {
+  let resolve
+  const promise = new Promise((res) => {
+    resolve = res
+  })
+  return { promise, resolve }
+}
+
+function collect(socket) {
+  const chunks = []
+  const waiters = []
+  const text = () => Buffer.concat(chunks).toString("latin1")
+  socket.on("data", (d) => {
+    chunks.push(d)
+    for (const w of waiters) if (text().includes(w.needle)) w.resolve()
+  })
+  socket.on("error", () => {})
+  return {
+    text,
+    contains(needle) {
+      const w = { needle, ...defer() }
+      if (text().includes(needle)) w.resolve()
+      else waiters.push(w)
+      return w.promise
+    },
+  }
+}
+
+// The handler replies only once it has seen the client's end-of-input.
+function replyOnEnd(gate) {
+  return async (_req, socket) => {
+    if (gate) await gate.promise
+    socket.on("data", () => {})
+    socket.on("end", () => {
+      socket.write("REPLY")
+      socket.end()
+    })
+    socket.write("ACCEPTED")
+  }
+}
+
+const CONNECT = "CONNECT target.test:443 HTTP/1.1\r\nHost: target.test:443\r\n\r\n"
+
+test("round5 #17: an HTTP/1.1 client FIN after acceptance leaves the tunnel writable", BOUND, async () => {
+  const srv = await serveEngine({ fetch: () => new Response("ok") }, { ...LOCAL_SETTINGS, onConnect: replyOnEnd() })
+  try {
+    const socket = net.connect(srv.port, "127.0.0.1")
+    const seen = collect(socket)
+    socket.write(CONNECT)
+    await seen.contains("ACCEPTED")
+    socket.end("payload")
+    await seen.contains("REPLY")
+    socket.destroy()
+  } finally {
+    await srv.stop({ force: true })
+  }
+})
+
+test("round5 #14: an HTTP/1.1 client FIN before acceptance is replayed as end", BOUND, async () => {
+  const entered = defer()
+  const release = defer()
+  const srv = await serveEngine(
+    { fetch: () => new Response("ok") },
+    {
+      ...LOCAL_SETTINGS,
+      onConnect(req, socket) {
+        entered.resolve()
+        return replyOnEnd(release)(req, socket)
+      },
+    },
+  )
+  try {
+    const socket = net.connect(srv.port, "127.0.0.1")
+    const seen = collect(socket)
+    socket.write(CONNECT)
+    await entered.promise
+    socket.end()
+    release.resolve()
+    await seen.contains("REPLY")
+    socket.destroy()
+  } finally {
+    await srv.stop({ force: true })
+  }
+})
+
+const h2Connect = { ":method": "CONNECT", ":protocol": "websocket", ":scheme": "http", ":authority": "127.0.0.1", ":path": "/tun" }
+
+async function openH2(port) {
+  const client = http2.connect(`http://127.0.0.1:${port}`)
+  client.on("error", () => {})
+  await new Promise((resolve) => client.once("remoteSettings", resolve))
+  return client
+}
+
+function readAll(stream) {
+  const chunks = []
+  const done = defer()
+  stream.on("data", (d) => chunks.push(d))
+  stream.on("error", () => done.resolve(Buffer.concat(chunks).toString("latin1")))
+  stream.on("close", () => done.resolve(Buffer.concat(chunks).toString("latin1")))
+  return done.promise
+}
+
+test("round5 #13: an HTTP/2 CONNECT that starts with END_STREAM reaches the handler as end", BOUND, async () => {
+  const srv = await serveEngine({ fetch: () => new Response("ok") }, { ...LOCAL_SETTINGS, http2: true, onConnect: replyOnEnd() })
+  try {
+    const client = await openH2(srv.port)
+    const stream = client.request(h2Connect, { endStream: true })
+    assert.match(await readAll(stream), /REPLY/)
+    client.destroy()
+  } finally {
+    await srv.stop({ force: true })
+  }
+})
+
+test("round5 #8: repeated HTTP/2 CONNECT half-closes do not exhaust the stream limit", BOUND, async () => {
+  const srv = await serveEngine({ fetch: () => new Response("ok") }, { ...LOCAL_SETTINGS, http2: true, onConnect: replyOnEnd() })
+  try {
+    const client = await openH2(srv.port)
+    for (let i = 0; i < 300; i++) {
+      const stream = client.request(h2Connect, { endStream: false })
+      stream.on("error", () => {})
+      stream.once("data", () => stream.end())
+      assert.match(await readAll(stream), /REPLY/, `tunnel ${i}`)
+    }
+    client.destroy()
+  } finally {
+    await srv.stop({ force: true })
+  }
+})
+
+const traceWithBody = "TRACE /t HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: 5\r\n\r\nhello"
+
+async function traceResult(handler) {
+  const srv = await serveEngine({ fetch: handler }, { ...LOCAL_SETTINGS, engine: { streamRequestBodies: true } })
+  try {
+    const socket = net.connect(srv.port, "127.0.0.1")
+    const done = defer()
+    const chunks = []
+    socket.on("data", (d) => chunks.push(d))
+    socket.on("error", () => {})
+    socket.on("close", () => done.resolve(Buffer.concat(chunks).toString("latin1")))
+    socket.write(traceWithBody)
+    return await done.promise
+  } finally {
+    await srv.stop({ force: true })
+  }
+}
+
+test("round5 #19: a body whose cancel was refused while locked is still readable", BOUND, async () => {
+  const raw = await traceResult(async (req) => {
+    const reader = req.body.getReader()
+    await req.body.cancel().catch(() => {})
+    reader.releaseLock()
+    return new Response(`text:${await req.text()}`)
+  })
+  assert.match(raw, /text:hello/)
+})
+
+test("round5 #19: a body read through iteration without cancel counts as used", BOUND, async () => {
+  const raw = await traceResult(async (req) => {
+    for await (const _ of req.body.values({ preventCancel: true })) break
+    return new Response(`used:${req.bodyUsed}`)
+  })
+  assert.match(raw, /used:true/)
+})
+
+test("round5 #12: eagerRequestSignal connects a copied Request to the client disconnect", BOUND, async () => {
+  const entered = defer()
+  const aborted = defer()
+  const srv = await serveEngine(
+    {
+      fetch(req) {
+        const copy = new Request(req)
+        copy.signal.addEventListener("abort", () => aborted.resolve())
+        entered.resolve()
+        return new Promise(() => {})
+      },
+    },
+    { ...LOCAL_SETTINGS, engine: { eagerRequestSignal: true } },
+  )
+  try {
+    const socket = net.connect(srv.port, "127.0.0.1")
+    socket.on("error", () => {})
+    socket.write("GET /x HTTP/1.1\r\nHost: x\r\n\r\n")
+    await entered.promise
+    socket.resetAndDestroy()
+    await aborted.promise
+  } finally {
+    await srv.stop({ force: true })
+  }
+})
+
+test("round5 #21: HTTP/2 request trailers stay readable after the response completed", BOUND, async () => {
+  const after = defer()
+  const srv = await serveEngine(
+    {
+      async fetch(req) {
+        await req.text()
+        queueMicrotask(() => {
+          // Runs after respondBlock completed the native response and released the request id.
+          setImmediate(() => after.resolve(getRequestTrailers(req)))
+        })
+        return new Response("done")
+      },
+    },
+    { ...LOCAL_SETTINGS, http2: true },
+  )
+  const client = http2.connect(`http://127.0.0.1:${srv.port}`)
+  client.on("error", () => {})
+  try {
+    const stream = client.request(
+      { ":method": "POST", ":path": "/t", "content-type": "text/plain" },
+      { waitForTrailers: true },
+    )
+    stream.on("wantTrailers", () => stream.sendTrailers({ "x-client-trailer": "sum-7" }))
+    stream.resume()
+    stream.end("payload")
+    const trailers = await after.promise
+    assert.equal(trailers["x-client-trailer"], "sum-7")
+  } finally {
+    client.destroy()
+    await srv.stop({ force: true })
+  }
+})

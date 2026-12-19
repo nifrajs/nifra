@@ -71,11 +71,7 @@ test("fault injection: a panic inside getHeaders answers 500 and the server keep
   }
 })
 
-// Found by this test: after the panic the client never sees the connection close, with or without a
-// pipelined sibling, although the recovery path in flush.rs calls close_conn. Remove `todo` once fixed.
-const FLUSH_BUG = { ...OPTS, todo: "flush panic leaves the connection open" }
-
-test("fault injection: a panic while flushing a response closes the connection and aborts the request behind it", FLUSH_BUG, async () => {
+test("fault injection: a panic while flushing a response closes the connection and aborts the request behind it", OPTS, async () => {
   const secondEntered = defer()
   const secondAborted = defer()
   const srv = await serveEngine(

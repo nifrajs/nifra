@@ -68,3 +68,14 @@ test("round4 #3: a key-exchange group no enabled version can use is rejected", N
       serveEngine(app, { ...LOCAL_SETTINGS, tls: { ...ec, ...tls12, ecdhCurve: "X25519MLKEM768" } }),
     )
   }))
+
+test("round5 #18: a TLS 1.2 suite with a TLS 1.3-only group under default bounds is rejected", NATIVE_TEST_OPTS, () =>
+  withPairs(async ({ ec }) => {
+    const tls = { ...ec, ciphers: "ECDHE-ECDSA-AES128-GCM-SHA256", ecdhCurve: "X25519MLKEM768" }
+    await assert.rejects(() => serveEngine(app, { ...LOCAL_SETTINGS, tls }))
+    const srv = await serveEngine(app, {
+      ...LOCAL_SETTINGS,
+      tls: { ...ec, ciphers: "ECDHE-ECDSA-AES128-GCM-SHA256", ecdhCurve: "X25519:P-256" },
+    })
+    await srv.stop({ force: true })
+  }))
