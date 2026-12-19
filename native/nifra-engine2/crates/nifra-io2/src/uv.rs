@@ -186,7 +186,7 @@ impl UvServer {
             check_handle,
             timer_handle,
             conns: ConnSlab::with_capacity(256),
-            callbacks: Some(callbacks),
+            callbacks: Some(Box::new(crate::contain::Contained(callbacks))),
             tls,
             cfg,
             read_scratch: vec![0u8; READ_SCRATCH_SIZE],

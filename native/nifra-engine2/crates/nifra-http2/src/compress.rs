@@ -1,4 +1,4 @@
-//! HTTP response compression negotiation (`Accept-Encoding`) and encoding (`br`, `gzip`, `deflate`).
+//! HTTP response compression negotiation (`Accept-Encoding`) and encoding (`br`, `zstd`, `gzip`, `deflate`).
 
 use std::io::Write;
 
@@ -11,6 +11,7 @@ use crate::h1::trim_ows;
 pub enum ContentEncoding {
     Identity,
     Brotli,
+    Zstd,
     Gzip,
     Deflate,
 }
@@ -21,6 +22,7 @@ impl ContentEncoding {
         match self {
             Self::Identity => None,
             Self::Brotli => Some("br"),
+            Self::Zstd => Some("zstd"),
             Self::Gzip => Some("gzip"),
             Self::Deflate => Some("deflate"),
         }
@@ -31,6 +33,7 @@ impl ContentEncoding {
 pub struct CompressionConfig {
     pub enabled: bool,
     pub brotli: bool,
+    pub zstd: bool,
     pub gzip: bool,
     pub deflate: bool,
     pub min_bytes: usize,
@@ -41,6 +44,7 @@ impl Default for CompressionConfig {
         Self {
             enabled: false,
             brotli: true,
+            zstd: true,
             gzip: true,
             deflate: true,
             min_bytes: 1024,
@@ -54,6 +58,7 @@ pub fn negotiate_encoding(accept_encoding: &[u8], cfg: &CompressionConfig) -> Co
         return ContentEncoding::Identity;
     }
     let mut br_q: Option<u16> = None;
+    let mut zstd_q: Option<u16> = None;
     let mut gzip_q: Option<u16> = None;
     let mut deflate_q: Option<u16> = None;
     let mut wild_q: Option<u16> = None;
@@ -76,7 +81,9 @@ pub fn negotiate_encoding(accept_encoding: &[u8], cfg: &CompressionConfig) -> Co
         }
         if token.eq_ignore_ascii_case(b"br") {
             br_q = Some(q);
-        } else if token.eq_ignore_ascii_case(b"gzip") {
+        } else if token.eq_ignore_ascii_case(b"zstd") {
+            zstd_q = Some(q);
+        } else if token.eq_ignore_ascii_case(b"gzip") || token.eq_ignore_ascii_case(b"x-gzip") {
             gzip_q = Some(q);
         } else if token.eq_ignore_ascii_case(b"deflate") {
             deflate_q = Some(q);
@@ -90,6 +97,12 @@ pub fn negotiate_encoding(accept_encoding: &[u8], cfg: &CompressionConfig) -> Co
             cfg.brotli,
             ContentEncoding::Brotli,
             br_q.or(wild_q).unwrap_or(0),
+            4u8,
+        ),
+        (
+            cfg.zstd,
+            ContentEncoding::Zstd,
+            zstd_q.or(wild_q).unwrap_or(0),
             3u8,
         ),
         (
@@ -144,26 +157,31 @@ fn parse_qvalue(bytes: &[u8]) -> Option<u16> {
 
 /// Compress `input` using `encoding`. Returns `None` if compression fails or does not shrink `input`.
 pub fn compress_bytes(encoding: ContentEncoding, input: &[u8]) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(input.len() / 2);
-    match encoding {
+    let out = match encoding {
         ContentEncoding::Identity => return None,
+        ContentEncoding::Zstd => zstd::bulk::compress(input, 3).ok()?,
         ContentEncoding::Gzip => {
+            let mut out = Vec::with_capacity(input.len() / 2);
             let mut enc = GzEncoder::new(&mut out, Compression::fast());
             enc.write_all(input).ok()?;
             enc.finish().ok()?;
+            out
         }
         ContentEncoding::Deflate => {
+            let mut out = Vec::with_capacity(input.len() / 2);
             let mut enc = ZlibEncoder::new(&mut out, Compression::fast());
             enc.write_all(input).ok()?;
             enc.finish().ok()?;
+            out
         }
         ContentEncoding::Brotli => {
+            let mut out = Vec::with_capacity(input.len() / 2);
             let mut enc = brotli::CompressorWriter::new(&mut out, 4096, 4, 22);
             enc.write_all(input).ok()?;
-            enc.flush().ok()?;
             drop(enc);
+            out
         }
-    }
+    };
     if out.len() < input.len() {
         Some(out)
     } else {
@@ -188,6 +206,14 @@ mod tests {
             ContentEncoding::Brotli
         );
         assert_eq!(
+            negotiate_encoding(b"zstd;q=1.0, br;q=0.8", &cfg),
+            ContentEncoding::Zstd
+        );
+        assert_eq!(
+            negotiate_encoding(b"zstd, gzip, deflate", &cfg),
+            ContentEncoding::Zstd
+        );
+        assert_eq!(
             negotiate_encoding(b"br;q=0, gzip;q=0.8, deflate;q=0.5", &cfg),
             ContentEncoding::Gzip
         );
@@ -202,7 +228,7 @@ mod tests {
     }
 
     #[test]
-    fn compresses_gzip_deflate_and_brotli_losslessly() {
+    fn compresses_gzip_deflate_brotli_and_zstd_losslessly() {
         let payload = b"hello nifra engine v2 compression test! ".repeat(64);
         let gz = compress_bytes(ContentEncoding::Gzip, &payload).expect("gzip shrinks");
         assert!(gz.len() < payload.len());
@@ -215,5 +241,10 @@ mod tests {
 
         let df = compress_bytes(ContentEncoding::Deflate, &payload).expect("deflate shrinks");
         assert!(df.len() < payload.len());
+
+        let zs = compress_bytes(ContentEncoding::Zstd, &payload).expect("zstd shrinks");
+        assert!(zs.len() < payload.len());
+        let zs_decoded = zstd::bulk::decompress(&zs, payload.len() * 2).unwrap();
+        assert_eq!(zs_decoded, payload);
     }
 }

@@ -191,6 +191,10 @@ export class Engine2Source {
     return this.id < 0 ? null : this.server.getPeerCerts(this.id)
   }
 
+  get clientIp(): string | undefined {
+    return this.id < 0 ? undefined : (this.server.getRemoteAddress?.(this.id) ?? undefined)
+  }
+
   release(): void {
     if (this.diag !== undefined) {
       this.diag.finish(this.responseStatus)

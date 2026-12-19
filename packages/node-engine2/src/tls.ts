@@ -1,8 +1,9 @@
 /**
- * TLS option normalization (PEM buffers/strings/files), SNI entries, and
+ * TLS option normalization (PEM buffers/strings/files, passphrase decryption,
+ * CRLs, cipher/curve policy, shared session ticket keys), SNI entries, and
  * `getPeerCertificate(req)` mTLS X.509 parsing.
  */
-import { X509Certificate } from "node:crypto"
+import { createPrivateKey, X509Certificate } from "node:crypto"
 import { readFileSync } from "node:fs"
 import type {
   NativeTlsOptions,
@@ -37,44 +38,89 @@ function toPemBuffer(
   throw new TypeError(`@nifrajs/node-engine2: TLS ${label} is required`)
 }
 
-function toCaBuffer(
+function toPemBundleBuffer(
   inline: PemInput | readonly PemInput[] | undefined,
   filePath: string | undefined,
+  label: string,
 ): Buffer | undefined {
   if (inline !== undefined) {
     if (isPemList(inline)) {
-      const parts = inline.map((item) => toPemBuffer(item, undefined, "ca"))
+      const parts = inline.map((item) => toPemBuffer(item, undefined, label))
       return Buffer.concat(
         parts.flatMap((part, i) => (i === 0 ? [part] : [Buffer.from("\n"), part])),
       )
     }
-    return toPemBuffer(inline, undefined, "ca")
+    return toPemBuffer(inline, undefined, label)
   }
   if (filePath !== undefined) return readFileSync(filePath)
   return undefined
 }
 
+function toTicketBuffer(value: PemInput | undefined): Buffer | undefined {
+  if (value === undefined) return undefined
+  if (typeof value === "string") return Buffer.from(value)
+  if (Buffer.isBuffer(value)) return value
+  if (value instanceof Uint8Array) {
+    return Buffer.from(value.buffer, value.byteOffset, value.byteLength)
+  }
+  return Buffer.from(new Uint8Array(value))
+}
+
+function decryptKeyIfNeeded(keyPem: Buffer, passphrase: string | undefined): Buffer {
+  if (passphrase === undefined) return keyPem
+  if (typeof passphrase !== "string") {
+    throw new TypeError("@nifrajs/node-engine2: `tls.passphrase` must be a string")
+  }
+  const exported = createPrivateKey({
+    key: keyPem,
+    format: "pem",
+    passphrase,
+  }).export({ format: "pem", type: "pkcs8" })
+  return typeof exported === "string" ? Buffer.from(exported, "utf8") : Buffer.from(exported)
+}
+
 export function normalizeSniEntry(entry: TlsSniEntry): NativeTlsSniEntry {
+  if (typeof entry.serverName !== "string" || entry.serverName.length === 0) {
+    throw new TypeError("@nifrajs/node-engine2: `tls.serverNames[].serverName` must be non-empty")
+  }
+  const rawKey = toPemBuffer(entry.key, entry.key_file_name, `SNI key (${entry.serverName})`)
   return {
     serverName: entry.serverName,
     certPem: toPemBuffer(entry.cert, entry.cert_file_name, `SNI cert (${entry.serverName})`),
-    keyPem: toPemBuffer(entry.key, entry.key_file_name, `SNI key (${entry.serverName})`),
+    keyPem: decryptKeyIfNeeded(rawKey, entry.passphrase),
   }
 }
 
 export function normalizeTlsOptions(tls: TlsOptions): NativeTlsOptions {
+  if (tls.ciphers !== undefined && typeof tls.ciphers !== "string") {
+    throw new TypeError("@nifrajs/node-engine2: `tls.ciphers` must be a string")
+  }
+  if (tls.ciphersuites !== undefined && typeof tls.ciphersuites !== "string") {
+    throw new TypeError("@nifrajs/node-engine2: `tls.ciphersuites` must be a string")
+  }
+  if (tls.ecdhCurve !== undefined && typeof tls.ecdhCurve !== "string") {
+    throw new TypeError("@nifrajs/node-engine2: `tls.ecdhCurve` must be a string")
+  }
   const certPem = toPemBuffer(tls.cert, tls.cert_file_name, "cert")
-  const keyPem = toPemBuffer(tls.key, tls.key_file_name, "key")
-  const caPem = toCaBuffer(tls.ca, tls.ca_file_name)
+  const rawKeyPem = toPemBuffer(tls.key, tls.key_file_name, "key")
+  const keyPem = decryptKeyIfNeeded(rawKeyPem, tls.passphrase)
+  const caPem = toPemBundleBuffer(tls.ca, tls.ca_file_name, "ca")
+  const crlPem = toPemBundleBuffer(tls.crl, tls.crl_file_name, "crl")
+  const ticketKeys = toTicketBuffer(tls.ticketKeys)
   const sni = tls.serverNames?.map(normalizeSniEntry)
   return {
     certPem,
     keyPem,
     ...(caPem !== undefined && { caPem }),
+    ...(crlPem !== undefined && { crlPem }),
     ...(tls.requestCert !== undefined && { requestCert: tls.requestCert }),
     ...(tls.rejectUnauthorized !== undefined && { rejectUnauthorized: tls.rejectUnauthorized }),
     ...(tls.minVersion !== undefined && { minVersion: tls.minVersion }),
     ...(tls.maxVersion !== undefined && { maxVersion: tls.maxVersion }),
+    ...(tls.ciphers !== undefined && { ciphers: tls.ciphers }),
+    ...(tls.ciphersuites !== undefined && { ciphersuites: tls.ciphersuites }),
+    ...(tls.ecdhCurve !== undefined && { ecdhCurve: tls.ecdhCurve }),
+    ...(ticketKeys !== undefined && { ticketKeys }),
     ...(sni !== undefined && sni.length > 0 && { sni }),
   }
 }

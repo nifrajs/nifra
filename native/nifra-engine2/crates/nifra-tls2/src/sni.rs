@@ -6,9 +6,30 @@ use std::sync::{Arc, RwLock};
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
 
-/// Normalise an SNI hostname to lowercase ASCII without trailing dot.
-fn normalize_name(name: &str) -> String {
-    name.trim().trim_end_matches('.').to_ascii_lowercase()
+/// Normalise and validate an SNI hostname (`example.com` or `*.example.com`) to lowercase ASCII.
+pub(crate) fn normalize_server_name(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let trimmed = trimmed
+        .strip_suffix('.')
+        .unwrap_or(trimmed)
+        .to_ascii_lowercase();
+    if trimmed.is_empty() || trimmed.bytes().any(|b| b.is_ascii_control() || b == b' ') {
+        return None;
+    }
+    let labels = if let Some(rest) = trimmed.strip_prefix("*.") {
+        if rest.is_empty() || rest.contains('*') || !rest.contains('.') {
+            return None;
+        }
+        rest
+    } else if trimmed.contains('*') {
+        return None;
+    } else {
+        trimmed.as_str()
+    };
+    if labels.split('.').any(str::is_empty) {
+        return None;
+    }
+    Some(trimmed)
 }
 
 /// Runtime-mutable SNI resolver with exact match, single-level `*.domain` wildcard, and fallback.
@@ -36,30 +57,29 @@ impl SniResolver {
 
     /// Add or replace an SNI entry (`example.com` or `*.example.com`).
     pub fn add_server_name(&self, server_name: &str, key: Arc<CertifiedKey>) -> bool {
-        let norm = normalize_name(server_name);
+        let Some(norm) = normalize_server_name(server_name) else {
+            return false;
+        };
         if let Some(suffix) = norm.strip_prefix("*.") {
-            if suffix.is_empty() {
-                return false;
-            }
             if let Ok(mut map) = self.wildcard.write() {
                 map.insert(suffix.to_owned(), key);
                 return true;
             }
             false
-        } else if !norm.is_empty() {
+        } else {
             if let Ok(mut map) = self.exact.write() {
                 map.insert(norm, key);
                 return true;
             }
-            false
-        } else {
             false
         }
     }
 
     /// Remove an SNI entry (`example.com` or `*.example.com`). Returns `true` if removed.
     pub fn remove_server_name(&self, server_name: &str) -> bool {
-        let norm = normalize_name(server_name);
+        let Some(norm) = normalize_server_name(server_name) else {
+            return false;
+        };
         if let Some(suffix) = norm.strip_prefix("*.") {
             self.wildcard
                 .write()
@@ -87,7 +107,7 @@ impl SniResolver {
 
     pub fn lookup(&self, server_name: Option<&str>) -> Option<Arc<CertifiedKey>> {
         if let Some(raw) = server_name {
-            let norm = normalize_name(raw);
+            let norm = raw.trim().trim_end_matches('.').to_ascii_lowercase();
             if let Ok(map) = self.exact.read() {
                 if let Some(hit) = map.get(&norm) {
                     return Some(Arc::clone(hit));
