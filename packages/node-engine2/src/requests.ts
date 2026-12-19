@@ -28,8 +28,8 @@ Object.defineProperty(EngineRequest.prototype, "signal", {
 
 /** Node's own disturbance state, which also covers readers and iterators the engine never wrapped. */
 function isBodyDisturbed(body: NonNullable<Request["body"]>): boolean {
-  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Readable.isDisturbed accepts web streams at runtime; its typings omit the Fetch ReadableStream overload
-  return Readable.isDisturbed(body as unknown as Readable)
+  // Readable.isDisturbed accepts web streams at runtime; its typings omit the Fetch ReadableStream overload.
+  return Reflect.apply(Readable.isDisturbed, Readable, [body]) === true
 }
 
 function cloneEngineRequest(req: SourcedRequest): Request {
@@ -168,8 +168,8 @@ export const RawMethodRequest: new (
         this.headers,
       )
       cloned[SOURCE] = this.source
-      const maxBody = (this as SourcedRequest)[MAX_BODY_LIMIT]
-      if (maxBody !== undefined) {
+      const maxBody: unknown = Reflect.get(this, MAX_BODY_LIMIT)
+      if (typeof maxBody === "number") {
         cloned[MAX_BODY_LIMIT] = maxBody
         applyBoundedBodyReaders(cloned, maxBody)
       }

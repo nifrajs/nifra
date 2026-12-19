@@ -746,8 +746,9 @@ fn deliver_h1_frame_with(
 }
 
 #[inline]
-#[allow(unused_variables)]
 fn check_panic_flush(pending: &PendingReq, batch_heads: &[u8]) {
+    #[cfg(not(feature = "fault-injection"))]
+    let _ = (pending, batch_heads);
     #[cfg(feature = "fault-injection")]
     {
         let raw = pending.raw_head.as_bytes(batch_heads);

@@ -138,13 +138,16 @@ fn probe_uring_linux(cfg: UringConfig) -> bool {
     // SAFETY: Zeroed `IoUringParams` is valid for `SYS_io_uring_setup`.
     let mut params: IoUringParams = unsafe { std::mem::zeroed() };
     params.flags = flags;
-    // SAFETY: Passing valid entries count and mutable `IoUringParams` pointer to Linux syscall.
     let mut ring_fd =
+        // SAFETY: Passing valid entries count and mutable `IoUringParams` pointer to Linux syscall.
         unsafe { libc::syscall(libc::SYS_io_uring_setup, entries, &raw mut params) } as libc::c_int;
     if ring_fd < 0 && flags != 0 {
+        // SAFETY: Zeroed `IoUringParams` is valid for `SYS_io_uring_setup`.
         params = unsafe { std::mem::zeroed() };
-        ring_fd = unsafe { libc::syscall(libc::SYS_io_uring_setup, entries, &raw mut params) }
-            as libc::c_int;
+        ring_fd =
+            // SAFETY: Same valid entries count and mutable `IoUringParams` pointer as above.
+            unsafe { libc::syscall(libc::SYS_io_uring_setup, entries, &raw mut params) }
+                as libc::c_int;
     }
     if ring_fd < 0 {
         return false;

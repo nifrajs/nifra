@@ -19,7 +19,7 @@ const clients = Number(env.CLIENTS ?? 64)
 const maxStreams = Number(env.MAX_STREAMS ?? 10)
 const targets = (
   env.TARGETS ??
-    "nifra-engine-h2c,nifra-engine-h2,nifra-engine-h1,nifra-engine2-h2c,nifra-engine2-h2,nifra-engine2-h1,node-http2-h2c,node-http2-h2"
+  "nifra-engine-h2c,nifra-engine-h2,nifra-engine-h1,nifra-engine2-h2c,nifra-engine2-h2,nifra-engine2-h1,node-http2-h2c,node-http2-h2"
 ).split(",")
 const out = env.OUT ?? "bench-h2-out"
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
