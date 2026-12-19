@@ -38,7 +38,7 @@ impl UvCallbacks for H1Callbacks {
                 drop(st);
                 return crate::connect::on_tunnel_data(&self.shared, conn_id, read_buf);
             }
-            if conn.pending_connect {
+            if conn.pending_connect_req_id.is_some() {
                 const MAX_PENDING_CONNECT_BYTES: usize = 256 * 1024;
                 if !read_buf.is_empty() {
                     let head = conn.tunnel_head.get_or_insert_with(Vec::new);
@@ -284,7 +284,7 @@ impl UvCallbacks for H1Callbacks {
                         let conn = st.conns.ensure(conn_id);
                         conn.push_req(req_id);
                         if is_connect {
-                            conn.pending_connect = true;
+                            conn.pending_connect_req_id = Some(req_id);
                             if consumed < read_buf.len() {
                                 conn.tunnel_head = Some(read_buf[consumed..].to_vec());
                                 consumed = read_buf.len();

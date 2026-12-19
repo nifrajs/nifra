@@ -148,6 +148,7 @@ export class ConnectRegistry {
         // If the handler writes raw HTTP/1.1 200 itself, don't prepend another status line.
         const startsWithHttp =
           !accepted &&
+          !source.isH2 &&
           buf.length >= 9 &&
           buf[0] === 72 &&
           buf[1] === 84 &&

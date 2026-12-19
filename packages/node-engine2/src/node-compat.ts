@@ -75,8 +75,8 @@ class ChunkedOutput {
  * `IncomingMessage` and `ServerResponse` inside `@nifrajs/node-engine2`.
  */
 export class CompatSocket extends Duplex {
-  readonly remoteAddress: string
-  readonly remoteFamily: string
+  readonly remoteAddress: string | undefined
+  readonly remoteFamily: string | undefined
   readonly remotePort = 0
   readonly encrypted: boolean
   readonly authorized: boolean
@@ -87,7 +87,7 @@ export class CompatSocket extends Duplex {
   private chunked: ChunkedOutput | undefined
 
   constructor(
-    remoteAddress: string,
+    remoteAddress: string | undefined,
     encrypted: boolean,
     request: Request,
     source: Engine2Source | undefined,
@@ -95,7 +95,8 @@ export class CompatSocket extends Duplex {
   ) {
     super()
     this.remoteAddress = remoteAddress
-    this.remoteFamily = remoteAddress.includes(":") ? "IPv6" : "IPv4"
+    this.remoteFamily =
+      remoteAddress === undefined ? undefined : remoteAddress.includes(":") ? "IPv6" : "IPv4"
     this.encrypted = encrypted
     this.request = request
     this.source = source
@@ -189,7 +190,11 @@ export class CompatSocket extends Duplex {
     return this
   }
 
-  address(): { readonly address: string; readonly family: string; readonly port: number } {
+  address(): {
+    readonly address: string | undefined
+    readonly family: string | undefined
+    readonly port: number
+  } {
     return {
       address: this.remoteAddress,
       family: this.remoteFamily,
@@ -254,7 +259,7 @@ export function createNodeCompat(request: Request): NodeCompatPair {
     callback?.(error)
   }
   const socket = new CompatSocket(
-    source?.clientIp ?? "127.0.0.1",
+    source?.clientIp,
     parsedUrl.protocol === "https:",
     request,
     source,
@@ -312,6 +317,7 @@ export function createNodeCompat(request: Request): NodeCompatPair {
   req.httpVersionMajor = source?.isH2 ? 2 : 1
   req.httpVersionMinor = source?.isH2 ? 0 : 1
 
+  req.headers = Object.create(null)
   const rawHeaders: string[] = []
   request.headers.forEach((value, name) => {
     rawHeaders.push(name, value)
@@ -430,13 +436,28 @@ export function createNodeCompat(request: Request): NodeCompatPair {
 /**
  * Wrap a Node `http.RequestListener` (e.g. Express) into a Web `FetchHandler` + fetch function.
  */
+function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
+  return (
+    value !== null &&
+    (typeof value === "object" || typeof value === "function") &&
+    typeof (value as { then?: unknown }).then === "function"
+  )
+}
+
 export function fromNodeHandler(
   handler: NodeRequestListener,
 ): FetchHandler & ((request: Request) => Promise<Response>) {
   const fetchFn = (request: Request): Promise<Response> => {
     const pair = createNodeCompat(request)
     try {
-      handler(pair.req, pair.res)
+      const result: unknown = handler(pair.req, pair.res)
+      if (isPromiseLike(result)) {
+        void Promise.resolve(result).catch((err: unknown) => {
+          pair.socket.destroy(
+            err instanceof Error ? err : new Error("Node handler failed", { cause: err }),
+          )
+        })
+      }
     } catch (err) {
       pair.socket.destroy(
         err instanceof Error ? err : new Error("Node handler failed", { cause: err }),
@@ -507,7 +528,17 @@ export function fromNodeMiddleware(
           return
         }
         try {
-          mw(pair.req, pair.res, step)
+          const result: unknown = mw(pair.req, pair.res, step)
+          if (isPromiseLike(result)) {
+            void Promise.resolve(result).catch((caught: unknown) => {
+              const error =
+                caught instanceof Error
+                  ? caught
+                  : new Error("Node middleware failed", { cause: caught })
+              fail(error)
+              pair.socket.destroy(error)
+            })
+          }
         } catch (caught) {
           const error =
             caught instanceof Error

@@ -53,6 +53,7 @@ export interface DispatchConfig {
   readonly policedHost: boolean
   readonly checkHost: boolean
   readonly maxBodySize: number
+  readonly eagerRequestSignal: boolean
   readonly staticResolver: StaticRequestResolver | undefined
   readonly wsRegistry: WsRegistry | undefined
   readonly connectRegistry: ConnectRegistry | undefined
@@ -63,7 +64,14 @@ export interface DispatchConfig {
 
 export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => void {
   const { app, server, bufs, queue, inflight, protocol, policy, policedHost, checkHost } = cfg
-  const { maxBodySize, staticResolver, wsRegistry, connectRegistry, reqBodyRegistry } = cfg
+  const {
+    maxBodySize,
+    eagerRequestSignal,
+    staticResolver,
+    wsRegistry,
+    connectRegistry,
+    reqBodyRegistry,
+  } = cfg
   const { serverHandleRef, report } = cfg
   const { inMeta, inData, inSlotU32s } = bufs
   const resolveNodeSource = app.resolveNodeSource
@@ -307,6 +315,7 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
         bodyText,
         bodyBytes,
         contentType,
+        eagerRequestSignal,
       )
       source.asyncScope = currentRequestScope
     }

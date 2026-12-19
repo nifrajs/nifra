@@ -90,6 +90,7 @@ export const RawMethodRequest: new (
     declare readonly textStream: Request["textStream"]
     private readonly source: Engine2Source
     private bodyConsumed = false
+    private bodyDisturbed = false
     private bodyValue: Request["body"]
 
     constructor(
@@ -103,7 +104,51 @@ export const RawMethodRequest: new (
       this.url = source.url
       this.headers = new Headers(headers ?? source.headers)
       this.signal = signal
-      this.bodyValue = body
+      this.bodyValue = this.trackBody(body)
+    }
+
+    private trackBody(body: Request["body"]): Request["body"] {
+      if (body === null) return null
+      const markDisturbed = (): void => {
+        this.bodyDisturbed = true
+      }
+      const origGetReader = body.getReader.bind(body)
+      const origCancel = body.cancel.bind(body)
+      Object.defineProperty(body, "getReader", {
+        configurable: true,
+        writable: true,
+        value: (...args: Parameters<ReadableStream["getReader"]>) => {
+          const reader = origGetReader(...args)
+          const origRead = reader.read
+          const origReaderCancel = reader.cancel
+          Object.defineProperty(reader, "read", {
+            configurable: true,
+            writable: true,
+            value: (...readArgs: unknown[]) => {
+              markDisturbed()
+              return Reflect.apply(origRead, reader, readArgs)
+            },
+          })
+          Object.defineProperty(reader, "cancel", {
+            configurable: true,
+            writable: true,
+            value: (reason?: unknown) => {
+              markDisturbed()
+              return Reflect.apply(origReaderCancel, reader, [reason])
+            },
+          })
+          return reader
+        },
+      })
+      Object.defineProperty(body, "cancel", {
+        configurable: true,
+        writable: true,
+        value: (reason?: unknown) => {
+          markDisturbed()
+          return origCancel(reason)
+        },
+      })
+      return body
     }
 
     get body(): Request["body"] {
@@ -111,14 +156,15 @@ export const RawMethodRequest: new (
     }
 
     get bodyUsed(): boolean {
-      return this.bodyValue !== null && this.bodyConsumed
+      return this.bodyValue !== null && (this.bodyConsumed || this.bodyDisturbed)
     }
 
     private consume(): Response {
       if (this.bodyValue === null) {
         return new Response(null, { headers: this.headers })
       }
-      if (this.bodyConsumed) throw new TypeError("Body already used")
+      if (this.bodyConsumed || this.bodyDisturbed) throw new TypeError("Body already used")
+      if (this.bodyValue.locked) throw new TypeError("Body is locked")
       this.bodyConsumed = true
       return new Response(this.bodyValue, { headers: this.headers })
     }
@@ -151,7 +197,7 @@ export const RawMethodRequest: new (
     clone(): Request {
       if (this.bodyUsed) throw new TypeError("Request body is already used")
       const [original, copy] = this.bodyValue?.tee() ?? [null, null]
-      this.bodyValue = original
+      this.bodyValue = this.trackBody(original)
       const cloned: SourcedRequest = new RawMethodRequest(
         this.source,
         this.signal,

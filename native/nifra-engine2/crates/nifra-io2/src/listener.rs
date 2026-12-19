@@ -24,17 +24,18 @@ pub type UnixSocketCleanup = (PathBuf, Option<(u64, u64)>);
 
 /// Advisory parent-directory flock serializing Unix socket bind, stale-removal, and shutdown unlink.
 #[allow(dead_code)]
-struct UnixDirLock(Option<OwnedFd>);
+struct UnixDirLock(OwnedFd);
 
 impl UnixDirLock {
-    fn acquire(path: &Path) -> Self {
+    /// Non-blocking exclusive lock on the parent directory; fails fast with `WouldBlock` when busy.
+    fn try_acquire(path: &Path) -> io::Result<Self> {
         let dir = match path.parent() {
             Some(p) if !p.as_os_str().is_empty() => p,
             _ => Path::new("."),
         };
-        let Ok(cdir) = CString::new(dir.as_os_str().as_bytes()) else {
-            return Self(None);
-        };
+        let cdir = CString::new(dir.as_os_str().as_bytes()).map_err(|_| {
+            io::Error::new(io::ErrorKind::InvalidInput, "unix socket path contains NUL")
+        })?;
         // SAFETY: `cdir` is a valid NUL-terminated path opened read-only as a directory.
         let fd = unsafe {
             libc::open(
@@ -43,26 +44,30 @@ impl UnixDirLock {
             )
         };
         if fd < 0 {
-            return Self(None);
+            return Err(io::Error::last_os_error());
         }
         // SAFETY: `fd` is a newly opened directory descriptor owned by `owned`.
         let owned = unsafe { OwnedFd::from_raw_fd(fd) };
         loop {
-            // SAFETY: `flock(LOCK_EX)` on an open directory fd serializes socket pathname changes.
-            if unsafe { libc::flock(owned.as_raw_fd(), libc::LOCK_EX) } == 0 {
-                return Self(Some(owned));
+            // SAFETY: Non-blocking `flock(LOCK_EX | LOCK_NB)` serializes pathname changes without blocking.
+            if unsafe { libc::flock(owned.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+                return Ok(Self(owned));
             }
-            if io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
-                return Self(None);
+            let err = io::Error::last_os_error();
+            if err.kind() != io::ErrorKind::Interrupted {
+                return Err(err);
             }
         }
     }
 }
 
 /// Remove a Unix domain socket file only if it still refers to the socket created by bind.
+/// Never blocks the event loop or unlinks without holding the directory lock.
 pub fn remove_owned_unix_socket(cleanup: UnixSocketCleanup) {
     let (path, expected) = cleanup;
-    let _lock = UnixDirLock::acquire(&path);
+    let Ok(_lock) = UnixDirLock::try_acquire(&path) else {
+        return;
+    };
     let Ok(meta) = std::fs::symlink_metadata(&path) else {
         return;
     };
@@ -91,7 +96,7 @@ pub fn open_listener(
         ListenerSource::Unix(path) => {
             if !path.starts_with('\0') {
                 let abs = std::path::absolute(path).unwrap_or_else(|_| PathBuf::from(path));
-                let _lock = UnixDirLock::acquire(&abs);
+                let _lock = UnixDirLock::try_acquire(&abs)?;
                 let fd = bind_unix_listener_unlocked(path, backlog)?;
                 let ident = std::fs::symlink_metadata(&abs)
                     .ok()
@@ -187,7 +192,7 @@ fn probe_unix_socket_in_use(path: &str) -> io::Result<bool> {
 pub fn bind_unix_listener(path: &str, backlog: i32) -> io::Result<OwnedFd> {
     if !path.starts_with('\0') && !path.is_empty() {
         let abs = std::path::absolute(path).unwrap_or_else(|_| PathBuf::from(path));
-        let _lock = UnixDirLock::acquire(&abs);
+        let _lock = UnixDirLock::try_acquire(&abs)?;
         return bind_unix_listener_unlocked(path, backlog);
     }
     bind_unix_listener_unlocked(path, backlog)

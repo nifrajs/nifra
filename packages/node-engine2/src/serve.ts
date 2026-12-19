@@ -281,6 +281,7 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     policedHost,
     checkHost,
     maxBodySize: maxBodySize ?? DEFAULT_MAX_BODY_SIZE,
+    eagerRequestSignal: options.engine?.eagerRequestSignal === true,
     staticResolver,
     wsRegistry,
     connectRegistry,

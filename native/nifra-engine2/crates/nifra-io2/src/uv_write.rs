@@ -53,14 +53,8 @@ pub(crate) fn write_to_state(
     };
     let action = conn
         .core
-        .write_direct_or_queue(bytes, close_after, tls_enc_scratch);
+        .write_direct_or_queue(bytes, close_after, tls_enc_scratch, max_write);
     let pending = conn.core.pending_write_bytes();
-    if max_write > 0 && pending > max_write {
-        if let Some(c) = conns.remove(conn_id) {
-            close_client_handle(uv, c.poll_handle);
-        }
-        return WriteResult::Closed;
-    }
     if pending == 0 {
         conn.write_stall_since_ms = None;
     } else if conn.write_stall_since_ms.is_none() {

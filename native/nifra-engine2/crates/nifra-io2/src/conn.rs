@@ -160,7 +160,8 @@ impl ConnCore {
                     }
                     Err(_) => {
                         if !tls_out.is_empty() {
-                            let _ = self.write_raw_direct_or_queue(tls_out, true);
+                            let _ =
+                                self.write_raw_direct_or_queue(tls_out, true, MAX_WRITE_BUF_BYTES);
                         }
                         failed = true;
                         break;
@@ -188,7 +189,8 @@ impl ConnCore {
         }
         let flush_err = !failed
             && !tls_out.is_empty()
-            && self.write_raw_direct_or_queue(tls_out, false) == FlushAction::Close;
+            && self.write_raw_direct_or_queue(tls_out, false, MAX_WRITE_BUF_BYTES)
+                == FlushAction::Close;
         tls_out.clear();
         if tls_out.capacity() > SHRINK_THRESHOLD {
             tls_out.shrink_to(4096);
@@ -210,11 +212,17 @@ impl ConnCore {
         bytes: &[u8],
         close_after: bool,
         tls_enc: &mut Vec<u8>,
+        max_write_buf_bytes: usize,
     ) -> FlushAction {
         if self.tls.is_some() {
-            return self.write_tls_direct_or_queue(bytes, close_after, tls_enc);
+            return self.write_tls_direct_or_queue(
+                bytes,
+                close_after,
+                tls_enc,
+                max_write_buf_bytes,
+            );
         }
-        self.write_raw_direct_or_queue(bytes, close_after)
+        self.write_raw_direct_or_queue(bytes, close_after, max_write_buf_bytes)
     }
 
     #[cold]
@@ -223,6 +231,7 @@ impl ConnCore {
         bytes: &[u8],
         close_after: bool,
         encrypted: &mut Vec<u8>,
+        max_write_buf_bytes: usize,
     ) -> FlushAction {
         encrypted.clear();
         encrypted.reserve(bytes.len() + 64);
@@ -236,7 +245,7 @@ impl ConnCore {
         if close_after {
             let _ = tls.send_close_notify(encrypted);
         }
-        let action = self.write_raw_direct_or_queue(encrypted, close_after);
+        let action = self.write_raw_direct_or_queue(encrypted, close_after, max_write_buf_bytes);
         encrypted.clear();
         if encrypted.capacity() > SHRINK_THRESHOLD {
             encrypted.shrink_to(4096);
@@ -244,7 +253,12 @@ impl ConnCore {
         action
     }
 
-    fn write_raw_direct_or_queue(&mut self, bytes: &[u8], close_after: bool) -> FlushAction {
+    fn write_raw_direct_or_queue(
+        &mut self,
+        bytes: &[u8],
+        close_after: bool,
+        max_write_buf_bytes: usize,
+    ) -> FlushAction {
         if close_after {
             self.close_after_write = true;
         }
@@ -279,7 +293,12 @@ impl ConnCore {
             }
         }
         if !slice.is_empty() {
-            if self.pending_write_bytes().saturating_add(slice.len()) > MAX_WRITE_BUF_BYTES {
+            let limit = if max_write_buf_bytes > 0 {
+                max_write_buf_bytes
+            } else {
+                MAX_WRITE_BUF_BYTES
+            };
+            if self.pending_write_bytes().saturating_add(slice.len()) > limit {
                 return FlushAction::Close;
             }
             self.write_buf.extend_from_slice(slice);
