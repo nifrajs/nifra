@@ -63,10 +63,10 @@ impl Default for StreamPriority {
 /// `PRIORITY_UPDATE` frame field values. Unknown or malformed members are ignored.
 pub fn parse_priority_field_value(raw: &[u8]) -> StreamPriority {
     let mut prio = StreamPriority::default();
-    if raw.is_empty() {
-        return prio;
-    }
-    for member in raw.split(|&b| b == b',') {
+    let mut rest = raw;
+    while !rest.is_empty() {
+        let (member, tail) = split_dictionary_member(rest);
+        rest = tail;
         let member = member.trim_ascii();
         if member.is_empty() {
             continue;
@@ -87,6 +87,39 @@ pub fn parse_priority_field_value(raw: &[u8]) -> StreamPriority {
         }
     }
     prio
+}
+
+/// Split off the first dictionary member: a comma inside a quoted string does not end it.
+fn split_dictionary_member(raw: &[u8]) -> (&[u8], &[u8]) {
+    let (mut quoted, mut escaped) = (false, false);
+    for (idx, &b) in raw.iter().enumerate() {
+        if quoted {
+            match (escaped, b) {
+                (true, _) => escaped = false,
+                (false, b'\\') => escaped = true,
+                (false, b'"') => quoted = false,
+                _ => {}
+            }
+        } else if b == b'"' {
+            quoted = true;
+        } else if b == b',' {
+            return (&raw[..idx], &raw[idx + 1..]);
+        }
+    }
+    (raw, &[])
+}
+
+#[cfg(test)]
+mod priority_tests {
+    use super::*;
+
+    #[test]
+    fn a_quoted_string_does_not_split_dictionary_members() {
+        let p = parse_priority_field_value(br#"x="a,u=0,b""#);
+        assert_eq!(p, StreamPriority::default());
+        let p = parse_priority_field_value(br#"x="a\",u=1", u=5, i"#);
+        assert_eq!((p.urgency, p.incremental), (5, true));
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

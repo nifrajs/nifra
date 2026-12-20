@@ -25,6 +25,8 @@ pub struct H2Request {
     pub protocol: Option<String>,
     pub declared_content_length: Option<u64>,
     pub priority: StreamPriority,
+    /// The request asked for an interim `100 Continue` before its body (`Expect: 100-continue`).
+    pub expect_continue: bool,
 }
 
 #[derive(Debug)]
@@ -155,6 +157,7 @@ pub(crate) fn build_partial_stream(
     let mut declared_content_length: Option<u64> = None;
     let mut priority = StreamPriority::default();
     let mut has_cookie = false;
+    let mut expect_continue = false;
     let mut raw_head = Vec::with_capacity(256);
 
     for (i, (k, v)) in headers.iter_mut().enumerate() {
@@ -223,6 +226,7 @@ pub(crate) fn build_partial_stream(
                 "host" => host_hdr = Some(std::mem::take(v)),
                 "content-type" => content_type_idx = Some(i),
                 "cookie" => has_cookie = true,
+                "expect" => expect_continue = v.trim().eq_ignore_ascii_case("100-continue"),
                 "content-length" => {
                     let cl_str = v.trim();
                     let cl = cl_str.parse::<u64>().map_err(|_| ERR_PROTOCOL_ERROR)?;
@@ -253,6 +257,10 @@ pub(crate) fn build_partial_stream(
     }
     // Plain and extended CONNECT (RFC 9113 8.5, RFC 8441 4) both name their target in :authority.
     if is_connect && authority.as_deref().is_none_or(str::is_empty) {
+        return Err(ERR_PROTOCOL_ERROR);
+    }
+    // A plain CONNECT names its target only in :authority; :scheme and :path are for RFC 8441.
+    if is_connect && protocol.is_none() && (scheme.is_some() || !raw_target.is_empty()) {
         return Err(ERR_PROTOCOL_ERROR);
     }
     if raw_target.is_empty() {
@@ -353,6 +361,7 @@ pub(crate) fn build_partial_stream(
         protocol,
         declared_content_length,
         priority,
+        expect_continue,
     })
 }
 

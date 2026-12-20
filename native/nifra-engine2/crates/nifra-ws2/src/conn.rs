@@ -73,12 +73,7 @@ impl WsConn {
         idle_ms: u64,
         out_reply: &mut Vec<u8>,
     ) -> bool {
-        self.cached_now_ms = now_ms;
-        if !self.idle_started {
-            self.idle_started = true;
-            self.created_at_ms = last_active_ms;
-            self.last_frame_ms = last_active_ms;
-        }
+        self.begin_tracking(now_ms, last_active_ms);
         if self.frame_seen {
             self.frame_seen = false;
             self.last_frame_ms = now_ms;
@@ -86,12 +81,7 @@ impl WsConn {
         if self.close_sent {
             return self.tick_closing(now_ms, idle_ms);
         }
-        if self.max_lifetime_ms > 0
-            && now_ms.saturating_sub(self.created_at_ms) >= self.max_lifetime_ms
-        {
-            self.close_sent = true;
-            self.close_sent_at_ms = Some(now_ms);
-            encode_close(1001, "max lifetime exceeded", out_reply);
+        if self.expire_lifetime(now_ms, out_reply) {
             return false;
         }
         if idle_ms == 0 {
@@ -110,6 +100,36 @@ impl WsConn {
             encode_frame(OP_PING, &[], true, out_reply);
         }
         false
+    }
+
+    /// Lifetime-only tick for a socket whose output is blocked: queues the lifetime Close once and
+    /// generates nothing else.
+    pub fn tick_lifetime(&mut self, now_ms: u64, last_active_ms: u64, out_reply: &mut Vec<u8>) {
+        self.begin_tracking(now_ms, last_active_ms);
+        if !self.close_sent {
+            self.expire_lifetime(now_ms, out_reply);
+        }
+    }
+
+    fn begin_tracking(&mut self, now_ms: u64, last_active_ms: u64) {
+        self.cached_now_ms = now_ms;
+        if !self.idle_started {
+            self.idle_started = true;
+            self.created_at_ms = last_active_ms;
+            self.last_frame_ms = last_active_ms;
+        }
+    }
+
+    fn expire_lifetime(&mut self, now_ms: u64, out_reply: &mut Vec<u8>) -> bool {
+        if self.max_lifetime_ms == 0
+            || now_ms.saturating_sub(self.created_at_ms) < self.max_lifetime_ms
+        {
+            return false;
+        }
+        self.close_sent = true;
+        self.close_sent_at_ms = Some(now_ms);
+        encode_close(1001, "max lifetime exceeded", out_reply);
+        true
     }
 
     /// Closing-phase deadline: `true` once the peer has had the grace window to answer a sent
@@ -318,10 +338,7 @@ impl WsConn {
 
             match opcode {
                 OP_PING => {
-                    // Nothing follows our Close, which is the last frame of the stream.
-                    if !self.close_sent {
-                        encode_frame(OP_PONG, &payload, true, out_reply);
-                    }
+                    encode_frame(OP_PONG, &payload, true, out_reply);
                 }
                 OP_PONG => {}
                 OP_CLOSE => {

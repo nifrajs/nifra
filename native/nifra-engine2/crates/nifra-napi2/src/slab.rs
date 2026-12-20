@@ -229,6 +229,8 @@ pub(crate) struct ConnH1State {
     /// Single-in-flight head request ID (`0` when idle); avoids `VecDeque` allocation unless pipelined.
     pub head_req_id: u32,
     pub queue: VecDeque<H1QueueEntry>,
+    /// Output staged while `head_req_id` was already admitted: it precedes that request's response.
+    pub preface: Vec<u8>,
     /// Boxed on-demand WebSocket state (`None` on HTTP connections: zero allocation).
     pub ws: Option<Box<nifra_ws2::WsConn>>,
     /// Boxed on-demand HTTP/2 state (`None` on HTTP/1.1 connections: zero allocation).
@@ -252,6 +254,7 @@ impl ConnH1State {
             pending_connect_req_id: None,
             head_req_id: 0,
             queue: VecDeque::new(),
+            preface: Vec::new(),
             ws: None,
             h2: None,
             body_stream: None,
@@ -292,6 +295,14 @@ impl ConnH1State {
                 req_id,
                 ready_frame: None,
             });
+        }
+    }
+
+    /// Put the staged preface in front of `frame`, the head request's own response bytes.
+    #[inline]
+    pub fn prepend_preface(&mut self, frame: &mut Vec<u8>) {
+        if !self.preface.is_empty() {
+            frame.splice(0..0, self.preface.drain(..));
         }
     }
 

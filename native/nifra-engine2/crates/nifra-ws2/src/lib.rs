@@ -384,7 +384,21 @@ mod tests {
     }
 
     #[test]
-    fn no_pong_follows_our_own_close() {
+    fn the_lifetime_close_is_queued_once_even_while_output_is_blocked() {
+        let mut ws = WsConn::new(4096).with_max_lifetime_ms(1_000);
+        let mut out = Vec::new();
+        ws.tick_lifetime(1_200, 500, &mut out);
+        assert!(out.is_empty(), "measured from the real last activity");
+        ws.tick_lifetime(1_600, 500, &mut out);
+        assert_eq!(out[0], 0x88);
+        assert!(ws.close_sent());
+        let queued = out.len();
+        ws.tick_lifetime(2_000, 500, &mut out);
+        assert_eq!(out.len(), queued, "Close is queued once");
+    }
+
+    #[test]
+    fn a_ping_crossing_our_close_is_still_answered() {
         let mut ws = WsConn::new(4096);
         ws.mark_close_sent();
         let (mut events, mut reply) = (Vec::new(), Vec::new());
@@ -393,7 +407,7 @@ mod tests {
             &mut events,
             &mut reply,
         );
-        assert!(reply.is_empty());
+        assert_eq!(&reply[..2], &[0x8a, 1]);
     }
 
     #[test]

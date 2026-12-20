@@ -317,6 +317,10 @@ fn write_h1_head_frame(
     let chunks = flat_headers.as_chunks::<2>().0;
     let mut frame = std::mem::take(&mut st.scratch_frame);
     frame.clear();
+    if let Some(conn) = st.conns.get_mut(conn_id) {
+        frame.extend_from_slice(&conn.preface);
+        conn.preface.clear();
+    }
     let ok = if chunks.len() <= 16 {
         let mut stack_pairs = [("", ""); 16];
         for (slot, [k, v]) in stack_pairs.iter_mut().zip(chunks.iter()) {

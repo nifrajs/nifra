@@ -221,6 +221,17 @@ fn ws_upgrade_h2(
 }
 
 #[cold]
+/// A send-buffer overflow reset the stream: drop every registration and report one abnormal close.
+pub(crate) fn retire_overflowed_h2_ws(
+    st: &mut SharedState,
+    ws_id: u32,
+    conn_id: u32,
+    stream_id: u32,
+) {
+    remove_h2_ws_stream(st, ws_id, conn_id, stream_id);
+    st.deferred_ws_closes.push((ws_id, 1006, String::new()));
+}
+
 fn remove_h2_ws_stream(st: &mut SharedState, ws_id: u32, conn_id: u32, stream_id: u32) {
     st.h2_ws.remove(&ws_id);
     st.ws_pubsub.unsubscribe_all(ws_id);
@@ -688,7 +699,7 @@ pub(crate) fn flush_pending_h2_ws_events(
             frame.clear();
             let mut reply = Vec::new();
             let mut events = Vec::new();
-            let (was_open, should_close, found) = {
+            let (was_open, should_close, found, overflowed) = {
                 let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
                     st.restore_scratch_frame(frame);
                     return;
@@ -699,27 +710,21 @@ pub(crate) fn flush_pending_h2_ws_events(
                 };
                 let was_open = !ws.close_sent();
                 let (_consumed, should_close) = ws.feed_buffered(&chunk, &mut events, &mut reply);
-                if !reply.is_empty() {
-                    let outcome = h2
-                        .conn
-                        .encode_data(stream_id, &reply, should_close, &mut frame);
-                    if outcome == DataOutcome::Backpressured {
-                        h2.flow_blocked.insert(stream_id);
-                    }
-                } else if should_close && was_open {
-                    h2.conn.encode_data(stream_id, &[], true, &mut frame);
-                }
-                (was_open, should_close, true)
+                let overflowed =
+                    h2.encode_ws_reply(stream_id, was_open, &reply, should_close, &mut frame);
+                (was_open, should_close, true, overflowed)
             };
             let closed_tcp = !frame.is_empty()
                 && crate::h2::emit_on_conn(server, &mut st, conn_id, &frame) == WriteResult::Closed;
             st.restore_scratch_frame(frame);
             if closed_tcp {
                 abort_conn_siblings(&mut st, conn_id);
+            } else if overflowed {
+                retire_overflowed_h2_ws(&mut st, ws_id, conn_id, stream_id);
             } else if should_close && found {
                 remove_h2_ws_stream(&mut st, ws_id, conn_id, stream_id);
             }
-            (was_open, events, should_close, closed_tcp)
+            (was_open, events, should_close, closed_tcp || overflowed)
         };
         dispatch_ws_events(shared, ws_id, was_open, should_close, events);
         if closed_tcp || should_close {
