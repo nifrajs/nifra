@@ -91,15 +91,12 @@ pub(crate) fn ws_publish(
 
     let mut delivered = 0u32;
     for ws_id in targets {
-        let use_deflate = st
-            .conns
-            .get_mut(ws_id)
-            .and_then(|c| c.ws.as_ref())
+        let use_deflate = crate::ws::ws_conn_ref(st, ws_id)
             .is_some_and(|w| !w.close_sent() && w.deflate_enabled());
         let ok = if use_deflate {
             let mut frame = std::mem::take(&mut st.scratch_frame);
             frame.clear();
-            if let Some(ws) = st.conns.get_mut(ws_id).and_then(|c| c.ws.as_ref()) {
+            if let Some(ws) = crate::ws::ws_conn_mut(st, ws_id) {
                 ws.encode_outbound(opcode, payload, &mut frame);
             }
             let sent = write_ws_bytes(server, st, ws_id, &frame);

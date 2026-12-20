@@ -1,6 +1,6 @@
 //! Incremental RFC 6455 + RFC 7692 WebSocket server connection state machine.
 
-use crate::deflate::{decompress_message, with_compressed_message, WsDeflateConfig};
+use crate::deflate::{DeflateContext, NegotiatedDeflate, WsDeflateConfig};
 use crate::frame::{
     encode_close, encode_frame, encode_frame_rsv1, is_valid_close_code, OP_BINARY, OP_CLOSE,
     OP_CONT, OP_PING, OP_PONG, OP_TEXT,
@@ -17,6 +17,7 @@ pub enum WsEvent {
 /// Per-connection RFC 6455 WebSocket decoder + fragmentation reassembler + cork buffer.
 pub struct WsConn {
     max_message_size: usize,
+    max_lifetime_ms: u64,
     frag_opcode: u8,
     frag_compressed: bool,
     frag_buf: Vec<u8>,
@@ -26,8 +27,9 @@ pub struct WsConn {
     idle_started: bool,
     frame_seen: bool,
     cached_now_ms: u64,
+    created_at_ms: u64,
     last_frame_ms: u64,
-    deflate: Option<WsDeflateConfig>,
+    deflate: Option<Box<DeflateContext>>,
     cork_buf: Option<Vec<u8>>,
 }
 
@@ -35,6 +37,7 @@ impl WsConn {
     pub fn new(max_message_size: usize) -> Self {
         Self {
             max_message_size,
+            max_lifetime_ms: 0,
             frag_opcode: 0,
             frag_compressed: false,
             frag_buf: Vec::new(),
@@ -44,15 +47,22 @@ impl WsConn {
             idle_started: false,
             frame_seen: false,
             cached_now_ms: 0,
+            created_at_ms: 0,
             last_frame_ms: 0,
             deflate: None,
             cork_buf: None,
         }
     }
 
-    /// Periodic idle-timeout check: tracks completed frame activity separately from raw transport
-    /// reads, sends a zero-alloc RFC 6455 `Ping` at half of `idle_ms`, sends Close 1001 on timeout,
-    /// and enters a bounded closing phase awaiting peer Close.
+    pub fn with_max_lifetime_ms(mut self, max_lifetime_ms: u64) -> Self {
+        self.max_lifetime_ms = max_lifetime_ms;
+        self
+    }
+
+    /// Periodic idle-timeout and max-lifetime check: tracks completed frame activity separately
+    /// from raw transport reads, enforces `max_lifetime_ms` (sending Close 1001), sends a
+    /// zero-alloc RFC 6455 `Ping` at half of `idle_ms`, sends Close 1001 on idle timeout, and
+    /// enters a bounded closing phase awaiting peer Close.
     pub fn tick_idle(
         &mut self,
         now_ms: u64,
@@ -63,6 +73,7 @@ impl WsConn {
         self.cached_now_ms = now_ms;
         if !self.idle_started {
             self.idle_started = true;
+            self.created_at_ms = last_active_ms;
             self.last_frame_ms = last_active_ms;
         }
         if self.frame_seen {
@@ -71,6 +82,14 @@ impl WsConn {
         }
         if self.close_sent {
             return self.tick_closing(now_ms, idle_ms);
+        }
+        if self.max_lifetime_ms > 0
+            && now_ms.saturating_sub(self.created_at_ms) >= self.max_lifetime_ms
+        {
+            self.close_sent = true;
+            self.close_sent_at_ms = Some(now_ms);
+            encode_close(1001, "max lifetime exceeded", out_reply);
+            return false;
         }
         if idle_ms == 0 {
             return false;
@@ -102,7 +121,20 @@ impl WsConn {
     }
 
     pub fn with_deflate(mut self, cfg: Option<WsDeflateConfig>) -> Self {
-        self.deflate = cfg.filter(|c| c.enabled);
+        self.deflate = cfg
+            .filter(|c| c.enabled)
+            .map(|c| Box::new(DeflateContext::new(c, NegotiatedDeflate::from_config(&c))));
+        self
+    }
+
+    pub fn with_negotiated_deflate(
+        mut self,
+        cfg: WsDeflateConfig,
+        negotiated: NegotiatedDeflate,
+    ) -> Self {
+        if cfg.enabled {
+            self.deflate = Some(Box::new(DeflateContext::new(cfg, negotiated)));
+        }
         self
     }
 
@@ -144,14 +176,12 @@ impl WsConn {
 
     /// Encode an outbound text/binary message, applying RFC 7692 deflate when negotiated and
     /// payload meets `threshold`.
-    pub fn encode_outbound(&self, opcode: u8, payload: &[u8], out: &mut Vec<u8>) {
-        if let Some(cfg) = self.deflate {
+    pub fn encode_outbound(&mut self, opcode: u8, payload: &[u8], out: &mut Vec<u8>) {
+        if let Some(ref mut ctx) = self.deflate {
             if (opcode == OP_TEXT || opcode == OP_BINARY)
-                && payload.len() >= cfg.threshold
-                && with_compressed_message(payload, &cfg, |comp| {
+                && ctx.compress_into(payload, |comp| {
                     encode_frame_rsv1(opcode, comp, true, true, out);
                 })
-                .is_some()
             {
                 return;
             }
@@ -310,7 +340,7 @@ impl WsConn {
     }
 
     fn emit_message(
-        &self,
+        &mut self,
         opcode: u8,
         compressed: bool,
         payload: Vec<u8>,
@@ -320,11 +350,11 @@ impl WsConn {
             return Ok(());
         }
         let data = if compressed {
-            let cap = self
-                .deflate
-                .map_or(self.max_message_size, |c| c.max_decompressed_size)
-                .min(self.max_message_size);
-            decompress_message(&payload, cap)?
+            let max_msg = self.max_message_size;
+            let Some(ref mut ctx) = self.deflate else {
+                return Err(1002);
+            };
+            ctx.decompress(&payload, max_msg)?
         } else {
             payload
         };

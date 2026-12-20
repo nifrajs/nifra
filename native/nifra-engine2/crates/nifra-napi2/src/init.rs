@@ -59,6 +59,7 @@ pub fn create_engine2_server(
     let ws_max_message_size = opts.ws_max_message_size.unwrap_or(16 * 1024 * 1024) as usize;
     let ws_max_backpressure = opts.ws_max_backpressure.unwrap_or(0) as usize;
     let ws_close_on_backpressure_limit = opts.ws_close_on_backpressure_limit.unwrap_or(false);
+    let ws_max_lifetime_ms = opts.ws_max_lifetime_ms.map_or(0, u64::from);
     let ws_deflate = opts.ws_deflate_config();
     let shared = Rc::new(RefCell::new(SharedState {
         raw_env: env.raw(),
@@ -76,6 +77,7 @@ pub fn create_engine2_server(
         ws_max_message_size,
         ws_max_backpressure,
         ws_close_on_backpressure_limit,
+        ws_max_lifetime_ms,
         ws_deflate,
         ws_pubsub: crate::ws_pubsub::WsPubSub::default(),
         http2_enabled,
@@ -109,8 +111,11 @@ pub fn create_engine2_server(
         deferred_writables: Vec::new(),
         pending_writable: Vec::new(),
         pending_tunnel_drain: Vec::new(),
+        pending_ws_drain: Vec::new(),
         h2_tunnels: std::collections::HashMap::new(),
         next_h2_tunnel_id: 0x8000_0001,
+        h2_ws: nifra_http2::h2::U32Map::default(),
+        next_h2_ws_id: 0x8000_0001,
     }));
 
     let callbacks = Box::new(H1Callbacks {

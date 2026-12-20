@@ -1,9 +1,11 @@
-//! Outbound HTTP/2 connection and per-stream flow-control windowing (RFC 9113 §5.2).
+//! Outbound HTTP/2 connection and per-stream flow-control windowing (RFC 9113 §5.2) with
+//! RFC 9218 extensible priority scheduling (8 urgency buckets + incremental round-robin).
 
 use std::collections::VecDeque;
 
 use super::frame::{
-    write_data_frames, write_rst_stream, ERR_ENHANCE_YOUR_CALM, ERR_FLOW_CONTROL_ERROR,
+    write_data_frames, write_rst_stream, StreamPriority, DEFAULT_MAX_FRAME_SIZE,
+    ERR_ENHANCE_YOUR_CALM, ERR_FLOW_CONTROL_ERROR,
 };
 use super::U32Map;
 
@@ -25,16 +27,22 @@ struct StreamTx {
     trailers: Option<Vec<(String, String)>>,
     /// The caller was told to stop writing; it is woken once the queue empties.
     blocked: bool,
+    /// RFC 9218 stream priority (`u=0..=7`, `i`).
+    priority: StreamPriority,
+    /// True while this stream ID is currently present in `priority_queues[priority.urgency]`.
+    queued_in_sched: bool,
 }
 
 impl StreamTx {
-    fn new(window: i64) -> Self {
+    fn new(window: i64, priority: StreamPriority) -> Self {
         Self {
             window,
             queue: VecDeque::new(),
             end_stream: false,
             trailers: None,
             blocked: false,
+            priority,
+            queued_in_sched: false,
         }
     }
 }
@@ -56,6 +64,8 @@ pub(crate) struct FlowControl {
     initial_window: i64,
     max_send_buffer: usize,
     streams: U32Map<StreamTx>,
+    /// RFC 9218 urgency buckets (`0` = highest priority, `7` = lowest).
+    priority_queues: [VecDeque<u32>; 8],
     queued_total: usize,
     drained: Vec<u32>,
     completed: Vec<u32>,
@@ -69,6 +79,7 @@ impl Default for FlowControl {
             initial_window: INITIAL_WINDOW_SIZE,
             max_send_buffer: DEFAULT_MAX_SEND_BUFFER,
             streams: U32Map::default(),
+            priority_queues: std::array::from_fn(|_| VecDeque::new()),
             queued_total: 0,
             drained: Vec::new(),
             completed: Vec::new(),
@@ -124,10 +135,33 @@ impl FlowControl {
         self.max_send_buffer = max_bytes.max(16 * 1024);
     }
 
+    #[cfg(test)]
     pub fn register_stream(&mut self, stream_id: u32) {
+        self.register_stream_with_priority(stream_id, StreamPriority::default());
+    }
+
+    pub fn register_stream_with_priority(&mut self, stream_id: u32, priority: StreamPriority) {
         if !self.streams.contains_key(&stream_id) && self.streams.len() < MAX_TRACKED_STREAMS {
             self.streams
-                .insert(stream_id, StreamTx::new(self.initial_window));
+                .insert(stream_id, StreamTx::new(self.initial_window, priority));
+        }
+    }
+
+    /// Update RFC 9218 priority for an already-tracked stream. Unseen stream IDs are ignored
+    /// so `PRIORITY_UPDATE` frames cannot grow the stream table without bound.
+    pub fn set_stream_priority(&mut self, stream_id: u32, priority: StreamPriority) {
+        let Some(st) = self.streams.get_mut(&stream_id) else {
+            return;
+        };
+        let old_urgency = (st.priority.urgency & 7) as usize;
+        let new_urgency = (priority.urgency & 7) as usize;
+        st.priority = priority;
+        if st.queued_in_sched && old_urgency != new_urgency {
+            self.priority_queues[old_urgency].retain(|&id| id != stream_id);
+            self.priority_queues[new_urgency].push_back(stream_id);
+        } else if !st.queued_in_sched && (!st.queue.is_empty() || st.end_stream) {
+            st.queued_in_sched = true;
+            self.priority_queues[new_urgency].push_back(stream_id);
         }
     }
 
@@ -158,6 +192,10 @@ impl FlowControl {
     pub fn remove_stream(&mut self, stream_id: u32) {
         if let Some(st) = self.streams.remove(&stream_id) {
             self.queued_total -= st.queue.len();
+            if st.queued_in_sched {
+                let bucket = (st.priority.urgency & 7) as usize;
+                self.priority_queues[bucket].retain(|&id| id != stream_id);
+            }
         }
     }
 
@@ -184,7 +222,7 @@ impl FlowControl {
                 return Ok(false);
             }
             st.window += delta;
-            self.flush_stream(stream_id, max_frame_size, out);
+            self.flush_stream(stream_id, usize::MAX, max_frame_size, out);
             Ok(true)
         }
     }
@@ -202,8 +240,10 @@ impl FlowControl {
                 write_rst_stream(out, stream_id, ERR_ENHANCE_YOUR_CALM);
                 return DataOutcome::Overflow;
             }
-            self.streams
-                .insert(stream_id, StreamTx::new(self.initial_window));
+            self.streams.insert(
+                stream_id,
+                StreamTx::new(self.initial_window, StreamPriority::default()),
+            );
         }
         let has_queued = self
             .streams
@@ -226,7 +266,7 @@ impl FlowControl {
             st.window -= send_len as i64;
         }
         if done_now {
-            self.streams.remove(&stream_id);
+            self.remove_stream(stream_id);
             return DataOutcome::Sent;
         }
         if send_len < data.len() {
@@ -240,6 +280,11 @@ impl FlowControl {
         }
         if end_stream {
             st.end_stream = true;
+            if !st.queued_in_sched {
+                st.queued_in_sched = true;
+                let bucket = (st.priority.urgency & 7) as usize;
+                self.priority_queues[bucket].push_back(stream_id);
+            }
         }
         DataOutcome::Sent
     }
@@ -269,38 +314,90 @@ impl FlowControl {
         if end_stream {
             st.end_stream = true;
         }
-        self.flush_stream(stream_id, max_frame_size, out);
+        self.flush_stream(stream_id, usize::MAX, max_frame_size, out);
         match self.streams.get_mut(&stream_id) {
             Some(st) if !st.queue.is_empty() => {
                 st.blocked = true;
+                if !st.queued_in_sched {
+                    st.queued_in_sched = true;
+                    let bucket = (st.priority.urgency & 7) as usize;
+                    self.priority_queues[bucket].push_back(stream_id);
+                }
                 DataOutcome::Backpressured
+            }
+            Some(st) if st.end_stream => {
+                if !st.queued_in_sched {
+                    st.queued_in_sched = true;
+                    let bucket = (st.priority.urgency & 7) as usize;
+                    self.priority_queues[bucket].push_back(stream_id);
+                }
+                DataOutcome::Sent
             }
             _ => DataOutcome::Sent,
         }
     }
 
+    /// Drain parked streams in RFC 9218 order: urgency `0` through `7`, serving non-incremental
+    /// streams sequentially and interleaving incremental streams in one-frame quanta.
     fn flush_all(&mut self, max_frame_size: usize, out: &mut Vec<u8>) {
         if self.conn_window <= 0 {
             return;
         }
-        let ids: Vec<u32> = self
-            .streams
-            .iter()
-            .filter(|(_, s)| !s.queue.is_empty() || s.end_stream)
-            .map(|(id, _)| *id)
-            .collect();
-        for id in ids {
+        let quantum = max_frame_size.max(DEFAULT_MAX_FRAME_SIZE);
+        for urgency in 0..8 {
+            let mut stalled = 0usize;
+            while self.conn_window > 0 && stalled < self.priority_queues[urgency].len() {
+                let Some(sid) = self.priority_queues[urgency].pop_front() else {
+                    break;
+                };
+                let Some(st) = self.streams.get_mut(&sid) else {
+                    continue;
+                };
+                st.queued_in_sched = false;
+                if st.queue.is_empty() && !st.end_stream {
+                    continue;
+                }
+                if st.window <= 0 && !st.queue.is_empty() {
+                    // Blocked on its own stream window; re-park without stalling sibling streams.
+                    st.queued_in_sched = true;
+                    self.priority_queues[urgency].push_back(sid);
+                    stalled += 1;
+                    continue;
+                }
+                let limit = if st.priority.incremental {
+                    quantum
+                } else {
+                    usize::MAX
+                };
+                self.flush_stream(sid, limit, max_frame_size, out);
+                stalled = 0;
+                if let Some(st) = self.streams.get_mut(&sid) {
+                    if !st.queue.is_empty() || st.end_stream {
+                        let bucket = (st.priority.urgency & 7) as usize;
+                        if !st.queued_in_sched {
+                            st.queued_in_sched = true;
+                            self.priority_queues[bucket].push_back(sid);
+                        }
+                    }
+                }
+            }
             if self.conn_window <= 0 {
                 break;
             }
-            self.flush_stream(id, max_frame_size, out);
         }
     }
 
-    fn flush_stream(&mut self, stream_id: u32, max_frame_size: usize, out: &mut Vec<u8>) {
+    fn flush_stream(
+        &mut self,
+        stream_id: u32,
+        max_bytes: usize,
+        max_frame_size: usize,
+        out: &mut Vec<u8>,
+    ) {
         let mut remove = false;
+        let mut remove_bucket: Option<usize> = None;
         if let Some(st) = self.streams.get_mut(&stream_id) {
-            let allow = self.conn_window.min(st.window).max(0) as usize;
+            let allow = (self.conn_window.min(st.window).max(0) as usize).min(max_bytes);
             let send_len = st.queue.len().min(allow);
             let done_now = st.end_stream && send_len == st.queue.len();
             if send_len > 0 {
@@ -334,6 +431,13 @@ impl FlowControl {
                 self.completed.push(stream_id);
                 remove = true;
             }
+            if remove && st.queued_in_sched {
+                st.queued_in_sched = false;
+                remove_bucket = Some((st.priority.urgency & 7) as usize);
+            }
+        }
+        if let Some(bucket) = remove_bucket {
+            self.priority_queues[bucket].retain(|&id| id != stream_id);
         }
         if remove {
             self.streams.remove(&stream_id);
@@ -344,8 +448,22 @@ impl FlowControl {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::h2::frame::{FrameHeader, FRAME_HEADER_LEN, TYPE_DATA};
 
     const FRAME: usize = 16_384;
+
+    fn data_stream_order(wire: &[u8]) -> Vec<(u32, usize)> {
+        let mut out = Vec::new();
+        let mut pos = 0;
+        while pos + FRAME_HEADER_LEN <= wire.len() {
+            let hdr = FrameHeader::parse(&wire[pos..]).unwrap();
+            if hdr.frame_type == TYPE_DATA {
+                out.push((hdr.stream_id, hdr.length));
+            }
+            pos += FRAME_HEADER_LEN + hdr.length;
+        }
+        out
+    }
 
     #[test]
     fn a_closed_window_backpressures_then_reports_the_drain() {
@@ -392,5 +510,134 @@ mod tests {
             );
         }
         assert!(flow.streams.len() <= MAX_TRACKED_STREAMS);
+    }
+
+    #[test]
+    fn rfc9218_urgency_orders_lower_urgency_number_first_and_incremental_interleaves() {
+        let mut flow = FlowControl::default();
+        let mut out = Vec::new();
+        // Exhaust connection window (65_535) so subsequent writes park in flow control.
+        flow.register_stream(1);
+        assert_eq!(
+            flow.write_data(1, &vec![0u8; 65_535], true, FRAME, &mut out),
+            DataOutcome::Sent
+        );
+        out.clear();
+
+        // Stream 3: urgency 6 (low), non-incremental.
+        // Stream 5: urgency 1 (high), non-incremental.
+        // Stream 7 & 9: urgency 3 (default), incremental = true (32 KiB each).
+        flow.register_stream_with_priority(
+            3,
+            StreamPriority {
+                urgency: 6,
+                incremental: false,
+            },
+        );
+        flow.register_stream_with_priority(
+            5,
+            StreamPriority {
+                urgency: 1,
+                incremental: false,
+            },
+        );
+        flow.register_stream_with_priority(
+            7,
+            StreamPriority {
+                urgency: 3,
+                incremental: true,
+            },
+        );
+        flow.register_stream_with_priority(
+            9,
+            StreamPriority {
+                urgency: 3,
+                incremental: true,
+            },
+        );
+
+        assert_eq!(
+            flow.write_data(3, &vec![b'3'; 16_384], true, FRAME, &mut out),
+            DataOutcome::Backpressured
+        );
+        assert_eq!(
+            flow.write_data(5, &vec![b'5'; 16_384], true, FRAME, &mut out),
+            DataOutcome::Backpressured
+        );
+        assert_eq!(
+            flow.write_data(7, &vec![b'7'; 32_768], true, FRAME, &mut out),
+            DataOutcome::Backpressured
+        );
+        assert_eq!(
+            flow.write_data(9, &vec![b'9'; 32_768], true, FRAME, &mut out),
+            DataOutcome::Backpressured
+        );
+        assert!(out.is_empty());
+
+        // Grant enough connection window for all 4 streams (98_304 bytes).
+        assert_eq!(flow.on_window_update(0, 100_000, FRAME, &mut out), Ok(true));
+        let order = data_stream_order(&out);
+        // Urgency 1 (stream 5) first, then urgency 3 incremental (7, 9, 7, 9), then urgency 6 (stream 3).
+        assert_eq!(
+            order,
+            vec![
+                (5, 16_384),
+                (7, 16_384),
+                (9, 16_384),
+                (7, 16_384),
+                (9, 16_384),
+                (3, 16_384),
+            ]
+        );
+        assert_eq!(flow.queued_total, 0);
+    }
+
+    #[test]
+    fn priority_update_reorders_already_parked_stream_and_ignores_unseen_streams() {
+        let mut flow = FlowControl::default();
+        let mut out = Vec::new();
+        flow.register_stream(1);
+        flow.write_data(1, &vec![0u8; 65_535], true, FRAME, &mut out);
+        out.clear();
+
+        flow.register_stream_with_priority(
+            3,
+            StreamPriority {
+                urgency: 5,
+                incremental: false,
+            },
+        );
+        flow.register_stream_with_priority(
+            5,
+            StreamPriority {
+                urgency: 2,
+                incremental: false,
+            },
+        );
+        flow.write_data(3, &vec![b'3'; 16_384], true, FRAME, &mut out);
+        flow.write_data(5, &vec![b'5'; 16_384], true, FRAME, &mut out);
+
+        // Promote stream 3 to urgency 0 and spam unseen streams (must not grow map or queues).
+        flow.set_stream_priority(
+            3,
+            StreamPriority {
+                urgency: 0,
+                incremental: false,
+            },
+        );
+        for i in 0..5000u32 {
+            flow.set_stream_priority(
+                100 + i * 2 + 1,
+                StreamPriority {
+                    urgency: 0,
+                    incremental: true,
+                },
+            );
+        }
+        assert_eq!(flow.streams.len(), 2);
+
+        assert_eq!(flow.on_window_update(0, 40_000, FRAME, &mut out), Ok(true));
+        let order = data_stream_order(&out);
+        assert_eq!(order, vec![(3, 16_384), (5, 16_384)]);
     }
 }

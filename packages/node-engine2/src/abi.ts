@@ -66,10 +66,13 @@ export interface WsDeflateOptions {
 export interface Http2Options {
   readonly maxConcurrentStreams?: number
   readonly initialWindowSize?: number
+  readonly connectionWindowSize?: number
   readonly maxFrameSize?: number
   readonly maxHeaderListSize?: number
   readonly headerTableSize?: number
   readonly maxSendBuffer?: number
+  readonly pingIntervalMs?: number
+  readonly pingTimeoutMs?: number
   readonly keepAliveIntervalMs?: number
   readonly keepAliveTimeoutMs?: number
 }
@@ -172,6 +175,7 @@ export interface Engine2NativeOptions {
   readonly wsMaxMessageSize?: number
   readonly wsMaxBackpressure?: number
   readonly wsCloseOnBackpressureLimit?: boolean
+  readonly wsMaxLifetimeMs?: number
   readonly wsDeflate?: WsDeflateOptions
   readonly streamRequestBodies?: boolean
   readonly unixPath?: string

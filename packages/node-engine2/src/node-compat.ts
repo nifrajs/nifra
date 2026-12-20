@@ -445,11 +445,6 @@ export function createNodeCompat(request: Request): NodeCompatPair {
       socket.push(null)
       socket.resume()
     }
-    process.nextTick(() => {
-      if (res.destroyed) return
-      res.destroyed = true
-      res.emit("close")
-    })
   })
 
   if (source !== undefined) {

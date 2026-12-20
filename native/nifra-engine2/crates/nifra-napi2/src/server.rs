@@ -180,13 +180,25 @@ impl Engine2Server {
         flat_headers: Option<Vec<String>>,
     ) -> Option<u32> {
         let hdrs = flat_headers.unwrap_or_default();
-        ws_upgrade(
+        let res = ws_upgrade(
             &self.server,
             &mut self.shared.borrow_mut(),
             req_id,
             protocol.as_deref(),
             &hdrs,
-        )
+        );
+        ops::fire_deferred_aborts(&self.shared);
+        ops::fire_deferred_tunnel_closes(&self.shared);
+        ops::fire_deferred_ws_closes(&self.shared);
+        if let Some(ws_id) = res {
+            if crate::ws::is_h2_ws_id(ws_id) {
+                crate::ws::flush_pending_h2_ws_events(&self.server, &self.shared, ws_id);
+                ops::fire_deferred_aborts(&self.shared);
+                ops::fire_deferred_tunnel_closes(&self.shared);
+                ops::fire_deferred_ws_closes(&self.shared);
+            }
+        }
+        res
     }
 
     #[napi(catch_unwind)]
@@ -198,6 +210,8 @@ impl Engine2Server {
             is_binary,
             payload.as_ref(),
         );
+        ops::fire_deferred_aborts(&self.shared);
+        ops::fire_deferred_tunnel_closes(&self.shared);
         ops::fire_deferred_ws_closes(&self.shared);
         ok
     }
@@ -211,6 +225,8 @@ impl Engine2Server {
             false,
             payload.as_bytes(),
         );
+        ops::fire_deferred_aborts(&self.shared);
+        ops::fire_deferred_tunnel_closes(&self.shared);
         ops::fire_deferred_ws_closes(&self.shared);
         ok
     }
@@ -232,6 +248,8 @@ impl Engine2Server {
                 sent = 0;
             }
         }
+        ops::fire_deferred_aborts(&self.shared);
+        ops::fire_deferred_tunnel_closes(&self.shared);
         ops::fire_deferred_ws_closes(&self.shared);
         sent
     }
@@ -244,6 +262,8 @@ impl Engine2Server {
     #[napi(catch_unwind)]
     pub fn ws_cork_end(&self, ws_id: u32) -> bool {
         let ok = ws_cork_end(&self.server, &mut self.shared.borrow_mut(), ws_id);
+        ops::fire_deferred_aborts(&self.shared);
+        ops::fire_deferred_tunnel_closes(&self.shared);
         ops::fire_deferred_ws_closes(&self.shared);
         ok
     }
@@ -256,7 +276,7 @@ impl Engine2Server {
     #[napi(catch_unwind)]
     pub fn ws_subscribe(&self, ws_id: u32, topic: String) -> bool {
         let mut st = self.shared.borrow_mut();
-        if st.conns.get_mut(ws_id).is_none_or(|c| c.ws.is_none()) {
+        if !crate::ws::ws_is_open(&st, ws_id) {
             return false;
         }
         st.ws_pubsub.subscribe(ws_id, &topic);
@@ -288,6 +308,8 @@ impl Engine2Server {
             payload.as_ref(),
             exclude_id,
         );
+        ops::fire_deferred_aborts(&self.shared);
+        ops::fire_deferred_tunnel_closes(&self.shared);
         ops::fire_deferred_ws_closes(&self.shared);
         count
     }
@@ -302,6 +324,8 @@ impl Engine2Server {
             payload.as_bytes(),
             exclude_id,
         );
+        ops::fire_deferred_aborts(&self.shared);
+        ops::fire_deferred_tunnel_closes(&self.shared);
         ops::fire_deferred_ws_closes(&self.shared);
         count
     }
@@ -325,6 +349,8 @@ impl Engine2Server {
             code.unwrap_or(1000) as u16,
             reason.as_deref().unwrap_or(""),
         );
+        ops::fire_deferred_aborts(&self.shared);
+        ops::fire_deferred_tunnel_closes(&self.shared);
         ops::fire_deferred_ws_closes(&self.shared);
         ok
     }

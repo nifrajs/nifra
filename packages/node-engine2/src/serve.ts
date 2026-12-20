@@ -160,35 +160,47 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
   if (http2Options !== undefined) {
     assertU32("http2.maxConcurrentStreams", http2Options.maxConcurrentStreams)
     assertU32("http2.initialWindowSize", http2Options.initialWindowSize)
+    assertU32("http2.connectionWindowSize", http2Options.connectionWindowSize)
     assertU32("http2.maxFrameSize", http2Options.maxFrameSize)
-    if (http2Options.maxHeaderListSize !== undefined) {
-      throw new TypeError(
-        "@nifrajs/node-engine2: `http2.maxHeaderListSize` is not supported yet; use `engine.maxHeaderBytes` instead",
-      )
-    }
+    assertU32("http2.maxHeaderListSize", http2Options.maxHeaderListSize)
     assertU32("http2.headerTableSize", http2Options.headerTableSize)
     assertU32("http2.maxSendBuffer", http2Options.maxSendBuffer)
+    assertU32("http2.pingIntervalMs", http2Options.pingIntervalMs)
+    assertU32("http2.pingTimeoutMs", http2Options.pingTimeoutMs)
     assertU32("http2.keepAliveIntervalMs", http2Options.keepAliveIntervalMs)
     assertU32("http2.keepAliveTimeoutMs", http2Options.keepAliveTimeoutMs)
+    if (
+      http2Options.pingIntervalMs !== undefined &&
+      http2Options.keepAliveIntervalMs !== undefined &&
+      http2Options.pingIntervalMs !== http2Options.keepAliveIntervalMs
+    ) {
+      throw new TypeError(
+        "@nifrajs/node-engine2: `http2.pingIntervalMs` and `http2.keepAliveIntervalMs` cannot differ",
+      )
+    }
+    if (
+      http2Options.pingTimeoutMs !== undefined &&
+      http2Options.keepAliveTimeoutMs !== undefined &&
+      http2Options.pingTimeoutMs !== http2Options.keepAliveTimeoutMs
+    ) {
+      throw new TypeError(
+        "@nifrajs/node-engine2: `http2.pingTimeoutMs` and `http2.keepAliveTimeoutMs` cannot differ",
+      )
+    }
   }
   const compression = normalizeCompression(options.compression)
   const wsDeflate = normalizeWsDeflate(options.wsDeflate ?? options.engine?.wsDeflate)
   if (wsDeflate !== undefined) {
     assertU32("wsDeflate.threshold", wsDeflate.threshold)
     assertU32("wsDeflate.maxDecompressedSize", wsDeflate.maxDecompressedSize)
-    if (wsDeflate.serverNoContextTakeover === false) {
-      throw new TypeError(
-        "@nifrajs/node-engine2: `wsDeflate.serverNoContextTakeover: false` is not supported",
-      )
-    }
-    if (wsDeflate.clientNoContextTakeover === false) {
-      throw new TypeError(
-        "@nifrajs/node-engine2: `wsDeflate.clientNoContextTakeover: false` is not supported",
-      )
-    }
-    if (wsDeflate.serverMaxWindowBits !== undefined && wsDeflate.serverMaxWindowBits !== 15) {
+    if (
+      wsDeflate.serverMaxWindowBits !== undefined &&
+      (!Number.isInteger(wsDeflate.serverMaxWindowBits) ||
+        wsDeflate.serverMaxWindowBits < 8 ||
+        wsDeflate.serverMaxWindowBits > 15)
+    ) {
       throw new RangeError(
-        "@nifrajs/node-engine2: `wsDeflate.serverMaxWindowBits` only supports 15",
+        "@nifrajs/node-engine2: `wsDeflate.serverMaxWindowBits` must be an integer between 8 and 15",
       )
     }
     if (
@@ -210,16 +222,18 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
       )
     }
   }
+  const resolvedPingInterval = http2Options?.pingIntervalMs ?? http2Options?.keepAliveIntervalMs
+  const resolvedPingTimeout = http2Options?.pingTimeoutMs ?? http2Options?.keepAliveTimeoutMs
   const nativeHttp2Options =
     http2Options === undefined
       ? undefined
       : {
           ...http2Options,
-          ...(http2Options.keepAliveIntervalMs !== undefined && {
-            pingIntervalMs: http2Options.keepAliveIntervalMs,
+          ...(resolvedPingInterval !== undefined && {
+            pingIntervalMs: resolvedPingInterval,
           }),
-          ...(http2Options.keepAliveTimeoutMs !== undefined && {
-            pingTimeoutMs: http2Options.keepAliveTimeoutMs,
+          ...(resolvedPingTimeout !== undefined && {
+            pingTimeoutMs: resolvedPingTimeout,
           }),
         }
   let activeTls: TlsOptions | undefined = options.tls
@@ -264,6 +278,9 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     }),
     ...(options.engine?.wsCloseOnBackpressureLimit !== undefined && {
       wsCloseOnBackpressureLimit: options.engine.wsCloseOnBackpressureLimit,
+    }),
+    ...(options.engine?.wsMaxLifetimeMs !== undefined && {
+      wsMaxLifetimeMs: options.engine.wsMaxLifetimeMs,
     }),
     ...(wsDeflate !== undefined && { wsDeflate }),
     ...(options.engine?.streamRequestBodies !== undefined && {
@@ -331,7 +348,7 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
 
   const wsRegistry =
     app.resolveWebSocketUpgrade !== undefined
-      ? new WsRegistry(nativeServer, app, report, options.engine?.wsMaxLifetimeMs ?? 0)
+      ? new WsRegistry(nativeServer, app, report)
       : undefined
   const connectRegistry =
     options.onConnect !== undefined

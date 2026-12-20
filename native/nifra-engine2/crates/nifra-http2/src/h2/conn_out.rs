@@ -141,6 +141,7 @@ impl H2Conn {
         end_stream: bool,
         out: &mut Vec<u8>,
     ) {
+        self.settle_connect_status(stream_id, status);
         self.hpack_scratch.clear();
         self.encoder
             .encode_response_headers(status, headers, &mut self.hpack_scratch);

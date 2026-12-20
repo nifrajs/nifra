@@ -547,6 +547,13 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
                         _ => {}
                     }
                     if tick_close {
+                        // A closing connection whose peer stopped reading still owes the write-stall deadline.
+                        if resp_ms > 0 && conn.core.pending_write_bytes() > 0 {
+                            let since = *conn.write_stall_since_ms.get_or_insert(now);
+                            if now.saturating_sub(since) >= resp_ms {
+                                ids.push(id);
+                            }
+                        }
                         continue;
                     }
                 }

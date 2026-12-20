@@ -1,15 +1,19 @@
 /**
- * Multi-worker `SO_REUSEPORT` cluster supervisor for `@nifrajs/node-engine2`.
+ * Multi-worker cluster supervisor for `@nifrajs/node-engine2` (`SO_REUSEPORT` or shared listener fd).
  */
 import cluster, { type Worker } from "node:cluster"
 import { randomBytes } from "node:crypto"
+import { closeSync } from "node:fs"
+import { Socket } from "node:net"
 import { availableParallelism } from "node:os"
 import type { NodeStopOptions } from "@nifrajs/node/transport"
 import type { EngineServer, FetchHandler, ServeOptions } from "./abi.ts"
+import { bindSharedListenerSocket, dupSharedListenerFd } from "./addon.ts"
 import { serve } from "./serve.ts"
 
 export interface ClusterOptions extends ServeOptions {
   readonly port: number
+  readonly sharedListener?: boolean
   readonly workers?: number
   readonly respawn?: boolean
   readonly onWorkerEvent?: (event: ClusterWorkerEvent) => void
@@ -136,18 +140,84 @@ function recodeTls(tls: ServeOptions["tls"], codec: (v: unknown) => unknown): Se
 const encodeTls = (tls: ServeOptions["tls"]): ServeOptions["tls"] => recodeTls(tls, encodePem)
 const decodeTls = (tls: ServeOptions["tls"]): ServeOptions["tls"] => recodeTls(tls, decodePem)
 
+interface WorkerInit {
+  readonly port: number
+  readonly tls?: ServeOptions["tls"]
+  readonly listenerFd?: number
+  readonly releaseFd: () => void
+}
+
+function extractReceivedListener(sendHandle: unknown): {
+  readonly listenerFd?: number
+  readonly releaseFd: () => void
+} {
+  if (!isObj(sendHandle)) return { releaseFd: () => {} }
+  const onFn = Reflect.get(sendHandle, "on")
+  if (typeof onFn === "function") Reflect.apply(onFn, sendHandle, ["error", () => {}])
+  const inner = Reflect.get(sendHandle, "_handle")
+  const rawFd =
+    Reflect.get(sendHandle, "fd") ?? (isObj(inner) ? Reflect.get(inner, "fd") : undefined)
+  let released = false
+  if (typeof rawFd === "number" && Number.isInteger(rawFd) && rawFd >= 0) {
+    const duped = dupSharedListenerFd(rawFd)
+    if (duped !== undefined) {
+      const destroyFn = Reflect.get(sendHandle, "destroy")
+      if (typeof destroyFn === "function") Reflect.apply(destroyFn, sendHandle, [])
+      return {
+        listenerFd: duped,
+        releaseFd: () => {
+          if (released) return
+          released = true
+          try {
+            closeSync(duped)
+          } catch {
+            // fd already closed
+          }
+        },
+      }
+    }
+    const closeFn = Reflect.get(sendHandle, "close")
+    return {
+      listenerFd: rawFd,
+      releaseFd: () => {
+        if (released) return
+        released = true
+        if (typeof closeFn === "function") {
+          try {
+            Reflect.apply(closeFn, sendHandle, [])
+          } catch {
+            // handle already closed
+          }
+        }
+      },
+    }
+  }
+  return { releaseFd: () => {} }
+}
+
 export function serveCluster(
   app: () => FetchHandler | Promise<FetchHandler>,
   options: ClusterOptions,
 ): Promise<ClusterPrimary | ClusterWorker> {
+  if (options.sharedListener !== undefined && typeof options.sharedListener !== "boolean") {
+    return Promise.reject(
+      new TypeError("@nifrajs/node-engine2: `sharedListener` must be a boolean"),
+    )
+  }
+  const sharedListener = options.sharedListener === true
+  const minPort = sharedListener ? 0 : 1
   if (
     typeof options.port !== "number" ||
     !Number.isInteger(options.port) ||
-    options.port < 1 ||
+    options.port < minPort ||
     options.port > 65535
   ) {
     return Promise.reject(
-      new TypeError("@nifrajs/node-engine2: a cluster needs a fixed positive `port` (1..65535)"),
+      new TypeError(
+        sharedListener
+          ? "@nifrajs/node-engine2: `port` must be an integer between 0 and 65535"
+          : "@nifrajs/node-engine2: a cluster needs a fixed positive `port` (1..65535)",
+      ),
     )
   }
   const workers = options.workers ?? availableParallelism()
@@ -168,20 +238,24 @@ async function runWorker(
   app: () => FetchHandler | Promise<FetchHandler>,
   options: ClusterOptions,
 ): Promise<ClusterWorker> {
-  const { workers: _w, respawn: _r, onWorkerEvent: _e, ...rest } = options
-  const init = await new Promise<{ readonly port: number; readonly tls?: ServeOptions["tls"] }>(
-    (resolve) => {
-      const onMsg = (msg: unknown): void => {
-        if (!isToWorker(msg)) return
-        if (msg.nifra === "stop") process.exit(0)
-        if (msg.nifra !== "init") return
-        process.removeListener("message", onMsg)
-        resolve({ port: msg.port, tls: decodeTls(msg.tls) })
-      }
-      process.on("message", onMsg)
-      process.send?.({ nifra: "hello" } satisfies ToPrimary)
-    },
-  )
+  const { workers: _w, respawn: _r, onWorkerEvent: _e, sharedListener: _s, ...rest } = options
+  const init = await new Promise<WorkerInit>((resolve) => {
+    const onMsg = (msg: unknown, sendHandle?: unknown): void => {
+      if (!isToWorker(msg)) return
+      if (msg.nifra === "stop") process.exit(0)
+      if (msg.nifra !== "init") return
+      process.removeListener("message", onMsg)
+      const received = extractReceivedListener(sendHandle)
+      resolve({
+        port: msg.port,
+        tls: decodeTls(msg.tls),
+        ...(received.listenerFd !== undefined && { listenerFd: received.listenerFd }),
+        releaseFd: received.releaseFd,
+      })
+    }
+    process.on("message", onMsg)
+    process.send?.({ nifra: "hello" } satisfies ToPrimary)
+  })
 
   let server: EngineServer
   try {
@@ -189,9 +263,13 @@ async function runWorker(
       ...rest,
       port: init.port,
       ...(init.tls !== undefined && { tls: init.tls }),
-      engine: { ...options.engine, reusePort: true },
+      engine:
+        init.listenerFd === undefined
+          ? { ...options.engine, reusePort: true }
+          : { ...options.engine, listenerFd: init.listenerFd, reusePort: false },
     })
   } catch (err) {
+    init.releaseFd()
     const message = err instanceof Error ? (err.stack ?? err.message) : String(err)
     const send = process.send?.bind(process)
     if (send === undefined) process.exit(1)
@@ -200,6 +278,7 @@ async function runWorker(
     )
     throw err
   }
+  init.releaseFd()
 
   let stopping: Promise<void> | undefined
   const shutdown = (stopOptions: NodeStopOptions): Promise<void> => {
@@ -246,7 +325,41 @@ interface Slot {
   readonly ready: Promise<void>
 }
 
+interface SharedSocketState {
+  readonly socket: Socket
+  readonly port: number
+  readonly close: () => void
+}
+
+function openSharedSocket(
+  port: number,
+  hostname: string | undefined,
+  backlog: number | undefined,
+): SharedSocketState {
+  const bound = bindSharedListenerSocket(port, hostname ?? "0.0.0.0", backlog)
+  if (bound === undefined) {
+    throw new Error("@nifrajs/node-engine2: `sharedListener` requires the native addon")
+  }
+  const socket = new Socket({ fd: bound.fd, readable: false, writable: false })
+  socket.on("error", () => {})
+  let closed = false
+  return {
+    socket,
+    port: bound.port,
+    close: () => {
+      if (closed) return
+      closed = true
+      socket.destroy()
+    },
+  }
+}
+
 async function runPrimary(options: ClusterOptions, count: number): Promise<ClusterPrimary> {
+  const shared =
+    options.sharedListener === true
+      ? openSharedSocket(options.port, options.hostname, options.engine?.backlog)
+      : undefined
+  const activePort = shared?.port ?? options.port
   const slots = new Map<number, Slot>()
   const respawn = options.respawn ?? true
   const timers = new Set<NodeJS.Timeout>()
@@ -255,14 +368,16 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
   let quickExits = 0
   let nextAck = 1
   // Workers that each drew their own random ticket key could not resume one another's sessions.
-  const sharedTicketKeys = options.tls?.ticketKeys === undefined ? randomBytes(48) : undefined
+  const generatedTicketKeys = randomBytes(48)
+  let currentTls: NonNullable<ServeOptions["tls"]> | undefined
+  // A reload without keys keeps the keys the workers already use, generated or explicit.
   const withTicketKeys = (
     tls: NonNullable<ServeOptions["tls"]>,
   ): NonNullable<ServeOptions["tls"]> =>
-    tls.ticketKeys === undefined && sharedTicketKeys !== undefined
-      ? { ...tls, ticketKeys: sharedTicketKeys }
+    tls.ticketKeys === undefined
+      ? { ...tls, ticketKeys: currentTls?.ticketKeys ?? generatedTicketKeys }
       : tls
-  let currentTls = options.tls === undefined ? undefined : withTicketKeys(options.tls)
+  currentTls = options.tls === undefined ? undefined : withTicketKeys(options.tls)
   let currentTlsVersion = 0
   let restartChain: Promise<void> = Promise.resolve()
 
@@ -303,10 +418,14 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
         const encodedTls = encodeTls(currentTls)
         const reply: ToWorker = {
           nifra: "init",
-          port: options.port,
+          port: activePort,
           ...(encodedTls !== undefined && { tls: encodedTls }),
         }
-        worker.send(reply, () => {})
+        if (shared !== undefined) {
+          worker.send(reply, shared.socket, { keepOpen: true }, () => {})
+        } else {
+          worker.send(reply, () => {})
+        }
       } else if (msg.nifra === "listening") {
         slot.listening = true
         emit({ type: "listening", id: worker.id, pid: worker.process.pid ?? 0 })
@@ -373,6 +492,7 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
       }
       await Promise.all(all.map(exited))
       clearTimeout(killer)
+      shared?.close()
     })()
     return shutdown
   }
@@ -506,7 +626,7 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
 
   return {
     role: "primary",
-    port: options.port,
+    port: activePort,
     workers: () =>
       [...slots.values()]
         .filter((s) => s.listening)

@@ -41,6 +41,7 @@ pub struct Http2Options {
     pub initial_window_size: Option<u32>,
     pub connection_window_size: Option<u32>,
     pub max_frame_size: Option<u32>,
+    pub max_header_list_size: Option<u32>,
     pub header_table_size: Option<u32>,
     pub max_send_buffer: Option<u32>,
     pub ping_interval_ms: Option<u32>,
@@ -70,6 +71,7 @@ pub struct Engine2Options {
     pub ws_max_message_size: Option<u32>,
     pub ws_max_backpressure: Option<u32>,
     pub ws_close_on_backpressure_limit: Option<bool>,
+    pub ws_max_lifetime_ms: Option<u32>,
     pub ws_deflate: Option<WsDeflateOptions>,
     pub stream_request_bodies: Option<bool>,
     pub unix_path: Option<String>,
@@ -91,6 +93,9 @@ impl Engine2Options {
             initial_window_size: o.initial_window_size.unwrap_or(d.initial_window_size),
             connection_window_size: o.connection_window_size.unwrap_or(d.connection_window_size),
             max_frame_size: o.max_frame_size.map_or(d.max_frame_size, |v| v as usize),
+            max_header_list_size: o
+                .max_header_list_size
+                .map_or(d.max_header_list_size, |v| v as usize),
             header_table_size: o
                 .header_table_size
                 .map_or(d.header_table_size, |v| v as usize),

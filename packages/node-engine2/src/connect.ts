@@ -8,6 +8,14 @@ import type { Engine2Source } from "./source.ts"
 
 const EMPTY_HEAD = Buffer.alloc(0)
 
+// Native reported the tunnel fully closed: finish both sides so the Duplex emits `close`.
+// The writable side has nothing left to send, and `final` skips a connection that is gone.
+const endBothSides = (socket: Duplex): void => {
+  if (socket.destroyed) return
+  socket.push(null)
+  socket.end()
+}
+
 interface TunnelEntry {
   readonly socket: Duplex
   readPaused: boolean
@@ -54,7 +62,7 @@ export class ConnectRegistry {
           entry.pendingWriteCb = undefined
           cb(new Error("CONNECT tunnel closed"))
         }
-        if (!entry.socket.destroyed) entry.socket.push(null)
+        endBothSides(entry.socket)
       },
       (connId) => {
         const entry = this.#tunnels.get(connId)
@@ -129,7 +137,7 @@ export class ConnectRegistry {
         } else {
           tunnels.delete(connId)
           connId = null
-          if (!socket.destroyed) socket.push(null)
+          endBothSides(socket)
           break
         }
       }

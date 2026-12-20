@@ -16,6 +16,7 @@ pub const TYPE_PING: u8 = 0x6;
 pub const TYPE_GOAWAY: u8 = 0x7;
 pub const TYPE_WINDOW_UPDATE: u8 = 0x8;
 pub const TYPE_CONTINUATION: u8 = 0x9;
+pub const TYPE_PRIORITY_UPDATE: u8 = 0x10;
 
 pub const FLAG_END_STREAM: u8 = 0x1;
 pub const FLAG_ACK: u8 = 0x1;
@@ -38,7 +39,55 @@ pub const SETTINGS_ENABLE_PUSH: u16 = 0x2;
 pub const SETTINGS_MAX_CONCURRENT_STREAMS: u16 = 0x3;
 pub const SETTINGS_INITIAL_WINDOW_SIZE: u16 = 0x4;
 pub const SETTINGS_MAX_FRAME_SIZE: u16 = 0x5;
+pub const SETTINGS_MAX_HEADER_LIST_SIZE: u16 = 0x6;
 pub const SETTINGS_ENABLE_CONNECT_PROTOCOL: u16 = 0x8;
+pub const SETTINGS_NO_RFC7540_PRIORITIES: u16 = 0x9;
+
+/// RFC 9218 extensible HTTP/2 stream priority parameters (`u=0..=7`, `i`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StreamPriority {
+    pub urgency: u8,
+    pub incremental: bool,
+}
+
+impl Default for StreamPriority {
+    fn default() -> Self {
+        Self {
+            urgency: 3,
+            incremental: false,
+        }
+    }
+}
+
+/// Zero-allocation RFC 9218 §4 Structured Fields dictionary parser for `Priority` header and
+/// `PRIORITY_UPDATE` frame field values. Unknown or malformed members are ignored.
+pub fn parse_priority_field_value(raw: &[u8]) -> StreamPriority {
+    let mut prio = StreamPriority::default();
+    if raw.is_empty() {
+        return prio;
+    }
+    for member in raw.split(|&b| b == b',') {
+        let member = member.trim_ascii();
+        if member.is_empty() {
+            continue;
+        }
+        // Strip optional SF parameters (`;key=val`).
+        let core = match memchr::memchr(b';', member) {
+            Some(idx) => member[..idx].trim_ascii(),
+            None => member,
+        };
+        if core == b"i" || core == b"i=?1" {
+            prio.incremental = true;
+        } else if core == b"i=?0" {
+            prio.incremental = false;
+        } else if let Some(val) = core.strip_prefix(b"u=") {
+            if val.len() == 1 && (b'0'..=b'7').contains(&val[0]) {
+                prio.urgency = val[0] - b'0';
+            }
+        }
+    }
+    prio
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct FrameHeader {
