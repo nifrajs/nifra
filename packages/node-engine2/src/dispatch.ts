@@ -329,21 +329,30 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
     }
 
     try {
-      if (connectRegistry !== undefined && method === "CONNECT") {
+      const dispatchConnect = (): void => {
         const onReject = (r: Response): void =>
           settleOutcome(source, { kind: "response", response: r }, isHead)
-        connectRegistry.dispatch(source, onReject, (e) => fail(source, e), inflight)
-        return
+        connectRegistry?.dispatch(source, onReject, (e) => fail(source, e), inflight)
       }
       if (wsRegistry !== undefined && (flags & FLAG_IS_WS_UPGRADE) !== 0) {
         wsRegistry.tryUpgrade(
           source,
           isHead,
-          () => dispatchOutcome(source, outcomeOf(source), isHead),
+          () => {
+            if (connectRegistry !== undefined && method === "CONNECT") {
+              dispatchConnect()
+              return
+            }
+            dispatchOutcome(source, outcomeOf(source), isHead)
+          },
           (response) => settleOutcome(source, { kind: "response", response }, isHead),
           (e) => fail(source, e),
           inflight,
         )
+        return
+      }
+      if (connectRegistry !== undefined && method === "CONNECT") {
+        dispatchConnect()
         return
       }
       if (staticResolver !== undefined) {

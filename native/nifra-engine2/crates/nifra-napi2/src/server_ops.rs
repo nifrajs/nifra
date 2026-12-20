@@ -199,8 +199,13 @@ pub(crate) fn ws_get_peer_certs(
     st: &mut SharedState,
     ws_id: u32,
 ) -> Option<Vec<Buffer>> {
-    st.conns.get_mut(ws_id)?.ws.as_ref()?;
-    let chain = server.peer_certificates_der(ws_id)?;
+    let conn_id = if crate::ws::is_h2_ws_id(ws_id) {
+        st.h2_ws.get(&ws_id)?.0
+    } else {
+        st.conns.get_mut(ws_id)?.ws.as_ref()?;
+        ws_id
+    };
+    let chain = server.peer_certificates_der(conn_id)?;
     Some(chain.into_iter().map(Buffer::from).collect())
 }
 
@@ -209,8 +214,13 @@ pub(crate) fn ws_get_remote_address(
     st: &mut SharedState,
     ws_id: u32,
 ) -> Option<String> {
-    st.conns.get_mut(ws_id)?.ws.as_ref()?;
-    server.peer_addr(ws_id)
+    let conn_id = if crate::ws::is_h2_ws_id(ws_id) {
+        st.h2_ws.get(&ws_id)?.0
+    } else {
+        st.conns.get_mut(ws_id)?.ws.as_ref()?;
+        ws_id
+    };
+    server.peer_addr(conn_id)
 }
 
 pub(crate) fn reload_tls(
@@ -251,6 +261,8 @@ pub(crate) fn close_server_state(st: &mut SharedState) {
     st.conns.clear();
     st.ws_pubsub = crate::ws_pubsub::WsPubSub::default();
     st.h2_tunnels.clear();
+    st.h2_ws.clear();
+    st.pending_ws_drain.clear();
     st.batch_slice_pending = 0;
     let raw_env = st.raw_env;
     delete_cb_ref(raw_env, &mut st.on_batch_ref);

@@ -4,14 +4,15 @@ use crate::h1::ParseLimits;
 
 use super::flow::{FlowControl, DEFAULT_MAX_SEND_BUFFER};
 use super::frame::{
-    write_goaway, write_ping, write_ping_ack, write_rst_stream, write_settings,
-    write_window_update, FrameHeader, CLIENT_PREFACE, DEFAULT_MAX_FRAME_SIZE,
+    parse_priority_field_value, write_goaway, write_ping, write_ping_ack, write_rst_stream,
+    write_settings, write_window_update, FrameHeader, CLIENT_PREFACE, DEFAULT_MAX_FRAME_SIZE,
     ERR_COMPRESSION_ERROR, ERR_ENHANCE_YOUR_CALM, ERR_FLOW_CONTROL_ERROR, ERR_FRAME_SIZE_ERROR,
     ERR_NO_ERROR, ERR_PROTOCOL_ERROR, ERR_REFUSED_STREAM, FLAG_ACK, FLAG_END_HEADERS,
     FLAG_END_STREAM, FLAG_PRIORITY, FRAME_HEADER_LEN, MAX_ALLOWED_FRAME_SIZE,
     SETTINGS_ENABLE_CONNECT_PROTOCOL, SETTINGS_HEADER_TABLE_SIZE, SETTINGS_INITIAL_WINDOW_SIZE,
-    SETTINGS_MAX_CONCURRENT_STREAMS, SETTINGS_MAX_FRAME_SIZE, TYPE_CONTINUATION, TYPE_DATA,
-    TYPE_GOAWAY, TYPE_HEADERS, TYPE_PING, TYPE_PRIORITY, TYPE_PUSH_PROMISE, TYPE_RST_STREAM,
+    SETTINGS_MAX_CONCURRENT_STREAMS, SETTINGS_MAX_FRAME_SIZE, SETTINGS_MAX_HEADER_LIST_SIZE,
+    SETTINGS_NO_RFC7540_PRIORITIES, TYPE_CONTINUATION, TYPE_DATA, TYPE_GOAWAY, TYPE_HEADERS,
+    TYPE_PING, TYPE_PRIORITY, TYPE_PRIORITY_UPDATE, TYPE_PUSH_PROMISE, TYPE_RST_STREAM,
     TYPE_SETTINGS, TYPE_WINDOW_UPDATE,
 };
 use super::hpack::{HpackDecoder, HpackEncoder};
@@ -39,6 +40,7 @@ pub struct H2Config {
     pub connection_window_size: u32,
     pub max_frame_size: usize,
     pub header_table_size: usize,
+    pub max_header_list_size: usize,
     pub max_send_buffer: usize,
     pub ping_interval_ms: u64,
     pub ping_timeout_ms: u64,
@@ -52,6 +54,7 @@ impl Default for H2Config {
             connection_window_size: 262_144,
             max_frame_size: DEFAULT_MAX_FRAME_SIZE,
             header_table_size: 4096,
+            max_header_list_size: 64 * 1024,
             max_send_buffer: DEFAULT_MAX_SEND_BUFFER,
             ping_interval_ms: 0,
             ping_timeout_ms: 10_000,
@@ -71,6 +74,7 @@ impl H2Config {
                 .max_frame_size
                 .clamp(DEFAULT_MAX_FRAME_SIZE, MAX_ALLOWED_FRAME_SIZE),
             header_table_size: self.header_table_size.min(65_536),
+            max_header_list_size: self.max_header_list_size.max(1024),
             max_send_buffer: self.max_send_buffer.max(16 * 1024),
             ping_interval_ms: self.ping_interval_ms,
             ping_timeout_ms: self.ping_timeout_ms.max(1_000),
@@ -577,7 +581,12 @@ impl H2Conn {
                         self.config.initial_window_size,
                     ),
                     (SETTINGS_MAX_FRAME_SIZE, self.config.max_frame_size as u32),
+                    (
+                        SETTINGS_MAX_HEADER_LIST_SIZE,
+                        u32::try_from(self.config.max_header_list_size).unwrap_or(u32::MAX),
+                    ),
                     (SETTINGS_ENABLE_CONNECT_PROTOCOL, 1),
+                    (SETTINGS_NO_RFC7540_PRIORITIES, 1),
                 ],
             );
             let conn_inc = self.config.connection_window_size.saturating_sub(65_535);
@@ -685,6 +694,27 @@ impl H2Conn {
                     return Err(ERR_FRAME_SIZE_ERROR);
                 }
                 self.bump_ctrl_flood()?;
+                Ok(())
+            }
+            TYPE_PRIORITY_UPDATE => {
+                if hdr.stream_id != 0 {
+                    return Err(ERR_PROTOCOL_ERROR);
+                }
+                if payload.len() < 4 {
+                    return Err(ERR_FRAME_SIZE_ERROR);
+                }
+                self.bump_ctrl_flood()?;
+                let prioritized_id =
+                    u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]])
+                        & 0x7FFF_FFFF;
+                if prioritized_id == 0 {
+                    return Err(ERR_PROTOCOL_ERROR);
+                }
+                let prio = parse_priority_field_value(&payload[4..]);
+                if let Some(partial) = self.streams.get_mut(&prioritized_id) {
+                    partial.priority = prio;
+                }
+                self.flow.set_stream_priority(prioritized_id, prio);
                 Ok(())
             }
             TYPE_RST_STREAM => {
@@ -838,6 +868,31 @@ impl H2Conn {
                 &mut self.headers_scratch,
             )
             .map_err(|_| ERR_COMPRESSION_ERROR)?;
+        // RFC 9113 §6.5.2: header list size is the sum of (name.len() + value.len() + 32).
+        let list_size = self.headers_scratch.iter().fold(0usize, |acc, (k, v)| {
+            acc.saturating_add(k.len())
+                .saturating_add(v.len())
+                .saturating_add(32)
+        });
+        if list_size > self.config.max_header_list_size {
+            if self.timed_out_streams.contains(&stream_id) {
+                if end_stream {
+                    self.remove_timed_out(stream_id);
+                }
+                return Ok(());
+            }
+            if stream_id > self.last_stream_id
+                && !self.streams.contains_key(&stream_id)
+                && !self.streaming_streams.contains_key(&stream_id)
+            {
+                self.last_stream_id = stream_id;
+            }
+            self.reset_stream(stream_id, ERR_ENHANCE_YOUR_CALM, out_events, out_reply);
+            if !end_stream {
+                self.mark_timed_out(stream_id);
+            }
+            return Ok(());
+        }
         if let Some(mut stream) = self.streams.remove(&stream_id) {
             if !end_stream {
                 self.reset_stream(stream_id, ERR_PROTOCOL_ERROR, out_events, out_reply);
@@ -923,7 +978,8 @@ impl H2Conn {
                 return Ok(());
             }
         };
-        self.flow.register_stream(stream_id);
+        self.flow
+            .register_stream_with_priority(stream_id, stream.priority);
         if end_stream {
             if let Err(code) = validate_content_length(&stream) {
                 self.reset_stream(stream_id, code, out_events, out_reply);
@@ -1847,5 +1903,124 @@ mod tests {
         );
         assert!(conn.expire_ping(3_600, 2_000, &mut reply));
         assert_eq!(extract_goaway_code(&reply), Some(ERR_NO_ERROR));
+    }
+
+    #[test]
+    fn max_header_list_size_is_advertised_and_enforced_per_rfc9113() {
+        let cfg = H2Config {
+            max_header_list_size: 1024,
+            ..H2Config::default()
+        };
+        let mut conn = H2Conn::with_config(ParseLimits::default(), cfg);
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let (_, close) = conn.feed(CLIENT_PREFACE, &mut events, &mut reply);
+        assert!(!close);
+
+        // Verify preface SETTINGS advertises SETTINGS_MAX_HEADER_LIST_SIZE = 1024.
+        let hdr = FrameHeader::parse(&reply).expect("preface SETTINGS frame");
+        assert_eq!(hdr.frame_type, TYPE_SETTINGS);
+        let payload = &reply[FRAME_HEADER_LEN..FRAME_HEADER_LEN + hdr.length];
+        let mut advertised = None;
+        for chunk in payload.as_chunks::<6>().0 {
+            let id = u16::from_be_bytes([chunk[0], chunk[1]]);
+            let val = u32::from_be_bytes([chunk[2], chunk[3], chunk[4], chunk[5]]);
+            if id == SETTINGS_MAX_HEADER_LIST_SIZE {
+                advertised = Some(val);
+            }
+        }
+        assert_eq!(advertised, Some(1024));
+
+        // Build a stream 1 header block whose RFC 9113 §6.5.2 size exceeds 1024 bytes.
+        let mut big = get_headers_block();
+        // Add 10 literal headers of name "x-hdr" (5) + value (75) + 32 = 112 bytes each (> 1024).
+        for _ in 0..10 {
+            big.push(0x00);
+            big.push(5);
+            big.extend_from_slice(b"x-hdr");
+            big.push(75);
+            big.extend_from_slice(&[b'a'; 75]);
+        }
+        let mut wire = h2_frame(TYPE_HEADERS, FLAG_END_HEADERS | FLAG_END_STREAM, 1, &big);
+        // Follow with a small valid stream 3 to confirm HPACK and connection stay alive.
+        wire.extend_from_slice(&h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS | FLAG_END_STREAM,
+            3,
+            &get_headers_block(),
+        ));
+        events.clear();
+        reply.clear();
+        let (_, close) = conn.feed(&wire, &mut events, &mut reply);
+        assert!(!close, "oversize header list resets stream without GOAWAY");
+        assert_eq!(rst_codes(&reply), vec![(1, ERR_ENHANCE_YOUR_CALM)]);
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, H2Event::Request(r) if r.stream_id == 3)));
+    }
+
+    #[test]
+    fn rfc9218_priority_header_and_priority_update_frames_work_and_validate() {
+        let mut conn = H2Conn::new(ParseLimits::default());
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let (_, close) = conn.feed(CLIENT_PREFACE, &mut events, &mut reply);
+        assert!(!close);
+
+        // Verify preface SETTINGS advertises SETTINGS_NO_RFC7540_PRIORITIES = 1.
+        let hdr = FrameHeader::parse(&reply).expect("preface SETTINGS");
+        let payload = &reply[FRAME_HEADER_LEN..FRAME_HEADER_LEN + hdr.length];
+        let no_rfc7540 = payload.as_chunks::<6>().0.iter().any(|c| {
+            u16::from_be_bytes([c[0], c[1]]) == SETTINGS_NO_RFC7540_PRIORITIES
+                && u32::from_be_bytes([c[2], c[3], c[4], c[5]]) == 1
+        });
+        assert!(
+            no_rfc7540,
+            "must advertise SETTINGS_NO_RFC7540_PRIORITIES=1"
+        );
+
+        // Stream 1 with `priority: u=1, i` header.
+        let mut h1 = get_headers_block();
+        h1.push(0x00);
+        h1.push(8);
+        h1.extend_from_slice(b"priority");
+        h1.push(6);
+        h1.extend_from_slice(b"u=1, i");
+        let mut wire = h2_frame(TYPE_HEADERS, FLAG_END_HEADERS | FLAG_END_STREAM, 1, &h1);
+        // Valid PRIORITY_UPDATE for stream 1 changing to u=0.
+        let mut pu = 1u32.to_be_bytes().to_vec();
+        pu.extend_from_slice(b"u=0");
+        wire.extend_from_slice(&h2_frame(TYPE_PRIORITY_UPDATE, 0, 0, &pu));
+        events.clear();
+        reply.clear();
+        let (_, close) = conn.feed(&wire, &mut events, &mut reply);
+        assert!(!close);
+        match &events[0] {
+            H2Event::Request(req) => {
+                assert_eq!(req.priority.urgency, 1);
+                assert!(req.priority.incremental);
+            }
+            other => panic!("expected Request, got {other:?}"),
+        }
+
+        // PRIORITY_UPDATE on non-zero stream_id -> PROTOCOL_ERROR GOAWAY.
+        reply.clear();
+        let (_, close) = conn.feed(
+            &h2_frame(TYPE_PRIORITY_UPDATE, 0, 1, &pu),
+            &mut events,
+            &mut reply,
+        );
+        assert!(close);
+        assert_eq!(extract_goaway_code(&reply), Some(ERR_PROTOCOL_ERROR));
+
+        // PRIORITY_UPDATE with prioritized_id == 0 -> PROTOCOL_ERROR GOAWAY.
+        let mut conn2 = H2Conn::new(ParseLimits::default());
+        preface_and_settings(&mut conn2);
+        reply.clear();
+        let (_, close) = conn2.feed(
+            &h2_frame(TYPE_PRIORITY_UPDATE, 0, 0, &0u32.to_be_bytes()),
+            &mut events,
+            &mut reply,
+        );
+        assert!(close);
+        assert_eq!(extract_goaway_code(&reply), Some(ERR_PROTOCOL_ERROR));
     }
 }

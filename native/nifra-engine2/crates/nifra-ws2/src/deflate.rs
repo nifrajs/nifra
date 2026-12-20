@@ -39,8 +39,107 @@ impl Default for WsDeflateConfig {
     }
 }
 
+/// Negotiated per-connection RFC 7692 parameters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NegotiatedDeflate {
+    pub server_no_context_takeover: bool,
+    pub client_no_context_takeover: bool,
+    pub server_max_window_bits: u8,
+    pub client_max_window_bits: u8,
+}
+
+impl NegotiatedDeflate {
+    pub fn from_config(cfg: &WsDeflateConfig) -> Self {
+        Self {
+            server_no_context_takeover: cfg.server_no_context_takeover,
+            client_no_context_takeover: cfg.client_no_context_takeover,
+            server_max_window_bits: cfg.server_max_window_bits.clamp(9, 15),
+            client_max_window_bits: cfg.client_max_window_bits.clamp(8, 15),
+        }
+    }
+}
+
+/// Per-connection RFC 7692 deflate/inflate state (stateless or stateful context takeover).
+pub struct DeflateContext {
+    cfg: WsDeflateConfig,
+    negotiated: NegotiatedDeflate,
+    encoder: Option<Compress>,
+    decoder: Option<Decompress>,
+    scratch: Vec<u8>,
+}
+
+impl DeflateContext {
+    pub fn new(cfg: WsDeflateConfig, negotiated: NegotiatedDeflate) -> Self {
+        let level = cfg.level.min(9);
+        let encoder = (!negotiated.server_no_context_takeover).then(|| {
+            Compress::new_with_window_bits(
+                Compression::new(level),
+                false,
+                negotiated.server_max_window_bits.clamp(9, 15),
+            )
+        });
+        let decoder = (!negotiated.client_no_context_takeover).then(|| {
+            Decompress::new_with_window_bits(false, negotiated.client_max_window_bits.clamp(9, 15))
+        });
+        Self {
+            cfg,
+            negotiated,
+            encoder,
+            decoder,
+            scratch: Vec::new(),
+        }
+    }
+
+    pub fn max_decompressed_size(&self) -> usize {
+        self.cfg.max_decompressed_size
+    }
+
+    /// Compress `payload` if it meets `threshold`, invoking `f` with the raw RFC 7692 bytes.
+    /// Returns `true` if `f` was invoked (compressed frame emitted), `false` to send uncompressed.
+    pub fn compress_into(&mut self, payload: &[u8], f: impl FnOnce(&[u8])) -> bool {
+        if payload.len() < self.cfg.threshold {
+            return false;
+        }
+        if let Some(ref mut enc) = self.encoder {
+            // Stateful context takeover: once `payload` enters the persistent sliding window,
+            // the compressed bytes MUST be emitted so encoder and peer decoder stay synchronized.
+            self.scratch.clear();
+            if !sync_compress_all(enc, payload, &mut self.scratch) {
+                self.scratch.clear();
+                return false;
+            }
+            let new_len = self.scratch.len() - TAIL.len();
+            self.scratch.truncate(new_len);
+            f(&self.scratch);
+            self.scratch.clear();
+            if self.scratch.capacity() > MAX_SCRATCH_CAP {
+                self.scratch.shrink_to(MAX_SCRATCH_CAP);
+            }
+            return true;
+        }
+        with_compressed_message_window(
+            payload,
+            &self.cfg,
+            self.negotiated.server_max_window_bits,
+            f,
+        )
+        .is_some()
+    }
+
+    /// Decompress an inbound RFC 7692 payload with a hard byte ceiling.
+    pub fn decompress(&mut self, payload: &[u8], max_size: usize) -> Result<Vec<u8>, u16> {
+        let cap = self.cfg.max_decompressed_size.min(max_size);
+        if let Some(ref mut dec) = self.decoder {
+            decompress_with(dec, payload, cap)
+        } else {
+            decompress_message_with_window(payload, cap, self.negotiated.client_max_window_bits)
+        }
+    }
+}
+
 struct SharedDeflate {
     level: u32,
+    window_bits: u8,
     compress: Compress,
     scratch: Vec<u8>,
 }
@@ -50,17 +149,24 @@ thread_local! {
 }
 
 /// Negotiate `permessage-deflate` from a client's `Sec-WebSocket-Extensions` header.
-/// Returns the response `Sec-WebSocket-Extensions` value if accepted.
-pub fn negotiate_deflate(header_val: &str, cfg: &WsDeflateConfig) -> Option<String> {
+/// Returns the response `Sec-WebSocket-Extensions` header value and negotiated parameters.
+pub fn negotiate_deflate_params(
+    header_val: &str,
+    cfg: &WsDeflateConfig,
+) -> Option<(String, NegotiatedDeflate)> {
     if !cfg.enabled {
         return None;
     }
-    // Raw deflate encoder uses a 15-bit window; only accept default 15-bit server window.
-    if cfg.server_max_window_bits != 15 || !(8..=15).contains(&cfg.client_max_window_bits) {
+    if !(8..=15).contains(&cfg.server_max_window_bits)
+        || !(8..=15).contains(&cfg.client_max_window_bits)
+    {
         return None;
     }
-    let mut accepted = false;
-    let mut client_mwb_response: Option<u8> = None;
+    // zlib raw deflate requires window_bits >= 9.
+    let cfg_server_bits = cfg.server_max_window_bits.clamp(9, 15);
+    let cfg_client_bits = cfg.client_max_window_bits.clamp(8, 15);
+
+    let mut accepted: Option<(NegotiatedDeflate, bool, Option<u8>)> = None;
     for offer in header_val.split(',') {
         let mut parts = offer.split(';');
         let Some(name) = parts.next() else {
@@ -70,7 +176,16 @@ pub fn negotiate_deflate(header_val: &str, cfg: &WsDeflateConfig) -> Option<Stri
             continue;
         }
         let mut ok = true;
-        let mut offer_client_mwb: Option<u8> = None;
+        let mut seen_snc = false;
+        let mut seen_cnc = false;
+        let mut seen_smwb = false;
+        let mut seen_cmwb = false;
+        let mut offer_snc = false;
+        let mut offer_cnc = false;
+        let mut offer_smwb: Option<u8> = None;
+        let mut offer_client_bits = 15u8;
+        let mut offer_client_mwb_resp: Option<u8> = None;
+
         for param in parts {
             let param = param.trim();
             if param.is_empty() {
@@ -80,35 +195,56 @@ pub fn negotiate_deflate(header_val: &str, cfg: &WsDeflateConfig) -> Option<Stri
                 Some((k, v)) => (k.trim(), Some(v.trim().trim_matches('"'))),
                 None => (param, None),
             };
-            if k.eq_ignore_ascii_case("server_no_context_takeover")
-                || k.eq_ignore_ascii_case("client_no_context_takeover")
-            {
-                if v.is_some() {
+            if k.eq_ignore_ascii_case("server_no_context_takeover") {
+                if seen_snc || v.is_some() {
                     ok = false;
                     break;
                 }
+                seen_snc = true;
+                offer_snc = true;
+            } else if k.eq_ignore_ascii_case("client_no_context_takeover") {
+                if seen_cnc || v.is_some() {
+                    ok = false;
+                    break;
+                }
+                seen_cnc = true;
+                offer_cnc = true;
             } else if k.eq_ignore_ascii_case("server_max_window_bits") {
+                if seen_smwb {
+                    ok = false;
+                    break;
+                }
+                seen_smwb = true;
                 match v.and_then(|s| s.parse::<u8>().ok()) {
-                    // Raw deflate encoder uses a 15-bit window; only accept if client allows 15.
-                    Some(15) if cfg.server_max_window_bits == 15 => {}
+                    // Reject 8 (zlib raw deflate minimum is 9) and out-of-range values.
+                    Some(n) if (9..=15).contains(&n) => {
+                        offer_smwb = Some(n);
+                    }
                     _ => {
                         ok = false;
                         break;
                     }
                 }
             } else if k.eq_ignore_ascii_case("client_max_window_bits") {
+                if seen_cmwb {
+                    ok = false;
+                    break;
+                }
+                seen_cmwb = true;
                 match v {
                     None => {
-                        offer_client_mwb = Some(cfg.client_max_window_bits);
+                        offer_client_bits = cfg_client_bits;
+                        offer_client_mwb_resp = Some(cfg_client_bits);
                     }
                     Some(bits) => {
                         if let Ok(n) = bits.parse::<u8>() {
                             if (8..=15).contains(&n) {
-                                let negotiated = n.min(cfg.client_max_window_bits);
+                                let negotiated = n.min(cfg_client_bits);
+                                offer_client_bits = negotiated;
                                 if negotiated < n {
-                                    offer_client_mwb = Some(negotiated);
+                                    offer_client_mwb_resp = Some(negotiated);
                                 } else {
-                                    offer_client_mwb = None;
+                                    offer_client_mwb_resp = None;
                                 }
                             } else {
                                 ok = false;
@@ -126,23 +262,41 @@ pub fn negotiate_deflate(header_val: &str, cfg: &WsDeflateConfig) -> Option<Stri
             }
         }
         if ok {
-            accepted = true;
-            client_mwb_response = offer_client_mwb;
+            let negotiated = NegotiatedDeflate {
+                server_no_context_takeover: cfg.server_no_context_takeover || offer_snc,
+                client_no_context_takeover: cfg.client_no_context_takeover || offer_cnc,
+                server_max_window_bits: offer_smwb
+                    .map_or(cfg_server_bits, |n| n.min(cfg_server_bits)),
+                client_max_window_bits: offer_client_bits,
+            };
+            accepted = Some((negotiated, offer_smwb.is_some(), offer_client_mwb_resp));
             break;
         }
     }
-    if !accepted {
-        return None;
+    let (negotiated, client_offered_smwb, client_mwb_response) = accepted?;
+
+    let mut out = String::from("permessage-deflate");
+    if negotiated.server_no_context_takeover {
+        out.push_str("; server_no_context_takeover");
     }
-    // Stateless per-message compression always signals no-context-takeover so every message
-    // compresses/decompresses independently with zero per-connection sliding-window memory.
-    let mut out =
-        String::from("permessage-deflate; server_no_context_takeover; client_no_context_takeover");
+    if negotiated.client_no_context_takeover {
+        out.push_str("; client_no_context_takeover");
+    }
+    if client_offered_smwb || negotiated.server_max_window_bits < 15 {
+        out.push_str("; server_max_window_bits=");
+        out.push_str(&negotiated.server_max_window_bits.to_string());
+    }
     if let Some(bits) = client_mwb_response {
         out.push_str("; client_max_window_bits=");
         out.push_str(&bits.to_string());
     }
-    Some(out)
+    Some((out, negotiated))
+}
+
+/// Negotiate `permessage-deflate` from a client's `Sec-WebSocket-Extensions` header.
+/// Returns the response `Sec-WebSocket-Extensions` value if accepted.
+pub fn negotiate_deflate(header_val: &str, cfg: &WsDeflateConfig) -> Option<String> {
+    negotiate_deflate_params(header_val, cfg).map(|(header, _)| header)
 }
 
 /// Run `compress` over all of `payload` with sync flushes until the output ends with the empty
@@ -181,7 +335,20 @@ fn sync_compress_all(compress: &mut Compress, payload: &[u8], out: &mut Vec<u8>)
 
 /// Compress a WebSocket message payload with raw DEFLATE and strip the RFC 7692 trailing sync bytes.
 pub fn compress_message(payload: &[u8], level: u32) -> Option<Vec<u8>> {
-    let mut compress = Compress::new(Compression::new(level.min(9)), false);
+    compress_message_with_window(payload, level, 15)
+}
+
+/// Compress a WebSocket message payload with a specific raw DEFLATE window size (`9..=15`).
+pub fn compress_message_with_window(
+    payload: &[u8],
+    level: u32,
+    window_bits: u8,
+) -> Option<Vec<u8>> {
+    let mut compress = Compress::new_with_window_bits(
+        Compression::new(level.min(9)),
+        false,
+        window_bits.clamp(9, 15),
+    );
     let mut out = Vec::with_capacity(payload.len() / 2 + 16);
     if !sync_compress_all(&mut compress, payload, &mut out) {
         return None;
@@ -197,8 +364,18 @@ pub fn with_compressed_message<R>(
     cfg: &WsDeflateConfig,
     f: impl FnOnce(&[u8]) -> R,
 ) -> Option<R> {
+    with_compressed_message_window(payload, cfg, cfg.server_max_window_bits, f)
+}
+
+fn with_compressed_message_window<R>(
+    payload: &[u8],
+    cfg: &WsDeflateConfig,
+    window_bits: u8,
+    f: impl FnOnce(&[u8]) -> R,
+) -> Option<R> {
+    let bits = window_bits.clamp(9, 15);
     if !cfg.shared_compressor {
-        let comp = compress_message(payload, cfg.level)?;
+        let comp = compress_message_with_window(payload, cfg.level, bits)?;
         return (comp.len() < payload.len()).then(|| f(&comp));
     }
     let level = cfg.level.min(9);
@@ -206,12 +383,14 @@ pub fn with_compressed_message<R>(
         let mut slot = cell.borrow_mut();
         let state = slot.get_or_insert_with(|| SharedDeflate {
             level,
-            compress: Compress::new(Compression::new(level), false),
+            window_bits: bits,
+            compress: Compress::new_with_window_bits(Compression::new(level), false, bits),
             scratch: Vec::with_capacity(4096),
         });
-        if state.level != level {
+        if state.level != level || state.window_bits != bits {
             state.level = level;
-            state.compress = Compress::new(Compression::new(level), false);
+            state.window_bits = bits;
+            state.compress = Compress::new_with_window_bits(Compression::new(level), false, bits);
         } else {
             state.compress.reset();
         }
@@ -232,26 +411,30 @@ pub fn with_compressed_message<R>(
     })
 }
 
-/// Decompress a raw DEFLATE WebSocket payload with a hard byte ceiling (`max_size`).
-/// Returns `Err(1009)` if decompressed output exceeds `max_size`, or `Err(1007)` on corrupt deflate.
-pub fn decompress_message(payload: &[u8], max_size: usize) -> Result<Vec<u8>, u16> {
-    let mut with_tail = Vec::with_capacity(payload.len() + TAIL.len());
-    with_tail.extend_from_slice(payload);
-    with_tail.extend_from_slice(&TAIL);
-
-    let mut dec = Decompress::new(false);
+fn decompress_with(dec: &mut Decompress, payload: &[u8], max_size: usize) -> Result<Vec<u8>, u16> {
     let mut out = Vec::with_capacity(payload.len().saturating_mul(2).min(max_size));
     let mut buf = [0u8; 8192];
     let mut in_pos = 0usize;
+    let mut tail_pos = 0usize;
     loop {
+        let feeding_payload = in_pos < payload.len();
+        let slice = if feeding_payload {
+            &payload[in_pos..]
+        } else {
+            &TAIL[tail_pos..]
+        };
         let before_in = dec.total_in() as usize;
         let before_out = dec.total_out() as usize;
         let status = dec
-            .decompress(&with_tail[in_pos..], &mut buf, FlushDecompress::Sync)
+            .decompress(slice, &mut buf, FlushDecompress::Sync)
             .map_err(|_| 1007u16)?;
         let delta_in = (dec.total_in() as usize) - before_in;
         let delta_out = (dec.total_out() as usize) - before_out;
-        in_pos += delta_in;
+        if feeding_payload {
+            in_pos += delta_in;
+        } else {
+            tail_pos += delta_in;
+        }
         if delta_out > 0 {
             if out.len().saturating_add(delta_out) > max_size {
                 return Err(1009);
@@ -260,24 +443,48 @@ pub fn decompress_message(payload: &[u8], max_size: usize) -> Result<Vec<u8>, u1
         }
         match status {
             Status::StreamEnd => {
-                // RFC 7692 7.2.1: a message may hold several blocks, and a block with BFINAL=1 can be
-                // followed by more. Messages share no context here, so a fresh inflater reads on.
+                // RFC 7692 7.2.1: a message may hold several blocks, and a block with BFINAL=1 can
+                // be followed by more.
                 if in_pos >= payload.len() {
                     break;
                 }
                 dec.reset(false);
             }
             Status::Ok | Status::BufError => {
-                if in_pos >= with_tail.len() && delta_out == 0 {
+                if in_pos >= payload.len() && tail_pos >= TAIL.len() && delta_out == 0 {
                     break;
                 }
                 if delta_in == 0 && delta_out == 0 {
-                    return Err(1007);
+                    if feeding_payload {
+                        // Finished payload bytes without draining; transition to TAIL if all consumed,
+                        // otherwise stream stalled on corrupt input.
+                        if in_pos < payload.len() {
+                            return Err(1007);
+                        }
+                    } else {
+                        return Err(1007);
+                    }
                 }
             }
         }
     }
     Ok(out)
+}
+
+/// Decompress a raw DEFLATE WebSocket payload with a hard byte ceiling (`max_size`).
+/// Returns `Err(1009)` if decompressed output exceeds `max_size`, or `Err(1007)` on corrupt deflate.
+pub fn decompress_message(payload: &[u8], max_size: usize) -> Result<Vec<u8>, u16> {
+    decompress_message_with_window(payload, max_size, 15)
+}
+
+/// Decompress a raw DEFLATE WebSocket payload with a specific window size (`9..=15`) and byte ceiling.
+pub fn decompress_message_with_window(
+    payload: &[u8],
+    max_size: usize,
+    window_bits: u8,
+) -> Result<Vec<u8>, u16> {
+    let mut dec = Decompress::new_with_window_bits(false, window_bits.clamp(9, 15));
+    decompress_with(&mut dec, payload, max_size)
 }
 
 #[cfg(test)]

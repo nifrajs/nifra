@@ -420,7 +420,7 @@ impl UvCallbacks for H1Callbacks {
 
     fn on_turn_end(&mut self) {
         invoke_on_batch_unlocked(&self.shared);
-        let (resumed, drained_tunnels) = {
+        let (resumed, drained_tunnels, drained_ws) = {
             let mut st = self.shared.borrow_mut();
             let resumed = if st.pending_writable.is_empty() {
                 Vec::new()
@@ -432,7 +432,12 @@ impl UvCallbacks for H1Callbacks {
             } else {
                 std::mem::take(&mut st.pending_tunnel_drain)
             };
-            (resumed, tunnels)
+            let ws = if st.pending_ws_drain.is_empty() {
+                Vec::new()
+            } else {
+                std::mem::take(&mut st.pending_ws_drain)
+            };
+            (resumed, tunnels, ws)
         };
         for req_id in resumed {
             let (env, cb_ref) = {
@@ -456,6 +461,18 @@ impl UvCallbacks for H1Callbacks {
             // SAFETY: Event-loop thread with `shared` unborrowed; callback ref reacquired per iteration.
             unsafe { crate::callbacks::call_js_u32(env, drain_ref, tid) };
         }
+        for ws_id in drained_ws {
+            let (env, drain_ref) = {
+                let st = self.shared.borrow();
+                (st.raw_env, st.on_ws_drain_ref)
+            };
+            if drain_ref.is_null() {
+                break;
+            }
+            // SAFETY: Event-loop thread with `shared` unborrowed; callback ref reacquired per iteration.
+            unsafe { crate::callbacks::call_js_u32(env, drain_ref, ws_id) };
+        }
+        crate::server_ops::fire_deferred_ws_closes(&self.shared);
     }
 
     fn on_eof(&mut self, conn_id: u32) -> bool {
@@ -464,7 +481,9 @@ impl UvCallbacks for H1Callbacks {
             return true;
         };
         if let Some(ref h2) = conn.h2 {
-            let h2_busy = !h2.active_streams.is_empty() || !h2.tunnel_streams.is_empty();
+            let h2_busy = !h2.active_streams.is_empty()
+                || !h2.tunnel_streams.is_empty()
+                || !h2.ws_streams.is_empty();
             return !h2_busy;
         }
         if conn.tunnel {
@@ -500,6 +519,7 @@ impl UvCallbacks for H1Callbacks {
             let h2_idle = c.h2.as_ref().is_none_or(|h2| {
                 h2.active_streams.is_empty()
                     && h2.tunnel_streams.is_empty()
+                    && h2.ws_streams.is_empty()
                     && h2.conn.receiving_len() == 0
                     && h2.conn.queued_output_bytes() == 0
             });
@@ -595,7 +615,8 @@ impl UvCallbacks for H1Callbacks {
         out_reply: &mut Vec<u8>,
     ) -> bool {
         let mut st = self.shared.borrow_mut();
-        let Some(conn) = st.conns.get_mut(conn_id) else {
+        let Some(conn) = tick_conn_mut(&mut st, conn_id, now_ms, 0, idle_ms, true, out_reply)
+        else {
             return false;
         };
         if let Some(h2) = conn.h2.as_mut() {
@@ -615,7 +636,15 @@ impl UvCallbacks for H1Callbacks {
         out_reply: &mut Vec<u8>,
     ) -> bool {
         let mut st = self.shared.borrow_mut();
-        let Some(conn) = st.conns.get_mut(conn_id) else {
+        let Some(conn) = tick_conn_mut(
+            &mut st,
+            conn_id,
+            now_ms,
+            last_active_ms,
+            idle_ms,
+            false,
+            out_reply,
+        ) else {
             return false;
         };
         if let Some(ref mut h2) = conn.h2 {
@@ -630,6 +659,53 @@ impl UvCallbacks for H1Callbacks {
     fn on_disconnect(&mut self, conn_id: u32) {
         handle_disconnect(&self.shared, conn_id);
     }
+}
+
+fn tick_conn_mut<'a>(
+    st: &'a mut SharedState,
+    conn_id: u32,
+    now_ms: u64,
+    last_active_ms: u64,
+    idle_ms: u64,
+    closing_only: bool,
+    out_reply: &mut Vec<u8>,
+) -> Option<&'a mut crate::slab::ConnH1State> {
+    let SharedState {
+        ref mut conns,
+        ref mut h2_ws,
+        ref mut ws_pubsub,
+        ref mut deferred_ws_closes,
+        ..
+    } = *st;
+    let conn = conns.get_mut(conn_id)?;
+    if let Some(ref mut h2) = conn.h2 {
+        let mut expired = Vec::new();
+        let mut ws_reply = Vec::new();
+        for (&sid, (wid, ws)) in &mut h2.ws_streams {
+            let is_expired = if closing_only {
+                ws.tick_closing(now_ms, idle_ms)
+            } else {
+                ws_reply.clear();
+                let exp = ws.tick_idle(now_ms, last_active_ms, idle_ms, &mut ws_reply);
+                if !exp && !ws_reply.is_empty() {
+                    h2.conn.encode_data(sid, &ws_reply, false, out_reply);
+                }
+                exp
+            };
+            if is_expired {
+                expired.push((sid, *wid));
+            }
+        }
+        for (sid, wid) in expired {
+            h2.ws_streams.remove(&sid);
+            h2.flow_blocked.remove(&sid);
+            h2.conn.encode_rst(sid, out_reply);
+            h2_ws.remove(&wid);
+            ws_pubsub.unsubscribe_all(wid);
+            deferred_ws_closes.push((wid, 1001, String::new()));
+        }
+    }
+    Some(conn)
 }
 
 /// Move output already staged in `write_buf` into the connection FIFO before JS runs mid-read,

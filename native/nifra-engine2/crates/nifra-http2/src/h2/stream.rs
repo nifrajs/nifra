@@ -2,7 +2,10 @@
 
 use crate::h1::is_valid_host;
 
-use super::frame::{ERR_FRAME_SIZE_ERROR, ERR_PROTOCOL_ERROR, FLAG_PADDED};
+use super::frame::{
+    parse_priority_field_value, StreamPriority, ERR_FRAME_SIZE_ERROR, ERR_PROTOCOL_ERROR,
+    FLAG_PADDED,
+};
 
 /// Complete HTTP/2 request ready to pack into the engine batch slab.
 #[derive(Debug)]
@@ -21,6 +24,7 @@ pub struct H2Request {
     pub over_max_body: bool,
     pub protocol: Option<String>,
     pub declared_content_length: Option<u64>,
+    pub priority: StreamPriority,
 }
 
 #[derive(Debug)]
@@ -138,6 +142,7 @@ pub(crate) fn build_partial_stream(
     let mut host_hdr: Option<String> = None;
     let mut content_type_idx: Option<usize> = None;
     let mut declared_content_length: Option<u64> = None;
+    let mut priority = StreamPriority::default();
     let mut has_cookie = false;
     let mut raw_head = Vec::with_capacity(256);
 
@@ -218,6 +223,9 @@ pub(crate) fn build_partial_stream(
                     } else {
                         declared_content_length = Some(cl);
                     }
+                }
+                "priority" => {
+                    priority = parse_priority_field_value(v.as_bytes());
                 }
                 _ => {}
             }
@@ -330,6 +338,7 @@ pub(crate) fn build_partial_stream(
         over_max_body: false,
         protocol,
         declared_content_length,
+        priority,
     })
 }
 
@@ -543,5 +552,46 @@ mod tests {
             .filter(|w| *w == b"cookie: ")
             .count();
         assert_eq!(cookie_headers, 1);
+    }
+
+    #[test]
+    fn extended_connect_websocket_preserves_protocol_and_requires_scheme_and_path() {
+        let mut headers = vec![
+            (":method".to_owned(), "CONNECT".to_owned()),
+            (":protocol".to_owned(), "websocket".to_owned()),
+            (":scheme".to_owned(), "https".to_owned()),
+            (":authority".to_owned(), "example.com".to_owned()),
+            (":path".to_owned(), "/chat".to_owned()),
+            ("sec-websocket-version".to_owned(), "13".to_owned()),
+        ];
+        let partial = build_partial_stream(&mut headers, 1024).expect("valid RFC 8441 request");
+        assert_eq!(partial.method, "CONNECT");
+        assert_eq!(partial.protocol.as_deref(), Some("websocket"));
+        assert_eq!(partial.path, "/chat");
+        let head = String::from_utf8(partial.raw_head).expect("utf8 head");
+        assert!(head.contains(":protocol: websocket\r\n"));
+        assert!(head.contains("sec-websocket-version: 13\r\n"));
+
+        let mut missing_scheme = vec![
+            (":method".to_owned(), "CONNECT".to_owned()),
+            (":protocol".to_owned(), "websocket".to_owned()),
+            (":authority".to_owned(), "example.com".to_owned()),
+            (":path".to_owned(), "/chat".to_owned()),
+        ];
+        assert_eq!(
+            build_partial_stream(&mut missing_scheme, 1024).err(),
+            Some(ERR_PROTOCOL_ERROR)
+        );
+
+        let mut missing_path = vec![
+            (":method".to_owned(), "CONNECT".to_owned()),
+            (":protocol".to_owned(), "websocket".to_owned()),
+            (":scheme".to_owned(), "https".to_owned()),
+            (":authority".to_owned(), "example.com".to_owned()),
+        ];
+        assert_eq!(
+            build_partial_stream(&mut missing_path, 1024).err(),
+            Some(ERR_PROTOCOL_ERROR)
+        );
     }
 }

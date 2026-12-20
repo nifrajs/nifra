@@ -28,6 +28,7 @@ pub(crate) struct SharedState {
     pub ws_max_message_size: usize,
     pub ws_max_backpressure: usize,
     pub ws_close_on_backpressure_limit: bool,
+    pub ws_max_lifetime_ms: u64,
     pub ws_deflate: nifra_ws2::WsDeflateConfig,
     pub ws_pubsub: crate::ws_pubsub::WsPubSub,
     pub http2_enabled: bool,
@@ -70,10 +71,16 @@ pub(crate) struct SharedState {
     pub pending_writable: Vec<u32>,
     /// HTTP/2 CONNECT tunnels whose parked DATA drained; woken at turn end after reply bytes flush.
     pub pending_tunnel_drain: Vec<u32>,
+    /// HTTP/2 WebSocket streams whose parked DATA drained; woken at turn end after reply bytes flush.
+    pub pending_ws_drain: Vec<u32>,
     /// Active HTTP/2 CONNECT tunnels: `tunnel_id -> (conn_id, stream_id)`.
     pub h2_tunnels: HashMap<u32, (u32, u32)>,
     /// Monotonic counter for HTTP/2 CONNECT tunnel IDs (high bit set).
     pub next_h2_tunnel_id: u32,
+    /// Active RFC 8441 WebSocket-over-HTTP/2 streams: `ws_id -> (conn_id, stream_id)`.
+    pub h2_ws: nifra_http2::h2::U32Map<(u32, u32)>,
+    /// Monotonic counter for HTTP/2 WebSocket IDs (high bit set).
+    pub next_h2_ws_id: u32,
 }
 
 impl SharedState {

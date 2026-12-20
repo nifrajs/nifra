@@ -30,7 +30,9 @@ pub(crate) struct H2State {
     pub conn: H2Conn,
     pub active_streams: U32Map<u32>,
     pub tunnel_streams: U32Map<u32>,
-    /// Bounded early events for CONNECT streams received before JS calls `tunnelAccept`.
+    /// Active RFC 8441 HTTP/2 WebSocket streams keyed by H2 `stream_id` -> `(ws_id, WsConn)`.
+    pub ws_streams: U32Map<(u32, Box<nifra_ws2::WsConn>)>,
+    /// Bounded early events for CONNECT streams received before JS calls `tunnelAccept` or `wsUpgrade`.
     pub pending_connect_events: U32Map<PendingConnectBuffer>,
     /// Streams currently paused on HTTP/2 flow-control capacity (skip on socket drain).
     pub flow_blocked: U32Set,
@@ -48,6 +50,7 @@ impl H2State {
             conn: H2Conn::with_config(limits, config),
             active_streams: U32Map::default(),
             tunnel_streams: U32Map::default(),
+            ws_streams: U32Map::default(),
             pending_connect_events: U32Map::default(),
             flow_blocked: U32Set::default(),
             receiving_since: U32Map::default(),
@@ -104,6 +107,7 @@ pub(crate) fn on_h2_data(
     let mut aborted = Vec::new();
     let mut tunnel_closed = Vec::new();
     let mut tunnel_eofs = Vec::new();
+    let mut ws_closed = Vec::new();
     if events.iter().any(|e| matches!(e, H2Event::Reset(_))) {
         let mut reset_ids = U32Set::default();
         for ev in &events {
@@ -123,16 +127,17 @@ pub(crate) fn on_h2_data(
         match ev {
             H2Event::Reset(stream_id) => {
                 let mut st = shared.borrow_mut();
-                let (req_id, tun_id) = st
+                let (req_id, tun_id, ws_id) = st
                     .conns
                     .get_mut(conn_id)
                     .and_then(|c| c.h2.as_mut())
-                    .map_or((None, None), |h2| {
+                    .map_or((None, None, None), |h2| {
                         h2.flow_blocked.remove(&stream_id);
                         h2.pending_connect_events.remove(&stream_id);
                         (
                             h2.active_streams.remove(&stream_id),
                             h2.tunnel_streams.remove(&stream_id),
+                            h2.ws_streams.remove(&stream_id).map(|(wid, _)| wid),
                         )
                     });
                 if let Some(id) = req_id {
@@ -145,8 +150,54 @@ pub(crate) fn on_h2_data(
                     st.h2_tunnels.remove(&tid);
                     tunnel_closed.push(tid);
                 }
+                if let Some(wid) = ws_id {
+                    st.h2_ws.remove(&wid);
+                    st.ws_pubsub.unsubscribe_all(wid);
+                    ws_closed.push(wid);
+                }
             }
             H2Event::ConnectData(stream_id, data) => {
+                let ws_dispatch = {
+                    let mut st = shared.borrow_mut();
+                    let mut reply = Vec::new();
+                    let mut ws_events = Vec::new();
+                    let out = st
+                        .conns
+                        .get_mut(conn_id)
+                        .and_then(|c| c.h2.as_mut())
+                        .and_then(|h2| {
+                            let (wid, ws) = h2.ws_streams.get_mut(&stream_id)?;
+                            let ws_id = *wid;
+                            let was_open = !ws.close_sent();
+                            let (_c, should_close) = ws.feed(&data, &mut ws_events, &mut reply);
+                            if !reply.is_empty() {
+                                let outcome =
+                                    h2.conn
+                                        .encode_data(stream_id, &reply, should_close, write_buf);
+                                if outcome == DataOutcome::Backpressured {
+                                    h2.flow_blocked.insert(stream_id);
+                                }
+                            } else if should_close {
+                                h2.conn.encode_data(stream_id, &[], true, write_buf);
+                            }
+                            if should_close {
+                                h2.ws_streams.remove(&stream_id);
+                                h2.flow_blocked.remove(&stream_id);
+                            }
+                            Some((ws_id, was_open, should_close))
+                        });
+                    if let Some((ws_id, _, true)) = out {
+                        st.h2_ws.remove(&ws_id);
+                        st.ws_pubsub.unsubscribe_all(ws_id);
+                    }
+                    out.map(|(ws_id, was_open, should_close)| {
+                        (ws_id, was_open, should_close, ws_events)
+                    })
+                };
+                if let Some((ws_id, was_open, should_close, ws_events)) = ws_dispatch {
+                    crate::ws::dispatch_ws_events(shared, ws_id, was_open, should_close, ws_events);
+                    continue;
+                }
                 let (env, data_ref, tid, live_data) = {
                     let mut st = shared.borrow_mut();
                     let mut live = None;
@@ -192,23 +243,35 @@ pub(crate) fn on_h2_data(
             }
             H2Event::ConnectClose(stream_id) => {
                 let mut st = shared.borrow_mut();
-                let tid = st
+                let (tid, closed_ws_id) = st
                     .conns
                     .get_mut(conn_id)
                     .and_then(|c| c.h2.as_mut())
-                    .and_then(|h2| {
-                        if let Some(&tid) = h2.tunnel_streams.get(&stream_id) {
-                            Some(tid)
+                    .map_or((None, None), |h2| {
+                        if let Some((wid, ws)) = h2.ws_streams.remove(&stream_id) {
+                            h2.flow_blocked.remove(&stream_id);
+                            h2.pending_connect_events.remove(&stream_id);
+                            if !ws.close_sent() {
+                                h2.conn.encode_data(stream_id, &[], true, write_buf);
+                            }
+                            (None, Some(wid))
+                        } else if let Some(&tid) = h2.tunnel_streams.get(&stream_id) {
+                            (Some(tid), None)
                         } else if h2.active_streams.contains_key(&stream_id) {
                             h2.pending_connect_events.entry(stream_id).or_default().eof = true;
-                            None
+                            (None, None)
                         } else {
                             h2.pending_connect_events.remove(&stream_id);
-                            None
+                            (None, None)
                         }
                     });
                 if let Some(tid) = tid {
                     tunnel_eofs.push(tid);
+                }
+                if let Some(wid) = closed_ws_id {
+                    st.h2_ws.remove(&wid);
+                    st.ws_pubsub.unsubscribe_all(wid);
+                    ws_closed.push(wid);
                 }
             }
             H2Event::Request(req) => {
@@ -307,6 +370,17 @@ pub(crate) fn on_h2_data(
         // SAFETY: Event-loop thread with `shared` unborrowed.
         unsafe { crate::callbacks::call_js_u32(env, close_ref, tid) };
     }
+    for wid in ws_closed {
+        let (env, close_ref) = {
+            let st = shared.borrow();
+            (st.raw_env, st.on_ws_close_ref)
+        };
+        if close_ref.is_null() {
+            break;
+        }
+        // SAFETY: Event-loop thread with `shared` unborrowed.
+        unsafe { crate::callbacks::call_js_ws_close(env, close_ref, wid, 1006, "") };
+    }
 
     // Return scratch buffer and defer drain notifications until turn end (after reply bytes flush).
     {
@@ -315,6 +389,7 @@ pub(crate) fn on_h2_data(
             ref mut conns,
             ref mut pending_writable,
             ref mut pending_tunnel_drain,
+            ref mut pending_ws_drain,
             ..
         } = *st;
         if let Some(h2) = conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) {
@@ -328,6 +403,8 @@ pub(crate) fn on_h2_data(
                         pending_writable.push(rid);
                     } else if let Some(&tid) = h2.tunnel_streams.get(&sid) {
                         pending_tunnel_drain.push(tid);
+                    } else if let Some(&(wid, _)) = h2.ws_streams.get(&sid) {
+                        pending_ws_drain.push(wid);
                     }
                 }
             }
@@ -371,6 +448,13 @@ fn enqueue_h2_request(
 
     let is_json_ct = raw_ct
         .is_some_and(|ct| ct.len() >= 16 && ct[..16].eq_ignore_ascii_case(b"application/json"));
+    let is_ws_upgrade = req.method == "CONNECT"
+        && req
+            .protocol
+            .as_deref()
+            .is_some_and(|p| p.eq_ignore_ascii_case("websocket"))
+        && nifra_http2::h1::find_header_value(&req.raw_head, "sec-websocket-version")
+            .is_some_and(|v| v == b"13");
     let parsed = ParsedRequest {
         method: &req.method,
         method_idx: req.method_idx,
@@ -380,7 +464,7 @@ fn enqueue_h2_request(
         host_valid: req.host_valid,
         content_type: raw_ct,
         is_json_ct,
-        is_ws_upgrade: false,
+        is_ws_upgrade,
         is_chunked: false,
         keep_alive: true,
         http10: false,
