@@ -236,8 +236,12 @@ pub(crate) fn on_h2_data(
                 };
                 if let (Some(tid), Some(data)) = (tid, live_data) {
                     if !data_ref.is_null() && !data.is_empty() {
+                        // The callback may write tunnel bytes directly; bytes already queued in
+                        // `write_buf` must reach the wire first.
+                        stash_h2_reply(shared, conn_id, write_buf);
                         // SAFETY: Event-loop thread with `shared` unborrowed.
                         unsafe { crate::callbacks::call_js_tunnel_data(env, data_ref, tid, &data) };
+                        restore_h2_reply(shared, conn_id, write_buf);
                     }
                 }
             }
@@ -582,23 +586,22 @@ pub(crate) fn finish_h2_block_on_conns(
 
 const STACK_HEADER_PAIRS: usize = 16;
 
-fn flush_batch_preserving_h2_reply(
-    shared: &Rc<RefCell<SharedState>>,
-    conn_id: u32,
-    write_buf: &mut Vec<u8>,
-) {
-    if !write_buf.is_empty() {
-        let mut st = shared.borrow_mut();
-        if let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) {
-            if h2.pending_reply.is_empty() {
-                h2.pending_reply = std::mem::take(write_buf);
-            } else {
-                h2.pending_reply.extend_from_slice(write_buf);
-                write_buf.clear();
-            }
+fn stash_h2_reply(shared: &Rc<RefCell<SharedState>>, conn_id: u32, write_buf: &mut Vec<u8>) {
+    if write_buf.is_empty() {
+        return;
+    }
+    let mut st = shared.borrow_mut();
+    if let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) {
+        if h2.pending_reply.is_empty() {
+            h2.pending_reply = std::mem::take(write_buf);
+        } else {
+            h2.pending_reply.extend_from_slice(write_buf);
+            write_buf.clear();
         }
     }
-    invoke_on_batch_unlocked(shared);
+}
+
+fn restore_h2_reply(shared: &Rc<RefCell<SharedState>>, conn_id: u32, write_buf: &mut Vec<u8>) {
     let mut st = shared.borrow_mut();
     if let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) {
         if !h2.pending_reply.is_empty() {
@@ -607,6 +610,16 @@ fn flush_batch_preserving_h2_reply(
             *write_buf = restored;
         }
     }
+}
+
+fn flush_batch_preserving_h2_reply(
+    shared: &Rc<RefCell<SharedState>>,
+    conn_id: u32,
+    write_buf: &mut Vec<u8>,
+) {
+    stash_h2_reply(shared, conn_id, write_buf);
+    invoke_on_batch_unlocked(shared);
+    restore_h2_reply(shared, conn_id, write_buf);
 }
 
 fn take_pending_reply_into(h2: &mut H2State, frame: &mut Vec<u8>) {

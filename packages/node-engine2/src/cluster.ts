@@ -368,14 +368,16 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
   let quickExits = 0
   let nextAck = 1
   // Workers that each drew their own random ticket key could not resume one another's sessions.
-  const sharedTicketKeys = options.tls?.ticketKeys === undefined ? randomBytes(48) : undefined
+  const generatedTicketKeys = randomBytes(48)
+  let currentTls: NonNullable<ServeOptions["tls"]> | undefined
+  // A reload without keys keeps the keys the workers already use, generated or explicit.
   const withTicketKeys = (
     tls: NonNullable<ServeOptions["tls"]>,
   ): NonNullable<ServeOptions["tls"]> =>
-    tls.ticketKeys === undefined && sharedTicketKeys !== undefined
-      ? { ...tls, ticketKeys: sharedTicketKeys }
+    tls.ticketKeys === undefined
+      ? { ...tls, ticketKeys: currentTls?.ticketKeys ?? generatedTicketKeys }
       : tls
-  let currentTls = options.tls === undefined ? undefined : withTicketKeys(options.tls)
+  currentTls = options.tls === undefined ? undefined : withTicketKeys(options.tls)
   let currentTlsVersion = 0
   let restartChain: Promise<void> = Promise.resolve()
 

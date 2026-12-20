@@ -181,6 +181,7 @@ pub(crate) fn start_head_stream(
     }
     st.batch_req_ids.push(req_id);
     let conn = st.conns.ensure(conn_id);
+    conn.h1_started = true;
     conn.push_req(req_id);
     conn.body_stream = Some(Box::new(ReqBodyStream::new(req_id, kind, !keep_alive)));
     drop(st);

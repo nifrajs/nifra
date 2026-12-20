@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use flate2::{Compress, Compression, Decompress, FlushCompress, FlushDecompress, Status};
 
 const TAIL: [u8; 4] = [0x00, 0x00, 0xFF, 0xFF];
+const STRICT_TAIL: [u8; 9] = [0x00, 0x00, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0xFF, 0xFF];
 const MAX_SCRATCH_CAP: usize = 64 * 1024;
 /// Upper bound on compress calls per message, so a stalled encoder cannot spin the event loop.
 const MAX_COMPRESS_ROUNDS: usize = 64;
@@ -130,7 +131,7 @@ impl DeflateContext {
     pub fn decompress(&mut self, payload: &[u8], max_size: usize) -> Result<Vec<u8>, u16> {
         let cap = self.cfg.max_decompressed_size.min(max_size);
         if let Some(ref mut dec) = self.decoder {
-            decompress_with(dec, payload, cap)
+            decompress_with(dec, payload, cap, false)
         } else {
             decompress_message_with_window(payload, cap, self.negotiated.client_max_window_bits)
         }
@@ -411,7 +412,15 @@ fn with_compressed_message_window<R>(
     })
 }
 
-fn decompress_with(dec: &mut Decompress, payload: &[u8], max_size: usize) -> Result<Vec<u8>, u16> {
+/// `strict_end` is for contexts that share nothing between messages: the sync tail is followed by an
+/// empty final block, so a payload that stops inside a block cannot decode as a complete message.
+fn decompress_with(
+    dec: &mut Decompress,
+    payload: &[u8],
+    max_size: usize,
+    strict_end: bool,
+) -> Result<Vec<u8>, u16> {
+    let tail: &[u8] = if strict_end { &STRICT_TAIL } else { &TAIL };
     let mut out = Vec::with_capacity(payload.len().saturating_mul(2).min(max_size));
     let mut buf = [0u8; 8192];
     let mut in_pos = 0usize;
@@ -421,7 +430,7 @@ fn decompress_with(dec: &mut Decompress, payload: &[u8], max_size: usize) -> Res
         let slice = if feeding_payload {
             &payload[in_pos..]
         } else {
-            &TAIL[tail_pos..]
+            &tail[tail_pos..]
         };
         let before_in = dec.total_in() as usize;
         let before_out = dec.total_out() as usize;
@@ -451,7 +460,10 @@ fn decompress_with(dec: &mut Decompress, payload: &[u8], max_size: usize) -> Res
                 dec.reset(false);
             }
             Status::Ok | Status::BufError => {
-                if in_pos >= payload.len() && tail_pos >= TAIL.len() && delta_out == 0 {
+                if in_pos >= payload.len() && tail_pos >= tail.len() && delta_out == 0 {
+                    if strict_end {
+                        return Err(1007);
+                    }
                     break;
                 }
                 if delta_in == 0 && delta_out == 0 {
@@ -484,7 +496,7 @@ pub fn decompress_message_with_window(
     window_bits: u8,
 ) -> Result<Vec<u8>, u16> {
     let mut dec = Decompress::new_with_window_bits(false, window_bits.clamp(9, 15));
-    decompress_with(&mut dec, payload, max_size)
+    decompress_with(&mut dec, payload, max_size, true)
 }
 
 #[cfg(test)]
@@ -519,6 +531,13 @@ mod tests {
             comp.extend_from_slice(c)
         })?;
         Some(decompress_message(&comp, 1 << 24).expect("decodes"))
+    }
+
+    #[test]
+    fn a_payload_that_stops_inside_a_block_is_not_a_complete_message() {
+        assert_eq!(decompress_message(&[0xf2], 1024), Err(1007));
+        let whole: Vec<u8> = vec![0xf2, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00];
+        assert!(decompress_message(&whole[..whole.len() - 2], 1024).is_err());
     }
 
     #[test]

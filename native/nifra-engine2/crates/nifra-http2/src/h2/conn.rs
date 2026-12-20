@@ -758,6 +758,9 @@ impl H2Conn {
     ) {
         write_rst_stream(out_reply, stream_id, code);
         self.retire_stream(stream_id, out_events);
+        // The peer may already have frames for this stream in flight (trailers, DATA): keep a
+        // bounded record so they are discarded instead of failing the connection.
+        self.mark_timed_out(stream_id);
     }
 
     fn retire_stream(&mut self, stream_id: u32, out_events: &mut Vec<H2Event>) {
@@ -1107,6 +1110,10 @@ impl H2Conn {
                 out_events.push(H2Event::ConnectData(hdr.stream_id, data.to_vec()));
             }
             if end_stream {
+                // Both halves are done once the local send already finished: free the slot.
+                if self.connect_send_done.contains(&hdr.stream_id) {
+                    self.protocol_open.remove(&hdr.stream_id);
+                }
                 self.drop_connect_state(hdr.stream_id);
                 out_events.push(H2Event::ConnectClose(hdr.stream_id));
             }
@@ -1903,6 +1910,102 @@ mod tests {
         );
         assert!(conn.expire_ping(3_600, 2_000, &mut reply));
         assert_eq!(extract_goaway_code(&reply), Some(ERR_NO_ERROR));
+    }
+
+    #[test]
+    fn a_rejected_connect_streamed_head_stops_delivering_tunnel_input() {
+        let mut conn = H2Conn::new(ParseLimits::default());
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let mut wire = CLIENT_PREFACE.to_vec();
+        wire.extend_from_slice(&h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS,
+            1,
+            &connect_headers_block(),
+        ));
+        conn.feed(&wire, &mut events, &mut reply);
+        assert!(conn.is_connect_stream(1));
+        let mut out = Vec::new();
+        conn.encode_head(1, 403, &[], false, &mut out);
+        assert!(
+            !conn.is_connect_stream(1),
+            "a non-2xx streamed head ends tunnel ownership"
+        );
+    }
+
+    #[test]
+    fn a_stream_reset_for_a_zero_window_update_discards_its_late_trailers() {
+        let limits = ParseLimits {
+            stream_body: true,
+            ..ParseLimits::default()
+        };
+        let mut conn = H2Conn::with_config(limits, H2Config::default());
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let mut wire = CLIENT_PREFACE.to_vec();
+        wire.extend_from_slice(&h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS,
+            1,
+            &post_headers_block(),
+        ));
+        wire.extend_from_slice(&h2_frame(TYPE_WINDOW_UPDATE, 0, 1, &[0, 0, 0, 0]));
+        conn.feed(&wire, &mut events, &mut reply);
+        assert_eq!(rst_codes(&reply), vec![(1, ERR_PROTOCOL_ERROR)]);
+
+        events.clear();
+        reply.clear();
+        let trailers = h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS | FLAG_END_STREAM,
+            1,
+            &post_headers_block(),
+        );
+        let (_, close) = conn.feed(&trailers, &mut events, &mut reply);
+        assert!(
+            !close,
+            "late frames of a reset stream must not fail the connection"
+        );
+    }
+
+    #[test]
+    fn peer_end_after_the_local_half_close_releases_the_connect_admission_slot() {
+        let config = H2Config {
+            max_concurrent_streams: 1,
+            ..H2Config::default()
+        };
+        let mut conn = H2Conn::with_config(ParseLimits::default(), config);
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let mut wire = CLIENT_PREFACE.to_vec();
+        wire.extend_from_slice(&h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS,
+            1,
+            &connect_headers_block(),
+        ));
+        conn.feed(&wire, &mut events, &mut reply);
+        let mut out = Vec::new();
+        conn.encode_head(1, 200, &[], false, &mut out);
+        conn.encode_data(1, &[], true, &mut out);
+
+        events.clear();
+        reply.clear();
+        let mut next = h2_frame(TYPE_DATA, FLAG_END_STREAM, 1, &[]);
+        next.extend_from_slice(&h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS | FLAG_END_STREAM,
+            3,
+            &get_headers_block(),
+        ));
+        let (_, close) = conn.feed(&next, &mut events, &mut reply);
+        assert!(!close);
+        assert!(
+            rst_codes(&reply).is_empty(),
+            "stream 3 must be admitted once both halves of stream 1 ended: {:?}",
+            rst_codes(&reply)
+        );
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, H2Event::Request(r) if r.stream_id == 3)));
     }
 
     #[test]

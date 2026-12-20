@@ -187,6 +187,7 @@ impl H1Callbacks {
 
                     if !st.fast_routes.is_empty()
                         && !req.is_ws_upgrade
+                        && req.host_valid
                         && !(req.method_idx == 1 && nifra_http2::h1::has_browser_origin(req_head))
                         && st.conns.get_mut(conn_id).is_none_or(|c| c.is_empty())
                     {
