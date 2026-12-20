@@ -4,9 +4,9 @@ use super::conn::H2Conn;
 use super::flow::DataOutcome;
 use super::frame::{
     write_headers_block, write_rst_stream, write_settings_ack, FrameHeader, DEFAULT_MAX_FRAME_SIZE,
-    ERR_FRAME_SIZE_ERROR, ERR_NO_ERROR, ERR_PROTOCOL_ERROR, ERR_REFUSED_STREAM, FLAG_ACK,
-    MAX_ALLOWED_FRAME_SIZE, SETTINGS_HEADER_TABLE_SIZE, SETTINGS_INITIAL_WINDOW_SIZE,
-    SETTINGS_MAX_FRAME_SIZE,
+    ERR_FLOW_CONTROL_ERROR, ERR_FRAME_SIZE_ERROR, ERR_NO_ERROR, ERR_PROTOCOL_ERROR,
+    ERR_REFUSED_STREAM, FLAG_ACK, MAX_ALLOWED_FRAME_SIZE, SETTINGS_HEADER_TABLE_SIZE,
+    SETTINGS_INITIAL_WINDOW_SIZE, SETTINGS_MAX_FRAME_SIZE,
 };
 
 impl H2Conn {
@@ -44,7 +44,7 @@ impl H2Conn {
     }
 
     /// Encode a complete HTTP/2 response directly from an HTTP/1.1 header block (`name: val\r\n`)
-    /// with zero per-header heap allocations.
+    /// with zero per-header heap allocations. Returns `false` if the stream was reset on overflow.
     #[allow(clippy::too_many_arguments)]
     pub fn encode_response_block_with_trailers(
         &mut self,
@@ -55,7 +55,7 @@ impl H2Conn {
         body: &[u8],
         trailers: &[(&str, &str)],
         out: &mut Vec<u8>,
-    ) {
+    ) -> bool {
         let has_trailers = !trailers.is_empty();
         let end_head = body.is_empty() && !has_trailers;
         self.hpack_scratch.clear();
@@ -78,9 +78,9 @@ impl H2Conn {
             self.protocol_open.remove(&stream_id);
             self.connect_streams.remove(&stream_id);
             self.on_response_complete();
-            return;
+            return true;
         }
-        self.finish_response_body_and_trailers(stream_id, body, trailers, out);
+        self.finish_response_body_and_trailers(stream_id, body, trailers, out)
     }
 
     fn finish_response_body_and_trailers(
@@ -89,7 +89,7 @@ impl H2Conn {
         body: &[u8],
         trailers: &[(&str, &str)],
         out: &mut Vec<u8>,
-    ) {
+    ) -> bool {
         let has_trailers = !trailers.is_empty();
         if !body.is_empty() {
             let outcome = self.flow.write_data(
@@ -111,12 +111,15 @@ impl H2Conn {
                 } else if outcome == DataOutcome::Overflow {
                     self.protocol_open.remove(&stream_id);
                     self.connect_streams.remove(&stream_id);
+                    return false;
                 }
             } else if outcome == DataOutcome::Sent || outcome == DataOutcome::Overflow {
                 self.protocol_open.remove(&stream_id);
                 self.connect_streams.remove(&stream_id);
                 if outcome == DataOutcome::Sent {
                     self.on_response_complete();
+                } else {
+                    return false;
                 }
             }
         } else if has_trailers {
@@ -127,6 +130,7 @@ impl H2Conn {
             self.connect_streams.remove(&stream_id);
             self.on_response_complete();
         }
+        true
     }
 
     /// Encode HTTP/2 response HEADERS frame (for streaming or 1xx informational).
@@ -253,17 +257,21 @@ impl H2Conn {
                 }
                 SETTINGS_INITIAL_WINDOW_SIZE => {
                     if val > 0x7FFF_FFFF {
-                        return Err(ERR_PROTOCOL_ERROR);
+                        return Err(ERR_FLOW_CONTROL_ERROR);
                     }
                     window_updates.push(val);
                 }
                 _ => {}
             }
         }
-        write_settings_ack(out_reply);
+        let mut staged = Vec::new();
         for val in window_updates {
             self.flow
-                .on_initial_window_change(val, self.peer_max_frame_size, out_reply)?;
+                .on_initial_window_change(val, self.peer_max_frame_size, &mut staged)?;
+        }
+        write_settings_ack(out_reply);
+        if !staged.is_empty() {
+            out_reply.extend_from_slice(&staged);
         }
         self.flush_ready_trailers(out_reply);
         self.reap_completed();

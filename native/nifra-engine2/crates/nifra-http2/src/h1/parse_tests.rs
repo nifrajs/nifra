@@ -153,3 +153,17 @@ fn expect_100_continue_resets_after_fixed_length_request() {
         Ok(ParseStatus::ExpectContinue)
     ));
 }
+
+#[test]
+fn browser_origin_is_flagged_from_either_header_in_any_case() {
+    let head = |h: &str| format!("POST /u HTTP/1.1\r\nHost: a\r\n{h}Content-Length: 0\r\n\r\n");
+    assert!(!has_browser_origin(head("").as_bytes()));
+    assert!(!has_browser_origin(head("X-Origin: a\r\n").as_bytes()));
+    assert!(has_browser_origin(head("ORIGIN: https://x\r\n").as_bytes()));
+    assert!(has_browser_origin(
+        head("Sec-Fetch-Site: cross-site\r\n").as_bytes()
+    ));
+    assert!(has_browser_origin(
+        head("a: b\r\nsec-FETCH-site: none\r\n").as_bytes()
+    ));
+}

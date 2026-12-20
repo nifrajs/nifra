@@ -88,8 +88,7 @@ pub struct ParsedRequest<'a> {
 /// Returns `true` if `buf` starts with (or is a prefix of) the HTTP/2 connection preface.
 #[inline]
 pub fn is_h2_preface_prefix(buf: &[u8]) -> bool {
-    let n = buf.len().min(H2_PREFACE.len());
-    n >= 4 && buf[..n] == H2_PREFACE[..n]
+    !buf.is_empty() && buf.len() <= H2_PREFACE.len() && H2_PREFACE.starts_with(buf)
 }
 
 /// Zero-allocation HTTP/1.1 parser for buffered requests, resuming partial bodies via `resume`.
@@ -139,10 +138,11 @@ pub fn parse_http1_resume<'a>(
     let parsed = if matches!(parsed, Err(httparse::Error::TooManyHeaders))
         && (limits.max_headers == 0 || limits.max_headers > MAX_HEADERS_INLINE)
     {
+        let byte_cap = (limits.max_header_bytes / 4).max(MAX_HEADERS_INLINE + 1);
         let cap = if limits.max_headers > 0 {
-            limits.max_headers
+            limits.max_headers.min(byte_cap)
         } else {
-            (limits.max_header_bytes / 4).max(MAX_HEADERS_INLINE + 1)
+            byte_cap
         };
         headers_heap = vec![httparse::EMPTY_HEADER; cap];
         req = httparse::Request::new(&mut headers_heap);
@@ -329,9 +329,10 @@ pub fn parse_http1_resume<'a>(
             let cl_usize = usize::try_from(cl).unwrap_or(usize::MAX);
             let over_body = cl_usize > limits.max_body_size;
             let total = head_len.saturating_add(cl_usize);
-            if over_body && cl_usize > hard_cap {
-                // Reject immediately without buffering huge oversize payloads, and close
-                // the connection so unread body bytes can never be parsed as new requests.
+            if over_body && (cl_usize > hard_cap || (expect_continue && !http10)) {
+                // Reject immediately without buffering huge oversize payloads (or leaving
+                // Expect: 100-continue clients stalled), and close the connection so unread
+                // body bytes can never be parsed as new requests.
                 keep_alive = false;
                 resume.fixed_total = None;
                 resume.expect_continue_sent = false;
@@ -411,6 +412,21 @@ pub fn find_header_value<'a>(raw_head: &'a [u8], target: &str) -> Option<&'a [u8
             return false;
         }
         true
+    });
+    found
+}
+
+/// True when the head carries `Origin` or `Sec-Fetch-Site`, i.e. a browser sent it. One pass, no allocation.
+pub fn has_browser_origin(raw_head: &[u8]) -> bool {
+    let mut found = false;
+    for_each_header_line(raw_head, |name, _| {
+        let hit = match name.len() {
+            6 => name.eq_ignore_ascii_case(b"origin"),
+            14 => name.eq_ignore_ascii_case(b"sec-fetch-site"),
+            _ => false,
+        };
+        found = hit;
+        !hit
     });
     found
 }

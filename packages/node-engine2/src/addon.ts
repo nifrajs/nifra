@@ -32,14 +32,28 @@ export function loadEngine2Addon(): Engine2Addon {
   const binary = resolveNativeBinary()
   if (binary === undefined || !existsSync(binary)) {
     throw new TypeError(
-      `@nifrajs/node-engine2: native addon not found at ${binary ?? "native/nifra-engine2/target/release"}. Build with \`cargo build --release -p nifra-napi2\` or set NIFRA_RUST_ENGINE2_PATH.`,
+      `@nifrajs/node-engine2: native addon not found at ${binary ?? "native/nifra-engine2/target/release"}. Build with \`cargo build --manifest-path native/nifra-engine2/Cargo.toml --release -p nifra-napi2\` or set NIFRA_RUST_ENGINE2_PATH.`,
     )
   }
   if (cachedAddon !== undefined && cachedPath === binary) return cachedAddon
   const mod = new Module(binary)
   process.dlopen(mod, binary)
-  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: NAPI-RS cdylib exports Engine2Addon
-  cachedAddon = mod.exports as Engine2Addon
+  const exportsObj: unknown = mod.exports
+  if (
+    typeof exportsObj !== "object" ||
+    exportsObj === null ||
+    typeof Reflect.get(exportsObj, "createEngine2Server") !== "function" ||
+    typeof Reflect.get(exportsObj, "probe") !== "function" ||
+    typeof Reflect.get(exportsObj, "bindSharedListener") !== "function" ||
+    typeof Reflect.get(exportsObj, "dupListenerFd") !== "function" ||
+    typeof Reflect.get(exportsObj, "engine2Version") !== "function"
+  ) {
+    throw new TypeError(
+      `@nifrajs/node-engine2: incompatible native addon at ${binary} (missing required Engine2Addon exports)`,
+    )
+  }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: exports verified above
+  cachedAddon = exportsObj as Engine2Addon
   cachedPath = binary
   return cachedAddon
 }

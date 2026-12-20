@@ -15,7 +15,7 @@ const MAX_STREAM_QUEUE_BYTES: usize = 16 * 1024 * 1024;
 pub const DEFAULT_MAX_SEND_BUFFER: usize = 16 * 1024 * 1024;
 /// Streams tracked at once; `WINDOW_UPDATE` for unseen ids is ignored beyond this so a peer cannot
 /// grow the map (and the per-update scan) without bound.
-const MAX_TRACKED_STREAMS: usize = 1024;
+pub(super) const MAX_TRACKED_STREAMS: usize = 1024;
 
 struct StreamTx {
     window: i64,
@@ -111,6 +111,13 @@ impl FlowControl {
 
     pub fn queued_bytes(&self) -> usize {
         self.queued_total
+    }
+
+    #[inline]
+    pub fn has_queued_data(&self, stream_id: u32) -> bool {
+        self.streams
+            .get(&stream_id)
+            .is_some_and(|s| !s.queue.is_empty())
     }
 
     pub fn set_max_send_buffer(&mut self, max_bytes: usize) {
@@ -319,6 +326,9 @@ impl FlowControl {
                 if !done_now && !emit_trailers {
                     self.drained.push(stream_id);
                 }
+            }
+            if st.queue.is_empty() && st.queue.capacity() > 65_536 {
+                st.queue = VecDeque::new();
             }
             if done_now {
                 self.completed.push(stream_id);

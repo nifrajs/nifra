@@ -115,11 +115,6 @@ async function drainReader(
       const len = Math.min(STREAM_CHUNK_BYTES, chunk.byteLength - offset)
       const buf = Buffer.from(chunk.buffer, chunk.byteOffset + offset, len)
       sent += len
-      if (declared !== undefined && sent === declared) {
-        void reader.cancel().catch(() => {})
-        server.end(source.requestId, buf)
-        return true
-      }
       if (!server.write(source.requestId, buf) && !source.aborted) {
         await new Promise<void>((resolve) => {
           setUnblock(resolve)
@@ -211,6 +206,21 @@ export async function pumpBuffer(
   }
 }
 
+function bindReaderHooks(
+  source: Engine2Source,
+  reader: ByteReader,
+): (fn: (() => void) | undefined) => void {
+  let unblock: (() => void) | undefined
+  source.onAbort = () => {
+    void reader.cancel().catch(() => {})
+    unblock?.()
+  }
+  source.onWritable = () => unblock?.()
+  return (fn) => {
+    unblock = fn
+  }
+}
+
 export async function pumpStream(
   server: Engine2NativeServer,
   source: Engine2Source,
@@ -222,32 +232,28 @@ export async function pumpStream(
   bodyLength?: number,
 ): Promise<void> {
   const reader = stream.getReader()
-  let unblock: (() => void) | undefined
-  source.onAbort = () => {
-    void reader.cancel().catch(() => {})
-    unblock?.()
-  }
-  source.onWritable = () => unblock?.()
+  let finished = false
+  try {
+    const setUnblock = bindReaderHooks(source, reader)
 
-  const declared = bodyLength ?? declaredContentLength(headers)
-  if (declared !== undefined && declared > MAX_CONTENT_LENGTH) {
-    void reader.cancel().catch(() => {})
-    throw new RangeError(`Content-Length ${declared} is larger than the engine can frame`)
-  }
+    const declared = bodyLength ?? declaredContentLength(headers)
+    if (declared !== undefined && declared > MAX_CONTENT_LENGTH) {
+      throw new RangeError(`Content-Length ${declared} is larger than the engine can frame`)
+    }
 
-  const flat = validateFlatHeaders(status, headers, cookies, defaultType)
-  if (
-    !(await writeHeadWait(server, source, status, flat, declared ?? null, (fn) => {
-      unblock = fn
-    }))
-  ) {
-    void reader.cancel().catch(() => {})
-    return
+    const flat = validateFlatHeaders(status, headers, cookies, defaultType)
+    if (!(await writeHeadWait(server, source, status, flat, declared ?? null, setUnblock))) {
+      return
+    }
+    source.headWritten = true
+    await drainReader(server, source, reader, declared, [], setUnblock)
+    finished = true
+  } finally {
+    if (!finished) {
+      void reader.cancel().catch(() => {})
+    }
+    reader.releaseLock()
   }
-  source.headWritten = true
-  await drainReader(server, source, reader, declared, [], (fn) => {
-    unblock = fn
-  })
 }
 
 export async function writeResponseSmart(
@@ -266,101 +272,85 @@ export async function writeResponseSmart(
   }
   const flat = validateFlatHeaders(status, headers, cookies, undefined)
   const reader = stream.getReader()
-  let unblock: (() => void) | undefined
-  source.onAbort = () => {
-    void reader.cancel().catch(() => {})
-    unblock?.()
-  }
-  source.onWritable = () => unblock?.()
-
-  const first = await reader.read()
-  if (source.aborted) return
-  if (first.done) {
-    assertBufferedLength(declared, 0)
-    source.captureTrailers()
-    server.respondBlock(source.requestId, status, flatToBlock(flat), EMPTY_BUF)
-    return
-  }
-  if (
-    declared !== undefined &&
-    first.value.byteLength === declared &&
-    declared <= maxBufferedBytes
-  ) {
-    const buf = Buffer.from(first.value.buffer, first.value.byteOffset, first.value.byteLength)
-    void reader.cancel().catch(() => {})
-    source.captureTrailers()
-    server.respondBlock(source.requestId, status, flatToBlock(flat), buf)
-    return
-  }
-  let pendingRead: Promise<{ done: boolean; value?: Uint8Array | undefined }> | undefined
-  if (first.value.byteLength <= maxBufferedBytes) {
-    const nextRead = reader.read()
-    const race = await Promise.race([
-      nextRead,
-      new Promise<"pending">((resolve) => queueMicrotask(() => resolve("pending"))),
-    ])
-    if (source.aborted) {
-      nextRead.catch(() => {})
+  let finished = false
+  try {
+    const setUnblock = bindReaderHooks(source, reader)
+    const first = await reader.read()
+    if (source.aborted) return
+    if (first.done) {
+      assertBufferedLength(declared, 0)
+      source.captureTrailers()
+      server.respondBlock(source.requestId, status, flatToBlock(flat), EMPTY_BUF)
+      finished = true
       return
     }
-    if (race !== "pending") {
-      if (race.done) {
-        assertBufferedLength(declared, first.value.byteLength)
-        const buf = Buffer.from(first.value.buffer, first.value.byteOffset, first.value.byteLength)
-        source.captureTrailers()
-        server.respondBlock(source.requestId, status, flatToBlock(flat), buf)
+    let pendingRead: Promise<{ done: boolean; value?: Uint8Array | undefined }> | undefined
+    if (first.value.byteLength <= maxBufferedBytes) {
+      const nextRead = reader.read()
+      const race = await Promise.race([
+        nextRead,
+        new Promise<"pending">((resolve) => queueMicrotask(() => resolve("pending"))),
+      ])
+      if (source.aborted) {
+        nextRead.catch(() => {})
         return
       }
-      if (
-        !(await writeHeadWait(server, source, status, flat, declared ?? null, (fn) => {
-          unblock = fn
-        }))
-      ) {
-        void reader.cancel().catch(() => {})
+      if (race !== "pending") {
+        if (race.done) {
+          assertBufferedLength(declared, first.value.byteLength)
+          const buf = Buffer.from(
+            first.value.buffer,
+            first.value.byteOffset,
+            first.value.byteLength,
+          )
+          source.captureTrailers()
+          server.respondBlock(source.requestId, status, flatToBlock(flat), buf)
+          finished = true
+          return
+        }
+        if (!(await writeHeadWait(server, source, status, flat, declared ?? null, setUnblock))) {
+          return
+        }
+        source.headWritten = true
+        const initials = race.value !== undefined ? [first.value, race.value] : [first.value]
+        await drainReader(server, source, reader, declared, initials, setUnblock)
+        finished = true
         return
       }
-      source.headWritten = true
-      const initials = race.value !== undefined ? [first.value, race.value] : [first.value]
-      await drainReader(server, source, reader, declared, initials, (fn) => {
-        unblock = fn
-      })
+      pendingRead = nextRead
+    }
+    if (!(await writeHeadWait(server, source, status, flat, declared ?? null, setUnblock))) {
       return
     }
-    pendingRead = nextRead
-  }
-  if (
-    !(await writeHeadWait(server, source, status, flat, declared ?? null, (fn) => {
-      unblock = fn
-    }))
-  ) {
-    void reader.cancel().catch(() => {})
-    return
-  }
-  source.headWritten = true
-  if (pendingRead !== undefined) {
-    await drainReader(
-      server,
-      source,
-      {
-        read: () => {
-          if (pendingRead !== undefined) {
-            const p = pendingRead
-            pendingRead = undefined
-            return p
-          }
-          return reader.read()
+    source.headWritten = true
+    if (pendingRead !== undefined) {
+      await drainReader(
+        server,
+        source,
+        {
+          read: () => {
+            if (pendingRead !== undefined) {
+              const p = pendingRead
+              pendingRead = undefined
+              return p
+            }
+            return reader.read()
+          },
+          cancel: () => reader.cancel(),
         },
-        cancel: () => reader.cancel(),
-      },
-      declared,
-      [first.value],
-      (fn) => {
-        unblock = fn
-      },
-    )
-    return
+        declared,
+        [first.value],
+        setUnblock,
+      )
+      finished = true
+      return
+    }
+    await drainReader(server, source, reader, declared, [first.value], setUnblock)
+    finished = true
+  } finally {
+    if (!finished) {
+      void reader.cancel().catch(() => {})
+    }
+    reader.releaseLock()
   }
-  await drainReader(server, source, reader, declared, [first.value], (fn) => {
-    unblock = fn
-  })
 }

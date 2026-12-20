@@ -46,6 +46,7 @@ pub(crate) struct SharedState {
     pub out_meta: Arc<SharedSlab>,
     pub out_data: Arc<SharedSlab>,
     pub batch_count: usize,
+    pub dispatching_batch_count: usize,
     pub batch_data_pos: usize,
     pub batch_heads: Vec<u8>,
     pub batch_req_ids: Vec<u32>,
@@ -97,6 +98,16 @@ impl SharedState {
     pub fn has_batch_room(&self, needed_bytes: usize) -> bool {
         let max_slots = self.in_meta.len() / (abi::IN_SLOT_U32S * 4);
         self.batch_count < max_slots && self.batch_data_pos + needed_bytes <= self.in_data.len()
+    }
+
+    #[inline]
+    pub fn restore_scratch_frame(&mut self, mut frame: Vec<u8>) {
+        const MAX_SCRATCH_FRAME_CAP: usize = 64 * 1024;
+        if frame.capacity() > MAX_SCRATCH_FRAME_CAP {
+            frame.clear();
+            frame.shrink_to(MAX_SCRATCH_FRAME_CAP);
+        }
+        self.scratch_frame = frame;
     }
 }
 
@@ -215,6 +226,7 @@ pub(crate) fn invoke_on_batch_unlocked(shared: &Rc<RefCell<SharedState>>) {
             return;
         }
         st.batch_count = 0;
+        st.dispatching_batch_count = c;
         st.batch_data_pos = 0;
         (st.raw_env, st.on_batch_ref, c)
     };
@@ -223,6 +235,7 @@ pub(crate) fn invoke_on_batch_unlocked(shared: &Rc<RefCell<SharedState>>) {
     unsafe { call_js_u32(raw_env, on_batch_ref, count as u32) };
 
     let mut st = shared.borrow_mut();
+    st.dispatching_batch_count = 0;
     let SharedState {
         ref mut pending,
         ref mut batch_heads,

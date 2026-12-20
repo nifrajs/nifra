@@ -10,8 +10,8 @@ pub mod template;
 pub use chunked::{ChunkResume, StreamChunkDecoder, StreamChunkStep};
 pub use fast_routes::FastRouteTable;
 pub use parse::{
-    collect_headers_block, find_header_value, is_h2_preface_prefix, parse_http1_resume, ParseError,
-    ParseLimits, ParseStatus, ParsedRequest, StreamBodyKind,
+    collect_headers_block, find_header_value, has_browser_origin, is_h2_preface_prefix,
+    parse_http1_resume, ParseError, ParseLimits, ParseStatus, ParsedRequest, StreamBodyKind,
 };
 pub use smuggling::{is_valid_host, method_to_idx, trim_ows};
 pub use stream_frame::{

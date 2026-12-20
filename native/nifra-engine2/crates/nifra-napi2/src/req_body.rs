@@ -142,6 +142,9 @@ pub(crate) fn start_head_stream(
         drop(st);
         crate::batch::invoke_on_batch_unlocked(shared);
         st = shared.borrow_mut();
+        if st.on_batch_ref.is_null() {
+            return StartHeadOutcome::Failed;
+        }
     }
     let custom_method = (req.method_idx >= 7).then(|| Box::<str>::from(req.method));
     let cold = custom_method.map(|m| {

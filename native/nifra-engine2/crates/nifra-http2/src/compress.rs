@@ -62,6 +62,7 @@ pub fn negotiate_encoding(accept_encoding: &[u8], cfg: &CompressionConfig) -> Co
     let mut gzip_q: Option<u16> = None;
     let mut deflate_q: Option<u16> = None;
     let mut wild_q: Option<u16> = None;
+    let mut identity_q: Option<u16> = None;
 
     for part in accept_encoding.split(|&b| b == b',') {
         let mut iter = part.split(|&b| b == b';');
@@ -87,6 +88,8 @@ pub fn negotiate_encoding(accept_encoding: &[u8], cfg: &CompressionConfig) -> Co
             gzip_q = Some(q);
         } else if token.eq_ignore_ascii_case(b"deflate") {
             deflate_q = Some(q);
+        } else if token.eq_ignore_ascii_case(b"identity") {
+            identity_q = Some(q);
         } else if token == b"*" {
             wild_q = Some(q);
         }
@@ -120,10 +123,14 @@ pub fn negotiate_encoding(accept_encoding: &[u8], cfg: &CompressionConfig) -> Co
     ];
 
     let mut best = ContentEncoding::Identity;
-    let mut best_q: u16 = 0;
+    let mut best_q: u16 = identity_q.unwrap_or(0);
     let mut best_rank: u8 = 0;
     for (enabled, enc, q, rank) in candidates {
-        if enabled && q > 0 && (q > best_q || (q == best_q && rank > best_rank)) {
+        if enabled
+            && q > 0
+            && (q > best_q
+                || (q == best_q && rank > best_rank && best != ContentEncoding::Identity))
+        {
             best = enc;
             best_q = q;
             best_rank = rank;

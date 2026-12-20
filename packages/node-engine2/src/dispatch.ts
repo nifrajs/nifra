@@ -49,6 +49,7 @@ export interface DispatchConfig {
   readonly queue: ResponseQueue
   readonly inflight: Map<number, Engine2Source>
   readonly protocol: string
+  readonly isTls: boolean
   readonly policy: Parameters<typeof resolveRequestHost>[1] & { readonly normalizeTarget: boolean }
   readonly policedHost: boolean
   readonly checkHost: boolean
@@ -316,6 +317,7 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
         bodyBytes,
         contentType,
         eagerRequestSignal,
+        cfg.isTls,
       )
       source.asyncScope = currentRequestScope
     }
@@ -344,7 +346,7 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
         )
         return
       }
-      if (staticResolver !== undefined && (methodIdx === 0 || isHead)) {
+      if (staticResolver !== undefined) {
         const hit = staticResolver(
           method,
           pathname,
@@ -357,6 +359,7 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
             inflight.set(reqId, source)
             hit.then(
               (r) => {
+                if (source.aborted || source.settled) return
                 try {
                   if (r !== undefined) settleOutcome(source, r, isHead)
                   else dispatchOutcome(source, outcomeOf(source), isHead)
@@ -374,15 +377,7 @@ export function createBatchDispatcher(cfg: DispatchConfig): (count: number) => v
       }
       dispatchOutcome(source, outcomeOf(source), isHead)
     } catch (err) {
-      report?.(err)
-      if (source.headWritten) {
-        server.abortStream(reqId)
-      } else {
-        queue.queueSync(reqId, queue.tpl500, INTERNAL_ERROR_BODY)
-      }
-      source.settled = true
-      reqBodyRegistry?.retire(reqId)
-      source.release()
+      fail(source, err)
     }
   }
 

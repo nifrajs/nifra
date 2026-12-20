@@ -203,8 +203,20 @@ mod tests {
         assert!(!close);
 
         reply.clear();
-        assert!(ws.tick_idle(9_000, 3_000, 4_000, &mut reply));
+        assert!(!ws.tick_idle(9_000, 3_000, 4_000, &mut reply));
         assert_eq!(reply[0], 0x80 | OP_CLOSE);
         assert_eq!(u16::from_be_bytes([reply[2], reply[3]]), 1001);
+
+        // App messages are suppressed while awaiting peer Close; transport closes after grace window.
+        reply.clear();
+        events.clear();
+        let text = mask_client_frame(OP_TEXT, true, b"ignored");
+        let (_, close) = ws.feed(&text, &mut events, &mut reply);
+        assert!(!close);
+        assert!(events.is_empty());
+
+        reply.clear();
+        assert!(ws.tick_idle(14_000, 3_000, 4_000, &mut reply));
+        assert!(reply.is_empty());
     }
 }

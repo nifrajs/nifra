@@ -19,6 +19,8 @@ pub use transport::{
     detect_transport, probe_uring_available, EpollTuning, TransportKind, UringConfig,
 };
 pub use uv::{ConnAction, SocketConfig, UvBatchWriter, UvCallbacks, UvServer};
+#[cfg(unix)]
+pub use uv_events::monotonic_ms;
 
 /// Engine v2 IO transport marker.
 pub const IO_ABI_VERSION: u32 = 2;

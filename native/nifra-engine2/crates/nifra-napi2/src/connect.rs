@@ -151,7 +151,7 @@ pub(crate) fn tunnel_write(
     }
     let res = server.write_to_conn(tunnel_id, data, false);
     match res {
-        WriteResult::Closed => {
+        WriteResult::Closed | WriteResult::ClosedAfterWrite => {
             st.conns.remove(tunnel_id);
             0
         }
@@ -169,10 +169,32 @@ pub(crate) fn tunnel_close(
     tunnel_id: u32,
     graceful: bool,
 ) -> bool {
-    if let Some((conn_id, stream_id)) = st.h2_tunnels.remove(&tunnel_id) {
+    if let Some(&(conn_id, stream_id)) = st.h2_tunnels.get(&tunnel_id) {
+        let peer_still_open = st
+            .conns
+            .get(conn_id)
+            .and_then(|c| c.h2.as_ref())
+            .is_some_and(|h2| h2.conn.is_connect_stream(stream_id));
+        if graceful && peer_still_open {
+            return h2_write_data(server, st, conn_id, stream_id, &[], true, &[]);
+        }
+        st.h2_tunnels.remove(&tunnel_id);
         if let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) {
             h2.tunnel_streams.remove(&stream_id);
             h2.pending_connect_events.remove(&stream_id);
+            if !graceful {
+                h2.flow_blocked.remove(&stream_id);
+                let mut frame = std::mem::take(&mut st.scratch_frame);
+                frame.clear();
+                h2.conn.encode_rst(stream_id, &mut frame);
+                let res = server.write_to_conn(conn_id, &frame, false);
+                st.restore_scratch_frame(frame);
+                if res == WriteResult::Closed {
+                    crate::dispatch_events::abort_conn_siblings(st, conn_id);
+                    return false;
+                }
+                return true;
+            }
         }
         return h2_write_data(server, st, conn_id, stream_id, &[], true, &[]);
     }
@@ -184,11 +206,12 @@ pub(crate) fn tunnel_close(
     }
     conn.tunnel = false;
     if graceful && server.pending_write_bytes(tunnel_id) > 0 {
+        conn.refuse_input = true;
         let _ = server.write_to_conn(tunnel_id, &[], true);
     } else {
         server.close_conn(tunnel_id);
+        st.conns.remove(tunnel_id);
     }
-    st.conns.remove(tunnel_id);
     true
 }
 

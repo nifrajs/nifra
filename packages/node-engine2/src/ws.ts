@@ -323,44 +323,55 @@ export class WsRegistry {
       inflight.delete(source.requestId)
       const scope = source.asyncScope
       source.release()
-      this.#ensureNativePublish(outcome.pubsub)
+      let ws: Engine2Ws
+      let lifetimeTimer: CancellableTimer | undefined
+      let entry: ActiveWs
+      try {
+        this.#ensureNativePublish(outcome.pubsub)
 
-      const reportWsError = (err: unknown): void => {
-        const active = this.#sockets.get(wsId)
-        if (active?.handler.error) {
-          this.#invoke(active, () => active.handler.error?.(active.ws, err))
-        } else {
-          this.#report?.(err)
+        const reportWsError = (err: unknown): void => {
+          const active = this.#sockets.get(wsId)
+          if (active?.handler.error) {
+            this.#invoke(active, () => active.handler.error?.(active.ws, err))
+          } else {
+            this.#report?.(err)
+          }
         }
+        ws = new Engine2Ws(
+          this.#server,
+          wsId,
+          outcome.data,
+          outcome.pubsub,
+          outcome.handler,
+          outcome.sender,
+          reportWsError,
+          rawHeadersBlock,
+          search,
+          initialIp,
+        )
+        lifetimeTimer =
+          this.#maxLifetimeMs > 0
+            ? scheduleLifetimeTimer(this.#maxLifetimeMs, () => {
+                ws.close(1001, "max lifetime exceeded")
+              })
+            : undefined
+        entry = {
+          ws,
+          handler: outcome.handler,
+          pubsub: outcome.pubsub,
+          maxPayloadBytes: outcome.maxPayloadBytes,
+          asyncScope: scope,
+          lifetimeTimer,
+          closed: false,
+        }
+        this.#sockets.set(wsId, entry)
+      } catch (err) {
+        lifetimeTimer?.cancel()
+        this.#sockets.delete(wsId)
+        this.#server.wsClose(wsId, 1011, "WebSocket setup failed")
+        onFail(err)
+        return
       }
-      const ws = new Engine2Ws(
-        this.#server,
-        wsId,
-        outcome.data,
-        outcome.pubsub,
-        outcome.handler,
-        outcome.sender,
-        reportWsError,
-        rawHeadersBlock,
-        search,
-        initialIp,
-      )
-      const lifetimeTimer =
-        this.#maxLifetimeMs > 0
-          ? scheduleLifetimeTimer(this.#maxLifetimeMs, () => {
-              ws.close(1001, "max lifetime exceeded")
-            })
-          : undefined
-      const entry: ActiveWs = {
-        ws,
-        handler: outcome.handler,
-        pubsub: outcome.pubsub,
-        maxPayloadBytes: outcome.maxPayloadBytes,
-        asyncScope: scope,
-        lifetimeTimer,
-        closed: false,
-      }
-      this.#sockets.set(wsId, entry)
       if (outcome.handler.open) {
         this.#invoke(entry, () => outcome.handler.open?.(ws))
       }
@@ -375,7 +386,13 @@ export class WsRegistry {
       )
       if (result instanceof Promise) {
         inflight.set(source.requestId, source)
-        result.then(handleOutcome, onFail)
+        result.then((outcome) => {
+          try {
+            handleOutcome(outcome)
+          } catch (err) {
+            onFail(err)
+          }
+        }, onFail)
       } else {
         handleOutcome(result)
       }
@@ -385,16 +402,21 @@ export class WsRegistry {
   }
 
   closeAll(): void {
-    for (const [id, entry] of this.#sockets) {
+    const entries = [...this.#sockets.entries()]
+    this.#sockets.clear()
+    for (const [id, entry] of entries) {
       entry.lifetimeTimer?.cancel()
       entry.ws.readyState = 3
       if (!entry.closed) {
         entry.closed = true
         entry.pubsub.unsubscribeAll(entry.ws)
+        const fn = entry.handler.close
+        if (fn !== undefined) {
+          this.#invoke(entry, () => fn(entry.ws, 1001, "Server shutting down"))
+        }
       }
       this.#server.wsClose(id, 1001, "Server shutting down")
     }
-    this.#sockets.clear()
   }
 
   #onMessage(wsId: number, isBinary: boolean, payload: Buffer): void {

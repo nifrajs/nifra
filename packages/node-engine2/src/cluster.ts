@@ -240,6 +240,7 @@ interface Slot {
   listening: boolean
   retiring: boolean
   replacing: boolean
+  restartCandidate: boolean
   tlsVersion: number
   readonly ready: Promise<void>
 }
@@ -264,7 +265,7 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
     }
   }
 
-  const spawn = (replacement = false): Slot => {
+  const spawn = (replacement = false, restartCandidate = false): Slot => {
     const worker = cluster.fork()
     let resolve!: () => void
     let reject!: (err: Error) => void
@@ -279,6 +280,7 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
       listening: false,
       retiring: false,
       replacing: false,
+      restartCandidate,
       tlsVersion: currentTlsVersion,
       ready,
     }
@@ -308,7 +310,7 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
     })
     worker.once("exit", (code, signal) => {
       slots.delete(worker.id)
-      const unexpected = !stopping && !slot.retiring && !slot.replacing
+      const unexpected = !stopping && !slot.retiring && !slot.replacing && !slot.restartCandidate
       quickExits = Date.now() - slot.startedAt < QUICK_EXIT_MS && unexpected ? quickExits + 1 : 0
       const again =
         unexpected && respawn && (slot.listening || replacement) && quickExits <= MAX_QUICK_EXITS
@@ -407,7 +409,7 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
     for (const old of retiring) {
       if (stopping || old.worker.isDead() || old.replacing) continue
       old.replacing = true
-      const fresh = spawn(true)
+      const fresh = spawn(true, true)
       const timer = setTimeout(() => fresh.worker.process.kill("SIGKILL"), startTimeoutMs)
       try {
         await fresh.ready
@@ -427,6 +429,7 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
       } finally {
         clearTimeout(timer)
       }
+      fresh.restartCandidate = false
       old.retiring = true
       const done = exited(old.worker)
       const killer = setTimeout(() => {

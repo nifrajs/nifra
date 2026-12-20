@@ -679,13 +679,12 @@ fn build_server_config(
     sni: Arc<SniResolver>,
     ticketer: Arc<dyn ProducesTickets>,
 ) -> io::Result<ServerConfig> {
-    let parsed_crls = input.crl_pem.as_deref().map(parse_crls).transpose()?;
-
     let builder = ServerConfig::builder_with_provider(Arc::clone(&provider))
         .with_protocol_versions(versions)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
 
     let mut cfg = if input.request_cert {
+        let parsed_crls = input.crl_pem.as_deref().map(parse_crls).transpose()?;
         let ca_certs = input
             .ca_pem
             .as_deref()

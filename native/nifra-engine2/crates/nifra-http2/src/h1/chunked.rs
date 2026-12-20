@@ -42,7 +42,10 @@ pub(crate) fn decode_chunked(
     loop {
         let rest = &buf[pos..];
         let Some(crlf) = find_crlf(rest) else {
-            if rest.len() > MAX_CHUNK_LINE || buf.len() > framing_cap {
+            let line_len = rest
+                .len()
+                .saturating_sub(usize::from(rest.ends_with(b"\r")));
+            if line_len > MAX_CHUNK_LINE || buf.len() > framing_cap {
                 return ChunkedStatus::Malformed;
             }
             resume.pos = pos;
@@ -106,10 +109,10 @@ pub(crate) fn decode_chunked(
         let Some(after_crlf) = data_end.checked_add(2) else {
             return ChunkedStatus::Malformed;
         };
+        if after_crlf > framing_cap {
+            return ChunkedStatus::Malformed;
+        }
         if buf.len() < after_crlf {
-            if after_crlf > framing_cap {
-                return ChunkedStatus::Malformed;
-            }
             resume.pos = pos;
             return ChunkedStatus::Incomplete;
         }
@@ -211,7 +214,10 @@ impl StreamChunkDecoder {
             match self.phase {
                 StreamChunkPhase::SizeLine => {
                     let Some(crlf) = find_crlf(rest) else {
-                        return if rest.len() > MAX_CHUNK_LINE {
+                        let line_len = rest
+                            .len()
+                            .saturating_sub(usize::from(rest.ends_with(b"\r")));
+                        return if line_len > MAX_CHUNK_LINE {
                             (pos, StreamChunkStep::Malformed)
                         } else {
                             (pos, StreamChunkStep::NeedMore)

@@ -249,6 +249,8 @@ pub(crate) fn remove_server_name(server: &UvServer, server_name: &str) -> Result
 pub(crate) fn close_server_state(st: &mut SharedState) {
     st.pending.clear();
     st.conns.clear();
+    st.ws_pubsub = crate::ws_pubsub::WsPubSub::default();
+    st.h2_tunnels.clear();
     st.batch_slice_pending = 0;
     let raw_env = st.raw_env;
     delete_cb_ref(raw_env, &mut st.on_batch_ref);

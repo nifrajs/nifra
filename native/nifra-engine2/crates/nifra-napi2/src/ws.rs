@@ -62,7 +62,7 @@ pub(crate) fn ws_upgrade(
     frame.clear();
     write_upgrade_response(&accept, protocol, &extra, &mut frame);
     let res = server.write_to_conn(conn_id, &frame, false);
-    st.scratch_frame = frame;
+    st.restore_scratch_frame(frame);
     if res == WriteResult::Closed {
         st.conns.remove(conn_id);
         return None;
@@ -102,8 +102,16 @@ pub(crate) fn write_ws_bytes(
                 ws.mark_close_sent();
                 let mut close_frame = Vec::with_capacity(8);
                 encode_close(1008, "backpressure limit exceeded", &mut close_frame);
-                let _ = server.write_to_conn(ws_id, &close_frame, true);
+                let res = server.write_to_conn(ws_id, &close_frame, true);
                 st.ws_pubsub.unsubscribe_all(ws_id);
+                if res == WriteResult::Closed {
+                    st.conns.remove(ws_id);
+                    st.deferred_ws_closes.push((
+                        ws_id,
+                        1008,
+                        "backpressure limit exceeded".to_owned(),
+                    ));
+                }
             }
             return false;
         }
@@ -134,17 +142,17 @@ pub(crate) fn ws_send(
     let opcode = if is_binary { OP_BINARY } else { OP_TEXT };
     {
         let Some(ws) = st.conns.get_mut(ws_id).and_then(|c| c.ws.as_ref()) else {
-            st.scratch_frame = frame;
+            st.restore_scratch_frame(frame);
             return false;
         };
         if ws.close_sent() {
-            st.scratch_frame = frame;
+            st.restore_scratch_frame(frame);
             return false;
         }
         ws.encode_outbound(opcode, payload, &mut frame);
     }
     let ok = write_ws_bytes(server, st, ws_id, &frame);
-    st.scratch_frame = frame;
+    st.restore_scratch_frame(frame);
     ok
 }
 
@@ -211,7 +219,7 @@ pub(crate) fn ws_close(
     }
     encode_close(code, reason, &mut frame);
     let res = server.write_to_conn(ws_id, &frame, false);
-    st.scratch_frame = frame;
+    st.restore_scratch_frame(frame);
     if res == WriteResult::Closed {
         st.conns.remove(ws_id);
         st.deferred_ws_closes.push((ws_id, code, reason.to_owned()));

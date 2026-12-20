@@ -34,6 +34,10 @@ pub enum H2Event {
         data: Vec<u8>,
         end_stream: bool,
     },
+    BodyTrailers {
+        stream_id: u32,
+        trailers: Vec<(String, String)>,
+    },
     ConnectData(u32, Vec<u8>),
     ConnectClose(u32),
     Reset(u32),
@@ -70,6 +74,26 @@ fn has_field_delimiter(s: &str) -> bool {
     memchr::memchr3(b'\r', b'\n', 0, s.as_bytes()).is_some()
 }
 
+fn is_valid_scheme(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    let Some((&first, rest)) = bytes.split_first() else {
+        return false;
+    };
+    first.is_ascii_alphabetic()
+        && rest
+            .iter()
+            .all(|&b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+}
+
+pub(crate) fn validate_trailers(headers: &[(String, String)]) -> Result<(), u32> {
+    for (k, v) in headers {
+        if k.starts_with(':') || has_field_delimiter(k) || has_field_delimiter(v) {
+            return Err(ERR_PROTOCOL_ERROR);
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn build_partial_stream(
     headers: &mut [(String, String)],
     max_uri_size: usize,
@@ -78,6 +102,13 @@ pub(crate) fn build_partial_stream(
     let mut raw_target = String::new();
     let mut authority: Option<String> = None;
     let mut protocol: Option<String> = None;
+    let mut scheme: Option<&str> = None;
+    let mut seen_method = false;
+    let mut seen_path = false;
+    let mut seen_authority = false;
+    let mut seen_protocol = false;
+    let mut seen_scheme = false;
+    let mut saw_regular = false;
     let mut host_hdr: Option<String> = None;
     let mut content_type_idx: Option<usize> = None;
     let mut declared_content_length: Option<u64> = None;
@@ -88,21 +119,67 @@ pub(crate) fn build_partial_stream(
         if has_field_delimiter(k) || has_field_delimiter(v) {
             return Err(ERR_PROTOCOL_ERROR);
         }
-        match k.as_str() {
-            ":method" => method = std::mem::take(v),
-            ":path" => raw_target = std::mem::take(v),
-            ":authority" => authority = Some(std::mem::take(v)),
-            ":protocol" => protocol = Some(std::mem::take(v)),
-            ":scheme" => {}
-            _ if k.starts_with(':') => return Err(ERR_PROTOCOL_ERROR),
-            _ => {
-                if k == "host" {
-                    host_hdr = Some(std::mem::take(v));
-                } else if k == "content-type" {
-                    content_type_idx = Some(i);
-                } else if k == "cookie" {
-                    has_cookie = true;
-                } else if k == "content-length" {
+        if k.starts_with(':') {
+            if saw_regular {
+                return Err(ERR_PROTOCOL_ERROR);
+            }
+            match k.as_str() {
+                ":method" => {
+                    if seen_method {
+                        return Err(ERR_PROTOCOL_ERROR);
+                    }
+                    seen_method = true;
+                    method = std::mem::take(v);
+                }
+                ":path" => {
+                    if seen_path {
+                        return Err(ERR_PROTOCOL_ERROR);
+                    }
+                    seen_path = true;
+                    raw_target = std::mem::take(v);
+                }
+                ":authority" => {
+                    if seen_authority {
+                        return Err(ERR_PROTOCOL_ERROR);
+                    }
+                    seen_authority = true;
+                    authority = Some(std::mem::take(v));
+                }
+                ":protocol" => {
+                    if seen_protocol {
+                        return Err(ERR_PROTOCOL_ERROR);
+                    }
+                    seen_protocol = true;
+                    protocol = Some(std::mem::take(v));
+                }
+                ":scheme" => {
+                    if seen_scheme {
+                        return Err(ERR_PROTOCOL_ERROR);
+                    }
+                    seen_scheme = true;
+                    if !is_valid_scheme(v) {
+                        return Err(ERR_PROTOCOL_ERROR);
+                    }
+                    scheme = Some(v.as_str());
+                }
+                _ => return Err(ERR_PROTOCOL_ERROR),
+            }
+        } else {
+            saw_regular = true;
+            match k.as_str() {
+                "connection" | "keep-alive" | "proxy-connection" | "transfer-encoding"
+                | "upgrade" => {
+                    return Err(ERR_PROTOCOL_ERROR);
+                }
+                "te" => {
+                    if !v.trim().eq_ignore_ascii_case("trailers") {
+                        return Err(ERR_PROTOCOL_ERROR);
+                    }
+                }
+                "host" => host_hdr = Some(std::mem::take(v)),
+                "content-type" => content_type_idx = Some(i),
+                "cookie" => has_cookie = true,
+                "content-length" => {
                     let cl_str = v.trim();
                     let cl = cl_str.parse::<u64>().map_err(|_| ERR_PROTOCOL_ERROR)?;
                     if let Some(prev) = declared_content_length {
@@ -113,6 +190,7 @@ pub(crate) fn build_partial_stream(
                         declared_content_length = Some(cl);
                     }
                 }
+                _ => {}
             }
         }
     }
@@ -121,6 +199,9 @@ pub(crate) fn build_partial_stream(
         return Err(ERR_PROTOCOL_ERROR);
     }
     if protocol.is_some() && !is_connect {
+        return Err(ERR_PROTOCOL_ERROR);
+    }
+    if (!is_connect || protocol.is_some()) && scheme.is_none() {
         return Err(ERR_PROTOCOL_ERROR);
     }
     if raw_target.is_empty() {
@@ -227,11 +308,7 @@ pub(crate) fn append_trailers(
     stream: &mut PartialStream,
     headers: &mut [(String, String)],
 ) -> Result<(), u32> {
-    for (k, v) in headers.iter() {
-        if k.starts_with(':') || has_field_delimiter(k) || has_field_delimiter(v) {
-            return Err(ERR_PROTOCOL_ERROR);
-        }
-    }
+    validate_trailers(headers)?;
     stream.trailers.reserve(headers.len());
     for (k, v) in headers.iter_mut() {
         stream.trailers.push((std::mem::take(k), std::mem::take(v)));
@@ -292,6 +369,7 @@ mod tests {
     fn non_ascii_octets_survive_into_the_head_and_the_path() {
         let mut headers = vec![
             (":method".to_owned(), "GET".to_owned()),
+            (":scheme".to_owned(), "http".to_owned()),
             (":path".to_owned(), latin1("/caf\u{e9}?q=\u{e9}".as_bytes())),
             ("x-name".to_owned(), latin1(&[b'J', 0xc3, 0xa9])),
         ];
@@ -308,6 +386,7 @@ mod tests {
     fn a_path_that_is_not_utf8_is_a_protocol_error() {
         let mut headers = vec![
             (":method".to_owned(), "GET".to_owned()),
+            (":scheme".to_owned(), "http".to_owned()),
             (":path".to_owned(), latin1(&[b'/', 0xff, 0xfe])),
         ];
         assert_eq!(
@@ -320,6 +399,7 @@ mod tests {
     fn rejects_crlf_and_nul_in_headers_and_pseudoheaders() {
         let mut bad = vec![
             (":method".to_owned(), "GET".to_owned()),
+            (":scheme".to_owned(), "http".to_owned()),
             (":path".to_owned(), "/".to_owned()),
             ("x-note".to_owned(), "ok\r\nx-extra: yes".to_owned()),
         ];
@@ -330,6 +410,7 @@ mod tests {
 
         let mut bad_nul = vec![
             (":method".to_owned(), "GET".to_owned()),
+            (":scheme".to_owned(), "http".to_owned()),
             (":path".to_owned(), "/a\0b".to_owned()),
         ];
         assert_eq!(
@@ -342,6 +423,7 @@ mod tests {
     fn joins_multiple_cookie_headers_and_enforces_max_uri_size() {
         let mut headers = vec![
             (":method".to_owned(), "GET".to_owned()),
+            (":scheme".to_owned(), "http".to_owned()),
             (":path".to_owned(), "/1234".to_owned()),
             ("cookie".to_owned(), "a=1".to_owned()),
             ("cookie".to_owned(), "b=2".to_owned()),
@@ -352,6 +434,7 @@ mod tests {
 
         let mut headers2 = vec![
             (":method".to_owned(), "GET".to_owned()),
+            (":scheme".to_owned(), "http".to_owned()),
             (":path".to_owned(), "/1234".to_owned()),
             ("cookie".to_owned(), "a=1".to_owned()),
             ("cookie".to_owned(), "b=2".to_owned()),
@@ -366,6 +449,7 @@ mod tests {
     fn retains_and_validates_content_length() {
         let mut headers = vec![
             (":method".to_owned(), "POST".to_owned()),
+            (":scheme".to_owned(), "http".to_owned()),
             (":path".to_owned(), "/".to_owned()),
             ("content-length".to_owned(), "1".to_owned()),
         ];
@@ -378,6 +462,7 @@ mod tests {
     fn joins_three_duplicate_cookies_including_non_ascii_without_extra_cookie_lines() {
         let mut headers = vec![
             (":method".to_owned(), "GET".to_owned()),
+            (":scheme".to_owned(), "http".to_owned()),
             (":path".to_owned(), "/items".to_owned()),
             ("cookie".to_owned(), "a=1".to_owned()),
             ("x-custom".to_owned(), latin1(b"caf\xE9")),

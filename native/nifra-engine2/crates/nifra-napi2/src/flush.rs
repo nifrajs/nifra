@@ -162,7 +162,7 @@ pub(crate) fn flush_batch(
     if frame.capacity() > COALESCE_FLUSH_BYTES {
         frame.shrink_to(4096);
     }
-    st.scratch_frame = frame;
+    st.restore_scratch_frame(frame);
 }
 
 pub(crate) enum FlushKind<'a> {
@@ -489,7 +489,7 @@ fn try_deliver_compressed_h2(
                     &mut frame,
                 )
             };
-            st.scratch_frame = frame;
+            st.restore_scratch_frame(frame);
             if outcome == crate::h2::H2BlockWrite::Closed {
                 crate::dispatch_events::abort_conn_siblings(&mut st, conn_id);
             }
@@ -557,7 +557,7 @@ fn try_deliver_compressed_h1(
                 &mut frame,
                 close_after,
             );
-            st.scratch_frame = frame;
+            st.restore_scratch_frame(frame);
             drop(st);
             fire_deferred_all(&shared_cb);
         }) {
@@ -647,13 +647,7 @@ fn finish_h1_fast_batched(
             &mut parked,
         ) {
             if let Some(conn) = st.conns.get_mut(conn_id) {
-                let mut park_close = close_after;
-                if conn.pending_connect_req_id == Some(req_id) {
-                    conn.pending_connect_req_id = None;
-                    conn.tunnel_head = None;
-                    conn.refuse_input = true;
-                    park_close = true;
-                }
+                let park_close = non_head_park_close(conn, req_id, close_after);
                 conn.park_frame(req_id, parked, park_close);
             }
         }
@@ -722,13 +716,7 @@ fn deliver_h1_frame_with(
     };
     if !conn.is_head(req_id) {
         // Out-of-order pipelined response: park until it reaches the front of the FIFO queue.
-        let mut park_close = close_after;
-        if conn.pending_connect_req_id == Some(req_id) {
-            conn.pending_connect_req_id = None;
-            conn.tunnel_head = None;
-            conn.refuse_input = true;
-            park_close = true;
-        }
+        let park_close = non_head_park_close(conn, req_id, close_after);
         conn.park_frame(req_id, frame.clone(), park_close);
         return true;
     }
@@ -737,12 +725,36 @@ fn deliver_h1_frame_with(
     let res = write_fn(conn_id, frame, should_close);
     if res == nifra_io2::WriteResult::Closed {
         crate::dispatch_events::abort_conn_siblings(st, conn_id);
-        return should_close;
+        return false;
     }
-    if should_close {
+    if res == nifra_io2::WriteResult::ClosedAfterWrite || should_close {
         crate::dispatch_events::abort_conn_siblings(st, conn_id);
     }
     true
+}
+
+fn non_head_park_close(
+    conn: &mut crate::slab::ConnH1State,
+    req_id: u32,
+    close_after: bool,
+) -> bool {
+    let mut park_close = close_after;
+    if conn
+        .body_stream
+        .as_ref()
+        .is_some_and(|bs| bs.req_id == req_id)
+    {
+        conn.body_stream = None;
+        conn.refuse_input = true;
+        park_close = true;
+    }
+    if conn.pending_connect_req_id == Some(req_id) {
+        conn.pending_connect_req_id = None;
+        conn.tunnel_head = None;
+        conn.refuse_input = true;
+        park_close = true;
+    }
+    park_close
 }
 
 #[inline]

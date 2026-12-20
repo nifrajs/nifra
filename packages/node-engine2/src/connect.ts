@@ -176,8 +176,10 @@ export class ConnectRegistry {
       final(cb: (err?: Error | null) => void) {
         const id = connId ?? (accepted || destroyedEarly ? null : ensureAccepted(true))
         if (id !== null) {
-          tunnels.delete(id)
-          connId = null
+          if (!source.isH2) {
+            tunnels.delete(id)
+            connId = null
+          }
           server.tunnelClose(id, true)
         }
         cb()
