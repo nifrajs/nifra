@@ -249,7 +249,9 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
                 sync_poll_mask(uv, conn);
                 (outcome, callbacks.take(), Vec::new(), Vec::new())
             }
-            ReadOutcome::WouldBlock | ReadOutcome::Error => (outcome, None, Vec::new(), Vec::new()),
+            ReadOutcome::WouldBlock | ReadOutcome::Error | ReadOutcome::Closing => {
+                (outcome, None, Vec::new(), Vec::new())
+            }
         }
     };
     match outcome {
@@ -261,7 +263,7 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
             finish_eof(state, conn_id, cbs);
             return;
         }
-        ReadOutcome::WouldBlock => return,
+        ReadOutcome::WouldBlock | ReadOutcome::Closing => return,
         ReadOutcome::Data => {}
     }
     let action = if let Some(ref mut cb) = cbs {

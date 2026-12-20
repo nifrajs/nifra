@@ -41,6 +41,9 @@ pub enum ReadOutcome {
     WouldBlock,
     Eof,
     Error,
+    /// The session failed and its closing alert is still queued behind a full socket: keep the
+    /// connection until the queue drains, then close.
+    Closing,
 }
 
 /// Per-connection socket and read/write buffers.
@@ -159,6 +162,7 @@ impl ConnCore {
         tls_out.clear();
         let mut eof = false;
         let mut failed = false;
+        let mut alert_queued = false;
         loop {
             // SAFETY: `fd` is an open non-blocking socket and `scratch` is valid writable memory.
             let n = unsafe { libc::read(fd, scratch.as_mut_ptr().cast(), scratch.len()) };
@@ -177,8 +181,11 @@ impl ConnCore {
                     }
                     Err(_) => {
                         if !tls_out.is_empty() {
-                            let _ =
+                            let action =
                                 self.write_raw_direct_or_queue(tls_out, true, MAX_WRITE_BUF_BYTES);
+                            alert_queued =
+                                !matches!(action, FlushAction::Close | FlushAction::CloseDropped)
+                                    && self.pending_write_bytes() > 0;
                         }
                         failed = true;
                         break;
@@ -214,7 +221,12 @@ impl ConnCore {
         if tls_out.capacity() > SHRINK_THRESHOLD {
             tls_out.shrink_to(4096);
         }
-        if failed || flush_err {
+        if failed && alert_queued {
+            // Nothing more is read from a failed session; the writable event flushes the alert and
+            // closes, because `close_after_write` is set.
+            self.read_paused = true;
+            ReadOutcome::Closing
+        } else if failed || flush_err {
             ReadOutcome::Error
         } else if self.read_buf.len() > before_plain {
             ReadOutcome::Data

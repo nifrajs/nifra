@@ -524,6 +524,12 @@ impl H2Conn {
         self.flow.queued_bytes()
     }
 
+    /// Bytes of `stream_id` alone parked in outbound flow-control queues.
+    #[inline]
+    pub fn stream_queued_output_bytes(&self, stream_id: u32) -> usize {
+        self.flow.stream_queued_bytes(stream_id)
+    }
+
     /// Whether `stream_id` currently has outbound DATA queued behind flow control.
     #[inline]
     pub fn has_queued_data(&self, stream_id: u32) -> bool {
@@ -1439,6 +1445,27 @@ mod tests {
         let (_, close) = conn.feed(&wire, &mut events, &mut reply);
         assert!(close, "PING flood must close connection");
         assert_eq!(extract_goaway_code(&reply), Some(ERR_ENHANCE_YOUR_CALM));
+    }
+
+    #[test]
+    fn queued_output_is_accounted_per_stream() {
+        let mut conn = H2Conn::new(ParseLimits::default());
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let mut init = CLIENT_PREFACE.to_vec();
+        write_settings(&mut init, &[(SETTINGS_INITIAL_WINDOW_SIZE, 0)]);
+        for sid in [1, 3] {
+            init.extend_from_slice(&h2_frame(
+                TYPE_HEADERS,
+                FLAG_END_HEADERS | FLAG_END_STREAM,
+                sid,
+                &get_headers_block(),
+            ));
+        }
+        conn.feed(&init, &mut events, &mut reply);
+        conn.encode_data(1, &[b'x'; 1024], false, &mut reply);
+        assert_eq!(conn.stream_queued_output_bytes(1), 1024);
+        assert_eq!(conn.stream_queued_output_bytes(3), 0);
+        assert_eq!(conn.queued_output_bytes(), 1024);
     }
 
     #[test]

@@ -257,20 +257,32 @@ function buildHeadersFromOutgoing(outgoing: OutgoingHttpHeaders): Headers {
   return headers
 }
 
+/**
+ * Trailer fields as the native layer takes them: a repeated name keeps every value, in order, and
+ * the map has no prototype, so a field named `__proto__` is an ordinary key.
+ */
 function normalizeTrailers(
   headers: OutgoingHttpHeaders | readonly [string, string][],
-): Record<string, string> {
-  const out: Record<string, string> = {}
+): Record<string, string | string[]> {
+  const out: Record<string, string | string[]> = Object.create(null)
+  const add = (name: string, value: string): void => {
+    const held = out[name]
+    if (held === undefined) out[name] = value
+    else if (typeof held === "string") out[name] = [held, value]
+    else held.push(value)
+  }
   if (Array.isArray(headers)) {
     for (const entry of headers) {
       const k = entry[0]
       const v = entry[1]
-      if (typeof k === "string" && v !== undefined) out[k] = String(v)
+      if (typeof k === "string" && v !== undefined) add(k, String(v))
     }
     return out
   }
   for (const [k, v] of Object.entries(headers)) {
-    if (v !== undefined) out[k] = Array.isArray(v) ? v.join(", ") : String(v)
+    if (v === undefined) continue
+    if (Array.isArray(v)) for (const each of v) add(k, String(each))
+    else add(k, String(v))
   }
   return out
 }

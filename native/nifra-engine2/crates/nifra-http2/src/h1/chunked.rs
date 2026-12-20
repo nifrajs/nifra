@@ -54,12 +54,7 @@ pub(crate) fn decode_chunked(
         if crlf > MAX_CHUNK_LINE {
             return ChunkedStatus::Malformed;
         }
-        let line = &rest[..crlf];
-        let size_part = match memchr::memchr(b';', line) {
-            Some(semi) => &line[..semi],
-            None => line,
-        };
-        let Some(chunk_len) = parse_hex_size(size_part) else {
+        let Some(chunk_len) = parse_size_line(&rest[..crlf]) else {
             return ChunkedStatus::Malformed;
         };
         let data_start = pos + crlf + 2;
@@ -157,6 +152,17 @@ fn find_crlf_crlf(buf: &[u8]) -> Option<usize> {
     None
 }
 
+/// A chunk-size line ends at the first CRLF, so a CR or LF left inside it is a bare line break in
+/// the extensions (RFC 9112 §7.1.1): reject it before the extensions are discarded.
+#[inline]
+fn parse_size_line(line: &[u8]) -> Option<usize> {
+    if memchr::memchr2(b'\r', b'\n', line).is_some() {
+        return None;
+    }
+    let size_part = memchr::memchr(b';', line).map_or(line, |i| &line[..i]);
+    parse_hex_size(size_part)
+}
+
 #[inline]
 fn parse_hex_size(raw: &[u8]) -> Option<usize> {
     let trimmed = super::smuggling::trim_ows(raw);
@@ -226,9 +232,7 @@ impl StreamChunkDecoder {
                     if crlf > MAX_CHUNK_LINE {
                         return (pos, StreamChunkStep::Malformed);
                     }
-                    let line = &rest[..crlf];
-                    let size_part = memchr::memchr(b';', line).map_or(line, |i| &line[..i]);
-                    let Some(len) = parse_hex_size(size_part) else {
+                    let Some(len) = parse_size_line(&rest[..crlf]) else {
                         return (pos, StreamChunkStep::Malformed);
                     };
                     pos += crlf + 2;
@@ -342,6 +346,32 @@ mod tests {
             decode_chunked(b"ZZZ\r\nabc\r\n0\r\n\r\n", 1024, 4096, &mut bad),
             ChunkedStatus::Malformed
         ));
+    }
+
+    #[test]
+    fn a_bare_line_break_inside_a_chunk_extension_is_malformed_in_both_decoders() {
+        for wire in [
+            &b"1;x=\nignored\r\na\r\n0\r\n\r\n"[..],
+            &b"1;x=\rignored\r\na\r\n0\r\n\r\n"[..],
+        ] {
+            let mut r = ChunkResume::default();
+            assert!(matches!(
+                decode_chunked(wire, 1024, 4096, &mut r),
+                ChunkedStatus::Malformed
+            ));
+            let mut dec = StreamChunkDecoder::default();
+            let mut out = Vec::new();
+            assert_eq!(dec.feed(wire, &mut out).1, StreamChunkStep::Malformed);
+        }
+        let ok = b"1;x=1;y=\"a\"\r\na\r\n0\r\n\r\n";
+        let mut r = ChunkResume::default();
+        assert!(matches!(
+            decode_chunked(ok, 1024, 4096, &mut r),
+            ChunkedStatus::Complete { .. }
+        ));
+        let mut dec = StreamChunkDecoder::default();
+        let mut out = Vec::new();
+        assert_eq!(dec.feed(ok, &mut out).1, StreamChunkStep::Done);
     }
 
     #[test]

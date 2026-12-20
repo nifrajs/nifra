@@ -57,9 +57,12 @@ pub(crate) fn feed_req_body(
             };
         };
         let Some(bs) = conn.body_stream.as_mut() else {
+            // The stream is gone: either its body completed (what follows is the next request) or a
+            // response was written without reading it, which refuses the rest of the input. The
+            // unread body must not be parsed as requests.
             return BodyFeedOutcome::Done {
                 consumed: 0,
-                close_input: false,
+                close_input: conn.refuse_input,
             };
         };
         let req_id = bs.req_id;

@@ -338,7 +338,7 @@ fn write_h2_ws_bytes(
             st.restore_scratch_frame(frame);
             return false;
         };
-        let queued_h2 = h2.conn.queued_output_bytes();
+        let queued_h2 = h2.conn.stream_queued_output_bytes(stream_id);
         let (close_sent, cork_len) = {
             let Some((_, ws)) = h2.ws_streams.get(&stream_id) else {
                 st.restore_scratch_frame(frame);
@@ -528,7 +528,7 @@ pub(crate) fn ws_get_buffered_amount(server: &UvServer, st: &mut SharedState, ws
                         .ws_streams
                         .get(&stream_id)
                         .map_or(0, |(_, w)| w.cork_buffered_len());
-                    (h2.conn.queued_output_bytes(), c)
+                    (h2.conn.stream_queued_output_bytes(stream_id), c)
                 });
         let queued = server.pending_write_bytes(conn_id);
         return (queued + h2_queued + corked).min(u32::MAX as usize) as u32;

@@ -2,7 +2,7 @@
  * WebSocket bridge (`NifraWs` / `resolveWebSocketUpgrade`) for `@nifrajs/node-engine2`.
  * Allocated strictly on demand when `app.resolveWebSocketUpgrade` is present.
  */
-import type { AsyncResource } from "node:async_hooks"
+import { AsyncResource } from "node:async_hooks"
 import type { NodeServeOutcome } from "@nifrajs/node/transport"
 import type {
   Engine2NativeServer,
@@ -295,7 +295,7 @@ export class WsRegistry {
     this.#installedPubSubs.add(pubsub)
     const installer = pubsub[INSTALL_NATIVE_PUBLISH]
     if (typeof installer === "function") {
-      installer((topic, payload, exclude) => {
+      installer.call(pubsub, (topic, payload, exclude) => {
         const excludeId = exclude instanceof Engine2Ws ? exclude.id : null
         if (typeof payload === "string" && this.#server.wsPublishText !== undefined) {
           return this.#server.wsPublishText(topic, payload, excludeId)
@@ -361,7 +361,9 @@ export class WsRegistry {
       source.settled = true
       source.responseStatus = source.isH2 ? 200 : 101
       inflight.delete(source.requestId)
-      const scope = source.asyncScope
+      // A base the handlers never enter: each event runs in its own child of it, so what one
+      // handler stores with `enterWith` is gone before the next event.
+      const scope = source.asyncScope?.runInAsyncScope(() => new AsyncResource(WS_SCOPE_NAME))
       source.release()
       let ws: Engine2Ws
       let entry: ActiveWs
@@ -552,11 +554,18 @@ export class WsRegistry {
       }
     }
     if (entry.asyncScope !== undefined) {
-      entry.asyncScope.runInAsyncScope(run)
+      entry.asyncScope.runInAsyncScope(runInChildScope, undefined, run)
     } else {
       run()
     }
   }
+}
+
+const WS_SCOPE_NAME = "nifra.node-engine2.ws"
+
+/** Runs `fn` in a fresh resource created inside the current scope, which inherits its store. */
+function runInChildScope(fn: () => void): void {
+  new AsyncResource(WS_SCOPE_NAME).runInAsyncScope(fn)
 }
 
 /** The per-route `deflate` setting as the native upgrade takes it; `undefined` keeps the listener's. */
