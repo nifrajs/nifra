@@ -125,8 +125,7 @@ pub(crate) fn flush_pending_connect_events(shared: &Rc<RefCell<SharedState>>, tu
         let st = shared.borrow();
         let open = st.h2_tunnels.contains_key(&tunnel_id)
             || st.conns.get(tunnel_id).is_some_and(|c| c.tunnel);
-        (open && !st.on_tunnel_data_ref.is_null())
-            .then(|| (st.raw_env, st.on_tunnel_data_ref, st.on_tunnel_eof_ref))
+        open.then(|| (st.raw_env, st.on_tunnel_data_ref, st.on_tunnel_eof_ref))
     };
     for data in buf.chunks {
         if data.is_empty() {
@@ -135,6 +134,10 @@ pub(crate) fn flush_pending_connect_events(shared: &Rc<RefCell<SharedState>>, tu
         let Some((env, data_ref, _)) = live_refs() else {
             return;
         };
+        // An absent DATA callback skips the chunk; EOF below does not depend on it.
+        if data_ref.is_null() {
+            continue;
+        }
         // SAFETY: Event-loop thread with `shared` unborrowed.
         unsafe { call_js_tunnel_data(env, data_ref, tunnel_id, &data) };
     }

@@ -106,12 +106,33 @@ pub(crate) fn stream_write_head(
     1
 }
 
-fn is_http10_head(raw_head: &[u8]) -> bool {
-    let end = raw_head
+/// The request line of a stored head, past any empty lines a client sent before it (RFC 9112 2.2).
+pub(crate) fn request_line(raw_head: &[u8]) -> &[u8] {
+    let mut rest = raw_head;
+    while let Some(after) = rest.strip_prefix(b"\r\n") {
+        rest = after;
+    }
+    let end = rest
         .windows(2)
         .position(|w| w == b"\r\n")
-        .unwrap_or(raw_head.len());
-    raw_head[..end].ends_with(b" HTTP/1.0")
+        .unwrap_or(rest.len());
+    &rest[..end]
+}
+
+fn is_http10_head(raw_head: &[u8]) -> bool {
+    request_line(raw_head).ends_with(b" HTTP/1.0")
+}
+
+#[cfg(test)]
+mod request_line_tests {
+    use super::*;
+
+    #[test]
+    fn leading_empty_lines_do_not_hide_the_request_line() {
+        assert!(is_http10_head(b"\r\n\r\nGET / HTTP/1.0\r\nHost: x\r\n\r\n"));
+        assert!(!is_http10_head(b"\r\nGET / HTTP/1.1\r\nHost: x\r\n\r\n"));
+        assert_eq!(request_line(b"GET / HTTP/1.1\r\n"), b"GET / HTTP/1.1");
+    }
 }
 
 /// Write a streaming chunk. Returns `true` when socket is ready for more, `false` on backpressure.

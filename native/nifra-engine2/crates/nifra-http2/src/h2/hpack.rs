@@ -393,7 +393,10 @@ impl HpackEncoder {
             self.tail = 0;
             0
         } else if self.head + total <= self.arena.len() {
-            while !self.dynamic.is_empty() && self.tail > self.head && self.tail < self.head + total
+            // `tail == head` with entries left means the ring is full, not empty.
+            while !self.dynamic.is_empty()
+                && self.tail >= self.head
+                && self.tail < self.head + total
             {
                 self.pop_oldest();
             }
@@ -800,5 +803,31 @@ fn encode_lowercase_string(bytes: &[u8], out: &mut Vec<u8>) {
     encode_int(0x00, 7, bytes.len(), out);
     for &b in bytes {
         out.push(b.to_ascii_lowercase());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_arena_ring_never_overwrites_a_retained_entry() {
+        let mut enc = HpackEncoder::new(4096);
+        let lens = [2800usize, 100, 1400, 1400, 29];
+        let mut names = Vec::new();
+        for (i, len) in lens.iter().enumerate() {
+            let name = char::from(b'a' + i as u8).to_string().repeat(*len);
+            enc.insert(&name, b"", fnv1a_lower(name.as_bytes()), i as u32 + 1);
+            names.push(name);
+        }
+        for slot in &enc.dynamic {
+            let off = slot.off as usize;
+            let len = slot.name_len as usize;
+            let stored = &enc.arena[off..off + len];
+            assert!(
+                names.iter().any(|n| n.as_bytes() == stored),
+                "a retained entry's bytes were overwritten"
+            );
+        }
     }
 }

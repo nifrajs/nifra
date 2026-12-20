@@ -4,7 +4,7 @@
 
 use std::ffi::CString;
 use std::io;
-use std::net::{IpAddr, SocketAddr, TcpListener};
+use std::net::{SocketAddr, TcpListener, ToSocketAddrs};
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
@@ -162,10 +162,29 @@ pub fn bind_tcp_listener(
     backlog: i32,
     reuse_port: bool,
 ) -> io::Result<(OwnedFd, u16)> {
-    let ip: IpAddr = host
-        .parse()
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid bind host"))?;
-    let addr = SocketAddr::new(ip, port);
+    // Resolves a name such as `localhost` and takes an IPv6 literal with or without brackets.
+    let bare = host
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+        .unwrap_or(host);
+    let addrs = (bare, port)
+        .to_socket_addrs()
+        .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
+    let mut failure = io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!("`{host}` resolves to no address"),
+    );
+    // A name may resolve to several addresses; the first that binds is served.
+    for addr in addrs {
+        match bind_one(addr, backlog, reuse_port) {
+            Ok(bound) => return Ok(bound),
+            Err(err) => failure = err,
+        }
+    }
+    Err(failure)
+}
+
+fn bind_one(addr: SocketAddr, backlog: i32, reuse_port: bool) -> io::Result<(OwnedFd, u16)> {
     let domain = if addr.is_ipv6() {
         Domain::IPV6
     } else {
@@ -388,6 +407,21 @@ fn set_nonblocking_and_nodelay(fd: libc::c_int) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hostname_and_a_bracketed_ipv6_literal_resolve_before_binding() {
+        let (fd, port) = bind_tcp_listener("localhost", 0, 16, false).expect("localhost");
+        assert!(port > 0);
+        drop(fd);
+        // The host may have no IPv6 loopback; the literal must still parse, not be refused as invalid.
+        match bind_tcp_listener("[::1]", 0, 16, false) {
+            Ok((fd, port)) => {
+                assert!(port > 0);
+                drop(fd);
+            }
+            Err(err) => assert_ne!(err.kind(), io::ErrorKind::InvalidInput, "{err}"),
+        }
+    }
 
     fn temp_sock_path(tag: &str) -> std::path::PathBuf {
         std::path::PathBuf::from(format!("/tmp/nifra-io2-{tag}-{}.sock", std::process::id()))

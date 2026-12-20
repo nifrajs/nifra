@@ -568,7 +568,8 @@ function h2WebSocketRequest(source: Engine2Source): Request {
   const headers = new Headers(source.headers)
   headers.set("upgrade", "websocket")
   headers.set("connection", "Upgrade")
-  return new Request(source.url, { method: "GET", headers })
+  // The handshake request follows the stream: a client reset aborts a pending resolver.
+  return new Request(source.url, { method: "GET", headers, signal: source.abortSignal() })
 }
 
 export type WsOutcomeSettler = (

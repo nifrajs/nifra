@@ -275,7 +275,7 @@ export class ResponseQueue {
         const defaultType =
           outcome.kind === "json"
             ? JSON_CONTENT_TYPE
-            : headers === undefined && !isHead
+            : headers === undefined
               ? TEXT_CONTENT_TYPE
               : undefined
         source.responseStatus = status
@@ -293,10 +293,11 @@ export class ResponseQueue {
           )
           return
         }
+        // A HEAD response keeps the representation's type; only its body bytes are dropped.
         let block = buildHeaderBlock(
           headers,
           cookies,
-          bodyless || body === null ? undefined : defaultType,
+          isBodyless(status) || body === null ? undefined : defaultType,
         )
         if (block === undefined) {
           throw new TypeError("Invalid response header")

@@ -41,7 +41,10 @@ impl H2Conn {
             body.is_empty() && !has_trailers,
             out,
         );
-        self.finish_response_body_and_trailers(stream_id, body, trailers, out);
+        // A head that ended the response has already credited it.
+        if !body.is_empty() || has_trailers {
+            self.finish_response_body_and_trailers(stream_id, body, trailers, out);
+        }
     }
 
     /// Encode a complete HTTP/2 response directly from an HTTP/1.1 header block (`name: val\r\n`)
