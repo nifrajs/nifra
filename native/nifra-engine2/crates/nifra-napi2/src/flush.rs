@@ -834,6 +834,7 @@ pub(crate) fn complete_h1_head(
             *should_close = true;
         }
         if conn.is_head(req_id) {
+            conn.prepend_preface(frame);
             conn.finish_head(frame, should_close);
             promoted = (conn.head_req_id != 0).then_some(conn.head_req_id);
         }

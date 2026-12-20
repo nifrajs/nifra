@@ -77,13 +77,20 @@ impl UvCallbacks for Contained {
         &mut self,
         conn_id: u32,
         now_ms: u64,
+        last_active_ms: u64,
         stalled_ms: u64,
         idle_ms: u64,
         out_reply: &mut Vec<u8>,
     ) -> bool {
         contain(true, || {
-            self.0
-                .on_conn_tick_blocked(conn_id, now_ms, stalled_ms, idle_ms, out_reply)
+            self.0.on_conn_tick_blocked(
+                conn_id,
+                now_ms,
+                last_active_ms,
+                stalled_ms,
+                idle_ms,
+                out_reply,
+            )
         })
     }
 

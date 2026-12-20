@@ -77,6 +77,35 @@ impl H2State {
     }
 }
 
+impl H2State {
+    /// Put an automatic WebSocket reply (Pong, Close answer) on its stream. Nothing follows our own
+    /// Close, which carried END_STREAM, so the reply is dropped then. `true` means the send buffer
+    /// overflowed and the stream was reset: the caller must retire the socket.
+    pub(crate) fn encode_ws_reply(
+        &mut self,
+        stream_id: u32,
+        was_open: bool,
+        reply: &[u8],
+        fin: bool,
+        out: &mut Vec<u8>,
+    ) -> bool {
+        if !was_open {
+            return false;
+        }
+        if reply.is_empty() && !fin {
+            return false;
+        }
+        match self.conn.encode_data(stream_id, reply, fin, out) {
+            DataOutcome::Overflow => true,
+            DataOutcome::Backpressured => {
+                self.flow_blocked.insert(stream_id);
+                false
+            }
+            _ => false,
+        }
+    }
+}
+
 /// `H2State::emit` for call sites that hold the connection table rather than the state.
 pub(crate) fn emit_on_conn(
     server: &UvServer,
@@ -202,28 +231,27 @@ pub(crate) fn on_h2_data(
                             let was_open = !ws.close_sent();
                             let (_c, should_close) =
                                 ws.feed_buffered(&data, &mut ws_events, &mut reply);
-                            if !reply.is_empty() {
-                                let outcome =
-                                    h2.conn
-                                        .encode_data(stream_id, &reply, should_close, write_buf);
-                                if outcome == DataOutcome::Backpressured {
-                                    h2.flow_blocked.insert(stream_id);
-                                }
-                            } else if should_close && was_open {
-                                // Our own Close already carried END_STREAM.
-                                h2.conn.encode_data(stream_id, &[], true, write_buf);
-                            }
+                            let overflowed = h2.encode_ws_reply(
+                                stream_id,
+                                was_open,
+                                &reply,
+                                should_close,
+                                write_buf,
+                            );
                             if should_close {
                                 h2.ws_streams.remove(&stream_id);
                                 h2.flow_blocked.remove(&stream_id);
                             }
-                            Some((ws_id, was_open, should_close))
+                            Some((ws_id, was_open, should_close, overflowed))
                         });
-                    if let Some((ws_id, _, true)) = out {
+                    if let Some((ws_id, _, true, _)) = out {
                         st.h2_ws.remove(&ws_id);
                         st.ws_pubsub.unsubscribe_all(ws_id);
                     }
-                    out.map(|(ws_id, was_open, should_close)| {
+                    if let Some((ws_id, _, _, true)) = out {
+                        crate::ws::retire_overflowed_h2_ws(&mut st, ws_id, conn_id, stream_id);
+                    }
+                    out.map(|(ws_id, was_open, should_close, _)| {
                         (ws_id, was_open, should_close, ws_events)
                     })
                 };

@@ -1024,6 +1024,9 @@ impl H2Conn {
         };
         self.flow
             .register_stream_with_priority(stream_id, stream.priority);
+        if !end_stream && stream.expect_continue && stream.method != "CONNECT" {
+            self.encode_head(stream_id, 100, &[], false, out_reply);
+        }
         if end_stream {
             if let Err(code) = validate_content_length(&stream) {
                 self.reset_stream(stream_id, code, out_events, out_reply);
@@ -1907,6 +1910,48 @@ mod tests {
         assert!(!events
             .iter()
             .any(|e| matches!(e, H2Event::Request(_) | H2Event::HeadStream(_))));
+    }
+
+    #[test]
+    fn a_plain_connect_with_path_or_scheme_is_malformed() {
+        for extra in [
+            &[0x44, 1, b'/'][..],
+            &[0x46, 5, b'h', b't', b't', b'p', b's'][..],
+        ] {
+            let mut conn = H2Conn::new(ParseLimits::default());
+            let (mut events, mut reply) = (Vec::new(), Vec::new());
+            let mut wire = CLIENT_PREFACE.to_vec();
+            let mut block = connect_headers_block();
+            block.extend_from_slice(extra);
+            wire.extend_from_slice(&h2_frame(TYPE_HEADERS, FLAG_END_HEADERS, 1, &block));
+            conn.feed(&wire, &mut events, &mut reply);
+            assert_eq!(rst_codes(&reply), vec![(1, ERR_PROTOCOL_ERROR)]);
+        }
+    }
+
+    #[test]
+    fn a_buffered_request_that_expects_100_continue_gets_the_interim_response() {
+        let mut conn = H2Conn::new(ParseLimits::default());
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let mut wire = CLIENT_PREFACE.to_vec();
+        // :method POST, :scheme https, :path /, then `expect: 100-continue` as a new literal.
+        let mut block = vec![0x83, 0x87, 0x84, 0x00, 6];
+        block.extend_from_slice(b"expect");
+        block.push(12);
+        block.extend_from_slice(b"100-continue");
+        wire.extend_from_slice(&h2_frame(TYPE_HEADERS, FLAG_END_HEADERS, 1, &block));
+        conn.feed(&wire, &mut events, &mut reply);
+        let mut pos = 0;
+        let mut interim = None;
+        while pos + FRAME_HEADER_LEN <= reply.len() {
+            let hdr = FrameHeader::parse(&reply[pos..]).unwrap();
+            let at = pos + FRAME_HEADER_LEN;
+            if hdr.frame_type == TYPE_HEADERS && hdr.stream_id == 1 {
+                interim = Some(reply[at..at + hdr.length].to_vec());
+            }
+            pos = at + hdr.length;
+        }
+        assert_eq!(interim.as_deref(), Some(&[0x08, 3, b'1', b'0', b'0'][..]));
     }
 
     #[test]

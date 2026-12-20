@@ -637,21 +637,30 @@ impl UvCallbacks for H1Callbacks {
         &mut self,
         conn_id: u32,
         now_ms: u64,
+        last_active_ms: u64,
         stalled_ms: u64,
         idle_ms: u64,
         out_reply: &mut Vec<u8>,
     ) -> bool {
         let mut st = self.shared.borrow_mut();
-        let Some(conn) = tick_conn_mut(&mut st, conn_id, now_ms, 0, idle_ms, true, out_reply)
-        else {
+        let Some(conn) = tick_conn_mut(
+            &mut st,
+            conn_id,
+            now_ms,
+            last_active_ms,
+            idle_ms,
+            true,
+            out_reply,
+        ) else {
             return false;
         };
         if let Some(h2) = conn.h2.as_mut() {
             return h2.conn.expire_ping(now_ms, stalled_ms, out_reply);
         }
-        conn.ws
-            .as_mut()
-            .is_some_and(|ws| ws.tick_closing(now_ms, idle_ms))
+        conn.ws.as_mut().is_some_and(|ws| {
+            ws.tick_lifetime(now_ms, last_active_ms, out_reply);
+            ws.tick_closing(now_ms, idle_ms)
+        })
     }
 
     fn on_conn_tick(
@@ -707,21 +716,33 @@ fn tick_conn_mut<'a>(
     let conn = conns.get_mut(conn_id)?;
     if let Some(ref mut h2) = conn.h2 {
         let mut expired = Vec::new();
+        let mut overflowed = Vec::new();
         let mut ws_reply = Vec::new();
         for (&sid, (wid, ws)) in &mut h2.ws_streams {
+            ws_reply.clear();
             let is_expired = if closing_only {
+                ws.tick_lifetime(now_ms, last_active_ms, &mut ws_reply);
                 ws.tick_closing(now_ms, idle_ms)
             } else {
-                ws_reply.clear();
-                let exp = ws.tick_idle(now_ms, last_active_ms, idle_ms, &mut ws_reply);
-                if !exp && !ws_reply.is_empty() {
-                    h2.conn.encode_data(sid, &ws_reply, false, out_reply);
-                }
-                exp
+                ws.tick_idle(now_ms, last_active_ms, idle_ms, &mut ws_reply)
             };
+            if !is_expired
+                && !ws_reply.is_empty()
+                && h2.conn.encode_data(sid, &ws_reply, false, out_reply)
+                    == nifra_http2::h2::DataOutcome::Overflow
+            {
+                overflowed.push((sid, *wid));
+            }
             if is_expired {
                 expired.push((sid, *wid));
             }
+        }
+        for (sid, wid) in overflowed {
+            h2.ws_streams.remove(&sid);
+            h2.flow_blocked.remove(&sid);
+            h2_ws.remove(&wid);
+            ws_pubsub.unsubscribe_all(wid);
+            deferred_ws_closes.push((wid, 1006, String::new()));
         }
         for (sid, wid) in expired {
             h2.ws_streams.remove(&sid);
@@ -743,10 +764,13 @@ pub(crate) fn stage_output(st: &mut SharedState, conn_id: u32, write_buf: &mut V
     }
     let staged = std::mem::take(write_buf);
     let conn = st.conns.ensure(conn_id);
-    conn.push_parked(staged, false);
-    if conn.head_req_id == 0 {
-        st.output_staged = true;
+    if conn.head_req_id != 0 {
+        // Requests admitted after this output already occupy the FIFO: it belongs in front of them.
+        conn.preface.extend_from_slice(&staged);
+        return;
     }
+    conn.push_parked(staged, false);
+    st.output_staged = true;
 }
 
 pub(crate) fn emit_expect_continue(st: &mut SharedState, conn_id: u32, write_buf: &mut Vec<u8>) {

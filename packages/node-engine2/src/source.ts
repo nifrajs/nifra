@@ -467,7 +467,10 @@ export class Engine2Source {
       if (this.bodyStream !== undefined) {
         const stream = this.bodyStream
         req[MAX_BODY_LIMIT] = this.maxBodySize
-        applyBoundedBodyReaders(req, this.maxBodySize, () => this.drainBody(stream))
+        applyBoundedBodyReaders(req, this.maxBodySize, {
+          stream,
+          drain: () => this.drainBody(stream),
+        })
       }
       req[SOURCE] = this
       this.requestValue = req

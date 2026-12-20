@@ -15,6 +15,10 @@ use crate::conn::{ConnCore, FlushAction, ReadOutcome};
 use crate::listener::accept_nonblocking;
 use crate::uv::{ClientConn, ConnAction, UvPollState};
 use crate::uv_close::close_client_handle;
+
+/// How long a closing connection may sit on output its peer is not reading when no response
+/// timeout is configured.
+const CLOSING_STALL_MS: u64 = 5_000;
 use crate::uv_ffi::{alloc_handle, free_handle, uv_api, UvApi, UV_READABLE, UV_WRITABLE};
 
 /// Whether a streamed body that just became active starts a new header deadline. It continues the
@@ -138,6 +142,7 @@ pub(crate) unsafe extern "C" fn on_listener_event(
             write_stall_since_ms: None,
             was_busy: false,
             accepted_ms: now,
+            progress_seen: 0,
         }) else {
             // SAFETY: Handle was just allocated and never initialized with libuv.
             unsafe { free_handle(poll_handle, uv.poll_size) };
@@ -535,7 +540,14 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
                     let stalled = conn
                         .write_stall_since_ms
                         .map_or(0, |s| now.saturating_sub(s));
-                    cb.on_conn_tick_blocked(id, now, stalled, idle_ms, &mut tick_reply)
+                    cb.on_conn_tick_blocked(
+                        id,
+                        now,
+                        conn.last_active_ms,
+                        stalled,
+                        idle_ms,
+                        &mut tick_reply,
+                    )
                 };
                 if !tick_reply.is_empty() || tick_close {
                     match conn.core.write_direct_or_queue(
@@ -557,10 +569,16 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
                         _ => {}
                     }
                     if tick_close {
-                        // A closing connection whose peer stopped reading still owes the write-stall deadline.
-                        if resp_ms > 0 && conn.core.pending_write_bytes() > 0 {
+                        // A closing connection whose peer stopped reading still owes a stall deadline,
+                        // even with the response timeout off.
+                        if conn.core.pending_write_bytes() > 0 {
+                            let limit = if resp_ms > 0 {
+                                resp_ms
+                            } else {
+                                CLOSING_STALL_MS
+                            };
                             let since = *conn.write_stall_since_ms.get_or_insert(now);
-                            if now.saturating_sub(since) >= resp_ms {
+                            if now.saturating_sub(since) >= limit {
                                 ids.push(id);
                             }
                         }
@@ -603,6 +621,11 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
                     ids.push(id);
                     continue;
                 }
+            }
+            if conn.core.written_total != conn.progress_seen {
+                // Response bytes left since the last sweep: the deadline runs from that progress.
+                conn.progress_seen = conn.core.written_total;
+                conn.last_active_ms = now;
             }
             if !has_pending_output {
                 let elapsed = now.saturating_sub(conn.last_active_ms);

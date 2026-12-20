@@ -58,6 +58,8 @@ pub struct ConnCore {
     /// refusal the peer has not read yet.
     pub drain_before_close: bool,
     pub writable_armed: bool,
+    /// Bytes accepted by the socket so far; a counter, so write progress costs no clock read.
+    pub written_total: u64,
     /// Boxed on-demand TLS session (`None` on plaintext connections: zero extra allocation).
     pub tls: Option<Box<TlsSession>>,
 }
@@ -75,6 +77,7 @@ impl ConnCore {
             shutdown_after_drain: false,
             drain_before_close: false,
             writable_armed: false,
+            written_total: 0,
             tls: None,
         }
     }
@@ -285,6 +288,7 @@ impl ConnCore {
                 // SAFETY: `fd` is an open non-blocking socket and `slice` is valid readable memory.
                 let n = unsafe { libc::write(fd, slice.as_ptr().cast(), slice.len()) };
                 if n > 0 {
+                    self.written_total += n as u64;
                     slice = &slice[n as usize..];
                     if slice.is_empty() {
                         return if self.close_after_write {
@@ -395,6 +399,7 @@ impl ConnCore {
             // SAFETY: `fd` is an open non-blocking socket and `slice` is valid readable memory.
             let n = unsafe { libc::write(fd, slice.as_ptr().cast(), slice.len()) };
             if n > 0 {
+                self.written_total += n as u64;
                 self.write_pos += n as usize;
                 continue;
             }

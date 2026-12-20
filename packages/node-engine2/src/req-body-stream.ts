@@ -165,21 +165,29 @@ const UTF8_DECODER = new TextDecoder("utf-8")
 export function applyBoundedBodyReaders(
   request: Request,
   maxBodySize: number,
-  shared?: () => Promise<Uint8Array<ArrayBuffer>>,
+  shared?: {
+    readonly stream: ReadableStream<Uint8Array<ArrayBuffer>>
+    readonly drain: () => Promise<Uint8Array<ArrayBuffer>>
+  },
 ): void {
   let consumed = false
+  // The engine source owns its one-shot stream: while this request still holds that stream (or
+  // none, because a pending source read locked it at construction) both share one drain. A clone
+  // replaces `request.body`, and its own branch is then read directly.
+  const sharesSource = (body: ReadableStream | null): boolean =>
+    shared !== undefined && (body === null || body === shared.stream)
   const readBounded = async (): Promise<Uint8Array<ArrayBuffer>> => {
     const body = request.body
-    if (body === null) return new Uint8Array(0)
+    const own = sharesSource(body)
+    if (body === null && !own) return new Uint8Array(0)
     if (consumed || request.bodyUsed) {
       throw new TypeError("Body is unusable: Body has already been read")
     }
-    if (body.locked) {
+    if (body?.locked) {
       throw new TypeError("Body is unusable: Body is locked")
     }
     consumed = true
-    // The engine source owns the one-shot stream: its readers and this request share one drain.
-    if (shared !== undefined) return shared()
+    if (own && shared !== undefined) return shared.drain()
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: ReadableStream from RequestBodyStreamRegistry yields Uint8Array<ArrayBuffer>
     return readStreamBounded(body as ReadableStream<Uint8Array<ArrayBuffer>>, maxBodySize)
   }
@@ -192,7 +200,7 @@ export function applyBoundedBodyReaders(
   }
   const owned = async (): Promise<Uint8Array<ArrayBuffer>> => {
     const bytes = await readBounded()
-    return shared === undefined ? bytes : new Uint8Array(bytes)
+    return sharesSource(request.body) ? new Uint8Array(bytes) : bytes
   }
   define("bytes", () => owned())
   define("arrayBuffer", async () => (await owned()).buffer)

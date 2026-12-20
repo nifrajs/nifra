@@ -136,6 +136,7 @@ pub trait UvCallbacks {
         &mut self,
         _conn_id: u32,
         _now_ms: u64,
+        _last_active_ms: u64,
         _stalled_ms: u64,
         _idle_ms: u64,
         _out_reply: &mut Vec<u8>,
@@ -158,6 +159,8 @@ pub(crate) struct ClientConn {
     pub was_busy: bool,
     /// Monotonic accept time; bounds a TLS handshake that never completes.
     pub accepted_ms: u64,
+    /// `written_total` as of the last sweep: a difference means the response made progress.
+    pub progress_seen: u64,
 }
 
 pub(crate) struct UvPollState {
