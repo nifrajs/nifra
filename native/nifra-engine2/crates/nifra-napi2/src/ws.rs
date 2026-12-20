@@ -729,6 +729,7 @@ pub(crate) fn flush_pending_h2_ws_events(
 
     if buf.eof {
         let mut st = shared.borrow_mut();
+        let mut tcp_closed = false;
         let should_fire = {
             let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
                 return;
@@ -738,20 +739,19 @@ pub(crate) fn flush_pending_h2_ws_events(
                 if !ws.close_sent() {
                     let mut frame = Vec::new();
                     h2.conn.encode_data(stream_id, &[], true, &mut frame);
-                    if !frame.is_empty()
-                        && server.write_to_conn(conn_id, &frame, false) == WriteResult::Closed
-                    {
-                        drop(st);
-                        let mut st = shared.borrow_mut();
-                        abort_conn_siblings(&mut st, conn_id);
-                        return;
-                    }
+                    tcp_closed = !frame.is_empty()
+                        && server.write_to_conn(conn_id, &frame, false) == WriteResult::Closed;
                 }
                 true
             } else {
                 false
             }
         };
+        // The stream is already out of `ws_streams`, so sibling cleanup cannot find this socket:
+        // its own mapping, subscriptions and close notification are finished here either way.
+        if tcp_closed {
+            abort_conn_siblings(&mut st, conn_id);
+        }
         if should_fire {
             st.h2_ws.remove(&ws_id);
             st.ws_pubsub.unsubscribe_all(ws_id);
@@ -793,11 +793,7 @@ pub(crate) fn on_ws_data(
 }
 
 fn is_valid_ws_upgrade_headers(raw_head: &[u8]) -> bool {
-    let first_line_end = raw_head
-        .windows(2)
-        .position(|w| w == b"\r\n")
-        .unwrap_or(raw_head.len());
-    let req_line = &raw_head[..first_line_end];
+    let req_line = crate::stream::request_line(raw_head);
     if !req_line.starts_with(b"GET ") || !req_line.ends_with(b" HTTP/1.1") {
         return false;
     }

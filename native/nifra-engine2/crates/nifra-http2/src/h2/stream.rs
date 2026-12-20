@@ -115,9 +115,20 @@ fn is_valid_scheme(s: &str) -> bool {
             .all(|&b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
 }
 
+fn is_connection_specific(name: &str) -> bool {
+    matches!(
+        name,
+        "connection" | "keep-alive" | "proxy-connection" | "transfer-encoding" | "upgrade"
+    )
+}
+
 pub(crate) fn validate_trailers(headers: &[(String, String)]) -> Result<(), u32> {
     for (k, v) in headers {
-        if k.starts_with(':') || !is_valid_field_name(k) || has_field_delimiter(v) {
+        if k.starts_with(':')
+            || !is_valid_field_name(k)
+            || has_field_delimiter(v)
+            || is_connection_specific(k)
+        {
             return Err(ERR_PROTOCOL_ERROR);
         }
     }
@@ -200,11 +211,10 @@ pub(crate) fn build_partial_stream(
                 return Err(ERR_PROTOCOL_ERROR);
             }
             saw_regular = true;
+            if is_connection_specific(k) {
+                return Err(ERR_PROTOCOL_ERROR);
+            }
             match k.as_str() {
-                "connection" | "keep-alive" | "proxy-connection" | "transfer-encoding"
-                | "upgrade" => {
-                    return Err(ERR_PROTOCOL_ERROR);
-                }
                 "te" => {
                     if !v.trim().eq_ignore_ascii_case("trailers") {
                         return Err(ERR_PROTOCOL_ERROR);
@@ -427,6 +437,20 @@ mod tests {
         assert!(validate_trailers(&bad).is_err());
         let good = vec![("x-trailer".to_owned(), "1".to_owned())];
         assert!(validate_trailers(&good).is_ok());
+    }
+
+    #[test]
+    fn connection_specific_trailers_are_rejected() {
+        for name in [
+            "connection",
+            "keep-alive",
+            "proxy-connection",
+            "transfer-encoding",
+            "upgrade",
+        ] {
+            let bad = vec![(name.to_owned(), "x".to_owned())];
+            assert!(validate_trailers(&bad).is_err(), "{name}");
+        }
     }
 
     fn latin1(bytes: &[u8]) -> String {

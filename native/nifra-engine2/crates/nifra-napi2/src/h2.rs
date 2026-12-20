@@ -334,12 +334,14 @@ pub(crate) fn on_h2_data(
                 };
                 if let Some(rid) = req_id {
                     if !body_ref.is_null() {
-                        // SAFETY: Event-loop thread with `shared` unborrowed.
-                        unsafe {
-                            crate::callbacks::call_js_req_body(
-                                env, body_ref, rid, &data, end_stream,
-                            );
-                        }
+                        with_h2_reply_staged(shared, conn_id, write_buf, || {
+                            // SAFETY: Event-loop thread with `shared` unborrowed.
+                            unsafe {
+                                crate::callbacks::call_js_req_body(
+                                    env, body_ref, rid, &data, end_stream,
+                                );
+                            }
+                        });
                     }
                 }
             }
@@ -354,8 +356,10 @@ pub(crate) fn on_h2_data(
         if aborted_ref.is_null() {
             break;
         }
-        // SAFETY: Event-loop thread with `shared` unborrowed.
-        unsafe { crate::callbacks::call_js_u32(env, aborted_ref, req_id) };
+        with_h2_reply_staged(shared, conn_id, write_buf, || {
+            // SAFETY: Event-loop thread with `shared` unborrowed.
+            unsafe { crate::callbacks::call_js_u32(env, aborted_ref, req_id) };
+        });
     }
     for tid in tunnel_eofs {
         let (env, eof_ref) = {
@@ -365,8 +369,10 @@ pub(crate) fn on_h2_data(
         if eof_ref.is_null() {
             break;
         }
-        // SAFETY: Event-loop thread with `shared` unborrowed.
-        unsafe { crate::callbacks::call_js_u32(env, eof_ref, tid) };
+        with_h2_reply_staged(shared, conn_id, write_buf, || {
+            // SAFETY: Event-loop thread with `shared` unborrowed.
+            unsafe { crate::callbacks::call_js_u32(env, eof_ref, tid) };
+        });
     }
     for tid in tunnel_closed {
         let (env, close_ref) = {
@@ -376,8 +382,10 @@ pub(crate) fn on_h2_data(
         if close_ref.is_null() {
             break;
         }
-        // SAFETY: Event-loop thread with `shared` unborrowed.
-        unsafe { crate::callbacks::call_js_u32(env, close_ref, tid) };
+        with_h2_reply_staged(shared, conn_id, write_buf, || {
+            // SAFETY: Event-loop thread with `shared` unborrowed.
+            unsafe { crate::callbacks::call_js_u32(env, close_ref, tid) };
+        });
     }
     for wid in ws_closed {
         let (env, close_ref) = {
@@ -387,8 +395,10 @@ pub(crate) fn on_h2_data(
         if close_ref.is_null() {
             break;
         }
-        // SAFETY: Event-loop thread with `shared` unborrowed.
-        unsafe { crate::callbacks::call_js_ws_close(env, close_ref, wid, 1006, "") };
+        with_h2_reply_staged(shared, conn_id, write_buf, || {
+            // SAFETY: Event-loop thread with `shared` unborrowed.
+            unsafe { crate::callbacks::call_js_ws_close(env, close_ref, wid, 1006, "") };
+        });
     }
 
     // Return scratch buffer and defer drain notifications until turn end (after reply bytes flush).
@@ -615,6 +625,23 @@ fn restore_h2_reply(shared: &Rc<RefCell<SharedState>>, conn_id: u32, write_buf: 
             *write_buf = restored;
         }
     }
+}
+
+/// Run a JS callback with the reply bytes already queued for this connection held back, so
+/// output the callback produces cannot overtake them (server SETTINGS must lead the stream).
+fn with_h2_reply_staged<R>(
+    shared: &Rc<RefCell<SharedState>>,
+    conn_id: u32,
+    write_buf: &mut Vec<u8>,
+    callback: impl FnOnce() -> R,
+) -> R {
+    if write_buf.is_empty() {
+        return callback();
+    }
+    stash_h2_reply(shared, conn_id, write_buf);
+    let out = callback();
+    restore_h2_reply(shared, conn_id, write_buf);
+    out
 }
 
 fn flush_batch_preserving_h2_reply(

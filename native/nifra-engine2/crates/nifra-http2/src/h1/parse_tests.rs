@@ -206,3 +206,13 @@ fn absolute_form_targets_reduce_to_their_path_and_query() {
         );
     }
 }
+
+#[test]
+fn a_complete_preface_followed_by_frame_bytes_is_recognised() {
+    let mut buf = H2_PREFACE.to_vec();
+    buf.extend_from_slice(&[0, 0, 0, 4, 0, 0, 0, 0, 0]);
+    assert!(is_h2_preface_prefix(&buf));
+    assert!(is_h2_preface_prefix(&H2_PREFACE[..5]));
+    assert!(!is_h2_preface_prefix(b""));
+    assert!(!is_h2_preface_prefix(b"GET / HTTP/1.1\r\n"));
+}

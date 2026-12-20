@@ -106,6 +106,14 @@ pub(crate) fn feed_req_body(
         // SAFETY: Event-loop thread with `shared` unborrowed.
         unsafe { call_js_req_body(env, cb_ref, req_id, &chunk, is_last) };
     }
+    // The callback may have aborted the stream: its transport is closed and nothing after this
+    // body may be parsed from the same read.
+    if is_last && shared.borrow().conns.get(conn_id).is_none() {
+        return BodyFeedOutcome::Done {
+            consumed,
+            close_input: true,
+        };
+    }
     if is_last {
         BodyFeedOutcome::Done {
             consumed,

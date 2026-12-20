@@ -9,6 +9,9 @@ const STRICT_TAIL: [u8; 9] = [0x00, 0x00, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0xFF, 0x
 const MAX_SCRATCH_CAP: usize = 64 * 1024;
 /// Largest DEFLATE window, and so the most history a later block can refer to.
 const HISTORY_WINDOW: usize = 32 * 1024;
+/// Blocks with BFINAL=1 a single message may restart the decoder with. Each restart restores up to
+/// `HISTORY_WINDOW` bytes, so the count, not the byte ceiling, bounds that work.
+const MAX_STREAM_RESTARTS: usize = 64;
 /// Upper bound on compress calls per message, so a stalled encoder cannot spin the event loop.
 const MAX_COMPRESS_ROUNDS: usize = 64;
 
@@ -442,6 +445,7 @@ fn decompress_with(
     let mut buf = [0u8; 8192];
     let mut in_pos = 0usize;
     let mut tail_pos = 0usize;
+    let mut restarts = 0usize;
     loop {
         let feeding_payload = in_pos < payload.len();
         let slice = if feeding_payload {
@@ -473,6 +477,10 @@ fn decompress_with(
                 // be followed by more.
                 if in_pos >= payload.len() {
                     break;
+                }
+                restarts += 1;
+                if restarts > MAX_STREAM_RESTARTS {
+                    return Err(1008);
                 }
                 dec.reset(false);
                 // A reset forgets the window; give the next block what it may refer to.
@@ -583,6 +591,13 @@ mod tests {
 
     fn hex(bytes: &[u8]) -> Vec<u8> {
         bytes.to_vec()
+    }
+
+    #[test]
+    fn a_message_of_many_empty_final_blocks_is_refused() {
+        let blocks = |n: usize| [0x03u8, 0x00].repeat(n);
+        assert_eq!(decompress_message(&blocks(8), 1 << 20).unwrap(), b"");
+        assert_eq!(decompress_message(&blocks(5_000), 1 << 20), Err(1008));
     }
 
     #[test]

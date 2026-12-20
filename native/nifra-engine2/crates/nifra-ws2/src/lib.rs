@@ -382,4 +382,21 @@ mod tests {
         assert!(!close);
         assert_eq!(events, vec![WsEvent::Text(b"A".to_vec())]);
     }
+
+    #[test]
+    fn non_minimal_payload_lengths_fail_with_1002() {
+        for frame in [
+            vec![0x81u8, 0xfe, 0x00, 0x01, 0, 0, 0, 0, 0x41],
+            vec![0x81u8, 0xff, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0, 0, 0, 0],
+        ] {
+            let mut ws = WsConn::new(1 << 20);
+            let (mut events, mut reply) = (Vec::new(), Vec::new());
+            let (_, close) = ws.feed(&frame, &mut events, &mut reply);
+            assert!(close);
+            assert!(!events
+                .iter()
+                .any(|e| matches!(e, WsEvent::Text(_) | WsEvent::Binary(_))));
+            assert_eq!(&reply[2..4], &1002u16.to_be_bytes());
+        }
+    }
 }

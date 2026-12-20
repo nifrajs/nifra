@@ -258,7 +258,12 @@ impl WsConn {
                         break;
                     }
                     hdr_len = 4;
-                    u16::from_be_bytes([input[pos + 2], input[pos + 3]]) as usize
+                    let len = u16::from_be_bytes([input[pos + 2], input[pos + 3]]) as usize;
+                    // RFC 6455 5.2: the shortest length encoding is the only valid one.
+                    if len < 126 {
+                        return self.fail(1002, pos, out_events, out_reply);
+                    }
+                    len
                 }
                 127 => {
                     if pos + 10 > input.len() {
@@ -275,7 +280,7 @@ impl WsConn {
                         input[pos + 8],
                         input[pos + 9],
                     ]);
-                    if (raw >> 63) != 0 {
+                    if (raw >> 63) != 0 || raw <= u64::from(u16::MAX) {
                         return self.fail(1002, pos, out_events, out_reply);
                     }
                     raw as usize

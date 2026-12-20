@@ -526,6 +526,8 @@ export function fromNodeMiddleware(
     const pair = createNodeCompat(request)
 
     let settled = false
+    // The response can be published (a first write) while the chain still has middleware to run.
+    let chainStopped = false
     return new Promise<Response | undefined>((resolve, reject) => {
       const cleanup = (outcome?: Response): void => {
         if (settled) return
@@ -552,6 +554,7 @@ export function fromNodeMiddleware(
       }
 
       const fail = (error: unknown): void => {
+        chainStopped = true
         if (settled) return
         settled = true
         reject(error)
@@ -560,7 +563,7 @@ export function fromNodeMiddleware(
 
       let idx = 0
       const step = (err?: unknown): void => {
-        if (settled || pair.res.writableEnded) return
+        if (chainStopped || pair.res.writableEnded) return
         if (err !== undefined && err !== null) {
           const error =
             err instanceof Error ? err : new Error("Node middleware failed", { cause: err })
@@ -570,6 +573,7 @@ export function fromNodeMiddleware(
         }
         const mw = middlewares[idx++]
         if (mw === undefined) {
+          chainStopped = true
           cleanup(undefined)
           return
         }

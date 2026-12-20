@@ -88,7 +88,8 @@ pub struct ParsedRequest<'a> {
 /// Returns `true` if `buf` starts with (or is a prefix of) the HTTP/2 connection preface.
 #[inline]
 pub fn is_h2_preface_prefix(buf: &[u8]) -> bool {
-    !buf.is_empty() && buf.len() <= H2_PREFACE.len() && H2_PREFACE.starts_with(buf)
+    let n = buf.len().min(H2_PREFACE.len());
+    n > 0 && H2_PREFACE[..n] == buf[..n]
 }
 
 /// Zero-allocation HTTP/1.1 parser for buffered requests, resuming partial bodies via `resume`.
