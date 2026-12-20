@@ -65,6 +65,12 @@ pub(crate) fn write_to_state(
             if let Some(c) = conns.remove(conn_id) {
                 close_client_handle(uv, c.poll_handle);
             }
+            WriteResult::ClosedAfterWrite
+        }
+        FlushAction::CloseDropped => {
+            if let Some(c) = conns.remove(conn_id) {
+                close_client_handle(uv, c.poll_handle);
+            }
             WriteResult::Closed
         }
         FlushAction::ArmWritable => {

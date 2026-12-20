@@ -138,7 +138,7 @@ export function registerFastRoutes(
     const method = route.method
     const path = route.path
     if ((method !== "GET" && method !== "POST") || typeof path !== "string") continue
-    if (method === "GET" && hasStatic) continue
+    if (hasStatic) continue
     if (routeHasMiddleware(route)) continue
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: routeHasMiddleware returned false so route.entry is verified truthy
     const entry = route.entry as Record<string, unknown>

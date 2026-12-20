@@ -115,7 +115,10 @@ pub fn write_block_response_at(
     date_text: &[u8; date::IMF_LEN],
     body: &[u8],
 ) {
-    let omit_cl = matches!(status, 100..=199 | 204 | 304)
+    let omit_cl_flag = (status & 0x8000) != 0;
+    let status = status & 0x7FFF;
+    let omit_cl = omit_cl_flag
+        || matches!(status, 100..=199 | 204 | 304)
         || (body.is_empty() && has_content_length_header(block));
     let mut num = itoa::Buffer::new();
     let len_bytes = num.format(body.len()).as_bytes();

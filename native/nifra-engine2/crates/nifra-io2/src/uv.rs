@@ -140,7 +140,7 @@ pub(crate) struct UvPollState {
     pub pending_work: usize,
     pub turn_dirty: bool,
     pub closed: bool,
-    _clock_lease: ClockLeaseGuard,
+    clock_lease: Option<ClockLeaseGuard>,
 }
 
 /// Zero-hop HTTP/1.1 + HTTP/2 + TLS server handle attached directly to Node.js's `uv_loop_t`.
@@ -216,7 +216,7 @@ impl UvServer {
             pending_work: 0,
             turn_dirty: false,
             closed: false,
-            _clock_lease: ClockLeaseGuard::new(),
+            clock_lease: Some(ClockLeaseGuard::new()),
         }));
 
         // SAFETY: Handles are freshly allocated and `uv_loop` is live on this thread.
@@ -436,7 +436,7 @@ impl UvServer {
     }
 
     pub fn close_all(&self) {
-        let (uv, drained, cbs, lp, ch, th, lfd, unix_path) = {
+        let (uv, drained, cbs, lp, ch, th, lfd, unix_path, clock_lease) = {
             let mut st = self.state.borrow_mut();
             if st.closed {
                 return;
@@ -450,7 +450,8 @@ impl UvServer {
             let th = std::mem::replace(&mut st.timer_handle, std::ptr::null_mut());
             let lfd = st.listener_fd.take();
             let unix_path = st.unix_path.take();
-            (st.uv, drained, cbs, lp, ch, th, lfd, unix_path)
+            let clock_lease = st.clock_lease.take();
+            (st.uv, drained, cbs, lp, ch, th, lfd, unix_path, clock_lease)
         };
         // Stop and close poll handles BEFORE dropping OS file descriptors (required on kqueue).
         for (_, conn) in &drained {
@@ -477,5 +478,6 @@ impl UvServer {
             remove_owned_unix_socket(cleanup);
         }
         drop(cbs);
+        drop(clock_lease);
     }
 }

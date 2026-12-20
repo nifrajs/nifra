@@ -145,7 +145,7 @@ pub(crate) fn stream_write_chunk(
         frame.clear();
         write_chunk(&mut frame, chunk);
         let r = server.write_to_conn(conn_id, &frame, false);
-        st.scratch_frame = frame;
+        st.restore_scratch_frame(frame);
         r
     } else {
         server.write_to_conn(conn_id, chunk, false)
@@ -166,10 +166,15 @@ pub(crate) fn stream_end(
     req_id: u32,
     final_chunk: Option<&[u8]>,
 ) -> bool {
-    let Some(mut pending) = st.remove_pending(req_id) else {
+    let Some(stream) = st
+        .pending
+        .get(req_id)
+        .and_then(|p| p.cold.as_ref())
+        .and_then(|c| c.stream)
+    else {
         return false;
     };
-    let Some(stream) = pending.cold.as_ref().and_then(|c| c.stream) else {
+    let Some(mut pending) = st.remove_pending(req_id) else {
         return false;
     };
     let conn_id = pending.conn_id;
@@ -204,12 +209,12 @@ pub(crate) fn stream_end(
 
     crate::flush::complete_h1_head(st, conn_id, req_id, &mut frame, &mut should_close);
     let res = server.write_to_conn(conn_id, &frame, should_close);
-    st.scratch_frame = frame;
+    st.restore_scratch_frame(frame);
     if res == WriteResult::Closed {
         crate::dispatch_events::abort_conn_siblings(st, conn_id);
-        return should_close;
+        return false;
     }
-    if should_close {
+    if res == WriteResult::ClosedAfterWrite || should_close {
         crate::dispatch_events::abort_conn_siblings(st, conn_id);
     }
     true
@@ -303,7 +308,7 @@ fn write_h1_head_frame(
         encode(&mut frame, &pairs)
     };
     let res = ok.then(|| server.write_to_conn(conn_id, &frame, false));
-    st.scratch_frame = frame;
+    st.restore_scratch_frame(frame);
     res
 }
 

@@ -180,6 +180,7 @@ impl UvCallbacks for H1Callbacks {
 
                     if !st.fast_routes.is_empty()
                         && !req.is_ws_upgrade
+                        && !(req.method_idx == 1 && nifra_http2::h1::has_browser_origin(req_head))
                         && st.conns.get_mut(conn_id).is_none_or(|c| c.is_empty())
                     {
                         let (sec, date_text) = date::now_cached();
@@ -202,9 +203,12 @@ impl UvCallbacks for H1Callbacks {
                                 resume = ChunkResume::default();
                             }
                             if !req.keep_alive {
-                                st.conns.ensure(conn_id).refuse_input = true;
+                                let conn = st.conns.ensure(conn_id);
+                                conn.h1_started = true;
+                                conn.refuse_input = true;
                                 return ConnAction::CloseAfterWrite { consumed };
                             }
+                            st.conns.ensure(conn_id).h1_started = true;
                             continue;
                         }
                     }
@@ -222,9 +226,18 @@ impl UvCallbacks for H1Callbacks {
                     let (inline_host, head_bytes) = batch_head_bytes(&req);
                     let needed = head_bytes + if inline_body { body_slice.len() } else { 0 };
                     if !st.has_batch_room(needed) {
+                        if !write_buf.is_empty()
+                            && st.conns.get(conn_id).is_some_and(|c| !c.is_empty())
+                        {
+                            let staged = std::mem::take(write_buf);
+                            st.conns.ensure(conn_id).push_parked(staged, false);
+                        }
                         drop(st);
                         invoke_on_batch_unlocked(&self.shared);
                         st = self.shared.borrow_mut();
+                        if st.on_batch_ref.is_null() {
+                            return ConnAction::CloseNow;
+                        }
                     }
 
                     let saved_body = if inline_body || body_slice.is_empty() {
@@ -277,6 +290,7 @@ impl UvCallbacks for H1Callbacks {
                     if pack_h1_into_batch(&mut st, req_id, &req, inline_host, 0) {
                         st.batch_req_ids.push(req_id);
                         let conn = st.conns.ensure(conn_id);
+                        conn.h1_started = true;
                         conn.push_req(req_id);
                         if is_connect {
                             conn.pending_connect_req_id = Some(req_id);
@@ -315,7 +329,10 @@ impl UvCallbacks for H1Callbacks {
                     }
                 }
                 Err(err) => {
-                    if matches!(err, ParseError::Http2Preface) && st.http2_enabled && consumed == 0
+                    if matches!(err, ParseError::Http2Preface)
+                        && st.http2_enabled
+                        && consumed == 0
+                        && !st.conns.get(conn_id).is_some_and(|c| c.h1_started)
                     {
                         let limits = st.limits;
                         let h2_config = st.h2_config;
@@ -462,26 +479,53 @@ impl UvCallbacks for H1Callbacks {
         req_ms: u64,
         out_reply: &mut Vec<u8>,
     ) {
-        let mut st = self.shared.borrow_mut();
-        let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
-            return;
-        };
-        if h2.conn.receiving_len() == 0 {
-            h2.receiving_since.clear();
-            return;
-        }
-        h2.receiving_since
-            .retain(|&sid, _| h2.conn.is_receiving_stream(sid));
-        let mut expired = Vec::new();
-        for sid in h2.conn.receiving_stream_ids_iter() {
-            let since = *h2.receiving_since.entry(sid).or_insert(now_ms);
-            if now_ms.saturating_sub(since) >= req_ms {
-                expired.push(sid);
+        let mut aborted = Vec::new();
+        {
+            let mut st = self.shared.borrow_mut();
+            let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
+                return;
+            };
+            h2.conn.set_cached_now_ms(now_ms);
+            if h2.conn.receiving_len() == 0 {
+                h2.receiving_since.clear();
+                return;
+            }
+            h2.receiving_since
+                .retain(|&sid, _| h2.conn.is_receiving_stream(sid));
+            let mut expired = Vec::new();
+            for sid in h2.conn.receiving_stream_ids_iter() {
+                let since = *h2.receiving_since.entry(sid).or_insert(now_ms);
+                if now_ms.saturating_sub(since) >= req_ms {
+                    expired.push(sid);
+                }
+            }
+            let mut expired_req_ids = Vec::new();
+            for sid in expired {
+                h2.receiving_since.remove(&sid);
+                h2.conn.reset_timed_out_stream(sid, out_reply);
+                h2.flow_blocked.remove(&sid);
+                h2.pending_connect_events.remove(&sid);
+                if let Some(req_id) = h2.active_streams.remove(&sid) {
+                    expired_req_ids.push(req_id);
+                }
+            }
+            for req_id in expired_req_ids {
+                crate::dispatch_events::invalidate_batch_req(&mut st, req_id);
+                if st.remove_pending(req_id).is_some() {
+                    aborted.push(req_id);
+                }
             }
         }
-        for sid in expired {
-            h2.receiving_since.remove(&sid);
-            h2.conn.reset_timed_out_stream(sid, out_reply);
+        for req_id in aborted {
+            let (env, aborted_ref) = {
+                let st = self.shared.borrow();
+                (st.raw_env, st.on_aborted_ref)
+            };
+            if aborted_ref.is_null() {
+                break;
+            }
+            // SAFETY: Event-loop thread with `shared` unborrowed.
+            unsafe { crate::callbacks::call_js_u32(env, aborted_ref, req_id) };
         }
     }
 

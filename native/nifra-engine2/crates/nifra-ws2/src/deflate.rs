@@ -57,10 +57,8 @@ pub fn negotiate_deflate(header_val: &str, cfg: &WsDeflateConfig) -> Option<Stri
     if !cfg.enabled {
         return None;
     }
-    // RFC 7692 / zlib raw deflate cannot safely emit window_bits == 8; require 9..=15.
-    if !(9..=15).contains(&cfg.server_max_window_bits)
-        || !(8..=15).contains(&cfg.client_max_window_bits)
-    {
+    // Raw deflate encoder uses a 15-bit window; only accept default 15-bit server window.
+    if cfg.server_max_window_bits != 15 || !(8..=15).contains(&cfg.client_max_window_bits) {
         return None;
     }
     let mut accepted = false;
@@ -190,19 +188,29 @@ pub fn with_compressed_message<R>(
         state.scratch.clear();
 
         let mut in_pos = 0usize;
-        // A sync flush is complete only once the output ends with the empty stored block; stopping
-        // earlier (for example when the scratch filled) would silently truncate the message.
+        // Reserve once upfront using deflate's worst-case stored-block expansion bound
+        // (plus a small margin for sync flush tail) rather than per round.
+        let est_bound = payload
+            .len()
+            .saturating_add(payload.len() / 16)
+            .saturating_add(64);
+        state.scratch.reserve(est_bound);
+        // A sync flush is complete only once the encoder produces no new output bytes on a
+        // flush round and the output ends with the empty stored block (00 00 FF FF).
         for _ in 0..MAX_COMPRESS_ROUNDS {
             if state.scratch.capacity() - state.scratch.len() < 1024 {
-                state.scratch.reserve(payload.len().max(1024));
+                state.scratch.reserve(1024);
             }
             let before_in = state.compress.total_in() as usize;
+            let before_out = state.compress.total_out() as usize;
             let status = state
                 .compress
                 .compress_vec(&payload[in_pos..], &mut state.scratch, FlushCompress::Sync)
                 .ok()?;
             in_pos += (state.compress.total_in() as usize) - before_in;
+            let delta_out = (state.compress.total_out() as usize) - before_out;
             if in_pos >= payload.len()
+                && delta_out == 0
                 && matches!(status, Status::Ok | Status::StreamEnd)
                 && state.scratch.ends_with(&TAIL)
             {

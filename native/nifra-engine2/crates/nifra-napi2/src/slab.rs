@@ -195,12 +195,10 @@ impl PendingSlab {
             return None;
         }
         let val = slot.req.take()?;
-        slot.gen = if slot.gen >= REQ_MAX_GEN {
-            1
-        } else {
-            slot.gen + 1
-        };
-        self.free.push(idx as u32);
+        if slot.gen < REQ_MAX_GEN {
+            slot.gen += 1;
+            self.free.push(idx as u32);
+        }
         Some(val)
     }
 
@@ -226,6 +224,7 @@ pub(crate) struct ConnH1State {
     pub body_head_fresh: bool,
     pub eof_close: bool,
     pub tunnel: bool,
+    pub h1_started: bool,
     pub pending_connect_req_id: Option<u32>,
     /// Single-in-flight head request ID (`0` when idle); avoids `VecDeque` allocation unless pipelined.
     pub head_req_id: u32,
@@ -249,6 +248,7 @@ impl ConnH1State {
             body_head_fresh: false,
             eof_close: false,
             tunnel: false,
+            h1_started: false,
             pending_connect_req_id: None,
             head_req_id: 0,
             queue: VecDeque::new(),

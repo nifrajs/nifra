@@ -79,7 +79,7 @@ where
     // SAFETY: Runs exclusively on libuv worker thread while the loop holds no borrow of `WorkBox`.
     let wb = unsafe { &mut *ptr };
     if let Some(f) = wb.work.take() {
-        wb.result = Some(f());
+        wb.result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok();
     }
 }
 
@@ -103,7 +103,7 @@ where
     let _ = wb.uv;
     if status == 0 {
         if let (Some(after), Some(res)) = (wb.after.take(), wb.result.take()) {
-            after(res);
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| after(res)));
         }
     }
 }

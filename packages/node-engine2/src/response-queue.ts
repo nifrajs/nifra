@@ -328,11 +328,16 @@ export class ResponseQueue {
         if (isHead) void response.body?.cancel().catch(() => undefined)
         let block = buildHeaderBlock(headers, cookies, undefined)
         if (block === undefined) throw new TypeError("Invalid response header")
-        if (isHead && !isBodyless(status) && headers["content-length"] !== undefined) {
+        const hasKnownCl = headers["content-length"] !== undefined
+        if (isHead && !isBodyless(status) && hasKnownCl) {
           block += `content-length: ${headers["content-length"]}\r\n`
         }
+        const wireStatus =
+          isHead && !isBodyless(status) && !hasKnownCl && response.body !== null
+            ? status | 0x8000
+            : status
         source.captureTrailers()
-        this.server.respondBlock(source.requestId, status, block, EMPTY_BUF)
+        this.server.respondBlock(source.requestId, wireStatus, block, EMPTY_BUF)
         onDone(source)
         return
       }

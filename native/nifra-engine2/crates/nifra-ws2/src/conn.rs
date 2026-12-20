@@ -21,7 +21,11 @@ pub struct WsConn {
     frag_compressed: bool,
     frag_buf: Vec<u8>,
     close_sent: bool,
+    close_sent_at_ms: Option<u64>,
     ping_sent: bool,
+    idle_started: bool,
+    cached_now_ms: u64,
+    last_frame_ms: u64,
     deflate: Option<WsDeflateConfig>,
     cork_buf: Option<Vec<u8>>,
 }
@@ -34,14 +38,19 @@ impl WsConn {
             frag_compressed: false,
             frag_buf: Vec::new(),
             close_sent: false,
+            close_sent_at_ms: None,
             ping_sent: false,
+            idle_started: false,
+            cached_now_ms: 0,
+            last_frame_ms: 0,
             deflate: None,
             cork_buf: None,
         }
     }
 
-    /// Periodic idle-timeout check: sends a zero-alloc RFC 6455 `Ping` at half of `idle_ms` and
-    /// closes with code 1001 if no inbound frame arrives before `idle_ms` elapses.
+    /// Periodic idle-timeout check: tracks completed frame activity separately from raw transport
+    /// reads, sends a zero-alloc RFC 6455 `Ping` at half of `idle_ms`, sends Close 1001 on timeout,
+    /// and enters a bounded closing phase awaiting peer Close.
     pub fn tick_idle(
         &mut self,
         now_ms: u64,
@@ -49,17 +58,30 @@ impl WsConn {
         idle_ms: u64,
         out_reply: &mut Vec<u8>,
     ) -> bool {
-        if idle_ms == 0 || self.close_sent {
+        self.cached_now_ms = now_ms;
+        if !self.idle_started {
+            self.idle_started = true;
+            self.last_frame_ms = last_active_ms;
+        }
+        if self.close_sent {
+            if let Some(at) = self.close_sent_at_ms {
+                let close_grace = idle_ms.clamp(1_000, 5_000);
+                return now_ms.saturating_sub(at) >= close_grace;
+            }
             return false;
         }
-        let elapsed = now_ms.saturating_sub(last_active_ms);
+        if idle_ms == 0 {
+            return false;
+        }
+        let elapsed = now_ms.saturating_sub(self.last_frame_ms);
         if elapsed >= idle_ms {
             self.close_sent = true;
+            self.close_sent_at_ms = Some(now_ms);
             encode_close(1001, "idle timeout", out_reply);
-            return true;
+            return false;
         }
-        let ping_at = (idle_ms / 2).max(1_000);
-        if !self.ping_sent && elapsed >= ping_at {
+        let ping_at = (idle_ms / 2).min(idle_ms.saturating_sub(1));
+        if ping_at > 0 && !self.ping_sent && elapsed >= ping_at {
             self.ping_sent = true;
             encode_frame(OP_PING, &[], true, out_reply);
         }

@@ -119,13 +119,14 @@ pub(crate) fn abort_conn_siblings(st: &mut SharedState, conn_id: u32) {
 
 /// Zero out an undispatched inbound batch row's `req_id` if it has not been handed to JS yet.
 pub(crate) fn invalidate_batch_req(st: &mut SharedState, req_id: u32) {
-    if st.batch_count == 0 {
+    let count = st.batch_count.max(st.dispatching_batch_count);
+    if count == 0 {
         return;
     }
-    // SAFETY: Single-threaded event loop; `batch_count` is bounded by `in_meta` capacity.
+    // SAFETY: Single-threaded event loop; `count` is bounded by `in_meta` capacity.
     unsafe {
         let meta = st.in_meta.as_u32_mut();
-        for i in 0..st.batch_count {
+        for i in 0..count {
             let base = i * nifra_http2::abi::IN_SLOT_U32S;
             if meta[base] == req_id {
                 meta[base] = 0;

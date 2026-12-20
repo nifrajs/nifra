@@ -30,7 +30,7 @@ fn restarts_header_deadline(
 }
 
 #[inline]
-pub(crate) fn monotonic_ms() -> u64 {
+pub fn monotonic_ms() -> u64 {
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
@@ -187,7 +187,7 @@ pub(crate) unsafe extern "C" fn on_client_event(handle: *mut c_void, status: c_i
                     conn.write_stall_since_ms = Some(monotonic_ms());
                 }
                 match act {
-                    FlushAction::Close => close_now = true,
+                    FlushAction::Close | FlushAction::CloseDropped => close_now = true,
                     FlushAction::DisarmWritable => {
                         sync_poll_mask(uv, conn);
                         notify_writable = true;
@@ -287,12 +287,12 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
             match action {
                 ConnAction::Continue { consumed } => {
                     conn.core.consume_read(consumed);
+                    conn.last_active_ms = now;
                     let head_carried_over = std::mem::replace(
                         &mut conn.headers_partial,
                         body_req_id.is_none() && !conn.core.read_buf.is_empty(),
                     );
                     if has_to {
-                        conn.last_active_ms = now;
                         if conn.core.read_buf.is_empty() && body_req_id.is_none() {
                             conn.req_start_ms = None;
                             conn.req_stream_id = None;
@@ -322,26 +322,15 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
                         }
                     }
                     if !reply_bytes.is_empty() {
-                        match conn.core.write_direct_or_queue(
+                        close_now = write_reply_and_track_stall(
+                            uv,
+                            conn,
                             &reply_bytes,
                             false,
                             tls_enc_scratch,
                             max_write,
-                        ) {
-                            FlushAction::Close => close_now = true,
-                            FlushAction::ArmWritable => {
-                                if conn.write_stall_since_ms.is_none() {
-                                    conn.write_stall_since_ms = Some(now);
-                                }
-                                sync_poll_mask(uv, conn);
-                            }
-                            _ => {}
-                        }
-                        if conn.core.pending_write_bytes() == 0 {
-                            conn.write_stall_since_ms = None;
-                        } else if conn.write_stall_since_ms.is_none() {
-                            conn.write_stall_since_ms = Some(now);
-                        }
+                            now,
+                        );
                     }
                     if !close_now && conn.core.read_ended {
                         sync_poll_mask(uv, conn);
@@ -350,16 +339,15 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
                 }
                 ConnAction::CloseAfterWrite { consumed } => {
                     conn.core.consume_read(consumed);
-                    match conn.core.write_direct_or_queue(
+                    close_now = write_reply_and_track_stall(
+                        uv,
+                        conn,
                         &reply_bytes,
                         true,
                         tls_enc_scratch,
                         max_write,
-                    ) {
-                        FlushAction::Close => close_now = true,
-                        FlushAction::ArmWritable => sync_poll_mask(uv, conn),
-                        _ => {}
-                    }
+                        now,
+                    );
                 }
                 ConnAction::CloseNow => close_now = true,
             }
@@ -378,6 +366,37 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
         let cbs = state.borrow_mut().callbacks.take();
         finish_eof(state, conn_id, cbs);
     }
+}
+
+fn write_reply_and_track_stall(
+    uv: &UvApi,
+    conn: &mut ClientConn,
+    reply_bytes: &[u8],
+    close_after: bool,
+    tls_enc_scratch: &mut Vec<u8>,
+    max_write: usize,
+    now: u64,
+) -> bool {
+    let mut close_now = false;
+    match conn
+        .core
+        .write_direct_or_queue(reply_bytes, close_after, tls_enc_scratch, max_write)
+    {
+        FlushAction::Close | FlushAction::CloseDropped => close_now = true,
+        FlushAction::ArmWritable => {
+            if conn.write_stall_since_ms.is_none() {
+                conn.write_stall_since_ms = Some(now);
+            }
+            sync_poll_mask(uv, conn);
+        }
+        _ => {}
+    }
+    if conn.core.pending_write_bytes() == 0 {
+        conn.write_stall_since_ms = None;
+    } else if conn.write_stall_since_ms.is_none() {
+        conn.write_stall_since_ms = Some(now);
+    }
+    close_now
 }
 
 fn finish_eof(
@@ -497,8 +516,11 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
                 if req_ms > 0 {
                     cb.expire_h2_streams(id, now, req_ms, &mut tick_reply);
                 }
-                let tick_close =
-                    cb.on_conn_tick(id, now, conn.last_active_ms, idle_ms, &mut tick_reply);
+                let tick_close = if conn.core.pending_write_bytes() == 0 {
+                    cb.on_conn_tick(id, now, conn.last_active_ms, idle_ms, &mut tick_reply)
+                } else {
+                    false
+                };
                 if !tick_reply.is_empty() || tick_close {
                     match conn.core.write_direct_or_queue(
                         &tick_reply,
@@ -506,7 +528,7 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
                         tls_enc_scratch,
                         max_write,
                     ) {
-                        FlushAction::Close => {
+                        FlushAction::Close | FlushAction::CloseDropped => {
                             ids.push(id);
                             continue;
                         }
@@ -549,10 +571,11 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
                     ids.push(id);
                     continue;
                 }
-            } else if !has_pending_output {
+            }
+            if !has_pending_output {
                 let elapsed = now.saturating_sub(conn.last_active_ms);
                 let idle = cbs.as_mut().is_none_or(|cb| cb.is_conn_idle(id));
-                if (idle && idle_ms > 0 && elapsed >= idle_ms)
+                if (!partial && idle && idle_ms > 0 && elapsed >= idle_ms)
                     || (!idle && resp_ms > 0 && elapsed >= resp_ms)
                 {
                     ids.push(id);

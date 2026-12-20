@@ -94,6 +94,7 @@ pub fn create_engine2_server(
         out_meta: SharedSlab::new(DEFAULT_OUT_SLOTS * OUT_SLOT_U32S * 4, 16),
         out_data: SharedSlab::new(DEFAULT_OUT_DATA_BYTES, 16),
         batch_count: 0,
+        dispatching_batch_count: 0,
         batch_data_pos: 0,
         batch_heads: Vec::with_capacity(64 * 1024),
         batch_req_ids: Vec::with_capacity(DEFAULT_IN_SLOTS),

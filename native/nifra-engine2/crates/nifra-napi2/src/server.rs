@@ -82,7 +82,7 @@ impl Engine2Server {
             shared: &self.shared,
         };
         let ok = f(&self.server, st, &mut stamp);
-        st.scratch_frame = frame;
+        st.restore_scratch_frame(frame);
         ok
     }
 }
@@ -154,6 +154,7 @@ impl Engine2Server {
             }
         };
         ops::fire_deferred_aborts(&self.shared);
+        ops::fire_deferred_tunnel_closes(&self.shared);
         ok
     }
 
@@ -347,7 +348,14 @@ impl Engine2Server {
     #[napi(catch_unwind)]
     pub fn tunnel_pause_read(&self, tunnel_id: u32) -> bool {
         if tunnel_id & 0x8000_0000 != 0 {
-            return false;
+            let mut st = self.shared.borrow_mut();
+            let Some(&(conn_id, stream_id)) = st.h2_tunnels.get(&tunnel_id) else {
+                return false;
+            };
+            let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
+                return false;
+            };
+            return h2.conn.pause_connect_stream(stream_id);
         }
         self.server.pause_read(tunnel_id)
     }
@@ -355,7 +363,32 @@ impl Engine2Server {
     #[napi(catch_unwind)]
     pub fn tunnel_resume_read(&self, tunnel_id: u32) -> bool {
         if tunnel_id & 0x8000_0000 != 0 {
-            return false;
+            let (resumed, closed) = {
+                let mut st = self.shared.borrow_mut();
+                let Some(&(conn_id, stream_id)) = st.h2_tunnels.get(&tunnel_id) else {
+                    return false;
+                };
+                let mut frame = std::mem::take(&mut st.scratch_frame);
+                frame.clear();
+                let (resumed, closed) =
+                    if let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) {
+                        let ok = h2.conn.resume_connect_stream(stream_id, &mut frame);
+                        let closed = !frame.is_empty()
+                            && self.server.write_to_conn(conn_id, &frame, false)
+                                == nifra_io2::WriteResult::Closed;
+                        (ok, closed)
+                    } else {
+                        (false, false)
+                    };
+                st.restore_scratch_frame(frame);
+                if closed {
+                    crate::dispatch_events::abort_conn_siblings(&mut st, conn_id);
+                }
+                (resumed, closed)
+            };
+            ops::fire_deferred_aborts(&self.shared);
+            ops::fire_deferred_tunnel_closes(&self.shared);
+            return resumed && !closed;
         }
         self.server.resume_read(tunnel_id)
     }

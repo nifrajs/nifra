@@ -66,7 +66,10 @@ impl HpackDecoder {
                 self.insert(name.clone(), val.clone());
                 out.push((name, val));
             } else if (first & 0x20) != 0 {
-                // Dynamic Table Size Update (6.3)
+                // Dynamic Table Size Update (6.3): RFC 7541 §4.2 forbids updates after any field.
+                if !out.is_empty() {
+                    return Err("hpack table size update after header field");
+                }
                 let (new_max, n) = decode_int(&input[pos..], 5)?;
                 pos += n;
                 if new_max > self.protocol_max_size {
@@ -156,12 +159,51 @@ fn latin1_len(s: &str) -> usize {
     }
 }
 
-type DynEntry = (Box<[u8]>, Box<[u8]>);
+#[derive(Clone, Copy)]
+struct DynSlot {
+    off: u32,
+    name_len: u16,
+    val_len: u16,
+    name_hash: u32,
+    pair_hash: u32,
+    seq: u64,
+}
+
+const HPACK_INDEX_SLOTS: usize = 64;
+const HPACK_INDEX_MASK: usize = HPACK_INDEX_SLOTS - 1;
+
+#[inline]
+fn fnv1a_lower(bytes: &[u8]) -> u32 {
+    let mut h: u32 = 0x811c_9dc5;
+    for &b in bytes {
+        h ^= u32::from(b.to_ascii_lowercase());
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    h
+}
+
+#[inline]
+fn fnv1a_pair(name_hash: u32, val: &[u8]) -> u32 {
+    let mut h = name_hash ^ 0xff;
+    h = h.wrapping_mul(0x0100_0193);
+    for &b in val {
+        h ^= u32::from(b);
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    h
+}
 
 /// Stateful RFC 7541 HPACK response encoder with bounded dynamic table.
-/// Steady-state repeated headers hit the dynamic table with zero heap allocations.
+/// Uses a single contiguous ring arena (no per-entry Box allocations) and a fixed-size
+/// direct-mapped non-SipHash index for O(1) lookup on repeated headers.
 pub struct HpackEncoder {
-    dynamic: VecDeque<DynEntry>,
+    dynamic: VecDeque<DynSlot>,
+    arena: Vec<u8>,
+    head: usize,
+    tail: usize,
+    next_seq: u64,
+    pair_index: [u64; HPACK_INDEX_SLOTS],
+    name_index: [u64; HPACK_INDEX_SLOTS],
     dyn_size: usize,
     max_size: usize,
     local_cap: usize,
@@ -174,6 +216,12 @@ impl HpackEncoder {
         let initial = local_cap.min(4096);
         Self {
             dynamic: VecDeque::new(),
+            arena: Vec::new(),
+            head: 0,
+            tail: 0,
+            next_seq: 1,
+            pair_index: [0; HPACK_INDEX_SLOTS],
+            name_index: [0; HPACK_INDEX_SLOTS],
             dyn_size: 0,
             max_size: initial,
             local_cap,
@@ -207,16 +255,45 @@ impl HpackEncoder {
     }
 
     #[inline]
-    fn find_dynamic(&self, name: &[u8], val: &[u8]) -> (Option<usize>, Option<usize>) {
-        let mut name_match = None;
-        for (pos, (k, v)) in self.dynamic.iter().enumerate() {
-            if k.eq_ignore_ascii_case(name) {
-                let idx = STATIC_LEN + 1 + pos;
-                if v.as_ref() == val {
+    fn slot_by_seq(&self, seq: u64) -> Option<(usize, &DynSlot)> {
+        if seq == 0 || seq >= self.next_seq {
+            return None;
+        }
+        let pos = (self.next_seq - 1 - seq) as usize;
+        let slot = self.dynamic.get(pos)?;
+        (slot.seq == seq).then_some((pos, slot))
+    }
+
+    #[inline]
+    fn find_dynamic(
+        &self,
+        name: &[u8],
+        val: &[u8],
+        name_hash: u32,
+        pair_hash: u32,
+    ) -> (Option<usize>, Option<usize>) {
+        let p_seq = self.pair_index[pair_hash as usize & HPACK_INDEX_MASK];
+        if let Some((pos, slot)) = self.slot_by_seq(p_seq) {
+            if slot.pair_hash == pair_hash && slot.name_hash == name_hash {
+                let off = slot.off as usize;
+                let nlen = slot.name_len as usize;
+                let vlen = slot.val_len as usize;
+                let k = &self.arena[off..off + nlen];
+                let v = &self.arena[off + nlen..off + nlen + vlen];
+                if k.eq_ignore_ascii_case(name) && v == val {
+                    let idx = STATIC_LEN + 1 + pos;
                     return (Some(idx), Some(idx));
                 }
-                if name_match.is_none() {
-                    name_match = Some(idx);
+            }
+        }
+        let mut name_match = None;
+        let n_seq = self.name_index[name_hash as usize & HPACK_INDEX_MASK];
+        if let Some((pos, slot)) = self.slot_by_seq(n_seq) {
+            if slot.name_hash == name_hash {
+                let off = slot.off as usize;
+                let nlen = slot.name_len as usize;
+                if self.arena[off..off + nlen].eq_ignore_ascii_case(name) {
+                    name_match = Some(STATIC_LEN + 1 + pos);
                 }
             }
         }
@@ -240,26 +317,118 @@ impl HpackEncoder {
             || name.eq_ignore_ascii_case("last-modified"))
     }
 
-    fn insert(&mut self, name: &str, val_bytes: &[u8]) {
-        let entry_size = name.len() + val_bytes.len() + ENTRY_OVERHEAD;
-        if entry_size > self.max_size {
-            self.dynamic.clear();
+    fn clear_table(&mut self) {
+        self.dynamic.clear();
+        self.pair_index = [0; HPACK_INDEX_SLOTS];
+        self.name_index = [0; HPACK_INDEX_SLOTS];
+        self.dyn_size = 0;
+        self.head = 0;
+        self.tail = 0;
+    }
+
+    fn pop_oldest(&mut self) -> bool {
+        let Some(old) = self.dynamic.pop_back() else {
             self.dyn_size = 0;
+            self.head = 0;
+            self.tail = 0;
+            return false;
+        };
+        let entry_size = old.name_len as usize + old.val_len as usize + ENTRY_OVERHEAD;
+        self.dyn_size = self.dyn_size.saturating_sub(entry_size);
+        let p_slot = &mut self.pair_index[old.pair_hash as usize & HPACK_INDEX_MASK];
+        if *p_slot == old.seq {
+            *p_slot = 0;
+        }
+        let n_slot = &mut self.name_index[old.name_hash as usize & HPACK_INDEX_MASK];
+        if *n_slot == old.seq {
+            *n_slot = 0;
+        }
+        if let Some(next_back) = self.dynamic.back() {
+            self.tail = next_back.off as usize;
+        } else {
+            self.head = 0;
+            self.tail = 0;
+        }
+        true
+    }
+
+    fn insert(&mut self, name: &str, val_bytes: &[u8], name_hash: u32, pair_hash: u32) {
+        let entry_size = name.len() + val_bytes.len() + ENTRY_OVERHEAD;
+        if entry_size > self.max_size
+            || name.len() > u16::MAX as usize
+            || val_bytes.len() > u16::MAX as usize
+        {
+            self.clear_table();
             return;
         }
-        let lower_name: Box<[u8]> = name.bytes().map(|b| b.to_ascii_lowercase()).collect();
-        let val_box: Box<[u8]> = val_bytes.into();
-        self.dynamic.push_front((lower_name, val_box));
+        let cap = self.max_size;
+        if self.arena.len() < cap {
+            self.arena.resize(cap, 0);
+        }
+        let total = name.len() + val_bytes.len();
+        if total > self.arena.len() {
+            self.clear_table();
+            return;
+        }
+        let off = if self.dynamic.is_empty() {
+            self.head = total;
+            self.tail = 0;
+            0
+        } else if self.head + total <= self.arena.len() {
+            while !self.dynamic.is_empty() && self.tail > self.head && self.tail < self.head + total
+            {
+                self.pop_oldest();
+            }
+            if self.dynamic.is_empty() {
+                self.tail = 0;
+                self.head = total;
+                0
+            } else {
+                let p = self.head;
+                self.head += total;
+                p
+            }
+        } else if self.tail < self.head {
+            while !self.dynamic.is_empty() && self.tail < total {
+                self.pop_oldest();
+            }
+            if self.dynamic.is_empty() {
+                self.tail = 0;
+                self.head = total;
+                0
+            } else {
+                self.head = total;
+                0
+            }
+        } else {
+            self.clear_table();
+            self.head = total;
+            self.tail = 0;
+            0
+        };
+        for (i, b) in name.bytes().enumerate() {
+            self.arena[off + i] = b.to_ascii_lowercase();
+        }
+        self.arena[off + name.len()..off + total].copy_from_slice(val_bytes);
+        let seq = self.next_seq;
+        self.next_seq = self.next_seq.wrapping_add(1).max(1);
+        self.dynamic.push_front(DynSlot {
+            off: off as u32,
+            name_len: name.len() as u16,
+            val_len: val_bytes.len() as u16,
+            name_hash,
+            pair_hash,
+            seq,
+        });
+        self.pair_index[pair_hash as usize & HPACK_INDEX_MASK] = seq;
+        self.name_index[name_hash as usize & HPACK_INDEX_MASK] = seq;
         self.dyn_size += entry_size;
         self.evict();
     }
 
     fn evict(&mut self) {
         while self.dyn_size > self.max_size {
-            if let Some((k, v)) = self.dynamic.pop_back() {
-                self.dyn_size -= k.len() + v.len() + ENTRY_OVERHEAD;
-            } else {
-                self.dyn_size = 0;
+            if !self.pop_oldest() {
                 break;
             }
         }
@@ -270,10 +439,12 @@ impl HpackEncoder {
         if is_h2_forbidden_header(name) {
             return;
         }
+        let name_hash = fnv1a_lower(name.as_bytes());
+        let pair_hash = fnv1a_pair(name_hash, val_bytes);
         let (exact_idx, dyn_name_idx) = if self.dynamic.is_empty() {
             (None, None)
         } else {
-            self.find_dynamic(name.as_bytes(), val_bytes)
+            self.find_dynamic(name.as_bytes(), val_bytes, name_hash, pair_hash)
         };
         if let Some(idx) = exact_idx {
             encode_int(0x80, 7, idx, out);
@@ -292,7 +463,7 @@ impl HpackEncoder {
                 encode_lowercase_string(name.as_bytes(), out);
             }
             encode_raw_string(val_bytes, out);
-            self.insert(name, val_bytes);
+            self.insert(name, val_bytes, name_hash, pair_hash);
         } else {
             if let Some(idx) = name_idx {
                 encode_int(0x00, 4, idx, out);
@@ -357,6 +528,8 @@ fn encode_block_with(
     out: &mut Vec<u8>,
     mut emit_field: impl FnMut(&str, &[u8], &mut Vec<u8>),
 ) {
+    let omit_cl_flag = (status & 0x8000) != 0;
+    let status = status & 0x7FFF;
     encode_status(status, out);
     let mut has_cl = false;
     for (key, val_bytes) in iter_header_block(block) {
@@ -369,7 +542,7 @@ fn encode_block_with(
         encode_int(0x00, 4, 33, out);
         encode_raw_string(date_text, out);
     }
-    if !matches!(status, 100..=199 | 204 | 304) && !(body_len == 0 && has_cl) {
+    if !omit_cl_flag && !matches!(status, 100..=199 | 204 | 304) && !(body_len == 0 && has_cl) {
         encode_int(0x00, 4, 28, out);
         let mut buf = itoa::Buffer::new();
         encode_raw_string(buf.format(body_len).as_bytes(), out);

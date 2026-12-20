@@ -25,6 +25,8 @@ export function beginHttpDiagnostics(
     cachedHeaders ??= Object.fromEntries(source.headers.entries())
     return cachedHeaders
   }
+  // Snapshot headers immediately while native pending request is still alive.
+  readHeaders()
   const request = {
     method: source.method,
     url: `${source.pathname}${source.search}`,
@@ -43,7 +45,6 @@ export function beginHttpDiagnostics(
       finished = true
       response.statusCode = statusCode
       if (resFinish.hasSubscribers) {
-        readHeaders()
         resFinish.publish({ request, response, server })
       }
     },

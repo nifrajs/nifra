@@ -69,6 +69,7 @@ export class Engine2Source {
   private id: number
   private flags: number
   private readonly protocol: string
+  readonly isTls: boolean
   private target: string | undefined
   private authority: string | undefined
   private bodyLen: number
@@ -99,6 +100,7 @@ export class Engine2Source {
     bodyBytes: Uint8Array<ArrayBuffer> | null | undefined,
     contentType: string | null | undefined,
     eagerSignal = false,
+    isTls = false,
   ) {
     this.server = server
     this.id = id
@@ -109,6 +111,7 @@ export class Engine2Source {
     this.authority = authority
     this.flags = flags
     this.protocol = protocol
+    this.isTls = isTls
     this.bodyLen = bodyLen
     this.bodyText = bodyText
     this.bodyBytes = bodyBytes

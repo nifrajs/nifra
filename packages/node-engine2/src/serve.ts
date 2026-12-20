@@ -64,6 +64,11 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     if (options.port !== undefined) {
       throw new TypeError("@nifrajs/node-engine2: `path` and `port` cannot both be specified")
     }
+    if (listenerFd !== undefined) {
+      throw new TypeError(
+        "@nifrajs/node-engine2: `path` and `engine.listenerFd` cannot both be specified",
+      )
+    }
   }
   if (
     listenerFd !== undefined &&
@@ -156,7 +161,11 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     assertU32("http2.maxConcurrentStreams", http2Options.maxConcurrentStreams)
     assertU32("http2.initialWindowSize", http2Options.initialWindowSize)
     assertU32("http2.maxFrameSize", http2Options.maxFrameSize)
-    assertU32("http2.maxHeaderListSize", http2Options.maxHeaderListSize)
+    if (http2Options.maxHeaderListSize !== undefined) {
+      throw new TypeError(
+        "@nifrajs/node-engine2: `http2.maxHeaderListSize` is not supported yet; use `engine.maxHeaderBytes` instead",
+      )
+    }
     assertU32("http2.headerTableSize", http2Options.headerTableSize)
     assertU32("http2.maxSendBuffer", http2Options.maxSendBuffer)
     assertU32("http2.keepAliveIntervalMs", http2Options.keepAliveIntervalMs)
@@ -167,14 +176,19 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
   if (wsDeflate !== undefined) {
     assertU32("wsDeflate.threshold", wsDeflate.threshold)
     assertU32("wsDeflate.maxDecompressedSize", wsDeflate.maxDecompressedSize)
-    if (
-      wsDeflate.serverMaxWindowBits !== undefined &&
-      (!Number.isInteger(wsDeflate.serverMaxWindowBits) ||
-        wsDeflate.serverMaxWindowBits < 9 ||
-        wsDeflate.serverMaxWindowBits > 15)
-    ) {
+    if (wsDeflate.serverNoContextTakeover === false) {
+      throw new TypeError(
+        "@nifrajs/node-engine2: `wsDeflate.serverNoContextTakeover: false` is not supported",
+      )
+    }
+    if (wsDeflate.clientNoContextTakeover === false) {
+      throw new TypeError(
+        "@nifrajs/node-engine2: `wsDeflate.clientNoContextTakeover: false` is not supported",
+      )
+    }
+    if (wsDeflate.serverMaxWindowBits !== undefined && wsDeflate.serverMaxWindowBits !== 15) {
       throw new RangeError(
-        "@nifrajs/node-engine2: `wsDeflate.serverMaxWindowBits` must be an integer between 9 and 15",
+        "@nifrajs/node-engine2: `wsDeflate.serverMaxWindowBits` only supports 15",
       )
     }
     if (
@@ -196,6 +210,18 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
       )
     }
   }
+  const nativeHttp2Options =
+    http2Options === undefined
+      ? undefined
+      : {
+          ...http2Options,
+          ...(http2Options.keepAliveIntervalMs !== undefined && {
+            pingIntervalMs: http2Options.keepAliveIntervalMs,
+          }),
+          ...(http2Options.keepAliveTimeoutMs !== undefined && {
+            pingTimeoutMs: http2Options.keepAliveTimeoutMs,
+          }),
+        }
   let activeTls: TlsOptions | undefined = options.tls
   const nativeTls = activeTls !== undefined ? normalizeTlsOptions(activeTls) : undefined
   const nativeOpts: Engine2NativeOptions = {
@@ -209,7 +235,7 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     ...(maxBodySize !== undefined && { maxBodySize }),
     ...(options.oversizeWindow !== undefined && { oversizeWindow: options.oversizeWindow }),
     ...(http2Enabled !== undefined && { http2: http2Enabled }),
-    ...(http2Options !== undefined && { http2Options }),
+    ...(nativeHttp2Options !== undefined && { http2Options: nativeHttp2Options }),
     ...(options.engine?.reusePort !== undefined && { reusePort: options.engine.reusePort }),
     ...(options.engine?.idleTimeoutMs !== undefined && {
       idleTimeoutMs: options.engine.idleTimeoutMs,
@@ -324,6 +350,7 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     queue,
     inflight,
     protocol,
+    isTls: activeTls !== undefined,
     policy,
     policedHost,
     checkHost,
@@ -357,10 +384,10 @@ export function serve(app: FetchHandler, options: ServeOptions = {}): Promise<En
     }
     try {
       await lifecycle("stopping")
+      if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs))
       nativeServer.stopListening()
       wsRegistry?.closeAll()
       connectRegistry?.closeAll()
-      if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs))
       const deadline = Date.now() + drainMs
       while ((inflight.size > 0 || nativeServer.hasUnsentOutput()) && Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, DRAIN_POLL_MS))

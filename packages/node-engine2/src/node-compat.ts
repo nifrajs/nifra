@@ -293,7 +293,7 @@ export function createNodeCompat(request: Request): NodeCompatPair {
   }
   const socket = new CompatSocket(
     source?.clientIp,
-    parsedUrl.protocol === "https:",
+    source !== undefined ? source.isTls : parsedUrl.protocol === "https:",
     request,
     source,
     {
@@ -356,7 +356,7 @@ export function createNodeCompat(request: Request): NodeCompatPair {
     rawHeaders.push(name, value)
     const prev = req.headers[name]
     if (prev === undefined) {
-      req.headers[name] = value
+      req.headers[name] = name === "set-cookie" ? [value] : value
     } else if (Array.isArray(prev)) {
       prev.push(value)
     } else if (name === "set-cookie") {

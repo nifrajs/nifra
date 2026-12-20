@@ -103,7 +103,7 @@ pub(crate) fn ws_publish(
                 ws.encode_outbound(opcode, payload, &mut frame);
             }
             let sent = write_ws_bytes(server, st, ws_id, &frame);
-            st.scratch_frame = frame;
+            st.restore_scratch_frame(frame);
             sent
         } else {
             write_ws_bytes(server, st, ws_id, &plain_frame)

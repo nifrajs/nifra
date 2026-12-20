@@ -73,12 +73,49 @@ pub(crate) fn on_h2_data(
         events.clear();
         h2.conn.set_dispatched_open(h2.active_streams.len());
         let (consumed, should_close) = h2.conn.feed(read_buf, &mut events, write_buf);
+        if h2.conn.receiving_len() == 0 {
+            if !h2.receiving_since.is_empty() {
+                h2.receiving_since.clear();
+            }
+        } else {
+            let cached = h2.conn.cached_now_ms();
+            let now_ms = if cached != 0 {
+                cached
+            } else {
+                #[cfg(unix)]
+                {
+                    nifra_io2::monotonic_ms()
+                }
+                #[cfg(not(unix))]
+                {
+                    h2.conn.now_ms()
+                }
+            };
+            for sid in h2.conn.receiving_stream_ids_iter() {
+                h2.receiving_since.entry(sid).or_insert(now_ms);
+            }
+        }
         (events, consumed, should_close)
     };
 
     let mut aborted = Vec::new();
     let mut tunnel_closed = Vec::new();
     let mut tunnel_eofs = Vec::new();
+    if events.iter().any(|e| matches!(e, H2Event::Reset(_))) {
+        let mut reset_ids = U32Set::default();
+        for ev in &events {
+            if let H2Event::Reset(sid) = *ev {
+                reset_ids.insert(sid);
+            }
+        }
+        events.retain(|ev| match ev {
+            H2Event::HeadStream(req) => !reset_ids.contains(&req.stream_id),
+            H2Event::BodyChunk { stream_id, .. } | H2Event::BodyTrailers { stream_id, .. } => {
+                !reset_ids.contains(stream_id)
+            }
+            _ => true,
+        });
+    }
     for ev in events.drain(..) {
         match ev {
             H2Event::Reset(stream_id) => {
@@ -182,6 +219,25 @@ pub(crate) fn on_h2_data(
                     abi::FLAG_IS_H2 | abi::FLAG_STREAM_BODY,
                     write_buf,
                 );
+            }
+            H2Event::BodyTrailers {
+                stream_id,
+                trailers,
+            } => {
+                let mut st = shared.borrow_mut();
+                let req_id = st
+                    .conns
+                    .get(conn_id)
+                    .and_then(|c| c.h2.as_ref())
+                    .and_then(|h2| h2.active_streams.get(&stream_id).copied());
+                if let Some(rid) = req_id {
+                    if let Some(pending) = st.pending.get_mut(rid) {
+                        pending
+                            .cold
+                            .get_or_insert_with(Default::default)
+                            .req_trailers = Some(trailers);
+                    }
+                }
             }
             H2Event::BodyChunk {
                 stream_id,
@@ -305,6 +361,9 @@ fn enqueue_h2_request(
         drop(st);
         flush_batch_preserving_h2_reply(shared, conn_id, write_buf);
         st = shared.borrow_mut();
+        if !st.conns.get(conn_id).is_some_and(|c| c.h2.is_some()) {
+            return;
+        }
     }
 
     let is_json_ct = raw_ct
@@ -372,6 +431,7 @@ fn enqueue_h2_request(
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum H2BlockWrite {
     Written,
+    Reset,
     Closed,
     Missing,
 }
@@ -399,7 +459,7 @@ pub(crate) fn finish_h2_block_on_conns(
         frame.extend_from_slice(&h2.pending_reply);
         h2.pending_reply.clear();
     }
-    if trailers.is_empty() {
+    let ok = if trailers.is_empty() {
         h2.conn.encode_response_block_with_trailers(
             stream_id,
             status,
@@ -408,7 +468,7 @@ pub(crate) fn finish_h2_block_on_conns(
             body,
             &[],
             frame,
-        );
+        )
     } else {
         let trailer_pairs: Vec<(&str, &str)> = trailers
             .iter()
@@ -422,10 +482,12 @@ pub(crate) fn finish_h2_block_on_conns(
             body,
             &trailer_pairs,
             frame,
-        );
-    }
+        )
+    };
     if server.write_to_conn(conn_id, frame, false) == WriteResult::Closed {
         H2BlockWrite::Closed
+    } else if !ok {
+        H2BlockWrite::Reset
     } else {
         H2BlockWrite::Written
     }
@@ -482,7 +544,7 @@ pub(crate) fn h2_write_head(
     let mut frame = std::mem::take(&mut st.scratch_frame);
     let write_res = {
         let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
-            st.scratch_frame = frame;
+            st.restore_scratch_frame(frame);
             return false;
         };
         let chunks = flat_headers.as_chunks::<2>().0;
@@ -536,7 +598,7 @@ pub(crate) fn h2_write_head(
         }
         server.write_to_conn(conn_id, &frame, false)
     };
-    st.scratch_frame = frame;
+    st.restore_scratch_frame(frame);
     if write_res == WriteResult::Closed {
         abort_conn_siblings(st, conn_id);
         return false;
@@ -558,7 +620,7 @@ pub(crate) fn h2_write_data(
     let mut frame = std::mem::take(&mut st.scratch_frame);
     let (res, outcome, overflowed, removed_req, aborted_req) = {
         let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
-            st.scratch_frame = frame;
+            st.restore_scratch_frame(frame);
             return false;
         };
         let removed_req = if end_stream {
@@ -570,7 +632,7 @@ pub(crate) fn h2_write_data(
         };
         let has_trailers = end_stream && !trailers.is_empty();
         take_pending_reply_into(h2, &mut frame);
-        let outcome = if chunk.is_empty() && has_trailers {
+        let outcome = if chunk.is_empty() && has_trailers && !h2.conn.has_queued_data(stream_id) {
             DataOutcome::Sent
         } else {
             h2.conn
@@ -600,7 +662,7 @@ pub(crate) fn h2_write_data(
         let res = server.write_to_conn(conn_id, &frame, false);
         (res, outcome, overflowed, removed_req, aborted_req)
     };
-    st.scratch_frame = frame;
+    st.restore_scratch_frame(frame);
     if res == WriteResult::Closed {
         abort_conn_siblings(st, conn_id);
         if let Some(req_id) = removed_req.or(aborted_req) {
@@ -636,7 +698,7 @@ pub(crate) fn h2_write_tunnel_data(
     let mut frame = std::mem::take(&mut st.scratch_frame);
     let (res, outcome, overflowed, overflow_tid) = {
         let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
-            st.scratch_frame = frame;
+            st.restore_scratch_frame(frame);
             return 0;
         };
         take_pending_reply_into(h2, &mut frame);
@@ -654,7 +716,7 @@ pub(crate) fn h2_write_tunnel_data(
         let res = server.write_to_conn(conn_id, &frame, false);
         (res, outcome, overflowed, overflow_tid)
     };
-    st.scratch_frame = frame;
+    st.restore_scratch_frame(frame);
     if res == WriteResult::Closed {
         if let Some(tid) = overflow_tid {
             st.h2_tunnels.remove(&tid);
@@ -686,14 +748,14 @@ pub(crate) fn h2_abort_stream(
     let mut frame = std::mem::take(&mut st.scratch_frame);
     let alive = {
         let Some(h2) = release_h2_stream_on_conns(&mut st.conns, conn_id, stream_id) else {
-            st.scratch_frame = frame;
+            st.restore_scratch_frame(frame);
             return false;
         };
         take_pending_reply_into(h2, &mut frame);
         h2.conn.encode_rst(stream_id, &mut frame);
         server.write_to_conn(conn_id, &frame, false) != WriteResult::Closed
     };
-    st.scratch_frame = frame;
+    st.restore_scratch_frame(frame);
     if !alive {
         abort_conn_siblings(st, conn_id);
     }
@@ -718,7 +780,7 @@ pub(crate) fn h2_resume_stream_body(
     let mut frame = std::mem::take(&mut st.scratch_frame);
     let (resumed, closed) = {
         let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
-            st.scratch_frame = frame;
+            st.restore_scratch_frame(frame);
             return false;
         };
         take_pending_reply_into(h2, &mut frame);
@@ -727,7 +789,7 @@ pub(crate) fn h2_resume_stream_body(
             && server.write_to_conn(conn_id, &frame, false) == WriteResult::Closed;
         (resumed, closed)
     };
-    st.scratch_frame = frame;
+    st.restore_scratch_frame(frame);
     if closed {
         abort_conn_siblings(st, conn_id);
         return false;

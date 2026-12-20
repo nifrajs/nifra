@@ -17,6 +17,9 @@ const MAX_WRITE_BUF_BYTES: usize = 16 * 1024 * 1024;
 pub enum WriteResult {
     Written,
     Backpressured,
+    /// All bytes were written (or queued) and the connection closed as requested.
+    ClosedAfterWrite,
+    /// Delivery failed, was dropped by the write queue limit, or the connection was missing.
     Closed,
 }
 
@@ -26,6 +29,8 @@ pub enum FlushAction {
     ArmWritable,
     DisarmWritable,
     Close,
+    /// Close because a write failed or exceeded the write buffer limit (bytes were dropped).
+    CloseDropped,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,8 +194,10 @@ impl ConnCore {
         }
         let flush_err = !failed
             && !tls_out.is_empty()
-            && self.write_raw_direct_or_queue(tls_out, false, MAX_WRITE_BUF_BYTES)
-                == FlushAction::Close;
+            && matches!(
+                self.write_raw_direct_or_queue(tls_out, false, MAX_WRITE_BUF_BYTES),
+                FlushAction::Close | FlushAction::CloseDropped
+            );
         tls_out.clear();
         if tls_out.capacity() > SHRINK_THRESHOLD {
             tls_out.shrink_to(4096);
@@ -280,7 +287,7 @@ impl ConnCore {
                     continue;
                 }
                 if n == 0 {
-                    return FlushAction::Close;
+                    return FlushAction::CloseDropped;
                 }
                 let err = io::Error::last_os_error();
                 if err.kind() == io::ErrorKind::Interrupted {
@@ -289,7 +296,7 @@ impl ConnCore {
                 if err.kind() == io::ErrorKind::WouldBlock {
                     break;
                 }
-                return FlushAction::Close;
+                return FlushAction::CloseDropped;
             }
         }
         if !slice.is_empty() {
@@ -299,7 +306,7 @@ impl ConnCore {
                 MAX_WRITE_BUF_BYTES
             };
             if self.pending_write_bytes().saturating_add(slice.len()) > limit {
-                return FlushAction::Close;
+                return FlushAction::CloseDropped;
             }
             self.write_buf.extend_from_slice(slice);
         }

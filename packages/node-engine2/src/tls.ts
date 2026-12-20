@@ -101,6 +101,11 @@ export function normalizeTlsOptions(tls: TlsOptions): NativeTlsOptions {
   if (tls.ecdhCurve !== undefined && typeof tls.ecdhCurve !== "string") {
     throw new TypeError("@nifrajs/node-engine2: `tls.ecdhCurve` must be a string")
   }
+  if (tls.rejectUnauthorized === false) {
+    throw new TypeError(
+      "@nifrajs/node-engine2: `tls.rejectUnauthorized: false` is not supported; pass trusted CAs via `tls.ca`",
+    )
+  }
   const certPem = toPemBuffer(tls.cert, tls.cert_file_name, "cert")
   const rawKeyPem = toPemBuffer(tls.key, tls.key_file_name, "key")
   const keyPem = decryptKeyIfNeeded(rawKeyPem, tls.passphrase)

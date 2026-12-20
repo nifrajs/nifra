@@ -29,9 +29,27 @@ export async function serveWithNodeFallback(
       "@nifrajs/node-engine2: `onConnect` is not supported by `@nifrajs/node` fallback",
     )
   }
-  if (options.http2 === true) {
+  if (options.http2 === true || (typeof options.http2 === "object" && options.http2 !== null)) {
     throw new TypeError(
       "@nifrajs/node-engine2: `http2` is not supported by `@nifrajs/node` fallback",
+    )
+  }
+  if (
+    options.compression === true ||
+    (typeof options.compression === "object" && options.compression.enabled === true)
+  ) {
+    throw new TypeError(
+      "@nifrajs/node-engine2: `compression` is not supported by `@nifrajs/node` fallback",
+    )
+  }
+  if (
+    options.wsDeflate === true ||
+    (typeof options.wsDeflate === "object" && options.wsDeflate.enabled === true) ||
+    options.engine?.wsDeflate === true ||
+    (typeof options.engine?.wsDeflate === "object" && options.engine.wsDeflate.enabled === true)
+  ) {
+    throw new TypeError(
+      "@nifrajs/node-engine2: `wsDeflate` is not supported by `@nifrajs/node` fallback",
     )
   }
   if (options.path !== undefined) {
