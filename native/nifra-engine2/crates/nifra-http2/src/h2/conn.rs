@@ -1078,8 +1078,10 @@ impl H2Conn {
         if let Some(st) = self.streaming_streams.get_mut(&hdr.stream_id) {
             let end_stream = (hdr.flags & FLAG_END_STREAM) != 0;
             // Credit is spent by the whole frame, padding included; a peer past it broke flow control.
+            // A frame that spends nothing (an empty END_STREAM) cannot overdraw a window that a
+            // SETTINGS change already pushed below zero (RFC 9113 6.9.1).
             st.recv_window -= payload.len() as i64;
-            if st.recv_window < 0 {
+            if st.recv_window < 0 && !payload.is_empty() {
                 self.reset_stream(hdr.stream_id, ERR_FLOW_CONTROL_ERROR, out_events, out_reply);
                 return Ok(());
             }
@@ -1129,7 +1131,7 @@ impl H2Conn {
             let spent = payload.len() as i64;
             let window = self.connect_recv_window.entry(hdr.stream_id).or_insert(0);
             *window -= spent;
-            if *window < 0 {
+            if *window < 0 && spent > 0 {
                 // The peer sent past the credit it holds, for example while the tunnel is paused.
                 self.reset_stream(hdr.stream_id, ERR_FLOW_CONTROL_ERROR, out_events, out_reply);
                 out_events.push(H2Event::ConnectClose(hdr.stream_id));
@@ -1856,6 +1858,55 @@ mod tests {
             .any(|e| matches!(e, H2Event::ConnectData(1, d) if d == b"ping")));
         assert!(events.iter().any(|e| matches!(e, H2Event::ConnectClose(1))));
         assert!(!conn.is_connect_stream(1));
+    }
+
+    #[test]
+    fn an_empty_end_stream_is_accepted_after_a_settings_ack_overdrew_the_window() {
+        let config = H2Config {
+            initial_window_size: 16_384,
+            ..H2Config::default()
+        };
+        let mut conn = H2Conn::with_config(ParseLimits::default(), config);
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let mut wire = CLIENT_PREFACE.to_vec();
+        wire.extend_from_slice(&h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS,
+            1,
+            &connect_headers_block(),
+        ));
+        conn.feed(&wire, &mut events, &mut reply);
+        assert!(conn.pause_connect_stream(1));
+        let mut data = Vec::new();
+        for _ in 0..2 {
+            data.extend_from_slice(&h2_frame(TYPE_DATA, 0, 1, &[1u8; 16_384]));
+        }
+        data.extend_from_slice(&h2_frame(TYPE_SETTINGS, FLAG_ACK, 0, &[]));
+        conn.feed(&data, &mut events, &mut reply);
+        events.clear();
+        reply.clear();
+        let fin = h2_frame(TYPE_DATA, FLAG_END_STREAM, 1, &[]);
+        let (_, close) = conn.feed(&fin, &mut events, &mut reply);
+        assert!(!close);
+        assert!(rst_codes(&reply).is_empty(), "{:?}", rst_codes(&reply));
+        assert!(events.iter().any(|e| matches!(e, H2Event::ConnectClose(1))));
+    }
+
+    #[test]
+    fn a_connect_request_without_authority_is_malformed() {
+        let mut conn = H2Conn::new(ParseLimits::default());
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let mut wire = CLIENT_PREFACE.to_vec();
+        // :method CONNECT and :path / as literals with incremental indexing; no :authority.
+        let mut block = vec![0x42, 7];
+        block.extend_from_slice(b"CONNECT");
+        block.extend_from_slice(&[0x44, 1, b'/']);
+        wire.extend_from_slice(&h2_frame(TYPE_HEADERS, FLAG_END_HEADERS, 1, &block));
+        conn.feed(&wire, &mut events, &mut reply);
+        assert_eq!(rst_codes(&reply), vec![(1, ERR_PROTOCOL_ERROR)]);
+        assert!(!events
+            .iter()
+            .any(|e| matches!(e, H2Event::Request(_) | H2Event::HeadStream(_))));
     }
 
     #[test]

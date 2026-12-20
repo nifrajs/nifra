@@ -37,6 +37,11 @@ pub enum ConnAction {
     RefuseAfterWrite {
         consumed: usize,
     },
+    /// Keep the connection for now but commit it to a refusal: the close that eventually sends the
+    /// parked refusal discards unread input first, whichever path performs it.
+    RefusePending {
+        consumed: usize,
+    },
     CloseNow,
 }
 
@@ -80,9 +85,10 @@ pub trait UvCallbacks {
         true
     }
     /// Returns `true` while the connection owes the peer an HTTP response: not an upgraded
-    /// protocol, not idle. The response deadline applies only to these.
-    fn is_awaiting_response(&mut self, conn_id: u32) -> bool {
-        !self.is_conn_idle(conn_id)
+    /// protocol, not idle. The response deadline applies only to these, so a callback set that
+    /// does not override this never arms it.
+    fn is_awaiting_response(&mut self, _conn_id: u32) -> bool {
+        false
     }
     /// Returns the active streamed request ID while an HTTP/1 request body is still arriving.
     fn body_receiving_id(&mut self, _conn_id: u32) -> Option<u32> {

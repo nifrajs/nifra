@@ -196,10 +196,17 @@ pub(crate) fn tunnel_close(
             .and_then(|c| c.h2.as_ref())
             .is_some_and(|h2| h2.conn.is_connect_stream(stream_id));
         if graceful && peer_still_open {
-            return h2_write_data(server, st, conn_id, stream_id, &[], true, &[]);
+            let ok = h2_write_data(server, st, conn_id, stream_id, &[], true, &[]);
+            if ok {
+                if let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) {
+                    h2.tunnel_local_done.insert(stream_id);
+                }
+            }
+            return ok;
         }
         st.h2_tunnels.remove(&tunnel_id);
         if let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) {
+            h2.tunnel_local_done.remove(&stream_id);
             h2.tunnel_streams.remove(&stream_id);
             h2.pending_connect_events.remove(&stream_id);
             if !graceful {
@@ -207,7 +214,7 @@ pub(crate) fn tunnel_close(
                 let mut frame = std::mem::take(&mut st.scratch_frame);
                 frame.clear();
                 h2.conn.encode_rst(stream_id, &mut frame);
-                let res = server.write_to_conn(conn_id, &frame, false);
+                let res = h2.emit(server, conn_id, &frame);
                 st.restore_scratch_frame(frame);
                 if res == WriteResult::Closed {
                     crate::dispatch_events::abort_conn_siblings(st, conn_id);

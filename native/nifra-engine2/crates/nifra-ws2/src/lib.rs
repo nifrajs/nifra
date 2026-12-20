@@ -384,6 +384,19 @@ mod tests {
     }
 
     #[test]
+    fn no_pong_follows_our_own_close() {
+        let mut ws = WsConn::new(4096);
+        ws.mark_close_sent();
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        ws.feed(
+            &mask_client_frame(OP_PING, true, b"p"),
+            &mut events,
+            &mut reply,
+        );
+        assert!(reply.is_empty());
+    }
+
+    #[test]
     fn non_minimal_payload_lengths_fail_with_1002() {
         for frame in [
             vec![0x81u8, 0xfe, 0x00, 0x01, 0, 0, 0, 0, 0x41],

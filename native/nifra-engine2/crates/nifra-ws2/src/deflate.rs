@@ -147,10 +147,17 @@ impl DeflateContext {
         let cap = self.cfg.max_decompressed_size.min(max_size);
         if let Some(ref mut dec) = self.decoder {
             let out = decompress_with(dec, payload, cap, false, &self.history)?;
-            self.history.extend_from_slice(&out);
-            if self.history.len() > 2 * HISTORY_WINDOW {
-                let drop_to = self.history.len() - HISTORY_WINDOW;
-                self.history.drain(..drop_to);
+            if out.len() >= HISTORY_WINDOW {
+                // Only the last window can serve as a dictionary: never copy a whole large message.
+                self.history.clear();
+                self.history
+                    .extend_from_slice(&out[out.len() - HISTORY_WINDOW..]);
+            } else {
+                self.history.extend_from_slice(&out);
+                if self.history.len() > 2 * HISTORY_WINDOW {
+                    let drop_to = self.history.len() - HISTORY_WINDOW;
+                    self.history.drain(..drop_to);
+                }
             }
             Ok(out)
         } else {
@@ -587,6 +594,27 @@ mod tests {
         // A match of length 5 at distance 5 reaches back into the previous message.
         let second = hex(&[0xf2, 0x00, 0x11, 0x00, 0x00]);
         assert_eq!(ctx.decompress(&second, 1024).unwrap(), b"Hello");
+    }
+
+    #[test]
+    fn a_large_message_does_not_leave_a_message_sized_history() {
+        let cfg = WsDeflateConfig {
+            enabled: true,
+            client_no_context_takeover: false,
+            max_decompressed_size: 8 << 20,
+            ..WsDeflateConfig::default()
+        };
+        let mut ctx = DeflateContext::new(cfg, NegotiatedDeflate::from_config(&cfg));
+        let mut wire = Vec::new();
+        for _ in 0..20 {
+            wire.push(0x00);
+            wire.extend_from_slice(&60_000u16.to_le_bytes());
+            wire.extend_from_slice(&(!60_000u16).to_le_bytes());
+            wire.extend_from_slice(&[7u8; 60_000]);
+        }
+        assert_eq!(ctx.decompress(&wire, 8 << 20).unwrap().len(), 1_200_000);
+        assert_eq!(ctx.history.len(), HISTORY_WINDOW);
+        assert!(ctx.history.capacity() < 2 * HISTORY_WINDOW);
     }
 
     fn hex(bytes: &[u8]) -> Vec<u8> {

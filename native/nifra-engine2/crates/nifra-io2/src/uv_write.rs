@@ -88,7 +88,10 @@ fn settle_flush(
 ) -> WriteResult {
     match action {
         FlushAction::Close => {
-            if let Some(c) = conns.remove(conn_id) {
+            if let Some(mut c) = conns.remove(conn_id) {
+                if c.core.drain_before_close {
+                    c.core.drain_unread_and_shutdown();
+                }
                 close_client_handle(uv, c.poll_handle);
             }
             WriteResult::ClosedAfterWrite

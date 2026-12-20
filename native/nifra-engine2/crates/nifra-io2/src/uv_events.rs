@@ -287,7 +287,10 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
         if let Some(conn) = conns.get_mut(conn_id) {
             conn.core.read_buf = read_buf_snap;
             match action {
-                ConnAction::Continue { consumed } => {
+                ConnAction::Continue { consumed } | ConnAction::RefusePending { consumed } => {
+                    if matches!(action, ConnAction::RefusePending { .. }) {
+                        conn.core.drain_before_close = true;
+                    }
                     conn.core.consume_read(consumed);
                     conn.last_active_ms = now;
                     let head_carried_over = std::mem::replace(

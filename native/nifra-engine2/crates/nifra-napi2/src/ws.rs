@@ -304,7 +304,7 @@ fn encode_or_cork_h2_ws(
     if outcome == DataOutcome::Backpressured {
         h2.flow_blocked.insert(stream_id);
     }
-    let res = server.write_to_conn(conn_id, frame, false);
+    let res = h2.emit(server, conn_id, frame);
     (res, outcome == DataOutcome::Overflow, false, false)
 }
 
@@ -351,7 +351,7 @@ fn write_h2_ws_bytes(
                     let outcome = h2
                         .conn
                         .encode_data(stream_id, &close_frame, true, &mut frame);
-                    let res = server.write_to_conn(conn_id, &frame, false);
+                    let res = h2.emit(server, conn_id, &frame);
                     (res, outcome == DataOutcome::Overflow, true, false)
                 } else {
                     st.restore_scratch_frame(frame);
@@ -458,7 +458,7 @@ pub(crate) fn ws_cork_end(server: &UvServer, st: &mut SharedState, ws_id: u32) -
                 if outcome == DataOutcome::Backpressured {
                     h2.flow_blocked.insert(stream_id);
                 }
-                let res = server.write_to_conn(conn_id, &frame, false);
+                let res = h2.emit(server, conn_id, &frame);
                 (false, res, outcome == DataOutcome::Overflow)
             }
         };
@@ -564,7 +564,7 @@ pub(crate) fn ws_close(
                 }
                 encode_close(code, reason, &mut payload);
                 let outcome = h2.conn.encode_data(stream_id, &payload, true, &mut frame);
-                let res = server.write_to_conn(conn_id, &frame, false);
+                let res = h2.emit(server, conn_id, &frame);
                 (false, res, outcome == DataOutcome::Overflow)
             }
         };
@@ -712,7 +712,7 @@ pub(crate) fn flush_pending_h2_ws_events(
                 (was_open, should_close, true)
             };
             let closed_tcp = !frame.is_empty()
-                && server.write_to_conn(conn_id, &frame, false) == WriteResult::Closed;
+                && crate::h2::emit_on_conn(server, &mut st, conn_id, &frame) == WriteResult::Closed;
             st.restore_scratch_frame(frame);
             if closed_tcp {
                 abort_conn_siblings(&mut st, conn_id);
@@ -740,7 +740,7 @@ pub(crate) fn flush_pending_h2_ws_events(
                     let mut frame = Vec::new();
                     h2.conn.encode_data(stream_id, &[], true, &mut frame);
                     tcp_closed = !frame.is_empty()
-                        && server.write_to_conn(conn_id, &frame, false) == WriteResult::Closed;
+                        && h2.emit(server, conn_id, &frame) == WriteResult::Closed;
                 }
                 true
             } else {

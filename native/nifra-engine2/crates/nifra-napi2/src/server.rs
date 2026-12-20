@@ -400,16 +400,16 @@ impl Engine2Server {
                 };
                 let mut frame = std::mem::take(&mut st.scratch_frame);
                 frame.clear();
-                let (resumed, closed) =
-                    if let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) {
-                        let ok = h2.conn.resume_connect_stream(stream_id, &mut frame);
-                        let closed = !frame.is_empty()
-                            && self.server.write_to_conn(conn_id, &frame, false)
-                                == nifra_io2::WriteResult::Closed;
-                        (ok, closed)
-                    } else {
-                        (false, false)
-                    };
+                let (resumed, closed) = if let Some(h2) =
+                    st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut())
+                {
+                    let ok = h2.conn.resume_connect_stream(stream_id, &mut frame);
+                    let closed = !frame.is_empty()
+                        && h2.emit(&self.server, conn_id, &frame) == nifra_io2::WriteResult::Closed;
+                    (ok, closed)
+                } else {
+                    (false, false)
+                };
                 st.restore_scratch_frame(frame);
                 if closed {
                     crate::dispatch_events::abort_conn_siblings(&mut st, conn_id);

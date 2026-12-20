@@ -162,7 +162,11 @@ const UTF8_DECODER = new TextDecoder("utf-8")
  * on a streaming `Request` to enforce `maxBodySize` with a 413 `Response` while `req.body`
  * streams unboundedly.
  */
-export function applyBoundedBodyReaders(request: Request, maxBodySize: number): void {
+export function applyBoundedBodyReaders(
+  request: Request,
+  maxBodySize: number,
+  shared?: () => Promise<Uint8Array<ArrayBuffer>>,
+): void {
   let consumed = false
   const readBounded = async (): Promise<Uint8Array<ArrayBuffer>> => {
     const body = request.body
@@ -174,6 +178,8 @@ export function applyBoundedBodyReaders(request: Request, maxBodySize: number): 
       throw new TypeError("Body is unusable: Body is locked")
     }
     consumed = true
+    // The engine source owns the one-shot stream: its readers and this request share one drain.
+    if (shared !== undefined) return shared()
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: ReadableStream from RequestBodyStreamRegistry yields Uint8Array<ArrayBuffer>
     return readStreamBounded(body as ReadableStream<Uint8Array<ArrayBuffer>>, maxBodySize)
   }
@@ -184,8 +190,12 @@ export function applyBoundedBodyReaders(request: Request, maxBodySize: number): 
       value: fn,
     })
   }
-  define("bytes", () => readBounded())
-  define("arrayBuffer", async () => (await readBounded()).buffer)
+  const owned = async (): Promise<Uint8Array<ArrayBuffer>> => {
+    const bytes = await readBounded()
+    return shared === undefined ? bytes : new Uint8Array(bytes)
+  }
+  define("bytes", () => owned())
+  define("arrayBuffer", async () => (await owned()).buffer)
   define("text", async () => UTF8_DECODER.decode(await readBounded()))
   define("json", async () => JSON.parse(UTF8_DECODER.decode(await readBounded())))
   define("blob", async () => new Response(await readBounded(), { headers: request.headers }).blob())

@@ -134,6 +134,8 @@ function toPayloadBuffer(payload: string | ArrayBufferView | ArrayBuffer): {
 class Engine2Ws implements NifraWs {
   readyState = 1
   sentClose: { readonly code: number; readonly reason: string } | undefined
+  /** The peer's close was already buffered when `open` ran: it, not a later server close, is reported. */
+  peerClosedFirst = false
   data: unknown
   readonly raw: EngineSocket
   readonly send: (data: string | ArrayBufferView | ArrayBuffer) => void
@@ -205,8 +207,9 @@ class Engine2Ws implements NifraWs {
     assertWsCloseArgs(code, reason)
     if (this.readyState >= 2) return
     this.readyState = 2
-    this.sentClose = { code: code ?? 1000, reason: reason ?? "" }
-    this.#server.wsClose(this.#id, this.sentClose.code, this.sentClose.reason)
+    const sent = { code: code ?? 1000, reason: reason ?? "" }
+    if (!this.peerClosedFirst) this.sentClose = sent
+    this.#server.wsClose(this.#id, sent.code, sent.reason)
   }
 
   subscribe(topic: string): void {
@@ -401,6 +404,7 @@ export class WsRegistry {
         return
       }
       if (outcome.handler.open) {
+        ws.peerClosedFirst = earlyEvents.some((ev) => ev.kind === "close" && ev.wsId === wsId)
         this.#invoke(entry, () => outcome.handler.open?.(ws))
       }
       for (const ev of earlyEvents) {
