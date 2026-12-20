@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { AsyncLocalStorage, AsyncResource } from "node:async_hooks"
 import diagnosticsChannel from "node:diagnostics_channel"
 import { test } from "node:test"
 import { server as nifraServer } from "@nifrajs/core/server"
@@ -732,4 +733,94 @@ test("C28: normalizeTlsOptions joins CA array entries with newlines", () => {
   // Also verify normalizeSniEntry passes through PEM buffers cleanly
   const entry = normalizeSniEntry({ serverName: "Example.COM.", cert: "CERT", key: "KEY" })
   assert.ok(Buffer.isBuffer(entry.certPem))
+})
+
+function wsUpgradeApp(handler, pubsub) {
+  return {
+    resolveWebSocketUpgrade() {
+      return { kind: "upgrade", data: {}, handler, pubsub }
+    },
+  }
+}
+
+const PLAIN_PUBSUB = {
+  subscribe() {},
+  unsubscribe() {},
+  unsubscribeAll() {},
+  publish() {
+    return 0
+  },
+}
+
+test("the native publish hook of a pubsub keeps its receiver", () => {
+  const native = makeMockNativeServer({ wsUpgrade: () => 701 })
+  const hook = Symbol.for("@nifrajs/core/install-native-publish")
+  class Topics {
+    installed = null
+    subscribe() {}
+    unsubscribe() {}
+    unsubscribeAll() {}
+    publish() {
+      return 0
+    }
+    [hook](fn) {
+      this.installed = fn
+    }
+  }
+  const topics = new Topics()
+  const reg = new WsRegistry(native, wsUpgradeApp({}, topics), undefined, 0)
+  const src = makeSource(native, { id: 7, method: "GET", pathname: "/ws" })
+  let failure
+  reg.tryUpgrade(
+    src,
+    false,
+    () => {},
+    () => assert.fail("rejected"),
+    (e) => (failure = e),
+    new Map([[7, src]]),
+  )
+  assert.equal(failure, undefined)
+  assert.equal(typeof topics.installed, "function")
+  reg.closeAll()
+})
+
+test("a store entered by one WebSocket handler is not seen by the next event", () => {
+  const als = new AsyncLocalStorage()
+  const seen = []
+  const native = makeMockNativeServer({ wsUpgrade: () => 702 })
+  const reg = new WsRegistry(
+    native,
+    wsUpgradeApp(
+      {
+        open() {
+          seen.push(["open-before", als.getStore()])
+          als.enterWith("from-open")
+        },
+        message() {
+          seen.push(["message", als.getStore()])
+        },
+      },
+      PLAIN_PUBSUB,
+    ),
+    undefined,
+    0,
+  )
+  const src = makeSource(native, { id: 8, method: "GET", pathname: "/ws" })
+  src.asyncScope = new AsyncResource("test.request")
+  reg.tryUpgrade(
+    src,
+    false,
+    () => {},
+    () => assert.fail("rejected"),
+    (e) => assert.fail(String(e)),
+    new Map([[8, src]]),
+  )
+  native.callbacks.onWsMsg(702, false, Buffer.from("a"))
+  native.callbacks.onWsMsg(702, false, Buffer.from("b"))
+  assert.deepEqual(seen, [
+    ["open-before", undefined],
+    ["message", undefined],
+    ["message", undefined],
+  ])
+  reg.closeAll()
 })
