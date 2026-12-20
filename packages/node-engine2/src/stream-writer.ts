@@ -270,7 +270,13 @@ export async function writeResponseSmart(
     void stream.cancel().catch(() => {})
     throw new RangeError(`Content-Length ${declared} is larger than the engine can frame`)
   }
-  const flat = validateFlatHeaders(status, headers, cookies, undefined)
+  let flat: string[]
+  try {
+    flat = validateFlatHeaders(status, headers, cookies, undefined)
+  } catch (error) {
+    void stream.cancel().catch(() => {})
+    throw error
+  }
   const reader = stream.getReader()
   let finished = false
   try {

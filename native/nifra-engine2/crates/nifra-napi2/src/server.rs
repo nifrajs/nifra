@@ -155,6 +155,7 @@ impl Engine2Server {
         };
         ops::fire_deferred_aborts(&self.shared);
         ops::fire_deferred_tunnel_closes(&self.shared);
+        ops::fire_deferred_ws_closes(&self.shared);
         ok
     }
 
@@ -178,14 +179,17 @@ impl Engine2Server {
         req_id: u32,
         protocol: Option<String>,
         flat_headers: Option<Vec<String>>,
+        deflate: Option<crate::options::WsDeflateOptions>,
     ) -> Option<u32> {
         let hdrs = flat_headers.unwrap_or_default();
+        let base = self.shared.borrow().ws_deflate;
         let res = ws_upgrade(
             &self.server,
             &mut self.shared.borrow_mut(),
             req_id,
             protocol.as_deref(),
             &hdrs,
+            deflate.map(|o| o.apply(base)),
         );
         ops::fire_deferred_aborts(&self.shared);
         ops::fire_deferred_tunnel_closes(&self.shared);
@@ -414,6 +418,7 @@ impl Engine2Server {
             };
             ops::fire_deferred_aborts(&self.shared);
             ops::fire_deferred_tunnel_closes(&self.shared);
+            ops::fire_deferred_ws_closes(&self.shared);
             return resumed && !closed;
         }
         self.server.resume_read(tunnel_id)
@@ -437,6 +442,7 @@ impl Engine2Server {
         );
         ops::fire_deferred_aborts(&self.shared);
         ops::fire_deferred_tunnel_closes(&self.shared);
+        ops::fire_deferred_ws_closes(&self.shared);
         if let Some(tid) = res {
             crate::connect::flush_pending_connect_events(&self.shared, tid);
         }
@@ -453,6 +459,7 @@ impl Engine2Server {
         );
         ops::fire_deferred_aborts(&self.shared);
         ops::fire_deferred_tunnel_closes(&self.shared);
+        ops::fire_deferred_ws_closes(&self.shared);
         status
     }
 
@@ -466,6 +473,7 @@ impl Engine2Server {
         );
         ops::fire_deferred_aborts(&self.shared);
         ops::fire_deferred_tunnel_closes(&self.shared);
+        ops::fire_deferred_ws_closes(&self.shared);
         ok
     }
 
@@ -525,6 +533,7 @@ impl Engine2Server {
         );
         ops::fire_deferred_aborts(&self.shared);
         ops::fire_deferred_tunnel_closes(&self.shared);
+        ops::fire_deferred_ws_closes(&self.shared);
         ops::fire_deferred_writables(&self.shared);
     }
 
@@ -537,6 +546,7 @@ impl Engine2Server {
         });
         ops::fire_deferred_aborts(&self.shared);
         ops::fire_deferred_tunnel_closes(&self.shared);
+        ops::fire_deferred_ws_closes(&self.shared);
         ops::fire_deferred_writables(&self.shared);
         ok
     }
@@ -573,6 +583,7 @@ impl Engine2Server {
         });
         ops::fire_deferred_aborts(&self.shared);
         ops::fire_deferred_tunnel_closes(&self.shared);
+        ops::fire_deferred_ws_closes(&self.shared);
         ops::fire_deferred_writables(&self.shared);
         Ok(ok)
     }
@@ -592,6 +603,7 @@ impl Engine2Server {
         });
         ops::fire_deferred_aborts(&self.shared);
         ops::fire_deferred_tunnel_closes(&self.shared);
+        ops::fire_deferred_ws_closes(&self.shared);
         ok
     }
 
@@ -602,6 +614,7 @@ impl Engine2Server {
         });
         ops::fire_deferred_aborts(&self.shared);
         ops::fire_deferred_tunnel_closes(&self.shared);
+        ops::fire_deferred_ws_closes(&self.shared);
         ok
     }
 
@@ -612,6 +625,7 @@ impl Engine2Server {
         });
         ops::fire_deferred_aborts(&self.shared);
         ops::fire_deferred_tunnel_closes(&self.shared);
+        ops::fire_deferred_ws_closes(&self.shared);
         ops::fire_deferred_writables(&self.shared);
         ok
     }
@@ -621,6 +635,7 @@ impl Engine2Server {
         let ok = self.contain_request(req_id, false, |st| stream_abort(&self.server, st, req_id));
         ops::fire_deferred_aborts(&self.shared);
         ops::fire_deferred_tunnel_closes(&self.shared);
+        ops::fire_deferred_ws_closes(&self.shared);
         ok
     }
 
@@ -637,6 +652,7 @@ impl Engine2Server {
         });
         ops::fire_deferred_aborts(&self.shared);
         ops::fire_deferred_tunnel_closes(&self.shared);
+        ops::fire_deferred_ws_closes(&self.shared);
         ok
     }
 

@@ -2,6 +2,7 @@
  * HTTP `CONNECT` tunnel `Duplex` bridge for `@nifrajs/node-engine2`.
  * Allocated strictly on demand when `options.onConnect` is provided.
  */
+import type { AsyncResource } from "node:async_hooks"
 import { Duplex } from "node:stream"
 import type { ConnectHandler, Engine2NativeServer } from "./abi.ts"
 import type { Engine2Source } from "./source.ts"
@@ -16,8 +17,15 @@ const endBothSides = (socket: Duplex): void => {
   socket.end()
 }
 
+// Native events arrive outside the request's async scope: run the stream's own callbacks in it.
+const inScope = (scope: AsyncResource | undefined, fn: () => void): void => {
+  if (scope === undefined) fn()
+  else scope.runInAsyncScope(fn)
+}
+
 interface TunnelEntry {
   readonly socket: Duplex
+  readonly scope: AsyncResource | undefined
   readPaused: boolean
   pendingWriteCb: ((err?: Error | null) => void) | undefined
 }
@@ -44,11 +52,13 @@ export class ConnectRegistry {
           return
         }
         if (entry.socket.destroyed) return
-        if (!entry.socket.push(chunk) && !entry.readPaused) {
-          if (this.#server.tunnelPauseRead(connId)) {
-            entry.readPaused = true
+        inScope(entry.scope, () => {
+          if (!entry.socket.push(chunk) && !entry.readPaused) {
+            if (this.#server.tunnelPauseRead(connId)) {
+              entry.readPaused = true
+            }
           }
-        }
+        })
       },
       (connId) => {
         const entry = this.#tunnels.get(connId)
@@ -62,7 +72,7 @@ export class ConnectRegistry {
           entry.pendingWriteCb = undefined
           cb(new Error("CONNECT tunnel closed"))
         }
-        endBothSides(entry.socket)
+        inScope(entry.scope, () => endBothSides(entry.socket))
       },
       (connId) => {
         const entry = this.#tunnels.get(connId)
@@ -77,7 +87,9 @@ export class ConnectRegistry {
           this.#acceptingEvents?.push({ kind: "eof", connId })
           return
         }
-        if (!entry.socket.destroyed) entry.socket.push(null)
+        inScope(entry.scope, () => {
+          if (!entry.socket.destroyed) entry.socket.push(null)
+        })
       },
     )
   }
@@ -95,6 +107,7 @@ export class ConnectRegistry {
     const tunnels = this.#tunnels
     let tunnelEntry: TunnelEntry | undefined
 
+    const scope = source.asyncScope
     const settleSource = (): void => {
       source.settled = true
       inflight.delete(source.requestId)
@@ -120,27 +133,27 @@ export class ConnectRegistry {
         return null
       }
       settleSource()
-      tunnelEntry = { socket, readPaused: false, pendingWriteCb: undefined }
+      tunnelEntry = { socket, scope, readPaused: false, pendingWriteCb: undefined }
       tunnels.set(connId, tunnelEntry)
-      for (const ev of early) {
-        if (ev.connId !== connId) continue
-        if (ev.kind === "data") {
-          if (!socket.destroyed) {
-            if (!socket.push(ev.chunk) && !tunnelEntry.readPaused) {
-              if (server.tunnelPauseRead(connId)) {
-                tunnelEntry.readPaused = true
-              }
+      const id = connId
+      const entry = tunnelEntry
+      inScope(scope, () => {
+        for (const ev of early) {
+          if (ev.connId !== id) continue
+          if (ev.kind === "data") {
+            if (!socket.destroyed && !socket.push(ev.chunk) && !entry.readPaused) {
+              if (server.tunnelPauseRead(id)) entry.readPaused = true
             }
+          } else if (ev.kind === "eof") {
+            if (!socket.destroyed) socket.push(null)
+          } else {
+            tunnels.delete(id)
+            connId = null
+            endBothSides(socket)
+            break
           }
-        } else if (ev.kind === "eof") {
-          if (!socket.destroyed) socket.push(null)
-        } else {
-          tunnels.delete(connId)
-          connId = null
-          endBothSides(socket)
-          break
         }
-      }
+      })
       return connId
     }
 

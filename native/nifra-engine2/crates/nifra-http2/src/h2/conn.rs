@@ -189,7 +189,14 @@ pub struct H2Conn {
     last_ping_sent_ms: u64,
     ping_pending: Option<(u64, [u8; 8])>,
     ping_seq: u64,
+    /// The peer acknowledged our SETTINGS, so the limits they carry now bind it.
+    local_settings_acked: bool,
 }
+
+/// The HPACK table size every peer starts with until it sees our SETTINGS.
+const DEFAULT_HEADER_TABLE_SIZE: usize = 4096;
+/// The flow-control window every stream starts with until the peer acknowledges our SETTINGS.
+const DEFAULT_INITIAL_WINDOW: i64 = 65_535;
 
 impl H2Conn {
     pub fn new(limits: ParseLimits) -> Self {
@@ -206,7 +213,7 @@ impl H2Conn {
             peer_goaway: false,
             limits,
             config: cfg,
-            decoder: HpackDecoder::new(cfg.header_table_size),
+            decoder: HpackDecoder::new(cfg.header_table_size.max(DEFAULT_HEADER_TABLE_SIZE)),
             encoder: HpackEncoder::new(cfg.header_table_size),
             peer_max_frame_size: DEFAULT_MAX_FRAME_SIZE,
             last_stream_id: 0,
@@ -232,6 +239,7 @@ impl H2Conn {
             last_ping_sent_ms: 0,
             ping_pending: None,
             ping_seq: 0,
+            local_settings_acked: false,
         }
     }
 
@@ -441,6 +449,36 @@ impl H2Conn {
                 } else {
                     break;
                 }
+            }
+        }
+    }
+
+    /// Credit a new stream starts with: until the peer acknowledges our SETTINGS it still sends
+    /// against the default window, even when we advertised less.
+    fn initial_recv_window(&self) -> i64 {
+        let configured = i64::from(self.config.initial_window_size);
+        if self.local_settings_acked {
+            configured
+        } else {
+            configured.max(DEFAULT_INITIAL_WINDOW)
+        }
+    }
+
+    /// Our SETTINGS took effect at the peer: enforce a smaller header table and receive window.
+    pub(super) fn on_local_settings_acked(&mut self) {
+        if self.local_settings_acked {
+            return;
+        }
+        self.local_settings_acked = true;
+        self.decoder.set_local_limit(self.config.header_table_size);
+        let configured = i64::from(self.config.initial_window_size);
+        if configured < DEFAULT_INITIAL_WINDOW {
+            let delta = DEFAULT_INITIAL_WINDOW - configured;
+            for window in self.connect_recv_window.values_mut() {
+                *window -= delta;
+            }
+            for st in self.streaming_streams.values_mut() {
+                st.recv_window -= delta;
             }
         }
     }
@@ -871,12 +909,11 @@ impl H2Conn {
                 &mut self.headers_scratch,
             )
             .map_err(|_| ERR_COMPRESSION_ERROR)?;
-        // RFC 9113 §6.5.2: header list size is the sum of (name.len() + value.len() + 32).
-        let list_size = self.headers_scratch.iter().fold(0usize, |acc, (k, v)| {
-            acc.saturating_add(k.len())
-                .saturating_add(v.len())
-                .saturating_add(32)
-        });
+        // RFC 9113 §6.5.2: header list size is the sum of (name + value octets + 32).
+        let list_size = self
+            .decoder
+            .last_octets()
+            .saturating_add(self.headers_scratch.len().saturating_mul(32));
         if list_size > self.config.max_header_list_size {
             if self.timed_out_streams.contains(&stream_id) {
                 if end_stream {
@@ -971,6 +1008,10 @@ impl H2Conn {
                 >= self.config.max_concurrent_streams
         {
             write_rst_stream(out_reply, stream_id, ERR_REFUSED_STREAM);
+            if !end_stream {
+                // The peer's frames for this stream are already in flight.
+                self.mark_timed_out(stream_id);
+            }
             return Ok(());
         }
         let stream = match build_partial_stream(&mut self.headers_scratch, self.limits.max_uri_size)
@@ -997,7 +1038,7 @@ impl H2Conn {
         } else if stream.method == "CONNECT" {
             self.connect_streams.insert(stream_id);
             self.connect_recv_window
-                .insert(stream_id, i64::from(self.config.initial_window_size));
+                .insert(stream_id, self.initial_recv_window());
             self.protocol_open.insert(stream_id);
             self.emit(out_events, stream_id, stream);
         } else if self.limits.stream_body {
@@ -1008,7 +1049,7 @@ impl H2Conn {
                     received_bytes: 0,
                     paused: false,
                     deferred_window: 0,
-                    recv_window: i64::from(self.config.initial_window_size),
+                    recv_window: self.initial_recv_window(),
                 },
             );
             self.protocol_open.insert(stream_id);
@@ -2125,5 +2166,139 @@ mod tests {
         );
         assert!(close);
         assert_eq!(extract_goaway_code(&reply), Some(ERR_PROTOCOL_ERROR));
+    }
+
+    #[test]
+    fn a_reduced_header_table_binds_the_peer_only_once_it_acknowledges_the_setting() {
+        let config = H2Config {
+            header_table_size: 0,
+            ..H2Config::default()
+        };
+        let mut conn = H2Conn::with_config(ParseLimits::default(), config);
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let mut wire = CLIENT_PREFACE.to_vec();
+        for (id, block) in [
+            (1, vec![0x82, 0x86, 0x84, 0x41, 0x01, b'x']),
+            (3, vec![0x82, 0x86, 0x84, 0xbe]),
+        ] {
+            wire.extend_from_slice(&h2_frame(
+                TYPE_HEADERS,
+                FLAG_END_HEADERS | FLAG_END_STREAM,
+                id,
+                &block,
+            ));
+        }
+        let (_, close) = conn.feed(&wire, &mut events, &mut reply);
+        assert!(!close, "the peer still encodes against the default table");
+        assert_eq!(events.len(), 2);
+
+        let ack = h2_frame(TYPE_SETTINGS, FLAG_ACK, 0, &[]);
+        let after = h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS | FLAG_END_STREAM,
+            5,
+            &[0x82, 0x86, 0x84, 0xbe],
+        );
+        let mut next = ack;
+        next.extend_from_slice(&after);
+        let (_, close) = conn.feed(&next, &mut events, &mut reply);
+        assert!(close, "after the acknowledgment the table is gone");
+    }
+
+    #[test]
+    fn the_header_list_size_counts_the_octets_the_peer_sent() {
+        let config = H2Config {
+            max_header_list_size: 1024,
+            ..H2Config::default()
+        };
+        let mut conn = H2Conn::with_config(ParseLimits::default(), config);
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let mut block = vec![0x82, 0x86, 0x84, 0x00, 0x07];
+        block.extend_from_slice(b"x-value");
+        block.extend_from_slice(&[0x7f, 0xd9, 0x03]);
+        block.extend(std::iter::repeat_n(0xE9u8, 600));
+        let mut wire = CLIENT_PREFACE.to_vec();
+        wire.extend_from_slice(&h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS | FLAG_END_STREAM,
+            1,
+            &block,
+        ));
+        let (_, close) = conn.feed(&wire, &mut events, &mut reply);
+        assert!(!close);
+        assert!(rst_codes(&reply).is_empty(), "{:?}", rst_codes(&reply));
+        assert_eq!(events.len(), 1);
+    }
+
+    #[test]
+    fn a_capacity_refused_stream_discards_its_late_trailers() {
+        let config = H2Config {
+            max_concurrent_streams: 1,
+            ..H2Config::default()
+        };
+        let mut conn = H2Conn::with_config(ParseLimits::default(), config);
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let mut wire = CLIENT_PREFACE.to_vec();
+        wire.extend_from_slice(&h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS,
+            1,
+            &post_headers_block(),
+        ));
+        wire.extend_from_slice(&h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS,
+            3,
+            &post_headers_block(),
+        ));
+        wire.extend_from_slice(&h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS | FLAG_END_STREAM,
+            3,
+            &post_headers_block(),
+        ));
+        let (_, close) = conn.feed(&wire, &mut events, &mut reply);
+        assert!(
+            !close,
+            "late frames of a refused stream must not fail the connection"
+        );
+        assert_eq!(rst_codes(&reply), vec![(3, ERR_REFUSED_STREAM)]);
+    }
+
+    #[test]
+    fn data_sent_under_the_default_window_is_honored_until_the_settings_are_acknowledged() {
+        let config = H2Config {
+            initial_window_size: 16_384,
+            ..H2Config::default()
+        };
+        let mut conn = H2Conn::with_config(ParseLimits::default(), config);
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let mut wire = CLIENT_PREFACE.to_vec();
+        wire.extend_from_slice(&h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS,
+            1,
+            &connect_headers_block(),
+        ));
+        conn.feed(&wire, &mut events, &mut reply);
+        assert!(conn.pause_connect_stream(1));
+        reply.clear();
+        let mut burst = Vec::new();
+        for _ in 0..2 {
+            burst.extend_from_slice(&h2_frame(TYPE_DATA, 0, 1, &[1u8; 16_384]));
+        }
+        let (_, close) = conn.feed(&burst, &mut events, &mut reply);
+        assert!(!close);
+        assert!(
+            rst_codes(&reply).is_empty(),
+            "sent under the default window: {:?}",
+            rst_codes(&reply)
+        );
+
+        reply.clear();
+        let mut after = h2_frame(TYPE_SETTINGS, FLAG_ACK, 0, &[]);
+        after.extend_from_slice(&h2_frame(TYPE_DATA, 0, 1, &[1u8; 16_384]));
+        conn.feed(&after, &mut events, &mut reply);
+        assert_eq!(rst_codes(&reply), vec![(1, ERR_FLOW_CONTROL_ERROR)]);
     }
 }

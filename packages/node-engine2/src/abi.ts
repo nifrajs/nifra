@@ -201,7 +201,12 @@ export interface Engine2NativeServer {
     onClose?: ((wsId: number, code: number, reason: string) => void) | null,
     onDrain?: ((wsId: number) => void) | null,
   ): void
-  wsUpgrade(reqId: number, protocol?: string | null, flatHeaders?: string[] | null): number | null
+  wsUpgrade(
+    reqId: number,
+    protocol?: string | null,
+    flatHeaders?: string[] | null,
+    deflate?: WsDeflateOptions | null,
+  ): number | null
   wsSend(wsId: number, isBinary: boolean, payload: Buffer): boolean
   wsSendText?(wsId: number, payload: string): boolean
   wsSendBatch?(wsId: number, isBinary: boolean, payloads: Buffer[]): number

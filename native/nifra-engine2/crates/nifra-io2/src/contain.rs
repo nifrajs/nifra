@@ -39,6 +39,10 @@ impl UvCallbacks for Contained {
         contain(true, || self.0.is_conn_idle(conn_id))
     }
 
+    fn is_awaiting_response(&mut self, conn_id: u32) -> bool {
+        contain(false, || self.0.is_awaiting_response(conn_id))
+    }
+
     fn body_receiving_id(&mut self, conn_id: u32) -> Option<u32> {
         contain(None, || self.0.body_receiving_id(conn_id))
     }

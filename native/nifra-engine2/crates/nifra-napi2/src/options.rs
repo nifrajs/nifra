@@ -34,6 +34,34 @@ pub struct WsDeflateOptions {
     pub level: Option<u32>,
 }
 
+impl WsDeflateOptions {
+    /// Overlay the fields that are set onto `base`; an object that does not say `enabled: false`
+    /// turns compression on.
+    pub fn apply(&self, base: WsDeflateConfig) -> WsDeflateConfig {
+        WsDeflateConfig {
+            enabled: self.enabled.unwrap_or(true),
+            server_no_context_takeover: self
+                .server_no_context_takeover
+                .unwrap_or(base.server_no_context_takeover),
+            client_no_context_takeover: self
+                .client_no_context_takeover
+                .unwrap_or(base.client_no_context_takeover),
+            server_max_window_bits: self
+                .server_max_window_bits
+                .map_or(base.server_max_window_bits, |v| v.min(255) as u8),
+            client_max_window_bits: self
+                .client_max_window_bits
+                .map_or(base.client_max_window_bits, |v| v.min(255) as u8),
+            shared_compressor: self.shared_compressor.unwrap_or(base.shared_compressor),
+            threshold: self.threshold.map_or(base.threshold, |v| v as usize),
+            max_decompressed_size: self
+                .max_decompressed_size
+                .map_or(base.max_decompressed_size, |v| v as usize),
+            level: self.level.unwrap_or(base.level),
+        }
+    }
+}
+
 #[napi(object)]
 #[derive(Default)]
 pub struct Http2Options {
@@ -138,32 +166,8 @@ impl Engine2Options {
     }
 
     pub fn ws_deflate_config(&self) -> WsDeflateConfig {
-        self.ws_deflate
-            .as_ref()
-            .map_or_else(WsDeflateConfig::default, |c| {
-                let d = WsDeflateConfig::default();
-                WsDeflateConfig {
-                    enabled: c.enabled.unwrap_or(true),
-                    server_no_context_takeover: c
-                        .server_no_context_takeover
-                        .unwrap_or(d.server_no_context_takeover),
-                    client_no_context_takeover: c
-                        .client_no_context_takeover
-                        .unwrap_or(d.client_no_context_takeover),
-                    server_max_window_bits: c
-                        .server_max_window_bits
-                        .map_or(d.server_max_window_bits, |v| v.min(255) as u8),
-                    client_max_window_bits: c
-                        .client_max_window_bits
-                        .map_or(d.client_max_window_bits, |v| v.min(255) as u8),
-                    shared_compressor: c.shared_compressor.unwrap_or(d.shared_compressor),
-                    threshold: c.threshold.map_or(d.threshold, |v| v as usize),
-                    max_decompressed_size: c
-                        .max_decompressed_size
-                        .map_or(d.max_decompressed_size, |v| v as usize),
-                    level: c.level.unwrap_or(d.level),
-                }
-            })
+        let d = WsDeflateConfig::default();
+        self.ws_deflate.as_ref().map_or(d, |c| c.apply(d))
     }
 
     pub fn socket_config(&self) -> SocketConfig {

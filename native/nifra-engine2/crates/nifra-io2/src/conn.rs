@@ -10,6 +10,8 @@ use nifra_tls2::TlsSession;
 pub use crate::slab::{ConnSlab, SLOT_BITS, SLOT_MASK};
 
 pub(crate) const SHRINK_THRESHOLD: usize = 64 * 1024;
+/// Most input discarded before closing a refused connection.
+const MAX_REFUSAL_DRAIN: usize = 64 * 1024;
 const READ_DIRECT_CHUNK: usize = 16 * 1024;
 const MAX_WRITE_BUF_BYTES: usize = 16 * 1024 * 1024;
 
@@ -52,6 +54,9 @@ pub struct ConnCore {
     pub close_after_write: bool,
     /// Send FIN (keep reading) once the queued output has drained; set by `shutdown_write`.
     pub shutdown_after_drain: bool,
+    /// Read and discard what the peer already sent before closing, so the close does not reset a
+    /// refusal the peer has not read yet.
+    pub drain_before_close: bool,
     pub writable_armed: bool,
     /// Boxed on-demand TLS session (`None` on plaintext connections: zero extra allocation).
     pub tls: Option<Box<TlsSession>>,
@@ -68,6 +73,7 @@ impl ConnCore {
             read_paused: false,
             close_after_write: false,
             shutdown_after_drain: false,
+            drain_before_close: false,
             writable_armed: false,
             tls: None,
         }
@@ -328,6 +334,25 @@ impl ConnCore {
         }
     }
 
+    /// Discard the bytes the peer already sent and end our side. Closing a socket with unread input
+    /// makes the kernel send a reset, which can destroy the response the peer has not read.
+    #[cold]
+    pub fn drain_unread_and_shutdown(&mut self) {
+        let fd = self.fd.as_raw_fd();
+        let mut buf = [0u8; 4096];
+        let mut total = 0usize;
+        while total < MAX_REFUSAL_DRAIN {
+            // SAFETY: `fd` is an open non-blocking socket and `buf` is valid writable memory.
+            let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
+            if n <= 0 {
+                break;
+            }
+            total += n as usize;
+        }
+        // SAFETY: `fd` is an open socket.
+        unsafe { libc::shutdown(fd, libc::SHUT_WR) };
+    }
+
     /// Half-close: end the sending side (TLS `close_notify`, then FIN once queued output has
     /// drained) while the receiving side keeps working.
     #[cold]
@@ -409,5 +434,59 @@ impl ConnCore {
         } else {
             FlushAction::None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::os::fd::OwnedFd;
+
+    fn pair() -> (ConnCore, TcpStream) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let client = TcpStream::connect(listener.local_addr().expect("addr")).expect("connect");
+        let (server, _) = listener.accept().expect("accept");
+        server.set_nonblocking(true).expect("nonblocking");
+        (ConnCore::new(OwnedFd::from(server)), client)
+    }
+
+    fn wait_for_input(core: &ConnCore) {
+        let mut byte = 0u8;
+        loop {
+            // SAFETY: the fd is an open socket and `byte` is valid writable memory.
+            let n = unsafe {
+                libc::recv(
+                    core.fd.as_raw_fd(),
+                    (&mut byte as *mut u8).cast(),
+                    1,
+                    libc::MSG_PEEK | libc::MSG_DONTWAIT,
+                )
+            };
+            if n > 0 {
+                return;
+            }
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn draining_before_the_close_lets_the_peer_read_a_refusal() {
+        let (mut core, mut client) = pair();
+        client.write_all(&[7u8; 4096]).expect("send body");
+        wait_for_input(&core);
+        let mut scratch = Vec::new();
+        assert_eq!(
+            core.write_direct_or_queue(b"HTTP/1.1 503 x\r\n\r\n", true, &mut scratch, 0),
+            FlushAction::Close
+        );
+        core.drain_unread_and_shutdown();
+        drop(core);
+        let mut got = Vec::new();
+        client
+            .read_to_end(&mut got)
+            .expect("the refusal is not reset away");
+        assert_eq!(got, b"HTTP/1.1 503 x\r\n\r\n");
     }
 }

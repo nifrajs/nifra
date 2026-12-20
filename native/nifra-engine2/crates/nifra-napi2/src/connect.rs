@@ -95,7 +95,7 @@ pub(crate) fn tunnel_accept(
 /// Flush any early CONNECT DATA/EOF buffered before JS accepted the tunnel (HTTP/1.1 or HTTP/2).
 #[cold]
 pub(crate) fn flush_pending_connect_events(shared: &Rc<RefCell<SharedState>>, tunnel_id: u32) {
-    let (buf, raw_env, data_ref, eof_ref) = {
+    let buf = {
         let mut st = shared.borrow_mut();
         let buf = if let Some(&(conn_id, stream_id)) = st.h2_tunnels.get(&tunnel_id) {
             st.conns
@@ -117,17 +117,34 @@ pub(crate) fn flush_pending_connect_events(shared: &Rc<RefCell<SharedState>>, tu
             b.eof = eof;
             b
         };
-        (buf, st.raw_env, st.on_tunnel_data_ref, st.on_tunnel_eof_ref)
+        buf
+    };
+    // A callback can close the tunnel or the server, which frees the references: take them anew
+    // before every event and stop once the tunnel is gone.
+    let live_refs = || {
+        let st = shared.borrow();
+        let open = st.h2_tunnels.contains_key(&tunnel_id)
+            || st.conns.get(tunnel_id).is_some_and(|c| c.tunnel);
+        (open && !st.on_tunnel_data_ref.is_null())
+            .then(|| (st.raw_env, st.on_tunnel_data_ref, st.on_tunnel_eof_ref))
     };
     for data in buf.chunks {
-        if !data_ref.is_null() && !data.is_empty() {
-            // SAFETY: Event-loop thread with `shared` unborrowed.
-            unsafe { call_js_tunnel_data(raw_env, data_ref, tunnel_id, &data) };
+        if data.is_empty() {
+            continue;
         }
-    }
-    if buf.eof && !eof_ref.is_null() {
+        let Some((env, data_ref, _)) = live_refs() else {
+            return;
+        };
         // SAFETY: Event-loop thread with `shared` unborrowed.
-        unsafe { crate::callbacks::call_js_u32(raw_env, eof_ref, tunnel_id) };
+        unsafe { call_js_tunnel_data(env, data_ref, tunnel_id, &data) };
+    }
+    if buf.eof {
+        if let Some((env, _, eof_ref)) = live_refs() {
+            if !eof_ref.is_null() {
+                // SAFETY: Event-loop thread with `shared` unborrowed.
+                unsafe { crate::callbacks::call_js_u32(env, eof_ref, tunnel_id) };
+            }
+        }
     }
 }
 

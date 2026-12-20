@@ -135,6 +135,7 @@ impl H1Callbacks {
                                 read_buf.len(),
                             );
                         }
+                        crate::req_body::StartHeadOutcome::Closed => return ConnAction::CloseNow,
                         crate::req_body::StartHeadOutcome::Failed => {
                             let mut st = self.shared.borrow_mut();
                             let tpl = st.headers_too_large_tpl;
@@ -235,10 +236,13 @@ impl H1Callbacks {
                     let needed = head_bytes + if inline_body { body_slice.len() } else { 0 };
                     if !st.has_batch_room(needed) {
                         stage_output(&mut st, conn_id, write_buf);
+                        let existed = st.conns.get(conn_id).is_some();
                         drop(st);
                         invoke_on_batch_unlocked(&self.shared);
                         st = self.shared.borrow_mut();
-                        if st.on_batch_ref.is_null() {
+                        // A response written during the flush can fail and remove this connection.
+                        if st.on_batch_ref.is_null() || (existed && st.conns.get(conn_id).is_none())
+                        {
                             return ConnAction::CloseNow;
                         }
                     }
@@ -525,6 +529,19 @@ impl UvCallbacks for H1Callbacks {
                     && h2.conn.queued_output_bytes() == 0
             });
             c.is_empty() && c.ws.is_none() && h2_idle && c.body_stream.is_none() && !c.tunnel
+        })
+    }
+
+    fn is_awaiting_response(&mut self, conn_id: u32) -> bool {
+        let mut st = self.shared.borrow_mut();
+        st.conns.get_mut(conn_id).is_some_and(|c| {
+            !c.tunnel
+                && c.ws.is_none()
+                && (!c.is_empty()
+                    || c.body_stream.is_some()
+                    || c.h2
+                        .as_ref()
+                        .is_some_and(|h2| !h2.active_streams.is_empty()))
         })
     }
 
