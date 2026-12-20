@@ -370,4 +370,16 @@ mod tests {
         assert!(ws.tick_idle(1_200, 0, 0, &mut reply));
         assert!(reply.is_empty());
     }
+
+    #[test]
+    fn a_frame_split_across_http2_data_is_reassembled() {
+        let mut ws = WsConn::new(1 << 20);
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let frame = [0x81u8, 0x81, 0, 0, 0, 0, 0x41];
+        let (_, close) = ws.feed_buffered(&frame[..1], &mut events, &mut reply);
+        assert!(!close && events.is_empty());
+        let (_, close) = ws.feed_buffered(&frame[1..], &mut events, &mut reply);
+        assert!(!close);
+        assert_eq!(events, vec![WsEvent::Text(b"A".to_vec())]);
+    }
 }

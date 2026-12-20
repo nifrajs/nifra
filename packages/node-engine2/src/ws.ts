@@ -4,7 +4,13 @@
  */
 import type { AsyncResource } from "node:async_hooks"
 import type { NodeServeOutcome } from "@nifrajs/node/transport"
-import type { Engine2NativeServer, FetchHandler, HeaderRecord, PeerCertificateInfo } from "./abi.ts"
+import type {
+  Engine2NativeServer,
+  FetchHandler,
+  HeaderRecord,
+  PeerCertificateInfo,
+  WsDeflateOptions,
+} from "./abi.ts"
 import { type Engine2Source, parseHeadersBlock } from "./source.ts"
 import { validateFlatHeaders } from "./stream-writer.ts"
 import { parseCertChain } from "./tls.ts"
@@ -53,6 +59,8 @@ export interface NifraWsHandler {
   close?(ws: NifraWs, code: number, reason: string): void | Promise<void>
   drain?(ws: NifraWs): void | Promise<void>
   error?(ws: NifraWs, error: unknown): void | Promise<void>
+  /** Per-route `permessage-deflate` override; absent keeps the listener's setting. */
+  readonly deflate?: boolean | WsDeflateOptions
 }
 
 export type WsUpgradeOutcome =
@@ -334,7 +342,12 @@ export class WsRegistry {
       this.#acceptingEvents = earlyEvents
       let wsId: number | null
       try {
-        wsId = this.#server.wsUpgrade(source.requestId, outcome.protocol ?? null, flatHeaders)
+        wsId = this.#server.wsUpgrade(
+          source.requestId,
+          outcome.protocol ?? null,
+          flatHeaders,
+          deflateOverride(outcome.handler.deflate),
+        )
       } finally {
         this.#acceptingEvents = prevAccepting
       }
@@ -343,6 +356,7 @@ export class WsRegistry {
         return
       }
       source.settled = true
+      source.responseStatus = source.isH2 ? 200 : 101
       inflight.delete(source.requestId)
       const scope = source.asyncScope
       source.release()
@@ -401,7 +415,7 @@ export class WsRegistry {
       const clientIp = source.clientIp
       const result = resolver.call(
         this.#app,
-        source.request,
+        source.isH2 && source.method === "CONNECT" ? h2WebSocketRequest(source) : source.request,
         clientIp !== undefined ? { clientIp } : undefined,
       )
       if (result instanceof Promise) {
@@ -539,6 +553,22 @@ export class WsRegistry {
       run()
     }
   }
+}
+
+/** The per-route `deflate` setting as the native upgrade takes it; `undefined` keeps the listener's. */
+function deflateOverride(
+  deflate: boolean | WsDeflateOptions | undefined,
+): WsDeflateOptions | undefined {
+  if (deflate === undefined) return undefined
+  return typeof deflate === "boolean" ? { enabled: deflate } : deflate
+}
+
+/** RFC 8441 carries the handshake as `CONNECT` with `:protocol`; the core resolver reads a `GET` with `Upgrade`. */
+function h2WebSocketRequest(source: Engine2Source): Request {
+  const headers = new Headers(source.headers)
+  headers.set("upgrade", "websocket")
+  headers.set("connection", "Upgrade")
+  return new Request(source.url, { method: "GET", headers })
 }
 
 export type WsOutcomeSettler = (

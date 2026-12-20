@@ -231,11 +231,11 @@ impl H2Conn {
             return Err(ERR_PROTOCOL_ERROR);
         }
         if (hdr.flags & FLAG_ACK) != 0 {
-            return if payload.is_empty() {
-                Ok(())
-            } else {
-                Err(ERR_FRAME_SIZE_ERROR)
-            };
+            if !payload.is_empty() {
+                return Err(ERR_FRAME_SIZE_ERROR);
+            }
+            self.on_local_settings_acked();
+            return Ok(());
         }
         if !payload.len().is_multiple_of(6) {
             return Err(ERR_FRAME_SIZE_ERROR);

@@ -31,6 +31,8 @@ pub struct WsConn {
     last_frame_ms: u64,
     deflate: Option<Box<DeflateContext>>,
     cork_buf: Option<Vec<u8>>,
+    /// Bytes of an incomplete frame carried over by `feed_buffered`.
+    partial_in: Vec<u8>,
 }
 
 impl WsConn {
@@ -51,6 +53,7 @@ impl WsConn {
             last_frame_ms: 0,
             deflate: None,
             cork_buf: None,
+            partial_in: Vec::new(),
         }
     }
 
@@ -187,6 +190,39 @@ impl WsConn {
             }
         }
         encode_frame(opcode, payload, true, out);
+    }
+
+    /// Forget the compression history after an encoded message was not delivered: the peer's
+    /// decompressor never saw it, so later messages must not refer to it.
+    pub fn reset_compression(&mut self) {
+        if let Some(ref mut ctx) = self.deflate {
+            ctx.reset_encoder();
+        }
+    }
+
+    /// `feed` for transports that hand over arbitrary slices (HTTP/2 DATA): the bytes of an
+    /// incomplete trailing frame are kept until the rest arrives. Returns `(input.len(), close)`.
+    pub fn feed_buffered(
+        &mut self,
+        input: &[u8],
+        out_events: &mut Vec<WsEvent>,
+        out_reply: &mut Vec<u8>,
+    ) -> (usize, bool) {
+        if self.partial_in.is_empty() {
+            let (consumed, close) = self.feed(input, out_events, out_reply);
+            if !close && consumed < input.len() {
+                self.partial_in.extend_from_slice(&input[consumed..]);
+            }
+            return (input.len(), close);
+        }
+        let mut joined = std::mem::take(&mut self.partial_in);
+        joined.extend_from_slice(input);
+        let (consumed, close) = self.feed(&joined, out_events, out_reply);
+        if !close && consumed < joined.len() {
+            joined.drain(..consumed);
+            self.partial_in = joined;
+        }
+        (input.len(), close)
     }
 
     /// Parse all complete client frames from `input`.

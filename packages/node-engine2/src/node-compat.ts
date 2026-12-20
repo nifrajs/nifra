@@ -396,7 +396,12 @@ export function createNodeCompat(request: Request): NodeCompatPair {
     if (pumping || req.complete || req.destroyed) return
     pumping = true
     try {
-      reader ??= request.body?.getReader()
+      // The source keeps a GET or HEAD body out of its `Request`; the Node stream still owes it.
+      const body =
+        source !== undefined && (request.method === "GET" || request.method === "HEAD")
+          ? source.body
+          : request.body
+      reader ??= body?.getReader()
       while (reader !== undefined && !req.destroyed) {
         const next = await reader.read()
         if (next.done) break

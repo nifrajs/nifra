@@ -27,8 +27,16 @@ const DATE_TICK_MS: u64 = 250;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnAction {
-    Continue { consumed: usize },
-    CloseAfterWrite { consumed: usize },
+    Continue {
+        consumed: usize,
+    },
+    CloseAfterWrite {
+        consumed: usize,
+    },
+    /// Like `CloseAfterWrite`, for a refusal: unread input is discarded before the close.
+    RefuseAfterWrite {
+        consumed: usize,
+    },
     CloseNow,
 }
 
@@ -70,6 +78,11 @@ pub trait UvCallbacks {
     /// Returns `true` when the connection has no active in-flight requests or upgraded protocol.
     fn is_conn_idle(&mut self, _conn_id: u32) -> bool {
         true
+    }
+    /// Returns `true` while the connection owes the peer an HTTP response: not an upgraded
+    /// protocol, not idle. The response deadline applies only to these.
+    fn is_awaiting_response(&mut self, conn_id: u32) -> bool {
+        !self.is_conn_idle(conn_id)
     }
     /// Returns the active streamed request ID while an HTTP/1 request body is still arriving.
     fn body_receiving_id(&mut self, _conn_id: u32) -> Option<u32> {

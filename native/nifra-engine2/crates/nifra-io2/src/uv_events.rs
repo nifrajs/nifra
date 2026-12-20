@@ -339,7 +339,11 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
                         eof_after_data = true;
                     }
                 }
-                ConnAction::CloseAfterWrite { consumed } => {
+                ConnAction::CloseAfterWrite { consumed }
+                | ConnAction::RefuseAfterWrite { consumed } => {
+                    if matches!(action, ConnAction::RefuseAfterWrite { .. }) {
+                        conn.core.drain_before_close = true;
+                    }
                     conn.core.consume_read(consumed);
                     close_now = write_reply_and_track_stall(
                         uv,
@@ -439,7 +443,10 @@ fn remove_and_notify_disconnect(state: &Rc<RefCell<UvPollState>>, conn_id: u32) 
     let mut cbs = {
         let mut st = state.borrow_mut();
         let uv = st.uv;
-        if let Some(c) = st.conns.remove(conn_id) {
+        if let Some(mut c) = st.conns.remove(conn_id) {
+            if c.core.drain_before_close {
+                c.core.drain_unread_and_shutdown();
+            }
             close_client_handle(uv, c.poll_handle);
             resume_listener_if_paused(&mut st);
         }
@@ -606,13 +613,19 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
                     continue;
                 }
                 if (!partial && idle && idle_ms > 0 && elapsed >= idle_ms)
-                    || (!idle && resp_ms > 0 && elapsed >= resp_ms)
+                    || (!idle
+                        && resp_ms > 0
+                        && elapsed >= resp_ms
+                        && cbs.as_mut().is_some_and(|cb| cb.is_awaiting_response(id)))
                 {
                     ids.push(id);
                 }
             }
         }
         st.callbacks = cbs;
+        // Timer callbacks can queue notifications for JS (expired HTTP/2 WebSockets); the check
+        // handle delivers them only on a dirty turn.
+        st.turn_dirty = true;
         ids
     };
     if !aborted.is_empty() {

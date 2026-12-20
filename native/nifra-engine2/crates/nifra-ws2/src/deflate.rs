@@ -7,6 +7,8 @@ use flate2::{Compress, Compression, Decompress, FlushCompress, FlushDecompress, 
 const TAIL: [u8; 4] = [0x00, 0x00, 0xFF, 0xFF];
 const STRICT_TAIL: [u8; 9] = [0x00, 0x00, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0xFF, 0xFF];
 const MAX_SCRATCH_CAP: usize = 64 * 1024;
+/// Largest DEFLATE window, and so the most history a later block can refer to.
+const HISTORY_WINDOW: usize = 32 * 1024;
 /// Upper bound on compress calls per message, so a stalled encoder cannot spin the event loop.
 const MAX_COMPRESS_ROUNDS: usize = 64;
 
@@ -66,6 +68,8 @@ pub struct DeflateContext {
     negotiated: NegotiatedDeflate,
     encoder: Option<Compress>,
     decoder: Option<Decompress>,
+    /// Tail of the messages decoded so far, kept only for context takeover.
+    history: Vec<u8>,
     scratch: Vec<u8>,
 }
 
@@ -87,7 +91,15 @@ impl DeflateContext {
             negotiated,
             encoder,
             decoder,
+            history: Vec::new(),
             scratch: Vec::new(),
+        }
+    }
+
+    /// Drop the encoder's history (no-op without context takeover).
+    pub fn reset_encoder(&mut self) {
+        if let Some(ref mut enc) = self.encoder {
+            enc.reset();
         }
     }
 
@@ -131,7 +143,13 @@ impl DeflateContext {
     pub fn decompress(&mut self, payload: &[u8], max_size: usize) -> Result<Vec<u8>, u16> {
         let cap = self.cfg.max_decompressed_size.min(max_size);
         if let Some(ref mut dec) = self.decoder {
-            decompress_with(dec, payload, cap, false)
+            let out = decompress_with(dec, payload, cap, false, &self.history)?;
+            self.history.extend_from_slice(&out);
+            if self.history.len() > 2 * HISTORY_WINDOW {
+                let drop_to = self.history.len() - HISTORY_WINDOW;
+                self.history.drain(..drop_to);
+            }
+            Ok(out)
         } else {
             decompress_message_with_window(payload, cap, self.negotiated.client_max_window_bits)
         }
@@ -242,11 +260,9 @@ pub fn negotiate_deflate_params(
                             if (8..=15).contains(&n) {
                                 let negotiated = n.min(cfg_client_bits);
                                 offer_client_bits = negotiated;
-                                if negotiated < n {
-                                    offer_client_mwb_resp = Some(negotiated);
-                                } else {
-                                    offer_client_mwb_resp = None;
-                                }
+                                // Without the parameter in the response the client may use a
+                                // full window, so the decoder's size must be stated.
+                                offer_client_mwb_resp = Some(negotiated);
                             } else {
                                 ok = false;
                                 break;
@@ -419,6 +435,7 @@ fn decompress_with(
     payload: &[u8],
     max_size: usize,
     strict_end: bool,
+    history: &[u8],
 ) -> Result<Vec<u8>, u16> {
     let tail: &[u8] = if strict_end { &STRICT_TAIL } else { &TAIL };
     let mut out = Vec::with_capacity(payload.len().saturating_mul(2).min(max_size));
@@ -458,6 +475,15 @@ fn decompress_with(
                     break;
                 }
                 dec.reset(false);
+                // A reset forgets the window; give the next block what it may refer to.
+                let from_out = out.len().min(HISTORY_WINDOW);
+                let from_history = (HISTORY_WINDOW - from_out).min(history.len());
+                let mut window = Vec::with_capacity(from_history + from_out);
+                window.extend_from_slice(&history[history.len() - from_history..]);
+                window.extend_from_slice(&out[out.len() - from_out..]);
+                if !window.is_empty() {
+                    dec.set_dictionary(&window).map_err(|_| 1007u16)?;
+                }
             }
             Status::Ok | Status::BufError => {
                 if in_pos >= payload.len() && tail_pos >= tail.len() && delta_out == 0 {
@@ -496,7 +522,7 @@ pub fn decompress_message_with_window(
     window_bits: u8,
 ) -> Result<Vec<u8>, u16> {
     let mut dec = Decompress::new_with_window_bits(false, window_bits.clamp(9, 15));
-    decompress_with(&mut dec, payload, max_size, true)
+    decompress_with(&mut dec, payload, max_size, true, &[])
 }
 
 #[cfg(test)]
@@ -538,6 +564,38 @@ mod tests {
         assert_eq!(decompress_message(&[0xf2], 1024), Err(1007));
         let whole: Vec<u8> = vec![0xf2, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00];
         assert!(decompress_message(&whole[..whole.len() - 2], 1024).is_err());
+    }
+
+    #[test]
+    fn a_final_block_inside_a_takeover_message_keeps_the_window_for_the_next_message() {
+        let cfg = WsDeflateConfig {
+            enabled: true,
+            client_no_context_takeover: false,
+            ..WsDeflateConfig::default()
+        };
+        let mut ctx = DeflateContext::new(cfg, NegotiatedDeflate::from_config(&cfg));
+        let first = hex(&[0xf3, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00, 0x00]);
+        assert_eq!(ctx.decompress(&first, 1024).unwrap(), b"Hello");
+        // A match of length 5 at distance 5 reaches back into the previous message.
+        let second = hex(&[0xf2, 0x00, 0x11, 0x00, 0x00]);
+        assert_eq!(ctx.decompress(&second, 1024).unwrap(), b"Hello");
+    }
+
+    fn hex(bytes: &[u8]) -> Vec<u8> {
+        bytes.to_vec()
+    }
+
+    #[test]
+    fn an_offered_client_window_width_is_stated_in_the_response() {
+        let cfg = WsDeflateConfig {
+            enabled: true,
+            ..WsDeflateConfig::default()
+        };
+        let (header, negotiated) =
+            negotiate_deflate_params("permessage-deflate; client_max_window_bits=12", &cfg)
+                .expect("accepted");
+        assert_eq!(negotiated.client_max_window_bits, 12);
+        assert!(header.contains("client_max_window_bits=12"), "{header}");
     }
 
     #[test]

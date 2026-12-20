@@ -169,7 +169,8 @@ pub(crate) fn on_h2_data(
                             let (wid, ws) = h2.ws_streams.get_mut(&stream_id)?;
                             let ws_id = *wid;
                             let was_open = !ws.close_sent();
-                            let (_c, should_close) = ws.feed(&data, &mut ws_events, &mut reply);
+                            let (_c, should_close) =
+                                ws.feed_buffered(&data, &mut ws_events, &mut reply);
                             if !reply.is_empty() {
                                 let outcome =
                                     h2.conn
@@ -177,7 +178,8 @@ pub(crate) fn on_h2_data(
                                 if outcome == DataOutcome::Backpressured {
                                     h2.flow_blocked.insert(stream_id);
                                 }
-                            } else if should_close {
+                            } else if should_close && was_open {
+                                // Our own Close already carried END_STREAM.
                                 h2.conn.encode_data(stream_id, &[], true, write_buf);
                             }
                             if should_close {
@@ -195,7 +197,10 @@ pub(crate) fn on_h2_data(
                     })
                 };
                 if let Some((ws_id, was_open, should_close, ws_events)) = ws_dispatch {
+                    // A message handler can write synchronously: bytes already queued stay first.
+                    stash_h2_reply(shared, conn_id, write_buf);
                     crate::ws::dispatch_ws_events(shared, ws_id, was_open, should_close, ws_events);
+                    restore_h2_reply(shared, conn_id, write_buf);
                     continue;
                 }
                 let (env, data_ref, tid, live_data) = {

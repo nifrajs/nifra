@@ -440,7 +440,15 @@ export class Engine2Source {
             }
           }
         }
-        req = new EngineRequest(this.url, init)
+        try {
+          req = new EngineRequest(this.url, init)
+        } catch (error) {
+          // A body reader already drained the stream: the request stays, with no body left to give.
+          if (this.bodyStream === undefined || init.body !== this.bodyStream) throw error
+          delete init.body
+          delete init.duplex
+          req = new EngineRequest(this.url, init)
+        }
       }
       if (this.bodyStream !== undefined) {
         req[MAX_BODY_LIMIT] = this.maxBodySize

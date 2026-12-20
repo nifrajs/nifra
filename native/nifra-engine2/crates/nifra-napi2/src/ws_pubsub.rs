@@ -101,6 +101,11 @@ pub(crate) fn ws_publish(
             }
             let sent = write_ws_bytes(server, st, ws_id, &frame);
             st.restore_scratch_frame(frame);
+            if !sent {
+                if let Some(ws) = crate::ws::ws_conn_mut(st, ws_id) {
+                    ws.reset_compression();
+                }
+            }
             sent
         } else {
             write_ws_bytes(server, st, ws_id, &plain_frame)

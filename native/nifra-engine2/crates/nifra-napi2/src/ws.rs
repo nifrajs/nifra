@@ -8,7 +8,7 @@ use nifra_http2::h2::{DataOutcome, U32Map};
 use nifra_io2::{ConnAction, UvServer, WriteResult};
 use nifra_ws2::{
     compute_accept_key, encode_close, negotiate_deflate_params, write_upgrade_response, WsConn,
-    WsEvent, OP_BINARY, OP_TEXT,
+    WsDeflateConfig, WsEvent, OP_BINARY, OP_TEXT,
 };
 
 use crate::batch::SharedState;
@@ -83,10 +83,19 @@ pub(crate) fn ws_upgrade(
     req_id: u32,
     protocol: Option<&str>,
     flat_headers: &[String],
+    deflate_override: Option<WsDeflateConfig>,
 ) -> Option<u32> {
+    let deflate_cfg = deflate_override.unwrap_or(st.ws_deflate);
     let h2_stream_id = st.pending.get(req_id)?.h2_stream_id();
     if let Some(stream_id) = h2_stream_id {
-        return ws_upgrade_h2(server, st, req_id, stream_id, protocol, flat_headers);
+        return ws_upgrade_h2(
+            server,
+            st,
+            (req_id, stream_id),
+            protocol,
+            flat_headers,
+            deflate_cfg,
+        );
     }
 
     let (accept, negotiated_ext) = {
@@ -110,7 +119,7 @@ pub(crate) fn ws_upgrade(
         }
         let ext = find_header_value(raw_head, "sec-websocket-extensions")
             .and_then(|b| std::str::from_utf8(b).ok())
-            .and_then(|v| negotiate_deflate_params(v, &st.ws_deflate));
+            .and_then(|v| negotiate_deflate_params(v, &deflate_cfg));
         (compute_accept_key(key), ext)
     };
     let pending = st.remove_pending(req_id)?;
@@ -138,7 +147,6 @@ pub(crate) fn ws_upgrade(
 
     let max_msg = st.ws_max_message_size;
     let max_lifetime = st.ws_max_lifetime_ms;
-    let deflate_cfg = st.ws_deflate;
     let mut ws = WsConn::new(max_msg).with_max_lifetime_ms(max_lifetime);
     if let Some(params) = negotiated_params {
         ws = ws.with_negotiated_deflate(deflate_cfg, params);
@@ -154,10 +162,10 @@ pub(crate) fn ws_upgrade(
 fn ws_upgrade_h2(
     server: &UvServer,
     st: &mut SharedState,
-    req_id: u32,
-    stream_id: u32,
+    (req_id, stream_id): (u32, u32),
     protocol: Option<&str>,
     flat_headers: &[String],
+    deflate_cfg: WsDeflateConfig,
 ) -> Option<u32> {
     let (conn_id, negotiated_ext) = {
         let pending = st.pending.get(req_id)?;
@@ -167,7 +175,7 @@ fn ws_upgrade_h2(
         }
         let ext = find_header_value(raw_head, "sec-websocket-extensions")
             .and_then(|b| std::str::from_utf8(b).ok())
-            .and_then(|v| negotiate_deflate_params(v, &st.ws_deflate));
+            .and_then(|v| negotiate_deflate_params(v, &deflate_cfg));
         (pending.conn_id, ext)
     };
     if !st.conns.get(conn_id).is_some_and(|c| c.h2.is_some()) {
@@ -201,7 +209,6 @@ fn ws_upgrade_h2(
 
     let max_msg = st.ws_max_message_size;
     let max_lifetime = st.ws_max_lifetime_ms;
-    let deflate_cfg = st.ws_deflate;
     let mut ws = WsConn::new(max_msg).with_max_lifetime_ms(max_lifetime);
     if let Some(params) = negotiated_params {
         ws = ws.with_negotiated_deflate(deflate_cfg, params);
@@ -406,6 +413,12 @@ pub(crate) fn ws_send(
     }
     let ok = write_ws_bytes(server, st, ws_id, &frame);
     st.restore_scratch_frame(frame);
+    if !ok {
+        // The compressed frame was dropped after it entered the compression history.
+        if let Some(ws) = ws_conn_mut(st, ws_id) {
+            ws.reset_compression();
+        }
+    }
     ok
 }
 
@@ -685,7 +698,7 @@ pub(crate) fn flush_pending_h2_ws_events(
                     return;
                 };
                 let was_open = !ws.close_sent();
-                let (_consumed, should_close) = ws.feed(&chunk, &mut events, &mut reply);
+                let (_consumed, should_close) = ws.feed_buffered(&chunk, &mut events, &mut reply);
                 if !reply.is_empty() {
                     let outcome = h2
                         .conn
@@ -693,7 +706,7 @@ pub(crate) fn flush_pending_h2_ws_events(
                     if outcome == DataOutcome::Backpressured {
                         h2.flow_blocked.insert(stream_id);
                     }
-                } else if should_close {
+                } else if should_close && was_open {
                     h2.conn.encode_data(stream_id, &[], true, &mut frame);
                 }
                 (was_open, should_close, true)

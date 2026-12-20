@@ -13,6 +13,7 @@ pub struct HpackDecoder {
     dyn_size: usize,
     max_table_size: usize,
     protocol_max_size: usize,
+    last_octets: usize,
 }
 
 impl HpackDecoder {
@@ -22,6 +23,7 @@ impl HpackDecoder {
             dyn_size: 0,
             max_table_size,
             protocol_max_size: max_table_size,
+            last_octets: 0,
         }
     }
 
@@ -35,6 +37,21 @@ impl HpackDecoder {
         let mut out = Vec::with_capacity(16);
         self.decode_into(input, max_headers, max_header_bytes, &mut out)?;
         Ok(out)
+    }
+
+    /// Octets in the fields of the last decoded block, counted as the peer sent them.
+    pub fn last_octets(&self) -> usize {
+        self.last_octets
+    }
+
+    /// Apply a lower local table limit once the peer has acknowledged it; until then the peer may
+    /// still encode against the default table.
+    pub fn set_local_limit(&mut self, limit: usize) {
+        self.protocol_max_size = limit;
+        if self.max_table_size > limit {
+            self.max_table_size = limit;
+            self.evict();
+        }
     }
 
     /// Decode an HPACK header block into a caller-provided reusable buffer.
@@ -91,6 +108,7 @@ impl HpackDecoder {
                 return Err("headers too large");
             }
         }
+        self.last_octets = decoded_bytes;
         Ok(())
     }
 

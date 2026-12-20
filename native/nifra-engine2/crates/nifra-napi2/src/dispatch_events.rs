@@ -256,6 +256,6 @@ pub(crate) fn refuse_h1(
         st.templates
             .write_prepared_at(tpl, sec, &date_text, body, write_buf);
         st.conns.ensure(conn_id).refuse_input = true;
-        ConnAction::CloseAfterWrite { consumed }
+        ConnAction::RefuseAfterWrite { consumed }
     }
 }

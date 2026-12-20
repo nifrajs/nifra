@@ -120,6 +120,8 @@ pub(crate) enum StartHeadOutcome {
     Started(BodyFeedOutcome),
     Overloaded,
     Failed,
+    /// The connection went away while the batch was flushed.
+    Closed,
 }
 
 /// Start streaming a parsed HTTP/1.1 request head, flush the batch so JS registers the stream,
@@ -140,11 +142,15 @@ pub(crate) fn start_head_stream(
     let (inline_host, needed) = crate::dispatch::batch_head_bytes(req);
     crate::dispatch::stage_output(&mut st, conn_id, write_buf);
     if !st.has_batch_room(needed) {
+        let existed = st.conns.get(conn_id).is_some();
         drop(st);
         crate::batch::invoke_on_batch_unlocked(shared);
         st = shared.borrow_mut();
         if st.on_batch_ref.is_null() {
             return StartHeadOutcome::Failed;
+        }
+        if existed && st.conns.get(conn_id).is_none() {
+            return StartHeadOutcome::Closed;
         }
     }
     let custom_method = (req.method_idx >= 7).then(|| Box::<str>::from(req.method));
