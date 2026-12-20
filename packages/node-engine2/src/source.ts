@@ -76,6 +76,7 @@ export class Engine2Source {
   private bodyText: string | null
   private bodyBytes: Uint8Array<ArrayBuffer> | null | undefined
   private bodyStream: ReadableStream<Uint8Array<ArrayBuffer>> | undefined
+  private drained: Promise<Uint8Array<ArrayBuffer>> | undefined
   private maxBodySize = 1_048_576
   private contentType: string | null | undefined
   private urlValue: string | undefined
@@ -150,6 +151,7 @@ export class Engine2Source {
     this.diag = undefined
     this.asyncScope = asyncScope
     this.bodyStream = undefined
+    this.drained = undefined
     this.urlValue = undefined
     this.headersValue = undefined
     this.requestValue = undefined
@@ -157,6 +159,18 @@ export class Engine2Source {
     this.trailersSnapshot = undefined
     this.onAbort = undefined
     this.onWritable = undefined
+  }
+
+  // The stream is consumed once: keep the bounded bytes it yielded so `request` can still carry them.
+  private drainBody(
+    stream: ReadableStream<Uint8Array<ArrayBuffer>>,
+  ): Promise<Uint8Array<ArrayBuffer>> {
+    this.drained ??= readStreamBounded(stream, this.maxBodySize).then((bytes) => {
+      this.bodyBytes = bytes
+      this.bodyStream = undefined
+      return bytes
+    })
+    return this.drained
   }
 
   attachBodyStream(stream: ReadableStream<Uint8Array<ArrayBuffer>>, maxBodySize: number): void {
@@ -334,7 +348,7 @@ export class Engine2Source {
 
   arrayBuffer(): Promise<ArrayBuffer> {
     if (this.bodyStream !== undefined) {
-      return readStreamBounded(this.bodyStream, this.maxBodySize).then((b) => b.buffer)
+      return this.drainBody(this.bodyStream).then((b) => copyBytes(b).buffer)
     }
     const bytes = this.toBytes()
     if (bytes === null) return Promise.resolve(NO_BODY)
@@ -343,7 +357,7 @@ export class Engine2Source {
 
   bytes(): Promise<Uint8Array<ArrayBuffer>> {
     if (this.bodyStream !== undefined) {
-      return readStreamBounded(this.bodyStream, this.maxBodySize)
+      return this.drainBody(this.bodyStream).then((b) => copyBytes(b))
     }
     const bytes = this.toBytes() ?? NO_BODY_BYTES
     return Promise.resolve(copyBytes(bytes))
@@ -351,8 +365,8 @@ export class Engine2Source {
 
   text(): Promise<string> {
     if (this.bodyStream !== undefined) {
-      return readStreamBounded(this.bodyStream, this.maxBodySize).then((b) =>
-        Buffer.from(b).toString("utf8"),
+      return this.drainBody(this.bodyStream).then((b) =>
+        Buffer.from(b.buffer, b.byteOffset, b.byteLength).toString("utf8"),
       )
     }
     if (this.bodyText !== null) return Promise.resolve(this.bodyText)
@@ -375,7 +389,7 @@ export class Engine2Source {
 
   json(): Promise<unknown> {
     if (this.bodyStream !== undefined) {
-      return readStreamBounded(this.bodyStream, this.maxBodySize).then((b) => parseJsonBytes(b))
+      return this.drainBody(this.bodyStream).then((b) => parseJsonBytes(b))
     }
     try {
       const sync = this.jsonNow()
@@ -387,7 +401,7 @@ export class Engine2Source {
 
   jsonWithByteLength(): Promise<{ readonly value: unknown; readonly byteLength: number }> {
     if (this.bodyStream !== undefined) {
-      return readStreamBounded(this.bodyStream, this.maxBodySize).then((b) => ({
+      return this.drainBody(this.bodyStream).then((b) => ({
         value: parseJsonBytes(b),
         byteLength: b.byteLength,
       }))
@@ -451,8 +465,9 @@ export class Engine2Source {
         }
       }
       if (this.bodyStream !== undefined) {
+        const stream = this.bodyStream
         req[MAX_BODY_LIMIT] = this.maxBodySize
-        applyBoundedBodyReaders(req, this.maxBodySize)
+        applyBoundedBodyReaders(req, this.maxBodySize, () => this.drainBody(stream))
       }
       req[SOURCE] = this
       this.requestValue = req

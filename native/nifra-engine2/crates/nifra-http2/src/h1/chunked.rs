@@ -67,32 +67,32 @@ pub(crate) fn decode_chunked(
             // Expect terminating CRLF (or trailers ending in CRLFCRLF).
             let tail = &buf[data_start..];
             if tail.len() < 2 {
-                resume.pos = pos;
-                return ChunkedStatus::Incomplete;
-            }
-            if tail.starts_with(b"\r\n") {
-                let consumed = data_start + 2;
-                let body = std::mem::take(&mut resume.decoded);
-                let over_limit = resume.over_limit;
-                *resume = ChunkResume::default();
-                return ChunkedStatus::Complete {
-                    consumed,
-                    body,
-                    over_limit,
-                };
-            }
-            // Trailers present: scan for `\r\n\r\n`.
-            let Some(end_trailers) = find_crlf_crlf(tail) else {
-                if tail.len() > MAX_CHUNK_LINE * 4 {
+                if buf.len() > framing_cap {
                     return ChunkedStatus::Malformed;
                 }
                 resume.pos = pos;
                 return ChunkedStatus::Incomplete;
+            }
+            let consumed = if tail.starts_with(b"\r\n") {
+                data_start + 2
+            } else {
+                // Trailers present: scan for `\r\n\r\n`.
+                let Some(end_trailers) = find_crlf_crlf(tail) else {
+                    if tail.len() > MAX_CHUNK_LINE * 4 || buf.len() > framing_cap {
+                        return ChunkedStatus::Malformed;
+                    }
+                    resume.pos = pos;
+                    return ChunkedStatus::Incomplete;
+                };
+                if end_trailers + 4 > MAX_CHUNK_LINE * 4 {
+                    return ChunkedStatus::Malformed;
+                }
+                data_start + end_trailers + 4
             };
-            if end_trailers + 4 > MAX_CHUNK_LINE * 4 {
+            // Only this request's bytes count: pipelined input after it is not framing.
+            if consumed > framing_cap {
                 return ChunkedStatus::Malformed;
             }
-            let consumed = data_start + end_trailers + 4;
             let body = std::mem::take(&mut resume.decoded);
             let over_limit = resume.over_limit;
             *resume = ChunkResume::default();
@@ -293,6 +293,28 @@ impl StreamChunkDecoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_terminal_chunk_and_trailers_count_against_the_framing_cap() {
+        let mut wire = b"0;x=".to_vec();
+        wire.extend_from_slice(&[b'a'; 200]);
+        wire.extend_from_slice(b"\r\n\r\n");
+        let mut r = ChunkResume::default();
+        assert!(matches!(
+            decode_chunked(&wire, 1, 134, &mut r),
+            ChunkedStatus::Malformed
+        ));
+        let mut r = ChunkResume::default();
+        assert!(matches!(
+            decode_chunked(&wire, 1, 4096, &mut r),
+            ChunkedStatus::Complete { .. }
+        ));
+        let mut r = ChunkResume::default();
+        assert!(matches!(
+            decode_chunked(b"0\r\nx: ", 1, 4, &mut r),
+            ChunkedStatus::Malformed
+        ));
+    }
 
     #[test]
     fn decodes_incremental_chunks_and_rejects_bad_hex() {

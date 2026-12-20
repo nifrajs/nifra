@@ -135,7 +135,11 @@ impl H1Callbacks {
                                 read_buf.len(),
                             );
                         }
-                        crate::req_body::StartHeadOutcome::Closed => return ConnAction::CloseNow,
+                        crate::req_body::StartHeadOutcome::Closed => {
+                            return ConnAction::CloseAfterWrite {
+                                consumed: read_buf.len(),
+                            }
+                        }
                         crate::req_body::StartHeadOutcome::Failed => {
                             let mut st = self.shared.borrow_mut();
                             let tpl = st.headers_too_large_tpl;
@@ -240,10 +244,15 @@ impl H1Callbacks {
                         drop(st);
                         invoke_on_batch_unlocked(&self.shared);
                         st = self.shared.borrow_mut();
-                        // A response written during the flush can fail and remove this connection.
-                        if st.on_batch_ref.is_null() || (existed && st.conns.get(conn_id).is_none())
-                        {
+                        if st.on_batch_ref.is_null() {
                             return ConnAction::CloseNow;
+                        }
+                        // Metadata is also dropped when a flushed response ends the connection,
+                        // with output still queued: close after it, never discard it.
+                        if existed && st.conns.get(conn_id).is_none() {
+                            return ConnAction::CloseAfterWrite {
+                                consumed: read_buf.len(),
+                            };
                         }
                     }
 
@@ -539,9 +548,9 @@ impl UvCallbacks for H1Callbacks {
                 && c.ws.is_none()
                 && (!c.is_empty()
                     || c.body_stream.is_some()
-                    || c.h2
-                        .as_ref()
-                        .is_some_and(|h2| !h2.active_streams.is_empty()))
+                    || c.h2.as_ref().is_some_and(|h2| {
+                        !h2.active_streams.is_empty() || h2.conn.queued_output_bytes() > 0
+                    }))
         })
     }
 

@@ -27,6 +27,8 @@ interface TunnelEntry {
   readonly socket: Duplex
   readonly scope: AsyncResource | undefined
   readPaused: boolean
+  /** The peer finished its sending side (read EOF delivered). */
+  eof: boolean
   pendingWriteCb: ((err?: Error | null) => void) | undefined
 }
 
@@ -67,19 +69,21 @@ export class ConnectRegistry {
           return
         }
         this.#tunnels.delete(connId)
-        if (entry.pendingWriteCb !== undefined) {
-          const cb = entry.pendingWriteCb
-          entry.pendingWriteCb = undefined
-          cb(new Error("CONNECT tunnel closed"))
-        }
-        inScope(entry.scope, () => endBothSides(entry.socket))
+        inScope(entry.scope, () => {
+          if (entry.pendingWriteCb !== undefined) {
+            const cb = entry.pendingWriteCb
+            entry.pendingWriteCb = undefined
+            cb(new Error("CONNECT tunnel closed"))
+          }
+          endBothSides(entry.socket)
+        })
       },
       (connId) => {
         const entry = this.#tunnels.get(connId)
         if (entry === undefined || entry.pendingWriteCb === undefined) return
         const cb = entry.pendingWriteCb
         entry.pendingWriteCb = undefined
-        cb()
+        inScope(entry.scope, () => cb())
       },
       (connId) => {
         const entry = this.#tunnels.get(connId)
@@ -87,6 +91,7 @@ export class ConnectRegistry {
           this.#acceptingEvents?.push({ kind: "eof", connId })
           return
         }
+        entry.eof = true
         inScope(entry.scope, () => {
           if (!entry.socket.destroyed) entry.socket.push(null)
         })
@@ -133,7 +138,7 @@ export class ConnectRegistry {
         return null
       }
       settleSource()
-      tunnelEntry = { socket, scope, readPaused: false, pendingWriteCb: undefined }
+      tunnelEntry = { socket, scope, readPaused: false, eof: false, pendingWriteCb: undefined }
       tunnels.set(connId, tunnelEntry)
       const id = connId
       const entry = tunnelEntry
@@ -145,6 +150,7 @@ export class ConnectRegistry {
               if (server.tunnelPauseRead(id)) entry.readPaused = true
             }
           } else if (ev.kind === "eof") {
+            entry.eof = true
             if (!socket.destroyed) socket.push(null)
           } else {
             tunnels.delete(id)
@@ -198,6 +204,12 @@ export class ConnectRegistry {
         const id = connId ?? (accepted || destroyedEarly ? null : ensureAccepted(true))
         // Only the sending side ends: inbound delivery stays registered until the peer closes.
         if (id !== null) server.tunnelClose(id, true)
+        // Both directions are done on HTTP/2 once the peer already ended: native released the
+        // stream, so a handler that never reads leaves nothing registered.
+        if (id !== null && source.isH2 && tunnelEntry?.eof === true) {
+          tunnels.delete(id)
+          connId = null
+        }
         cb()
       },
       destroy(err: Error | null, cb: (err?: Error | null) => void) {

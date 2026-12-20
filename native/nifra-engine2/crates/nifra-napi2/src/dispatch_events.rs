@@ -251,7 +251,7 @@ pub(crate) fn refuse_h1(
         let conn = st.conns.ensure(conn_id);
         conn.refuse_input = true;
         conn.push_parked(frame, true);
-        ConnAction::Continue { consumed }
+        ConnAction::RefusePending { consumed }
     } else {
         st.templates
             .write_prepared_at(tpl, sec, &date_text, body, write_buf);

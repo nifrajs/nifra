@@ -251,6 +251,10 @@ pub(crate) fn build_partial_stream(
     if (!is_connect || protocol.is_some()) && scheme.is_none() {
         return Err(ERR_PROTOCOL_ERROR);
     }
+    // Plain and extended CONNECT (RFC 9113 8.5, RFC 8441 4) both name their target in :authority.
+    if is_connect && authority.as_deref().is_none_or(str::is_empty) {
+        return Err(ERR_PROTOCOL_ERROR);
+    }
     if raw_target.is_empty() {
         if is_connect && protocol.is_none() {
             // RFC 9113 §8.5 standard CONNECT omits :path and requires :authority.

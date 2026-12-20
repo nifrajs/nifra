@@ -51,10 +51,14 @@ impl TlsSession {
             if n == 0 {
                 break;
             }
-            let io_state = self
-                .conn
-                .process_new_packets()
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+            let io_state = match self.conn.process_new_packets() {
+                Ok(state) => state,
+                Err(e) => {
+                    // A fatal alert is already queued; the caller sends it before closing.
+                    let _ = self.drain_tls_output(out_tls_write);
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, e.to_string()));
+                }
+            };
             if io_state.peer_has_closed() {
                 peer_closed = true;
             }

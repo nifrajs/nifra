@@ -36,6 +36,8 @@ pub(crate) struct H2State {
     pub pending_connect_events: U32Map<PendingConnectBuffer>,
     /// Streams currently paused on HTTP/2 flow-control capacity (skip on socket drain).
     pub flow_blocked: U32Set,
+    /// CONNECT tunnels whose local half already ended; the peer's END_STREAM then closes them.
+    pub tunnel_local_done: U32Set,
     /// Start timestamp (`monotonic_ms`) for incomplete inbound HTTP/2 streams.
     pub receiving_since: U32Map<u64>,
     /// Reusable per-connection event buffer for `on_h2_data`.
@@ -53,10 +55,38 @@ impl H2State {
             ws_streams: U32Map::default(),
             pending_connect_events: U32Map::default(),
             flow_blocked: U32Set::default(),
+            tunnel_local_done: U32Set::default(),
             receiving_since: U32Map::default(),
             events_scratch: Vec::with_capacity(8),
             pending_reply: Vec::new(),
         }
+    }
+
+    /// The only way bytes leave an HTTP/2 connection: reply bytes staged from the current read
+    /// (server SETTINGS and acknowledgements) go first, so nothing a callback writes can overtake
+    /// them. Callers that already prefixed the staged bytes into `frame` pay nothing extra.
+    pub(crate) fn emit(&mut self, server: &UvServer, conn_id: u32, frame: &[u8]) -> WriteResult {
+        if !self.pending_reply.is_empty() {
+            let staged = server.write_to_conn(conn_id, &self.pending_reply, false);
+            self.pending_reply.clear();
+            if staged == WriteResult::Closed {
+                return staged;
+            }
+        }
+        server.write_to_conn(conn_id, frame, false)
+    }
+}
+
+/// `H2State::emit` for call sites that hold the connection table rather than the state.
+pub(crate) fn emit_on_conn(
+    server: &UvServer,
+    st: &mut SharedState,
+    conn_id: u32,
+    frame: &[u8],
+) -> WriteResult {
+    match st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) {
+        Some(h2) => h2.emit(server, conn_id, frame),
+        None => server.write_to_conn(conn_id, frame, false),
     }
 }
 
@@ -133,6 +163,7 @@ pub(crate) fn on_h2_data(
                     .and_then(|c| c.h2.as_mut())
                     .map_or((None, None, None), |h2| {
                         h2.flow_blocked.remove(&stream_id);
+                        h2.tunnel_local_done.remove(&stream_id);
                         h2.pending_connect_events.remove(&stream_id);
                         (
                             h2.active_streams.remove(&stream_id),
@@ -252,30 +283,41 @@ pub(crate) fn on_h2_data(
             }
             H2Event::ConnectClose(stream_id) => {
                 let mut st = shared.borrow_mut();
-                let (tid, closed_ws_id) = st
+                let (tid, closed_ws_id, finished_tid) = st
                     .conns
                     .get_mut(conn_id)
                     .and_then(|c| c.h2.as_mut())
-                    .map_or((None, None), |h2| {
+                    .map_or((None, None, None), |h2| {
                         if let Some((wid, ws)) = h2.ws_streams.remove(&stream_id) {
                             h2.flow_blocked.remove(&stream_id);
                             h2.pending_connect_events.remove(&stream_id);
                             if !ws.close_sent() {
                                 h2.conn.encode_data(stream_id, &[], true, write_buf);
                             }
-                            (None, Some(wid))
+                            (None, Some(wid), None)
                         } else if let Some(&tid) = h2.tunnel_streams.get(&stream_id) {
-                            (Some(tid), None)
+                            if h2.tunnel_local_done.remove(&stream_id) {
+                                // Both halves are finished: release the tunnel even if the
+                                // handler never reads.
+                                h2.tunnel_streams.remove(&stream_id);
+                                (None, None, Some(tid))
+                            } else {
+                                (Some(tid), None, None)
+                            }
                         } else if h2.active_streams.contains_key(&stream_id) {
                             h2.pending_connect_events.entry(stream_id).or_default().eof = true;
-                            (None, None)
+                            (None, None, None)
                         } else {
                             h2.pending_connect_events.remove(&stream_id);
-                            (None, None)
+                            (None, None, None)
                         }
                     });
                 if let Some(tid) = tid {
                     tunnel_eofs.push(tid);
+                }
+                if let Some(tid) = finished_tid {
+                    st.h2_tunnels.remove(&tid);
+                    tunnel_closed.push(tid);
                 }
                 if let Some(wid) = closed_ws_id {
                     st.h2_ws.remove(&wid);
@@ -417,6 +459,11 @@ pub(crate) fn on_h2_data(
             }
             if h2.conn.has_drained_or_completed() {
                 for sid in h2.conn.take_drained() {
+                    // A write in this read can re-block a stream whose drain record is still queued;
+                    // its next drain pushes a fresh record.
+                    if h2.conn.has_queued_data(sid) {
+                        continue;
+                    }
                     h2.flow_blocked.remove(&sid);
                     if let Some(&rid) = h2.active_streams.get(&sid) {
                         pending_writable.push(rid);
@@ -590,7 +637,7 @@ pub(crate) fn finish_h2_block_on_conns(
             frame,
         )
     };
-    if server.write_to_conn(conn_id, frame, false) == WriteResult::Closed {
+    if h2.emit(server, conn_id, frame) == WriteResult::Closed {
         H2BlockWrite::Closed
     } else if !ok {
         H2BlockWrite::Reset
@@ -728,7 +775,7 @@ pub(crate) fn h2_write_head(
             h2.conn
                 .encode_head(stream_id, status, &pairs, false, &mut frame);
         }
-        server.write_to_conn(conn_id, &frame, false)
+        h2.emit(server, conn_id, &frame)
     };
     st.restore_scratch_frame(frame);
     if write_res == WriteResult::Closed {
@@ -791,7 +838,7 @@ pub(crate) fn h2_write_data(
         } else {
             None
         };
-        let res = server.write_to_conn(conn_id, &frame, false);
+        let res = h2.emit(server, conn_id, &frame);
         (res, outcome, overflowed, removed_req, aborted_req)
     };
     st.restore_scratch_frame(frame);
@@ -845,7 +892,7 @@ pub(crate) fn h2_write_tunnel_data(
         } else {
             None
         };
-        let res = server.write_to_conn(conn_id, &frame, false);
+        let res = h2.emit(server, conn_id, &frame);
         (res, outcome, overflowed, overflow_tid)
     };
     st.restore_scratch_frame(frame);
@@ -885,7 +932,7 @@ pub(crate) fn h2_abort_stream(
         };
         take_pending_reply_into(h2, &mut frame);
         h2.conn.encode_rst(stream_id, &mut frame);
-        server.write_to_conn(conn_id, &frame, false) != WriteResult::Closed
+        h2.emit(server, conn_id, &frame) != WriteResult::Closed
     };
     st.restore_scratch_frame(frame);
     if !alive {
@@ -917,8 +964,7 @@ pub(crate) fn h2_resume_stream_body(
         };
         take_pending_reply_into(h2, &mut frame);
         let resumed = h2.conn.resume_stream_body(stream_id, &mut frame);
-        let closed = !frame.is_empty()
-            && server.write_to_conn(conn_id, &frame, false) == WriteResult::Closed;
+        let closed = !frame.is_empty() && h2.emit(server, conn_id, &frame) == WriteResult::Closed;
         (resumed, closed)
     };
     st.restore_scratch_frame(frame);

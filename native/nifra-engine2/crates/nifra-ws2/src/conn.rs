@@ -318,7 +318,10 @@ impl WsConn {
 
             match opcode {
                 OP_PING => {
-                    encode_frame(OP_PONG, &payload, true, out_reply);
+                    // Nothing follows our Close, which is the last frame of the stream.
+                    if !self.close_sent {
+                        encode_frame(OP_PONG, &payload, true, out_reply);
+                    }
                 }
                 OP_PONG => {}
                 OP_CLOSE => {
