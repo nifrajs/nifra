@@ -93,3 +93,38 @@ test("a request body drained by a reader stays available to the request object",
     await srv.stop({ force: true })
   }
 })
+
+test("an HTTP/2 request that expects 100-continue is told to proceed", { skip }, async () => {
+  const http2 = await import("node:http2")
+  const app = server().post("/up", { body: t.looseObject({ n: t.string() }) }, (c) => ({
+    n: c.body.n,
+  }))
+  const srv = await serveEngine(app, { ...LOCAL_SETTINGS, http2: true })
+  const client = http2.connect(`http://127.0.0.1:${srv.port}`)
+  try {
+    const out = await new Promise((resolve, reject) => {
+      const req = client.request({
+        ":method": "POST",
+        ":path": "/up",
+        "content-type": "application/json",
+        expect: "100-continue",
+      })
+      let proceeded = false
+      let body = ""
+      req.on("continue", () => {
+        proceeded = true
+        req.end(JSON.stringify({ n: "ok" }))
+      })
+      req.on("data", (d) => {
+        body += d
+      })
+      req.on("end", () => resolve({ proceeded, body }))
+      req.on("error", reject)
+    })
+    assert.equal(out.proceeded, true)
+    assert.deepEqual(JSON.parse(out.body), { n: "ok" })
+  } finally {
+    client.close()
+    await srv.stop({ force: true })
+  }
+})
