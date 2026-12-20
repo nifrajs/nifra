@@ -14,7 +14,8 @@ struct WorkBox<T, W, A> {
     result: Option<T>,
 }
 
-/// Queue `work` on libuv's worker thread pool and run `after` back on the event-loop thread.
+/// Queue `work` on libuv's worker thread pool and run `after` back on the event-loop thread,
+/// with `None` if the work did not produce a result.
 ///
 /// # Safety
 /// `uv_loop` must be a live `uv_loop_t*` on the current thread.
@@ -27,7 +28,7 @@ pub(crate) unsafe fn queue_uv_work<T, W, A>(
 where
     T: Send + 'static,
     W: FnOnce() -> T + Send + 'static,
-    A: FnOnce(T) + 'static,
+    A: FnOnce(Option<T>) + 'static,
 {
     let req = alloc_handle(uv.work_req_size)?;
     let boxed = Box::into_raw(Box::new(WorkBox::<T, W, A> {
@@ -55,7 +56,7 @@ unsafe fn work_data<T, W, A>(req: *mut c_void) -> Option<(&'static UvApi, *mut W
 where
     T: Send + 'static,
     W: FnOnce() -> T + Send + 'static,
-    A: FnOnce(T) + 'static,
+    A: FnOnce(Option<T>) + 'static,
 {
     let uv = crate::uv_ffi::uv_api().ok()?;
     // SAFETY: Caller guarantees `req` is a valid `uv_work_t*` set in `queue_uv_work`.
@@ -67,7 +68,7 @@ unsafe extern "C" fn on_work<T, W, A>(req: *mut c_void)
 where
     T: Send + 'static,
     W: FnOnce() -> T + Send + 'static,
-    A: FnOnce(T) + 'static,
+    A: FnOnce(Option<T>) + 'static,
 {
     // SAFETY: Runs on libuv worker thread; `req` was set by `queue_uv_work`.
     let Some((_uv, ptr)) = (unsafe { work_data::<T, W, A>(req) }) else {
@@ -87,7 +88,7 @@ unsafe extern "C" fn on_after_work<T, W, A>(req: *mut c_void, status: c_int)
 where
     T: Send + 'static,
     W: FnOnce() -> T + Send + 'static,
-    A: FnOnce(T) + 'static,
+    A: FnOnce(Option<T>) + 'static,
 {
     // SAFETY: Runs on the main event-loop thread; `req` was set by `queue_uv_work`.
     let Some((uv, ptr)) = (unsafe { work_data::<T, W, A>(req) }) else {
@@ -101,9 +102,10 @@ where
     // SAFETY: Worker finished and `on_after_work` runs once on the event-loop thread, reclaiming `Box`.
     let mut wb = unsafe { Box::from_raw(ptr) };
     let _ = wb.uv;
-    if status == 0 {
-        if let (Some(after), Some(res)) = (wb.after.take(), wb.result.take()) {
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| after(res)));
-        }
+    // `after` always runs once, with `None` when the worker panicked or libuv cancelled the request,
+    // so the caller can undo its accounting and answer the waiting request.
+    let result = if status == 0 { wb.result.take() } else { None };
+    if let Some(after) = wb.after.take() {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| after(result)));
     }
 }

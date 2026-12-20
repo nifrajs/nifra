@@ -338,9 +338,15 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
     w.isDead() ? Promise.resolve() : new Promise((r) => w.once("exit", () => r()))
 
   let shutdown: Promise<void> | undefined
+  const signals = options.gracefulSignals === true ? {} : options.gracefulSignals || undefined
+  const onSignal = (): void => {
+    void stopAll(signals)
+  }
   const stopAll = (stopOptions: NodeStopOptions = {}): Promise<void> => {
     shutdown ??= (async () => {
       stopping = true
+      process.removeListener("SIGTERM", onSignal)
+      process.removeListener("SIGINT", onSignal)
       for (const t of timers) clearTimeout(t)
       timers.clear()
       const budget =
@@ -367,6 +373,10 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
   } catch (err) {
     await stopAll({ drainMs: 0 })
     throw err
+  }
+  if (signals !== undefined) {
+    process.once("SIGTERM", onSignal)
+    process.once("SIGINT", onSignal)
   }
 
   const sendReloadToSlot = (
@@ -425,6 +435,7 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
         }
       } catch (err) {
         old.replacing = false
+        if (old.worker.isDead() && respawn && !stopping) spawn(true)
         throw err
       } finally {
         clearTimeout(timer)

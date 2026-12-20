@@ -402,10 +402,18 @@ fn queue_compress_work(
     server
         .queue_work(
             move || {
-                let compressed = compress_bytes(enc, &body_owned);
+                // A codec panic must not lose the body: fall back to sending it uncompressed.
+                let compressed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    compress_bytes(enc, &body_owned)
+                }))
+                .unwrap_or(None);
                 (body_owned, compressed)
             },
-            move |(orig_body, compressed)| on_done(orig_body, compressed),
+            move |done| {
+                if let Some((orig_body, compressed)) = done {
+                    on_done(orig_body, compressed);
+                }
+            },
         )
         .is_ok()
 }

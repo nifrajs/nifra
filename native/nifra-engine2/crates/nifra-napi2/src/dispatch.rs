@@ -18,8 +18,8 @@ pub(crate) struct H1Callbacks {
     pub shared: Rc<RefCell<SharedState>>,
 }
 
-impl UvCallbacks for H1Callbacks {
-    fn on_data(&mut self, conn_id: u32, read_buf: &[u8], write_buf: &mut Vec<u8>) -> ConnAction {
+impl H1Callbacks {
+    fn read_h1(&mut self, conn_id: u32, read_buf: &[u8], write_buf: &mut Vec<u8>) -> ConnAction {
         #[cfg(feature = "fault-injection")]
         assert!(!read_buf.starts_with(b"PANIC "), "injected fault");
 
@@ -71,6 +71,10 @@ impl UvCallbacks for H1Callbacks {
                     crate::req_body::BodyFeedOutcome::Malformed => return ConnAction::CloseNow,
                 }
                 st = self.shared.borrow_mut();
+                // A body callback may have closed the server; its state is gone, so stop parsing.
+                if st.on_batch_ref.is_null() {
+                    return ConnAction::CloseNow;
+                }
             }
         }
         let mut resume = if let Some(conn) = st.conns.get_mut(conn_id) {
@@ -170,6 +174,9 @@ impl UvCallbacks for H1Callbacks {
                         }
                     }
                     st = self.shared.borrow_mut();
+                    if st.on_batch_ref.is_null() {
+                        return ConnAction::CloseNow;
+                    }
                     if resume.is_active() {
                         resume = ChunkResume::default();
                     }
@@ -226,12 +233,7 @@ impl UvCallbacks for H1Callbacks {
                     let (inline_host, head_bytes) = batch_head_bytes(&req);
                     let needed = head_bytes + if inline_body { body_slice.len() } else { 0 };
                     if !st.has_batch_room(needed) {
-                        if !write_buf.is_empty()
-                            && st.conns.get(conn_id).is_some_and(|c| !c.is_empty())
-                        {
-                            let staged = std::mem::take(write_buf);
-                            st.conns.ensure(conn_id).push_parked(staged, false);
-                        }
+                        stage_output(&mut st, conn_id, write_buf);
                         drop(st);
                         invoke_on_batch_unlocked(&self.shared);
                         st = self.shared.borrow_mut();
@@ -362,6 +364,45 @@ impl UvCallbacks for H1Callbacks {
         ConnAction::Continue { consumed }
     }
 
+    /// Output staged ahead of a mid-read JS dispatch sits first in the connection FIFO so a
+    /// synchronous JS reply cannot overtake it; once the read ends, everything now ready is
+    /// appended to `write_buf` in wire order.
+    #[cold]
+    fn release_staged_output(
+        &mut self,
+        conn_id: u32,
+        write_buf: &mut Vec<u8>,
+        action: ConnAction,
+    ) -> ConnAction {
+        let mut st = self.shared.borrow_mut();
+        st.output_staged = false;
+        let Some(conn) = st.conns.get_mut(conn_id) else {
+            return action;
+        };
+        if conn.head_req_id != 0 {
+            return action;
+        }
+        let mut should_close = false;
+        conn.finish_head(write_buf, &mut should_close);
+        match action {
+            ConnAction::Continue { consumed } if should_close => {
+                conn.refuse_input = true;
+                ConnAction::CloseAfterWrite { consumed }
+            }
+            other => other,
+        }
+    }
+}
+
+impl UvCallbacks for H1Callbacks {
+    fn on_data(&mut self, conn_id: u32, read_buf: &[u8], write_buf: &mut Vec<u8>) -> ConnAction {
+        let action = self.read_h1(conn_id, read_buf, write_buf);
+        if self.shared.borrow().output_staged {
+            return self.release_staged_output(conn_id, write_buf, action);
+        }
+        action
+    }
+
     fn on_turn_end(&mut self) {
         invoke_on_batch_unlocked(&self.shared);
         let (resumed, drained_tunnels) = {
@@ -478,8 +519,8 @@ impl UvCallbacks for H1Callbacks {
         now_ms: u64,
         req_ms: u64,
         out_reply: &mut Vec<u8>,
+        out_aborted: &mut Vec<u32>,
     ) {
-        let mut aborted = Vec::new();
         {
             let mut st = self.shared.borrow_mut();
             let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
@@ -512,21 +553,30 @@ impl UvCallbacks for H1Callbacks {
             for req_id in expired_req_ids {
                 crate::dispatch_events::invalidate_batch_req(&mut st, req_id);
                 if st.remove_pending(req_id).is_some() {
-                    aborted.push(req_id);
+                    out_aborted.push(req_id);
                 }
             }
         }
-        for req_id in aborted {
-            let (env, aborted_ref) = {
-                let st = self.shared.borrow();
-                (st.raw_env, st.on_aborted_ref)
-            };
-            if aborted_ref.is_null() {
-                break;
-            }
-            // SAFETY: Event-loop thread with `shared` unborrowed.
-            unsafe { crate::callbacks::call_js_u32(env, aborted_ref, req_id) };
+    }
+
+    fn notify_aborted(&mut self, req_id: u32) {
+        let (env, aborted_ref) = {
+            let st = self.shared.borrow();
+            (st.raw_env, st.on_aborted_ref)
+        };
+        if aborted_ref.is_null() {
+            return;
         }
+        // SAFETY: Event-loop thread with `shared` and the poll state unborrowed.
+        unsafe { crate::callbacks::call_js_u32(env, aborted_ref, req_id) };
+    }
+
+    fn on_conn_tick_blocked(&mut self, conn_id: u32, now_ms: u64, out_reply: &mut Vec<u8>) -> bool {
+        let mut st = self.shared.borrow_mut();
+        st.conns
+            .get_mut(conn_id)
+            .and_then(|c| c.h2.as_mut())
+            .is_some_and(|h2| h2.conn.expire_ping(now_ms, out_reply))
     }
 
     fn on_conn_tick(
@@ -552,6 +602,20 @@ impl UvCallbacks for H1Callbacks {
 
     fn on_disconnect(&mut self, conn_id: u32) {
         handle_disconnect(&self.shared, conn_id);
+    }
+}
+
+/// Move output already staged in `write_buf` into the connection FIFO before JS runs mid-read,
+/// so a synchronous JS response is written after it.
+pub(crate) fn stage_output(st: &mut SharedState, conn_id: u32, write_buf: &mut Vec<u8>) {
+    if write_buf.is_empty() {
+        return;
+    }
+    let staged = std::mem::take(write_buf);
+    let conn = st.conns.ensure(conn_id);
+    conn.push_parked(staged, false);
+    if conn.head_req_id == 0 {
+        st.output_staged = true;
     }
 }
 

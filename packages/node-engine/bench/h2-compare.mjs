@@ -131,9 +131,7 @@ if (target.startsWith("nifra-engine-") || target.startsWith("nifra-engine2-")) {
   // Raised above the engine default of 128 when MAX_STREAMS asks for more; node:http2 has no cap.
   const http2Opt = target.endsWith("-h1")
     ? false
-    : v2
-      ? true
-      : { maxConcurrentStreams: Math.max(Number(maxStreamsArg), 128) }
+    : { maxConcurrentStreams: Math.max(Number(maxStreamsArg), 128) }
   await serve(app, { port, hostname: "127.0.0.1", http2: http2Opt, ...(tls ? { tls } : {}) })
 } else if (target === "node-http2-h2c" || target === "node-http2-h2") {
   const handler = (req, res) => {

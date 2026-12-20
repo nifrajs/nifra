@@ -52,6 +52,8 @@ pub(crate) struct SharedState {
     pub batch_req_ids: Vec<u32>,
     /// Number of currently pending requests whose `raw_head` is still a `HeadStorage::BatchSlice`.
     pub batch_slice_pending: usize,
+    /// Set while output staged in the connection FIFO still has to be appended after a read.
+    pub output_staged: bool,
     pub pending: PendingSlab,
     pub conns: ConnMetaTable,
     pub scratch_frame: Vec<u8>,

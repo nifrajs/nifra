@@ -136,6 +136,7 @@ pub(crate) unsafe extern "C" fn on_listener_event(
             headers_partial: false,
             req_stream_id: None,
             write_stall_since_ms: None,
+            was_busy: false,
         }) else {
             // SAFETY: Handle was just allocated and never initialized with libuv.
             unsafe { free_handle(poll_handle, uv.poll_size) };
@@ -485,6 +486,7 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
     let Some(state) = (unsafe { clone_poll_state(uv, handle) }) else {
         return;
     };
+    let mut aborted: Vec<u32> = Vec::new();
     let expired = {
         let mut st = state.borrow_mut();
         st.cached_now_ms = now;
@@ -514,12 +516,12 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
             if let Some(ref mut cb) = cbs {
                 tick_reply.clear();
                 if req_ms > 0 {
-                    cb.expire_h2_streams(id, now, req_ms, &mut tick_reply);
+                    cb.expire_h2_streams(id, now, req_ms, &mut tick_reply, &mut aborted);
                 }
                 let tick_close = if conn.core.pending_write_bytes() == 0 {
                     cb.on_conn_tick(id, now, conn.last_active_ms, idle_ms, &mut tick_reply)
                 } else {
-                    false
+                    cb.on_conn_tick_blocked(id, now, &mut tick_reply)
                 };
                 if !tick_reply.is_empty() || tick_close {
                     match conn.core.write_direct_or_queue(
@@ -575,6 +577,14 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
             if !has_pending_output {
                 let elapsed = now.saturating_sub(conn.last_active_ms);
                 let idle = cbs.as_mut().is_none_or(|cb| cb.is_conn_idle(id));
+                if !idle {
+                    conn.was_busy = true;
+                } else if conn.was_busy {
+                    // The response just finished: the keep-alive idle window starts now, not at the read.
+                    conn.was_busy = false;
+                    conn.last_active_ms = now;
+                    continue;
+                }
                 if (!partial && idle && idle_ms > 0 && elapsed >= idle_ms)
                     || (!idle && resp_ms > 0 && elapsed >= resp_ms)
                 {
@@ -585,6 +595,15 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
         st.callbacks = cbs;
         ids
     };
+    if !aborted.is_empty() {
+        let mut cbs = state.borrow_mut().callbacks.take();
+        if let Some(ref mut cb) = cbs {
+            for req_id in aborted {
+                cb.notify_aborted(req_id);
+            }
+        }
+        state.borrow_mut().callbacks = cbs;
+    }
     for id in expired {
         remove_and_notify_disconnect(&state, id);
     }

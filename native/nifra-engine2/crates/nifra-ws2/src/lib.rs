@@ -202,8 +202,17 @@ mod tests {
         let (_, close) = ws.feed(&pong, &mut events, &mut reply);
         assert!(!close);
 
+        // A completed Pong refreshes frame activity: no Close at 6000 although 6000 ms passed since start.
         reply.clear();
-        assert!(!ws.tick_idle(9_000, 3_000, 4_000, &mut reply));
+        assert!(!ws.tick_idle(6_000, 3_000, 4_000, &mut reply));
+        assert!(reply.is_empty());
+
+        // The pong also re-arms the Ping.
+        assert!(!ws.tick_idle(8_500, 3_000, 4_000, &mut reply));
+        assert_eq!(reply, vec![0x80 | OP_PING, 0]);
+
+        reply.clear();
+        assert!(!ws.tick_idle(10_100, 3_000, 4_000, &mut reply));
         assert_eq!(reply[0], 0x80 | OP_CLOSE);
         assert_eq!(u16::from_be_bytes([reply[2], reply[3]]), 1001);
 
@@ -216,7 +225,19 @@ mod tests {
         assert!(events.is_empty());
 
         reply.clear();
-        assert!(ws.tick_idle(14_000, 3_000, 4_000, &mut reply));
+        assert!(!ws.tick_idle(14_000, 3_000, 4_000, &mut reply));
+        assert!(ws.tick_idle(14_200, 3_000, 4_000, &mut reply));
+        assert!(reply.is_empty());
+    }
+
+    #[test]
+    fn application_close_gets_a_closing_deadline() {
+        let mut ws = WsConn::new(4096);
+        let mut reply = Vec::new();
+        ws.mark_close_sent();
+        assert!(!ws.tick_idle(100, 0, 0, &mut reply));
+        assert!(!ws.tick_idle(900, 0, 0, &mut reply));
+        assert!(ws.tick_idle(1_200, 0, 0, &mut reply));
         assert!(reply.is_empty());
     }
 }

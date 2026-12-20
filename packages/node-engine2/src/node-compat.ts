@@ -345,7 +345,10 @@ export function createNodeCompat(request: Request): NodeCompatPair {
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion lint/plugin/noChainedTypeAssertions: IncomingMessage uses the stream methods and peer fields provided by CompatSocket; Rust owns the real socket.
   const req = new IncomingMessage(socket as unknown as Socket)
   req.method = request.method
-  req.url = `${parsedUrl.pathname}${parsedUrl.search}`
+  req.url =
+    source !== undefined
+      ? `${source.pathname}${source.search}`
+      : `${parsedUrl.pathname}${parsedUrl.search}`
   req.httpVersion = source?.isH2 ? "2.0" : "1.1"
   req.httpVersionMajor = source?.isH2 ? 2 : 1
   req.httpVersionMinor = source?.isH2 ? 0 : 1
@@ -548,7 +551,7 @@ export function fromNodeMiddleware(
       let idx = 0
       const step = (err?: unknown): void => {
         if (settled || pair.res.writableEnded) return
-        if (err !== undefined) {
+        if (err !== undefined && err !== null) {
           const error =
             err instanceof Error ? err : new Error("Node middleware failed", { cause: err })
           fail(error)
