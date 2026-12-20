@@ -1,0 +1,95 @@
+import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { test } from "node:test"
+import tls from "node:tls"
+import { server } from "@nifrajs/core/server"
+import { t } from "@nifrajs/schema"
+import { serve } from "../dist/index.js"
+import { LOCAL_SETTINGS, serveEngine } from "./helpers/targets.mjs"
+
+const skip = process.env.NIFRA_TEST_ENGINE !== "v2"
+const LOCAL = { port: 0, hostname: "127.0.0.1" }
+
+function selfSigned() {
+  const dir = mkdtempSync(path.join(tmpdir(), "nifra-r14-"))
+  try {
+    execFileSync(
+      "openssl",
+      [
+        "req",
+        "-x509",
+        "-newkey",
+        "ec",
+        "-pkeyopt",
+        "ec_paramgen_curve:prime256v1",
+        "-nodes",
+        "-keyout",
+        "k.key",
+        "-out",
+        "k.crt",
+        "-days",
+        "1",
+        "-subj",
+        "/CN=one.test",
+      ],
+      { cwd: dir, stdio: "pipe" },
+    )
+    return {
+      cert: readFileSync(path.join(dir, "k.crt")),
+      key: readFileSync(path.join(dir, "k.key")),
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+test("a client offering only an unsupported ALPN protocol receives the TLS alert", {
+  skip,
+}, async () => {
+  const srv = await serveEngine(
+    { fetch: () => new Response("ok") },
+    { ...LOCAL_SETTINGS, tls: selfSigned() },
+  )
+  try {
+    const err = await new Promise((resolve, reject) => {
+      const sock = tls.connect({
+        port: srv.port,
+        host: "127.0.0.1",
+        rejectUnauthorized: false,
+        ALPNProtocols: ["acme-tls/1"],
+      })
+      sock.on("error", resolve)
+      sock.on("secureConnect", () => reject(new Error("handshake must fail")))
+    })
+    assert.match(
+      String(err.code ?? err.message),
+      /NO_APPLICATION_PROTOCOL|no application protocol/i,
+    )
+  } finally {
+    await srv.stop({ force: true })
+  }
+})
+
+test("a request body drained by a reader stays available to the request object", {
+  skip,
+}, async () => {
+  const payload = JSON.stringify({ n: "x".repeat(300 * 1024) })
+  const app = server().post("/echo", { body: t.looseObject({ n: t.string() }) }, async (c) => {
+    const viaRequest = await c.req.text()
+    return { len: viaRequest.length, parsed: c.body.n.length }
+  })
+  const srv = await serve(app, { ...LOCAL, engine: { streamRequestBodies: true } })
+  try {
+    const res = await fetch(`http://127.0.0.1:${srv.port}/echo`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: payload,
+    })
+    assert.deepEqual(await res.json(), { len: payload.length, parsed: 300 * 1024 })
+  } finally {
+    await srv.stop({ force: true })
+  }
+})
