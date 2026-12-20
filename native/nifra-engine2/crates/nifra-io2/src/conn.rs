@@ -50,6 +50,8 @@ pub struct ConnCore {
     pub read_ended: bool,
     pub read_paused: bool,
     pub close_after_write: bool,
+    /// Send FIN (keep reading) once the queued output has drained; set by `shutdown_write`.
+    pub shutdown_after_drain: bool,
     pub writable_armed: bool,
     /// Boxed on-demand TLS session (`None` on plaintext connections: zero extra allocation).
     pub tls: Option<Box<TlsSession>>,
@@ -65,6 +67,7 @@ impl ConnCore {
             read_ended: false,
             read_paused: false,
             close_after_write: false,
+            shutdown_after_drain: false,
             writable_armed: false,
             tls: None,
         }
@@ -325,6 +328,40 @@ impl ConnCore {
         }
     }
 
+    /// Half-close: end the sending side (TLS `close_notify`, then FIN once queued output has
+    /// drained) while the receiving side keeps working.
+    #[cold]
+    pub fn shutdown_write(
+        &mut self,
+        tls_enc: &mut Vec<u8>,
+        max_write_buf_bytes: usize,
+    ) -> FlushAction {
+        let mut action = FlushAction::None;
+        if let Some(ref mut tls) = self.tls {
+            tls_enc.clear();
+            if tls.send_close_notify(tls_enc).is_err() {
+                return FlushAction::Close;
+            }
+            action = self.write_raw_direct_or_queue(tls_enc, false, max_write_buf_bytes);
+            tls_enc.clear();
+        }
+        if matches!(action, FlushAction::Close | FlushAction::CloseDropped) {
+            return action;
+        }
+        if self.pending_write_bytes() == 0 {
+            self.send_fin();
+        } else {
+            self.shutdown_after_drain = true;
+        }
+        action
+    }
+
+    fn send_fin(&self) {
+        // SAFETY: `fd` is an open socket owned by this connection; shutting down the sending half
+        // is safe even if the peer already closed.
+        unsafe { libc::shutdown(self.fd.as_raw_fd(), libc::SHUT_WR) };
+    }
+
     /// Flush queued bytes when the socket becomes writable.
     pub fn flush_queued(&mut self) -> FlushAction {
         let fd = self.fd.as_raw_fd();
@@ -361,6 +398,10 @@ impl ConnCore {
         }
         if self.close_after_write {
             return FlushAction::Close;
+        }
+        if self.shutdown_after_drain {
+            self.shutdown_after_drain = false;
+            self.send_fin();
         }
         if self.writable_armed {
             self.writable_armed = false;

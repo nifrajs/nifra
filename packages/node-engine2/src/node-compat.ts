@@ -440,6 +440,16 @@ export function createNodeCompat(request: Request): NodeCompatPair {
   res.on("finish", () => {
     cleanup()
     if (!socket.writableEnded) socket.end()
+    // Node's server ends the readable side and then announces the response `close` itself.
+    if (!socket.destroyed && !socket.readableEnded) {
+      socket.push(null)
+      socket.resume()
+    }
+    process.nextTick(() => {
+      if (res.destroyed) return
+      res.destroyed = true
+      res.emit("close")
+    })
   })
 
   if (source !== undefined) {

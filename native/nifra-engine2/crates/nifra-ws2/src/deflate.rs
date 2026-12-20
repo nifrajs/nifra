@@ -1,9 +1,7 @@
 //! RFC 7692 `permessage-deflate` negotiation and bounded raw DEFLATE/INFLATE codec.
 
 use std::cell::RefCell;
-use std::io::Write;
 
-use flate2::write::DeflateEncoder;
 use flate2::{Compress, Compression, Decompress, FlushCompress, FlushDecompress, Status};
 
 const TAIL: [u8; 4] = [0x00, 0x00, 0xFF, 0xFF];
@@ -147,16 +145,48 @@ pub fn negotiate_deflate(header_val: &str, cfg: &WsDeflateConfig) -> Option<Stri
     Some(out)
 }
 
+/// Run `compress` over all of `payload` with sync flushes until the output ends with the empty
+/// stored block (`00 00 FF FF`), without finalizing the stream (RFC 7692 7.2.1). Returns `false`
+/// when the rounds ran out or the encoder failed.
+fn sync_compress_all(compress: &mut Compress, payload: &[u8], out: &mut Vec<u8>) -> bool {
+    let mut in_pos = 0usize;
+    // Reserve once using deflate's worst-case stored-block expansion bound plus the flush tail.
+    let est_bound = payload
+        .len()
+        .saturating_add(payload.len() / 16)
+        .saturating_add(64);
+    out.reserve(est_bound);
+    for _ in 0..MAX_COMPRESS_ROUNDS {
+        if out.capacity() - out.len() < 1024 {
+            out.reserve(1024);
+        }
+        let before_in = compress.total_in() as usize;
+        let before_out = compress.total_out() as usize;
+        let Ok(status) = compress.compress_vec(&payload[in_pos..], out, FlushCompress::Sync) else {
+            return false;
+        };
+        in_pos += (compress.total_in() as usize) - before_in;
+        let delta_out = (compress.total_out() as usize) - before_out;
+        // `BufError` is the backend's answer to a repeated flush with nothing left to emit.
+        if in_pos >= payload.len()
+            && delta_out == 0
+            && matches!(status, Status::Ok | Status::StreamEnd | Status::BufError)
+            && out.ends_with(&TAIL)
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// Compress a WebSocket message payload with raw DEFLATE and strip the RFC 7692 trailing sync bytes.
 pub fn compress_message(payload: &[u8], level: u32) -> Option<Vec<u8>> {
-    let lvl = Compression::new(level.min(9));
-    let mut enc = DeflateEncoder::new(Vec::with_capacity(payload.len() / 2 + 16), lvl);
-    enc.write_all(payload).ok()?;
-    enc.flush().ok()?;
-    let mut out = enc.finish().ok()?;
-    if out.ends_with(&TAIL) {
-        out.truncate(out.len() - TAIL.len());
+    let mut compress = Compress::new(Compression::new(level.min(9)), false);
+    let mut out = Vec::with_capacity(payload.len() / 2 + 16);
+    if !sync_compress_all(&mut compress, payload, &mut out) {
+        return None;
     }
+    out.truncate(out.len() - TAIL.len());
     Some(out)
 }
 
@@ -187,44 +217,12 @@ pub fn with_compressed_message<R>(
         }
         state.scratch.clear();
 
-        let mut in_pos = 0usize;
-        // Reserve once upfront using deflate's worst-case stored-block expansion bound
-        // (plus a small margin for sync flush tail) rather than per round.
-        let est_bound = payload
-            .len()
-            .saturating_add(payload.len() / 16)
-            .saturating_add(64);
-        state.scratch.reserve(est_bound);
-        // A sync flush is complete only once the encoder produces no new output bytes on a
-        // flush round and the output ends with the empty stored block (00 00 FF FF).
-        for _ in 0..MAX_COMPRESS_ROUNDS {
-            if state.scratch.capacity() - state.scratch.len() < 1024 {
-                state.scratch.reserve(1024);
-            }
-            let before_in = state.compress.total_in() as usize;
-            let before_out = state.compress.total_out() as usize;
-            let status = state
-                .compress
-                .compress_vec(&payload[in_pos..], &mut state.scratch, FlushCompress::Sync)
-                .ok()?;
-            in_pos += (state.compress.total_in() as usize) - before_in;
-            let delta_out = (state.compress.total_out() as usize) - before_out;
-            if in_pos >= payload.len()
-                && delta_out == 0
-                && matches!(status, Status::Ok | Status::StreamEnd)
-                && state.scratch.ends_with(&TAIL)
-            {
-                break;
-            }
-        }
-        if in_pos < payload.len() || !state.scratch.ends_with(&TAIL) {
+        if !sync_compress_all(&mut state.compress, payload, &mut state.scratch) {
             state.scratch.clear();
             return None;
         }
-        if state.scratch.ends_with(&TAIL) {
-            let new_len = state.scratch.len() - TAIL.len();
-            state.scratch.truncate(new_len);
-        }
+        let new_len = state.scratch.len() - TAIL.len();
+        state.scratch.truncate(new_len);
         let result = (state.scratch.len() < payload.len()).then(|| f(&state.scratch));
         state.scratch.clear();
         if state.scratch.capacity() > MAX_SCRATCH_CAP {
@@ -350,5 +348,41 @@ mod tests {
         let data = long_distance_sample();
         let comp = compress_message(&data, 6).expect("compressed");
         assert_eq!(decompress_message(&comp, 1 << 24).expect("decodes"), data);
+    }
+
+    #[test]
+    fn unshared_compression_keeps_the_sync_flush_boundary() {
+        let payload = vec![b'a'; 1024];
+        let unshared = compress_message(&payload, 6).expect("compresses");
+        let shared = with_compressed_message(
+            &payload,
+            &WsDeflateConfig {
+                shared_compressor: true,
+                ..WsDeflateConfig::default()
+            },
+            <[u8]>::to_vec,
+        )
+        .expect("compresses");
+        assert_eq!(
+            unshared, shared,
+            "both paths emit the same sync-flushed bytes"
+        );
+        assert!(
+            !unshared.ends_with(&[0x03, 0x00]),
+            "no final block may follow the flushed data"
+        );
+        let mut dec = Decompress::new(false);
+        let mut wire = unshared.clone();
+        wire.extend_from_slice(&TAIL);
+        let mut out = vec![0u8; 2048];
+        let status = dec
+            .decompress(&wire, &mut out, FlushDecompress::Sync)
+            .expect("valid stream");
+        assert_eq!(
+            status,
+            Status::Ok,
+            "the stream stays open after the message"
+        );
+        assert_eq!(&out[..dec.total_out() as usize], &payload[..]);
     }
 }

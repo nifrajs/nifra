@@ -441,16 +441,20 @@ export class WsRegistry {
     for (const [id, entry] of entries) {
       entry.lifetimeTimer?.cancel()
       entry.ws.readyState = 3
+      // A close the application already sent keeps its code and reason through shutdown.
+      const sent = entry.ws.sentClose
+      const code = sent?.code ?? 1001
+      const reason = sent?.reason ?? "Server shutting down"
       if (!entry.closed) {
         entry.closed = true
         this.#dropTopics(entry)
         const fn = entry.handler.close
         if (fn !== undefined) {
-          this.#invoke(entry, () => fn.call(entry.handler, entry.ws, 1001, "Server shutting down"))
+          this.#invoke(entry, () => fn.call(entry.handler, entry.ws, code, reason))
         }
       }
       try {
-        this.#server.wsClose(id, 1001, "Server shutting down")
+        this.#server.wsClose(id, code, reason)
       } catch (err) {
         this.#report?.(err)
       }

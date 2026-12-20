@@ -70,10 +70,7 @@ impl WsConn {
             self.last_frame_ms = now_ms;
         }
         if self.close_sent {
-            // An application-initiated Close starts its grace window at the first tick that sees it.
-            let at = *self.close_sent_at_ms.get_or_insert(now_ms);
-            let close_grace = idle_ms.clamp(1_000, 5_000);
-            return now_ms.saturating_sub(at) >= close_grace;
+            return self.tick_closing(now_ms, idle_ms);
         }
         if idle_ms == 0 {
             return false;
@@ -91,6 +88,17 @@ impl WsConn {
             encode_frame(OP_PING, &[], true, out_reply);
         }
         false
+    }
+
+    /// Closing-phase deadline: `true` once the peer has had the grace window to answer a sent
+    /// Close. An application-initiated Close starts its window at the first tick that sees it.
+    /// Generates no output, so it is safe while the socket has queued writes.
+    pub fn tick_closing(&mut self, now_ms: u64, idle_ms: u64) -> bool {
+        if !self.close_sent {
+            return false;
+        }
+        let at = *self.close_sent_at_ms.get_or_insert(now_ms);
+        now_ms.saturating_sub(at) >= idle_ms.clamp(1_000, 5_000)
     }
 
     pub fn with_deflate(mut self, cfg: Option<WsDeflateConfig>) -> Self {

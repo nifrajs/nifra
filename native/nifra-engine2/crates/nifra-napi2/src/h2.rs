@@ -112,7 +112,7 @@ pub(crate) fn on_h2_data(
             }
         }
         events.retain(|ev| match ev {
-            H2Event::HeadStream(req) => !reset_ids.contains(&req.stream_id),
+            H2Event::Request(req) | H2Event::HeadStream(req) => !reset_ids.contains(&req.stream_id),
             H2Event::BodyChunk { stream_id, .. } | H2Event::BodyTrailers { stream_id, .. } => {
                 !reset_ids.contains(stream_id)
             }

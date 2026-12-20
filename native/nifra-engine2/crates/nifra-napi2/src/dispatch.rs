@@ -384,9 +384,24 @@ impl H1Callbacks {
         }
         let mut should_close = false;
         conn.finish_head(write_buf, &mut should_close);
+        let promoted = conn.head_req_id;
+        if promoted != 0 && !should_close {
+            // A promoted head that was waiting to write its response head is told once the
+            // staged bytes ahead of it have gone out (`on_turn_end` runs after the write).
+            let waiting = st
+                .pending
+                .get(promoted)
+                .and_then(|p| p.cold.as_ref())
+                .is_some_and(|c| c.waiting_head);
+            if waiting {
+                st.pending_writable.push(promoted);
+            }
+        }
         match action {
             ConnAction::Continue { consumed } if should_close => {
-                conn.refuse_input = true;
+                if let Some(conn) = st.conns.get_mut(conn_id) {
+                    conn.refuse_input = true;
+                }
                 ConnAction::CloseAfterWrite { consumed }
             }
             other => other,
@@ -571,12 +586,24 @@ impl UvCallbacks for H1Callbacks {
         unsafe { crate::callbacks::call_js_u32(env, aborted_ref, req_id) };
     }
 
-    fn on_conn_tick_blocked(&mut self, conn_id: u32, now_ms: u64, out_reply: &mut Vec<u8>) -> bool {
+    fn on_conn_tick_blocked(
+        &mut self,
+        conn_id: u32,
+        now_ms: u64,
+        stalled_ms: u64,
+        idle_ms: u64,
+        out_reply: &mut Vec<u8>,
+    ) -> bool {
         let mut st = self.shared.borrow_mut();
-        st.conns
-            .get_mut(conn_id)
-            .and_then(|c| c.h2.as_mut())
-            .is_some_and(|h2| h2.conn.expire_ping(now_ms, out_reply))
+        let Some(conn) = st.conns.get_mut(conn_id) else {
+            return false;
+        };
+        if let Some(h2) = conn.h2.as_mut() {
+            return h2.conn.expire_ping(now_ms, stalled_ms, out_reply);
+        }
+        conn.ws
+            .as_mut()
+            .is_some_and(|ws| ws.tick_closing(now_ms, idle_ms))
     }
 
     fn on_conn_tick(

@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use nifra_http2::abi::OUT_SLOT_U32S;
-use nifra_http2::compress::compress_bytes;
+use nifra_http2::compress::compress_bytes_with;
 use nifra_http2::date;
 use nifra_http2::h1::write_block_response_at;
 use nifra_io2::{UvBatchWriter, UvServer};
@@ -381,7 +381,7 @@ fn negotiate_compression_header(
     st: &SharedState,
     headers_block: &[u8],
     body_len: usize,
-) -> Option<(nifra_http2::compress::ContentEncoding, &'static str)> {
+) -> Option<(nifra_http2::compress::ContentEncoding, &'static str, bool)> {
     let raw_head = pending.raw_head.as_bytes(&st.batch_heads);
     let enc = crate::stream::negotiate_response_encoding(
         raw_head,
@@ -389,12 +389,15 @@ fn negotiate_compression_header(
         body_len,
         &st.compression,
     )?;
-    Some((enc, enc.header_value()?))
+    let keep_larger = nifra_http2::h1::find_header_value(raw_head, "accept-encoding")
+        .is_some_and(nifra_http2::compress::identity_refused);
+    Some((enc, enc.header_value()?, keep_larger))
 }
 
 fn queue_compress_work(
     server: &UvServer,
     enc: nifra_http2::compress::ContentEncoding,
+    keep_larger: bool,
     body: &[u8],
     on_done: impl FnOnce(Vec<u8>, Option<Vec<u8>>) + 'static,
 ) -> bool {
@@ -404,7 +407,7 @@ fn queue_compress_work(
             move || {
                 // A codec panic must not lose the body: fall back to sending it uncompressed.
                 let compressed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    compress_bytes(enc, &body_owned)
+                    compress_bytes_with(enc, &body_owned, keep_larger)
                 }))
                 .unwrap_or(None);
                 (body_owned, compressed)
@@ -448,7 +451,8 @@ fn try_deliver_compressed_h2(
         body,
         trailers,
     } = payload;
-    let (enc, enc_hdr) = negotiate_compression_header(pending, st, headers_block, body.len())?;
+    let (enc, enc_hdr, keep_larger) =
+        negotiate_compression_header(pending, st, headers_block, body.len())?;
 
     if body.len() >= OFFLOAD_COMPRESS_BYTES {
         let headers_owned = headers_block.to_vec();
@@ -456,59 +460,65 @@ fn try_deliver_compressed_h2(
         let conn_id = pending.conn_id;
         let server_cb = server.clone();
         let shared_cb = Rc::clone(stamp.shared);
-        if queue_compress_work(server, enc, body, move |orig_body, compressed| {
-            let mut st = shared_cb.borrow_mut();
-            let still_active = st
-                .conns
-                .get(conn_id)
-                .and_then(|c| c.h2.as_ref())
-                .is_some_and(|h2| h2.active_streams.contains_key(&stream_id));
-            if !still_active {
-                return;
-            }
-            let mut frame = std::mem::take(&mut st.scratch_frame);
-            frame.clear();
-            let (_, date_text) = date::now_cached();
-            let outcome = if let Some(comp) = compressed {
-                let ext_block = build_compressed_headers(&headers_owned, enc_hdr);
-                crate::h2::finish_h2_block_on_conns(
-                    &server_cb,
-                    &mut st.conns,
-                    conn_id,
-                    stream_id,
-                    status,
-                    &ext_block,
-                    &comp,
-                    &trailers_owned,
-                    &date_text,
-                    &mut frame,
-                )
-            } else {
-                crate::h2::finish_h2_block_on_conns(
-                    &server_cb,
-                    &mut st.conns,
-                    conn_id,
-                    stream_id,
-                    status,
-                    &headers_owned,
-                    &orig_body,
-                    &trailers_owned,
-                    &date_text,
-                    &mut frame,
-                )
-            };
-            st.restore_scratch_frame(frame);
-            if outcome == crate::h2::H2BlockWrite::Closed {
-                crate::dispatch_events::abort_conn_siblings(&mut st, conn_id);
-            }
-            drop(st);
-            fire_deferred_all(&shared_cb);
-        }) {
+        if queue_compress_work(
+            server,
+            enc,
+            keep_larger,
+            body,
+            move |orig_body, compressed| {
+                let mut st = shared_cb.borrow_mut();
+                let still_active = st
+                    .conns
+                    .get(conn_id)
+                    .and_then(|c| c.h2.as_ref())
+                    .is_some_and(|h2| h2.active_streams.contains_key(&stream_id));
+                if !still_active {
+                    return;
+                }
+                let mut frame = std::mem::take(&mut st.scratch_frame);
+                frame.clear();
+                let (_, date_text) = date::now_cached();
+                let outcome = if let Some(comp) = compressed {
+                    let ext_block = build_compressed_headers(&headers_owned, enc_hdr);
+                    crate::h2::finish_h2_block_on_conns(
+                        &server_cb,
+                        &mut st.conns,
+                        conn_id,
+                        stream_id,
+                        status,
+                        &ext_block,
+                        &comp,
+                        &trailers_owned,
+                        &date_text,
+                        &mut frame,
+                    )
+                } else {
+                    crate::h2::finish_h2_block_on_conns(
+                        &server_cb,
+                        &mut st.conns,
+                        conn_id,
+                        stream_id,
+                        status,
+                        &headers_owned,
+                        &orig_body,
+                        &trailers_owned,
+                        &date_text,
+                        &mut frame,
+                    )
+                };
+                st.restore_scratch_frame(frame);
+                if outcome == crate::h2::H2BlockWrite::Closed {
+                    crate::dispatch_events::abort_conn_siblings(&mut st, conn_id);
+                }
+                drop(st);
+                fire_deferred_all(&shared_cb);
+            },
+        ) {
             return Some(true);
         }
     }
 
-    let compressed = compress_bytes(enc, body)?;
+    let compressed = compress_bytes_with(enc, body, keep_larger)?;
     let ext_block = build_compressed_headers(headers_block, enc_hdr);
     let outcome = crate::h2::finish_h2_block_on_conns(
         server,
@@ -535,7 +545,8 @@ fn try_deliver_compressed_h1(
     (status, headers_block, body): (u16, &[u8], &[u8]),
     stamp: &mut FlushStamp<'_>,
 ) -> bool {
-    let Some((enc, enc_hdr)) = negotiate_compression_header(pending, st, headers_block, body.len())
+    let Some((enc, enc_hdr, keep_larger)) =
+        negotiate_compression_header(pending, st, headers_block, body.len())
     else {
         return false;
     };
@@ -546,34 +557,46 @@ fn try_deliver_compressed_h1(
         let close_after = !pending.keep_alive;
         let server_cb = server.clone();
         let shared_cb = Rc::clone(stamp.shared);
-        if queue_compress_work(server, enc, body, move |orig_body, compressed| {
-            let mut st = shared_cb.borrow_mut();
-            let mut frame = std::mem::take(&mut st.scratch_frame);
-            frame.clear();
-            let (_, date_text) = date::now_cached();
-            if let Some(comp) = compressed {
-                let ext_block = build_compressed_headers(&headers_owned, enc_hdr);
-                write_block_response_at(&mut frame, status, &ext_block, &date_text, &comp);
-            } else {
-                write_block_response_at(&mut frame, status, &headers_owned, &date_text, &orig_body);
-            }
-            deliver_h1_frame(
-                &server_cb,
-                &mut st,
-                conn_id,
-                req_id,
-                &mut frame,
-                close_after,
-            );
-            st.restore_scratch_frame(frame);
-            drop(st);
-            fire_deferred_all(&shared_cb);
-        }) {
+        if queue_compress_work(
+            server,
+            enc,
+            keep_larger,
+            body,
+            move |orig_body, compressed| {
+                let mut st = shared_cb.borrow_mut();
+                let mut frame = std::mem::take(&mut st.scratch_frame);
+                frame.clear();
+                let (_, date_text) = date::now_cached();
+                if let Some(comp) = compressed {
+                    let ext_block = build_compressed_headers(&headers_owned, enc_hdr);
+                    write_block_response_at(&mut frame, status, &ext_block, &date_text, &comp);
+                } else {
+                    write_block_response_at(
+                        &mut frame,
+                        status,
+                        &headers_owned,
+                        &date_text,
+                        &orig_body,
+                    );
+                }
+                deliver_h1_frame(
+                    &server_cb,
+                    &mut st,
+                    conn_id,
+                    req_id,
+                    &mut frame,
+                    close_after,
+                );
+                st.restore_scratch_frame(frame);
+                drop(st);
+                fire_deferred_all(&shared_cb);
+            },
+        ) {
             return true;
         }
     }
 
-    let Some(compressed) = compress_bytes(enc, body) else {
+    let Some(compressed) = compress_bytes_with(enc, body, keep_larger) else {
         return false;
     };
     let ext_block = build_compressed_headers(headers_block, enc_hdr);

@@ -204,14 +204,17 @@ pub(crate) fn tunnel_close(
     if !conn.tunnel {
         return false;
     }
-    conn.tunnel = false;
-    if graceful && server.pending_write_bytes(tunnel_id) > 0 {
-        conn.refuse_input = true;
-        let _ = server.write_to_conn(tunnel_id, &[], true);
-    } else {
-        server.close_conn(tunnel_id);
-        st.conns.remove(tunnel_id);
+    if graceful {
+        // The handler finished writing; the peer may still send, and its EOF ends the tunnel.
+        if server.shutdown_write(tunnel_id) == WriteResult::Closed {
+            st.conns.remove(tunnel_id);
+            return false;
+        }
+        return true;
     }
+    conn.tunnel = false;
+    server.close_conn(tunnel_id);
+    st.conns.remove(tunnel_id);
     true
 }
 

@@ -111,11 +111,14 @@ pub trait UvCallbacks {
         false
     }
     /// Tick for a connection that still has queued output: only deadlines on frames already sent
-    /// may fire, nothing new is generated. Returns `true` to close after writing `out_reply`.
+    /// may fire, nothing new is generated. `stalled_ms` is how long output has been queued.
+    /// Returns `true` to close after writing `out_reply`.
     fn on_conn_tick_blocked(
         &mut self,
         _conn_id: u32,
         _now_ms: u64,
+        _stalled_ms: u64,
+        _idle_ms: u64,
         _out_reply: &mut Vec<u8>,
     ) -> bool {
         false
@@ -134,6 +137,8 @@ pub(crate) struct ClientConn {
     pub write_stall_since_ms: Option<u64>,
     /// Set while a request is being served so the idle clock restarts when the response finishes.
     pub was_busy: bool,
+    /// Monotonic accept time; bounds a TLS handshake that never completes.
+    pub accepted_ms: u64,
 }
 
 pub(crate) struct UvPollState {
@@ -344,6 +349,12 @@ impl UvServer {
     pub fn write_to_conn(&self, conn_id: u32, bytes: &[u8], close_after: bool) -> WriteResult {
         let mut st = self.state.borrow_mut();
         write_to_state(&mut st, conn_id, bytes, close_after)
+    }
+
+    /// Send FIN once queued output has drained, keeping the receiving side open.
+    pub fn shutdown_write(&self, conn_id: u32) -> WriteResult {
+        let mut st = self.state.borrow_mut();
+        crate::uv_write::shutdown_write_in_state(&mut st, conn_id)
     }
 
     pub fn close_conn(&self, conn_id: u32) -> bool {

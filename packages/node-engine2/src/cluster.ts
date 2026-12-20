@@ -2,6 +2,7 @@
  * Multi-worker `SO_REUSEPORT` cluster supervisor for `@nifrajs/node-engine2`.
  */
 import cluster, { type Worker } from "node:cluster"
+import { randomBytes } from "node:crypto"
 import { availableParallelism } from "node:os"
 import type { NodeStopOptions } from "@nifrajs/node/transport"
 import type { EngineServer, FetchHandler, ServeOptions } from "./abi.ts"
@@ -253,7 +254,15 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
   let stopping = false
   let quickExits = 0
   let nextAck = 1
-  let currentTls = options.tls
+  // Workers that each drew their own random ticket key could not resume one another's sessions.
+  const sharedTicketKeys = options.tls?.ticketKeys === undefined ? randomBytes(48) : undefined
+  const withTicketKeys = (
+    tls: NonNullable<ServeOptions["tls"]>,
+  ): NonNullable<ServeOptions["tls"]> =>
+    tls.ticketKeys === undefined && sharedTicketKeys !== undefined
+      ? { ...tls, ticketKeys: sharedTicketKeys }
+      : tls
+  let currentTls = options.tls === undefined ? undefined : withTicketKeys(options.tls)
   let currentTlsVersion = 0
   let restartChain: Promise<void> = Promise.resolve()
 
@@ -465,7 +474,7 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
 
   let reloadChain: Promise<void> = Promise.resolve()
   const runReloadTls = async (tls?: NonNullable<ServeOptions["tls"]>): Promise<void> => {
-    const targetTls = tls ?? currentTls
+    const targetTls = tls === undefined ? currentTls : withTicketKeys(tls)
     if (targetTls === undefined) {
       throw new Error("@nifrajs/node-engine2: cluster is not running with TLS")
     }
@@ -484,7 +493,7 @@ async function runPrimary(options: ClusterOptions, count: number): Promise<Clust
       throw new Error(`@nifrajs/node-engine2: reloadTls is not applied by ${failures.join("; ")}`)
     }
     if (tls !== undefined) {
-      currentTls = tls
+      currentTls = withTicketKeys(tls)
       currentTlsVersion = nextVersion
     }
   }

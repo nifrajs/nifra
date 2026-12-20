@@ -22,12 +22,14 @@ pub enum ListenerSource<'a> {
 /// Absolute Unix socket path and optional `(dev, ino)` identity captured at bind time.
 pub type UnixSocketCleanup = (PathBuf, Option<(u64, u64)>);
 
-/// Advisory parent-directory flock serializing Unix socket bind, stale-removal, and shutdown unlink.
+/// Advisory flock on a per-socket lock file (`.<name>.lock` beside the socket) serializing Unix
+/// socket bind, stale-removal, and shutdown unlink. The lock file is never removed, so every
+/// process locks the same inode.
 #[allow(dead_code)]
 struct UnixDirLock(OwnedFd);
 
 impl UnixDirLock {
-    /// Non-blocking exclusive lock on the parent directory; fails fast with `WouldBlock` when busy.
+    /// Non-blocking exclusive lock on the socket's lock file; fails fast with `WouldBlock` when busy.
     fn try_acquire(path: &Path) -> io::Result<Self> {
         Self::acquire(path, libc::LOCK_EX | libc::LOCK_NB)
     }
@@ -42,23 +44,35 @@ impl UnixDirLock {
             Some(p) if !p.as_os_str().is_empty() => p,
             _ => Path::new("."),
         };
-        let cdir = CString::new(dir.as_os_str().as_bytes()).map_err(|_| {
+        let name = path.file_name().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "unix socket path has no file name",
+            )
+        })?;
+        // The lock file sits beside the socket and needs only the write and search permission a
+        // bind already requires; a read-only open of the directory would demand read permission.
+        let mut lock_name = std::ffi::OsString::from(".");
+        lock_name.push(name);
+        lock_name.push(".lock");
+        let clock = CString::new(dir.join(lock_name).as_os_str().as_bytes()).map_err(|_| {
             io::Error::new(io::ErrorKind::InvalidInput, "unix socket path contains NUL")
         })?;
-        // SAFETY: `cdir` is a valid NUL-terminated path opened read-only as a directory.
+        // SAFETY: `clock` is a valid NUL-terminated path; `O_NOFOLLOW` refuses a planted symlink.
         let fd = unsafe {
             libc::open(
-                cdir.as_ptr(),
-                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+                clock.as_ptr(),
+                libc::O_RDWR | libc::O_CREAT | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                0o600 as libc::c_uint,
             )
         };
         if fd < 0 {
             return Err(io::Error::last_os_error());
         }
-        // SAFETY: `fd` is a newly opened directory descriptor owned by `owned`.
+        // SAFETY: `fd` is a newly opened descriptor owned by `owned`.
         let owned = unsafe { OwnedFd::from_raw_fd(fd) };
         loop {
-            // SAFETY: `flock` on an owned directory descriptor serializes pathname changes.
+            // SAFETY: `flock` on an owned lock-file descriptor serializes pathname changes.
             if unsafe { libc::flock(owned.as_raw_fd(), operation) } == 0 {
                 return Ok(Self(owned));
             }
@@ -71,7 +85,7 @@ impl UnixDirLock {
 }
 
 /// Remove a Unix domain socket file only if it still refers to the socket created by bind.
-/// Never blocks the event loop or unlinks without holding the directory lock.
+/// Never blocks the event loop or unlinks without holding the socket lock.
 pub fn remove_owned_unix_socket(cleanup: UnixSocketCleanup) -> Option<std::thread::JoinHandle<()>> {
     match UnixDirLock::try_acquire(&cleanup.0) {
         Ok(_lock) => {
@@ -93,7 +107,7 @@ pub fn remove_owned_unix_socket(cleanup: UnixSocketCleanup) -> Option<std::threa
     }
 }
 
-/// The caller holds the parent-directory lock. The identity is checked again before unlinking.
+/// The caller holds the socket's lock. The identity is checked again before unlinking.
 fn unlink_if_owned((path, expected): &UnixSocketCleanup) {
     let Ok(meta) = std::fs::symlink_metadata(path) else {
         return;
@@ -414,8 +428,8 @@ mod tests {
     }
 
     #[test]
-    fn cleanup_waits_off_the_caller_when_the_directory_lock_is_busy() {
-        // A private directory: the lock is per directory, so sharing /tmp would stall the other tests.
+    fn cleanup_waits_off_the_caller_when_the_socket_lock_is_busy() {
+        // A private directory keeps the lock file out of the other tests' way.
         let dir = std::path::PathBuf::from(format!("/tmp/nifra-io2-busy-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("private directory");
         let path = dir.join("busy.sock");
@@ -426,12 +440,29 @@ mod tests {
         let cleanup = cleanup.expect("cleanup metadata");
         drop(fd);
 
-        let held = UnixDirLock::try_acquire(&cleanup.0).expect("hold the directory lock");
+        let held = UnixDirLock::try_acquire(&cleanup.0).expect("hold the socket lock");
         let pending = remove_owned_unix_socket(cleanup).expect("deferred cleanup");
         assert!(path.exists(), "the socket stays while the lock is held");
         drop(held);
         pending.join().expect("cleanup thread");
         assert!(!path.exists(), "the deferred cleanup removes the socket");
-        let _ = std::fs::remove_dir(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn binding_needs_no_read_permission_on_the_parent_directory() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::path::PathBuf::from(format!("/tmp/nifra-io2-wx-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("private directory");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o300)).expect("chmod");
+        let rel = dir.join("wx.sock").to_string_lossy().into_owned();
+        let bound = open_listener(ListenerSource::Unix(&rel), 16, false);
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).expect("chmod back");
+        let (fd, _, cleanup) = bound.expect("write+search is enough to bind and lock");
+        drop(fd);
+        if let Some(c) = cleanup {
+            remove_owned_unix_socket(c);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
