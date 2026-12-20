@@ -63,6 +63,13 @@ impl Default for StreamPriority {
 /// `PRIORITY_UPDATE` frame field values. Unknown or malformed members are ignored.
 pub fn parse_priority_field_value(raw: &[u8]) -> StreamPriority {
     let mut prio = StreamPriority::default();
+    apply_priority_field_value(&mut prio, raw);
+    prio
+}
+
+/// Fold one `Priority` field line into `prio`. Repeated field lines are one comma-joined
+/// dictionary (RFC 9218 §4, RFC 8941 §4.2), so a later line only overrides the members it names.
+pub fn apply_priority_field_value(prio: &mut StreamPriority, raw: &[u8]) {
     let mut rest = raw;
     while !rest.is_empty() {
         let (member, tail) = split_dictionary_member(rest);
@@ -80,13 +87,22 @@ pub fn parse_priority_field_value(raw: &[u8]) -> StreamPriority {
             prio.incremental = true;
         } else if core == b"i=?0" {
             prio.incremental = false;
-        } else if let Some(val) = core.strip_prefix(b"u=") {
-            if val.len() == 1 && (b'0'..=b'7').contains(&val[0]) {
-                prio.urgency = val[0] - b'0';
+        } else if let Some(urgency) = core.strip_prefix(b"u=").and_then(sf_integer) {
+            if urgency <= 7 {
+                prio.urgency = urgency as u8;
             }
         }
     }
-    prio
+}
+
+/// An RFC 8941 §3.3.1 non-negative integer: 1 to 15 digits, leading zeros allowed.
+fn sf_integer(raw: &[u8]) -> Option<u64> {
+    if raw.is_empty() || raw.len() > 15 {
+        return None;
+    }
+    raw.iter().try_fold(0u64, |acc, &b| {
+        b.is_ascii_digit().then(|| acc * 10 + u64::from(b - b'0'))
+    })
 }
 
 /// Split off the first dictionary member: a comma inside a quoted string does not end it.
@@ -119,6 +135,24 @@ mod priority_tests {
         assert_eq!(p, StreamPriority::default());
         let p = parse_priority_field_value(br#"x="a\",u=1", u=5, i"#);
         assert_eq!((p.urgency, p.incremental), (5, true));
+    }
+
+    #[test]
+    fn urgency_is_an_integer_so_leading_zeros_count() {
+        assert_eq!(parse_priority_field_value(b"u=00").urgency, 0);
+        assert_eq!(parse_priority_field_value(b"u=007").urgency, 7);
+        assert_eq!(parse_priority_field_value(b"u=8").urgency, 3);
+        assert_eq!(parse_priority_field_value(b"u=0000000000000008").urgency, 3);
+        assert_eq!(parse_priority_field_value(b"u=1x").urgency, 3);
+    }
+
+    #[test]
+    fn repeated_field_lines_combine_like_one_comma_joined_dictionary() {
+        let mut p = StreamPriority::default();
+        apply_priority_field_value(&mut p, b"u=0");
+        apply_priority_field_value(&mut p, b"i");
+        assert_eq!(p, parse_priority_field_value(b"u=0, i"));
+        assert_eq!((p.urgency, p.incremental), (0, true));
     }
 }
 

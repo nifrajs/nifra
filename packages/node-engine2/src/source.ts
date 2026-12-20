@@ -205,6 +205,10 @@ export class Engine2Source {
     return (this.flags & FLAG_IS_H2) !== 0
   }
 
+  /**
+   * The request trailers. HTTP/2 only: this engine does not surface HTTP/1.1 chunked trailers, so
+   * the map is empty for an HTTP/1.1 request (the framing check still bounds them).
+   */
   get trailers(): Readonly<Record<string, string>> {
     if (this.trailersSnapshot !== undefined) return this.trailersSnapshot
     if (this.id < 0 || !this.isH2) return {}

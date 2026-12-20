@@ -535,9 +535,11 @@ fn enqueue_h2_request(
         drop(st);
         flush_batch_preserving_h2_reply(shared, conn_id, write_buf);
         st = shared.borrow_mut();
-        if !st.conns.get(conn_id).is_some_and(|c| c.h2.is_some()) {
-            return;
-        }
+    }
+    // An earlier event of this read can have removed the connection (a failed synchronous write
+    // aborts its siblings): a request for a vanished connection must not allocate a pending row.
+    if !st.conns.get(conn_id).is_some_and(|c| c.h2.is_some()) {
+        return;
     }
 
     let is_json_ct = raw_ct

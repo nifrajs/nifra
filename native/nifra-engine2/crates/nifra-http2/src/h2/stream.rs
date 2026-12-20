@@ -3,7 +3,7 @@
 use crate::h1::is_valid_host;
 
 use super::frame::{
-    parse_priority_field_value, StreamPriority, ERR_FRAME_SIZE_ERROR, ERR_PROTOCOL_ERROR,
+    apply_priority_field_value, StreamPriority, ERR_FRAME_SIZE_ERROR, ERR_PROTOCOL_ERROR,
     FLAG_PADDED,
 };
 
@@ -80,6 +80,14 @@ fn has_field_delimiter(s: &str) -> bool {
     memchr::memchr3(b'\r', b'\n', 0, s.as_bytes()).is_some()
 }
 
+/// RFC 9113 §8.2.1: a field value holds no CR, LF or NUL and neither starts nor ends with SP or
+/// HTAB. It is rejected, never trimmed, so what the peer sent is what the handler sees.
+#[inline]
+fn is_malformed_field_value(v: &str) -> bool {
+    let edge = |b: Option<&u8>| matches!(b, Some(b' ' | b'\t'));
+    has_field_delimiter(v) || edge(v.as_bytes().first()) || edge(v.as_bytes().last())
+}
+
 /// RFC 9113 section 8.2.1: field names are lowercase tokens. Anything else is malformed, never normalized.
 fn is_valid_field_name(name: &str) -> bool {
     !name.is_empty()
@@ -128,7 +136,7 @@ pub(crate) fn validate_trailers(headers: &[(String, String)]) -> Result<(), u32>
     for (k, v) in headers {
         if k.starts_with(':')
             || !is_valid_field_name(k)
-            || has_field_delimiter(v)
+            || is_malformed_field_value(v)
             || is_connection_specific(k)
         {
             return Err(ERR_PROTOCOL_ERROR);
@@ -161,7 +169,7 @@ pub(crate) fn build_partial_stream(
     let mut raw_head = Vec::with_capacity(256);
 
     for (i, (k, v)) in headers.iter_mut().enumerate() {
-        if has_field_delimiter(k) || has_field_delimiter(v) {
+        if has_field_delimiter(k) || is_malformed_field_value(v) {
             return Err(ERR_PROTOCOL_ERROR);
         }
         if k.starts_with(':') {
@@ -239,7 +247,7 @@ pub(crate) fn build_partial_stream(
                     }
                 }
                 "priority" => {
-                    priority = parse_priority_field_value(v.as_bytes());
+                    apply_priority_field_value(&mut priority, v.as_bytes());
                 }
                 _ => {}
             }
@@ -450,6 +458,24 @@ mod tests {
         assert!(validate_trailers(&bad).is_err());
         let good = vec![("x-trailer".to_owned(), "1".to_owned())];
         assert!(validate_trailers(&good).is_ok());
+    }
+
+    #[test]
+    fn field_values_with_edge_whitespace_are_rejected_in_headers_and_trailers() {
+        for v in [" value", "value ", "value\t", "\tvalue", " "] {
+            let t = vec![("x-t".to_owned(), v.to_owned())];
+            assert!(validate_trailers(&t).is_err(), "trailer {v:?}");
+            let mut h = vec![
+                (":method".to_owned(), "GET".to_owned()),
+                (":path".to_owned(), "/".to_owned()),
+                ("x-h".to_owned(), v.to_owned()),
+            ];
+            assert!(build_partial_stream(&mut h, 1024).is_err(), "header {v:?}");
+        }
+        for v in ["", "a b", "a\tb"] {
+            let t = vec![("x-t".to_owned(), v.to_owned())];
+            assert!(validate_trailers(&t).is_ok(), "trailer {v:?}");
+        }
     }
 
     #[test]

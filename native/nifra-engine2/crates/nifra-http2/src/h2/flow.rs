@@ -124,6 +124,12 @@ impl FlowControl {
         self.queued_total
     }
 
+    /// Bytes this stream alone has parked behind flow control.
+    #[inline]
+    pub fn stream_queued_bytes(&self, stream_id: u32) -> usize {
+        self.streams.get(&stream_id).map_or(0, |s| s.queue.len())
+    }
+
     #[inline]
     pub fn has_queued_data(&self, stream_id: u32) -> bool {
         self.streams
