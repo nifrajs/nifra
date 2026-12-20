@@ -256,12 +256,17 @@ impl H2Conn {
     }
 
     /// Close the connection with `GOAWAY` when a sent `PING` has gone unacknowledged past the timeout.
-    /// Safe to call while output is queued: it only checks an already-sent `PING`.
-    pub fn expire_ping(&mut self, now_ms: u64, out_reply: &mut Vec<u8>) -> bool {
+    /// Safe to call while output is queued: it only checks an already-sent `PING`. `stalled_ms` is how
+    /// long output has been continuously queued (`u64::MAX` when nothing is queued).
+    pub fn expire_ping(&mut self, now_ms: u64, stalled_ms: u64, out_reply: &mut Vec<u8>) -> bool {
+        self.cached_now_ms = now_ms;
         let Some((sent_ms, _)) = self.ping_pending else {
             return false;
         };
-        if self.closing || now_ms.saturating_sub(sent_ms) < self.config.ping_timeout_ms {
+        let timeout = self.config.ping_timeout_ms;
+        // The PING is timed from when it was encoded; while output is queued it may still sit
+        // unsent behind it, so the connection must also have been blocked for the whole timeout.
+        if self.closing || now_ms.saturating_sub(sent_ms) < timeout || stalled_ms < timeout {
             return false;
         }
         write_goaway(out_reply, self.last_stream_id, ERR_NO_ERROR);
@@ -280,7 +285,7 @@ impl H2Conn {
             return false;
         }
         if self.ping_pending.is_some() {
-            return self.expire_ping(now_ms, out_reply);
+            return self.expire_ping(now_ms, u64::MAX, out_reply);
         }
         let ref_ms = last_active_ms.max(self.last_ping_sent_ms);
         if now_ms.saturating_sub(ref_ms) >= self.config.ping_interval_ms {
@@ -345,7 +350,8 @@ impl H2Conn {
         true
     }
 
-    /// Cap bytes parked in outbound HTTP/2 flow-control queues (0 disables the cap).
+    /// Cap bytes parked in outbound HTTP/2 flow-control queues. The cap is never lifted: values
+    /// below 16 KiB, including 0, are raised to 16 KiB so a stalled peer cannot grow it without bound.
     pub fn set_max_send_buffer(&mut self, max_bytes: usize) {
         self.flow.set_max_send_buffer(max_bytes);
     }
@@ -1828,14 +1834,18 @@ mod tests {
         conn.feed(CLIENT_PREFACE, &mut events, &mut reply);
         reply.clear();
         assert!(
-            !conn.expire_ping(1_500, &mut reply),
+            !conn.expire_ping(1_500, u64::MAX, &mut reply),
             "nothing sent yet, nothing to expire"
         );
         assert!(!conn.tick_keepalive(1_500, 0, &mut reply));
         reply.clear();
-        assert!(!conn.expire_ping(2_000, &mut reply));
+        assert!(!conn.expire_ping(2_000, u64::MAX, &mut reply));
         assert!(reply.is_empty());
-        assert!(conn.expire_ping(3_600, &mut reply));
+        assert!(
+            !conn.expire_ping(3_600, 500, &mut reply),
+            "a PING queued behind output is not expired before the queue has been blocked for the timeout"
+        );
+        assert!(conn.expire_ping(3_600, 2_000, &mut reply));
         assert_eq!(extract_goaway_code(&reply), Some(ERR_NO_ERROR));
     }
 }

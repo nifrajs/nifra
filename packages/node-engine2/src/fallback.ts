@@ -34,20 +34,16 @@ export async function serveWithNodeFallback(
       "@nifrajs/node-engine2: `http2` is not supported by `@nifrajs/node` fallback",
     )
   }
-  if (
-    options.compression === true ||
-    (typeof options.compression === "object" && options.compression.enabled === true)
-  ) {
+  // An options object enables the feature unless it says `enabled: false`, as the native engine does.
+  const enabledByDefault = (v: unknown): boolean =>
+    v === true || (typeof v === "object" && v !== null && !("enabled" in v && v.enabled === false))
+  if (enabledByDefault(options.compression)) {
     throw new TypeError(
       "@nifrajs/node-engine2: `compression` is not supported by `@nifrajs/node` fallback",
     )
   }
-  if (
-    options.wsDeflate === true ||
-    (typeof options.wsDeflate === "object" && options.wsDeflate.enabled === true) ||
-    options.engine?.wsDeflate === true ||
-    (typeof options.engine?.wsDeflate === "object" && options.engine.wsDeflate.enabled === true)
-  ) {
+  // The top-level setting overrides the engine one, so `wsDeflate: false` wins over `engine.wsDeflate`.
+  if (enabledByDefault(options.wsDeflate ?? options.engine?.wsDeflate)) {
     throw new TypeError(
       "@nifrajs/node-engine2: `wsDeflate` is not supported by `@nifrajs/node` fallback",
     )

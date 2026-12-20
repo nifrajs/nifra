@@ -137,6 +137,7 @@ pub(crate) unsafe extern "C" fn on_listener_event(
             req_stream_id: None,
             write_stall_since_ms: None,
             was_busy: false,
+            accepted_ms: now,
         }) else {
             // SAFETY: Handle was just allocated and never initialized with libuv.
             unsafe { free_handle(poll_handle, uv.poll_size) };
@@ -521,7 +522,10 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
                 let tick_close = if conn.core.pending_write_bytes() == 0 {
                     cb.on_conn_tick(id, now, conn.last_active_ms, idle_ms, &mut tick_reply)
                 } else {
-                    cb.on_conn_tick_blocked(id, now, &mut tick_reply)
+                    let stalled = conn
+                        .write_stall_since_ms
+                        .map_or(0, |s| now.saturating_sub(s));
+                    cb.on_conn_tick_blocked(id, now, stalled, idle_ms, &mut tick_reply)
                 };
                 if !tick_reply.is_empty() || tick_close {
                     match conn.core.write_direct_or_queue(
@@ -559,6 +563,15 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
                 }
             } else {
                 conn.write_stall_since_ms = None;
+            }
+            // A handshake that never completes gets the shorter enabled receive budget from accept,
+            // even when the idle timeout is off; completed handshakes are not affected.
+            if partial_limit > 0
+                && now.saturating_sub(conn.accepted_ms) >= partial_limit
+                && conn.core.tls.as_ref().is_some_and(|t| t.is_handshaking())
+            {
+                ids.push(id);
+                continue;
             }
             let body_receiving = cbs
                 .as_mut()

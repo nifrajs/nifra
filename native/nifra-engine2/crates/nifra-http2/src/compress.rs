@@ -52,18 +52,18 @@ impl Default for CompressionConfig {
     }
 }
 
-/// Negotiate the best enabled content-encoding from an `Accept-Encoding` header value.
-pub fn negotiate_encoding(accept_encoding: &[u8], cfg: &CompressionConfig) -> ContentEncoding {
-    if !cfg.enabled || accept_encoding.is_empty() {
-        return ContentEncoding::Identity;
-    }
-    let mut br_q: Option<u16> = None;
-    let mut zstd_q: Option<u16> = None;
-    let mut gzip_q: Option<u16> = None;
-    let mut deflate_q: Option<u16> = None;
-    let mut wild_q: Option<u16> = None;
-    let mut identity_q: Option<u16> = None;
+#[derive(Default)]
+struct AcceptQ {
+    br: Option<u16>,
+    zstd: Option<u16>,
+    gzip: Option<u16>,
+    deflate: Option<u16>,
+    wild: Option<u16>,
+    identity: Option<u16>,
+}
 
+fn parse_accept_encoding(accept_encoding: &[u8]) -> AcceptQ {
+    let mut out = AcceptQ::default();
     for part in accept_encoding.split(|&b| b == b',') {
         let mut iter = part.split(|&b| b == b';');
         let Some(raw_token) = iter.next() else {
@@ -81,19 +81,42 @@ pub fn negotiate_encoding(accept_encoding: &[u8], cfg: &CompressionConfig) -> Co
             }
         }
         if token.eq_ignore_ascii_case(b"br") {
-            br_q = Some(q);
+            out.br = Some(q);
         } else if token.eq_ignore_ascii_case(b"zstd") {
-            zstd_q = Some(q);
+            out.zstd = Some(q);
         } else if token.eq_ignore_ascii_case(b"gzip") || token.eq_ignore_ascii_case(b"x-gzip") {
-            gzip_q = Some(q);
+            out.gzip = Some(q);
         } else if token.eq_ignore_ascii_case(b"deflate") {
-            deflate_q = Some(q);
+            out.deflate = Some(q);
         } else if token.eq_ignore_ascii_case(b"identity") {
-            identity_q = Some(q);
+            out.identity = Some(q);
         } else if token == b"*" {
-            wild_q = Some(q);
+            out.wild = Some(q);
         }
     }
+    out
+}
+
+/// `true` when the client rules out the uncompressed representation (`identity;q=0`, or `*;q=0`
+/// with no explicit `identity`), so a coded response must be sent even if it is not smaller.
+pub fn identity_refused(accept_encoding: &[u8]) -> bool {
+    let q = parse_accept_encoding(accept_encoding);
+    q.identity == Some(0) || (q.identity.is_none() && q.wild == Some(0))
+}
+
+/// Negotiate the best enabled content-encoding from an `Accept-Encoding` header value.
+pub fn negotiate_encoding(accept_encoding: &[u8], cfg: &CompressionConfig) -> ContentEncoding {
+    if !cfg.enabled || accept_encoding.is_empty() {
+        return ContentEncoding::Identity;
+    }
+    let AcceptQ {
+        br: br_q,
+        zstd: zstd_q,
+        gzip: gzip_q,
+        deflate: deflate_q,
+        wild: wild_q,
+        identity: identity_q,
+    } = parse_accept_encoding(accept_encoding);
 
     let candidates = [
         (
@@ -164,6 +187,16 @@ fn parse_qvalue(bytes: &[u8]) -> Option<u16> {
 
 /// Compress `input` using `encoding`. Returns `None` if compression fails or does not shrink `input`.
 pub fn compress_bytes(encoding: ContentEncoding, input: &[u8]) -> Option<Vec<u8>> {
+    compress_bytes_with(encoding, input, false)
+}
+
+/// Like [`compress_bytes`], but `keep_larger` keeps output that is not smaller than `input`, for a
+/// client that refuses the identity representation.
+pub fn compress_bytes_with(
+    encoding: ContentEncoding,
+    input: &[u8],
+    keep_larger: bool,
+) -> Option<Vec<u8>> {
     let out = match encoding {
         ContentEncoding::Identity => return None,
         ContentEncoding::Zstd => zstd::bulk::compress(input, 3).ok()?,
@@ -189,7 +222,7 @@ pub fn compress_bytes(encoding: ContentEncoding, input: &[u8]) -> Option<Vec<u8>
             out
         }
     };
-    if out.len() < input.len() {
+    if keep_larger || out.len() < input.len() {
         Some(out)
     } else {
         None
@@ -253,5 +286,27 @@ mod tests {
         assert!(zs.len() < payload.len());
         let zs_decoded = zstd::bulk::decompress(&zs, payload.len() * 2).unwrap();
         assert_eq!(zs_decoded, payload);
+    }
+
+    #[test]
+    fn identity_refusal_is_read_from_the_header() {
+        assert!(identity_refused(b"gzip, identity;q=0"));
+        assert!(identity_refused(b"gzip, *;q=0"));
+        assert!(!identity_refused(b"gzip, *;q=0, identity;q=0.5"));
+        assert!(!identity_refused(b"gzip"));
+        assert!(!identity_refused(b"gzip;q=0"));
+    }
+
+    #[test]
+    fn a_client_that_refuses_identity_keeps_output_that_did_not_shrink() {
+        let incompressible: Vec<u8> = (0..64u8)
+            .map(|i| i.wrapping_mul(97).wrapping_add(13))
+            .collect();
+        assert!(compress_bytes(ContentEncoding::Gzip, &incompressible).is_none());
+        let kept = compress_bytes_with(ContentEncoding::Gzip, &incompressible, true)
+            .expect("kept for a client without identity");
+        let mut decoded = Vec::new();
+        GzDecoder::new(&kept[..]).read_to_end(&mut decoded).unwrap();
+        assert_eq!(decoded, incompressible);
     }
 }

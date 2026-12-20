@@ -175,13 +175,8 @@ export class ConnectRegistry {
       },
       final(cb: (err?: Error | null) => void) {
         const id = connId ?? (accepted || destroyedEarly ? null : ensureAccepted(true))
-        if (id !== null) {
-          if (!source.isH2) {
-            tunnels.delete(id)
-            connId = null
-          }
-          server.tunnelClose(id, true)
-        }
+        // Only the sending side ends: inbound delivery stays registered until the peer closes.
+        if (id !== null) server.tunnelClose(id, true)
         cb()
       },
       destroy(err: Error | null, cb: (err?: Error | null) => void) {

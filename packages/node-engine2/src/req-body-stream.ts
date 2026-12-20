@@ -188,11 +188,7 @@ export function applyBoundedBodyReaders(request: Request, maxBodySize: number): 
   define("arrayBuffer", async () => (await readBounded()).buffer)
   define("text", async () => UTF8_DECODER.decode(await readBounded()))
   define("json", async () => JSON.parse(UTF8_DECODER.decode(await readBounded())))
-  define(
-    "blob",
-    async () =>
-      new Blob([await readBounded()], { type: request.headers.get("content-type") ?? "" }),
-  )
+  define("blob", async () => new Response(await readBounded(), { headers: request.headers }).blob())
   define("formData", async () => {
     const bytes = await readBounded()
     return new Response(bytes, { headers: request.headers }).formData()
