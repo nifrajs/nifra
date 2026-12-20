@@ -32,6 +32,7 @@ impl H2Conn {
         trailers: &[(&str, &str)],
         out: &mut Vec<u8>,
     ) {
+        self.settle_connect_status(stream_id, status);
         let has_trailers = !trailers.is_empty();
         self.encode_head(
             stream_id,
@@ -56,6 +57,7 @@ impl H2Conn {
         trailers: &[(&str, &str)],
         out: &mut Vec<u8>,
     ) -> bool {
+        self.settle_connect_status(stream_id, status);
         let has_trailers = !trailers.is_empty();
         let end_head = body.is_empty() && !has_trailers;
         self.hpack_scratch.clear();
@@ -75,8 +77,7 @@ impl H2Conn {
         );
         if end_head {
             self.flow.remove_stream(stream_id);
-            self.protocol_open.remove(&stream_id);
-            self.connect_streams.remove(&stream_id);
+            self.finish_local_send(stream_id);
             self.on_response_complete();
             return true;
         }
@@ -110,24 +111,22 @@ impl H2Conn {
                     self.flow.set_trailers(stream_id, owned);
                 } else if outcome == DataOutcome::Overflow {
                     self.protocol_open.remove(&stream_id);
-                    self.connect_streams.remove(&stream_id);
+                    self.retire_receive_state(stream_id);
                     return false;
                 }
-            } else if outcome == DataOutcome::Sent || outcome == DataOutcome::Overflow {
+            } else if outcome == DataOutcome::Sent {
+                self.finish_local_send(stream_id);
+                self.on_response_complete();
+            } else if outcome == DataOutcome::Overflow {
                 self.protocol_open.remove(&stream_id);
-                self.connect_streams.remove(&stream_id);
-                if outcome == DataOutcome::Sent {
-                    self.on_response_complete();
-                } else {
-                    return false;
-                }
+                self.retire_receive_state(stream_id);
+                return false;
             }
         } else if has_trailers {
             self.encode_trailers(stream_id, trailers, out);
         } else {
             self.flow.remove_stream(stream_id);
-            self.protocol_open.remove(&stream_id);
-            self.connect_streams.remove(&stream_id);
+            self.finish_local_send(stream_id);
             self.on_response_complete();
         }
         true
@@ -154,8 +153,7 @@ impl H2Conn {
         );
         if end_stream {
             self.flow.remove_stream(stream_id);
-            self.protocol_open.remove(&stream_id);
-            self.connect_streams.remove(&stream_id);
+            self.finish_local_send(stream_id);
             self.on_response_complete();
         }
     }
@@ -178,8 +176,7 @@ impl H2Conn {
             self.peer_max_frame_size,
         );
         self.flow.remove_stream(stream_id);
-        self.protocol_open.remove(&stream_id);
-        self.connect_streams.remove(&stream_id);
+        self.finish_local_send(stream_id);
         self.on_response_complete();
     }
 
@@ -198,12 +195,12 @@ impl H2Conn {
         let outcome =
             self.flow
                 .write_data(stream_id, chunk, end_stream, self.peer_max_frame_size, out);
-        if outcome == DataOutcome::Overflow || (end_stream && outcome == DataOutcome::Sent) {
+        if outcome == DataOutcome::Overflow {
             self.protocol_open.remove(&stream_id);
-            self.connect_streams.remove(&stream_id);
-            if outcome == DataOutcome::Sent {
-                self.on_response_complete();
-            }
+            self.retire_receive_state(stream_id);
+        } else if end_stream && outcome == DataOutcome::Sent {
+            self.finish_local_send(stream_id);
+            self.on_response_complete();
         }
         outcome
     }
@@ -212,14 +209,14 @@ impl H2Conn {
     pub fn encode_refused(&mut self, stream_id: u32, out: &mut Vec<u8>) {
         self.flow.remove_stream(stream_id);
         self.protocol_open.remove(&stream_id);
-        self.connect_streams.remove(&stream_id);
+        self.retire_receive_state(stream_id);
         write_rst_stream(out, stream_id, ERR_REFUSED_STREAM);
     }
 
     pub fn encode_rst(&mut self, stream_id: u32, out: &mut Vec<u8>) {
         self.flow.remove_stream(stream_id);
         self.protocol_open.remove(&stream_id);
-        self.connect_streams.remove(&stream_id);
+        self.retire_receive_state(stream_id);
         write_rst_stream(out, stream_id, ERR_NO_ERROR);
     }
 

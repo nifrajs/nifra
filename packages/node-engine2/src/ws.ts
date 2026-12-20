@@ -113,6 +113,31 @@ interface ActiveWs {
   closed: boolean
 }
 
+// Mirrors assertCloseArgs in packages/core/src/server/websocket.ts: a close the protocol forbids throws before any state changes.
+function assertWsCloseArgs(code: number | undefined, reason: string | undefined): void {
+  if (code === undefined) {
+    if (reason !== undefined && reason !== "") {
+      throw new RangeError("ws.close(): a reason needs a code")
+    }
+    return
+  }
+  if (
+    !Number.isInteger(code) ||
+    !(
+      (code >= 1000 && code <= 1003) ||
+      (code >= 1007 && code <= 1014) ||
+      (code >= 3000 && code <= 4999)
+    )
+  ) {
+    throw new RangeError(
+      `ws.close(): ${code} is not a code a server may send (1000-1003, 1007-1014, 3000-4999)`,
+    )
+  }
+  if (reason !== undefined && Buffer.byteLength(reason) > 123) {
+    throw new RangeError("ws.close(): the reason is over 123 UTF-8 bytes")
+  }
+}
+
 function toPayloadBuffer(payload: string | ArrayBufferView | ArrayBuffer): {
   readonly isBinary: boolean
   readonly buf: Buffer
@@ -131,6 +156,7 @@ function toPayloadBuffer(payload: string | ArrayBufferView | ArrayBuffer): {
 
 class Engine2Ws implements NifraWs {
   readyState = 1
+  sentClose: { readonly code: number; readonly reason: string } | undefined
   data: unknown
   readonly raw: EngineSocket
   readonly send: (data: string | ArrayBufferView | ArrayBuffer) => void
@@ -199,9 +225,11 @@ class Engine2Ws implements NifraWs {
   }
 
   close(code?: number, reason?: string): void {
+    assertWsCloseArgs(code, reason)
     if (this.readyState >= 2) return
     this.readyState = 2
-    this.#server.wsClose(this.#id, code ?? 1000, reason ?? "")
+    this.sentClose = { code: code ?? 1000, reason: reason ?? "" }
+    this.#server.wsClose(this.#id, this.sentClose.code, this.sentClose.reason)
   }
 
   subscribe(topic: string): void {
@@ -243,6 +271,7 @@ export class WsRegistry {
   readonly #server: Engine2NativeServer
   readonly #app: FetchHandler
   readonly #sockets = new Map<number, ActiveWs>()
+  #closing = false
   readonly #installedPubSubs = new WeakSet<WsPubSub>()
   readonly #report: ((err: unknown) => void) | undefined
   readonly #maxLifetimeMs: number
@@ -305,6 +334,10 @@ export class WsRegistry {
       }
       if (outcome.kind === "reject") {
         onReject(outcome.response)
+        return
+      }
+      if (this.#closing) {
+        onReject(new Response("Service Unavailable", { status: 503 }))
         return
       }
       const rawHeadersBlock = this.#server.getHeaders(source.requestId)
@@ -402,6 +435,7 @@ export class WsRegistry {
   }
 
   closeAll(): void {
+    this.#closing = true
     const entries = [...this.#sockets.entries()]
     this.#sockets.clear()
     for (const [id, entry] of entries) {
@@ -409,13 +443,17 @@ export class WsRegistry {
       entry.ws.readyState = 3
       if (!entry.closed) {
         entry.closed = true
-        entry.pubsub.unsubscribeAll(entry.ws)
+        this.#dropTopics(entry)
         const fn = entry.handler.close
         if (fn !== undefined) {
-          this.#invoke(entry, () => fn(entry.ws, 1001, "Server shutting down"))
+          this.#invoke(entry, () => fn.call(entry.handler, entry.ws, 1001, "Server shutting down"))
         }
       }
-      this.#server.wsClose(id, 1001, "Server shutting down")
+      try {
+        this.#server.wsClose(id, 1001, "Server shutting down")
+      } catch (err) {
+        this.#report?.(err)
+      }
     }
   }
 
@@ -431,7 +469,7 @@ export class WsRegistry {
     const data: NifraWsData = isBinary
       ? new Uint8Array(payload.buffer, payload.byteOffset, payload.byteLength)
       : payload.toString("utf8")
-    this.#invoke(entry, () => fn(entry.ws, data))
+    this.#invoke(entry, () => fn.call(entry.handler, entry.ws, data))
   }
 
   #onDrain(wsId: number): void {
@@ -439,7 +477,7 @@ export class WsRegistry {
     if (entry === undefined || entry.closed) return
     const fn = entry.handler.drain
     if (fn !== undefined) {
-      this.#invoke(entry, () => fn(entry.ws))
+      this.#invoke(entry, () => fn.call(entry.handler, entry.ws))
     }
   }
 
@@ -450,10 +488,21 @@ export class WsRegistry {
     entry.closed = true
     entry.ws.readyState = 3
     this.#sockets.delete(wsId)
-    entry.pubsub.unsubscribeAll(entry.ws)
+    this.#dropTopics(entry)
     const fn = entry.handler.close
     if (fn !== undefined) {
-      this.#invoke(entry, () => fn(entry.ws, code, reason))
+      const sent = entry.ws.sentClose
+      const finalCode = sent?.code ?? code
+      const finalReason = sent?.reason ?? reason
+      this.#invoke(entry, () => fn.call(entry.handler, entry.ws, finalCode, finalReason))
+    }
+  }
+
+  #dropTopics(entry: ActiveWs): void {
+    try {
+      entry.pubsub.unsubscribeAll(entry.ws)
+    } catch (err) {
+      this.#callErrorHook(entry, err)
     }
   }
 

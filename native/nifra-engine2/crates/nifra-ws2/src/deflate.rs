@@ -261,7 +261,14 @@ pub fn decompress_message(payload: &[u8], max_size: usize) -> Result<Vec<u8>, u1
             out.extend_from_slice(&buf[..delta_out]);
         }
         match status {
-            Status::StreamEnd => break,
+            Status::StreamEnd => {
+                // RFC 7692 7.2.1: a message may hold several blocks, and a block with BFINAL=1 can be
+                // followed by more. Messages share no context here, so a fresh inflater reads on.
+                if in_pos >= payload.len() {
+                    break;
+                }
+                dec.reset(false);
+            }
             Status::Ok | Status::BufError => {
                 if in_pos >= with_tail.len() && delta_out == 0 {
                     break;
@@ -307,6 +314,16 @@ mod tests {
             comp.extend_from_slice(c)
         })?;
         Some(decompress_message(&comp, 1 << 24).expect("decodes"))
+    }
+
+    #[test]
+    fn messages_with_several_final_blocks_decode_completely() {
+        // "Hello" then "World", each in its own byte-aligned block with BFINAL=1.
+        let wire: Vec<u8> = vec![
+            0xf3, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00, 0x0b, 0xcf, 0x2f, 0xca, 0x49, 0x01, 0x00,
+        ];
+        assert_eq!(decompress_message(&wire, 1024).unwrap(), b"HelloWorld");
+        assert_eq!(decompress_message(&wire, 9), Err(1009));
     }
 
     #[test]

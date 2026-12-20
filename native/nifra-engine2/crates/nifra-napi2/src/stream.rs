@@ -90,6 +90,7 @@ pub(crate) fn stream_write_head(
     };
     if res == WriteResult::Closed {
         st.remove_pending(req_id);
+        st.deferred_aborts.push(req_id);
         crate::dispatch_events::abort_conn_siblings(st, conn_id);
         return 0;
     }
@@ -211,6 +212,7 @@ pub(crate) fn stream_end(
     let res = server.write_to_conn(conn_id, &frame, should_close);
     st.restore_scratch_frame(frame);
     if res == WriteResult::Closed {
+        st.deferred_aborts.push(req_id);
         crate::dispatch_events::abort_conn_siblings(st, conn_id);
         return false;
     }

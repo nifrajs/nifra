@@ -70,6 +70,29 @@ pub fn is_authority_target(target: &str) -> bool {
     }
 }
 
+/// RFC 9112 3.2.2: for an absolute-form target (`http://host/path?query`) return the origin-form
+/// remainder. `None` when the target is not absolute-form or its authority is not a plain host.
+#[inline]
+pub fn absolute_form_path<'a>(method: &str, target: &'a str) -> Option<&'a str> {
+    if method == "CONNECT" || target.starts_with('/') {
+        return None;
+    }
+    let bytes = target.as_bytes();
+    let rest = if bytes.len() > 7 && bytes[..7].eq_ignore_ascii_case(b"http://") {
+        &target[7..]
+    } else if bytes.len() > 8 && bytes[..8].eq_ignore_ascii_case(b"https://") {
+        &target[8..]
+    } else {
+        return None;
+    };
+    let split = rest.find(['/', '?', '#'])?;
+    let (authority, path) = rest.split_at(split);
+    if !path.starts_with('/') || authority.contains('@') || !is_valid_host(authority) {
+        return None;
+    }
+    Some(path)
+}
+
 /// Validate request-target form against the method (origin-form, asterisk-form, authority-form).
 #[inline]
 pub fn is_routable_target(method: &str, target: &str) -> bool {

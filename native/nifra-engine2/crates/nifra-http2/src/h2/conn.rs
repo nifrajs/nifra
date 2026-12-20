@@ -90,7 +90,8 @@ struct StreamingStream {
     received_bytes: u64,
     paused: bool,
     deferred_window: u32,
-    over_max_body: bool,
+    /// Receive credit left for this stream: advertised minus received plus replenished.
+    recv_window: i64,
 }
 
 /// One flood-counter step drains this many milliseconds of idle time (20 events per second).
@@ -159,6 +160,10 @@ pub struct H2Conn {
     pub(super) protocol_open: U32Set,
     pub(super) connect_streams: U32Set,
     paused_connect_streams: U32Map<u32>,
+    /// CONNECT streams whose local half already ended; they stay open until the peer finishes.
+    connect_send_done: U32Set,
+    /// Receive credit left for each accepted CONNECT stream.
+    connect_recv_window: U32Map<i64>,
     timed_out_streams: U32Set,
     timed_out_order: std::collections::VecDeque<u32>,
     continuation: Option<HeaderContinuation>,
@@ -206,6 +211,8 @@ impl H2Conn {
             protocol_open: U32Set::default(),
             connect_streams: U32Set::default(),
             paused_connect_streams: U32Map::default(),
+            connect_send_done: U32Set::default(),
+            connect_recv_window: U32Map::default(),
             timed_out_streams: U32Set::default(),
             timed_out_order: std::collections::VecDeque::new(),
             continuation: None,
@@ -248,6 +255,20 @@ impl H2Conn {
         }
     }
 
+    /// Close the connection with `GOAWAY` when a sent `PING` has gone unacknowledged past the timeout.
+    /// Safe to call while output is queued: it only checks an already-sent `PING`.
+    pub fn expire_ping(&mut self, now_ms: u64, out_reply: &mut Vec<u8>) -> bool {
+        let Some((sent_ms, _)) = self.ping_pending else {
+            return false;
+        };
+        if self.closing || now_ms.saturating_sub(sent_ms) < self.config.ping_timeout_ms {
+            return false;
+        }
+        write_goaway(out_reply, self.last_stream_id, ERR_NO_ERROR);
+        self.closing = true;
+        true
+    }
+
     pub fn tick_keepalive(
         &mut self,
         now_ms: u64,
@@ -258,13 +279,8 @@ impl H2Conn {
         if self.config.ping_interval_ms == 0 || !self.preface_done || self.closing {
             return false;
         }
-        if let Some((sent_ms, _)) = self.ping_pending {
-            if now_ms.saturating_sub(sent_ms) >= self.config.ping_timeout_ms {
-                write_goaway(out_reply, self.last_stream_id, ERR_NO_ERROR);
-                self.closing = true;
-                return true;
-            }
-            return false;
+        if self.ping_pending.is_some() {
+            return self.expire_ping(now_ms, out_reply);
         }
         let ref_ms = last_active_ms.max(self.last_ping_sent_ms);
         if now_ms.saturating_sub(ref_ms) >= self.config.ping_interval_ms {
@@ -294,6 +310,7 @@ impl H2Conn {
         st.paused = false;
         let deferred = std::mem::take(&mut st.deferred_window);
         if deferred > 0 {
+            st.recv_window += i64::from(deferred);
             write_window_update(out_reply, stream_id, deferred);
         }
         true
@@ -320,6 +337,9 @@ impl H2Conn {
             return false;
         };
         if deferred > 0 && self.connect_streams.contains(&stream_id) {
+            if let Some(window) = self.connect_recv_window.get_mut(&stream_id) {
+                *window += i64::from(deferred);
+            }
             write_window_update(out_reply, stream_id, deferred);
         }
         true
@@ -393,6 +413,16 @@ impl H2Conn {
         if !removed_buf && !removed_stream {
             return false;
         }
+        self.mark_timed_out(stream_id);
+        self.flow.remove_stream(stream_id);
+        self.protocol_open.remove(&stream_id);
+        self.drop_connect_state(stream_id);
+        write_rst_stream(out_reply, stream_id, ERR_NO_ERROR);
+        true
+    }
+
+    /// Remember a stream this side reset so its late frames are discarded, bounded to the newest entries.
+    fn mark_timed_out(&mut self, stream_id: u32) {
         if self.timed_out_streams.insert(stream_id) {
             self.timed_out_order.push_back(stream_id);
             while self.timed_out_streams.len() > MAX_TIMED_OUT_STREAMS {
@@ -403,12 +433,42 @@ impl H2Conn {
                 }
             }
         }
-        self.flow.remove_stream(stream_id);
-        self.protocol_open.remove(&stream_id);
+    }
+
+    fn drop_connect_state(&mut self, stream_id: u32) {
         self.connect_streams.remove(&stream_id);
         self.paused_connect_streams.remove(&stream_id);
-        write_rst_stream(out_reply, stream_id, ERR_NO_ERROR);
-        true
+        self.connect_send_done.remove(&stream_id);
+        self.connect_recv_window.remove(&stream_id);
+    }
+
+    /// The response side of `stream_id` finished. A CONNECT tunnel stays registered until the peer
+    /// also finishes; every other stream is done.
+    pub(super) fn finish_local_send(&mut self, stream_id: u32) {
+        if self.connect_streams.contains(&stream_id) {
+            self.connect_send_done.insert(stream_id);
+        } else {
+            self.protocol_open.remove(&stream_id);
+        }
+    }
+
+    /// A CONNECT answered with anything but 1xx or 2xx never becomes a tunnel: stop delivering its
+    /// inbound data as tunnel input.
+    pub(super) fn settle_connect_status(&mut self, stream_id: u32, status: u16) {
+        if !(100..300).contains(&status) {
+            self.drop_connect_state(stream_id);
+        }
+    }
+
+    /// This side reset `stream_id`: drop its receive state so it frees its admission slot, and keep
+    /// a bounded record so the peer's in-flight frames are discarded instead of failing the connection.
+    pub(super) fn retire_receive_state(&mut self, stream_id: u32) {
+        let had_receive = self.streams.remove(&stream_id).is_some()
+            | self.streaming_streams.remove(&stream_id).is_some();
+        if had_receive || self.connect_streams.contains(&stream_id) {
+            self.mark_timed_out(stream_id);
+        }
+        self.drop_connect_state(stream_id);
     }
 
     /// Bytes currently parked in HTTP/2 outbound flow-control queues.
@@ -439,9 +499,7 @@ impl H2Conn {
             return;
         }
         for sid in self.flow.take_completed() {
-            self.protocol_open.remove(&sid);
-            self.connect_streams.remove(&sid);
-            self.paused_connect_streams.remove(&sid);
+            self.finish_local_send(sid);
             self.on_response_complete();
         }
     }
@@ -670,8 +728,7 @@ impl H2Conn {
         self.streams.remove(&stream_id);
         self.streaming_streams.remove(&stream_id);
         self.remove_timed_out(stream_id);
-        self.connect_streams.remove(&stream_id);
-        self.paused_connect_streams.remove(&stream_id);
+        self.drop_connect_state(stream_id);
         self.flow.remove_stream(stream_id);
         if self.protocol_open.remove(&stream_id) {
             if self.emitted > 0 {
@@ -802,7 +859,7 @@ impl H2Conn {
                 return Ok(());
             }
             if let Some(declared) = st.declared_content_length {
-                if !st.over_max_body && declared != st.received_bytes {
+                if declared != st.received_bytes {
                     self.reset_stream(stream_id, ERR_PROTOCOL_ERROR, out_events, out_reply);
                     return Ok(());
                 }
@@ -874,6 +931,8 @@ impl H2Conn {
             }
         } else if stream.method == "CONNECT" {
             self.connect_streams.insert(stream_id);
+            self.connect_recv_window
+                .insert(stream_id, i64::from(self.config.initial_window_size));
             self.protocol_open.insert(stream_id);
             self.emit(out_events, stream_id, stream);
         } else if self.limits.stream_body {
@@ -884,7 +943,7 @@ impl H2Conn {
                     received_bytes: 0,
                     paused: false,
                     deferred_window: 0,
-                    over_max_body: false,
+                    recv_window: i64::from(self.config.initial_window_size),
                 },
             );
             self.protocol_open.insert(stream_id);
@@ -912,6 +971,12 @@ impl H2Conn {
         }
         if let Some(st) = self.streaming_streams.get_mut(&hdr.stream_id) {
             let end_stream = (hdr.flags & FLAG_END_STREAM) != 0;
+            // Credit is spent by the whole frame, padding included; a peer past it broke flow control.
+            st.recv_window -= payload.len() as i64;
+            if st.recv_window < 0 {
+                self.reset_stream(hdr.stream_id, ERR_FLOW_CONTROL_ERROR, out_events, out_reply);
+                return Ok(());
+            }
             if !payload.is_empty() {
                 let inc = payload.len() as u32;
                 // Always replenish connection window so one paused stream never stalls others.
@@ -920,26 +985,19 @@ impl H2Conn {
                     if st.paused {
                         st.deferred_window = st.deferred_window.saturating_add(inc);
                     } else {
+                        st.recv_window += i64::from(inc);
                         write_window_update(out_reply, hdr.stream_id, inc);
                     }
                 }
             }
+            // A raw streamed body is bounded by flow control and by whoever reads it, not by the
+            // buffered-body limit.
             st.received_bytes = st.received_bytes.saturating_add(data.len() as u64);
-            let hard_cap = self
-                .limits
-                .max_body_size
-                .saturating_add(self.limits.oversize_window) as u64;
-            if st.received_bytes > hard_cap {
-                st.over_max_body = true;
-                self.streaming_streams.remove(&hdr.stream_id);
-                self.reset_stream(hdr.stream_id, ERR_ENHANCE_YOUR_CALM, out_events, out_reply);
-                return Ok(());
-            }
             if end_stream {
                 let done = self.streaming_streams.remove(&hdr.stream_id);
                 if let Some(done) = done {
                     if let Some(declared) = done.declared_content_length {
-                        if !done.over_max_body && declared != done.received_bytes {
+                        if declared != done.received_bytes {
                             self.reset_stream(
                                 hdr.stream_id,
                                 ERR_PROTOCOL_ERROR,
@@ -962,6 +1020,15 @@ impl H2Conn {
         }
         if self.connect_streams.contains(&hdr.stream_id) {
             let end_stream = (hdr.flags & FLAG_END_STREAM) != 0;
+            let spent = payload.len() as i64;
+            let window = self.connect_recv_window.entry(hdr.stream_id).or_insert(0);
+            *window -= spent;
+            if *window < 0 {
+                // The peer sent past the credit it holds, for example while the tunnel is paused.
+                self.reset_stream(hdr.stream_id, ERR_FLOW_CONTROL_ERROR, out_events, out_reply);
+                out_events.push(H2Event::ConnectClose(hdr.stream_id));
+                return Ok(());
+            }
             if !payload.is_empty() {
                 let inc = payload.len() as u32;
                 write_window_update(out_reply, 0, inc);
@@ -969,6 +1036,7 @@ impl H2Conn {
                     if let Some(deferred) = self.paused_connect_streams.get_mut(&hdr.stream_id) {
                         *deferred = deferred.saturating_add(inc);
                     } else {
+                        *window += i64::from(inc);
                         write_window_update(out_reply, hdr.stream_id, inc);
                     }
                 }
@@ -977,8 +1045,7 @@ impl H2Conn {
                 out_events.push(H2Event::ConnectData(hdr.stream_id, data.to_vec()));
             }
             if end_stream {
-                self.connect_streams.remove(&hdr.stream_id);
-                self.paused_connect_streams.remove(&hdr.stream_id);
+                self.drop_connect_state(hdr.stream_id);
                 out_events.push(H2Event::ConnectClose(hdr.stream_id));
             }
             return Ok(());
@@ -1579,5 +1646,196 @@ mod tests {
         b.level = 5;
         b.credit(8);
         assert_eq!(b.level, 0);
+    }
+
+    fn rst_codes(reply: &[u8]) -> Vec<(u32, u32)> {
+        let mut out = Vec::new();
+        let mut pos = 0;
+        while pos + FRAME_HEADER_LEN <= reply.len() {
+            let hdr = FrameHeader::parse(&reply[pos..]).unwrap();
+            if hdr.frame_type == TYPE_RST_STREAM && hdr.length == 4 {
+                let at = pos + FRAME_HEADER_LEN;
+                let code =
+                    u32::from_be_bytes([reply[at], reply[at + 1], reply[at + 2], reply[at + 3]]);
+                out.push((hdr.stream_id, code));
+            }
+            pos += FRAME_HEADER_LEN + hdr.length;
+        }
+        out
+    }
+
+    fn connect_headers_block() -> Vec<u8> {
+        // :method CONNECT and :authority a.test:443 as literals with incremental indexing.
+        let mut block = vec![0x42, 7];
+        block.extend_from_slice(b"CONNECT");
+        block.extend_from_slice(&[0x41, 10]);
+        block.extend_from_slice(b"a.test:443");
+        block
+    }
+
+    #[test]
+    fn raw_streamed_uploads_ignore_the_buffered_limit_but_not_flow_control() {
+        let limits = ParseLimits {
+            stream_body: true,
+            max_body_size: 10,
+            oversize_window: 5,
+            ..ParseLimits::default()
+        };
+        let mut conn = H2Conn::new(limits);
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let mut wire = CLIENT_PREFACE.to_vec();
+        wire.extend_from_slice(&h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS,
+            1,
+            &post_headers_block(),
+        ));
+        wire.extend_from_slice(&h2_frame(TYPE_DATA, 0, 1, &[7u8; 16]));
+        let (_, close) = conn.feed(&wire, &mut events, &mut reply);
+        assert!(!close);
+        assert!(
+            rst_codes(&reply).is_empty(),
+            "16 bytes over a 10 byte limit is not reset"
+        );
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, H2Event::BodyChunk { data, .. } if data.len() == 16)));
+
+        // Paused readers never get credit back, so a peer that keeps sending breaks flow control.
+        assert!(conn.pause_stream_body(1));
+        events.clear();
+        reply.clear();
+        let mut burst = Vec::new();
+        for _ in 0..17 {
+            burst.extend_from_slice(&h2_frame(TYPE_DATA, 0, 1, &[1u8; 16_384]));
+        }
+        let (_, close) = conn.feed(&burst, &mut events, &mut reply);
+        assert!(!close, "a stream error keeps the connection");
+        assert_eq!(rst_codes(&reply), vec![(1, ERR_FLOW_CONTROL_ERROR)]);
+        assert!(events.iter().any(|e| matches!(e, H2Event::Reset(1))));
+    }
+
+    #[test]
+    fn connect_tunnel_keeps_receiving_after_the_local_half_closes() {
+        let mut conn = H2Conn::new(ParseLimits::default());
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let mut wire = CLIENT_PREFACE.to_vec();
+        wire.extend_from_slice(&h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS,
+            1,
+            &connect_headers_block(),
+        ));
+        let (_, close) = conn.feed(&wire, &mut events, &mut reply);
+        assert!(!close);
+        assert!(conn.is_connect_stream(1));
+
+        let mut out = Vec::new();
+        conn.encode_head(1, 200, &[], false, &mut out);
+        conn.encode_data(1, &[], true, &mut out);
+        assert!(conn.is_connect_stream(1), "the peer may still send");
+
+        events.clear();
+        reply.clear();
+        let mut more = h2_frame(TYPE_DATA, 0, 1, b"ping");
+        more.extend_from_slice(&h2_frame(TYPE_DATA, FLAG_END_STREAM, 1, &[]));
+        let (_, close) = conn.feed(&more, &mut events, &mut reply);
+        assert!(!close);
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, H2Event::ConnectData(1, d) if d == b"ping")));
+        assert!(events.iter().any(|e| matches!(e, H2Event::ConnectClose(1))));
+        assert!(!conn.is_connect_stream(1));
+    }
+
+    #[test]
+    fn paused_connect_tunnel_resets_a_peer_that_sends_past_its_credit() {
+        let mut conn = H2Conn::new(ParseLimits::default());
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let mut wire = CLIENT_PREFACE.to_vec();
+        wire.extend_from_slice(&h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS,
+            1,
+            &connect_headers_block(),
+        ));
+        conn.feed(&wire, &mut events, &mut reply);
+        assert!(conn.pause_connect_stream(1));
+        events.clear();
+        reply.clear();
+        let mut burst = Vec::new();
+        for _ in 0..17 {
+            burst.extend_from_slice(&h2_frame(TYPE_DATA, 0, 1, &[1u8; 16_384]));
+        }
+        let (_, close) = conn.feed(&burst, &mut events, &mut reply);
+        assert!(!close);
+        assert_eq!(rst_codes(&reply), vec![(1, ERR_FLOW_CONTROL_ERROR)]);
+        assert!(events.iter().any(|e| matches!(e, H2Event::ConnectClose(1))));
+        assert!(!conn.is_connect_stream(1));
+    }
+
+    #[test]
+    fn refusing_a_streamed_request_frees_its_admission_slot() {
+        let limits = ParseLimits {
+            stream_body: true,
+            ..ParseLimits::default()
+        };
+        let config = H2Config {
+            max_concurrent_streams: 1,
+            ..H2Config::default()
+        };
+        let mut conn = H2Conn::with_config(limits, config);
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let mut wire = CLIENT_PREFACE.to_vec();
+        wire.extend_from_slice(&h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS,
+            1,
+            &post_headers_block(),
+        ));
+        conn.feed(&wire, &mut events, &mut reply);
+        assert!(matches!(events.first(), Some(H2Event::HeadStream(r)) if r.stream_id == 1));
+
+        let mut out = Vec::new();
+        conn.encode_refused(1, &mut out);
+        events.clear();
+        reply.clear();
+        let next = h2_frame(TYPE_HEADERS, FLAG_END_HEADERS, 3, &post_headers_block());
+        conn.feed(&next, &mut events, &mut reply);
+        assert!(
+            matches!(events.first(), Some(H2Event::HeadStream(r)) if r.stream_id == 3),
+            "stream 3 must be admitted once stream 1 is retired: {events:?} {:?}",
+            rst_codes(&reply)
+        );
+
+        // The peer's frames for the refused stream that were already in flight are ignored.
+        events.clear();
+        reply.clear();
+        let late = h2_frame(TYPE_DATA, FLAG_END_STREAM, 1, b"x");
+        let (_, close) = conn.feed(&late, &mut events, &mut reply);
+        assert!(!close);
+    }
+
+    #[test]
+    fn a_sent_ping_still_expires_while_output_is_queued() {
+        let cfg = H2Config {
+            ping_interval_ms: 1_000,
+            ping_timeout_ms: 2_000,
+            ..H2Config::default()
+        };
+        let mut conn = H2Conn::with_config(ParseLimits::default(), cfg);
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        conn.feed(CLIENT_PREFACE, &mut events, &mut reply);
+        reply.clear();
+        assert!(
+            !conn.expire_ping(1_500, &mut reply),
+            "nothing sent yet, nothing to expire"
+        );
+        assert!(!conn.tick_keepalive(1_500, 0, &mut reply));
+        reply.clear();
+        assert!(!conn.expire_ping(2_000, &mut reply));
+        assert!(reply.is_empty());
+        assert!(conn.expire_ping(3_600, &mut reply));
+        assert_eq!(extract_goaway_code(&reply), Some(ERR_NO_ERROR));
     }
 }

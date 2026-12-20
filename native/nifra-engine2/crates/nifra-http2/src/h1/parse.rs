@@ -5,8 +5,8 @@ use std::mem::MaybeUninit;
 
 use super::chunked::{decode_chunked, ChunkResume, ChunkedStatus};
 use super::smuggling::{
-    is_routable_target, is_valid_host, lines_end_in_crlf, method_to_idx, parse_trimmed_u64,
-    trim_ows,
+    absolute_form_path, is_routable_target, is_valid_host, lines_end_in_crlf, method_to_idx,
+    parse_trimmed_u64, trim_ows,
 };
 
 pub const MAX_HEADERS_INLINE: usize = 64;
@@ -179,6 +179,7 @@ pub fn parse_http1_resume<'a>(
 
     let method = req.method.ok_or(ParseError::Malformed)?;
     let raw_target = req.path.ok_or(ParseError::Malformed)?;
+    let raw_target = absolute_form_path(method, raw_target).unwrap_or(raw_target);
     if !is_routable_target(method, raw_target) {
         return Err(ParseError::Malformed);
     }

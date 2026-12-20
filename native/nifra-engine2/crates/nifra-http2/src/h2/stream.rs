@@ -74,6 +74,32 @@ fn has_field_delimiter(s: &str) -> bool {
     memchr::memchr3(b'\r', b'\n', 0, s.as_bytes()).is_some()
 }
 
+/// RFC 9113 section 8.2.1: field names are lowercase tokens. Anything else is malformed, never normalized.
+fn is_valid_field_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.bytes().all(|b| {
+            b.is_ascii_lowercase()
+                || b.is_ascii_digit()
+                || matches!(
+                    b,
+                    b'!' | b'#'
+                        | b'$'
+                        | b'%'
+                        | b'&'
+                        | b'\''
+                        | b'*'
+                        | b'+'
+                        | b'-'
+                        | b'.'
+                        | b'^'
+                        | b'_'
+                        | b'`'
+                        | b'|'
+                        | b'~'
+                )
+        })
+}
+
 fn is_valid_scheme(s: &str) -> bool {
     let bytes = s.as_bytes();
     let Some((&first, rest)) = bytes.split_first() else {
@@ -87,7 +113,7 @@ fn is_valid_scheme(s: &str) -> bool {
 
 pub(crate) fn validate_trailers(headers: &[(String, String)]) -> Result<(), u32> {
     for (k, v) in headers {
-        if k.starts_with(':') || has_field_delimiter(k) || has_field_delimiter(v) {
+        if k.starts_with(':') || !is_valid_field_name(k) || has_field_delimiter(v) {
             return Err(ERR_PROTOCOL_ERROR);
         }
     }
@@ -165,6 +191,9 @@ pub(crate) fn build_partial_stream(
                 _ => return Err(ERR_PROTOCOL_ERROR),
             }
         } else {
+            if !is_valid_field_name(k) {
+                return Err(ERR_PROTOCOL_ERROR);
+            }
             saw_regular = true;
             match k.as_str() {
                 "connection" | "keep-alive" | "proxy-connection" | "transfer-encoding"
@@ -360,6 +389,36 @@ pub(crate) fn strip_padding(payload: &[u8], flags: u8) -> Result<&[u8], u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn request_with(extra: (&str, &str)) -> Vec<(String, String)> {
+        vec![
+            (":method".to_owned(), "GET".to_owned()),
+            (":scheme".to_owned(), "https".to_owned()),
+            (":path".to_owned(), "/".to_owned()),
+            (extra.0.to_owned(), extra.1.to_owned()),
+        ]
+    }
+
+    #[test]
+    fn uppercase_or_malformed_field_names_are_rejected_not_normalized() {
+        for bad in ["Content-Length", "x y", "x:y", "", "caf\u{e9}", "x\"y"] {
+            let mut headers = request_with((bad, "1"));
+            assert!(
+                build_partial_stream(&mut headers, 1024).is_err(),
+                "{bad:?} must be refused"
+            );
+        }
+        let mut ok = request_with(("x-token_1.~", "1"));
+        assert!(build_partial_stream(&mut ok, 1024).is_ok());
+    }
+
+    #[test]
+    fn trailers_with_uppercase_or_malformed_names_are_rejected() {
+        let bad = vec![("Content-Length".to_owned(), "1".to_owned())];
+        assert!(validate_trailers(&bad).is_err());
+        let good = vec![("x-trailer".to_owned(), "1".to_owned())];
+        assert!(validate_trailers(&good).is_ok());
+    }
 
     fn latin1(bytes: &[u8]) -> String {
         bytes.iter().map(|&b| char::from(b)).collect()

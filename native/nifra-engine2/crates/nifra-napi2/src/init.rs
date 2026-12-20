@@ -99,6 +99,7 @@ pub fn create_engine2_server(
         batch_heads: Vec::with_capacity(64 * 1024),
         batch_req_ids: Vec::with_capacity(DEFAULT_IN_SLOTS),
         batch_slice_pending: 0,
+        output_staged: false,
         pending: PendingSlab::with_capacity(256),
         conns: ConnMetaTable::with_capacity(256),
         scratch_frame: Vec::with_capacity(4096),

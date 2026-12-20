@@ -70,8 +70,11 @@ pub fn write_stream_head_versioned(
         out.extend_from_slice(b"\r\n");
     }
 
-    let bodyless = matches!(status, 100..=199 | 204 | 205 | 304);
-    if !bodyless {
+    let bodyless = matches!(status, 100..=199 | 204 | 304);
+    if status == 205 {
+        // 205 ends at the header boundary only when it declares an empty body (RFC 9110 15.3.6).
+        out.extend_from_slice(b"content-length: 0\r\n");
+    } else if !bodyless {
         if let Some(len) = content_length {
             let mut len_buf = itoa::Buffer::new();
             out.extend_from_slice(b"content-length: ");
@@ -192,5 +195,21 @@ mod tests {
         let text = String::from_utf8(out).unwrap();
         assert!(!text.contains("transfer-encoding: chunked"));
         assert!(text.contains("connection: close\r\n"));
+    }
+
+    #[test]
+    fn empty_205_declares_zero_length_while_204_and_304_stay_headerless() {
+        let date = *b"Thu, 01 Jan 1970 00:00:00 GMT";
+        for (status, wants_length) in [(205u16, true), (204, false), (304, false)] {
+            let mut out = Vec::new();
+            write_stream_head(&mut out, status, &[], Some(0), &date, false);
+            let text = String::from_utf8(out).unwrap();
+            assert_eq!(
+                text.contains("content-length: 0\r\n"),
+                wants_length,
+                "{status}"
+            );
+            assert!(!text.contains("transfer-encoding"), "{status}");
+        }
     }
 }

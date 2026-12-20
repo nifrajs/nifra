@@ -167,3 +167,42 @@ fn browser_origin_is_flagged_from_either_header_in_any_case() {
         head("a: b\r\nsec-FETCH-site: none\r\n").as_bytes()
     ));
 }
+
+#[test]
+fn absolute_form_targets_reduce_to_their_path_and_query() {
+    for (wire, path, query) in [
+        (
+            &b"GET http://a/x?y=1 HTTP/1.1\r\nHost: a\r\n\r\n"[..],
+            "/x",
+            "y=1",
+        ),
+        (
+            b"GET HTTPS://a:8443/p HTTP/1.1\r\nHost: a\r\n\r\n",
+            "/p",
+            "",
+        ),
+    ] {
+        let mut r = ChunkResume::default();
+        let Ok(ParseStatus::Complete(req)) =
+            parse_http1_resume(wire, ParseLimits::default(), &mut r)
+        else {
+            panic!("{wire:?} must parse");
+        };
+        assert_eq!((req.path, req.query), (path, query));
+    }
+    for wire in [
+        &b"GET http://u@a/x HTTP/1.1\r\nHost: a\r\n\r\n"[..],
+        b"GET http:///x HTTP/1.1\r\nHost: a\r\n\r\n",
+        b"GET ftp://a/x HTTP/1.1\r\nHost: a\r\n\r\n",
+        b"GET http://a HTTP/1.1\r\nHost: a\r\n\r\n",
+    ] {
+        let mut r = ChunkResume::default();
+        assert!(
+            matches!(
+                parse_http1_resume(wire, ParseLimits::default(), &mut r),
+                Err(ParseError::Malformed)
+            ),
+            "{wire:?}"
+        );
+    }
+}

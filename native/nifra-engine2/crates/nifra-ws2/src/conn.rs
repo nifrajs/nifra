@@ -24,6 +24,7 @@ pub struct WsConn {
     close_sent_at_ms: Option<u64>,
     ping_sent: bool,
     idle_started: bool,
+    frame_seen: bool,
     cached_now_ms: u64,
     last_frame_ms: u64,
     deflate: Option<WsDeflateConfig>,
@@ -41,6 +42,7 @@ impl WsConn {
             close_sent_at_ms: None,
             ping_sent: false,
             idle_started: false,
+            frame_seen: false,
             cached_now_ms: 0,
             last_frame_ms: 0,
             deflate: None,
@@ -63,12 +65,15 @@ impl WsConn {
             self.idle_started = true;
             self.last_frame_ms = last_active_ms;
         }
+        if self.frame_seen {
+            self.frame_seen = false;
+            self.last_frame_ms = now_ms;
+        }
         if self.close_sent {
-            if let Some(at) = self.close_sent_at_ms {
-                let close_grace = idle_ms.clamp(1_000, 5_000);
-                return now_ms.saturating_sub(at) >= close_grace;
-            }
-            return false;
+            // An application-initiated Close starts its grace window at the first tick that sees it.
+            let at = *self.close_sent_at_ms.get_or_insert(now_ms);
+            let close_grace = idle_ms.clamp(1_000, 5_000);
+            return now_ms.saturating_sub(at) >= close_grace;
         }
         if idle_ms == 0 {
             return false;
@@ -230,6 +235,7 @@ impl WsConn {
             }
             pos = frame_end;
             self.ping_sent = false;
+            self.frame_seen = true;
 
             match opcode {
                 OP_PING => {

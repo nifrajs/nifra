@@ -165,14 +165,21 @@ pub(crate) fn ws_cork_begin(st: &mut SharedState, ws_id: u32) -> bool {
 }
 
 pub(crate) fn ws_cork_end(server: &UvServer, st: &mut SharedState, ws_id: u32) -> bool {
-    let Some(buf) = st
+    let Some((buf, closing)) = st
         .conns
         .get_mut(ws_id)
         .and_then(|c| c.ws.as_mut())
-        .and_then(|w| w.cork_end())
+        .and_then(|w| {
+            let closing = w.close_sent();
+            w.cork_end().map(|b| (b, closing))
+        })
     else {
         return true;
     };
+    if closing {
+        // RFC 6455 5.5.1: nothing follows a Close frame, so buffered data is dropped.
+        return false;
+    }
     let res = server.write_to_conn(ws_id, &buf, false);
     if res == WriteResult::Closed {
         st.conns.remove(ws_id);

@@ -91,6 +91,9 @@ pub(crate) fn on_h2_data(
                     h2.conn.now_ms()
                 }
             };
+            // Streams that finished in an earlier read must not pile up when the timeout sweep is off.
+            h2.receiving_since
+                .retain(|&sid, _| h2.conn.is_receiving_stream(sid));
             for sid in h2.conn.receiving_stream_ids_iter() {
                 h2.receiving_since.entry(sid).or_insert(now_ms);
             }

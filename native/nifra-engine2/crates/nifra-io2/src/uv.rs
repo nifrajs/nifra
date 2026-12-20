@@ -84,15 +84,20 @@ pub trait UvCallbacks {
     fn is_header_complete(&mut self, _conn_id: u32) -> bool {
         false
     }
-    /// Expire incomplete HTTP/2 streams that exceeded `req_ms`, writing `RST_STREAM` frames to `out_reply`.
+    /// Expire incomplete HTTP/2 streams that exceeded `req_ms`, writing `RST_STREAM` frames to
+    /// `out_reply` and the request ids that need a JS abort to `out_aborted`. It must not call into
+    /// JS: the poll state is borrowed, so notifications go through `notify_aborted` afterwards.
     fn expire_h2_streams(
         &mut self,
         _conn_id: u32,
         _now_ms: u64,
         _req_ms: u64,
         _out_reply: &mut Vec<u8>,
+        _out_aborted: &mut Vec<u32>,
     ) {
     }
+    /// Deliver the abort for a request `expire_h2_streams` removed, with the poll state released.
+    fn notify_aborted(&mut self, _req_id: u32) {}
     /// Periodic per-connection protocol maintenance (H2 PING keepalive, WS idle ping).
     /// Returns `true` if the connection should close after writing `out_reply`.
     fn on_conn_tick(
@@ -101,6 +106,16 @@ pub trait UvCallbacks {
         _now_ms: u64,
         _last_active_ms: u64,
         _idle_ms: u64,
+        _out_reply: &mut Vec<u8>,
+    ) -> bool {
+        false
+    }
+    /// Tick for a connection that still has queued output: only deadlines on frames already sent
+    /// may fire, nothing new is generated. Returns `true` to close after writing `out_reply`.
+    fn on_conn_tick_blocked(
+        &mut self,
+        _conn_id: u32,
+        _now_ms: u64,
         _out_reply: &mut Vec<u8>,
     ) -> bool {
         false
@@ -117,6 +132,8 @@ pub(crate) struct ClientConn {
     pub headers_partial: bool,
     pub req_stream_id: Option<u32>,
     pub write_stall_since_ms: Option<u64>,
+    /// Set while a request is being served so the idle clock restarts when the response finishes.
+    pub was_busy: bool,
 }
 
 pub(crate) struct UvPollState {
@@ -368,11 +385,12 @@ impl UvServer {
     }
 
     /// Offload CPU-bound work onto libuv's worker pool, delivering the result on the event loop.
+    /// `after` gets `None` when the worker panicked, so a caller never waits on a lost result.
     pub fn queue_work<T, W, A>(&self, work: W, after: A) -> io::Result<()>
     where
         T: Send + 'static,
         W: FnOnce() -> T + Send + 'static,
-        A: FnOnce(T) + 'static,
+        A: FnOnce(Option<T>) + 'static,
     {
         let (uv, uv_loop, closed) = {
             let mut st = self.state.borrow_mut();
@@ -386,7 +404,7 @@ impl UvServer {
         let state = Rc::clone(&self.state);
         // SAFETY: `uv_loop` is live on this Node.js event-loop thread.
         let res = unsafe {
-            crate::uv_work::queue_uv_work(uv, uv_loop, work, move |val| {
+            crate::uv_work::queue_uv_work(uv, uv_loop, work, move |val: Option<T>| {
                 {
                     let mut st = state.borrow_mut();
                     st.pending_work = st.pending_work.saturating_sub(1);

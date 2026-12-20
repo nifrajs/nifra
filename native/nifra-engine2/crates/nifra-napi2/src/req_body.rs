@@ -138,6 +138,7 @@ pub(crate) fn start_head_stream(
 ) -> StartHeadOutcome {
     let mut st = shared.borrow_mut();
     let (inline_host, needed) = crate::dispatch::batch_head_bytes(req);
+    crate::dispatch::stage_output(&mut st, conn_id, write_buf);
     if !st.has_batch_room(needed) {
         drop(st);
         crate::batch::invoke_on_batch_unlocked(shared);
@@ -172,8 +173,11 @@ pub(crate) fn start_head_stream(
         st.remove_pending(req_id);
         return StartHeadOutcome::Failed;
     }
-    if expect_continue {
+    // A body already arriving makes the interim response pointless; otherwise it joins the FIFO
+    // ahead of the request, so any final response is written after it.
+    if expect_continue && trailing.is_empty() {
         crate::dispatch::emit_expect_continue(&mut st, conn_id, write_buf);
+        crate::dispatch::stage_output(&mut st, conn_id, write_buf);
     }
     st.batch_req_ids.push(req_id);
     let conn = st.conns.ensure(conn_id);
