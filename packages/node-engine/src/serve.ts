@@ -2869,11 +2869,9 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       const asSent = hasQuery ? `${rawPath}?${rawQuery}` : rawPath
       wireTarget = asSent
       target = resolveRequestTarget(asSent, policy.normalizeTarget)
-      const queryStart =
-        target === asSent ? (hasQuery ? rawPath.length : -1) : target.indexOf("?")
+      const queryStart = target === asSent ? (hasQuery ? rawPath.length : -1) : target.indexOf("?")
       pathname = queryStart === -1 ? target : target.slice(0, queryStart)
-      search =
-        queryStart === -1 || queryStart + 1 === target.length ? "" : target.slice(queryStart)
+      search = queryStart === -1 || queryStart + 1 === target.length ? "" : target.slice(queryStart)
     }
 
     let bodyText: string | null = null
