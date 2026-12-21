@@ -2119,3 +2119,54 @@ fn h2_data_on_closed_stream_resets_without_window_update() {
         "closed stream DATA must not emit WINDOW_UPDATE, got {sent:?}"
     );
 }
+
+#[test]
+fn h2_buffered_expect_100_continue_receives_interim_status() {
+    let mut conn = ready_conn(H2Config::default());
+    let mut block = Vec::new();
+    encode_header_pair(":method", b"POST", &mut block);
+    encode_header_pair(":scheme", b"https", &mut block);
+    encode_header_pair(":path", b"/upload", &mut block);
+    encode_header_pair("expect", b"100-continue", &mut block);
+    encode_header_pair("content-length", b"5", &mut block);
+    let hdr = frame(FRAME_HEADERS, FLAG_END_HEADERS, 1, &block);
+    let mut out = Vec::new();
+    let _ = conn.feed(&hdr, &mut out);
+    let interim = frames(&out)
+        .into_iter()
+        .find(|(ty, flags, sid, _)| {
+            *ty == FRAME_HEADERS && *sid == 1 && (*flags & FLAG_END_STREAM) == 0
+        })
+        .map(|(_, _, _, p)| p)
+        .expect("expected 100 Continue HEADERS frame");
+    let mut dec = HpackDecoder::new(4096, 65536);
+    let decoded = dec.decode(&interim).expect("decode 100 Continue");
+    assert!(decoded
+        .iter()
+        .any(|(k, v)| k.as_ref() == ":status" && v.as_ref() == "100"));
+}
+
+#[test]
+fn h2_connect_non_2xx_stream_head_stops_tunnel_input() {
+    let mut conn = ready_conn(H2Config::default());
+    let mut block = Vec::new();
+    encode_header_pair(":method", b"CONNECT", &mut block);
+    encode_header_pair(":authority", b"example.com:443", &mut block);
+    let hdr = frame(FRAME_HEADERS, FLAG_END_HEADERS, 1, &block);
+    let mut out = Vec::new();
+    let res = conn.feed(&hdr, &mut out);
+    assert_eq!(requests(&res).len(), 1);
+    out.clear();
+    conn.write_stream_head(1, 403, &[], Some(0), &mut out);
+    out.clear();
+    let data = frame(FRAME_DATA, FLAG_END_STREAM, 1, b"blocked");
+    let res2 = conn.feed(&data, &mut out);
+    assert!(
+        !res2
+            .events
+            .iter()
+            .any(|ev| matches!(ev, H2Event::StreamData { stream_id: 1, .. })),
+        "non-2xx CONNECT must not deliver tunnel data: {:?}",
+        res2.events
+    );
+}

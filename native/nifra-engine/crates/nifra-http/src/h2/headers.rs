@@ -456,6 +456,22 @@ impl H2Conn {
                 self.active_streams.insert(stream_id, st);
             }
         } else {
+            // RFC 9110 §10.1.1: a buffered request waiting on its body must get 100 Continue so
+            // the client does not stall before sending DATA.
+            if st.declared_cl.is_none_or(|cl| cl > 0)
+                && st.headers.iter().any(|(name, val)| {
+                    &**name == "expect" && val.trim().eq_ignore_ascii_case("100-continue")
+                })
+            {
+                let block = self.begin_status_block(100);
+                write_header_frames(
+                    stream_id,
+                    FLAG_END_HEADERS,
+                    &block,
+                    self.peer_max_frame_size,
+                    write_buf,
+                );
+            }
             self.active_streams.insert(stream_id, st);
         }
         Ok(())
@@ -612,6 +628,17 @@ impl H2Conn {
         // The peer may have reset the stream: no frame is owed, and the encoder stays untouched.
         if !self.open_response_streams.contains_key(&stream_id) {
             return;
+        }
+        // A non-2xx answer to CONNECT rejects the tunnel: stop delivering inbound DATA.
+        if !(200..=299).contains(&status)
+            && self
+                .active_streams
+                .get(&stream_id)
+                .is_some_and(|st| st.is_connect_tunnel)
+        {
+            self.active_streams.remove(&stream_id);
+            self.paused_recv_streams.remove(&stream_id);
+            self.drain_stream(stream_id, false);
         }
         let mut block = self.take_scratch_block();
         let mut length_digits = itoa::Buffer::new();
