@@ -25,6 +25,7 @@ pub enum TlsError {
     MissingMaterial,
     Io(io::Error),
     InvalidCertChain,
+    IncompatibleCertKey,
     InvalidPrivateKey,
     InvalidServerName(String),
     InvalidTicketKeys,
@@ -47,6 +48,10 @@ impl std::fmt::Display for TlsError {
             ),
             Self::Io(err) => write!(f, "TLS file I/O error: {err}"),
             Self::InvalidCertChain => write!(f, "no valid PEM certificates found"),
+            Self::IncompatibleCertKey => write!(
+                f,
+                "TLS certificate signing key is incompatible with configured protocol versions and cipher suites"
+            ),
             Self::InvalidPrivateKey => write!(f, "no valid PEM private key found"),
             Self::InvalidTicketKeys => write!(
                 f,
@@ -367,7 +372,8 @@ fn normalize_server_name(raw: &str) -> Result<String, TlsError> {
     } else {
         trimmed.as_str()
     };
-    if labels.split('.').any(str::is_empty) {
+    if labels.split('.').any(str::is_empty) || rustls::pki_types::DnsName::try_from(labels).is_err()
+    {
         return Err(TlsError::InvalidServerName(raw.to_owned()));
     }
     Ok(trimmed)

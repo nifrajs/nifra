@@ -282,6 +282,16 @@ fn sni_server_name_normalization_matches_exact_and_single_label_wildcard() {
         normalize_server_name("*.*.example.com"),
         Err(TlsError::InvalidServerName(_))
     ));
+    for bad in ["a!b.example.com", "-foo.example.com", "foo-.example.com"] {
+        assert!(matches!(
+            normalize_server_name(bad),
+            Err(TlsError::InvalidServerName(_))
+        ));
+    }
+    assert_eq!(
+        normalize_server_name("good-host.example.com").unwrap(),
+        "good-host.example.com"
+    );
     assert!(matches!(
         normalize_server_name(".example.com"),
         Err(TlsError::InvalidServerName(_))

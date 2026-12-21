@@ -11,7 +11,10 @@ use rustls::server::danger::ClientCertVerifier;
 use rustls::server::{ProducesTickets, WebPkiClientVerifier};
 use rustls::sign::CertifiedKey;
 use rustls::version::{TLS12, TLS13};
-use rustls::{RootCertStore, ServerConfig, SupportedCipherSuite, SupportedProtocolVersion};
+use rustls::{
+    CipherSuite, ProtocolVersion, RootCertStore, ServerConfig, SignatureScheme,
+    SupportedCipherSuite, SupportedProtocolVersion,
+};
 
 use crate::{ResolvedMaterial, SniCertResolver, TlsError, TlsInput};
 
@@ -297,18 +300,17 @@ fn build_client_verifier(
     reject_unauthorized: bool,
     provider: &Arc<CryptoProvider>,
 ) -> Result<Option<Arc<dyn ClientCertVerifier>>, TlsError> {
+    if !request_cert {
+        return Ok(None);
+    }
     let parsed_crls = match &mat.crl {
         Some(pem) => Some(parse_crls(pem)?),
         None => None,
     };
-    let parsed_roots = match &mat.ca {
-        Some(pem) => Some(Arc::new(parse_ca_store(pem)?)),
-        None => None,
+    let roots = match &mat.ca {
+        Some(pem) => Arc::new(parse_ca_store(pem)?),
+        None => return Err(TlsError::MissingCaForClientAuth),
     };
-    if !request_cert {
-        return Ok(None);
-    }
-    let roots = parsed_roots.ok_or(TlsError::MissingCaForClientAuth)?;
     let mut builder = WebPkiClientVerifier::builder_with_provider(roots, Arc::clone(provider));
     if let Some(crls) = parsed_crls {
         builder = builder.with_crls(crls);
@@ -322,6 +324,94 @@ fn build_client_verifier(
     Ok(Some(verifier))
 }
 
+fn allowed_signature_schemes(
+    versions: &[&'static SupportedProtocolVersion],
+    suites: &[SupportedCipherSuite],
+) -> Vec<SignatureScheme> {
+    let mut out = Vec::with_capacity(11);
+    let mut push = |scheme: SignatureScheme| {
+        if !out.contains(&scheme) {
+            out.push(scheme);
+        }
+    };
+    let has_tls13 = versions
+        .iter()
+        .any(|v| v.version == ProtocolVersion::TLSv1_3)
+        && suites
+            .iter()
+            .any(|s| matches!(s, SupportedCipherSuite::Tls13(_)));
+    if has_tls13 {
+        for s in [
+            SignatureScheme::RSA_PSS_SHA256,
+            SignatureScheme::RSA_PSS_SHA384,
+            SignatureScheme::RSA_PSS_SHA512,
+            SignatureScheme::ECDSA_NISTP256_SHA256,
+            SignatureScheme::ECDSA_NISTP384_SHA384,
+            SignatureScheme::ECDSA_NISTP521_SHA512,
+            SignatureScheme::ED25519,
+            SignatureScheme::ED448,
+        ] {
+            push(s);
+        }
+    }
+    if versions
+        .iter()
+        .any(|v| v.version == ProtocolVersion::TLSv1_2)
+    {
+        let mut has_rsa = false;
+        let mut has_ecdsa = false;
+        for suite in suites {
+            if let SupportedCipherSuite::Tls12(s) = suite {
+                match s.common.suite {
+                    CipherSuite::TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+                    | CipherSuite::TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+                    | CipherSuite::TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256 => has_rsa = true,
+                    CipherSuite::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+                    | CipherSuite::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+                    | CipherSuite::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 => {
+                        has_ecdsa = true
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if has_rsa {
+            for s in [
+                SignatureScheme::RSA_PSS_SHA256,
+                SignatureScheme::RSA_PSS_SHA384,
+                SignatureScheme::RSA_PSS_SHA512,
+                SignatureScheme::RSA_PKCS1_SHA256,
+                SignatureScheme::RSA_PKCS1_SHA384,
+                SignatureScheme::RSA_PKCS1_SHA512,
+            ] {
+                push(s);
+            }
+        }
+        if has_ecdsa {
+            for s in [
+                SignatureScheme::ECDSA_NISTP256_SHA256,
+                SignatureScheme::ECDSA_NISTP384_SHA384,
+                SignatureScheme::ECDSA_NISTP521_SHA512,
+                SignatureScheme::ED25519,
+                SignatureScheme::ED448,
+            ] {
+                push(s);
+            }
+        }
+    }
+    out
+}
+
+fn validate_certified_key_schemes(
+    ck: &CertifiedKey,
+    allowed: &[SignatureScheme],
+) -> Result<(), TlsError> {
+    if allowed.is_empty() || ck.key.choose_scheme(allowed).is_none() {
+        return Err(TlsError::IncompatibleCertKey);
+    }
+    Ok(())
+}
+
 pub(crate) fn build_config(
     input: &TlsInput,
     mat: &ResolvedMaterial,
@@ -330,7 +420,7 @@ pub(crate) fn build_config(
     let certs = parse_cert_pem(&mat.cert, || TlsError::InvalidCertChain)?;
     let key = parse_private_key(&mat.key)?;
 
-    let versions =
+    let mut versions =
         resolve_protocol_versions(input.min_version.as_deref(), input.max_version.as_deref())?;
     let mut provider = tls_aws_lc_rs::default_provider();
     if let Some(suites) =
@@ -341,6 +431,24 @@ pub(crate) fn build_config(
     if let Some(groups) = resolve_kx_groups(input.ecdh_curve.as_deref())? {
         provider.kx_groups = groups;
     }
+    // A version negotiates only with a suite and a key-exchange group that both belong to it.
+    versions.retain(|v| {
+        provider
+            .cipher_suites
+            .iter()
+            .any(|suite| suite.version().version == v.version)
+            && provider
+                .kx_groups
+                .iter()
+                .any(|g| g.usable_for_version(v.version))
+    });
+    if versions.is_empty() {
+        return Err(TlsError::InvalidProtocolVersion(
+            "no enabled TLS version has both a configured cipher suite and a usable ECDH/KEM curve"
+                .to_owned(),
+        ));
+    }
+    let allowed_schemes = allowed_signature_schemes(&versions, &provider.cipher_suites);
     let provider = Arc::new(provider);
     let client_verifier = build_client_verifier(
         mat,
@@ -357,18 +465,23 @@ pub(crate) fn build_config(
         None => wants_verifier.with_no_client_auth(),
     };
     let mut cfg = if mat.sni.is_empty() {
+        let checked = CertifiedKey::from_der(certs.clone(), key.clone_key(), &provider)
+            .map_err(TlsError::Rustls)?;
+        validate_certified_key_schemes(&checked, &allowed_schemes)?;
         wants_cert
             .with_single_cert(certs, key)
             .map_err(TlsError::Rustls)?
     } else {
         let default =
             Arc::new(CertifiedKey::from_der(certs, key, &provider).map_err(TlsError::Rustls)?);
+        validate_certified_key_schemes(&default, &allowed_schemes)?;
         let mut exact = HashMap::new();
         let mut wildcards = HashMap::new();
         for entry in &mat.sni {
             let sc = parse_cert_pem(&entry.cert, || TlsError::InvalidCertChain)?;
             let sk = parse_private_key(&entry.key)?;
             let ck = Arc::new(CertifiedKey::from_der(sc, sk, &provider).map_err(TlsError::Rustls)?);
+            validate_certified_key_schemes(&ck, &allowed_schemes)?;
             if let Some(suffix) = entry.server_name.strip_prefix("*.") {
                 wildcards.insert(suffix.to_owned(), ck);
             } else {

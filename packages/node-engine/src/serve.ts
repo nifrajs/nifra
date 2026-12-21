@@ -15,7 +15,7 @@ import { createPrivateKey, X509Certificate } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
 import { createRequire, Module } from "node:module"
 import { dirname, join, resolve } from "node:path"
-import { Duplex } from "node:stream"
+import { Duplex, Readable } from "node:stream"
 import { fileURLToPath } from "node:url"
 import { serve as serveNode } from "@nifrajs/node"
 import {
@@ -1032,7 +1032,7 @@ for (const name of ["arrayBuffer", "bytes", "text", "json", "blob", "formData", 
     configurable: true,
     writable: true,
     value(this: Request): unknown {
-      limitBody(this)
+      if (!(this.body?.locked ?? false)) limitBody(this)
       return native.call(this)
     },
   })
@@ -1042,6 +1042,12 @@ for (const name of ["arrayBuffer", "bytes", "text", "json", "blob", "formData", 
 const unlimitedReaders = (request: Request): Request => {
   const own: Request = Object.getPrototypeOf(request)
   return own === StreamedRequest.prototype ? Request.prototype : own
+}
+
+/** Node's own disturbance state, which also covers readers and iterators the engine never wrapped. */
+function isBodyDisturbed(body: NonNullable<Request["body"]>): boolean {
+  // Readable.isDisturbed accepts web streams at runtime; its typings omit the Fetch ReadableStream overload.
+  return Reflect.apply(Readable.isDisturbed, Readable, [body]) === true
 }
 
 const FORBIDDEN_FETCH_METHODS = new Set(["CONNECT", "TRACE", "TRACK"])
@@ -1088,11 +1094,19 @@ const RawMethodRequest = /* @__PURE__ */ (() => {
     }
 
     get bodyUsed(): boolean {
-      return this.bodyConsumed || (this.bodyValue?.locked ?? false)
+      return this.bodyValue !== null && (this.bodyConsumed || isBodyDisturbed(this.bodyValue))
     }
 
     private consume(): Response {
-      if (this.bodyUsed) throw new TypeError("Body already used")
+      if (this.bodyValue === null) {
+        return new Response(null, { headers: this.headers })
+      }
+      if (this.bodyConsumed || isBodyDisturbed(this.bodyValue)) {
+        throw new TypeError("Body is unusable: Body has already been read")
+      }
+      if (this.bodyValue.locked) {
+        throw new TypeError("Body is unusable: Body is locked")
+      }
       this.source.limitBody()
       this.bodyConsumed = true
       return new Response(this.bodyValue, { headers: this.headers })
@@ -1124,7 +1138,9 @@ const RawMethodRequest = /* @__PURE__ */ (() => {
     }
 
     clone(): Request {
-      if (this.bodyUsed) throw new TypeError("Request body is already used")
+      if (this.bodyUsed || (this.bodyValue?.locked ?? false)) {
+        throw new TypeError("Request body is already used")
+      }
       const [original, copy] = this.bodyValue?.tee() ?? [null, null]
       this.bodyValue = original
       return new RawMethodRequest(this.source, this.signal, copy)
@@ -2253,6 +2269,14 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       const [first] = pending
       const only =
         first === undefined ? null : pending.length === 1 ? first : Buffer.concat(pending)
+      const actual = only?.byteLength ?? 0
+      if (declared !== undefined && actual !== declared) {
+        throw new RangeError(
+          actual > declared
+            ? "response body is longer than its Content-Length"
+            : "response body is shorter than its Content-Length",
+        )
+      }
       writeBuffered(source, status, headers, cookies, only, false, defaultType)
       return
     }
