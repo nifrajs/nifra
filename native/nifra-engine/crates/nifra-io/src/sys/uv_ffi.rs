@@ -9,11 +9,11 @@ use windows_sys::Win32::System::LibraryLoader::{
     GetModuleHandleA, GetModuleHandleW, GetProcAddress,
 };
 
-use crate::uv::UvCallbacks;
 use super::{
-    close_sock, is_valid_sock, DATE_TICK_INTERVAL_MS, HANDLE_ALIGN, INVALID_SOCK, RawSock,
-    UV_CHECK, UV_POLL, UV_TIMER, UvCheckCb, UvCloseCb, UvOsSock, UvPollCb, UvTimerCb,
+    close_sock, is_valid_sock, RawSock, UvCheckCb, UvCloseCb, UvOsSock, UvPollCb, UvTimerCb,
+    DATE_TICK_INTERVAL_MS, HANDLE_ALIGN, INVALID_SOCK, UV_CHECK, UV_POLL, UV_TIMER,
 };
+use crate::uv::UvCallbacks;
 
 pub(crate) struct UvApi {
     pub handle_get_data: unsafe extern "C" fn(*const c_void) -> *mut c_void,
@@ -272,4 +272,3 @@ pub(crate) unsafe fn poll_handle_ctx<'a, T>(
     }
     handle_ctx(handle)
 }
-

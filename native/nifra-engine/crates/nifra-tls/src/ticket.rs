@@ -6,7 +6,6 @@ use rustls::server::ProducesTickets;
 
 use crate::{TlsError, TlsInput};
 
-
 pub(crate) struct TicketState {
     pub(crate) ticketer: std::sync::Arc<dyn ProducesTickets>,
     pub(crate) policy_digest: [u8; 32],
@@ -83,7 +82,10 @@ impl SharedKeyTicketer {
         Some(ticket)
     }
 
-    pub(crate) fn from_bytes_with_policy(raw: &[u8], policy_digest: [u8; 32]) -> Result<Self, TlsError> {
+    pub(crate) fn from_bytes_with_policy(
+        raw: &[u8],
+        policy_digest: [u8; 32],
+    ) -> Result<Self, TlsError> {
         if raw.is_empty() || !raw.len().is_multiple_of(48) {
             return Err(TlsError::InvalidTicketKeys);
         }

@@ -147,7 +147,10 @@ impl UvHttpShared {
 }
 
 #[inline]
-pub(crate) fn with_flat_header_pairs<R>(hdr_vec: &[String], f: impl FnOnce(&[(&str, &str)]) -> R) -> R {
+pub(crate) fn with_flat_header_pairs<R>(
+    hdr_vec: &[String],
+    f: impl FnOnce(&[(&str, &str)]) -> R,
+) -> R {
     let count = hdr_vec.len() / 2;
     if count <= 16 {
         let mut stack = [("", ""); 16];
@@ -260,7 +263,11 @@ pub(crate) fn invoke_on_batch_unlocked(shared: &Rc<RefCell<UvHttpShared>>) {
     }
 }
 
-pub(crate) unsafe fn call_js_ws_drain(raw_env: sys::napi_env, cb_ref: sys::napi_ref, socket_id: u32) {
+pub(crate) unsafe fn call_js_ws_drain(
+    raw_env: sys::napi_env,
+    cb_ref: sys::napi_ref,
+    socket_id: u32,
+) {
     call_js_u32(raw_env, cb_ref, socket_id);
 }
 
@@ -310,7 +317,11 @@ pub(crate) fn negotiate_pending_encoding(
     )
 }
 
-pub(crate) fn unsubscribe_all_ws_topics(st: &mut UvHttpShared, socket_id: u32, topics: Vec<Rc<str>>) {
+pub(crate) fn unsubscribe_all_ws_topics(
+    st: &mut UvHttpShared,
+    socket_id: u32,
+    topics: Vec<Rc<str>>,
+) {
     for topic in topics {
         if let Some(list) = st.ws_topics.get_mut(&topic) {
             list.retain(|&id| id != socket_id);

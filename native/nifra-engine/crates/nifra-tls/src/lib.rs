@@ -2,9 +2,9 @@
 //! and session-ticket preservation across reloads.
 
 mod config;
-mod ticket;
 #[cfg(test)]
 mod tests;
+mod ticket;
 
 use std::collections::HashMap;
 use std::fs;
@@ -193,7 +193,6 @@ pub struct TlsStore {
     ticket_state: Mutex<TicketState>,
     update_lock: Mutex<()>,
 }
-
 
 impl TlsStore {
     pub fn from_input(input: &TlsInput) -> Result<Self, TlsError> {
@@ -419,7 +418,6 @@ fn input_with_pem_override(
     next
 }
 
-
 /// Sans-I/O TLS receive step: feeds incoming ciphertext into `conn`, appends decrypted application
 /// bytes into `plaintext_out`, and appends any handshake/alert TLS records into `ciphertext_out`.
 ///
@@ -506,4 +504,3 @@ pub fn encrypt_plaintext(
         }
     }
 }
-

@@ -169,9 +169,7 @@ impl HttpUvCallbacks {
                     ),
                 }
             }
-            SpecialDispatch::H1 => {
-                self.on_h1_data(conn_id, read_buf, write_buf, consumed, resume)
-            }
+            SpecialDispatch::H1 => self.on_h1_data(conn_id, read_buf, write_buf, consumed, resume),
         }
     }
 
@@ -218,11 +216,7 @@ impl HttpUvCallbacks {
                             .unwrap_or_default()
                     };
                     if !topics.is_empty() {
-                        unsubscribe_all_ws_topics(
-                            &mut self.shared.borrow_mut(),
-                            conn_id,
-                            topics,
-                        );
+                        unsubscribe_all_ws_topics(&mut self.shared.borrow_mut(), conn_id, topics);
                     }
                     call_js_ws_close(raw_env, close_ref, conn_id, *code, reason);
                 },
@@ -492,12 +486,7 @@ impl HttpUvCallbacks {
         }
     }
 
-    fn on_h2_stream_trailers(
-        &self,
-        conn_id: u32,
-        stream_id: u32,
-        trailers: Vec<(String, String)>,
-    ) {
+    fn on_h2_stream_trailers(&self, conn_id: u32, stream_id: u32, trailers: Vec<(String, String)>) {
         if trailers.is_empty() {
             return;
         }
@@ -574,9 +563,7 @@ impl HttpUvCallbacks {
                     .pending
                     .iter()
                     .filter(|(_, p)| {
-                        p.conn_id == conn_id
-                            && p.h2_stream_id() == Some(stream_id)
-                            && p.streaming()
+                        p.conn_id == conn_id && p.h2_stream_id() == Some(stream_id) && p.streaming()
                     })
                     .map(|(id, _)| id)
                     .collect();
@@ -920,7 +907,14 @@ impl HttpUvCallbacks {
                 }
                 Err(nifra_http::ParseError::PayloadTooLarge) => {
                     let template = st.too_large_tpl;
-                    return refuse_request(&mut st, conn_id, template, b"", write_buf, read_buf.len());
+                    return refuse_request(
+                        &mut st,
+                        conn_id,
+                        template,
+                        b"",
+                        write_buf,
+                        read_buf.len(),
+                    );
                 }
                 Err(nifra_http::ParseError::UriTooLarge) => {
                     let template = st.uri_too_large_tpl;

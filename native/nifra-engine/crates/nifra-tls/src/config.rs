@@ -249,7 +249,10 @@ pub(crate) fn resolve_kx_groups(
     Ok(Some(selected))
 }
 
-pub(crate) fn parse_cert_pem<F>(pem: &[u8], on_error: F) -> Result<Vec<CertificateDer<'static>>, TlsError>
+pub(crate) fn parse_cert_pem<F>(
+    pem: &[u8],
+    on_error: F,
+) -> Result<Vec<CertificateDer<'static>>, TlsError>
 where
     F: Fn() -> TlsError,
 {
@@ -275,7 +278,9 @@ pub(crate) fn parse_private_key(key_pem: &[u8]) -> Result<PrivateKeyDer<'static>
     PrivateKeyDer::from_pem_slice(key_pem).map_err(|_| TlsError::InvalidPrivateKey)
 }
 
-pub(crate) fn parse_crls(crl_pem: &[u8]) -> Result<Vec<CertificateRevocationListDer<'static>>, TlsError> {
+pub(crate) fn parse_crls(
+    crl_pem: &[u8],
+) -> Result<Vec<CertificateRevocationListDer<'static>>, TlsError> {
     let crls: Vec<CertificateRevocationListDer<'static>> =
         CertificateRevocationListDer::pem_slice_iter(crl_pem)
             .collect::<Result<_, _>>()
@@ -380,4 +385,3 @@ pub(crate) fn build_config(
     cfg.ticketer = ticketer;
     Ok(cfg)
 }
-

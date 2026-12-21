@@ -1,7 +1,10 @@
 //! `UvPollState`, connection table, write/flush/cork, and TLS/pause operations.
 
+use super::callbacks::{
+    on_check_event, on_client_close, on_client_event, on_listener_close, on_listener_event,
+    on_timer_event,
+};
 use super::*;
-use super::callbacks::{on_check_event, on_client_close, on_client_event, on_listener_close, on_listener_event, on_timer_event};
 
 pub(super) struct UvConn {
     pub(super) core: ConnCore,
@@ -158,7 +161,10 @@ impl UvPollState {
         tls_add_sni(store, entry)
     }
 
-    pub(super) fn remove_server_name(state: &Rc<RefCell<Self>>, server_name: &str) -> Result<bool, TlsError> {
+    pub(super) fn remove_server_name(
+        state: &Rc<RefCell<Self>>,
+        server_name: &str,
+    ) -> Result<bool, TlsError> {
         let store = {
             let st = state.borrow();
             clone_live_tls(st.core.closed, &st.core.tls)
@@ -402,7 +408,12 @@ pub(super) fn flush_uv_poll_write(
 }
 
 #[inline]
-pub(super) fn apply_uv_flush_action(uv: &UvApi, handle: *mut c_void, no_read: bool, action: FlushAction) {
+pub(super) fn apply_uv_flush_action(
+    uv: &UvApi,
+    handle: *mut c_void,
+    no_read: bool,
+    action: FlushAction,
+) {
     // SAFETY: `handle` is a live initialized libuv poll handle on the loop thread.
     unsafe {
         match action {
@@ -440,4 +451,3 @@ pub(super) fn close_client_handle(uv: &UvApi, handle: *mut c_void) {
         }
     }
 }
-

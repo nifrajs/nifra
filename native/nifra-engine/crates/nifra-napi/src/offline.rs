@@ -4,7 +4,9 @@ use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
 use nifra_http::abi::{IN_SLOT_U32S, OUT_SLOT_U32S};
-use nifra_http::{parse_http1, BatchPacker, FastRoutes, ParseLimits, ParseStatus, PreparedTemplates};
+use nifra_http::{
+    parse_http1, BatchPacker, FastRoutes, ParseLimits, ParseStatus, PreparedTemplates,
+};
 use nifra_io::{bind_tcp_listener, run_mio_loop, ConnAction, SocketConfig};
 
 use crate::slab::{

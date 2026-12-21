@@ -1,12 +1,16 @@
 //! Raw libuv C poll/check/close/timer callbacks.
 
-use super::*;
 use super::poll_state::{
     apply_uv_flush_action, close_client_handle, flush_uv_poll_write, CheckCtx, ClientCtx,
     ListenerCtx, TimerCtx, UvConn, UvPollState,
 };
+use super::*;
 
-pub(super) unsafe extern "C" fn on_listener_event(handle: *mut c_void, status: c_int, _events: c_int) {
+pub(super) unsafe extern "C" fn on_listener_event(
+    handle: *mut c_void,
+    status: c_int,
+    _events: c_int,
+) {
     let Some((uv, ctx)) = poll_handle_ctx::<ListenerCtx>(handle, status) else {
         return;
     };

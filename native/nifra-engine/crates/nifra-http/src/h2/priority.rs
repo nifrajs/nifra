@@ -79,7 +79,6 @@ pub(super) fn parse_priority_header(value: &str) -> StreamPriority {
     prio
 }
 
-
 impl H2Conn {
     /// RFC 9218 §7.1. `Err` is the connection error code.
     pub(super) fn priority_update(&mut self, stream_id: u32, payload: &[u8]) -> Result<(), u32> {
@@ -128,5 +127,4 @@ impl H2Conn {
         let later = self.idle_priorities.split_off(&(stream_id + 1));
         std::mem::replace(&mut self.idle_priorities, later).remove(&stream_id)
     }
-
 }

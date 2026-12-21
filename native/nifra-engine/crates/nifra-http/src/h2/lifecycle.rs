@@ -184,7 +184,6 @@ impl H2Conn {
         }
     }
 
-
     /// Reset a single HTTP/2 stream (leaving the connection and sibling streams intact).
     pub fn reset_stream(&mut self, stream_id: u32, error_code: u32, out: &mut Vec<u8>) {
         // The peer may have frames in flight; they are not a violation.

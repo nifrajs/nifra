@@ -59,7 +59,6 @@ pub fn exceeds_payload_cap(len: usize, cap: usize) -> bool {
     len > cap
 }
 
-
 pub fn write_server_frame_rsv(opcode: u8, rsv1: bool, payload: &[u8], out: &mut Vec<u8>) {
     let rsv_bit = if rsv1 { 0x40 } else { 0 };
     out.push(0x80 | rsv_bit | (opcode & 0x0F));
@@ -95,10 +94,8 @@ pub fn write_close_frame(code: u16, reason: &str, out: &mut Vec<u8>) {
     write_server_frame(OPCODE_CLOSE, &payload, out);
 }
 
-
 pub(crate) fn apply_mask(data: &mut [u8], mask: [u8; 4]) {
     for (i, b) in data.iter_mut().enumerate() {
         *b ^= mask[i & 3];
     }
 }
-

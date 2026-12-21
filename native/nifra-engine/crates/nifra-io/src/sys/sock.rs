@@ -4,11 +4,11 @@ use std::ffi::c_int;
 use std::io;
 use std::mem::MaybeUninit;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpListener as StdTcpListener};
-use std::sync::Arc;
 #[cfg(unix)]
 use std::os::fd::{AsRawFd, IntoRawFd, OwnedFd, RawFd};
 #[cfg(windows)]
 use std::os::windows::io::{AsRawSocket, FromRawSocket, IntoRawSocket, OwnedSocket, RawSocket};
+use std::sync::Arc;
 #[cfg(windows)]
 use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT};
 #[cfg(windows)]
@@ -86,7 +86,6 @@ pub(crate) fn tcp_into_owned_sock(listener: StdTcpListener) -> OwnedSock {
 pub(crate) fn to_uv_os_sock(sock: RawSock) -> UvOsSock {
     sock as UvOsSock
 }
-
 
 #[cfg(unix)]
 pub(crate) type SockaddrStorage = libc::sockaddr_storage;

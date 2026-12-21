@@ -73,7 +73,11 @@ pub(crate) fn with_ws_state_mut(
     }
 }
 
-pub(crate) fn shutdown_uv_server(server: &UvServer, shared: &Rc<RefCell<UvHttpShared>>, closed: &Cell<bool>) {
+pub(crate) fn shutdown_uv_server(
+    server: &UvServer,
+    shared: &Rc<RefCell<UvHttpShared>>,
+    closed: &Cell<bool>,
+) {
     if closed.get() {
         return;
     }

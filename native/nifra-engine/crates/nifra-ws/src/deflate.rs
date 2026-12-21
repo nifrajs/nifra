@@ -153,7 +153,6 @@ pub fn negotiate_permessage_deflate(
     None
 }
 
-
 pub struct WsDeflateState {
     pub(crate) compress: Option<Compress>,
     pub(crate) decompress: Decompress,

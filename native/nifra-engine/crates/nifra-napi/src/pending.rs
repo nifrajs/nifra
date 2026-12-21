@@ -493,8 +493,6 @@ impl ConnMetaTable {
 
 /// Most bytes one connection may park behind an unanswered earlier request before it is closed.
 pub(crate) const MAX_HELD_BYTES: usize = 8 * 1024 * 1024;
-/// How long a server-initiated WebSocket close waits for the peer's Close before the socket is cut.
-
 /// Direct-indexed O(1) free-list slab replacing `HashMap<u32, PendingReq>` on the hot path.
 pub(crate) struct PendingSlab {
     pub(crate) slots: Vec<Option<PendingReq>>,
@@ -597,7 +595,11 @@ impl PendingSlab {
         Some((val, direct_h1))
     }
 
-    pub(crate) fn remove_connection(&mut self, conn_meta: &mut ConnMetaTable, conn_id: u32) -> Vec<u32> {
+    pub(crate) fn remove_connection(
+        &mut self,
+        conn_meta: &mut ConnMetaTable,
+        conn_id: u32,
+    ) -> Vec<u32> {
         let mut ids = Vec::new();
         let mut id = conn_meta.pending_head(conn_id);
         while let Some(req) = self.remove(conn_meta, id) {
@@ -668,4 +670,3 @@ mod pending_tests {
         assert!(pending.is_empty());
     }
 }
-

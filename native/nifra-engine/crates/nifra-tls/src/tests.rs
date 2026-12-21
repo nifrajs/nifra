@@ -164,8 +164,7 @@ fn reload_pem_override_preserves_mtls_and_ticket_keys_policy() {
         ticket_keys: Some(vec![0x77u8; 48]),
         ..Default::default()
     };
-    let next =
-        input_with_pem_override(&base, b"new-cert", b"new-key", vec![b"http/1.1".to_vec()]);
+    let next = input_with_pem_override(&base, b"new-cert", b"new-key", vec![b"http/1.1".to_vec()]);
     assert_eq!(next.cert_pem.as_deref(), Some(&b"new-cert"[..]));
     assert_eq!(next.key_pem.as_deref(), Some(&b"new-key"[..]));
     assert!(next.cert_file.is_none());
@@ -219,10 +218,9 @@ fn private_key_pem_supports_pkcs1_pkcs8_sec1_and_rejects_missing_or_malformed() 
     assert!(matches!(pkcs8, PrivateKeyDer::Pkcs8(_)));
     assert_eq!(pkcs8.secret_der(), &[4, 5, 6]);
 
-    let sec1 = parse_private_key(
-        b"-----BEGIN EC PRIVATE KEY-----\nBwgJ\n-----END EC PRIVATE KEY-----\n",
-    )
-    .unwrap();
+    let sec1 =
+        parse_private_key(b"-----BEGIN EC PRIVATE KEY-----\nBwgJ\n-----END EC PRIVATE KEY-----\n")
+            .unwrap();
     assert!(matches!(sec1, PrivateKeyDer::Sec1(_)));
     assert_eq!(sec1.secret_der(), &[7, 8, 9]);
 

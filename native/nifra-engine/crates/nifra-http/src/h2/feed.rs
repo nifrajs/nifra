@@ -52,10 +52,7 @@ impl H2Conn {
                     4 => {
                         // INITIAL_WINDOW_SIZE: moves every open stream's send window.
                         if i64::from(val) > MAX_WINDOW {
-                            self.send_goaway_internal(
-                                ERR_FLOW_CONTROL_ERROR,
-                                write_buf,
-                            );
+                            self.send_goaway_internal(ERR_FLOW_CONTROL_ERROR, write_buf);
                             res.consumed = pos;
                             res.close_after_write = true;
                             return false;
@@ -76,14 +73,12 @@ impl H2Conn {
                                 }
                             }
                         }
-                        overflow |= self.early_credit.values().any(|credit| {
-                            self.peer_initial_window + credit > MAX_WINDOW
-                        });
+                        overflow |= self
+                            .early_credit
+                            .values()
+                            .any(|credit| self.peer_initial_window + credit > MAX_WINDOW);
                         if overflow {
-                            self.send_goaway_internal(
-                                ERR_FLOW_CONTROL_ERROR,
-                                write_buf,
-                            );
+                            self.send_goaway_internal(ERR_FLOW_CONTROL_ERROR, write_buf);
                             res.consumed = pos;
                             res.close_after_write = true;
                             return false;
@@ -191,8 +186,7 @@ impl H2Conn {
             res.close_after_write = true;
             return false;
         }
-        let inc =
-            u32::from_be_bytes([payload[0] & 0x7F, payload[1], payload[2], payload[3]]);
+        let inc = u32::from_be_bytes([payload[0] & 0x7F, payload[1], payload[2], payload[3]]);
         if inc == 0 {
             if stream_id == 0 {
                 self.send_goaway_internal(ERR_PROTOCOL_ERROR, write_buf);
@@ -205,7 +199,17 @@ impl H2Conn {
             }
             return true;
         }
-        if inc < 64 && self.queued_bytes == 0 && self.ctrl_flood.bump((self.clock)()) {
+        let productive = if stream_id == 0 {
+            let owed = self.conn_send_deficit > 0;
+            self.conn_send_deficit = self.conn_send_deficit.saturating_sub(u64::from(inc));
+            owed
+        } else {
+            self.out_streams
+                .get(&stream_id)
+                .is_some_and(|os| os.window < self.peer_initial_window)
+        };
+        if inc < 64 && self.queued_bytes == 0 && !productive && self.ctrl_flood.bump((self.clock)())
+        {
             self.send_goaway_internal(ERR_ENHANCE_YOUR_CALM, write_buf);
             res.consumed = pos;
             res.close_after_write = true;
@@ -340,11 +344,7 @@ impl H2Conn {
     }
 
     /// Returns `false` when the connection must close after writing `write_buf`.
-    pub(super) fn handle_goaway_frame(
-        &mut self,
-        pos: usize,
-        res: &mut H2FeedResult,
-    ) -> bool {
+    pub(super) fn handle_goaway_frame(&mut self, pos: usize, res: &mut H2FeedResult) -> bool {
         res.events.push(H2Event::GoAway);
         if self.active_response_streams() == 0 && self.active_streams.is_empty() {
             self.closed = true;
@@ -372,8 +372,7 @@ impl H2Conn {
             res.close_after_write = true;
             return false;
         }
-        let Some(frag) = strip_headers_padding_and_priority(payload, flags, stream_id)
-        else {
+        let Some(frag) = strip_headers_padding_and_priority(payload, flags, stream_id) else {
             self.send_goaway_internal(ERR_PROTOCOL_ERROR, write_buf);
             res.consumed = pos;
             res.close_after_write = true;
@@ -393,9 +392,9 @@ impl H2Conn {
                     .map_or(started, |stream| stream.started),
                 frames: 0,
             });
-        } else if let Err(conn_err) = self.handle_header_block(
-            stream_id, end_stream, frag, started, write_buf, res,
-        ) {
+        } else if let Err(conn_err) =
+            self.handle_header_block(stream_id, end_stream, frag, started, write_buf, res)
+        {
             self.send_goaway_internal(conn_err, write_buf);
             res.consumed = pos;
             res.close_after_write = true;
@@ -508,28 +507,13 @@ impl H2Conn {
                 return false;
             }
         }
-        // Do not grant flow-control credit on a closed stream; keep draining streams' connection
-        // window open so in-flight bytes do not stall sibling streams.
-        if !self.active_streams.contains_key(&stream_id)
-            && !self.draining.iter().any(|&(id, _)| id == stream_id)
-        {
-            self.stray_data(stream_id, end_stream, write_buf, res);
-            return true;
-        }
-        // Replenish connection + stream flow-control windows (respecting stream recv pause).
+        // Replenish connection credit for discarded/evicted-draining DATA so sibling uploads
+        // cannot stall; stream-specific credit is only granted for active streams below.
         if !payload.is_empty() {
             let inc = payload.len() as u32;
             write_frame(FRAME_WINDOW_UPDATE, 0, 0, &inc.to_be_bytes(), write_buf);
-            if self.overruns(stream_id, inc)
-                && self.active_streams.contains_key(&stream_id)
-            {
-                self.reset_and_emit(
-                    stream_id,
-                    ERR_FLOW_CONTROL_ERROR,
-                    true,
-                    write_buf,
-                    res,
-                );
+            if self.overruns(stream_id, inc) && self.active_streams.contains_key(&stream_id) {
+                self.reset_and_emit(stream_id, ERR_FLOW_CONTROL_ERROR, true, write_buf, res);
                 return true;
             }
             if !end_stream && self.active_streams.contains_key(&stream_id) {
@@ -550,11 +534,12 @@ impl H2Conn {
             .cfg
             .max_body_size
             .saturating_add(self.cfg.oversize_window);
-        let buffered: usize =
-            self.active_streams.values().map(|st| st.body.len()).sum();
-        if self.active_streams.get(&stream_id).is_some_and(|st| {
-            !st.streaming && !st.is_ws_connect && !st.is_connect_tunnel
-        }) && buffered.saturating_add(data.len()) > hard_cap.max(CONN_BODY_LIMIT)
+        let buffered: usize = self.active_streams.values().map(|st| st.body.len()).sum();
+        if self
+            .active_streams
+            .get(&stream_id)
+            .is_some_and(|st| !st.streaming && !st.is_ws_connect && !st.is_connect_tunnel)
+            && buffered.saturating_add(data.len()) > hard_cap.max(CONN_BODY_LIMIT)
         {
             self.fault(stream_id, ERR_ENHANCE_YOUR_CALM, write_buf);
             if !end_stream {
@@ -572,13 +557,7 @@ impl H2Conn {
                     && !st.is_connect_tunnel
                     && st.declared_cl.is_some_and(|cl| next_len > cl)
                 {
-                    self.reset_and_emit(
-                        stream_id,
-                        ERR_PROTOCOL_ERROR,
-                        true,
-                        write_buf,
-                        res,
-                    );
+                    self.reset_and_emit(stream_id, ERR_PROTOCOL_ERROR, true, write_buf, res);
                     if !end_stream {
                         self.drain_stream(stream_id, false);
                     }
@@ -620,9 +599,9 @@ impl H2Conn {
         if let Some((chunk, is_end)) = streamed_chunk {
             let (invalid_short, expired, notify_reset) = if remove_stream {
                 self.paused_recv_streams.remove(&stream_id);
-                self.active_streams.remove(&stream_id).map_or(
-                    (false, false, false),
-                    |st| {
+                self.active_streams
+                    .remove(&stream_id)
+                    .map_or((false, false, false), |st| {
                         let short = !st.is_ws_connect
                             && !st.is_connect_tunnel
                             && st.declared_cl.is_some_and(|cl| cl != st.received_len);
@@ -634,27 +613,14 @@ impl H2Conn {
                             exp,
                             st.streaming || st.is_ws_connect || st.is_connect_tunnel,
                         )
-                    },
-                )
+                    })
             } else {
                 (false, false, false)
             };
             if invalid_short {
-                self.reset_and_emit(
-                    stream_id,
-                    ERR_PROTOCOL_ERROR,
-                    notify_reset,
-                    write_buf,
-                    res,
-                );
+                self.reset_and_emit(stream_id, ERR_PROTOCOL_ERROR, notify_reset, write_buf, res);
             } else if expired {
-                self.reset_and_emit(
-                    stream_id,
-                    ERR_CANCEL,
-                    notify_reset,
-                    write_buf,
-                    res,
-                );
+                self.reset_and_emit(stream_id, ERR_CANCEL, notify_reset, write_buf, res);
             } else {
                 res.events.push(H2Event::StreamData {
                     stream_id,

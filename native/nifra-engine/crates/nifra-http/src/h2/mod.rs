@@ -2,11 +2,11 @@
 //! multiplexed streams, flow control, graceful GOAWAY, and rapid-reset (CVE-2023-44487) guards.
 
 mod feed;
+mod flow;
 mod frame;
+mod headers;
 mod hpack;
 mod lifecycle;
-mod flow;
-mod headers;
 mod priority;
 
 pub use frame::{
@@ -20,15 +20,15 @@ use std::ops::Bound::{Excluded, Included};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use frame::*;
-use hpack::*;
-use flow::OutStream;
-#[cfg(test)]
-use headers::is_uri_scheme;
-use priority::{parse_priority_header, StreamPriority};
-pub(crate) use hpack::{encode_hpack_int, HUFFMAN_TABLE, STATIC_TABLE};
 use crate::hpack_encoder::{encode_stateless, HpackEncoder};
 use crate::{is_valid_header_name, is_valid_host, method_to_idx};
+use flow::OutStream;
+use frame::*;
+#[cfg(test)]
+use headers::is_uri_scheme;
+use hpack::*;
+pub(crate) use hpack::{encode_hpack_int, HUFFMAN_TABLE, STATIC_TABLE};
+use priority::{parse_priority_header, StreamPriority};
 
 #[derive(Debug, Clone, Copy)]
 pub struct H2Config {
@@ -220,6 +220,8 @@ pub struct H2Conn {
     goaway_sent: bool,
     closed: bool,
     conn_send_window: i64,
+    /// Bytes sent against `conn_send_window` not yet replenished by a peer `WINDOW_UPDATE`.
+    conn_send_deficit: u64,
     peer_initial_window: i64,
     out_streams: HashMap<u32, OutStream>,
     queued_streams: BTreeSet<(u8, bool, u32)>,
@@ -282,6 +284,7 @@ impl H2Conn {
             goaway_sent: false,
             closed: false,
             conn_send_window: INITIAL_WINDOW_SIZE as i64,
+            conn_send_deficit: 0,
             peer_initial_window: INITIAL_WINDOW_SIZE as i64,
             out_streams: HashMap::new(),
             queued_streams: BTreeSet::new(),
@@ -451,45 +454,42 @@ impl H2Conn {
                 }
             }
 
-            let keep_open = match ftype {
-                FRAME_SETTINGS => {
-                    self.handle_settings_frame(stream_id, flags, payload, pos, write_buf, &mut res)
-                }
-                FRAME_PING => {
-                    self.handle_ping_frame(stream_id, flags, payload, pos, write_buf, &mut res)
-                }
-                FRAME_WINDOW_UPDATE => {
-                    self.handle_window_update_frame(stream_id, payload, pos, write_buf, &mut res)
-                }
-                FRAME_PRIORITY => {
-                    self.handle_priority_frame(stream_id, payload, pos, write_buf, &mut res)
-                }
-                FRAME_PRIORITY_UPDATE => {
-                    self.handle_priority_update_frame(stream_id, payload, pos, write_buf, &mut res)
-                }
-                FRAME_RST_STREAM => {
-                    self.handle_rst_stream_frame(stream_id, payload, pos, write_buf, &mut res)
-                }
-                FRAME_GOAWAY => self.handle_goaway_frame(pos, &mut res),
-                FRAME_PUSH_PROMISE => {
-                    // Clients cannot push to servers (RFC 9113 §8.4).
-                    self.send_goaway_internal(ERR_PROTOCOL_ERROR, write_buf);
-                    res.consumed = pos;
-                    res.close_after_write = true;
-                    false
-                }
-                FRAME_HEADERS => {
-                    self.handle_headers_frame(stream_id, flags, payload, pos, write_buf, &mut res)
-                }
-                FRAME_CONTINUATION => self.handle_continuation_frame(
-                    stream_id, flags, payload, pos, write_buf, &mut res,
-                ),
-                FRAME_DATA => {
-                    self.handle_data_frame(stream_id, flags, payload, pos, write_buf, &mut res)
-                }
-                // RFC 9113 §4.1: unknown frame types MUST be ignored.
-                _ => true,
-            };
+            let keep_open =
+                match ftype {
+                    FRAME_SETTINGS => self
+                        .handle_settings_frame(stream_id, flags, payload, pos, write_buf, &mut res),
+                    FRAME_PING => {
+                        self.handle_ping_frame(stream_id, flags, payload, pos, write_buf, &mut res)
+                    }
+                    FRAME_WINDOW_UPDATE => self
+                        .handle_window_update_frame(stream_id, payload, pos, write_buf, &mut res),
+                    FRAME_PRIORITY => {
+                        self.handle_priority_frame(stream_id, payload, pos, write_buf, &mut res)
+                    }
+                    FRAME_PRIORITY_UPDATE => self
+                        .handle_priority_update_frame(stream_id, payload, pos, write_buf, &mut res),
+                    FRAME_RST_STREAM => {
+                        self.handle_rst_stream_frame(stream_id, payload, pos, write_buf, &mut res)
+                    }
+                    FRAME_GOAWAY => self.handle_goaway_frame(pos, &mut res),
+                    FRAME_PUSH_PROMISE => {
+                        // Clients cannot push to servers (RFC 9113 §8.4).
+                        self.send_goaway_internal(ERR_PROTOCOL_ERROR, write_buf);
+                        res.consumed = pos;
+                        res.close_after_write = true;
+                        false
+                    }
+                    FRAME_HEADERS => self
+                        .handle_headers_frame(stream_id, flags, payload, pos, write_buf, &mut res),
+                    FRAME_CONTINUATION => self.handle_continuation_frame(
+                        stream_id, flags, payload, pos, write_buf, &mut res,
+                    ),
+                    FRAME_DATA => {
+                        self.handle_data_frame(stream_id, flags, payload, pos, write_buf, &mut res)
+                    }
+                    // RFC 9113 §4.1: unknown frame types MUST be ignored.
+                    _ => true,
+                };
             if !keep_open {
                 return res;
             }
@@ -548,7 +548,6 @@ impl H2Conn {
             body: st.body,
         }));
     }
-
 }
 
 #[cfg(test)]

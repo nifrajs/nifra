@@ -360,7 +360,10 @@ impl UvHttpServer {
     /// Subscribe `socket_id` to a native WebSocket topic for native fan-out.
     pub(super) fn impl_ws_subscribe(&self, socket_id: u32, topic: String) -> bool {
         let mut st = self.shared.borrow_mut();
-        let existing_key = st.ws_topics.get_key_value(topic.as_str()).map(|(k, _)| Rc::clone(k));
+        let existing_key = st
+            .ws_topics
+            .get_key_value(topic.as_str())
+            .map(|(k, _)| Rc::clone(k));
         let key: Rc<str> = existing_key.unwrap_or_else(|| Rc::from(topic));
         let found = with_ws_state_mut(&mut st, socket_id, |ws| {
             if !ws.topics.iter().any(|t| t.as_ref() == key.as_ref()) {
@@ -590,5 +593,4 @@ impl UvHttpServer {
             .map(|certs| certs.into_iter().map(Buffer::from).collect())
             .unwrap_or_default()
     }
-
 }

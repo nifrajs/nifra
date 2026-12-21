@@ -513,14 +513,14 @@ fn an_offered_client_window_width_is_stated_in_the_response() {
         enabled: true,
         ..WsDeflateConfig::default()
     };
-    let negotiated = negotiate_permessage_deflate(
-        Some("permessage-deflate; client_max_window_bits=12"),
-        cfg,
-    )
-    .expect("accepted");
+    let negotiated =
+        negotiate_permessage_deflate(Some("permessage-deflate; client_max_window_bits=12"), cfg)
+            .expect("accepted");
     assert_eq!(negotiated.client_max_window_bits, 12);
     assert!(
-        negotiated.header_value.contains("client_max_window_bits=12"),
+        negotiated
+            .header_value
+            .contains("client_max_window_bits=12"),
         "{}",
         negotiated.header_value
     );
@@ -536,8 +536,7 @@ fn a_payload_that_stops_inside_a_block_is_not_a_complete_message() {
     let whole: Vec<u8> = vec![0xf2, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00];
     let mut decomp2 = Decompress::new_with_window_bits(false, 15);
     assert!(
-        decompress_deflate_payload(&mut decomp2, &whole[..whole.len() - 2], 1024, true)
-            .is_err()
+        decompress_deflate_payload(&mut decomp2, &whole[..whole.len() - 2], 1024, true).is_err()
     );
 }
 

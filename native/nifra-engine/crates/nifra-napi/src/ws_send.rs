@@ -6,7 +6,7 @@ use std::rc::Rc;
 use nifra_io::uv::{UvServer, WriteResult};
 use nifra_ws::{write_server_frame, SharedCompressorPool};
 
-use crate::{call_js_ws_close, H2_WS_ID_BIT, UvHttpShared, WsConnState};
+use crate::{call_js_ws_close, UvHttpShared, WsConnState, H2_WS_ID_BIT};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SendWsOutcome {
@@ -302,4 +302,3 @@ pub(crate) fn publish_ws_topic(
     }
     delivered
 }
-

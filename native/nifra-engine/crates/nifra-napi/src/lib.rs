@@ -4,32 +4,38 @@
 //! Thin NAPI-RS bridge exposing Nifra's zero-hop `libuv` HTTP/1.1 server, zero-copy batched
 //! shared-memory ABI, lazy header/body accessors, and streaming responses.
 
-mod compression_work;
-mod offline;
-mod options;
-mod slab;
 mod batch;
-mod compress;
-mod ws_send;
-mod server_connect;
-mod server_ws;
-mod server_create;
-mod server_response;
-mod dispatch;
 mod callbacks;
 mod callbacks_data;
+mod compress;
+mod compression_work;
+mod dispatch;
 mod env_refs;
 mod h1_send;
+mod offline;
+mod options;
 mod pending;
-use batch::{conn_has_pending, h2_header, has_batch_room, pack_h2_into_shared, pack_into_shared, pack_stream_head_into_shared, remove_h2_ws_stream};
-use compress::{available_response, complete_compression, compression_plan, write_negotiated, write_response, CompressionJob, CompressionPlan, MAX_COMPRESSION_BYTES, MAX_COMPRESSION_JOBS};
+mod server_connect;
+mod server_create;
+mod server_response;
+mod server_ws;
+mod slab;
+mod ws_send;
+use batch::{
+    conn_has_pending, h2_header, has_batch_room, pack_h2_into_shared, pack_into_shared,
+    pack_stream_head_into_shared, remove_h2_ws_stream,
+};
+use compress::{
+    available_response, complete_compression, compression_plan, write_negotiated, write_response,
+    CompressionJob, CompressionPlan, MAX_COMPRESSION_BYTES, MAX_COMPRESSION_JOBS,
+};
 use ws_send::{publish_ws_topic, send_ws_frame, SendWsOutcome};
 
 pub use offline::{serve_echo_blocking, BatchBuffers, NifraEngine};
 pub use options::{
     bind_shared_listener, dup_listener_fd, probe, BoundSharedListener, CompressionOptions,
-    ConnectAcceptResult, EngineCapabilities, ProbeResult, TlsOptions, TlsSniEntry,
-    UvServerOptions, WsDeflateOptions,
+    ConnectAcceptResult, EngineCapabilities, ProbeResult, TlsOptions, TlsSniEntry, UvServerOptions,
+    WsDeflateOptions,
 };
 
 use options::{to_sni_input, to_tls_input};
@@ -50,9 +56,7 @@ use napi::{sys, NapiRaw};
 use napi_derive::napi;
 
 use nifra_http::abi::{IN_SLOT_U32S, OUT_SLOT_U32S};
-use nifra_http::h2::{
-    H2Config, H2Conn, H2Event, HeaderStr, CLIENT_PREFACE, ERR_INTERNAL_ERROR,
-};
+use nifra_http::h2::{H2Config, H2Conn, H2Event, HeaderStr, CLIENT_PREFACE, ERR_INTERNAL_ERROR};
 use nifra_http::{
     awaits_continue, collect_headers_in_head, latin1_text, parse_http1_resume, validated_headers,
     write_block_response, write_buffered_response, write_chunk, write_chunk_terminator,
@@ -72,32 +76,28 @@ use nifra_ws::{
     WsDeflateConfig, WsEvent, OPCODE_BINARY, OPCODE_TEXT,
 };
 
-
-
 pub(crate) use callbacks::HttpUvCallbacks;
 pub(crate) use env_refs::{
     clear_napi_ref, on_env_cleanup, replace_napi_ref, shutdown_uv_server, with_ws_state_mut,
     EnvCleanupContext,
 };
-pub(crate) use h1_send::{h1_send, h1_send_at, next_placeholder, park_behind_pending, refuse_request, MAX_PIPELINED};
+pub(crate) use h1_send::{
+    h1_send, h1_send_at, next_placeholder, park_behind_pending, refuse_request, MAX_PIPELINED,
+};
 pub(crate) use pending::{
-    field_separator, header_from_head, joined_validated_headers, validated_header,
-    ConnectTunnel, ConnMetaSlot, ConnMetaTable, H1Order, H1StreamBody, HeadStorage, Held,
-    PendingCold, PendingReq, PendingSlab, TunnelLoc, MAX_HELD_BYTES, PENDING_CONNECT, PENDING_HTTP10,
+    field_separator, header_from_head, joined_validated_headers, validated_header, ConnMetaSlot,
+    ConnMetaTable, ConnectTunnel, H1Order, H1StreamBody, HeadStorage, Held, PendingCold,
+    PendingReq, PendingSlab, TunnelLoc, MAX_HELD_BYTES, PENDING_CONNECT, PENDING_HTTP10,
 };
 
 const WS_CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-
 pub(crate) use dispatch::{
-    deliver_h1_body_stream, handle_h1_stream_body_error, invoke_on_batch_unlocked,
-    negotiate_pending_encoding, notify_each, notify_tunnel_eof, unsubscribe_all_ws_topics,
-    with_flat_header_pairs, with_tuple_header_pairs, ws_conn_id_for_socket, CompressionCfg,
-    call_js_ws_drain, UvHttpShared, WsConnState, H2_WS_ID_BIT,
+    call_js_ws_drain, deliver_h1_body_stream, handle_h1_stream_body_error,
+    invoke_on_batch_unlocked, negotiate_pending_encoding, notify_each, notify_tunnel_eof,
+    unsubscribe_all_ws_topics, with_flat_header_pairs, with_tuple_header_pairs,
+    ws_conn_id_for_socket, CompressionCfg, UvHttpShared, WsConnState, H2_WS_ID_BIT,
 };
-
-
-
 
 #[napi]
 pub struct UvHttpServer {
@@ -1194,6 +1194,5 @@ impl Drop for UvHttpServer {
         self.close();
     }
 }
-
 
 pub use server_create::create_uv_server;

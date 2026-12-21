@@ -7,13 +7,13 @@ use std::time::{Duration, Instant};
 
 use nifra_tls::{feed_ciphertext, ServerConnection, SniCertInput, TlsError, TlsInput, TlsStore};
 
-use crate::uv::WriteResult;
-use crate::{ConnAction, SocketConfig};
 use super::{
     last_recv_error, recv_nonblock, send_nonblock, shutdown_write, stash_body_buf, take_body_buf,
     RawSock, RecvErrKind, SendOutcome, MAX_READ_PER_EVENT, MAX_WRITE_BUF_BYTES, READ_SCRATCH_SIZE,
     SENT_PREFIX_COMPACT_BYTES, SHRINK_THRESHOLD, WRITE_PAUSE_BYTES, WS_PING_FRAME,
 };
+use crate::uv::WriteResult;
+use crate::{ConnAction, SocketConfig};
 
 pub(crate) struct ConnCore {
     pub fd: RawSock,
@@ -300,7 +300,6 @@ pub(crate) fn tls_remove_sni(
     };
     store.remove_server_name(server_name)
 }
-
 
 /// How long a refused peer has to read its answer and stop sending.
 pub(crate) const LINGER: Duration = Duration::from_secs(2);

@@ -679,4 +679,3 @@ pub(super) fn huffman_decode(input: &[u8]) -> Result<Vec<u8>, ()> {
     }
     Ok(out)
 }
-

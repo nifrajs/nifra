@@ -70,7 +70,6 @@ pub(super) const MAX_CONTINUATION_FRAMES: u32 = 16;
 pub(super) const FLOOD_DRAIN_MS: u64 = 50;
 pub(super) const MAX_CTRL_FLOOD: u32 = 500;
 
-
 pub(super) fn write_frame(ftype: u8, flags: u8, stream_id: u32, payload: &[u8], out: &mut Vec<u8>) {
     let len = payload.len();
     out.push(((len >> 16) & 0xFF) as u8);
@@ -191,7 +190,11 @@ pub(super) fn depends_on(priority: &[u8], stream_id: u32) -> bool {
         .is_some_and(|dep| u32::from_be_bytes(*dep) & 0x7FFF_FFFF == stream_id)
 }
 
-pub(super) fn strip_headers_padding_and_priority(payload: &[u8], flags: u8, stream_id: u32) -> Option<&[u8]> {
+pub(super) fn strip_headers_padding_and_priority(
+    payload: &[u8],
+    flags: u8,
+    stream_id: u32,
+) -> Option<&[u8]> {
     let mut start = 0usize;
     let mut end = payload.len();
     if (flags & FLAG_PADDED) != 0 {

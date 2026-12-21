@@ -110,9 +110,8 @@ fn frames(wire: &[u8]) -> Vec<(u8, u8, u32, Vec<u8>)> {
     let mut out = Vec::new();
     let mut pos = 0;
     while pos + 9 <= wire.len() {
-        let len = ((wire[pos] as usize) << 16)
-            | ((wire[pos + 1] as usize) << 8)
-            | wire[pos + 2] as usize;
+        let len =
+            ((wire[pos] as usize) << 16) | ((wire[pos + 1] as usize) << 8) | wire[pos + 2] as usize;
         let sid = u32::from_be_bytes([
             wire[pos + 5] & 0x7F,
             wire[pos + 6],
@@ -374,8 +373,7 @@ fn h2_resets_are_counted_per_window() {
     static BASE: OnceLock<Instant> = OnceLock::new();
     static OFFSET_MS: AtomicU64 = AtomicU64::new(0);
     fn fake_now() -> Instant {
-        *BASE.get_or_init(Instant::now)
-            + Duration::from_millis(OFFSET_MS.load(Ordering::SeqCst))
+        *BASE.get_or_init(Instant::now) + Duration::from_millis(OFFSET_MS.load(Ordering::SeqCst))
     }
     let rst = |conn: &mut H2Conn, stream: u32| {
         let wire = open_and_reset(stream);
@@ -529,10 +527,12 @@ fn h2_hpack_table_follows_the_advertised_size_not_the_peers_setting() {
     let mut out = Vec::new();
     let res = conn.feed(&wire, &mut out);
     assert!(res.close_after_write);
-    assert!(frames(&out)
-        .iter()
-        .any(|(ty, _, _, p)| *ty == FRAME_GOAWAY
-            && p[4..8] == ERR_COMPRESSION_ERROR.to_be_bytes()));
+    assert!(
+        frames(&out)
+            .iter()
+            .any(|(ty, _, _, p)| *ty == FRAME_GOAWAY
+                && p[4..8] == ERR_COMPRESSION_ERROR.to_be_bytes())
+    );
 }
 
 #[test]
@@ -706,10 +706,12 @@ fn h2_resets_the_peer_provokes_are_counted() {
     let res = conn.feed(&wire, &mut out);
     assert!(res.close_after_write);
     assert!(requests(&res).len() <= 101, "{}", requests(&res).len());
-    assert!(frames(&out)
-        .iter()
-        .any(|(ty, _, _, p)| *ty == FRAME_GOAWAY
-            && p[4..8] == ERR_ENHANCE_YOUR_CALM.to_be_bytes()));
+    assert!(
+        frames(&out)
+            .iter()
+            .any(|(ty, _, _, p)| *ty == FRAME_GOAWAY
+                && p[4..8] == ERR_ENHANCE_YOUR_CALM.to_be_bytes())
+    );
 }
 
 #[test]
@@ -744,10 +746,11 @@ fn h2_data_on_a_finished_stream_counts_as_a_reset() {
     assert!(res.close_after_write);
     let sent = frames(&out);
     assert!(sent.iter().filter(|f| f.0 == FRAME_RST_STREAM).count() <= 101);
-    assert!(sent
-        .iter()
-        .any(|(ty, _, _, p)| *ty == FRAME_GOAWAY
-            && p[4..8] == ERR_ENHANCE_YOUR_CALM.to_be_bytes()));
+    assert!(
+        sent.iter()
+            .any(|(ty, _, _, p)| *ty == FRAME_GOAWAY
+                && p[4..8] == ERR_ENHANCE_YOUR_CALM.to_be_bytes())
+    );
     // The handler still owed a response on it is told the stream is gone.
     assert!(res
         .events
@@ -829,10 +832,12 @@ fn h2_rapid_reset_triggers_goaway_enhance_your_calm() {
     let mut out = Vec::new();
     let res = conn.feed(&wire, &mut out);
     assert!(res.close_after_write);
-    assert!(frames(&out)
-        .iter()
-        .any(|(ty, _, _, p)| *ty == FRAME_GOAWAY
-            && p[4..8] == ERR_ENHANCE_YOUR_CALM.to_be_bytes()));
+    assert!(
+        frames(&out)
+            .iter()
+            .any(|(ty, _, _, p)| *ty == FRAME_GOAWAY
+                && p[4..8] == ERR_ENHANCE_YOUR_CALM.to_be_bytes())
+    );
 }
 
 /// A connection on a clock the test moves, with one request waiting on stream 1.
@@ -1279,9 +1284,9 @@ fn h2_first_frame_must_be_the_client_settings() {
     let res = conn.feed(&wire, &mut out);
     assert!(res.close_after_write);
     assert!(res.events.is_empty());
-    assert!(frames(&out).iter().any(
-        |(ty, _, _, p)| *ty == FRAME_GOAWAY && p[4..8] == ERR_PROTOCOL_ERROR.to_be_bytes()
-    ));
+    assert!(frames(&out)
+        .iter()
+        .any(|(ty, _, _, p)| *ty == FRAME_GOAWAY && p[4..8] == ERR_PROTOCOL_ERROR.to_be_bytes()));
 }
 
 #[test]
@@ -1903,7 +1908,9 @@ fn data_on_idle_stream_closes_with_protocol_error_and_no_window_update() {
     assert!(res.close_after_write);
     let parsed = frames(&out);
     assert!(
-        parsed.iter().all(|(ty, _, _, _)| *ty != FRAME_WINDOW_UPDATE),
+        parsed
+            .iter()
+            .all(|(ty, _, _, _)| *ty != FRAME_WINDOW_UPDATE),
         "idle DATA must not emit WINDOW_UPDATE"
     );
     assert!(parsed.iter().any(|(ty, _, _, p)| {
@@ -1912,7 +1919,6 @@ fn data_on_idle_stream_closes_with_protocol_error_and_no_window_update() {
             && u32::from_be_bytes([p[4], p[5], p[6], p[7]]) == ERR_PROTOCOL_ERROR
     }));
 }
-
 
 #[test]
 fn h2_one_byte_continuation_flood_triggers_enhance_your_calm() {
@@ -1945,8 +1951,7 @@ fn h2_control_frame_flood_trips_on_burst_but_allows_keepalive_pings() {
     static BASE: OnceLock<Instant> = OnceLock::new();
     static OFFSET_MS: AtomicU64 = AtomicU64::new(0);
     fn fake_now() -> Instant {
-        *BASE.get_or_init(Instant::now)
-            + Duration::from_millis(OFFSET_MS.load(Ordering::SeqCst))
+        *BASE.get_or_init(Instant::now) + Duration::from_millis(OFFSET_MS.load(Ordering::SeqCst))
     }
 
     // 1. Keepalive PINGs every 20s for 12 hours never trip the bucket.
@@ -1988,7 +1993,10 @@ fn h2_edge_whitespace_in_headers_and_trailers_resets_stream() {
         let wire = frame(FRAME_HEADERS, WHOLE, 1, &block);
         let mut out = Vec::new();
         let res = conn.feed(&wire, &mut out);
-        assert!(requests(&res).is_empty(), "header {bad:?} should be rejected");
+        assert!(
+            requests(&res).is_empty(),
+            "header {bad:?} should be rejected"
+        );
         assert!(
             frames(&out).iter().any(|(ty, _, sid, p)| {
                 *ty == FRAME_RST_STREAM && *sid == 1 && p == &ERR_PROTOCOL_ERROR.to_be_bytes()
@@ -2001,13 +2009,22 @@ fn h2_edge_whitespace_in_headers_and_trailers_resets_stream() {
     for bad in [" val", "val ", "\tval", "val\t"] {
         let mut conn = ready_conn(H2Config::default());
         let mut wire = Vec::new();
-        write_frame(FRAME_HEADERS, FLAG_END_HEADERS, 1, &get_headers(&[]), &mut wire);
+        write_frame(
+            FRAME_HEADERS,
+            FLAG_END_HEADERS,
+            1,
+            &get_headers(&[]),
+            &mut wire,
+        );
         let mut tblock = Vec::new();
         encode_header_pair("x-t", bad.as_bytes(), &mut tblock);
         write_frame(FRAME_HEADERS, WHOLE, 1, &tblock, &mut wire);
         let mut out = Vec::new();
         let res = conn.feed(&wire, &mut out);
-        assert!(requests(&res).is_empty(), "trailer {bad:?} should be rejected");
+        assert!(
+            requests(&res).is_empty(),
+            "trailer {bad:?} should be rejected"
+        );
         assert!(
             frames(&out).iter().any(|(ty, _, sid, p)| {
                 *ty == FRAME_RST_STREAM && *sid == 1 && p == &ERR_PROTOCOL_ERROR.to_be_bytes()
@@ -2063,7 +2080,13 @@ fn h2_response_omits_te_header() {
     let res = conn.feed(&wire, &mut out);
     assert_eq!(requests(&res).len(), 1);
     out.clear();
-    conn.write_response(1, 200, &[("te", "trailers"), ("x-ok", "1")], Some(b"ok"), &mut out);
+    conn.write_response(
+        1,
+        200,
+        &[("te", "trailers"), ("x-ok", "1")],
+        Some(b"ok"),
+        &mut out,
+    );
     let hdr = frames(&out)
         .into_iter()
         .find(|(ty, _, sid, _)| *ty == FRAME_HEADERS && *sid == 1)
@@ -2072,7 +2095,9 @@ fn h2_response_omits_te_header() {
     let mut dec = HpackDecoder::new(4096, 65536);
     let decoded = dec.decode(&hdr).expect("decode response headers");
     assert!(!decoded.iter().any(|(k, _)| k.as_ref() == "te"));
-    assert!(decoded.iter().any(|(k, v)| k.as_ref() == "x-ok" && v.as_ref() == "1"));
+    assert!(decoded
+        .iter()
+        .any(|(k, v)| k.as_ref() == "x-ok" && v.as_ref() == "1"));
 }
 
 #[test]
@@ -2115,8 +2140,10 @@ fn h2_data_on_closed_stream_resets_without_window_update() {
         "expected STREAM_CLOSED reset, got {sent:?}"
     );
     assert!(
-        !sent.iter().any(|(ty, _, _, _)| *ty == FRAME_WINDOW_UPDATE),
-        "closed stream DATA must not emit WINDOW_UPDATE, got {sent:?}"
+        !sent
+            .iter()
+            .any(|(ty, _, sid, _)| *ty == FRAME_WINDOW_UPDATE && *sid == 1),
+        "closed stream DATA must not emit stream WINDOW_UPDATE, got {sent:?}"
     );
 }
 
@@ -2169,4 +2196,38 @@ fn h2_connect_non_2xx_stream_head_stops_tunnel_input() {
         "non-2xx CONNECT must not deliver tunnel data: {:?}",
         res2.events
     );
+}
+
+#[test]
+fn h2_productive_small_window_updates_do_not_trigger_enhance_your_calm() {
+    let mut conn = ready_conn(H2Config::default());
+    let mut block = Vec::new();
+    encode_header_pair(":method", b"GET", &mut block);
+    encode_header_pair(":scheme", b"https", &mut block);
+    encode_header_pair(":path", b"/stream", &mut block);
+    let req = frame(FRAME_HEADERS, FLAG_END_HEADERS | FLAG_END_STREAM, 1, &block);
+    let mut out = Vec::new();
+    let _ = conn.feed(&req, &mut out);
+    out.clear();
+    conn.write_stream_head(1, 200, &[], None, &mut out);
+
+    // Replenishing 32-byte chunks that were actually sent must not trip control-frame flood.
+    let chunk = [b'a'; 32];
+    let wu = 32u32.to_be_bytes();
+    for _ in 0..300 {
+        out.clear();
+        conn.write_stream_data(1, &chunk, false, &mut out);
+        out.clear();
+        let mut wire = frame(FRAME_WINDOW_UPDATE, 0, 0, &wu);
+        wire.extend_from_slice(&frame(FRAME_WINDOW_UPDATE, 0, 1, &wu));
+        let res = conn.feed(&wire, &mut out);
+        assert!(
+            !res.close_after_write,
+            "productive updates must not close conn"
+        );
+        assert!(
+            !frames(&out).iter().any(|(ty, _, _, _)| *ty == FRAME_GOAWAY),
+            "productive updates must not emit GOAWAY"
+        );
+    }
 }

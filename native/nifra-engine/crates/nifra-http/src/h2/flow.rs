@@ -14,7 +14,6 @@ pub(super) struct OutStream {
     pub(super) trailers: Option<Vec<u8>>,
 }
 
-
 impl OutStream {
     pub(super) fn new(window: i64, priority: StreamPriority) -> Self {
         Self {
@@ -33,7 +32,6 @@ impl OutStream {
     }
 }
 
-
 impl H2Conn {
     pub(super) fn remove_out_stream(&mut self, stream_id: u32) {
         if let Some(stream) = self.out_streams.remove(&stream_id) {
@@ -50,7 +48,6 @@ impl H2Conn {
             .unwrap_or_default();
         OutStream::new(self.peer_initial_window + credit, priority)
     }
-
 
     /// Write `DATA` for a streamed HTTP/2 response, as far as the peer's flow-control windows allow;
     /// the rest waits for its `WINDOW_UPDATE`. Returns `false` when too much is waiting, and the
@@ -100,7 +97,13 @@ impl H2Conn {
     }
 
     /// Queue `data` for a response stream and send what the windows allow.
-    pub(super) fn queue_data(&mut self, stream_id: u32, data: &[u8], end_stream: bool, out: &mut Vec<u8>) {
+    pub(super) fn queue_data(
+        &mut self,
+        stream_id: u32,
+        data: &[u8],
+        end_stream: bool,
+        out: &mut Vec<u8>,
+    ) {
         if data.is_empty() && !end_stream {
             return;
         }
@@ -118,6 +121,8 @@ impl H2Conn {
                     let end = trailers.is_none();
                     write_data_frames(stream_id, data, end, self.peer_max_frame_size, out);
                     self.conn_send_window -= data.len() as i64;
+                    self.conn_send_deficit =
+                        self.conn_send_deficit.saturating_add(data.len() as u64);
                 }
                 if let Some(block) = trailers {
                     let max_frame = self.peer_max_frame_size;
@@ -139,6 +144,8 @@ impl H2Conn {
                     write_data_frames(stream_id, data, false, self.peer_max_frame_size, out);
                     os.window -= data.len() as i64;
                     self.conn_send_window -= data.len() as i64;
+                    self.conn_send_deficit =
+                        self.conn_send_deficit.saturating_add(data.len() as u64);
                     if self.queued_bytes > 0 {
                         self.out_progress = Some((self.clock)());
                     }
@@ -156,7 +163,12 @@ impl H2Conn {
     }
 
     /// Send as much of one stream's queued response as the windows allow.
-    pub(super) fn flush_stream(&mut self, stream_id: u32, out: &mut Vec<u8>, writable: &mut Vec<u32>) {
+    pub(super) fn flush_stream(
+        &mut self,
+        stream_id: u32,
+        out: &mut Vec<u8>,
+        writable: &mut Vec<u32>,
+    ) {
         self.flush_stream_limit(stream_id, None, out, writable);
     }
 
@@ -202,6 +214,7 @@ impl H2Conn {
             self.queued_bytes -= n;
             os.window -= n as i64;
             self.conn_send_window -= n as i64;
+            self.conn_send_deficit = self.conn_send_deficit.saturating_add(n as u64);
             frames_sent += 1;
             finished = last;
         }
@@ -283,7 +296,6 @@ impl H2Conn {
             .map(|&(_, _, id)| id)
     }
 
-
     /// Pause or resume per-stream `WINDOW_UPDATE` credits for streaming uploads / WebSockets.
     pub fn set_stream_recv_paused(&mut self, stream_id: u32, paused: bool, out: &mut Vec<u8>) {
         if paused {
@@ -294,5 +306,4 @@ impl H2Conn {
             }
         }
     }
-
 }

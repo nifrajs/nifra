@@ -451,7 +451,6 @@ pub fn is_valid_header_value(val: &str) -> bool {
         .all(|b| b == b'\t' || (0x20..=0x7e).contains(&b) || b >= 0x80)
 }
 
-
 /// Parse one complete HTTP/1.1 request (Content-Length or chunked) with strict smuggling guards.
 pub fn parse_http1<'a>(buf: &'a [u8], limits: ParseLimits) -> Result<ParseStatus<'a>, ParseError> {
     parse_http1_resume(buf, limits, &mut ChunkResume::default())

@@ -277,4 +277,3 @@ impl UvCallbacks for HttpUvCallbacks {
         }
     }
 }
-

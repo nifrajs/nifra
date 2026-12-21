@@ -241,5 +241,4 @@ impl UvHttpServer {
     pub(super) fn impl_tunnel_resume(&self, tunnel_id: u32) -> bool {
         self.set_tunnel_paused(tunnel_id, false)
     }
-
 }

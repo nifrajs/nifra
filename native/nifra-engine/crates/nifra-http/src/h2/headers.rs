@@ -41,7 +41,6 @@ pub(super) fn connection_specific(name: &str, val: &str) -> bool {
     ) || (name == "te" && !val.eq_ignore_ascii_case("trailers"))
 }
 
-
 impl H2Conn {
     pub(super) fn encode_response(
         &mut self,
@@ -81,7 +80,6 @@ impl H2Conn {
             self.encoder.field("content-length", cl.as_bytes(), out);
         }
     }
-
 
     pub(super) fn handle_header_block(
         &mut self,
@@ -477,7 +475,6 @@ impl H2Conn {
         Ok(())
     }
 
-
     /// Write an HTTP/2 `1xx` informational `HEADERS` frame (`100..=199`, excluding `101`)
     /// without `END_STREAM` before the final response headers are sent.
     #[inline(always)]
@@ -658,7 +655,6 @@ impl H2Conn {
         }
     }
 
-
     /// Accept an HTTP/2 `CONNECT` stream (RFC 9113 §8.5) with a `2xx` status without `END_STREAM`.
     pub fn write_connect_response(
         &mut self,
@@ -719,7 +715,6 @@ impl H2Conn {
         true
     }
 
-
     /// Fields to send after the response body on `stream_id`, set before the body ends. Returns
     /// `false` when the stream takes no response, or a field cannot be a trailer.
     pub fn set_response_trailers(&mut self, stream_id: u32, trailers: &[(&str, &str)]) -> bool {
@@ -741,5 +736,4 @@ impl H2Conn {
         }
         true
     }
-
 }

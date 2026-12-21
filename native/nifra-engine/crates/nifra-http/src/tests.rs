@@ -12,12 +12,13 @@ fn browser_origin_is_flagged_from_either_header_in_any_case() {
     assert!(parse(
         "POST /u HTTP/1.1\r\nHost: a\r\nORIGIN: https://x\r\nContent-Length: 0\r\n\r\n"
     ));
-    assert!(parse("POST /u HTTP/1.1\r\nHost: a\r\nSec-Fetch-Site: same-origin\r\nContent-Length: 0\r\n\r\n"));
+    assert!(parse(
+        "POST /u HTTP/1.1\r\nHost: a\r\nSec-Fetch-Site: same-origin\r\nContent-Length: 0\r\n\r\n"
+    ));
     assert!(!parse(
         "POST /u HTTP/1.1\r\nHost: a\r\nX-Origin: 1\r\nContent-Length: 0\r\n\r\n"
     ));
 }
-
 
 /// The position check agrees with a scan of the whole head on everything `httparse` accepts.
 #[test]
@@ -29,8 +30,7 @@ fn bare_line_feeds_are_found_wherever_httparse_accepts_them() {
             return 0;
         };
         let head = &buf[..n];
-        let scanned =
-            memchr::memchr_iter(b'\n', head).all(|at| at > 0 && head[at - 1] == b'\r');
+        let scanned = memchr::memchr_iter(b'\n', head).all(|at| at > 0 && head[at - 1] == b'\r');
         assert_eq!(
             lines_end_in_crlf(head, req.method.unwrap(), req.headers),
             scanned,
@@ -150,8 +150,7 @@ fn framing_values_are_trimmed_of_spaces_and_tabs_only() {
 #[test]
 fn decodes_chunked_request_and_enforces_cap() {
     let raw = b"POST /upload HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\nContent-Type: application/json\r\n\r\n5;ext=1\r\n{\"a\":\r\n2\r\n1}\r\n0\r\nX-Trailer: ok\r\n\r\n";
-    let ParseStatus::Complete(parsed) = parse_http1(raw, ParseLimits::default()).unwrap()
-    else {
+    let ParseStatus::Complete(parsed) = parse_http1(raw, ParseLimits::default()).unwrap() else {
         panic!("expected complete chunked request");
     };
     assert!(parsed.is_chunked);
@@ -291,8 +290,7 @@ fn resumed_chunked_decode_matches_one_shot_and_is_linear() {
 fn connection_header_is_a_token_list() {
     let keep_alive = |value: &str| {
         let raw = format!("GET / HTTP/1.1\r\nHost: a\r\nConnection: {value}\r\n\r\n");
-        let Ok(ParseStatus::Complete(req)) =
-            parse_http1(raw.as_bytes(), ParseLimits::default())
+        let Ok(ParseStatus::Complete(req)) = parse_http1(raw.as_bytes(), ParseLimits::default())
         else {
             panic!("expected a complete request");
         };
@@ -309,8 +307,7 @@ fn connection_header_is_a_token_list() {
 fn connection_tokens_accumulate_across_repeated_fields() {
     let keep_alive = |fields: &str| {
         let raw = format!("GET / HTTP/1.1\r\nHost: a\r\n{fields}\r\n");
-        let Ok(ParseStatus::Complete(req)) =
-            parse_http1(raw.as_bytes(), ParseLimits::default())
+        let Ok(ParseStatus::Complete(req)) = parse_http1(raw.as_bytes(), ParseLimits::default())
         else {
             panic!("expected a complete request");
         };
@@ -328,8 +325,7 @@ fn connection_tokens_accumulate_across_repeated_fields() {
 #[test]
 fn a_trailer_section_split_across_reads_is_scanned_once() {
     let mut wire =
-        b"POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nx\r\n0\r\n"
-            .to_vec();
+        b"POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nx\r\n0\r\n".to_vec();
     for i in 0..40 {
         wire.extend_from_slice(format!("x-trailer-{i}: value-{i}\r\n").as_bytes());
     }
@@ -464,8 +460,7 @@ fn matches_param_fast_route_and_packs_batch() {
     assert!(out.ends_with(b"content-length: 2\r\n\r\n42"));
 
     let raw = b"POST /users?a=1 HTTP/1.1\r\nHost: localhost:3000\r\nContent-Length: 11\r\n\r\n{\"id\":\"42\"}";
-    let ParseStatus::Complete(parsed) = parse_http1(raw, ParseLimits::default()).unwrap()
-    else {
+    let ParseStatus::Complete(parsed) = parse_http1(raw, ParseLimits::default()).unwrap() else {
         panic!("expected complete");
     };
     let mut meta = [0u32; 16];
@@ -523,8 +518,7 @@ fn batch_slots_carry_the_first_content_type() {
 #[test]
 fn a_full_batch_refuses_instead_of_overrunning_for_a_long_content_type() {
     let raw = b"POST /u HTTP/1.1\r\nHost: h\r\nContent-Type: application/vnd.example+json\r\nContent-Length: 2\r\n\r\n{}";
-    let ParseStatus::Complete(parsed) = parse_http1(raw, ParseLimits::default()).unwrap()
-    else {
+    let ParseStatus::Complete(parsed) = parse_http1(raw, ParseLimits::default()).unwrap() else {
         panic!("expected complete");
     };
     let mut meta = [0u32; abi::IN_SLOT_U32S];
@@ -628,8 +622,7 @@ fn bounds_the_head_at_16_kib() {
 
 #[test]
 fn sees_expect_continue_once_the_head_is_in() {
-    let head =
-        b"POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 3\r\nExpect: 100-Continue\r\n\r\n";
+    let head = b"POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 3\r\nExpect: 100-Continue\r\n\r\n";
     assert_eq!(awaits_continue(head), Some(true));
     assert_eq!(awaits_continue(&head[..30]), None);
     // The same field capacity as the request parser.

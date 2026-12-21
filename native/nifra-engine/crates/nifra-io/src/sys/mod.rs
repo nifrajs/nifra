@@ -8,44 +8,44 @@ mod slab;
 mod sock;
 mod uv_ffi;
 
-pub use slab::{conn_slot, SLOT_BITS, SLOT_MASK};
-#[cfg(target_os = "linux")]
-pub(crate) use conn::WriteStepOutcome;
 #[cfg(test)]
 use conn::write_bytes_or_queue;
+#[cfg(target_os = "linux")]
+pub(crate) use conn::WriteStepOutcome;
+#[cfg(target_os = "linux")]
+pub(crate) use conn::{apply_conn_action, LINGER};
 pub(crate) use conn::{
     clone_live_tls, flush_write_buf_core, read_into_conn, tls_add_sni, tls_reload, tls_remove_sni,
     write_buf_limit, ConnCore, DispatchFlushResult, FlushAction, ReadOutcome,
 };
-#[cfg(target_os = "linux")]
-pub(crate) use conn::{apply_conn_action, LINGER};
+pub(crate) use slab::{
+    alloc_read_scratch, ensure_read_scratch, stash_body_buf, take_body_buf, ConnSlab, HasConnCore,
+    LoopClock,
+};
+pub use slab::{conn_slot, SLOT_BITS, SLOT_MASK};
 #[cfg(test)]
 use slab::{BODY_BUFS_MAX_BYTES, BODY_BUF_MAX, MAX_GEN};
-pub(crate) use slab::{
-    alloc_read_scratch, ensure_read_scratch, stash_body_buf, take_body_buf, ConnSlab,
-    HasConnCore, LoopClock,
-};
+pub use sock::dup_listener_sock;
 #[cfg(target_os = "linux")]
 pub(crate) use sock::socket_incoming_cpu;
-pub use sock::dup_listener_sock;
+#[cfg(target_os = "linux")]
+pub(crate) use sock::{
+    accept_and_discard, accept_nonblock, configure_accepted_socket, peer_ip_from_storage,
+    set_nosigpipe_if_supported, AcceptOutcome, AcceptedClient, SockaddrStorage,
+};
 pub(crate) use sock::{
     accept_next_client, as_raw_sock, close_sock, into_raw_sock, is_sock_nonblocking, is_valid_sock,
     last_recv_error, open_spare_fd, recv_nonblock, send_nonblock, set_tcp_nodelay, shutdown_write,
     tcp_into_owned_sock, to_uv_os_sock, OwnedSock, RawSock, RecvErrKind, SendOutcome, UvOsSock,
     INVALID_SOCK,
 };
-#[cfg(target_os = "linux")]
-pub(crate) use sock::{
-    accept_and_discard, accept_nonblock, configure_accepted_socket, peer_ip_from_storage,
-    set_nosigpipe_if_supported, AcceptOutcome, AcceptedClient, SockaddrStorage,
-};
 use uv_ffi::close_shared_handles;
+#[cfg(target_os = "linux")]
+pub(crate) use uv_ffi::free_boxed_poll_handle;
 pub(crate) use uv_ffi::{
     alloc_handle, close_poll_handle, free_handle, free_raw_poll_handle, handle_ctx,
     init_timer_handle, poll_handle_ctx, uv_api, UvApi,
 };
-#[cfg(target_os = "linux")]
-pub(crate) use uv_ffi::free_boxed_poll_handle;
 
 use std::ffi::{c_int, c_void};
 use std::mem::MaybeUninit;
@@ -79,12 +79,10 @@ const WRITE_PAUSE_BYTES: usize = 1024 * 1024;
 /// An unmasked, empty RFC 6455 Ping.
 pub(crate) const WS_PING_FRAME: [u8; 2] = [0x89, 0x00];
 
-
 pub(crate) type UvPollCb = unsafe extern "C" fn(handle: *mut c_void, status: c_int, events: c_int);
 pub(crate) type UvCheckCb = unsafe extern "C" fn(handle: *mut c_void);
 pub(crate) type UvTimerCb = unsafe extern "C" fn(handle: *mut c_void);
 pub(crate) type UvCloseCb = unsafe extern "C" fn(handle: *mut c_void);
-
 
 #[cfg(target_os = "linux")]
 macro_rules! impl_reactor_server_common {
@@ -739,7 +737,6 @@ mod write_tests {
     }
 }
 
-
 /// What one idle sweep decided.
 #[derive(Default)]
 pub(crate) struct Sweep {
@@ -903,7 +900,9 @@ mod body_buf_tests {
         let mut prev_id = 0u32;
         let mut first_slot = 0u32;
         for cycle in 1..=u32::from(MAX_GEN) + 1 {
-            let id = slab.alloc_with(|_| cycle).expect("slot must remain recyclable");
+            let id = slab
+                .alloc_with(|_| cycle)
+                .expect("slot must remain recyclable");
             if cycle == 1 {
                 first_slot = conn_slot(id) as u32;
             }

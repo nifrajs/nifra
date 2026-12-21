@@ -6,12 +6,12 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use nifra_http::date::{self, ClockLeaseGuard};
 
-use crate::uv::UvCallbacks;
-use crate::SocketConfig;
 use super::{
     collect_timeouts, write_buf_limit, ConnCore, DeferredBuf, FlushAction, IDLE_SWEEP_INTERVAL_MS,
     READ_SCRATCH_SIZE,
 };
+use crate::uv::UvCallbacks;
+use crate::SocketConfig;
 
 /// takes 12 of the bits a 262,144-connection slab leaves free (keeping bit 30 free for virtual H2 WebSocket ids).
 pub const SLOT_BITS: u32 = 18;
@@ -24,7 +24,6 @@ pub(super) const MAX_GEN: u16 = 4095; // keeps bits 30..31 = 0 so every conn_id 
 pub const fn conn_slot(conn_id: u32) -> usize {
     (conn_id & SLOT_MASK) as usize
 }
-
 
 /// Generational O(1) slab replacing `HashMap<u32, Conn>` on the socket hot path.
 pub(crate) struct ConnSlab<T> {
@@ -68,10 +67,8 @@ impl<T> ConnSlab<T> {
                 entry: None,
             });
             idx
-        } else if let Some(idx) = self.retired.pop_front() {
-            idx
         } else {
-            return None;
+            self.retired.pop_front()?
         };
         let gen = self.slots[idx as usize].gen;
         let id = ((gen as u32) << SLOT_BITS) | idx;
