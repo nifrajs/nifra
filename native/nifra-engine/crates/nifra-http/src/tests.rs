@@ -788,3 +788,20 @@ fn absolute_form_authority_overrides_host_and_rejects_userinfo_or_empty() {
         assert!(parse_http1(bad, ParseLimits::default()).is_err(), "{bad:?}");
     }
 }
+
+#[test]
+fn rejects_fragment_in_http1_request_target() {
+    for raw in [
+        b"GET /a#b HTTP/1.1\r\nHost: x\r\n\r\n".as_slice(),
+        b"GET /a?k=v#frag HTTP/1.1\r\nHost: x\r\n\r\n".as_slice(),
+        b"GET http://example.test/a#b HTTP/1.1\r\nHost: example.test\r\n\r\n".as_slice(),
+    ] {
+        let err = parse_http1(raw, ParseLimits::default()).unwrap_err();
+        assert_eq!(
+            err,
+            ParseError::Malformed,
+            "expected 400 for {:?}",
+            std::str::from_utf8(raw)
+        );
+    }
+}

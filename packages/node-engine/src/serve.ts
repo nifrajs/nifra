@@ -2336,7 +2336,10 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     isHead: boolean,
     defaultBodyType?: string,
   ): void => {
-    if (source.aborted || source.settled) return
+    if (source.aborted || source.settled) {
+      if (outcome.kind === "response") void outcome.response.body?.cancel().catch(() => undefined)
+      return
+    }
     try {
       if (outcome.kind === "json" || outcome.kind === "body") {
         const { body, headers, status } = outcome
@@ -2569,6 +2572,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
         if (!socket.accepted && !source.settled && !source.aborted) {
           settleOutcome(source, { kind: "response", response: settled }, false)
         } else {
+          void settled.body?.cancel().catch(() => undefined)
           socket.destroy()
         }
         return
@@ -2920,7 +2924,11 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
           inflight.set(reqId, source)
           staticAnswer.then(
             (settled) => {
-              if (source.aborted || source.settled) return
+              if (source.aborted || source.settled) {
+                if (settled?.kind === "response")
+                  void settled.response.body?.cancel().catch(() => undefined)
+                return
+              }
               if (settled === undefined) {
                 if (isWsHandshake) upgradeSocket(source)
                 else dispatchHttp(source, isHead)
@@ -3049,7 +3057,10 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       return
     }
     const settle = (outcome: WsUpgradeOutcome): void => {
-      if (source.aborted || source.settled) return
+      if (source.aborted || source.settled) {
+        if (outcome.kind === "reject") void outcome.response.body?.cancel().catch(() => undefined)
+        return
+      }
       try {
         if (outcome.kind === "pass") {
           dispatchHttp(source)

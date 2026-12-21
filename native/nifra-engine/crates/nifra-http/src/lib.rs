@@ -565,8 +565,17 @@ pub fn parse_http1_resume<'a>(
     if !is_routable_target(method, raw_target) {
         return Err(ParseError::Malformed);
     }
-    let (path, query) = match memchr::memchr(b'?', raw_target.as_bytes()) {
-        Some(pos) => (&raw_target[..pos], &raw_target[pos + 1..]),
+    // RFC 9112 §3.2 / RFC 9110 §7.1: fragments (`#`) are not valid in a request-target.
+    let raw_bytes = raw_target.as_bytes();
+    let (path, query) = match memchr::memchr2(b'?', b'#', raw_bytes) {
+        Some(pos) if raw_bytes[pos] == b'#' => return Err(ParseError::Malformed),
+        Some(pos) => {
+            let query = &raw_target[pos + 1..];
+            if memchr::memchr(b'#', query.as_bytes()).is_some() {
+                return Err(ParseError::Malformed);
+            }
+            (&raw_target[..pos], query)
+        }
         None => (raw_target, ""),
     };
 
