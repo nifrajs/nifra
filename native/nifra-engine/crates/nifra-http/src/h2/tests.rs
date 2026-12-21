@@ -82,7 +82,7 @@ fn h2_content_type_is_classified_without_slicing_utf8() {
         ("application/json-evil", false),
         ("application/json", true),
         ("Application/JSON; charset=utf-8", true),
-        ("  application/json  ;x=1", true),
+        ("application/json  ;x=1", true),
         ("text/plain", false),
     ];
     for (value, expected) in cases {
@@ -1911,4 +1911,142 @@ fn data_on_idle_stream_closes_with_protocol_error_and_no_window_update() {
             && p.len() >= 8
             && u32::from_be_bytes([p[4], p[5], p[6], p[7]]) == ERR_PROTOCOL_ERROR
     }));
+}
+
+
+#[test]
+fn h2_one_byte_continuation_flood_triggers_enhance_your_calm() {
+    let mut conn = ready_conn(H2Config::default());
+    let mut wire = Vec::new();
+    // Open HEADERS without END_HEADERS, then send MAX_CONTINUATION_FRAMES + 1 1-byte CONTINUATION frames.
+    write_frame(FRAME_HEADERS, 0, 1, &[0x82, 0x84, 0x86], &mut wire);
+    for i in 0..=MAX_CONTINUATION_FRAMES {
+        let flags = if i == MAX_CONTINUATION_FRAMES {
+            FLAG_END_HEADERS
+        } else {
+            0
+        };
+        write_frame(FRAME_CONTINUATION, flags, 1, &[0x00], &mut wire);
+    }
+    let mut out = Vec::new();
+    let res = conn.feed(&wire, &mut out);
+    assert!(res.close_after_write);
+    assert!(frames(&out).iter().any(|(ty, _, _, p)| {
+        *ty == FRAME_GOAWAY
+            && p.len() >= 8
+            && u32::from_be_bytes([p[4], p[5], p[6], p[7]]) == ERR_ENHANCE_YOUR_CALM
+    }));
+}
+
+#[test]
+fn h2_control_frame_flood_trips_on_burst_but_allows_keepalive_pings() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::OnceLock;
+    static BASE: OnceLock<Instant> = OnceLock::new();
+    static OFFSET_MS: AtomicU64 = AtomicU64::new(0);
+    fn fake_now() -> Instant {
+        *BASE.get_or_init(Instant::now)
+            + Duration::from_millis(OFFSET_MS.load(Ordering::SeqCst))
+    }
+
+    // 1. Keepalive PINGs every 20s for 12 hours never trip the bucket.
+    let mut conn = ready_conn(H2Config::default());
+    conn.clock = fake_now;
+    let mut out = Vec::new();
+    for i in 0..2160u64 {
+        OFFSET_MS.store(i * 20_000, Ordering::SeqCst);
+        let ping = frame(FRAME_PING, 0, 0, &[0; 8]);
+        let res = conn.feed(&ping, &mut out);
+        assert!(!res.close_after_write, "keepalive ping {i} tripped flood");
+    }
+
+    // 2. A burst of MAX_CTRL_FLOOD + 1 non-ACK PINGs at the same instant trips ENHANCE_YOUR_CALM.
+    let mut conn = ready_conn(H2Config::default());
+    conn.clock = fake_now;
+    OFFSET_MS.store(0, Ordering::SeqCst);
+    let mut burst = Vec::new();
+    for _ in 0..=MAX_CTRL_FLOOD {
+        write_frame(FRAME_PING, 0, 0, &[0; 8], &mut burst);
+    }
+    out.clear();
+    let res = conn.feed(&burst, &mut out);
+    assert!(res.close_after_write);
+    assert!(frames(&out).iter().any(|(ty, _, _, p)| {
+        *ty == FRAME_GOAWAY
+            && p.len() >= 8
+            && u32::from_be_bytes([p[4], p[5], p[6], p[7]]) == ERR_ENHANCE_YOUR_CALM
+    }));
+}
+
+#[test]
+fn h2_edge_whitespace_in_headers_and_trailers_resets_stream() {
+    // Request headers with leading/trailing SP or HTAB.
+    for bad in [" value", "value ", "\tvalue", "value\t"] {
+        let mut conn = ready_conn(H2Config::default());
+        let mut block = vec![0x82, 0x84, 0x86];
+        encode_header_pair("x-edge", bad.as_bytes(), &mut block);
+        let wire = frame(FRAME_HEADERS, WHOLE, 1, &block);
+        let mut out = Vec::new();
+        let res = conn.feed(&wire, &mut out);
+        assert!(requests(&res).is_empty(), "header {bad:?} should be rejected");
+        assert!(
+            frames(&out).iter().any(|(ty, _, sid, p)| {
+                *ty == FRAME_RST_STREAM && *sid == 1 && p == &ERR_PROTOCOL_ERROR.to_be_bytes()
+            }),
+            "expected RST_STREAM(PROTOCOL_ERROR) for header {bad:?}"
+        );
+    }
+
+    // Trailers with leading/trailing SP or HTAB.
+    for bad in [" val", "val ", "\tval", "val\t"] {
+        let mut conn = ready_conn(H2Config::default());
+        let mut wire = Vec::new();
+        write_frame(FRAME_HEADERS, FLAG_END_HEADERS, 1, &get_headers(&[]), &mut wire);
+        let mut tblock = Vec::new();
+        encode_header_pair("x-t", bad.as_bytes(), &mut tblock);
+        write_frame(FRAME_HEADERS, WHOLE, 1, &tblock, &mut wire);
+        let mut out = Vec::new();
+        let res = conn.feed(&wire, &mut out);
+        assert!(requests(&res).is_empty(), "trailer {bad:?} should be rejected");
+        assert!(
+            frames(&out).iter().any(|(ty, _, sid, p)| {
+                *ty == FRAME_RST_STREAM && *sid == 1 && p == &ERR_PROTOCOL_ERROR.to_be_bytes()
+            }),
+            "expected RST_STREAM(PROTOCOL_ERROR) for trailer {bad:?}"
+        );
+    }
+}
+
+#[test]
+fn h2_connect_without_authority_or_with_path_or_scheme_is_malformed() {
+    let cases: [&[(&str, &str)]; 3] = [
+        &[(":method", "CONNECT")],
+        &[
+            (":method", "CONNECT"),
+            (":authority", "example.com:443"),
+            (":path", "/"),
+        ],
+        &[
+            (":method", "CONNECT"),
+            (":authority", "example.com:443"),
+            (":scheme", "https"),
+        ],
+    ];
+    for fields in cases {
+        let mut conn = ready_conn(H2Config::default());
+        let mut block = Vec::new();
+        for &(k, v) in fields {
+            encode_header_pair(k, v.as_bytes(), &mut block);
+        }
+        let wire = frame(FRAME_HEADERS, FLAG_END_HEADERS, 1, &block);
+        let mut out = Vec::new();
+        let res = conn.feed(&wire, &mut out);
+        assert!(requests(&res).is_empty(), "{fields:?}");
+        assert!(
+            frames(&out).iter().any(|(ty, _, sid, p)| {
+                *ty == FRAME_RST_STREAM && *sid == 1 && p == &ERR_PROTOCOL_ERROR.to_be_bytes()
+            }),
+            "{fields:?}"
+        );
+    }
 }

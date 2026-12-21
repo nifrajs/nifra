@@ -157,6 +157,35 @@ struct HeaderContinuation {
     end_stream: bool,
     block: Vec<u8>,
     started: Instant,
+    frames: u32,
+}
+
+/// Leaky-bucket guard against control-frame floods (`PING`/`SETTINGS`/`PRIORITY`/tiny `WINDOW_UPDATE`).
+#[derive(Clone, Copy, Default)]
+struct FloodBucket {
+    level: u32,
+    last: Option<Instant>,
+}
+
+impl FloodBucket {
+    fn bump(&mut self, now: Instant) -> bool {
+        if let Some(prev) = self.last {
+            let drained =
+                (now.saturating_duration_since(prev).as_millis() as u64 / FLOOD_DRAIN_MS) as u32;
+            if drained > 0 {
+                self.level = self.level.saturating_sub(drained);
+                self.last = Some(prev + Duration::from_millis(drained as u64 * FLOOD_DRAIN_MS));
+            }
+        } else {
+            self.last = Some(now);
+        }
+        self.level = self.level.saturating_add(1);
+        self.level > MAX_CTRL_FLOOD
+    }
+
+    fn credit(&mut self, amount: u32) {
+        self.level = self.level.saturating_sub(amount);
+    }
 }
 
 /// Sans-I/O RFC 9113 HTTP/2 server connection state machine.
@@ -186,6 +215,7 @@ pub struct H2Conn {
     rst_window_start: Option<Instant>,
     clock: fn() -> Instant,
     empty_frame_count: u32,
+    ctrl_flood: FloodBucket,
     goaway_sent: bool,
     closed: bool,
     conn_send_window: i64,
@@ -247,6 +277,7 @@ impl H2Conn {
             rst_window_start: None,
             clock: Instant::now,
             empty_frame_count: 0,
+            ctrl_flood: FloodBucket::default(),
             goaway_sent: false,
             closed: false,
             conn_send_window: INITIAL_WINDOW_SIZE as i64,
@@ -445,6 +476,12 @@ impl H2Conn {
                             res.close_after_write = true;
                             return res;
                         }
+                        if self.ctrl_flood.bump((self.clock)()) {
+                            self.send_goaway_internal(ERR_ENHANCE_YOUR_CALM, write_buf);
+                            res.consumed = pos;
+                            res.close_after_write = true;
+                            return res;
+                        }
                         let mut window_opened = false;
                         for chunk in payload.as_chunks::<6>().0 {
                             let id = u16::from_be_bytes([chunk[0], chunk[1]]);
@@ -537,6 +574,12 @@ impl H2Conn {
                         return res;
                     }
                     if (flags & FLAG_ACK) == 0 {
+                        if self.ctrl_flood.bump((self.clock)()) {
+                            self.send_goaway_internal(ERR_ENHANCE_YOUR_CALM, write_buf);
+                            res.consumed = pos;
+                            res.close_after_write = true;
+                            return res;
+                        }
                         write_frame(FRAME_PING, FLAG_ACK, 0, payload, write_buf);
                     } else if payload == PING_KEEPALIVE {
                         self.ping_sent = None;
@@ -575,7 +618,15 @@ impl H2Conn {
                             self.fault(stream_id, ERR_PROTOCOL_ERROR, write_buf);
                             res.events.push(H2Event::StreamReset(stream_id));
                         }
-                    } else if stream_id == 0 {
+                        continue;
+                    }
+                    if inc < 64 && self.queued_bytes == 0 && self.ctrl_flood.bump((self.clock)()) {
+                        self.send_goaway_internal(ERR_ENHANCE_YOUR_CALM, write_buf);
+                        res.consumed = pos;
+                        res.close_after_write = true;
+                        return res;
+                    }
+                    if stream_id == 0 {
                         self.conn_send_window += i64::from(inc);
                         if self.conn_send_window > MAX_WINDOW {
                             self.send_goaway_internal(ERR_FLOW_CONTROL_ERROR, write_buf);
@@ -616,10 +667,22 @@ impl H2Conn {
                         res.close_after_write = true;
                         return res;
                     }
+                    if self.ctrl_flood.bump((self.clock)()) {
+                        self.send_goaway_internal(ERR_ENHANCE_YOUR_CALM, write_buf);
+                        res.consumed = pos;
+                        res.close_after_write = true;
+                        return res;
+                    }
                 }
                 FRAME_PRIORITY_UPDATE => {
                     if let Err(code) = self.priority_update(stream_id, payload) {
                         self.send_goaway_internal(code, write_buf);
+                        res.consumed = pos;
+                        res.close_after_write = true;
+                        return res;
+                    }
+                    if self.ctrl_flood.bump((self.clock)()) {
+                        self.send_goaway_internal(ERR_ENHANCE_YOUR_CALM, write_buf);
                         res.consumed = pos;
                         res.close_after_write = true;
                         return res;
@@ -698,6 +761,7 @@ impl H2Conn {
                                 .active_streams
                                 .get(&stream_id)
                                 .map_or(started, |stream| stream.started),
+                            frames: 0,
                         });
                     } else if let Err(conn_err) = self.handle_header_block(
                         stream_id, end_stream, frag, started, write_buf, &mut res,
@@ -723,7 +787,10 @@ impl H2Conn {
                         res.close_after_write = true;
                         return res;
                     }
-                    if cont.block.len() + payload.len() > self.cfg.max_header_list_size * 2 {
+                    cont.frames += 1;
+                    if cont.frames > MAX_CONTINUATION_FRAMES
+                        || cont.block.len() + payload.len() > self.cfg.max_header_list_size * 2
+                    {
                         self.send_goaway_internal(ERR_ENHANCE_YOUR_CALM, write_buf);
                         res.consumed = pos;
                         res.close_after_write = true;
@@ -978,6 +1045,7 @@ impl H2Conn {
             self.reset_stream(stream_id, ERR_CANCEL, out);
             return;
         }
+        self.ctrl_flood.credit(8);
         self.open_response_streams.insert(stream_id, ());
         let over_max_body = st.body.len() > self.cfg.max_body_size
             || st

@@ -10,12 +10,18 @@ pub(super) fn is_uri_scheme(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
 }
 
-/// A field name or value HTTP/2 refuses: upper-case or non-token names, NUL/CR/LF in a value, or a
-/// connection-specific field (RFC 9113 sections 8.2 and 8.2.2).
+/// A field name or value HTTP/2 refuses: upper-case or non-token names, NUL/CR/LF or leading/trailing
+/// SP/HTAB in a value, or a connection-specific field (RFC 9113 sections 8.2, 8.2.1, and 8.2.2).
+pub(super) fn has_edge_whitespace(val: &str) -> bool {
+    matches!(val.as_bytes().first(), Some(b' ' | b'\t'))
+        || matches!(val.as_bytes().last(), Some(b' ' | b'\t'))
+}
+
 pub(super) fn invalid_field(name: &str, val: &str) -> bool {
     name.bytes().any(|b| b.is_ascii_uppercase())
         // A UTF-8 lead byte of 0xC4 or more starts a character past U+00FF.
         || val.bytes().any(|b| matches!(b, 0 | b'\r' | b'\n' | 0xc4..))
+        || has_edge_whitespace(val)
         || !is_valid_header_name(name)
         || connection_specific(name, val)
 }
@@ -189,10 +195,12 @@ impl H2Conn {
         let mut priority_field = String::new();
 
         for (name, val) in decoded {
-            // RFC 9113 §8.2: header field names MUST be lowercase.
+            // RFC 9113 §8.2 / §8.2.1: header field names MUST be lowercase; values must not contain
+            // NUL/CR/LF or leading/trailing SP/HTAB.
             if name.bytes().any(|b| b.is_ascii_uppercase())
                 || val.bytes().any(|b| matches!(b, 0 | b'\r' | b'\n'))
-                || (!name.starts_with(':') && !is_valid_header_name(&name))
+                || (!name.starts_with(':')
+                    && (!is_valid_header_name(&name) || has_edge_whitespace(&val)))
             {
                 self.fault(stream_id, ERR_PROTOCOL_ERROR, write_buf);
                 return Ok(());

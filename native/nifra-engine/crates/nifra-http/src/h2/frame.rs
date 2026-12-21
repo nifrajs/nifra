@@ -64,6 +64,11 @@ pub(super) const PING_KEEPALIVE: &[u8; 8] = b"nifra-ka";
 pub(super) const PING_SHUTDOWN: &[u8; 8] = b"nifra-sd";
 /// How long a shutdown waits for its `PING` to come back before the final `GOAWAY`.
 pub(super) const SHUTDOWN_PING_WAIT: Duration = Duration::from_secs(1);
+/// Maximum `CONTINUATION` frames allowed for a single header block (CVE-2024-27316).
+pub(super) const MAX_CONTINUATION_FRAMES: u32 = 16;
+/// Control-frame flood bucket: drains 1 token per 50 ms (20/s), trips above 500.
+pub(super) const FLOOD_DRAIN_MS: u64 = 50;
+pub(super) const MAX_CTRL_FLOOD: u32 = 500;
 
 
 pub(super) fn write_frame(ftype: u8, flags: u8, stream_id: u32, payload: &[u8], out: &mut Vec<u8>) {
