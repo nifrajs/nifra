@@ -12,8 +12,6 @@ mod uv_ffi;
 use conn::write_bytes_or_queue;
 #[cfg(target_os = "linux")]
 pub(crate) use conn::WriteStepOutcome;
-#[cfg(target_os = "linux")]
-pub(crate) use conn::{apply_conn_action, LINGER};
 pub(crate) use conn::{
     clone_live_tls, flush_write_buf_core, read_into_conn, tls_add_sni, tls_reload, tls_remove_sni,
     write_buf_limit, ConnCore, DispatchFlushResult, FlushAction, ReadOutcome,
@@ -27,12 +25,9 @@ pub use slab::{conn_slot, SLOT_BITS, SLOT_MASK};
 use slab::{BODY_BUFS_MAX_BYTES, BODY_BUF_MAX, MAX_GEN};
 pub use sock::dup_listener_sock;
 #[cfg(target_os = "linux")]
-pub(crate) use sock::socket_incoming_cpu;
+pub(crate) use sock::peer_ip_from_storage;
 #[cfg(target_os = "linux")]
-pub(crate) use sock::{
-    accept_and_discard, accept_nonblock, configure_accepted_socket, peer_ip_from_storage,
-    set_nosigpipe_if_supported, AcceptOutcome, AcceptedClient, SockaddrStorage,
-};
+pub(crate) use sock::socket_incoming_cpu;
 pub(crate) use sock::{
     accept_next_client, as_raw_sock, close_sock, into_raw_sock, is_sock_nonblocking, is_valid_sock,
     last_recv_error, open_spare_fd, recv_nonblock, send_nonblock, set_tcp_nodelay, shutdown_write,
