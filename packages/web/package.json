@@ -418,7 +418,7 @@
     "@nifrajs/core": "workspace:*",
     "@nifrajs/island-trigger": "workspace:*",
     "@nifrajs/utils": "workspace:*",
-    "parse5": "8.0.1"
+    "parse5": "8.1.1"
   },
   "peerDependencies": {
     "@babel/core": "^7.26.0",
