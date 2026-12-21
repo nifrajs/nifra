@@ -592,7 +592,7 @@ impl HttpUvCallbacks {
                 break;
             }
             match parse_http1_resume(&read_buf[consumed..], limits, &mut resume) {
-                Ok(ParseStatus::Complete(req)) => {
+                Ok(ParseStatus::Complete(mut req)) => {
                     let has_h1_pending = if let Some(slot) = st.conn_meta.get_mut(conn_id) {
                         if slot.continue_checked {
                             slot.continue_checked = false;
@@ -684,11 +684,8 @@ impl HttpUvCallbacks {
                     } else {
                         None
                     };
-                    let saved_trailers = if req.trailers.is_empty() {
-                        None
-                    } else {
-                        Some(req.trailers.clone())
-                    };
+                    let saved_trailers =
+                        (!req.trailers.is_empty()).then(|| std::mem::take(&mut req.trailers));
                     let cold = if saved_body.is_some()
                         || saved_query.is_some()
                         || custom_method.is_some()

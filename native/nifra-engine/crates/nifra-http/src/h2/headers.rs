@@ -422,11 +422,11 @@ impl H2Conn {
                 method: if is_ws_connect {
                     "GET".to_owned()
                 } else {
-                    st.method.clone()
+                    std::mem::take(&mut st.method)
                 },
-                path: st.path.clone(),
-                query: st.query.clone(),
-                authority: st.authority.clone(),
+                path: std::mem::take(&mut st.path),
+                query: std::mem::take(&mut st.query),
+                authority: st.authority.take(),
                 host_valid,
                 is_json_ct: st.is_json_ct,
                 over_max_body: false,
