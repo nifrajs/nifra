@@ -18,7 +18,9 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && bun run ../../scripts/fix-dts.ts dist"
+    "build": "tsc -p tsconfig.build.json && bun run ../../scripts/fix-dts.ts dist",
+    "test:v1": "NIFRA_TEST_ENGINE=v1 node --test test/*.test.mjs",
+    "test:v2": "NIFRA_TEST_ENGINE=v2 node --test test/*.test.mjs"
   },
   "engines": {
     "node": ">=22"
