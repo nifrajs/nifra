@@ -1226,6 +1226,7 @@ class RustBatchSource {
   private readonly flags: number
   private readonly protocol: string
   private readonly target: string
+  private readonly wireTarget: string
   private readonly authority: string | undefined
   private readonly bodyLen: number
   private bodyText: string | null
@@ -1247,6 +1248,7 @@ class RustBatchSource {
     pathname: string,
     search: string,
     target: string,
+    wireTarget: string,
     authority: string | undefined,
     flags: number,
     protocol: string,
@@ -1262,6 +1264,7 @@ class RustBatchSource {
     this.pathname = pathname
     this.search = search
     this.target = target
+    this.wireTarget = wireTarget
     this.authority = authority
     this.flags = flags
     this.protocol = protocol
@@ -1297,7 +1300,7 @@ class RustBatchSource {
   }
 
   get rawUrl(): string {
-    return this.target
+    return this.wireTarget
   }
 
   get isStreamingBody(): boolean {
@@ -2824,14 +2827,17 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     let pathname: string
     let search: string
     let target: string
+    let wireTarget: string
     if (queryLen === 0 && !policy.normalizeTarget && rawPath.charCodeAt(0) === 47) {
       pathname = rawPath
       search = ""
       target = rawPath
+      wireTarget = rawPath
     } else {
       const rawQuery =
         queryLen === 0 ? "" : inData.toString("latin1", queryOff, queryOff + queryLen)
       const asSent = queryLen === 0 ? rawPath : `${rawPath}?${rawQuery}`
+      wireTarget = asSent
       target = resolveRequestTarget(asSent, policy.normalizeTarget)
       const queryStart =
         target === asSent ? (queryLen === 0 ? -1 : rawPath.length) : target.indexOf("?")
@@ -2878,6 +2884,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       pathname,
       search,
       target,
+      wireTarget,
       authority,
       flags,
       protocol,
