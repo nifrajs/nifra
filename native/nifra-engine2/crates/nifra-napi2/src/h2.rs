@@ -40,6 +40,8 @@ pub(crate) struct H2State {
     pub tunnel_local_done: U32Set,
     /// Start timestamp (`monotonic_ms`) for incomplete inbound HTTP/2 streams.
     pub receiving_since: U32Map<u64>,
+    /// When the open header block began; it sits in the connection, not in the transport buffer.
+    pub header_block_since: Option<u64>,
     /// Reusable per-connection event buffer for `on_h2_data`.
     pub events_scratch: Vec<H2Event>,
     /// Connection reply bytes (e.g. server SETTINGS preface) held across a mid-read batch flush.
@@ -57,6 +59,7 @@ impl H2State {
             flow_blocked: U32Set::default(),
             tunnel_local_done: U32Set::default(),
             receiving_since: U32Map::default(),
+            header_block_since: None,
             events_scratch: Vec::with_capacity(8),
             pending_reply: Vec::new(),
         }
@@ -119,6 +122,23 @@ pub(crate) fn emit_on_conn(
     }
 }
 
+/// The clock the connection's receive deadlines run on: the sweep's value once there is one,
+/// otherwise the loop's, which is the same clock.
+fn h2_now_ms(h2: &H2State) -> u64 {
+    let cached = h2.conn.cached_now_ms();
+    if cached != 0 {
+        return cached;
+    }
+    #[cfg(unix)]
+    {
+        nifra_io2::loop_now_ms()
+    }
+    #[cfg(not(unix))]
+    {
+        h2.conn.now_ms()
+    }
+}
+
 /// Inbound data dispatcher for HTTP/2 connections.
 pub(crate) fn on_h2_data(
     shared: &Rc<RefCell<SharedState>>,
@@ -140,25 +160,20 @@ pub(crate) fn on_h2_data(
                 h2.receiving_since.clear();
             }
         } else {
-            let cached = h2.conn.cached_now_ms();
-            let now_ms = if cached != 0 {
-                cached
-            } else {
-                #[cfg(unix)]
-                {
-                    nifra_io2::loop_now_ms()
-                }
-                #[cfg(not(unix))]
-                {
-                    h2.conn.now_ms()
-                }
-            };
+            let now_ms = h2_now_ms(h2);
             // Streams that finished in an earlier read must not pile up when the timeout sweep is off.
             h2.receiving_since
                 .retain(|&sid, _| h2.conn.is_receiving_stream(sid));
             for sid in h2.conn.receiving_stream_ids_iter() {
                 h2.receiving_since.entry(sid).or_insert(now_ms);
             }
+        }
+        if h2.conn.pending_header_block().is_some() {
+            if h2.header_block_since.is_none() {
+                h2.header_block_since = Some(h2_now_ms(h2));
+            }
+        } else {
+            h2.header_block_since = None;
         }
         (events, consumed, should_close)
     };

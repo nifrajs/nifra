@@ -71,6 +71,40 @@ class ChunkedOutput {
   }
 }
 
+type NodeName = Record<string, string | string[]>
+
+/** `tls.PeerCertificate` as Node reports it: names are objects, not the engine's flat strings. */
+export type NodePeerCertificate = Omit<
+  PeerCertificateInfo,
+  "subject" | "issuer" | "issuerCertificate"
+> & { subject: NodeName; issuer: NodeName; issuerCertificate?: NodePeerCertificate }
+
+/** `CN=a\nO=b` into `{ CN: "a", O: "b" }`; a repeated key becomes an array, as in Node. */
+function parseDistinguishedName(dn: string): NodeName {
+  const out: NodeName = Object.create(null)
+  for (const line of dn.split("\n")) {
+    const eq = line.indexOf("=")
+    if (eq <= 0) continue
+    const key = line.slice(0, eq)
+    const value = line.slice(eq + 1)
+    const prev = out[key]
+    out[key] = prev === undefined ? value : Array.isArray(prev) ? [...prev, value] : [prev, value]
+  }
+  return out
+}
+
+function toNodeCertificate(info: PeerCertificateInfo): NodePeerCertificate {
+  const { subject, issuer, issuerCertificate, ...rest } = info
+  return {
+    ...rest,
+    subject: parseDistinguishedName(subject),
+    issuer: parseDistinguishedName(issuer),
+    ...(issuerCertificate !== undefined && {
+      issuerCertificate: toNodeCertificate(issuerCertificate),
+    }),
+  }
+}
+
 /**
  * Minimal `net.Socket` / `tls.TLSSocket`-compatible Duplex stream backing Node's
  * `IncomingMessage` and `ServerResponse` inside `@nifrajs/node-engine2`.
@@ -105,8 +139,9 @@ export class CompatSocket extends Duplex {
     this.output = output
   }
 
-  getPeerCertificate(detailed = false): PeerCertificateInfo | NonNullable<unknown> {
-    return getPeerCertificate(this.request, detailed) ?? {}
+  getPeerCertificate(detailed = false): NodePeerCertificate | NonNullable<unknown> {
+    const info = getPeerCertificate(this.request, detailed)
+    return info === null ? {} : toNodeCertificate(info)
   }
 
   override _read(): void {}

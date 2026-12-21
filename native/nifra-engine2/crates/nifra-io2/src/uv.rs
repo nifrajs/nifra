@@ -104,16 +104,20 @@ pub trait UvCallbacks {
         false
     }
     /// Expire incomplete HTTP/2 streams that exceeded `req_ms`, writing `RST_STREAM` frames to
-    /// `out_reply` and the request ids that need a JS abort to `out_aborted`. It must not call into
-    /// JS: the poll state is borrowed, so notifications go through `notify_aborted` afterwards.
+    /// `out_reply` and the request ids that need a JS abort to `out_aborted`. A header block left
+    /// open past `header_ms` cannot be reset stream by stream (its HPACK state is shared), so the
+    /// return value asks for the connection to close. It must not call into JS: the poll state is
+    /// borrowed, so notifications go through `notify_aborted` afterwards.
     fn expire_h2_streams(
         &mut self,
         _conn_id: u32,
         _now_ms: u64,
         _req_ms: u64,
+        _header_ms: u64,
         _out_reply: &mut Vec<u8>,
         _out_aborted: &mut Vec<u32>,
-    ) {
+    ) -> bool {
+        false
     }
     /// Deliver the abort for a request `expire_h2_streams` removed, with the poll state released.
     fn notify_aborted(&mut self, _req_id: u32) {}

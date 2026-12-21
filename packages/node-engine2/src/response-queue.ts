@@ -267,7 +267,12 @@ export class ResponseQueue {
     onDone: (source: Engine2Source) => void,
     onError: (source: Engine2Source, err: unknown) => void,
   ): void {
-    if (source.aborted || source.settled) return
+    if (source.aborted || source.settled) {
+      // The client is gone, but a producer behind the body may hold an upstream connection or a
+      // timer that only `cancel()` releases.
+      if (outcome.kind === "response") void outcome.response.body?.cancel().catch(() => undefined)
+      return
+    }
     try {
       if (outcome.kind === "json" || outcome.kind === "body") {
         const { status, headers, body } = outcome

@@ -139,9 +139,15 @@ struct PendingSlot {
 }
 
 /// Direct-indexed O(1) generational free-list slab for in-flight requests (never 0).
+///
+/// A slot whose generation is spent is retired, never recycled, so a request id that is still held
+/// somewhere (a pipeline queue, a parked response) cannot name a later request while any other slot
+/// can be used. Only when every addressable slot is live or retired is the one retired longest ago
+/// taken back, with its generation restarted.
 pub(crate) struct PendingSlab {
     slots: Vec<PendingSlot>,
     free: Vec<u32>,
+    retired: VecDeque<u32>,
 }
 
 impl PendingSlab {
@@ -149,6 +155,7 @@ impl PendingSlab {
         Self {
             slots: Vec::with_capacity(cap),
             free: Vec::with_capacity(cap),
+            retired: VecDeque::new(),
         }
     }
 
@@ -157,12 +164,13 @@ impl PendingSlab {
     pub fn insert(&mut self, req: PendingReq) -> Option<u32> {
         let idx = if let Some(idx) = self.free.pop() {
             idx as usize
-        } else {
+        } else if self.slots.len() < REQ_MAX_SLOTS {
             let idx = self.slots.len();
-            if idx >= REQ_MAX_SLOTS {
-                return None;
-            }
             self.slots.push(PendingSlot { gen: 1, req: None });
+            idx
+        } else {
+            let idx = self.retired.pop_front()? as usize;
+            self.slots[idx].gen = 1;
             idx
         };
         let slot = &mut self.slots[idx];
@@ -195,18 +203,19 @@ impl PendingSlab {
             return None;
         }
         let val = slot.req.take()?;
-        slot.gen = if slot.gen >= REQ_MAX_GEN {
-            1
+        if slot.gen < REQ_MAX_GEN {
+            slot.gen += 1;
+            self.free.push(idx as u32);
         } else {
-            slot.gen + 1
-        };
-        self.free.push(idx as u32);
+            self.retired.push_back(idx as u32);
+        }
         Some(val)
     }
 
     pub fn clear(&mut self) {
         self.slots.clear();
         self.free.clear();
+        self.retired.clear();
     }
 }
 

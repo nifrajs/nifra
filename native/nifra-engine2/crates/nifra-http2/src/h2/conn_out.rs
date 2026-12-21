@@ -268,9 +268,12 @@ impl H2Conn {
             }
         }
         let mut staged = Vec::new();
+        let initial_before = self.flow.initial_window();
         for val in window_updates {
-            self.flow
-                .on_initial_window_change(val, self.peer_max_frame_size, &mut staged)?;
+            self.flow.set_initial_window(val)?;
+        }
+        if self.flow.initial_window() > initial_before {
+            self.flow.drain_ready(self.peer_max_frame_size, &mut staged);
         }
         write_settings_ack(out_reply);
         if !staged.is_empty() {

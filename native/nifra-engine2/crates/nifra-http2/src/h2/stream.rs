@@ -1,6 +1,7 @@
 //! HTTP/2 stream request assembly and response encoding helpers.
 
 use crate::h1::is_valid_host;
+use crate::h1::smuggling::is_valid_request_target;
 
 use super::frame::{
     apply_priority_field_value, StreamPriority, ERR_FRAME_SIZE_ERROR, ERR_PROTOCOL_ERROR,
@@ -306,6 +307,18 @@ pub(crate) fn build_partial_stream(
         }
     }
 
+    // A plain CONNECT names an authority; every other request, extended CONNECT included, an
+    // origin-form target. No parser has looked at these bytes, so check them before they are
+    // serialised into the head.
+    let form = match (is_connect, protocol.is_some()) {
+        (true, false) => "CONNECT",
+        (true, true) => "GET",
+        _ => method.as_str(),
+    };
+    if !is_valid_request_target(form, &raw_target) {
+        return Err(ERR_PROTOCOL_ERROR);
+    }
+
     // Synthesize an HTTP/1.1-compatible raw_head (original octets) for `getHeader`/`getHeaders`.
     let mut target = if raw_target.is_ascii() {
         if max_uri_size > 0 && raw_target.len() > max_uri_size {
@@ -476,6 +489,48 @@ mod tests {
         }
         let mut ok = request_with(("x-token_1.~", "1"));
         assert!(build_partial_stream(&mut ok, 1024).is_ok());
+    }
+
+    #[test]
+    fn the_target_must_be_a_clean_origin_form_authority_or_asterisk() {
+        let with = |method: &str, path: &str| {
+            let mut headers = vec![
+                (":method".to_owned(), method.to_owned()),
+                (":scheme".to_owned(), "https".to_owned()),
+                (":path".to_owned(), path.to_owned()),
+            ];
+            build_partial_stream(&mut headers, 1024)
+        };
+        for bad in [
+            "/a\tb",
+            "/a b",
+            "/a\u{7f}b",
+            "/a#frag",
+            "not-origin-form",
+            "*",
+            "/a\nb",
+        ] {
+            assert!(with("GET", bad).is_err(), "{bad:?} must be refused");
+        }
+        // The octets of a UTF-8 "e acute" (C3 A9), as HPACK hands them over.
+        for good in ["/", "/ok?q=1&r=%20", "/caf\u{c3}\u{a9}"] {
+            assert!(with("GET", good).is_ok(), "{good:?} must be accepted");
+        }
+        assert!(with("OPTIONS", "*").is_ok());
+
+        let mut extended = vec![
+            (":method".to_owned(), "CONNECT".to_owned()),
+            (":protocol".to_owned(), "websocket".to_owned()),
+            (":scheme".to_owned(), "https".to_owned()),
+            (":authority".to_owned(), "example.test".to_owned()),
+            (":path".to_owned(), "/chat".to_owned()),
+        ];
+        assert!(build_partial_stream(&mut extended, 1024).is_ok());
+        let mut plain = vec![
+            (":method".to_owned(), "CONNECT".to_owned()),
+            (":authority".to_owned(), "example.test:443".to_owned()),
+        ];
+        assert!(build_partial_stream(&mut plain, 1024).is_ok());
     }
 
     #[test]

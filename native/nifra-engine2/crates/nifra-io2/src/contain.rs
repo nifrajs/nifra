@@ -60,13 +60,14 @@ impl UvCallbacks for Contained {
         conn_id: u32,
         now_ms: u64,
         req_ms: u64,
+        header_ms: u64,
         out_reply: &mut Vec<u8>,
         out_aborted: &mut Vec<u32>,
-    ) {
-        contain((), || {
+    ) -> bool {
+        contain(false, || {
             self.0
-                .expire_h2_streams(conn_id, now_ms, req_ms, out_reply, out_aborted);
-        });
+                .expire_h2_streams(conn_id, now_ms, req_ms, header_ms, out_reply, out_aborted)
+        })
     }
 
     fn notify_aborted(&mut self, req_id: u32) {
@@ -141,7 +142,15 @@ mod tests {
         fn is_header_complete(&mut self, _: u32) -> bool {
             panic!("is_header_complete panic")
         }
-        fn expire_h2_streams(&mut self, _: u32, _: u64, _: u64, _: &mut Vec<u8>, _: &mut Vec<u32>) {
+        fn expire_h2_streams(
+            &mut self,
+            _: u32,
+            _: u64,
+            _: u64,
+            _: u64,
+            _: &mut Vec<u8>,
+            _: &mut Vec<u32>,
+        ) -> bool {
             panic!("expire_h2_streams panic")
         }
         fn on_conn_tick(&mut self, _: u32, _: u64, _: u64, _: u64, _: &mut Vec<u8>) -> bool {
@@ -165,7 +174,7 @@ mod tests {
         assert!(handler.is_conn_idle(1));
         assert_eq!(handler.body_receiving_id(1), None);
         assert!(!handler.is_header_complete(1));
-        handler.expire_h2_streams(1, 1000, 500, &mut out, &mut Vec::new());
+        assert!(!handler.expire_h2_streams(1, 1000, 500, 500, &mut out, &mut Vec::new()));
         handler.notify_aborted(1);
         assert!(handler.on_conn_tick(1, 1000, 500, 1000, &mut out));
         handler.on_disconnect(1);

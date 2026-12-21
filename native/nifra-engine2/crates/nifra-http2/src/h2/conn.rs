@@ -149,6 +149,18 @@ fn flood_clock_ms() -> u64 {
 }
 
 /// Per-connection HTTP/2 state machine.
+/// How a frame for a stream without receive state is to be answered.
+enum LateFrame {
+    /// Never opened by the peer, or an even id: a connection error.
+    Idle,
+    /// Reset by this side: what is already in flight is discarded.
+    Discarded,
+    /// The peer finished sending while the response is still open: a stream error.
+    HalfClosed,
+    /// Opened and finished earlier.
+    Closed,
+}
+
 pub struct H2Conn {
     preface_done: bool,
     closing: bool,
@@ -399,6 +411,12 @@ impl H2Conn {
         }
     }
 
+    /// The stream whose header block is still open (HEADERS or CONTINUATION without
+    /// `END_HEADERS`). Its fragments are held here, so the transport buffer looks empty.
+    pub fn pending_header_block(&self) -> Option<u32> {
+        self.continuation.as_ref().map(|c| c.stream_id)
+    }
+
     /// Streams currently waiting for request body / trailing headers.
     pub fn receiving_len(&self) -> usize {
         self.streams.len() + self.streaming_streams.len()
@@ -437,6 +455,20 @@ impl H2Conn {
         self.drop_connect_state(stream_id);
         write_rst_stream(out_reply, stream_id, ERR_NO_ERROR);
         true
+    }
+
+    /// Where a stream stands when a frame arrives for it and it has no receive state (RFC 9113 5.1).
+    /// Every handler asks here, so HEADERS and DATA answer a late frame the same way.
+    fn late_frame(&self, stream_id: u32) -> LateFrame {
+        if self.timed_out_streams.contains(&stream_id) {
+            LateFrame::Discarded
+        } else if (stream_id & 1) == 0 || stream_id > self.last_stream_id {
+            LateFrame::Idle
+        } else if self.protocol_open.contains(&stream_id) {
+            LateFrame::HalfClosed
+        } else {
+            LateFrame::Closed
+        }
     }
 
     /// Remember a stream this side reset so its late frames are discarded, bounded to the newest entries.
@@ -992,6 +1024,12 @@ impl H2Conn {
             return Ok(());
         }
         if stream_id <= self.last_stream_id {
+            // The peer already finished this stream but the response is still open: that is its
+            // mistake alone. Any other id at or below the last one is a connection error.
+            if matches!(self.late_frame(stream_id), LateFrame::HalfClosed) {
+                self.reset_stream(stream_id, ERR_STREAM_CLOSED, out_events, out_reply);
+                return Ok(());
+            }
             return Err(ERR_PROTOCOL_ERROR);
         }
         self.last_stream_id = stream_id;
@@ -1173,22 +1211,24 @@ impl H2Conn {
         }
         let end_stream = (hdr.flags & FLAG_END_STREAM) != 0;
         let Some(stream) = self.streams.get_mut(&hdr.stream_id) else {
-            if self.timed_out_streams.contains(&hdr.stream_id) {
-                if !payload.is_empty() {
-                    write_window_update(out_reply, 0, payload.len() as u32);
-                }
-                if end_stream {
-                    self.remove_timed_out(hdr.stream_id);
-                }
-                return Ok(());
-            }
-            if (hdr.stream_id & 1) == 0 || hdr.stream_id > self.last_stream_id {
+            let late = self.late_frame(hdr.stream_id);
+            if matches!(late, LateFrame::Idle) {
                 return Err(ERR_PROTOCOL_ERROR);
             }
+            // The frame still spent connection credit: give it back.
             if !payload.is_empty() {
                 write_window_update(out_reply, 0, payload.len() as u32);
             }
-            write_rst_stream(out_reply, hdr.stream_id, ERR_STREAM_CLOSED);
+            match late {
+                LateFrame::Discarded => {
+                    if end_stream {
+                        self.remove_timed_out(hdr.stream_id);
+                    }
+                }
+                // Retiring the stream also drops its queued response, so a later WINDOW_UPDATE
+                // cannot send DATA after the reset.
+                _ => self.reset_stream(hdr.stream_id, ERR_STREAM_CLOSED, out_events, out_reply),
+            }
             return Ok(());
         };
         if !payload.is_empty() {
@@ -1237,7 +1277,9 @@ impl H2Conn {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::h2::frame::{write_frame_header, SETTINGS_ENABLE_PUSH};
+    use crate::h2::frame::{
+        write_frame_header, SETTINGS_ENABLE_PUSH, SETTINGS_INITIAL_WINDOW_SIZE,
+    };
 
     fn h2_frame(frame_type: u8, flags: u8, stream_id: u32, payload: &[u8]) -> Vec<u8> {
         let mut out = Vec::with_capacity(FRAME_HEADER_LEN + payload.len());
@@ -2439,6 +2481,157 @@ mod tests {
         after.extend_from_slice(&h2_frame(TYPE_DATA, 0, 1, &[1u8; 16_384]));
         conn.feed(&after, &mut events, &mut reply);
         assert_eq!(rst_codes(&reply), vec![(1, ERR_FLOW_CONTROL_ERROR)]);
+    }
+
+    fn settings_frame(entries: &[(u16, u32)]) -> Vec<u8> {
+        let mut payload = Vec::new();
+        for (id, value) in entries {
+            payload.extend_from_slice(&id.to_be_bytes());
+            payload.extend_from_slice(&value.to_be_bytes());
+        }
+        h2_frame(TYPE_SETTINGS, 0, 0, &payload)
+    }
+
+    fn frame_types(reply: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut pos = 0;
+        while pos + FRAME_HEADER_LEN <= reply.len() {
+            let hdr = FrameHeader::parse(&reply[pos..]).unwrap();
+            out.push(hdr.frame_type);
+            pos += FRAME_HEADER_LEN + hdr.length;
+        }
+        out
+    }
+
+    /// A connection whose peer advertised a zero initial window, with a GET on stream 1 already
+    /// ended and one response byte parked behind the closed window.
+    fn parked_response() -> H2Conn {
+        let mut conn = H2Conn::new(ParseLimits::default());
+        let mut wire = CLIENT_PREFACE.to_vec();
+        wire.extend_from_slice(&settings_frame(&[(SETTINGS_INITIAL_WINDOW_SIZE, 0)]));
+        wire.extend_from_slice(&h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS | FLAG_END_STREAM,
+            1,
+            &get_headers_block(),
+        ));
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let (_, close) = conn.feed(&wire, &mut events, &mut reply);
+        assert!(!close);
+        let mut out = Vec::new();
+        conn.encode_data(1, b"x", false, &mut out);
+        assert!(
+            !frame_types(&out).contains(&TYPE_DATA),
+            "the window is closed"
+        );
+        conn
+    }
+
+    #[test]
+    fn only_the_final_initial_window_of_a_settings_frame_decides_what_is_sent() {
+        let mut conn = parked_response();
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let both = settings_frame(&[
+            (SETTINGS_INITIAL_WINDOW_SIZE, 1),
+            (SETTINGS_INITIAL_WINDOW_SIZE, 0),
+        ]);
+        let (_, close) = conn.feed(&both, &mut events, &mut reply);
+        assert!(!close);
+        let types = frame_types(&reply);
+        assert!(types.contains(&TYPE_SETTINGS), "the frame is acknowledged");
+        assert!(
+            !types.contains(&TYPE_DATA),
+            "a window of 1 that the same frame closed again must not release the byte"
+        );
+
+        reply.clear();
+        let open = settings_frame(&[(SETTINGS_INITIAL_WINDOW_SIZE, 1)]);
+        conn.feed(&open, &mut events, &mut reply);
+        assert!(
+            frame_types(&reply).contains(&TYPE_DATA),
+            "a window that stays open does"
+        );
+    }
+
+    #[test]
+    fn late_data_retires_the_stream_so_a_window_update_cannot_revive_its_response() {
+        let mut conn = parked_response();
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        conn.feed(&h2_frame(TYPE_DATA, 0, 1, b"late"), &mut events, &mut reply);
+        assert_eq!(rst_codes(&reply), vec![(1, ERR_STREAM_CLOSED)]);
+        assert!(events.iter().any(|e| matches!(e, H2Event::Reset(1))));
+
+        reply.clear();
+        let grant = 100u32.to_be_bytes();
+        conn.feed(
+            &h2_frame(TYPE_WINDOW_UPDATE, 0, 1, &grant),
+            &mut events,
+            &mut reply,
+        );
+        conn.feed(
+            &h2_frame(TYPE_WINDOW_UPDATE, 0, 0, &grant),
+            &mut events,
+            &mut reply,
+        );
+        assert!(
+            !frame_types(&reply).contains(&TYPE_DATA),
+            "a reset stream sends nothing more"
+        );
+    }
+
+    #[test]
+    fn headers_on_a_stream_the_peer_already_ended_reset_that_stream_only() {
+        let mut conn = parked_response();
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let again = h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS | FLAG_END_STREAM,
+            1,
+            &get_headers_block(),
+        );
+        let (_, close) = conn.feed(&again, &mut events, &mut reply);
+        assert!(!close, "one stream's mistake must not end the connection");
+        assert_eq!(rst_codes(&reply), vec![(1, ERR_STREAM_CLOSED)]);
+        assert_eq!(extract_goaway_code(&reply), None);
+
+        reply.clear();
+        let lower = h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS | FLAG_END_STREAM,
+            3,
+            &get_headers_block(),
+        );
+        conn.feed(&lower, &mut events, &mut reply);
+        let stale = h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS | FLAG_END_STREAM,
+            1,
+            &get_headers_block(),
+        );
+        let (_, close) = conn.feed(&stale, &mut events, &mut reply);
+        assert!(!close, "a reset stream's late frames are discarded");
+    }
+
+    #[test]
+    fn an_open_header_block_is_visible_until_its_last_fragment_arrives() {
+        let mut conn = H2Conn::new(ParseLimits::default());
+        preface_and_settings(&mut conn);
+        let block = get_headers_block();
+        let (head, tail) = block.split_at(block.len() / 2);
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        assert_eq!(conn.pending_header_block(), None);
+        conn.feed(
+            &h2_frame(TYPE_HEADERS, FLAG_END_STREAM, 1, head),
+            &mut events,
+            &mut reply,
+        );
+        assert_eq!(conn.pending_header_block(), Some(1));
+        conn.feed(
+            &h2_frame(TYPE_CONTINUATION, FLAG_END_HEADERS, 1, tail),
+            &mut events,
+            &mut reply,
+        );
+        assert_eq!(conn.pending_header_block(), None);
     }
 
     #[test]
