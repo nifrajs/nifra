@@ -1296,6 +1296,10 @@ class RustBatchSource {
     return (this.flags & FLAG_IS_H2) !== 0
   }
 
+  get rawUrl(): string {
+    return this.target
+  }
+
   get isStreamingBody(): boolean {
     return this.streamState !== undefined
   }

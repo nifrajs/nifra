@@ -31,7 +31,7 @@ function createIncomingMessage(
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion lint/plugin/noChainedTypeAssertions: IncomingMessage uses the stream methods and peer fields provided by CompatSocket; Rust owns the real socket.
   const req = new IncomingMessage(socket as unknown as Socket)
   req.method = request.method
-  req.url = `${url.pathname}${url.search}`
+  req.url = control?.rawUrl ?? `${url.pathname}${url.search}`
   req.httpVersion = control?.isH2 ? "2.0" : "1.1"
   req.httpVersionMajor = control?.isH2 ? 2 : 1
   req.httpVersionMinor = control?.isH2 ? 0 : 1
@@ -92,6 +92,7 @@ export const SOURCE = Symbol.for("nifra.engine.source")
 export interface EngineRequestControl {
   readonly clientIp?: string | undefined
   readonly isH2?: boolean
+  readonly rawUrl?: string | undefined
   readonly trailers?: Readonly<Record<string, string>>
   writeInformational?(
     status: number,
