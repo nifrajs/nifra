@@ -298,6 +298,16 @@ impl ConnH1State {
         }
     }
 
+    /// Move the staged preface to the end of `frame`, a frame about to be written for the head
+    /// request that holds nothing yet.
+    #[inline]
+    pub fn take_preface_into(&mut self, frame: &mut Vec<u8>) {
+        if !self.preface.is_empty() {
+            frame.extend_from_slice(&self.preface);
+            self.preface.clear();
+        }
+    }
+
     /// Put the staged preface in front of `frame`, the head request's own response bytes.
     #[inline]
     pub fn prepend_preface(&mut self, frame: &mut Vec<u8>) {

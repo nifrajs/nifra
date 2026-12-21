@@ -25,3 +25,20 @@ fn pending_slab_refuses_instead_of_aliasing_ids_past_capacity() {
     assert_ne!(reused, first, "a reused slot gets a new generation");
     assert!(slab.get(first).is_none(), "stale id no longer resolves");
 }
+
+#[test]
+fn staged_output_precedes_the_response_it_was_staged_ahead_of() {
+    let mut conn = ConnH1State::new(1);
+    conn.preface.extend_from_slice(b"earlier;");
+    let mut upgrade = Vec::new();
+    conn.take_preface_into(&mut upgrade);
+    upgrade.extend_from_slice(b"101");
+    assert_eq!(upgrade, b"earlier;101");
+    assert!(conn.preface.is_empty(), "a preface is written once");
+
+    conn.preface.extend_from_slice(b"earlier;");
+    let mut response = b"200".to_vec();
+    conn.prepend_preface(&mut response);
+    assert_eq!(response, b"earlier;200");
+    assert!(conn.preface.is_empty());
+}

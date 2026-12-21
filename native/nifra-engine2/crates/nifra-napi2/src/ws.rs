@@ -137,6 +137,10 @@ pub(crate) fn ws_upgrade(
 
     let mut frame = std::mem::take(&mut st.scratch_frame);
     frame.clear();
+    // Output staged before this request leaves first, as for any response to the head request.
+    if let Some(conn) = st.conns.get_mut(conn_id) {
+        conn.take_preface_into(&mut frame);
+    }
     write_upgrade_response(&accept, protocol, &extra, &mut frame);
     let res = server.write_to_conn(conn_id, &frame, false);
     st.restore_scratch_frame(frame);

@@ -588,13 +588,19 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
                     }
                 }
             }
-            if idle_ms == 0 && req_ms == 0 && hdr_ms == 0 && resp_ms == 0 {
+            if idle_ms == 0 && req_ms == 0 && hdr_ms == 0 && resp_ms == 0 && !conn.core.tls_failed {
                 continue;
             }
             let has_pending_output = conn.core.pending_write_bytes() > 0;
             if has_pending_output {
                 let stall_since = *conn.write_stall_since_ms.get_or_insert(now);
-                if resp_ms > 0 && now.saturating_sub(stall_since) >= resp_ms {
+                // A session that failed owes only its alert: a peer that does not read it is not
+                // waited on, even with the response timeout off.
+                let limit = match (resp_ms, conn.core.tls_failed) {
+                    (0, true) => CLOSING_STALL_MS,
+                    (ms, _) => ms,
+                };
+                if limit > 0 && now.saturating_sub(stall_since) >= limit {
                     ids.push(id);
                     continue;
                 }
