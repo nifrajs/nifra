@@ -173,6 +173,10 @@ impl WsConn {
         self.deflate.is_some()
     }
 
+    pub fn stateless_deflate_key(&self) -> Option<(u8, u32, usize)> {
+        self.deflate.as_ref()?.stateless_cache_key()
+    }
+
     pub fn cork_begin(&mut self) {
         if self.cork_buf.is_none() {
             self.cork_buf = Some(Vec::with_capacity(4096));
@@ -329,9 +333,7 @@ impl WsConn {
                 input[mask_off + 3],
             ];
             let mut payload = input[payload_off..frame_end].to_vec();
-            for (i, byte) in payload.iter_mut().enumerate() {
-                *byte ^= mask[i & 3];
-            }
+            unmask_in_place(&mut payload, mask);
             pos = frame_end;
             self.ping_sent = false;
             self.frame_seen = true;
@@ -443,5 +445,39 @@ impl WsConn {
         }
         out_events.push(WsEvent::ProtocolError(code));
         (consumed, true)
+    }
+}
+
+#[inline]
+fn unmask_in_place(payload: &mut [u8], mask: [u8; 4]) {
+    let mask64 = u64::from_ne_bytes([
+        mask[0], mask[1], mask[2], mask[3], mask[0], mask[1], mask[2], mask[3],
+    ]);
+    let (chunks, rest) = payload.as_chunks_mut::<8>();
+    for chunk in chunks {
+        *chunk = (u64::from_ne_bytes(*chunk) ^ mask64).to_ne_bytes();
+    }
+    for (i, byte) in rest.iter_mut().enumerate() {
+        *byte ^= mask[i & 3];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unmask_in_place;
+
+    #[test]
+    fn unmask_in_place_matches_byte_loop_across_alignment_lengths() {
+        let mask = [0x37, 0xFA, 0x21, 0x3D];
+        for len in 0..=19 {
+            let orig: Vec<u8> = (0..len).map(|i| (i * 31 + 7) as u8).collect();
+            let mut expected = orig.clone();
+            for (i, b) in expected.iter_mut().enumerate() {
+                *b ^= mask[i & 3];
+            }
+            let mut actual = orig;
+            unmask_in_place(&mut actual, mask);
+            assert_eq!(actual, expected, "length {len}");
+        }
     }
 }

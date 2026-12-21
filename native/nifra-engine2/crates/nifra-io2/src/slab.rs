@@ -76,10 +76,8 @@ impl<T> ConnSlab<T> {
             return None;
         }
         let val = slot.value.take()?;
-        if slot.gen < MAX_GEN {
-            slot.gen += 1;
-            self.free.push(idx as u32);
-        }
+        slot.gen = if slot.gen >= MAX_GEN { 1 } else { slot.gen + 1 };
+        self.free.push(idx as u32);
         self.active -= 1;
         Some(val)
     }
@@ -89,10 +87,8 @@ impl<T> ConnSlab<T> {
         for (idx, slot) in self.slots.iter_mut().enumerate() {
             if let Some(val) = slot.value.take() {
                 let id = ((u32::from(slot.gen)) << SLOT_BITS) | (idx as u32);
-                if slot.gen < MAX_GEN {
-                    slot.gen += 1;
-                    self.free.push(idx as u32);
-                }
+                slot.gen = if slot.gen >= MAX_GEN { 1 } else { slot.gen + 1 };
+                self.free.push(idx as u32);
                 out.push((id, val));
             }
         }
@@ -134,5 +130,25 @@ mod tests {
         assert_ne!(id1, id2);
         assert!(slab.get_mut(id1).is_none());
         assert_eq!(slab.get_mut(id2).copied(), Some(20));
+    }
+
+    #[test]
+    fn conn_slab_wraps_generation_and_recycles_slot_past_max_gen() {
+        let mut slab = ConnSlab::with_capacity(2);
+        let mut last_id = 0;
+        for _ in 0..usize::from(MAX_GEN) {
+            let id = slab.insert(1u32).expect("slot must stay reusable");
+            assert_eq!(id & SLOT_MASK, 0, "slot 0 must be recycled");
+            last_id = id;
+            assert_eq!(slab.remove(id), Some(1));
+        }
+        assert_eq!((last_id >> SLOT_BITS) as u16, MAX_GEN);
+
+        let wrapped = slab
+            .insert(2u32)
+            .expect("slot 0 must wrap generation instead of retiring");
+        assert_eq!(wrapped & SLOT_MASK, 0);
+        assert_eq!((wrapped >> SLOT_BITS) as u16, 1);
+        assert_eq!(slab.get_mut(wrapped).copied(), Some(2));
     }
 }

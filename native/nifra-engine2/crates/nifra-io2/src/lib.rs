@@ -20,7 +20,7 @@ pub use transport::{
 };
 pub use uv::{ConnAction, SocketConfig, UvBatchWriter, UvCallbacks, UvServer};
 #[cfg(unix)]
-pub use uv_events::monotonic_ms;
+pub use uv_events::loop_now_ms;
 
 /// Engine v2 IO transport marker.
 pub const IO_ABI_VERSION: u32 = 2;

@@ -110,6 +110,16 @@ impl DeflateContext {
         self.cfg.max_decompressed_size
     }
 
+    /// When `server_no_context_takeover` is negotiated, returns `(server_max_window_bits, level, threshold)`
+    /// so pub/sub broadcasts can compress once per window/level instead of once per subscriber.
+    pub fn stateless_cache_key(&self) -> Option<(u8, u32, usize)> {
+        self.encoder.is_none().then_some((
+            self.negotiated.server_max_window_bits.clamp(9, 15),
+            self.cfg.level.min(9),
+            self.cfg.threshold,
+        ))
+    }
+
     /// Compress `payload` if it meets `threshold`, invoking `f` with the raw RFC 7692 bytes.
     /// Returns `true` if `f` was invoked (compressed frame emitted), `false` to send uncompressed.
     pub fn compress_into(&mut self, payload: &[u8], f: impl FnOnce(&[u8])) -> bool {

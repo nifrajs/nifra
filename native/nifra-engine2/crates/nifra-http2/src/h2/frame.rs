@@ -28,6 +28,7 @@ pub const ERR_NO_ERROR: u32 = 0x0;
 pub const ERR_PROTOCOL_ERROR: u32 = 0x1;
 pub const ERR_INTERNAL_ERROR: u32 = 0x2;
 pub const ERR_FLOW_CONTROL_ERROR: u32 = 0x3;
+pub const ERR_STREAM_CLOSED: u32 = 0x5;
 pub const ERR_FRAME_SIZE_ERROR: u32 = 0x6;
 pub const ERR_REFUSED_STREAM: u32 = 0x7;
 pub const ERR_CANCEL: u32 = 0x8;

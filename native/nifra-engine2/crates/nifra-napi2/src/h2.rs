@@ -146,7 +146,7 @@ pub(crate) fn on_h2_data(
             } else {
                 #[cfg(unix)]
                 {
-                    nifra_io2::monotonic_ms()
+                    nifra_io2::loop_now_ms()
                 }
                 #[cfg(not(unix))]
                 {
@@ -249,7 +249,9 @@ pub(crate) fn on_h2_data(
                         st.ws_pubsub.unsubscribe_all(ws_id);
                     }
                     if let Some((ws_id, _, _, true)) = out {
-                        crate::ws::retire_overflowed_h2_ws(&mut st, ws_id, conn_id, stream_id);
+                        crate::ws::retire_overflowed_h2_ws(
+                            &mut st, ws_id, conn_id, stream_id, &ws_events,
+                        );
                     }
                     out.map(|(ws_id, was_open, should_close, _)| {
                         (ws_id, was_open, should_close, ws_events)

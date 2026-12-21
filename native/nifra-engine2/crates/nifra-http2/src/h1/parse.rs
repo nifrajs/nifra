@@ -5,7 +5,7 @@ use std::mem::MaybeUninit;
 
 use super::chunked::{decode_chunked, ChunkResume, ChunkedStatus};
 use super::smuggling::{
-    absolute_form_path, is_routable_target, is_valid_host, lines_end_in_crlf, method_to_idx,
+    absolute_form_parts, is_routable_target, is_valid_host, lines_end_in_crlf, method_to_idx,
     parse_trimmed_u64, trim_ows,
 };
 
@@ -180,7 +180,10 @@ pub fn parse_http1_resume<'a>(
 
     let method = req.method.ok_or(ParseError::Malformed)?;
     let raw_target = req.path.ok_or(ParseError::Malformed)?;
-    let raw_target = absolute_form_path(method, raw_target).unwrap_or(raw_target);
+    let (abs_authority, raw_target) = match absolute_form_parts(method, raw_target) {
+        Some((authority, path)) => (Some(authority), path),
+        None => (None, raw_target),
+    };
     if !is_routable_target(method, raw_target) {
         return Err(ParseError::Malformed);
     }
@@ -264,6 +267,11 @@ pub fn parse_http1_resume<'a>(
     }
     if has_te && content_length.is_some() {
         return Err(ParseError::ContentLengthWithTransferEncoding);
+    }
+    // RFC 9112 §3.2.2: when an absolute-form request-target is received, its authority takes
+    // precedence over the Host header field.
+    if let Some(authority) = abs_authority {
+        host = Some(authority);
     }
 
     let mut keep_alive = !close_seen && !(http10 && has_te) && (keep_alive_seen || !http10);

@@ -43,6 +43,7 @@ pub(crate) struct UvApi {
     pub req_set_data: unsafe extern "C" fn(*mut c_void, *mut c_void),
     pub queue_work:
         unsafe extern "C" fn(*mut c_void, *mut c_void, UvWorkCb, UvAfterWorkCb) -> c_int,
+    pub now: unsafe extern "C" fn(*const c_void) -> u64,
     pub poll_size: usize,
     pub check_size: usize,
     pub timer_size: usize,
@@ -101,6 +102,7 @@ pub(crate) fn uv_api() -> io::Result<&'static UvApi> {
                 req_get_data: resolve_sym(b"uv_req_get_data\0")?,
                 req_set_data: resolve_sym(b"uv_req_set_data\0")?,
                 queue_work: resolve_sym(b"uv_queue_work\0")?,
+                now: resolve_sym(b"uv_now\0")?,
                 poll_size,
                 check_size,
                 timer_size,

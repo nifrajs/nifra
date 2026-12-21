@@ -70,10 +70,11 @@ pub fn is_authority_target(target: &str) -> bool {
     }
 }
 
-/// RFC 9112 3.2.2: for an absolute-form target (`http://host/path?query`) return the origin-form
-/// remainder. `None` when the target is not absolute-form or its authority is not a plain host.
+/// RFC 9112 3.2.2: for an absolute-form target (`http://host/path?query`) return
+/// `(authority, origin_form_path)`. `None` when the target is not absolute-form or its authority
+/// is not a plain host.
 #[inline]
-pub fn absolute_form_path<'a>(method: &str, target: &'a str) -> Option<&'a str> {
+pub fn absolute_form_parts<'a>(method: &str, target: &'a str) -> Option<(&'a str, &'a str)> {
     if method == "CONNECT" || target.starts_with('/') {
         return None;
     }
@@ -90,7 +91,14 @@ pub fn absolute_form_path<'a>(method: &str, target: &'a str) -> Option<&'a str> 
     if !path.starts_with('/') || authority.contains('@') || !is_valid_host(authority) {
         return None;
     }
-    Some(path)
+    Some((authority, path))
+}
+
+/// RFC 9112 3.2.2: for an absolute-form target (`http://host/path?query`) return the origin-form
+/// remainder. `None` when the target is not absolute-form or its authority is not a plain host.
+#[inline]
+pub fn absolute_form_path<'a>(method: &str, target: &'a str) -> Option<&'a str> {
+    absolute_form_parts(method, target).map(|(_, path)| path)
 }
 
 /// Validate request-target form against the method (origin-form, asterisk-form, authority-form).

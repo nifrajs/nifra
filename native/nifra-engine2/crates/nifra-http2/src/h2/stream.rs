@@ -114,6 +114,31 @@ fn is_valid_field_name(name: &str) -> bool {
         })
 }
 
+/// RFC 9110 5.6.2 token: the form a request method must take.
+fn is_method_token(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes().all(|b| {
+            b.is_ascii_alphanumeric()
+                || matches!(
+                    b,
+                    b'!' | b'#'
+                        | b'$'
+                        | b'%'
+                        | b'&'
+                        | b'\''
+                        | b'*'
+                        | b'+'
+                        | b'-'
+                        | b'.'
+                        | b'^'
+                        | b'_'
+                        | b'`'
+                        | b'|'
+                        | b'~'
+                )
+        })
+}
+
 fn is_valid_scheme(s: &str) -> bool {
     let bytes = s.as_bytes();
     let Some((&first, rest)) = bytes.split_first() else {
@@ -138,6 +163,7 @@ pub(crate) fn validate_trailers(headers: &[(String, String)]) -> Result<(), u32>
             || !is_valid_field_name(k)
             || is_malformed_field_value(v)
             || is_connection_specific(k)
+            || (k == "te" && !v.trim().eq_ignore_ascii_case("trailers"))
         {
             return Err(ERR_PROTOCOL_ERROR);
         }
@@ -254,7 +280,7 @@ pub(crate) fn build_partial_stream(
         }
     }
     let is_connect = method == "CONNECT";
-    if method.is_empty() {
+    if !is_method_token(&method) {
         return Err(ERR_PROTOCOL_ERROR);
     }
     if protocol.is_some() && !is_connect {
@@ -450,6 +476,29 @@ mod tests {
         }
         let mut ok = request_with(("x-token_1.~", "1"));
         assert!(build_partial_stream(&mut ok, 1024).is_ok());
+    }
+
+    #[test]
+    fn a_method_must_be_a_token_but_extension_methods_stay_valid() {
+        let with_method = |m: &str| {
+            let mut headers = request_with(("x-a", "1"));
+            headers[0].1 = m.to_owned();
+            build_partial_stream(&mut headers, 1024)
+        };
+        for bad in ["G ET", "GE\tT", "G(ET)", "G@T", ""] {
+            assert!(with_method(bad).is_err(), "{bad:?} must be refused");
+        }
+        for good in ["GET", "PURGE", "M-SEARCH", "X.custom_1"] {
+            assert!(with_method(good).is_ok(), "{good:?} must be accepted");
+        }
+    }
+
+    #[test]
+    fn trailers_restrict_te_to_the_trailers_value() {
+        let te = |v: &str| vec![("te".to_owned(), v.to_owned())];
+        assert!(validate_trailers(&te("gzip")).is_err());
+        assert!(validate_trailers(&te("trailers, gzip")).is_err());
+        assert!(validate_trailers(&te("trailers")).is_ok());
     }
 
     #[test]

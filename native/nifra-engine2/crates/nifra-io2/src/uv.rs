@@ -161,6 +161,9 @@ pub(crate) struct ClientConn {
     pub accepted_ms: u64,
     /// `written_total` as of the last sweep: a difference means the response made progress.
     pub progress_seen: u64,
+    /// Where the response deadline counts from: the read that began the response, then each
+    /// write progress. Reads never renew it, so pipelined input cannot postpone expiry.
+    pub resp_ref_ms: Option<u64>,
 }
 
 pub(crate) struct UvPollState {
@@ -236,7 +239,9 @@ impl UvServer {
         let listener_poll = alloc_handle(uv.poll_size)?;
         let check_handle = alloc_handle(uv.check_size)?;
         let timer_handle = alloc_handle(uv.timer_size)?;
-        let initial_now_ms = crate::uv_events::monotonic_ms();
+        crate::uv_events::bind_loop(uv_loop);
+        // SAFETY: `uv_loop` is the live loop this server was started on.
+        let initial_now_ms = unsafe { (uv.now)(uv_loop) };
 
         let lfd = listener_fd.as_raw_fd();
         let state = Rc::new(RefCell::new(UvPollState {

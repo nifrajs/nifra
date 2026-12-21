@@ -2,12 +2,11 @@
 
 #![cfg(unix)]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_void};
 use std::os::fd::AsRawFd;
 use std::rc::Rc;
-use std::sync::OnceLock;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use nifra_http2::date;
 
@@ -33,10 +32,25 @@ fn restarts_header_deadline(
     was_streaming || !head_carried_over || head_fresh || !has_deadline
 }
 
+thread_local! {
+    static LOOP: Cell<*mut c_void> = const { Cell::new(std::ptr::null_mut()) };
+}
+
+/// Remember this thread's loop so `loop_now_ms` can read its clock outside a connection callback.
+pub(crate) fn bind_loop(uv_loop: *mut c_void) {
+    LOOP.with(|l| l.set(uv_loop));
+}
+
+/// Loop time in milliseconds: the one clock every connection timestamp and deadline uses, so
+/// values from different call sites always compare. `0` before a loop is bound.
 #[inline]
-pub fn monotonic_ms() -> u64 {
-    static START: OnceLock<Instant> = OnceLock::new();
-    START.get_or_init(Instant::now).elapsed().as_millis() as u64
+pub fn loop_now_ms() -> u64 {
+    let uv_loop = LOOP.with(Cell::get);
+    match uv_api() {
+        // SAFETY: a bound loop outlives the server on this thread, and `uv_now` only reads it.
+        Ok(uv) if !uv_loop.is_null() => unsafe { (uv.now)(uv_loop) },
+        _ => 0,
+    }
 }
 
 pub(crate) struct ClientCtx {
@@ -131,7 +145,8 @@ pub(crate) unsafe extern "C" fn on_listener_event(
             }
         }
         let raw_fd = core.fd.as_raw_fd();
-        let now = monotonic_ms();
+        // SAFETY: `st.uv_loop` is valid on this thread.
+        let now = unsafe { (uv.now)(st.uv_loop) };
         let Some(conn_id) = st.conns.insert(ClientConn {
             core,
             poll_handle,
@@ -143,6 +158,7 @@ pub(crate) unsafe extern "C" fn on_listener_event(
             was_busy: false,
             accepted_ms: now,
             progress_seen: 0,
+            resp_ref_ms: None,
         }) else {
             // SAFETY: Handle was just allocated and never initialized with libuv.
             unsafe { free_handle(poll_handle, uv.poll_size) };
@@ -184,6 +200,7 @@ pub(crate) unsafe extern "C" fn on_client_event(handle: *mut c_void, status: c_i
         let mut notify_writable = false;
         {
             let mut st = state.borrow_mut();
+            let uv_loop = st.uv_loop;
             if let Some(conn) = st.conns.get_mut(conn_id) {
                 let before = conn.core.pending_write_bytes();
                 let act = conn.core.flush_queued();
@@ -191,7 +208,8 @@ pub(crate) unsafe extern "C" fn on_client_event(handle: *mut c_void, status: c_i
                 if after == 0 {
                     conn.write_stall_since_ms = None;
                 } else if after < before || conn.write_stall_since_ms.is_none() {
-                    conn.write_stall_since_ms = Some(monotonic_ms());
+                    // SAFETY: `uv_loop` is valid on this thread.
+                    conn.write_stall_since_ms = Some(unsafe { (uv.now)(uv_loop) });
                 }
                 match act {
                     FlushAction::Close | FlushAction::CloseDropped => close_now = true,
@@ -284,7 +302,8 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
             || st.cfg.request_timeout_ms > 0
             || st.cfg.headers_timeout_ms > 0
             || st.cfg.response_timeout_ms > 0;
-        let now = monotonic_ms();
+        // SAFETY: `st.uv_loop` is valid on this thread.
+        let now = unsafe { (uv.now)(st.uv_loop) };
         let max_write = st.cfg.max_write_buf_bytes;
         let UvPollState {
             ref mut conns,
@@ -300,6 +319,9 @@ fn handle_readable(state: &Rc<RefCell<UvPollState>>, uv: &UvApi, conn_id: u32) {
                     }
                     conn.core.consume_read(consumed);
                     conn.last_active_ms = now;
+                    // Armed by the first read of a response's request only: later input must not
+                    // push the response deadline back.
+                    conn.resp_ref_ms.get_or_insert(now);
                     let head_carried_over = std::mem::replace(
                         &mut conn.headers_partial,
                         body_req_id.is_none() && !conn.core.read_buf.is_empty(),
@@ -498,7 +520,6 @@ fn now_ms() -> u64 {
 pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
     let wall_now = now_ms();
     date::set_cached_secs(wall_now / 1000);
-    let now = monotonic_ms();
     let Ok(uv) = uv_api() else { return };
     // SAFETY: `handle` data holds a leaked `Box<Rc<RefCell<UvPollState>>>`.
     let Some(state) = (unsafe { clone_poll_state(uv, handle) }) else {
@@ -507,6 +528,8 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
     let mut aborted: Vec<u32> = Vec::new();
     let expired = {
         let mut st = state.borrow_mut();
+        // SAFETY: `st.uv_loop` is valid on this thread.
+        let now = unsafe { (uv.now)(st.uv_loop) };
         st.cached_now_ms = now;
         resume_listener_if_paused(&mut st);
         let idle_ms = st.cfg.idle_timeout_ms;
@@ -634,22 +657,27 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
                 // Response bytes left since the last sweep: the deadline runs from that progress.
                 conn.progress_seen = conn.core.written_total;
                 conn.last_active_ms = now;
+                conn.resp_ref_ms = Some(now);
             }
             if !has_pending_output {
                 let elapsed = now.saturating_sub(conn.last_active_ms);
                 let idle = cbs.as_mut().is_none_or(|cb| cb.is_conn_idle(id));
                 if !idle {
                     conn.was_busy = true;
-                } else if conn.was_busy {
-                    // The response just finished: the keep-alive idle window starts now, not at the read.
-                    conn.was_busy = false;
-                    conn.last_active_ms = now;
-                    continue;
+                } else {
+                    conn.resp_ref_ms = None;
+                    if conn.was_busy {
+                        // The response just finished: the keep-alive idle window starts now, not at the read.
+                        conn.was_busy = false;
+                        conn.last_active_ms = now;
+                        continue;
+                    }
                 }
                 if (!partial && idle && idle_ms > 0 && elapsed >= idle_ms)
                     || (!idle
                         && resp_ms > 0
-                        && elapsed >= resp_ms
+                        && now.saturating_sub(conn.resp_ref_ms.unwrap_or(conn.last_active_ms))
+                            >= resp_ms
                         && cbs.as_mut().is_some_and(|cb| cb.is_awaiting_response(id)))
                 {
                     ids.push(id);

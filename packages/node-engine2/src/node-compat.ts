@@ -586,6 +586,9 @@ export function fromNodeMiddleware(
         const mw = middlewares[idx++]
         if (mw === undefined) {
           chainStopped = true
+          // A response already committed settles through `pair.response`; reporting a pass-through
+          // here would race that and drop it.
+          if (pair.res.headersSent) return
           cleanup(undefined)
           return
         }
