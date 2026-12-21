@@ -31,7 +31,7 @@ function createIncomingMessage(
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion lint/plugin/noChainedTypeAssertions: IncomingMessage uses the stream methods and peer fields provided by CompatSocket; Rust owns the real socket.
   const req = new IncomingMessage(socket as unknown as Socket)
   req.method = request.method
-  req.url = `${url.pathname}${url.search}`
+  req.url = control?.rawUrl ?? `${url.pathname}${url.search}`
   req.httpVersion = control?.isH2 ? "2.0" : "1.1"
   req.httpVersionMajor = control?.isH2 ? 2 : 1
   req.httpVersionMinor = control?.isH2 ? 0 : 1
@@ -92,12 +92,17 @@ export const SOURCE = Symbol.for("nifra.engine.source")
 export interface EngineRequestControl {
   readonly clientIp?: string | undefined
   readonly isH2?: boolean
+  readonly rawUrl?: string | undefined
   readonly trailers?: Readonly<Record<string, string>>
   writeInformational?(
     status: number,
     headers: Readonly<Record<string, string | readonly string[]>>,
   ): boolean
-  setTrailers?(trailers: Readonly<Record<string, string>>): boolean
+  setTrailers?(
+    trailers:
+      | Readonly<Record<string, string | readonly string[]>>
+      | readonly (readonly [string, string])[],
+  ): boolean
   getPeerCertificate?(detailed?: boolean): PeerCertificateInfo | null
 }
 
@@ -326,18 +331,23 @@ function normalizeHintsRecord(
 
 function normalizeTrailers(
   headers: OutgoingHttpHeaders | readonly [string, string][],
-): Record<string, string> {
-  const out: Record<string, string> = {}
+): [string, string][] {
+  const out: [string, string][] = []
   if (Array.isArray(headers)) {
     for (const entry of headers) {
       const k = entry[0]
       const v = entry[1]
-      if (typeof k === "string" && v !== undefined) out[k] = String(v)
+      if (typeof k === "string" && v !== undefined) out.push([k, String(v)])
     }
     return out
   }
   for (const [k, v] of Object.entries(headers)) {
-    if (v !== undefined) out[k] = Array.isArray(v) ? v.join(", ") : String(v)
+    if (v === undefined) continue
+    if (Array.isArray(v)) {
+      for (const item of v) out.push([k, String(item)])
+    } else {
+      out.push([k, String(v)])
+    }
   }
   return out
 }

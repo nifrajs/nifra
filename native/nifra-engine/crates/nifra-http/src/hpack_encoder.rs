@@ -10,9 +10,40 @@ use crate::h2::{encode_hpack_int, HUFFMAN_TABLE, STATIC_TABLE};
 /// What a peer's table holds until its `SETTINGS_HEADER_TABLE_SIZE` says otherwise.
 const PEER_DEFAULT_TABLE: usize = 4096;
 
+#[derive(Clone, Copy)]
+struct DynEntry {
+    off: usize,
+    name_len: usize,
+    val_len: usize,
+}
+
+impl DynEntry {
+    #[inline]
+    fn entry_len(self) -> usize {
+        self.name_len + self.val_len
+    }
+
+    #[inline]
+    fn hpack_size(self) -> usize {
+        self.entry_len() + 32
+    }
+
+    #[inline]
+    fn name(self, arena: &[u8]) -> &[u8] {
+        &arena[self.off..self.off + self.name_len]
+    }
+
+    #[inline]
+    fn value(self, arena: &[u8]) -> &[u8] {
+        let start = self.off + self.name_len;
+        &arena[start..start + self.val_len]
+    }
+}
+
 pub(crate) struct HpackEncoder {
-    /// Newest first.
-    dynamic: VecDeque<(Box<str>, Box<[u8]>)>,
+    /// Newest first; offsets are strictly ascending from back (oldest) to front (newest).
+    dynamic: VecDeque<DynEntry>,
+    arena: Vec<u8>,
     size: usize,
     max_size: usize,
     cap: usize,
@@ -137,6 +168,7 @@ impl HpackEncoder {
         let max_size = cap.min(PEER_DEFAULT_TABLE);
         Self {
             dynamic: VecDeque::new(),
+            arena: Vec::new(),
             size: 0,
             max_size,
             cap,
@@ -157,10 +189,45 @@ impl HpackEncoder {
     fn evict(&mut self, limit: usize) {
         while self.size > limit {
             match self.dynamic.pop_back() {
-                Some((name, value)) => self.size -= name.len() + value.len() + 32,
+                Some(entry) => self.size -= entry.hpack_size(),
                 None => self.size = 0,
             }
         }
+        if self.dynamic.is_empty() {
+            self.arena.clear();
+        }
+    }
+
+    fn compact(&mut self) {
+        let mut write = 0usize;
+        for entry in self.dynamic.iter_mut().rev() {
+            let len = entry.entry_len();
+            if entry.off != write {
+                self.arena.copy_within(entry.off..entry.off + len, write);
+                entry.off = write;
+            }
+            write += len;
+        }
+        self.arena.truncate(write);
+    }
+
+    fn insert(&mut self, name: &[u8], value: &[u8], hpack_size: usize) {
+        self.evict(self.max_size.saturating_sub(hpack_size));
+        let raw_len = name.len() + value.len();
+        if self.arena.len().saturating_add(raw_len) > self.max_size.max(256).saturating_mul(2)
+            && !self.dynamic.is_empty()
+        {
+            self.compact();
+        }
+        let off = self.arena.len();
+        self.arena.extend_from_slice(name);
+        self.arena.extend_from_slice(value);
+        self.dynamic.push_front(DynEntry {
+            off,
+            name_len: name.len(),
+            val_len: value.len(),
+        });
+        self.size += hpack_size;
     }
 
     /// Open a header block. A size change must lead it (RFC 7541 section 4.2).
@@ -190,9 +257,10 @@ impl HpackEncoder {
             }
         }
         let sensitive = is_sensitive(name);
-        for (at, (entry, held)) in self.dynamic.iter().enumerate() {
-            if **entry == *name {
-                if !sensitive && **held == *value {
+        let name_bytes = name.as_bytes();
+        for (at, entry) in self.dynamic.iter().enumerate() {
+            if entry.name(&self.arena) == name_bytes {
+                if !sensitive && entry.value(&self.arena) == value {
                     encode_hpack_int(STATIC_TABLE.len() + 1 + at, 7, 0x80, out);
                     return;
                 }
@@ -206,9 +274,7 @@ impl HpackEncoder {
             literal(0x00, 4, name_index, name, value, out);
         } else {
             literal(0x40, 6, name_index, name, value, out);
-            self.evict(self.max_size.saturating_sub(size));
-            self.dynamic.push_front((name.into(), value.into()));
-            self.size += size;
+            self.insert(name_bytes, value, size);
         }
     }
 }
@@ -216,6 +282,7 @@ impl HpackEncoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::h2::HpackDecoder;
 
     #[test]
     fn static_names_point_at_their_first_table_entry() {
@@ -224,6 +291,38 @@ mod tests {
                 let first = STATIC_TABLE.iter().position(|&(n, _)| n == name);
                 assert_eq!(Some(index - 1), first, "{name} at {at}");
             }
+        }
+    }
+
+    #[test]
+    fn arena_compacts_without_corrupting_dynamic_table() {
+        let mut encoder = HpackEncoder::new(1024);
+        let mut decoder = HpackDecoder::new(1024, 64 * 1024);
+        let names = [
+            "x-alpha",
+            "x-beta",
+            "x-gamma",
+            "x-delta",
+            "x-epsilon",
+            "x-zeta",
+            "x-eta",
+        ];
+        let mut block = Vec::new();
+        for i in 0..200usize {
+            block.clear();
+            encoder.begin(&mut block);
+            let name = names[i % names.len()];
+            let val = format!("value-{i:03}-{}", "a".repeat(i % 48));
+            encoder.field(name, val.as_bytes(), &mut block);
+            let decoded = decoder.decode(&block).expect("valid HPACK block");
+            assert_eq!(decoded.len(), 1);
+            assert_eq!(&*decoded[0].0, name);
+            assert_eq!(&*decoded[0].1, val.as_str());
+            assert!(
+                encoder.arena.len() <= encoder.max_size.max(256) * 2,
+                "arena grew unboundedly: {}",
+                encoder.arena.len()
+            );
         }
     }
 }

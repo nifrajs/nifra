@@ -47,7 +47,7 @@ test("the query reaches the app with and without one", async () => {
 
 test("an absolute-form target routes by its path and keeps its query", async () => {
   assert.deepEqual(await get(plain.port, "http://elsewhere.test/q?a=3"), {
-    url: "http://example.test/q?a=3",
+    url: "http://elsewhere.test/q?a=3",
   })
 })
 

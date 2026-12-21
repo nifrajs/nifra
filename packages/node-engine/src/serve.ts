@@ -15,7 +15,7 @@ import { createPrivateKey, X509Certificate } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
 import { createRequire, Module } from "node:module"
 import { dirname, join, resolve } from "node:path"
-import { Duplex } from "node:stream"
+import { Duplex, Readable } from "node:stream"
 import { fileURLToPath } from "node:url"
 import { serve as serveNode } from "@nifrajs/node"
 import {
@@ -85,6 +85,7 @@ const FLAG_CHUNKED = 1 << 12
 const FLAG_HAS_CT = 1 << 13
 const FLAG_STREAM_BODY = 1 << 14
 const FLAG_HAS_HOST = 1 << 15
+const FLAG_HAS_QUERY = 1 << 16
 
 const DEFAULT_DRAIN_MS = 10_000
 const DRAIN_POLL_MS = 10
@@ -1032,7 +1033,7 @@ for (const name of ["arrayBuffer", "bytes", "text", "json", "blob", "formData", 
     configurable: true,
     writable: true,
     value(this: Request): unknown {
-      limitBody(this)
+      if (!(this.body?.locked ?? false)) limitBody(this)
       return native.call(this)
     },
   })
@@ -1042,6 +1043,12 @@ for (const name of ["arrayBuffer", "bytes", "text", "json", "blob", "formData", 
 const unlimitedReaders = (request: Request): Request => {
   const own: Request = Object.getPrototypeOf(request)
   return own === StreamedRequest.prototype ? Request.prototype : own
+}
+
+/** Node's own disturbance state, which also covers readers and iterators the engine never wrapped. */
+function isBodyDisturbed(body: NonNullable<Request["body"]>): boolean {
+  // Readable.isDisturbed accepts web streams at runtime; its typings omit the Fetch ReadableStream overload.
+  return Reflect.apply(Readable.isDisturbed, Readable, [body]) === true
 }
 
 const FORBIDDEN_FETCH_METHODS = new Set(["CONNECT", "TRACE", "TRACK"])
@@ -1088,11 +1095,19 @@ const RawMethodRequest = /* @__PURE__ */ (() => {
     }
 
     get bodyUsed(): boolean {
-      return this.bodyConsumed || (this.bodyValue?.locked ?? false)
+      return this.bodyValue !== null && (this.bodyConsumed || isBodyDisturbed(this.bodyValue))
     }
 
     private consume(): Response {
-      if (this.bodyUsed) throw new TypeError("Body already used")
+      if (this.bodyValue === null) {
+        return new Response(null, { headers: this.headers })
+      }
+      if (this.bodyConsumed || isBodyDisturbed(this.bodyValue)) {
+        throw new TypeError("Body is unusable: Body has already been read")
+      }
+      if (this.bodyValue.locked) {
+        throw new TypeError("Body is unusable: Body is locked")
+      }
       this.source.limitBody()
       this.bodyConsumed = true
       return new Response(this.bodyValue, { headers: this.headers })
@@ -1124,7 +1139,9 @@ const RawMethodRequest = /* @__PURE__ */ (() => {
     }
 
     clone(): Request {
-      if (this.bodyUsed) throw new TypeError("Request body is already used")
+      if (this.bodyUsed || (this.bodyValue?.locked ?? false)) {
+        throw new TypeError("Request body is already used")
+      }
       const [original, copy] = this.bodyValue?.tee() ?? [null, null]
       this.bodyValue = original
       return new RawMethodRequest(this.source, this.signal, copy)
@@ -1226,6 +1243,7 @@ class RustBatchSource {
   private readonly flags: number
   private readonly protocol: string
   private readonly target: string
+  private readonly wireTarget: string
   private readonly authority: string | undefined
   private readonly bodyLen: number
   private bodyText: string | null
@@ -1247,6 +1265,7 @@ class RustBatchSource {
     pathname: string,
     search: string,
     target: string,
+    wireTarget: string,
     authority: string | undefined,
     flags: number,
     protocol: string,
@@ -1262,6 +1281,7 @@ class RustBatchSource {
     this.pathname = pathname
     this.search = search
     this.target = target
+    this.wireTarget = wireTarget
     this.authority = authority
     this.flags = flags
     this.protocol = protocol
@@ -1294,6 +1314,10 @@ class RustBatchSource {
 
   get isH2(): boolean {
     return (this.flags & FLAG_IS_H2) !== 0
+  }
+
+  get rawUrl(): string {
+    return this.wireTarget
   }
 
   get isStreamingBody(): boolean {
@@ -1481,9 +1505,25 @@ class RustBatchSource {
     return this.trailersValue
   }
 
-  setTrailers(trailers: Readonly<Record<string, string>>): boolean {
+  setTrailers(
+    trailers:
+      | Readonly<Record<string, string | readonly string[]>>
+      | readonly (readonly [string, string])[],
+  ): boolean {
     if (this.id < 0 || !this.isH2) return false
-    return this.server.setResponseTrailers(this.id, Object.entries(trailers).flat())
+    const flat: string[] = []
+    if (Array.isArray(trailers)) {
+      for (const [k, v] of trailers) flat.push(k, v)
+    } else {
+      for (const [k, v] of Object.entries(trailers)) {
+        if (Array.isArray(v)) {
+          for (const item of v) flat.push(k, item)
+        } else if (typeof v === "string") {
+          flat.push(k, v)
+        }
+      }
+    }
+    return this.server.setResponseTrailers(this.id, flat)
   }
 
   writeInformational(
@@ -2230,6 +2270,14 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       const [first] = pending
       const only =
         first === undefined ? null : pending.length === 1 ? first : Buffer.concat(pending)
+      const actual = only?.byteLength ?? 0
+      if (declared !== undefined && actual !== declared) {
+        throw new RangeError(
+          actual > declared
+            ? "response body is longer than its Content-Length"
+            : "response body is shorter than its Content-Length",
+        )
+      }
       writeBuffered(source, status, headers, cookies, only, false, defaultType)
       return
     }
@@ -2313,7 +2361,10 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     isHead: boolean,
     defaultBodyType?: string,
   ): void => {
-    if (source.aborted || source.settled) return
+    if (source.aborted || source.settled) {
+      if (outcome.kind === "response") void outcome.response.body?.cancel().catch(() => undefined)
+      return
+    }
     try {
       if (outcome.kind === "json" || outcome.kind === "body") {
         const { body, headers, status } = outcome
@@ -2546,6 +2597,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
         if (!socket.accepted && !source.settled && !source.aborted) {
           settleOutcome(source, { kind: "response", response: settled }, false)
         } else {
+          void settled.body?.cancel().catch(() => undefined)
           socket.destroy()
         }
         return
@@ -2800,23 +2852,26 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     const ctOff = inMeta[b + 8] ?? 0
     const ctLen = inMeta[b + 9] ?? 0
 
+    const hasQuery = queryLen !== 0 || (flags & FLAG_HAS_QUERY) !== 0
     const rawPath = inData.toString("latin1", pathOff, pathOff + pathLen)
     let pathname: string
     let search: string
     let target: string
-    if (queryLen === 0 && !policy.normalizeTarget && rawPath.charCodeAt(0) === 47) {
+    let wireTarget: string
+    if (!hasQuery && !policy.normalizeTarget && rawPath.charCodeAt(0) === 47) {
       pathname = rawPath
       search = ""
       target = rawPath
+      wireTarget = rawPath
     } else {
       const rawQuery =
         queryLen === 0 ? "" : inData.toString("latin1", queryOff, queryOff + queryLen)
-      const asSent = queryLen === 0 ? rawPath : `${rawPath}?${rawQuery}`
+      const asSent = hasQuery ? `${rawPath}?${rawQuery}` : rawPath
+      wireTarget = asSent
       target = resolveRequestTarget(asSent, policy.normalizeTarget)
-      const queryStart =
-        target === asSent ? (queryLen === 0 ? -1 : rawPath.length) : target.indexOf("?")
+      const queryStart = target === asSent ? (hasQuery ? rawPath.length : -1) : target.indexOf("?")
       pathname = queryStart === -1 ? target : target.slice(0, queryStart)
-      search = queryStart === -1 ? "" : target.slice(queryStart)
+      search = queryStart === -1 || queryStart + 1 === target.length ? "" : target.slice(queryStart)
     }
 
     let bodyText: string | null = null
@@ -2858,6 +2913,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       pathname,
       search,
       target,
+      wireTarget,
       authority,
       flags,
       protocol,
@@ -2893,7 +2949,11 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
           inflight.set(reqId, source)
           staticAnswer.then(
             (settled) => {
-              if (source.aborted || source.settled) return
+              if (source.aborted || source.settled) {
+                if (settled?.kind === "response")
+                  void settled.response.body?.cancel().catch(() => undefined)
+                return
+              }
               if (settled === undefined) {
                 if (isWsHandshake) upgradeSocket(source)
                 else dispatchHttp(source, isHead)
@@ -3022,7 +3082,10 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       return
     }
     const settle = (outcome: WsUpgradeOutcome): void => {
-      if (source.aborted || source.settled) return
+      if (source.aborted || source.settled) {
+        if (outcome.kind === "reject") void outcome.response.body?.cancel().catch(() => undefined)
+        return
+      }
       try {
         if (outcome.kind === "pass") {
           dispatchHttp(source)
