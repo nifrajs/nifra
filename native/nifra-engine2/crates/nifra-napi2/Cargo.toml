@@ -1,0 +1,28 @@
+[package]
+name = "nifra-napi2"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Thin modular NAPI-RS bridge for Nifra engine v2."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+fault-injection = []
+
+[dependencies]
+itoa.workspace = true
+napi.workspace = true
+napi-derive.workspace = true
+nifra-http2 = { path = "../nifra-http2" }
+nifra-io2 = { path = "../nifra-io2" }
+nifra-tls2 = { path = "../nifra-tls2" }
+nifra-ws2 = { path = "../nifra-ws2" }
+
+[build-dependencies]
+napi-build.workspace = true
+
+[lints]
+workspace = true

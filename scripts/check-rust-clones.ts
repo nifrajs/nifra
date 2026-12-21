@@ -257,6 +257,7 @@ async function rustSources(cwd: string): Promise<SourceText[]> {
       "ls-files",
       "-z",
       "native/nifra-engine/crates/*/src/**",
+      "native/nifra-engine2/crates/*/src/**",
       "examples/web-rust/counter-crate/src/**",
     ],
     { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },

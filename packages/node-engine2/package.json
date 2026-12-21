@@ -1,0 +1,36 @@
+{
+  "name": "@nifrajs/node-engine2",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Next-generation modular Node adapter for Nifra's native Rust engine v2 (side-by-side parallel build).",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./cluster": {
+      "types": "./dist/cluster.d.ts",
+      "default": "./dist/cluster.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && bun run ../../scripts/fix-dts.ts dist"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "peerDependencies": {
+    "@nifrajs/node": "^5.14.0"
+  },
+  "devDependencies": {
+    "@nifrajs/core": "workspace:*",
+    "@nifrajs/node": "workspace:*",
+    "@nifrajs/node-engine": "workspace:*",
+    "@nifrajs/schema": "workspace:*",
+    "typescript": "^6.0.3"
+  }
+}

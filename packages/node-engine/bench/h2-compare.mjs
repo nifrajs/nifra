@@ -18,7 +18,8 @@ const duration = Number(env.DURATION ?? 6)
 const clients = Number(env.CLIENTS ?? 64)
 const maxStreams = Number(env.MAX_STREAMS ?? 10)
 const targets = (
-  env.TARGETS ?? "nifra-engine-h2c,nifra-engine-h2,nifra-engine-h1,node-http2-h2c,node-http2-h2"
+  env.TARGETS ??
+  "nifra-engine-h2c,nifra-engine-h2,nifra-engine-h1,nifra-engine2-h2c,nifra-engine2-h2,nifra-engine2-h1,node-http2-h2c,node-http2-h2"
 ).split(",")
 const out = env.OUT ?? "bench-h2-out"
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -119,9 +120,10 @@ const [target, portArg, certPath, keyPath, maxStreamsArg] = process.argv.slice(2
 const port = Number(portArg)
 const load = (p) => import(pathToFileURL(p).href)
 
-if (target.startsWith("nifra-engine-")) {
+if (target.startsWith("nifra-engine-") || target.startsWith("nifra-engine2-")) {
+  const v2 = target.startsWith("nifra-engine2-")
   const { server } = await load(\`\${ROOT}/packages/core/dist/index.js\`)
-  const { serve } = await load(\`\${ROOT}/packages/node-engine/dist/index.js\`)
+  const { serve } = await load(\`\${ROOT}/packages/\${v2 ? "node-engine2" : "node-engine"}/dist/index.js\`)
   const app = server().get("/user/:id", (c) => ({ id: c.params.id }))
   const tls = target.endsWith("-h2")
     ? { cert: readFileSync(certPath, "utf8"), key: readFileSync(keyPath, "utf8") }
@@ -199,17 +201,18 @@ const baseline = (t) =>
   results[t] === undefined ? undefined : median(results[t].map((r) => r.rps))
 const nodeH2c = baseline("node-http2-h2c")
 const nifraH1 = baseline("nifra-engine-h1")
+const nifraV2H1 = baseline("nifra-engine2-h1")
 const ratio = (med, base) => (base === undefined ? "-" : (med / base).toFixed(3))
 
 const rows = [
-  "| target | median req/s | spread | vs node-http2-h2c | vs nifra-engine-h1 | bad |",
-  "|---|---:|---:|---:|---:|---:|",
+  "| target | median req/s | spread | vs node-http2-h2c | vs nifra-engine-h1 | vs nifra-engine2-h1 | bad |",
+  "|---|---:|---:|---:|---:|---:|---:|",
 ]
 for (const [target, runs] of Object.entries(results)) {
   const med = median(runs.map((r) => r.rps))
   const spread = (Math.max(...runs.map((r) => r.rps)) - Math.min(...runs.map((r) => r.rps))) / med
   rows.push(
-    `| ${target} | ${Math.round(med)} | ${(100 * spread).toFixed(1)}% | ${ratio(med, nodeH2c)} | ${ratio(med, nifraH1)} | ${runs.filter((r) => r.bad).length} |`,
+    `| ${target} | ${Math.round(med)} | ${(100 * spread).toFixed(1)}% | ${ratio(med, nodeH2c)} | ${ratio(med, nifraH1)} | ${ratio(med, nifraV2H1)} | ${runs.filter((r) => r.bad).length} |`,
   )
 }
 const table = rows.join("\n")

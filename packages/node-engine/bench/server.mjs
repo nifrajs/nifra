@@ -1,4 +1,4 @@
-// usage: node server.mjs <entry-before|entry-after|entry-moro|nifra-engine|nifra-engine-host|nifra-node|nifra-uws|moro|raw-nifra-engine|raw-uws|raw-node|raw-moro-engine> <port>
+// usage: node server.mjs <entry-before|entry-after|entry-moro|nifra-engine|nifra-engine2|nifra-engine-host|nifra-node|nifra-uws|moro|raw-nifra-engine|raw-uws|raw-node|raw-moro-engine> <port>
 // ROOT is the nifra checkout (built). MORO_DIR is packages/node-engine/bench/moro after `npm ci` there:
 // the competitors are installed only for this benchmark and are not a dependency of any nifra package.
 import { createRequire } from "node:module"
@@ -22,6 +22,7 @@ if (target.startsWith("nifra-")) {
     }))
   const adapter = {
     "nifra-engine": "node-engine",
+    "nifra-engine2": "node-engine2",
     "nifra-engine-host": "node-engine",
     "nifra-node": "node",
     "nifra-uws": "node-uws",

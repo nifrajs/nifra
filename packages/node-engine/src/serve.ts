@@ -2652,13 +2652,15 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     return true
   }
 
+  const runScheduledFlush = (): void => {
+    flushScheduled = false
+    flush()
+  }
+
   const flushSoon = (): void => {
     if (flushScheduled) return
     flushScheduled = true
-    queueMicrotask(() => {
-      flushScheduled = false
-      flush()
-    })
+    queueMicrotask(runScheduledFlush)
   }
 
   const outcomeBodyBytes = (body: string | Uint8Array | null | undefined): number => {
@@ -2975,7 +2977,10 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
         dispatchIsolated(i)
       } catch (error) {
         // An exception out of this callback is uncaught and ends the process.
-        report?.(error)
+        if (report !== undefined) {
+          if (requestScope) report(error)
+          else serveScope.runInAsyncScope(report, undefined, error)
+        }
         const reqId = bufs.inMeta[i * bufs.inSlotU32s] ?? 0
         const source = inflight.get(reqId)
         if (source === undefined) queueSync(reqId, tpl500, INTERNAL_ERROR_BODY)
@@ -2986,8 +2991,13 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
 
   const onBatch = (count: number): void => {
     batchDiagActive = hasHttpDiagnosticsSubscribers()
-    // Per-request scopes are created inside this one, so they inherit the context `serve()` captured.
-    serveScope.runInAsyncScope(dispatchAll, undefined, count)
+    if (requestScope) {
+      // Per-request scopes are created inside this one, so they inherit the context `serve()` captured.
+      serveScope.runInAsyncScope(dispatchAll, undefined, count)
+    } else {
+      // `dispatchIsolated` enters `serveScope` for every request, isolating `enterWith()` per request.
+      dispatchAll(count)
+    }
 
     flush()
   }

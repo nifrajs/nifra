@@ -1,0 +1,16 @@
+[package]
+name = "nifra-io2"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Event-loop and socket transport backends (libuv, epoll, io_uring) for Nifra engine v2."
+
+[dependencies]
+libc.workspace = true
+nifra-http2 = { path = "../nifra-http2" }
+nifra-tls2 = { path = "../nifra-tls2" }
+socket2.workspace = true
+
+[lints]
+workspace = true
