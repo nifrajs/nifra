@@ -7,11 +7,13 @@ import path from "node:path"
 import { test } from "node:test"
 import tls from "node:tls"
 import { server } from "@nifrajs/core/server"
+import { fromNodeMiddleware } from "../dist/index.js"
 import {
   getPeerCertificate,
   LOCAL_SETTINGS,
   NATIVE_TEST_OPTS,
   serveEngine,
+  TARGET_ENGINE,
 } from "./helpers/targets.mjs"
 
 function generateCerts() {
@@ -232,3 +234,48 @@ test(
     }
   },
 )
+
+test("a Node middleware sees the client certificate names as objects, as tls.PeerCertificate has them", {
+  ...NATIVE_TEST_OPTS,
+  skip: NATIVE_TEST_OPTS.skip || TARGET_ENGINE !== "v2",
+}, async () => {
+  const certs = generateCerts()
+  const middleware = fromNodeMiddleware((req, res) => {
+    const cert = req.socket.getPeerCertificate()
+    res.setHeader("content-type", "application/json")
+    res.end(
+      JSON.stringify({
+        subjectIsObject: typeof cert.subject === "object",
+        cn: cert.subject?.CN,
+        issuerIsObject: typeof cert.issuer === "object",
+        issuerCn: cert.issuer?.CN,
+      }),
+    )
+  })
+  const app = server().get("/cert", async (c) => (await middleware(c.req)) ?? "pass")
+  const srv = await serveEngine(app, {
+    ...LOCAL_SETTINGS,
+    tls: {
+      cert: certs.primary.cert,
+      key: certs.primary.key,
+      ca: certs.ca,
+      requestCert: true,
+      rejectUnauthorized: true,
+    },
+  })
+  try {
+    const res = await httpsGet(srv.port, "/cert", {
+      cert: certs.client.cert,
+      key: certs.client.key,
+    })
+    assert.equal(res.status, 200)
+    const seen = JSON.parse(res.body)
+    assert.equal(seen.subjectIsObject, true)
+    assert.equal(seen.cn, "mtls-client.test")
+    assert.equal(seen.issuerIsObject, true)
+    assert.equal(typeof seen.issuerCn, "string")
+  } finally {
+    await srv.stop({ force: true })
+    certs.cleanup()
+  }
+})
