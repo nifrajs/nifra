@@ -26,6 +26,8 @@ use flow::OutStream;
 use frame::*;
 #[cfg(test)]
 use headers::is_uri_scheme;
+#[cfg(test)]
+pub(crate) use hpack::HpackDecoder;
 use hpack::*;
 pub(crate) use hpack::{encode_hpack_int, HUFFMAN_TABLE, STATIC_TABLE};
 #[cfg(test)]

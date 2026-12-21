@@ -93,7 +93,7 @@ thread_local! {
         .collect();
 }
 
-pub(super) struct HpackDecoder {
+pub(crate) struct HpackDecoder {
     // Latin-1 holds any bytes: a header value is only required to be bytes, and the table must stay
     // in step with the peer's whatever they hold.
     pub(super) dynamic: VecDeque<Field>,
@@ -105,7 +105,7 @@ pub(super) struct HpackDecoder {
 }
 
 impl HpackDecoder {
-    pub(super) fn new(max_dynamic_size: usize, max_header_list_size: usize) -> Self {
+    pub(crate) fn new(max_dynamic_size: usize, max_header_list_size: usize) -> Self {
         Self {
             dynamic: VecDeque::new(),
             dynamic_size: 0,
@@ -196,7 +196,7 @@ impl HpackDecoder {
         Ok((name, val))
     }
 
-    pub(super) fn decode(&mut self, buf: &[u8]) -> Result<Vec<Field>, ()> {
+    pub(crate) fn decode(&mut self, buf: &[u8]) -> Result<Vec<Field>, ()> {
         let mut out = Vec::with_capacity(16);
         let mut total_size = 0usize;
         let mut pos = 0usize;
