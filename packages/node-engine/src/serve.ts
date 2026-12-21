@@ -1450,7 +1450,7 @@ class RustBatchSource {
 
   get url(): string {
     if (this.urlValue === undefined) {
-      if (this.method === "CONNECT") {
+      if (this.method === "CONNECT" && (this.flags & FLAG_IS_WS_UPGRADE) === 0) {
         const target =
           this.target === "/" ? (this.authority ?? this.hostHeader() ?? "localhost") : this.target
         this.urlValue = `${this.protocol}://${target}`
@@ -3195,7 +3195,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     try {
       if (resolveWs === undefined) throw new TypeError("no WebSocket upgrade seam")
       const wsRequest = source.isH2
-        ? new Request(source.request, {
+        ? new Request(source.url, {
             headers: (() => {
               const h = new Headers(source.headers)
               h.set("upgrade", "websocket")
