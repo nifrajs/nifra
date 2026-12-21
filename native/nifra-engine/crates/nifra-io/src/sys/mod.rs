@@ -901,10 +901,21 @@ mod body_buf_tests {
     fn conn_slab_wraps_generation_and_recycles_slot_past_max_gen() {
         let mut slab: ConnSlab<u32> = ConnSlab::with_capacity(1);
         let mut prev_id = 0u32;
+        let mut first_slot = 0u32;
         for cycle in 1..=u32::from(MAX_GEN) + 1 {
             let id = slab.alloc_with(|_| cycle).expect("slot must remain recyclable");
+            if cycle == 1 {
+                first_slot = conn_slot(id) as u32;
+            }
             let expected_gen = ((cycle - 1) % u32::from(MAX_GEN)) + 1;
             assert_eq!(id >> SLOT_BITS, expected_gen, "cycle {cycle}");
+            if cycle == u32::from(MAX_GEN) + 1 {
+                assert_ne!(
+                    conn_slot(id) as u32,
+                    first_slot,
+                    "spent-generation slot must be retired until ID space is exhausted"
+                );
+            }
             if prev_id != 0 {
                 assert!(slab.get(prev_id).is_none());
             }

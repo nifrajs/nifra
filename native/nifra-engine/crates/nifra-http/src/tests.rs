@@ -767,3 +767,31 @@ fn fast_routes_match_static_post_without_cross_matching_get() {
     assert!(text.starts_with("HTTP/1.1 200 OK\r\n"));
     assert!(text.ends_with("pong"));
 }
+
+#[test]
+fn absolute_form_authority_overrides_host_and_rejects_userinfo_or_empty() {
+    let parsed = parse_http1(
+        b"GET http://target.example:8080/x?a=1 HTTP/1.1\r\nHost: other.example\r\n\r\n",
+        ParseLimits::default(),
+    )
+    .expect("valid absolute-form request");
+    let ParseStatus::Complete(req) = parsed else {
+        panic!("expected Complete");
+    };
+    assert_eq!(req.host, Some("target.example:8080"));
+    assert!(req.host_valid);
+
+    let bad_host = parse_http1(
+        b"GET http://bad host/x HTTP/1.1\r\nHost: ok.example\r\n\r\n",
+        ParseLimits::default(),
+    );
+    assert_eq!(bad_host.unwrap_err(), ParseError::Malformed);
+
+    for bad in [
+        &b"GET http:///x HTTP/1.1\r\nHost: a\r\n\r\n"[..],
+        b"GET http://user@target.example/x HTTP/1.1\r\nHost: a\r\n\r\n",
+        b"GET http://target.example/x HTTP/1.1\r\n\r\n",
+    ] {
+        assert!(parse_http1(bad, ParseLimits::default()).is_err(), "{bad:?}");
+    }
+}

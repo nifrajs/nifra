@@ -1,5 +1,6 @@
 //! Generational O(1) connection slab, loop-synced clock, and pooled body/read scratch buffers.
 
+use std::collections::VecDeque;
 use std::mem::MaybeUninit;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -29,6 +30,8 @@ pub const fn conn_slot(conn_id: u32) -> usize {
 pub(crate) struct ConnSlab<T> {
     slots: Vec<SlabSlot<T>>,
     free: Vec<u32>,
+    /// Spent-generation slots held aside until every unused slot in the ID space is taken.
+    retired: VecDeque<u32>,
     live: Vec<u32>,
 }
 
@@ -43,6 +46,7 @@ impl<T> ConnSlab<T> {
         Self {
             slots: Vec::with_capacity(cap),
             free: Vec::with_capacity(cap),
+            retired: VecDeque::new(),
             live: Vec::with_capacity(cap),
         }
     }
@@ -56,10 +60,7 @@ impl<T> ConnSlab<T> {
     pub fn alloc_with(&mut self, f: impl FnOnce(u32) -> T) -> Option<u32> {
         let idx = if let Some(idx) = self.free.pop() {
             idx
-        } else {
-            if self.slots.len() >= MAX_SLOTS {
-                return None;
-            }
+        } else if self.slots.len() < MAX_SLOTS {
             let idx = self.slots.len() as u32;
             self.slots.push(SlabSlot {
                 gen: 1,
@@ -67,6 +68,10 @@ impl<T> ConnSlab<T> {
                 entry: None,
             });
             idx
+        } else if let Some(idx) = self.retired.pop_front() {
+            idx
+        } else {
+            return None;
         };
         let gen = self.slots[idx as usize].gen;
         let id = ((gen as u32) << SLOT_BITS) | idx;
@@ -104,13 +109,18 @@ impl<T> ConnSlab<T> {
             return None;
         }
         let val = slot.entry.take()?;
-        slot.gen = if slot.gen >= MAX_GEN { 1 } else { slot.gen + 1 };
+        let retired = slot.gen >= MAX_GEN;
+        slot.gen = if retired { 1 } else { slot.gen + 1 };
         let live_index = slot.live_index as usize;
         self.live.swap_remove(live_index);
         if let Some(&moved) = self.live.get(live_index) {
             self.slots[moved as usize].live_index = live_index as u32;
         }
-        self.free.push(idx as u32);
+        if retired {
+            self.retired.push_back(idx as u32);
+        } else {
+            self.free.push(idx as u32);
+        }
         Some(val)
     }
 
@@ -128,8 +138,13 @@ impl<T> ConnSlab<T> {
         for idx in self.live.drain(..) {
             let slot = &mut self.slots[idx as usize];
             if let Some(val) = slot.entry.take() {
-                slot.gen = if slot.gen >= MAX_GEN { 1 } else { slot.gen + 1 };
-                self.free.push(idx);
+                if slot.gen >= MAX_GEN {
+                    slot.gen = 1;
+                    self.retired.push_back(idx);
+                } else {
+                    slot.gen += 1;
+                    self.free.push(idx);
+                }
                 out.push(val);
             }
         }

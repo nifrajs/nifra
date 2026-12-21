@@ -150,6 +150,19 @@ pub fn is_authority_target(target: &str) -> bool {
     }
 }
 
+/// Extract the authority from an absolute-form target (`scheme://authority...`), rejecting empty
+/// authority or userinfo (`@`, RFC 9112 §3.2.2 / RFC 9110 §4.2.4).
+#[inline]
+fn absolute_form_authority(target: &str) -> Option<&str> {
+    let (_, rest) = target.split_once("://")?;
+    let end = memchr::memchr3(b'/', b'?', b'#', rest.as_bytes()).unwrap_or(rest.len());
+    let auth = &rest[..end];
+    if auth.is_empty() || auth.as_bytes().contains(&b'@') {
+        return None;
+    }
+    Some(auth)
+}
+
 /// An origin-form or absolute-form target, authority-form for `CONNECT`, or `*` for `OPTIONS` (RFC 9112 §3.2).
 fn is_routable_target(method: &str, target: &str) -> bool {
     if method == "CONNECT" {
@@ -636,6 +649,13 @@ pub fn parse_http1_resume<'a>(
     }
     if has_te && content_length.is_some() {
         return Err(ParseError::ContentLengthWithTransferEncoding);
+    }
+    // RFC 9112 §3.2.2: on an absolute-form target, the target authority replaces `Host`.
+    if method != "CONNECT" && !raw_target.starts_with('/') && raw_target != "*" {
+        let Some(auth) = absolute_form_authority(raw_target) else {
+            return Err(ParseError::Malformed);
+        };
+        host = Some(auth);
     }
 
     // HTTP/1.0 has no transfer codings, so its framing is suspect and the connection ends with this
