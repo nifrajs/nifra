@@ -812,10 +812,9 @@ impl HttpUvCallbacks {
                     let custom_method =
                         (head.method_idx >= 7).then(|| Box::<str>::from(head.method));
                     let cold = custom_method.map(|cm| {
-                        Box::new(PendingCold {
-                            custom_method: Some(cm),
-                            ..PendingCold::default()
-                        })
+                        let mut cold = PendingCold::default();
+                        cold.custom_method = Some(cm);
+                        Box::new(cold)
                     });
                     st.h1_stream_seq = st.h1_stream_seq.wrapping_add(1).max(1);
                     let stream_token = st.h1_stream_seq;

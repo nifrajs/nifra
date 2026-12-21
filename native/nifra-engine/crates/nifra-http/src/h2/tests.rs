@@ -2231,3 +2231,36 @@ fn h2_productive_small_window_updates_do_not_trigger_enhance_your_calm() {
         );
     }
 }
+
+#[test]
+fn headers_buf_pool_reuses_and_enforces_bounds() {
+    HEADERS_BUF_POOL.with(|pool| pool.borrow_mut().clear());
+
+    let mut buf = take_headers_buf(16);
+    buf.push(("x-test".into(), "value".into()));
+    let ptr = buf.as_ptr();
+    let cap = buf.capacity();
+    stash_headers_buf(buf);
+
+    let reused = take_headers_buf(8);
+    assert!(reused.is_empty());
+    assert_eq!(reused.as_ptr(), ptr);
+    assert_eq!(reused.capacity(), cap);
+    drop(reused);
+
+    // Oversized vectors are dropped instead of cached.
+    let huge = Vec::<(HeaderStr, HeaderStr)>::with_capacity(HEADERS_POOL_MAX_CAP + 1);
+    stash_headers_buf(huge);
+    assert_eq!(HEADERS_BUF_POOL.with(|pool| pool.borrow().len()), 0);
+
+    // Pool length is capped at HEADERS_POOL_LIMIT.
+    for _ in 0..(HEADERS_POOL_LIMIT + 10) {
+        stash_headers_buf(Vec::with_capacity(8));
+    }
+    assert_eq!(
+        HEADERS_BUF_POOL.with(|pool| pool.borrow().len()),
+        HEADERS_POOL_LIMIT
+    );
+
+    HEADERS_BUF_POOL.with(|pool| pool.borrow_mut().clear());
+}

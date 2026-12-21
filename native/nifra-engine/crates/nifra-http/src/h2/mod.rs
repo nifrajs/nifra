@@ -94,6 +94,42 @@ impl Default for H2Config {
 /// text is the wire bytes read as latin-1, one `char` per byte.
 pub type HeaderStr = Arc<str>;
 
+const HEADERS_POOL_LIMIT: usize = 64;
+const HEADERS_POOL_MAX_CAP: usize = 256;
+
+thread_local! {
+    static HEADERS_BUF_POOL: std::cell::RefCell<Vec<Vec<(HeaderStr, HeaderStr)>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Borrow a cleared header vector from the thread-local pool, or allocate one with `min_cap`.
+#[inline]
+pub fn take_headers_buf(min_cap: usize) -> Vec<(HeaderStr, HeaderStr)> {
+    let mut buf = HEADERS_BUF_POOL
+        .with(|pool| pool.borrow_mut().pop())
+        .unwrap_or_default();
+    if buf.capacity() < min_cap {
+        buf.reserve(min_cap - buf.capacity());
+    }
+    buf
+}
+
+/// Return a header vector to the thread-local pool, releasing its entries immediately.
+/// Oversized vectors and excess buffers past the pool cap are dropped.
+#[inline]
+pub fn stash_headers_buf(mut buf: Vec<(HeaderStr, HeaderStr)>) {
+    if buf.capacity() == 0 || buf.capacity() > HEADERS_POOL_MAX_CAP {
+        return;
+    }
+    buf.clear();
+    HEADERS_BUF_POOL.with(|pool| {
+        let mut pool = pool.borrow_mut();
+        if pool.len() < HEADERS_POOL_LIMIT {
+            pool.push(buf);
+        }
+    });
+}
+
 #[derive(Debug, Clone)]
 pub struct H2Request {
     pub stream_id: u32,

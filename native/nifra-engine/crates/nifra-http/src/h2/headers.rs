@@ -185,7 +185,7 @@ impl H2Conn {
         let mut protocol: Option<String> = None;
         let mut seen_regular = false;
         let mut seen_scheme = false;
-        let mut headers = Vec::with_capacity(decoded.len());
+        let mut headers = take_headers_buf(decoded.len());
         let mut is_json_ct = false;
         let mut seen_content_type = false;
         let mut declared_cl: Option<u64> = None;

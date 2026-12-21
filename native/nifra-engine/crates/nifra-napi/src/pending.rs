@@ -61,6 +61,14 @@ pub(crate) struct PendingCold {
     pub(crate) connect_peer_ended: bool,
 }
 
+impl Drop for PendingCold {
+    fn drop(&mut self) {
+        if let Some(headers) = self.h2_headers.take() {
+            nifra_http::h2::stash_headers_buf(headers);
+        }
+    }
+}
+
 pub(crate) struct PendingReq {
     pub(crate) conn_id: u32,
     pub(crate) prev_on_conn: u32,
