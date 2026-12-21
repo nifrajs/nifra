@@ -3,6 +3,31 @@
 use super::*;
 
 impl H2Conn {
+    fn goaway_close(
+        &mut self,
+        code: u32,
+        pos: usize,
+        write_buf: &mut Vec<u8>,
+        res: &mut H2FeedResult,
+    ) -> bool {
+        self.send_goaway_internal(code, write_buf);
+        res.consumed = pos;
+        res.close_after_write = true;
+        false
+    }
+
+    fn check_ctrl_flood(
+        &mut self,
+        pos: usize,
+        write_buf: &mut Vec<u8>,
+        res: &mut H2FeedResult,
+    ) -> bool {
+        if self.ctrl_flood.bump((self.clock)()) {
+            return self.goaway_close(ERR_ENHANCE_YOUR_CALM, pos, write_buf, res);
+        }
+        true
+    }
+
     /// Returns `false` when the connection must close after writing `write_buf`.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn handle_settings_frame(
@@ -38,10 +63,7 @@ impl H2Conn {
                 res.close_after_write = true;
                 return false;
             }
-            if self.ctrl_flood.bump((self.clock)()) {
-                self.send_goaway_internal(ERR_ENHANCE_YOUR_CALM, write_buf);
-                res.consumed = pos;
-                res.close_after_write = true;
+            if !self.check_ctrl_flood(pos, write_buf, res) {
                 return false;
             }
             let mut window_opened = false;
@@ -256,24 +278,12 @@ impl H2Conn {
         res: &mut H2FeedResult,
     ) -> bool {
         if stream_id == 0 || payload.len() != 5 {
-            self.send_goaway_internal(ERR_FRAME_SIZE_ERROR, write_buf);
-            res.consumed = pos;
-            res.close_after_write = true;
-            return false;
+            return self.goaway_close(ERR_FRAME_SIZE_ERROR, pos, write_buf, res);
         }
         if depends_on(payload, stream_id) {
-            self.send_goaway_internal(ERR_PROTOCOL_ERROR, write_buf);
-            res.consumed = pos;
-            res.close_after_write = true;
-            return false;
+            return self.goaway_close(ERR_PROTOCOL_ERROR, pos, write_buf, res);
         }
-        if self.ctrl_flood.bump((self.clock)()) {
-            self.send_goaway_internal(ERR_ENHANCE_YOUR_CALM, write_buf);
-            res.consumed = pos;
-            res.close_after_write = true;
-            return false;
-        }
-        true
+        self.check_ctrl_flood(pos, write_buf, res)
     }
 
     /// Returns `false` when the connection must close after writing `write_buf`.
@@ -287,18 +297,9 @@ impl H2Conn {
         res: &mut H2FeedResult,
     ) -> bool {
         if let Err(code) = self.priority_update(stream_id, payload) {
-            self.send_goaway_internal(code, write_buf);
-            res.consumed = pos;
-            res.close_after_write = true;
-            return false;
+            return self.goaway_close(code, pos, write_buf, res);
         }
-        if self.ctrl_flood.bump((self.clock)()) {
-            self.send_goaway_internal(ERR_ENHANCE_YOUR_CALM, write_buf);
-            res.consumed = pos;
-            res.close_after_write = true;
-            return false;
-        }
-        true
+        self.check_ctrl_flood(pos, write_buf, res)
     }
 
     /// Returns `false` when the connection must close after writing `write_buf`.

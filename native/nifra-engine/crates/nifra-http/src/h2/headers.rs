@@ -610,6 +610,20 @@ impl H2Conn {
         }
     }
 
+    fn open_head_stream(&mut self, stream_id: u32, block: &[u8], out: &mut Vec<u8>) {
+        write_header_frames(
+            stream_id,
+            FLAG_END_HEADERS,
+            block,
+            self.peer_max_frame_size,
+            out,
+        );
+        if !self.out_streams.contains_key(&stream_id) {
+            let os = self.new_out_stream(stream_id);
+            self.out_streams.insert(stream_id, os);
+        }
+    }
+
     /// Write the opening `HEADERS` frame for a streamed HTTP/2 response.
     pub fn write_stream_head(
         &mut self,
@@ -638,18 +652,8 @@ impl H2Conn {
         let mut length_digits = itoa::Buffer::new();
         let cl_str = content_length.map(|n| length_digits.format(n));
         self.encode_response(status, headers, cl_str, &mut block);
-        write_header_frames(
-            stream_id,
-            FLAG_END_HEADERS,
-            &block,
-            self.peer_max_frame_size,
-            out,
-        );
+        self.open_head_stream(stream_id, &block, out);
         self.restore_scratch_block(block);
-        if !self.out_streams.contains_key(&stream_id) {
-            let os = self.new_out_stream(stream_id);
-            self.out_streams.insert(stream_id, os);
-        }
     }
 
     /// Accept an HTTP/2 `CONNECT` stream (RFC 9113 §8.5) with a `2xx` status without `END_STREAM`.
@@ -671,17 +675,7 @@ impl H2Conn {
             }
             crate::with_latin1(v, |v| self.encoder.field(&lower, v, &mut block));
         }
-        write_header_frames(
-            stream_id,
-            FLAG_END_HEADERS,
-            &block,
-            self.peer_max_frame_size,
-            out,
-        );
-        if !self.out_streams.contains_key(&stream_id) {
-            let os = self.new_out_stream(stream_id);
-            self.out_streams.insert(stream_id, os);
-        }
+        self.open_head_stream(stream_id, &block, out);
         true
     }
 
@@ -697,18 +691,8 @@ impl H2Conn {
         }
         let mut block = self.take_scratch_block();
         self.encode_response(200, headers, None, &mut block);
-        write_header_frames(
-            stream_id,
-            FLAG_END_HEADERS,
-            &block,
-            self.peer_max_frame_size,
-            out,
-        );
+        self.open_head_stream(stream_id, &block, out);
         self.restore_scratch_block(block);
-        if !self.out_streams.contains_key(&stream_id) {
-            let os = self.new_out_stream(stream_id);
-            self.out_streams.insert(stream_id, os);
-        }
         true
     }
 
