@@ -97,7 +97,11 @@ export interface EngineRequestControl {
     status: number,
     headers: Readonly<Record<string, string | readonly string[]>>,
   ): boolean
-  setTrailers?(trailers: Readonly<Record<string, string>>): boolean
+  setTrailers?(
+    trailers:
+      | Readonly<Record<string, string | readonly string[]>>
+      | readonly (readonly [string, string])[],
+  ): boolean
   getPeerCertificate?(detailed?: boolean): PeerCertificateInfo | null
 }
 
@@ -326,18 +330,23 @@ function normalizeHintsRecord(
 
 function normalizeTrailers(
   headers: OutgoingHttpHeaders | readonly [string, string][],
-): Record<string, string> {
-  const out: Record<string, string> = {}
+): [string, string][] {
+  const out: [string, string][] = []
   if (Array.isArray(headers)) {
     for (const entry of headers) {
       const k = entry[0]
       const v = entry[1]
-      if (typeof k === "string" && v !== undefined) out[k] = String(v)
+      if (typeof k === "string" && v !== undefined) out.push([k, String(v)])
     }
     return out
   }
   for (const [k, v] of Object.entries(headers)) {
-    if (v !== undefined) out[k] = Array.isArray(v) ? v.join(", ") : String(v)
+    if (v === undefined) continue
+    if (Array.isArray(v)) {
+      for (const item of v) out.push([k, String(item)])
+    } else {
+      out.push([k, String(v)])
+    }
   }
   return out
 }

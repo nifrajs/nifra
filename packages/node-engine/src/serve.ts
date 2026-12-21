@@ -1481,9 +1481,25 @@ class RustBatchSource {
     return this.trailersValue
   }
 
-  setTrailers(trailers: Readonly<Record<string, string>>): boolean {
+  setTrailers(
+    trailers:
+      | Readonly<Record<string, string | readonly string[]>>
+      | readonly (readonly [string, string])[],
+  ): boolean {
     if (this.id < 0 || !this.isH2) return false
-    return this.server.setResponseTrailers(this.id, Object.entries(trailers).flat())
+    const flat: string[] = []
+    if (Array.isArray(trailers)) {
+      for (const [k, v] of trailers) flat.push(k, v)
+    } else {
+      for (const [k, v] of Object.entries(trailers)) {
+        if (Array.isArray(v)) {
+          for (const item of v) flat.push(k, item)
+        } else if (typeof v === "string") {
+          flat.push(k, v)
+        }
+      }
+    }
+    return this.server.setResponseTrailers(this.id, flat)
   }
 
   writeInformational(
