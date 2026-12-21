@@ -18,7 +18,7 @@ use super::{
 pub(crate) struct UvApi {
     pub handle_get_data: unsafe extern "C" fn(*const c_void) -> *mut c_void,
     pub handle_set_data: unsafe extern "C" fn(*mut c_void, *mut c_void),
-    #[allow(dead_code)] // Used by Linux epoll/io_uring backends (`cfg(target_os = "linux")`)
+    #[cfg(target_os = "linux")]
     pub poll_init: unsafe extern "C" fn(*mut c_void, *mut c_void, c_int) -> c_int,
     pub poll_init_socket: unsafe extern "C" fn(*mut c_void, *mut c_void, UvOsSock) -> c_int,
     pub poll_start: unsafe extern "C" fn(*mut c_void, c_int, UvPollCb) -> c_int,
@@ -92,6 +92,7 @@ pub(crate) fn uv_api() -> io::Result<&'static UvApi> {
         Ok(UvApi {
             handle_get_data: resolve_sym(b"uv_handle_get_data\0")?,
             handle_set_data: resolve_sym(b"uv_handle_set_data\0")?,
+            #[cfg(target_os = "linux")]
             poll_init: resolve_sym(b"uv_poll_init\0")?,
             poll_init_socket: resolve_sym(b"uv_poll_init_socket\0")?,
             poll_start: resolve_sym(b"uv_poll_start\0")?,
@@ -215,7 +216,7 @@ unsafe fn free_boxed_handle<T>(handle: *mut c_void, size_of: impl FnOnce(&UvApi)
     }
 }
 
-#[allow(dead_code)] // Used by Linux `io_uring` backend (`cfg(target_os = "linux")`)
+#[cfg(target_os = "linux")]
 pub(crate) unsafe extern "C" fn free_boxed_poll_handle<T>(handle: *mut c_void) {
     free_boxed_handle::<T>(handle, |uv| uv.poll_size);
 }

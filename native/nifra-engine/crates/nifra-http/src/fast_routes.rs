@@ -200,21 +200,12 @@ impl PreparedTemplates {
         }
         let mut num = itoa::Buffer::new();
         let len_bytes = num.format(body.len()).as_bytes();
-        let h_len = entry.cached_head.len();
-        let l_len = len_bytes.len();
-        let b_len = body.len();
-        let old_len = out.len();
-        out.reserve(h_len + l_len + 4 + b_len);
-        // SAFETY: `reserve` guaranteed capacity for all written bytes, and the slices are disjoint from `out`.
-        unsafe {
-            let dst = out.as_mut_ptr().add(old_len);
-            std::ptr::copy_nonoverlapping(entry.cached_head.as_ptr(), dst, h_len);
-            std::ptr::copy_nonoverlapping(len_bytes.as_ptr(), dst.add(h_len), l_len);
-            std::ptr::copy_nonoverlapping(b"\r\n\r\n".as_ptr(), dst.add(h_len + l_len), 4);
-            if b_len > 0 {
-                std::ptr::copy_nonoverlapping(body.as_ptr(), dst.add(h_len + l_len + 4), b_len);
-            }
-            out.set_len(old_len + h_len + l_len + 4 + b_len);
+        out.reserve(entry.cached_head.len() + len_bytes.len() + 4 + body.len());
+        out.extend_from_slice(&entry.cached_head);
+        out.extend_from_slice(len_bytes);
+        out.extend_from_slice(b"\r\n\r\n");
+        if !body.is_empty() {
+            out.extend_from_slice(body);
         }
         true
     }
