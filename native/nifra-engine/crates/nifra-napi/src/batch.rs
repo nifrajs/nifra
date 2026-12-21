@@ -228,6 +228,9 @@ pub(crate) fn pack_into_shared(
     if inline_host.is_some() {
         flags |= nifra_http::abi::FLAG_HAS_HOST;
     }
+    if req.has_query {
+        flags |= nifra_http::abi::FLAG_HAS_QUERY;
+    }
 
     commit_in_meta_slot(st, &staged, req_id, flags, None);
     true
@@ -297,6 +300,9 @@ pub(crate) fn pack_h2_into_shared(st: &mut UvHttpShared, conn_id: u32, req: H2Re
     if inline_host.is_some() {
         flags |= nifra_http::abi::FLAG_HAS_HOST;
     }
+    if req.has_query {
+        flags |= nifra_http::abi::FLAG_HAS_QUERY;
+    }
     if req.is_ws_upgrade {
         flags |= nifra_http::abi::FLAG_IS_WS_UPGRADE;
     }
@@ -363,6 +369,9 @@ pub(crate) fn pack_stream_head_into_shared(
     }
     if inline_host.is_some() {
         flags |= nifra_http::abi::FLAG_HAS_HOST;
+    }
+    if head.has_query {
+        flags |= nifra_http::abi::FLAG_HAS_QUERY;
     }
 
     let body = (

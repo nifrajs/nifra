@@ -309,3 +309,34 @@ fn sni_server_name_normalization_matches_exact_and_single_label_wildcard() {
         Err(TlsError::InvalidServerName(_))
     ));
 }
+
+#[test]
+fn allowed_signature_schemes_includes_ml_dsa_in_tls13_only() {
+    use rustls::crypto::aws_lc_rs as tls_aws_lc_rs;
+    use rustls::version::{TLS12, TLS13};
+    use rustls::SignatureScheme;
+
+    let tls13_schemes = allowed_signature_schemes(&[&TLS13], tls_aws_lc_rs::DEFAULT_CIPHER_SUITES);
+    for scheme in [
+        SignatureScheme::ML_DSA_44,
+        SignatureScheme::ML_DSA_65,
+        SignatureScheme::ML_DSA_87,
+    ] {
+        assert!(
+            tls13_schemes.contains(&scheme),
+            "missing {scheme:?} in TLS 1.3"
+        );
+    }
+
+    let tls12_schemes = allowed_signature_schemes(&[&TLS12], tls_aws_lc_rs::DEFAULT_CIPHER_SUITES);
+    for scheme in [
+        SignatureScheme::ML_DSA_44,
+        SignatureScheme::ML_DSA_65,
+        SignatureScheme::ML_DSA_87,
+    ] {
+        assert!(
+            !tls12_schemes.contains(&scheme),
+            "unexpected {scheme:?} in TLS 1.2"
+        );
+    }
+}

@@ -85,6 +85,7 @@ const FLAG_CHUNKED = 1 << 12
 const FLAG_HAS_CT = 1 << 13
 const FLAG_STREAM_BODY = 1 << 14
 const FLAG_HAS_HOST = 1 << 15
+const FLAG_HAS_QUERY = 1 << 16
 
 const DEFAULT_DRAIN_MS = 10_000
 const DRAIN_POLL_MS = 10
@@ -2851,12 +2852,13 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     const ctOff = inMeta[b + 8] ?? 0
     const ctLen = inMeta[b + 9] ?? 0
 
+    const hasQuery = queryLen !== 0 || (flags & FLAG_HAS_QUERY) !== 0
     const rawPath = inData.toString("latin1", pathOff, pathOff + pathLen)
     let pathname: string
     let search: string
     let target: string
     let wireTarget: string
-    if (queryLen === 0 && !policy.normalizeTarget && rawPath.charCodeAt(0) === 47) {
+    if (!hasQuery && !policy.normalizeTarget && rawPath.charCodeAt(0) === 47) {
       pathname = rawPath
       search = ""
       target = rawPath
@@ -2864,13 +2866,14 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     } else {
       const rawQuery =
         queryLen === 0 ? "" : inData.toString("latin1", queryOff, queryOff + queryLen)
-      const asSent = queryLen === 0 ? rawPath : `${rawPath}?${rawQuery}`
+      const asSent = hasQuery ? `${rawPath}?${rawQuery}` : rawPath
       wireTarget = asSent
       target = resolveRequestTarget(asSent, policy.normalizeTarget)
       const queryStart =
-        target === asSent ? (queryLen === 0 ? -1 : rawPath.length) : target.indexOf("?")
+        target === asSent ? (hasQuery ? rawPath.length : -1) : target.indexOf("?")
       pathname = queryStart === -1 ? target : target.slice(0, queryStart)
-      search = queryStart === -1 ? "" : target.slice(queryStart)
+      search =
+        queryStart === -1 || queryStart + 1 === target.length ? "" : target.slice(queryStart)
     }
 
     let bodyText: string | null = null

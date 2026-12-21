@@ -369,12 +369,13 @@ impl H2Conn {
             }
         }
 
-        let (path, query) = match raw_target.find('?') {
+        let (path, query, has_query) = match raw_target.find('?') {
             Some(pos) => (
                 raw_target[..pos].to_owned(),
                 raw_target[pos + 1..].to_owned(),
+                true,
             ),
-            None => (raw_target, String::new()),
+            None => (raw_target, String::new(), false),
         };
 
         let streaming = self.cfg.stream_request_bodies
@@ -386,6 +387,7 @@ impl H2Conn {
             method,
             path,
             query,
+            has_query,
             authority,
             headers,
             trailers: Vec::new(),
@@ -430,6 +432,7 @@ impl H2Conn {
                 },
                 path: std::mem::take(&mut st.path),
                 query: std::mem::take(&mut st.query),
+                has_query: st.has_query,
                 authority: st.authority.take(),
                 host_valid,
                 is_json_ct: st.is_json_ct,

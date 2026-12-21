@@ -805,3 +805,41 @@ fn rejects_fragment_in_http1_request_target() {
         );
     }
 }
+
+#[test]
+fn preserves_empty_query_delimiter_flag_in_parse_and_batch() {
+    let ParseStatus::Complete(with_delim) = parse_http1(
+        b"GET /q? HTTP/1.1\r\nHost: a\r\n\r\n",
+        ParseLimits::default(),
+    )
+    .unwrap() else {
+        panic!("expected complete");
+    };
+    assert_eq!(with_delim.path, "/q");
+    assert_eq!(with_delim.query, "");
+    assert!(with_delim.has_query);
+
+    let mut meta = [0u32; abi::IN_SLOT_U32S];
+    let mut data = [0u8; 256];
+    let mut packer = BatchPacker::new(&mut meta, &mut data);
+    assert!(packer.push(1, &with_delim));
+    assert_ne!(meta[1] & abi::FLAG_HAS_QUERY, 0);
+    assert_eq!(meta[5], 0); // query_len == 0
+
+    let ParseStatus::Complete(without_delim) = parse_http1(
+        b"GET /q HTTP/1.1\r\nHost: a\r\n\r\n",
+        ParseLimits::default(),
+    )
+    .unwrap() else {
+        panic!("expected complete");
+    };
+    assert_eq!(without_delim.path, "/q");
+    assert_eq!(without_delim.query, "");
+    assert!(!without_delim.has_query);
+
+    let mut meta2 = [0u32; abi::IN_SLOT_U32S];
+    let mut data2 = [0u8; 256];
+    let mut packer2 = BatchPacker::new(&mut meta2, &mut data2);
+    assert!(packer2.push(2, &without_delim));
+    assert_eq!(meta2[1] & abi::FLAG_HAS_QUERY, 0);
+}

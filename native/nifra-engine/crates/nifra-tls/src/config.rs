@@ -324,11 +324,11 @@ fn build_client_verifier(
     Ok(Some(verifier))
 }
 
-fn allowed_signature_schemes(
+pub(crate) fn allowed_signature_schemes(
     versions: &[&'static SupportedProtocolVersion],
     suites: &[SupportedCipherSuite],
 ) -> Vec<SignatureScheme> {
-    let mut out = Vec::with_capacity(11);
+    let mut out = Vec::with_capacity(14);
     let mut push = |scheme: SignatureScheme| {
         if !out.contains(&scheme) {
             out.push(scheme);
@@ -350,6 +350,9 @@ fn allowed_signature_schemes(
             SignatureScheme::ECDSA_NISTP521_SHA512,
             SignatureScheme::ED25519,
             SignatureScheme::ED448,
+            SignatureScheme::ML_DSA_44,
+            SignatureScheme::ML_DSA_65,
+            SignatureScheme::ML_DSA_87,
         ] {
             push(s);
         }

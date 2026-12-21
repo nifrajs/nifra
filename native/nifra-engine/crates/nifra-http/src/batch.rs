@@ -101,6 +101,9 @@ impl<'a> BatchPacker<'a> {
         if inline_host.is_some() {
             flags |= abi::FLAG_HAS_HOST;
         }
+        if req.has_query {
+            flags |= abi::FLAG_HAS_QUERY;
+        }
 
         self.meta[slot_base] = req_id;
         self.meta[slot_base + 1] = flags;
