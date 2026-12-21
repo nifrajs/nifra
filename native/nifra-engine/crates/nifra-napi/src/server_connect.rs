@@ -187,7 +187,11 @@ impl UvHttpServer {
         };
         match loc {
             TunnelLoc::H1 { conn_id } => {
-                self.server.write_to_conn(conn_id, &[], true) != WriteResult::Closed
+                // `write_to_conn(conn_id, &[], true)` returns `WriteResult::Closed` when the
+                // write buffer is already empty and it closes the socket immediately for
+                // `close_after_write`; that is a normal clean finish, not a failed tunnel end.
+                let _ = self.server.write_to_conn(conn_id, &[], true);
+                true
             }
             TunnelLoc::H2 { conn_id, stream_id } => {
                 let mut frame = std::mem::take(&mut st.scratch_frame);
