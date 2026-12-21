@@ -1,4 +1,3 @@
-#![allow(unsafe_op_in_unsafe_fn)]
 //! Offline/standalone N-API batch engine and blocking echo server.
 
 use napi::bindgen_prelude::*;

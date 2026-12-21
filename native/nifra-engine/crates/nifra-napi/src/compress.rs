@@ -1,4 +1,3 @@
-#![allow(unsafe_op_in_unsafe_fn)]
 //! Content-encoding negotiation, compression header planning, and buffered response writing.
 
 use std::cell::RefCell;

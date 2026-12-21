@@ -1,4 +1,3 @@
-#![allow(unsafe_op_in_unsafe_fn)]
 //! Outgoing WebSocket framing, shared-compressor frame caching, and topic pub/sub fan-out.
 
 use std::cell::RefCell;

@@ -1,4 +1,3 @@
-#![allow(unsafe_op_in_unsafe_fn)]
 //! Zero-copy batch slot staging and packing into shared `inMeta`/`inData` buffers.
 
 use std::cell::OnceCell;

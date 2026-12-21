@@ -1,4 +1,3 @@
-#![allow(unsafe_op_in_unsafe_fn)]
 //! N-API option/result structs, capability probe, shared listener binding, and TLS config conversion.
 
 use napi::bindgen_prelude::*;

@@ -1,4 +1,3 @@
-#![allow(unsafe_op_in_unsafe_fn)]
 //! Shared memory slab backing zero-copy JS TypedArrays/Buffers and raw N-API callback trampolines.
 
 use std::alloc::{alloc_zeroed, dealloc, Layout};
