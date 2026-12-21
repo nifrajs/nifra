@@ -508,6 +508,14 @@ impl H2Conn {
                 return false;
             }
         }
+        // Do not grant flow-control credit on a closed stream; keep draining streams' connection
+        // window open so in-flight bytes do not stall sibling streams.
+        if !self.active_streams.contains_key(&stream_id)
+            && !self.draining.iter().any(|&(id, _)| id == stream_id)
+        {
+            self.stray_data(stream_id, end_stream, write_buf, res);
+            return true;
+        }
         // Replenish connection + stream flow-control windows (respecting stream recv pause).
         if !payload.is_empty() {
             let inc = payload.len() as u32;

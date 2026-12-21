@@ -69,6 +69,7 @@ impl H2Conn {
                     | "transfer-encoding"
                     | "upgrade"
                     | "proxy-connection"
+                    | "te"
                     | "date"
             ) {
                 continue;
@@ -226,7 +227,7 @@ impl H2Conn {
                     ":path" => {
                         if raw_path.is_some()
                             || !(val.starts_with('/') || val == "*")
-                            || val.bytes().any(|b| b <= b' ' || b == 0x7f)
+                            || val.bytes().any(|b| b <= b' ' || b == 0x7f || b == b'#')
                         {
                             self.fault(stream_id, ERR_PROTOCOL_ERROR, write_buf);
                             return Ok(());
@@ -498,6 +499,7 @@ impl H2Conn {
                 | "transfer-encoding"
                 | "upgrade"
                 | "proxy-connection"
+                | "te"
                 | "content-length"
         )
     }

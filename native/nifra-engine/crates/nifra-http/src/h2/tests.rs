@@ -2050,3 +2050,72 @@ fn h2_connect_without_authority_or_with_path_or_scheme_is_malformed() {
         );
     }
 }
+
+#[test]
+fn h2_response_omits_te_header() {
+    let mut conn = ready_conn(H2Config::default());
+    let mut block = Vec::new();
+    encode_header_pair(":method", b"GET", &mut block);
+    encode_header_pair(":scheme", b"https", &mut block);
+    encode_header_pair(":path", b"/", &mut block);
+    let wire = frame(FRAME_HEADERS, FLAG_END_HEADERS | FLAG_END_STREAM, 1, &block);
+    let mut out = Vec::new();
+    let res = conn.feed(&wire, &mut out);
+    assert_eq!(requests(&res).len(), 1);
+    out.clear();
+    conn.write_response(1, 200, &[("te", "trailers"), ("x-ok", "1")], Some(b"ok"), &mut out);
+    let hdr = frames(&out)
+        .into_iter()
+        .find(|(ty, _, sid, _)| *ty == FRAME_HEADERS && *sid == 1)
+        .map(|(_, _, _, p)| p)
+        .expect("response HEADERS frame");
+    let mut dec = HpackDecoder::new(4096, 65536);
+    let decoded = dec.decode(&hdr).expect("decode response headers");
+    assert!(!decoded.iter().any(|(k, _)| k.as_ref() == "te"));
+    assert!(decoded.iter().any(|(k, v)| k.as_ref() == "x-ok" && v.as_ref() == "1"));
+}
+
+#[test]
+fn h2_path_with_fragment_is_rejected() {
+    let mut conn = ready_conn(H2Config::default());
+    let mut block = Vec::new();
+    encode_header_pair(":method", b"GET", &mut block);
+    encode_header_pair(":scheme", b"https", &mut block);
+    encode_header_pair(":path", b"/foo#bar", &mut block);
+    let wire = frame(FRAME_HEADERS, FLAG_END_HEADERS | FLAG_END_STREAM, 1, &block);
+    let mut out = Vec::new();
+    let res = conn.feed(&wire, &mut out);
+    assert!(requests(&res).is_empty());
+    assert!(frames(&out).iter().any(|(ty, _, sid, p)| {
+        *ty == FRAME_RST_STREAM && *sid == 1 && p == &ERR_PROTOCOL_ERROR.to_be_bytes()
+    }));
+}
+
+#[test]
+fn h2_data_on_closed_stream_resets_without_window_update() {
+    let mut conn = ready_conn(H2Config::default());
+    let mut block = Vec::new();
+    encode_header_pair(":method", b"GET", &mut block);
+    encode_header_pair(":scheme", b"https", &mut block);
+    encode_header_pair(":path", b"/", &mut block);
+    let req = frame(FRAME_HEADERS, FLAG_END_HEADERS | FLAG_END_STREAM, 1, &block);
+    let mut out = Vec::new();
+    let _ = conn.feed(&req, &mut out);
+    out.clear();
+    conn.write_response(1, 200, &[], Some(b"ok"), &mut out);
+    out.clear();
+
+    let stray = frame(FRAME_DATA, FLAG_END_STREAM, 1, b"late");
+    let _ = conn.feed(&stray, &mut out);
+    let sent = frames(&out);
+    assert!(
+        sent.iter().any(|(ty, _, sid, p)| {
+            *ty == FRAME_RST_STREAM && *sid == 1 && p == &ERR_STREAM_CLOSED.to_be_bytes()
+        }),
+        "expected STREAM_CLOSED reset, got {sent:?}"
+    );
+    assert!(
+        !sent.iter().any(|(ty, _, _, _)| *ty == FRAME_WINDOW_UPDATE),
+        "closed stream DATA must not emit WINDOW_UPDATE, got {sent:?}"
+    );
+}
