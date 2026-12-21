@@ -59,6 +59,7 @@ pub(crate) struct PendingCold {
     pub(crate) query: Option<Box<str>>,
     pub(crate) body: Option<Vec<u8>>,
     pub(crate) connect_peer_ended: bool,
+    pub(crate) connect_pending_frames: u16,
 }
 
 impl Drop for PendingCold {

@@ -310,6 +310,7 @@ pub(crate) fn pack_h2_into_shared(st: &mut UvHttpShared, conn_id: u32, req: H2Re
         flags |= nifra_http::abi::FLAG_HAS_BODY | nifra_http::abi::FLAG_STREAM_BODY;
     }
 
+    let is_connect = req.is_connect_tunnel || (req.is_ws_upgrade && req.method == "CONNECT");
     let cold = Box::new(PendingCold {
         compression_ticket: 0,
         parsed_head: OnceCell::new(),
@@ -321,9 +322,10 @@ pub(crate) fn pack_h2_into_shared(st: &mut UvHttpShared, conn_id: u32, req: H2Re
         body: (!staged.inline_body && !req.streaming_body && !req.is_ws_upgrade)
             .then_some(req.body),
         connect_peer_ended: false,
+        connect_pending_frames: 0,
     });
     let mut pending = PendingReq::new(conn_id, true, HeadStorage::Empty, Some(cold));
-    if req.is_connect_tunnel {
+    if is_connect {
         pending.flags |= PENDING_CONNECT;
     }
     let req_id = st.insert_pending(pending);

@@ -2953,10 +2953,15 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       }
     }
 
-    const isWsHandshake = checkUpgrade && methodIdx === 0 && (flags & FLAG_IS_WS_UPGRADE) !== 0
+    const isWsHandshake =
+      checkUpgrade &&
+      (methodIdx === 0 || method === "CONNECT") &&
+      (flags & FLAG_IS_WS_UPGRADE) !== 0
     if (isWsHandshake && resolveWs === undefined) {
-      queueSync(reqId, tpl501, WEBSOCKET_REFUSAL)
-      return
+      if (method !== "CONNECT" || options.onConnect === undefined) {
+        queueSync(reqId, tpl501, WEBSOCKET_REFUSAL)
+        return
+      }
     }
 
     const source = new RustBatchSource(
@@ -3023,7 +3028,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       }
     }
 
-    if (isWsHandshake) {
+    if (isWsHandshake && resolveWs !== undefined) {
       inflight.set(reqId, source)
       upgradeSocket(source)
       return
@@ -3141,7 +3146,11 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       }
       try {
         if (outcome.kind === "pass") {
-          dispatchHttp(source)
+          if (source.method === "CONNECT" && options.onConnect !== undefined) {
+            dispatchConnect(source, options.onConnect)
+          } else {
+            dispatchHttp(source)
+          }
         } else if (outcome.kind === "reject") {
           writeComplexOutcome(source, { kind: "response", response: outcome.response }, false)
         } else if (closed) {

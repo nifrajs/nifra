@@ -430,12 +430,20 @@ impl HttpUvCallbacks {
                     .find(|(_, p)| p.is_connect() && p.h2_stream_id() == Some(stream_id))
                     .map(|(id, _)| id);
                 if let Some(id) = request {
+                    const MAX_PENDING_CONNECT_FRAMES: u16 = 64;
                     let cap = st.limits.max_body_size.max(64 * 1024);
                     if let Some(request) = st.pending.get_mut(id) {
                         let cold = request.cold.get_or_insert_with(Default::default);
                         cold.connect_peer_ended |= end_stream;
+                        if !data.is_empty() {
+                            cold.connect_pending_frames =
+                                cold.connect_pending_frames.saturating_add(1);
+                        }
                         let body = cold.body.get_or_insert_with(Vec::new);
-                        if data.len() > cap.saturating_sub(body.len()) {
+                        if (!data.is_empty()
+                            && cold.connect_pending_frames > MAX_PENDING_CONNECT_FRAMES)
+                            || data.len() > cap.saturating_sub(body.len())
+                        {
                             if let Some(h2) = st
                                 .conn_meta
                                 .get_mut(conn_id)
@@ -718,6 +726,7 @@ impl HttpUvCallbacks {
                             query: saved_query,
                             body: saved_body,
                             connect_peer_ended: false,
+                            connect_pending_frames: 0,
                         }))
                     } else {
                         None
