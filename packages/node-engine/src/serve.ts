@@ -1013,6 +1013,21 @@ Object.defineProperty(EngineRequest.prototype, "clone", {
   },
 })
 
+for (const name of ["arrayBuffer", "bytes", "text", "json", "blob", "formData"]) {
+  const native: unknown = Reflect.get(Request.prototype, name)
+  if (typeof native !== "function") continue
+  Object.defineProperty(EngineRequest.prototype, name, {
+    configurable: true,
+    writable: true,
+    value(this: Request): unknown {
+      if (this.body?.locked && !this.bodyUsed) {
+        return Promise.reject(new TypeError("Body is unusable: Body is locked"))
+      }
+      return native.call(this)
+    },
+  })
+}
+
 const limitBody = (request: Request): void => {
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the tag is optional, so an untagged Request reads as undefined
   ;(request as SourcedRequest)[SOURCE]?.limitBody()
@@ -2028,7 +2043,10 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
   const unixPath = options.path
 
   // The native caps are u32: a larger one, the app's own included, is held to the largest it takes.
-  const wsDeclared = options.wsMaxMessageSize ?? payloadCeiling(app)
+  const wsDeclared =
+    options.wsMaxMessageSize ??
+    optionalPositiveCap("wsMaxMessageSize", options.engine?.wsMaxMessageSize) ??
+    payloadCeiling(app)
   const wsCap = wsDeclared === undefined ? undefined : Math.min(wsDeclared, MAX_NATIVE_LENGTH)
   const maxBodySize = Math.min(
     options.maxBodySize ?? Math.max(DEFAULT_MAX_BODY_SIZE, bodyCeiling(app) ?? 0),
@@ -2457,9 +2475,21 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     }
   }
 
+  const CONNECT_STATUS_PREFIX = Buffer.from("HTTP/")
+  const CONNECT_STATUS_LEAD_BYTES = 9
+  const classifyConnectLead = (lead: Buffer): "status" | "data" | "undecided" => {
+    if (lead.length === 0) return "data"
+    const checked = Math.min(lead.length, CONNECT_STATUS_PREFIX.length)
+    for (let i = 0; i < checked; i++) {
+      if (lead[i] !== CONNECT_STATUS_PREFIX[i]) return "data"
+    }
+    return lead.length >= CONNECT_STATUS_LEAD_BYTES ? "status" : "undecided"
+  }
+
   class ConnectTunnelSocket extends Duplex {
     tunnelId: number | undefined
     accepted = false
+    private lead: Buffer | undefined
     private paused = false
     private drainCallback: ((error?: Error | null) => void) | undefined
     readonly source: RustBatchSource
@@ -2471,11 +2501,11 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       this.asyncScope = asyncScope
     }
 
-    ensureAccepted(): boolean {
+    ensureAccepted(sendEstablished = true): boolean {
       if (this.accepted) return this.tunnelId !== undefined
       if (closed || this.source.aborted || this.source.settled || this.source.headWritten)
         return false
-      const res = uvServer.acceptConnect(this.source.requestId)
+      const res = uvServer.acceptConnect(this.source.requestId, sendEstablished ? null : 0)
       if (res === null) return false
       this.accepted = true
       this.source.headWritten = true
@@ -2483,6 +2513,15 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       finish(this.source)
       this.tunnelId = res.tunnelId
       connectTunnels.set(res.tunnelId, this)
+      if (this.lead !== undefined) {
+        const held = this.lead
+        this.lead = undefined
+        if (uvServer.tunnelWrite(res.tunnelId, held) < 0) {
+          connectTunnels.delete(res.tunnelId)
+          this.tunnelId = undefined
+          return false
+        }
+      }
       if (res.head.byteLength > 0 && !this.push(res.head)) {
         this.paused = true
         uvServer.tunnelPause(res.tunnelId)
@@ -2503,15 +2542,28 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
       encoding: BufferEncoding,
       callback: (error?: Error | null) => void,
     ): void {
-      if (!this.ensureAccepted() || this.tunnelId === undefined) {
-        callback(new Error("CONNECT tunnel closed"))
-        return
-      }
-      const buf = Buffer.isBuffer(chunk)
+      let buf = Buffer.isBuffer(chunk)
         ? chunk
         : typeof chunk === "string"
           ? Buffer.from(chunk, encoding)
           : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+      let establish = true
+      if (!this.accepted && !this.source.isH2) {
+        const head = this.lead === undefined ? buf : Buffer.concat([this.lead, buf])
+        const kind = classifyConnectLead(head)
+        if (kind === "undecided") {
+          this.lead = head
+          callback()
+          return
+        }
+        this.lead = undefined
+        buf = head
+        establish = kind === "data"
+      }
+      if (!this.ensureAccepted(establish) || this.tunnelId === undefined) {
+        callback(new Error("CONNECT tunnel closed"))
+        return
+      }
       const res = uvServer.tunnelWrite(this.tunnelId, buf)
       if (res < 0) {
         callback(new Error("CONNECT tunnel closed"))
@@ -2524,7 +2576,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
 
     override _final(callback: (error?: Error | null) => void): void {
       if (
-        !this.ensureAccepted() ||
+        !this.ensureAccepted(true) ||
         this.tunnelId === undefined ||
         !uvServer.tunnelEnd(this.tunnelId)
       ) {
@@ -2535,6 +2587,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
     }
 
     override _destroy(err: Error | null, callback: (error?: Error | null) => void): void {
+      this.lead = undefined
       const cb = this.drainCallback
       this.drainCallback = undefined
       if (cb !== undefined) cb(err ?? new Error("CONNECT tunnel destroyed"))

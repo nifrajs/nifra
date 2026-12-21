@@ -25,14 +25,18 @@ impl UvHttpServer {
     }
 
     /// Accept a pending HTTP/1.1 or HTTP/2 `CONNECT` request as a bidirectional byte tunnel.
+    ///
+    /// Passing `status = Some(0)` for an HTTP/1.1 tunnel skips emitting the default status line so
+    /// a handler that writes its own `HTTP/1.x ...` response head does not produce two status lines.
     pub(super) fn impl_accept_connect(
         &self,
         req_id: u32,
         status: Option<u16>,
         flat_headers: Option<Vec<String>>,
     ) -> Option<ConnectAcceptResult> {
+        let skip_h1_head = status == Some(0);
         let code = status.unwrap_or(200);
-        if !(200..=299).contains(&code) {
+        if !skip_h1_head && !(200..=299).contains(&code) {
             return None;
         }
         let hdr_vec = flat_headers.unwrap_or_default();
@@ -47,7 +51,7 @@ impl UvHttpServer {
             let p = st.pending.get(req_id)?;
             (p.conn_id, p.h2_stream_id(), p.is_connect())
         };
-        if !is_connect {
+        if !is_connect || (skip_h1_head && h2_stream_id.is_some()) {
             return None;
         }
         if h2_stream_id.is_none() {
@@ -62,19 +66,26 @@ impl UvHttpServer {
                 return None;
             }
         }
-        let mut frame = std::mem::take(&mut st.scratch_frame);
-        frame.clear();
-        let written = with_flat_header_pairs(&hdr_vec, |pairs| match h2_stream_id {
-            Some(stream_id) => st
-                .conn_meta
-                .get_mut(conn_id)
-                .and_then(|slot| slot.h2.as_mut())
-                .is_some_and(|h2| h2.write_connect_response(stream_id, code, pairs, &mut frame)),
-            None => nifra_http::write_connect_response_head(&mut frame, code, pairs),
-        });
-        let accepted =
-            written && self.server.write_to_conn(conn_id, &frame, false) != WriteResult::Closed;
-        st.scratch_frame = frame;
+        let accepted = if skip_h1_head {
+            true
+        } else {
+            let mut frame = std::mem::take(&mut st.scratch_frame);
+            frame.clear();
+            let written = with_flat_header_pairs(&hdr_vec, |pairs| match h2_stream_id {
+                Some(stream_id) => st
+                    .conn_meta
+                    .get_mut(conn_id)
+                    .and_then(|slot| slot.h2.as_mut())
+                    .is_some_and(|h2| {
+                        h2.write_connect_response(stream_id, code, pairs, &mut frame)
+                    }),
+                None => nifra_http::write_connect_response_head(&mut frame, code, pairs),
+            });
+            let ok =
+                written && self.server.write_to_conn(conn_id, &frame, false) != WriteResult::Closed;
+            st.scratch_frame = frame;
+            ok
+        };
         if !accepted {
             return None;
         }
