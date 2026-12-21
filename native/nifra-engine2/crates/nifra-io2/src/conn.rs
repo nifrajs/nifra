@@ -73,7 +73,7 @@ impl ConnCore {
     pub fn new(fd: OwnedFd) -> Self {
         Self {
             fd,
-            read_buf: Vec::with_capacity(4096),
+            read_buf: Vec::new(),
             write_buf: Vec::new(),
             write_pos: 0,
             read_ended: false,

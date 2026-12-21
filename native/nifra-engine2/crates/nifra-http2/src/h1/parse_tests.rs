@@ -190,6 +190,19 @@ fn absolute_form_targets_reduce_to_their_path_and_query() {
         };
         assert_eq!((req.path, req.query), (path, query));
     }
+    // RFC 9112 §3.2.2: absolute-form authority takes precedence over the Host header.
+    let mut r = ChunkResume::default();
+    let Ok(ParseStatus::Complete(req)) = parse_http1_resume(
+        b"GET http://target.example:8080/p HTTP/1.1\r\nHost: ignored.example\r\n\r\n",
+        ParseLimits::default(),
+        &mut r,
+    ) else {
+        panic!("absolute-form with differing Host must parse");
+    };
+    assert_eq!(req.path, "/p");
+    assert_eq!(req.host, Some("target.example:8080"));
+    assert!(req.host_valid);
+
     for wire in [
         &b"GET http://u@a/x HTTP/1.1\r\nHost: a\r\n\r\n"[..],
         b"GET http:///x HTTP/1.1\r\nHost: a\r\n\r\n",

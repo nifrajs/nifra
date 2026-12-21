@@ -72,7 +72,8 @@ pub(crate) fn write_to_state(
     if pending == 0 {
         conn.write_stall_since_ms = None;
     } else if conn.write_stall_since_ms.is_none() {
-        conn.write_stall_since_ms = Some(crate::uv_events::monotonic_ms());
+        // SAFETY: `st.uv_loop` is valid on this thread.
+        conn.write_stall_since_ms = Some(unsafe { (uv.now)(st.uv_loop) });
     }
     settle_flush(uv, conns, conn_id, action, pending)
 }

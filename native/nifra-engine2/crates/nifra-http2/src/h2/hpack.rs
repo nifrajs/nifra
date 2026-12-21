@@ -701,6 +701,8 @@ fn is_h2_forbidden_header(name: &str) -> bool {
         || name.eq_ignore_ascii_case("proxy-connection")
         || name.eq_ignore_ascii_case("transfer-encoding")
         || name.eq_ignore_ascii_case("upgrade")
+        // RFC 9113 8.2.2: `TE` is a request field; a response or trailer never carries it.
+        || name.eq_ignore_ascii_case("te")
 }
 
 fn static_name_index(name: &str) -> Option<usize> {
@@ -809,6 +811,31 @@ fn encode_lowercase_string(bytes: &[u8], out: &mut Vec<u8>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn te_is_never_encoded_into_a_response_or_a_trailer_block() {
+        let fields = [("te", "trailers"), ("x-kept", "1")];
+        let mut dec = HpackDecoder::new(4096);
+        let mut head = Vec::new();
+        encode_response_headers(200, &fields, &mut head);
+        let mut trailers = Vec::new();
+        encode_trailers(&fields, &mut trailers);
+        let mut stateful = Vec::new();
+        HpackEncoder::new(4096).encode_trailers(&fields, &mut stateful);
+        for block in [head, trailers, stateful] {
+            let names: Vec<String> = dec
+                .decode(&block, 16, 4096)
+                .expect("block decodes")
+                .into_iter()
+                .map(|(k, _)| k)
+                .collect();
+            assert!(names.contains(&"x-kept".to_owned()));
+            assert!(
+                !names.contains(&"te".to_owned()),
+                "te leaked into {names:?}"
+            );
+        }
+    }
 
     #[test]
     fn a_full_arena_ring_never_overwrites_a_retained_entry() {

@@ -195,10 +195,12 @@ impl PendingSlab {
             return None;
         }
         let val = slot.req.take()?;
-        if slot.gen < REQ_MAX_GEN {
-            slot.gen += 1;
-            self.free.push(idx as u32);
-        }
+        slot.gen = if slot.gen >= REQ_MAX_GEN {
+            1
+        } else {
+            slot.gen + 1
+        };
+        self.free.push(idx as u32);
         Some(val)
     }
 

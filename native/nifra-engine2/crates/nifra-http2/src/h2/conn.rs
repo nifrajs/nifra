@@ -7,8 +7,8 @@ use super::frame::{
     parse_priority_field_value, write_goaway, write_ping, write_ping_ack, write_rst_stream,
     write_settings, write_window_update, FrameHeader, CLIENT_PREFACE, DEFAULT_MAX_FRAME_SIZE,
     ERR_COMPRESSION_ERROR, ERR_ENHANCE_YOUR_CALM, ERR_FLOW_CONTROL_ERROR, ERR_FRAME_SIZE_ERROR,
-    ERR_NO_ERROR, ERR_PROTOCOL_ERROR, ERR_REFUSED_STREAM, FLAG_ACK, FLAG_END_HEADERS,
-    FLAG_END_STREAM, FLAG_PRIORITY, FRAME_HEADER_LEN, MAX_ALLOWED_FRAME_SIZE,
+    ERR_NO_ERROR, ERR_PROTOCOL_ERROR, ERR_REFUSED_STREAM, ERR_STREAM_CLOSED, FLAG_ACK,
+    FLAG_END_HEADERS, FLAG_END_STREAM, FLAG_PRIORITY, FRAME_HEADER_LEN, MAX_ALLOWED_FRAME_SIZE,
     SETTINGS_ENABLE_CONNECT_PROTOCOL, SETTINGS_HEADER_TABLE_SIZE, SETTINGS_INITIAL_WINDOW_SIZE,
     SETTINGS_MAX_CONCURRENT_STREAMS, SETTINGS_MAX_FRAME_SIZE, SETTINGS_MAX_HEADER_LIST_SIZE,
     SETTINGS_NO_RFC7540_PRIORITIES, TYPE_CONTINUATION, TYPE_DATA, TYPE_GOAWAY, TYPE_HEADERS,
@@ -1171,17 +1171,33 @@ impl H2Conn {
             }
             return Ok(());
         }
+        let end_stream = (hdr.flags & FLAG_END_STREAM) != 0;
+        let Some(stream) = self.streams.get_mut(&hdr.stream_id) else {
+            if self.timed_out_streams.contains(&hdr.stream_id) {
+                if !payload.is_empty() {
+                    write_window_update(out_reply, 0, payload.len() as u32);
+                }
+                if end_stream {
+                    self.remove_timed_out(hdr.stream_id);
+                }
+                return Ok(());
+            }
+            if (hdr.stream_id & 1) == 0 || hdr.stream_id > self.last_stream_id {
+                return Err(ERR_PROTOCOL_ERROR);
+            }
+            if !payload.is_empty() {
+                write_window_update(out_reply, 0, payload.len() as u32);
+            }
+            write_rst_stream(out_reply, hdr.stream_id, ERR_STREAM_CLOSED);
+            return Ok(());
+        };
         if !payload.is_empty() {
             let inc = payload.len() as u32;
             write_window_update(out_reply, 0, inc);
-            write_window_update(out_reply, hdr.stream_id, inc);
-        }
-        let Some(stream) = self.streams.get_mut(&hdr.stream_id) else {
-            if (hdr.flags & FLAG_END_STREAM) != 0 {
-                self.remove_timed_out(hdr.stream_id);
+            if !end_stream {
+                write_window_update(out_reply, hdr.stream_id, inc);
             }
-            return Ok(());
-        };
+        }
         let body_dropped = stream.over_max_body && stream.body.is_empty();
         if !body_dropped {
             let hard_cap = self
@@ -1221,7 +1237,7 @@ impl H2Conn {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::h2::frame::write_frame_header;
+    use crate::h2::frame::{write_frame_header, SETTINGS_ENABLE_PUSH};
 
     fn h2_frame(frame_type: u8, flags: u8, stream_id: u32, payload: &[u8]) -> Vec<u8> {
         let mut out = Vec::with_capacity(FRAME_HEADER_LEN + payload.len());
@@ -2423,5 +2439,88 @@ mod tests {
         after.extend_from_slice(&h2_frame(TYPE_DATA, 0, 1, &[1u8; 16_384]));
         conn.feed(&after, &mut events, &mut reply);
         assert_eq!(rst_codes(&reply), vec![(1, ERR_FLOW_CONTROL_ERROR)]);
+    }
+
+    #[test]
+    fn enable_push_other_than_zero_or_one_is_a_connection_error_without_an_ack() {
+        let settings = |value: u32| {
+            let mut payload = SETTINGS_ENABLE_PUSH.to_be_bytes().to_vec();
+            payload.extend_from_slice(&value.to_be_bytes());
+            h2_frame(TYPE_SETTINGS, 0, 0, &payload)
+        };
+        let mut conn = H2Conn::new(ParseLimits::default());
+        preface_and_settings(&mut conn);
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let (_, close) = conn.feed(&settings(2), &mut events, &mut reply);
+        assert!(close, "ENABLE_PUSH = 2 must fail the connection");
+        assert_eq!(extract_goaway_code(&reply), Some(ERR_PROTOCOL_ERROR));
+
+        let mut conn = H2Conn::new(ParseLimits::default());
+        preface_and_settings(&mut conn);
+        for value in [0, 1] {
+            let (_, close) = conn.feed(&settings(value), &mut events, &mut Vec::new());
+            assert!(!close, "ENABLE_PUSH = {value} is legal");
+        }
+    }
+
+    #[test]
+    fn data_on_idle_stream_closes_with_protocol_error_and_no_window_update() {
+        let mut conn = H2Conn::new(ParseLimits::default());
+        preface_and_settings(&mut conn);
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let (_, close) = conn.feed(
+            &h2_frame(TYPE_DATA, 0, 9, b"hello"),
+            &mut events,
+            &mut reply,
+        );
+        assert!(close, "DATA on idle stream must GOAWAY(PROTOCOL_ERROR)");
+        assert_eq!(extract_goaway_code(&reply), Some(ERR_PROTOCOL_ERROR));
+        let mut pos = 0;
+        while pos + FRAME_HEADER_LEN <= reply.len() {
+            let hdr = FrameHeader::parse(&reply[pos..]).unwrap();
+            assert_ne!(
+                hdr.frame_type, TYPE_WINDOW_UPDATE,
+                "idle DATA must not emit WINDOW_UPDATE"
+            );
+            pos += FRAME_HEADER_LEN + hdr.length;
+        }
+    }
+
+    #[test]
+    fn data_on_closed_stream_resets_with_stream_closed_and_no_stream_window_update() {
+        let mut conn = H2Conn::new(ParseLimits::default());
+        preface_and_settings(&mut conn);
+        let (mut events, mut reply) = (Vec::new(), Vec::new());
+        let get = h2_frame(
+            TYPE_HEADERS,
+            FLAG_END_HEADERS | FLAG_END_STREAM,
+            1,
+            &get_headers_block(),
+        );
+        let (_, close) = conn.feed(&get, &mut events, &mut reply);
+        assert!(!close);
+
+        events.clear();
+        reply.clear();
+        let (_, close) = conn.feed(&h2_frame(TYPE_DATA, 0, 1, b"late"), &mut events, &mut reply);
+        assert!(
+            !close,
+            "DATA on closed stream is a stream error, not a connection error"
+        );
+        assert_eq!(rst_codes(&reply), vec![(1, ERR_STREAM_CLOSED)]);
+        let mut wu_streams = Vec::new();
+        let mut pos = 0;
+        while pos + FRAME_HEADER_LEN <= reply.len() {
+            let hdr = FrameHeader::parse(&reply[pos..]).unwrap();
+            if hdr.frame_type == TYPE_WINDOW_UPDATE {
+                wu_streams.push(hdr.stream_id);
+            }
+            pos += FRAME_HEADER_LEN + hdr.length;
+        }
+        assert_eq!(
+            wu_streams,
+            vec![0],
+            "only connection window may be replenished"
+        );
     }
 }

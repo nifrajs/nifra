@@ -291,9 +291,46 @@ pub fn adopt_listener_fd(raw_fd: i32) -> io::Result<(OwnedFd, u16)> {
     let dup = dup_listener_fd(raw_fd)?;
     // SAFETY: `dup` is a freshly duplicated owned descriptor.
     let owned = unsafe { OwnedFd::from_raw_fd(dup) };
+    if !is_listening_stream_socket(owned.as_raw_fd()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "inherited descriptor is not a listening stream socket",
+        ));
+    }
     set_nonblocking(owned.as_raw_fd());
     let port = query_socket_port(owned.as_raw_fd());
     Ok((owned, port))
+}
+
+/// A pipe, file or datagram socket would otherwise pass startup and then fail every `accept`.
+fn is_listening_stream_socket(fd: libc::c_int) -> bool {
+    let option = |name: libc::c_int| -> io::Result<libc::c_int> {
+        let mut value: libc::c_int = 0;
+        let mut len = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
+        // SAFETY: `value` and `len` describe a valid `c_int` buffer for `getsockopt` to fill.
+        let rc = unsafe {
+            libc::getsockopt(
+                fd,
+                libc::SOL_SOCKET,
+                name,
+                (&raw mut value).cast(),
+                &raw mut len,
+            )
+        };
+        if rc == 0 {
+            Ok(value)
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    };
+    if option(libc::SO_TYPE).ok() != Some(libc::SOCK_STREAM) {
+        return false;
+    }
+    match option(libc::SO_ACCEPTCONN) {
+        Ok(v) => v != 0,
+        // macOS cannot report this option: a stream socket there is accepted as given.
+        Err(e) => e.raw_os_error() == Some(libc::ENOPROTOOPT),
+    }
 }
 
 fn query_socket_port(fd: libc::c_int) -> u16 {
@@ -481,6 +518,38 @@ mod tests {
         pending.join().expect("cleanup thread");
         assert!(!path.exists(), "the deferred cleanup removes the socket");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_a_listening_stream_socket_can_be_adopted() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let (fd, port) = adopt_listener_fd(listener.as_raw_fd()).expect("a listener is adopted");
+        assert_eq!(port, listener.local_addr().expect("addr").port());
+        drop(fd);
+
+        let mut pipe = [0 as libc::c_int; 2];
+        // SAFETY: `pipe` is a valid two-element buffer for `pipe(2)`.
+        assert_eq!(unsafe { libc::pipe(pipe.as_mut_ptr()) }, 0);
+        for end in pipe {
+            let err = adopt_listener_fd(end).expect_err("a pipe is not a socket");
+            assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+            // SAFETY: `end` came from `pipe(2)` above and is closed once.
+            unsafe { libc::close(end) };
+        }
+
+        // macOS cannot report `SO_ACCEPTCONN`, so a stream socket that is not listening is only
+        // distinguishable elsewhere.
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        {
+            let unbound = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None)
+                .expect("socket");
+            let err = adopt_listener_fd(unbound.as_raw_fd()).expect_err("not listening");
+            assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+        }
+
+        let datagram = std::net::UdpSocket::bind("127.0.0.1:0").expect("udp");
+        let err = adopt_listener_fd(datagram.as_raw_fd()).expect_err("not a stream socket");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
     }
 
     #[test]

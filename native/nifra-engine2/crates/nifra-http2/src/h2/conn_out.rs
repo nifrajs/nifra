@@ -5,8 +5,8 @@ use super::flow::DataOutcome;
 use super::frame::{
     write_headers_block, write_rst_stream, write_settings_ack, FrameHeader, DEFAULT_MAX_FRAME_SIZE,
     ERR_FLOW_CONTROL_ERROR, ERR_FRAME_SIZE_ERROR, ERR_NO_ERROR, ERR_PROTOCOL_ERROR,
-    ERR_REFUSED_STREAM, FLAG_ACK, MAX_ALLOWED_FRAME_SIZE, SETTINGS_HEADER_TABLE_SIZE,
-    SETTINGS_INITIAL_WINDOW_SIZE, SETTINGS_MAX_FRAME_SIZE,
+    ERR_REFUSED_STREAM, FLAG_ACK, MAX_ALLOWED_FRAME_SIZE, SETTINGS_ENABLE_PUSH,
+    SETTINGS_HEADER_TABLE_SIZE, SETTINGS_INITIAL_WINDOW_SIZE, SETTINGS_MAX_FRAME_SIZE,
 };
 
 impl H2Conn {
@@ -262,6 +262,8 @@ impl H2Conn {
                     }
                     window_updates.push(val);
                 }
+                // RFC 9113 6.5.2: the only legal values are 0 and 1.
+                SETTINGS_ENABLE_PUSH if val > 1 => return Err(ERR_PROTOCOL_ERROR),
                 _ => {}
             }
         }

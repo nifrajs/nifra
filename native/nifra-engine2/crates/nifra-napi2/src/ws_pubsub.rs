@@ -3,7 +3,13 @@
 use std::collections::{HashMap, HashSet};
 
 use nifra_io2::UvServer;
-use nifra_ws2::{encode_frame, OP_BINARY, OP_TEXT};
+use nifra_ws2::{
+    compress_message_with_window, encode_frame, encode_frame_rsv1, OP_BINARY, OP_TEXT,
+};
+
+/// One broadcast frame compressed for a `(window_bits, level)` pair; `None` when compression did
+/// not shrink the payload and the plain frame is sent instead.
+type StatelessFrame = ((u8, u32), Option<Vec<u8>>);
 
 use crate::batch::SharedState;
 use crate::ws::write_ws_bytes;
@@ -89,24 +95,53 @@ pub(crate) fn ws_publish(
     let mut plain_frame = Vec::with_capacity(payload.len() + 10);
     encode_frame(opcode, payload, true, &mut plain_frame);
 
+    let mut stateless_cache: Vec<StatelessFrame> = Vec::new();
     let mut delivered = 0u32;
     for ws_id in targets {
-        let use_deflate = crate::ws::ws_conn_ref(st, ws_id)
-            .is_some_and(|w| !w.close_sent() && w.deflate_enabled());
+        let (use_deflate, stateless_key) = match crate::ws::ws_conn_ref(st, ws_id) {
+            Some(w) if !w.close_sent() && w.deflate_enabled() => (true, w.stateless_deflate_key()),
+            _ => (false, None),
+        };
         let ok = if use_deflate {
-            let mut frame = std::mem::take(&mut st.scratch_frame);
-            frame.clear();
-            if let Some(ws) = crate::ws::ws_conn_mut(st, ws_id) {
-                ws.encode_outbound(opcode, payload, &mut frame);
-            }
-            let sent = write_ws_bytes(server, st, ws_id, &frame);
-            st.restore_scratch_frame(frame);
-            if !sent {
-                if let Some(ws) = crate::ws::ws_conn_mut(st, ws_id) {
-                    ws.reset_compression();
+            if let Some((window_bits, level, threshold)) = stateless_key {
+                if payload.len() < threshold {
+                    write_ws_bytes(server, st, ws_id, &plain_frame)
+                } else {
+                    let key = (window_bits, level);
+                    let idx = match stateless_cache.iter().position(|(k, _)| *k == key) {
+                        Some(i) => i,
+                        None => {
+                            let encoded = compress_message_with_window(payload, level, window_bits)
+                                .filter(|comp| comp.len() < payload.len())
+                                .map(|comp| {
+                                    let mut buf = Vec::with_capacity(comp.len() + 10);
+                                    encode_frame_rsv1(opcode, &comp, true, true, &mut buf);
+                                    buf
+                                });
+                            stateless_cache.push((key, encoded));
+                            stateless_cache.len() - 1
+                        }
+                    };
+                    match stateless_cache[idx].1.as_deref() {
+                        Some(cached) => write_ws_bytes(server, st, ws_id, cached),
+                        None => write_ws_bytes(server, st, ws_id, &plain_frame),
+                    }
                 }
+            } else {
+                let mut frame = std::mem::take(&mut st.scratch_frame);
+                frame.clear();
+                if let Some(ws) = crate::ws::ws_conn_mut(st, ws_id) {
+                    ws.encode_outbound(opcode, payload, &mut frame);
+                }
+                let sent = write_ws_bytes(server, st, ws_id, &frame);
+                st.restore_scratch_frame(frame);
+                if !sent {
+                    if let Some(ws) = crate::ws::ws_conn_mut(st, ws_id) {
+                        ws.reset_compression();
+                    }
+                }
+                sent
             }
-            sent
         } else {
             write_ws_bytes(server, st, ws_id, &plain_frame)
         };

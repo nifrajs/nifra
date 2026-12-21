@@ -146,6 +146,9 @@ pub(crate) fn ws_upgrade(
     st.restore_scratch_frame(frame);
     if res == WriteResult::Closed {
         st.conns.remove(conn_id);
+        // The transport drops this socket without a disconnect callback, so the request that asked
+        // for the upgrade is told here.
+        st.deferred_aborts.push(req_id);
         return None;
     }
 
@@ -231,9 +234,19 @@ pub(crate) fn retire_overflowed_h2_ws(
     ws_id: u32,
     conn_id: u32,
     stream_id: u32,
+    events: &[WsEvent],
 ) {
     remove_h2_ws_stream(st, ws_id, conn_id, stream_id);
-    st.deferred_ws_closes.push((ws_id, 1006, String::new()));
+    if !has_terminal_event(events) {
+        st.deferred_ws_closes.push((ws_id, 1006, String::new()));
+    }
+}
+
+/// A close already carried by the events about to be dispatched is the one notification.
+fn has_terminal_event(events: &[WsEvent]) -> bool {
+    events
+        .iter()
+        .any(|e| matches!(e, WsEvent::Close(..) | WsEvent::ProtocolError(_)))
 }
 
 fn remove_h2_ws_stream(st: &mut SharedState, ws_id: u32, conn_id: u32, stream_id: u32) {
@@ -724,7 +737,7 @@ pub(crate) fn flush_pending_h2_ws_events(
             if closed_tcp {
                 abort_conn_siblings(&mut st, conn_id);
             } else if overflowed {
-                retire_overflowed_h2_ws(&mut st, ws_id, conn_id, stream_id);
+                retire_overflowed_h2_ws(&mut st, ws_id, conn_id, stream_id, &events);
             } else if should_close && found {
                 remove_h2_ws_stream(&mut st, ws_id, conn_id, stream_id);
             }
@@ -839,6 +852,17 @@ fn is_valid_ws_key(key: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_close_or_protocol_error_event_is_terminal() {
+        assert!(!has_terminal_event(&[]));
+        assert!(!has_terminal_event(&[WsEvent::Text(Vec::new())]));
+        assert!(has_terminal_event(&[
+            WsEvent::Text(Vec::new()),
+            WsEvent::Close(1000, String::new())
+        ]));
+        assert!(has_terminal_event(&[WsEvent::ProtocolError(1002)]));
+    }
 
     #[test]
     fn alloc_h2_ws_id_sets_high_bit_skips_active_and_wraps() {
