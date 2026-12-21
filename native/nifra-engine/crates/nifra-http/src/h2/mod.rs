@@ -341,6 +341,8 @@ pub struct H2Conn {
     /// Per-stream held `WINDOW_UPDATE` credit while application-level stream recv is paused.
     paused_recv_streams: HashMap<u32, u32>,
     encoder: HpackEncoder,
+    /// Reusable buffer for HPACK-encoded response header blocks.
+    scratch_block: Vec<u8>,
     /// Encoded trailer blocks for responses whose body has not ended yet.
     response_trailers: HashMap<u32, Vec<u8>>,
     shutdown_since: Option<Instant>,
@@ -368,6 +370,7 @@ impl H2Conn {
             hpack: HpackDecoder::new(4096, cfg.max_header_list_size)
                 .with_table_limit(cfg.header_table_size.max(HPACK_TABLE_LIMIT)),
             encoder: HpackEncoder::new(cfg.header_table_size),
+            scratch_block: Vec::with_capacity(128),
             response_trailers: HashMap::new(),
             shutdown_since: None,
             ping_sent: None,
@@ -1800,6 +1803,21 @@ impl H2Conn {
     /// Write an HTTP/2 `1xx` informational `HEADERS` frame (`100..=199`, excluding `101`)
     /// without `END_STREAM` before the final response headers are sent.
     #[inline(always)]
+    fn take_scratch_block(&mut self) -> Vec<u8> {
+        let mut block = std::mem::take(&mut self.scratch_block);
+        block.clear();
+        block
+    }
+
+    #[inline(always)]
+    fn restore_scratch_block(&mut self, mut block: Vec<u8>) {
+        if block.capacity() > 4096 {
+            block.shrink_to(128);
+        }
+        self.scratch_block = block;
+    }
+
+    #[inline(always)]
     fn begin_status_block(&mut self, status: u16) -> Vec<u8> {
         let mut block = Vec::with_capacity(64);
         self.encoder.begin(&mut block);
@@ -1887,7 +1905,7 @@ impl H2Conn {
             self.reset_stream(stream_id, ERR_ENHANCE_YOUR_CALM, out);
             return;
         }
-        let mut block = Vec::with_capacity(128);
+        let mut block = self.take_scratch_block();
         let mut length_digits = itoa::Buffer::new();
         let cl_str = if !bodyless {
             let has_cl = headers
@@ -1909,6 +1927,7 @@ impl H2Conn {
         let end_on_headers = body_bytes.is_empty() && !has_trailers;
         let hflags = FLAG_END_HEADERS | if end_on_headers { FLAG_END_STREAM } else { 0 };
         write_header_frames(stream_id, hflags, &block, self.peer_max_frame_size, out);
+        self.restore_scratch_block(block);
         if end_on_headers {
             self.early_credit.remove(&stream_id);
             self.stream_priorities.remove(&stream_id);
@@ -1930,7 +1949,7 @@ impl H2Conn {
         if !self.open_response_streams.contains_key(&stream_id) {
             return;
         }
-        let mut block = Vec::with_capacity(128);
+        let mut block = self.take_scratch_block();
         let mut length_digits = itoa::Buffer::new();
         let cl_str = content_length.map(|n| length_digits.format(n));
         self.encode_response(status, headers, cl_str, &mut block);
@@ -1941,6 +1960,7 @@ impl H2Conn {
             self.peer_max_frame_size,
             out,
         );
+        self.restore_scratch_block(block);
         if !self.out_streams.contains_key(&stream_id) {
             let os = self.new_out_stream(stream_id);
             self.out_streams.insert(stream_id, os);
@@ -2236,7 +2256,7 @@ impl H2Conn {
         if !self.open_response_streams.contains_key(&stream_id) {
             return false;
         }
-        let mut block = Vec::with_capacity(64);
+        let mut block = self.take_scratch_block();
         self.encode_response(200, headers, None, &mut block);
         write_header_frames(
             stream_id,
@@ -2245,6 +2265,7 @@ impl H2Conn {
             self.peer_max_frame_size,
             out,
         );
+        self.restore_scratch_block(block);
         if !self.out_streams.contains_key(&stream_id) {
             let os = self.new_out_stream(stream_id);
             self.out_streams.insert(stream_id, os);
