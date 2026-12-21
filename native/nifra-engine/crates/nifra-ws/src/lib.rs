@@ -27,7 +27,7 @@ use flate2::{Compression, Decompress};
 use deflate::decompress_deflate_payload;
 use frame::apply_mask;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WsDeflateConfig {
     pub enabled: bool,
     pub server_no_context_takeover: bool,
@@ -104,6 +104,7 @@ pub struct WsFeedResult {
 }
 
 /// Sans-I/O RFC 6455 server-side WebSocket connection state machine.
+#[derive(Debug)]
 pub struct WsConn {
     max_message_size: usize,
     frag_opcode: Option<u8>,

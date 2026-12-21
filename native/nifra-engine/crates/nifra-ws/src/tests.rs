@@ -564,3 +564,13 @@ fn shared_compressor_roundtrips_every_size_across_the_scratch_boundary() {
         assert_eq!(out, data, "size {n}");
     }
 }
+
+#[test]
+fn public_types_preserve_debug_clone_and_eq_traits() {
+    let info = parse_close_payload(b"");
+    assert_eq!(info.clone(), info);
+    assert_eq!(try_parse_close_payload(&[0]).unwrap_err(), 1002);
+    assert_eq!(WsDeflateConfig::default(), WsDeflateConfig::default());
+    let conn = WsConn::new(64);
+    assert!(format!("{conn:?}").contains("WsConn"));
+}

@@ -43,44 +43,70 @@ pub(super) fn urgency_value(val: &str) -> Option<u8> {
 /// Parse an RFC 9218 `Priority` dictionary field (`u=0..7`, `i` / `i=?1` / `i=?0`).
 /// Unknown parameters and malformed members are ignored per RFC 9218 §4.
 pub(super) fn parse_priority_header(value: &str) -> StreamPriority {
-    parse_priority_into(StreamPriority::default(), value)
+    let mut parser = PriorityParser::default();
+    parser.push(value);
+    parser.finish()
 }
 
-/// Fold one `Priority` header line into `prio` in place with zero allocations (RFC 8941 §3.2).
-pub(super) fn parse_priority_into(mut prio: StreamPriority, value: &str) -> StreamPriority {
-    let (mut quoted, mut escaped) = (false, false);
-    // A comma inside a quoted string does not end a Dictionary member.
-    let member_end = |c: char| {
-        if escaped {
-            escaped = false;
-        } else if quoted && c == '\\' {
-            escaped = true;
-        } else if c == '"' {
-            quoted = !quoted;
-        } else {
-            return c == ',' && !quoted;
+/// Stateful RFC 9218 `Priority` dictionary parser that carries quote/escape state across
+/// repeated field lines (RFC 9110 §5.3 / RFC 8941 §3.2) with zero allocations.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct PriorityParser {
+    prio: StreamPriority,
+    quoted: bool,
+    escaped: bool,
+}
+
+impl PriorityParser {
+    pub(super) fn push(&mut self, value: &str) {
+        let mut continuing = self.quoted;
+        if self.quoted {
+            // Joining field lines with `", "` consumes any trailing backslash escape on `,`.
+            self.escaped = false;
         }
-        false
-    };
-    for raw_member in value.split(member_end) {
-        let member = raw_member.trim();
-        if member.is_empty() {
-            continue;
-        }
-        // Strip optional Structured Fields parameters (`;foo=bar`).
-        let core = member.split(';').next().unwrap_or("").trim();
-        // A bare key is Boolean true.
-        let (key, val) = core
-            .split_once('=')
-            .map_or((core, "?1"), |(k, v)| (k.trim(), v.trim()));
-        // The last value of a key replaces earlier ones, even when it is then unusable.
-        match key {
-            "u" => prio.urgency = urgency_value(val).unwrap_or(StreamPriority::default().urgency),
-            "i" => prio.incremental = val == "?1",
-            _ => {}
+        // A comma inside a quoted string does not end a Dictionary member.
+        let member_end = |c: char| {
+            if self.escaped {
+                self.escaped = false;
+            } else if self.quoted && c == '\\' {
+                self.escaped = true;
+            } else if c == '"' {
+                self.quoted = !self.quoted;
+            } else {
+                return c == ',' && !self.quoted;
+            }
+            false
+        };
+        for raw_member in value.split(member_end) {
+            if continuing {
+                continuing = false;
+                continue;
+            }
+            let member = raw_member.trim();
+            if member.is_empty() {
+                continue;
+            }
+            // Strip optional Structured Fields parameters (`;foo=bar`).
+            let core = member.split(';').next().unwrap_or("").trim();
+            // A bare key is Boolean true.
+            let (key, val) = core
+                .split_once('=')
+                .map_or((core, "?1"), |(k, v)| (k.trim(), v.trim()));
+            // The last value of a key replaces earlier ones, even when it is then unusable.
+            match key {
+                "u" => {
+                    self.prio.urgency =
+                        urgency_value(val).unwrap_or(StreamPriority::default().urgency);
+                }
+                "i" => self.prio.incremental = val == "?1",
+                _ => {}
+            }
         }
     }
-    prio
+
+    pub(super) fn finish(self) -> StreamPriority {
+        self.prio
+    }
 }
 
 impl H2Conn {

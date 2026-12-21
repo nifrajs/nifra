@@ -32,7 +32,7 @@ use hpack::*;
 pub(crate) use hpack::{encode_hpack_int, HUFFMAN_TABLE, STATIC_TABLE};
 #[cfg(test)]
 use priority::parse_priority_header;
-use priority::{parse_priority_into, StreamPriority};
+use priority::{PriorityParser, StreamPriority};
 
 #[derive(Debug, Clone, Copy)]
 pub struct H2Config {
@@ -109,7 +109,7 @@ pub fn take_headers_buf(min_cap: usize) -> Vec<(HeaderStr, HeaderStr)> {
         .with(|pool| pool.borrow_mut().pop())
         .unwrap_or_default();
     if buf.capacity() < min_cap {
-        buf.reserve(min_cap - buf.capacity());
+        buf.reserve(min_cap);
     }
     buf
 }

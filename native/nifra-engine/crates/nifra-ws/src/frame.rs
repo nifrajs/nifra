@@ -7,6 +7,7 @@ pub const OPCODE_CLOSE: u8 = 0x8;
 pub const OPCODE_PING: u8 = 0x9;
 pub const OPCODE_PONG: u8 = 0xA;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WsCloseInfo {
     pub code: u16,
     pub reason: String,

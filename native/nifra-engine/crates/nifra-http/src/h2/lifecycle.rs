@@ -243,10 +243,7 @@ impl H2Conn {
             return false;
         };
         if let Some(sent) = self.ping_sent {
-            let since = self
-                .output_stalled_since()
-                .map_or(sent, |stalled| stalled.max(sent));
-            return now.saturating_duration_since(since) >= self.cfg.ping_timeout;
+            return now.saturating_duration_since(sent) >= self.cfg.ping_timeout;
         }
         let heard = *self.last_heard.get_or_insert(now);
         if now.saturating_duration_since(heard) >= interval {

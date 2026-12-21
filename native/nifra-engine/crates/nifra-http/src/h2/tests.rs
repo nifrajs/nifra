@@ -2264,3 +2264,60 @@ fn headers_buf_pool_reuses_and_enforces_bounds() {
 
     HEADERS_BUF_POOL.with(|pool| pool.borrow_mut().clear());
 }
+
+#[test]
+fn rfc9218_repeated_priority_lines_carry_quote_state() {
+    let mut conn = ready_conn(H2Config::default());
+    let mut wire = Vec::new();
+    let lines: [(&str, &[u8]); 2] = [
+        ("priority", br#"u=7, x="a"#),
+        ("priority", br#"u=0, i", i"#),
+    ];
+    headers_frame(&mut wire, 1, WHOLE, &get_block("/", &lines));
+    conn.feed(&wire, &mut Vec::new());
+    let expected = parse_priority_header(r#"u=7, x="a, u=0, i", i"#);
+    assert_eq!(
+        expected,
+        StreamPriority {
+            urgency: 7,
+            incremental: true,
+        }
+    );
+    assert_eq!(conn.stream_priorities.get(&1), Some(&expected));
+}
+
+#[test]
+fn take_headers_buf_grows_pooled_vec_to_min_cap() {
+    HEADERS_BUF_POOL.with(|pool| pool.borrow_mut().clear());
+    stash_headers_buf(Vec::with_capacity(16));
+    let buf = take_headers_buf(24);
+    assert!(buf.capacity() >= 24, "got capacity {}", buf.capacity());
+    HEADERS_BUF_POOL.with(|pool| pool.borrow_mut().clear());
+}
+
+#[test]
+fn keepalive_ping_timeout_is_not_extended_by_later_output_progress() {
+    let second = Duration::from_secs(1);
+    let mut conn = ready_conn(H2Config {
+        ping_interval: Some(10 * second),
+        ping_timeout: 5 * second,
+        ..H2Config::default()
+    });
+    // Queue a flow-controlled response so output_stalled_since() returns Some(out_progress).
+    conn.conn_send_window = 0;
+    let mut wire = Vec::new();
+    headers_frame(&mut wire, 1, WHOLE, &get_block("/", &[]));
+    conn.feed(&wire, &mut Vec::new());
+    conn.write_response(1, 200, &[], Some(b"held"), &mut Vec::new());
+
+    let start = conn.last_heard.unwrap();
+    let ping_at = start + 10 * second;
+    let mut out = Vec::new();
+    assert!(!conn.tick(ping_at, &mut out));
+    assert_eq!(conn.ping_sent, Some(ping_at));
+
+    // Simulate output progress 4s after PING was sent: ACK timeout must still fire at ping_at + 5s.
+    conn.out_progress = Some(ping_at + 4 * second);
+    assert!(!conn.tick(ping_at + 4 * second, &mut out));
+    assert!(conn.tick(ping_at + 5 * second, &mut out));
+}
