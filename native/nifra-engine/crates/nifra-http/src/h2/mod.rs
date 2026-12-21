@@ -28,7 +28,9 @@ use frame::*;
 use headers::is_uri_scheme;
 use hpack::*;
 pub(crate) use hpack::{encode_hpack_int, HUFFMAN_TABLE, STATIC_TABLE};
-use priority::{parse_priority_header, StreamPriority};
+#[cfg(test)]
+use priority::parse_priority_header;
+use priority::{parse_priority_into, StreamPriority};
 
 #[derive(Debug, Clone, Copy)]
 pub struct H2Config {

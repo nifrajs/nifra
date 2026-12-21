@@ -43,7 +43,11 @@ pub(super) fn urgency_value(val: &str) -> Option<u8> {
 /// Parse an RFC 9218 `Priority` dictionary field (`u=0..7`, `i` / `i=?1` / `i=?0`).
 /// Unknown parameters and malformed members are ignored per RFC 9218 §4.
 pub(super) fn parse_priority_header(value: &str) -> StreamPriority {
-    let mut prio = StreamPriority::default();
+    parse_priority_into(StreamPriority::default(), value)
+}
+
+/// Fold one `Priority` header line into `prio` in place with zero allocations (RFC 8941 §3.2).
+pub(super) fn parse_priority_into(mut prio: StreamPriority, value: &str) -> StreamPriority {
     let (mut quoted, mut escaped) = (false, false);
     // A comma inside a quoted string does not end a Dictionary member.
     let member_end = |c: char| {

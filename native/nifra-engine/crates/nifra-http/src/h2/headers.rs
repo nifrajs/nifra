@@ -191,7 +191,7 @@ impl H2Conn {
         let mut declared_cl: Option<u64> = None;
         let mut has_host = false;
         // Repeated field lines form one Dictionary (RFC 8941 §3.2).
-        let mut priority_field = String::new();
+        let mut priority = StreamPriority::default();
 
         for (name, val) in decoded {
             // RFC 9113 §8.2 / §8.2.1: header field names MUST be lowercase; values must not contain
@@ -299,15 +299,12 @@ impl H2Conn {
                     }
                 }
             } else if &*name == "priority" {
-                if !priority_field.is_empty() {
-                    priority_field.push(',');
-                }
-                priority_field.push_str(&val);
+                priority = parse_priority_into(priority, &val);
             }
             headers.push((name, val));
         }
         // A PRIORITY_UPDATE that came first outranks the header (RFC 9218 §7).
-        let priority = reprioritized.unwrap_or_else(|| parse_priority_header(&priority_field));
+        let priority = reprioritized.unwrap_or(priority);
         if priority != StreamPriority::default() {
             self.stream_priorities.insert(stream_id, priority);
         }
