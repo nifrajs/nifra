@@ -2552,7 +2552,7 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
         const head = this.lead === undefined ? buf : Buffer.concat([this.lead, buf])
         const kind = classifyConnectLead(head)
         if (kind === "undecided") {
-          this.lead = head
+          this.lead = Buffer.from(head)
           callback()
           return
         }
