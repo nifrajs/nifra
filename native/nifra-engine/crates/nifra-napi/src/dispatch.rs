@@ -34,7 +34,7 @@ pub(crate) struct WsConnState {
     pub(crate) raw_head: Box<[u8]>,
     pub(crate) query: String,
     pub(crate) close_emitted: bool,
-    pub(crate) topics: Vec<String>,
+    pub(crate) topics: Vec<Rc<str>>,
 }
 
 pub(crate) type SharedHeaders = Rc<[(Box<str>, Box<str>)]>;
@@ -57,7 +57,7 @@ pub(crate) struct UvHttpShared {
     pub(crate) ws_close_on_backpressure_limit: bool,
     pub(crate) ws_deflate_cfg: WsDeflateConfig,
     pub(crate) ws_shared_pool: Option<SharedCompressorPool>,
-    pub(crate) ws_topics: HashMap<String, Vec<u32>>,
+    pub(crate) ws_topics: HashMap<Rc<str>, Vec<u32>>,
     pub(crate) h2_ws_map: HashMap<u32, (u32, u32)>,
     pub(crate) tunnel_map: HashMap<u32, TunnelLoc>,
     pub(crate) h2_cork_conns: HashMap<u32, (u32, u32)>,
@@ -310,7 +310,7 @@ pub(crate) fn negotiate_pending_encoding(
     )
 }
 
-pub(crate) fn unsubscribe_all_ws_topics(st: &mut UvHttpShared, socket_id: u32, topics: Vec<String>) {
+pub(crate) fn unsubscribe_all_ws_topics(st: &mut UvHttpShared, socket_id: u32, topics: Vec<Rc<str>>) {
     for topic in topics {
         if let Some(list) = st.ws_topics.get_mut(&topic) {
             list.retain(|&id| id != socket_id);

@@ -360,15 +360,17 @@ impl UvHttpServer {
     /// Subscribe `socket_id` to a native WebSocket topic for native fan-out.
     pub(super) fn impl_ws_subscribe(&self, socket_id: u32, topic: String) -> bool {
         let mut st = self.shared.borrow_mut();
+        let existing_key = st.ws_topics.get_key_value(topic.as_str()).map(|(k, _)| Rc::clone(k));
+        let key: Rc<str> = existing_key.unwrap_or_else(|| Rc::from(topic));
         let found = with_ws_state_mut(&mut st, socket_id, |ws| {
-            if !ws.topics.contains(&topic) {
-                ws.topics.push(topic.clone());
+            if !ws.topics.iter().any(|t| t.as_ref() == key.as_ref()) {
+                ws.topics.push(Rc::clone(&key));
             }
         });
         if !found {
             return false;
         }
-        let subscribers = st.ws_topics.entry(topic).or_default();
+        let subscribers = st.ws_topics.entry(key).or_default();
         if !subscribers.contains(&socket_id) {
             subscribers.push(socket_id);
         }
@@ -378,14 +380,14 @@ impl UvHttpServer {
     /// Unsubscribe `socket_id` from a native WebSocket topic.
     pub(super) fn impl_ws_unsubscribe(&self, socket_id: u32, topic: String) -> bool {
         let mut st = self.shared.borrow_mut();
-        if let Some(list) = st.ws_topics.get_mut(&topic) {
+        if let Some(list) = st.ws_topics.get_mut(topic.as_str()) {
             list.retain(|&id| id != socket_id);
             if list.is_empty() {
-                st.ws_topics.remove(&topic);
+                st.ws_topics.remove(topic.as_str());
             }
         }
         with_ws_state_mut(&mut st, socket_id, |ws| {
-            ws.topics.retain(|t| t != &topic);
+            ws.topics.retain(|t| t.as_ref() != topic.as_str());
         })
     }
 
