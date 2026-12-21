@@ -37,6 +37,20 @@ type EarlyTunnelEvent =
   | { readonly kind: "eof"; readonly connId: number }
   | { readonly kind: "close"; readonly connId: number }
 
+const STATUS_LINE_PREFIX = Buffer.from("HTTP/")
+/** `HTTP/1.1 ` is nine bytes: the shortest lead that settles a handler-written status line. */
+const STATUS_LINE_LEAD_BYTES = 9
+
+/** Whether a tunnel's first bytes are a status line, payload, or still too short to tell. */
+function classifyLead(lead: Buffer): "status" | "data" | "undecided" {
+  if (lead.length === 0) return "data"
+  const checked = Math.min(lead.length, STATUS_LINE_PREFIX.length)
+  for (let i = 0; i < checked; i++) {
+    if (lead[i] !== STATUS_LINE_PREFIX[i]) return "data"
+  }
+  return lead.length >= STATUS_LINE_LEAD_BYTES ? "status" : "undecided"
+}
+
 export class ConnectRegistry {
   readonly #server: Engine2NativeServer
   readonly #handler: ConnectHandler
@@ -106,6 +120,8 @@ export class ConnectRegistry {
     inflight: Map<number, Engine2Source>,
   ): void {
     let connId: number | null = null
+    // Leading bytes of an HTTP/1 tunnel that could still turn out to be the handler's own status line.
+    let lead: Buffer | undefined
     let accepted = false
     let destroyedEarly = false
     const server = this.#server
@@ -142,6 +158,16 @@ export class ConnectRegistry {
       tunnels.set(connId, tunnelEntry)
       const id = connId
       const entry = tunnelEntry
+      // Accepted without a decision: those bytes were never a status line, so they are payload.
+      if (lead !== undefined) {
+        const held = lead
+        lead = undefined
+        if (server.tunnelWrite(id, held) === 0) {
+          tunnels.delete(id)
+          connId = null
+          return null
+        }
+      }
       inScope(scope, () => {
         for (const ev of early) {
           if (ev.connId !== id) continue
@@ -171,18 +197,24 @@ export class ConnectRegistry {
         }
       },
       write(chunk: Buffer | string, encoding: BufferEncoding, cb: (err?: Error | null) => void) {
-        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding)
-        // If the handler writes raw HTTP/1.1 200 itself, don't prepend another status line.
-        const startsWithHttp =
-          !accepted &&
-          !source.isH2 &&
-          buf.length >= 9 &&
-          buf[0] === 72 &&
-          buf[1] === 84 &&
-          buf[2] === 84 &&
-          buf[3] === 80 &&
-          buf[4] === 47
-        const id = ensureAccepted(!startsWithHttp)
+        let buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding)
+        // A handler that writes its own `HTTP/1.1 200` status line must not get a second one
+        // from the automatic establishment. The line can arrive split over several writes, so
+        // the choice waits until the leading bytes settle it.
+        let establish = true
+        if (!accepted && !source.isH2) {
+          const head = lead === undefined ? buf : Buffer.concat([lead, buf])
+          const kind = classifyLead(head)
+          if (kind === "undecided") {
+            lead = head
+            cb()
+            return
+          }
+          lead = undefined
+          buf = head
+          establish = kind === "data"
+        }
+        const id = ensureAccepted(establish)
         if (id === null) {
           cb(new Error("CONNECT tunnel closed"))
           return
@@ -224,6 +256,7 @@ export class ConnectRegistry {
           tunnels.delete(id)
           server.tunnelClose(id, false)
         } else if (!accepted && !source.settled) {
+          lead = undefined
           destroyedEarly = true
           server.abortStream(source.requestId)
           settleSource()
@@ -240,6 +273,8 @@ export class ConnectRegistry {
         if (!accepted && !source.settled && !destroyedEarly) onReject(outcome)
         return
       }
+      // The handler returned: the tunnel is accepted. Leading bytes still too short to be a status
+      // line are payload, since nothing guarantees a later write.
       if (!accepted && !source.settled && !destroyedEarly) {
         ensureAccepted(true)
       }

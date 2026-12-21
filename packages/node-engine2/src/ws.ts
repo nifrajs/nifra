@@ -373,7 +373,11 @@ export class WsRegistry {
         const reportWsError = (err: unknown): void => {
           const active = this.#sockets.get(wsId)
           if (active?.handler.error) {
-            this.#invoke(active, () => active.handler.error?.(active.ws, err))
+            this.#invoke(
+              active,
+              () => active.handler.error?.(active.ws, err),
+              (failure) => this.#report?.(failure),
+            )
           } else {
             this.#report?.(err)
           }
@@ -542,15 +546,20 @@ export class WsRegistry {
     }
   }
 
-  #invoke(entry: ActiveWs, fn: () => void | Promise<void>): void {
+  /** Run a handler in its own event scope; its failure goes to `onFailure`, the error hook by default. */
+  #invoke(
+    entry: ActiveWs,
+    fn: () => void | Promise<void>,
+    onFailure: (err: unknown) => void = (err) => this.#callErrorHook(entry, err),
+  ): void {
     const run = (): void => {
       try {
         const res = fn()
         if (res instanceof Promise) {
-          res.catch((err: unknown) => this.#callErrorHook(entry, err))
+          res.catch(onFailure)
         }
       } catch (err) {
-        this.#callErrorHook(entry, err)
+        onFailure(err)
       }
     }
     if (entry.asyncScope !== undefined) {

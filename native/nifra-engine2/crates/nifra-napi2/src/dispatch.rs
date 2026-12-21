@@ -580,18 +580,28 @@ impl UvCallbacks for H1Callbacks {
         conn_id: u32,
         now_ms: u64,
         req_ms: u64,
+        header_ms: u64,
         out_reply: &mut Vec<u8>,
         out_aborted: &mut Vec<u32>,
-    ) {
+    ) -> bool {
         {
             let mut st = self.shared.borrow_mut();
             let Some(h2) = st.conns.get_mut(conn_id).and_then(|c| c.h2.as_mut()) else {
-                return;
+                return false;
             };
             h2.conn.set_cached_now_ms(now_ms);
-            if h2.conn.receiving_len() == 0 {
-                h2.receiving_since.clear();
-                return;
+            if header_ms > 0
+                && h2
+                    .header_block_since
+                    .is_some_and(|since| now_ms.saturating_sub(since) >= header_ms)
+            {
+                return true;
+            }
+            if req_ms == 0 || h2.conn.receiving_len() == 0 {
+                if h2.conn.receiving_len() == 0 {
+                    h2.receiving_since.clear();
+                }
+                return false;
             }
             h2.receiving_since
                 .retain(|&sid, _| h2.conn.is_receiving_stream(sid));
@@ -619,6 +629,7 @@ impl UvCallbacks for H1Callbacks {
                 }
             }
         }
+        false
     }
 
     fn notify_aborted(&mut self, req_id: u32) {

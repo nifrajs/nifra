@@ -116,6 +116,19 @@ pub fn is_routable_target(method: &str, target: &str) -> bool {
     false
 }
 
+/// Bytes a request-target never carries: controls, SP and the fragment delimiter (RFC 9112 3.2).
+/// HTTP/1's parser rejects them already; HTTP/2 has no such parser, so it asks here.
+#[inline]
+pub fn has_forbidden_target_byte(target: &str) -> bool {
+    target.bytes().any(|b| b <= b' ' || b == 0x7f || b == b'#')
+}
+
+/// `is_routable_target` for a target no HTTP/1 parser has looked at.
+#[inline]
+pub fn is_valid_request_target(method: &str, target: &str) -> bool {
+    is_routable_target(method, target) && !has_forbidden_target_byte(target)
+}
+
 /// Fast RFC 9110 `Host` syntax check. Guaranteed to return `true` only for pure ASCII values.
 #[inline]
 pub fn is_valid_host(host: &str) -> bool {

@@ -556,8 +556,18 @@ pub(crate) unsafe extern "C" fn on_timer_event(handle: *mut c_void) {
         for (id, conn) in conns.iter_mut() {
             if let Some(ref mut cb) = cbs {
                 tick_reply.clear();
-                if req_ms > 0 {
-                    cb.expire_h2_streams(id, now, req_ms, &mut tick_reply, &mut aborted);
+                if (req_ms > 0 || partial_limit > 0)
+                    && cb.expire_h2_streams(
+                        id,
+                        now,
+                        req_ms,
+                        partial_limit,
+                        &mut tick_reply,
+                        &mut aborted,
+                    )
+                {
+                    ids.push(id);
+                    continue;
                 }
                 let tick_close = if conn.core.pending_write_bytes() == 0 {
                     cb.on_conn_tick(id, now, conn.last_active_ms, idle_ms, &mut tick_reply)

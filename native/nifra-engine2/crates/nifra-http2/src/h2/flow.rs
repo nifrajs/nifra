@@ -171,12 +171,15 @@ impl FlowControl {
         }
     }
 
-    pub fn on_initial_window_change(
-        &mut self,
-        new_initial: u32,
-        max_frame_size: usize,
-        out: &mut Vec<u8>,
-    ) -> Result<(), u32> {
+    /// The initial stream window currently in force.
+    pub fn initial_window(&self) -> i64 {
+        self.initial_window
+    }
+
+    /// Apply one `SETTINGS_INITIAL_WINDOW_SIZE` value to every stream, sending nothing. A SETTINGS
+    /// frame may carry several and only the last one holds when the frame ends, so the caller
+    /// drains once afterwards instead of between entries.
+    pub fn set_initial_window(&mut self, new_initial: u32) -> Result<(), u32> {
         let new_val = i64::from(new_initial);
         let delta = new_val - self.initial_window;
         for st in self.streams.values() {
@@ -189,10 +192,12 @@ impl FlowControl {
         for st in self.streams.values_mut() {
             st.window = st.window.saturating_add(delta);
         }
-        if delta > 0 {
-            self.flush_all(max_frame_size, out);
-        }
         Ok(())
+    }
+
+    /// Send whatever the current windows allow.
+    pub fn drain_ready(&mut self, max_frame_size: usize, out: &mut Vec<u8>) {
+        self.flush_all(max_frame_size, out);
     }
 
     pub fn remove_stream(&mut self, stream_id: u32) {
