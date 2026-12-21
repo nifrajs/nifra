@@ -472,6 +472,7 @@ impl H2Conn {
 
     #[inline(always)]
     pub(super) fn restore_scratch_block(&mut self, mut block: Vec<u8>) {
+        block.clear();
         if block.capacity() > 4096 {
             block.shrink_to(128);
         }
