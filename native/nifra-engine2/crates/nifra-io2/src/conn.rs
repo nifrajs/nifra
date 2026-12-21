@@ -61,6 +61,8 @@ pub struct ConnCore {
     /// refusal the peer has not read yet.
     pub drain_before_close: bool,
     pub writable_armed: bool,
+    /// The TLS session failed and only its queued alert remains to be written.
+    pub tls_failed: bool,
     /// Bytes accepted by the socket so far; a counter, so write progress costs no clock read.
     pub written_total: u64,
     /// Boxed on-demand TLS session (`None` on plaintext connections: zero extra allocation).
@@ -80,6 +82,7 @@ impl ConnCore {
             shutdown_after_drain: false,
             drain_before_close: false,
             writable_armed: false,
+            tls_failed: false,
             written_total: 0,
             tls: None,
         }
@@ -225,6 +228,7 @@ impl ConnCore {
             // Nothing more is read from a failed session; the writable event flushes the alert and
             // closes, because `close_after_write` is set.
             self.read_paused = true;
+            self.tls_failed = true;
             ReadOutcome::Closing
         } else if failed || flush_err {
             ReadOutcome::Error
@@ -270,8 +274,9 @@ impl ConnCore {
             return FlushAction::Close;
         };
         if tls.encrypt_plaintext(bytes, encrypted).is_err() {
+            // Nothing of `bytes` was sent: report a failed write, not a finished one.
             encrypted.clear();
-            return FlushAction::Close;
+            return FlushAction::CloseDropped;
         }
         if close_after {
             let _ = tls.send_close_notify(encrypted);

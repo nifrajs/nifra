@@ -805,6 +805,7 @@ fn check_panic_flush(pending: &PendingReq, batch_heads: &[u8]) {
 
 fn fire_deferred_all(shared: &Rc<RefCell<SharedState>>) {
     crate::server_ops::fire_deferred_aborts(shared);
+    crate::server_ops::fire_deferred_ws_closes(shared);
     crate::server_ops::fire_deferred_tunnel_closes(shared);
     crate::server_ops::fire_deferred_writables(shared);
 }

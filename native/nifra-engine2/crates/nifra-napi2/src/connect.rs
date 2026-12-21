@@ -73,16 +73,20 @@ pub(crate) fn tunnel_accept(
         return Some(tunnel_id);
     }
 
+    // Output staged before this request leaves first, whether or not the 200 follows it.
+    let mut frame = std::mem::take(&mut st.scratch_frame);
+    frame.clear();
+    if let Some(conn) = st.conns.get_mut(conn_id) {
+        conn.take_preface_into(&mut frame);
+    }
     if send_established {
-        let res = server.write_to_conn(
-            conn_id,
-            b"HTTP/1.1 200 Connection Established\r\n\r\n",
-            false,
-        );
-        if res == WriteResult::Closed {
-            st.conns.remove(conn_id);
-            return None;
-        }
+        frame.extend_from_slice(b"HTTP/1.1 200 Connection Established\r\n\r\n");
+    }
+    let res = (!frame.is_empty()).then(|| server.write_to_conn(conn_id, &frame, false));
+    st.restore_scratch_frame(frame);
+    if res == Some(WriteResult::Closed) {
+        st.conns.remove(conn_id);
+        return None;
     }
     let conn = st.conns.ensure(conn_id);
     conn.head_req_id = 0;
