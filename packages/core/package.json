@@ -24,7 +24,19 @@
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "imports": {
+    "#interpreted": {
+      "bun": "./src/internal/interpreted.bun.ts",
+      "types": "./dist/internal/interpreted.none.d.ts",
+      "default": "./dist/internal/interpreted.none.js"
+    }
+  },
   "exports": {
+    "./internal/interpreted": {
+      "bun": "./src/internal/interpreted.ts",
+      "types": "./dist/internal/interpreted.d.ts",
+      "default": "./dist/internal/interpreted.js"
+    },
     "./internal/fifo": {
       "bun": "./src/internal/fifo.ts",
       "types": "./dist/internal/fifo.d.ts",

@@ -1,10 +1,10 @@
-/** The `bun` half of `#interpreted`, kept apart so other builds never carry a `bun:` specifier. */
+/** The `bun` half of `@nifrajs/core/internal/interpreted`, kept apart so other builds never carry a `bun:` specifier. */
 type Jsc = { readonly numberOfDFGCompiles?: (fn: () => void) => number }
 
 /**
  * Whether code built from a string runs without a JIT: a `bun compile` executable. Bun documents no
  * flag for it; JSC reports 1,000,000 optimising compiles for any function when it cannot compile.
- * If that ever changes, validation stays correct and only loses the speed.
+ * If that ever changes, callers stay correct and only lose the speed.
  */
 export function probeInterpreted(
   standalone: unknown,

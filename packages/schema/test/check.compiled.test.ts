@@ -10,7 +10,7 @@ test("a `bun compile` executable is detected, and plain Bun is not", () => {
   const entry = join(dir, "entry.ts")
   writeFileSync(
     entry,
-    `import { codeIsInterpreted } from "#interpreted"
+    `import { codeIsInterpreted } from "@nifrajs/core/internal/interpreted"
 import { t } from "../../src/index.ts"
 const bad = t.object({ n: t.number() })["~standard"].validate({ n: "x" }) as { issues?: unknown[] }
 console.log(codeIsInterpreted(), bad.issues?.length)
