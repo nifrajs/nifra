@@ -6,6 +6,7 @@ import { reflectRoutes } from "../src/reflection.ts"
 import type { StandardSchemaV1, StandardTypes } from "../src/schema/standard.ts"
 import { SCHEMA_BODY_READER } from "../src/server/body-lane.ts"
 import { bodyParser } from "../src/server/body-parser.ts"
+import { fileOf } from "../src/server/multipart/files.ts"
 import { multipartBody } from "../src/server/multipart.ts"
 
 const ENCODER = new TextEncoder()
@@ -869,4 +870,21 @@ describe("bodyParser on every lane", () => {
     expect(exactRes.status).toBe(200)
     expect(await exactRes.json()).toEqual({ a: 1 })
   })
+})
+
+// Bun before 1.5 appended a charset to these exact lower-case types; newer Bun never takes the branch.
+test("an uploaded file keeps its declared type on a runtime that appends a charset", () => {
+  const RealFile = globalThis.File
+  globalThis.File = class extends RealFile {
+    constructor(parts: BlobPart[], name: string, options?: FilePropertyBag) {
+      const type = options?.type ?? ""
+      super(parts, name, { type: type === "text/plain" ? `${type};charset=utf-8` : type })
+    }
+  }
+  try {
+    for (const type of ["text/plain", "TEXT/Plain", "image/png"])
+      expect(fileOf(ENCODER.encode("x"), "a", type).type).toBe(type.toLowerCase())
+  } finally {
+    globalThis.File = RealFile
+  }
 })

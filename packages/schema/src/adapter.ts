@@ -202,6 +202,15 @@ const UNSAFE_IN_QUOTES = /['\\\n\r\u2028\u2029]/
 /** A quote is safe in a literal (TypeBox escapes it there); a backslash or line break is not. */
 const UNSAFE_IN_LITERAL = /[\\\n\r\u2028\u2029]/
 
+/** Whether some object under `node` checks undeclared keys against a schema. */
+function checksOpenKeys(node: unknown): boolean {
+  if (Array.isArray(node)) return node.some(checksOpenKeys)
+  if (node === null || typeof node !== "object") return false
+  if (isSchemaNode(node) && node[Kind] === "Object" && isSchemaNode(node.additionalProperties))
+    return true
+  return Object.values(node).some(checksOpenKeys)
+}
+
 /**
  * TypeBox's `TypeCompiler` splices schema text into generated source inside single quotes: a
  * `Type.Literal` string escaped for quotes only (`LiteralString.Escape`), and property keys (a closed
@@ -209,7 +218,9 @@ const UNSAFE_IN_LITERAL = /[\\\n\r\u2028\u2029]/
  * reinterpreted as an escape sequence - the checker reads a DIFFERENT property or literal and
  * silently fails valid input - a line break breaks the source, and a quote ends the string so the
  * rest runs as code. The interpretive `Value` checker has no codegen step and handles all of them,
- * so a schema carrying the hazard is pinned to the eval-free path up front. Detected once at
+ * so a schema carrying the hazard is pinned to the eval-free path up front. So is one that nests a
+ * schema-valued `additionalProperties` in another: the generated callbacks both name their key `key`,
+ * so the inner one reads `value[key][key]` and throws on valid input. Detected once at
  * construction over the raw JSON schema tree.
  */
 export function hasCompileHazard(node: unknown): boolean {
@@ -221,6 +232,9 @@ export function hasCompileHazard(node: unknown): boolean {
   // A tuple's length check splices `maxItems` in without TypeBox's usual number guard.
   if (kind === "Tuple" && record.maxItems !== undefined && typeof record.maxItems !== "number")
     return true
+  if (kind === "Object" && isSchemaNode(record.additionalProperties)) {
+    if (checksOpenKeys(record.additionalProperties)) return true
+  }
   for (const key of Object.getOwnPropertyNames(record)) {
     const value = record[key]
     if (

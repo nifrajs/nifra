@@ -4,6 +4,7 @@ import { TypeCompiler } from "@sinclair/typebox/compiler"
 import { TypeSystemPolicy } from "@sinclair/typebox/system"
 import { Value } from "@sinclair/typebox/value"
 import fc from "fast-check"
+import { hasCompileHazard } from "../src/adapter.ts"
 import { closureCheck } from "../src/check.ts"
 import { ensureDefaultFormats } from "../src/formats.ts"
 import { t } from "../src/index.ts"
@@ -120,7 +121,8 @@ function agree(s: TSchema, v: unknown): void {
   const closure = closureCheck(s)
   if (closure === null) throw new Error(`not covered: ${JSON.stringify(s)}`)
   const got = closure(v)
-  expect(got).toBe(TypeCompiler.Compile(s).Check(v))
+  // The generated code of a hazardous schema is wrong, which is why `validate` never runs it.
+  if (!hasCompileHazard(s)) expect(got).toBe(TypeCompiler.Compile(s).Check(v))
   expect(got).toBe(Value.Check(s, v))
 }
 
@@ -130,6 +132,17 @@ describe("closure check", () => {
       fc.property(cases, ([s, v]) => agree(s, v)),
       { numRuns: 3000 },
     )
+  })
+
+  test("open keys checked inside open keys are validated, not miscompiled", async () => {
+    const counts = t.record(t.integer())
+    const inner = t.object({}, { additionalProperties: counts.jsonSchema })
+    const outer = t.object({}, { additionalProperties: inner.jsonSchema })
+    expect(hasCompileHazard(outer.jsonSchema)).toBe(true)
+    expect(hasCompileHazard(inner.jsonSchema)).toBe(false)
+    const ok = await outer["~standard"].validate({ a: { b: { c: 1 } } })
+    const bad = await outer["~standard"].validate({ a: { b: { c: "x" } } })
+    expect([ok.issues, bad.issues === undefined]).toEqual([undefined, false])
   })
 
   test("a required key that may hold undefined still has to be present", () => {
