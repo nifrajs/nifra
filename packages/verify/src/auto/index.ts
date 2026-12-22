@@ -6,7 +6,7 @@
  * and optional `tla` (`aidenybai/tla-ts`) stateful TypeScript model checking.
  */
 
-import type { AnyProofDefinition, BoundaryAxiom } from "@nifrajs/verify-core"
+import type { AnyProofDefinition, BoundaryAxiom, EquivalenceProofDefinition } from "@nifrajs/verify-core"
 import { extractBackendProofs } from "./backend-extract.ts"
 import {
   type DiscoveredProject,
@@ -14,24 +14,17 @@ import {
   discoverVerifiableModules,
 } from "./discover.ts"
 import {
-  classifyTlaError,
-  defineTlaModelProof,
   extractTlaProofs,
   isTlaAvailable,
-  type TlaErrorClassification,
   type TlaExtractResult,
   type TlaModelProofDefinition,
-  type TlaProofRunReport,
-  type TlaVerifyOptions,
-  verifyTlaModel,
 } from "./tla-adapter.ts"
 import { extractDiffEquivalenceProofs } from "./diff-equivalence.ts"
 import {
   checkSqlTenantScope,
-  type SqlTenantScopeOptions,
   type SqlTenantScopeResult,
 } from "./sql-scope.ts"
-import { extractUiProofs, type UiExtractOptions } from "./ui-extract.ts"
+import { extractUiProofs } from "./ui-extract.ts"
 
 export { extractBackendProofs, type BackendExtractOptions, type BackendExtractResult } from "./backend-extract.ts"
 export {
@@ -70,7 +63,7 @@ export {
 } from "./sql-scope.ts"
 export { extractUiProofs, type UiExtractOptions, type UiExtractResult } from "./ui-extract.ts"
 
-export type AnyAutoProofDefinition = AnyProofDefinition | TlaModelProofDefinition
+export type AnyAutoProofDefinition = AnyProofDefinition | TlaModelProofDefinition | EquivalenceProofDefinition
 
 export interface AutoExtractOptions extends DiscoverProjectOptions {
   /** Reflected Nifra app (`server()`) instance, when available. */

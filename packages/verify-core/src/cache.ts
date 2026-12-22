@@ -9,11 +9,11 @@
 import { createHash } from "node:crypto"
 import { existsSync } from "node:fs"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { isAbsolute, join, relative, resolve } from "node:path"
+import { isAbsolute, relative, resolve } from "node:path"
 import { canonicalJson } from "./canonical-json.ts"
 import type { DischargedObligation, ObligationKind } from "./dsl.ts"
 
-const CACHE_VERSION = 1
+const CACHE_VERSION = 1 as const
 const SAFE_HEX_64 = /^[0-9a-f]{64}$/
 
 export interface ProofCacheKeyInput {
@@ -112,7 +112,7 @@ export async function writeCachedProof(
   try {
     await mkdir(cacheDir, { recursive: true })
     const body = {
-      cacheVersion: CACHE_VERSION as const,
+      cacheVersion: CACHE_VERSION,
       cacheKey,
       obligation,
     }
