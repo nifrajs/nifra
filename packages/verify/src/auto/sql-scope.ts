@@ -1,3 +1,4 @@
+import { sha256Hex } from "@nifrajs/verify-core"
 /**
  * Track 2B: Static SQL / Drizzle tenant-scope slicing (`checkSqlTenantScope`).
  *
@@ -7,7 +8,6 @@
  * column, failing closed with `NF-V106` when unguarded.
  */
 
-import { createHash } from "node:crypto"
 import {
   type DischargedObligation,
   type VerifyDiagnostic,
@@ -33,9 +33,6 @@ const TENANT_COL_RE = /\b(?:tenantId|tenant_id|orgId|org_id)\b/
 const TABLE_DEF_CALL_RE = /^(?:pgTable|sqliteTable|mysqlTable|table)$/
 const QUERY_START_RE = /^(?:select|update|delete)$/
 
-function sha256Hex(content: string): string {
-  return createHash("sha256").update(content, "utf8").digest("hex")
-}
 
 function collectTenantScopedTables(project: DiscoveredProject): Set<string> {
   const tables = new Set<string>()

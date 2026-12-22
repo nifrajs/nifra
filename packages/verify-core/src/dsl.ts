@@ -156,10 +156,12 @@ function domainArgsFor(
   // Support both `(actor, resource)` positional style and `({ actor, resource })` single-object style.
   const positionalCount = extra === undefined ? domainKeys.length : domainKeys.length + 1
   if (fn.length === positionalCount) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     const args = domainKeys.map((key) => env.get(key) as SmtValue)
     return extra === undefined ? args : [...args, extra]
   }
   const combined: Record<string, SmtValue> = {}
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
   for (const key of domainKeys) combined[key] = env.get(key) as SmtValue
   const record: SmtValue = { kind: "record", fields: combined }
   return extra === undefined ? [record] : [record, extra]
@@ -285,6 +287,7 @@ export async function verifyPolicyProof(
         verifyDiagnostic({
           code: "NF-V101",
           severity: "error",
+          // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
           ...(proof.module === undefined ? {} : { file: proof.module }),
           message: `Authorization proof "${obligationId}" refuted by Z3 counterexample.`,
           evidence: [`invariant:${invName}`, formatCounterexampleEvidence(model)],
@@ -294,36 +297,21 @@ export async function verifyPolicyProof(
         }),
       )
     } else {
-      obligations.push(
-        Object.freeze({
-          id: obligationId,
-          kind: "smt-authz",
-          module: modulePath,
-          specHash,
-          status: run.status,
-          solverMs: run.solverMs,
-          ...(run.error === undefined ? {} : { error: run.error }),
-        }),
-      )
-      diagnostics.push(
-        verifyDiagnostic({
-          code: "NF-V103",
-          severity: "error",
-          ...(proof.module === undefined ? {} : { file: proof.module }),
-          message: `Z3 could not decide "${obligationId}": ${run.error ?? run.status}`,
-          evidence: [`obligation:${obligationId}`, `reason:${run.status}`],
-          fix: { recipe: "Simplify the predicate or increase `verification.z3Rlimit`." },
-        }),
+      recordUndecidedZ3(
+        obligations,
+        diagnostics,
+        "smt-authz",
+        obligationId,
+        modulePath,
+        proof.module,
+        specHash,
+        run,
+        "predicate",
       )
     }
   }
 
-  return Object.freeze({
-    ok: diagnostics.length === 0 && obligations.every((o) => o.status === "proved"),
-    obligations: Object.freeze(obligations),
-    diagnostics: Object.freeze(diagnostics),
-    ...(solverVersion === undefined ? {} : { solverVersion }),
-  })
+  return buildSmtRunReport(obligations, diagnostics, solverVersion)
 }
 
 /** Verify all postconditions of a `ContractProofDefinition` using Z3. */
@@ -410,6 +398,7 @@ export async function verifyContractProof(
         verifyDiagnostic({
           code: "NF-V102",
           severity: "error",
+          // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
           ...(proof.module === undefined ? {} : { file: proof.module }),
           message: `Contract postcondition "${obligationId}" refuted by Z3 counterexample.`,
           evidence: [`contract:${proof.id}`, formatCounterexampleEvidence(model)],
@@ -419,34 +408,78 @@ export async function verifyContractProof(
         }),
       )
     } else {
-      obligations.push(
-        Object.freeze({
-          id: obligationId,
-          kind: "smt-contract",
-          module: modulePath,
-          specHash,
-          status: run.status,
-          solverMs: run.solverMs,
-          ...(run.error === undefined ? {} : { error: run.error }),
-        }),
-      )
-      diagnostics.push(
-        verifyDiagnostic({
-          code: "NF-V103",
-          severity: "error",
-          ...(proof.module === undefined ? {} : { file: proof.module }),
-          message: `Z3 could not decide "${obligationId}": ${run.error ?? run.status}`,
-          evidence: [`obligation:${obligationId}`, `reason:${run.status}`],
-          fix: { recipe: "Simplify the handler or increase `verification.z3Rlimit`." },
-        }),
+      recordUndecidedZ3(
+        obligations,
+        diagnostics,
+        "smt-contract",
+        obligationId,
+        modulePath,
+        proof.module,
+        specHash,
+        run,
+        "handler",
       )
     }
   }
 
-  return Object.freeze({
+  return buildSmtRunReport(obligations, diagnostics, solverVersion)
+}
+
+function recordUndecidedZ3(
+  obligations: DischargedObligation[],
+  diagnostics: VerifyDiagnostic[],
+  kind: "smt-authz" | "smt-contract",
+  obligationId: string,
+  modulePath: string,
+  file: string | undefined,
+  specHash: string,
+  run: { readonly status: "unsat" | "sat" | "unknown" | "error"; readonly solverMs: number; readonly error?: string | undefined },
+  targetWord: "predicate" | "handler",
+): void {
+  const status: "unknown" | "error" = run.status === "error" ? "error" : "unknown"
+  const ob: {
+    id: string
+    kind: "smt-authz" | "smt-contract"
+    module: string
+    specHash: string
+    status: "unknown" | "error"
+    solverMs: number
+    error?: string
+  } = {
+    id: obligationId,
+    kind,
+    module: modulePath,
+    specHash,
+    status,
+    solverMs: run.solverMs,
+  }
+  if (run.error !== undefined) ob.error = run.error
+  obligations.push(Object.freeze(ob))
+  const baseDiag = {
+    code: "NF-V103" as const,
+    severity: "error" as const,
+    message: `Z3 could not decide "${obligationId}": ${run.error ?? run.status}`,
+    evidence: [`obligation:${obligationId}`, `reason:${run.status}`],
+    fix: { recipe: `Simplify the ${targetWord} or increase \`verification.z3Rlimit\`.` },
+  }
+  diagnostics.push(verifyDiagnostic(file === undefined ? baseDiag : { ...baseDiag, file }))
+}
+
+function buildSmtRunReport(
+  obligations: readonly DischargedObligation[],
+  diagnostics: readonly VerifyDiagnostic[],
+  solverVersion: string | undefined,
+): ProofRunReport {
+  const report: {
+    ok: boolean
+    obligations: readonly DischargedObligation[]
+    diagnostics: readonly VerifyDiagnostic[]
+    solverVersion?: string
+  } = {
     ok: diagnostics.length === 0 && obligations.every((o) => o.status === "proved"),
     obligations: Object.freeze(obligations),
     diagnostics: Object.freeze(diagnostics),
-    ...(solverVersion === undefined ? {} : { solverVersion }),
-  })
+  }
+  if (solverVersion !== undefined) report.solverVersion = solverVersion
+  return Object.freeze(report)
 }

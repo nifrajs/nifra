@@ -118,6 +118,7 @@ export async function autoExtractProjectProofs(
   const project = await discoverVerifiableModules(cwd, options)
   const [backend, ui, diffResult] = await Promise.all([
     extractBackendProofs(project, {
+      // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
       ...(options.source === undefined ? {} : { source: options.source }),
       ...(options.excludeInvariants === undefined
         ? {}

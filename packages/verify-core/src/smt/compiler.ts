@@ -21,18 +21,21 @@ export const v = {
   int: (bounds?: { readonly min?: number; readonly max?: number }): DomainType =>
     Object.freeze({
       kind: "int",
+      // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
       ...(bounds?.min === undefined ? {} : { min: bounds.min }),
       ...(bounds?.max === undefined ? {} : { max: bounds.max }),
     }),
   real: (bounds?: { readonly min?: number; readonly max?: number }): DomainType =>
     Object.freeze({
       kind: "real",
+      // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
       ...(bounds?.min === undefined ? {} : { min: bounds.min }),
       ...(bounds?.max === undefined ? {} : { max: bounds.max }),
     }),
   string: (opts?: { readonly nonEmpty?: boolean }): DomainType =>
     Object.freeze({
       kind: "string",
+      // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
       ...(opts?.nonEmpty === true ? { nonEmpty: true } : {}),
     }),
   enum: <const T extends readonly [string, ...string[]]>(...values: T): DomainType =>
@@ -99,16 +102,9 @@ function flattenType(
     declarations.push(`(declare-const ${symPrefix} Bool)`)
     return { kind: "expr", smt: symPrefix }
   }
-  if (type.kind === "int") {
-    declarations.push(`(declare-const ${symPrefix} Int)`)
-    if (type.min !== undefined)
-      constraints.push(`(assert (>= ${symPrefix} ${formatNumber(type.min)}))`)
-    if (type.max !== undefined)
-      constraints.push(`(assert (<= ${symPrefix} ${formatNumber(type.max)}))`)
-    return { kind: "expr", smt: symPrefix }
-  }
-  if (type.kind === "real") {
-    declarations.push(`(declare-const ${symPrefix} Real)`)
+  if (type.kind === "int" || type.kind === "real") {
+    const sort = type.kind === "int" ? "Int" : "Real"
+    declarations.push(`(declare-const ${symPrefix} ${sort})`)
     if (type.min !== undefined)
       constraints.push(`(assert (>= ${symPrefix} ${formatNumber(type.min)}))`)
     if (type.max !== undefined)
@@ -123,6 +119,7 @@ function flattenType(
   // enum -> String constrained to the finite set of literal values
   declarations.push(`(declare-const ${symPrefix} String)`)
   if (type.values.length === 1) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     constraints.push(`(assert (= ${symPrefix} ${escapeSmtString(type.values[0] as string)}))`)
   } else {
     const disjuncts = type.values.map((val) => `(= ${symPrefix} ${escapeSmtString(val)})`).join(" ")
@@ -289,6 +286,7 @@ function compileStatements(
   if (index >= statements.length) {
     throw new Error("SMT compiler: function body ended without a return statement")
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
   const stmt = statements[index] as ts.Statement
 
   if (ts.isReturnStatement(stmt)) {

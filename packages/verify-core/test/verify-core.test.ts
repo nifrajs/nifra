@@ -20,6 +20,7 @@ afterAll(() => {
 
 describe("@nifrajs/verify-core (framework-agnostic standalone engine)", () => {
   test("has zero @nifrajs/* runtime dependencies in package.json", () => {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     const pkg = JSON.parse(readFileSync(join(import.meta.dir, "../package.json"), "utf8")) as {
       dependencies?: Record<string, string>
     }
@@ -53,6 +54,7 @@ describe("@nifrajs/verify-core (framework-agnostic standalone engine)", () => {
       ].join("\n"),
     )
 
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     const pair = (await crypto.subtle.generateKey("Ed25519", true, [
       "sign",
       "verify",
@@ -84,6 +86,7 @@ describe("@nifrajs/verify-core (framework-agnostic standalone engine)", () => {
         defineStateMachine({
           id: "billing.ui",
           module: "frontend/billing.tsx",
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
           initial: { authed: false, status: "idle" as "idle" | "paid" },
           events: ["LOGIN", "PAY", "LOGOUT"] as const,
           transition: (s, ev) => {

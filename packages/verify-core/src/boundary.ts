@@ -33,6 +33,7 @@ function isStandardSchema<T>(validator: BoundaryValidator<T>): validator is Stan
     typeof validator === "object" &&
     validator !== null &&
     "~standard" in validator &&
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     typeof (validator as StandardSchemaValidatorLike<T>)["~standard"]?.validate === "function"
   )
 }
@@ -58,6 +59,7 @@ export async function guardBoundary<T>(
       onViolation?.(err)
       throw err
     }
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     return result.value as T
   }
   if (!validator(raw)) {

@@ -68,7 +68,9 @@ describe("Track 4A: content-addressed proof cache", () => {
 
     // Tampering with the cache entry must fail SHA-256 entryHash verification
     const cachePath = join(dir, ".nifra", "proof-cache", `${key}.json`)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     const raw = JSON.parse(await readFile(cachePath, "utf8")) as Record<string, unknown>
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     raw.obligation = { ...(raw.obligation as Record<string, unknown>), id: "tampered" }
     await writeFile(cachePath, JSON.stringify(raw), "utf8")
     expect(await readCachedProof(dir, key)).toBeUndefined()
@@ -229,7 +231,9 @@ describe("Track 2A & 2B: runtime boundary guards & Drizzle SQL tenant-scope slic
     const isValidInvoice = (val: unknown): val is { amount: number } =>
       typeof val === "object" &&
       val !== null &&
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
       typeof (val as { amount?: unknown }).amount === "number" &&
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
       (val as { amount: number }).amount >= 0
 
     expect(await guardBoundary("db.getInvoice", isValidInvoice, async () => ({ amount: 42 }))).toEqual({

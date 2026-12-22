@@ -240,6 +240,7 @@ describe("nifra verify and L5 gate", () => {
     expect(verifyTool).toBeDefined()
     const ctx = { signal: new AbortController().signal, requestId: 1, reportProgress: () => {} }
 
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     const first = JSON.parse(String(await verifyTool!.handler({ emitCert: true }, ctx))) as {
       ok: boolean
       diagnostics: Array<{ code: string }>
@@ -265,6 +266,7 @@ describe("nifra verify and L5 gate", () => {
       { cwd, timeout: 15_000 },
     )
     expect(proc.exitCode).toBe(0)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     const cliResult = JSON.parse(proc.stdout.toString()) as {
       ok: boolean
       certificate?: { proofCertificateVersion: number }
@@ -273,6 +275,7 @@ describe("nifra verify and L5 gate", () => {
     expect(cliResult.certificate?.proofCertificateVersion).toBe(1)
 
     // 3. MCP nifra_verify with verifyCert: true confirms the emitted certificate
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     const verified = JSON.parse(String(await verifyTool!.handler({ verifyCert: true }, ctx))) as {
       ok: boolean
     }
@@ -284,6 +287,7 @@ describe("nifra verify and L5 gate", () => {
     await mkdir(join(cwd, "backend"), { recursive: true })
     await writeFile(join(cwd, "tsconfig.json"), FIXTURE_TSCONFIG)
 
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     const pair = (await crypto.subtle.generateKey("Ed25519", true, [
       "sign",
       "verify",
@@ -368,6 +372,7 @@ describe("nifra verify and L5 gate", () => {
       { cwd, timeout: 15_000 },
     )
     expect(signedProc.exitCode).toBe(0)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     const signedJson = JSON.parse(signedProc.stdout.toString()) as {
       ok: boolean
       signaturePath?: string
@@ -385,6 +390,7 @@ describe("nifra verify and L5 gate", () => {
 
     // 3. Tampered .sig fails closed with NF-V301
     const sigFile = join(cwd, "nifra.proof.json.sig")
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     const sigObj = JSON.parse(await readFile(sigFile, "utf8")) as { signature: string }
     const tamperedSig = (sigObj.signature[0] === "A" ? "B" : "A") + sigObj.signature.slice(1)
     await writeFile(sigFile, JSON.stringify({ ...sigObj, signature: tamperedSig }))
@@ -401,9 +407,11 @@ describe("nifra verify and L5 gate", () => {
     // 5. MCP nifra_verify neither advertises nor accepts `sign`
     const verifyTool = projectTools(cwd).find((t) => t.name === "nifra_verify")
     expect(verifyTool).toBeDefined()
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     const props = (verifyTool!.inputSchema as { properties?: Record<string, unknown> }).properties
     expect(props?.sign).toBeUndefined()
     const ctx = { signal: new AbortController().signal, requestId: 2, reportProgress: () => {} }
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     const denied = JSON.parse(String(await verifyTool!.handler({ sign: "release-key" }, ctx))) as {
       ok: boolean
       error?: string

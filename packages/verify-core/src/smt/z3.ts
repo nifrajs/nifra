@@ -218,6 +218,7 @@ export async function runZ3(
         rawOutput: proc.stdout,
         error: `Z3 exceeded timeout (${timeoutMs}ms)`,
         solverMs,
+        // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
         ...(solverVersion === undefined ? {} : { solverVersion }),
       })
     }
@@ -232,6 +233,7 @@ export async function runZ3(
         status: "unsat",
         rawOutput: proc.stdout,
         solverMs,
+        // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
         ...(solverVersion === undefined ? {} : { solverVersion }),
       })
     }
@@ -241,6 +243,7 @@ export async function runZ3(
         model: parseZ3Model(proc.stdout, symbolToPath),
         rawOutput: proc.stdout,
         solverMs,
+        // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
         ...(solverVersion === undefined ? {} : { solverVersion }),
       })
     }
@@ -250,6 +253,7 @@ export async function runZ3(
         rawOutput: proc.stdout,
         error: "Z3 returned unknown (rlimit or undecidable theory)",
         solverMs,
+        // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
         ...(solverVersion === undefined ? {} : { solverVersion }),
       })
     }
@@ -259,6 +263,7 @@ export async function runZ3(
       rawOutput: proc.stdout || proc.stderr,
       error: proc.stderr.trim() || proc.stdout.trim() || `Z3 exited with code ${proc.code}`,
       solverMs,
+      // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
       ...(solverVersion === undefined ? {} : { solverVersion }),
     })
   } catch (err) {

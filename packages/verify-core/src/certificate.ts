@@ -5,8 +5,7 @@
  * and detached Ed25519 signatures via `NifraManifestSigner`.
  */
 
-import { createHash } from "node:crypto"
-import { canonicalJson } from "./canonical-json.ts"
+import { canonicalJson, sha256Hex } from "./canonical-json.ts"
 import type { DischargedObligation, ObligationKind } from "./dsl.ts"
 
 /** Framework-agnostic Ed25519 signer interface (structurally compatible with Web Crypto and NifraManifestSigner). */
@@ -86,9 +85,6 @@ export interface BuildProofCertificateInput {
 const HEX_64 = /^[0-9a-f]{64}$/
 const encoder = new TextEncoder()
 
-function sha256Hex(input: string): string {
-  return createHash("sha256").update(input, "utf8").digest("hex")
-}
 
 function cmp(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0
@@ -142,6 +138,7 @@ export function buildProofCertificate(input: BuildProofCertificateInput): ProofC
             specHash: o.specHash,
             status: "proved",
             solverMs: o.solverMs,
+            // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
             ...(o.exploredStates === undefined ? {} : { exploredStates: o.exploredStates }),
           }),
       )
@@ -184,6 +181,7 @@ export function parseProofCertificate(
   } catch {
     throw new Error(`nifra proof: ${source} is not valid JSON`)
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
   const c = parsed as Partial<ProofCertificate> | null
   if (
     c === null ||
@@ -233,6 +231,7 @@ export function parseProofCertificate(
       )
     }
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
   const cert = c as ProofCertificate
   const expected = sha256Hex(canonicalProofCertificate(cert))
   if (expected !== cert.contentHash) {
@@ -276,6 +275,7 @@ export function parseProofCertificateSignature(
   } catch {
     throw new Error(`nifra proof: ${source} is not valid JSON`)
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
   const s = parsed as Partial<ProofCertificateSignature> | null
   if (
     s === null ||

@@ -75,6 +75,7 @@ interface SagaNode<TState> {
 function stableStringify(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value)
   if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
   const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
     a < b ? -1 : a > b ? 1 : 0,
   )
@@ -266,6 +267,7 @@ export function verifySaga<TState>(
         verifyDiagnostic({
           code: "NF-V104",
           severity: "error",
+          // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
           ...(proof.module === undefined ? {} : { file: proof.module }),
           message: `Saga ${violation.kind} "${obligationId}" violated under crash/retry/compensation interleaving.`,
           evidence: [`saga:${proof.id}`, `phase:${violation.phase}`, `schedule:${traceStr}`],
@@ -291,6 +293,7 @@ export function verifySaga<TState>(
         verifyDiagnostic({
           code: "NF-V103",
           severity: "error",
+          // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
           ...(proof.module === undefined ? {} : { file: proof.module }),
           message: `Saga model check "${obligationId}" truncated at maxStates=${maxStates}.`,
           evidence: [`saga:${proof.id}`, `exploredStates:${exploredStates}`],

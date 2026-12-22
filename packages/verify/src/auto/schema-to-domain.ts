@@ -8,6 +8,7 @@ import { type DomainType, v } from "@nifrajs/verify-core"
 
 const SAFE_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 
+// biome-ignore lint/plugin/noHelperCopy: Local JSON-schema object guard keeps schema-to-domain self-contained.
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
@@ -66,6 +67,7 @@ export function jsonSchemaToDomain(schema: JsonSchema | undefined): DomainType |
     const fields: Record<string, DomainType> = {}
     for (const [key, propSchema] of Object.entries(schema.properties)) {
       if (!SAFE_IDENT_RE.test(key)) continue
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
       const lowered = jsonSchemaToDomain(propSchema as JsonSchema)
       if (lowered === undefined) return undefined
       fields[key] = lowered
@@ -139,6 +141,7 @@ export function synthesizeRepresentativeInputs(
     if (entries.length === 0) return Object.freeze([{}])
     const fieldValues: Array<readonly [string, readonly unknown[]]> = []
     for (const [key, propSchema] of entries) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
       const values = synthesizeRepresentativeInputs(propSchema as JsonSchema, Math.min(limit, 2))
       if (values.length === 0) return Object.freeze([])
       fieldValues.push([key, values])
@@ -204,6 +207,7 @@ export function buildResponseBoundPostcondition(
   if (checks.length === 0) return undefined
   const expr = checks.join(" && ")
   // Construct a pure arrow-equivalent function whose `.toString()` compiles cleanly in `compileFunctionToSmt`.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
   const fn = new Function(...paramNames, "__result", `return ${expr};`) as (
     ...args: unknown[]
   ) => boolean

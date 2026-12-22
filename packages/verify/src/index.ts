@@ -51,6 +51,7 @@ export function nifraPreset(options: NifraPresetOptions = {}): VerifyPreset {
     name: "nifra",
     directive: "use nifra-verified",
     serverOnlyPackages: NIFRA_SERVER_ONLY_PACKAGES,
+    // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
     ...(options.source === undefined
       ? {}
       : {

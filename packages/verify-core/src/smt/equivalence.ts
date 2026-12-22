@@ -1,3 +1,4 @@
+import { sha256Hex } from "../canonical-json.ts"
 /**
  * Track 1A: Differential equivalence proofs (`defineEquivalenceProof` / `verifyEquivalenceProof`).
  *
@@ -6,7 +7,6 @@
  * Both functions are compiled statically from AST/source text; old git revisions are never `eval`ed.
  */
 
-import { createHash } from "node:crypto"
 import {
   formatCounterexampleEvidence,
   type VerifyDiagnostic,
@@ -41,9 +41,6 @@ export function defineEquivalenceProof(
   })
 }
 
-function sha256Hex(content: string): string {
-  return createHash("sha256").update(content, "utf8").digest("hex")
-}
 
 function smtValuesEqual(left: SmtValue, right: SmtValue): string | undefined {
   if (left.kind !== right.kind) return undefined
@@ -133,6 +130,7 @@ export async function verifyEquivalenceProof(
         ok: true,
         obligations: Object.freeze([obligation]),
         diagnostics: Object.freeze([]),
+        // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
         ...(smt.solverVersion === undefined ? {} : { solverVersion: smt.solverVersion }),
       })
     }
@@ -163,6 +161,7 @@ export async function verifyEquivalenceProof(
           }),
         ]),
         diagnostics: Object.freeze([diag]),
+        // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
         ...(smt.solverVersion === undefined ? {} : { solverVersion: smt.solverVersion }),
       })
     }
@@ -184,10 +183,12 @@ export async function verifyEquivalenceProof(
           specHash,
           status: smt.status === "unknown" ? ("unknown" as const) : ("error" as const),
           solverMs,
+          // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
           ...(smt.error === undefined ? {} : { error: smt.error }),
         }),
       ]),
       diagnostics: Object.freeze([diag]),
+      // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
       ...(smt.solverVersion === undefined ? {} : { solverVersion: smt.solverVersion }),
     })
   } catch (err) {

@@ -5,11 +5,10 @@
  * zero dependency on `@nifrajs/core` or `nifra.assurance.ts`.
  */
 
-import { createHash } from "node:crypto"
 import { existsSync } from "node:fs"
 import { readFile, writeFile } from "node:fs/promises"
 import { isAbsolute, relative, resolve } from "node:path"
-import { canonicalJson } from "./canonical-json.ts"
+import { canonicalJson, sha256Hex } from "./canonical-json.ts"
 import {
   type AssumedBoundaryRecord,
   buildProofCertificate,
@@ -94,9 +93,6 @@ export interface VerifyProjectResult {
   readonly solverVersion?: string
 }
 
-function sha256Hex(content: string): string {
-  return createHash("sha256").update(content, "utf8").digest("hex")
-}
 
 function isInsideProject(cwd: string, targetAbs: string): boolean {
   const rel = relative(cwd, targetAbs)
@@ -174,6 +170,7 @@ export async function verifyProject(options: VerifyProjectOptions): Promise<Veri
     const content = await readFile(absPath, "utf8")
     const subset = checkVerifiedSubset(relPath, content, {
       requireDirective: true,
+      // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
       ...(effectiveDirective === undefined ? {} : { directive: effectiveDirective }),
       allowedBoundaries: boundaryIds,
       ...(mergedExtraPackages.size === 0 ? {} : { extraServerOnlyPackages: mergedExtraPackages }),
@@ -184,10 +181,12 @@ export async function verifyProject(options: VerifyProjectOptions): Promise<Veri
 
   // 2. Discharge proofs
   const z3Opts = {
+    // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
     ...(options.z3Rlimit === undefined ? {} : { rlimit: options.z3Rlimit }),
     ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
   }
   const mcOpts = {
+    // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
     ...(options.maxStates === undefined ? {} : { maxStates: options.maxStates }),
   }
   let usedSmt = false
@@ -195,18 +194,12 @@ export async function verifyProject(options: VerifyProjectOptions): Promise<Veri
   const provedRoutes = new Set<string>()
 
   for (const item of options.proofs) {
-    if (item.kind === "policy-proof") {
+    if (item.kind === "policy-proof" || item.kind === "contract-proof") {
       usedSmt = true
-      const report = await verifyPolicyProof(item, z3Opts)
-      if (report.solverVersion !== undefined) solverVersion = report.solverVersion
-      if (report.ok && item.route !== undefined) {
-        provedRoutes.add(`${item.route.method.toUpperCase()} ${item.route.path}`)
-      }
-      obligations.push(...report.obligations)
-      diagnostics.push(...report.diagnostics)
-    } else if (item.kind === "contract-proof") {
-      usedSmt = true
-      const report = await verifyContractProof(item, z3Opts)
+      const report =
+        item.kind === "policy-proof"
+          ? await verifyPolicyProof(item, z3Opts)
+          : await verifyContractProof(item, z3Opts)
       if (report.solverVersion !== undefined) solverVersion = report.solverVersion
       if (report.ok && item.route !== undefined) {
         provedRoutes.add(`${item.route.method.toUpperCase()} ${item.route.path}`)
@@ -314,6 +307,7 @@ export async function verifyProject(options: VerifyProjectOptions): Promise<Veri
     certificate = buildProofCertificate({
       manifestContentHash: derivedSubjectHash,
       solvers: {
+        // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
         ...(usedSmt
           ? {
               smt: {
@@ -552,6 +546,7 @@ export async function verifyProject(options: VerifyProjectOptions): Promise<Veri
     verifiedModules: Object.freeze(verifiedModules),
     assumedBoundaries: Object.freeze(assumedBoundaries),
     diagnostics: Object.freeze(diagnostics),
+    // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
     ...(certificate === undefined ? {} : { certificate }),
     certificatePath,
     ...(signaturePath === undefined ? {} : { signaturePath }),

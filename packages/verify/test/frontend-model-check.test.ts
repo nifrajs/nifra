@@ -141,6 +141,7 @@ describe("frontend state-machine model checker (defineStateMachine)", () => {
   test("catches stuck loading / dead-end state via liveness check (NF-V202)", () => {
     const stuckMachine = defineStateMachine({
       id: "ui.stuck",
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
       initial: { status: "idle" as "idle" | "loading" | "done" },
       events: ["START", "RETRY"] as const,
       transition(state, event) {

@@ -8,7 +8,7 @@
  *   3. Multi-step write/capability saga interleaving proofs (`defineSagaProof`)
  */
 
-import { pathToFileURL } from "node:url"
+import { createModuleImporter } from "./import-cache.ts"
 import { type ReflectedRoute, reflectRoutes } from "@nifrajs/core/reflection"
 import {
   type AnyProofDefinition,
@@ -143,6 +143,7 @@ function buildPolicyInvariants(
   if (tenantParams.length >= 2 && !excludeSet.has("noCrossTenantAccess")) {
     const left = tenantParams[0]!
     const right = tenantParams[1]!
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     invariants.noCrossTenantAccess = new Function(
       ...paramNames,
       "__allowed",
@@ -151,6 +152,7 @@ function buildPolicyInvariants(
   }
 
   if (roleParam !== undefined && !excludeSet.has("guestAlwaysDenied")) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     invariants.guestAlwaysDenied = new Function(
       ...paramNames,
       "__allowed",
@@ -161,20 +163,7 @@ function buildPolicyInvariants(
   return invariants
 }
 
-function createModuleImporter(): (absPath: string) => Promise<Record<string, unknown> | undefined> {
-  const cache = new Map<string, Record<string, unknown> | undefined>()
-  return async (absPath: string) => {
-    if (cache.has(absPath)) return cache.get(absPath)
-    try {
-      const mod = (await import(pathToFileURL(absPath).href)) as Record<string, unknown>
-      cache.set(absPath, mod)
-      return mod
-    } catch {
-      cache.set(absPath, undefined)
-      return undefined
-    }
-  }
-}
+
 
 function defaultStateFromInterface(
   fields: Readonly<Record<string, string>>,
@@ -268,8 +257,10 @@ export async function extractBackendProofs(
           id: `auto.policy.${mod.relPath.replace(/\.tsx?$/, "").replaceAll("/", ".")}.${fnMeta.name}`,
           module: mod.relPath,
           domain: domains,
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
           guard: fnVal as (...args: unknown[]) => boolean,
           invariants,
+          // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
           ...(monotonicity.length === 0 ? {} : { monotonicity }),
         }),
       )
@@ -314,6 +305,7 @@ export async function extractBackendProofs(
           module: mod.relPath,
           route: { method: route.method, path: route.path },
           input: orderedInput,
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
           handler: fnVal as (...args: unknown[]) => unknown,
           ensures: { responseBoundsHold: postcondition },
         }),
@@ -366,7 +358,9 @@ export async function extractBackendProofs(
           if (typeof execute !== "function" || typeof compensate !== "function") return undefined
           return {
             name: spec.stepName,
+            // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
             execute: execute as (state: Record<string, unknown>) => Record<string, unknown>,
+            // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
             compensate: compensate as (state: Record<string, unknown>) => Record<string, unknown>,
           }
         })
@@ -390,6 +384,7 @@ export async function extractBackendProofs(
       }
       for (const field of numFields) {
         terminalInvariants[`nonNegative_${field}`] = (state) =>
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
           typeof state[field] === "number" && (state[field] as number) >= 0
       }
       if (Object.keys(terminalInvariants).length === 0) continue

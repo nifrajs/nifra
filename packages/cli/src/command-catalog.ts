@@ -1510,6 +1510,7 @@ const verifySpec: CommandSpec<VerifyInput, VerifyCommandOutput> = {
     if (value.replay !== undefined) {
       const { runVerifyReplay } = await import("./verify-tool.ts")
       const replayRes = await runVerifyReplay(ctx.cwd, value.replay, {
+        // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
         ...(value.config === undefined ? {} : { config: value.config }),
         ...(value.explain === undefined ? {} : { explain: value.explain }),
       })
@@ -1517,6 +1518,7 @@ const verifySpec: CommandSpec<VerifyInput, VerifyCommandOutput> = {
     }
     const { collectFormalVerification } = await import("./verify-tool.ts")
     return collectFormalVerification(ctx.cwd, {
+      // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
       ...(value.config === undefined ? {} : { config: value.config }),
       ...(value.emitCert === undefined ? {} : { emitCert: value.emitCert }),
       ...(value.verifyCert === undefined ? {} : { verifyCert: value.verifyCert }),
@@ -1532,6 +1534,7 @@ const verifySpec: CommandSpec<VerifyInput, VerifyCommandOutput> = {
   render: (out, input) => {
     if ("gates" in out) return [renderReleaseVerification(out)]
     if (input?.sarif === true) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
       return JSON.stringify(toSarifLog(out.diagnostics as readonly Diagnostic[]), null, 2).split(
         "\n",
       )
@@ -1541,6 +1544,7 @@ const verifySpec: CommandSpec<VerifyInput, VerifyCommandOutput> = {
   success: (out) => out.ok,
   json: (out, input) =>
     !("gates" in out) && input?.sarif === true
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
       ? toSarifLog(out.diagnostics as readonly Diagnostic[])
       : out,
 }

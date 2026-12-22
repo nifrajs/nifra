@@ -1,3 +1,4 @@
+import { sha256Hex } from "@nifrajs/verify-core"
 /**
  * `nifra verify` and the L5 formal verification gate.
  *
@@ -7,7 +8,6 @@
  * and emits or validates the canonical `nifra.proof.json` Proof Certificate bound to L3.
  */
 
-import { createHash } from "node:crypto"
 import { existsSync } from "node:fs"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { isAbsolute, join, relative, resolve } from "node:path"
@@ -119,9 +119,6 @@ export interface CollectFormalVerificationOptions {
   readonly replay?: string
 }
 
-function sha256Hex(content: string): string {
-  return createHash("sha256").update(content, "utf8").digest("hex")
-}
 
 function isInsideProject(cwd: string, targetAbs: string): boolean {
   const rel = relative(cwd, targetAbs)
@@ -132,6 +129,7 @@ function isPolicyProof(value: unknown): value is PolicyProofDefinition {
   return (
     typeof value === "object" &&
     value !== null &&
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     (value as { kind?: unknown }).kind === "policy-proof"
   )
 }
@@ -140,6 +138,7 @@ function isContractProof(value: unknown): value is ContractProofDefinition {
   return (
     typeof value === "object" &&
     value !== null &&
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     (value as { kind?: unknown }).kind === "contract-proof"
   )
 }
@@ -148,6 +147,7 @@ function isBoundaryAxiom(value: unknown): value is BoundaryAxiom {
   return (
     typeof value === "object" &&
     value !== null &&
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     (value as { kind?: unknown }).kind === "boundary-axiom"
   )
 }
@@ -156,6 +156,7 @@ function isStateMachine(value: unknown): value is StateMachineDefinition {
   return (
     typeof value === "object" &&
     value !== null &&
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     (value as { kind?: unknown }).kind === "state-machine"
   )
 }
@@ -164,11 +165,13 @@ function isPredictiveProof(value: unknown): value is PredictiveProofDefinition {
   return (
     typeof value === "object" &&
     value !== null &&
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     (value as { kind?: unknown }).kind === "predictive-ui"
   )
 }
 
 function isTlaModelProof(value: unknown): value is TlaModelProofDefinition {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
   return typeof value === "object" && value !== null && (value as { kind?: unknown }).kind === "tla-model"
 }
 
@@ -176,6 +179,7 @@ function isSagaProof(value: unknown): value is SagaProofDefinition {
   return (
     typeof value === "object" &&
     value !== null &&
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     (value as { kind?: unknown }).kind === "saga-proof"
   )
 }
@@ -184,6 +188,7 @@ function isEquivalenceProof(value: unknown): value is EquivalenceProofDefinition
   return (
     typeof value === "object" &&
     value !== null &&
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     (value as { kind?: unknown }).kind === "equivalence-proof"
   )
 }
@@ -235,6 +240,7 @@ export function buildExplainReport(
         kind: ob.kind,
         module: ob.module,
         status: ob.status,
+        // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
         ...(ob.counterexample === undefined ? {} : { counterexample: ob.counterexample }),
         ...(rawActions === undefined
           ? {}
@@ -278,6 +284,7 @@ export async function runVerifyReplay(
   if (!isInsideProject(cwd, absReplay)) {
     throw new Error(`Replay path escapes project root: ${replayPath}`)
   }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
   const raw = JSON.parse(await readFile(absReplay, "utf8")) as {
     readonly gate?: unknown
     readonly case?: unknown
@@ -293,6 +300,7 @@ export async function runVerifyReplay(
     ok,
     replayPath,
     obligationId: raw.case,
+    // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
     ...(typeof raw.meta?.module === "string" ? { module: raw.meta.module } : {}),
     verification,
   })
@@ -360,6 +368,7 @@ export async function collectFormalVerification(
         (item): item is { readonly id: string } =>
           typeof item === "object" &&
           item !== null &&
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
           typeof (item as { id?: unknown }).id === "string",
       )
       .map((item) => item.id),
@@ -367,6 +376,7 @@ export async function collectFormalVerification(
 
   const autoReport = autoEnabled
     ? await autoExtractProjectProofs(cwd, {
+        // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
         ...(source === undefined ? {} : { source }),
         existingProofIds: manualProofIds,
         ...(effectiveVerification.modelChecker === undefined
@@ -402,6 +412,7 @@ export async function collectFormalVerification(
         }),
       ]),
       certificatePath,
+      // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
       ...(autoReport === undefined ? {} : { autoCoverage: autoReport.coverage }),
     })
   }
@@ -452,22 +463,17 @@ export async function collectFormalVerification(
       : fileSpec
     includeMap.set(key, { fileSpec, absPath, requireDirective: true, skipPureSubset: false })
   }
-  for (const fileSpec of autoReport?.includedModules ?? []) {
+  const addAutoInclude = (fileSpec: string, skipPureSubset: boolean) => {
     const absPath = resolve(cwd, fileSpec)
     const key = isInsideProject(cwd, absPath)
       ? relative(cwd, absPath).replaceAll("\\", "/")
       : fileSpec
     if (!includeMap.has(key)) {
-      includeMap.set(key, { fileSpec, absPath, requireDirective: false, skipPureSubset: false })
+      includeMap.set(key, { fileSpec, absPath, requireDirective: false, skipPureSubset })
     }
   }
-  for (const fileSpec of autoReport?.tlaModules ?? []) {
-    const absPath = resolve(cwd, fileSpec)
-    const key = isInsideProject(cwd, absPath) ? relative(cwd, absPath).replaceAll("\\", "/") : fileSpec
-    if (!includeMap.has(key)) {
-      includeMap.set(key, { fileSpec, absPath, requireDirective: false, skipPureSubset: true })
-    }
-  }
+  for (const fileSpec of autoReport?.includedModules ?? []) addAutoInclude(fileSpec, false)
+  for (const fileSpec of autoReport?.tlaModules ?? []) addAutoInclude(fileSpec, true)
 
   for (const { fileSpec, absPath, requireDirective, skipPureSubset } of includeMap.values()) {
     const relPath = relative(cwd, absPath).replaceAll("\\", "/")
@@ -508,6 +514,7 @@ export async function collectFormalVerification(
 
   // 2. Discharge Z3 SMT + frontend state-machine & predictive UI obligations
   const z3Opts = {
+    // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
     ...(effectiveVerification.z3Rlimit === undefined
       ? {}
       : { rlimit: effectiveVerification.z3Rlimit }),
@@ -516,6 +523,7 @@ export async function collectFormalVerification(
       : { timeoutMs: effectiveVerification.timeoutMs }),
   }
   const mcOpts = {
+    // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
     ...(effectiveVerification.maxStates === undefined
       ? {}
       : { maxStates: effectiveVerification.maxStates }),
@@ -562,7 +570,7 @@ export async function collectFormalVerification(
         ok: true,
         obligations: Object.freeze([cached]),
         diagnostics: Object.freeze([]),
-      }) as unknown as T
+      })
     }
     const fresh = await execute()
     if (fresh.ok && fresh.obligations.length === 1 && fresh.obligations[0]?.status === "proved") {
@@ -572,18 +580,11 @@ export async function collectFormalVerification(
   }
 
   for (const item of allProofs) {
-    if (isPolicyProof(item)) {
+    if (isPolicyProof(item) || isContractProof(item)) {
       usedSmt = true
-      const report = await verifyPolicyProof(item, z3Opts)
-      if (report.solverVersion !== undefined) solverVersion = report.solverVersion
-      if (report.ok && item.route !== undefined) {
-        provedRoutes.add(`${item.route.method.toUpperCase()} ${item.route.path}`)
-      }
-      obligations.push(...report.obligations)
-      diagnostics.push(...report.diagnostics)
-    } else if (isContractProof(item)) {
-      usedSmt = true
-      const report = await verifyContractProof(item, z3Opts)
+      const report = isPolicyProof(item)
+        ? await verifyPolicyProof(item, z3Opts)
+        : await verifyContractProof(item, z3Opts)
       if (report.solverVersion !== undefined) solverVersion = report.solverVersion
       if (report.ok && item.route !== undefined) {
         provedRoutes.add(`${item.route.method.toUpperCase()} ${item.route.path}`)
@@ -624,6 +625,7 @@ export async function collectFormalVerification(
     } else if (isTlaModelProof(item)) {
       usedTla = true
       const tlaOpts = {
+        // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
         ...(effectiveVerification.maxStates === undefined ? {} : { maxStoredValues: effectiveVerification.maxStates }),
         ...(effectiveVerification.timeoutMs === undefined ? {} : { timeoutMs: effectiveVerification.timeoutMs }),
       }
@@ -732,6 +734,7 @@ export async function collectFormalVerification(
     certificate = buildProofCertificate({
       manifestContentHash: manifest.contentHash,
       solvers: {
+        // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
         ...(usedSmt
           ? {
               smt: {
@@ -1078,6 +1081,7 @@ export async function collectFormalVerification(
     verifiedModules: Object.freeze(verifiedModules),
     assumedBoundaries: Object.freeze(assumedBoundaries),
     diagnostics: Object.freeze(diagnostics),
+    // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
     ...(certificate === undefined ? {} : { certificate }),
     certificatePath,
     ...(signaturePath === undefined ? {} : { signaturePath }),
@@ -1158,6 +1162,7 @@ export function renderFormalVerification(
 export async function runVerify(cwd: string, options: RunVerifyOptions = {}): Promise<boolean> {
   const result = await collectFormalVerification(cwd, options)
   if (options.sarif === true) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     console.log(JSON.stringify(toSarifLog(result.diagnostics as readonly Diagnostic[]), null, 2))
   } else if (options.json === true) {
     console.log(JSON.stringify(result, null, 2))

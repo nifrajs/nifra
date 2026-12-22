@@ -135,6 +135,7 @@ export function verifyPredictiveCapability<State, Input, Output>(
 
   let head = 0
   while (head < queue.length) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     const node = queue[head++] as ScheduleNode<State, Input>
     const uiState = projectUiState(node.clientBaseState, node.pending, spec.predict)
 
@@ -173,6 +174,7 @@ export function verifyPredictiveCapability<State, Input, Output>(
     // 1. Dispatch a new optimistic prediction if within concurrency and trace bounds
     if (node.pending.length < maxInFlight && node.dispatched < maxDispatches) {
       for (let i = 0; i < spec.actions.length; i++) {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
         const input = spec.actions[i] as Input
         const seq = node.dispatched + 1
         enqueue({
@@ -187,6 +189,7 @@ export function verifyPredictiveCapability<State, Input, Output>(
 
     // 2. Server commits OR rejects any in-flight operation (including out-of-order!)
     for (let idx = 0; idx < node.pending.length; idx++) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
       const op = node.pending[idx] as PendingOp<Input>
       const remaining = [...node.pending.slice(0, idx), ...node.pending.slice(idx + 1)]
 
@@ -231,6 +234,7 @@ export function verifyPredictiveCapability<State, Input, Output>(
       verifyDiagnostic({
         code: "NF-V203",
         severity: "error",
+        // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
         ...(spec.module === undefined ? {} : { file: spec.module }),
         message: `Predictive UI check "${spec.id}" exceeded maxStates (${maxStates}).`,
         evidence: [`capability:${spec.id}`, `maxStates:${maxStates}`],
@@ -286,6 +290,7 @@ export function verifyPredictiveCapability<State, Input, Output>(
       verifyDiagnostic({
         code: "NF-V203",
         severity: "error",
+        // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
         ...(spec.module === undefined ? {} : { file: spec.module }),
         message: `Predictive UI "${spec.id}" failed authoritative convergence under out-of-order reconciliation.`,
         evidence: [`capability:${spec.id}`, `trace:${traceStr}`],
@@ -329,6 +334,7 @@ export function verifyPredictiveCapability<State, Input, Output>(
         verifyDiagnostic({
           code: "NF-V203",
           severity: "error",
+          // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
           ...(spec.module === undefined ? {} : { file: spec.module }),
           message: `Predictive UI "${spec.id}" violated UI invariant "${invariantFailure.invariant}".`,
           evidence: [

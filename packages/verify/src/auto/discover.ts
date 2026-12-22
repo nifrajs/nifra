@@ -163,9 +163,8 @@ function inspectModuleAst(absPath: string, relPath: string, content: string): Di
   const interfaces: Record<string, DiscoveredInterface> = {}
   const externalImports: string[] = []
 
-  // Fast path: skip a second TypeScript AST parse when the file has neither exports nor imports
-  if (!content.includes("export") && !content.includes("import")) {
-    return Object.freeze({
+  const finish = (): DiscoveredModule =>
+    Object.freeze({
       absPath,
       relPath,
       target,
@@ -178,6 +177,10 @@ function inspectModuleAst(absPath: string, relPath: string, content: string): Di
       interfaces: Object.freeze(interfaces),
       externalImports: Object.freeze(externalImports),
     })
+
+  // Fast path: skip a second TypeScript AST parse when the file has neither exports nor imports
+  if (!content.includes("export") && !content.includes("import")) {
+    return finish()
   }
 
   const scriptKind = relPath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS
@@ -196,6 +199,7 @@ function inspectModuleAst(absPath: string, relPath: string, content: string): Di
       const literals = extractStringUnion(stmt.type)
       typeAliases[stmt.name.text] = Object.freeze({
         name: stmt.name.text,
+        // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
         ...(literals === undefined ? {} : { stringLiterals: Object.freeze(literals) }),
       })
       continue
@@ -219,24 +223,31 @@ function inspectModuleAst(absPath: string, relPath: string, content: string): Di
       continue
     }
 
-    if (ts.isFunctionDeclaration(stmt) && stmt.name !== undefined && isExported(stmt)) {
-      const params = stmt.parameters.map((p) => {
+    const recordFunction = (name: string, fn: ts.FunctionLikeDeclarationBase) => {
+      const params = fn.parameters.map((p) => {
         const paramName = ts.isIdentifier(p.name) ? p.name.text : p.name.getText(sf)
         const typeText = p.type?.getText(sf).trim()
-        return Object.freeze({
-          name: paramName,
-          ...(typeText === undefined ? {} : { typeText }),
-        })
+        return typeText === undefined
+          ? Object.freeze({ name: paramName })
+          : Object.freeze({ name: paramName, typeText })
       })
-      const returnTypeText = stmt.type?.getText(sf).trim()
-      exportedFunctions.push(
-        Object.freeze({
-          name: stmt.name.text,
-          params: Object.freeze(params),
-          ...(returnTypeText === undefined ? {} : { returnTypeText }),
-          isAsync: hasAsyncModifier(stmt),
-        }),
-      )
+      const returnTypeText = fn.type?.getText(sf).trim()
+      const base: {
+        name: string
+        params: readonly { readonly name: string; readonly typeText?: string }[]
+        returnTypeText?: string
+        isAsync: boolean
+      } = {
+        name,
+        params: Object.freeze(params),
+        isAsync: hasAsyncModifier(fn),
+      }
+      if (returnTypeText !== undefined) base.returnTypeText = returnTypeText
+      exportedFunctions.push(Object.freeze(base))
+    }
+
+    if (ts.isFunctionDeclaration(stmt) && stmt.name !== undefined && isExported(stmt)) {
+      recordFunction(stmt.name.text, stmt)
       continue
     }
 
@@ -253,42 +264,13 @@ function inspectModuleAst(absPath: string, relPath: string, content: string): Di
           ts.isArrowFunction(decl.initializer) ||
           ts.isFunctionExpression(decl.initializer)
         ) {
-          const fn = decl.initializer
-          const params = fn.parameters.map((p) => {
-            const paramName = ts.isIdentifier(p.name) ? p.name.text : p.name.getText(sf)
-            const typeText = p.type?.getText(sf).trim()
-            return Object.freeze({
-              name: paramName,
-              ...(typeText === undefined ? {} : { typeText }),
-            })
-          })
-          const returnTypeText = fn.type?.getText(sf).trim()
-          exportedFunctions.push(
-            Object.freeze({
-              name: decl.name.text,
-              params: Object.freeze(params),
-              ...(returnTypeText === undefined ? {} : { returnTypeText }),
-              isAsync: hasAsyncModifier(fn),
-            }),
-          )
+          recordFunction(decl.name.text, decl.initializer)
         }
       }
     }
   }
 
-  return Object.freeze({
-    absPath,
-    relPath,
-    target,
-    content,
-    hasDirective: subset.hasDirective,
-    subsetOk: subset.ok,
-    exportedFunctions: Object.freeze(exportedFunctions),
-    exportedCapabilities: Object.freeze(exportedCapabilities),
-    typeAliases: Object.freeze(typeAliases),
-    interfaces: Object.freeze(interfaces),
-    externalImports: Object.freeze(externalImports),
-  })
+  return finish()
 }
 
 /**

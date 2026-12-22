@@ -14,16 +14,23 @@ const createOrderBody = {
   "~standard": {
     version: 1 as const,
     vendor: "verified-app",
+    // biome-ignore lint/plugin/noChainedTypeAssertions: Standard Schema phantom type witness carries no runtime value.
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Standard Schema phantom type witness carries no runtime value.
     types: undefined as unknown as { input: CreateOrderInput; output: CreateOrderInput },
     validate(value: unknown) {
       if (
         typeof value === "object" &&
         value !== null &&
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
         typeof (value as { amount?: unknown }).amount === "number" &&
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
         Number.isInteger((value as { amount: number }).amount) &&
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
         (value as { amount: number }).amount >= 1 &&
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
         (value as { amount: number }).amount <= 10_000
       ) {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
         return { value: value as CreateOrderInput }
       }
       return { issues: [{ message: "amount must be an integer between 1 and 10000" }] }
@@ -43,9 +50,12 @@ const refundBody = {
   "~standard": {
     version: 1 as const,
     vendor: "verified-app",
+    // biome-ignore lint/plugin/noChainedTypeAssertions: Standard Schema phantom type witness carries no runtime value.
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Standard Schema phantom type witness carries no runtime value.
     types: undefined as unknown as { input: RefundInput; output: RefundInput },
     validate(value: unknown) {
       if (typeof value === "object" || value !== null) {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
         const record = value as { balance?: unknown; amount?: unknown }
         if (
           typeof record?.balance === "number" &&

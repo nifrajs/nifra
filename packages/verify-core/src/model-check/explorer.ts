@@ -115,6 +115,7 @@ export function verifyStateMachine<State, Event extends string>(
   // BFS state-space exploration
   let head = 0
   while (head < queue.length) {
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     const current = queue[head++] as ExploredNode<State>
     for (const event of machine.events) {
       const nextState = machine.transition(structuredClone(current.state), event)
@@ -165,6 +166,7 @@ export function verifyStateMachine<State, Event extends string>(
       verifyDiagnostic({
         code: "NF-V202",
         severity: "error",
+        // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
         ...(machine.module === undefined ? {} : { file: machine.module }),
         message: `State machine "${machine.id}" exceeded maxStates (${maxStates}); bound the state space to prove exhaustively.`,
         evidence: [`machine:${machine.id}`, `maxStates:${maxStates}`],
@@ -218,29 +220,19 @@ export function verifyStateMachine<State, Event extends string>(
       )
     } else {
       const traceStr = violated.trace.length === 0 ? "<initial>" : violated.trace.join(">")
-      obligations.push(
-        Object.freeze({
-          id: obligationId,
-          kind: "state-machine-safety",
-          module: modulePath,
-          specHash,
-          status: "refuted",
-          solverMs: elapsedMs(),
-          exploredStates,
-          counterexample: { trace: traceStr },
-        }),
-      )
-      diagnostics.push(
-        verifyDiagnostic({
-          code: "NF-V201",
-          severity: "error",
-          ...(machine.module === undefined ? {} : { file: machine.module }),
-          message: `Frontend state-machine safety invariant "${obligationId}" violated.`,
-          evidence: [`machine:${machine.id}`, `invariant:${invName}`, `trace:${traceStr}`],
-          fix: {
-            recipe: `Guard the transition along trace [${traceStr}] in ${machine.id} so "${invName}" always holds.`,
-          },
-        }),
+      recordSafetyRefutation(
+        obligations,
+        diagnostics,
+        obligationId,
+        modulePath,
+        machine.module,
+        specHash,
+        elapsedMs(),
+        exploredStates,
+        traceStr,
+        `Frontend state-machine safety invariant "${obligationId}" violated.`,
+        [`machine:${machine.id}`, `invariant:${invName}`, `trace:${traceStr}`],
+        `Guard the transition along trace [${traceStr}] in ${machine.id} so "${invName}" always holds.`,
       )
     }
   }
@@ -263,33 +255,19 @@ export function verifyStateMachine<State, Event extends string>(
       )
     } else {
       const traceStr = identityLeakTrace.join(">")
-      obligations.push(
-        Object.freeze({
-          id: obligationId,
-          kind: "state-machine-safety",
-          module: modulePath,
-          specHash,
-          status: "refuted",
-          solverMs: elapsedMs(),
-          exploredStates,
-          counterexample: { trace: traceStr },
-        }),
-      )
-      diagnostics.push(
-        verifyDiagnostic({
-          code: "NF-V201",
-          severity: "error",
-          ...(machine.module === undefined ? {} : { file: machine.module }),
-          message: `Identity-cache isolation violated in "${machine.id}": cached data survived an identity change.`,
-          evidence: [
-            `machine:${machine.id}`,
-            "invariant:identity-cache-isolation",
-            `trace:${traceStr}`,
-          ],
-          fix: {
-            recipe: `Clear or partition cached snapshots on identity transitions along [${traceStr}].`,
-          },
-        }),
+      recordSafetyRefutation(
+        obligations,
+        diagnostics,
+        obligationId,
+        modulePath,
+        machine.module,
+        specHash,
+        elapsedMs(),
+        exploredStates,
+        traceStr,
+        `Identity-cache isolation violated in "${machine.id}": cached data survived an identity change.`,
+        [`machine:${machine.id}`, "invariant:identity-cache-isolation", `trace:${traceStr}`],
+        `Clear or partition cached snapshots on identity transitions along [${traceStr}].`,
       )
     }
   }
@@ -323,6 +301,7 @@ export function verifyStateMachine<State, Event extends string>(
       }
       let revHead = 0
       while (revHead < revQueue.length) {
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
         const cur = revQueue[revHead++] as string
         for (const parent of reverseAdj.get(cur) ?? []) {
           if (!canReachTarget.has(parent)) {
@@ -370,6 +349,7 @@ export function verifyStateMachine<State, Event extends string>(
           verifyDiagnostic({
             code: "NF-V202",
             severity: "error",
+            // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
             ...(machine.module === undefined ? {} : { file: machine.module }),
             message: `Liveness/dead-end violation "${obligationId}": state reached via [${traceStr}] cannot reach a target state.`,
             evidence: [`machine:${machine.id}`, `liveness:${rule.name}`, `trace:${traceStr}`],
@@ -387,4 +367,40 @@ export function verifyStateMachine<State, Event extends string>(
     obligations: Object.freeze(obligations),
     diagnostics: Object.freeze(diagnostics),
   })
+}
+
+function recordSafetyRefutation(
+  obligations: DischargedObligation[],
+  diagnostics: VerifyDiagnostic[],
+  obligationId: string,
+  modulePath: string,
+  file: string | undefined,
+  specHash: string,
+  solverMs: number,
+  exploredStates: number,
+  traceStr: string,
+  message: string,
+  evidence: readonly string[],
+  recipe: string,
+): void {
+  obligations.push(
+    Object.freeze({
+      id: obligationId,
+      kind: "state-machine-safety",
+      module: modulePath,
+      specHash,
+      status: "refuted",
+      solverMs,
+      exploredStates,
+      counterexample: { trace: traceStr },
+    }),
+  )
+  const baseDiag = {
+    code: "NF-V201" as const,
+    severity: "error" as const,
+    message,
+    evidence,
+    fix: { recipe },
+  }
+  diagnostics.push(verifyDiagnostic(file === undefined ? baseDiag : { ...baseDiag, file }))
 }

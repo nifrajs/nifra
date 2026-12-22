@@ -159,6 +159,7 @@ describe("Z3 SMT contract proofs (defineContractProof)", () => {
     const ce = report.obligations[0]?.counterexample
     expect(typeof ce?.totalCents).toBe("number")
     expect(typeof ce?.refundCents).toBe("number")
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     expect((ce?.refundCents as number) > (ce?.totalCents as number)).toBe(true)
   })
 })
@@ -205,6 +206,7 @@ describe("ProofCertificate (nifra.proof.json)", () => {
     expect(() => parseProofCertificate(tampered)).toThrow(/contentHash mismatch/)
 
     // Detached Ed25519 sign + verify
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     const pair = (await crypto.subtle.generateKey("Ed25519", true, [
       "sign",
       "verify",

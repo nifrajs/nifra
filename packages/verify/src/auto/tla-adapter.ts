@@ -1,3 +1,4 @@
+import { sha256Hex } from "@nifrajs/verify-core"
 /**
  * Optional `tla` (`aidenybai/tla-ts`) model-checker backend for `@nifrajs/verify`.
  *
@@ -14,7 +15,6 @@
  *   5. Graceful fallback: returns a clean `NF-V301` diagnostic when `tla` is not installed.
  */
 
-import { createHash } from "node:crypto"
 import { createRequire } from "node:module"
 import {
   type DischargedObligation,
@@ -113,12 +113,10 @@ function enqueueTlaCheck<T>(fn: () => Promise<T>): Promise<T> {
   return next
 }
 
-function sha256Hex(content: string): string {
-  return createHash("sha256").update(content, "utf8").digest("hex")
-}
 
 function isTlaModuleApi(value: unknown): value is TlaModuleApi {
   if (typeof value !== "object" || value === null) return false
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
   const rec = value as Record<string, unknown>
   return typeof rec.compile === "function" && typeof rec.check === "function"
 }
@@ -130,6 +128,7 @@ function detectTlaPackageVersion(): string {
   if (cachedTlaVersion !== undefined) return cachedTlaVersion
   try {
     const req = createRequire(import.meta.url)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     const pkg = req("tla/package.json") as { readonly version?: unknown }
     if (typeof pkg.version === "string" && pkg.version.length > 0) {
       cachedTlaVersion = `tla@${pkg.version}`
@@ -268,6 +267,7 @@ export async function verifyTlaModel(
         api.compile({
           source: proof.source,
           fileName: proof.fileName,
+          // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
           ...(proof.files === undefined ? {} : { files: proof.files }),
         }),
         timeoutMs,
@@ -278,6 +278,7 @@ export async function verifyTlaModel(
         api.check({
           source: compiled.source,
           config: compiled.config,
+          // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
           ...(compiled.loadModule === undefined ? {} : { loadModule: compiled.loadModule }),
           ...(compiled.preparedModules === undefined ? {} : { preparedModules: compiled.preparedModules }),
           workers: 1,

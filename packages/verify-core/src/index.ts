@@ -10,7 +10,7 @@ export {
   readCachedProof,
   writeCachedProof,
 } from "./cache.ts"
-export { canonicalJson } from "./canonical-json.ts"
+export { canonicalJson, sha256Hex } from "./canonical-json.ts"
 export {
   type AssumedBoundaryRecord,
   type BuildProofCertificateInput,

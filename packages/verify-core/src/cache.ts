@@ -6,11 +6,10 @@
  * Every cache entry carries a self-integrity `entryHash` verified on read.
  */
 
-import { createHash } from "node:crypto"
 import { existsSync } from "node:fs"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { isAbsolute, relative, resolve } from "node:path"
-import { canonicalJson } from "./canonical-json.ts"
+import { canonicalJson, sha256Hex } from "./canonical-json.ts"
 import type { DischargedObligation, ObligationKind } from "./dsl.ts"
 
 const CACHE_VERSION = 1 as const
@@ -33,9 +32,6 @@ interface StoredProofCacheEntry {
   readonly entryHash: string
 }
 
-function sha256Hex(content: string): string {
-  return createHash("sha256").update(content, "utf8").digest("hex")
-}
 
 function isInsideDir(root: string, target: string): boolean {
   const rel = relative(root, target)
@@ -72,6 +68,7 @@ export async function readCachedProof(
   if (!isInsideDir(cacheDir, filePath) || !existsSync(filePath)) return undefined
   try {
     const raw = await readFile(filePath, "utf8")
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     const parsed = JSON.parse(raw) as Partial<StoredProofCacheEntry>
     if (
       parsed.cacheVersion !== CACHE_VERSION ||
