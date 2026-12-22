@@ -11,6 +11,12 @@ on:
 
 permissions: {}
 
+# A new push to a pull request cancels its older run. Every other run gets a group of its own: a release
+# needs the CI run of each commit on main.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   checks:
     name: check (${{ matrix.group }})
@@ -21,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [static, coverage, tests, postgres, postgres-18, cli-isolation, docs, site, packages, consumers, cold-start]
+        group: [static, coverage, tests, postgres, cli-isolation, docs, packages, consumers]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -90,7 +96,7 @@ jobs:
       # The grant gate and the function allowlist read catalogs that change between majors, so the same
       # suites run against the newest one as well.
       - name: Start PostgreSQL 18
-        if: matrix.group == 'postgres-18'
+        if: matrix.group == 'postgres'
         run: |
           docker run -d --name nifra-pg18 -e POSTGRES_PASSWORD=nifra-ci -p 127.0.0.1:55432:5432 \
             postgres:18@sha256:1a5b3e745bbd82d6deb146505e504da3c2f248cac15e431951b148fbe4f8613a
@@ -109,7 +115,7 @@ jobs:
           NIFRA_TEST_POSTGRES_URL: postgres://postgres:nifra-ci@127.0.0.1:5432/postgres
 
       - name: Live Postgres suites on PostgreSQL 18
-        if: matrix.group == 'postgres-18'
+        if: matrix.group == 'postgres'
         run: bun run test:postgres
         env:
           NIFRA_TEST_POSTGRES_URL: postgres://postgres:nifra-ci@127.0.0.1:55432/postgres
@@ -125,7 +131,7 @@ jobs:
         run: bun run check:docs && bun run check:corpus && bun run check:sitemap
 
       - name: Site production build
-        if: matrix.group == 'site'
+        if: matrix.group == 'docs'
         run: bun run check:site
 
       - name: Publish-readiness (packed files, publint, arethetypeswrong)
@@ -153,7 +159,7 @@ jobs:
         run: bun run check:consumers
 
       - name: Cold-start gate (templates install and build)
-        if: matrix.group == 'cold-start'
+        if: matrix.group == 'consumers'
         run: bun run check:cold-start
 
       # Bundle sizes are deterministic. Timing measurements stay in benchmarks.yml.
