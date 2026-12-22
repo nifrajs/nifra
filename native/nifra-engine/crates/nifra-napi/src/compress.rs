@@ -46,6 +46,14 @@ pub(crate) fn compression_plan(
     if body_len == 0 {
         return None;
     }
+    // Most small replies leave here, before either side's headers are walked.
+    let small = body_len < compression.min_bytes;
+    if small
+        && pending.h2_headers().is_none()
+        && !nifra_http::compress::may_weigh_zero(pending.raw_head.as_bytes(batch_heads))
+    {
+        return None;
+    }
     let mut has_ce = false;
     let mut no_transform = false;
     let mut content_type: Option<&str> = None;
@@ -70,10 +78,10 @@ pub(crate) fn compression_plan(
     }
     // Size and media type only say whether a coding is worth it; a client that refuses identity has
     // asked for one regardless.
-    let worthwhile = body_len >= compression.min_bytes
-        && nifra_http::compress::is_compressible_content_type(content_type);
-    // Most small replies leave here, without their request's headers being read again.
-    if !worthwhile
+    let worthwhile = !small && nifra_http::compress::is_compressible_content_type(content_type);
+    // A small one was screened above.
+    if !small
+        && !worthwhile
         && pending.h2_headers().is_none()
         && !nifra_http::compress::may_weigh_zero(pending.raw_head.as_bytes(batch_heads))
     {

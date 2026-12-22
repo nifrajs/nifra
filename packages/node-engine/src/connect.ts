@@ -269,6 +269,10 @@ export function createConnectDispatcher(deps: ConnectDispatcherDeps): {
     } catch (error) {
       onError(error)
     }
+    // Until it is accepted the tunnel is registered nowhere, so losing the request closes it.
+    if (!socket.accepted && !source.settled && !source.aborted) {
+      source.onAbort ??= () => socket.destroy()
+    }
   }
 
   return { connectTunnels, dispatchConnect }

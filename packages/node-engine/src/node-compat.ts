@@ -206,8 +206,6 @@ export class CompatSocket extends Duplex {
   private headBuffer: Buffer | undefined = Buffer.alloc(0)
   private chunked: ChunkedOutput | undefined
   private idle: NodeJS.Timeout | undefined
-  /** Who hears a timeout besides the socket, as `node:http` tells them. */
-  owner: { readonly req: IncomingMessage; readonly res: ServerResponse } | undefined
 
   constructor(
     remoteAddress: string | undefined,
@@ -327,9 +325,16 @@ export class CompatSocket extends Duplex {
     this.idle?.refresh()
   }
 
+  /** Whether the status line has reached the response. */
+  get headPublished(): boolean {
+    return this.headBuffer === undefined
+  }
+
   // As `node:http`: a timeout that neither the request nor the response hears closes the connection.
   private expire(): void {
-    const { req, res } = this.owner ?? {}
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: `assignSocket` records the response on its socket under this name
+    const res = (this as { _httpMessage?: ServerResponse })._httpMessage
+    const req = res?.req
     const reqHeard = req !== undefined && !req.complete && req.emit("timeout", this)
     const resHeard = res?.emit("timeout", this) === true
     this.emit("timeout")
@@ -360,8 +365,6 @@ export interface NodeCompatPair {
   readonly socket: CompatSocket
   readonly response: Promise<Response>
   headersForResponse(): Headers
-  /** Whether the status line has reached the response, which `response` then delivers. */
-  headPublished(): boolean
 }
 
 function buildHeadersFromOutgoing(outgoing: OutgoingHttpHeaders): Headers {
@@ -470,11 +473,7 @@ export function createNodeCompat(request: Request): NodeCompatPair {
     unwindWrite(error)
   }
   socket.on("error", onSocketFailure)
-  socket.once("close", () => {
-    // A response that went out whole has nothing to fail, and no error is built for it.
-    if (socket.writableFinished && committedHeaders !== undefined) return
-    onSocketFailure(new Error("Node response socket closed"))
-  })
+  socket.once("close", () => onSocketFailure(new Error("Node response socket closed")))
 
   const req = createIncomingMessage(request, parsedUrl, socket, control)
   fillHeaders(req, request.headers)
@@ -554,11 +553,11 @@ export function createNodeCompat(request: Request): NodeCompatPair {
   const res = new ServerResponse(req)
   res.useChunkedEncodingByDefault = false
   res.assignSocket(req.socket)
-  socket.owner = { req, res }
   res.on("finish", () => {
     cleanup()
-    // The exchange is over: closing the socket is what makes `res` emit `close`.
-    socket.end(() => socket.destroy())
+    socket.setTimeout(0)
+    if (!socket.writableEnded) socket.end()
+    finishResponse(res)
   })
 
   if (control?.writeInformational !== undefined) {
@@ -585,11 +584,28 @@ export function createNodeCompat(request: Request): NodeCompatPair {
     res,
     socket,
     response: response.promise,
-    headPublished: () => committedHeaders !== undefined,
     headersForResponse: () =>
       committedHeaders === undefined
         ? buildHeadersFromOutgoing(res.getHeaders())
         : new Headers(committedHeaders),
+  }
+}
+
+function emitResponseClose(res: ServerResponse): void {
+  res.emit("close")
+}
+
+/**
+ * `node:http` closes a response once it has finished. The state is set for whoever asks later, and
+ * the event is queued only when something could hear it.
+ */
+function finishResponse(res: ServerResponse & { _closed?: boolean }): void {
+  if (res._closed === true) return
+  res.destroyed = true
+  res._closed = true
+  // A `finish` listener after this one may still subscribe to `close`.
+  if (res.listenerCount("close") > 0 || res.listenerCount("finish") > 1) {
+    process.nextTick(emitResponseClose, res)
   }
 }
 
@@ -600,7 +616,8 @@ export function isThenable(value: unknown): value is PromiseLike<unknown> {
 }
 
 export function watchRejection(out: unknown, onRejected: (error: unknown) => void): void {
-  if (isThenable(out)) out.then(undefined, onRejected)
+  // `resolve` hands a thenable both callbacks, and a native promise back as it is.
+  if (isThenable(out)) void Promise.resolve(out).then(undefined, onRejected)
 }
 
 /** Fail the exchange, unless its response has ended: a whole response is not cut off after the fact. */
@@ -705,7 +722,7 @@ export function fromNodeMiddleware(
         if (mw === undefined) {
           chainDone = true
           // A published head is the response: passing through would drop it.
-          if (!pair.headPublished()) cleanup(undefined)
+          if (!pair.socket.headPublished) cleanup(undefined)
           return
         }
         try {

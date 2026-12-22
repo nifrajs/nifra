@@ -1,10 +1,11 @@
 import assert from "node:assert/strict"
 import { randomBytes } from "node:crypto"
-import { get, type IncomingMessage } from "node:http"
+import { get, type IncomingMessage, type ServerResponse } from "node:http"
 import { type AddressInfo, connect, createServer, type Server } from "node:net"
-import type { Duplex } from "node:stream"
+import { type Duplex, finished } from "node:stream"
 import { test } from "node:test"
 import { connect as tlsConnect } from "node:tls"
+import { promisify } from "node:util"
 import { server } from "@nifrajs/core"
 import { t } from "@nifrajs/schema"
 import { fromNodeHandler, fromNodeMiddleware, serve } from "../src/index.ts"
@@ -106,6 +107,19 @@ test("a Node response emits close once, after it finishes", BOUND, async () => {
   await closed.promise
   await new Promise((resolve) => setImmediate(resolve))
   assert.deepEqual(seen, ["finish", "close"])
+})
+
+test("a Node response nobody listens to still reads as closed", BOUND, async () => {
+  const seen = Promise.withResolvers<ServerResponse>()
+  const handler = fromNodeHandler((_req, res) => {
+    res.end("done")
+    seen.resolve(res)
+  })
+  await (await handler(request())).text()
+  const res = await seen.promise
+  // Asked after the fact, as a late logger does.
+  await promisify(finished)(res)
+  assert.equal(res.closed, true)
 })
 
 test("a Node request or response timeout fires", BOUND, async () => {
@@ -302,9 +316,10 @@ test("a tunnel ended by the server is dropped once the peer goes quiet", BOUND, 
 })
 
 /** Forward to `port`, holding back the server's FIN: only its TLS `close_notify` can end the client. */
-function withoutFin(port: number): Promise<Server> {
+function withoutFin(port: number, open: Duplex[]): Promise<Server> {
   const proxy = createServer({ allowHalfOpen: true }, (down) => {
     const up = connect({ port, host: "127.0.0.1", allowHalfOpen: true })
+    open.push(down, up)
     down.on("error", () => up.destroy())
     up.on("error", () => down.destroy())
     down.pipe(up, { end: false })
@@ -327,7 +342,8 @@ test("a TLS tunnel's end is a close_notify, and the peer can still send", BOUND,
       },
     },
   )
-  const proxy = await withoutFin(running.port)
+  const sockets: Duplex[] = []
+  const proxy = await withoutFin(running.port, sockets)
   const client = tlsConnect({
     host: "127.0.0.1",
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: a listening TCP server has an AddressInfo
@@ -349,6 +365,7 @@ test("a TLS tunnel's end is a close_notify, and the peer can still send", BOUND,
     assert.equal(await late.promise, "late-bytes")
   } finally {
     client.destroy()
+    for (const socket of sockets) socket.destroy()
     proxy.close()
     await running.stop({ force: true })
   }

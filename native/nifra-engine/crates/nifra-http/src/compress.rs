@@ -46,6 +46,9 @@ pub fn negotiate_encoding(
 
 /// Whether `head` may give a coding a zero weight, without which no client refuses identity. A cheap
 /// screen for `negotiate_representation`: it may answer yes where that finds no refusal.
+///
+/// Each value is read only up to the next `=`, so every byte is visited once: the head is the
+/// client's, and reading past it would let one header cost its length squared.
 pub fn may_weigh_zero(head: &[u8]) -> bool {
     memchr::memchr_iter(b'=', head).any(|at| {
         head[..at]
@@ -54,7 +57,7 @@ pub fn may_weigh_zero(head: &[u8]) -> bool {
             .is_some_and(|byte| byte.eq_ignore_ascii_case(&b'q'))
             && !head[at + 1..]
                 .iter()
-                .take_while(|&&byte| !matches!(byte, b',' | b';' | b'\r'))
+                .take_while(|&&byte| !matches!(byte, b',' | b';' | b'\r' | b'='))
                 .any(|byte| matches!(byte, b'1'..=b'9'))
     })
 }
@@ -363,6 +366,8 @@ mod tests {
             let head = format!("Accept-Encoding: {refusal}\r\n");
             assert!(may_weigh_zero(head.as_bytes()), "{refusal}");
         }
+        // A digit past the next `=` belongs to that one, which keeps the scan linear.
+        assert!(may_weigh_zero(b"X: q=q=1"));
         assert!(!may_weigh_zero(
             b"Accept: */*;q=0.8\r\nAccept-Encoding: gzip, br\r\nAccept-Language: en;q=0.9\r\n"
         ));

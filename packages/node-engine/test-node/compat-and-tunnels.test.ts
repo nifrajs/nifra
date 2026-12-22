@@ -286,3 +286,74 @@ test("a rejected thenable reaches a WebSocket route's error handler", BOUND, asy
     await running.stop({ force: true })
   }
 })
+
+test("a tunnel not yet accepted closes when its request is gone", BOUND, async () => {
+  // A handler holding half a status line, and one still working when the peer leaves.
+  for (const pending of [false, true]) {
+    const called = Promise.withResolvers<void>()
+    const closed = Promise.withResolvers<void>()
+    const running = await serve(
+      { fetch: () => new Response("no") },
+      {
+        ...LOCAL,
+        onConnect(_request, socket) {
+          socket.on("close", () => closed.resolve())
+          called.resolve()
+          if (pending) return new Promise<undefined>(() => {})
+          socket.write("HT")
+          return undefined
+        },
+      },
+    )
+    try {
+      const client = await tunnelClient(running.port)
+      client.write(CONNECT)
+      await called.promise
+      client.resetAndDestroy()
+      await closed.promise
+    } finally {
+      await running.stop({ force: true })
+    }
+  }
+})
+
+test("a thenable that fulfills leaves the response alone", BOUND, async () => {
+  const handler = fromNodeHandler((_req, res) => {
+    res.write("part")
+    setImmediate(() => res.end("-rest"))
+    // biome-ignore lint/suspicious/noThenProperty: the thenable under test
+    return { then: (resolve: () => void) => resolve() }
+  })
+  const response = await handler(new Request("http://x.test/"))
+  assert.equal(await response.text(), "part-rest")
+})
+
+test("a read refused for a locked body can be tried again", BOUND, async () => {
+  const SIZE = 4 * 1024 * 1024
+  const running = await serve(
+    {
+      fetch: () => new Response("unused"),
+      async resolveNodeSource(reading: { request: Request; arrayBuffer(): Promise<ArrayBuffer> }) {
+        const lock = reading.request.body?.getReader()
+        const refused = await reading.arrayBuffer().then(
+          () => "read",
+          () => "refused",
+        )
+        lock?.releaseLock()
+        const length = (await reading.arrayBuffer()).byteLength
+        return { kind: "response" as const, response: new Response(`${refused} ${length}`) }
+      },
+    },
+    { ...LOCAL, maxBodySize: SIZE, engine: { streamRequestBodies: true } },
+  )
+  try {
+    const response = await fetch(`http://127.0.0.1:${running.port}/`, {
+      method: "POST",
+      // Too large to arrive with the head, so it is streamed.
+      body: "x".repeat(SIZE),
+    })
+    assert.equal(await response.text(), `refused ${SIZE}`)
+  } finally {
+    await running.stop({ force: true })
+  }
+})

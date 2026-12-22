@@ -375,6 +375,8 @@ export class RustBatchSource {
   private drainStreamBytes(): Promise<Uint8Array> {
     const state = this.streamState
     if (state === undefined) return Promise.resolve(this.toBytes() ?? NO_BODY_BYTES)
+    // A locked body can be released and read later, so that refusal is not kept.
+    if (state.drained === undefined && state.stream?.locked === true) return this.readStream(state)
     // One drain serves every reader: a second would share the chunks out with the first.
     state.drained ??= this.readStream(state)
     return state.drained
