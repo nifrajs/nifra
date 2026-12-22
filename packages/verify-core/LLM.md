@@ -19,17 +19,17 @@ Framework-agnostic formal verification engine for TypeScript — verifiable AST 
 - **canonicalProofCertificate** _(function)_ - `canonicalProofCertificate: (cert: ProofCertificateBody) => string` · from `@nifrajs/verify-core`
 - **checkVerifiedSubset** _(function)_ - `checkVerifiedSubset: (file: string, sourceText: string, options?: SubsetCheckOptions) => SubsetCheckResult` · from `@nifrajs/verify-core`
 - **compileFunctionToSmt** _(function)_ - `compileFunctionToSmt: (fn: Function | string, argValues: readonly SmtValue[]) => SmtValue` · from `@nifrajs/verify-core`
+- **computeProofCacheKey** _(function)_ - `computeProofCacheKey: (input: ProofCacheKeyInput) => string` · from `@nifrajs/verify-core`
 - **defineBoundaryAxiom** _(function)_ - `defineBoundaryAxiom: <TInput = unknown, TOutput = unknown>(spec: Omit<BoundaryAxiom<TInput, TOutput>, "kind">) => BoundaryAxiom<TInput, TOu…` · from `@nifrajs/verify-core`
 - **defineContractProof** _(function)_ - `defineContractProof: (spec: ContractProofInput) => ContractProofDefinition` · from `@nifrajs/verify-core`
+- **defineEquivalenceProof** _(function)_ - `defineEquivalenceProof: (spec: Omit<EquivalenceProofDefinition, "kind">) => EquivalenceProofDefinition` · from `@nifrajs/verify-core`
 - **definePolicyProof** _(function)_ - `definePolicyProof: (spec: Omit<PolicyProofDefinition, "kind">) => PolicyProofDefinition` · from `@nifrajs/verify-core`
 - **definePredictiveProof** _(function)_ - `definePredictiveProof: <State, Input, Output>(spec: Omit<PredictiveProofDefinition<State, Input, Output>, "kind">) => PredictiveProofDefini…` · from `@nifrajs/verify-core`
 - **defineSagaProof** _(function)_ - `defineSagaProof: <TState>(spec: Omit<SagaProofDefinition<TState>, "kind">) => SagaProofDefinition<TState>` · from `@nifrajs/verify-core`
 - **defineStateMachine** _(function)_ - `defineStateMachine: <State, Event extends string>(spec: Omit<StateMachineDefinition<State, Event>, "kind">) => StateMachineDefinition<State…` · from `@nifrajs/verify-core`
 - **flattenDomain** _(function)_ - `flattenDomain: (domain: Readonly<Record<string, DomainType>>) => FlattenedDomain` · from `@nifrajs/verify-core`
-- **formatCounterexampleEvidence** _(function)_ - `formatCounterexampleEvidence: (model: Readonly<Record<string, string | number | boolean>>) => string` · from `@nifrajs/verify-core`
-- **getZ3Version** _(function)_ - `getZ3Version: (explicit?: string) => Promise<string | undefined>` · from `@nifrajs/verify-core`
 
-_…and 62 more - see [`api-reference.md`](../../api-reference.md#nifrajsverifycore) for the complete list._
+_…and 74 more - see [`api-reference.md`](../../api-reference.md#nifrajsverifycore) for the complete list._
 
 ## Footguns
 
