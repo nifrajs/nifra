@@ -1,41 +1,25 @@
 import { spawnSync } from "node:child_process"
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs"
-import { join, relative, sep } from "node:path"
+import { join } from "node:path"
 import {
-  buildImportGraph,
-  discoverTests,
   generateMutants,
   loadBaseline,
   loadEquivalents,
   loadTargets,
   matchEntries,
-  resolveRuntimeImports,
-  targetTests,
 } from "./mutate.ts"
 
 const CONFIG = "mutation-targets.json"
 const BASELINE = "mutation-baseline.json"
 const EQUIVALENTS = "mutation-equivalents.json"
-const SHARED_INPUTS = new Set([
-  CONFIG,
-  BASELINE,
-  EQUIVALENTS,
-  "bun.lock",
-  "bunfig.toml",
-  "package.json",
-  "scripts/test-preload.ts",
-  "scripts/mutate.ts",
-  "scripts/mutation-ci.ts",
-  ".github/workflows/mutation-nightly.yml",
-])
 
+/** `changed` narrows a pull request to the targets it touches; the nightly passes none and runs all. */
 export function planMutationJobs(root: string, changed?: readonly string[], base?: string) {
   const targets = loadTargets(join(root, CONFIG))
   const baseline = loadBaseline(join(root, BASELINE))
   const equivalents = loadEquivalents(join(root, EQUIVALENTS))
   const failures: string[] = []
   const files = new Set(Object.values(targets).flatMap((target) => target.files))
-  const sourceRoots: string[] = []
   for (const file of files) {
     const path = join(root, file)
     if (!existsSync(path)) {
@@ -43,7 +27,6 @@ export function planMutationJobs(root: string, changed?: readonly string[], base
       continue
     }
     const mutants = generateMutants(file, readFileSync(path, "utf8"))
-    sourceRoots.push(path)
     for (const [kind, entries] of [
       ["baseline", baseline[file] ?? []],
       ["equivalent", equivalents[file] ?? []],
@@ -55,45 +38,14 @@ export function planMutationJobs(root: string, changed?: readonly string[], base
     }
   }
 
-  const sharedChange = changed === undefined || changed.some((file) => SHARED_INPUTS.has(file))
-  const missing = sharedChange
-    ? []
-    : (changed ?? []).filter((file) => !existsSync(join(root, file)))
-  const missingPaths = new Set(missing.map((file) => join(root, file)))
-  const discovered = sharedChange ? [] : discoverTests(root, missing)
-  const deleted = new Set(discovered.filter((file) => missingPaths.has(file)))
-  const tests = new Set(discovered)
-  // Without the old test source, a deleted suite could have guarded any target.
-  const runAll = sharedChange || (base === undefined && deleted.size > 0)
-  const graph = runAll
-    ? new Map<string, string[]>()
-    : buildImportGraph(root, [...sourceRoots, ...discovered.filter((file) => !deleted.has(file))])
-  if (!runAll && base !== undefined) {
-    for (const file of deleted) {
-      const repoPath = relative(root, file).split(sep).join("/")
-      graph.set(file, resolveRuntimeImports(root, file, git(root, ["show", `${base}:${repoPath}`])))
-    }
-  }
-  const changedPaths = new Set(changed?.map((file) => join(root, file)))
+  const edited =
+    changed === undefined ? undefined : editedTargets(root, targets, new Set(changed), base)
   const jobs = Object.entries(targets).flatMap(([name, target]) => {
     for (const file of [...target.tests, ...target.exclude])
       if (!existsSync(join(root, file)))
         failures.push(`${name}: target test path ${file} is missing`)
 
-    if (
-      !runAll &&
-      !reachesChangedPath(
-        graph,
-        target.files.map((file) => join(root, file)),
-        changedPaths,
-      )
-    ) {
-      const selected = targetTests(root, target, graph, tests)
-      const affected = changed?.some((file) =>
-        selected.some((test) => file === test || file.startsWith(`${test}/`)),
-      )
-      if (!affected) return []
-    }
+    if (edited !== undefined && !edited.has(name)) return []
     return Array.from({ length: target.shards }, (_, shard) => ({
       target: name,
       shard,
@@ -104,22 +56,38 @@ export function planMutationJobs(root: string, changed?: readonly string[], base
   return { jobs, failures }
 }
 
-function reachesChangedPath(
-  graph: ReadonlyMap<string, readonly string[]>,
-  roots: readonly string[],
+/** The targets whose mutated files, listed tests, definition or recorded survivors changed. */
+function editedTargets(
+  root: string,
+  targets: ReturnType<typeof loadTargets>,
   changed: ReadonlySet<string>,
-): boolean {
-  const queue = [...roots]
-  const seen = new Set(queue)
-  for (const file of queue) {
-    if (changed.has(file)) return true
-    for (const dependency of graph.get(file) ?? []) {
-      if (seen.has(dependency)) continue
-      seen.add(dependency)
-      queue.push(dependency)
-    }
+  base: string | undefined,
+): Set<string> {
+  // The keys of a changed JSON record whose entry differs from the base's.
+  const rekeyed = (path: string): ((key: string) => boolean) => {
+    if (!changed.has(path)) return () => false
+    const before: Record<string, unknown> =
+      base === undefined ? {} : JSON.parse(git(root, ["show", `${base}:${path}`]))
+    const after: Record<string, unknown> = JSON.parse(readFileSync(join(root, path), "utf8"))
+    return (key) => JSON.stringify(before[key]) !== JSON.stringify(after[key])
   }
-  return false
+  const redefined = rekeyed(CONFIG)
+  const records = [rekeyed(BASELINE), rekeyed(EQUIVALENTS)]
+  const paths = [...changed]
+  return new Set(
+    Object.entries(targets)
+      .filter(
+        ([name, target]) =>
+          redefined(name) ||
+          target.files.some(
+            (file) => changed.has(file) || records.some((differs) => differs(file)),
+          ) ||
+          target.tests.some((test) =>
+            paths.some((path) => path === test || path.startsWith(`${test}/`)),
+          ),
+      )
+      .map(([name]) => name),
+  )
 }
 
 if (import.meta.main) {

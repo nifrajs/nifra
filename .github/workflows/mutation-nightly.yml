@@ -1,7 +1,8 @@
 name: Mutation nightly
 
 # Whole-file mutation testing of the security boundaries in `mutation-targets.json` (`scripts/mutate.ts`),
-# every night and for affected targets on pull requests. A target runs its listed tests and every non-excluded test that imports one of its files
+# every night. A pull request runs only the targets whose files, listed tests or records it changes. A
+# target runs its listed tests and every non-excluded test that imports one of its files
 # directly, so a new suite for a file guards it with no edit here. A job fails on a survivor
 # `mutation-baseline.json` does not list and on a listed one a test now kills, so a kill cannot quietly
 # rot; the baseline only shrinks. Kill a new survivor with a test, or record it in
@@ -17,10 +18,6 @@ on:
       - "internal/invariants/test/**"
       - "mutation-*.json"
       - "scripts/mutat*.ts"
-      - "scripts/test-preload.ts"
-      - "bunfig.toml"
-      - "bun.lock"
-      - "package.json"
       - ".github/workflows/mutation-nightly.yml"
   schedule:
     - cron: "11 1 * * *"
