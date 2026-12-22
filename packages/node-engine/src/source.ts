@@ -372,7 +372,7 @@ export class RustBatchSource {
     return this.bodyBytes
   }
 
-  private drainStreamBytes(): Promise<Uint8Array> {
+  private drainStreamBytes(): Promise<Uint8Array<ArrayBuffer>> {
     const state = this.streamState
     if (state === undefined) return Promise.resolve(this.toBytes() ?? NO_BODY_BYTES)
     // A locked body can be released and read later, so that refusal is not kept. The lock that counts
@@ -389,7 +389,7 @@ export class RustBatchSource {
     return this.method === "GET" || this.method === "HEAD" ? undefined : this.requestValue
   }
 
-  private async readStream(state: ReqBodyStreamState): Promise<Uint8Array> {
+  private async readStream(state: ReqBodyStreamState): Promise<Uint8Array<ArrayBuffer>> {
     // Once a stream exists the chunks go to it and the queue below stays empty. A request that owns
     // it is read through its own prototype: the transport cap shadows the instance's readers.
     if (state.stream !== undefined) {
@@ -421,6 +421,8 @@ export class RustBatchSource {
         })
       })
     }
+    // Ended by failing, not by arriving: what was collected is not the body.
+    if (state.failure !== undefined) throw state.failure
     // Not `Buffer.concat`: a small result would be a view of Node's shared pool, reached by `req.body`.
     let whole = parts.length === 1 ? parts[0] : undefined
     if (whole === undefined) {
@@ -449,6 +451,15 @@ export class RustBatchSource {
       state.stream = new ReadableStream<Uint8Array<ArrayBuffer>>(
         {
           start(controller) {
+            if (state.failure !== undefined) return controller.error(state.failure)
+            // A reader that took the queue holds the body, whole or still arriving: the stream is
+            // given what it reads. No controller is registered, so chunks keep reaching that reader.
+            if (state.drained !== undefined) {
+              return state.drained.then((bytes) => {
+                if (bytes.byteLength > 0) controller.enqueue(bytes)
+                controller.close()
+              })
+            }
             state.controller = controller
             while (state.queue.length > 0) {
               const chunk = state.queue.shift()
@@ -475,6 +486,8 @@ export class RustBatchSource {
             }
           },
           cancel() {
+            // The body belongs to the reader that drained it, which this must not cut short.
+            if (state.drained !== undefined) return
             state.cancelled = true
             state.ended = true
             state.queue.length = 0

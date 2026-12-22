@@ -392,3 +392,79 @@ test("a drained body is read again after the request was cloned", BOUND, async (
     await running.stop({ force: true })
   }
 })
+
+interface Reading {
+  readonly aborted: boolean
+  readonly body: ReadableStream<Uint8Array> | null
+  readonly request: Request
+  arrayBuffer(): Promise<ArrayBuffer>
+}
+
+/** Hand `act` a streamed request of which only `part` bytes of twice that have been sent. */
+async function halfSent(
+  method: string,
+  part: number,
+  act: (reading: Reading, sendRest: () => void, drop: () => void) => Promise<string>,
+): Promise<string> {
+  const done = Promise.withResolvers<string>()
+  let client: Socket | undefined
+  const running = await serve(
+    {
+      fetch: () => new Response("unused"),
+      async resolveNodeSource(reading: Reading) {
+        const sendRest = () => client?.write(Buffer.alloc(part))
+        done.resolve(await act(reading, sendRest, () => client?.resetAndDestroy()))
+        return { kind: "response" as const, response: new Response("ok") }
+      },
+    },
+    { ...LOCAL, maxBodySize: 2 * part, engine: { streamRequestBodies: true } },
+  )
+  try {
+    client = await tunnelClient(running.port)
+    client.write(`${method} / HTTP/1.1\r\nHost: x\r\nContent-Length: ${2 * part}\r\n\r\n`)
+    client.write(Buffer.alloc(part))
+    return await done.promise
+  } finally {
+    client?.destroy()
+    await running.stop({ force: true })
+  }
+}
+
+test("a body stream made while a reader waits leaves that reader whole", BOUND, async () => {
+  // Large enough to be paused, so a reader that stops being fed never finishes.
+  const PART = 2 * 1024 * 1024
+  for (const use of ["read", "cancel"]) {
+    const lengths = await halfSent("POST", PART, async (reading, sendRest) => {
+      const waiting = reading.arrayBuffer()
+      const stream = reading.request.body
+      const other = use === "read" ? new Response(stream).arrayBuffer() : stream?.cancel()
+      sendRest()
+      const [whole, second] = await Promise.all([waiting, other])
+      return `${whole.byteLength} ${second?.byteLength ?? "cancelled"}`
+    })
+    assert.equal(lengths, `${2 * PART} ${use === "read" ? 2 * PART : "cancelled"}`)
+  }
+})
+
+test("a body the peer never finished is not read as complete", BOUND, async () => {
+  const readers: Record<string, (reading: Reading) => Promise<ArrayBuffer>> = {
+    source: (reading) => reading.arrayBuffer(),
+    stream: (reading) => new Response(reading.body).arrayBuffer(),
+    request: (reading) => reading.request.arrayBuffer(),
+  }
+  for (const method of ["GET", "POST"]) {
+    for (const [name, read] of Object.entries(readers)) {
+      // A GET request carries no body to read.
+      if (method === "GET" && name === "request") continue
+      const outcome = await halfSent(method, 1000, async (reading, _sendRest, drop) => {
+        drop()
+        while (!reading.aborted) await new Promise((resolve) => setImmediate(resolve))
+        return read(reading).then(
+          (bytes) => `read ${bytes.byteLength}`,
+          () => "refused",
+        )
+      })
+      assert.equal(outcome, "refused", `${method} ${name}`)
+    }
+  }
+})

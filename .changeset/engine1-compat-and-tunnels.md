@@ -24,3 +24,5 @@ Fix Node compatibility, CONNECT tunnel and HTTP/2 WebSocket bugs:
   `Vary: Accept-Encoding`; set `vary` on the response where a shared cache needs it.
 - With `streamRequestBodies`, `c.req` still reads a body the framework has already read, and an
   over-limit read in a raw handler answers 413 instead of 500.
+- With `streamRequestBodies`, taking a body's stream while it is being read no longer empties that read,
+  and reading a body after it failed to arrive is an error, not an empty or short body.
