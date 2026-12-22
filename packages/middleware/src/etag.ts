@@ -1,12 +1,10 @@
 import { withResponseObserver } from "@nifrajs/core/response-observer"
-import {
-  defineRouterPlugin,
-  type Middleware,
-  type ResponseBodyReplacement,
-} from "@nifrajs/core/server"
+import type { ResponseBodyReplacement } from "@nifrajs/core/server"
+import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
 import { readBytesCapped } from "./_chunks.ts"
 import { ifNoneMatchIncludes } from "./_entity-tag.ts"
 import { weakFingerprint } from "./_fingerprint.ts"
+import { defineRouterPlugin } from "./_plugins.ts"
 
 /** Whether `body` is over `maxBytes` as UTF-8. A UTF-16 unit is 1 to 3 bytes, so only a string
  * between those bounds is encoded to find out. */

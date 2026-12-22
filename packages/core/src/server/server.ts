@@ -3131,7 +3131,11 @@ export type IdentityPlugin<AddedHookOutput = never> = (<R extends Registry, Ctx,
  */
 export type ContextPlugin<D extends object> = (<R extends Registry, Ctx>(
   app: Server<R, Ctx>,
-) => Server<R, Ctx & D>) & { readonly pluginName?: string }
+) => Server<R, Ctx & D>) & {
+  readonly pluginName?: string
+  /** Type-only: keeps `D` inferable when the plugin type is intersected with a marker. */
+  readonly "~adds"?: D
+}
 
 /**
  * Define a named plugin that **adds typed context and nothing else** - the `derive` case - without

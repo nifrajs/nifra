@@ -1,4 +1,5 @@
-import { carryRequestLocals, defineRouterPlugin } from "@nifrajs/core/server"
+import { carryRequestLocals } from "@nifrajs/core/server"
+import { defineRouterPlugin } from "./_plugins.ts"
 
 export interface TrailingSlashOptions {
   /** Redirect (default) or route internally with a rewritten URL. */

@@ -1,5 +1,6 @@
 import { withResponseObserver } from "@nifrajs/core/response-observer"
-import { defineRouterPlugin, type Middleware } from "@nifrajs/core/server"
+import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
+import { defineRouterPlugin } from "./_plugins.ts"
 import { withHeaders } from "./_utils.ts"
 
 export interface CacheControlOptions {

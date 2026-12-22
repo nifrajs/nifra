@@ -1,5 +1,5 @@
 import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/core/assurance"
-import type { Middleware } from "@nifrajs/core/server"
+import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
 
 export interface SecurityHeadersOptions {
   /** `Strict-Transport-Security`. Off by default - opt in once you're sure you're HTTPS-only. */

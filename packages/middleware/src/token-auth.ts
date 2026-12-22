@@ -1,6 +1,6 @@
 import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/core/assurance"
-import { defineIdentityPlugin, type IdentityPlugin } from "@nifrajs/core/server"
 import { requestLocal } from "@nifrajs/kit/server/request-local"
+import { defineIdentityPlugin, type IdentityPlugin } from "./_plugins.ts"
 import { bearerToken, guardName, type HeaderGet, installAuthGuard } from "./_utils.ts"
 
 type MaybePromise<T> = T | Promise<T>

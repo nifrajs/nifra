@@ -86,6 +86,8 @@ Pass the chained app to `inProcessClient(app)` or use `client<typeof app>(baseUr
 
 Import `server` from `@nifrajs/edge/full` for the same chain with lifecycle hooks and composition: `use`, `onRequest`, `authenticate`, `derive`, `decorate`, `beforeHandle`, `around`, `afterHandle`, `onError`, `onResponse`, `responseHeaders`, `group` and `merge`. It runs the shared `@nifrajs/kit` router, body boundary and response observer, and is larger than the bare entry. `@nifrajs/edge` itself stays the minimal bundle.
 
+`@nifrajs/middleware` works with `use` here. The fields its plugins add to the context, such as `requestId`, exist at run time but are not typed on this entry.
+
 ## Per-route input schemas
 
 Import `inputs` from `@nifrajs/edge/inputs` and pass `inputs({ query, params, headers, cookies, response }, handler)` as the route handler. Only declare the Standard Schemas the route needs. Validated fields appear under `c.input`. The route's `{ body }` schema still validates the bounded body before the wrapper runs. Invalid input returns 422. Response validation failures return a generic 500.

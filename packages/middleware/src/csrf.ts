@@ -1,6 +1,7 @@
 import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/core/assurance"
 import { isRegistrableMethod } from "@nifrajs/core/methods"
-import { isSameOriginRequest, type Middleware } from "@nifrajs/core/server"
+import { isSameOriginRequest } from "@nifrajs/core/server"
+import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
 import {
   base64UrlEncode,
   guardName,

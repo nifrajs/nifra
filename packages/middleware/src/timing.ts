@@ -1,5 +1,5 @@
-import { type ContextPlugin, defineContextPlugin } from "@nifrajs/core/server"
 import { requestLocal } from "@nifrajs/kit/server/request-local"
+import { type ContextPlugin, defineContextPlugin } from "./_plugins.ts"
 import { withHeaders } from "./_utils.ts"
 
 export interface TimingMetric {

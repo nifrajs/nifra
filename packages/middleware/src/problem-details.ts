@@ -1,5 +1,7 @@
 import { withResponseObserver } from "@nifrajs/core/response-observer"
-import { defineRouterPlugin, type Middleware, pathnameOf } from "@nifrajs/core/server"
+import { pathnameOf } from "@nifrajs/core/server"
+import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
+import { defineRouterPlugin } from "./_plugins.ts"
 
 const JSON_TYPE = /^(?:application\/json|[^/]+\/[^;]+\+json)(?:\s*;|$)/i
 const DEFAULT_MAX_BYTES = 64 * 1024

@@ -1,8 +1,5 @@
-import {
-  isAuthenticatedRequest,
-  type Middleware,
-  sharedResponseCacheBypass,
-} from "@nifrajs/core/server"
+import { isAuthenticatedRequest, sharedResponseCacheBypass } from "@nifrajs/core/server"
+import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
 import { requestLocal } from "@nifrajs/kit/server/request-local"
 import { type ChunkReader, concatBytes, replayFrom } from "./_chunks.ts"
 import { type MaybePromise, withHeaders } from "./_utils.ts"

@@ -1,15 +1,14 @@
 import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/core/assurance"
 import {
   beforeHandler,
-  defineIdentityPlugin,
-  type IdentityPlugin,
   isAuthenticatedRequest,
   METHODS,
-  type Middleware,
   replacedRequestOf,
 } from "@nifrajs/core/server"
+import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
 import { type RequestLocal, requestLocal } from "@nifrajs/kit/server/request-local"
 import { concatBytes } from "./_chunks.ts"
+import { defineIdentityPlugin, type IdentityPlugin } from "./_plugins.ts"
 
 /**
  * Idempotency keys for unsafe requests - a client retrying a `POST` (dropped connection, impatient

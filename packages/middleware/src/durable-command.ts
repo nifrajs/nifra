@@ -3,7 +3,7 @@ import {
   attachCapabilityJournal,
   type CapabilityExecutionJournal,
 } from "@nifrajs/core/capabilities"
-import { defineIdentityPlugin, type IdentityPlugin } from "@nifrajs/core/server"
+import { defineIdentityPlugin, type IdentityPlugin } from "./_plugins.ts"
 
 export interface DurableCommandOptions {
   /** Where effect transitions are recorded. `createDurableEffectJournal` from

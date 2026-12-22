@@ -1,6 +1,8 @@
 import { withResponseObserver } from "@nifrajs/core/response-observer"
-import { defineRouterPlugin, type Middleware, type NodeRequestContext } from "@nifrajs/core/server"
+import type { NodeRequestContext } from "@nifrajs/core/server"
+import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
 import { readBytesCapped } from "./_chunks.ts"
+import { defineRouterPlugin } from "./_plugins.ts"
 
 export interface PrettyJsonOptions {
   /** JSON indentation spaces. Default `2`. */

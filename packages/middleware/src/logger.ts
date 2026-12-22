@@ -1,10 +1,6 @@
-import {
-  defineIdentityPlugin,
-  type IdentityPlugin,
-  pathnameOf,
-  routeTemplateOf,
-} from "@nifrajs/core/server"
+import { pathnameOf, routeTemplateOf } from "@nifrajs/core/server"
 import { requestLocal } from "@nifrajs/kit/server/request-local"
+import { defineIdentityPlugin, type IdentityPlugin } from "./_plugins.ts"
 
 /** Structured fields logged per request. */
 export interface RequestLogFields {
