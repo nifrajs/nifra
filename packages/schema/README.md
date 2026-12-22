@@ -45,6 +45,10 @@ in the server: its validator runs without `new Function`, retains the source sch
 and keeps the schema builder and dynamic compiler out of the runtime bundle. Invalid data still
 produces the same structured issues, capped at 100.
 
+Without this step, a `t` schema in a `bun compile` executable or on a runtime that forbids
+`new Function` is checked by closures. The generated module is the faster of the two for large
+payloads.
+
 Define the source schema in `src/schemas/users.ts`:
 
 ```ts

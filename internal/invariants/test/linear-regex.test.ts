@@ -176,6 +176,10 @@ const BUILT: Readonly<Record<string, Entry>> = {
     count: 1,
     reason: "escaped secrets as alternatives, no quantifier",
   },
+  "packages/schema/src/check.ts": {
+    count: 2,
+    reason: "the schema author's own `pattern` and record key pattern, as TypeBox runs them",
+  },
   "packages/schema/src/decode.ts": {
     count: 1,
     reason: "a `patternProperties` key of the app's own schema",
