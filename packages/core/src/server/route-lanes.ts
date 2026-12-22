@@ -35,8 +35,9 @@ export function responseSet(ctx: RawContext): CtxSet {
  * scope still goes ahead of it, so it only sees requests every guard admitted. A hook that answers
  * from stored state (an idempotency replay) needs this, or it would answer ahead of a later guard.
  */
-export const beforeHandler: <H extends (context: Context) => unknown>(hook: H) => H =
-  markBeforeHandler
+export function beforeHandler<H extends (context: Context) => unknown>(hook: H): H {
+  return markBeforeHandler(hook)
+}
 
 export { LAST_BEFORE_HANDLE }
 

@@ -1800,7 +1800,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **WebSocketUpgradeOutcome** _(type)_ - `type WebSocketUpgradeOutcome`
   The outcome of `app.resolveWebSocketUpgrade(req)` - for serving adapters: - `pass` - not a WS upgrade for a registered WS route; handle as a normal HTTP request. - `reject` - a WS route matched but `upgrade()` rejected (or the path was malformed); return `response`. - `upgrade` - perform the runtim…
 - **authenticated** _(function)_ - `authenticated: <Principal>(principal: Principal) => AuthenticationSuccess<Principal>`
-- **beforeHandler** _(const)_ - `beforeHandler: <H extends (context: Context) => unknown>(hook: H) => H`
+- **beforeHandler** _(function)_ - `beforeHandler: <H extends (context: Context) => unknown>(hook: H) => H`
   Mark a `beforeHandle` hook to run just before the handler: a guard registered after it in the same scope still goes ahead of it, so it only sees requests every guard admitted. A hook that answers from stored state (an idempotency replay) needs this, or it would answer ahead of a later guard.
 - **carryRequestLocals** _(function)_ - `carryRequestLocals: (from: Request, to: Request) => void`
   Preserve the request scope when an adapter replaces a request.
@@ -3439,7 +3439,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **WebSocketUpgradeOutcome** _(type)_ - `type WebSocketUpgradeOutcome`
   The outcome of `app.resolveWebSocketUpgrade(req)` - for serving adapters: - `pass` - not a WS upgrade for a registered WS route; handle as a normal HTTP request. - `reject` - a WS route matched but `upgrade()` rejected (or the path was malformed); return `response`. - `upgrade` - perform the runtim…
 - **authenticated** _(function)_ - `authenticated: <Principal>(principal: Principal) => AuthenticationSuccess<Principal>`
-- **beforeHandler** _(const)_ - `beforeHandler: <H extends (context: Context) => unknown>(hook: H) => H`
+- **beforeHandler** _(function)_ - `beforeHandler: <H extends (context: Context) => unknown>(hook: H) => H`
   Mark a `beforeHandle` hook to run just before the handler: a guard registered after it in the same scope still goes ahead of it, so it only sees requests every guard admitted. A hook that answers from stored state (an idempotency replay) needs this, or it would answer ahead of a later guard.
 - **carryRequestLocals** _(function)_ - `carryRequestLocals: (from: Request, to: Request) => void`
   Preserve the request scope when an adapter replaces a request.
@@ -10400,7 +10400,7 @@ _No named exports (side-effect entrypoint)._
 - **WebSocketUpgradeOutcome** _(type)_ - `type WebSocketUpgradeOutcome`
   The outcome of `app.resolveWebSocketUpgrade(req)` - for serving adapters: - `pass` - not a WS upgrade for a registered WS route; handle as a normal HTTP request. - `reject` - a WS route matched but `upgrade()` rejected (or the path was malformed); return `response`. - `upgrade` - perform the runtim…
 - **authenticated** _(function)_ - `authenticated: <Principal>(principal: Principal) => AuthenticationSuccess<Principal>`
-- **beforeHandler** _(const)_ - `beforeHandler: <H extends (context: Context) => unknown>(hook: H) => H`
+- **beforeHandler** _(function)_ - `beforeHandler: <H extends (context: Context) => unknown>(hook: H) => H`
   Mark a `beforeHandle` hook to run just before the handler: a guard registered after it in the same scope still goes ahead of it, so it only sees requests every guard admitted. A hook that answers from stored state (an idempotency replay) needs this, or it would answer ahead of a later guard.
 - **carryRequestLocals** _(function)_ - `carryRequestLocals: (from: Request, to: Request) => void`
   Preserve the request scope when an adapter replaces a request.
