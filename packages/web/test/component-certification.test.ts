@@ -78,7 +78,7 @@ describe("the server-component pipeline's certified versions", () => {
       }
       const { configResolved } = serverComponentsPlugin({ root, adapter: "react" })
       if (typeof configResolved !== "function") throw new Error("missing configResolved")
-      expect(() => Reflect.apply(configResolved, {}, [{ root }])).toThrow(
+      await expect(Reflect.apply(configResolved, {}, [{ root }])).rejects.toThrow(
         `not react@${CERTIFIED_COMPONENT_REACT}, react-dom@0.0.1, react-server-dom-webpack@${CERTIFIED_COMPONENT_REACT}`,
       )
     } finally {

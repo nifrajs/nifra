@@ -580,14 +580,22 @@ describe("Bun-native route table agrees with the portable router", () => {
     }
   })
 
-  test("without validateHost Bun serves a bad Host, and still refuses one behind a dot segment", async () => {
+  // Bun 1.5 rejects repeated Host fields before dispatch, even without validateHost.
+  const rejectsRepeatedHost = Bun.semver.satisfies(Bun.version, ">=1.5.0")
+  const parserRefusal = { status: 400, body: "" }
+
+  test("without validateHost Bun controls duplicate Hosts and still refuses a bad Host behind a dot segment", async () => {
     const app = requestTargetApp(server())
     expect(nativeKeys(app)).toContain("GET /users/:id")
     const instance = app.listen(0, { hostname: "127.0.0.1" })
     try {
       expect(
         await rawExchange(instance.port, "GET", "/users/7", undefined, ["127.0.0.1", "x.example"]),
-      ).toEqual({ status: 200, body: '{"route":"GET /users/:id","id":"7"}' })
+      ).toEqual(
+        rejectsRepeatedHost
+          ? parserRefusal
+          : { status: 200, body: '{"route":"GET /users/:id","id":"7"}' },
+      )
       expect(await rawExchange(instance.port, "GET", "/users/../posts", undefined, "a b")).toEqual({
         status: 400,
         body: '{"ok":false,"error":"invalid_host"}',
@@ -609,7 +617,6 @@ describe("Bun-native route table agrees with the portable router", () => {
   })
 
   test("validateHost refuses a Host sent twice or one Node and Deno refuse on Bun's table and in fetch", async () => {
-    // Bun builds the URL on such a Host (on the first, joined with ", ", when it repeats).
     const app = requestTargetApp(server({ validateHost: true }))
     expect(nativeKeys(app)).toEqual(expect.arrayContaining(["GET /posts", "GET /users/:id"]))
     const targets = ["/posts", "/users/7", "/url", "/missing"]
@@ -628,7 +635,13 @@ describe("Bun-native route table agrees with the portable router", () => {
       }
       const refused = { status: 400, body: '{"ok":false,"error":"invalid_host"}' }
       expect(answers).toEqual(
-        refusedHosts.flatMap((hosts) => targets.map((target) => [hosts, target, refused])),
+        refusedHosts.flatMap((hosts) =>
+          targets.map((target) => [
+            hosts,
+            target,
+            rejectsRepeatedHost && Array.isArray(hosts) ? parserRefusal : refused,
+          ]),
+        ),
       )
       expect(await rawExchange(instance.port, "GET", "/users/7")).toEqual({
         status: 200,

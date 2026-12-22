@@ -1,8 +1,8 @@
 import type { StandardIssue, StandardResult, StandardSchemaV1 } from "@nifrajs/core/schema"
 import { Kind, type Static, type TSchema } from "@sinclair/typebox"
-import { type TypeCheck, TypeCompiler } from "@sinclair/typebox/compiler"
 import { Value } from "@sinclair/typebox/value"
 import { markAnswerStep } from "./answer-step.ts"
+import { buildCheck, type Check } from "./check.ts"
 import { type BranchCheck, compileDecoder, type Decoder, declaresDate } from "./decode.ts"
 import { ensureDefaultFormats } from "./formats.ts"
 import { namesInheritedMember, ownView } from "./inherited.ts"
@@ -202,6 +202,15 @@ const UNSAFE_IN_QUOTES = /['\\\n\r\u2028\u2029]/
 /** A quote is safe in a literal (TypeBox escapes it there); a backslash or line break is not. */
 const UNSAFE_IN_LITERAL = /[\\\n\r\u2028\u2029]/
 
+/** Whether some object under `node` checks undeclared keys against a schema. */
+function checksOpenKeys(node: unknown): boolean {
+  if (Array.isArray(node)) return node.some(checksOpenKeys)
+  if (node === null || typeof node !== "object") return false
+  if (isSchemaNode(node) && node[Kind] === "Object" && isSchemaNode(node.additionalProperties))
+    return true
+  return Object.values(node).some(checksOpenKeys)
+}
+
 /**
  * TypeBox's `TypeCompiler` splices schema text into generated source inside single quotes: a
  * `Type.Literal` string escaped for quotes only (`LiteralString.Escape`), and property keys (a closed
@@ -209,7 +218,9 @@ const UNSAFE_IN_LITERAL = /[\\\n\r\u2028\u2029]/
  * reinterpreted as an escape sequence - the checker reads a DIFFERENT property or literal and
  * silently fails valid input - a line break breaks the source, and a quote ends the string so the
  * rest runs as code. The interpretive `Value` checker has no codegen step and handles all of them,
- * so a schema carrying the hazard is pinned to the eval-free path up front. Detected once at
+ * so a schema carrying the hazard is pinned to the eval-free path up front. So is one that nests a
+ * schema-valued `additionalProperties` in another: the generated callbacks both name their key `key`,
+ * so the inner one reads `value[key][key]` and throws on valid input. Detected once at
  * construction over the raw JSON schema tree.
  */
 export function hasCompileHazard(node: unknown): boolean {
@@ -221,6 +232,9 @@ export function hasCompileHazard(node: unknown): boolean {
   // A tuple's length check splices `maxItems` in without TypeBox's usual number guard.
   if (kind === "Tuple" && record.maxItems !== undefined && typeof record.maxItems !== "number")
     return true
+  if (kind === "Object" && isSchemaNode(record.additionalProperties)) {
+    if (checksOpenKeys(record.additionalProperties)) return true
+  }
   for (const key of Object.getOwnPropertyNames(record)) {
     const value = record[key]
     if (
@@ -336,18 +350,13 @@ function withoutKeyChecks(node: unknown): unknown {
   return out ?? node
 }
 
-/** A check of one union branch, compiled unless the branch could not be. */
-const branchCheck: BranchCheck = (branch) => {
-  if (!isTypeBoxSchema(branch)) return () => false
-  if (!hasCompileHazard(branch) && !("document" in globalThis))
-    try {
-      const check = TypeCompiler.Compile(branch)
-      return (value) => check.Check(value)
-    } catch {
-      // No dynamic codegen here (edge): the branch is checked eval-free.
-    }
-  return (value) => Value.Check(branch, value)
-}
+/** A check of one union branch. */
+const branchCheck: BranchCheck = (branch) =>
+  isTypeBoxSchema(branch) ? buildCheck(branch, needsEvalFree(branch)) : () => false
+
+/** A browser page's CSP would report the compile attempt, so it never makes one. */
+const needsEvalFree = (schema: TSchema): boolean =>
+  hasCompileHazard(schema) || "document" in globalThis
 
 /** `checked`, then the `t.date()` strings it passed handed on as `Date`s. */
 function decodingAfter<T extends TSchema>(
@@ -370,19 +379,8 @@ function decodingAfter<T extends TSchema>(
 /**
  * Wrap a TypeBox schema as a `NifraSchema`.
  *
- * **Validation is fast where it can be, and works everywhere.** The first `validate`
- * builds a compiled `TypeCompiler` validator (codegen via `new Function`) and memoizes
- * it - composing schemas (`t.object({ a: t.string() })`) never compiles the inner
- * pieces; only a schema actually used to validate a request pays the one-time codegen
- * cost. On Bun and Node this is the only path and it is untouched.
- *
- * Edge runtimes (Cloudflare Workers, Vercel Edge, Deno Deploy) **forbid dynamic code
- * generation**, so that first compile throws there. We catch it once per schema and
- * fall back to TypeBox's eval-free `Value` checker - same semantics (and same global
- * `FormatRegistry`, so `t.string({ format })` behaves identically), no `new Function`.
- * A browser page starts on that checker, so a strict CSP or Trusted Types sees no
- * compile attempt. The branch is decided once and memoized, so the hot path is a single
- * check either way.
+ * The first `validate` builds the check and memoizes it: compiled by TypeBox (`new Function`) where
+ * that runs under a JIT, closures where it does not. See ./check.ts.
  *
  * Exposed (not just used internally by `t`) so a TypeBox schema authored directly can
  * be adapted without leaving the Standard Schema world.
@@ -402,12 +400,8 @@ export function fromTypeBox<T extends TSchema>(
   // literal coercions replay a cheap per-key plan on each validate; other shapes use `Value.Convert`.
   // Schema `default` annotations remain metadata here: like `Value.Convert`, coercion does not apply them.
   const coercionPlan = coerce ? flatCoercionPlan(schema) : null
-  let compiled: TypeCheck<T> | undefined
-  // A backslash-carrying key/literal would MISCOMPILE (not throw) under TypeCompiler - see
-  // hasCompileHazard. Start such schemas on the eval-free path. So does a browser page: under a CSP
-  // without 'unsafe-eval', or Trusted Types, the compile attempt is a violation the browser logs and
-  // reports, once per schema, before the fallback below catches it.
-  let evalFree = hasCompileHazard(schema) || "document" in globalThis
+  // Built by the first value, so composing schemas never builds a check for the inner pieces.
+  let check: Check | undefined
   // A key named after an Object.prototype member is checked on an own-property view; the caller's
   // original value is still returned when no coercion was requested.
   const ownOnly = namesInheritedMember(schema)
@@ -426,21 +420,9 @@ export function fromTypeBox<T extends TSchema>(
         : Value.Convert(schema, own)
       : own
     const output = coerce ? input : value
-    if (compiled === undefined && !evalFree) {
-      try {
-        compiled = TypeCompiler.Compile(schema)
-      } catch {
-        // Dynamic codegen disallowed (edge): take the eval-free path for this schema.
-        evalFree = true
-      }
-    }
-    if (compiled !== undefined) {
-      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: `compiled.Check(input)` just verified `input` against `schema`, and `output` is `input` (or the uncoerced original `value` with identical own properties).
-      if (compiled.Check(input)) return { value: output as Static<T> }
-      return { issues: firstIssues(compiled.Errors(input)) }
-    }
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: `Value.Check(schema, input)` just verified `input` against `schema`, and `output` is `input` (or the uncoerced original `value` with identical own properties).
-    if (Value.Check(schema, input)) return { value: output as Static<T> }
+    check ??= buildCheck(schema, needsEvalFree(schema))
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: `check(input)` just verified `input` against `schema`, and `output` is `input` (or the uncoerced original `value` with identical own properties).
+    if (check(input)) return { value: output as Static<T> }
     return { issues: firstIssues(Value.Errors(schema, input)) }
   }
   const result: NifraSchema<T> = {

@@ -173,6 +173,15 @@ describe("buildClient", () => {
     "frontend/client-stub.ts": "export function mountRouter() {}\n",
   }
 
+  function expectExpandedGlob(outDir: string) {
+    const code = readdirSync(outDir)
+      .filter((name) => name.endsWith(".js"))
+      .map((name) => readFileSync(join(outDir, name), "utf8"))
+    expect(code.some((text) => text.includes("ridged"))).toBe(true)
+    expect(code.some((text) => text.includes("papery"))).toBe(true)
+    expect(code.some((text) => /import\.meta\.glob/.test(text))).toBe(false)
+  }
+
   test("ships a chunk for every file a glob loads", async () => {
     const dir = app(client)
     const outDir = join(dir, "dist")
@@ -182,15 +191,10 @@ describe("buildClient", () => {
       clientModule: join(dir, "frontend/client-stub.ts"),
       minify: false,
     })
-    const code = readdirSync(outDir)
-      .filter((name) => name.endsWith(".js"))
-      .map((name) => readFileSync(join(outDir, name), "utf8"))
-    expect(code.some((text) => text.includes("ridged"))).toBe(true)
-    expect(code.some((text) => text.includes("papery"))).toBe(true)
-    expect(code.some((text) => /import\.meta\.glob/.test(text))).toBe(false)
+    expectExpandedGlob(outDir)
   }, 60_000)
 
-  test("a module an app plugin loads keeps its call, and the build refuses it", async () => {
+  test("a plugin-loaded glob must be expanded by Bun or refused by the build", async () => {
     const dir = app(client)
     const claim: BunPlugin = {
       name: "claims-load",
@@ -201,14 +205,19 @@ describe("buildClient", () => {
         }))
       },
     }
-    await expect(
-      buildClient({
-        routesDir: join(dir, "routes"),
-        outDir: join(dir, "dist"),
-        clientModule: join(dir, "frontend/client-stub.ts"),
-        minify: false,
-        plugins: [claim],
-      }),
-    ).rejects.toThrow("still calls import.meta.glob")
+    const outDir = join(dir, "dist")
+    const build = buildClient({
+      routesDir: join(dir, "routes"),
+      outDir,
+      clientModule: join(dir, "frontend/client-stub.ts"),
+      minify: false,
+      plugins: [claim],
+    })
+    if (Bun.semver.satisfies(Bun.version, ">=1.5.0")) {
+      await build
+      expectExpandedGlob(outDir)
+    } else {
+      await expect(build).rejects.toThrow("still calls import.meta.glob")
+    }
   }, 60_000)
 })

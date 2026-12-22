@@ -453,14 +453,16 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // The WebSocket topic adapter adds 0.3 KiB to the TypeBox body-schema variant.
   // The same `listen()` disposal: typebox-t 70,670 B (Bun 1.4.4).
   // Logging an Error's name and message through the sensitive-key rules (Bun 1.4.4): typebox-t 71,993 B.
-  "nifra-typebox-t": 71.2,
+  // Closure checks for runtimes that cannot run generated code at speed: typebox-t 73,735 B (Bun 1.5.0).
+  "nifra-typebox-t": 72.4,
   // t.integer() bounded to the safe-integer range: typebox-form 68,734 -> 68,765 B (Bun 1.4.4).
   // A derive result that cannot be merged answered through the fused lanes' error path, and a JSON
   // body continuation run outside the parse guard: typebox-form 73,082 -> 73,119 B (Bun 1.4.4); only
   // this cap is crossed. A GET/HEAD native slot skipping the framing mark: typebox-form 74,037 B.
   // Merged ordinary-input and own-only validation measured 74,897 B for TypeBox-form (Bun 1.4.4).
   // The WebSocket topic adapter adds 0.3 KiB to the TypeBox-form variant.
-  "nifra-typebox-form": 76.1,
+  // The same closure checks: typebox-form 78,670 B (Bun 1.5.0).
+  "nifra-typebox-form": 77.2,
   "nifra-agent-review": 5.2,
   // An intercept boundary keeps the page and its target apart (reloads, cache, actions, form owner,
   // closeBoundary): 16,559 -> 17,437 B; a revalidation's terminal status renders its status route:

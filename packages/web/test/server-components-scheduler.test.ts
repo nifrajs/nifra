@@ -419,8 +419,9 @@ test("a rejected source cancellation still releases stream admission", async () 
 })
 
 test("abort during stream creation releases admission when source cancellation rejects", async () => {
-  const tasks = new BoundedComponentTasks(1, 0)
+  const tasks = new BoundedComponentTasks(1, 1)
   const controller = new AbortController()
+  let cancelled = false
   let started!: () => void
   let resolveStream!: (stream: ReadableStream<Uint8Array>) => void
   const startedPromise = new Promise<void>((resolve) => {
@@ -437,14 +438,19 @@ test("abort during stream creation releases admission when source cancellation r
   await startedPromise
 
   controller.abort()
+  await expect(result).rejects.toMatchObject({ code: "component_cancelled" })
+  // The caller sees the abort before cleanup settles. A queued task observes the actual release.
+  const next = tasks.run(new AbortController().signal, () => cancelled)
+  expect(tasks.counts).toEqual({ active: 1, queued: 1 })
   resolveStream(
     new ReadableStream<Uint8Array>({
       cancel() {
+        cancelled = true
         return Promise.reject(new Error("source cleanup failed"))
       },
     }),
   )
-  await expect(result).rejects.toMatchObject({ code: "component_cancelled" })
+  expect(await next).toBe(true)
   expect(tasks.counts).toEqual({ active: 0, queued: 0 })
 })
 

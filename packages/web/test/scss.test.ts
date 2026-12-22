@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { pathToFileURL } from "node:url"
 import type { PluginBuilder } from "../src/plugins/kit.ts"
 import { type SassCompiler, scssBunPlugin } from "../src/plugins/scss.ts"
 
@@ -154,10 +155,7 @@ describe("scssBunPlugin - real Dart Sass via Bun.build (production path)", () =>
       plugins: [scssBunPlugin("dom")],
     })
     expect(result.success).toBe(true)
-    const js = await (
-      result.outputs.find((o) => o.path.endsWith(".js")) as { text(): Promise<string> }
-    ).text()
-    const scoped = (js.match(/title:\s*"([\w-]+_[0-9a-f]{8})"/) as RegExpMatchArray)[1] as string
+    const { t: scoped } = await import(pathToFileURL(join(workDir, "out/entry.js")).href)
     expect(scoped).toMatch(SCOPED)
     const css = await (
       result.outputs.find((o) => o.path.endsWith(".css")) as { text(): Promise<string> }
@@ -180,10 +178,7 @@ describe("scssBunPlugin - real Dart Sass via Bun.build (production path)", () =>
       plugins: [scssBunPlugin("dom")],
     })
     expect(result.success).toBe(true)
-    const js = await (
-      result.outputs.find((o) => o.path.endsWith(".js")) as { text(): Promise<string> }
-    ).text()
-    const scoped = (js.match(/title:\s*"([\w-]+_[0-9a-f]{8})"/) as RegExpMatchArray)[1] as string
+    const { t: scoped } = await import(pathToFileURL(join(workDir, "out/entry.js")).href)
     expect(scoped).toMatch(SCOPED)
     const css = await (
       result.outputs.find((o) => o.path.endsWith(".css")) as { text(): Promise<string> }

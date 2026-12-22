@@ -275,6 +275,22 @@ describe("judge", () => {
     expect(judge(refusable, split).violations[0]?.kind).toBe("difference")
   })
 
+  test("only Bun.serve's unmarked empty 501 for an unknown method is a parser refusal", () => {
+    const unknown = caseOf({ ...get("/"), method: "Get" }, "root", ["method outside llhttp"])
+    const refusal: Outcome = { kind: "response", status: 501, headers: [], body: bytes("") }
+    const outcomes = new Map<LaneName, Outcome>([
+      ["bun-serve", refusal],
+      ["bun-fetch", response(200)],
+    ])
+    expect(judge(unknown, outcomes)).toEqual({ violations: [], excusedBy: ["parser-refusal"] })
+    expect(judge(caseOf(get("/")), outcomes).violations[0]?.kind).toBe("server-error")
+    expect(judge(unknown, new Map([["node", refusal]])).violations[0]?.kind).toBe("server-error")
+    outcomes.set("bun-serve", response(501))
+    expect(judge(unknown, outcomes).violations[0]?.kind).toBe("server-error")
+    outcomes.set("bun-serve", { ...refusal, body: bytes("unexpected") })
+    expect(judge(unknown, outcomes).violations[0]?.kind).toBe("server-error")
+  })
+
   test("an answer without the app's mark is the wrangler front's, held to nothing", () => {
     const front: Outcome = {
       kind: "response",

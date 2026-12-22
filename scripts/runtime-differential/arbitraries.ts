@@ -998,7 +998,7 @@ export const nonAscii = (text: string): boolean => someCode(text, (code) => code
 
 const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
 
-/** The methods llhttp parses. Node answers 400 to any other token and Bun.serve drops the connection. */
+/** Node answers 400 to other method tokens. Bun.serve can close the connection or answer 501. */
 const LLHTTP_METHODS = new Set(
   "DELETE GET HEAD POST PUT CONNECT OPTIONS TRACE COPY LOCK MKCOL MOVE PROPFIND PROPPATCH SEARCH UNLOCK BIND REBIND UNBIND ACL REPORT MKACTIVITY CHECKOUT MERGE M-SEARCH NOTIFY SUBSCRIBE UNSUBSCRIBE PATCH PURGE MKCALENDAR LINK UNLINK SOURCE QUERY".split(
     " ",

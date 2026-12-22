@@ -37,7 +37,7 @@ async function fileAppears(dir: string, file: string): Promise<void> {
   }
 }
 
-// A graceful-shutdown hook that never finishes, in front of a request that never answers.
+// Keep a timer alive through cancellation. Bun 1.5 can exit on an unsettled promise alone.
 function ignoringApp(): string {
   const dir = createFixtureProject(root, "app-")
   writeAppFile(dir, "package.json", JSON.stringify({ name: "ignores-sigterm", type: "module" }))
@@ -48,7 +48,7 @@ function ignoringApp(): string {
       'import { renameSync, writeFileSync } from "node:fs"',
       "process.on('SIGTERM', () => {})",
       ...publish(dir, "ready", "String(process.pid)"),
-      "export const backend = { fetch: () => new Promise(() => {}) }",
+      "export const backend = { fetch: () => Bun.sleep(60_000) }",
       "",
     ].join("\n"),
   )
@@ -254,7 +254,7 @@ test("a cancelled hydration run ends even when the project ignores SIGTERM", asy
       'import { writeFileSync } from "node:fs"',
       "process.on('SIGTERM', () => {})",
       `writeFileSync(${JSON.stringify(join(dir, "ready"))}, "")`,
-      "await new Promise(() => {})",
+      "await Bun.sleep(60_000)",
       "",
     ].join("\n"),
   )
