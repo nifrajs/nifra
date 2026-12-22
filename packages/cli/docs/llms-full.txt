@@ -18743,7 +18743,7 @@ The seam performs no authentication or authorization - wrap it with your app's r
 
 Part of the **[nifra](https://nifra.dev)** full-stack TypeScript framework - one core, five UI libraries, every runtime. Scaffold a new app with `bun create nifra`.
 
-For AI agents, see [`LLM.md`](./LLM.md) and the full corpus
+For AI agents, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/a2a/LLM.md) and the full corpus
 [`../../llms-full.txt`](../../llms-full.txt).
 
 ## @nifrajs/acp
@@ -18799,7 +18799,7 @@ JSON-RPC, one message per line, each at most `maxRecordBytes` (default 1 MiB).
 
 The package passes `@nifrajs/agent-protocol/conformance` against a scripted ACP agent.
 
-For AI agents, see [`LLM.md`](./LLM.md) and the full corpus
+For AI agents, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/acp/LLM.md) and the full corpus
 [`../../llms-full.txt`](../../llms-full.txt).
 
 ## @nifrajs/ag-ui
@@ -18949,7 +18949,7 @@ The seam performs no authentication or authorization - wrap it with your app's r
 
 Part of the **[nifra](https://nifra.dev)** full-stack TypeScript framework - one core, five UI libraries, every runtime. Scaffold a new app with `bun create nifra`.
 
-For AI agents, see [`LLM.md`](./LLM.md) and the full corpus
+For AI agents, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/ag-ui/LLM.md) and the full corpus
 [`../../llms-full.txt`](../../llms-full.txt).
 
 ## @nifrajs/agent
@@ -19047,7 +19047,7 @@ timeout or cancel ends the command's whole process tree (`taskkill /T /F`), but 
 still running after the command exits normally is not tracked. The local adapter is NOT a
 security boundary. Without OS-level sandboxing it contains crashes and accidents, not hostile code.
 
-For the compact agent contract, see [`LLM.md`](./LLM.md). The full machine-readable corpus is
+For the compact agent contract, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/agent/LLM.md). The full machine-readable corpus is
 [`../../llms-full.txt`](../../llms-full.txt).
 
 ## @nifrajs/agent-app
@@ -19123,7 +19123,7 @@ retention, and adapter policy.
 
 MIT
 
-For AI agents, see [`LLM.md`](./LLM.md) and the full corpus
+For AI agents, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/agent-app/LLM.md) and the full corpus
 [`../../llms-full.txt`](../../llms-full.txt).
 
 ## @nifrajs/agent-protocol
@@ -19204,7 +19204,7 @@ Run evidence and lifecycle values are structural only: identifiers, statuses, co
 digests, and opaque references. Prompts, model output, tool arguments, and filesystem paths do not
 belong in these public contracts.
 
-For AI agents, see [`LLM.md`](./LLM.md) and the full corpus
+For AI agents, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/agent-protocol/LLM.md) and the full corpus
 [`../../llms-full.txt`](../../llms-full.txt).
 
 ## @nifrajs/agent-review
@@ -19254,7 +19254,7 @@ sorts and copies them, derives the outcome, signs the canonical report, and runs
 boundary before returning it. Repository collectors, CLI/MCP projections, SARIF, and safe fix
 recipes belong in higher-level packages.
 
-For coding agents, see [`LLM.md`](./LLM.md). The full machine-readable corpus is [`../../llms-full.txt`](../../llms-full.txt).
+For coding agents, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/agent-review/LLM.md). The full machine-readable corpus is [`../../llms-full.txt`](../../llms-full.txt).
 
 ## @nifrajs/agent-telemetry
 
@@ -19305,7 +19305,7 @@ forwardable with `traceHeaders`. Telemetry is fail-open: a throwing exporter nev
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/agent-telemetry/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -19367,7 +19367,7 @@ MIT
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/auth/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -19408,7 +19408,7 @@ guide, including proxies (`authUrl`) and edge secret bindings.
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card. For the wider framework, see the
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/authjs/LLM.md) - this package's contract card. For the wider framework, see the
 repository [`llms-full.txt`](../../llms-full.txt) corpus.
 
 ## @nifrajs/aws-lambda
@@ -19459,7 +19459,7 @@ MIT
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/aws-lambda/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -19560,7 +19560,7 @@ MIT
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/better-auth/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -19664,7 +19664,7 @@ whenever it is set.
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/cache/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -19931,7 +19931,7 @@ Run the client from (or point it at) your project root. The protocol is hand-rol
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/cli/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -19982,7 +19982,7 @@ ESM-only. MIT.
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/client/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -20091,7 +20091,7 @@ new directory yourself. `FileSessionStore` reads the migrated rows as content-fr
 type is the stable event code, and new appends continue the sequence. To roll back, point it at the legacy directory again and remove the new
 target; a failed or interrupted migration leaves the active choice unchanged.
 
-For AI agents, see [`LLM.md`](./LLM.md) and the full corpus
+For AI agents, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/coding-agent/LLM.md) and the full corpus
 [`../../llms-full.txt`](../../llms-full.txt).
 
 ## @nifrajs/content
@@ -20155,7 +20155,7 @@ MIT
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/content/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -20341,7 +20341,7 @@ must be governed by assurance/static review.
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/core/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -20413,7 +20413,7 @@ trigger instead: `toFetchHandler(app, { scheduled })` from `@nifrajs/core` + a `
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/cron/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -20509,7 +20509,7 @@ size in a proxy in front of the app. On Bun and Node the cap is enforced while t
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/deno/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -20584,7 +20584,7 @@ Adapters execute as trusted build-time code in the Nifra CLI process. Their API 
 output is declarative, and Nifra rejects unsafe paths, collisions, credential findings, and failed
 builds before replacing the last successful deploy directory.
 
-For agent-oriented package guidance, see [`LLM.md`](./LLM.md) and the full
+For agent-oriented package guidance, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/deploy-fly/LLM.md) and the full
 [`llms-full.txt`](../../llms-full.txt) corpus.
 
 ## @nifrajs/devtools
@@ -20618,7 +20618,7 @@ older events no longer fit the history or connection budget; it does not guarant
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/devtools/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -20752,7 +20752,7 @@ Token counts (the model port returns decisions, not usage) and a test runner. Us
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/e2e/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -20880,7 +20880,7 @@ MIT
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/edge/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -20960,7 +20960,7 @@ validated config can't be mutated downstream.
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/env/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -20978,7 +20978,7 @@ See the [nifra docs](https://github.com/nifrajs/nifra#readme).
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/events/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -21114,7 +21114,7 @@ MIT
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/graphql/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -21267,7 +21267,7 @@ MIT
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/i18n/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -21305,7 +21305,7 @@ MIT
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/image/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -21338,7 +21338,7 @@ the host during mount start with the next click. The callback runs at once when 
 listeners. Each island runtime owns its own markers,
 registry, signals, and framework integration.
 
-For AI agents, see [`LLM.md`](./LLM.md). The wider reference is in
+For AI agents, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/island-trigger/LLM.md). The wider reference is in
 [`llms-full.txt`](../../llms-full.txt).
 
 ## @nifrajs/jobs
@@ -21490,7 +21490,7 @@ the run stays in the producer's trace.
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/jobs/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -21535,7 +21535,7 @@ function identity<Host extends PluginHost>(app: Host): Host {
 ```
 
 Keep one installation per application so request readers and response hooks
-share the same state. See the [package contract](./LLM.md) for the export list
+share the same state. See the [package contract](https://github.com/nifrajs/nifra/blob/main/packages/kit/LLM.md) for the export list
 and the [framework reference](https://github.com/nifrajs/nifra/blob/main/llms-full.txt)
 for the full Nifra documentation.
 
@@ -21618,7 +21618,7 @@ file, and pass that file's text to `defineMcpWidget({ uri, name, html })` at run
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/mcp/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -21763,7 +21763,7 @@ The live tests run against a throwaway server: set `NIFRA_TEST_POSTGRES_URL` to 
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/mcp-db/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -21896,7 +21896,7 @@ const app = server({ requestTimeoutMs: 5_000 })
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/middleware/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -21935,7 +21935,7 @@ const mock = createMockServer(app, { reflectJsonSchema: zodJsonSchema })
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/mock/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -22071,7 +22071,7 @@ Works with any `{ fetch(req): Promise<Response> }` handler, not just nifra. ESM-
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/node/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -22502,7 +22502,7 @@ Tests run on Node (`bun run test:node`), because uWS does not load under Bun.
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/node-uws/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -22687,7 +22687,7 @@ it over hand-rolling traceparent parsing, clocks, error status, or completion gu
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/otel/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -22733,7 +22733,7 @@ Pi stays an optional dependency of the agent product. Nothing in this package is
 reachable from `@nifrajs/core`, `@nifrajs/client`, `@nifrajs/web`, or
 `@nifrajs/schema`.
 
-For AI agents, see [`LLM.md`](./LLM.md) and the full corpus
+For AI agents, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/pi/LLM.md) and the full corpus
 [`../../llms-full.txt`](../../llms-full.txt).
 
 ## @nifrajs/prompt
@@ -22761,7 +22761,7 @@ before the call and model output is parsed and validated before it reaches appli
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/prompt/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -22800,7 +22800,7 @@ MIT
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/proxy/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -22838,7 +22838,7 @@ process/CI for the agent runner. Don't feed it code you wouldn't already run.
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/runner/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23034,7 +23034,7 @@ without body/response detail.
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/schema/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23105,7 +23105,7 @@ if you find yourself pasting a signature in, reach for a tool reference instead.
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card, one cheap read instead of the whole
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/skills/LLM.md) - this package's contract card, one cheap read instead of the whole
 corpus. For the wider framework: the repo's [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick
 reference, and [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run
 `nifra check` as the done-gate, or `nifra mcp` to give the agent live project tools.
@@ -23183,7 +23183,7 @@ import { assertSafeKey, StorageKeyError } from "@nifrajs/storage"
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/storage/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23434,7 +23434,7 @@ approval, cancellation, lease, cursor, registry, and deployment boundaries.
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/testing/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23470,7 +23470,7 @@ In VS Code, run "TypeScript: Select TypeScript Version" from the Command Palette
 
 ## For agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports it ships and how it wires in). [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus for the whole framework.
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/ts-plugin/LLM.md) - this package's contract card (the exports it ships and how it wires in). [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus for the whole framework.
 
 ## License
 
@@ -23507,7 +23507,7 @@ MIT
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/uploads/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23521,7 +23521,23 @@ Runtime-neutral utility functions shared by Nifra packages. The package has no r
 import { isRecord, sha256Hex } from "@nifrajs/utils"
 ```
 
-See the [package LLM guide](./LLM.md) and the [full repository LLM context](../../llms-full.txt).
+See the [package LLM guide](https://github.com/nifrajs/nifra/blob/main/packages/utils/LLM.md) and the [full repository LLM context](../../llms-full.txt).
+
+## `@nifrajs/verify-core`
+
+Framework-agnostic formal verification engine for TypeScript with **zero framework dependencies** (`dependencies: {}`). Works standalone in Next.js, Express, Hono, Fastify, React, Bun, or Node—and serves as the foundation for Nifra's `@nifrajs/verify` L5 adapter.
+
+## What's Included
+
+- **AST Subset & Frontend Boundary Gate** (`checkVerifiedSubset`): Checks a syntactic TypeScript subset - it rejects a fixed list of ambient calls and type escape hatches, which is not a proof that a module has no side effects - (configurable directive, e.g. `"use verified"` or `"use nifra-verified"`) and blocks server/ORM imports (`node:*`, `bun:*`, `prisma`, `drizzle-orm`, `pg`, etc.) and raw HTML sinks (`innerHTML`, `dangerouslySetInnerHTML`) in frontend modules.
+- **Z3 SMT Proofs** (`definePolicyProof`, `defineContractProof`, `v`): Proves authorization/tenant isolation and arithmetic/contract postconditions across all symbolic inputs with concrete counterexamples.
+- **Finite-State & Interleaving Model Checkers** (`defineStateMachine`, `definePredictiveProof`, `defineSagaProof`): Exhaustive BFS checks for UI safety/liveness/identity-cache isolation, optimistic UI convergence, and crash/retry/compensation saga atomicity.
+- **Signed Proof Certificates & Standalone Runner** (`verifyProject`, `buildProofCertificate`, `signProofCertificate`, `verifyProofCertificateSignature`): Deterministic SHA-256 + Ed25519 certificates for CI gates and compliance attestation.
+
+## Documentation
+
+- Package card: [LLM.md](https://github.com/nifrajs/nifra/blob/main/packages/verify-core/LLM.md)
+- Full index: [llms-full.txt](https://github.com/nifrajs/nifra/blob/main/llms-full.txt)
 
 ## @nifrajs/web
 
@@ -23574,7 +23590,7 @@ MIT
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/web/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23660,7 +23676,7 @@ MIT
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/web-preact/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23687,7 +23703,7 @@ MIT
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/web-react/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23793,7 +23809,7 @@ MIT
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/web-rust/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23820,7 +23836,7 @@ MIT
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/web-solid/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23847,7 +23863,7 @@ MIT
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/web-svelte/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23893,7 +23909,7 @@ MIT
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/web-vanilla/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23920,7 +23936,7 @@ MIT
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/web-vue/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -24050,7 +24066,7 @@ const result = await runAgentSurfaceConformance([addItem], {
 })
 ```
 
-For the complete contract, see [`LLM.md`](./LLM.md), the repository [`AGENTS.md`](../../AGENTS.md), and
+For the complete contract, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/webmcp/LLM.md), the repository [`AGENTS.md`](../../AGENTS.md), and
 the root machine-readable [`llms-full.txt`](../../llms-full.txt) corpus.
 
 See [`examples/webmcp`](../../examples/webmcp) for a complete capability projected to both WebMCP and
@@ -24077,7 +24093,7 @@ MIT
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/workers/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -24137,7 +24153,7 @@ MIT.
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/create-nifra/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -24172,7 +24188,7 @@ MIT.
 
 ## For AI agents
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/nifra/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -24204,11 +24220,11 @@ done-gate, or `nifra mcp` to give the agent live project tools.
 
 ## @nifrajs/agent-protocol
 
-`AGENT_MAX_EVENT_TEXT`, `AGENT_MAX_PAYLOAD_STRING`, `AGENT_PROTOCOL_VERSION`, `AgentApprovalRequiredEvent`, `AgentApprovalResolvedEvent`, `AgentAssistantDeltaEvent`, `AgentAssistantMessageEvent`, `AgentBackend`, `AgentBackendInfo`, `AgentContextUsageEvent`, `AgentError`, `AgentEvent`, `AgentEventPayload`, `AgentEventSink`, `AgentEventStream`, `AgentEventType`, `AgentExtensionEvent`, `AgentExtensionEventType`, `AgentExtensionReloadedEvent`, `AgentMemoryCompactedEvent`, `AgentPlanEntry`, `AgentPlanEntryStatus`, `AgentPlanUpdatedEvent`, `AgentReasoningDeltaEvent`, `AgentRepairRequiredEvent`, `AgentRepairTask`, `AgentSessionCheckpoint`, `AgentSessionCompletedEvent`, `AgentSessionEventBase`, `AgentSessionFailedEvent`, `AgentSessionSnapshot`, `AgentSessionStartedEvent`, `AgentSessionStatus`, `AgentSessionStoppedEvent`, `AgentSessionUpdatedEvent`, `AgentToolCompletedEvent`, `AgentToolDeltaEvent`, `AgentToolStartedEvent`, `AgentTurnStartedEvent`, `AgentVerificationCompletedEvent`, `CreateSessionInput`, `ForkSessionInput`, `ForkSessionResult`, `ReloadResult`, `SendMessageInput`, `agentError`, `agentEventProblem`, `boundAgentText`, `boundAgentValue`, `createAgentEventStream`, `isAgentEvent`, `isAgentExtensionEventType`, `splitAgentText`
+`AGENT_MAX_EVENT_TEXT`, `AGENT_MAX_PAYLOAD_STRING`, `AGENT_PROTOCOL_VERSION`, `AgentApprovalRequiredEvent`, `AgentApprovalResolvedEvent`, `AgentAssistantDeltaEvent`, `AgentAssistantMessageEvent`, `AgentBackend`, `AgentBackendInfo`, `AgentContextUsageEvent`, `AgentError`, `AgentEvent`, `AgentEventPayload`, `AgentEventSink`, `AgentEventStream`, `AgentEventType`, `AgentExtensionEvent`, `AgentExtensionEventType`, `AgentExtensionReloadedEvent`, `AgentMemoryCompactedEvent`, `AgentPlanEntry`, `AgentPlanEntryStatus`, `AgentPlanUpdatedEvent`, `AgentReasoningDeltaEvent`, `AgentRepairRequiredEvent`, `AgentRepairTask`, `AgentSessionCheckpoint`, `AgentSessionCompletedEvent`, `AgentSessionEventBase`, `AgentSessionFailedEvent`, `AgentSessionSnapshot`, `AgentSessionStartedEvent`, `AgentSessionStatus`, `AgentSessionStoppedEvent`, `AgentSessionUpdatedEvent`, `AgentToolCompletedEvent`, `AgentToolDeltaEvent`, `AgentToolStartedEvent`, `AgentTurnStartedEvent`, `AgentVerificationCompletedEvent`, `ApprovalLifecycleState`, `ArtifactContext`, `ArtifactPort`, `ArtifactRef`, `BOUNDARY_COMMANDS`, `BoundaryCommand`, `BoundaryKind`, `BoundaryOp`, `BoundaryRejection`, `BoundedTransportRead`, `CURSOR_BEFORE_ALL`, `ChildProcessEnvInput`, `CreateSessionInput`, `CursorResume`, `CursorResumeOk`, `CursorResyncReason`, `CursorResyncRequired`, `DecisionCoordinate`, `EVIDENCE_MAX_BYTES`, `EvidenceRef`, `FORBIDDEN_CONTENT_KEYS`, `FeatureNegotiation`, `ForkSessionInput`, `ForkSessionResult`, `HandoffLifecycleState`, `HandoffSnapshot`, `HandoffStatus`, `MAX_TRANSPORT_BYTES`, `NodeEffectKey`, `RUN_LIFECYCLE_VERSION`, `RUN_PLAN_VERSION`, `ReloadResult`, `RunBranchNode`, `RunContractError`, `RunCounters`, `RunEvidence`, `RunEvidenceEvent`, `RunEvidenceStatus`, `RunLeafKind`, `RunLeafNode`, `RunLifecycleState`, `RunNode`, `RunNodeKind`, `RunParallelNode`, `RunPlan`, `RunPlanRef`, `RunRetryNode`, `RunRetryPolicy`, `RunSequenceNode`, `RunSnapshot`, `RunStructuralKind`, `SendMessageInput`, `TransportByteLimitOptions`, `agentError`, `agentEventProblem`, `assertEvidenceSize`, `assertTransportByteLimit`, `boundAgentText`, `boundAgentValue`, `childProcessBaseEnv`, `childProcessEnv`, `coordinateIsFresh`, `coordinatesMatch`, `createAgentEventStream`, `evidenceEventId`, `isAgentEvent`, `isAgentExtensionEventType`, `isTerminalApprovalState`, `isTerminalHandoffState`, `negotiateFeatures`, `nextApprovalState`, `nextHandoffState`, `parseArtifactRef`, `parseDecisionCoordinate`, `parseHandoffSnapshot`, `parseRunEvidence`, `parseRunEvidenceEvent`, `parseRunPlan`, `parseRunPlanRef`, `parseRunSnapshot`, `parseTransportContentLength`, `readBoundedTransportBytes`, `resumeFromCursor`, `splitAgentText`, `vectorAdvances`
 
 ## @nifrajs/agent-review
 
-`REVIEW_MAX_ARRAY_ITEMS`, `REVIEW_MAX_BYTES`, `REVIEW_MAX_CODE_BYTES`, `REVIEW_MAX_DEPTH`, `REVIEW_MAX_ID_BYTES`, `REVIEW_MAX_OBJECT_KEYS`, `REVIEW_MAX_PATH_BYTES`, `REVIEW_MAX_REF_BYTES`, `ReviewParserError`, `canonicalizeReviewReport`, `composeReviewReport`, `digestReviewReport`, `parseReviewReport`
+`REVIEW_MAX_ARRAY_ITEMS`, `REVIEW_MAX_BYTES`, `REVIEW_MAX_CODE_BYTES`, `REVIEW_MAX_DEPTH`, `REVIEW_MAX_ID_BYTES`, `REVIEW_MAX_OBJECT_KEYS`, `REVIEW_MAX_PATH_BYTES`, `REVIEW_MAX_REF_BYTES`, `REVIEW_REPORT_VERSION`, `ReviewCategory`, `ReviewCheckId`, `ReviewCheckResult`, `ReviewCheckStatus`, `ReviewCounts`, `ReviewDurationBucket`, `ReviewEvidenceRef`, `ReviewEvidenceSource`, `ReviewFinding`, `ReviewFixRecipeId`, `ReviewFixRef`, `ReviewFixResult`, `ReviewFixStatus`, `ReviewLocation`, `ReviewParserError`, `ReviewParserErrorCode`, `ReviewReasonCode`, `ReviewReport`, `ReviewReportDraft`, `ReviewScope`, `ReviewSeverity`, `ReviewStatus`, `canonicalizeReviewReport`, `composeReviewReport`, `digestReviewReport`, `parseReviewReport`
 
 ## @nifrajs/agent-telemetry
 
@@ -24308,7 +24324,7 @@ done-gate, or `nifra mcp` to give the agent live project tools.
 
 ## @nifrajs/mcp
 
-`CreateMcpServerOptions`, `DefineMcpToolOptions`, `DefineMcpWidgetOptions`, `InferOutput`, `McpAppBridge`, `McpHttpOptions`, `McpServer`, `McpToolHandlerResult`, `McpUiIntent`, `McpWidget`, `StandardIssue`, `StandardResult`, `StandardSchemaV1`, `bridgeScript`, `createMcpServer`, `defineMcpTool`, `defineMcpWidget`, `respondMcpHttp`, `uiResourceMeta`, `widgetDocument`
+`CreateMcpServerOptions`, `DefineMcpToolOptions`, `DefineMcpWidgetOptions`, `InferOutput`, `JsonRpcNotification`, `JsonRpcRequest`, `JsonRpcResponse`, `MCP_ERROR`, `MODERN_PROTOCOL_VERSION`, `McpAppBridge`, `McpContentBlock`, `McpHttpOptions`, `McpPrompt`, `McpPromptMessage`, `McpProtocolOptions`, `McpProtocolState`, `McpResource`, `McpServer`, `McpServerFeatures`, `McpTool`, `McpToolAnnotations`, `McpToolContext`, `McpToolHandlerResult`, `McpToolResult`, `McpUiIntent`, `McpWidget`, `PROTOCOL_VERSION`, `StandardIssue`, `StandardResult`, `StandardSchemaV1`, `UI_EXTENSION_KEY`, `UI_MIME`, `bridgeScript`, `createMcpProtocolState`, `createMcpServer`, `defineMcpTool`, `defineMcpWidget`, `handleRpc`, `isJsonRpcRequest`, `isJsonRpcResponse`, `modernVersionOf`, `respondMcpHttp`, `rpcError`, `rpcResult`, `uiResourceMeta`, `widgetDocument`
 
 ## @nifrajs/mcp-db
 
@@ -24378,6 +24394,10 @@ done-gate, or `nifra mcp` to give the agent live project tools.
 
 `bytesToHex`, `concatBytes`, `escapeRegExp`, `isRecord`, `sha256Hex`
 
+## @nifrajs/verify-core
+
+`AnyProofDefinition`, `AssumedBoundaryRecord`, `BoundaryAssumptionError`, `BoundaryAxiom`, `BoundaryValidator`, `BuildProofCertificateInput`, `CertificateObligation`, `ContractProofDefinition`, `ContractProofInput`, `DischargedObligation`, `DiscoveredRoute`, `DomainType`, `EquivalenceProofDefinition`, `FlattenedDomain`, `IdentityIsolationRule`, `ObligationKind`, `PolicyProofDefinition`, `PredictiveCheckOptions`, `PredictiveProofDefinition`, `ProofCacheKeyInput`, `ProofCertificate`, `ProofCertificateBody`, `ProofCertificateSignature`, `ProofCertificateSigner`, `ProofCertificateSolvers`, `ProofRunReport`, `RouteDiscoverer`, `RouteSelector`, `SagaCheckOptions`, `SagaProofDefinition`, `SagaStepSpec`, `SmtRunOptions`, `SmtRunResult`, `SmtStatus`, `SmtValue`, `StandardSchemaValidatorLike`, `StateMachineCheckOptions`, `StateMachineDefinition`, `StateMachineLivenessRule`, `SubsetCheckOptions`, `SubsetCheckResult`, `VerifiedModuleDigest`, `VerifyDiagnostic`, `VerifyDiagnosticCode`, `VerifyDiagnosticFix`, `VerifyPreset`, `VerifyProjectOptions`, `VerifyProjectResult`, `VerifySeverity`, `buildProofCertificate`, `canonicalJson`, `canonicalProofCertificate`, `checkVerifiedSubset`, `compileFunctionToSmt`, `computeProofCacheKey`, `defineBoundaryAxiom`, `defineContractProof`, `defineEquivalenceProof`, `definePolicyProof`, `definePredictiveProof`, `defineSagaProof`, `defineStateMachine`, `flattenDomain`, `formatCounterexampleEvidence`, `getZ3Version`, `guardBoundary`, `matchesRouteSelector`, `parseProofCertificate`, `parseProofCertificateSignature`, `parseZ3Model`, `readCachedProof`, `resolveZ3Binary`, `runZ3`, `serializeProofCertificate`, `serializeProofCertificateSignature`, `sha256Hex`, `signProofCertificate`, `v`, `verifyContractProof`, `verifyDiagnostic`, `verifyEquivalenceProof`, `verifyPolicyProof`, `verifyPredictiveCapability`, `verifyProject`, `verifyProofCertificateSignature`, `verifySaga`, `verifyStateMachine`, `writeCachedProof`
+
 ## @nifrajs/web
 
 `ACTION_GLOBAL`, `Action`, `BOUNDARY_GLOBAL`, `BackendOnly`, `Blocker`, `BlockerController`, `BlockerFunction`, `BlockerLocation`, `BlockerState`, `Boundary`, `BoundaryDescriptor`, `BoundaryError`, `BoundaryLoaderEntry`, `BoundaryLoadersOf`, `BoundaryMode`, `BoundaryRegistration`, `BoundaryRequestCtx`, `BoundaryState`, `BoundaryStates`, `BoundaryStatus`, `BrowserNavigate`, `BuildAssetSet`, `CacheStore`, `CachedResponse`, `CdnPurgeOutcome`, `CdnPurgeTarget`, `ClientAction`, `ClientActionArgs`, `ClientActionResult`, `ClientLoader`, `ClientLoaderArgs`, `ClientRequestBody`, `ClientRouteHooks`, `ClientRouter`, `ClientRouterOptions`, `ConstantScriptDescriptor`, `CreateCspPolicyOptions`, `CreateNonceResolverOptions`, `CreateWebAppOptions`, `CspHeaderContext`, `CspPolicy`, `CssLoadingMode`, `DATA_GLOBAL`, `DATA_HEADER`, `DEFAULT_CSS_LOADING`, `DEFAULT_DEV_PORT`, `DRAFT_COOKIE`, `DataText`, `Deferred`, `DehydrateOptions`, `DehydratedQueryInfo`, `DehydratedState`, `DocumentParts`, `DraftCookieControls`, `DynamicBoundary`, `DynamicBoundaryBatch`, `EnableDraftOptions`, `FetchRouteData`, `Fetcher`, `FetcherState`, `FontDisplay`, `FontFace`, `FontPreloadInput`, `FontSource`, `GenerateClientEntryOptions`, `GenerateServerManifestOptions`, `GetStaticPaths`, `HANDOVER_ID`, `HostPolicy`, `HostPolicyOptions`, `HostPolicyRule`, `Href`, `HrefOptions`, `HrefRefusal`, `HtmlSanitizer`, `IDLE_BLOCKER`, `ISRApp`, `ISROptions`, `ISRPlatform`, `ISRQuery`, `ISRStoreOp`, `ISR_REVALIDATE_HEADER`, `ISR_REVALIDATE_TAGS_HEADER`, `ISR_STATUS_HEADER`, `IdentityEpochContext`, `InertScriptType`, `InfiniteData`, `InfiniteQueryHandle`, `InfiniteQueryOptions`, `InterceptBoundary`, `Intercepted`, `KVCacheStore`, `KVCacheStoreOptions`, `KVNamespaceLike`, `KeepAliveOptions`, `KeepAliveServerOptions`, `KeptPage`, `LAYOUT_DATA_GLOBAL`, `LOCALES_GLOBAL`, `LayoutEntry`, `LinkDescriptor`, `LiveClientEntry`, `Loader`, `LoaderContext`, `LoaderResponseControls`, `LoadingEntry`, `Manifest`, `MatchChain`, `MemoryCacheStore`, `MemoryCacheStoreOptions`, `MemoryStaticBoundaryCache`, `Meta`, `MetaArgs`, `MetaDescriptor`, `MetaInput`, `MiddlewareOutcome`, `MountRouterOptions`, `MutationCallbacks`, `MutationCancelledError`, `MutationContext`, `MutationHandle`, `MutationState`, `MutationStatus`, `NAV_FROM_HEADER`, `NavigateFunction`, `NavigateOptions`, `NonceContext`, `NonceGenerator`, `NonceHeader`, `NonceHeaderContext`, `NonceResolver`, `NotFoundEntry`, `NotFoundScope`, `OpenGraphInput`, `PREFETCH_HEADER`, `PRE_HYDRATION_GUARD`, `PageLocale`, `PageLocales`, `ParamsOfFrom`, `PendingBoundary`, `PlainKeyDefault`, `PlainQueryKey`, `PrefetchMode`, `PrerenderedPageReaderOptions`, `PrerenderedPages`, `PreviewEndpointOptions`, `QueryClient`, `QueryClientOptions`, `QueryHandle`, `QueryKey`, `QueryOptions`, `QueryState`, `QueryStatus`, `REDIRECT_HEADER`, `RETAIN_HEADER`, `REVALIDATE_HEADER`, `ROOT_ATTRIBUTE`, `ROUTE_GLOBAL`, `RedirectOptions`, `RenderAdapter`, `RenderAdapterConformanceError`, `RenderAdapterConformanceFixture`, `RenderAssemblyCache`, `RenderPageInput`, `RenderPageOptions`, `RenderProps`, `RenderStreamOptions`, `RenderedPage`, `RevalidateEndpointOptions`, `RevalidateOptions`, `RevalidateResult`, `RevalidateTags`, `RevalidateTagsInput`, `RouteEntry`, `RouteFrom`, `RouteMatch`, `RouteMiddleware`, `RouteModule`, `RouteParamsOf`, `RoutePattern`, `RouteSearchInOf`, `RouteSearchOf`, `RouteSlotName`, `RouteSlotPatternsOf`, `RouteSlotRegistry`, `RouteSlotTarget`, `RouteTable`, `RouteTablePattern`, `RouterState`, `SERVER_FN_MODULE`, `STATUS_HEADER`, `SanitizedHtml`, `ScriptDescriptor`, `SearchInputOf`, `SearchOf`, `SearchOfFrom`, `SharedBoundary`, `SharedHoleCtx`, `ShellCtx`, `ShouldRevalidate`, `ShouldRevalidateArgs`, `SsrModuleLoader`, `StaticBoundary`, `StaticBoundaryCache`, `StaticBoundaryImportEdge`, `StaticBoundaryRoot`, `StaticCtx`, `StaticPath`, `StaticPaths`, `StaticRoutes`, `StatusPageOptions`, `Submission`, `SubmitOptions`, `TrustedHtml`, `UIMatch`, `UnsafeScriptDescriptor`, `WebAppI18n`, `assertCssLoadingCompatible`, `assertRenderAdapterConformance`, `assertStaticBoundaryImports`, `boundaryDescriptors`, `boundaryModeKey`, `buildManifest`, `canonical`, `closeBoundary`, `createClientRouter`, `createCspPolicy`, `createHostPolicy`, `createMatcher`, `createMutation`, `createNonceResolver`, `createQueryClient`, `createWebApp`, `defer`, `disableDraft`, `enableDraft`, `enumerateStaticRoutes`, `filePathToPattern`, `filePathToPatterns`, `fontFace`, `fontPreload`, `generateClientEntry`, `generateServerManifest`, `getBrowserNavigate`, `gone`, `hashQueryKey`, `href`, `isCacheablePage`, `isDraftEnabled`, `isHostPolicy`, `isInertHref`, `jsonLd`, `localeOfProps`, `memoizeSearchSchema`, `mergeHeads`, `nifraScriptHashes`, `normalizeCssLoading`, `notFound`, `onHrefRefused`, `openGraph`, `pageLocaleIn`, `prerenderedPageReader`, `previewEndpoint`, `queryKey`, `rawHref`, `redirect`, `registerBlocker`, `renderPage`, `renderPageResult`, `resolveChainMeta`, `resolveDynamicBoundaries`, `resolveMeta`, `resolvePublicPath`, `resolveStaticBoundaries`, `revalidate`, `revalidateEndpoint`, `rotateIdentityEpoch`, `sanitizeHtml`, `sanitizedHtml`, `searchOf`, `searchOfChain`, `serializeData`, `serializeSearch`, `setBlockerController`, `setBrowserNavigate`, `setSsrModuleLoader`, `ssrModuleLoader`, `startDynamicBoundaries`, `statusPage`, `trustHtml`, `unsafeInlineScript`, `webProjectEvidence`, `withISR`
@@ -24396,7 +24416,7 @@ done-gate, or `nifra mcp` to give the agent live project tools.
 
 ## @nifrajs/web-rust
 
-`BridgeDocument`, `CanvasBackend`, `CanvasSurfaceLike`, `DomBridge`, `HydrateCanvasesOptions`, `HydrateIslandsOptions`, `JsonSchemaNode`, `MountRustCanvasOptions`, `MountedRustCanvas`, `NamedSlot`, `POINTER_DOWN`, `POINTER_MOVE`, `POINTER_UP`, `POINTER_WHEEL`, `RouteContractInput`, `RustAdapterOptions`, `RustCanvasExports`, `RustCanvasIslandOptions`, `RustComponent`, `RustComponentProps`, `RustIslandOptions`, `RustRenderResult`, `RustSsrEngine`, `SafeHtml`, `SchemaInput`, `WasmBridgeExports`, `createBridge`, `createRustAdapter`, `decodeStrategy`, `escapeAttr`, `escapeHtml`, `generateRouteContracts`, `html`, `hydrateRustCanvases`, `hydrateRustIslands`, `mountRustCanvas`, `raw`, `resolveCanvasBackend`, `rustAdapter`, `rustCanvasIsland`, `rustIsland`, `schemaToRust`, `slot`
+`BridgeDocument`, `CanvasBackend`, `CanvasSurfaceLike`, `DomBridge`, `EVT_CHANGE`, `EVT_CLICK`, `EVT_FOCUSIN`, `EVT_FOCUSOUT`, `EVT_INPUT`, `EVT_KEYDOWN`, `EVT_NAMES`, `EVT_POINTERDOWN`, `EVT_SUBMIT`, `HydrateCanvasesOptions`, `HydrateIslandsOptions`, `JsonSchemaNode`, `MountRustCanvasOptions`, `MountedRustCanvas`, `NODE_NULL`, `NODE_ROOT`, `NamedSlot`, `OP_BIND_EVENT`, `OP_CLEAR_CHILDREN`, `OP_CLONE_1`, `OP_CLONE_N`, `OP_FOCUS`, `OP_HYDRATE`, `OP_INSERT_BEFORE`, `OP_MASK`, `OP_NOOP`, `OP_REG_TPL`, `OP_REMOVE`, `OP_REMOVE_ATTR`, `OP_SET_ATTR_D`, `OP_SET_ATTR_S`, `OP_SET_BOOL_PROP`, `OP_SET_CLASS_D`, `OP_SET_CLASS_S`, `OP_SET_STYLE_D`, `OP_SET_TEXT_D`, `OP_SET_TEXT_F64`, `OP_SET_TEXT_I32`, `OP_SET_TEXT_S`, `OP_SET_TEXT_U32`, `OP_SET_VALUE_D`, `OP_SHIFT`, `OP_TOGGLE_CLASS`, `PATH_FIRST_CHILD`, `PATH_NEXT_SIBLING`, `PATH_PARENT`, `PATH_SAVE_SLOT`, `POINTER_DOWN`, `POINTER_MOVE`, `POINTER_UP`, `POINTER_WHEEL`, `RouteContractInput`, `RustAdapterOptions`, `RustCanvasExports`, `RustCanvasIslandOptions`, `RustComponent`, `RustComponentProps`, `RustIslandOptions`, `RustRenderResult`, `RustSsrEngine`, `SafeHtml`, `SchemaInput`, `WasmBridgeExports`, `createBridge`, `createRustAdapter`, `decodeStrategy`, `escapeAttr`, `escapeHtml`, `generateRouteContracts`, `html`, `hydrateRustCanvases`, `hydrateRustIslands`, `mountRustCanvas`, `packHeader`, `raw`, `resolveCanvasBackend`, `rustAdapter`, `rustCanvasIsland`, `rustIsland`, `schemaToRust`, `slot`
 
 ## @nifrajs/web-solid
 
@@ -24421,3 +24441,7 @@ done-gate, or `nifra mcp` to give the agent live project tools.
 ## @nifrajs/workers
 
 `NifraWebSocketHub`, `WebSocketHubApp`, `WebSocketHubClass`, `createWebSocketHub`
+
+## nifra
+
+`AdmissionController`, `AdmissionDecision`, `AnyServer`, `AuthHeaders`, `AuthMaybePromise`, `AuthenticationFailure`, `AuthenticationFailureReason`, `AuthenticationInput`, `AuthenticationResult`, `AuthenticationStage`, `AuthenticationSuccess`, `Context`, `ContextPlugin`, `CookieOptions`, `CookieSecret`, `DeclaredMountRoute`, `DefinePluginResult`, `DurableObjectNamespaceLike`, `ExecutionContext`, `FRAMEWORK_NAME`, `FetchApp`, `FrameworkError`, `FrameworkName`, `Handler`, `IdentityPlugin`, `InferInput`, `InferOutput`, `JoinRoutePath`, `LambdaEvent`, `LambdaHandler`, `LambdaResponse`, `LambdaV1Event`, `LambdaV2Event`, `ListenTlsOptions`, `LogFields`, `Logger`, `METHODS`, `McpPromptDescriptor`, `McpResourceDescriptor`, `Method`, `Middleware`, `MountFetchOptions`, `MountOptions`, `MountableApp`, `NetlifyEvent`, `NetlifyHandler`, `NifraFeatureVersion`, `NifraPlugin`, `NifraWebSocket`, `NodeRequestContext`, `NodeRequestHook`, `NodeResponseBodyHook`, `NodeResponseContext`, `NodeResponseHook`, `NodeServeOutcome`, `OnRequestResult`, `OpaqueMountDeclaration`, `Params`, `PlainRender`, `Platform`, `PlatformResponse`, `PluginTypeCollapsed`, `PrefixRegistry`, `Prettify`, `PromptArgument`, `PromptMessage`, `ROUTE_PATTERN_OVERLAP_MAX_STATES`, `RedactOptions`, `Registry`, `RequestLocal`, `RequestPath`, `ResponseBodyHook`, `ResponseBodyReplacement`, `ResponseControls`, `ResponseFinalization`, `ResponseHeadersHook`, `ResponseHeadersView`, `ResponseMapFor`, `ResponseResult`, `RouteConfigError`, `RouteConfigErrorCode`, `RouteDescriptor`, `RouteInfo`, `RouteInfoFor`, `RouteMethod`, `RoutePatternOverlapLimitError`, `RouteSchema`, `Router`, `RouterMatch`, `RunningServer`, `SSEContext`, `SSEInit`, `SSEMessage`, `SSEStream`, `ScheduledController`, `ScheduledHandler`, `Server`, `ServerOptions`, `StandardIssue`, `StandardResult`, `StandardSchemaV1`, `StandardTypes`, `StandardWebSocket`, `StatusResponse`, `ToolAnnotations`, `TopicAdapter`, `TypedSSEStream`, `UrlParts`, `VERSION`, `ValidationOutcome`, `VercelHandler`, `Version`, `WebSocketContext`, `WebSocketData`, `WebSocketHandler`, `WebSocketUpgradeOutcome`, `authenticated`, `beforeHandler`, `carryRequestLocals`, `commonSecretPatterns`, `cookieNamePrefix`, `defineContextPlugin`, `defineIdentityPlugin`, `definePlugin`, `defineRouterPlugin`, `echoParam`, `hasDuplicateCookie`, `isAuthenticatedRequest`, `isSameOriginForm`, `isSameOriginPath`, `isSameOriginRequest`, `jsonLogger`, `markAuthenticatedRequest`, `parseCookies`, `pathnameOf`, `redactLogFields`, `rejected`, `replacedRequestOf`, `requestLocal`, `routePatternOverlap`, `routeTemplateOf`, `serializeCookie`, `server`, `sharedResponseCacheBypass`, `signCookie`, `signValue`, `silentLogger`, `staticResponse`, `status`, `toFetchHandler`, `toLambdaHandler`, `toNetlifyHandler`, `toVercelHandler`, `unsignCookie`, `unsignValue`, `urlPartsOf`, `varyOn`, `writableResponse`

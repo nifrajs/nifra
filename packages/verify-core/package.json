@@ -1,0 +1,57 @@
+{
+  "name": "@nifrajs/verify-core",
+  "version": "5.20.0",
+  "description": "Framework-agnostic formal verification engine for TypeScript — verifiable AST subset checker, Z3 SMT policy & contract proofs, finite-state & saga model checkers, and Ed25519 Proof Certificates.",
+  "keywords": [
+    "typescript",
+    "formal-verification",
+    "smt",
+    "z3",
+    "model-checking",
+    "proof-certificate",
+    "ai-agent",
+    "cegis"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "bun": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./certificate": {
+      "bun": "./src/certificate.ts",
+      "types": "./dist/certificate.d.ts",
+      "default": "./dist/certificate.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && bun run ../../scripts/fix-dts.ts dist"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {},
+  "peerDependencies": {
+    "typescript": "^5.0.0 || ^6.0.0 || ^7.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nifrajs/nifra.git",
+    "directory": "packages/verify-core"
+  }
+}

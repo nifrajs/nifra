@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { basename } from "node:path"
+import { basename, dirname, join } from "node:path"
 /**
  * Generate `llms.txt` (the llmstxt.org index) + `llms-full.txt` (the full single-document reference)
  * from the codebase, so they never drift from the docs:
@@ -117,6 +117,26 @@ function exportsOf(indexSrc: string): string[] {
         ?.trim()
       if (name && /^\w+$/.test(name)) names.add(name)
     }
+  }
+  return [...names].sort((a, b) => codeUnitOrder(a, b))
+}
+
+/** {@link exportsOf} for `index`, following `export * from` into relative files and sibling packages. */
+function exportsOfFile(index: string, visited = new Set<string>()): string[] {
+  if (visited.has(index) || !existsSync(index)) return []
+  visited.add(index)
+  const source = read(index)
+  const names = new Set(exportsOf(source))
+  for (const match of source.matchAll(/^export \* from "([^"]+)"/gm)) {
+    const spec = match[1]!
+    const sibling = /^@nifrajs\/([\w-]+)$/.exec(spec)?.[1]
+    const target =
+      sibling !== undefined
+        ? `${ROOT}/packages/${sibling}/src/index.ts`
+        : spec.startsWith(".")
+          ? join(dirname(index), spec)
+          : undefined
+    if (target !== undefined) for (const name of exportsOfFile(target, visited)) names.add(name)
   }
   return [...names].sort((a, b) => codeUnitOrder(a, b))
 }
@@ -712,7 +732,13 @@ for (const p of pkgs) {
   const readme = `${p.dir}/README.md`
   if (!existsSync(readme)) continue
   // Demote the README's own H1 so the package name is a consistent H2 under this section.
-  const body = read(readme).replace(/^#\s+/, "## ")
+  // A package-relative link would resolve against the corpus, which sits elsewhere.
+  const body = read(readme)
+    .replace(/^#\s+/, "## ")
+    .replaceAll(
+      "](./LLM.md)",
+      `](https://github.com/nifrajs/nifra/blob/main/${p.dir.replace(`${ROOT}/`, "")}/LLM.md)`,
+    )
   parts.push("", body.trim(), "")
 }
 parts.push(
@@ -725,7 +751,7 @@ parts.push(
 for (const p of pkgs) {
   const index = `${p.dir}/src/index.ts`
   if (!existsSync(index)) continue
-  const names = exportsOf(read(index))
+  const names = exportsOfFile(index)
   if (names.length === 0) continue
   parts.push("", `## ${p.name}`, "", names.map((n) => `\`${n}\``).join(", "))
 }
