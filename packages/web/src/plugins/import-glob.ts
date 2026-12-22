@@ -1,7 +1,6 @@
 /**
- * `import.meta.glob` for the Bun build. Vite expands it at build time and Bun has no equivalent, so
- * without this a module that loads its siblings through a glob bundles with the call left in place:
- * `import.meta.glob` is `undefined` in the browser and every file it named is missing from the build.
+ * Expand `import.meta.glob` consistently across Bun versions. Before Bun 1.5 the bundler left the
+ * call in place, so the browser received no matching files and no function to load them.
  */
 import { existsSync } from "node:fs"
 import { dirname, extname, relative, resolve, sep } from "node:path"
@@ -356,8 +355,8 @@ export function expandImportGlobs(source: string, file: string, root: string): s
 /**
  * Expand `import.meta.glob` in the app's own modules, for `Bun.build`. `root` is the app root, which a
  * pattern starting with `/` is read from. Installed packages are left as published. Register it after
- * every plugin that loads app modules itself (a server-function stub must win over it); a module such
- * a plugin loads keeps its call, which {@link assertNoImportGlob} then refuses in the output. Register
+ * every plugin that loads app modules itself (a server-function stub must win over it). For those
+ * modules {@link assertNoImportGlob} refuses any calls Bun leaves in the output. Register
  * it before a plugin that rewrites source through `addSourceTransform`: it reads through that rewrite.
  */
 export function importGlobPlugin(options: { readonly root: string }): BunPlugin {

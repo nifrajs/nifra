@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { cssModulesBunPlugin, transformCssModule } from "../src/plugins/css-modules.ts"
 import { portablePath } from "../src/plugins/kit.ts"
 
@@ -397,10 +397,7 @@ describe("cssModulesBunPlugin - real Bun.build (production path)", () => {
     })
     expect(result.success).toBe(true)
 
-    const js = await (
-      result.outputs.find((o) => o.path.endsWith(".js")) as { text(): Promise<string> }
-    ).text()
-    const scoped = (js.match(/title:\s*"([\w-]+_[0-9a-f]{8})"/) as RegExpMatchArray)[1] as string
+    const { titleClass: scoped } = await import(pathToFileURL(join(outDir, "entry.js")).href)
     expect(scoped).toMatch(SCOPED)
 
     const cssOut = result.outputs.find((o) => o.path.endsWith(".css")) as {

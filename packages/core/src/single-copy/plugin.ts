@@ -52,6 +52,8 @@ export function buildPlugin(
     name: "nifra-single-copy",
     plan,
     setup(build) {
+      // `Bun.plugin` leaves `config` unset although the type says otherwise; only `Bun.build` sets it.
+      const bundling = build.config !== undefined
       if (declared.length > 0) {
         const exact = declared.filter((entry) => !entry.endsWith("/*")).map(escapeRegexLiteral)
         const scopes = declared
@@ -63,6 +65,15 @@ export function buildPlugin(
         if (alternatives.length > 0) {
           const filter = new RegExp(`^(?:${alternatives.join("|")})$`)
           build.onResolve({ filter }, (args) => {
+            // Bun 1.5 also sends explicit lookups through the preload. Tools probing another
+            // project with Bun.resolveSync or createRequire must see that project's install.
+            if (
+              !bundling &&
+              !inside(plan.root, args.importer) &&
+              ((args.kind === "dynamic-import" && args.importer === args.resolveDir) ||
+                (args.kind === "require-resolve" && args.importer.endsWith(`${sep}package.json`)))
+            )
+              return undefined
             if (reachesAppCopy(args.path, args.importer, plan.root)) return undefined
             try {
               return { path: resolveSync(args.path, plan.root) }
@@ -81,8 +92,6 @@ export function buildPlugin(
       // hook has to return contents for everything it matches, and re-emitting a CommonJS entry as an
       // ES module is how `Export named 'useEffect' not found` happens.
       const filter = new RegExp(`^(?:${roots})[/\\\\].*${REDIRECTABLE.source}`)
-      // `Bun.plugin` leaves `config` unset although the type says otherwise; only `Bun.build` sets it.
-      const bundling = build.config !== undefined
       build.onLoad({ filter }, (args) => {
         for (const redirect of plan.redirects) {
           const target = counterpart(redirect, args.path)
