@@ -194,7 +194,7 @@ export interface EngineTuning {
   readonly responseBackpressureLimit?: number
   /** Streaming chunk buffer / buffered response threshold in bytes. Default 2 MiB. */
   readonly writeHighWaterMark?: number
-  /** Largest WebSocket message accepted before closing with 1009 (overrides app ceiling when top-level `wsMaxMessageSize` is omitted). */
+  /** Largest WebSocket message accepted by the engine before closing with 1009 (replaces the listener's default when top-level `wsMaxMessageSize` is omitted; an app's own `wsMaxPayloadBytes` limit still applies). */
   readonly wsMaxMessageSize?: number
   /** Optional maximum lifetime in ms for any WebSocket connection. 0 disables. */
   readonly wsMaxLifetimeMs?: number
