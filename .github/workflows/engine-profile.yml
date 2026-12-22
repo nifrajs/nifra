@@ -1,7 +1,7 @@
 name: Engine profile
 
-# x86 profile of the-benchmarker/web-frameworks entries nifra-node-rust and morojs-engine on the two
-# routes that benchmark ranks, both run unmodified from a pinned commit against published packages.
+# x86 profile of the-benchmarker/web-frameworks entries nifra-node-rust and morojs-engine on their
+# static and dynamic routes, both run unmodified from a pinned commit against published packages.
 # A push to ci/engine-profile runs it before this file reaches the default branch.
 on:
   push:
@@ -26,9 +26,9 @@ permissions:
 
 jobs:
   profile:
-    name: engine profile (static routes)
+    name: engine profile
     runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       VERSION: ${{ inputs.version || '5.20.0' }}
       ROUNDS: ${{ inputs.rounds || '5' }}
@@ -66,9 +66,11 @@ jobs:
               fetch "javascript/${pair#*:}/$file" "apps/${pair%:*}/$file"
             done
           done
-          for file in common.lua default.lua user_post.lua; do
-            fetch ".load_scripts/$file" "load/.load_scripts/$file"
+          for file in common default user_post user_id serialization deserialization upload; do
+            fetch ".load_scripts/$file.lua" "load/.load_scripts/$file.lua"
           done
+          fetch deserialization.json load/deserialization.json
+          fetch upload.bin load/upload.bin
           (cd apps/nifra && npm install --ignore-scripts --no-audit --no-fund \
             "@nifrajs/core@$VERSION" "@nifrajs/node@$VERSION" "@nifrajs/node-engine@$VERSION")
           (cd apps/moro && npm install --ignore-scripts --no-audit --no-fund)
@@ -98,7 +100,7 @@ jobs:
       - name: Profile
         run: |
           export APPS="$RUNNER_TEMP/apps" LOAD="$RUNNER_TEMP/load" SYMBOL_ADDON="$RUNNER_TEMP/nifra_napi.node"
-          node bench/profiling/static-routes-ab.mjs
+          node bench/profiling/entries-ab.mjs
 
       - name: Summary
         if: always()

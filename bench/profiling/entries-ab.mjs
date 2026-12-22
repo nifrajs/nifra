@@ -1,4 +1,4 @@
-// Linux only. A/B of the two the-benchmarker entries on the routes it ranks, run unmodified:
+// Linux only. A/B of the two the-benchmarker entries on their static and dynamic routes, run unmodified:
 // throughput, latency tail, server CPU per request and connection spread, then syscall counts
 // and a perf profile. Env: APPS (holds nifra/ and moro/), LOAD (the benchmark checkout root with
 // .load_scripts/), OUT, ROUNDS, DURATION, SYMBOL_ADDON (nifra addon with symbols, profile only).
@@ -17,11 +17,25 @@ const DURATION = Number(process.env.DURATION ?? 8)
 const SYMBOL_ADDON = process.env.SYMBOL_ADDON
 const PORT = 3000
 const TARGETS = ["nifra", "moro"]
-const LEVELS = [64, 256, 512]
+const LEVELS = [64, 512]
 const PROFILE_LEVELS = [64, 512]
 const ROUTES = [
-  { name: "GET /", method: "GET", path: "/", script: "default.lua" },
-  { name: "POST /user", method: "POST", path: "/user", script: "user_post.lua" },
+  { name: "GET /", slug: "root", path: "/", script: "default.lua" },
+  { name: "POST /user", slug: "user-post", path: "/user", script: "user_post.lua" },
+  { name: "GET /user/:id", slug: "user-id", path: "/user/12345678", script: "user_id.lua" },
+  {
+    name: "GET /serialization",
+    slug: "serialization",
+    path: "/serialization",
+    script: "serialization.lua",
+  },
+  {
+    name: "POST /deserialization",
+    slug: "deserialization",
+    path: "/deserialization",
+    script: "deserialization.lua",
+  },
+  { name: "POST /upload", slug: "upload", path: "/upload", script: "upload.lua" },
 ]
 
 const cpus = availableParallelism()
@@ -69,7 +83,7 @@ function cpuTicks(pids) {
 const alive = (pid) =>
   existsSync(`/proc/${pid}`) && !/\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"))
 
-async function withServer(target, route, env, body) {
+async function withServer(target, env, body) {
   const child = spawn("taskset", ["-c", SERVER_CPUS, "node", "cluster.mjs"], {
     cwd: join(APPS, target),
     env: { ...process.env, NODE_APP: "app.mjs", ...env },
@@ -79,15 +93,14 @@ async function withServer(target, route, env, body) {
   try {
     const deadline = Date.now() + 20_000
     for (;;) {
-      const status = await fetch(url(route), {
-        method: route.method,
+      const status = await fetch(url(ROUTES[0]), {
         headers: { connection: "close" },
       }).then(
         (r) => r.status,
         () => 0,
       )
       if (status === 200) break
-      if (status !== 0) throw new Error(`${target} ${route.name} answered ${status}`)
+      if (status !== 0) throw new Error(`${target} answered ${status} at startup`)
       if (child.exitCode !== null || Date.now() > deadline)
         throw new Error(`${target} did not start`)
       await sleep(100)
@@ -160,7 +173,7 @@ function spread(pids) {
 }
 
 async function measure(target, route, connections) {
-  return withServer(target, route, {}, async (pids) => {
+  return withServer(target, {}, async (pids) => {
     await wrk(route, connections, 2)
     const before = cpuTicks(pids)
     const load = wrk(route, connections, DURATION)
@@ -191,6 +204,7 @@ function summarize(samples) {
         const rows = samples.filter(
           (s) => s.route === route.name && s.connections === connections && s.target === target,
         )
+        if (rows.length === 0) continue
         const of = (key) => median(rows.map((row) => row[key]))
         lines.push(
           `| ${route.name} | ${connections} | ${target} | ${of("rps").toFixed(0)} | ${of("cpu").toFixed(2)} | ${of("p50").toFixed(3)} | ${of("p90").toFixed(3)} | ${of("p99").toFixed(3)} | ${median(rows.map((row) => Math.max(...row.workers)))} |`,
@@ -202,8 +216,8 @@ function summarize(samples) {
 }
 
 async function syscalls(target, route, env) {
-  const file = join(OUT, `strace-${target}-${route.method}.txt`)
-  await withServer(target, route, env, async (pids) => {
+  const file = join(OUT, `strace-${target}-${route.slug}.txt`)
+  await withServer(target, env, async (pids) => {
     await wrk(route, 64, 2)
     const strace = spawn(
       "strace",
@@ -222,8 +236,8 @@ async function syscalls(target, route, env) {
 }
 
 async function profile(target, route, connections, env) {
-  const stem = join(OUT, `perf-${target}-${route.method}-c${connections}`)
-  await withServer(target, route, env, async (pids) => {
+  const stem = join(OUT, `perf-${target}-${route.slug}-c${connections}`)
+  await withServer(target, env, async (pids) => {
     await wrk(route, connections, 2)
     const load = wrk(route, connections, DURATION + 2)
     await sleep(1000)
@@ -252,7 +266,7 @@ async function profile(target, route, connections, env) {
         `${stem}.data`,
         "--no-children",
         "--percent-limit",
-        "0.3",
+        "0.15",
         "--sort",
         sort,
       ])
@@ -261,19 +275,26 @@ async function profile(target, route, connections, env) {
   })
 }
 
+async function attempt(label, run) {
+  try {
+    return await run()
+  } catch (error) {
+    console.error(`${label} failed:`, error)
+    process.exitCode = 1
+  }
+}
+
 const samples = []
 for (let round = 0; round < ROUNDS; round++) {
   const order = round % 2 === 0 ? TARGETS : [...TARGETS].reverse()
   for (const route of ROUTES) {
     for (const connections of LEVELS) {
       for (const target of order) {
-        const sample = {
-          round,
-          route: route.name,
-          connections,
-          target,
-          ...(await measure(target, route, connections)),
-        }
+        const result = await attempt(`${target} ${route.name} c${connections}`, () =>
+          measure(target, route, connections),
+        )
+        if (result === undefined) continue
+        const sample = { round, route: route.name, connections, target, ...result }
         samples.push(sample)
         console.log(JSON.stringify(sample))
       }
@@ -287,8 +308,13 @@ for (const route of ROUTES) {
   for (const target of TARGETS) {
     const env =
       target === "nifra" && SYMBOL_ADDON ? { NIFRA_RUST_ENGINE_PATH: resolve(SYMBOL_ADDON) } : {}
-    await syscalls(target, route, env)
-    const perfEnv = { ...env, NODE_OPTIONS: "--perf-basic-prof" }
-    for (const connections of PROFILE_LEVELS) await profile(target, route, connections, perfEnv)
+    await attempt(`strace ${target} ${route.name}`, () => syscalls(target, route, env))
+    // Without the second flag every interpreted JS frame reads as one V8 trampoline.
+    const perfEnv = { ...env, NODE_OPTIONS: "--perf-basic-prof --interpreted-frames-native-stack" }
+    for (const connections of PROFILE_LEVELS) {
+      await attempt(`perf ${target} ${route.name} c${connections}`, () =>
+        profile(target, route, connections, perfEnv),
+      )
+    }
   }
 }
