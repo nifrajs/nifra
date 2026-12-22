@@ -252,6 +252,25 @@ describe("a WebSocket handshake runs the route chain an HTTP GET runs", () => {
     expect(statusOf(outcome)).toBe(503)
   })
 
+  test("a truncated handshake cannot pass as a 101 upgrade", async () => {
+    const peer = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      socket: {
+        data(socket) {
+          socket.end("HTTP/1.1 101 Switching Protocols\r\n")
+        },
+      },
+    })
+    try {
+      await expect(rawUpgradeStatus(peer.port, "/socket")).rejects.toThrow(
+        "closed before a response head",
+      )
+    } finally {
+      peer.stop(true)
+    }
+  })
+
   test("a socket served by listen() answers a handshake without credentials with 401", async () => {
     const app = base()
       .beforeHandle((c) =>
