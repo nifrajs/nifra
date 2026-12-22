@@ -66,12 +66,8 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Build @nifrajs/verify-core, @nifrajs/verify, @nifrajs/core, and @nifrajs/cli
-        run: |
-          bun run --filter '@nifrajs/verify-core' build
-          bun run --filter '@nifrajs/core' build
-          bun run --filter '@nifrajs/verify' build
-          bun run --filter '@nifrajs/cli' build
+      - name: Build workspace packages (including @nifrajs/utils, @nifrajs/kit, @nifrajs/core, @nifrajs/verify-core, @nifrajs/verify, and @nifrajs/cli)
+        run: bun run build
 
       - name: Run L5 formal verification & CLI/MCP test suite
         run: |
