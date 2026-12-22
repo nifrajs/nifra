@@ -21632,16 +21632,16 @@
   },
   {
     "name": "beforeHandler",
-    "kind": "function",
+    "kind": "const",
     "package": "@nifrajs/core",
-    "signature": "export declare function beforeHandler<H extends (context: Context) => unknown>(hook: H): H;",
+    "signature": "export declare const beforeHandler: <H extends (context: Context) => unknown>(hook: H) => H;",
     "doc": "/**\n * Mark a `beforeHandle` hook to run just before the handler: a guard registered after it in the same\n * scope still goes ahead of it, so it only sees requests every guard admitted. A hook that answers\n * from stored state (an idempotency replay) needs this, or it would answer ahead of a later guard.\n */"
   },
   {
     "name": "beforeHandler",
-    "kind": "function",
+    "kind": "const",
     "package": "nifra",
-    "signature": "export declare function beforeHandler<H extends (context: Context) => unknown>(hook: H): H;",
+    "signature": "export declare const beforeHandler: <H extends (context: Context) => unknown>(hook: H) => H;",
     "doc": "/**\n * Mark a `beforeHandle` hook to run just before the handler: a guard registered after it in the same\n * scope still goes ahead of it, so it only sees requests every guard admitted. A hook that answers\n * from stored state (an idempotency replay) needs this, or it would answer ahead of a later guard.\n */"
   },
   {
@@ -28667,20 +28667,6 @@
     "package": "@nifrajs/kit",
     "signature": "export declare const repeatedPrefixOf: (chunk: Uint8Array) => RepeatedPrefix | undefined;",
     "doc": "/** The repeated prefix {@link markRepeatedPrefix} recorded for `chunk`, if any. */"
-  },
-  {
-    "name": "replacedRequestOf",
-    "kind": "function",
-    "package": "@nifrajs/core",
-    "signature": "export declare function replacedRequestOf(request: Request): Request | undefined;",
-    "doc": "/**\n * The request an `onRequest` hook returned this one in place of, or `undefined` for the request the\n * exchange began with. Response hooks receive the request the route ran with, so a middleware that\n * keyed state on the request its `onRequest` saw walks back from there to find it.\n */"
-  },
-  {
-    "name": "replacedRequestOf",
-    "kind": "function",
-    "package": "nifra",
-    "signature": "export declare function replacedRequestOf(request: Request): Request | undefined;",
-    "doc": "/**\n * The request an `onRequest` hook returned this one in place of, or `undefined` for the request the\n * exchange began with. Response hooks receive the request the route ran with, so a middleware that\n * keyed state on the request its `onRequest` saw walks back from there to find it.\n */"
   },
   {
     "name": "replayAgent",

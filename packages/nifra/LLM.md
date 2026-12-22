@@ -13,7 +13,6 @@ The nifra full-stack framework - unscoped meta-entry that re-exports @nifrajs/co
 - **server** _(function)_ - `server: <Env = unknown>(options?: ServerOptions) => Server<EmptyRegistry, { readonly env: Env; }>`
 - **definePlugin** _(function)_ - `definePlugin: <In extends PluginHost = AnyServer, Out extends PluginHost = In, Apply extends (app: In) => Out = (app: In) => Out>(name: str…`
 - **authenticated** _(function)_ - `authenticated: <Principal>(principal: Principal) => AuthenticationSuccess<Principal>`
-- **beforeHandler** _(function)_ - `beforeHandler: <H extends (context: Context) => unknown>(hook: H) => H`
 - **carryRequestLocals** _(function)_ - `carryRequestLocals: (from: Request, to: Request) => void`
 - **cookieNamePrefix** _(function)_ - `cookieNamePrefix: (name: string) => "secure" | "host" | undefined`
 - **defineContextPlugin** _(function)_ - `defineContextPlugin: <D extends object>(name: string, apply: <R extends Registry, Ctx>(app: Server<R, Ctx>) => Server<R, Ctx & D>) => Conte…`
@@ -24,6 +23,7 @@ The nifra full-stack framework - unscoped meta-entry that re-exports @nifrajs/co
 - **isSameOriginForm** _(function)_ - `isSameOriginForm: (origin: string | null, secFetchSite: string | null, request: { readonly url: string; }) => boolean`
 - **isSameOriginPath** _(function)_ - `isSameOriginPath: (value: string) => boolean`
 - **isSameOriginRequest** _(function)_ - `isSameOriginRequest: (origin: string, request: { readonly url: string; }) => boolean`
+- **jsonLogger** _(function)_ - `jsonLogger: (write?: (line: string) => void, options?: RedactOptions) => Logger`
 
 _…and 144 more - see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md#nifra) for the complete list._
 

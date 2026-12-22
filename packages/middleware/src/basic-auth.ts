@@ -1,5 +1,6 @@
 import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/core/assurance"
 import { defineIdentityPlugin, type IdentityPlugin } from "@nifrajs/core/server"
+import { requestLocal } from "@nifrajs/kit/server/request-local"
 import {
   decodeBase64,
   guardName,
@@ -83,7 +84,7 @@ export function basicAuth<P>(
 ): BasicAuthPlugin<P | string> {
   const realm = options.realm ?? "api"
   const optional = options.optional === true
-  const store = new WeakMap<Request, P | string>()
+  const store = requestLocal<P | string>()
   const verifyPromise =
     "verify" in options
       ? Promise.resolve(options.verify)

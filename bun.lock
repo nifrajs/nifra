@@ -576,11 +576,13 @@
       "name": "@nifrajs/middleware",
       "version": "5.21.0",
       "dependencies": {
+        "@nifrajs/kit": "workspace:*",
         "@nifrajs/schema": "workspace:*",
         "@nifrajs/utils": "workspace:*",
       },
       "devDependencies": {
         "@nifrajs/core": "workspace:*",
+        "@nifrajs/edge": "workspace:*",
         "@nifrajs/schema": "workspace:*",
         "@nifrajs/test-utils": "workspace:*",
       },

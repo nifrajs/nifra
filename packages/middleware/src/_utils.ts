@@ -8,6 +8,7 @@ import {
   rejected,
   writableResponse,
 } from "@nifrajs/core/server"
+import type { RequestLocal } from "@nifrajs/kit/server/request-local"
 
 export const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS", "TRACE"])
 
@@ -52,7 +53,7 @@ export function installAuthGuard<P>(
   app: AnyServer,
   id: string,
   optional: boolean,
-  store: WeakMap<Request, P>,
+  store: RequestLocal<P>,
   verify: (header: HeaderGet) => MaybePromise<P | null | undefined>,
   refuse: () => Response,
 ): AnyServer {

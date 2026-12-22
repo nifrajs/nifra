@@ -1,4 +1,5 @@
 import { type ContextPlugin, defineContextPlugin } from "@nifrajs/core/server"
+import { requestLocal } from "@nifrajs/kit/server/request-local"
 import { withHeaders } from "./_utils.ts"
 
 export interface TimingMetric {
@@ -71,7 +72,7 @@ export function timing(options: TimingOptions = {}): ContextPlugin<{ timing: Tim
   }
   const enabled = options.enabled ?? true
   const isEnabled = typeof enabled === "function" ? enabled : enabled ? () => true : () => false
-  const states = new WeakMap<Request, TimingState>()
+  const states = requestLocal<TimingState>()
 
   const controls = (req: Request): TimingControls => ({
     mark(name) {

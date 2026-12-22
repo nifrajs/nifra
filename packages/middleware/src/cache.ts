@@ -3,6 +3,7 @@ import {
   type Middleware,
   sharedResponseCacheBypass,
 } from "@nifrajs/core/server"
+import { requestLocal } from "@nifrajs/kit/server/request-local"
 import { type ChunkReader, concatBytes, replayFrom } from "./_chunks.ts"
 import { type MaybePromise, withHeaders } from "./_utils.ts"
 
@@ -359,8 +360,8 @@ export function cache(options: CacheOptions): Middleware {
   if (cacheStatusHeader !== false && cacheStatusHeader.trim() === "") {
     throw new Error("cache: cacheStatusHeader is empty")
   }
-  const hits = new WeakSet<Request>()
-  const requestKeys = new WeakMap<Request, string>()
+  const hits = requestLocal<true>()
+  const requestKeys = requestLocal<string>()
   const pending = new WeakMap<
     Request,
     Omit<CachedResponse, "body"> & { readonly body: Uint8Array | Tail }
@@ -402,7 +403,7 @@ export function cache(options: CacheOptions): Middleware {
         await store.delete?.(key)
         return undefined
       }
-      hits.add(req)
+      hits.set(req, true)
       const headers = cachedHeaders
       const age = parseLength(headers.get("age")) ?? 0
       headers.set(

@@ -1,4 +1,5 @@
 import { type ContextPlugin, defineContextPlugin } from "@nifrajs/core/server"
+import { requestLocal } from "@nifrajs/kit/server/request-local"
 import { setNodeHeader, withHeaders } from "./_utils.ts"
 
 export interface RequestIdOptions {
@@ -45,7 +46,7 @@ export function requestId(options: RequestIdOptions = {}): ContextPlugin<{ reque
   // request in onResponse). Entries are deleted in onResponse; a Node-lane derive also writes here
   // but its id travels via the `c.set` write into the outcome record, and the weakly-held entry is
   // simply collected with the request.
-  const ids = new WeakMap<Request, string>()
+  const ids = requestLocal<string>()
   // defineContextPlugin, not definePlugin: the latter would infer `app` as `AnyServer` here and make
   // `.use(requestId())` return `Server<any, any>`, erasing the route registry for every route the app
   // declares afterwards - and with it the end-to-end types of any typed client built from the app.

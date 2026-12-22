@@ -8,6 +8,7 @@ import {
   type Middleware,
   replacedRequestOf,
 } from "@nifrajs/core/server"
+import { type RequestLocal, requestLocal } from "@nifrajs/kit/server/request-local"
 import { concatBytes } from "./_chunks.ts"
 
 /**
@@ -427,10 +428,7 @@ function replay(record: IdempotencyRecord): Response {
 
 /** The request `onRequest` recorded in `map`, walking back past a later hook's replacement of it
  * (methodOverride, a transport codec). */
-function recordedRequest<T>(
-  map: WeakMap<Request, T>,
-  req: Request,
-): readonly [Request, T] | undefined {
+function recordedRequest<T>(map: RequestLocal<T>, req: Request): readonly [Request, T] | undefined {
   for (let current: Request | undefined = req; current !== undefined; ) {
     const found = map.get(current)
     if (found !== undefined) return [current, found]
@@ -532,7 +530,7 @@ export function idempotency(options: IdempotencyOptions): IdentityPlugin {
     heartbeat?: ReturnType<typeof setInterval>
     renewing?: Promise<void>
   }
-  const claimed = new WeakMap<Request, Claim>()
+  const claimed = requestLocal<Claim>()
   const stop = (claim: Claim): void => {
     if (claim.heartbeat !== undefined) clearInterval(claim.heartbeat)
   }
@@ -542,8 +540,8 @@ export function idempotency(options: IdempotencyOptions): IdentityPlugin {
     return !claim.lost && (await store.complete(claim.key, claim.reservation, record, ttlMs))
   }
   // Replays held for `beforeHandle`, and fresh claims every guard on a covered route admitted.
-  const deferred = new WeakMap<Request, IdempotencyRecord>()
-  const rechecked = new WeakSet<Request>()
+  const deferred = requestLocal<IdempotencyRecord>()
+  const rechecked = requestLocal<true>()
 
   const middleware: Middleware = {
     async onRequest(req) {
@@ -636,7 +634,7 @@ export function idempotency(options: IdempotencyOptions): IdentityPlugin {
         return replay(held[1])
       }
       const fresh = recordedRequest(claimed, context.req)
-      if (fresh !== undefined) rechecked.add(fresh[0])
+      if (fresh !== undefined) rechecked.set(fresh[0], true)
       return undefined
     }),
     async onResponse(res, req) {

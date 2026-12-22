@@ -5,6 +5,7 @@ import {
 } from "@nifrajs/kit/assurance"
 import { FrameworkError } from "@nifrajs/kit/errors"
 import { plainError } from "@nifrajs/kit/server/http"
+import { recordRequestReplacement, replacedRequestOf } from "@nifrajs/kit/server/request-local"
 import { claimHandedOver } from "@nifrajs/kit/server/respond"
 import { type ResponseResult, requestOf } from "@nifrajs/kit/server/runtime-core"
 import { tagAdoption, tagMergeAuthGap, tagScoped } from "../internal/hook-origins.ts"
@@ -17,25 +18,7 @@ import type { RunnerHost } from "./runner-host.ts"
 import { type EnvOf, underMountPrefix } from "./runtime-config.ts"
 import type { AdmissionDecision } from "./server-types.ts"
 
-/** Each request an `onRequest` hook returned in place of the one it was handed, mapped to that one. */
-const REPLACED = new WeakMap<Request, Request>()
-
-export function recordRequestReplacement(replacement: Request, replaced: Request): void {
-  // A hook can return an earlier request. Keep that request's existing ancestry.
-  for (let ancestor: Request | undefined = replaced; ancestor; ancestor = REPLACED.get(ancestor)) {
-    if (ancestor === replacement) return
-  }
-  REPLACED.set(replacement, replaced)
-}
-
-/**
- * The request an `onRequest` hook returned this one in place of, or `undefined` for the request the
- * exchange began with. Response hooks receive the request the route ran with, so a middleware that
- * keyed state on the request its `onRequest` saw walks back from there to find it.
- */
-export function replacedRequestOf(request: Request): Request | undefined {
-  return REPLACED.get(request)
-}
+export { recordRequestReplacement, replacedRequestOf }
 
 export const REQUEST_HOOK_TIMEOUT = Symbol("nifra.requestHookTimeout")
 export interface HookDeadline {
