@@ -80,7 +80,7 @@ impl<'a> BatchPacker<'a> {
         if req.is_ws_upgrade {
             flags |= abi::FLAG_IS_WS_UPGRADE;
         }
-        if req.host_valid {
+        if req.host_valid() {
             flags |= abi::FLAG_HOST_VALID;
         }
         if req.over_max_body {

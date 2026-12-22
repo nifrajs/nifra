@@ -303,7 +303,6 @@ pub struct RequestHead<'a> {
     pub query: &'a str,
     pub has_query: bool,
     pub host: Option<&'a str>,
-    pub host_valid: bool,
     pub is_json_ct: bool,
     /// First `Content-Type` value, trimmed, as sent.
     pub content_type: Option<&'a [u8]>,
@@ -312,6 +311,14 @@ pub struct RequestHead<'a> {
     pub is_ws_upgrade: bool,
     pub keep_alive: bool,
     pub head_len: usize,
+}
+
+impl RequestHead<'_> {
+    /// Computed on demand: a native route answers without asking.
+    #[must_use]
+    pub fn host_valid(&self) -> bool {
+        self.host.is_some_and(is_valid_host)
+    }
 }
 
 #[derive(Debug)]
@@ -462,8 +469,7 @@ pub fn parse_http1<'a>(buf: &'a [u8], limits: ParseLimits) -> Result<ParseStatus
 }
 
 #[inline]
-fn parse_trimmed_u64(raw: &str) -> Result<u64, ParseError> {
-    let mut bytes = raw.as_bytes();
+fn parse_trimmed_u64(mut bytes: &[u8]) -> Result<u64, ParseError> {
     while let Some((&b, rest)) = bytes.split_first() {
         if b.is_ascii_whitespace() {
             bytes = rest;
@@ -632,8 +638,7 @@ pub fn parse_http1_resume<'a>(
             6 if name.eq_ignore_ascii_case("origin") => browser_origin = true,
             14 if name.eq_ignore_ascii_case("sec-fetch-site") => browser_origin = true,
             14 if name.eq_ignore_ascii_case("content-length") => {
-                let text = std::str::from_utf8(h.value).map_err(|_| ParseError::Malformed)?;
-                let parsed = parse_trimmed_u64(text)?;
+                let parsed = parse_trimmed_u64(h.value)?;
                 if let Some(prev) = content_length {
                     if prev != parsed {
                         return Err(ParseError::ConflictingContentLength);
@@ -674,7 +679,6 @@ pub fn parse_http1_resume<'a>(
     // HTTP/1.0 has no transfer codings, so its framing is suspect and the connection ends with this
     // request (RFC 9112 section 6.1).
     let keep_alive = !close_seen && !(http10 && has_te) && (keep_alive_seen || default_keep_alive);
-    let host_valid = host.is_some_and(is_valid_host);
 
     let parsed_head = RequestHead {
         method_idx: method_to_idx(method),
@@ -683,7 +687,6 @@ pub fn parse_http1_resume<'a>(
         query,
         has_query,
         host,
-        host_valid,
         is_json_ct: method != "CONNECT" && is_json_ct.unwrap_or(false),
         content_type,
         http10,

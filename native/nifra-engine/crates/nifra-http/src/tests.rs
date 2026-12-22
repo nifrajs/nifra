@@ -783,7 +783,7 @@ fn absolute_form_authority_overrides_host_and_rejects_userinfo_or_empty() {
         panic!("expected Complete");
     };
     assert_eq!(req.host, Some("target.example:8080"));
-    assert!(req.host_valid);
+    assert!(req.host_valid());
 
     let bad_host = parse_http1(
         b"GET http://bad host/x HTTP/1.1\r\nHost: ok.example\r\n\r\n",
