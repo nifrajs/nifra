@@ -156,22 +156,24 @@ for (const size of [70_000, 300_000]) {
   })
 }
 
-test("a body handed to the capped reader and then changed does not change what the request replays", async () => {
-  const seen = Promise.withResolvers<{ first: number; replayed: number }>()
+test("c.boundedBody hands out the kept bytes, and c.request reads into its own", async () => {
+  const seen = Promise.withResolvers<{ replayed: number; borrowedAfter: number }>()
   const app = server().post("/", { wire: "raw" }, async (c) => {
-    const first = await c.boundedBody(1_000_000)
-    first[0] = 0x7a
-    if (first.buffer.byteLength !== first.byteLength)
+    const borrowed = await c.boundedBody(1_000_000)
+    if (borrowed.buffer.byteLength !== borrowed.byteLength)
       throw new Error("the reader exposed a larger buffer")
-    const replayed = new Uint8Array(await c.request.arrayBuffer())
-    seen.resolve({ first: first[0] ?? -1, replayed: replayed[0] ?? -1 })
+    borrowed[0] = 0x71
+    const own = new Uint8Array(await c.request.arrayBuffer())
+    const replayed = own[0] ?? -1
+    own[0] = 0x7a
+    seen.resolve({ replayed, borrowedAfter: borrowed[0] ?? -1 })
     return c.text("ok")
   })
   const running = await serve(app, options)
   try {
     const body = Buffer.alloc(300_000, 0x62)
     await (await fetch(`http://127.0.0.1:${running.port}/`, { method: "POST", body })).text()
-    assert.deepEqual(await within(seen.promise), { first: 0x7a, replayed: 0x62 })
+    assert.deepEqual(await within(seen.promise), { replayed: 0x71, borrowedAfter: 0x71 })
   } finally {
     await running.stop({ drainMs: 0 })
   }
@@ -397,4 +399,66 @@ test("the transport body cap's copy of a request aborts when the client leaves",
     socket.destroy()
     await running.stop({ drainMs: 0 })
   }
+})
+
+type Read = () => Promise<Uint8Array>
+
+/** Posts `body` to a route that runs `check` on its own request, and returns what `check` returned. */
+async function uploadTo(
+  body: string,
+  check: (read: Read, request: () => Request) => Promise<unknown>,
+  engine: { streamRequestBodies?: boolean } = {},
+): Promise<unknown> {
+  const app = server().post("/up", async (c) => ({
+    seen: await check(
+      () => c.boundedBody(),
+      () => c.req,
+    ),
+  }))
+  const running = await serve(app, { ...options, engine })
+  try {
+    const response = await fetch(`http://127.0.0.1:${running.port}/up`, { method: "POST", body })
+    assert.equal(response.status, 200)
+    const reply: unknown = await response.json()
+    return typeof reply === "object" && reply !== null && "seen" in reply ? reply.seen : undefined
+  } finally {
+    await running.stop({ force: true })
+  }
+}
+
+for (const streamRequestBodies of [false, true]) {
+  test(`c.boundedBody reads the engine's bytes without copying them (streaming: ${streamRequestBodies})`, async () => {
+    const seen = await uploadTo(
+      "a".repeat(256 * 1024),
+      async (read, request) => {
+        const first = await read()
+        const second = await read()
+        // The web readers still hand out copies the caller owns.
+        const own = await request().bytes()
+        own.fill(0)
+        return {
+          shared: first.buffer === second.buffer,
+          kind: first.constructor.name,
+          length: first.byteLength,
+          intact: first[0] === 97 && own.buffer !== first.buffer,
+        }
+      },
+      { streamRequestBodies },
+    )
+    assert.deepEqual(seen, { shared: true, kind: "Uint8Array", length: 262144, intact: true })
+  })
+}
+
+test("c.boundedBody never exposes a buffer larger than the body", async () => {
+  for (const body of ["", "hi", "a".repeat(3000)]) {
+    const seen = await uploadTo(body, async (read) => {
+      const bytes = await read()
+      const exact = bytes.buffer.byteLength === bytes.byteLength
+      // Giving an empty result away must not disturb the next request's.
+      if (bytes.byteLength === 0 && bytes.buffer instanceof ArrayBuffer) bytes.buffer.transfer()
+      return { exact, text: new TextDecoder().decode(bytes) }
+    })
+    assert.deepEqual(seen, { exact: true, text: body })
+  }
+  assert.equal(await uploadTo("", async (read) => (await read()).byteLength), 0)
 })
