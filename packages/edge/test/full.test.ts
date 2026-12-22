@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { plainError } from "@nifrajs/kit/edge-kit"
 import { INSTALL_RESPONSE_OBSERVER, withResponseObserver } from "@nifrajs/kit/response-observer"
+import { replacedRequestOf, requestLocal } from "@nifrajs/kit/server/request-local"
 import { TRUSTED_ORIGINS } from "@nifrajs/kit/web-hooks"
 import { type EdgeMiddleware, notFound, type StandardSchemaV1, server } from "../src/full.ts"
 
@@ -1259,4 +1260,23 @@ test("a decoration that names a context accessor fails the request, not fetch()"
     .decorate("request", 1)
     .get("/", () => "ok")
   expect((await app.fetch(new Request("https://edge.test/"))).status).toBe(500)
+})
+
+test("state keyed on the arriving request is reachable after onRequest replaces it", async () => {
+  const slot = requestLocal<string>()
+  const seen: unknown[] = []
+  const app = server()
+    .onRequest((req) => {
+      slot.set(req, "arrived")
+      return undefined
+    })
+    .onRequest((req) => new Request(req.url.replace("/old", "/new"), req))
+    .onResponse((res, req) => {
+      seen.push(replacedRequestOf(req)?.url, slot.get(req))
+      return res
+    })
+    .post("/new", (c) => ({ held: slot.get(c.req) }))
+  const res = await app.fetch(new Request("http://t.test/old", { method: "POST", body: "{}" }))
+  expect(await res.json()).toEqual({ held: "arrived" })
+  expect(seen).toEqual(["http://t.test/old", "arrived"])
 })
