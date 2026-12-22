@@ -57,7 +57,9 @@ jobs:
           perf --version
 
       - name: Fetch and install the benchmark entries
+        # Outside the checkout: the repository's workspace globs would claim apps/nifra.
         run: |
+          cd "$RUNNER_TEMP"
           fetch() { mkdir -p "$(dirname "$2")" && curl -fsSL "$UPSTREAM/$1" -o "$2"; }
           for pair in nifra:nifra-node-rust moro:morojs-engine; do
             for file in app.mjs cluster.mjs package.json; do
@@ -88,13 +90,15 @@ jobs:
             date -u +%FT%TZ
             node --version
             rustc --version
-            (cd apps/moro && npm ls @morojs/engine)
+            (cd "$RUNNER_TEMP/apps/moro" && npm ls @morojs/engine)
             uname -srm
             lscpu
           } | tee bench-out/metadata.txt
 
       - name: Profile
-        run: SYMBOL_ADDON="$RUNNER_TEMP/nifra_napi.node" node bench/profiling/static-routes-ab.mjs
+        run: |
+          export APPS="$RUNNER_TEMP/apps" LOAD="$RUNNER_TEMP/load" SYMBOL_ADDON="$RUNNER_TEMP/nifra_napi.node"
+          node bench/profiling/static-routes-ab.mjs
 
       - name: Summary
         if: always()
