@@ -9,9 +9,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Published @nifrajs version to measure; its v tag supplies the symbol build
+        description: Published @nifrajs version to install; its v tag supplies the released addon
         type: string
         default: 5.20.0
+      branch:
+        description: Ref whose addon runs under the same published packages
+        type: string
+        default: perf/engine-static-path
       rounds:
         description: Rotations per route and concurrency level
         type: number
@@ -28,7 +32,7 @@ jobs:
   profile:
     name: engine profile
     runs-on: ubuntu-26.04
-    timeout-minutes: 90
+    timeout-minutes: 100
     env:
       VERSION: ${{ inputs.version || '5.20.0' }}
       ROUNDS: ${{ inputs.rounds || '5' }}
@@ -43,6 +47,12 @@ jobs:
         with:
           ref: v${{ inputs.version || '5.20.0' }}
           path: addon-src
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.branch || 'perf/engine-static-path' }}
+          path: addon-branch
           persist-credentials: false
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
@@ -75,20 +85,24 @@ jobs:
             "@nifrajs/core@$VERSION" "@nifrajs/node@$VERSION" "@nifrajs/node-engine@$VERSION")
           (cd apps/moro && npm install --ignore-scripts --no-audit --no-fund)
 
-      # The published addon is stripped, so perf gets the same source built with symbols.
-      - name: Build the addon with symbols
+      # Both built here with symbols, so the two differ by source alone and perf can name frames.
+      - name: Build the addons with symbols
         env:
           CARGO_PROFILE_RELEASE_STRIP: none
           CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
         run: |
-          cargo build --release --locked -p nifra-napi --manifest-path addon-src/native/nifra-engine/Cargo.toml
-          cp addon-src/native/nifra-engine/target/release/libnifra_napi.so "$RUNNER_TEMP/nifra_napi.node"
+          for pair in released:addon-src branch:addon-branch; do
+            dir="${pair#*:}/native/nifra-engine"
+            cargo build --release --locked -p nifra-napi --manifest-path "$dir/Cargo.toml"
+            cp "$dir/target/release/libnifra_napi.so" "$RUNNER_TEMP/nifra_${pair%:*}.node"
+          done
 
       - name: Runner identity
         run: |
           mkdir -p bench-out
           {
             printf 'commit=%s\nrun_id=%s\nnifra=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$VERSION"
+            printf 'branch_commit=%s\n' "$(git -C addon-branch rev-parse HEAD)"
             date -u +%FT%TZ
             node --version
             rustc --version
@@ -99,7 +113,8 @@ jobs:
 
       - name: Profile
         run: |
-          export APPS="$RUNNER_TEMP/apps" LOAD="$RUNNER_TEMP/load" SYMBOL_ADDON="$RUNNER_TEMP/nifra_napi.node"
+          export APPS="$RUNNER_TEMP/apps" LOAD="$RUNNER_TEMP/load"
+          export RELEASED_ADDON="$RUNNER_TEMP/nifra_released.node" BRANCH_ADDON="$RUNNER_TEMP/nifra_branch.node"
           node bench/profiling/entries-ab.mjs
 
       - name: Summary

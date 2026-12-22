@@ -1,7 +1,8 @@
 // Linux only. A/B of the two the-benchmarker entries on their static and dynamic routes, run unmodified:
 // throughput, latency tail, server CPU per request and connection spread, then syscall counts
 // and a perf profile. Env: APPS (holds nifra/ and moro/), LOAD (the benchmark checkout root with
-// .load_scripts/), OUT, ROUNDS, DURATION, SYMBOL_ADDON (nifra addon with symbols, profile only).
+// .load_scripts/), OUT, ROUNDS, DURATION, RELEASED_ADDON and BRANCH_ADDON (the nifra entry runs once
+// on each, both built from source alike).
 
 import { execFileSync, spawn } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
@@ -14,9 +15,18 @@ const LOAD = resolve(process.env.LOAD ?? "load")
 const OUT = resolve(process.env.OUT ?? "bench-out")
 const ROUNDS = Number(process.env.ROUNDS ?? 5)
 const DURATION = Number(process.env.DURATION ?? 8)
-const SYMBOL_ADDON = process.env.SYMBOL_ADDON
 const PORT = 3000
-const TARGETS = ["nifra", "moro"]
+const addon = (name) => {
+  const path = process.env[name]
+  if (path === undefined || !existsSync(path)) throw new Error(`${name} must name an addon`)
+  return { app: "nifra", env: { NIFRA_RUST_ENGINE_PATH: resolve(path) } }
+}
+const SERVERS = {
+  released: addon("RELEASED_ADDON"),
+  branch: addon("BRANCH_ADDON"),
+  moro: { app: "moro", env: {} },
+}
+const TARGETS = Object.keys(SERVERS)
 const LEVELS = [64, 512]
 const PROFILE_LEVELS = [64, 512]
 const ROUTES = [
@@ -83,10 +93,11 @@ function cpuTicks(pids) {
 const alive = (pid) =>
   existsSync(`/proc/${pid}`) && !/\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"))
 
-async function withServer(target, env, body) {
+async function withServer(target, extra, body) {
+  const { app, env } = SERVERS[target]
   const child = spawn("taskset", ["-c", SERVER_CPUS, "node", "cluster.mjs"], {
-    cwd: join(APPS, target),
-    env: { ...process.env, NODE_APP: "app.mjs", ...env },
+    cwd: join(APPS, app),
+    env: { ...process.env, NODE_APP: "app.mjs", ...env, ...extra },
     stdio: ["ignore", "inherit", "inherit"],
   })
   let pids = [child.pid]
@@ -212,12 +223,43 @@ function summarize(samples) {
       }
     }
   }
+  lines.push(
+    "",
+    "Server CPU per request, paired by round: median ratio, and rounds where the first used less.",
+    "",
+    "| route | conns | branch / released | branch / moro | released / moro |",
+    "|---|---|---|---|---|",
+  )
+  for (const route of ROUTES) {
+    for (const connections of LEVELS) {
+      const cell = (a, b) => {
+        const ratios = []
+        for (let round = 0; round < ROUNDS; round++) {
+          const cpu = (target) =>
+            samples.find(
+              (s) =>
+                s.round === round &&
+                s.route === route.name &&
+                s.connections === connections &&
+                s.target === target,
+            )?.cpu
+          if (cpu(a) !== undefined && cpu(b) !== undefined) ratios.push(cpu(a) / cpu(b))
+        }
+        if (ratios.length === 0) return "-"
+        const less = ratios.filter((ratio) => ratio < 1).length
+        return `${median(ratios).toFixed(3)} (${less}/${ratios.length})`
+      }
+      lines.push(
+        `| ${route.name} | ${connections} | ${cell("branch", "released")} | ${cell("branch", "moro")} | ${cell("released", "moro")} |`,
+      )
+    }
+  }
   return `${lines.join("\n")}\n`
 }
 
-async function syscalls(target, route, env) {
+async function syscalls(target, route) {
   const file = join(OUT, `strace-${target}-${route.slug}.txt`)
-  await withServer(target, env, async (pids) => {
+  await withServer(target, {}, async (pids) => {
     await wrk(route, 64, 2)
     const strace = spawn(
       "strace",
@@ -286,7 +328,8 @@ async function attempt(label, run) {
 
 const samples = []
 for (let round = 0; round < ROUNDS; round++) {
-  const order = round % 2 === 0 ? TARGETS : [...TARGETS].reverse()
+  const first = round % TARGETS.length
+  const order = [...TARGETS.slice(first), ...TARGETS.slice(0, first)]
   for (const route of ROUTES) {
     for (const connections of LEVELS) {
       for (const target of order) {
@@ -306,11 +349,9 @@ writeFileSync(join(OUT, "summary.md"), summarize(samples))
 
 for (const route of ROUTES) {
   for (const target of TARGETS) {
-    const env =
-      target === "nifra" && SYMBOL_ADDON ? { NIFRA_RUST_ENGINE_PATH: resolve(SYMBOL_ADDON) } : {}
-    await attempt(`strace ${target} ${route.name}`, () => syscalls(target, route, env))
+    await attempt(`strace ${target} ${route.name}`, () => syscalls(target, route))
     // Without the second flag every interpreted JS frame reads as one V8 trampoline.
-    const perfEnv = { ...env, NODE_OPTIONS: "--perf-basic-prof --interpreted-frames-native-stack" }
+    const perfEnv = { NODE_OPTIONS: "--perf-basic-prof --interpreted-frames-native-stack" }
     for (const connections of PROFILE_LEVELS) {
       await attempt(`perf ${target} ${route.name} c${connections}`, () =>
         profile(target, route, connections, perfEnv),
