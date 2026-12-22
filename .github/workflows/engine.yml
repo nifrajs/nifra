@@ -18,6 +18,7 @@ on:
       - ".github/workflows/engine.yml"
   # `core`, `node` and lockfile changes run on main only; CI's `node` job covers them on pull requests.
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     paths:
       - "native/nifra-engine/**"
       - "examples/web-rust/**"
@@ -33,23 +34,22 @@ permissions: {}
 env:
   CARGO_INCREMENTAL: "0"
 
+# A new push to a pull request, or closing it, cancels its older run. A new push to main cancels the older
+# main run, except a release commit's: publishing reads it. Every other run gets a group of its own.
 concurrency:
-  group: engine-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: engine-${{ github.event.pull_request.number || (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore(release)') && !contains(github.event.head_commit.message, '/release/') && 'main') || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   engine:
+    if: github.event.action != 'closed'
     name: engine (${{ matrix.leg }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { leg: linux-epoll, os: ubuntu-26.04, transport: epoll }
-          - { leg: linux-uring, os: ubuntu-26.04, transport: uring }
-          - { leg: linux-uv, os: ubuntu-26.04, transport: uv }
-          - { leg: macos, os: macos-latest, transport: "" }
-          - { leg: windows, os: windows-latest, transport: "" }
-    runs-on: ${{ matrix.os }}
+        # Hosted macOS runners queue for long, so that leg runs on main pushes and manual runs only.
+        leg: ${{ fromJSON(github.event_name == 'pull_request' && '["linux-epoll","linux-uring","linux-uv","windows"]' || '["linux-epoll","linux-uring","linux-uv","macos","windows"]') }}
+    runs-on: ${{ matrix.leg == 'macos' && 'macos-latest' || matrix.leg == 'windows' && 'windows-latest' || 'ubuntu-26.04' }}
     timeout-minutes: 40
     permissions:
       contents: read
@@ -58,7 +58,7 @@ jobs:
         shell: bash
     env:
       # Read on Linux only. The probe test fails when `uring` falls back to epoll.
-      NIFRA_ENGINE_TRANSPORT: ${{ matrix.transport }}
+      NIFRA_ENGINE_TRANSPORT: ${{ matrix.leg == 'linux-epoll' && 'epoll' || matrix.leg == 'linux-uring' && 'uring' || matrix.leg == 'linux-uv' && 'uv' || '' }}
       # aws-lc-sys otherwise needs NASM installed to build on Windows.
       AWS_LC_SYS_PREBUILT_NASM: "1"
     steps:
@@ -156,6 +156,7 @@ jobs:
 
   # Memory errors in the engine's `unsafe` code that no assertion would see.
   address-sanitizer:
+    if: github.event.action != 'closed'
     name: engine (address sanitizer)
     runs-on: ubuntu-26.04
     timeout-minutes: 40
@@ -207,6 +208,8 @@ jobs:
           done
 
   websocket-conformance:
+    # The longest job: main pushes and manual runs only.
+    if: github.event_name != 'pull_request'
     name: engine (Autobahn)
     runs-on: ubuntu-26.04
     timeout-minutes: 40
@@ -242,6 +245,7 @@ jobs:
         run: node packages/node-engine/conformance/autobahn.mjs
 
   http2-conformance:
+    if: github.event.action != 'closed'
     name: engine (h2spec)
     runs-on: ubuntu-26.04
     timeout-minutes: 40

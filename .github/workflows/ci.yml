@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # `closed` only cancels the running checks; every job skips it.
+    types: [opened, synchronize, reopened, closed]
   # The merge queue gates on the required checks run against main plus the queued pull requests.
   merge_group:
   # A manual run, for any branch, to get the Windows job on a branch before cutting a release.
@@ -11,15 +13,39 @@ on:
 
 permissions: {}
 
-# A new push to a pull request cancels its older run. Every other run gets a group of its own: a release
-# needs the CI run of each commit on main.
+# A new push to a pull request, or closing it, cancels its older run. A new push to main cancels the older
+# main run, except a release commit's: publishing reads it. Every other run gets a group of its own.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  group: ci-${{ github.event.pull_request.number || (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore(release)') && !contains(github.event.head_commit.message, '/release/') && 'main') || github.run_id }}
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: changes
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      groups: ${{ steps.plan.outputs.groups }}
+      pipeline: ${{ steps.plan.outputs.pipeline }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.4
+
+      - id: plan
+        run: bun scripts/ci-plan.ts
+
   checks:
     name: check (${{ matrix.group }})
+    needs: changes
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
@@ -27,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [static, coverage, tests, postgres, cli-isolation, docs, packages, consumers]
+        group: ${{ fromJSON(needs.changes.outputs.groups) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -135,7 +161,7 @@ jobs:
         run: bun run check:site
 
       - name: Publish-readiness (packed files, publint, arethetypeswrong)
-        if: matrix.group == 'packages'
+        if: matrix.group == 'packages' && github.event_name != 'pull_request'
         run: bun run check:publish
 
       # Fork PRs enforce the structural boundary; main pushes also require private markers.
@@ -183,7 +209,7 @@ jobs:
   check:
     name: check
     needs: checks
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.event.action != 'closed' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
@@ -233,11 +259,12 @@ jobs:
     # Windows is the slowest platform job. Run it for main pushes, release PRs, and manual runs so a
     # release is fully validated before merge, while ordinary feature PRs keep the fast loop.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      github.event.action != 'closed' &&
+      (github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
-       startsWith(github.event.pull_request.head.ref, 'release/'))
+       startsWith(github.event.pull_request.head.ref, 'release/')))
     runs-on: windows-latest
     timeout-minutes: 30
     permissions:
@@ -270,6 +297,7 @@ jobs:
         run: bun run scripts/test-windows.ts
 
   deno:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -315,6 +343,7 @@ jobs:
   # already had this job; Node and Workers did not, so two published adapters had zero coverage on
   # the runtimes they exist for. This closes the Node half.
   node:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
@@ -363,6 +392,7 @@ jobs:
   # local dev server runs the same workerd runtime used by the platform and persists the Durable Object
   # SQLite state in a temporary directory owned by the job.
   workers:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -398,6 +428,7 @@ jobs:
   # The fixed seed keeps a pull request's run repeatable; the nightly runtime-differential workflow
   # explores fresh seeds with a far larger budget.
   runtime-differential:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
@@ -437,6 +468,11 @@ jobs:
   # files, shared CSS Modules, and a keyframe export so a dropped route or a pipeline-specific class map
   # turns this job red. Hashed filenames are intentionally ignored by the checker.
   pipeline-parity:
+    needs: changes
+    # Runs if planning failed, because a skipped required check counts as passed.
+    if: >-
+      !cancelled() && github.event.action != 'closed' &&
+      (needs.changes.result != 'success' || needs.changes.outputs.pipeline == 'true')
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -470,6 +506,7 @@ jobs:
   # Scan Bun's lockfile as part of the release-gated CI workflow. This job is deliberately a
   # reusable OSV workflow so a known advisory cannot pass CI and still reach the release workflow.
   osv:
+    if: github.event.action != 'closed'
     uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932
     with:
       scan-args: |-
