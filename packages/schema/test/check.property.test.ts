@@ -200,3 +200,10 @@ describe("closure check", () => {
       expect(closureCheck(s)).toBeNull()
   })
 })
+
+test("a repeated item fails before anything after it is hashed", () => {
+  const unique = Type.Array(Type.Unknown(), { uniqueItems: true })
+  const value = [1, 1, () => 0]
+  expect(closureCheck(unique)?.(value)).toBe(false)
+  expect(Value.Check(unique, value)).toBe(false)
+})

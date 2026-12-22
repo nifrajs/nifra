@@ -102,8 +102,13 @@ function arrayCheck(node: Node): Check | null {
     for (let i = 0; i < value.length; i++) if (!item(value[i])) return false
     if (!unique) return true
     const seen = new Set<bigint>()
-    for (const element of value) seen.add(Hash(element))
-    return seen.size === value.length
+    // Stops at the first repeat, as TypeBox does: `Hash` throws for a value it cannot encode.
+    for (const element of value) {
+      const hashed = Hash(element)
+      if (seen.has(hashed)) return false
+      seen.add(hashed)
+    }
+    return true
   }
 }
 
