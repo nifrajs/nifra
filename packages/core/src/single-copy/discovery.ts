@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, readdirSync } from "node:fs"
 import { dirname, isAbsolute, join, parse, resolve, sep } from "node:path"
 import { codeUnitOrder } from "../internal/code-unit-order.ts"
+import { isRecord } from "../internal/record.ts"
 import {
   inside,
   MAX_ANCESTOR_DIRS,
@@ -16,19 +17,28 @@ import {
   type SingleCopySkip,
 } from "./declaration.ts"
 
-/** The repository a linked checkout resolves its own dependencies from: its nearest `.git` ancestor.
+/** Whether the manifest in `dir` declares workspaces, as a list or as `{ packages }`. */
+const declaresWorkspaces = (dir: string): boolean => {
+  const workspaces = readJsonSync(join(dir, "package.json"))?.workspaces
+  return Array.isArray(isRecord(workspaces) ? workspaces.packages : workspaces)
+}
+
+/** The repository a linked checkout resolves its own dependencies from: its nearest `.git` ancestor,
+ * else its nearest ancestor declaring workspaces (runtime images ship without Git metadata).
  * A path that lands inside a `node_modules` is a package-manager store copy rather than a checkout,
  * and everything above it belongs to whoever owns that store - clamp to the copy itself. */
 const repoBoundary = (packageRoot: string): string => {
   if (packageRoot.split(sep).includes("node_modules")) return packageRoot
   let dir = packageRoot
+  let workspaceRoot: string | undefined
   for (let depth = 0; depth < MAX_REPO_DEPTH; depth++) {
     if (existsSync(join(dir, ".git"))) return dir
+    if (workspaceRoot === undefined && declaresWorkspaces(dir)) workspaceRoot = dir
     const parent = dirname(dir)
     if (parent === dir) break
     dir = parent
   }
-  return packageRoot
+  return workspaceRoot ?? packageRoot
 }
 
 /** Walk up from `start` for `node_modules/<name>/package.json`, stopping after `boundary`. */

@@ -833,6 +833,39 @@ test("a workspace package wins with the copy hoisted to its repository root", as
   }
 })
 
+for (const [form, workspaces] of [
+  ["a list", ["packages/*"]],
+  ["`{ packages }`", { packages: ["packages/*"] }],
+] as const) {
+  test(`without Git metadata, workspaces declared as ${form} bound the linked repo`, async () => {
+    for (const siblingVersion of ["1.0.0", "2.0.0"]) {
+      const { ground, app, ours, theirs } = await linkedRepos("no-git", {
+        declaration: ["state"],
+        siblingVersion,
+      })
+      try {
+        await rm(join(app, ".git"), { recursive: true })
+        await rm(join(ground, "sibling", ".git"), { recursive: true })
+        await writeFile(join(ground, "sibling", "package.json"), JSON.stringify({ workspaces }))
+        const plan = planSingleCopy({ cwd: app })
+        if (siblingVersion === "1.0.0") {
+          expect(plan.redirects).toEqual([
+            { package: "state", from: theirs, to: ours, version: "1.0.0" },
+          ])
+          expect(plan.skipped).toHaveLength(0)
+        } else {
+          expect(plan.redirects).toHaveLength(0)
+          expect(plan.skipped).toEqual([
+            expect.objectContaining({ package: "state", from: theirs, reason: "version-skew" }),
+          ])
+        }
+      } finally {
+        await rm(ground, { recursive: true, force: true })
+      }
+    }
+  })
+}
+
 interface RecordedHook {
   readonly filter: RegExp
   readonly run: (path: string, importer?: string) => unknown
