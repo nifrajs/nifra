@@ -161,6 +161,12 @@ macro_rules! impl_reactor_server_common {
                 )
             }
 
+            pub fn half_close(&self, conn_id: u32) {
+                let mut st = self.state.borrow_mut();
+                let st_ref = &mut *st;
+                st_ref.core.half_close_conn(&mut st_ref.conns, conn_id);
+            }
+
             pub fn tick_now(&self) -> std::time::Instant {
                 let mut st = self.state.borrow_mut();
                 let in_poll = st.in_poll_loop;
@@ -421,6 +427,13 @@ impl ReactorCore {
             read_ended,
             max_write,
         ))
+    }
+
+    pub fn half_close_conn<T: HasConnCore>(&self, conns: &mut ConnSlab<T>, conn_id: u32) {
+        let dispatching = self.dispatching == Some(conn_id);
+        if let Some(conn) = conns.get_mut(conn_id) {
+            conn.core_mut().half_close(dispatching);
+        }
     }
 
     #[cfg(target_os = "linux")]

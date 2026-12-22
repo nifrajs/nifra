@@ -48,11 +48,7 @@ export function beginHttpDiagnostics(
   server: object,
 ): HttpDiagnosticsHandle {
   const parsedUrl = new URL(request.url)
-  const socket = new CompatSocket(
-    control?.clientIp ?? "127.0.0.1",
-    parsedUrl.protocol === "https:",
-    control,
-  )
+  const socket = new CompatSocket(control?.clientIp, parsedUrl.protocol === "https:", control)
   const req = createIncomingMessage(request, parsedUrl, socket, control)
   const rawHeaders: string[] = []
   request.headers.forEach((value, name) => {
@@ -178,8 +174,9 @@ class ChunkedOutput {
  * `IncomingMessage` and `ServerResponse` inside `@nifrajs/node-engine`.
  */
 export class CompatSocket extends Duplex {
-  readonly remoteAddress: string
-  readonly remoteFamily: string
+  /** Undefined when no peer is known: a made-up loopback address would pass an IP allow-list. */
+  readonly remoteAddress: string | undefined
+  readonly remoteFamily: string | undefined
   readonly remotePort = 0
   readonly encrypted: boolean
   readonly authorized: boolean
@@ -189,14 +186,15 @@ export class CompatSocket extends Duplex {
   private chunked: ChunkedOutput | undefined
 
   constructor(
-    remoteAddress: string,
+    remoteAddress: string | undefined,
     encrypted: boolean,
     control: EngineRequestControl | undefined,
     output?: CompatOutput,
   ) {
     super()
     this.remoteAddress = remoteAddress
-    this.remoteFamily = remoteAddress.includes(":") ? "IPv6" : "IPv4"
+    this.remoteFamily =
+      remoteAddress === undefined ? undefined : remoteAddress.includes(":") ? "IPv6" : "IPv4"
     this.encrypted = encrypted
     this.control = control
     this.authorized = control?.getPeerCertificate?.() != null
@@ -289,7 +287,8 @@ export class CompatSocket extends Duplex {
     return this
   }
 
-  address(): { readonly address: string; readonly family: string; readonly port: number } {
+  address(): { readonly address?: string; readonly family?: string; readonly port?: number } {
+    if (this.remoteAddress === undefined || this.remoteFamily === undefined) return {}
     return {
       address: this.remoteAddress,
       family: this.remoteFamily,
@@ -304,6 +303,8 @@ export interface NodeCompatPair {
   readonly socket: CompatSocket
   readonly response: Promise<Response>
   headersForResponse(): Headers
+  /** Whether the status line has reached the response, which `response` then delivers. */
+  headPublished(): boolean
 }
 
 function buildHeadersFromOutgoing(outgoing: OutgoingHttpHeaders): Headers {
@@ -369,47 +370,42 @@ export function createNodeCompat(request: Request): NodeCompatPair {
     resumeWrite = undefined
     callback?.(error)
   }
-  const socket = new CompatSocket(
-    control?.clientIp ?? "127.0.0.1",
-    parsedUrl.protocol === "https:",
-    control,
-    {
-      head(status, statusText, headers) {
-        const body =
-          request.method === "HEAD" || BODYLESS_STATUSES.has(status)
-            ? null
-            : new ReadableStream<Uint8Array<ArrayBuffer>>({
-                start(stream) {
-                  controller = stream
-                },
-                pull() {
-                  unwindWrite()
-                },
-                cancel() {
-                  controller = undefined
-                  socket.destroy()
-                  unwindWrite(new Error("Response body cancelled"))
-                },
-              })
-        const result = new Response(body, { status, statusText, headers })
-        committedHeaders = headers
-        response.resolve(result)
-      },
-      body(bytes, callback) {
-        if (controller === undefined || bytes.byteLength === 0) {
-          callback()
-          return
-        }
-        controller.enqueue(Uint8Array.from(bytes))
-        if ((controller.desiredSize ?? 0) > 0) callback()
-        else resumeWrite = callback
-      },
-      end() {
-        controller?.close()
-        controller = undefined
-      },
+  const socket = new CompatSocket(control?.clientIp, parsedUrl.protocol === "https:", control, {
+    head(status, statusText, headers) {
+      const body =
+        request.method === "HEAD" || BODYLESS_STATUSES.has(status)
+          ? null
+          : new ReadableStream<Uint8Array<ArrayBuffer>>({
+              start(stream) {
+                controller = stream
+              },
+              pull() {
+                unwindWrite()
+              },
+              cancel() {
+                controller = undefined
+                socket.destroy()
+                unwindWrite(new Error("Response body cancelled"))
+              },
+            })
+      const result = new Response(body, { status, statusText, headers })
+      committedHeaders = headers
+      response.resolve(result)
     },
-  )
+    body(bytes, callback) {
+      if (controller === undefined || bytes.byteLength === 0) {
+        callback()
+        return
+      }
+      controller.enqueue(Uint8Array.from(bytes))
+      if ((controller.desiredSize ?? 0) > 0) callback()
+      else resumeWrite = callback
+    },
+    end() {
+      controller?.close()
+      controller = undefined
+    },
+  })
   const onSocketFailure = (error: Error): void => {
     if (committedHeaders === undefined) response.reject(error)
     controller?.error(error)
@@ -536,6 +532,7 @@ export function createNodeCompat(request: Request): NodeCompatPair {
     res,
     socket,
     response: response.promise,
+    headPublished: () => committedHeaders !== undefined,
     headersForResponse: () =>
       committedHeaders === undefined
         ? buildHeadersFromOutgoing(res.getHeaders())
@@ -552,12 +549,17 @@ export function fromNodeHandler(
 ): FetchHandler & ((request: Request) => Promise<Response>) {
   const fetchFn = (request: Request): Promise<Response> => {
     const pair = createNodeCompat(request)
-    try {
-      handler(pair.req, pair.res)
-    } catch (err) {
+    const fail = (err: unknown): void => {
       pair.socket.destroy(
         err instanceof Error ? err : new Error("Node handler failed", { cause: err }),
       )
+    }
+    try {
+      // An async listener (Express 5) rejects instead of throwing.
+      const out: unknown = handler(pair.req, pair.res)
+      if (out instanceof Promise) out.catch(fail)
+    } catch (err) {
+      fail(err)
     }
     return pair.response
   }
@@ -612,29 +614,33 @@ export function fromNodeMiddleware(
       void pair.response.then(cleanup, fail)
 
       let idx = 0
+      // Separate from `settled`: a published head settles the response while the chain still runs.
+      let chainDone = false
+      const abort = (caught: unknown): void => {
+        chainDone = true
+        const error =
+          caught instanceof Error ? caught : new Error("Node middleware failed", { cause: caught })
+        fail(error)
+        pair.socket.destroy(error)
+      }
       const step = (err?: unknown): void => {
-        if (settled || pair.res.writableEnded) return
+        if (chainDone || pair.res.writableEnded || pair.socket.destroyed) return
         if (err !== undefined) {
-          const error =
-            err instanceof Error ? err : new Error("Node middleware failed", { cause: err })
-          fail(error)
-          pair.socket.destroy(error)
+          abort(err)
           return
         }
         const mw = middlewares[idx++]
         if (mw === undefined) {
-          cleanup(undefined)
+          chainDone = true
+          // A published head is the response: passing through would drop it.
+          if (!pair.headPublished()) cleanup(undefined)
           return
         }
         try {
-          mw(pair.req, pair.res, step)
+          const out: unknown = mw(pair.req, pair.res, step)
+          if (out instanceof Promise) out.catch(abort)
         } catch (caught) {
-          const error =
-            caught instanceof Error
-              ? caught
-              : new Error("Node middleware failed", { cause: caught })
-          fail(error)
-          pair.socket.destroy(error)
+          abort(caught)
         }
       }
 

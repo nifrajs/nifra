@@ -33,6 +33,8 @@ pub(crate) struct ConnCore {
     pub close_after_write: bool,
     /// The close waits for the peer's EOF, for at most `LINGER`.
     pub linger: bool,
+    /// Send FIN once the queued output has drained, and keep reading (a half-closed tunnel).
+    pub fin_pending: bool,
     pub last_activity: Instant,
     pub partial_since: Option<Instant>,
     /// When the connection is closed whether or not the peer has answered (a Close handshake's wait).
@@ -73,6 +75,7 @@ impl ConnCore {
             dispatching: false,
             close_after_write: false,
             linger: false,
+            fin_pending: false,
             last_activity: now,
             partial_since: None,
             close_deadline: None,
@@ -81,6 +84,23 @@ impl ConnCore {
             app_read_paused: false,
             cork_depth: 0,
             stalled_since: None,
+        }
+    }
+
+    /// End the sending side and keep reading. Output of a running dispatch is not queued yet, so
+    /// the flush that follows that dispatch sends the FIN.
+    pub(crate) fn half_close(&mut self, dispatching: bool) {
+        self.fin_pending = true;
+        if !dispatching && self.queued_bytes() == 0 {
+            self.send_pending_fin();
+        }
+    }
+
+    #[inline]
+    fn send_pending_fin(&mut self) {
+        if std::mem::take(&mut self.fin_pending) {
+            // SAFETY: `fd` is a live connected socket owned by this connection.
+            unsafe { shutdown_write(self.fd) };
         }
     }
 
@@ -213,7 +233,10 @@ impl ConnCore {
             }
         }
         if !remove
-            && (self.close_after_write || self.write_pos < self.write_buf.len() || poll_writable)
+            && (self.close_after_write
+                || self.fin_pending
+                || self.write_pos < self.write_buf.len()
+                || poll_writable)
         {
             let fa = flush_write_buf_core(self);
             if fa == FlushAction::Close {
@@ -359,6 +382,7 @@ pub(crate) fn flush_write_buf_core(core: &mut ConnCore) -> FlushAction {
     if core.write_buf.capacity() > SHRINK_THRESHOLD {
         core.write_buf.shrink_to(READ_SCRATCH_SIZE);
     }
+    core.send_pending_fin();
     if core.close_after_write {
         if !core.linger || core.read_ended {
             return FlushAction::Close;

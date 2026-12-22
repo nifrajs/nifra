@@ -187,10 +187,21 @@ impl UvHttpServer {
         };
         match loc {
             TunnelLoc::H1 { conn_id } => {
-                // `write_to_conn(conn_id, &[], true)` returns `WriteResult::Closed` when the
-                // write buffer is already empty and it closes the socket immediately for
-                // `close_after_write`; that is a normal clean finish, not a failed tunnel end.
-                let _ = self.server.write_to_conn(conn_id, &[], true);
+                let peer_open = st
+                    .conn_meta
+                    .get_mut(conn_id)
+                    .and_then(|slot| slot.h1_tunnel.as_mut())
+                    .is_some_and(|tunnel| {
+                        tunnel.local_ended = true;
+                        !tunnel.peer_ended
+                    });
+                if peer_open {
+                    // The peer may still be sending: end only our side.
+                    self.server.half_close(conn_id);
+                } else {
+                    // `Closed` here is the clean finish of an already drained connection.
+                    let _ = self.server.write_to_conn(conn_id, &[], true);
+                }
                 true
             }
             TunnelLoc::H2 { conn_id, stream_id } => {

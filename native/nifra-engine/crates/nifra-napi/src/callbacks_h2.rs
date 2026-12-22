@@ -114,7 +114,7 @@ impl HttpUvCallbacks {
                     let socket_id = *socket_id;
                     ws.awaiting_pong.set(false);
                     let mut out_ws = Vec::new();
-                    let ws_res = ws.conn.feed(&data, &mut out_ws);
+                    let ws_res = ws.conn.feed_buffered(&data, &mut out_ws);
                     let mut cut = false;
                     if !out_ws.is_empty() {
                         if let Some(h2) = slot.h2.as_deref_mut() {
