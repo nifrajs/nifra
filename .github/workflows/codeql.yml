@@ -10,18 +10,47 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, closed]
   merge_group:
   schedule:
     - cron: "29 5 * * 2"
 
 permissions: {}
 
+# A new push to a pull request, or closing it, cancels its older run. A new push to main cancels the older
+# main run, except a release commit's: publishing reads it. Every other run gets a group of its own.
 concurrency:
-  group: codeql-${{ github.event.pull_request.number || github.ref }}
+  group: codeql-${{ github.event.pull_request.number || (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore(release)') && !contains(github.event.head_commit.message, '/release/') && 'main') || github.run_id }}
   cancel-in-progress: true
 
 jobs:
+  # A pull request analyzes Rust only when it changes Rust.
+  plan:
+    name: plan
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      languages: ${{ steps.languages.outputs.languages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - id: languages
+        run: |
+          languages='["actions","javascript-typescript","rust"]'
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files="$(git diff --name-only HEAD^1 HEAD)"
+            grep -q '^native/' <<<"$files" || languages='["actions","javascript-typescript"]'
+          fi
+          echo "languages=$languages" >> "$GITHUB_OUTPUT"
+
   analyze:
+    needs: plan
     name: analyze (${{ matrix.language }})
     runs-on: ubuntu-26.04
     timeout-minutes: 60
@@ -32,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [actions, javascript-typescript, rust]
+        language: ${{ fromJSON(needs.plan.outputs.languages) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

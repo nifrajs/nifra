@@ -5,6 +5,7 @@ name: Workflow lint
 # line; a deliberate exception is an inline `# zizmor: ignore[<audit>]` beside a comment saying why.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     paths:
       - ".github/workflows/**"
 
@@ -16,6 +17,7 @@ concurrency:
 
 jobs:
   zizmor:
+    if: github.event.action != 'closed'
     name: zizmor
     runs-on: ubuntu-26.04
     timeout-minutes: 10

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { verificationPlan } from "../packages/cli/src/verification-plan.ts"
 import { checkVerificationParity, extractWorkflowCommands } from "./check-verification-parity.ts"
+import { CHECK_GROUPS } from "./ci-plan.ts"
 
 describe("verification-plan / CI parity", () => {
   test("extracts executable Bun scripts, including chained commands, not comments or filters", () => {
@@ -33,7 +34,10 @@ run: bun test packages/cli/test --randomize
     expect(checkVerificationParity(source).ok).toBe(true)
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: checked-in workflow; absent fields fail the assertions below
     const workflow = Bun.YAML.parse(source) as CheckWorkflow
-    const groups = workflow.jobs.checks?.strategy?.matrix?.group ?? []
+    expect(workflow.jobs.checks?.strategy?.matrix?.group).toBe(
+      "${{ fromJSON(needs.changes.outputs.groups) }}",
+    )
+    const groups: readonly string[] = CHECK_GROUPS
     const steps = workflow.jobs.checks?.steps ?? []
     expect(groups.length).toBeGreaterThan(1)
     expect(new Set(groups).size).toBe(groups.length)
@@ -41,7 +45,9 @@ run: bun test packages/cli/test --randomize
     expect(steps.some((step) => step.run === "bun run build" && step.if === undefined)).toBe(true)
     for (const step of steps) {
       if (step.if === undefined) continue
-      const group = step.if.match(/^matrix\.group == '([^']+)'$/)?.[1]
+      const group = step.if.match(
+        /^matrix\.group == '([^']+)'(?: && github\.event_name != 'pull_request')?$/,
+      )?.[1]
       expect(groups).toContain(group ?? "")
     }
     for (const group of groups) {
@@ -76,7 +82,7 @@ interface CheckWorkflow {
         readonly if?: string
         readonly strategy?: {
           readonly "fail-fast"?: boolean
-          readonly matrix?: { readonly group?: readonly string[] }
+          readonly matrix?: { readonly group?: string }
         }
         readonly steps?: readonly {
           readonly if?: string

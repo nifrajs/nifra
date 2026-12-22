@@ -13,6 +13,7 @@ name: Mutation nightly
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     paths:
       - "packages/**"
       - "internal/invariants/test/**"
@@ -36,6 +37,7 @@ concurrency:
 
 jobs:
   plan:
+    if: github.event.action != 'closed'
     name: Check mutation records and plan shards
     runs-on: ubuntu-26.04
     timeout-minutes: 10

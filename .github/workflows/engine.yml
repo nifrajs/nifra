@@ -18,6 +18,7 @@ on:
       - ".github/workflows/engine.yml"
   # `core`, `node` and lockfile changes run on main only; CI's `node` job covers them on pull requests.
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     paths:
       - "native/nifra-engine/**"
       - "examples/web-rust/**"
@@ -33,12 +34,15 @@ permissions: {}
 env:
   CARGO_INCREMENTAL: "0"
 
+# A new push to a pull request, or closing it, cancels its older run. A new push to main cancels the older
+# main run, except a release commit's: publishing reads it. Every other run gets a group of its own.
 concurrency:
-  group: engine-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: engine-${{ github.event.pull_request.number || (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore(release)') && !contains(github.event.head_commit.message, '/release/') && 'main') || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   engine:
+    if: github.event.action != 'closed'
     name: engine (${{ matrix.leg }})
     strategy:
       fail-fast: false
@@ -156,6 +160,7 @@ jobs:
 
   # Memory errors in the engine's `unsafe` code that no assertion would see.
   address-sanitizer:
+    if: github.event.action != 'closed'
     name: engine (address sanitizer)
     runs-on: ubuntu-26.04
     timeout-minutes: 40
@@ -207,6 +212,8 @@ jobs:
           done
 
   websocket-conformance:
+    # The longest job: main pushes and manual runs only.
+    if: github.event_name != 'pull_request'
     name: engine (Autobahn)
     runs-on: ubuntu-26.04
     timeout-minutes: 40
@@ -242,6 +249,7 @@ jobs:
         run: node packages/node-engine/conformance/autobahn.mjs
 
   http2-conformance:
+    if: github.event.action != 'closed'
     name: engine (h2spec)
     runs-on: ubuntu-26.04
     timeout-minutes: 40

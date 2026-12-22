@@ -9,7 +9,8 @@ name: Mutation
 
 on:
   pull_request:
-    types: [labeled]
+    # `closed` only cancels a running report.
+    types: [labeled, closed]
   workflow_dispatch:
 
 permissions: {}
