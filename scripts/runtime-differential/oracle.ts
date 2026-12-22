@@ -175,6 +175,15 @@ const fromApp = (outcome: Outcome) =>
   outcome.kind === "response" &&
   outcome.headers.some(([name, value]) => name === "x-differential" && value === "1")
 
+// Bun 1.5.0 can reject an unknown method before the request reaches the app.
+const isBunMethodRefusal = (testCase: Case, lane: LaneName, outcome: Outcome) =>
+  lane === "bun-serve" &&
+  outcome.kind === "response" &&
+  outcome.status === 501 &&
+  outcome.body.length === 0 &&
+  !fromApp(outcome) &&
+  testCase.refusable.includes("method outside llhttp")
+
 /**
  * The local workerd lane runs behind `wrangler dev`, whose front answers some requests itself before
  * the Worker runs: 501 to a method that is not a token, 500 to an absolute-form target, a repeated
@@ -205,7 +214,8 @@ export function excluded(
   // request must still agree with every other.
   if (testCase.refusable.length > 0) {
     for (const [lane, outcome] of outcomes)
-      if (isRefusal(outcome) && !out.has(lane)) out.set(lane, PARSER_REFUSAL)
+      if (!out.has(lane) && (isRefusal(outcome) || isBunMethodRefusal(testCase, lane, outcome)))
+        out.set(lane, PARSER_REFUSAL)
   }
   if (absoluteFormHostConflict(testCase.request)) {
     for (const [lane, outcome] of outcomes)
@@ -686,6 +696,7 @@ function ownViolations(testCase: Case, outcomes: Outcomes, tag: string): Violati
     if (
       outcome.kind === "response" &&
       outcome.status >= 500 &&
+      !isBunMethodRefusal(testCase, lane, outcome) &&
       !SERVER_FAULT_ROUTES.has(testCase.route)
     ) {
       note(
