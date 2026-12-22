@@ -182,6 +182,17 @@ export async function verifyPolicyProof(
   proof: PolicyProofDefinition,
   options: SmtRunOptions = {},
 ): Promise<ProofRunReport> {
+  try {
+    return await dischargePolicy(proof, options)
+  } catch (error) {
+    return uncompilable("smt-authz", proof, error)
+  }
+}
+
+async function dischargePolicy(
+  proof: PolicyProofDefinition,
+  options: SmtRunOptions,
+): Promise<ProofRunReport> {
   const flat = flattenDomain(proof.domain)
   const keys = Object.keys(proof.domain)
   const modulePath = proof.module ?? "<inline>"
@@ -356,6 +367,17 @@ export async function verifyContractProof(
   proof: ContractProofDefinition,
   options: SmtRunOptions = {},
 ): Promise<ProofRunReport> {
+  try {
+    return await dischargeContract(proof, options)
+  } catch (error) {
+    return uncompilable("smt-contract", proof, error)
+  }
+}
+
+async function dischargeContract(
+  proof: ContractProofDefinition,
+  options: SmtRunOptions,
+): Promise<ProofRunReport> {
   const flat = flattenDomain(proof.input)
   const keys = Object.keys(proof.input)
   const modulePath = proof.module ?? "<inline>"
@@ -465,6 +487,40 @@ export async function verifyContractProof(
   }
 
   return buildSmtRunReport(obligations, diagnostics, solverVersion)
+}
+
+/** A predicate outside the compiler's subset is that proof's error, not the end of the run. */
+function uncompilable(
+  kind: "smt-authz" | "smt-contract",
+  proof: { readonly id: string; readonly module?: string },
+  error: unknown,
+): ProofRunReport {
+  const cause = error instanceof Error ? error.message : String(error)
+  const message = `Proof "${proof.id}" could not be compiled: ${cause}`
+  return buildSmtRunReport(
+    [
+      Object.freeze({
+        id: proof.id,
+        kind,
+        module: proof.module ?? "<inline>",
+        specHash: sha256(message),
+        status: "error",
+        solverMs: 0,
+        error: message,
+      }),
+    ],
+    [
+      verifyDiagnostic({
+        code: "NF-V103",
+        severity: "error",
+        // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
+        ...(proof.module === undefined ? {} : { file: proof.module }),
+        message,
+        evidence: [`proof:${proof.id}`],
+      }),
+    ],
+    undefined,
+  )
 }
 
 const allOf = (conditions: readonly string[]): string =>
