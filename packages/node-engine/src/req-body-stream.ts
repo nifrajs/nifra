@@ -9,6 +9,10 @@ export interface ReqBodyStreamState {
   cancelled: boolean
   stream?: ReadableStream<Uint8Array<ArrayBuffer>> | undefined
   waiters: Array<(done: boolean, error?: unknown) => void>
+  /** The whole body, once a reader has taken it from the queue. */
+  drained?: Promise<Uint8Array>
+  /** The 413 this request's readers were failed with. */
+  refusal?: Response
   received: number
   /** Unbounded until a request reader starts: `body` and the route's own capped reads are not. */
   limit: number

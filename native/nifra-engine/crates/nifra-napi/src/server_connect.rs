@@ -195,10 +195,8 @@ impl UvHttpServer {
                         tunnel.local_ended = true;
                         !tunnel.peer_ended
                     });
-                if peer_open {
-                    // The peer may still be sending: end only our side.
-                    self.server.half_close(conn_id);
-                } else {
+                self.server.half_close(conn_id);
+                if !peer_open {
                     // `Closed` here is the clean finish of an already drained connection.
                     let _ = self.server.write_to_conn(conn_id, &[], true);
                 }

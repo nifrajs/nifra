@@ -186,7 +186,13 @@ export class RustBatchSource {
       status: 413,
       headers: { "content-type": JSON_CONTENT_TYPE },
     })
+    state.refusal = refusal
     terminateReqBodyStream(state, refusal)
+  }
+
+  /** Whether `error` is this request's own size refusal, which a raw handler lets through unhandled. */
+  isBodyRefusal(error: unknown): boolean {
+    return error !== undefined && this.streamState?.refusal === error
   }
 
   release(): void {
@@ -366,9 +372,15 @@ export class RustBatchSource {
     return this.bodyBytes
   }
 
-  private async drainStreamBytes(): Promise<Uint8Array> {
+  private drainStreamBytes(): Promise<Uint8Array> {
     const state = this.streamState
-    if (state === undefined) return this.toBytes() ?? NO_BODY_BYTES
+    if (state === undefined) return Promise.resolve(this.toBytes() ?? NO_BODY_BYTES)
+    // One drain serves every reader: a second would share the chunks out with the first.
+    state.drained ??= this.readStream(state)
+    return state.drained
+  }
+
+  private async readStream(state: ReqBodyStreamState): Promise<Uint8Array> {
     // Once a stream exists the chunks go to it and the queue below stays empty. A request that owns
     // it is read through its own prototype: the transport cap shadows the instance's readers.
     if (state.stream !== undefined) {
@@ -379,7 +391,7 @@ export class RustBatchSource {
           : unlimitedReaders(owner).arrayBuffer.call(owner)
       return new Uint8Array(await whole)
     }
-    const parts: Uint8Array[] = []
+    const parts: Uint8Array<ArrayBuffer>[] = []
     for (;;) {
       while (state.queue.length > 0) {
         const chunk = state.queue.shift()
@@ -400,7 +412,24 @@ export class RustBatchSource {
         })
       })
     }
-    return parts.length === 1 ? (parts[0] ?? NO_BODY_BYTES) : Buffer.concat(parts)
+    // Not `Buffer.concat`: a small result would be a view of Node's shared pool, reached by `req.body`.
+    let whole = parts.length === 1 ? parts[0] : undefined
+    if (whole === undefined) {
+      const total = parts.reduce((sum, part) => sum + part.byteLength, 0)
+      // Unpooled and not zeroed: every byte is written below.
+      whole = new Uint8Array(Buffer.allocUnsafeSlow(total).buffer, 0, total)
+      let offset = 0
+      for (const part of parts) {
+        whole.set(part, offset)
+        offset += part.byteLength
+      }
+    }
+    // Kept, as a buffered body is, so `request` still reads it.
+    if (whole.byteLength > 0) {
+      state.queue.push(whole)
+      state.queuedBytes = whole.byteLength
+    }
+    return whole
   }
 
   get body(): Request["body"] {

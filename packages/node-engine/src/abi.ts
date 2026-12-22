@@ -40,6 +40,7 @@ export const STREAM_CHUNK_BYTES = 256 * 1024
 export const CHUNK_FRAMING_HEADROOM = 64
 export const DEFAULT_OVERSIZE_WINDOW = 1_048_576
 export const PAYLOAD_TOO_LARGE_BODY = '{"ok":false,"error":"payload_too_large"}'
+export const PAYLOAD_TOO_LARGE_BUF = Buffer.from(PAYLOAD_TOO_LARGE_BODY)
 export const WEBSOCKET_REFUSAL = '{"ok":false,"error":"websocket_unsupported"}'
 export const BAD_REQUEST_BODY = "Bad Request"
 export const NO_BODY = new ArrayBuffer(0)

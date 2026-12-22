@@ -14,7 +14,7 @@ use conn::write_bytes_or_queue;
 pub(crate) use conn::WriteStepOutcome;
 pub(crate) use conn::{
     clone_live_tls, flush_write_buf_core, read_into_conn, tls_add_sni, tls_reload, tls_remove_sni,
-    write_buf_limit, ConnCore, DispatchFlushResult, FlushAction, ReadOutcome,
+    write_buf_limit, ConnCore, DispatchFlushResult, FlushAction, HalfClose, ReadOutcome,
 };
 pub(crate) use slab::{
     alloc_read_scratch, ensure_read_scratch, stash_body_buf, take_body_buf, ConnSlab, HasConnCore,
@@ -161,10 +161,10 @@ macro_rules! impl_reactor_server_common {
                 )
             }
 
-            pub fn half_close(&self, conn_id: u32) {
+            pub fn request_half_close(&self, conn_id: u32) {
                 let mut st = self.state.borrow_mut();
                 let st_ref = &mut *st;
-                st_ref.core.half_close_conn(&mut st_ref.conns, conn_id);
+                st_ref.core.request_half_close(&mut st_ref.conns, conn_id);
             }
 
             pub fn tick_now(&self) -> std::time::Instant {
@@ -429,10 +429,9 @@ impl ReactorCore {
         ))
     }
 
-    pub fn half_close_conn<T: HasConnCore>(&self, conns: &mut ConnSlab<T>, conn_id: u32) {
-        let dispatching = self.dispatching == Some(conn_id);
+    pub fn request_half_close<T: HasConnCore>(&self, conns: &mut ConnSlab<T>, conn_id: u32) {
         if let Some(conn) = conns.get_mut(conn_id) {
-            conn.core_mut().half_close(dispatching);
+            conn.core_mut().half_close = HalfClose::Requested;
         }
     }
 

@@ -170,12 +170,16 @@ export class ConnectTunnelSocket extends Duplex {
     const cb = this.drainCallback
     this.drainCallback = undefined
     if (cb !== undefined) cb(new Error("CONNECT tunnel closed"))
-    if (this.readableEnded) return
-    this.push(null)
     // The connection is gone, so nothing will end the writable side: close once the handler has
-    // what was received, or now when there is nothing for it to read.
-    if (this.readableLength === 0 && this.readableFlowing !== true) this.destroy()
-    else this.once("end", () => this.destroy())
+    // what was received, which it already has if the peer ended its side first.
+    if (this.readableEnded) {
+      this.destroy()
+      return
+    }
+    this.once("end", () => this.destroy())
+    this.push(null)
+    // A stream nobody is reading does not notice its own end without a read.
+    if (this.readableLength === 0) this.read(0)
   }
 
   onEngineDrain(): void {

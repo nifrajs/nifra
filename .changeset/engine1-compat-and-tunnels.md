@@ -9,5 +9,12 @@ Fix Node compatibility, CONNECT tunnel and HTTP/2 WebSocket bugs:
   running middleware after the head is published.
 - `req.socket.remoteAddress` is `undefined` when no peer is known, no longer `127.0.0.1`.
 - A tunnel whose peer resets now emits `close`.
-- `socket.end()` on an HTTP/1.1 tunnel ends only the server's side; the peer's bytes still arrive.
+- `socket.end()` on an HTTP/1.1 tunnel ends only the server's side; the peer's bytes still arrive. Over
+  TLS it sends `close_notify`, and a peer that then goes quiet is dropped by the idle timeout.
 - An HTTP/2 WebSocket frame split across DATA frames is reassembled.
+- Node compatibility matches `node:http` where it did not: a request header named `constructor` is kept,
+  a GET or HEAD body reaches `req`, `res` emits `close`, `setTimeout()` runs, and
+  `req.socket.getPeerCertificate()` returns names as objects.
+- A client that sends `identity;q=0` is given a coding for small and non-compressible bodies too, or 406.
+- With `streamRequestBodies`, `c.req` still reads a body the framework has already read, and an
+  over-limit read in a raw handler answers 413 instead of 500.

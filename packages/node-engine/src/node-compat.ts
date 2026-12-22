@@ -2,6 +2,7 @@ import diagnosticsChannel from "node:diagnostics_channel"
 import { IncomingMessage, type OutgoingHttpHeaders, ServerResponse } from "node:http"
 import type { Socket } from "node:net"
 import { Duplex } from "node:stream"
+import type { PeerCertificate } from "node:tls"
 import type { FetchHandler, PeerCertificateInfo } from "./options.ts"
 
 const chResponseCreated = diagnosticsChannel.channel("http.server.response.created")
@@ -38,6 +39,20 @@ function createIncomingMessage(
   return req
 }
 
+/** Node's shape: `set-cookie` is a list, every other name, already joined by `Headers`, a string. */
+function fillHeaders(req: IncomingMessage, headers: Headers): void {
+  const rawHeaders: string[] = []
+  headers.forEach((value, name) => {
+    rawHeaders.push(name, value)
+    if (name !== "set-cookie") req.headers[name] = value
+    else {
+      req.headers["set-cookie"] ??= []
+      req.headers["set-cookie"].push(value)
+    }
+  })
+  req.rawHeaders = rawHeaders
+}
+
 /**
  * Publish Node's `http.server.response.created`, `http.server.request.start`, and
  * `http.server.response.finish` diagnostics channels for auto-instrumentation agents when subscribed.
@@ -50,12 +65,7 @@ export function beginHttpDiagnostics(
   const parsedUrl = new URL(request.url)
   const socket = new CompatSocket(control?.clientIp, parsedUrl.protocol === "https:", control)
   const req = createIncomingMessage(request, parsedUrl, socket, control)
-  const rawHeaders: string[] = []
-  request.headers.forEach((value, name) => {
-    rawHeaders.push(name, value)
-    req.headers[name] = value
-  })
-  req.rawHeaders = rawHeaders
+  fillHeaders(req, request.headers)
   const res = new ServerResponse(req)
   if (chResponseCreated.hasSubscribers) {
     chResponseCreated.publish({ request: req, response: res })
@@ -90,6 +100,7 @@ export interface EngineRequestControl {
   readonly isH2?: boolean
   readonly rawUrl?: string | undefined
   readonly trailers?: Readonly<Record<string, string>>
+  readonly body?: Request["body"]
   writeInformational?(
     status: number,
     headers: Readonly<Record<string, string | readonly string[]>>,
@@ -124,6 +135,16 @@ export interface NodeMiddlewareContextLike {
 
 const HEAD_END = Buffer.from("\r\n\r\n")
 const BODYLESS_STATUSES = new Set([204, 205, 304])
+const MAX_TIMER_MS = 2_147_483_647
+
+type NodeCertificate = PeerCertificate & { issuerCertificate?: NodeCertificate }
+
+/** `tls.PeerCertificate`, as Node builds it: names as objects, `valid_from`, `subjectaltname`. */
+function toNodeCertificate(info: PeerCertificateInfo): NodeCertificate {
+  const certificate = info.x509.toLegacyObject()
+  if (info.issuerCertificate === undefined) return certificate
+  return { ...certificate, issuerCertificate: toNodeCertificate(info.issuerCertificate) }
+}
 
 interface CompatOutput {
   head(status: number, statusText: string, headers: Headers): void
@@ -184,6 +205,9 @@ export class CompatSocket extends Duplex {
   private readonly output: CompatOutput | undefined
   private headBuffer: Buffer | undefined = Buffer.alloc(0)
   private chunked: ChunkedOutput | undefined
+  private idle: NodeJS.Timeout | undefined
+  /** Who hears a timeout besides the socket, as `node:http` tells them. */
+  owner: { readonly req: IncomingMessage; readonly res: ServerResponse } | undefined
 
   constructor(
     remoteAddress: string | undefined,
@@ -197,12 +221,14 @@ export class CompatSocket extends Duplex {
       remoteAddress === undefined ? undefined : remoteAddress.includes(":") ? "IPv6" : "IPv4"
     this.encrypted = encrypted
     this.control = control
-    this.authorized = control?.getPeerCertificate?.() != null
+    // The engine refuses a certificate it cannot verify, so one that is present is authorized.
+    this.authorized = encrypted && control?.getPeerCertificate?.() != null
     this.output = output
   }
 
-  getPeerCertificate(detailed = false): PeerCertificateInfo | NonNullable<unknown> {
-    return this.control?.getPeerCertificate?.(detailed) ?? {}
+  getPeerCertificate(detailed = false): NodeCertificate | Record<string, never> {
+    const info = this.control?.getPeerCertificate?.(detailed)
+    return info == null ? {} : toNodeCertificate(info)
   }
 
   override _read(): void {}
@@ -212,6 +238,7 @@ export class CompatSocket extends Duplex {
     encoding: BufferEncoding,
     callback: (error?: Error | null) => void,
   ): void {
+    this.touch()
     try {
       let bytes = Buffer.isBuffer(chunk)
         ? chunk
@@ -275,8 +302,38 @@ export class CompatSocket extends Duplex {
     callback()
   }
 
-  setTimeout(): this {
+  override _destroy(error: Error | null, callback: (error?: Error | null) => void): void {
+    clearTimeout(this.idle)
+    callback(error)
+  }
+
+  /** `net.Socket`'s idle timer: restarted by traffic, and `0` switches it off. */
+  setTimeout(ms: number, callback?: () => void): this {
+    if (!(ms >= 0)) throw new RangeError(`Invalid timeout: ${ms}`)
+    clearTimeout(this.idle)
+    this.idle = undefined
+    if (ms === 0) {
+      if (callback !== undefined) this.removeListener("timeout", callback)
+      return this
+    }
+    if (callback !== undefined) this.once("timeout", callback)
+    if (!this.destroyed) {
+      this.idle = setTimeout(() => this.expire(), Math.min(ms, MAX_TIMER_MS)).unref()
+    }
     return this
+  }
+
+  touch(): void {
+    this.idle?.refresh()
+  }
+
+  // As `node:http`: a timeout that neither the request nor the response hears closes the connection.
+  private expire(): void {
+    const { req, res } = this.owner ?? {}
+    const reqHeard = req !== undefined && !req.complete && req.emit("timeout", this)
+    const resHeard = res?.emit("timeout", this) === true
+    this.emit("timeout")
+    if (!reqHeard && !resHeard) this.destroy()
   }
 
   setNoDelay(): this {
@@ -413,24 +470,14 @@ export function createNodeCompat(request: Request): NodeCompatPair {
     unwindWrite(error)
   }
   socket.on("error", onSocketFailure)
-  socket.once("close", () => onSocketFailure(new Error("Node response socket closed")))
+  socket.once("close", () => {
+    // A response that went out whole has nothing to fail, and no error is built for it.
+    if (socket.writableFinished && committedHeaders !== undefined) return
+    onSocketFailure(new Error("Node response socket closed"))
+  })
 
   const req = createIncomingMessage(request, parsedUrl, socket, control)
-  const rawHeaders: string[] = []
-  request.headers.forEach((value, name) => {
-    rawHeaders.push(name, value)
-    const prev = req.headers[name]
-    if (prev === undefined) {
-      req.headers[name] = value
-    } else if (Array.isArray(prev)) {
-      prev.push(value)
-    } else if (name === "set-cookie") {
-      req.headers[name] = [prev, value]
-    } else {
-      req.headers[name] = `${prev}, ${value}`
-    }
-  })
-  req.rawHeaders = rawHeaders
+  fillHeaders(req, request.headers)
   if (control?.trailers !== undefined) {
     const preTrailers: Record<string, string | undefined> = Object.create(null)
     for (const [k, v] of Object.entries(control.trailers)) preTrailers[k] = v
@@ -462,10 +509,14 @@ export function createNodeCompat(request: Request): NodeCompatPair {
     if (pumping || req.complete || req.destroyed) return
     pumping = true
     try {
-      reader ??= request.body?.getReader()
+      // Fetch gives a GET or HEAD `Request` no body; the engine has the one that was sent, and
+      // `node:http` delivers it.
+      const bodyless = request.method === "GET" || request.method === "HEAD"
+      reader ??= (bodyless ? control?.body : request.body)?.getReader()
       while (reader !== undefined && !req.destroyed) {
         const next = await reader.read()
         if (next.done) break
+        socket.touch()
         const { buffer, byteOffset, byteLength } = next.value
         if (byteLength > 0 && !req.push(Buffer.from(buffer, byteOffset, byteLength))) return
       }
@@ -503,9 +554,11 @@ export function createNodeCompat(request: Request): NodeCompatPair {
   const res = new ServerResponse(req)
   res.useChunkedEncodingByDefault = false
   res.assignSocket(req.socket)
+  socket.owner = { req, res }
   res.on("finish", () => {
     cleanup()
-    if (!socket.writableEnded) socket.end()
+    // The exchange is over: closing the socket is what makes `res` emit `close`.
+    socket.end(() => socket.destroy())
   })
 
   if (control?.writeInformational !== undefined) {
@@ -540,6 +593,22 @@ export function createNodeCompat(request: Request): NodeCompatPair {
   }
 }
 
+/** Express 5's test for an async listener: any thenable, a native promise or not. */
+function watchRejection(out: unknown, onRejected: (error: unknown) => void): void {
+  if (typeof out !== "object" || out === null || !("then" in out)) return
+  if (typeof out.then === "function") out.then(undefined, onRejected)
+}
+
+/** Fail the exchange, unless its response has ended: a whole response is not cut off after the fact. */
+function failExchange(pair: NodeCompatPair, error: Error): boolean {
+  if (pair.res.writableEnded) {
+    process.emitWarning(error)
+    return false
+  }
+  pair.socket.destroy(error)
+  return true
+}
+
 /**
  * Wrap a Node `http.RequestListener` — including an entire Express application (`express()`) —
  * into a Web `FetchHandler` + fetch function that runs directly inside `@nifrajs/node-engine` `serve()`.
@@ -550,14 +619,14 @@ export function fromNodeHandler(
   const fetchFn = (request: Request): Promise<Response> => {
     const pair = createNodeCompat(request)
     const fail = (err: unknown): void => {
-      pair.socket.destroy(
+      failExchange(
+        pair,
         err instanceof Error ? err : new Error("Node handler failed", { cause: err }),
       )
     }
     try {
       // An async listener (Express 5) rejects instead of throwing.
-      const out: unknown = handler(pair.req, pair.res)
-      if (out instanceof Promise) out.catch(fail)
+      watchRejection(handler(pair.req, pair.res), fail)
     } catch (err) {
       fail(err)
     }
@@ -620,8 +689,7 @@ export function fromNodeMiddleware(
         chainDone = true
         const error =
           caught instanceof Error ? caught : new Error("Node middleware failed", { cause: caught })
-        fail(error)
-        pair.socket.destroy(error)
+        if (failExchange(pair, error)) fail(error)
       }
       const step = (err?: unknown): void => {
         if (chainDone || pair.res.writableEnded || pair.socket.destroyed) return
@@ -637,8 +705,7 @@ export function fromNodeMiddleware(
           return
         }
         try {
-          const out: unknown = mw(pair.req, pair.res, step)
-          if (out instanceof Promise) out.catch(abort)
+          watchRejection(mw(pair.req, pair.res, step), abort)
         } catch (caught) {
           abort(caught)
         }

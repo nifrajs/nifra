@@ -22,9 +22,8 @@ pub(crate) fn has_batch_room(st: &UvHttpShared, needed_data: usize) -> bool {
 pub(crate) fn conn_has_pending(s: &ConnMetaSlot) -> bool {
     s.pending_head != 0
         || s.has_h1_pending()
-        || s.h1_tunnel
-            .as_ref()
-            .is_some_and(|tunnel| !(tunnel.local_ended && tunnel.peer_ended))
+        // Once this side has ended, a quiet peer is idle like any other connection.
+        || s.h1_tunnel.as_ref().is_some_and(|tunnel| !tunnel.local_ended)
         || !s.h2_tunnels.is_empty()
         || s.h2
             .as_ref()

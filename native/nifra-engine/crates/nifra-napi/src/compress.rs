@@ -43,7 +43,7 @@ pub(crate) fn compression_plan(
     if !compression.enabled || status < 200 || matches!(status, 204 | 205 | 304) {
         return None;
     }
-    if body_len == 0 || body_len < compression.min_bytes {
+    if body_len == 0 {
         return None;
     }
     let mut has_ce = false;
@@ -65,12 +65,26 @@ pub(crate) fn compression_plan(
             content_type = Some(v);
         }
     }
-    if has_ce || no_transform || !nifra_http::compress::is_compressible_content_type(content_type) {
+    if has_ce || no_transform {
+        return None;
+    }
+    // Size and media type only say whether a coding is worth it; a client that refuses identity has
+    // asked for one regardless.
+    let worthwhile = body_len >= compression.min_bytes
+        && nifra_http::compress::is_compressible_content_type(content_type);
+    // Most small replies leave here, without their request's headers being read again.
+    if !worthwhile
+        && pending.h2_headers().is_none()
+        && !nifra_http::compress::may_weigh_zero(pending.raw_head.as_bytes(batch_heads))
+    {
+        return None;
+    }
+    let (encoding, identity_allowed) =
+        negotiate_pending_encoding(compression, pending, batch_heads);
+    if !worthwhile && identity_allowed {
         return None;
     }
     let append_vary = header_needs_vary_ae(pairs);
-    let (encoding, identity_allowed) =
-        negotiate_pending_encoding(compression, pending, batch_heads);
     (encoding.is_some() || append_vary || !identity_allowed).then_some(CompressionPlan {
         encoding,
         append_vary,

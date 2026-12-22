@@ -33,6 +33,7 @@ import {
   INTERNAL_ERROR_BUF,
   MAX_BUFFERED_RESPONSE_BYTES,
   MAX_NATIVE_LENGTH,
+  PAYLOAD_TOO_LARGE_BUF,
   type RustAddon,
   type RustUvServer,
   STREAM_CHUNK_BYTES,
@@ -359,7 +360,8 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
   const queue = createResponseQueue(uvServer, bufs, bufferedResponseLimit, report)
 
   const fail = (source: RustBatchSource, error: unknown): void => {
-    report?.(error)
+    const refused = source.isBodyRefusal(error)
+    if (!refused) report?.(error)
     if (!source.aborted && !source.settled) {
       // The engine throws when it fails here; this is the last handler, so it only reports.
       try {
@@ -367,8 +369,12 @@ export function serve(app: FetchHandler, options: ServeOptions): Promise<EngineS
           // A clean end would tell the client (and any cache) the truncated body is whole.
           uvServer.abortStream(source.requestId)
         } else {
-          source.responseStatus = 500
-          uvServer.respondPrepared(source.requestId, queue.tpl500, INTERNAL_ERROR_BUF)
+          source.responseStatus = refused ? 413 : 500
+          uvServer.respondPrepared(
+            source.requestId,
+            refused ? queue.tpl413 : queue.tpl500,
+            refused ? PAYLOAD_TOO_LARGE_BUF : INTERNAL_ERROR_BUF,
+          )
           source.headWritten = true
         }
       } catch (engineError) {
