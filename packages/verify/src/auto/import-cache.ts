@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs"
+import { existsSync, realpathSync } from "node:fs"
 import { createRequire } from "node:module"
 import { dirname, resolve, sep } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -6,6 +6,16 @@ import ts from "typescript"
 import type { DiscoveredProject } from "./discover.ts"
 
 const require = createRequire(import.meta.url)
+
+/** Whether nothing of the import is left at run time: `import type`, or every binding `type`. */
+function erasedImport(clause: ts.ImportClause | undefined): boolean {
+  if (clause === undefined) return false
+  if (clause.isTypeOnly) return true
+  const bindings = clause.namedBindings
+  if (clause.name !== undefined || bindings === undefined || !ts.isNamedImports(bindings))
+    return false
+  return bindings.elements.length > 0 && bindings.elements.every((element) => element.isTypeOnly)
+}
 
 /**
  * Whether importing `absPath` runs only code from modules inside the pure subset. Importing runs a
@@ -19,7 +29,7 @@ function closureIsPure(absPath: string, project: DiscoveredProject, seen: Set<st
   const source = ts.createSourceFile(module.relPath, module.content, ts.ScriptTarget.Latest, true)
   return source.statements.every((statement) => {
     if (ts.isImportDeclaration(statement)) {
-      if (statement.importClause?.isTypeOnly === true) return true
+      if (erasedImport(statement.importClause)) return true
     } else if (ts.isExportDeclaration(statement)) {
       if (statement.isTypeOnly || statement.moduleSpecifier === undefined) return true
     } else return true
@@ -28,7 +38,9 @@ function closureIsPure(absPath: string, project: DiscoveredProject, seen: Set<st
     if (specifier.text.startsWith("@nifrajs/")) return true
     if (!specifier.text.startsWith(".")) return false
     const base = resolve(dirname(absPath), specifier.text)
-    const target = [base, `${base}.ts`, `${base}.tsx`, resolve(base, "index.ts")].find((path) =>
+    // TypeScript sources are imported under `.js` names; a real file of that name wins, as in Bun.
+    const stem = existsSync(base) ? base : base.replace(/\.[mc]?jsx?$/, "")
+    const target = [base, `${stem}.ts`, `${stem}.tsx`, resolve(base, "index.ts")].find((path) =>
       project.pureModules.some((candidate) => candidate.absPath === path),
     )
     return target !== undefined && closureIsPure(target, project, seen)

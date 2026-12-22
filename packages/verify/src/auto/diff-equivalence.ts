@@ -15,6 +15,7 @@ import {
 } from "@nifrajs/verify-core"
 import ts from "typescript"
 import type { DiscoveredModule, DiscoveredProject } from "./discover.ts"
+import { moduleSlug } from "./discover.ts"
 
 const SAFE_GIT_REF_RE = /^[A-Za-z0-9._/~^-]+$/
 
@@ -90,6 +91,7 @@ function extractExportedFunctionSources(
 function inferSimpleDomain(
   typeText: string | undefined,
   mod: DiscoveredModule,
+  seen: ReadonlySet<string> = new Set(),
 ): DomainType | undefined {
   if (typeText === undefined) return undefined
   const cleaned = typeText.replace(/^readonly\s+/, "").trim()
@@ -118,10 +120,11 @@ function inferSimpleDomain(
     if (first !== undefined) return v.enum(first, ...rest)
   }
   const iface = mod.interfaces[cleaned]
-  if (iface !== undefined) {
+  // A type that reaches itself has no finite domain.
+  if (iface !== undefined && !seen.has(cleaned)) {
     const fields: Record<string, DomainType> = {}
     for (const [k, t] of Object.entries(iface.fields)) {
-      const lowered = inferSimpleDomain(t, mod)
+      const lowered = inferSimpleDomain(t, mod, new Set([...seen, cleaned]))
       if (lowered === undefined) return undefined
       fields[k] = lowered
     }
@@ -177,7 +180,7 @@ export function extractDiffEquivalenceProofs(
 
       proofs.push(
         defineEquivalenceProof({
-          id: `auto.diff.equivalence.${mod.relPath.replace(/\.tsx?$/, "").replaceAll("/", ".")}.${fnMeta.name}`,
+          id: `auto.diff.equivalence.${moduleSlug(mod.relPath)}.${fnMeta.name}`,
           module: mod.relPath,
           domain,
           before: before.source,

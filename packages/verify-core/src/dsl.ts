@@ -16,6 +16,7 @@ import {
   type SmtValue,
 } from "./smt/compiler.ts"
 import { runZ3, type SmtRunOptions } from "./smt/z3.ts"
+import { uncheckable } from "./uncheckable.ts"
 
 export type ObligationKind =
   | "smt-authz"
@@ -185,7 +186,7 @@ export async function verifyPolicyProof(
   try {
     return await dischargePolicy(proof, options)
   } catch (error) {
-    return uncompilable("smt-authz", proof, error)
+    return uncheckable("smt-authz", "NF-V103", proof, error)
   }
 }
 
@@ -370,7 +371,7 @@ export async function verifyContractProof(
   try {
     return await dischargeContract(proof, options)
   } catch (error) {
-    return uncompilable("smt-contract", proof, error)
+    return uncheckable("smt-contract", "NF-V103", proof, error)
   }
 }
 
@@ -487,40 +488,6 @@ async function dischargeContract(
   }
 
   return buildSmtRunReport(obligations, diagnostics, solverVersion)
-}
-
-/** A predicate outside the compiler's subset is that proof's error, not the end of the run. */
-function uncompilable(
-  kind: "smt-authz" | "smt-contract",
-  proof: { readonly id: string; readonly module?: string },
-  error: unknown,
-): ProofRunReport {
-  const cause = error instanceof Error ? error.message : String(error)
-  const message = `Proof "${proof.id}" could not be compiled: ${cause}`
-  return buildSmtRunReport(
-    [
-      Object.freeze({
-        id: proof.id,
-        kind,
-        module: proof.module ?? "<inline>",
-        specHash: sha256(message),
-        status: "error",
-        solverMs: 0,
-        error: message,
-      }),
-    ],
-    [
-      verifyDiagnostic({
-        code: "NF-V103",
-        severity: "error",
-        // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
-        ...(proof.module === undefined ? {} : { file: proof.module }),
-        message,
-        evidence: [`proof:${proof.id}`],
-      }),
-    ],
-    undefined,
-  )
 }
 
 const allOf = (conditions: readonly string[]): string =>

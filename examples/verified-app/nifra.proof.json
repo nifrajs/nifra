@@ -1,6 +1,6 @@
 {
   "assumedBoundaries": [],
-  "contentHash": "54d68dea256a90c63722c9bbf25332cd08e6b0cc9c288766fd373cb03ed4c42f",
+  "contentHash": "3b782a1749bc306bdabede9ed8a883c9ff022e776c5754ae36679ee1830a3262",
   "manifestContentHash": "6847b4a8bbee1b2588388cd006b357cb7f64739d7efa2f442ff1a01548c95548",
   "obligations": [
     {
@@ -15,7 +15,7 @@
       "id": "auto.policy.backend.policy.canReadOrder#noCrossTenantAccess",
       "kind": "smt-authz",
       "module": "backend/policy.ts",
-      "solverMs": 7,
+      "solverMs": 6,
       "specHash": "2bcc05fd77a3ab47476fa83f6eed6e09a31f65833d61df87c148a265b94dade7",
       "status": "proved"
     },
@@ -23,7 +23,7 @@
       "id": "auto.policy.backend.policy.canReadOrder#roleMonotonicity_guest_to_member",
       "kind": "smt-authz",
       "module": "backend/policy.ts",
-      "solverMs": 6,
+      "solverMs": 5,
       "specHash": "a62ca592ec22f945d54de594b4e09783dc85c1cea731f279f396243076dea954",
       "status": "proved"
     },
@@ -31,7 +31,7 @@
       "id": "auto.policy.backend.policy.canReadOrder#roleMonotonicity_member_to_admin",
       "kind": "smt-authz",
       "module": "backend/policy.ts",
-      "solverMs": 6,
+      "solverMs": 5,
       "specHash": "46e91063176dc65b13390a59d3ffad683fe1940dc6f3cda328d2c04fc73fb2c5",
       "status": "proved"
     },
@@ -85,7 +85,7 @@
       "kind": "smt-contract",
       "module": "backend/policy.ts",
       "solverMs": 9,
-      "specHash": "9f45279ef5a8df2eca4a6518f66a94f376411b45ca2d1b74dab4cdac6a205eb4",
+      "specHash": "52a2aacf9cd6cc4dba4babfd1807ca72e2c1970d402366105b7c6e9fdd95bd64",
       "status": "proved"
     }
   ],

@@ -42,7 +42,10 @@ async function solver(body: string): Promise<string> {
   return path
 }
 
-describe("solver runner fails closed", () => {
+// The stand-in solvers are shell scripts.
+const shell = process.platform !== "win32"
+
+describe.skipIf(!shell)("solver runner fails closed", () => {
   test.each([
     ["cat >/dev/null; echo unknown", "unknown"],
     ["cat >/dev/null; echo garbage", "error"],
@@ -92,12 +95,15 @@ describe("equivalence verdicts", () => {
     },
   )
 
-  test("an unsupported construct or an undecided solver proves nothing", async () => {
-    expect((await equivalence("(x) => { while (x) {} }")).obligations[0]?.status).toBe("error")
-    const unknown = await solver("cat >/dev/null; echo unknown")
-    const report = await equivalence("(x) => ({ sign: x > 0 ? 1 : 0 })", unknown)
-    expect([report.ok, report.obligations[0]?.status]).toEqual([false, "unknown"])
-  })
+  test.skipIf(!shell)(
+    "an unsupported construct or an undecided solver proves nothing",
+    async () => {
+      expect((await equivalence("(x) => { while (x) {} }")).obligations[0]?.status).toBe("error")
+      const unknown = await solver("cat >/dev/null; echo unknown")
+      const report = await equivalence("(x) => ({ sign: x > 0 ? 1 : 0 })", unknown)
+      expect([report.ok, report.obligations[0]?.status]).toEqual([false, "unknown"])
+    },
+  )
 })
 
 describe("policy and contract failures", () => {
@@ -407,7 +413,7 @@ describe("policy and contract verdicts", () => {
     ])
   })
 
-  test("an undecided solver is not a proof", async () => {
+  test.skipIf(!shell)("an undecided solver is not a proof", async () => {
     const z3Path = await solver("cat >/dev/null; echo unknown")
     for (const report of [
       await verifyPolicyProof(ranked, { z3Path }),

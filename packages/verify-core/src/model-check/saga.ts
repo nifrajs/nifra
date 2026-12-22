@@ -7,8 +7,10 @@
  */
 
 import { createHash } from "node:crypto"
+import { canonicalJson } from "../canonical-json.ts"
 import { type VerifyDiagnostic, verifyDiagnostic } from "../diagnostics.ts"
 import type { DischargedObligation, ProofRunReport } from "../dsl.ts"
+import { uncheckable } from "../uncheckable.ts"
 
 export interface SagaStepSpec<TState> {
   readonly name: string
@@ -73,16 +75,6 @@ interface SagaNode<TState> {
   readonly trace: readonly string[]
 }
 
-function stableStringify(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value)
-  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`
-  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
-  const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
-    a < b ? -1 : a > b ? 1 : 0,
-  )
-  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`).join(",")}}`
-}
-
 function sha256(text: string): string {
   return createHash("sha256").update(text).digest("hex")
 }
@@ -92,12 +84,24 @@ export function verifySaga<TState>(
   proof: SagaProofDefinition<TState>,
   options: SagaCheckOptions = {},
 ): ProofRunReport {
+  try {
+    return exploreSaga(proof, options)
+  } catch (error) {
+    // A state or response outside canonical JSON cannot be compared: this proof fails, not the run.
+    return uncheckable("saga-interleaving", "NF-V104", proof, error)
+  }
+}
+
+function exploreSaga<TState>(
+  proof: SagaProofDefinition<TState>,
+  options: SagaCheckOptions = {},
+): ProofRunReport {
   const startMs = Date.now()
   const maxStates = options.maxStates ?? 50_000
   const maxRetries = options.maxRetries ?? 1
   const modulePath = proof.module ?? "<inline>"
   const specHash = sha256(
-    stableStringify({
+    canonicalJson({
       id: proof.id,
       initialState: proof.initialState,
       steps: proof.steps.map((s) => ({
@@ -125,7 +129,7 @@ export function verifySaga<TState>(
     trace: [],
   }
   const keyOf = (n: SagaNode<TState>): string =>
-    `${n.phase}:${n.stepIndex}:${n.retriesUsed}:${n.applied}:${stableStringify(n.appState)}`
+    `${n.phase}:${n.stepIndex}:${n.retriesUsed}:${n.applied}:${canonicalJson(n.appState)}`
 
   visited.add(keyOf(initialNode))
   queue.push(initialNode)

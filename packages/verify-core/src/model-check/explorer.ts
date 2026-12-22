@@ -7,6 +7,7 @@ import { createHash } from "node:crypto"
 import { canonicalJson } from "../canonical-json.ts"
 import { type VerifyDiagnostic, verifyDiagnostic } from "../diagnostics.ts"
 import type { DischargedObligation, ProofRunReport } from "../dsl.ts"
+import { uncheckable } from "../uncheckable.ts"
 
 export interface StateMachineLivenessRule<State> {
   readonly name: string
@@ -94,6 +95,18 @@ function traceOf<State>(node: ExploredNode<State>): string[] {
 
 /** Exhaustively explore a finite state machine via BFS and discharge safety, identity, and liveness obligations. */
 export function verifyStateMachine<State, Event extends string>(
+  machine: StateMachineDefinition<State, Event>,
+  options: StateMachineCheckOptions = {},
+): ProofRunReport {
+  try {
+    return exploreMachine(machine, options)
+  } catch (error) {
+    // A state or response outside canonical JSON cannot be compared: this proof fails, not the run.
+    return uncheckable("state-machine-safety", "NF-V201", machine, error)
+  }
+}
+
+function exploreMachine<State, Event extends string>(
   machine: StateMachineDefinition<State, Event>,
   options: StateMachineCheckOptions = {},
 ): ProofRunReport {

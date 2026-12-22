@@ -52,6 +52,10 @@ Ensure you have Bun installed (version `>=1.3.0` is required):
 curl -fsSL https://bun.sh/install | bash
 ```
 
+The formal-verification tests (`packages/verify*`, and the `nifra verify` tests in the CLI) also need
+[Z3](https://github.com/Z3Prover/z3) on your `PATH`, or `NIFRA_Z3_PATH` pointing at it
+(`brew install z3`, `apt-get install z3`).
+
 ### 2. Install Dependencies
 
 Clone the repository and install dependencies from the root:

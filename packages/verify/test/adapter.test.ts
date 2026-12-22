@@ -3,7 +3,6 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { server } from "@nifrajs/core/server"
-import { t } from "@nifrajs/schema"
 import { discoverVerifiableModules } from "../src/auto/discover.ts"
 import { slicePureDecisionCore } from "../src/auto/slice.ts"
 import {
@@ -60,6 +59,8 @@ describe("preset and coverage", () => {
 })
 
 describe("backend extraction", () => {
+  const CORE = new URL("../../core/src/server.ts", import.meta.url).pathname
+  const SCHEMA = new URL("../../schema/src/index.ts", import.meta.url).pathname
   const files = {
     "backend/policy.ts": `
 export interface Actor { readonly tenantId: string; readonly role: "guest" | "member" | "admin"; readonly level: number }
@@ -76,22 +77,24 @@ export function compensateReserve(s: Hold): Hold { return { reserved: false, cha
 export function executeCharge(s: Hold): Hold { return { reserved: s.reserved, charged: true, count: s.count } }
 export function compensateCharge(s: Hold): Hold { return { reserved: s.reserved, charged: false, count: s.count } }
 `,
-    "backend/app.ts": `import { spend } from "./policy.ts"
-export const app = server().post("/spend", (c) => spend(c.body.balance, c.body.amount))
+    "backend/app.ts": `import { server } from "${CORE}"
+import { t } from "${SCHEMA}"
+import { spend } from "./policy.ts"
+const amount = t.integer({ minimum: 0, maximum: 100 })
+export const app = server().post(
+  "/spend",
+  { body: t.object({ balance: amount, amount }), response: t.object({ remaining: amount }) },
+  (c) => spend(c.body.balance, c.body.amount),
+)
 `,
   }
 
   test("policy, route contract and saga proofs come from the code and hold", async () => {
     const cwd = await project(files)
-    const amount = t.integer({ minimum: 0, maximum: 100 })
-    const source = server().post(
-      "/spend",
-      {
-        body: t.object({ balance: amount, amount }),
-        response: t.object({ remaining: amount }),
-      },
-      () => ({ remaining: 0 }),
-    )
+    process.env.NIFRA_ROUTE_SITES = "1"
+    const { app: source } = await import(join(cwd, "backend/app.ts")).finally(() => {
+      delete process.env.NIFRA_ROUTE_SITES
+    })
     const found = await autoExtractProjectProofs(cwd, { source })
     const kinds = found.proofs.map((p) => p.kind).sort()
     expect(kinds).toEqual(["contract-proof", "policy-proof", "saga-proof"])

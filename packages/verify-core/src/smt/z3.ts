@@ -8,6 +8,7 @@
 
 import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
+import { delimiter, join } from "node:path"
 
 export type SmtStatus = "unsat" | "sat" | "unknown" | "error"
 
@@ -44,9 +45,10 @@ export function resolveZ3Binary(explicit?: string): string | undefined {
     cachedZ3Path = envPath
     return envPath
   }
-  const pathDirs = (process.env.PATH ?? "").split(":").filter(Boolean)
+  const binary = process.platform === "win32" ? "z3.exe" : "z3"
+  const pathDirs = (process.env.PATH ?? "").split(delimiter).filter(Boolean)
   for (const dir of pathDirs) {
-    const candidate = `${dir}/z3`
+    const candidate = join(dir, binary)
     if (existsSync(candidate)) {
       cachedZ3Path = candidate
       return candidate

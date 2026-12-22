@@ -16,6 +16,7 @@ import {
   type StateMachineLivenessRule,
 } from "@nifrajs/verify-core"
 import type { DiscoveredProject } from "./discover.ts"
+import { moduleSlug } from "./discover.ts"
 import { createModuleImporter } from "./import-cache.ts"
 
 export interface UiExtractResult {
@@ -195,7 +196,7 @@ export async function extractUiProofs(
       stateMachinesAutoProved += 1
       proofs.push(
         defineStateMachine({
-          id: `auto.ui.state-machine.${mod.relPath.replace(/\.tsx?$/, "").replaceAll("/", ".")}.${fnMeta.name}`,
+          id: `auto.ui.state-machine.${moduleSlug(mod.relPath)}.${fnMeta.name}`,
           module: mod.relPath,
           initial,
           events,
@@ -257,7 +258,7 @@ export async function extractUiProofs(
       predictiveCapabilitiesAutoProved += 1
       proofs.push(
         definePredictiveProof({
-          id: `auto.ui.predictive.${mod.relPath.replace(/\.tsx?$/, "").replaceAll("/", ".")}.${stem.toLowerCase()}`,
+          id: `auto.ui.predictive.${moduleSlug(mod.relPath)}.${stem.toLowerCase()}`,
           module: mod.relPath,
           initialState,
           actions,

@@ -18,3 +18,7 @@ What a proof claims is narrower than "the code is correct":
 
 `nifra verify` and the `nifra_verify` MCP tool now run formal verification. The package-script
 feedback plan they ran by default is gone; `--release` still runs the release plan.
+
+A route is proved through a helper only when the registration the running app reports uses a handler
+that does nothing but pass validated request values to it and return the result. Arithmetic has to be
+exact only on the paths that run it.

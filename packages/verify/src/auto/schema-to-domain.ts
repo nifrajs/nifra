@@ -68,6 +68,8 @@ export function jsonSchemaToDomain(schema: JsonSchema | undefined): DomainType |
     const fields: Record<string, DomainType> = {}
     for (const [key, propSchema] of Object.entries(schema.properties)) {
       if (!SAFE_IDENT_RE.test(key)) continue
+      // An optional property may be absent, which no symbolic domain models.
+      if (!Array.isArray(schema.required) || !schema.required.includes(key)) return undefined
       // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
       const lowered = jsonSchemaToDomain(propSchema as JsonSchema)
       if (lowered === undefined) return undefined

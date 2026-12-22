@@ -1504,8 +1504,13 @@ const verifySpec: CommandSpec<VerifyInput, VerifyCommandOutput> = {
   },
   async run(value, ctx) {
     if (value.release === true) {
-      const { collectReleaseVerification } = await import("./release-verification.ts")
-      return collectReleaseVerification(ctx.cwd, { mode: "release" })
+      const { collectReleaseVerification, printReleaseProgress } = await import(
+        "./release-verification.ts"
+      )
+      return collectReleaseVerification(ctx.cwd, {
+        mode: "release",
+        onProgress: printReleaseProgress,
+      })
     }
     if (value.replay !== undefined) {
       const { runVerifyReplay } = await import("./verify-tool.ts")

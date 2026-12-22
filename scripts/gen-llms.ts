@@ -732,7 +732,13 @@ for (const p of pkgs) {
   const readme = `${p.dir}/README.md`
   if (!existsSync(readme)) continue
   // Demote the README's own H1 so the package name is a consistent H2 under this section.
-  const body = read(readme).replace(/^#\s+/, "## ")
+  // A package-relative link would resolve against the corpus, which sits elsewhere.
+  const body = read(readme)
+    .replace(/^#\s+/, "## ")
+    .replaceAll(
+      "](./LLM.md)",
+      `](https://github.com/nifrajs/nifra/blob/main/${p.dir.replace(`${ROOT}/`, "")}/LLM.md)`,
+    )
   parts.push("", body.trim(), "")
 }
 parts.push(

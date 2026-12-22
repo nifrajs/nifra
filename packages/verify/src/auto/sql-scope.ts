@@ -15,6 +15,7 @@ import {
 } from "@nifrajs/verify-core"
 import ts from "typescript"
 import type { DiscoveredProject } from "./discover.ts"
+import { moduleSlug } from "./discover.ts"
 
 export interface SqlTenantScopeOptions {
   /** Optional relative paths or `"file:table"` tokens explicitly exempted (e.g. admin jobs). */
@@ -72,21 +73,30 @@ function collectTenantScopedTables(project: DiscoveredProject): Set<string> {
   return tables
 }
 
+function unwrapped(node: ts.Expression): ts.Expression {
+  return ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node)
+    ? unwrapped(node.expression)
+    : node
+}
+
 /**
  * Whether a `where` condition restricts rows to one tenant: an `eq` on the queried table's tenant
  * column, alone or as a term of an `and`. The column name appearing elsewhere restricts nothing.
  */
-function filtersByTenant(node: ts.Expression, table: string): boolean {
+function filtersByTenant(wrapped: ts.Expression, table: string): boolean {
+  const node = unwrapped(wrapped)
   if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression)) return false
   if (node.expression.text === "and") return node.arguments.some((a) => filtersByTenant(a, table))
   if (node.expression.text !== "eq") return false
-  return node.arguments.some(
-    (argument) =>
-      ts.isPropertyAccessExpression(argument) &&
-      ts.isIdentifier(argument.expression) &&
-      argument.expression.text === table &&
-      TENANT_COLUMN_NAMES.has(argument.name.text),
-  )
+  return node.arguments
+    .map(unwrapped)
+    .some(
+      (argument) =>
+        ts.isPropertyAccessExpression(argument) &&
+        ts.isIdentifier(argument.expression) &&
+        argument.expression.text === table &&
+        TENANT_COLUMN_NAMES.has(argument.name.text),
+    )
 }
 
 /** The scoped tables by the names this module knows them under, `import { a as b }` included. */
@@ -200,7 +210,7 @@ export function checkSqlTenantScope(
     const specHash = sha256Hex(
       `${mod.relPath}\n${[...scopedTables].sort().join(",")}\n${mod.content}`,
     )
-    const id = `auto.sql.tenant-scope.${mod.relPath.replace(/\.tsx?$/, "").replaceAll("/", ".")}`
+    const id = `auto.sql.tenant-scope.${moduleSlug(mod.relPath)}`
 
     if (unguarded.length === 0) {
       obligations.push(

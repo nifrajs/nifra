@@ -23,6 +23,7 @@ import {
   verifyDiagnostic,
 } from "@nifrajs/verify-core"
 import type { DiscoveredProject } from "./discover.ts"
+import { moduleSlug } from "./discover.ts"
 
 export interface TlaModelProofDefinition {
   readonly kind: "tla-model"
@@ -104,19 +105,39 @@ const STATEFUL_TS_RE = /^[ \t]*let[ \t]+[A-Za-z_][A-Za-z0-9_]*\b/m
 /** Serialize all `tla.check()` invocations because `tla` runs one check at a time in-process. */
 let tlaCheckQueue: Promise<unknown> = Promise.resolve()
 
-function enqueueTlaCheck<T>(fn: (track: Track) => Promise<T>): Promise<T> {
+function enqueueTlaCheck<T>(fn: (track: Track) => Promise<T>, waitMs: number): Promise<T> {
   // A timeout answers the caller but does not stop the check, so the queue also waits for it.
   const running: Promise<unknown>[] = []
   const track: Track = (promise) => {
     running.push(promise)
     return promise
   }
-  const next = tlaCheckQueue.then(() => fn(track))
-  tlaCheckQueue = next.then(
-    () => Promise.allSettled(running),
-    () => Promise.allSettled(running),
-  )
-  return next
+  let started = false
+  let expired = false
+  const turn = tlaCheckQueue.then(() => {
+    if (expired) return undefined
+    started = true
+    return fn(track)
+  })
+  const settled = () => Promise.allSettled(running)
+  tlaCheckQueue = turn.then(settled, settled)
+  return new Promise<T>((resolvePromise, reject) => {
+    const timer = setTimeout(() => {
+      if (started) return
+      expired = true
+      reject(new Error(`tla-ts timed out after ${waitMs}ms waiting for an earlier check`))
+    }, waitMs)
+    turn.then(
+      (value) => {
+        clearTimeout(timer)
+        if (value !== undefined) resolvePromise(value)
+      },
+      (error: unknown) => {
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
 }
 
 type Track = <P>(promise: Promise<P>) => Promise<P>
@@ -282,140 +303,138 @@ export async function verifyTlaModel(
   const maxHeapObjects = proof.maxHeapObjects ?? options.maxHeapObjects ?? DEFAULT_MAX_HEAP_OBJECTS
   const timeoutMs = proof.timeoutMs ?? options.timeoutMs ?? DEFAULT_TIMEOUT_MS
 
-  return enqueueTlaCheck(async (track) => {
-    try {
-      const compiled = await withTimeout(
-        track(
-          api.compile({
-            source: proof.source,
-            fileName: proof.fileName,
-            // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
-            ...(proof.files === undefined ? {} : { files: proof.files }),
-          }),
-        ),
-        timeoutMs,
-        `compile ${proof.fileName}`,
-      )
-
-      const result = await withTimeout(
-        track(
-          api.check({
-            source: compiled.source,
-            config: compiled.config,
-            // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
-            ...(compiled.loadModule === undefined ? {} : { loadModule: compiled.loadModule }),
-            ...(compiled.preparedModules === undefined
-              ? {}
-              : { preparedModules: compiled.preparedModules }),
-            workers: 1,
-            seed: 1n,
-            fingerprintPolynomial: 0,
-            isFingerprintDistanceSkipped: true,
-            deadlock: proof.deadlock ?? false,
-            maxStoredValues,
-            maxHeapObjects,
-          }),
-        ),
-        timeoutMs,
-        `check ${proof.fileName}`,
-      )
-
-      const solverMs = Date.now() - started
-      if (result.status === "success") {
-        const obligation: DischargedObligation = Object.freeze({
+  const failed = (err: unknown): TlaProofRunReport => {
+    const solverMs = Date.now() - started
+    const message = err instanceof Error ? err.message : String(err)
+    const errorClassification = classifyTlaError(err)
+    const diag = verifyDiagnostic({
+      code: "NF-V301",
+      severity: "error",
+      file: proof.module,
+      message: `TLA-ts failed on "${proof.id}" (${errorClassification}): ${message}`,
+      evidence: [
+        `tla-error:${err instanceof Error ? err.constructor.name : "Error"}`,
+        `tla-classification:${errorClassification}`,
+      ],
+    })
+    return Object.freeze({
+      ok: false,
+      obligations: Object.freeze([
+        Object.freeze({
           id: proof.id,
-          kind: "tla-model",
+          kind: "tla-model" as const,
           module: proof.module,
           specHash,
-          status: "proved",
+          status: "error" as const,
           solverMs,
-          exploredStates: result.distinctStates,
-        })
-        return Object.freeze({
-          ok: true,
-          obligations: Object.freeze([obligation]),
-          diagnostics: Object.freeze([]),
-          tlaVersion: detectTlaPackageVersion(),
-        })
-      }
+          error: message,
+        }),
+      ]),
+      diagnostics: Object.freeze([diag]),
+      tlaVersion: detectTlaPackageVersion(),
+      errorClassification,
+    })
+  }
 
-      const isLiveness =
-        result.status === "liveness-violation" || result.status === "property-violation"
-      const trace = result.violation?.trace ?? result.failure?.trace ?? []
-      const violationName = result.violation?.name ?? result.status
-      const counterexample = formatTraceCounterexample(trace, api.formatValue, violationName)
-      const message =
-        result.violation?.message ??
-        result.failure?.message ??
-        `TLA-ts refuted "${proof.id}" (${result.status}: ${violationName})`
+  return enqueueTlaCheck(async (track) => {
+    const compiled = await withTimeout(
+      track(
+        api.compile({
+          source: proof.source,
+          fileName: proof.fileName,
+          // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
+          ...(proof.files === undefined ? {} : { files: proof.files }),
+        }),
+      ),
+      timeoutMs,
+      `compile ${proof.fileName}`,
+    )
 
-      const diag: VerifyDiagnostic = verifyDiagnostic({
-        code: isLiveness ? "NF-V202" : "NF-V201",
-        severity: "error",
-        file: proof.module,
-        message,
-        evidence: [
-          `tla-status:${result.status}`,
-          `property:${violationName}`,
-          ...(typeof counterexample.actions === "string"
-            ? [`trace:${counterexample.actions}`]
-            : []),
-        ],
-        fix: {
-          recipe: `Fix the state transition or invariant "${violationName}" in ${proof.module} so the counterexample trace is eliminated.`,
-        },
-      })
+    const result = await withTimeout(
+      track(
+        api.check({
+          source: compiled.source,
+          config: compiled.config,
+          // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
+          ...(compiled.loadModule === undefined ? {} : { loadModule: compiled.loadModule }),
+          ...(compiled.preparedModules === undefined
+            ? {}
+            : { preparedModules: compiled.preparedModules }),
+          workers: 1,
+          seed: 1n,
+          fingerprintPolynomial: 0,
+          isFingerprintDistanceSkipped: true,
+          deadlock: proof.deadlock ?? false,
+          maxStoredValues,
+          maxHeapObjects,
+        }),
+      ),
+      timeoutMs,
+      `check ${proof.fileName}`,
+    )
 
+    const solverMs = Date.now() - started
+    if (result.status === "success") {
       const obligation: DischargedObligation = Object.freeze({
         id: proof.id,
         kind: "tla-model",
         module: proof.module,
         specHash,
-        status: "refuted",
+        status: "proved",
         solverMs,
         exploredStates: result.distinctStates,
-        counterexample,
       })
-
       return Object.freeze({
-        ok: false,
+        ok: true,
         obligations: Object.freeze([obligation]),
-        diagnostics: Object.freeze([diag]),
+        diagnostics: Object.freeze([]),
         tlaVersion: detectTlaPackageVersion(),
-      })
-    } catch (err) {
-      const solverMs = Date.now() - started
-      const message = err instanceof Error ? err.message : String(err)
-      const errorClassification = classifyTlaError(err)
-      const diag = verifyDiagnostic({
-        code: "NF-V301",
-        severity: "error",
-        file: proof.module,
-        message: `TLA-ts failed on "${proof.id}" (${errorClassification}): ${message}`,
-        evidence: [
-          `tla-error:${err instanceof Error ? err.constructor.name : "Error"}`,
-          `tla-classification:${errorClassification}`,
-        ],
-      })
-      return Object.freeze({
-        ok: false,
-        obligations: Object.freeze([
-          Object.freeze({
-            id: proof.id,
-            kind: "tla-model" as const,
-            module: proof.module,
-            specHash,
-            status: "error" as const,
-            solverMs,
-            error: message,
-          }),
-        ]),
-        diagnostics: Object.freeze([diag]),
-        tlaVersion: detectTlaPackageVersion(),
-        errorClassification,
       })
     }
-  })
+
+    const isLiveness =
+      result.status === "liveness-violation" || result.status === "property-violation"
+    const trace = result.violation?.trace ?? result.failure?.trace ?? []
+    const violationName = result.violation?.name ?? result.status
+    const counterexample = formatTraceCounterexample(trace, api.formatValue, violationName)
+    const message =
+      result.violation?.message ??
+      result.failure?.message ??
+      `TLA-ts refuted "${proof.id}" (${result.status}: ${violationName})`
+
+    const diag: VerifyDiagnostic = verifyDiagnostic({
+      code: isLiveness ? "NF-V202" : "NF-V201",
+      severity: "error",
+      file: proof.module,
+      message,
+      evidence: [
+        `tla-status:${result.status}`,
+        `property:${violationName}`,
+        ...(typeof counterexample.actions === "string" ? [`trace:${counterexample.actions}`] : []),
+      ],
+      fix: {
+        recipe: `Fix the state transition or invariant "${violationName}" in ${proof.module} so the counterexample trace is eliminated.`,
+      },
+    })
+
+    const obligation: DischargedObligation = Object.freeze({
+      id: proof.id,
+      kind: "tla-model",
+      module: proof.module,
+      specHash,
+      status: "refuted",
+      solverMs,
+      exploredStates: result.distinctStates,
+      counterexample,
+    })
+
+    return Object.freeze({
+      ok: false,
+      obligations: Object.freeze([obligation]),
+      diagnostics: Object.freeze([diag]),
+      tlaVersion: detectTlaPackageVersion(),
+    })
+  }, timeoutMs).catch(failed)
 }
 
 export interface TlaExtractResult {
@@ -446,7 +465,7 @@ export function extractTlaProofs(project: DiscoveredProject): TlaExtractResult {
     includedModules.push(mod.relPath)
     proofs.push(
       defineTlaModelProof({
-        id: `auto.tla.${mod.relPath.replace(/\.tsx?$/, "").replaceAll("/", ".")}`,
+        id: `auto.tla.${moduleSlug(mod.relPath)}`,
         module: mod.relPath,
         fileName: mod.relPath,
         source: mod.content,

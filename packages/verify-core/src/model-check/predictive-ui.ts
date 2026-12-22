@@ -12,6 +12,7 @@ import { createHash } from "node:crypto"
 import { canonicalJson } from "../canonical-json.ts"
 import { type VerifyDiagnostic, verifyDiagnostic } from "../diagnostics.ts"
 import type { DischargedObligation, ProofRunReport } from "../dsl.ts"
+import { uncheckable } from "../uncheckable.ts"
 
 // biome-ignore lint/suspicious/noExplicitAny: Defaults preserve inference for heterogeneous predictive proofs.
 export interface PredictiveProofDefinition<State = any, Input = any, Output = any> {
@@ -96,6 +97,18 @@ function projectUiState<State, Input>(
 
 /** Exhaustively verify predictive UI convergence, rollback, and invariant preservation. */
 export function verifyPredictiveCapability<State, Input, Output>(
+  spec: PredictiveProofDefinition<State, Input, Output>,
+  options: PredictiveCheckOptions = {},
+): ProofRunReport {
+  try {
+    return explorePredictive(spec, options)
+  } catch (error) {
+    // A state or response outside canonical JSON cannot be compared: this proof fails, not the run.
+    return uncheckable("predictive-ui", "NF-V203", spec, error)
+  }
+}
+
+function explorePredictive<State, Input, Output>(
   spec: PredictiveProofDefinition<State, Input, Output>,
   options: PredictiveCheckOptions = {},
 ): ProofRunReport {

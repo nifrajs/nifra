@@ -263,9 +263,9 @@ export default function Cli() {
           </tr>
           <tr>
             <td>
-              <code>nifra verify [--release]</code>
+              <code>nifra verify [--emit-cert] [--verify-cert] [--sign &lt;key&gt;] [--release]</code>
             </td>
-            <td>Run L5 formal verification: Z3 and model-checker proofs, and the Proof Certificate. <code>--release</code> instead runs the release gate plan against the project&apos;s <code>package.json</code> scripts; a gate with no script is reported, not run.</td>
+            <td>Run L5 formal verification: Z3 and model-checker proofs. <code>--emit-cert</code> or <code>--sign</code> writes the Proof Certificate and <code>--verify-cert</code> checks it. <code>--release</code> instead runs the release gate plan against the project&apos;s <code>package.json</code> scripts; a gate with no script is reported, not run.</td>
           </tr>
         </tbody>
       </table>

@@ -182,15 +182,38 @@ function mergeIte(cond: string, thenVal: SmtValue, elseVal: SmtValue): SmtValue 
 }
 
 /**
- * What compiling one function collects: `safety` holds a condition per arithmetic result, which the
- * proof has to establish because Z3's integers do not round where JavaScript numbers do.
+ * What compiling one function collects: `safety` holds what the region being compiled needs so that
+ * its arithmetic is exact, because Z3's integers do not round where JavaScript numbers do. A region
+ * that runs conditionally collects its own, and adds it under that condition.
  */
 interface Compilation {
-  readonly safety: string[]
+  safety: string[]
   nextShared: number
 }
 
 const SAFE_INTEGER = String(Number.MAX_SAFE_INTEGER)
+
+const allOf = (conditions: readonly string[]): string => {
+  if (conditions.length === 0) return "true"
+  return conditions.length === 1 ? conditions.join("") : `(and ${conditions.join(" ")})`
+}
+
+/** Compile a region apart from its surroundings, returning what it alone needs. */
+function region<T>(compilation: Compilation, compile: () => T): { value: T; needs: string } {
+  const outer = compilation.safety
+  const own: string[] = []
+  compilation.safety = own
+  try {
+    return { value: compile(), needs: allOf(own) }
+  } finally {
+    compilation.safety = outer
+  }
+}
+
+/** Record that `cond` picks which of two regions runs. */
+function requireBranch(compilation: Compilation, cond: string, then: string, other: string): void {
+  if (then !== "true" || other !== "true") compilation.safety.push(`(ite ${cond} ${then} ${other})`)
+}
 
 function arithmetic(
   operator: "+" | "-" | "*",
@@ -279,9 +302,17 @@ function compileExpression(
   }
   if (ts.isBinaryExpression(expr)) {
     const leftValue = compileExpression(expr.left, env, compilation)
-    const rightValue = compileExpression(expr.right, env, compilation)
+    const operator = expr.operatorToken.kind
+    // The right operand of `&&` and `||` runs only when the left one did not decide.
+    const rightRegion = region(compilation, () => compileExpression(expr.right, env, compilation))
+    const rightValue = rightRegion.value
     const left = expectExpr(leftValue, "left operand")
     const right = expectExpr(rightValue, "right operand")
+    if (operator === ts.SyntaxKind.AmpersandAmpersandToken)
+      requireBranch(compilation, left, rightRegion.needs, "true")
+    else if (operator === ts.SyntaxKind.BarBarToken)
+      requireBranch(compilation, left, "true", rightRegion.needs)
+    else if (rightRegion.needs !== "true") compilation.safety.push(rightRegion.needs)
     switch (expr.operatorToken.kind) {
       case ts.SyntaxKind.AmpersandAmpersandToken:
         return { kind: "expr", smt: `(and ${left} ${right})` }
@@ -316,9 +347,10 @@ function compileExpression(
       compileExpression(expr.condition, env, compilation),
       "ternary condition",
     )
-    const whenTrue = compileExpression(expr.whenTrue, env, compilation)
-    const whenFalse = compileExpression(expr.whenFalse, env, compilation)
-    return mergeIte(cond, whenTrue, whenFalse)
+    const whenTrue = region(compilation, () => compileExpression(expr.whenTrue, env, compilation))
+    const whenFalse = region(compilation, () => compileExpression(expr.whenFalse, env, compilation))
+    requireBranch(compilation, cond, whenTrue.needs, whenFalse.needs)
+    return mergeIte(cond, whenTrue.value, whenFalse.value)
   }
 
   throw new Error(`SMT compiler: unsupported expression kind ${ts.SyntaxKind[expr.kind]}`)
@@ -339,7 +371,8 @@ function sharedNames(
       fields[key] = sharedNames(field, compilation, bindings)
     return { kind: "record", fields }
   }
-  const name = `__next${compilation.nextShared++}`
+  // `!` is valid in an SMT symbol and in no domain name, so no input can be captured.
+  const name = `next!${compilation.nextShared++}`
   bindings.push([name, value.smt])
   return { ...value, smt: name }
 }
@@ -352,7 +385,7 @@ function bindShared(value: SmtValue, bindings: readonly [string, string][]): Smt
     return { kind: "record", fields }
   }
   // Binding names are plain words, so one tokenising pass finds which the term mentions.
-  const words = new Set(value.smt.match(/\w+/g))
+  const words = new Set(value.smt.match(/[\w!]+/g))
   const used = bindings.filter(([name]) => words.has(name))
   if (used.length === 0) return value
   const list = used.map(([name, smt]) => `(${name} ${smt})`).join(" ")
@@ -401,21 +434,46 @@ function compileStatements(
     const cond = expectExpr(compileExpression(stmt.expression, env, compilation), "if condition")
     // Compiled once, in the scope of the `if` itself: a branch's own bindings must not reach it.
     const bindings: [string, string][] = []
-    let rest: SmtValue | undefined
+    let rest: { readonly value: SmtValue; readonly needs: string } | undefined
     const after: Continuation = () => {
-      rest ??= sharedNames(
-        compileStatements(statements, index + 1, env, compilation, next),
-        compilation,
-        bindings,
-      )
-      return rest
+      if (rest === undefined) {
+        const compiled = region(compilation, () =>
+          compileStatements(statements, index + 1, env, compilation, next),
+        )
+        const value = sharedNames(compiled.value, compilation, bindings)
+        const needs =
+          compiled.needs === "true"
+            ? "true"
+            : expectExpr(
+                sharedNames({ kind: "expr", smt: compiled.needs }, compilation, bindings),
+                "safety",
+              )
+        rest = { value, needs }
+      }
+      if (rest.needs !== "true") compilation.safety.push(rest.needs)
+      return rest.value
     }
-    const branch = (body: ts.Statement | undefined): SmtValue =>
-      body === undefined
-        ? after()
-        : compileStatements(ts.isBlock(body) ? body.statements : [body], 0, env, compilation, after)
-    const merged = mergeIte(cond, branch(stmt.thenStatement), branch(stmt.elseStatement))
-    return bindShared(merged, bindings)
+    const branch = (body: ts.Statement | undefined) =>
+      region(compilation, () =>
+        body === undefined
+          ? after()
+          : compileStatements(
+              ts.isBlock(body) ? body.statements : [body],
+              0,
+              env,
+              compilation,
+              after,
+            ),
+      )
+    const then = branch(stmt.thenStatement)
+    const other = branch(stmt.elseStatement)
+    if (then.needs !== "true" || other.needs !== "true") {
+      const needs = `(ite ${cond} ${then.needs} ${other.needs})`
+      compilation.safety.push(
+        expectExpr(bindShared({ kind: "expr", smt: needs }, bindings), "safety"),
+      )
+    }
+    return bindShared(mergeIte(cond, then.value, other.value), bindings)
   }
 
   throw new Error(`SMT compiler: unsupported statement kind ${ts.SyntaxKind[stmt.kind]}`)

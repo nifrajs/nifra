@@ -125,6 +125,13 @@ jobs:
         run: cargo build --release --locked -p nifra-napi
         working-directory: native/nifra-engine
 
+      # The formal-verification suites discharge their obligations with the Z3 binary.
+      - name: Install Z3 SMT solver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+
       - name: Validate release branch and generated versions
         run: bun run release:check
 

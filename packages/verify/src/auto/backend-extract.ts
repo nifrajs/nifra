@@ -9,7 +9,7 @@
  */
 
 import { createHash } from "node:crypto"
-import { type ReflectedRoute, reflectRoutes } from "@nifrajs/core/reflection"
+import { type ReflectedRoute, reflectRouteSites, reflectRoutes } from "@nifrajs/core/reflection"
 import {
   type AnyProofDefinition,
   type DomainType,
@@ -19,6 +19,7 @@ import {
   v,
 } from "@nifrajs/verify-core"
 import type { DiscoveredModule, DiscoveredProject } from "./discover.ts"
+import { moduleSlug } from "./discover.ts"
 import { createModuleImporter } from "./import-cache.ts"
 import { sourcePredicate } from "./predicate.ts"
 import { routeAnswersWith } from "./route-binding.ts"
@@ -195,12 +196,17 @@ function defaultStateFromInterface(
   return Object.keys(state).length === 0 ? undefined : state
 }
 
-function routeInputDomain(route: ReflectedRoute): Readonly<Record<string, DomainType>> | undefined {
-  return (
-    schemaToDomainRecord(route.schema?.body?.jsonSchema) ??
-    schemaToDomainRecord(route.schema?.query?.jsonSchema) ??
-    schemaToDomainRecord(route.schema?.params?.jsonSchema)
-  )
+function routeInputDomain(route: ReflectedRoute):
+  | {
+      readonly location: "body" | "query" | "params"
+      readonly domains: Readonly<Record<string, DomainType>>
+    }
+  | undefined {
+  for (const location of ["body", "query", "params"] as const) {
+    const domains = schemaToDomainRecord(route.schema?.[location]?.jsonSchema)
+    if (domains !== undefined) return { location, domains }
+  }
+  return undefined
 }
 
 /**
@@ -220,6 +226,7 @@ export async function extractBackendProofs(
 
   const routes: readonly ReflectedRoute[] =
     options.source === undefined ? [] : reflectRoutes(options.source)
+  const sites = options.source === undefined ? new Map() : reflectRouteSites(options.source)
 
   const backendPureModules = project.pureModules.filter((mod) => mod.target === "backend")
 
@@ -270,7 +277,7 @@ export async function extractBackendProofs(
       includedModules.add(mod.relPath)
       proofs.push(
         definePolicyProof({
-          id: `auto.policy.${mod.relPath.replace(/\.tsx?$/, "").replaceAll("/", ".")}.${fnMeta.name}`,
+          id: `auto.policy.${moduleSlug(mod.relPath)}.${fnMeta.name}`,
           module: mod.relPath,
           domain: domains,
           // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
@@ -286,9 +293,11 @@ export async function extractBackendProofs(
   // 2. Auto-extract Z3 SMT contract proofs for routes whose input/response schemas match pure helpers
   for (const route of routes) {
     const routeKey = `${route.method.toUpperCase()} ${route.path}`
-    const inputDomains = routeInputDomain(route)
+    const input = routeInputDomain(route)
     const responseSchema = route.schema?.response?.jsonSchema
-    if (inputDomains === undefined || responseSchema === undefined) continue
+    const site = sites.get(routeKey)
+    if (input === undefined || responseSchema === undefined) continue
+    const inputDomains = input.domains
 
     const inputKeys = Object.keys(inputDomains).sort().join(",")
     for (const mod of backendPureModules) {
@@ -300,7 +309,15 @@ export async function extractBackendProofs(
       )
       if (matchingFn === undefined) continue
       const helperParams = matchingFn.params.map((p) => p.name)
-      if (!routeAnswersWith(project, route, mod, matchingFn.name, helperParams)) {
+      if (site === undefined) {
+        // The CLI records sites while it loads the app; another caller has to ask for them.
+        skipped.push(
+          `${routeKey}: no registration site recorded - load the app with NIFRA_ROUTE_SITES=1`,
+        )
+        continue
+      }
+      const bound = { method: route.method, path: route.path, site, location: input.location }
+      if (!routeAnswersWith(project, bound, mod, matchingFn.name, helperParams)) {
         skipped.push(
           `${routeKey}: ${mod.relPath}#${matchingFn.name} shares its parameter names but the handler does not answer with it`,
         )
@@ -416,7 +433,7 @@ export async function extractBackendProofs(
       includedModules.add(mod.relPath)
       proofs.push(
         defineSagaProof<Record<string, unknown>>({
-          id: `auto.saga.${mod.relPath.replace(/\.tsx?$/, "").replaceAll("/", ".")}.${stateType.toLowerCase()}`,
+          id: `auto.saga.${moduleSlug(mod.relPath)}.${stateType.toLowerCase()}`,
           module: mod.relPath,
           initialState,
           steps,

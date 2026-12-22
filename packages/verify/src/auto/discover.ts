@@ -70,6 +70,11 @@ export interface DiscoveredModule {
   readonly externalImports: readonly string[]
 }
 
+/** `relPath` as an id segment: `a/b.ts`, `a.b.ts` and `a/b.tsx` stay apart. */
+export function moduleSlug(relPath: string): string {
+  return relPath.replace(/\.ts$/, "").replaceAll(".", "%2E").replaceAll("/", ".")
+}
+
 export interface DiscoveredProject {
   readonly cwd: string
   readonly modules: readonly DiscoveredModule[]

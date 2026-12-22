@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { reflectRouteSites } from "@nifrajs/core/reflection"
 import { extractDiffEquivalenceProofs } from "../src/auto/diff-equivalence.ts"
 import { discoverVerifiableModules } from "../src/auto/discover.ts"
 import { createModuleImporter } from "../src/auto/import-cache.ts"
@@ -25,27 +26,47 @@ async function project(files: Readonly<Record<string, string>>): Promise<string>
 }
 
 const policy = `export function refund(balance: number, amount: number) { return balance - amount }`
-const app = (handler: string) => `import { server } from "@nifrajs/core/server"
+const CORE = new URL("../../core/src/server.ts", import.meta.url).pathname
+const app = (handler: string, extra = "") => `import { server } from "${CORE}"
 import { refund as pay } from "./policy.ts"
 export const app = server().post("/refund", ${handler})
+${extra}
 `
 
-async function bound(handler: string): Promise<boolean> {
-  const cwd = await project({ "backend/policy.ts": policy, "backend/app.ts": app(handler) })
+async function bound(handler: string, extra?: string): Promise<boolean> {
+  const cwd = await project({
+    "backend/policy.ts": policy,
+    "backend/app.ts": app(handler, extra),
+  })
   const found = await discoverVerifiableModules(cwd)
   const helper = found.modules.find((m) => m.relPath === "backend/policy.ts")
   if (helper === undefined) throw new Error("helper not discovered")
-  return routeAnswersWith(found, { method: "POST", path: "/refund" }, helper, "refund", [
-    "balance",
-    "amount",
-  ])
+  process.env.NIFRA_ROUTE_SITES = "1"
+  const loaded = await import(join(cwd, "backend/app.ts")).finally(() => {
+    delete process.env.NIFRA_ROUTE_SITES
+  })
+  const site = reflectRouteSites(loaded.app).get("POST /refund")
+  if (site === undefined) throw new Error("no registration site")
+  return routeAnswersWith(
+    found,
+    { method: "POST", path: "/refund", site, location: "body" },
+    helper,
+    "refund",
+    ["balance", "amount"],
+  )
 }
+
+const CALL = "pay(c.body.balance, c.body.amount)"
 
 describe("a route proof needs a handler that answers with the helper", () => {
   test.each([
-    "(c) => pay(c.body.balance, c.body.amount)",
-    "(c) => { const out = pay(c.body.balance, c.body.amount); return out }",
-    `(c) => { if (!c.body) return new Response("", { status: 400 }); return pay(c.body.balance, c.body.amount) }`,
+    `(c) => ${CALL}`,
+    "({ body }) => pay(body.balance, body.amount)",
+    `(c) => { const out = ${CALL}; return out }`,
+    "(c) => { const { balance, amount } = c.body; return pay(balance, amount) }",
+    "(c) => { const balance = c.body.balance; return pay(balance, c.body.amount) }",
+    `(c) => { if (!c.body) return new Response("", { status: 400 }); return ${CALL} }`,
+    `(c) => { if (c.body.amount > 0) { return ${CALL} } else { throw new Error("none") } }`,
   ])("bound: %s", async (handler) => {
     expect(await bound(handler)).toBe(true)
   })
@@ -53,10 +74,22 @@ describe("a route proof needs a handler that answers with the helper", () => {
   test.each([
     "(c) => c.body.balance",
     "(c) => pay(c.body.amount, c.body.balance)",
-    "(c) => { pay(c.body.balance, c.body.amount); return 0 }",
-    "(c) => { if (c.body) return 0; return pay(c.body.balance, c.body.amount) }",
+    `(c) => { ${CALL}; return 0 }`,
+    `(c) => { if (c.body) return 0; return ${CALL} }`,
+    `(c) => { const pay = () => 0; return ${CALL} }`,
+    "(c) => { const local = { balance: 1, amount: -1 }; return pay(local.balance, local.amount) }",
+    `(c) => { if (c.body.amount) return Response.json({ status: 400 }); return ${CALL} }`,
+    `(c) => { const out = ${CALL}; out.left = -1; return out }`,
+    `(c) => { c.body.amount = -1; return ${CALL} }`,
+    `(c) => { if ((c.body.amount = -1)) {} return ${CALL} }`,
+    `(c) => { if (c.body.amount > 0) return ${CALL} }`,
   ])("not bound: %s", async (handler) => {
     expect(await bound(handler)).toBe(false)
+  })
+
+  test("a registration on another application binds nothing", async () => {
+    const unused = `export const other = server().post("/refund", (c) => ${CALL})`
+    expect(await bound("() => ({ remaining: -1 })", unused)).toBe(false)
   })
 })
 

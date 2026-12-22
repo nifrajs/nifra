@@ -306,12 +306,13 @@ export async function runVerifyReplay(
   const raw = JSON.parse(await readFile(absReplay, "utf8")) as {
     readonly gate?: unknown
     readonly case?: unknown
-    readonly meta?: { readonly module?: unknown; readonly diff?: unknown }
+    readonly meta?: { readonly module?: unknown; readonly "@baseline"?: unknown }
   }
   if (raw.gate !== "verify" || typeof raw.case !== "string") {
     throw new Error(`Invalid verify replay file: ${replayPath}`)
   }
-  const diff = typeof raw.meta?.diff === "string" ? raw.meta.diff : options.diff
+  const recorded = raw.meta?.["@baseline"]
+  const diff = typeof recorded === "string" ? recorded : options.diff
   const verification = await collectFormalVerification(cwd, {
     ...options,
     // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
@@ -354,8 +355,9 @@ async function writeCounterexampleReplay(
       kind: obligation.kind,
       module: obligation.module,
       // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
-      ...(diff === undefined ? {} : { diff }),
       ...(obligation.counterexample ?? {}),
+      // No input can be named `@baseline`, so a counterexample cannot overwrite it.
+      ...(diff === undefined ? {} : { "@baseline": diff }),
     },
   })
   const rel = `.nifra/replays/verify-${inputsDigest.slice(0, 16)}.json`
