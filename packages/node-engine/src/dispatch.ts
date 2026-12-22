@@ -182,6 +182,16 @@ export function createRequestDispatcher(deps: RequestDispatcherDeps): RequestDis
     }
   }
 
+  // Building the request throws on a host the URL parser rejects (`999.999.999.999`, `foo.09`,
+  // `h:99999`), which passes the syntax checks. One entry: a deployment sees one authority.
+  let lastBuildableHost: string | undefined
+  const buildsUrl = (host: string): boolean => {
+    if (host === lastBuildableHost) return true
+    if (!URL.canParse(`http://${host}`)) return false
+    lastBuildableHost = host
+    return true
+  }
+
   const dispatchBatched = (i: number): void => {
     const { inMeta, inData, inSlotU32s } = bufs
     const b = i * inSlotU32s
@@ -225,12 +235,16 @@ export function createRequestDispatcher(deps: RequestDispatcherDeps): RequestDis
       const sent = hasInlineHost ? (inlineHost ?? null) : uvServer.getHeader(reqId, "host")
       if (sent === "") {
         authority = "localhost"
-      } else if (sent !== null && URL_DELIMITER.test(sent)) {
+      } else if (sent !== null && (URL_DELIMITER.test(sent) || !buildsUrl(sent))) {
         queue.queueSync(reqId, queue.tpl400, BAD_REQUEST_BODY)
         return
       }
     } else if (hasInlineHost) {
       authority = inlineHost
+    }
+    if (authority !== undefined && !buildsUrl(authority)) {
+      queue.queueSync(reqId, queue.tpl400, BAD_REQUEST_BODY)
+      return
     }
 
     if ((flags & FLAG_OVER_MAX_BODY) !== 0) {

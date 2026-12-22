@@ -28,7 +28,6 @@ const get = async (
 test("by default Host is left to the engine and to req.url", async () => {
   const running = await serve(app(), { port: 0, hostname: "127.0.0.1" })
   try {
-    assert.equal((await get(running.port, "example.test:99999")).status, 200)
     const ok = await get(running.port, "Example.TEST:8080", "/v")
     assert.equal(ok.status, 200)
     assert.equal(JSON.parse(ok.body).url, "http://example.test:8080/v")
@@ -47,6 +46,22 @@ test("by default a Host cannot give req.url a path the router did not see", asyn
     assert.equal(JSON.parse(empty.body).url, "http://localhost/v")
   } finally {
     await running.stop({ drainMs: 50 })
+  }
+})
+
+test("a Host no URL can be built on is refused, not a server error", async () => {
+  for (const options of [{}, { validateHost: true }]) {
+    const running = await serve(app(), { port: 0, hostname: "127.0.0.1", ...options })
+    try {
+      // The last two pass every syntax check; only the URL parser rejects them.
+      const hosts = ["bad host", "h:99999", ":80", "[::1", "a:b", "999.999.999.999", "foo.09"]
+      for (const host of hosts) {
+        assert.equal((await get(running.port, host, "/v")).status, 400, host)
+      }
+      assert.equal((await get(running.port, "example.test", "/v")).status, 200)
+    } finally {
+      await running.stop({ drainMs: 50 })
+    }
   }
 })
 
