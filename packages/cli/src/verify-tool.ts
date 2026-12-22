@@ -544,15 +544,22 @@ export async function collectFormalVerification(
   const provedRoutes = new Set<string>()
   const allProofs: readonly unknown[] = [...manualProofs, ...(autoReport?.proofs ?? [])]
 
-  const runWithCache = async <T extends { readonly ok: boolean; readonly obligations: readonly DischargedObligation[]; readonly diagnostics: readonly VerifyDiagnostic[] }>(
+  type CachedProofReport = {
+    readonly ok: boolean
+    readonly obligations: readonly DischargedObligation[]
+    readonly diagnostics: readonly VerifyDiagnostic[]
+    readonly solverVersion?: string
+    readonly tlaVersion?: string
+  }
+  const runWithCache = async (
     proofId: string,
     kind: DischargedObligation["kind"],
     moduleRel: string | undefined,
     engineKey: string,
     solverOptions: Readonly<Record<string, string | number | boolean>>,
     specSeed: string,
-    execute: () => Promise<T>,
-  ): Promise<T> => {
+    execute: () => Promise<CachedProofReport>,
+  ): Promise<CachedProofReport> => {
     if (!useCache) return execute()
     const key = computeProofCacheKey({
       obligationId: proofId,
