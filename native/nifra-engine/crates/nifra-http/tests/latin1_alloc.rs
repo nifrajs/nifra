@@ -1,9 +1,6 @@
 //! A response field outside ASCII costs no more allocations than an ASCII one, whichever writer
 //! carries it.
 
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
-
 use nifra_http::h2::{H2Config, H2Conn, CLIENT_PREFACE};
 use nifra_http::{
     latin1_text_into, write_buffered_response, write_close_delimited_head,
@@ -11,40 +8,9 @@ use nifra_http::{
     write_stream_head,
 };
 
-thread_local! {
-    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
-}
-
-struct Counting;
-
-// SAFETY: every call is forwarded to `System` unchanged; counting touches no allocator memory.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        ALLOCATIONS.with(|n| n.set(n.get() + 1));
-        // SAFETY: delegated directly to the system allocator with the caller's layout.
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: delegated directly to the system allocator with the caller's pointer and layout.
-        unsafe { System.dealloc(ptr, layout) };
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        ALLOCATIONS.with(|n| n.set(n.get() + 1));
-        // SAFETY: delegated directly to the system allocator with the caller's arguments.
-        unsafe { System.realloc(ptr, layout, size) }
-    }
-}
-
-#[global_allocator]
-static COUNTING: Counting = Counting;
-
-fn allocations(run: impl FnOnce()) -> usize {
-    let before = ALLOCATIONS.with(Cell::get);
-    run();
-    ALLOCATIONS.with(Cell::get) - before
-}
+#[path = "support/counting_alloc.rs"]
+mod counting_alloc;
+use counting_alloc::allocations;
 
 /// Same number of characters, so only the encoding differs. `{` is long in the HPACK Huffman code,
 /// so HTTP/2 sends both raw. The long pair is past any inline buffer.
