@@ -249,9 +249,25 @@ impl UvHttpServer {
         if let Some((conn_id, stream_id)) = h2_eof {
             let close_ref = {
                 let mut st = self.shared.borrow_mut();
-                remove_h2_ws_stream(&mut st, conn_id, stream_id, socket_id)
-                    .is_some_and(|removed| !removed.close_emitted)
-                    .then_some(st.on_ws_close_ref)
+                let ungraceful = remove_h2_ws_stream(&mut st, conn_id, stream_id, socket_id)
+                    .is_some_and(|removed| !removed.close_emitted);
+                if ungraceful {
+                    st.scratch_frame.clear();
+                    let UvHttpShared {
+                        ref mut conn_meta,
+                        ref mut scratch_frame,
+                        ..
+                    } = *st;
+                    if let Some(h2) = conn_meta.get_mut(conn_id).and_then(|s| s.h2.as_deref_mut()) {
+                        h2.write_stream_data(stream_id, &[], true, scratch_frame);
+                    }
+                    if !st.scratch_frame.is_empty() {
+                        let _ = self.server.write_to_conn(conn_id, &st.scratch_frame, false);
+                    }
+                    Some(st.on_ws_close_ref)
+                } else {
+                    None
+                }
             };
             if let Some(close_ref) = close_ref {
                 // SAFETY: `self.shared` borrow ended above and `raw_env`/`close_ref` are live on the loop thread.

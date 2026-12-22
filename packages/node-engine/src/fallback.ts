@@ -28,7 +28,7 @@ export async function serveWithNodeFallback(
       "@nifrajs/node-engine: `oversizeWindow` is not supported by `@nifrajs/node` fallback",
     )
   }
-  if (options.wsMaxMessageSize !== undefined) {
+  if (options.wsMaxMessageSize !== undefined || options.engine?.wsMaxMessageSize !== undefined) {
     throw new TypeError(
       "@nifrajs/node-engine: `wsMaxMessageSize` is not supported by `@nifrajs/node` fallback",
     )

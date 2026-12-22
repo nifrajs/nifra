@@ -156,6 +156,7 @@ export function createWsManager(deps: WsManagerDeps): WsManager {
               h.set("upgrade", "websocket")
               return h
             })(),
+            signal: source.abortSignal(),
           })
         : source.request
       const outcome = resolveWs.call(app, wsRequest, source)

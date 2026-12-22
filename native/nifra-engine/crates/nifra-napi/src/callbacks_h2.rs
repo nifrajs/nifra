@@ -168,8 +168,18 @@ impl HttpUvCallbacks {
             if cut || (stream_end && !ws_res.close_after_write) {
                 let ungraceful = {
                     let mut st = self.shared.borrow_mut();
-                    remove_h2_ws_stream(&mut st, conn_id, stream_id, socket_id)
-                        .is_some_and(|removed| !removed.close_emitted)
+                    let ungraceful = remove_h2_ws_stream(&mut st, conn_id, stream_id, socket_id)
+                        .is_some_and(|removed| !removed.close_emitted);
+                    if ungraceful && !cut {
+                        if let Some(h2) = st
+                            .conn_meta
+                            .get_mut(conn_id)
+                            .and_then(|s| s.h2.as_deref_mut())
+                        {
+                            h2.write_stream_data(stream_id, &[], true, write_buf);
+                        }
+                    }
+                    ungraceful
                 };
                 if ungraceful {
                     // SAFETY: `self.shared` is unborrowed and `raw_env`/`close_ref` are live on the loop thread.
