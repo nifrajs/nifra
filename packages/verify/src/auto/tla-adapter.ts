@@ -99,20 +99,27 @@ const DEFAULT_MAX_HEAP_OBJECTS = 10_000
 const DEFAULT_TIMEOUT_MS = 15_000
 
 const TLA_FILE_RE = /\.tla\.tsx?$/
-const STATEFUL_TS_RE = /(?:^|\n)\s*let\s+[A-Za-z_][A-Za-z0-9_]*\b/
+const STATEFUL_TS_RE = /^[ \t]*let[ \t]+[A-Za-z_][A-Za-z0-9_]*\b/m
 
 /** Serialize all `tla.check()` invocations because `tla` runs one check at a time in-process. */
 let tlaCheckQueue: Promise<unknown> = Promise.resolve()
 
-function enqueueTlaCheck<T>(fn: () => Promise<T>): Promise<T> {
-  const next = tlaCheckQueue.then(fn, fn)
+function enqueueTlaCheck<T>(fn: (track: Track) => Promise<T>): Promise<T> {
+  // A timeout answers the caller but does not stop the check, so the queue also waits for it.
+  const running: Promise<unknown>[] = []
+  const track: Track = (promise) => {
+    running.push(promise)
+    return promise
+  }
+  const next = tlaCheckQueue.then(() => fn(track))
   tlaCheckQueue = next.then(
-    () => undefined,
-    () => undefined,
+    () => Promise.allSettled(running),
+    () => Promise.allSettled(running),
   )
   return next
 }
 
+type Track = <P>(promise: Promise<P>) => Promise<P>
 
 function isTlaModuleApi(value: unknown): value is TlaModuleApi {
   if (typeof value !== "object" || value === null) return false
@@ -124,7 +131,7 @@ function isTlaModuleApi(value: unknown): value is TlaModuleApi {
 const loadedTlaCache = new Map<string, TlaModuleApi | undefined>()
 let cachedTlaVersion: string | undefined
 
-function detectTlaPackageVersion(): string {
+export function detectTlaPackageVersion(): string {
   if (cachedTlaVersion !== undefined) return cachedTlaVersion
   try {
     const req = createRequire(import.meta.url)
@@ -208,7 +215,10 @@ function formatTraceCounterexample(
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`tla-ts timed out after ${timeoutMs}ms (${label})`)), timeoutMs)
+    timer = setTimeout(
+      () => reject(new Error(`tla-ts timed out after ${timeoutMs}ms (${label})`)),
+      timeoutMs,
+    )
   })
   return Promise.race([promise, timeout]).finally(() => {
     if (timer !== undefined) clearTimeout(timer)
@@ -225,7 +235,16 @@ export async function verifyTlaModel(
   options: TlaVerifyOptions = {},
 ): Promise<TlaProofRunReport> {
   const started = Date.now()
-  const specHash = sha256Hex(`${proof.id}\n${proof.module}\n${proof.source}`)
+  // Everything the model reads or is checked against is part of its identity.
+  const specHash = sha256Hex(
+    JSON.stringify([
+      proof.id,
+      proof.module,
+      proof.source,
+      Object.entries(proof.files ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)),
+      proof.deadlock ?? false,
+    ]),
+  )
   const api = await loadTlaApi(options.tlaModuleSpecifier ?? "tla")
 
   if (api === undefined) {
@@ -236,7 +255,8 @@ export async function verifyTlaModel(
       message: `TLA-ts backend requested for "${proof.id}", but optional package "tla" is not installed.`,
       evidence: ["missing:tla-package", `proof:${proof.id}`],
       fix: {
-        recipe: "Install the optional TLA-ts backend (`bun add -d tla`) or set `verification.modelChecker: \"nifra-bmc\"`.",
+        recipe:
+          'Install the optional TLA-ts backend (`bun add -d tla`) or set `verification.modelChecker: "nifra-bmc"`.',
         command: "bun add -d tla",
       },
     })
@@ -257,38 +277,45 @@ export async function verifyTlaModel(
     })
   }
 
-  const maxStoredValues = proof.maxStoredValues ?? options.maxStoredValues ?? DEFAULT_MAX_STORED_VALUES
+  const maxStoredValues =
+    proof.maxStoredValues ?? options.maxStoredValues ?? DEFAULT_MAX_STORED_VALUES
   const maxHeapObjects = proof.maxHeapObjects ?? options.maxHeapObjects ?? DEFAULT_MAX_HEAP_OBJECTS
   const timeoutMs = proof.timeoutMs ?? options.timeoutMs ?? DEFAULT_TIMEOUT_MS
 
-  return enqueueTlaCheck(async () => {
+  return enqueueTlaCheck(async (track) => {
     try {
       const compiled = await withTimeout(
-        api.compile({
-          source: proof.source,
-          fileName: proof.fileName,
-          // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
-          ...(proof.files === undefined ? {} : { files: proof.files }),
-        }),
+        track(
+          api.compile({
+            source: proof.source,
+            fileName: proof.fileName,
+            // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
+            ...(proof.files === undefined ? {} : { files: proof.files }),
+          }),
+        ),
         timeoutMs,
         `compile ${proof.fileName}`,
       )
 
       const result = await withTimeout(
-        api.check({
-          source: compiled.source,
-          config: compiled.config,
-          // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
-          ...(compiled.loadModule === undefined ? {} : { loadModule: compiled.loadModule }),
-          ...(compiled.preparedModules === undefined ? {} : { preparedModules: compiled.preparedModules }),
-          workers: 1,
-          seed: 1n,
-          fingerprintPolynomial: 0,
-          isFingerprintDistanceSkipped: true,
-          deadlock: proof.deadlock ?? false,
-          maxStoredValues,
-          maxHeapObjects,
-        }),
+        track(
+          api.check({
+            source: compiled.source,
+            config: compiled.config,
+            // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
+            ...(compiled.loadModule === undefined ? {} : { loadModule: compiled.loadModule }),
+            ...(compiled.preparedModules === undefined
+              ? {}
+              : { preparedModules: compiled.preparedModules }),
+            workers: 1,
+            seed: 1n,
+            fingerprintPolynomial: 0,
+            isFingerprintDistanceSkipped: true,
+            deadlock: proof.deadlock ?? false,
+            maxStoredValues,
+            maxHeapObjects,
+          }),
+        ),
         timeoutMs,
         `check ${proof.fileName}`,
       )
@@ -312,7 +339,8 @@ export async function verifyTlaModel(
         })
       }
 
-      const isLiveness = result.status === "liveness-violation" || result.status === "property-violation"
+      const isLiveness =
+        result.status === "liveness-violation" || result.status === "property-violation"
       const trace = result.violation?.trace ?? result.failure?.trace ?? []
       const violationName = result.violation?.name ?? result.status
       const counterexample = formatTraceCounterexample(trace, api.formatValue, violationName)
@@ -329,7 +357,9 @@ export async function verifyTlaModel(
         evidence: [
           `tla-status:${result.status}`,
           `property:${violationName}`,
-          ...(typeof counterexample.actions === "string" ? [`trace:${counterexample.actions}`] : []),
+          ...(typeof counterexample.actions === "string"
+            ? [`trace:${counterexample.actions}`]
+            : []),
         ],
         fix: {
           recipe: `Fix the state transition or invariant "${violationName}" in ${proof.module} so the counterexample trace is eliminated.`,

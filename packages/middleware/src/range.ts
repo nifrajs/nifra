@@ -61,6 +61,10 @@ function ifRangeMatches(value: string | null, options: RangeResponseOptions): bo
   // a representation replaced by one with an older timestamp would otherwise splice foreign bytes
   // into a resumed download.
   if (options.lastModified === undefined) return false
+  // Where an entity tag exists, a date stands in for it only once it is a strong validator (RFC 9110
+  // section 8.8.2.2): a file written twice in one second keeps its date.
+  if (options.etag !== undefined && Date.now() - options.lastModified.getTime() < 60_000)
+    return false
   const time = Date.parse(item)
   return (
     Number.isFinite(time) &&

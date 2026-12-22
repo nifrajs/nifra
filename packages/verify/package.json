@@ -39,6 +39,7 @@
   "files": [
     "dist",
     "src",
+    "LLM.md",
     "CHANGELOG.md"
   ],
   "sideEffects": false,

@@ -237,6 +237,8 @@ export async function collectVerificationLevels(
   })
   if (!l5.ok) {
     l5Reasons.push(...l5.diagnostics.map((d) => `${d.code}: ${d.message}`).slice(0, 5))
+    // A failed result may carry no diagnostic; the level still does not hold.
+    if (l5Reasons.length === 0) l5Reasons.push("formal verification did not pass")
   }
   statuses.push({
     level: formal.level,

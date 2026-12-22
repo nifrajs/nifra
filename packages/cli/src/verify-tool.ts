@@ -12,6 +12,7 @@ import { existsSync } from "node:fs"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { isAbsolute, join, relative, resolve } from "node:path"
 import { type FormalVerificationConfig, matchesAssuranceSelector } from "@nifrajs/core/assurance"
+import type { CapabilityDefinition } from "@nifrajs/core/capabilities"
 import { parseNifraManifest } from "@nifrajs/core/manifest"
 import { reflectRoutes } from "@nifrajs/core/reflection"
 import { defineReplayFile } from "@nifrajs/core/replay"
@@ -21,23 +22,26 @@ import {
   autoExtractProjectProofs,
   type BoundaryAxiom,
   buildProofCertificate,
-  computeProofCacheKey,
   type ContractProofDefinition,
   checkVerifiedSubset,
+  computeProofCacheKey,
   type DischargedObligation,
+  detectTlaPackageVersion,
   type EquivalenceProofDefinition,
+  getZ3Version,
   type PolicyProofDefinition,
-  readCachedProof,
   type PredictiveProofDefinition,
   type ProofCertificate,
+  type ProofCertificateSignature,
   parseProofCertificate,
   parseProofCertificateSignature,
+  readCachedProof,
   type SagaProofDefinition,
   type StateMachineDefinition,
-  type TlaModelProofDefinition,
   serializeProofCertificate,
   serializeProofCertificateSignature,
   signProofCertificate,
+  type TlaModelProofDefinition,
   type VerifiedModuleDigest,
   type VerifyDiagnostic,
   verifyContractProof,
@@ -119,6 +123,12 @@ export interface CollectFormalVerificationOptions {
   readonly replay?: string
 }
 
+/** The definitions a route selector on access, zone or classification reads. */
+function capabilityMap(
+  definitions: readonly CapabilityDefinition[] | undefined,
+): ReadonlyMap<string, CapabilityDefinition> {
+  return new Map((definitions ?? []).map((definition) => [definition.id, definition]))
+}
 
 function isInsideProject(cwd: string, targetAbs: string): boolean {
   const rel = relative(cwd, targetAbs)
@@ -171,8 +181,12 @@ function isPredictiveProof(value: unknown): value is PredictiveProofDefinition {
 }
 
 function isTlaModelProof(value: unknown): value is TlaModelProofDefinition {
-  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
-  return typeof value === "object" && value !== null && (value as { kind?: unknown }).kind === "tla-model"
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: a non-null object was just established.
+    (value as { kind?: unknown }).kind === "tla-model"
+  )
 }
 
 function isSagaProof(value: unknown): value is SagaProofDefinition {
@@ -227,10 +241,14 @@ export function buildExplainReport(
     const suggestedFixes = matchingDiags
       .map((d) => d.fix?.recipe)
       .filter((r): r is string => typeof r === "string" && r.length > 0)
+    // TLA reports `actions`, the model checkers `trace`, sagas `schedule`.
+    const path = ["actions", "trace", "schedule"]
+      .map((field) => ob.counterexample?.[field])
+      .find((value): value is string => typeof value === "string")
     const rawActions =
-      ob.counterexample !== undefined && typeof ob.counterexample.actions === "string"
-        ? ob.counterexample.actions
-            .split(" -> ")
+      path !== undefined
+        ? path
+            .split(/->|>/)
             .map((s) => s.trim())
             .filter((s) => s.length > 0)
         : undefined
@@ -288,14 +306,21 @@ export async function runVerifyReplay(
   const raw = JSON.parse(await readFile(absReplay, "utf8")) as {
     readonly gate?: unknown
     readonly case?: unknown
-    readonly meta?: { readonly module?: unknown }
+    readonly meta?: { readonly module?: unknown; readonly diff?: unknown }
   }
   if (raw.gate !== "verify" || typeof raw.case !== "string") {
     throw new Error(`Invalid verify replay file: ${replayPath}`)
   }
-  const verification = await collectFormalVerification(cwd, { ...options, noCache: true })
+  const diff = typeof raw.meta?.diff === "string" ? raw.meta.diff : options.diff
+  const verification = await collectFormalVerification(cwd, {
+    ...options,
+    // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
+    ...(diff === undefined ? {} : { diff }),
+    noCache: true,
+  })
   const matching = verification.obligations.find((o) => o.id === raw.case)
-  const ok = matching !== undefined ? matching.status === "proved" : verification.ok
+  // An obligation that no longer exists was not shown to hold.
+  const ok = matching?.status === "proved"
   return Object.freeze({
     ok,
     replayPath,
@@ -309,6 +334,7 @@ export async function runVerifyReplay(
 async function writeCounterexampleReplay(
   cwd: string,
   obligation: DischargedObligation,
+  diff: string | undefined,
 ): Promise<string> {
   const inputsDigest = sha256Hex(
     JSON.stringify({
@@ -327,6 +353,8 @@ async function writeCounterexampleReplay(
     meta: {
       kind: obligation.kind,
       module: obligation.module,
+      // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
+      ...(diff === undefined ? {} : { diff }),
       ...(obligation.counterexample ?? {}),
     },
   })
@@ -348,16 +376,18 @@ export async function collectFormalVerification(
     | NonNullable<Awaited<ReturnType<typeof loadAssuranceConfig>>["manifest"]>["signer"]
     | undefined
 
+  let definitions: ReadonlyMap<string, CapabilityDefinition> | undefined
   if (verification === undefined && source === undefined) {
     const config = await loadAssuranceConfig(cwd, options.config)
     verification = config.verification
     source = config.source
+    definitions = capabilityMap(config.capabilities?.definitions)
     manifestSigner = config.manifest?.signer
     if (config.manifest?.path !== undefined) manifestRelPath = config.manifest.path
   }
 
-  const hasExplicitProofs = (verification?.proofs?.length ?? 0) > 0
-  const autoEnabled = options.auto ?? verification?.auto ?? !hasExplicitProofs
+  // On unless turned off: one explicit proof must not silently drop every extracted one.
+  const autoEnabled = options.auto ?? verification?.auto ?? true
   const effectiveVerification: FormalVerificationConfig = verification ?? { auto: autoEnabled }
   const certificatePath = resolve(cwd, effectiveVerification.certificatePath ?? DEFAULT_PROOF_FILE)
 
@@ -454,7 +484,12 @@ export async function collectFormalVerification(
   // 1. AST subset check + module hashing (deduplicate by canonical relative path; manual includes require directive)
   const includeMap = new Map<
     string,
-    { readonly fileSpec: string; readonly absPath: string; requireDirective: boolean; skipPureSubset: boolean }
+    {
+      readonly fileSpec: string
+      readonly absPath: string
+      requireDirective: boolean
+      skipPureSubset: boolean
+    }
   >()
   for (const fileSpec of effectiveVerification.include ?? []) {
     const absPath = resolve(cwd, fileSpec)
@@ -561,13 +596,17 @@ export async function collectFormalVerification(
     execute: () => Promise<CachedProofReport>,
   ): Promise<CachedProofReport> => {
     if (!useCache) return execute()
+    const version =
+      engineKey === "z3-equivalence" ? await getZ3Version() : detectTlaPackageVersion()
+    if (version === undefined) return execute()
     const key = computeProofCacheKey({
       obligationId: proofId,
       kind,
       specHash: sha256Hex(specSeed),
-      moduleSha256: (moduleRel !== undefined ? moduleHashByPath.get(moduleRel) : undefined) ?? "inline",
+      moduleSha256:
+        (moduleRel !== undefined ? moduleHashByPath.get(moduleRel) : undefined) ?? "inline",
       solverEngine: engineKey,
-      solverVersion: engineKey,
+      solverVersion: version,
       solverOptions,
     })
     const cached = await readCachedProof(cwd, key)
@@ -577,6 +616,7 @@ export async function collectFormalVerification(
         ok: true,
         obligations: Object.freeze([cached]),
         diagnostics: Object.freeze([]),
+        ...(engineKey === "z3-equivalence" ? { solverVersion: version } : { tlaVersion: version }),
       })
     }
     const fresh = await execute()
@@ -621,7 +661,7 @@ export async function collectFormalVerification(
         item.module,
         "z3-equivalence",
         z3Opts,
-        `${item.id}:${String(item.before)}:${String(item.after)}`,
+        JSON.stringify([item.id, item.domain, String(item.before), String(item.after)]),
         () => verifyEquivalenceProof(item, z3Opts),
       )
       if ("solverVersion" in report && typeof report.solverVersion === "string") {
@@ -633,8 +673,12 @@ export async function collectFormalVerification(
       usedTla = true
       const tlaOpts = {
         // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
-        ...(effectiveVerification.maxStates === undefined ? {} : { maxStoredValues: effectiveVerification.maxStates }),
-        ...(effectiveVerification.timeoutMs === undefined ? {} : { timeoutMs: effectiveVerification.timeoutMs }),
+        ...(effectiveVerification.maxStates === undefined
+          ? {}
+          : { maxStoredValues: effectiveVerification.maxStates }),
+        ...(effectiveVerification.timeoutMs === undefined
+          ? {}
+          : { timeoutMs: effectiveVerification.timeoutMs }),
       }
       const report = await runWithCache(
         item.id,
@@ -642,7 +686,12 @@ export async function collectFormalVerification(
         item.module,
         "tla-ts",
         tlaOpts,
-        `${item.fileName}:${item.source}`,
+        JSON.stringify([
+          item.fileName,
+          item.source,
+          Object.entries(item.files ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)),
+          item.deadlock ?? false,
+        ]),
         () => verifyTlaModel(item, tlaOpts),
       )
       if ("tlaVersion" in report && typeof report.tlaVersion === "string") {
@@ -663,7 +712,8 @@ export async function collectFormalVerification(
     }
   }
 
-  if (allProofs.length === 0) {
+  // SQL tenant-scope obligations are not proof entries, but they are obligations.
+  if (allProofs.length === 0 && obligations.length === 0) {
     diagnostics.push(
       verifyDiagnostic({
         code: "NF-V301",
@@ -683,7 +733,7 @@ export async function collectFormalVerification(
   for (const obligation of obligations) {
     if (obligation.status === "refuted" && obligation.counterexample !== undefined) {
       try {
-        replays.push(await writeCounterexampleReplay(cwd, obligation))
+        replays.push(await writeCounterexampleReplay(cwd, obligation, options.diff))
       } catch {
         // Replay emission is best-effort when running in read-only directories.
       }
@@ -704,7 +754,7 @@ export async function collectFormalVerification(
     } else {
       for (const route of reflectRoutes(source)) {
         const required = effectiveVerification.requireRouteProofs!.some((selector) =>
-          matchesAssuranceSelector(route, selector),
+          matchesAssuranceSelector(route, selector, definitions),
         )
         if (!required) continue
         const routeKey = `${route.method.toUpperCase()} ${route.path}`
@@ -767,10 +817,7 @@ export async function collectFormalVerification(
       assumedBoundaries,
     })
 
-    if (shouldEmit) {
-      await writeFile(certificatePath, `${serializeProofCertificate(certificate)}\n`, "utf8")
-    }
-
+    let signature: ProofCertificateSignature | undefined
     if (options.sign !== undefined) {
       const signerFactory = effectiveVerification.signer ?? manifestSigner
       if (signerFactory === undefined) {
@@ -790,13 +837,7 @@ export async function collectFormalVerification(
       } else {
         try {
           const signer = await signerFactory(options.sign)
-          const signature = await signProofCertificate(certificate, signer)
-          signaturePath = `${certificatePath}.sig`
-          await writeFile(
-            signaturePath,
-            `${serializeProofCertificateSignature(signature)}\n`,
-            "utf8",
-          )
+          signature = await signProofCertificate(certificate, signer)
         } catch (err) {
           diagnostics.push(
             verifyDiagnostic({
@@ -808,6 +849,15 @@ export async function collectFormalVerification(
           )
         }
       }
+    }
+
+    // A failed signer writes neither file, so the previous certificate and signature stay a pair.
+    if (shouldEmit && (options.sign === undefined || signature !== undefined)) {
+      await writeFile(certificatePath, `${serializeProofCertificate(certificate)}\n`, "utf8")
+    }
+    if (signature !== undefined) {
+      signaturePath = `${certificatePath}.sig`
+      await writeFile(signaturePath, `${serializeProofCertificateSignature(signature)}\n`, "utf8")
     }
   } else if ((shouldEmit || options.verifyCert === true) && !existsSync(manifestAbs)) {
     diagnostics.push(
@@ -949,7 +999,8 @@ export async function collectFormalVerification(
                   message: `Strict solver version mismatch for SMT solver: certificate recorded "${recSmt ?? "none"}", current is "${curSmt ?? "none"}".`,
                   evidence: [`recorded-smt:${recSmt ?? "none"}`, `current-smt:${curSmt ?? "none"}`],
                   fix: {
-                    recipe: "Pin the exact Z3 version in CI or re-emit nifra.proof.json with the upgraded solver.",
+                    recipe:
+                      "Pin the exact Z3 version in CI or re-emit nifra.proof.json with the upgraded solver.",
                     command: "bunx nifra verify --emit-cert",
                   },
                 }),
@@ -965,7 +1016,8 @@ export async function collectFormalVerification(
                   message: `Strict solver version mismatch for model checker: certificate recorded "${recMc ?? "none"}", current is "${curMc ?? "none"}".`,
                   evidence: [`recorded-mc:${recMc ?? "none"}`, `current-mc:${curMc ?? "none"}`],
                   fix: {
-                    recipe: "Pin the exact model-checker version in CI or re-emit nifra.proof.json.",
+                    recipe:
+                      "Pin the exact model-checker version in CI or re-emit nifra.proof.json.",
                     command: "bunx nifra verify --emit-cert",
                   },
                 }),
@@ -1145,7 +1197,9 @@ export function renderFormalVerification(
     lines.push(`[nifra] proof cache hits: ${result.cacheHits}`)
   }
   if (result.explain !== undefined && result.explain.failingObligations.length > 0) {
-    lines.push(`[nifra] explain: ${result.explain.failingObligations.length} failing obligation(s); do not modify: ${result.explain.readOnlySpecFiles.join(", ")}`)
+    lines.push(
+      `[nifra] explain: ${result.explain.failingObligations.length} failing obligation(s); do not modify: ${result.explain.readOnlySpecFiles.join(", ")}`,
+    )
     lines.push(`[nifra] repair replay command: ${result.explain.repairCommand}`)
   }
   if ((options.emitCert === true || options.sign !== undefined) && result.ok) {

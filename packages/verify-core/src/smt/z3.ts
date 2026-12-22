@@ -122,6 +122,8 @@ function runProcess(
       resolvePromise({ stdout, stderr, code, timedOut })
     })
 
+    // A solver that exits before reading its script raises EPIPE here; `close` reports the exit.
+    child.stdin.on("error", () => {})
     child.stdin.write(stdin)
     child.stdin.end()
   })

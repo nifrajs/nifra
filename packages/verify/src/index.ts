@@ -10,6 +10,7 @@ import { existsSync } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { type AssuranceRouteSelector, matchesAssuranceSelector } from "@nifrajs/core/assurance"
+import type { CapabilityDefinition } from "@nifrajs/core/capabilities"
 import { parseNifraManifest } from "@nifrajs/core/manifest"
 import { reflectRoutes } from "@nifrajs/core/reflection"
 import {
@@ -96,10 +97,13 @@ export function checkNifraRouteProofCoverage(
   source: unknown,
   selectors: readonly AssuranceRouteSelector[],
   provedRoutes: ReadonlySet<string>,
+  definitions?: ReadonlyMap<string, CapabilityDefinition>,
 ): readonly VerifyDiagnostic[] {
   const diagnostics: VerifyDiagnostic[] = []
   for (const route of reflectRoutes(source)) {
-    const required = selectors.some((selector) => matchesAssuranceSelector(route, selector))
+    const required = selectors.some((selector) =>
+      matchesAssuranceSelector(route, selector, definitions),
+    )
     if (!required) continue
     const routeKey = `${route.method.toUpperCase()} ${route.path}`
     if (!provedRoutes.has(routeKey)) {

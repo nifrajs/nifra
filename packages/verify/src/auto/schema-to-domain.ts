@@ -5,6 +5,7 @@
 
 import type { JsonSchema } from "@nifrajs/core/reflection"
 import { type DomainType, v } from "@nifrajs/verify-core"
+import { sourcePredicate } from "./predicate.ts"
 
 const SAFE_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 
@@ -117,8 +118,10 @@ export function synthesizeRepresentativeInputs(
   if (type === "integer" || type === "number") {
     const rawMin = asFiniteNumber(schema.minimum)
     const rawMax = asFiniteNumber(schema.maximum)
-    const min = rawMin === undefined ? 0 : type === "integer" ? Math.ceil(rawMin) : rawMin
     const max = rawMax === undefined ? undefined : type === "integer" ? Math.floor(rawMax) : rawMax
+    // With only a maximum, start at or below it: `maximum: -1` admits negative values.
+    const min =
+      rawMin === undefined ? Math.min(0, max ?? 0) : type === "integer" ? Math.ceil(rawMin) : rawMin
     if (max !== undefined && min > max) return Object.freeze([])
     const candidates: number[] = [min]
     const step = type === "integer" ? 1 : 0.5
@@ -131,8 +134,10 @@ export function synthesizeRepresentativeInputs(
 
   if (type === "string") {
     const minLength = asFiniteNumber(schema.minLength) ?? 0
-    const base = minLength > 1 ? "a".repeat(Math.min(minLength, 8)) : "a"
-    const second = minLength > 1 ? "b".repeat(Math.min(minLength, 8)) : "b"
+    // A shorter sample would not be a valid input; past a small bound, give none.
+    if (minLength > 1024) return Object.freeze([])
+    const base = "a".repeat(Math.max(1, minLength))
+    const second = "b".repeat(Math.max(1, minLength))
     return Object.freeze([base, second].slice(0, limit))
   }
 
@@ -184,7 +189,7 @@ export function buildResponseBoundPostcondition(
     return undefined
   }
 
-  // Strictly validate parameter names before constructing a Function to prevent code injection
+  // Parameter names go into source text the SMT compiler parses, so only plain identifiers may
   const seenParams = new Set<string>()
   for (const name of paramNames) {
     if (!SAFE_IDENT_RE.test(name) || name === "__result" || seenParams.has(name)) {
@@ -193,23 +198,25 @@ export function buildResponseBoundPostcondition(
     seenParams.add(name)
   }
 
-  const checks: string[] = []
+  const checks: { readonly key: string; readonly atLeast: boolean; readonly bound: number }[] = []
   for (const [key, propSchema] of Object.entries(responseSchema.properties)) {
     if (!SAFE_IDENT_RE.test(key) || !isRecord(propSchema)) continue
     if (propSchema.type === "integer" || propSchema.type === "number") {
       const min = asFiniteNumber(propSchema.minimum)
       const max = asFiniteNumber(propSchema.maximum)
-      if (min !== undefined) checks.push(`__result.${key} >= ${min}`)
-      if (max !== undefined) checks.push(`__result.${key} <= ${max}`)
+      if (min !== undefined) checks.push({ key, atLeast: true, bound: min })
+      if (max !== undefined) checks.push({ key, atLeast: false, bound: max })
     }
   }
 
   if (checks.length === 0) return undefined
-  const expr = checks.join(" && ")
-  // Construct a pure arrow-equivalent function whose `.toString()` compiles cleanly in `compileFunctionToSmt`.
-  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
-  const fn = new Function(...paramNames, "__result", `return ${expr};`) as (
-    ...args: unknown[]
-  ) => boolean
-  return fn
+  return sourcePredicate(
+    [...paramNames, "__result"],
+    checks.map((c) => `__result.${c.key} ${c.atLeast ? ">=" : "<="} ${c.bound}`).join(" && "),
+    (args) =>
+      checks.every((c) => {
+        const held = Number(Reflect.get(Object(args.at(-1)), c.key))
+        return c.atLeast ? held >= c.bound : held <= c.bound
+      }),
+  )
 }

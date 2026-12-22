@@ -1175,13 +1175,13 @@
     "name": "AnyProofDefinition",
     "kind": "type",
     "package": "@nifrajs/verify",
-    "signature": "export type AnyProofDefinition = PolicyProofDefinition | ContractProofDefinition | StateMachineDefinition | PredictiveProofDefinition | SagaProofDefinition<any>;"
+    "signature": "export type AnyProofDefinition = PolicyProofDefinition | ContractProofDefinition | StateMachineDefinition<any, any> | PredictiveProofDefinition | SagaProofDefinition<any>;"
   },
   {
     "name": "AnyProofDefinition",
     "kind": "type",
     "package": "@nifrajs/verify-core",
-    "signature": "export type AnyProofDefinition = PolicyProofDefinition | ContractProofDefinition | StateMachineDefinition | PredictiveProofDefinition | SagaProofDefinition<any>;"
+    "signature": "export type AnyProofDefinition = PolicyProofDefinition | ContractProofDefinition | StateMachineDefinition<any, any> | PredictiveProofDefinition | SagaProofDefinition<any>;"
   },
   {
     "name": "AnyServer",
@@ -4543,25 +4543,25 @@
     "name": "ContractProofDefinition",
     "kind": "interface",
     "package": "@nifrajs/verify",
-    "signature": "export interface ContractProofDefinition {\n    readonly kind: \"contract-proof\";\n    readonly id: string;\n    readonly module?: string;\n    readonly route?: {\n        readonly method: string;\n        readonly path: string;\n    };\n    readonly input: Readonly<Record<string, DomainType>>;\n    /** Optional precondition over input fields. */\n    readonly requires?: (...args: never[]) => boolean;\n    /** Pure handler function computing a scalar or record output from input. */\n    readonly handler: (...args: never[]) => unknown;\n    /** Named postconditions taking `(input, result)` (or `(...inputArgs, result)`). */\n    readonly ensures: Readonly<Record<string, (...args: never[]) => boolean>>;\n}"
+    "signature": "export interface ContractProofDefinition {\n    readonly kind: \"contract-proof\";\n    readonly id: string;\n    readonly module?: string;\n    readonly route?: {\n        readonly method: string;\n        readonly path: string;\n    };\n    readonly input: Readonly<Record<string, DomainType>>;\n    /** Optional precondition over input fields. */\n    readonly requires?: (...args: any[]) => boolean;\n    /** Pure handler function computing a scalar or record output from input. */\n    readonly handler: (...args: any[]) => unknown;\n    /** Named postconditions taking `(input, result)` (or `(...inputArgs, result)`). */\n    readonly ensures: Readonly<Record<string, (...args: any[]) => boolean>>;\n}"
   },
   {
     "name": "ContractProofDefinition",
     "kind": "interface",
     "package": "@nifrajs/verify-core",
-    "signature": "export interface ContractProofDefinition {\n    readonly kind: \"contract-proof\";\n    readonly id: string;\n    readonly module?: string;\n    readonly route?: {\n        readonly method: string;\n        readonly path: string;\n    };\n    readonly input: Readonly<Record<string, DomainType>>;\n    /** Optional precondition over input fields. */\n    readonly requires?: (...args: never[]) => boolean;\n    /** Pure handler function computing a scalar or record output from input. */\n    readonly handler: (...args: never[]) => unknown;\n    /** Named postconditions taking `(input, result)` (or `(...inputArgs, result)`). */\n    readonly ensures: Readonly<Record<string, (...args: never[]) => boolean>>;\n}"
+    "signature": "export interface ContractProofDefinition {\n    readonly kind: \"contract-proof\";\n    readonly id: string;\n    readonly module?: string;\n    readonly route?: {\n        readonly method: string;\n        readonly path: string;\n    };\n    readonly input: Readonly<Record<string, DomainType>>;\n    /** Optional precondition over input fields. */\n    readonly requires?: (...args: any[]) => boolean;\n    /** Pure handler function computing a scalar or record output from input. */\n    readonly handler: (...args: any[]) => unknown;\n    /** Named postconditions taking `(input, result)` (or `(...inputArgs, result)`). */\n    readonly ensures: Readonly<Record<string, (...args: any[]) => boolean>>;\n}"
   },
   {
     "name": "ContractProofInput",
     "kind": "interface",
     "package": "@nifrajs/verify",
-    "signature": "export interface ContractProofInput extends Omit<ContractProofDefinition, \"kind\" | \"ensures\"> {\n    readonly ensures: ((...args: never[]) => boolean) | Readonly<Record<string, (...args: never[]) => boolean>>;\n}"
+    "signature": "export interface ContractProofInput extends Omit<ContractProofDefinition, \"kind\" | \"ensures\"> {\n    readonly ensures: ((...args: any[]) => boolean) | Readonly<Record<string, (...args: any[]) => boolean>>;\n}"
   },
   {
     "name": "ContractProofInput",
     "kind": "interface",
     "package": "@nifrajs/verify-core",
-    "signature": "export interface ContractProofInput extends Omit<ContractProofDefinition, \"kind\" | \"ensures\"> {\n    readonly ensures: ((...args: never[]) => boolean) | Readonly<Record<string, (...args: never[]) => boolean>>;\n}"
+    "signature": "export interface ContractProofInput extends Omit<ContractProofDefinition, \"kind\" | \"ensures\"> {\n    readonly ensures: ((...args: any[]) => boolean) | Readonly<Record<string, (...args: any[]) => boolean>>;\n}"
   },
   {
     "name": "ContractReplay",
@@ -13202,13 +13202,13 @@
     "name": "PolicyProofDefinition",
     "kind": "interface",
     "package": "@nifrajs/verify",
-    "signature": "export interface PolicyProofDefinition {\n    readonly kind: \"policy-proof\";\n    readonly id: string;\n    readonly module?: string;\n    readonly route?: {\n        readonly method: string;\n        readonly path: string;\n    };\n    readonly domain: Readonly<Record<string, DomainType>>;\n    /** Pure boolean guard taking `(domain)` or positional args matching `Object.keys(domain)`. */\n    readonly guard: (...args: never[]) => boolean;\n    /** Named invariants taking `(domain, allowed)` (or `(...domainArgs, allowed)`). */\n    readonly invariants: Readonly<Record<string, (...args: never[]) => boolean>>;\n    /** Optional role/privilege monotonicity rules verified symbolically via Z3. */\n    readonly monotonicity?: readonly PolicyMonotonicityRule[];\n}"
+    "signature": "export interface PolicyProofDefinition {\n    readonly kind: \"policy-proof\";\n    readonly id: string;\n    readonly module?: string;\n    readonly route?: {\n        readonly method: string;\n        readonly path: string;\n    };\n    readonly domain: Readonly<Record<string, DomainType>>;\n    /** Pure boolean guard taking `(domain)` or positional args matching `Object.keys(domain)`. */\n    readonly guard: (...args: any[]) => boolean;\n    /** Named invariants taking `(domain, allowed)` (or `(...domainArgs, allowed)`). */\n    readonly invariants: Readonly<Record<string, (...args: any[]) => boolean>>;\n    /** Optional role/privilege monotonicity rules verified symbolically via Z3. */\n    readonly monotonicity?: readonly PolicyMonotonicityRule[];\n}"
   },
   {
     "name": "PolicyProofDefinition",
     "kind": "interface",
     "package": "@nifrajs/verify-core",
-    "signature": "export interface PolicyProofDefinition {\n    readonly kind: \"policy-proof\";\n    readonly id: string;\n    readonly module?: string;\n    readonly route?: {\n        readonly method: string;\n        readonly path: string;\n    };\n    readonly domain: Readonly<Record<string, DomainType>>;\n    /** Pure boolean guard taking `(domain)` or positional args matching `Object.keys(domain)`. */\n    readonly guard: (...args: never[]) => boolean;\n    /** Named invariants taking `(domain, allowed)` (or `(...domainArgs, allowed)`). */\n    readonly invariants: Readonly<Record<string, (...args: never[]) => boolean>>;\n    /** Optional role/privilege monotonicity rules verified symbolically via Z3. */\n    readonly monotonicity?: readonly PolicyMonotonicityRule[];\n}"
+    "signature": "export interface PolicyProofDefinition {\n    readonly kind: \"policy-proof\";\n    readonly id: string;\n    readonly module?: string;\n    readonly route?: {\n        readonly method: string;\n        readonly path: string;\n    };\n    readonly domain: Readonly<Record<string, DomainType>>;\n    /** Pure boolean guard taking `(domain)` or positional args matching `Object.keys(domain)`. */\n    readonly guard: (...args: any[]) => boolean;\n    /** Named invariants taking `(domain, allowed)` (or `(...domainArgs, allowed)`). */\n    readonly invariants: Readonly<Record<string, (...args: any[]) => boolean>>;\n    /** Optional role/privilege monotonicity rules verified symbolically via Z3. */\n    readonly monotonicity?: readonly PolicyMonotonicityRule[];\n}"
   },
   {
     "name": "PostcssConfigLoader",
@@ -13929,8 +13929,8 @@
     "name": "PureSliceResult",
     "kind": "interface",
     "package": "@nifrajs/verify",
-    "signature": "export interface PureSliceResult {\n    readonly ok: boolean;\n    readonly reason?: \"no-function\" | \"no-body\" | \"no-pure-core\" | \"interleaved-io\";\n    /** Parameter names hoisted from pre-I/O bindings + original handler params. */\n    readonly params?: readonly string[];\n    /** Synthetic pure arrow function source string suitable for `compileFunctionToSmt`. */\n    readonly pureFunctionSource?: string;\n    readonly pureStatementCount?: number;\n}",
-    "doc": "/**\n * Track 3A: Pure-core AST slicer for brownfield route handlers (`slicePureDecisionCore`).\n *\n * Partitions a handler's top-level statements into three ordered phases:\n *   1. Pre-I/O bindings (e.g. `const order = await db.find(...)`)\n *   2. Pure decision region (no `await`, no calls to external I/O, only local pure logic)\n *   3. Post-I/O effects (e.g. `await db.update(...)`, `return ...`)\n *\n * Hoists the pure decision region into a synthetic arrow function string parameterized by the\n * pre-I/O bindings so Z3 SMT can prove authorization/pricing logic inside real handlers without\n * ever executing the handler or its I/O. Stops cleanly with `reason: \"interleaved-io\"` if I/O\n * is interleaved inside the decision logic.\n */"
+    "signature": "export interface PureSliceResult {\n    readonly ok: boolean;\n    readonly reason?: \"no-function\" | \"no-body\" | \"no-pure-core\" | \"interleaved-io\" | \"unsupported-parameter\";\n    /** Parameter names hoisted from pre-I/O bindings + original handler params. */\n    readonly params?: readonly string[];\n    /** Synthetic pure arrow function source string suitable for `compileFunctionToSmt`. */\n    readonly pureFunctionSource?: string;\n    readonly pureStatementCount?: number;\n}",
+    "doc": "/**\n * Track 3A: Pure-core AST slicer for brownfield route handlers (`slicePureDecisionCore`).\n *\n * Partitions a handler's top-level statements into three ordered phases:\n *   1. Pre-I/O bindings (e.g. `const order = await db.find(...)`)\n *   2. Pure decision region (no `await`, no calls to external I/O, only local pure logic)\n *   3. Post-I/O effects (e.g. `await db.update(...)`, `return ...`)\n *\n * Hoists the pure decision region into a synthetic arrow function string parameterized by the\n * pre-I/O bindings so Z3 SMT can prove authorization/pricing logic inside real handlers without\n * ever executing the handler or its I/O. Stops cleanly with `reason: \"interleaved-io\" | \"unsupported-parameter\"` if I/O\n * is interleaved inside the decision logic.\n */"
   },
   {
     "name": "PurgeAttempt",
@@ -18279,13 +18279,13 @@
     "name": "SmtValue",
     "kind": "type",
     "package": "@nifrajs/verify",
-    "signature": "export type SmtValue = {\n    readonly kind: \"expr\";\n    readonly smt: string;\n} | {\n    readonly kind: \"record\";\n    readonly fields: Readonly<Record<string, SmtValue>>;\n};"
+    "signature": "export type SmtValue = {\n    readonly kind: \"expr\";\n    readonly smt: string;\n    readonly real?: true;\n} | {\n    readonly kind: \"record\";\n    readonly fields: Readonly<Record<string, SmtValue>>;\n};"
   },
   {
     "name": "SmtValue",
     "kind": "type",
     "package": "@nifrajs/verify-core",
-    "signature": "export type SmtValue = {\n    readonly kind: \"expr\";\n    readonly smt: string;\n} | {\n    readonly kind: \"record\";\n    readonly fields: Readonly<Record<string, SmtValue>>;\n};"
+    "signature": "export type SmtValue = {\n    readonly kind: \"expr\";\n    readonly smt: string;\n    readonly real?: true;\n} | {\n    readonly kind: \"record\";\n    readonly fields: Readonly<Record<string, SmtValue>>;\n};"
   },
   {
     "name": "SourceFile",
@@ -21755,7 +21755,7 @@
     "name": "checkNifraRouteProofCoverage",
     "kind": "function",
     "package": "@nifrajs/verify",
-    "signature": "export declare function checkNifraRouteProofCoverage(source: unknown, selectors: readonly AssuranceRouteSelector[], provedRoutes: ReadonlySet<string>): readonly VerifyDiagnostic[];",
+    "signature": "export declare function checkNifraRouteProofCoverage(source: unknown, selectors: readonly AssuranceRouteSelector[], provedRoutes: ReadonlySet<string>, definitions?: ReadonlyMap<string, CapabilityDefinition>): readonly VerifyDiagnostic[];",
     "doc": "/**\n * Verify that every reflected Nifra route matching `selectors` is covered by a discharged\n * policy or contract proof (`METHOD /path`). Returns `NF-V301` diagnostics for any gaps.\n */"
   },
   {
@@ -22034,14 +22034,14 @@
     "name": "compileFunctionToSmt",
     "kind": "function",
     "package": "@nifrajs/verify",
-    "signature": "export declare function compileFunctionToSmt(fn: Function | string, argValues: readonly SmtValue[]): SmtValue;",
+    "signature": "export declare function compileFunctionToSmt(fn: Function | string, argValues: readonly SmtValue[], safety?: string[]): SmtValue;",
     "doc": "/**\n * Compile a pure JS/TS function (passed directly as a function value or source string) into an\n * `SmtValue` given symbolic parameter bindings.\n */"
   },
   {
     "name": "compileFunctionToSmt",
     "kind": "function",
     "package": "@nifrajs/verify-core",
-    "signature": "export declare function compileFunctionToSmt(fn: Function | string, argValues: readonly SmtValue[]): SmtValue;",
+    "signature": "export declare function compileFunctionToSmt(fn: Function | string, argValues: readonly SmtValue[], safety?: string[]): SmtValue;",
     "doc": "/**\n * Compile a pure JS/TS function (passed directly as a function value or source string) into an\n * `SmtValue` given symbolic parameter bindings.\n */"
   },
   {
@@ -23660,6 +23660,12 @@
     "package": "@nifrajs/web",
     "signature": "export declare function detectServerOnlyInClient(graph: ClientModuleGraph): ReadonlyArray<ServerOnlyFinding>;",
     "doc": "/**\n * Scan a build's metafile for any module that opts into the `server-only` marker (a side-effect\n * `import \"@nifrajs/web/backend-only\"`) yet landed in a CLIENT output chunk, returning a sorted, deduped\n * list of {@link ServerOnlyFinding}s. Mirrors {@link detectNodeBuiltinsInClient}: it reads the SAME\n * graph facts - which inputs import the marker (the \"marked\" modules), which chunk each landed in (the\n * per-output `inputs`), and the shortest import chain from a user entry to it. The marker module ITSELF\n * (which imports nothing) is excluded - only the modules that *opt in* are flagged. Pure + exported for\n * unit testing. Empty ⇒ clean.\n */"
+  },
+  {
+    "name": "detectTlaPackageVersion",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function detectTlaPackageVersion(): string;"
   },
   {
     "name": "devHotComponent",

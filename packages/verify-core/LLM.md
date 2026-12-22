@@ -18,7 +18,7 @@ Framework-agnostic formal verification engine for TypeScript — verifiable AST 
 - **canonicalJson** _(function)_ - `canonicalJson: (value: unknown) => string` · from `@nifrajs/verify-core`
 - **canonicalProofCertificate** _(function)_ - `canonicalProofCertificate: (cert: ProofCertificateBody) => string` · from `@nifrajs/verify-core`
 - **checkVerifiedSubset** _(function)_ - `checkVerifiedSubset: (file: string, sourceText: string, options?: SubsetCheckOptions) => SubsetCheckResult` · from `@nifrajs/verify-core`
-- **compileFunctionToSmt** _(function)_ - `compileFunctionToSmt: (fn: Function | string, argValues: readonly SmtValue[]) => SmtValue` · from `@nifrajs/verify-core`
+- **compileFunctionToSmt** _(function)_ - `compileFunctionToSmt: (fn: Function | string, argValues: readonly SmtValue[], safety?: string[]) => SmtValue` · from `@nifrajs/verify-core`
 - **computeProofCacheKey** _(function)_ - `computeProofCacheKey: (input: ProofCacheKeyInput) => string` · from `@nifrajs/verify-core`
 - **defineBoundaryAxiom** _(function)_ - `defineBoundaryAxiom: <TInput = unknown, TOutput = unknown>(spec: Omit<BoundaryAxiom<TInput, TOutput>, "kind">) => BoundaryAxiom<TInput, TOu…` · from `@nifrajs/verify-core`
 - **defineContractProof** _(function)_ - `defineContractProof: (spec: ContractProofInput) => ContractProofDefinition` · from `@nifrajs/verify-core`

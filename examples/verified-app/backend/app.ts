@@ -54,7 +54,7 @@ const refundBody = {
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Standard Schema phantom type witness carries no runtime value.
     types: undefined as unknown as { input: RefundInput; output: RefundInput },
     validate(value: unknown) {
-      if (typeof value === "object" || value !== null) {
+      if (typeof value === "object" && value !== null) {
         // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
         const record = value as { balance?: unknown; amount?: unknown }
         if (
@@ -63,6 +63,7 @@ const refundBody = {
           Number.isInteger(record.balance) &&
           Number.isInteger(record.amount) &&
           record.balance >= 0 &&
+          record.balance <= 10_000 &&
           record.amount >= 0 &&
           record.amount <= record.balance
         ) {

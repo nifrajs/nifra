@@ -10,7 +10,11 @@
 export interface StandardSchemaValidatorLike<T = unknown> {
   readonly "~standard": {
     readonly version: 1
-    readonly validate: (value: unknown) => { readonly value?: T; readonly issues?: readonly { readonly message: string }[] } | Promise<{ readonly value?: T; readonly issues?: readonly { readonly message: string }[] }>
+    readonly validate: (
+      value: unknown,
+    ) =>
+      | { readonly value?: T; readonly issues?: readonly { readonly message: string }[] }
+      | Promise<{ readonly value?: T; readonly issues?: readonly { readonly message: string }[] }>
   }
 }
 
@@ -28,7 +32,9 @@ export class BoundaryAssumptionError extends Error {
   }
 }
 
-function isStandardSchema<T>(validator: BoundaryValidator<T>): validator is StandardSchemaValidatorLike<T> {
+function isStandardSchema<T>(
+  validator: BoundaryValidator<T>,
+): validator is StandardSchemaValidatorLike<T> {
   return (
     typeof validator === "object" &&
     validator !== null &&
@@ -51,7 +57,7 @@ export async function guardBoundary<T>(
   const raw = await call()
   if (isStandardSchema(validator)) {
     const result = await validator["~standard"].validate(raw)
-    if (result.issues !== undefined && result.issues.length > 0) {
+    if (result.issues !== undefined) {
       const err = new BoundaryAssumptionError(
         boundaryId,
         result.issues.map((i) => i.message),

@@ -8,7 +8,7 @@
  *
  * Hoists the pure decision region into a synthetic arrow function string parameterized by the
  * pre-I/O bindings so Z3 SMT can prove authorization/pricing logic inside real handlers without
- * ever executing the handler or its I/O. Stops cleanly with `reason: "interleaved-io"` if I/O
+ * ever executing the handler or its I/O. Stops cleanly with `reason: "interleaved-io" | "unsupported-parameter"` if I/O
  * is interleaved inside the decision logic.
  */
 
@@ -16,7 +16,12 @@ import ts from "typescript"
 
 export interface PureSliceResult {
   readonly ok: boolean
-  readonly reason?: "no-function" | "no-body" | "no-pure-core" | "interleaved-io"
+  readonly reason?:
+    | "no-function"
+    | "no-body"
+    | "no-pure-core"
+    | "interleaved-io"
+    | "unsupported-parameter"
   /** Parameter names hoisted from pre-I/O bindings + original handler params. */
   readonly params?: readonly string[]
   /** Synthetic pure arrow function source string suitable for `compileFunctionToSmt`. */
@@ -72,10 +77,7 @@ export function slicePureDecisionCore(fnSource: string): PureSliceResult {
   }
   const init = first.declarationList.declarations[0]?.initializer
   const fnNode = init !== undefined && ts.isParenthesizedExpression(init) ? init.expression : init
-  if (
-    fnNode === undefined ||
-    (!ts.isArrowFunction(fnNode) && !ts.isFunctionExpression(fnNode))
-  ) {
+  if (fnNode === undefined || (!ts.isArrowFunction(fnNode) && !ts.isFunctionExpression(fnNode))) {
     return { ok: false, reason: "no-function" }
   }
   if (!ts.isBlock(fnNode.body)) {
@@ -84,9 +86,11 @@ export function slicePureDecisionCore(fnSource: string): PureSliceResult {
 
   const params: string[] = []
   for (const p of fnNode.parameters) {
-    if (ts.isIdentifier(p.name) && SAFE_IDENT_RE.test(p.name.text)) {
-      params.push(p.name.text)
+    // Dropping a destructured parameter would leave its names free in the extracted body.
+    if (!ts.isIdentifier(p.name) || !SAFE_IDENT_RE.test(p.name.text)) {
+      return { ok: false, reason: "unsupported-parameter" }
     }
+    params.push(p.name.text)
   }
 
   const stmts = fnNode.body.statements

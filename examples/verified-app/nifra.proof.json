@@ -1,82 +1,98 @@
 {
   "assumedBoundaries": [],
-  "contentHash": "21cf4077786af6d194eae0f111866d062e4958414f43fe2ecce44cfe58bfc995",
+  "contentHash": "54d68dea256a90c63722c9bbf25332cd08e6b0cc9c288766fd373cb03ed4c42f",
   "manifestContentHash": "6847b4a8bbee1b2588388cd006b357cb7f64739d7efa2f442ff1a01548c95548",
   "obligations": [
     {
-      "exploredStates": 50,
-      "id": "frontend.cart.predictive#convergence",
-      "kind": "predictive-ui",
-      "module": "frontend/checkout.ts",
-      "solverMs": 1,
-      "specHash": "a05d7e5202d60ec85976ba7318a11dd78984b8aece544e9a8fe9e27a87794a6c",
-      "status": "proved"
-    },
-    {
-      "exploredStates": 50,
-      "id": "frontend.cart.predictive#optimistic-invariants",
-      "kind": "predictive-ui",
-      "module": "frontend/checkout.ts",
-      "solverMs": 1,
-      "specHash": "a05d7e5202d60ec85976ba7318a11dd78984b8aece544e9a8fe9e27a87794a6c",
-      "status": "proved"
-    },
-    {
-      "exploredStates": 3,
-      "id": "frontend.checkout#liveness:submittingAlwaysSettles",
-      "kind": "state-machine-liveness",
-      "module": "frontend/checkout.ts",
-      "solverMs": 1,
-      "specHash": "ef9d396c889c0332c9228bd36ec2df0caf6e668052ba91544a939042f43cf4be",
-      "status": "proved"
-    },
-    {
-      "exploredStates": 3,
-      "id": "frontend.checkout#noUnauthSubmit",
-      "kind": "state-machine-safety",
-      "module": "frontend/checkout.ts",
-      "solverMs": 1,
-      "specHash": "14036f922af48dc27288f158c3e2691c2d7c316a2afba31d53bdf66566cc0721",
-      "status": "proved"
-    },
-    {
-      "exploredStates": 3,
-      "id": "frontend.checkout#tenantCacheClearedOnSignOut",
-      "kind": "state-machine-safety",
-      "module": "frontend/checkout.ts",
-      "solverMs": 1,
-      "specHash": "a2d06f9ac3bd942e05059e2e54a2554148b9bd7339e3b4d8df2f4c1f62338a08",
-      "status": "proved"
-    },
-    {
-      "id": "orders.read.tenant-isolation#guestAlwaysDenied",
+      "id": "auto.policy.backend.policy.canReadOrder#guestAlwaysDenied",
       "kind": "smt-authz",
       "module": "backend/policy.ts",
-      "solverMs": 5,
-      "specHash": "00e293357d76b942b309956b102c824cb3c098f5dcbc4fcb4d04967af3b90a2c",
+      "solverMs": 6,
+      "specHash": "2644408c5610896c93d4bb917004940bf1793c4a1790143190021f0113905254",
       "status": "proved"
     },
     {
-      "id": "orders.read.tenant-isolation#noCrossTenantAccess",
+      "id": "auto.policy.backend.policy.canReadOrder#noCrossTenantAccess",
       "kind": "smt-authz",
       "module": "backend/policy.ts",
       "solverMs": 7,
-      "specHash": "3dad666883a063a0acfc28229e72405276973837bfde0dd44be6a375ff3f9c89",
+      "specHash": "2bcc05fd77a3ab47476fa83f6eed6e09a31f65833d61df87c148a265b94dade7",
+      "status": "proved"
+    },
+    {
+      "id": "auto.policy.backend.policy.canReadOrder#roleMonotonicity_guest_to_member",
+      "kind": "smt-authz",
+      "module": "backend/policy.ts",
+      "solverMs": 6,
+      "specHash": "a62ca592ec22f945d54de594b4e09783dc85c1cea731f279f396243076dea954",
+      "status": "proved"
+    },
+    {
+      "id": "auto.policy.backend.policy.canReadOrder#roleMonotonicity_member_to_admin",
+      "kind": "smt-authz",
+      "module": "backend/policy.ts",
+      "solverMs": 6,
+      "specHash": "46e91063176dc65b13390a59d3ffad683fe1940dc6f3cda328d2c04fc73fb2c5",
+      "status": "proved"
+    },
+    {
+      "exploredStates": 116,
+      "id": "auto.ui.predictive.frontend.checkout.cart#convergence",
+      "kind": "predictive-ui",
+      "module": "frontend/checkout.ts",
+      "solverMs": 1,
+      "specHash": "7a2c190dce8613dc6a84f41c94624dabdf86f6277d4f38dec767e33cb54a6dd3",
+      "status": "proved"
+    },
+    {
+      "exploredStates": 116,
+      "id": "auto.ui.predictive.frontend.checkout.cart#optimistic-invariants",
+      "kind": "predictive-ui",
+      "module": "frontend/checkout.ts",
+      "solverMs": 1,
+      "specHash": "7a2c190dce8613dc6a84f41c94624dabdf86f6277d4f38dec767e33cb54a6dd3",
+      "status": "proved"
+    },
+    {
+      "exploredStates": 3,
+      "id": "auto.ui.state-machine.frontend.checkout.checkoutTransition#cacheTenantClearedOnSignOut",
+      "kind": "state-machine-safety",
+      "module": "frontend/checkout.ts",
+      "solverMs": 1,
+      "specHash": "4fad048f632d95c6725942c8220aee55423120395dd799daf7a3aef9324e0aa3",
+      "status": "proved"
+    },
+    {
+      "exploredStates": 3,
+      "id": "auto.ui.state-machine.frontend.checkout.checkoutTransition#liveness:submittingAlwaysSettles",
+      "kind": "state-machine-liveness",
+      "module": "frontend/checkout.ts",
+      "solverMs": 1,
+      "specHash": "40f17b54373ae98ddcec92e9b21e3dab8392d0198ded7029f8ecf9a0410d8f81",
+      "status": "proved"
+    },
+    {
+      "exploredStates": 3,
+      "id": "auto.ui.state-machine.frontend.checkout.checkoutTransition#noUnauthSubmit",
+      "kind": "state-machine-safety",
+      "module": "frontend/checkout.ts",
+      "solverMs": 1,
+      "specHash": "26fdf8f963ad6d63a221a9bbb8512a1d0d77184932baec6b6be2da05478cbc33",
       "status": "proved"
     },
     {
       "id": "orders.refund.non-negative-balance#postcondition",
       "kind": "smt-contract",
       "module": "backend/policy.ts",
-      "solverMs": 7,
-      "specHash": "5e5e02262170b962c9f288422bcd8915b1d92bb0cc58089d1264991272dac56a",
+      "solverMs": 9,
+      "specHash": "9f45279ef5a8df2eca4a6518f66a94f376411b45ca2d1b74dab4cdac6a205eb4",
       "status": "proved"
     }
   ],
   "proofCertificateVersion": 1,
   "solvers": {
     "modelChecker": { "engine": "nifra-bmc", "maxStates": 50000, "version": "1.0.0" },
-    "smt": { "engine": "z3", "rlimit": 500000, "seed": 1, "version": "5.3.1" }
+    "smt": { "engine": "z3", "rlimit": 500000, "seed": 1, "version": "5.5.0" }
   },
   "subsetVersion": "nvir-1",
   "verifiedModules": [

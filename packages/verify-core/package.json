@@ -31,7 +31,9 @@
   "files": [
     "dist",
     "src",
-    "README.md"
+    "LLM.md",
+    "README.md",
+    "CHANGELOG.md"
   ],
   "sideEffects": false,
   "scripts": {

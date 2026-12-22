@@ -9,9 +9,18 @@ import { createHash } from "node:crypto"
 function canonicalize(value: unknown): unknown {
   if (value === null || typeof value !== "object") return value
   if (Array.isArray(value)) return value.map(canonicalize)
-  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
+  // A Date, Map, Set or class instance has no own keys to carry its value, so two different states
+  // would encode alike.
+  const prototype = Object.getPrototypeOf(value)
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new TypeError(
+      `canonical JSON: only plain objects and arrays can be encoded, not ${prototype.constructor?.name ?? "this object"}`,
+    )
+  }
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the prototype check above left only plain objects.
   const record = value as Record<string, unknown>
-  const sorted: Record<string, unknown> = {}
+  // No prototype, so an own `__proto__` key stays a key.
+  const sorted: Record<string, unknown> = Object.create(null)
   for (const key of Object.keys(record).sort()) {
     const v = record[key]
     if (v !== undefined) sorted[key] = canonicalize(v)

@@ -85,9 +85,18 @@ export interface BuildProofCertificateInput {
 const HEX_64 = /^[0-9a-f]{64}$/
 const encoder = new TextEncoder()
 
-
 function cmp(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0
+}
+
+/** A copy the caller cannot change after the content hash is taken. */
+function freezeSolvers({ smt, modelChecker }: ProofCertificateSolvers): ProofCertificateSolvers {
+  return Object.freeze({
+    // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
+    ...(smt === undefined ? {} : { smt: Object.freeze({ ...smt }) }),
+    // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: as above.
+    ...(modelChecker === undefined ? {} : { modelChecker: Object.freeze({ ...modelChecker }) }),
+  })
 }
 
 function certificateBody(cert: ProofCertificateBody): ProofCertificateBody {
@@ -152,6 +161,10 @@ export function buildProofCertificate(input: BuildProofCertificateInput): ProofC
           module: b.module.replaceAll("\\", "/"),
           runtimeSchemaEnforced: b.runtimeSchemaEnforced,
           assumptions: Object.freeze([...b.assumptions]),
+          // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
+          ...(b.enforcedConstraints === undefined
+            ? {}
+            : { enforcedConstraints: Object.freeze([...b.enforcedConstraints]) }),
         }),
       )
       .sort((a, b) => cmp(a.id, b.id)),
@@ -161,7 +174,7 @@ export function buildProofCertificate(input: BuildProofCertificateInput): ProofC
     proofCertificateVersion: 1,
     manifestContentHash: input.manifestContentHash,
     subsetVersion: "nvir-1",
-    solvers: Object.freeze({ ...input.solvers }),
+    solvers: freezeSolvers(input.solvers),
     verifiedModules,
     obligations,
     assumedBoundaries,

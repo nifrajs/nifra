@@ -45,7 +45,7 @@ export const v = {
 } as const
 
 export type SmtValue =
-  | { readonly kind: "expr"; readonly smt: string }
+  | { readonly kind: "expr"; readonly smt: string; readonly real?: true }
   | { readonly kind: "record"; readonly fields: Readonly<Record<string, SmtValue>> }
 
 export interface FlattenedDomain {
@@ -105,11 +105,14 @@ function flattenType(
   if (type.kind === "int" || type.kind === "real") {
     const sort = type.kind === "int" ? "Int" : "Real"
     declarations.push(`(declare-const ${symPrefix} ${sort})`)
-    if (type.min !== undefined)
-      constraints.push(`(assert (>= ${symPrefix} ${formatNumber(type.min)}))`)
-    if (type.max !== undefined)
-      constraints.push(`(assert (<= ${symPrefix} ${formatNumber(type.max)}))`)
-    return { kind: "expr", smt: symPrefix }
+    // A JavaScript number is an exact integer only in the safe range, so an int domain stays in it.
+    const min = type.min ?? (type.kind === "int" ? Number.MIN_SAFE_INTEGER : undefined)
+    const max = type.max ?? (type.kind === "int" ? Number.MAX_SAFE_INTEGER : undefined)
+    if (min !== undefined) constraints.push(`(assert (>= ${symPrefix} ${formatNumber(min)}))`)
+    if (max !== undefined) constraints.push(`(assert (<= ${symPrefix} ${formatNumber(max)}))`)
+    return type.kind === "real"
+      ? { kind: "expr", smt: symPrefix, real: true }
+      : { kind: "expr", smt: symPrefix }
   }
   if (type.kind === "string") {
     declarations.push(`(declare-const ${symPrefix} String)`)
@@ -156,7 +159,9 @@ function expectExpr(value: SmtValue, context: string): string {
 
 function mergeIte(cond: string, thenVal: SmtValue, elseVal: SmtValue): SmtValue {
   if (thenVal.kind === "expr" && elseVal.kind === "expr") {
-    return { kind: "expr", smt: `(ite ${cond} ${thenVal.smt} ${elseVal.smt})` }
+    if (thenVal.smt === elseVal.smt) return thenVal
+    const smt = `(ite ${cond} ${thenVal.smt} ${elseVal.smt})`
+    return thenVal.real || elseVal.real ? { kind: "expr", smt, real: true } : { kind: "expr", smt }
   }
   if (thenVal.kind === "record" && elseVal.kind === "record") {
     const keys = new Set([...Object.keys(thenVal.fields), ...Object.keys(elseVal.fields)])
@@ -176,13 +181,49 @@ function mergeIte(cond: string, thenVal: SmtValue, elseVal: SmtValue): SmtValue 
   throw new Error("SMT compiler: incompatible branch types (scalar vs record)")
 }
 
-function compileExpression(expr: ts.Expression, env: ReadonlyMap<string, SmtValue>): SmtValue {
+/**
+ * What compiling one function collects: `safety` holds a condition per arithmetic result, which the
+ * proof has to establish because Z3's integers do not round where JavaScript numbers do.
+ */
+interface Compilation {
+  readonly safety: string[]
+  nextShared: number
+}
+
+const SAFE_INTEGER = String(Number.MAX_SAFE_INTEGER)
+
+function arithmetic(
+  operator: "+" | "-" | "*",
+  left: SmtValue,
+  right: SmtValue,
+  compilation: Compilation,
+): SmtValue {
+  if (left.kind !== "expr" || right.kind !== "expr")
+    throw new Error("SMT compiler: arithmetic needs scalar operands")
+  if (left.real || right.real)
+    throw new Error(
+      "SMT compiler: arithmetic on real numbers is not modelled - floating point rounds; compare reals, or use integers",
+    )
+  const smt = `(${operator} ${left.smt} ${right.smt})`
+  compilation.safety.push(`(<= (- ${SAFE_INTEGER}) ${smt} ${SAFE_INTEGER})`)
+  return { kind: "expr", smt }
+}
+
+function compileExpression(
+  expr: ts.Expression,
+  env: ReadonlyMap<string, SmtValue>,
+  compilation: Compilation,
+): SmtValue {
   if (ts.isParenthesizedExpression(expr)) {
-    return compileExpression(expr.expression, env)
+    return compileExpression(expr.expression, env, compilation)
   }
   if (expr.kind === ts.SyntaxKind.TrueKeyword) return { kind: "expr", smt: "true" }
   if (expr.kind === ts.SyntaxKind.FalseKeyword) return { kind: "expr", smt: "false" }
-  if (ts.isNumericLiteral(expr)) return { kind: "expr", smt: expr.text }
+  if (ts.isNumericLiteral(expr)) {
+    return expr.text.includes(".")
+      ? { kind: "expr", smt: expr.text, real: true }
+      : { kind: "expr", smt: expr.text }
+  }
   if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) {
     return { kind: "expr", smt: escapeSmtString(expr.text) }
   }
@@ -194,7 +235,7 @@ function compileExpression(expr: ts.Expression, env: ReadonlyMap<string, SmtValu
     return bound
   }
   if (ts.isPropertyAccessExpression(expr)) {
-    const obj = compileExpression(expr.expression, env)
+    const obj = compileExpression(expr.expression, env, compilation)
     if (obj.kind !== "record") {
       throw new Error(`SMT compiler: cannot access property ".${expr.name.text}" on scalar value`)
     }
@@ -211,7 +252,7 @@ function compileExpression(expr: ts.Expression, env: ReadonlyMap<string, SmtValu
         const key =
           ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name) ? prop.name.text : undefined
         if (key === undefined) throw new Error("SMT compiler: unsupported computed object key")
-        fields[key] = compileExpression(prop.initializer, env)
+        fields[key] = compileExpression(prop.initializer, env, compilation)
       } else if (ts.isShorthandPropertyAssignment(prop)) {
         const key = prop.name.text
         const bound = env.get(key)
@@ -219,7 +260,7 @@ function compileExpression(expr: ts.Expression, env: ReadonlyMap<string, SmtValu
           throw new Error(`SMT compiler: unbound shorthand property "${key}"`)
         fields[key] = bound
       } else if (ts.isSpreadAssignment(prop)) {
-        const spread = compileExpression(prop.expression, env)
+        const spread = compileExpression(prop.expression, env, compilation)
         if (spread.kind !== "record") throw new Error("SMT compiler: cannot spread non-record")
         Object.assign(fields, spread.fields)
       } else {
@@ -229,7 +270,7 @@ function compileExpression(expr: ts.Expression, env: ReadonlyMap<string, SmtValu
     return { kind: "record", fields }
   }
   if (ts.isPrefixUnaryExpression(expr)) {
-    const operand = expectExpr(compileExpression(expr.operand, env), "unary operand")
+    const operand = expectExpr(compileExpression(expr.operand, env, compilation), "unary operand")
     if (expr.operator === ts.SyntaxKind.ExclamationToken)
       return { kind: "expr", smt: `(not ${operand})` }
     if (expr.operator === ts.SyntaxKind.MinusToken) return { kind: "expr", smt: `(- ${operand})` }
@@ -237,8 +278,10 @@ function compileExpression(expr: ts.Expression, env: ReadonlyMap<string, SmtValu
     throw new Error(`SMT compiler: unsupported unary operator ${ts.SyntaxKind[expr.operator]}`)
   }
   if (ts.isBinaryExpression(expr)) {
-    const left = expectExpr(compileExpression(expr.left, env), "left operand")
-    const right = expectExpr(compileExpression(expr.right, env), "right operand")
+    const leftValue = compileExpression(expr.left, env, compilation)
+    const rightValue = compileExpression(expr.right, env, compilation)
+    const left = expectExpr(leftValue, "left operand")
+    const right = expectExpr(rightValue, "right operand")
     switch (expr.operatorToken.kind) {
       case ts.SyntaxKind.AmpersandAmpersandToken:
         return { kind: "expr", smt: `(and ${left} ${right})` }
@@ -257,11 +300,11 @@ function compileExpression(expr: ts.Expression, env: ReadonlyMap<string, SmtValu
       case ts.SyntaxKind.GreaterThanEqualsToken:
         return { kind: "expr", smt: `(>= ${left} ${right})` }
       case ts.SyntaxKind.PlusToken:
-        return { kind: "expr", smt: `(+ ${left} ${right})` }
+        return arithmetic("+", leftValue, rightValue, compilation)
       case ts.SyntaxKind.MinusToken:
-        return { kind: "expr", smt: `(- ${left} ${right})` }
+        return arithmetic("-", leftValue, rightValue, compilation)
       case ts.SyntaxKind.AsteriskToken:
-        return { kind: "expr", smt: `(* ${left} ${right})` }
+        return arithmetic("*", leftValue, rightValue, compilation)
       default:
         throw new Error(
           `SMT compiler: unsupported binary operator ${ts.SyntaxKind[expr.operatorToken.kind]}`,
@@ -269,31 +312,72 @@ function compileExpression(expr: ts.Expression, env: ReadonlyMap<string, SmtValu
     }
   }
   if (ts.isConditionalExpression(expr)) {
-    const cond = expectExpr(compileExpression(expr.condition, env), "ternary condition")
-    const whenTrue = compileExpression(expr.whenTrue, env)
-    const whenFalse = compileExpression(expr.whenFalse, env)
+    const cond = expectExpr(
+      compileExpression(expr.condition, env, compilation),
+      "ternary condition",
+    )
+    const whenTrue = compileExpression(expr.whenTrue, env, compilation)
+    const whenFalse = compileExpression(expr.whenFalse, env, compilation)
     return mergeIte(cond, whenTrue, whenFalse)
   }
 
   throw new Error(`SMT compiler: unsupported expression kind ${ts.SyntaxKind[expr.kind]}`)
 }
 
+/** What runs after a block that does not return: the statements that follow it, in their own scope. */
+type Continuation = () => SmtValue
+
+/** `value` under names, so both branches of an `if` can use what follows without copying it. */
+function sharedNames(
+  value: SmtValue,
+  compilation: Compilation,
+  bindings: [name: string, smt: string][],
+): SmtValue {
+  if (value.kind === "record") {
+    const fields: Record<string, SmtValue> = {}
+    for (const [key, field] of Object.entries(value.fields))
+      fields[key] = sharedNames(field, compilation, bindings)
+    return { kind: "record", fields }
+  }
+  const name = `__next${compilation.nextShared++}`
+  bindings.push([name, value.smt])
+  return { ...value, smt: name }
+}
+
+function bindShared(value: SmtValue, bindings: readonly [string, string][]): SmtValue {
+  if (value.kind === "record") {
+    const fields: Record<string, SmtValue> = {}
+    for (const [key, field] of Object.entries(value.fields))
+      fields[key] = bindShared(field, bindings)
+    return { kind: "record", fields }
+  }
+  // Binding names are plain words, so one tokenising pass finds which the term mentions.
+  const words = new Set(value.smt.match(/\w+/g))
+  const used = bindings.filter(([name]) => words.has(name))
+  if (used.length === 0) return value
+  const list = used.map(([name, smt]) => `(${name} ${smt})`).join(" ")
+  return { ...value, smt: `(let (${list}) ${value.smt})` }
+}
+
 function compileStatements(
   statements: readonly ts.Statement[],
   index: number,
   env: ReadonlyMap<string, SmtValue>,
+  compilation: Compilation,
+  next: Continuation | undefined,
 ): SmtValue {
   if (index >= statements.length) {
+    if (next !== undefined) return next()
     throw new Error("SMT compiler: function body ended without a return statement")
   }
-  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: `index` is below the array's length.
   const stmt = statements[index] as ts.Statement
 
   if (ts.isReturnStatement(stmt)) {
     if (stmt.expression === undefined) {
       throw new Error("SMT compiler: bare return without value is unsupported")
     }
-    return compileExpression(stmt.expression, env)
+    return compileExpression(stmt.expression, env, compilation)
   }
 
   if (ts.isVariableStatement(stmt)) {
@@ -302,38 +386,42 @@ function compileStatements(
       if (!ts.isIdentifier(decl.name) || decl.initializer === undefined) {
         throw new Error("SMT compiler: only simple initialized variable bindings are supported")
       }
-      nextEnv.set(decl.name.text, compileExpression(decl.initializer, nextEnv))
+      nextEnv.set(decl.name.text, compileExpression(decl.initializer, nextEnv, compilation))
     }
-    return compileStatements(statements, index + 1, nextEnv)
+    return compileStatements(statements, index + 1, nextEnv, compilation, next)
+  }
+
+  if (ts.isBlock(stmt)) {
+    return compileStatements(stmt.statements, 0, env, compilation, () =>
+      compileStatements(statements, index + 1, env, compilation, next),
+    )
   }
 
   if (ts.isIfStatement(stmt)) {
-    const cond = expectExpr(compileExpression(stmt.expression, env), "if condition")
-    const thenStmts = ts.isBlock(stmt.thenStatement)
-      ? [...stmt.thenStatement.statements, ...statements.slice(index + 1)]
-      : [stmt.thenStatement, ...statements.slice(index + 1)]
-    const elseStmts =
-      stmt.elseStatement === undefined
-        ? statements.slice(index + 1)
-        : ts.isBlock(stmt.elseStatement)
-          ? [...stmt.elseStatement.statements, ...statements.slice(index + 1)]
-          : [stmt.elseStatement, ...statements.slice(index + 1)]
-    const thenVal = compileStatements(thenStmts, 0, env)
-    const elseVal = compileStatements(elseStmts, 0, env)
-    return mergeIte(cond, thenVal, elseVal)
+    const cond = expectExpr(compileExpression(stmt.expression, env, compilation), "if condition")
+    // Compiled once, in the scope of the `if` itself: a branch's own bindings must not reach it.
+    const bindings: [string, string][] = []
+    let rest: SmtValue | undefined
+    const after: Continuation = () => {
+      rest ??= sharedNames(
+        compileStatements(statements, index + 1, env, compilation, next),
+        compilation,
+        bindings,
+      )
+      return rest
+    }
+    const branch = (body: ts.Statement | undefined): SmtValue =>
+      body === undefined
+        ? after()
+        : compileStatements(ts.isBlock(body) ? body.statements : [body], 0, env, compilation, after)
+    const merged = mergeIte(cond, branch(stmt.thenStatement), branch(stmt.elseStatement))
+    return bindShared(merged, bindings)
   }
 
   throw new Error(`SMT compiler: unsupported statement kind ${ts.SyntaxKind[stmt.kind]}`)
 }
 
-/**
- * Compile a pure JS/TS function (passed directly as a function value or source string) into an
- * `SmtValue` given symbolic parameter bindings.
- */
-export function compileFunctionToSmt(
-  fn: Function | string,
-  argValues: readonly SmtValue[],
-): SmtValue {
+function parseFunction(fn: Function | string): ts.ArrowFunction | ts.FunctionExpression {
   const source = typeof fn === "string" ? fn : fn.toString()
   // Wrap in parens so both arrow functions and `function (...) {}` parse as an expression.
   const wrapped = `const __fn = (${source});`
@@ -354,6 +442,36 @@ export function compileFunctionToSmt(
     throw new Error("SMT compiler: expected arrow function or function expression")
   }
 
+  return fnNode
+}
+
+/** The property a destructuring element reads, however its name is spelled. */
+function bindingKey(element: ts.BindingElement): string {
+  const name = element.propertyName ?? element.name
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name))
+    return name.text
+  throw new Error("SMT compiler: computed or nested destructuring is not supported")
+}
+
+/** The names `fn`'s first parameter destructures, or `undefined` when it takes it whole. */
+export function destructuredKeys(fn: Function | string): readonly string[] | undefined {
+  const first = parseFunction(fn).parameters[0]?.name
+  if (first === undefined || !ts.isObjectBindingPattern(first)) return undefined
+  return first.elements.map(bindingKey)
+}
+
+/**
+ * Compile a pure JS/TS function (passed directly as a function value or source string) into an
+ * `SmtValue` given symbolic parameter bindings.
+ */
+export function compileFunctionToSmt(
+  fn: Function | string,
+  argValues: readonly SmtValue[],
+  safety: string[] = [],
+): SmtValue {
+  const compilation: Compilation = { safety, nextShared: 0 }
+  const fnNode = parseFunction(fn)
+
   const env = new Map<string, SmtValue>()
   fnNode.parameters.forEach((param, idx) => {
     const value = argValues[idx]
@@ -372,10 +490,7 @@ export function compileFunctionToSmt(
         if (!ts.isIdentifier(el.name)) {
           throw new Error("SMT compiler: nested destructuring is not yet supported")
         }
-        const propKey =
-          el.propertyName !== undefined && ts.isIdentifier(el.propertyName)
-            ? el.propertyName.text
-            : el.name.text
+        const propKey = bindingKey(el)
         const field = value.fields[propKey]
         if (field === undefined) {
           throw new Error(`SMT compiler: unknown destructured property "${propKey}"`)
@@ -388,7 +503,7 @@ export function compileFunctionToSmt(
   })
 
   if (ts.isBlock(fnNode.body)) {
-    return compileStatements(fnNode.body.statements, 0, env)
+    return compileStatements(fnNode.body.statements, 0, env, compilation, undefined)
   }
-  return compileExpression(fnNode.body, env)
+  return compileExpression(fnNode.body, env, compilation)
 }

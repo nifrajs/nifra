@@ -8,7 +8,7 @@
  *   3. Multi-step write/capability saga interleaving proofs (`defineSagaProof`)
  */
 
-import { createModuleImporter } from "./import-cache.ts"
+import { createHash } from "node:crypto"
 import { type ReflectedRoute, reflectRoutes } from "@nifrajs/core/reflection"
 import {
   type AnyProofDefinition,
@@ -19,6 +19,9 @@ import {
   v,
 } from "@nifrajs/verify-core"
 import type { DiscoveredModule, DiscoveredProject } from "./discover.ts"
+import { createModuleImporter } from "./import-cache.ts"
+import { sourcePredicate } from "./predicate.ts"
+import { routeAnswersWith } from "./route-binding.ts"
 import { buildResponseBoundPostcondition, schemaToDomainRecord } from "./schema-to-domain.ts"
 
 export interface BackendExtractOptions {
@@ -41,17 +44,15 @@ const POLICY_FN_NAME_RE =
 const STRING_LITERAL_UNION_RE = /^["'][^"']+["'](?:\s*\|\s*["'][^"']+["'])+$/
 
 function parseFieldTypeToDomain(
-  fieldName: string,
   typeText: string,
   mod: DiscoveredModule,
+  seen: ReadonlySet<string> = new Set(),
 ): DomainType | undefined {
   const cleaned = typeText.replace(/^readonly\s+/, "").trim()
   if (cleaned === "boolean") return v.bool()
-  if (cleaned === "number") return v.int()
-  if (cleaned === "string") {
-    const nonEmpty = /(?:^id$|Id$|tenant|role|key|token)/i.test(fieldName)
-    return v.string(nonEmpty ? { nonEmpty: true } : undefined)
-  }
+  // A TypeScript `number` may be fractional and a `string` may be empty: neither is narrowed.
+  if (cleaned === "number") return v.real()
+  if (cleaned === "string") return v.string()
   if (STRING_LITERAL_UNION_RE.test(cleaned)) {
     const values = cleaned
       .split("|")
@@ -66,8 +67,9 @@ function parseFieldTypeToDomain(
     if (first !== undefined) return v.enum(first, ...rest)
   }
   const nested = mod.interfaces[cleaned]
-  if (nested !== undefined) {
-    return interfaceToDomain(nested.fields, mod)
+  // A type that reaches itself has no finite domain.
+  if (nested !== undefined && !seen.has(cleaned)) {
+    return interfaceToDomain(nested.fields, mod, new Set([...seen, cleaned]))
   }
   return undefined
 }
@@ -75,11 +77,12 @@ function parseFieldTypeToDomain(
 function interfaceToDomain(
   fields: Readonly<Record<string, string>>,
   mod: DiscoveredModule,
+  seen: ReadonlySet<string>,
 ): DomainType | undefined {
   const lowered: Record<string, DomainType> = {}
   for (const [name, typeText] of Object.entries(fields)) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) continue
-    const fieldDomain = parseFieldTypeToDomain(name, typeText, mod)
+    const fieldDomain = parseFieldTypeToDomain(typeText, mod, seen)
     if (fieldDomain === undefined) return undefined
     lowered[name] = fieldDomain
   }
@@ -94,7 +97,11 @@ function detectRoleMonotonicity(
   paramNames: readonly string[],
   domains: Readonly<Record<string, DomainType>>,
   excludeSet: ReadonlySet<string>,
-): readonly { readonly param: string; readonly field: string; readonly order: readonly string[] }[] {
+): readonly {
+  readonly param: string
+  readonly field: string
+  readonly order: readonly string[]
+}[] {
   if (excludeSet.has("roleMonotonicity")) return []
   for (const param of paramNames) {
     const dom = domains[param]
@@ -107,6 +114,16 @@ function detectRoleMonotonicity(
     }
   }
   return []
+}
+
+/** `param.key` of a positional call whose parameters are named `params`. */
+function field(
+  args: readonly unknown[],
+  params: readonly string[],
+  param: string,
+  key: string,
+): unknown {
+  return Reflect.get(Object(args[params.indexOf(param)]), key)
 }
 
 function buildPolicyInvariants(
@@ -143,27 +160,26 @@ function buildPolicyInvariants(
   if (tenantParams.length >= 2 && !excludeSet.has("noCrossTenantAccess")) {
     const left = tenantParams[0]!
     const right = tenantParams[1]!
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
-    invariants.noCrossTenantAccess = new Function(
-      ...paramNames,
-      "__allowed",
-      `return !__allowed || ${left}.tenantId === ${right}.tenantId;`,
-    ) as (...args: unknown[]) => boolean
+    invariants.noCrossTenantAccess = sourcePredicate(
+      [...paramNames, "__allowed"],
+      `!__allowed || ${left}.tenantId === ${right}.tenantId`,
+      (args) =>
+        !args.at(-1) ||
+        field(args, paramNames, left, "tenantId") === field(args, paramNames, right, "tenantId"),
+    )
   }
 
   if (roleParam !== undefined && !excludeSet.has("guestAlwaysDenied")) {
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
-    invariants.guestAlwaysDenied = new Function(
-      ...paramNames,
-      "__allowed",
-      `return ${roleParam}.role !== "guest" || !__allowed;`,
-    ) as (...args: unknown[]) => boolean
+    const guarded = roleParam
+    invariants.guestAlwaysDenied = sourcePredicate(
+      [...paramNames, "__allowed"],
+      `${roleParam}.role !== "guest" || !__allowed`,
+      (args) => field(args, paramNames, guarded, "role") !== "guest" || !args.at(-1),
+    )
   }
 
   return invariants
 }
-
-
 
 function defaultStateFromInterface(
   fields: Readonly<Record<string, string>>,
@@ -199,7 +215,7 @@ export async function extractBackendProofs(
   const includedModules = new Set<string>()
   const skipped: string[] = []
   const provedRouteKeys = new Set<string>()
-  const importModuleSafe = createModuleImporter()
+  const importModuleSafe = createModuleImporter(project)
   const excludeSet = new Set<string>(options.excludeInvariants ?? [])
 
   const routes: readonly ReflectedRoute[] =
@@ -237,7 +253,7 @@ export async function extractBackendProofs(
           allLowered = false
           break
         }
-        const dom = parseFieldTypeToDomain(param.name, param.typeText, mod)
+        const dom = parseFieldTypeToDomain(param.typeText, mod)
         if (dom === undefined) {
           allLowered = false
           break
@@ -283,6 +299,13 @@ export async function extractBackendProofs(
           [...fn.params.map((p) => p.name)].sort().join(",") === inputKeys,
       )
       if (matchingFn === undefined) continue
+      const helperParams = matchingFn.params.map((p) => p.name)
+      if (!routeAnswersWith(project, route, mod, matchingFn.name, helperParams)) {
+        skipped.push(
+          `${routeKey}: ${mod.relPath}#${matchingFn.name} shares its parameter names but the handler does not answer with it`,
+        )
+        continue
+      }
       const loaded = await importModuleSafe(mod.absPath)
       const fnVal = loaded?.[matchingFn.name]
       if (typeof fnVal !== "function") continue
@@ -301,7 +324,8 @@ export async function extractBackendProofs(
       provedRouteKeys.add(routeKey)
       proofs.push(
         defineContractProof({
-          id: `auto.contract.${route.method.toLowerCase()}.${route.path.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "") || "root"}`,
+          // The hash keeps `/a-b` and `/a/b` apart; the slug is for the reader.
+          id: `auto.contract.${route.method.toLowerCase()}.${route.path.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "") || "root"}.${createHash("sha256").update(routeKey).digest("hex").slice(0, 8)}`,
           module: mod.relPath,
           route: { method: route.method, path: route.path },
           input: orderedInput,

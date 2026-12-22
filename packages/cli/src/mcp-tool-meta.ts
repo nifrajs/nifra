@@ -244,7 +244,14 @@ export const PROJECT_TOOL_META: Readonly<Record<string, ToolMeta>> = {
         "Verify that the committed Proof Certificate matches the current L3 manifest and verified module hashes.",
       release:
         "Run the full repository release verification plan instead of L5 formal verification.",
+      noCache: "Discharge every obligation again instead of reading .nifra/proof-cache.",
       json: JSON_RESULT,
+      strictSolverVersion:
+        "Fail a certificate check when the recorded solver versions differ from the installed ones.",
+      diff: "Git ref to prove changed pure functions equivalent against, such as origin/main.",
+      explain: "Add a repair report: failing obligations, shortened traces and replay files.",
+      replay: "Re-run verification for one saved .nifra/replays/verify-*.json counterexample.",
+      auto: "Extract proofs from the project without hand-written ones. On unless set to false.",
       sarif: "Return the formal verification diagnostics as a SARIF 2.1.0 log.",
       dir: DIR,
     },

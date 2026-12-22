@@ -212,9 +212,8 @@ describe("ProofCertificate (nifra.proof.json)", () => {
       "verify",
     ])) as CryptoKeyPair
     const sig = await signProofCertificate(cert, {
-      algorithm: "Ed25519",
       keyId: "test-key-1",
-      sign: (payload) => crypto.subtle.sign("Ed25519", pair.privateKey, payload),
+      sign: (payload) => crypto.subtle.sign("Ed25519", pair.privateKey, new Uint8Array(payload)),
     })
     expect(await verifyProofCertificateSignature(cert, sig, pair.publicKey)).toBe(true)
   })

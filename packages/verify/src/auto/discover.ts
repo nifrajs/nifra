@@ -7,7 +7,7 @@
  */
 
 import { existsSync } from "node:fs"
-import { lstat, readdir, readFile, realpath, stat } from "node:fs/promises"
+import { lstat, open, readdir, realpath } from "node:fs/promises"
 import { isAbsolute, join, relative, resolve } from "node:path"
 import { type BoundaryAxiom, defineBoundaryAxiom } from "@nifrajs/verify-core"
 import ts from "typescript"
@@ -213,7 +213,10 @@ function inspectModuleAst(absPath: string, relPath: string, content: string): Di
           (ts.isIdentifier(member.name) || ts.isStringLiteral(member.name)) &&
           member.type !== undefined
         ) {
-          fields[member.name.text] = member.type.getText(sf).trim()
+          const declared = member.type.getText(sf).trim()
+          // An optional member also holds `undefined`, which no symbolic domain models.
+          fields[member.name.text] =
+            member.questionToken === undefined ? declared : `${declared} | undefined`
         }
       }
       interfaces[stmt.name.text] = Object.freeze({
@@ -226,7 +229,9 @@ function inspectModuleAst(absPath: string, relPath: string, content: string): Di
     const recordFunction = (name: string, fn: ts.FunctionLikeDeclarationBase) => {
       const params = fn.parameters.map((p) => {
         const paramName = ts.isIdentifier(p.name) ? p.name.text : p.name.getText(sf)
-        const typeText = p.type?.getText(sf).trim()
+        const declared = p.type?.getText(sf).trim()
+        const optional = p.questionToken !== undefined || p.initializer !== undefined
+        const typeText = declared === undefined || !optional ? declared : `${declared} | undefined`
         return typeText === undefined
           ? Object.freeze({ name: paramName })
           : Object.freeze({ name: paramName, typeText })
@@ -281,12 +286,7 @@ export async function discoverVerifiableModules(
   options: DiscoverProjectOptions = {},
 ): Promise<DiscoveredProject> {
   const rootAbs = resolve(cwd)
-  let rootReal = rootAbs
-  try {
-    rootReal = await realpath(rootAbs)
-  } catch {
-    rootReal = rootAbs
-  }
+  const rootReal = await realpath(rootAbs).catch(() => rootAbs)
   const filePaths: string[] = []
   const roots = options.roots ?? ["."]
 
@@ -316,14 +316,20 @@ export async function discoverVerifiableModules(
   for (const absPath of uniquePaths) {
     const relPath = relative(rootAbs, absPath).replaceAll("\\", "/")
     if (options.exclude?.has(relPath)) continue
+    // Sized and read through one handle, so the file checked is the file read.
+    let content: string
     try {
-      const info = await stat(absPath)
-      if (info.size > MAX_FILE_BYTES) continue
       if (!isInsideRoot(rootReal, await realpath(absPath))) continue
+      const handle = await open(absPath, "r")
+      try {
+        if ((await handle.stat()).size > MAX_FILE_BYTES) continue
+        content = await handle.readFile("utf8")
+      } finally {
+        await handle.close()
+      }
     } catch {
       continue
     }
-    const content = await readFile(absPath, "utf8")
     const mod = inspectModuleAst(absPath, relPath, content)
     modules.push(mod)
     if (mod.subsetOk) {

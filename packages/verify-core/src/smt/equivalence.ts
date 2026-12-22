@@ -1,4 +1,4 @@
-import { sha256Hex } from "../canonical-json.ts"
+import { canonicalJson, sha256Hex } from "../canonical-json.ts"
 /**
  * Track 1A: Differential equivalence proofs (`defineEquivalenceProof` / `verifyEquivalenceProof`).
  *
@@ -13,12 +13,7 @@ import {
   verifyDiagnostic,
 } from "../diagnostics.ts"
 import type { DischargedObligation, ProofRunReport } from "../dsl.ts"
-import {
-  compileFunctionToSmt,
-  type DomainType,
-  flattenDomain,
-  type SmtValue,
-} from "./compiler.ts"
+import { compileFunctionToSmt, type DomainType, flattenDomain, type SmtValue } from "./compiler.ts"
 import { runZ3, type SmtRunOptions } from "./z3.ts"
 
 export interface EquivalenceProofDefinition {
@@ -40,7 +35,6 @@ export function defineEquivalenceProof(
     ...spec,
   })
 }
-
 
 function smtValuesEqual(left: SmtValue, right: SmtValue): string | undefined {
   if (left.kind !== right.kind) return undefined
@@ -75,13 +69,16 @@ export async function verifyEquivalenceProof(
   const started = Date.now()
   const beforeSrc = typeof proof.before === "string" ? proof.before : proof.before.toString()
   const afterSrc = typeof proof.after === "string" ? proof.after : proof.after.toString()
-  const specHash = sha256Hex(`${proof.id}\n${proof.module}\n${beforeSrc}\n---\n${afterSrc}`)
+  const specHash = sha256Hex(
+    `${proof.id}\n${proof.module}\n${canonicalJson(proof.domain)}\n${beforeSrc}\n---\n${afterSrc}`,
+  )
 
   try {
     const flat = flattenDomain(proof.domain)
     const argValues = Object.keys(proof.domain).map((k) => flat.env.get(k)!)
-    const beforeOut = compileFunctionToSmt(beforeSrc, argValues)
-    const afterOut = compileFunctionToSmt(afterSrc, argValues)
+    const safety: string[] = []
+    const beforeOut = compileFunctionToSmt(beforeSrc, argValues, safety)
+    const afterOut = compileFunctionToSmt(afterSrc, argValues, safety)
     const eqExpr = smtValuesEqual(beforeOut, afterOut)
 
     if (eqExpr === undefined) {
@@ -111,7 +108,9 @@ export async function verifyEquivalenceProof(
     const smtBody = [
       ...flat.declarations,
       ...flat.constraints,
-      `(assert (not ${eqExpr}))`,
+      safety.length === 0
+        ? `(assert (not ${eqExpr}))`
+        : `(assert (not (and ${eqExpr} ${safety.join(" ")})))`,
     ].join("\n")
 
     const smt = await runZ3(smtBody, options, flat.symbolToPath)

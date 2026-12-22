@@ -89,7 +89,7 @@ describe("@nifrajs/verify-core (framework-agnostic standalone engine)", () => {
           // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
           initial: { authed: false, status: "idle" as "idle" | "paid" },
           events: ["LOGIN", "PAY", "LOGOUT"] as const,
-          transition: (s, ev) => {
+          transition: (s, ev): { authed: boolean; status: "idle" | "paid" } => {
             if (ev === "LOGIN") return { authed: true, status: "idle" }
             if (ev === "LOGOUT") return { authed: false, status: "idle" }
             return s.authed ? { authed: true, status: "paid" } : s
@@ -122,7 +122,9 @@ describe("@nifrajs/verify-core (framework-agnostic standalone engine)", () => {
       signer: (keyId: string) => ({
         keyId,
         sign: async (payload: Uint8Array) =>
-          new Uint8Array(await crypto.subtle.sign("Ed25519", pair.privateKey, payload)),
+          new Uint8Array(
+            await crypto.subtle.sign("Ed25519", pair.privateKey, new Uint8Array(payload)),
+          ),
       }),
       publicKey: () => pair.publicKey,
       requireSignature: true,

@@ -265,7 +265,7 @@ export default function Cli() {
             <td>
               <code>nifra verify [--release]</code>
             </td>
-            <td>Run the verification gate plan against the project&apos;s <code>package.json</code> scripts; a gate with no script is reported, not run. <code>--release</code> adds the build, test, coverage and cross-runtime gates.</td>
+            <td>Run L5 formal verification: Z3 and model-checker proofs, and the Proof Certificate. <code>--release</code> instead runs the release gate plan against the project&apos;s <code>package.json</code> scripts; a gate with no script is reported, not run.</td>
           </tr>
         </tbody>
       </table>

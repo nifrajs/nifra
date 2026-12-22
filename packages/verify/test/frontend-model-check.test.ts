@@ -144,7 +144,7 @@ describe("frontend state-machine model checker (defineStateMachine)", () => {
       // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
       initial: { status: "idle" as "idle" | "loading" | "done" },
       events: ["START", "RETRY"] as const,
-      transition(state, event) {
+      transition(state, event): { status: "idle" | "loading" | "done" } {
         if (event === "START") return { status: "loading" }
         // Bug: no transition ever exits `loading`!
         return state

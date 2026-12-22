@@ -11,6 +11,7 @@ import {
 import {
   compileFunctionToSmt,
   type DomainType,
+  destructuredKeys,
   flattenDomain,
   type SmtValue,
 } from "./smt/compiler.ts"
@@ -82,9 +83,11 @@ export interface PolicyProofDefinition {
   readonly route?: { readonly method: string; readonly path: string }
   readonly domain: Readonly<Record<string, DomainType>>
   /** Pure boolean guard taking `(domain)` or positional args matching `Object.keys(domain)`. */
-  readonly guard: (...args: never[]) => boolean
+  // biome-ignore lint/suspicious/noExplicitAny: the parameters follow the domain's keys; `never` would type every inline callback's arguments as `never`.
+  readonly guard: (...args: any[]) => boolean
   /** Named invariants taking `(domain, allowed)` (or `(...domainArgs, allowed)`). */
-  readonly invariants: Readonly<Record<string, (...args: never[]) => boolean>>
+  // biome-ignore lint/suspicious/noExplicitAny: the parameters follow the domain's keys; `never` would type every inline callback's arguments as `never`.
+  readonly invariants: Readonly<Record<string, (...args: any[]) => boolean>>
   /** Optional role/privilege monotonicity rules verified symbolically via Z3. */
   readonly monotonicity?: readonly PolicyMonotonicityRule[]
 }
@@ -111,17 +114,21 @@ export interface ContractProofDefinition {
   readonly route?: { readonly method: string; readonly path: string }
   readonly input: Readonly<Record<string, DomainType>>
   /** Optional precondition over input fields. */
-  readonly requires?: (...args: never[]) => boolean
+  // biome-ignore lint/suspicious/noExplicitAny: the parameters follow the domain's keys; `never` would type every inline callback's arguments as `never`.
+  readonly requires?: (...args: any[]) => boolean
   /** Pure handler function computing a scalar or record output from input. */
-  readonly handler: (...args: never[]) => unknown
+  // biome-ignore lint/suspicious/noExplicitAny: the parameters follow the domain's keys; `never` would type every inline callback's arguments as `never`.
+  readonly handler: (...args: any[]) => unknown
   /** Named postconditions taking `(input, result)` (or `(...inputArgs, result)`). */
-  readonly ensures: Readonly<Record<string, (...args: never[]) => boolean>>
+  // biome-ignore lint/suspicious/noExplicitAny: the parameters follow the domain's keys; `never` would type every inline callback's arguments as `never`.
+  readonly ensures: Readonly<Record<string, (...args: any[]) => boolean>>
 }
 
 export interface ContractProofInput extends Omit<ContractProofDefinition, "kind" | "ensures"> {
-  readonly ensures:
-    | ((...args: never[]) => boolean)
-    | Readonly<Record<string, (...args: never[]) => boolean>>
+  readonly ensures: // biome-ignore lint/suspicious/noExplicitAny: the parameters follow the domain's keys; `never` would type every inline callback's arguments as `never`.
+    | ((...args: any[]) => boolean)
+    // biome-ignore lint/suspicious/noExplicitAny: the parameters follow the domain's keys; `never` would type every inline callback's arguments as `never`.
+    | Readonly<Record<string, (...args: any[]) => boolean>>
 }
 
 export function defineContractProof(spec: ContractProofInput): ContractProofDefinition {
@@ -155,7 +162,10 @@ function domainArgsFor(
 ): readonly SmtValue[] {
   // Support both `(actor, resource)` positional style and `({ actor, resource })` single-object style.
   const positionalCount = extra === undefined ? domainKeys.length : domainKeys.length + 1
-  if (fn.length === positionalCount) {
+  // `({ count }) => …` has the arity of a positional one-key proof, but names keys of the domain.
+  const named = fn.length === 1 ? destructuredKeys(fn) : undefined
+  const takesRecord = named?.every((key) => domainKeys.includes(key)) === true
+  if (fn.length === positionalCount && !takesRecord) {
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
     const args = domainKeys.map((key) => env.get(key) as SmtValue)
     return extra === undefined ? args : [...args, extra]
@@ -180,7 +190,8 @@ export async function verifyPolicyProof(
   let solverVersion: string | undefined
 
   const guardArgs = domainArgsFor(proof.guard, keys, flat.env)
-  const guardVal = compileFunctionToSmt(proof.guard, guardArgs)
+  const guardSafety: string[] = []
+  const guardVal = compileFunctionToSmt(proof.guard, guardArgs, guardSafety)
   if (guardVal.kind !== "expr") {
     throw new Error(`verifyPolicyProof(${proof.id}): guard must return a boolean`)
   }
@@ -188,7 +199,8 @@ export async function verifyPolicyProof(
   const invariantTasks = Object.entries(proof.invariants).map(async ([invName, invFn]) => {
     const obligationId = `${proof.id}#${invName}`
     const invArgs = domainArgsFor(invFn, keys, flat.env, { kind: "expr", smt: "__allowed" })
-    const invVal = compileFunctionToSmt(invFn, invArgs)
+    const safety = [...guardSafety]
+    const invVal = compileFunctionToSmt(invFn, invArgs, safety)
     if (invVal.kind !== "expr") {
       throw new Error(`verifyPolicyProof(${obligationId}): invariant must return a boolean`)
     }
@@ -198,7 +210,7 @@ export async function verifyPolicyProof(
       `(declare-const __allowed Bool)`,
       ...flat.constraints,
       `(assert (= __allowed ${guardVal.smt}))`,
-      `(assert (not ${invVal.smt}))`,
+      `(assert (not ${allOf([invVal.smt, ...safety])}))`,
     ].join("\n")
 
     const specHash = sha256(smtBody)
@@ -217,7 +229,15 @@ export async function verifyPolicyProof(
 
   for (const rule of proof.monotonicity ?? []) {
     const baseParamVal = flat.env.get(rule.param)
-    if (baseParamVal?.kind !== "record" || baseParamVal.fields[rule.field] === undefined) continue
+    if (
+      baseParamVal?.kind !== "record" ||
+      baseParamVal.fields[rule.field] === undefined ||
+      rule.order.length < 2
+    ) {
+      // A rule that checks nothing must not pass for one that was proved.
+      recordUnusableRule(obligations, diagnostics, proof, rule, modulePath)
+      continue
+    }
     for (let i = 0; i + 1 < rule.order.length; i++) {
       const lowRole = rule.order[i]!
       const highRole = rule.order[i + 1]!
@@ -226,21 +246,38 @@ export async function verifyPolicyProof(
       const lowEnv = new Map(flat.env)
       lowEnv.set(rule.param, {
         kind: "record",
-        fields: { ...baseParamVal.fields, [rule.field]: { kind: "expr", smt: JSON.stringify(lowRole) } },
+        fields: {
+          ...baseParamVal.fields,
+          [rule.field]: { kind: "expr", smt: JSON.stringify(lowRole) },
+        },
       })
       const highEnv = new Map(flat.env)
       highEnv.set(rule.param, {
         kind: "record",
-        fields: { ...baseParamVal.fields, [rule.field]: { kind: "expr", smt: JSON.stringify(highRole) } },
+        fields: {
+          ...baseParamVal.fields,
+          [rule.field]: { kind: "expr", smt: JSON.stringify(highRole) },
+        },
       })
-      const lowGuard = compileFunctionToSmt(proof.guard, domainArgsFor(proof.guard, keys, lowEnv))
-      const highGuard = compileFunctionToSmt(proof.guard, domainArgsFor(proof.guard, keys, highEnv))
+      const safety: string[] = []
+      const lowGuard = compileFunctionToSmt(
+        proof.guard,
+        domainArgsFor(proof.guard, keys, lowEnv),
+        safety,
+      )
+      const highGuard = compileFunctionToSmt(
+        proof.guard,
+        domainArgsFor(proof.guard, keys, highEnv),
+        safety,
+      )
       if (lowGuard.kind !== "expr" || highGuard.kind !== "expr") continue
 
       const smtBody = [
         ...flat.declarations,
         ...flat.constraints,
-        `(assert (and ${lowGuard.smt} (not ${highGuard.smt})))`,
+        safety.length === 0
+          ? `(assert (and ${lowGuard.smt} (not ${highGuard.smt})))`
+          : `(assert (or (and ${lowGuard.smt} (not ${highGuard.smt})) (not ${allOf(safety)})))`,
       ].join("\n")
       const specHash = sha256(smtBody)
       monotonicityTasks.push(
@@ -327,10 +364,12 @@ export async function verifyContractProof(
   let solverVersion: string | undefined
 
   let precondSmt: string | undefined
+  const inputSafety: string[] = []
   if (proof.requires !== undefined) {
     const preVal = compileFunctionToSmt(
       proof.requires,
       domainArgsFor(proof.requires, keys, flat.env),
+      inputSafety,
     )
     if (preVal.kind !== "expr") {
       throw new Error(`verifyContractProof(${proof.id}): requires must return a boolean`)
@@ -341,14 +380,17 @@ export async function verifyContractProof(
   const resultVal = compileFunctionToSmt(
     proof.handler,
     domainArgsFor(proof.handler, keys, flat.env),
+    inputSafety,
   )
 
   const results = await Promise.all(
     Object.entries(proof.ensures).map(async ([ensuresName, ensuresFn]) => {
       const obligationId = `${proof.id}#${ensuresName}`
+      const safety = [...inputSafety]
       const ensuresVal = compileFunctionToSmt(
         ensuresFn,
         domainArgsFor(ensuresFn, keys, flat.env, resultVal),
+        safety,
       )
       if (ensuresVal.kind !== "expr") {
         throw new Error(`verifyContractProof(${obligationId}): postcondition must return a boolean`)
@@ -358,7 +400,7 @@ export async function verifyContractProof(
         ...flat.declarations,
         ...flat.constraints,
         ...(precondSmt === undefined ? [] : [`(assert ${precondSmt})`]),
-        `(assert (not ${ensuresVal.smt}))`,
+        `(assert (not ${allOf([ensuresVal.smt, ...safety])}))`,
       ].join("\n")
 
       const specHash = sha256(smtBody)
@@ -425,6 +467,44 @@ export async function verifyContractProof(
   return buildSmtRunReport(obligations, diagnostics, solverVersion)
 }
 
+const allOf = (conditions: readonly string[]): string =>
+  conditions.length === 1 ? conditions.join("") : `(and ${conditions.join(" ")})`
+
+function recordUnusableRule(
+  obligations: DischargedObligation[],
+  diagnostics: VerifyDiagnostic[],
+  proof: PolicyProofDefinition,
+  rule: { readonly param: string; readonly field: string },
+  modulePath: string,
+): void {
+  const obligationId = `${proof.id}#monotonicity_${rule.param}.${rule.field}`
+  const message = `Monotonicity rule "${obligationId}" checks nothing: the domain has no "${rule.param}.${rule.field}", or its order has fewer than two values.`
+  obligations.push(
+    Object.freeze({
+      id: obligationId,
+      kind: "smt-authz",
+      module: modulePath,
+      specHash: sha256(message),
+      status: "error",
+      solverMs: 0,
+      error: message,
+    }),
+  )
+  diagnostics.push(
+    verifyDiagnostic({
+      code: "NF-V103",
+      severity: "error",
+      // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
+      ...(proof.module === undefined ? {} : { file: proof.module }),
+      message,
+      evidence: [`obligation:${obligationId}`],
+      fix: {
+        recipe: "Name a param and field the domain declares, with at least two ordered values.",
+      },
+    }),
+  )
+}
+
 function recordUndecidedZ3(
   obligations: DischargedObligation[],
   diagnostics: VerifyDiagnostic[],
@@ -433,7 +513,11 @@ function recordUndecidedZ3(
   modulePath: string,
   file: string | undefined,
   specHash: string,
-  run: { readonly status: "unsat" | "sat" | "unknown" | "error"; readonly solverMs: number; readonly error?: string | undefined },
+  run: {
+    readonly status: "unsat" | "sat" | "unknown" | "error"
+    readonly solverMs: number
+    readonly error?: string | undefined
+  },
   targetWord: "predicate" | "handler",
 ): void {
   const status: "unknown" | "error" = run.status === "error" ? "error" : "unknown"

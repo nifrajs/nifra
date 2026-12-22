@@ -187,7 +187,9 @@ describe("cors", () => {
     expect(() => cors({ credentials: true })).toThrow(/credentials/)
     expect(() => cors({ credentials: true, origin: "*" })).toThrow(/credentials/)
     expect(() => cors({ credentials: true, origin: ["*"] })).toThrow(/credentials/)
-    expect(() => cors({ credentials: true, origin: ["https://app.com", "*"] })).toThrow(/credentials/)
+    expect(() => cors({ credentials: true, origin: ["https://app.com", "*"] })).toThrow(
+      /credentials/,
+    )
   })
 
   test("no Origin header → no Allow-Origin for a non-* policy", async () => {

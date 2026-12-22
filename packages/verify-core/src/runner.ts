@@ -13,6 +13,7 @@ import {
   type AssumedBoundaryRecord,
   buildProofCertificate,
   type ProofCertificate,
+  type ProofCertificateSignature,
   type ProofCertificateSigner,
   parseProofCertificate,
   parseProofCertificateSignature,
@@ -43,7 +44,8 @@ import { checkVerifiedSubset } from "./subset/checker.ts"
 export type AnyProofDefinition =
   | PolicyProofDefinition
   | ContractProofDefinition
-  | StateMachineDefinition
+  // biome-ignore lint/suspicious/noExplicitAny: a list of proofs holds machines with their own event unions.
+  | StateMachineDefinition<any, any>
   | PredictiveProofDefinition
   // biome-ignore lint/suspicious/noExplicitAny: The runner stores proof definitions with different state types.
   | SagaProofDefinition<any>
@@ -93,7 +95,6 @@ export interface VerifyProjectResult {
   readonly solverVersion?: string
 }
 
-
 function isInsideProject(cwd: string, targetAbs: string): boolean {
   const rel = relative(cwd, targetAbs)
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))
@@ -135,6 +136,10 @@ export async function verifyProject(options: VerifyProjectOptions): Promise<Veri
   }
 
   // 1. AST subset & boundary check
+  // Read once: the caller may hand in a single-use iterable.
+  const serverOnlyPackages = new Set<string>(options.preset?.serverOnlyPackages ?? [])
+  for (const pkg of options.extraServerOnlyPackages ?? []) serverOnlyPackages.add(pkg)
+
   for (const fileSpec of options.include) {
     const absPath = resolve(cwd, fileSpec)
     const relPath = relative(cwd, absPath).replaceAll("\\", "/")
@@ -162,10 +167,6 @@ export async function verifyProject(options: VerifyProjectOptions): Promise<Veri
       )
       continue
     }
-    const mergedExtraPackages = new Set<string>(options.preset?.serverOnlyPackages ?? [])
-    if (options.extraServerOnlyPackages !== undefined) {
-      for (const pkg of options.extraServerOnlyPackages) mergedExtraPackages.add(pkg)
-    }
     const effectiveDirective = options.directive ?? options.preset?.directive
     const content = await readFile(absPath, "utf8")
     const subset = checkVerifiedSubset(relPath, content, {
@@ -173,7 +174,7 @@ export async function verifyProject(options: VerifyProjectOptions): Promise<Veri
       // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
       ...(effectiveDirective === undefined ? {} : { directive: effectiveDirective }),
       allowedBoundaries: boundaryIds,
-      ...(mergedExtraPackages.size === 0 ? {} : { extraServerOnlyPackages: mergedExtraPackages }),
+      ...(serverOnlyPackages.size === 0 ? {} : { extraServerOnlyPackages: serverOnlyPackages }),
     })
     diagnostics.push(...subset.diagnostics)
     verifiedModules.push(Object.freeze({ path: relPath, sha256: sha256Hex(content) }))
@@ -333,10 +334,7 @@ export async function verifyProject(options: VerifyProjectOptions): Promise<Veri
       assumedBoundaries,
     })
 
-    if (shouldEmit) {
-      await writeFile(certificatePath, `${serializeProofCertificate(certificate)}\n`, "utf8")
-    }
-
+    let signature: ProofCertificateSignature | undefined
     if (options.sign !== undefined) {
       if (options.signer === undefined) {
         diagnostics.push(
@@ -350,13 +348,7 @@ export async function verifyProject(options: VerifyProjectOptions): Promise<Veri
       } else {
         try {
           const signer = await options.signer(options.sign)
-          const signature = await signProofCertificate(certificate, signer)
-          signaturePath = `${certificatePath}.sig`
-          await writeFile(
-            signaturePath,
-            `${serializeProofCertificateSignature(signature)}\n`,
-            "utf8",
-          )
+          signature = await signProofCertificate(certificate, signer)
         } catch (err) {
           diagnostics.push(
             verifyDiagnostic({
@@ -368,6 +360,15 @@ export async function verifyProject(options: VerifyProjectOptions): Promise<Veri
           )
         }
       }
+    }
+
+    // A failed signer writes neither file, so the previous certificate and signature stay a pair.
+    if (shouldEmit && (options.sign === undefined || signature !== undefined)) {
+      await writeFile(certificatePath, `${serializeProofCertificate(certificate)}\n`, "utf8")
+    }
+    if (signature !== undefined) {
+      signaturePath = `${certificatePath}.sig`
+      await writeFile(signaturePath, `${serializeProofCertificateSignature(signature)}\n`, "utf8")
     }
   }
 
@@ -453,8 +454,8 @@ export async function verifyProject(options: VerifyProjectOptions): Promise<Veri
             }
           }
           if (
-            JSON.stringify(recorded.assumedBoundaries) !==
-            JSON.stringify(certificate.assumedBoundaries)
+            canonicalJson(recorded.assumedBoundaries) !==
+            canonicalJson(certificate.assumedBoundaries)
           ) {
             diagnostics.push(
               verifyDiagnostic({

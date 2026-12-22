@@ -1544,8 +1544,8 @@ const verifySpec: CommandSpec<VerifyInput, VerifyCommandOutput> = {
   success: (out) => out.ok,
   json: (out, input) =>
     !("gates" in out) && input?.sarif === true
-      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
-      ? toSarifLog(out.diagnostics as readonly Diagnostic[])
+      ? // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
+        toSarifLog(out.diagnostics as readonly Diagnostic[])
       : out,
 }
 

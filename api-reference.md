@@ -6401,8 +6401,8 @@ _No named exports (side-effect entrypoint)._
 
 ### `@nifrajs/verify`
 
-- **AnyAutoProofDefinition** _(type)_ - `type AnyAutoProofDefinition = AnyProofDefinition | TlaModelProofDefinition | EquivalenceProofDefinition`
-- **AnyProofDefinition** _(type)_ - `type AnyProofDefinition = PolicyProofDefinition | ContractProofDefinition | StateMachineDefinition | PredictiveProofDefinition | SagaProofDefinition<any>`
+- **AnyAutoProofDefinition** _(type)_ - `type AnyAutoProofDefinition = | AnyProofDefinition | TlaModelProofDefinition | EquivalenceProofDefinition`
+- **AnyProofDefinition** _(type)_ - `type AnyProofDefinition = PolicyProofDefinition | ContractProofDefinition | StateMachineDefinition<any, any> | PredictiveProofDefinition | SagaProofDefinition<any>`
 - **AssumedBoundaryRecord** _(interface)_ - `interface AssumedBoundaryRecord`
 - **AutoExtractCoverage** _(interface)_ - `interface AutoExtractCoverage`
 - **AutoExtractOptions** _(interface)_ - `interface AutoExtractOptions`
@@ -6456,7 +6456,7 @@ _No named exports (side-effect entrypoint)._
 - **SmtRunResult** _(interface)_ - `interface SmtRunResult`
 - **SmtStatus** _(type)_ - `type SmtStatus = "unsat" | "sat" | "unknown" | "error"`
   Deterministic Z3 SMT-LIB2 runner.
-- **SmtValue** _(type)_ - `type SmtValue = { readonly kind: "expr"; readonly smt: string; } | { readonly kind: "record"; readonly fields: Readonly<Record<string, SmtValue>>; }`
+- **SmtValue** _(type)_ - `type SmtValue = { readonly kind: "expr"; readonly smt: string; readonly real?: true; } | { readonly kind: "record"; readonly fields: Readonly<Record<string, SmtValue>>; }`
 - **SqlTenantScopeOptions** _(interface)_ - `interface SqlTenantScopeOptions`
 - **SqlTenantScopeResult** _(interface)_ - `interface SqlTenantScopeResult`
 - **StandardSchemaValidatorLike** _(interface)_ - `interface StandardSchemaValidatorLike<T = unknown>`
@@ -6491,14 +6491,14 @@ _No named exports (side-effect entrypoint)._
   Build a pure SMT-compilable postcondition function source string from a response JSON Schema, verifying that returned numeric/string fields stay within their declared schema bounds.
 - **canonicalJson** _(function)_ - `canonicalJson: (value: unknown) => string`
 - **canonicalProofCertificate** _(function)_ - `canonicalProofCertificate: (cert: ProofCertificateBody) => string`
-- **checkNifraRouteProofCoverage** _(function)_ - `checkNifraRouteProofCoverage: (source: unknown, selectors: readonly AssuranceRouteSelector[], provedRoutes: ReadonlySet<string>) => readonly VerifyDiagnostic[]`
+- **checkNifraRouteProofCoverage** _(function)_ - `checkNifraRouteProofCoverage: (source: unknown, selectors: readonly AssuranceRouteSelector[], provedRoutes: ReadonlySet<string>, definitions?: ReadonlyMap<string, CapabilityDefinition>) => readonly VerifyDiagnostic[]`
   Verify that every reflected Nifra route matching `selectors` is covered by a discharged policy or contract proof (`METHOD /path`). Returns `NF-V301` diagnostics for any gaps.
 - **checkSqlTenantScope** _(function)_ - `checkSqlTenantScope: (project: DiscoveredProject, options?: SqlTenantScopeOptions) => SqlTenantScopeResult`
   Statically verify that all Drizzle/SQL queries on tenant-scoped tables include a tenant filter.
 - **checkVerifiedSubset** _(function)_ - `checkVerifiedSubset: (file: string, sourceText: string, options?: SubsetCheckOptions) => SubsetCheckResult`
   Nifra-aware wrapper over `@nifrajs/verify-core`'s `checkVerifiedSubset` that automatically includes `NIFRA_SERVER_ONLY_PACKAGES` in the frontend closed-world boundary.
 - **classifyTlaError** _(function)_ - `classifyTlaError: (err: unknown) => TlaErrorClassification`
-- **compileFunctionToSmt** _(function)_ - `compileFunctionToSmt: (fn: Function | string, argValues: readonly SmtValue[]) => SmtValue`
+- **compileFunctionToSmt** _(function)_ - `compileFunctionToSmt: (fn: Function | string, argValues: readonly SmtValue[], safety?: string[]) => SmtValue`
   Compile a pure JS/TS function (passed directly as a function value or source string) into an `SmtValue` given symbolic parameter bindings.
 - **computeProofCacheKey** _(function)_ - `computeProofCacheKey: (input: ProofCacheKeyInput) => string`
   Compute a deterministic 64-char hex cache key for a single formal proof obligation.
@@ -6511,6 +6511,7 @@ _No named exports (side-effect entrypoint)._
 - **defineStateMachine** _(function)_ - `defineStateMachine: <State, Event extends string>(spec: Omit<StateMachineDefinition<State, Event>, "kind">) => StateMachineDefinition<State, Event>`
 - **defineTlaModelProof** _(function)_ - `defineTlaModelProof: (spec: Omit<TlaModelProofDefinition, "kind">) => TlaModelProofDefinition`
   Declare a TLA-ts model-checking proof obligation bound to a TypeScript module.
+- **detectTlaPackageVersion** _(function)_ - `detectTlaPackageVersion: () => string`
 - **discoverVerifiableModules** _(function)_ - `discoverVerifiableModules: (cwd: string, options?: DiscoverProjectOptions) => Promise<DiscoveredProject>`
   Discover TypeScript modules in a Nifra project without requiring `"use nifra-verified"`.
 - **extractBackendProofs** _(function)_ - `extractBackendProofs: (project: DiscoveredProject, options?: BackendExtractOptions) => Promise<BackendExtractResult>`
@@ -6579,7 +6580,7 @@ _No named exports (side-effect entrypoint)._
 
 ### `@nifrajs/verify/auto`
 
-- **AnyAutoProofDefinition** _(type)_ - `type AnyAutoProofDefinition = AnyProofDefinition | TlaModelProofDefinition | EquivalenceProofDefinition`
+- **AnyAutoProofDefinition** _(type)_ - `type AnyAutoProofDefinition = | AnyProofDefinition | TlaModelProofDefinition | EquivalenceProofDefinition`
 - **AutoExtractCoverage** _(interface)_ - `interface AutoExtractCoverage`
 - **AutoExtractOptions** _(interface)_ - `interface AutoExtractOptions`
 - **AutoExtractReport** _(interface)_ - `interface AutoExtractReport`
@@ -6611,6 +6612,7 @@ _No named exports (side-effect entrypoint)._
 - **classifyTlaError** _(function)_ - `classifyTlaError: (err: unknown) => TlaErrorClassification`
 - **defineTlaModelProof** _(function)_ - `defineTlaModelProof: (spec: Omit<TlaModelProofDefinition, "kind">) => TlaModelProofDefinition`
   Declare a TLA-ts model-checking proof obligation bound to a TypeScript module.
+- **detectTlaPackageVersion** _(function)_ - `detectTlaPackageVersion: () => string`
 - **discoverVerifiableModules** _(function)_ - `discoverVerifiableModules: (cwd: string, options?: DiscoverProjectOptions) => Promise<DiscoveredProject>`
   Discover TypeScript modules in a Nifra project without requiring `"use nifra-verified"`.
 - **extractBackendProofs** _(function)_ - `extractBackendProofs: (project: DiscoveredProject, options?: BackendExtractOptions) => Promise<BackendExtractResult>`
@@ -6660,7 +6662,7 @@ _No named exports (side-effect entrypoint)._
 
 ### `@nifrajs/verify-core`
 
-- **AnyProofDefinition** _(type)_ - `type AnyProofDefinition = | PolicyProofDefinition | ContractProofDefinition | StateMachineDefinition | PredictiveProofDefinition | SagaProofDefinition<any>`
+- **AnyProofDefinition** _(type)_ - `type AnyProofDefinition = | PolicyProofDefinition | ContractProofDefinition | StateMachineDefinition<any, any> | PredictiveProofDefinition | SagaProofDefinition<any>`
 - **AssumedBoundaryRecord** _(interface)_ - `interface AssumedBoundaryRecord`
 - **BoundaryAssumptionError** _(class)_ - `class BoundaryAssumptionError`
 - **BoundaryAxiom** _(interface)_ - `interface BoundaryAxiom<TInput = unknown, TOutput = unknown>`
@@ -6697,7 +6699,7 @@ _No named exports (side-effect entrypoint)._
 - **SmtRunOptions** _(interface)_ - `interface SmtRunOptions`
 - **SmtRunResult** _(interface)_ - `interface SmtRunResult`
 - **SmtStatus** _(type)_ - `type SmtStatus = "unsat" | "sat" | "unknown" | "error"`
-- **SmtValue** _(type)_ - `type SmtValue = | { readonly kind: "expr"; readonly smt: string } | { readonly kind: "record"; readonly fields: Readonly<Record<string, SmtValue>> }`
+- **SmtValue** _(type)_ - `type SmtValue = | { readonly kind: "expr"; readonly smt: string; readonly real?: true } | { readonly kind: "record"; readonly fields: Readonly<Record<string, SmtValue>> }`
 - **StandardSchemaValidatorLike** _(interface)_ - `interface StandardSchemaValidatorLike<T = unknown>`
   Track 2A: Runtime boundary enforcement wrapper (`guardBoundary`).
 - **StateMachineCheckOptions** _(interface)_ - `interface StateMachineCheckOptions`
@@ -6720,7 +6722,7 @@ _No named exports (side-effect entrypoint)._
 - **canonicalProofCertificate** _(function)_ - `canonicalProofCertificate: (cert: ProofCertificateBody) => string`
 - **checkVerifiedSubset** _(function)_ - `checkVerifiedSubset: (file: string, sourceText: string, options?: SubsetCheckOptions) => SubsetCheckResult`
   Check a single TypeScript source string against the `"use nifra-verified"` subset.
-- **compileFunctionToSmt** _(function)_ - `compileFunctionToSmt: (fn: Function | string, argValues: readonly SmtValue[]) => SmtValue`
+- **compileFunctionToSmt** _(function)_ - `compileFunctionToSmt: (fn: Function | string, argValues: readonly SmtValue[], safety?: string[]) => SmtValue`
   Compile a pure JS/TS function (passed directly as a function value or source string) into an `SmtValue` given symbolic parameter bindings.
 - **computeProofCacheKey** _(function)_ - `computeProofCacheKey: (input: ProofCacheKeyInput) => string`
   Compute a deterministic 64-char hex cache key for a single formal proof obligation.

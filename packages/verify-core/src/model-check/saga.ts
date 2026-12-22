@@ -68,6 +68,7 @@ interface SagaNode<TState> {
   readonly phase: SagaPhase
   readonly stepIndex: number
   readonly retriesUsed: number
+  readonly applied: boolean
   readonly appState: TState
   readonly trace: readonly string[]
 }
@@ -119,11 +120,12 @@ export function verifySaga<TState>(
     phase: "running",
     stepIndex: 0,
     retriesUsed: 0,
+    applied: false,
     appState: proof.initialState,
     trace: [],
   }
   const keyOf = (n: SagaNode<TState>): string =>
-    `${n.phase}:${n.stepIndex}:${n.retriesUsed}:${stableStringify(n.appState)}`
+    `${n.phase}:${n.stepIndex}:${n.retriesUsed}:${n.applied}:${stableStringify(n.appState)}`
 
   visited.add(keyOf(initialNode))
   queue.push(initialNode)
@@ -181,6 +183,7 @@ export function verifySaga<TState>(
         phase: isLast ? "committed" : "running",
         stepIndex: isLast ? node.stepIndex : node.stepIndex + 1,
         retriesUsed: node.retriesUsed,
+        applied: false,
         appState: afterExec,
         trace: [...node.trace, `exec:${step.name}`],
       })
@@ -191,18 +194,20 @@ export function verifySaga<TState>(
           phase: "running",
           stepIndex: node.stepIndex,
           retriesUsed: node.retriesUsed + 1,
+          applied: true,
           appState: afterExec,
           trace: [...node.trace, `exec-crash-retry:${step.name}`],
         })
       }
 
-      // 3. Step fails → begin compensating from the current step in reverse
-      // (a prior crash-before-ack may have already committed this step's side effect,
-      // so durable sagas must compensate `stepIndex` down to 0 idempotently).
+      // 3. Step fails → compensate in reverse from the last step that committed. The failing step
+      // counts only when an earlier crash-before-ack already committed its side effect.
+      const from = node.applied ? node.stepIndex : node.stepIndex - 1
       enqueue({
-        phase: "compensating",
-        stepIndex: node.stepIndex,
+        phase: from < 0 ? "compensated" : "compensating",
+        stepIndex: Math.max(from, 0),
         retriesUsed: node.retriesUsed,
+        applied: false,
         appState: node.appState,
         trace: [...node.trace, `fail:${step.name}`],
       })
@@ -219,6 +224,7 @@ export function verifySaga<TState>(
         phase: doneCompensating ? "compensated" : "compensating",
         stepIndex: doneCompensating ? 0 : node.stepIndex - 1,
         retriesUsed: node.retriesUsed,
+        applied: false,
         appState: afterComp,
         trace: [...node.trace, `compensate:${step.name}`],
       })
@@ -229,6 +235,7 @@ export function verifySaga<TState>(
           phase: "compensating",
           stepIndex: node.stepIndex,
           retriesUsed: node.retriesUsed + 1,
+          applied: false,
           appState: afterComp,
           trace: [...node.trace, `compensate-crash-retry:${step.name}`],
         })

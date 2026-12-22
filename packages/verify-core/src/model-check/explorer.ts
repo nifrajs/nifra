@@ -78,8 +78,18 @@ function sha256(text: string): string {
 interface ExploredNode<State> {
   readonly key: string
   readonly state: State
-  readonly trace: readonly string[]
+  // A link to the parent, not a copy of its path: a chain of N states would otherwise hold N² events.
+  readonly parent: ExploredNode<State> | undefined
+  readonly event: string | undefined
   readonly nextKeys: Set<string>
+}
+
+/** The events that lead from the initial state to `node`. */
+function traceOf<State>(node: ExploredNode<State>): string[] {
+  const events: string[] = []
+  for (let at: ExploredNode<State> | undefined = node; at?.event !== undefined; at = at.parent)
+    events.push(at.event)
+  return events.reverse()
 }
 
 /** Exhaustively explore a finite state machine via BFS and discharge safety, identity, and liveness obligations. */
@@ -99,7 +109,8 @@ export function verifyStateMachine<State, Event extends string>(
   const root: ExploredNode<State> = {
     key: initialKey,
     state: structuredClone(machine.initial),
-    trace: [],
+    parent: undefined,
+    event: undefined,
     nextKeys: new Set(),
   }
   nodes.set(initialKey, root)
@@ -136,7 +147,7 @@ export function verifyStateMachine<State, Event extends string>(
           !isEmpty(nextCache) &&
           canonicalJson(prevCache) === canonicalJson(nextCache)
         ) {
-          identityLeakTrace = [...current.trace, event]
+          identityLeakTrace = [...traceOf(current), event]
         }
       }
 
@@ -148,7 +159,8 @@ export function verifyStateMachine<State, Event extends string>(
         const nextNode: ExploredNode<State> = {
           key: nextKey,
           state: nextState,
-          trace: [...current.trace, event],
+          parent: current,
+          event,
           nextKeys: new Set(),
         }
         nodes.set(nextKey, nextNode)
@@ -219,7 +231,7 @@ export function verifyStateMachine<State, Event extends string>(
         }),
       )
     } else {
-      const traceStr = violated.trace.length === 0 ? "<initial>" : violated.trace.join(">")
+      const traceStr = violated.parent === undefined ? "<initial>" : traceOf(violated).join(">")
       recordSafetyRefutation(
         obligations,
         diagnostics,
@@ -332,7 +344,7 @@ export function verifyStateMachine<State, Event extends string>(
           }),
         )
       } else {
-        const traceStr = stuck.trace.length === 0 ? "<initial>" : stuck.trace.join(">")
+        const traceStr = stuck.parent === undefined ? "<initial>" : traceOf(stuck).join(">")
         obligations.push(
           Object.freeze({
             id: obligationId,

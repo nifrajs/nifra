@@ -22,6 +22,8 @@ export interface PublicPackageSpec {
 const LIBRARY_PACKAGE_DIRS = [
   "kit",
   "core",
+  "verify-core",
+  "verify",
   "client",
   "cache",
   "testing",

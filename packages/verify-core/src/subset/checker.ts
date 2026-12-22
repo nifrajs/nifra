@@ -118,6 +118,11 @@ function memberChain(expr: ts.Expression): string | undefined {
     const left = memberChain(expr.expression)
     return left === undefined ? undefined : `${left}.${expr.name.text}`
   }
+  // `Math["random"]` names the same member as `Math.random`.
+  if (ts.isElementAccessExpression(expr) && ts.isStringLiteralLike(expr.argumentExpression)) {
+    const left = memberChain(expr.expression)
+    return left === undefined ? undefined : `${left}.${expr.argumentExpression.text}`
+  }
   return undefined
 }
 

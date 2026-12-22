@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { buildExplainReport, minimizeCounterexampleTrace } from "../../cli/src/verify-tool.ts"
 import {
   autoExtractProjectProofs,
   BoundaryAssumptionError,
@@ -20,7 +21,6 @@ import {
   verifyPolicyProof,
   writeCachedProof,
 } from "../src/index.ts"
-import { buildExplainReport, minimizeCounterexampleTrace } from "../../cli/src/verify-tool.ts"
 
 const tempDirs: string[] = []
 
@@ -125,10 +125,8 @@ describe("Track 1A & 1B: differential equivalence proofs & role monotonicity", (
         }),
         doc: v.object({ tenantId: v.string({ nonEmpty: true }) }),
       },
-      guard: (
-        actor: { tenantId: string; role: string },
-        doc: { tenantId: string },
-      ) => actor.tenantId === doc.tenantId && (actor.role === "member" || actor.role === "admin"),
+      guard: (actor: { tenantId: string; role: string }, doc: { tenantId: string }) =>
+        actor.tenantId === doc.tenantId && (actor.role === "member" || actor.role === "admin"),
       invariants: {
         noCrossTenant: (
           actor: { tenantId: string; role: string },
@@ -152,10 +150,8 @@ describe("Track 1A & 1B: differential equivalence proofs & role monotonicity", (
         doc: v.object({ tenantId: v.string({ nonEmpty: true }) }),
       },
       // Bug: allows member but forgets admin!
-      guard: (
-        actor: { tenantId: string; role: string },
-        doc: { tenantId: string },
-      ) => actor.tenantId === doc.tenantId && actor.role === "member",
+      guard: (actor: { tenantId: string; role: string }, doc: { tenantId: string }) =>
+        actor.tenantId === doc.tenantId && actor.role === "member",
       invariants: {
         noCrossTenant: (
           actor: { tenantId: string; role: string },
@@ -170,7 +166,8 @@ describe("Track 1A & 1B: differential equivalence proofs & role monotonicity", (
     expect(failRes.diagnostics[0]?.code).toBe("NF-V101")
     expect(
       failRes.obligations.some(
-        (o) => o.id === "policy.inverted#roleMonotonicity_member_to_admin" && o.status === "refuted",
+        (o) =>
+          o.id === "policy.inverted#roleMonotonicity_member_to_admin" && o.status === "refuted",
       ),
     ).toBe(true)
   })
@@ -183,17 +180,17 @@ describe("Track 1A & 1B: differential equivalence proofs & role monotonicity", (
 
     const policyFile = join(backendDir, "policy.ts")
     const baseSource = [
-      'export interface OrderActor {',
-      '  readonly tenantId: string',
+      "export interface OrderActor {",
+      "  readonly tenantId: string",
       '  readonly role: "admin" | "member" | "guest"',
-      '}',
-      'export interface OrderResource {',
-      '  readonly tenantId: string',
-      '}',
-      'export function canReadOrder(actor: OrderActor, resource: OrderResource): boolean {',
+      "}",
+      "export interface OrderResource {",
+      "  readonly tenantId: string",
+      "}",
+      "export function canReadOrder(actor: OrderActor, resource: OrderResource): boolean {",
       '  return actor.role !== "guest" && actor.tenantId === resource.tenantId',
-      '}',
-      '',
+      "}",
+      "",
     ].join("\n")
     await writeFile(policyFile, baseSource, "utf8")
 
@@ -204,10 +201,7 @@ describe("Track 1A & 1B: differential equivalence proofs & role monotonicity", (
     execFileSync("git", ["commit", "-q", "-m", "initial"], { cwd: repoDir })
 
     // Mutate guard so admin is accidentally denied
-    const mutatedSource = baseSource.replace(
-      'actor.role !== "guest"',
-      'actor.role === "member"',
-    )
+    const mutatedSource = baseSource.replace('actor.role !== "guest"', 'actor.role === "member"')
     await writeFile(policyFile, mutatedSource, "utf8")
 
     const extracted = await autoExtractProjectProofs(appDir, {
@@ -215,7 +209,9 @@ describe("Track 1A & 1B: differential equivalence proofs & role monotonicity", (
       diffBaseRef: "HEAD",
     })
     const equivProof = extracted.proofs.find(
-      (p) => p.kind === "equivalence-proof" && p.id === "auto.diff.equivalence.backend.policy.canReadOrder",
+      (p) =>
+        p.kind === "equivalence-proof" &&
+        p.id === "auto.diff.equivalence.backend.policy.canReadOrder",
     )
     expect(equivProof).toBeDefined()
     if (equivProof?.kind === "equivalence-proof") {
@@ -236,7 +232,9 @@ describe("Track 2A & 2B: runtime boundary guards & Drizzle SQL tenant-scope slic
       // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
       (val as { amount: number }).amount >= 0
 
-    expect(await guardBoundary("db.getInvoice", isValidInvoice, async () => ({ amount: 42 }))).toEqual({
+    expect(
+      await guardBoundary("db.getInvoice", isValidInvoice, async () => ({ amount: 42 })),
+    ).toEqual({
       amount: 42,
     })
     await expect(
@@ -253,9 +251,9 @@ describe("Track 2A & 2B: runtime boundary guards & Drizzle SQL tenant-scope slic
       },
     }
     expect(await guardBoundary("auth.token", standardSchema, () => "tok_1")).toBe("tok_1")
-    await expect(
-      guardBoundary("auth.token", standardSchema, () => ""),
-    ).rejects.toBeInstanceOf(BoundaryAssumptionError)
+    await expect(guardBoundary("auth.token", standardSchema, () => "")).rejects.toBeInstanceOf(
+      BoundaryAssumptionError,
+    )
   })
 
   test("checkSqlTenantScope flags unscoped Drizzle queries with NF-V106 and honors exemptions", async () => {
@@ -351,7 +349,7 @@ describe("Track 5A: explain report & trace minimization", () => {
       obligations: [
         {
           id: "ui.checkout#noUnauthSubmit",
-          kind: "state-machine",
+          kind: "state-machine-safety",
           module: "src/checkout.ts",
           specHash: "abc",
           status: "refuted",
@@ -374,6 +372,8 @@ describe("Track 5A: explain report & trace minimization", () => {
     expect(explain.ok).toBe(false)
     expect(explain.readOnlySpecFiles).toContain("nifra.assurance.ts")
     expect(explain.failingObligations[0]?.minimizedTrace).toEqual(["open", "submit"])
-    expect(explain.repairCommand).toBe("bunx nifra verify --replay .nifra/replays/verify-1234567890abcdef.json")
+    expect(explain.repairCommand).toBe(
+      "bunx nifra verify --replay .nifra/replays/verify-1234567890abcdef.json",
+    )
   })
 })

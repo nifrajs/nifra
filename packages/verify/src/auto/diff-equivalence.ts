@@ -8,8 +8,8 @@
 
 import { execFileSync } from "node:child_process"
 import {
-  defineEquivalenceProof,
   type DomainType,
+  defineEquivalenceProof,
   type EquivalenceProofDefinition,
   v,
 } from "@nifrajs/verify-core"
@@ -30,6 +30,24 @@ function readGitFileAtRef(cwd: string, baseRef: string, relPath: string): string
   } catch {
     return undefined
   }
+}
+
+/** A baseline that cannot be read would leave every file looking new, and prove nothing. */
+function assertBaseline(cwd: string, baseRef: string): void {
+  if (SAFE_GIT_REF_RE.test(baseRef) && !baseRef.startsWith("-")) {
+    try {
+      execFileSync("git", ["rev-parse", "--verify", "--quiet", `${baseRef}^{commit}`], {
+        cwd,
+        stdio: "ignore",
+      })
+      return
+    } catch {
+      // Reported below.
+    }
+  }
+  throw new Error(
+    `nifra verify: git baseline "${baseRef}" is not available - fetch it (a shallow checkout lacks history) or fix the name`,
+  )
 }
 
 function extractExportedFunctionSources(
@@ -69,11 +87,14 @@ function extractExportedFunctionSources(
   return out
 }
 
-function inferSimpleDomain(typeText: string | undefined, mod: DiscoveredModule): DomainType | undefined {
+function inferSimpleDomain(
+  typeText: string | undefined,
+  mod: DiscoveredModule,
+): DomainType | undefined {
   if (typeText === undefined) return undefined
   const cleaned = typeText.replace(/^readonly\s+/, "").trim()
   if (cleaned === "boolean") return v.bool()
-  if (cleaned === "number") return v.int()
+  if (cleaned === "number") return v.real()
   if (cleaned === "string") return v.string()
   if (cleaned.includes("|")) {
     const parts = cleaned.split("|").map((p) => p.trim())
@@ -118,6 +139,7 @@ export function extractDiffEquivalenceProofs(
 ): { readonly proofs: readonly EquivalenceProofDefinition[]; readonly skipped: readonly string[] } {
   const proofs: EquivalenceProofDefinition[] = []
   const skipped: string[] = []
+  assertBaseline(project.cwd, baseRef)
 
   for (const mod of project.pureModules) {
     const baseContent = readGitFileAtRef(project.cwd, baseRef, mod.relPath)
@@ -132,7 +154,9 @@ export function extractDiffEquivalenceProofs(
       const after = headFns.get(fnMeta.name)
       if (before === undefined || after === undefined || before.source === after.source) continue
       if (before.paramCount !== after.paramCount) {
-        skipped.push(`${mod.relPath}#${fnMeta.name}: signature arity changed (${before.paramCount} -> ${after.paramCount})`)
+        skipped.push(
+          `${mod.relPath}#${fnMeta.name}: signature arity changed (${before.paramCount} -> ${after.paramCount})`,
+        )
         continue
       }
 

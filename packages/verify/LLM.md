@@ -19,17 +19,17 @@ Nifra L5 formal verification adapter built on @nifrajs/verify-core — adds Nifr
 - **buildResponseBoundPostcondition** _(function)_ - `buildResponseBoundPostcondition: (responseSchema: JsonSchema | undefined, paramNames: readonly string[]) => ((...args: unknown[]) => boolea…` · from `@nifrajs/verify`
 - **canonicalJson** _(function)_ - `canonicalJson: (value: unknown) => string` · from `@nifrajs/verify`
 - **canonicalProofCertificate** _(function)_ - `canonicalProofCertificate: (cert: ProofCertificateBody) => string` · from `@nifrajs/verify`
-- **checkNifraRouteProofCoverage** _(function)_ - `checkNifraRouteProofCoverage: (source: unknown, selectors: readonly AssuranceRouteSelector[], provedRoutes: ReadonlySet<string>) => readonl…` · from `@nifrajs/verify`
+- **checkNifraRouteProofCoverage** _(function)_ - `checkNifraRouteProofCoverage: (source: unknown, selectors: readonly AssuranceRouteSelector[], provedRoutes: ReadonlySet<string>, definition…` · from `@nifrajs/verify`
 - **checkSqlTenantScope** _(function)_ - `checkSqlTenantScope: (project: DiscoveredProject, options?: SqlTenantScopeOptions) => SqlTenantScopeResult` · from `@nifrajs/verify`
 - **checkVerifiedSubset** _(function)_ - `checkVerifiedSubset: (file: string, sourceText: string, options?: SubsetCheckOptions) => SubsetCheckResult` · from `@nifrajs/verify`
 - **classifyTlaError** _(function)_ - `classifyTlaError: (err: unknown) => TlaErrorClassification` · from `@nifrajs/verify`
-- **compileFunctionToSmt** _(function)_ - `compileFunctionToSmt: (fn: Function | string, argValues: readonly SmtValue[]) => SmtValue` · from `@nifrajs/verify`
+- **compileFunctionToSmt** _(function)_ - `compileFunctionToSmt: (fn: Function | string, argValues: readonly SmtValue[], safety?: string[]) => SmtValue` · from `@nifrajs/verify`
 - **computeProofCacheKey** _(function)_ - `computeProofCacheKey: (input: ProofCacheKeyInput) => string` · from `@nifrajs/verify`
 - **defineBoundaryAxiom** _(function)_ - `defineBoundaryAxiom: <TInput = unknown, TOutput = unknown>(spec: Omit<BoundaryAxiom<TInput, TOutput>, "kind">) => BoundaryAxiom<TInput, TOu…` · from `@nifrajs/verify`
 - **defineContractProof** _(function)_ - `defineContractProof: (spec: ContractProofInput) => ContractProofDefinition` · from `@nifrajs/verify`
 - **defineEquivalenceProof** _(function)_ - `defineEquivalenceProof: (spec: Omit<EquivalenceProofDefinition, "kind">) => EquivalenceProofDefinition` · from `@nifrajs/verify`
 
-_…and 116 more - see [`api-reference.md`](../../api-reference.md#nifrajsverify) for the complete list._
+_…and 117 more - see [`api-reference.md`](../../api-reference.md#nifrajsverify) for the complete list._
 
 ## Footguns
 

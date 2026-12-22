@@ -32,7 +32,6 @@ interface StoredProofCacheEntry {
   readonly entryHash: string
 }
 
-
 function isInsideDir(root: string, target: string): boolean {
   const rel = relative(root, target)
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))

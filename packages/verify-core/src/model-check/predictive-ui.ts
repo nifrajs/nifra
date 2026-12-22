@@ -66,6 +66,8 @@ interface PendingOp<Input> {
   readonly seq: number
   readonly actionIndex: number
   readonly input: Input
+  /** Set once the server has applied it: the response is then on its way back. */
+  readonly response?: { readonly output: unknown }
 }
 
 interface ScheduleNode<State, Input> {
@@ -120,7 +122,7 @@ export function verifyPredictiveCapability<State, Input, Output>(
     canonicalJson({
       s: node.serverState,
       b: node.clientBaseState,
-      p: node.pending.map((op) => op.actionIndex),
+      p: node.pending.map((op) => [op.actionIndex, op.response ?? null]),
       d: node.dispatched,
     })
 
@@ -187,31 +189,49 @@ export function verifyPredictiveCapability<State, Input, Output>(
       }
     }
 
-    // 2. Server commits OR rejects any in-flight operation (including out-of-order!)
+    // 2. The server commits or rejects any operation it has not seen; 3. any committed response is
+    // delivered. The two are separate, so responses can arrive in another order than the commits.
     for (let idx = 0; idx < node.pending.length; idx++) {
-      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: `idx` is below the array's length.
       const op = node.pending[idx] as PendingOp<Input>
       const remaining = [...node.pending.slice(0, idx), ...node.pending.slice(idx + 1)]
 
-      // ACK(op): server applies op, client reconciles base state with server output
+      if (op.response !== undefined) {
+        // DELIVER: the client reconciles its base state with the server's output.
+        const reconciledBase = spec.reconcile({
+          previous: structuredClone(node.clientBaseState),
+          input: structuredClone(op.input),
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the output `applyServer` returned for this operation.
+          output: structuredClone(op.response.output) as Output,
+        })
+        enqueue({
+          serverState: node.serverState,
+          clientBaseState: reconciledBase,
+          pending: remaining,
+          dispatched: node.dispatched,
+          trace: [...node.trace, `ACK_${op.actionIndex}`],
+        })
+        continue
+      }
+
+      // COMMIT: the server applies the operation; the client has heard nothing yet.
       const serverNext = spec.applyServer(
         structuredClone(node.serverState),
         structuredClone(op.input),
       )
-      const reconciledBase = spec.reconcile({
-        previous: structuredClone(node.clientBaseState),
-        input: structuredClone(op.input),
-        output: structuredClone(serverNext.output),
-      })
       enqueue({
         serverState: serverNext.state,
-        clientBaseState: reconciledBase,
-        pending: remaining,
+        clientBaseState: node.clientBaseState,
+        pending: [
+          ...node.pending.slice(0, idx),
+          { ...op, response: { output: serverNext.output } },
+          ...node.pending.slice(idx + 1),
+        ],
         dispatched: node.dispatched,
-        trace: [...node.trace, `ACK_${op.actionIndex}`],
+        trace: [...node.trace, `COMMIT_${op.actionIndex}`],
       })
 
-      // REJECT(op): server rejects op, client drops it from pending (rollback) and replays remaining
+      // REJECT: the server rejects it and the client drops it (rollback) and replays the rest.
       enqueue({
         serverState: node.serverState,
         clientBaseState: node.clientBaseState,

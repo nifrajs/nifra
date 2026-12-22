@@ -6,27 +6,33 @@
  * and optional `tla` (`aidenybai/tla-ts`) stateful TypeScript model checking.
  */
 
-import type { AnyProofDefinition, BoundaryAxiom, EquivalenceProofDefinition } from "@nifrajs/verify-core"
+import type {
+  AnyProofDefinition,
+  BoundaryAxiom,
+  EquivalenceProofDefinition,
+} from "@nifrajs/verify-core"
 import { extractBackendProofs } from "./backend-extract.ts"
+import { extractDiffEquivalenceProofs } from "./diff-equivalence.ts"
 import {
   type DiscoveredProject,
   type DiscoverProjectOptions,
   discoverVerifiableModules,
 } from "./discover.ts"
+import { checkSqlTenantScope, type SqlTenantScopeResult } from "./sql-scope.ts"
 import {
   extractTlaProofs,
   isTlaAvailable,
   type TlaExtractResult,
   type TlaModelProofDefinition,
 } from "./tla-adapter.ts"
-import { extractDiffEquivalenceProofs } from "./diff-equivalence.ts"
-import {
-  checkSqlTenantScope,
-  type SqlTenantScopeResult,
-} from "./sql-scope.ts"
 import { extractUiProofs } from "./ui-extract.ts"
 
-export { extractBackendProofs, type BackendExtractOptions, type BackendExtractResult } from "./backend-extract.ts"
+export {
+  type BackendExtractOptions,
+  type BackendExtractResult,
+  extractBackendProofs,
+} from "./backend-extract.ts"
+export { extractDiffEquivalenceProofs } from "./diff-equivalence.ts"
 export {
   type DiscoveredFunction,
   type DiscoveredInterface,
@@ -42,9 +48,16 @@ export {
   schemaToDomainRecord,
   synthesizeRepresentativeInputs,
 } from "./schema-to-domain.ts"
+export { type PureSliceResult, slicePureDecisionCore } from "./slice.ts"
+export {
+  checkSqlTenantScope,
+  type SqlTenantScopeOptions,
+  type SqlTenantScopeResult,
+} from "./sql-scope.ts"
 export {
   classifyTlaError,
   defineTlaModelProof,
+  detectTlaPackageVersion,
   extractTlaProofs,
   isTlaAvailable,
   type TlaErrorClassification,
@@ -54,16 +67,12 @@ export {
   type TlaVerifyOptions,
   verifyTlaModel,
 } from "./tla-adapter.ts"
-export { extractDiffEquivalenceProofs } from "./diff-equivalence.ts"
-export { type PureSliceResult, slicePureDecisionCore } from "./slice.ts"
-export {
-  checkSqlTenantScope,
-  type SqlTenantScopeOptions,
-  type SqlTenantScopeResult,
-} from "./sql-scope.ts"
 export { extractUiProofs, type UiExtractOptions, type UiExtractResult } from "./ui-extract.ts"
 
-export type AnyAutoProofDefinition = AnyProofDefinition | TlaModelProofDefinition | EquivalenceProofDefinition
+export type AnyAutoProofDefinition =
+  | AnyProofDefinition
+  | TlaModelProofDefinition
+  | EquivalenceProofDefinition
 
 export interface AutoExtractOptions extends DiscoverProjectOptions {
   /** Reflected Nifra app (`server()`) instance, when available. */
@@ -148,7 +157,11 @@ export async function autoExtractProjectProofs(
     (mode === "auto" && (await isTlaAvailable(options.tlaModuleSpecifier ?? "tla")))
   const tla: TlaExtractResult = useTla
     ? extractTlaProofs(project)
-    : Object.freeze({ proofs: Object.freeze([]), includedModules: Object.freeze([]), skipped: Object.freeze([]) })
+    : Object.freeze({
+        proofs: Object.freeze([]),
+        includedModules: Object.freeze([]),
+        skipped: Object.freeze([]),
+      })
 
   const existing = options.existingProofIds ?? new Set<string>()
   const seenIds = new Set<string>(existing)
@@ -159,8 +172,13 @@ export async function autoExtractProjectProofs(
     proofs.push(proof)
   }
 
+  // A module that only a diff proof speaks about is verified too, and the certificate hashes it.
   const includedModules = [
-    ...new Set([...backend.includedModules, ...ui.includedModules]),
+    ...new Set([
+      ...backend.includedModules,
+      ...ui.includedModules,
+      ...diffResult.proofs.map((proof) => proof.module),
+    ]),
   ].sort()
 
   const skipped = [...backend.skipped, ...ui.skipped, ...tla.skipped, ...diffResult.skipped]

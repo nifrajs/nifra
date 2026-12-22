@@ -30,15 +30,21 @@ export interface SqlTenantScopeResult {
 }
 
 const TENANT_COL_RE = /\b(?:tenantId|tenant_id|orgId|org_id)\b/
+const TENANT_COLUMN_NAMES = new Set(["tenantId", "tenant_id", "orgId", "org_id"])
 const TABLE_DEF_CALL_RE = /^(?:pgTable|sqliteTable|mysqlTable|table)$/
 const QUERY_START_RE = /^(?:select|update|delete)$/
-
 
 function collectTenantScopedTables(project: DiscoveredProject): Set<string> {
   const tables = new Set<string>()
   for (const mod of project.modules) {
     if (mod.target !== "backend" || !TENANT_COL_RE.test(mod.content)) continue
-    const sf = ts.createSourceFile(mod.relPath, mod.content, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+    const sf = ts.createSourceFile(
+      mod.relPath,
+      mod.content,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TS,
+    )
     const visit = (node: ts.Node): void => {
       if (
         ts.isVariableDeclaration(node) &&
@@ -52,7 +58,10 @@ function collectTenantScopedTables(project: DiscoveredProject): Set<string> {
           : ts.isPropertyAccessExpression(callee)
             ? callee.name.text
             : ""
-        if (TABLE_DEF_CALL_RE.test(calleeName) && TENANT_COL_RE.test(node.initializer.getText(sf))) {
+        if (
+          TABLE_DEF_CALL_RE.test(calleeName) &&
+          TENANT_COL_RE.test(node.initializer.getText(sf))
+        ) {
           tables.add(node.name.text)
         }
       }
@@ -61,6 +70,36 @@ function collectTenantScopedTables(project: DiscoveredProject): Set<string> {
     visit(sf)
   }
   return tables
+}
+
+/**
+ * Whether a `where` condition restricts rows to one tenant: an `eq` on the queried table's tenant
+ * column, alone or as a term of an `and`. The column name appearing elsewhere restricts nothing.
+ */
+function filtersByTenant(node: ts.Expression, table: string): boolean {
+  if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression)) return false
+  if (node.expression.text === "and") return node.arguments.some((a) => filtersByTenant(a, table))
+  if (node.expression.text !== "eq") return false
+  return node.arguments.some(
+    (argument) =>
+      ts.isPropertyAccessExpression(argument) &&
+      ts.isIdentifier(argument.expression) &&
+      argument.expression.text === table &&
+      TENANT_COLUMN_NAMES.has(argument.name.text),
+  )
+}
+
+/** The scoped tables by the names this module knows them under, `import { a as b }` included. */
+function localTableNames(source: ts.SourceFile, scoped: ReadonlySet<string>): Set<string> {
+  const names = new Set(scoped)
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement)) continue
+    const bindings = statement.importClause?.namedBindings
+    if (bindings === undefined || !ts.isNamedImports(bindings)) continue
+    for (const element of bindings.elements)
+      if (scoped.has((element.propertyName ?? element.name).text)) names.add(element.name.text)
+  }
+  return names
 }
 
 interface ChainQuery {
@@ -77,37 +116,32 @@ function inspectDrizzleQueries(
 ): readonly ChainQuery[] {
   const results: ChainQuery[] = []
   const sf = ts.createSourceFile(relPath, content, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  const tables = localTableNames(sf, scopedTables)
 
   // Visit outermost CallExpressions representing a query chain (parent is not PropertyAccessExpression)
   const visit = (node: ts.Node): void => {
-    if (
-      ts.isCallExpression(node) &&
-      !ts.isPropertyAccessExpression(node.parent)
-    ) {
+    if (ts.isCallExpression(node) && !ts.isPropertyAccessExpression(node.parent)) {
       const chainText = node.getText(sf)
       // Quick pre-filter: must mention select/update/delete and at least one scoped table
       if (/\.(?:select|update|delete)\s*\(/.test(chainText)) {
         let op: string | undefined
         let table: string | undefined
-        let hasTenantWhere = false
+        const conditions: ts.Expression[] = []
 
         // Walk down the fluent call chain
         let cur: ts.Expression = node
         while (ts.isCallExpression(cur)) {
           if (ts.isPropertyAccessExpression(cur.expression)) {
             const method = cur.expression.name.text
+            const first = cur.arguments[0]
+            const named = first?.getText(sf).trim() ?? ""
             if (method === "where") {
-              const whereText = cur.arguments.map((a) => a.getText(sf)).join(" ")
-              if (TENANT_COL_RE.test(whereText)) hasTenantWhere = true
-            } else if (method === "from" && cur.arguments.length >= 1) {
-              const argText = cur.arguments[0]!.getText(sf).trim()
-              if (scopedTables.has(argText)) table = argText
+              if (first !== undefined) conditions.push(first)
+            } else if (method === "from") {
+              if (tables.has(named)) table = named
             } else if (QUERY_START_RE.test(method)) {
               op = method
-              if ((method === "update" || method === "delete") && cur.arguments.length >= 1) {
-                const argText = cur.arguments[0]!.getText(sf).trim()
-                if (scopedTables.has(argText)) table = argText
-              }
+              if ((method === "update" || method === "delete") && tables.has(named)) table = named
             }
             cur = cur.expression.expression
           } else {
@@ -117,6 +151,8 @@ function inspectDrizzleQueries(
 
         if (op !== undefined && table !== undefined) {
           const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1
+          const queried = table
+          const hasTenantWhere = conditions.some((c) => filtersByTenant(c, queried))
           results.push({ op, table, hasTenantWhere, line })
         }
       }
@@ -161,7 +197,9 @@ export function checkSqlTenantScope(
     const unguarded = queries.filter(
       (q) => !q.hasTenantWhere && !exemptions.has(`${mod.relPath}:${q.table}`),
     )
-    const specHash = sha256Hex(`${mod.relPath}\n${[...scopedTables].sort().join(",")}\n${mod.content}`)
+    const specHash = sha256Hex(
+      `${mod.relPath}\n${[...scopedTables].sort().join(",")}\n${mod.content}`,
+    )
     const id = `auto.sql.tenant-scope.${mod.relPath.replace(/\.tsx?$/, "").replaceAll("/", ".")}`
 
     if (unguarded.length === 0) {

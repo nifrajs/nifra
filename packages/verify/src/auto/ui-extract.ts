@@ -9,8 +9,6 @@
  *      -> `verifyStateMachine` with built-in safety and liveness invariants
  */
 
-import { createModuleImporter } from "./import-cache.ts"
-import type { JsonSchema } from "@nifrajs/core/reflection"
 import {
   type AnyProofDefinition,
   definePredictiveProof,
@@ -18,7 +16,7 @@ import {
   type StateMachineLivenessRule,
 } from "@nifrajs/verify-core"
 import type { DiscoveredProject } from "./discover.ts"
-import { synthesizeRepresentativeInputs } from "./schema-to-domain.ts"
+import { createModuleImporter } from "./import-cache.ts"
 
 export interface UiExtractResult {
   readonly proofs: readonly AnyProofDefinition[]
@@ -132,113 +130,6 @@ function buildUiStateMachineProperties(fields: Readonly<Record<string, string>>)
   return { invariants, liveness }
 }
 
-interface WebMcpCapabilityLike {
-  readonly tool: {
-    readonly name: string
-    readonly input?: { readonly jsonSchema?: JsonSchema }
-    readonly output?: { readonly jsonSchema?: JsonSchema }
-  }
-  readonly predict?: (ctx: {
-    readonly input: unknown
-    readonly snapshot: Record<string, unknown>
-    readonly version: string
-    readonly now: number
-  }) => {
-    readonly baseVersion: string
-    readonly patch: readonly {
-      readonly op: string
-      readonly path: string
-      readonly value?: unknown
-    }[]
-  }
-  readonly reconcile?: (ctx: {
-    readonly input: unknown
-    readonly output: unknown
-    readonly previous: { readonly state: Record<string, unknown>; readonly version: string }
-    readonly prediction: unknown
-    readonly now: number
-  }) => { readonly state: Record<string, unknown>; readonly version: string }
-}
-
-function isWebMcpPredictiveCapability(value: unknown): value is WebMcpCapabilityLike {
-  if (typeof value !== "object" || value === null) return false
-  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
-  const rec = value as Record<string, unknown>
-  return (
-    typeof rec.tool === "object" &&
-    rec.tool !== null &&
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
-    typeof (rec.tool as { name?: unknown }).name === "string" &&
-    typeof rec.predict === "function" &&
-    typeof rec.reconcile === "function"
-  )
-}
-
-function decodePointerSegment(segment: string): string {
-  return segment.replaceAll("~1", "/").replaceAll("~0", "~")
-}
-
-function applySimplePatch(
-  state: Record<string, unknown>,
-  patch: readonly { readonly op: string; readonly path: string; readonly value?: unknown }[],
-): Record<string, unknown> {
-  const next = structuredClone(state)
-  for (const op of patch) {
-    if (op.op !== "add" && op.op !== "replace" && op.op !== "remove") {
-      throw new Error(`unsupported JSON Patch op in predictive UI verifier: ${op.op}`)
-    }
-    if (!op.path.startsWith("/") || op.path.length <= 1) {
-      throw new Error(`invalid JSON Patch path: ${op.path}`)
-    }
-    const segments = op.path.slice(1).split("/").map(decodePointerSegment)
-    if (segments.some((s) => s === "__proto__" || s === "constructor" || s === "prototype")) {
-      throw new Error(`forbidden prototype patch path: ${op.path}`)
-    }
-
-    let cursor: unknown = next
-    for (let i = 0; i < segments.length - 1; i++) {
-      const seg = segments[i]!
-      if (Array.isArray(cursor)) {
-        const idx = Number(seg)
-        if (!Number.isInteger(idx) || idx < 0 || idx >= cursor.length) {
-          throw new Error(`array index out of bounds in patch path: ${op.path}`)
-        }
-        cursor = cursor[idx]
-      } else if (typeof cursor === "object" && cursor !== null) {
-        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
-        cursor = (cursor as Record<string, unknown>)[seg]
-      } else {
-        throw new Error(`cannot traverse non-container at "${seg}" in patch path: ${op.path}`)
-      }
-    }
-
-    const leaf = segments[segments.length - 1]!
-    if (Array.isArray(cursor)) {
-      if (op.op === "add" && leaf === "-") {
-        cursor.push(structuredClone(op.value))
-      } else {
-        const idx = Number(leaf)
-        if (!Number.isInteger(idx) || idx < 0 || idx > cursor.length) {
-          throw new Error(`invalid array index "${leaf}" in patch path: ${op.path}`)
-        }
-        if (op.op === "add") cursor.splice(idx, 0, structuredClone(op.value))
-        else if (op.op === "replace") cursor[idx] = structuredClone(op.value)
-        else cursor.splice(idx, 1)
-      }
-    } else if (typeof cursor === "object" && cursor !== null) {
-      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
-      const rec = cursor as Record<string, unknown>
-      if (op.op === "remove") delete rec[leaf]
-      else rec[leaf] = structuredClone(op.value)
-    } else {
-      throw new Error(`cannot apply patch to non-container target: ${op.path}`)
-    }
-  }
-  return next
-}
-
-
-
 /**
  * Automatically extract UI state-machine and predictive-UI model-checking obligations from
  * discovered frontend modules and exported `@nifrajs/webmcp` capabilities.
@@ -258,7 +149,7 @@ export async function extractUiProofs(
   const skipped: string[] = []
   let stateMachinesAutoProved = 0
   let predictiveCapabilitiesAutoProved = 0
-  const importModuleSafe = createModuleImporter()
+  const importModuleSafe = createModuleImporter(project)
 
   const frontendPureModules = project.pureModules.filter((mod) => mod.target === "frontend")
 
@@ -295,7 +186,9 @@ export async function extractUiProofs(
       const initial = synthesizeInitialState(stateIface.fields)
       if (initial === undefined) continue
 
-      const { invariants, liveness } = buildUiStateMachineProperties(stateIface.fields)
+      const built = buildUiStateMachineProperties(stateIface.fields)
+      const invariants = without(built.invariants, excludeSet)
+      const liveness = built.liveness.filter((rule) => !excludeSet.has(rule.name))
       if (Object.keys(invariants).length === 0 && liveness.length === 0) continue
 
       includedModules.add(mod.relPath)
@@ -358,6 +251,7 @@ export async function extractUiProofs(
 
       const invariants: Record<string, (state: Record<string, unknown>) => boolean> = {}
       addNonNegativeInvariants(stateIface.fields, invariants)
+      const kept = without(invariants, excludeSet)
 
       includedModules.add(mod.relPath)
       predictiveCapabilitiesAutoProved += 1
@@ -384,119 +278,18 @@ export async function extractUiProofs(
             readonly output: unknown
           }) => Record<string, unknown>,
           // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
-          ...(Object.keys(invariants).length === 0 ? {} : { invariants }),
+          ...(Object.keys(kept).length === 0 ? {} : { invariants: kept }),
         }),
       )
     }
   }
 
-  // 3. Auto-extract Predictive UI proofs from exported `defineAgentCapability` bindings in PURE modules only
-  //    (never dynamically import non-pure modules to avoid executing arbitrary top-level side effects).
+  // 3. A `defineAgentCapability` predictor has no server model beside it. Deriving one from the
+  // predictor proves only that the predictor agrees with itself, so none is claimed.
   for (const mod of project.modules) {
-    if (mod.exportedCapabilities.length === 0) continue
-    if (!mod.subsetOk) {
-      skipped.push(
-        `${mod.relPath}: skipped auto-import of non-pure WebMCP capability module to prevent side effects`,
-      )
-      continue
-    }
-    const loaded = await importModuleSafe(mod.absPath)
-    if (loaded === undefined) {
-      skipped.push(`${mod.relPath}: could not import module for WebMCP capability extraction`)
-      continue
-    }
-
     for (const exportName of mod.exportedCapabilities) {
-      const cap = loaded[exportName]
-      if (
-        !isWebMcpPredictiveCapability(cap) ||
-        cap.predict === undefined ||
-        cap.reconcile === undefined
-      ) {
-        continue
-      }
-      const actions = synthesizeRepresentativeInputs(cap.tool.input?.jsonSchema, 2)
-      if (actions.length === 0) continue
-
-      const synthesizedOutputs = synthesizeRepresentativeInputs(cap.tool.output?.jsonSchema, 1)
-      const predictCap = cap.predict
-      const reconcileCap = cap.reconcile
-      const initialState: Record<string, unknown> = { items: [] }
-      const makeOutput = (input: unknown): unknown =>
-        synthesizedOutputs[0] !== undefined
-          ? structuredClone(synthesizedOutputs[0])
-          : { ok: true, input }
-
-      // Probe once with the first action to verify predict + patch + reconcile are synchronous & compatible
-      try {
-        const probePred = predictCap({
-          input: actions[0],
-          snapshot: structuredClone(initialState),
-          version: "v0",
-          now: 0,
-        })
-        if (probePred instanceof Promise || !Array.isArray(probePred?.patch)) {
-          skipped.push(
-            `${mod.relPath}#${exportName}: async predict() skipped by synchronous model checker`,
-          )
-          continue
-        }
-        applySimplePatch(initialState, probePred.patch)
-        const probeRec = reconcileCap({
-          input: actions[0],
-          output: makeOutput(actions[0]),
-          previous: { state: structuredClone(initialState), version: "v0" },
-          prediction: probePred,
-          now: 0,
-        })
-        if (
-          probeRec instanceof Promise ||
-          typeof probeRec?.state !== "object" ||
-          probeRec.state === null
-        ) {
-          skipped.push(`${mod.relPath}#${exportName}: async or invalid reconcile() skipped`)
-          continue
-        }
-      } catch {
-        skipped.push(
-          `${mod.relPath}#${exportName}: predict()/reconcile() requires custom initialState or output`,
-        )
-        continue
-      }
-
-      includedModules.add(mod.relPath)
-      predictiveCapabilitiesAutoProved += 1
-      proofs.push(
-        definePredictiveProof({
-          id: `auto.webmcp.predictive.${cap.tool.name.replace(/[^A-Za-z0-9._-]/g, "_")}`,
-          module: mod.relPath,
-          initialState,
-          actions,
-          predict: (state, input) => {
-            const pred = predictCap({ input, snapshot: state, version: "v0", now: 0 })
-            return applySimplePatch(state, pred.patch)
-          },
-          applyServer: (state, input) => {
-            const pred = predictCap({ input, snapshot: state, version: "v0", now: 0 })
-            return { state: applySimplePatch(state, pred.patch), output: makeOutput(input) }
-          },
-          reconcile: ({ previous, input, output }) => {
-            const pred = predictCap({ input, snapshot: previous, version: "v0", now: 0 })
-            const reconciled = reconcileCap({
-              input,
-              output,
-              previous: { state: previous, version: "v0" },
-              prediction: pred,
-              now: 0,
-            })
-            return reconciled.state
-          },
-          invariants: excludeSet.has("noPrototypePollution")
-            ? {}
-            : {
-                noPrototypePollution: () => Reflect.get(Object.prototype, "polluted") === undefined,
-              },
-        }),
+      skipped.push(
+        `${mod.relPath}#${exportName}: no authoritative server model - declare definePredictiveProof with applyServer to verify convergence`,
       )
     }
   }
@@ -508,6 +301,13 @@ export async function extractUiProofs(
     predictiveCapabilitiesAutoProved,
     skipped: Object.freeze(skipped),
   })
+}
+
+function without<T>(
+  rules: Readonly<Record<string, T>>,
+  excluded: ReadonlySet<string>,
+): Record<string, T> {
+  return Object.fromEntries(Object.entries(rules).filter(([name]) => !excluded.has(name)))
 }
 
 function addNonNegativeInvariants(
