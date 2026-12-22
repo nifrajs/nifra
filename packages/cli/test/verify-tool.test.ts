@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test"
 import { existsSync } from "node:fs"
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
+import { server } from "@nifrajs/core/server"
 import { bindCommandArgv, commandMcpName, findCommandSpec } from "../src/command-catalog.ts"
 import { collectVerificationLevels } from "../src/levels-tool.ts"
 import { runManifestEmit } from "../src/manifest-tool.ts"
@@ -571,5 +572,34 @@ describe("nifra verify and L5 gate", () => {
         (d) => d.code === "NF-V301" && d.message.includes("obligation set changed"),
       ),
     ).toBe(true)
+  })
+
+  test("a project with only SQL tenant scope is verified without a verification config", async () => {
+    const cwd = createFixtureProject(FIXTURES, "sql-only-")
+    await mkdir(join(cwd, "backend"), { recursive: true })
+    await writeFile(join(cwd, "tsconfig.json"), FIXTURE_TSCONFIG)
+    await writeFile(
+      join(cwd, "backend/load.ts"),
+      [
+        `export const invoices = pgTable("invoices", { tenantId: text() })`,
+        `export const load = (t: string) => db.select().from(invoices).where(eq(invoices.tenantId, t))`,
+        "",
+      ].join("\n"),
+    )
+    const result = await collectFormalVerification(cwd, { source: {} })
+    expect(result.obligations.map((o) => [o.kind, o.status])).toEqual([
+      ["sql-tenant-scope", "proved"],
+    ])
+  })
+
+  test("an access selector without capability definitions fails instead of matching nothing", async () => {
+    const cwd = createFixtureProject(FIXTURES, "selector-")
+    const result = await collectFormalVerification(cwd, {
+      source: server().post("/orders", () => ({ ok: true })),
+      verification: { requireRouteProofs: [{ access: "write" }], proofs: [] },
+    })
+    expect(result.diagnostics.flatMap((d) => d.evidence ?? [])).toContain(
+      "missing:capability-definitions",
+    )
   })
 })

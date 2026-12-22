@@ -11,5 +11,5 @@ Framework-agnostic formal verification engine for TypeScript with **zero framewo
 
 ## Documentation
 
-- Package card: [./LLM.md](./LLM.md)
-- Full index: [../../llms-full.txt](../../llms-full.txt)
+- Package card: [LLM.md](https://github.com/nifrajs/nifra/blob/main/packages/verify-core/LLM.md)
+- Full index: [llms-full.txt](https://github.com/nifrajs/nifra/blob/main/llms-full.txt)

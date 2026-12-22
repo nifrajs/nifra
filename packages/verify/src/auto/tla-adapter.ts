@@ -261,9 +261,13 @@ export async function verifyTlaModel(
     JSON.stringify([
       proof.id,
       proof.module,
+      proof.fileName,
       proof.source,
       Object.entries(proof.files ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)),
       proof.deadlock ?? false,
+      proof.maxStoredValues ?? null,
+      proof.maxHeapObjects ?? null,
+      proof.timeoutMs ?? null,
     ]),
   )
   const api = await loadTlaApi(options.tlaModuleSpecifier ?? "tla")

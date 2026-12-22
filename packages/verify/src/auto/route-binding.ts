@@ -151,6 +151,15 @@ function isHelperCall(node: ts.Expression, scope: Scope, target: Target): boolea
   )
 }
 
+/** A declared name stops meaning what an outer scope gave it. The context cannot be redeclared. */
+function declare(name: string, scope: Scope): boolean {
+  if (name === scope.context) return false
+  scope.inputs.delete(name)
+  scope.fields.delete(name)
+  scope.results.delete(name)
+  return true
+}
+
 /** Record `const` bindings of the request or of the helper's result; refuse anything else. */
 function bind(statement: ts.VariableStatement, scope: Scope, target: Target): boolean {
   if ((statement.declarationList.flags & ts.NodeFlags.Const) === 0) return false
@@ -162,17 +171,19 @@ function bind(statement: ts.VariableStatement, scope: Scope, target: Target): bo
         const key = element.propertyName ?? element.name
         if (element.dotDotDotToken !== undefined || element.initializer !== undefined) return false
         if (!ts.isIdentifier(element.name) || !ts.isIdentifier(key)) return false
+        if (!declare(element.name.text, scope)) return false
         scope.fields.set(element.name.text, key.text)
         return true
       })
     }
     if (!ts.isIdentifier(name)) return false
     if (isHelperCall(initializer, scope, target)) {
+      if (!declare(name.text, scope)) return false
       scope.results.add(name.text)
       return true
     }
     const field = fieldOf(initializer, scope, target.location)
-    if (field === undefined) return false
+    if (field === undefined || !declare(name.text, scope)) return false
     scope.fields.set(name.text, field)
     return true
   })
@@ -201,12 +212,21 @@ function read(
   }
   if (ts.isVariableStatement(statement)) return { ok: bind(statement, scope, target), ends: false }
   if (ts.isBlock(statement)) {
+    // What a block declares ends with it.
+    const own: Scope = {
+      context: scope.context,
+      inputs: new Set(scope.inputs),
+      fields: new Map(scope.fields),
+      results: new Set(scope.results),
+      helperReturns: 0,
+    }
     let ends = false
     for (const inner of statement.statements) {
-      const outcome = read(inner, scope, target)
+      const outcome = read(inner, own, target)
       if (!outcome.ok) return refused
       ends ||= outcome.ends
     }
+    scope.helperReturns += own.helperReturns
     return { ok: true, ends }
   }
   if (ts.isIfStatement(statement)) {

@@ -91,6 +91,8 @@ describe("claims the proofs must not make", () => {
   test("state that canonical JSON would erase is refused, and __proto__ is kept", () => {
     expect(() => canonicalJson({ at: new Date(0) })).toThrow(TypeError)
     expect(canonicalJson(JSON.parse('{"__proto__":1}'))).toBe('{"__proto__":1}')
+    for (const value of [Number.NaN, Number.POSITIVE_INFINITY, () => 0, Symbol("s")])
+      expect(() => canonicalJson({ value })).toThrow(TypeError)
   })
 
   test("an empty issues array is still a validation failure", async () => {

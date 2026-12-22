@@ -105,6 +105,8 @@ export interface CollectFormalVerificationOptions {
   readonly config?: string
   readonly source?: unknown
   readonly verification?: FormalVerificationConfig
+  /** Capability definitions for `access` and `zone` route selectors, when no config is loaded. */
+  readonly capabilities?: readonly CapabilityDefinition[]
   readonly manifestPath?: string
   readonly emitCert?: boolean
   readonly verifyCert?: boolean
@@ -378,7 +380,8 @@ export async function collectFormalVerification(
     | NonNullable<Awaited<ReturnType<typeof loadAssuranceConfig>>["manifest"]>["signer"]
     | undefined
 
-  let definitions: ReadonlyMap<string, CapabilityDefinition> | undefined
+  let definitions: ReadonlyMap<string, CapabilityDefinition> | undefined =
+    options.capabilities === undefined ? undefined : capabilityMap(options.capabilities)
   if (verification === undefined && source === undefined) {
     const config = await loadAssuranceConfig(cwd, options.config)
     verification = config.verification
@@ -424,7 +427,11 @@ export async function collectFormalVerification(
       })
     : undefined
 
-  if (verification === undefined && (autoReport === undefined || autoReport.proofs.length === 0)) {
+  // SQL tenant-scope obligations are not proof entries, so they are counted apart.
+  const nothingExtracted =
+    autoReport === undefined ||
+    (autoReport.proofs.length === 0 && autoReport.sqlScope.obligations.length === 0)
+  if (verification === undefined && nothingExtracted) {
     return Object.freeze({
       ok: false,
       obligations: Object.freeze([]),
@@ -693,6 +700,9 @@ export async function collectFormalVerification(
           item.source,
           Object.entries(item.files ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)),
           item.deadlock ?? false,
+          item.maxStoredValues ?? null,
+          item.maxHeapObjects ?? null,
+          item.timeoutMs ?? null,
         ]),
         () => verifyTlaModel(item, tlaOpts),
       )
@@ -751,6 +761,22 @@ export async function collectFormalVerification(
           message:
             "`verification.requireRouteProofs` is configured, but no app `source` was provided to reflect routes.",
           evidence: ["missing:assurance.source"],
+        }),
+      )
+    } else if (
+      definitions === undefined &&
+      effectiveVerification.requireRouteProofs!.some(
+        (selector) => selector.access !== undefined || selector.zone !== undefined,
+      )
+    ) {
+      // Without them the selector matches no route, and every route would pass unchecked.
+      diagnostics.push(
+        verifyDiagnostic({
+          code: "NF-V301",
+          severity: "error",
+          message:
+            "`verification.requireRouteProofs` selects by `access` or `zone`, but no capability definitions were provided.",
+          evidence: ["missing:capability-definitions"],
         }),
       )
     } else {

@@ -83,6 +83,8 @@ describe("a route proof needs a handler that answers with the helper", () => {
     `(c) => { c.body.amount = -1; return ${CALL} }`,
     `(c) => { if ((c.body.amount = -1)) {} return ${CALL} }`,
     `(c) => { if (c.body.amount > 0) return ${CALL} }`,
+    "(c) => { if (c.body) { const amount = c.body.amount } return pay(c.body.balance, amount) }",
+    `(c) => { const out = ${CALL}; { const out = c.body.amount; return out } }`,
   ])("not bound: %s", async (handler) => {
     expect(await bound(handler)).toBe(false)
   })
@@ -110,6 +112,18 @@ describe("SQL tenant scope", () => {
     expect([result.queriesChecked, result.ok]).toEqual([1, true])
   })
 
+  test("a namespace import is the same table", async () => {
+    const cwd = await project({
+      "backend/schema.ts": schema,
+      "backend/load.ts": `import * as s from "./schema.ts"
+export const bare = () => db.select().from(s.invoices)
+export const scoped = (t: string) => db.select().from(s.invoices).where(eq(s.invoices.tenantId, t))
+`,
+    })
+    const result = checkSqlTenantScope(await discoverVerifiableModules(cwd))
+    expect([result.queriesChecked, result.diagnostics.length]).toEqual([2, 1])
+  })
+
   test.each([
     "db.select().from(bills)",
     "db.select().from(bills).where(eq(bills.id, t))",
@@ -120,6 +134,14 @@ describe("SQL tenant scope", () => {
 })
 
 describe("extraction inputs", () => {
+  test("specifiers that differ only in punctuation are separate boundaries", async () => {
+    const cwd = await project({
+      "a.ts": `import "@a/b"\nimport "_a_b"\nexport const n = 1\n`,
+    })
+    const { inferredBoundaries } = await discoverVerifiableModules(cwd)
+    expect(new Set(inferredBoundaries.map((b) => b.id)).size).toBe(2)
+  })
+
   test("an optional member is recorded as possibly undefined", async () => {
     const cwd = await project({
       "backend/m.ts": `export interface A { id?: string }\nexport function f(a: A, b?: string) { return b }`,

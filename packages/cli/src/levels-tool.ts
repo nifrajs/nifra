@@ -230,6 +230,7 @@ export async function collectVerificationLevels(
   const { collectFormalVerification } = await import("./verify-tool.ts")
   const l5 = await collectFormalVerification(cwd, {
     source: config.source,
+    capabilities: config.capabilities?.definitions ?? [],
     // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
     ...(config.verification === undefined ? {} : { verification: config.verification }),
     ...(config.manifest?.path === undefined ? {} : { manifestPath: config.manifest.path }),

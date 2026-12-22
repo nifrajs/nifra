@@ -93,19 +93,22 @@ function filtersByTenant(wrapped: ts.Expression, table: string): boolean {
     .some(
       (argument) =>
         ts.isPropertyAccessExpression(argument) &&
-        ts.isIdentifier(argument.expression) &&
-        argument.expression.text === table &&
+        argument.expression.getText() === table &&
         TENANT_COLUMN_NAMES.has(argument.name.text),
     )
 }
 
-/** The scoped tables by the names this module knows them under, `import { a as b }` included. */
+/** The scoped tables by the names this module knows them under: `a`, `b` for `a as b`, `ns.a`. */
 function localTableNames(source: ts.SourceFile, scoped: ReadonlySet<string>): Set<string> {
   const names = new Set(scoped)
   for (const statement of source.statements) {
     if (!ts.isImportDeclaration(statement)) continue
     const bindings = statement.importClause?.namedBindings
-    if (bindings === undefined || !ts.isNamedImports(bindings)) continue
+    if (bindings === undefined) continue
+    if (ts.isNamespaceImport(bindings)) {
+      for (const table of scoped) names.add(`${bindings.name.text}.${table}`)
+      continue
+    }
     for (const element of bindings.elements)
       if (scoped.has((element.propertyName ?? element.name).text)) names.add(element.name.text)
   }

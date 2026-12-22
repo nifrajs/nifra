@@ -72,7 +72,11 @@ export interface DiscoveredModule {
 
 /** `relPath` as an id segment: `a/b.ts`, `a.b.ts` and `a/b.tsx` stay apart. */
 export function moduleSlug(relPath: string): string {
-  return relPath.replace(/\.ts$/, "").replaceAll(".", "%2E").replaceAll("/", ".")
+  return relPath
+    .replace(/\.ts$/, "")
+    .replaceAll("%", "%25")
+    .replaceAll(".", "%2E")
+    .replaceAll("/", ".")
 }
 
 export interface DiscoveredProject {
@@ -341,7 +345,8 @@ export async function discoverVerifiableModules(
       pureModules.push(mod)
     }
     for (const specifier of mod.externalImports) {
-      const id = `auto.boundary.${specifier.replace(/[^A-Za-z0-9_.-]/g, "_")}`
+      // `_` is escaped too, so `@a/b` and `_a_b` stay two boundaries.
+      const id = `auto.boundary.${specifier.replace(/[^A-Za-z0-9.-]/g, (c) => `_${c.charCodeAt(0).toString(16)}_`)}`
       if (seenBoundaryIds.has(id)) continue
       seenBoundaryIds.add(id)
       inferredBoundaries.push(

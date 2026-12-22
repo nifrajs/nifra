@@ -7,6 +7,14 @@ import { createHash } from "node:crypto"
  */
 
 function canonicalize(value: unknown): unknown {
+  // JSON writes NaN and the infinities as `null` and drops functions and symbols.
+  if (
+    (typeof value === "number" && !Number.isFinite(value)) ||
+    typeof value === "function" ||
+    typeof value === "symbol"
+  ) {
+    throw new TypeError(`canonical JSON: cannot encode ${String(value)}`)
+  }
   if (value === null || typeof value !== "object") return value
   if (Array.isArray(value)) return value.map(canonicalize)
   // A Date, Map, Set or class instance has no own keys to carry its value, so two different states
