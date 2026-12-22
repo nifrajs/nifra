@@ -19,6 +19,7 @@
  * component props refuse it, so it never reaches the browser. The one such property `JSON.stringify`
  * does read, an own `toJSON` (or an array subclass's), never survives projection.
  */
+import { codeIsInterpreted } from "@nifrajs/core/internal/interpreted"
 import type { StandardResult, StandardSchemaV1 } from "@nifrajs/core/server"
 import { markDeferredFree } from "./deferred-free.ts"
 import {
@@ -585,9 +586,10 @@ const MAX_GENERATED_KEYS = 64
 /**
  * The object projector as code generated for its declared keys: a `switch` on each key, with every
  * key's projector a call site of its own. It reads, keeps and drops exactly what the closure in
- * `Compiler.object` does, which serves where code generation is off: an edge bundle (the build
- * defines `__NIFRA_EDGE_RUNTIME__`), a browser page (where even a caught attempt is a reported CSP
- * violation), or a runtime that refuses it. Only `JSON.stringify`d key names reach the source.
+ * `Compiler.object` does, which serves where code generation is off or does not pay: an edge bundle
+ * (the build defines `__NIFRA_EDGE_RUNTIME__`), a browser page (where even a caught attempt is a
+ * reported CSP violation), a runtime that refuses it, or a `bun compile` executable, which only
+ * interprets it. Only `JSON.stringify`d key names reach the source.
  */
 function generatedObject(
   declared: Record<string, Project>,
@@ -600,6 +602,7 @@ function generatedObject(
   const edge = (globalThis as { readonly __NIFRA_EDGE_RUNTIME__?: boolean }).__NIFRA_EDGE_RUNTIME__
   if (keys.length > MAX_GENERATED_KEYS || edge === true || "document" in globalThis)
     return undefined
+  if (codeIsInterpreted()) return undefined
   const tail = (store: (value: string) => string, call: string): string =>
     `const from = state.issues.length; const after = ${call}(before, state);` +
     "if (state.issues.length > from) prefix(state, from, key);" +

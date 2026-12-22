@@ -5,6 +5,7 @@
  * (edge, browser CSP) or only runs interpreted (a `bun compile` executable), a tree of closures over
  * the same rules is used instead: it is ordinary code, so the build compiles it.
  */
+import { codeIsInterpreted } from "@nifrajs/core/internal/interpreted"
 import {
   ExtendsUndefinedCheck,
   FormatRegistry,
@@ -15,7 +16,6 @@ import {
 import { TypeCompiler } from "@sinclair/typebox/compiler"
 import { TypeSystemPolicy } from "@sinclair/typebox/system"
 import { Hash, Value } from "@sinclair/typebox/value"
-import { codeIsInterpreted } from "#interpreted"
 import { isRecord } from "./internal/record.ts"
 
 export type Check = (value: unknown) => boolean

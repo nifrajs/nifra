@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { probeInterpreted } from "../src/internal/interpreted.bun.ts"
-import { codeIsInterpreted } from "../src/internal/interpreted.ts"
+import { codeIsInterpreted } from "../src/internal/interpreted.none.ts"
+import { codeIsInterpreted as resolved } from "../src/internal/interpreted.ts"
 
 const jsc = (compiles: number) => () => ({
   numberOfDFGCompiles: (fn: () => void) => {
@@ -20,4 +21,8 @@ test("only a standalone executable with no JIT counts as interpreted", () => {
 
 test("builds other than Bun's never report it", () => {
   expect(codeIsInterpreted()).toBe(false)
+})
+
+test("this run, with a JIT, is not interpreted", () => {
+  expect(resolved()).toBe(false)
 })
