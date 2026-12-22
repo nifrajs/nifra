@@ -390,20 +390,23 @@ pub fn is_valid_host(host: &str) -> bool {
         return suffix[0] == b':' && is_valid_port_bytes(&suffix[1..]);
     }
 
-    let mut idx = 0usize;
-    while idx < bytes.len() {
-        let b = bytes[idx];
-        if b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_') {
-            idx += 1;
-            continue;
-        }
-        if b == b':' {
-            return idx > 0 && is_valid_port_bytes(&bytes[idx + 1..]);
-        }
-        return false;
+    match bytes.iter().position(|&b| !REG_NAME_BYTE[usize::from(b)]) {
+        None => true,
+        Some(at) => at > 0 && bytes[at] == b':' && is_valid_port_bytes(&bytes[at + 1..]),
     }
-    true
 }
+
+/// A table lookup: this runs on every request, and the range tests cost several times more.
+const REG_NAME_BYTE: [bool; 256] = {
+    let mut table = [false; 256];
+    let mut i = 0;
+    while i < 256 {
+        let b = i as u8;
+        table[i] = b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_');
+        i += 1;
+    }
+    table
+};
 
 #[inline]
 fn is_valid_port_bytes(port: &[u8]) -> bool {
@@ -604,8 +607,8 @@ pub fn parse_http1_resume<'a>(
                 if host.is_some() {
                     return Err(ParseError::DuplicateHost);
                 }
-                let text = std::str::from_utf8(h.value).map_err(|_| ParseError::Malformed)?;
-                host = Some(text.trim_matches([' ', '\t']));
+                let text = std::str::from_utf8(trim_ows(h.value));
+                host = Some(text.map_err(|_| ParseError::Malformed)?);
             }
             7 if name.eq_ignore_ascii_case("upgrade") => {
                 if trim_ows(h.value).eq_ignore_ascii_case(b"websocket") {

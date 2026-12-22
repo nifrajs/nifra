@@ -549,6 +549,17 @@ fn classifies_json_media_types_without_slicing_utf8() {
 }
 
 #[test]
+fn a_host_name_takes_only_letters_digits_dot_hyphen_and_underscore() {
+    for c in (0..=u8::MAX)
+        .map(char::from)
+        .filter(|&c| c != ':' && c != '[')
+    {
+        let allowed = c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_');
+        assert_eq!(is_valid_host(&format!("a{c}")), allowed, "{c:?}");
+    }
+}
+
+#[test]
 fn validates_bracketed_addresses_and_decimal_ports() {
     for host in [
         "localhost",

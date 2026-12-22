@@ -1,14 +1,41 @@
 //! Pre-framed native responses for `staticResponse()` and `echoParam()` routes and prepared templates.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 
 use crate::{append_content_length_and_body, date, write_head_prefix};
+
+type RouteMap = HashMap<String, StaticRoute, BuildHasherDefault<PathHasher>>;
+
+/// FNV-1a. Only the app inserts keys, so a request path cannot build long collision chains and the
+/// default hasher's flood resistance would be paid on every request for nothing.
+struct PathHasher(u64);
+
+impl Default for PathHasher {
+    fn default() -> Self {
+        Self(0xcbf2_9ce4_8422_2325)
+    }
+}
+
+impl Hasher for PathHasher {
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
 
 /// Pre-framed native responses for `staticResponse()` and `echoParam()` routes (bypass JS completely).
 #[derive(Default)]
 pub struct FastRoutes {
-    static_get: HashMap<String, StaticRoute>,
-    static_post: HashMap<String, StaticRoute>,
+    static_get: RouteMap,
+    static_post: RouteMap,
     param_get: Vec<ParamRoute>,
 }
 
