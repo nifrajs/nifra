@@ -102,6 +102,7 @@ function generateCerts() {
     sni,
     ca,
     client,
+    serverCas: [primary.cert, rotated.cert, sni.cert],
     cleanup: () => rmSync(dir, { recursive: true, force: true }),
   }
 }
@@ -115,7 +116,6 @@ function httpsGet(port, reqPath, opts = {}) {
         path: reqPath,
         method: "GET",
         agent: false,
-        rejectUnauthorized: false,
         ...opts,
       },
       (res) => {
@@ -151,25 +151,31 @@ test(
       },
     })
     try {
-      const defRes = await httpsGet(srv.port, "/tls")
+      const defRes = await httpsGet(srv.port, "/tls", { ca: certs.serverCas })
       assert.equal(defRes.status, 200)
       assert.equal(defRes.serverCn, "default.test")
       assert.ok(JSON.parse(defRes.body).url.startsWith("https://"))
 
-      const wildRes = await httpsGet(srv.port, "/tls", { servername: "app.wild.test" })
+      const wildRes = await httpsGet(srv.port, "/tls", {
+        ca: certs.serverCas,
+        servername: "app.wild.test",
+      })
       assert.equal(wildRes.status, 200)
       assert.equal(wildRes.serverCn, "sni.test")
 
       // Runtime SNI add + remove
       srv.addServerName({ serverName: "sni.test", cert: certs.sni.cert, key: certs.sni.key })
-      const addedRes = await httpsGet(srv.port, "/tls", { servername: "sni.test" })
+      const addedRes = await httpsGet(srv.port, "/tls", {
+        ca: certs.serverCas,
+        servername: "sni.test",
+      })
       assert.equal(addedRes.serverCn, "sni.test")
       assert.equal(srv.removeServerName("sni.test"), true)
       assert.equal(srv.removeServerName("sni.test"), false)
 
       // Hot cert reload without restarting listener
       srv.reloadTls({ cert: certs.rotated.cert, key: certs.rotated.key })
-      const rotRes = await httpsGet(srv.port, "/tls")
+      const rotRes = await httpsGet(srv.port, "/tls", { ca: certs.serverCas })
       assert.equal(rotRes.status, 200)
       assert.equal(rotRes.serverCn, "rotated.test")
     } finally {
@@ -201,6 +207,7 @@ test(
     try {
       // Valid client cert succeeds and populates getPeerCertificate
       const okRes = await httpsGet(srv.port, "/whoami", {
+        ca: certs.serverCas,
         cert: certs.client.cert,
         key: certs.client.key,
       })
@@ -214,7 +221,7 @@ test(
             const sock = tls.connect({
               host: "127.0.0.1",
               port: srv.port,
-              rejectUnauthorized: false,
+              ca: certs.serverCas,
             })
             sock.on("error", reject)
             sock.on("close", () => reject(new Error("closed")))
@@ -259,6 +266,7 @@ test(
     })
     try {
       const res = await httpsGet(srv.port, "/cert", {
+        ca: certs.serverCas,
         cert: certs.client.cert,
         key: certs.client.key,
       })

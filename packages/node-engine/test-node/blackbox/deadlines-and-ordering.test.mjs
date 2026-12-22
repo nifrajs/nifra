@@ -645,7 +645,7 @@ test(
               path: "/",
               servername: "two.test",
               agent: false,
-              rejectUnauthorized: false,
+              ca: p2.cert,
             },
             (res) => {
               const peer = res.socket.getPeerCertificate()

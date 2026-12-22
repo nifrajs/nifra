@@ -34,6 +34,8 @@ function selfSigned() {
         "1",
         "-subj",
         "/CN=one.test",
+        "-addext",
+        "subjectAltName=DNS:one.test,IP:127.0.0.1",
       ],
       { cwd: dir, stdio: "pipe" },
     )
@@ -49,16 +51,17 @@ function selfSigned() {
 test("a client offering only an unsupported ALPN protocol receives the TLS alert", {
   skip,
 }, async () => {
+  const pair = selfSigned()
   const srv = await serveEngine(
     { fetch: () => new Response("ok") },
-    { ...LOCAL_SETTINGS, tls: selfSigned() },
+    { ...LOCAL_SETTINGS, tls: pair },
   )
   try {
     const err = await new Promise((resolve, reject) => {
       const sock = tls.connect({
         port: srv.port,
         host: "127.0.0.1",
-        rejectUnauthorized: false,
+        ca: pair.cert,
         ALPNProtocols: ["acme-tls/1"],
       })
       sock.on("error", resolve)

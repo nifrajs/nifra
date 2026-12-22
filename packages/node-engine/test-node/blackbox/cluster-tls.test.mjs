@@ -61,26 +61,23 @@ function freePort() {
   })
 }
 
-function peerCn(port) {
+function peerCn(port, ca) {
   return new Promise((resolve, reject) => {
-    const req = https.request(
-      { host: "127.0.0.1", port, path: "/", agent: false, rejectUnauthorized: false },
-      (res) => {
-        const cn = res.socket.getPeerCertificate()?.subject?.CN
-        res.resume()
-        res.on("end", () => resolve({ status: res.statusCode, cn }))
-      },
-    )
+    const req = https.request({ host: "127.0.0.1", port, path: "/", agent: false, ca }, (res) => {
+      const cn = res.socket.getPeerCertificate()?.subject?.CN
+      res.resume()
+      res.on("end", () => resolve({ status: res.statusCode, cn }))
+    })
     req.on("error", reject)
     req.end()
   })
 }
 
 // New connections hash across the SO_REUSEPORT group; enough probes reach every worker.
-async function cnSet(port, probes = 32) {
+async function cnSet({ port, ca }, probes = 32) {
   const seen = new Set()
   for (let i = 0; i < probes; i++) {
-    const r = await peerCn(port)
+    const r = await peerCn(port, ca)
     assert.equal(r.status, 200)
     seen.add(r.cn)
   }
@@ -118,6 +115,7 @@ async function startCluster() {
   await next((m) => m.ready === true)
   return {
     port,
+    ca: Object.values(certs).map((c) => Buffer.from(c.cert, "base64")),
     ask,
     stop: async () => {
       if (child.exitCode === null) {
@@ -134,7 +132,7 @@ const OPTS = { skip: SKIP, timeout: 90_000 }
 test("cluster: PEM Buffers survive the IPC hop and workers serve TLS", OPTS, async () => {
   const c = await startCluster()
   try {
-    assert.deepEqual([...(await cnSet(c.port))], ["primary.test"])
+    assert.deepEqual([...(await cnSet(c))], ["primary.test"])
   } finally {
     await c.stop()
   }
@@ -147,12 +145,12 @@ test(
     const c = await startCluster()
     try {
       await c.ask("reload rotated")
-      assert.deepEqual([...(await cnSet(c.port))], ["rotated.test"])
+      assert.deepEqual([...(await cnSet(c))], ["rotated.test"])
 
       const raced = await c.ask("race")
       assert.deepEqual(raced.ok, [true, true])
       // The later call wins on every worker: no worker keeps the cert from the earlier one.
-      assert.deepEqual([...(await cnSet(c.port))], ["primary.test"])
+      assert.deepEqual([...(await cnSet(c))], ["primary.test"])
     } finally {
       await c.stop()
     }
@@ -169,7 +167,7 @@ test("cluster: restart and crash respawn start workers on the reloaded cert", OP
     const after = restarted.workers.map((w) => w.pid)
     assert.equal(after.length, 2)
     assert.equal(after.filter((p) => before.includes(p)).length, 0, "all workers replaced")
-    assert.deepEqual([...(await cnSet(c.port))], ["rotated.test"])
+    assert.deepEqual([...(await cnSet(c))], ["rotated.test"])
 
     process.kill(after[0], "SIGKILL")
     let now = after
@@ -178,7 +176,7 @@ test("cluster: restart and crash respawn start workers on the reloaded cert", OP
       now = (await c.ask("workers")).workers.map((w) => w.pid)
     }
     assert.ok(!now.includes(after[0]) && now.length === 2, "crashed worker was respawned")
-    assert.deepEqual([...(await cnSet(c.port))], ["rotated.test"])
+    assert.deepEqual([...(await cnSet(c))], ["rotated.test"])
   } finally {
     await c.stop()
   }
