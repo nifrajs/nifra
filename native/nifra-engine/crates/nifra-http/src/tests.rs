@@ -154,7 +154,7 @@ fn decodes_chunked_request_and_enforces_cap() {
         panic!("expected complete chunked request");
     };
     assert!(parsed.is_chunked);
-    assert!(parsed.is_json_ct);
+    assert!(parsed.is_json_ct());
     assert_eq!(parsed.body.as_ref(), br#"{"a":1}"#);
     assert_eq!(parsed.total_bytes, raw.len());
 
@@ -544,7 +544,7 @@ fn classifies_json_media_types_without_slicing_utf8() {
         else {
             panic!("expected a complete request");
         };
-        assert_eq!(request.is_json_ct, expected);
+        assert_eq!(request.is_json_ct(), expected);
     }
 }
 

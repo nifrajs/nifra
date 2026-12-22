@@ -303,7 +303,6 @@ pub struct RequestHead<'a> {
     pub query: &'a str,
     pub has_query: bool,
     pub host: Option<&'a str>,
-    pub is_json_ct: bool,
     /// First `Content-Type` value, trimmed, as sent.
     pub content_type: Option<&'a [u8]>,
     pub http10: bool,
@@ -318,6 +317,16 @@ impl RequestHead<'_> {
     #[must_use]
     pub fn host_valid(&self) -> bool {
         self.host.is_some_and(is_valid_host)
+    }
+
+    /// Computed on demand, like [`Self::host_valid`].
+    #[must_use]
+    pub fn is_json_ct(&self) -> bool {
+        self.method != "CONNECT"
+            && self.content_type.is_some_and(|value| {
+                let end = memchr::memchr(b';', value).unwrap_or(value.len());
+                trim_ows(&value[..end]).eq_ignore_ascii_case(b"application/json")
+            })
     }
 }
 
@@ -592,7 +601,6 @@ pub fn parse_http1_resume<'a>(
 
     let mut host: Option<&'a str> = None;
     let mut content_length: Option<u64> = None;
-    let mut is_json_ct = None;
     let mut content_type: Option<&'a [u8]> = None;
     let mut is_chunked = false;
     let mut has_te = false;
@@ -629,10 +637,7 @@ pub fn parse_http1_resume<'a>(
                     keep_alive_seen |= token.eq_ignore_ascii_case(b"keep-alive");
                 }
             }
-            12 if is_json_ct.is_none() && name.eq_ignore_ascii_case("content-type") => {
-                let end = memchr::memchr(b';', h.value).unwrap_or(h.value.len());
-                let essence = trim_ows(&h.value[..end]);
-                is_json_ct = Some(essence.eq_ignore_ascii_case(b"application/json"));
+            12 if content_type.is_none() && name.eq_ignore_ascii_case("content-type") => {
                 content_type = Some(trim_ows(h.value));
             }
             6 if name.eq_ignore_ascii_case("origin") => browser_origin = true,
@@ -687,7 +692,6 @@ pub fn parse_http1_resume<'a>(
         query,
         has_query,
         host,
-        is_json_ct: method != "CONNECT" && is_json_ct.unwrap_or(false),
         content_type,
         http10,
         is_chunked: method != "CONNECT" && is_chunked,

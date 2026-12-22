@@ -39,12 +39,14 @@ pub struct FastRoutes {
     param_get: Vec<ParamRoute>,
 }
 
-/// A fixed reply: the invariant head and the body, joined with the current `Date` on every hit.
+/// A fixed reply, assembled once a second: only its `Date` ever changes.
 struct StaticRoute {
     head: Vec<u8>,
     body: Vec<u8>,
     omit_body: bool,
     force_zero_cl: bool,
+    cached_sec: u64,
+    cached: Vec<u8>,
 }
 
 impl StaticRoute {
@@ -66,22 +68,45 @@ impl StaticRoute {
             body: if omit_body { Vec::new() } else { body.to_vec() },
             omit_body,
             force_zero_cl: status == 205,
+            cached_sec: u64::MAX,
+            cached: Vec::new(),
         }
     }
 
     #[inline]
-    fn write_to(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.head);
-        if self.omit_body {
-            date::append_header(out);
-            if self.force_zero_cl {
-                out.extend_from_slice(b"content-length: 0\r\n\r\n");
-            } else {
-                out.extend_from_slice(b"\r\n");
-            }
-        } else {
-            append_content_length_and_body(out, &self.body);
+    fn write_to(&mut self, out: &mut Vec<u8>) {
+        let (sec, date) = date::now_cached();
+        self.write_at(sec, &date, out);
+    }
+
+    #[inline]
+    fn write_at(&mut self, sec: u64, date: &[u8; date::IMF_LEN], out: &mut Vec<u8>) {
+        if self.cached_sec != sec {
+            self.rebuild(sec, date);
         }
+        out.extend_from_slice(&self.cached);
+    }
+
+    #[cold]
+    fn rebuild(&mut self, sec: u64, date: &[u8; date::IMF_LEN]) {
+        let frame = &mut self.cached;
+        frame.clear();
+        frame.extend_from_slice(&self.head);
+        frame.extend_from_slice(b"date: ");
+        frame.extend_from_slice(date);
+        frame.extend_from_slice(b"\r\n");
+        if !self.omit_body {
+            let mut num = itoa::Buffer::new();
+            frame.extend_from_slice(b"content-length: ");
+            frame.extend_from_slice(num.format(self.body.len()).as_bytes());
+            frame.extend_from_slice(b"\r\n\r\n");
+            frame.extend_from_slice(&self.body);
+        } else if self.force_zero_cl {
+            frame.extend_from_slice(b"content-length: 0\r\n\r\n");
+        } else {
+            frame.extend_from_slice(b"\r\n");
+        }
+        self.cached_sec = sec;
     }
 }
 
@@ -135,8 +160,8 @@ impl FastRoutes {
     }
 
     #[inline]
-    pub fn try_match_get(&self, path: &str, out: &mut Vec<u8>) -> bool {
-        if let Some(route) = self.static_get.get(path) {
+    pub fn try_match_get(&mut self, path: &str, out: &mut Vec<u8>) -> bool {
+        if let Some(route) = self.static_get.get_mut(path) {
             route.write_to(out);
             return true;
         }
@@ -155,8 +180,8 @@ impl FastRoutes {
     }
 
     #[inline]
-    pub fn try_match_post(&self, path: &str, out: &mut Vec<u8>) -> bool {
-        if let Some(route) = self.static_post.get(path) {
+    pub fn try_match_post(&mut self, path: &str, out: &mut Vec<u8>) -> bool {
+        if let Some(route) = self.static_post.get_mut(path) {
             route.write_to(out);
             return true;
         }
@@ -235,5 +260,33 @@ impl PreparedTemplates {
             out.extend_from_slice(body);
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_static_frame_is_rebuilt_when_the_second_changes() {
+        let mut route = StaticRoute::new(200, &[], b"ok");
+        let hit = |route: &mut StaticRoute, sec: u64| {
+            let mut out = Vec::new();
+            route.write_at(sec, &date::imf_fixdate(sec), &mut out);
+            String::from_utf8(out).unwrap()
+        };
+        let first = hit(&mut route, 0);
+        assert!(
+            first.contains("date: Thu, 01 Jan 1970 00:00:00 GMT\r\n"),
+            "{first}"
+        );
+        assert_eq!(hit(&mut route, 0), first);
+        let later = hit(&mut route, 1);
+        assert!(
+            later.contains("date: Thu, 01 Jan 1970 00:00:01 GMT\r\n"),
+            "{later}"
+        );
+        assert!(later.ends_with("content-length: 2\r\n\r\nok"), "{later}");
+        assert_eq!(later.len(), first.len());
     }
 }

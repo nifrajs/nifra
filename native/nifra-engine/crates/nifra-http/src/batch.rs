@@ -89,7 +89,7 @@ impl<'a> BatchPacker<'a> {
         if !inline_body {
             flags |= abi::FLAG_LARGE_BODY;
         }
-        if req.is_json_ct {
+        if req.is_json_ct() {
             flags |= abi::FLAG_CT_JSON;
         }
         if req.content_type.is_some() {
