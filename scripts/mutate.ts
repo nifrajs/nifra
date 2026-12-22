@@ -553,11 +553,11 @@ export function importsOf(file: string, text: string): string[] {
 }
 
 /** Direct runtime imports of a source, limited to repo files outside `node_modules`. */
-export function resolveRuntimeImports(root: string, file: string, source?: string): string[] {
+function resolveRuntimeImports(root: string, file: string): string[] {
   if (!CODE_EXTENSIONS.has(extname(file)) || file.endsWith(".d.ts")) return []
   const inRepo = `${root}${sep}`
   const edges: string[] = []
-  for (const specifier of new Set(importsOf(file, source ?? readFileSync(file, "utf8")))) {
+  for (const specifier of new Set(importsOf(file, readFileSync(file, "utf8")))) {
     let target: string
     try {
       target = realpathSync(Bun.resolveSync(specifier, dirname(file)))
@@ -634,8 +634,8 @@ export function targetTests(
 
 const TEST_FILE = /(\.|_)(test|spec)\.[cm]?[jt]sx?$/
 
-/** Test files in the root's mutation suites. Include deleted paths when planning a PR. */
-export function discoverTests(root: string, deleted: readonly string[] = []): string[] {
+/** Test files in the root's mutation suites. */
+function discoverTests(root: string): string[] {
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
   const scripts = [pkg.scripts?.test, pkg.scripts?.["test:rest"]]
     .filter((s) => typeof s === "string")
@@ -660,21 +660,17 @@ export function discoverTests(root: string, deleted: readonly string[] = []): st
     .filter((pattern): pattern is string => typeof pattern === "string")
     .map((pattern) => new Bun.Glob(pattern))
   const found = new Set<string>()
-  const deletedPaths = new Set(deleted)
   for (const suite of suites) {
     const files = TEST_FILE.test(suite)
       ? [suite]
-      : [
-          ...[...new Bun.Glob(`${suite}/**/*`).scanSync({ cwd: root })].map((file) =>
-            file.split(sep).join("/"),
-          ),
-          ...deleted.filter((file) => file.startsWith(`${suite}/`)),
-        ]
+      : [...new Bun.Glob(`${suite}/**/*`).scanSync({ cwd: root })].map((file) =>
+          file.split(sep).join("/"),
+        )
     for (const file of files) {
       if (!TEST_FILE.test(file) || file.includes("/node_modules/") || /\/\.tmp-/.test(file))
         continue
       if (ignored.some((glob) => glob.match(file))) continue
-      if (deletedPaths.has(file) || existsSync(join(root, file))) found.add(join(root, file))
+      if (existsSync(join(root, file))) found.add(join(root, file))
     }
   }
   return [...found].sort(codeUnitOrder)

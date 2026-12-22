@@ -6,9 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
-  rmdirSync,
   rmSync,
-  unlinkSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -462,46 +460,34 @@ describe("the nightly targets", () => {
     }
   })
 
-  test("plans runtime dependencies and deleted tests and reports stale mutation records", () => {
+  test("plans a pull request's edited targets only and reports stale mutation records", () => {
     const fixture = realpathSync(mkdtempSync(join(tmpdir(), "mutation-plan-")))
     try {
       const source = "packages/sample/src/lib.ts"
+      const other = "packages/sample/src/other.ts"
       const dependency = "packages/sample/src/dependency.ts"
-      const leaf = "packages/sample/src/leaf.ts"
-      const type = "packages/sample/src/types.ts"
       const listed = "packages/sample/test/listed.test.ts"
-      const direct = "packages/sample/test/retired/direct.test.ts"
-      const unrelated = "packages/sample/test/unrelated.test.ts"
+      const suite = "packages/sample/test/other"
+      const unlisted = "packages/sample/test/direct.test.ts"
       mkdirSync(join(fixture, "packages/sample/src"), { recursive: true })
-      mkdirSync(dirname(join(fixture, direct)), { recursive: true })
-      writeFileSync(
-        join(fixture, "package.json"),
-        JSON.stringify({ scripts: { test: "bun test packages/sample/test" } }),
-      )
+      mkdirSync(join(fixture, suite), { recursive: true })
       writeFileSync(
         join(fixture, source),
-        'export { leaf } from "./dependency.ts"\nimport type { Input } from "./types.ts"\nexport function f(a: Input) { return a > 0 }\n',
+        'export { leaf } from "./dependency.ts"\nexport function f(a: number) { return a > 0 }\n',
       )
-      writeFileSync(join(fixture, dependency), 'export { leaf } from "./leaf.ts"\n')
-      writeFileSync(join(fixture, leaf), "export const leaf = 1\n")
-      writeFileSync(join(fixture, type), "export type Input = number\n")
+      writeFileSync(join(fixture, other), "export function g(a: number) { return a > 0 }\n")
+      writeFileSync(join(fixture, dependency), "export const leaf = 1\n")
       writeFileSync(join(fixture, listed), "")
-      writeFileSync(join(fixture, direct), 'import "../../src/lib.ts"\n')
-      writeFileSync(join(fixture, unrelated), "")
-      writeFileSync(
-        join(fixture, "mutation-targets.json"),
-        JSON.stringify({ sample: { files: [source], tests: [listed] } }),
-      )
-      const affected = {
-        jobs: [{ target: "sample", shard: 0, shards: 1, postgres: false }],
-        failures: [],
-      }
-      const unaffected = { jobs: [], failures: [] }
-      expect(planMutationJobs(fixture, ["README.md"])).toEqual(unaffected)
-      expect(planMutationJobs(fixture, [type])).toEqual(unaffected)
-      expect(planMutationJobs(fixture, [direct])).toEqual(affected)
-      expect(planMutationJobs(fixture, [dependency])).toEqual(affected)
-      expect(planMutationJobs(fixture, [leaf])).toEqual(affected)
+      writeFileSync(join(fixture, unlisted), 'import "../src/lib.ts"\n')
+
+      const sample = { files: [source], tests: [listed] }
+      const second = { files: [other], tests: [suite] }
+      const stale = { op: "binary <-><=", fn: "f", code: "return a < 0", from: "<" }
+      const record = (path: string, value: object) =>
+        writeFileSync(join(fixture, path), JSON.stringify(value))
+      record("mutation-targets.json", { sample, second })
+      record("mutation-baseline.json", {})
+      record("mutation-equivalents.json", {})
 
       const git = (...args: string[]) => {
         const result = spawnSync(
@@ -524,23 +510,25 @@ describe("the nightly targets", () => {
         return result.stdout.trim()
       }
       git("init", "-q")
-      git("add", "--", direct, unrelated)
-      git("commit", "-qm", "Original tests")
+      git("add", "-A")
+      git("commit", "-qm", "Original records")
       const base = git("rev-parse", "HEAD")
-      unlinkSync(join(fixture, direct))
-      rmdirSync(dirname(join(fixture, direct)))
-      unlinkSync(join(fixture, unrelated))
-      expect(planMutationJobs(fixture, [direct], base)).toEqual(affected)
-      expect(planMutationJobs(fixture, [unrelated], base)).toEqual(unaffected)
-      expect(planMutationJobs(fixture, [direct])).toEqual(affected)
 
-      const stale = { op: "binary <-><=", fn: "f", code: "return a < 0", from: "<" }
-      writeFileSync(join(fixture, "mutation-baseline.json"), JSON.stringify({ [source]: [stale] }))
-      writeFileSync(
-        join(fixture, "mutation-equivalents.json"),
-        JSON.stringify({ [source]: [{ ...stale, reason: "previous implementation" }] }),
-      )
-      expect(planMutationJobs(fixture, [listed]).failures).toEqual([
+      const planned = (...changed: string[]) =>
+        planMutationJobs(fixture, changed, base).jobs.map((job) => job.target)
+      expect(planned("README.md", "bun.lock", "package.json", dependency, unlisted)).toEqual([])
+      expect(planned(source)).toEqual(["sample"])
+      expect(planned(listed)).toEqual(["sample"])
+      expect(planned(`${suite}/new.test.ts`)).toEqual(["second"])
+
+      record("mutation-targets.json", { sample, second: { ...second, shards: 2 } })
+      expect(planned("mutation-targets.json")).toEqual(["second", "second"])
+
+      for (const path of ["mutation-baseline.json", "mutation-equivalents.json"]) {
+        record(path, { [source]: [{ ...stale, reason: "previous implementation" }] })
+        expect(planned(path)).toEqual(["sample"])
+      }
+      expect(planMutationJobs(fixture, [], base).failures).toEqual([
         `${source}: baseline binary <-><= \`<\` in f matches no mutant`,
         `${source}: equivalent binary <-><= \`<\` in f matches no mutant`,
       ])

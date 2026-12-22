@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "native/**"
+      - "native/nifra-engine/**"
       - "examples/web-rust/**"
       - "packages/node-engine/**"
       - "packages/node/**"
@@ -16,17 +16,15 @@ on:
       - "rust-*-baseline.json"
       - "bun.lock"
       - ".github/workflows/engine.yml"
+  # `core`, `node` and lockfile changes run on main only; CI's `node` job covers them on pull requests.
   pull_request:
     paths:
-      - "native/**"
+      - "native/nifra-engine/**"
       - "examples/web-rust/**"
       - "packages/node-engine/**"
-      - "packages/node/**"
-      - "packages/core/**"
       - "scripts/rust-lexer.ts"
       - "scripts/check-rust-*.ts"
       - "rust-*-baseline.json"
-      - "bun.lock"
       - ".github/workflows/engine.yml"
   workflow_dispatch:
 
