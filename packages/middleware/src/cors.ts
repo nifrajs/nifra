@@ -1,5 +1,5 @@
-import { withResponseObserver } from "@nifrajs/core/response-observer"
 import type { NodeRequestContext, NodeResponseContext } from "@nifrajs/core/server"
+import { withResponseObserver } from "@nifrajs/kit/response-observer"
 import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
 import { setNodeHeader, TRUSTED_ORIGINS } from "./_utils.ts"
 

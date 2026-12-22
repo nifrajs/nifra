@@ -1,4 +1,4 @@
-import { carryRequestLocals } from "@nifrajs/core/server"
+import { carryRequestLocals } from "@nifrajs/kit/server/request-local"
 import { defineRouterPlugin } from "./_plugins.ts"
 
 export interface TrailingSlashOptions {

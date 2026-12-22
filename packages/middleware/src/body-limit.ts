@@ -1,5 +1,5 @@
-import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/core/assurance"
-import { METHODS } from "@nifrajs/core/server"
+import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/kit/assurance"
+import { METHODS } from "@nifrajs/kit/router"
 import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
 import { guardName, jsonError, SAFE_METHODS } from "./_utils.ts"
 

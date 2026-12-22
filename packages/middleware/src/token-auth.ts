@@ -1,4 +1,4 @@
-import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/core/assurance"
+import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/kit/assurance"
 import { requestLocal } from "@nifrajs/kit/server/request-local"
 import { defineIdentityPlugin, type IdentityPlugin } from "./_plugins.ts"
 import { bearerToken, guardName, type HeaderGet, installAuthGuard } from "./_utils.ts"

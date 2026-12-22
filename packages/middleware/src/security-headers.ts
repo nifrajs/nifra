@@ -1,4 +1,4 @@
-import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/core/assurance"
+import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/kit/assurance"
 import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
 
 export interface SecurityHeadersOptions {

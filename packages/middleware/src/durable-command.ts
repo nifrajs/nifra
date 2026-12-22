@@ -1,8 +1,8 @@
-import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/core/assurance"
 import {
   attachCapabilityJournal,
   type CapabilityExecutionJournal,
 } from "@nifrajs/core/capabilities"
+import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/kit/assurance"
 import { defineIdentityPlugin, type IdentityPlugin } from "./_plugins.ts"
 
 export interface DurableCommandOptions {

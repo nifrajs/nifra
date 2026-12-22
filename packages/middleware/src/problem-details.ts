@@ -1,5 +1,5 @@
-import { withResponseObserver } from "@nifrajs/core/response-observer"
-import { pathnameOf } from "@nifrajs/core/server"
+import { withResponseObserver } from "@nifrajs/kit/response-observer"
+import { pathnameOf } from "@nifrajs/kit/server/http"
 import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
 import { defineRouterPlugin } from "./_plugins.ts"
 

@@ -1,5 +1,5 @@
-import { withResponseObserver } from "@nifrajs/core/response-observer"
 import type { ResponseBodyReplacement } from "@nifrajs/core/server"
+import { withResponseObserver } from "@nifrajs/kit/response-observer"
 import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
 import { readBytesCapped } from "./_chunks.ts"
 import { ifNoneMatchIncludes } from "./_entity-tag.ts"

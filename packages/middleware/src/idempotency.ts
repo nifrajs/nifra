@@ -1,12 +1,13 @@
-import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/core/assurance"
-import {
-  beforeHandler,
-  isAuthenticatedRequest,
-  METHODS,
-  replacedRequestOf,
-} from "@nifrajs/core/server"
+import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/kit/assurance"
+import { isAuthenticatedRequest } from "@nifrajs/kit/auth"
+import { METHODS } from "@nifrajs/kit/router"
+import { beforeHandler } from "@nifrajs/kit/server/before-handler"
 import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
-import { type RequestLocal, requestLocal } from "@nifrajs/kit/server/request-local"
+import {
+  type RequestLocal,
+  replacedRequestOf,
+  requestLocal,
+} from "@nifrajs/kit/server/request-local"
 import { concatBytes } from "./_chunks.ts"
 import { defineIdentityPlugin, type IdentityPlugin } from "./_plugins.ts"
 

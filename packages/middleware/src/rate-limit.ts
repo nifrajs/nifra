@@ -1,5 +1,5 @@
-import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/core/assurance"
 import type { NodeRequestContext, NodeResponseContext, Platform } from "@nifrajs/core/server"
+import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/kit/assurance"
 import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
 import { requestLocal } from "@nifrajs/kit/server/request-local"
 import { forwardedClient, ipBucket, ipBucketForAddress } from "./_ip.ts"
