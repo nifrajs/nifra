@@ -47,13 +47,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { leg: linux-epoll, os: ubuntu-26.04, transport: epoll }
-          - { leg: linux-uring, os: ubuntu-26.04, transport: uring }
-          - { leg: linux-uv, os: ubuntu-26.04, transport: uv }
-          - { leg: macos, os: macos-latest, transport: "" }
-          - { leg: windows, os: windows-latest, transport: "" }
-    runs-on: ${{ matrix.os }}
+        # Hosted macOS runners queue for long, so that leg runs on main pushes and manual runs only.
+        leg: ${{ fromJSON(github.event_name == 'pull_request' && '["linux-epoll","linux-uring","linux-uv","windows"]' || '["linux-epoll","linux-uring","linux-uv","macos","windows"]') }}
+    runs-on: ${{ matrix.leg == 'macos' && 'macos-latest' || matrix.leg == 'windows' && 'windows-latest' || 'ubuntu-26.04' }}
     timeout-minutes: 40
     permissions:
       contents: read
@@ -62,7 +58,7 @@ jobs:
         shell: bash
     env:
       # Read on Linux only. The probe test fails when `uring` falls back to epoll.
-      NIFRA_ENGINE_TRANSPORT: ${{ matrix.transport }}
+      NIFRA_ENGINE_TRANSPORT: ${{ matrix.leg == 'linux-epoll' && 'epoll' || matrix.leg == 'linux-uring' && 'uring' || matrix.leg == 'linux-uv' && 'uv' || '' }}
       # aws-lc-sys otherwise needs NASM installed to build on Windows.
       AWS_LC_SYS_PREBUILT_NASM: "1"
     steps:
