@@ -8,11 +8,12 @@ type Jsc = { readonly numberOfDFGCompiles?: (fn: () => void) => number }
  */
 export function probeInterpreted(
   standalone: unknown,
-  builtin: (id: string) => unknown = (id) => globalThis.process.getBuiltinModule(id),
+  // The name is a literal at the call: `bun compile` warns about one it cannot read.
+  builtin: () => unknown = () => globalThis.process.getBuiltinModule("bun:jsc"),
 ): boolean {
   if (standalone !== true) return false
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: every member is optional and probed.
-  const jsc = builtin("bun:jsc") as Jsc | undefined
+  const jsc = builtin() as Jsc | undefined
   return jsc?.numberOfDFGCompiles?.(() => {}) === 1_000_000
 }
 
