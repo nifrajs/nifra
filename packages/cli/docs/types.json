@@ -11665,7 +11665,7 @@
     "name": "NodeCompatPair",
     "kind": "interface",
     "package": "@nifrajs/node-engine",
-    "signature": "export interface NodeCompatPair {\n    readonly req: IncomingMessage;\n    readonly res: ServerResponse;\n    readonly socket: CompatSocket;\n    readonly response: Promise<Response>;\n    headersForResponse(): Headers;\n}"
+    "signature": "export interface NodeCompatPair {\n    readonly req: IncomingMessage;\n    readonly res: ServerResponse;\n    readonly socket: CompatSocket;\n    readonly response: Promise<Response>;\n    headersForResponse(): Headers;\n    /** Whether the status line has reached the response, which `response` then delivers. */\n    headPublished(): boolean;\n}"
   },
   {
     "name": "NodeEffectKey",

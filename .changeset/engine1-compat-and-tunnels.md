@@ -8,7 +8,9 @@ Fix Node compatibility, CONNECT tunnel and HTTP/2 WebSocket bugs:
 - `fromNodeMiddleware` keeps a response whose head was committed before the chain ended, and keeps
   running middleware after the head is published.
 - `req.socket.remoteAddress` is `undefined` when no peer is known, no longer `127.0.0.1`.
-- A tunnel whose peer resets now emits `close`.
+- A tunnel whose peer resets now emits `close`, whether or not what it sent was read.
+- A status line a CONNECT handler finishes after returning is no longer preceded by the engine's own.
+- A rejecting non-native promise from a CONNECT or WebSocket handler is handled as a rejection.
 - `socket.end()` on an HTTP/1.1 tunnel ends only the server's side; the peer's bytes still arrive. Over
   TLS it sends `close_notify`, and a peer that then goes quiet is dropped by the idle timeout.
 - An HTTP/2 WebSocket frame split across DATA frames is reassembled.

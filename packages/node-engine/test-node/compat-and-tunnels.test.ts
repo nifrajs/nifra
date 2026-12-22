@@ -153,3 +153,136 @@ test("an HTTP/2 WebSocket frame split across DATA frames is reassembled", BOUND,
     await running.stop({ force: true })
   }
 })
+
+test("a tunnel cut with unread data closes without waiting for a reader", BOUND, async () => {
+  const closed = Promise.withResolvers<void>()
+  const arrived = Promise.withResolvers<void>()
+  const running = await serve(
+    { fetch: () => new Response("no") },
+    {
+      ...LOCAL,
+      onConnect(_request, socket) {
+        socket.on("close", () => closed.resolve())
+        // Paused mode: the bytes are noticed and left unread.
+        socket.once("readable", () => arrived.resolve())
+        socket.write("ready")
+      },
+    },
+  )
+  try {
+    const client = await tunnelClient(running.port)
+    client.once("data", () => client.write("unread"))
+    client.write(CONNECT)
+    await arrived.promise
+    client.resetAndDestroy()
+    await closed.promise
+  } finally {
+    await running.stop({ force: true })
+  }
+})
+
+test("a tunnel both sides ended keeps what was not read yet", BOUND, async () => {
+  const tunnel = Promise.withResolvers<NodeJS.ReadWriteStream>()
+  const arrived = Promise.withResolvers<void>()
+  const running = await serve(
+    { fetch: () => new Response("no") },
+    {
+      ...LOCAL,
+      onConnect(_request, socket) {
+        socket.once("readable", () => arrived.resolve())
+        socket.write("ready")
+        tunnel.resolve(socket)
+      },
+    },
+  )
+  try {
+    const client = await tunnelClient(running.port)
+    client.once("data", () => client.end("unread"))
+    client.write(CONNECT)
+    const socket = await tunnel.promise
+    await arrived.promise
+    const gone = new Promise((resolve) => client.once("close", resolve))
+    socket.end()
+    await gone
+    const chunks: string[] = []
+    socket.on("data", (chunk) => chunks.push(String(chunk)))
+    await new Promise((resolve) => socket.once("close", resolve))
+    assert.equal(chunks.join(""), "unread")
+  } finally {
+    await running.stop({ force: true })
+  }
+})
+
+/** Everything the server sends for one CONNECT, until it closes. */
+async function tunnelTranscript(
+  onConnect: NonNullable<Parameters<typeof serve>[1]["onConnect"]>,
+): Promise<string> {
+  const running = await serve({ fetch: () => new Response("no") }, { ...LOCAL, onConnect })
+  try {
+    const client = await tunnelClient(running.port)
+    let out = ""
+    client.on("data", (chunk) => {
+      out += chunk
+    })
+    const done = new Promise((resolve) => client.once("end", resolve))
+    client.write(CONNECT)
+    await done
+    client.destroy()
+    return out
+  } finally {
+    await running.stop({ force: true })
+  }
+}
+
+test("a status line finished after the handler returned is the only one", BOUND, async () => {
+  const split = await tunnelTranscript((_request, socket) => {
+    socket.write("HT")
+    setImmediate(() => socket.end("TP/1.1 200 OK\r\n\r\nbody"))
+    return undefined
+  })
+  assert.equal(split, "HTTP/1.1 200 OK\r\n\r\nbody")
+
+  // A lead that never becomes a status line is data, sent behind the engine's own.
+  const lone = await tunnelTranscript((_request, socket) => {
+    socket.write("HT")
+    setImmediate(() => socket.end())
+    return undefined
+  })
+  assert.match(lone, /^HTTP\/1\.1 200 [^\r]*\r\n\r\nHT$/)
+})
+
+/** A rejection from something that is not a native promise. */
+const rejectingThenable = () => ({
+  // biome-ignore lint/suspicious/noThenProperty: the thenable under test
+  then(_ok: unknown, reject: (error: Error) => void) {
+    queueMicrotask(() => reject(new Error("boom")))
+  },
+})
+
+test("a rejected thenable fails a CONNECT handler", BOUND, async () => {
+  // @ts-expect-error: the type asks for a native promise, which a JavaScript handler need not return
+  const transcript = await tunnelTranscript(rejectingThenable)
+  assert.match(transcript, /^HTTP\/1\.1 500 /)
+})
+
+test("a rejected thenable reaches a WebSocket route's error handler", BOUND, async () => {
+  const failed = Promise.withResolvers<string>()
+  const app = server()
+    .use(websocket())
+    .ws("/ws", {
+      // @ts-expect-error: the type asks for a native promise, which a JavaScript handler need not return
+      message: () => rejectingThenable(),
+      error(_ws, error) {
+        failed.resolve(error instanceof Error ? error.message : "")
+      },
+    })
+  const running = await serve(app, LOCAL)
+  const socket = new WebSocket(`ws://127.0.0.1:${running.port}/ws`)
+  try {
+    socket.addEventListener("open", () => socket.send("x"))
+    assert.equal(await failed.promise, "boom")
+  } finally {
+    socket.close()
+    await running.stop({ force: true })
+  }
+})

@@ -3,6 +3,7 @@ import type { AsyncResource } from "node:async_hooks"
 import { Duplex } from "node:stream"
 import type { NodeServeOutcome } from "@nifrajs/node/transport"
 import type { RustUvServer } from "./abi.ts"
+import { isThenable } from "./node-compat.ts"
 import type { ServeOptions } from "./options.ts"
 import type { ErrorReporter } from "./response-queue.ts"
 import type { RustBatchSource } from "./source.ts"
@@ -32,6 +33,8 @@ export class ConnectTunnelSocket extends Duplex {
   accepted = false
   private lead: Buffer | undefined
   private paused = false
+  /** Whether the peer ended its side, as against the connection going from under the tunnel. */
+  private peerEnded = false
   private drainCallback: ((error?: Error | null) => void) | undefined
   readonly source: RustBatchSource
   readonly asyncScope: AsyncResource
@@ -42,6 +45,16 @@ export class ConnectTunnelSocket extends Duplex {
     this.source = source
     this.asyncScope = asyncScope
     this.ctx = ctx
+  }
+
+  /** A written prefix that may yet turn out to be the handler's own status line. */
+  get statusPending(): boolean {
+    return this.lead !== undefined
+  }
+
+  private endFromPeer(): void {
+    this.peerEnded = true
+    this.push(null)
   }
 
   ensureAccepted(sendEstablished = true): boolean {
@@ -74,7 +87,7 @@ export class ConnectTunnelSocket extends Duplex {
       this.paused = true
       this.ctx.uvServer.tunnelPause(res.tunnelId)
     }
-    if (res.peerEnded) this.push(null)
+    if (res.peerEnded) this.endFromPeer()
     return true
   }
 
@@ -153,7 +166,7 @@ export class ConnectTunnelSocket extends Duplex {
   onEngineData(chunk: Buffer): void {
     if (this.destroyed) return
     if (chunk.byteLength === 0) {
-      this.push(null)
+      this.endFromPeer()
       return
     }
     if (!this.push(chunk)) {
@@ -171,13 +184,14 @@ export class ConnectTunnelSocket extends Duplex {
     this.drainCallback = undefined
     if (cb !== undefined) cb(new Error("CONNECT tunnel closed"))
     // The connection is gone, so nothing will end the writable side: close once the handler has
-    // what was received, which it already has if the peer ended its side first.
-    if (this.readableEnded) {
+    // what was received. Unread bytes of a cut stream are not all of it, and waiting for a reader
+    // would hold `close` back for as long as there is none.
+    if (this.readableEnded || (!this.peerEnded && this.readableLength > 0)) {
       this.destroy()
       return
     }
     this.once("end", () => this.destroy())
-    this.push(null)
+    if (!this.peerEnded) this.push(null)
     // A stream nobody is reading does not notice its own end without a read.
     if (this.readableLength === 0) this.read(0)
   }
@@ -244,12 +258,13 @@ export function createConnectDispatcher(deps: ConnectDispatcherDeps): {
         return
       }
       if (!socket.accepted && !source.settled && !source.aborted) {
-        if (!socket.ensureAccepted()) socket.destroy()
+        // A status line may still be arriving: the write that completes it, or `end()`, accepts.
+        if (!socket.statusPending && !socket.ensureAccepted()) socket.destroy()
       }
     }
     try {
       const out = handler(source.request, socket, deps.uvServer.takeConnectHead(source.requestId))
-      if (out instanceof Promise) void out.then(settle).catch(onError)
+      if (isThenable(out)) void Promise.resolve(out).then(settle).catch(onError)
       else settle(out)
     } catch (error) {
       onError(error)

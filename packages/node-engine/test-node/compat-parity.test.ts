@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import { randomBytes } from "node:crypto"
 import { get, type IncomingMessage } from "node:http"
-import { type AddressInfo, connect, createServer, type Server, type Socket } from "node:net"
+import { type AddressInfo, connect, createServer, type Server } from "node:net"
+import type { Duplex } from "node:stream"
 import { test } from "node:test"
 import { connect as tlsConnect } from "node:tls"
 import { server } from "@nifrajs/core"
@@ -240,8 +241,8 @@ test("an over-limit read of a streamed body answers 413", BOUND, async () => {
   }
 })
 
-test("a tunnel closes when the peer ends its side and then resets", BOUND, async () => {
-  const ended = Promise.withResolvers<Socket | NodeJS.WritableStream>()
+test("a tunnel closes when the peer ends its side and then goes away", BOUND, async () => {
+  const ended = Promise.withResolvers<Duplex>()
   const closed = Promise.withResolvers<void>()
   const running = await serve(
     { fetch: () => new Response("no") },
@@ -261,8 +262,12 @@ test("a tunnel closes when the peer ends its side and then resets", BOUND, async
     client.once("data", () => client.end())
     client.write(CONNECT)
     const tunnel = await ended.promise
-    client.resetAndDestroy()
-    client.once("close", () => tunnel.write("anyone there"))
+    client.destroy()
+    // A half-closed connection is found gone by writing to it, and a first write can still succeed.
+    const probe = (): void => {
+      if (!tunnel.destroyed) tunnel.write("anyone there", () => setImmediate(probe))
+    }
+    probe()
     await closed.promise
   } finally {
     await running.stop({ force: true })

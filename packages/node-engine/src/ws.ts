@@ -11,6 +11,7 @@ import {
 } from "./abi.ts"
 import { assertCloseArgs, exceedsPayloadCap } from "./generated/ws-close.ts"
 import type { NifraWs, NifraWsData, WsUpgradeOutcome } from "./generated/ws-types.ts"
+import { watchRejection } from "./node-compat.ts"
 import type { EngineSocket, FetchHandler, ServeOptions } from "./options.ts"
 import { toRustWsDeflate } from "./options-helpers.ts"
 import type { RustBatchSource } from "./source.ts"
@@ -207,8 +208,7 @@ export function createWsManager(deps: WsManagerDeps): WsManager {
       if (handler.error === undefined) return
       runInWsEventScope(() => {
         try {
-          const settled = handler.error?.(nifra, error)
-          if (settled instanceof Promise) settled.catch(() => {})
+          watchRejection(handler.error?.(nifra, error), () => {})
         } catch {
           // ignore error handler failures
         }
@@ -216,8 +216,7 @@ export function createWsManager(deps: WsManagerDeps): WsManager {
     }
     const safe = (call: () => void | Promise<void>): void => {
       try {
-        const settled = call()
-        if (settled instanceof Promise) settled.catch(reportError)
+        watchRejection(call(), reportError)
       } catch (error) {
         reportError(error)
       }

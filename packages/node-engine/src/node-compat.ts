@@ -594,9 +594,13 @@ export function createNodeCompat(request: Request): NodeCompatPair {
 }
 
 /** Express 5's test for an async listener: any thenable, a native promise or not. */
-function watchRejection(out: unknown, onRejected: (error: unknown) => void): void {
-  if (typeof out !== "object" || out === null || !("then" in out)) return
-  if (typeof out.then === "function") out.then(undefined, onRejected)
+export function isThenable(value: unknown): value is PromiseLike<unknown> {
+  if (typeof value !== "object" || value === null || !("then" in value)) return false
+  return typeof value.then === "function"
+}
+
+export function watchRejection(out: unknown, onRejected: (error: unknown) => void): void {
+  if (isThenable(out)) out.then(undefined, onRejected)
 }
 
 /** Fail the exchange, unless its response has ended: a whole response is not cut off after the fact. */
