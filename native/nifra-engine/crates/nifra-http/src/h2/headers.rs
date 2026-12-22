@@ -327,7 +327,6 @@ impl H2Conn {
                     && raw_path.is_some()
                     && seen_scheme
                     && has_pseudo_authority
-                    && !end_stream
                     && declared_cl.is_none()
             }
             _ => raw_path.is_some() && seen_scheme && protocol.is_none(),
@@ -403,7 +402,7 @@ impl H2Conn {
             started,
         };
 
-        if end_stream && !is_connect_tunnel {
+        if end_stream && !is_connect_tunnel && !is_ws_connect {
             // Nothing follows the headers, so a declared body that is not empty never arrives.
             if st.declared_cl.is_some_and(|cl| cl != 0) {
                 self.fault(stream_id, ERR_PROTOCOL_ERROR, write_buf);
@@ -412,38 +411,32 @@ impl H2Conn {
             }
         } else if is_ws_connect || is_connect_tunnel || streaming {
             self.open_response_streams.insert(stream_id, ());
-            let host_valid = st
-                .headers
-                .iter()
-                .find(|(name, _)| &**name == "host")
-                .is_some_and(|(_, value)| is_valid_host(value));
-            let method_idx = if is_ws_connect {
-                0
-            } else {
-                method_to_idx(&st.method)
-            };
-            res.events.push(H2Event::Request(H2Request {
-                stream_id,
-                method_idx,
-                method: if is_ws_connect {
-                    "GET".to_owned()
-                } else {
-                    std::mem::take(&mut st.method)
-                },
+            let req = InStream {
+                method: std::mem::take(&mut st.method),
                 path: std::mem::take(&mut st.path),
                 query: std::mem::take(&mut st.query),
                 has_query: st.has_query,
                 authority: st.authority.take(),
-                host_valid,
-                is_json_ct: st.is_json_ct,
-                over_max_body: false,
-                is_ws_upgrade: is_ws_connect,
-                is_connect_tunnel,
-                streaming_body: streaming,
                 headers: std::mem::take(&mut st.headers),
                 trailers: Vec::new(),
+                is_json_ct: st.is_json_ct,
                 body: Vec::new(),
-            }));
+                declared_cl: None,
+                received_len: 0,
+                headers_done: true,
+                end_stream,
+                streaming,
+                is_ws_connect,
+                is_connect_tunnel,
+                started,
+            };
+            res.events.push(req.into_request_event(
+                stream_id,
+                false,
+                is_ws_connect,
+                is_connect_tunnel,
+                streaming,
+            ));
             if end_stream {
                 res.events.push(H2Event::StreamData {
                     stream_id,

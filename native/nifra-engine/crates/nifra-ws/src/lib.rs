@@ -110,6 +110,9 @@ pub struct WsConn {
     frag_opcode: Option<u8>,
     frag_compressed: bool,
     frag_buf: Vec<u8>,
+    /// The bytes of a frame still arriving, for `feed_buffered`. `feed` caps a frame's declared
+    /// length before it waits for the body, which bounds this.
+    partial_in: Vec<u8>,
     deflate: Option<WsDeflateState>,
     close_sent: bool,
     closed: bool,
@@ -154,6 +157,7 @@ impl WsConn {
             frag_opcode: None,
             frag_compressed: false,
             frag_buf: Vec::new(),
+            partial_in: Vec::new(),
             deflate,
             close_sent: false,
             closed: false,
@@ -222,6 +226,26 @@ impl WsConn {
 
     pub fn is_closed(&self) -> bool {
         self.closed
+    }
+
+    /// `feed` for a transport that hands over arbitrary slices (HTTP/2 DATA) and keeps nothing:
+    /// an incomplete trailing frame is held until the rest arrives.
+    pub fn feed_buffered(&mut self, buf: &[u8], write_buf: &mut Vec<u8>) -> WsFeedResult {
+        if self.partial_in.is_empty() {
+            let res = self.feed(buf, write_buf);
+            if !res.close_after_write && res.consumed < buf.len() {
+                self.partial_in.extend_from_slice(&buf[res.consumed..]);
+            }
+            return res;
+        }
+        let mut joined = std::mem::take(&mut self.partial_in);
+        joined.extend_from_slice(buf);
+        let res = self.feed(&joined, write_buf);
+        if !res.close_after_write && res.consumed < joined.len() {
+            joined.drain(..res.consumed);
+            self.partial_in = joined;
+        }
+        res
     }
 
     /// Feed raw bytes from the TCP/TLS read buffer into the WebSocket frame decoder.

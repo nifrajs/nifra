@@ -574,3 +574,21 @@ fn public_types_preserve_debug_clone_and_eq_traits() {
     let conn = WsConn::new(64);
     assert!(format!("{conn:?}").contains("WsConn"));
 }
+
+#[test]
+fn a_frame_split_across_slices_is_delivered_once_whole() {
+    let mut conn = WsConn::new(1024);
+    let mut frames = make_client_frame(true, 0x1, b"hello", [1, 2, 3, 4]);
+    frames.extend(make_client_frame(true, 0x1, b"next", [5, 6, 7, 8]));
+    let mut out = Vec::new();
+    let mut seen = Vec::new();
+    // One byte at a time crosses every boundary: header, mask, payload and between frames.
+    for byte in &frames {
+        let res = conn.feed_buffered(std::slice::from_ref(byte), &mut out);
+        assert!(!res.close_after_write);
+        seen.extend(res.events);
+    }
+    assert!(
+        matches!(&seen[..], [WsEvent::Text(a), WsEvent::Text(b)] if a == "hello" && b == "next")
+    );
+}

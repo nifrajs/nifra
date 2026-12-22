@@ -331,6 +331,23 @@ impl UvServer {
         }
     }
 
+    /// Send FIN after the queued output, keeping the read side open.
+    pub fn half_close(&self, conn_id: u32) {
+        match &self.backend {
+            ServerBackend::Uv(state) => {
+                let mut st = state.borrow_mut();
+                let st_ref = &mut *st;
+                st_ref.core.request_half_close(&mut st_ref.conns, conn_id);
+            }
+            #[cfg(target_os = "linux")]
+            ServerBackend::Epoll(ep) => ep.request_half_close(conn_id),
+            #[cfg(target_os = "linux")]
+            ServerBackend::Uring(ur) => ur.request_half_close(conn_id),
+        }
+        // The flush after the queued output (or after the running dispatch's) sends the FIN.
+        let _ = self.write_to_conn(conn_id, &[], false);
+    }
+
     /// Refresh and return the reactor's cached monotonic timestamp once for a batch of writes.
     pub fn tick_now(&self) -> Option<std::time::Instant> {
         match &self.backend {

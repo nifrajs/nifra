@@ -101,7 +101,7 @@ impl UvHttpServer {
             }
         };
 
-        let (raw_env, open_ref, socket_id) = {
+        let (raw_env, open_ref, socket_id, h2_eof) = {
             let mut st = self.shared.borrow_mut();
             match upgrade_kind {
                 UpgradeKind::H1 { accept, deflate } => {
@@ -162,12 +162,13 @@ impl UvHttpServer {
                         close_emitted: false,
                         topics: Vec::new(),
                     }));
-                    (st.raw_env, st.on_ws_open_ref, pending.conn_id)
+                    (st.raw_env, st.on_ws_open_ref, pending.conn_id, None)
                 }
                 UpgradeKind::H2 { stream_id, deflate } => {
                     let Some(mut pending) = st.remove_pending(req_id) else {
                         return -1;
                     };
+                    let peer_ended = pending.cold.as_ref().is_some_and(|c| c.connect_peer_ended);
                     let conn_id = pending.conn_id;
                     let mut resp_hdrs: Vec<(&str, &str)> = Vec::new();
                     if let Some(ref d) = deflate {
@@ -233,13 +234,46 @@ impl UvHttpServer {
                         ),
                     );
                     st.h2_ws_map.insert(socket_id, (conn_id, stream_id));
-                    (st.raw_env, st.on_ws_open_ref, socket_id)
+                    (
+                        st.raw_env,
+                        st.on_ws_open_ref,
+                        socket_id,
+                        peer_ended.then_some((conn_id, stream_id)),
+                    )
                 }
             }
         };
 
         // SAFETY: `self.shared` borrow ended above and `raw_env`/`open_ref` are live on the loop thread.
         unsafe { call_js_u32(raw_env, open_ref, socket_id) };
+        if let Some((conn_id, stream_id)) = h2_eof {
+            let close_ref = {
+                let mut st = self.shared.borrow_mut();
+                let ungraceful = remove_h2_ws_stream(&mut st, conn_id, stream_id, socket_id)
+                    .is_some_and(|removed| !removed.close_emitted);
+                if ungraceful {
+                    st.scratch_frame.clear();
+                    let UvHttpShared {
+                        ref mut conn_meta,
+                        ref mut scratch_frame,
+                        ..
+                    } = *st;
+                    if let Some(h2) = conn_meta.get_mut(conn_id).and_then(|s| s.h2.as_deref_mut()) {
+                        h2.write_stream_data(stream_id, &[], true, scratch_frame);
+                    }
+                    if !st.scratch_frame.is_empty() {
+                        let _ = self.server.write_to_conn(conn_id, &st.scratch_frame, false);
+                    }
+                    Some(st.on_ws_close_ref)
+                } else {
+                    None
+                }
+            };
+            if let Some(close_ref) = close_ref {
+                // SAFETY: `self.shared` borrow ended above and `raw_env`/`close_ref` are live on the loop thread.
+                unsafe { call_js_ws_close(raw_env, close_ref, socket_id, 1006, "") };
+            }
+        }
         socket_id as i32
     }
 

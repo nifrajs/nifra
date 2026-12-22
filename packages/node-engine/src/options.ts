@@ -66,7 +66,13 @@ export interface CompressionOptions {
   readonly gzip?: boolean
   /** Allow Deflate (`deflate`). Default `true`. */
   readonly deflate?: boolean
-  /** Minimum uncompressed body length in bytes before compressing. Default `1024`. */
+  /**
+   * Minimum uncompressed body length in bytes before compressing. Default `1024`.
+   *
+   * A client that sends `identity;q=0` is given a coding below this, and for types not worth
+   * compressing. The unencoded reply other clients get for those carries no `Vary: Accept-Encoding`,
+   * so a shared cache may hand it to such a client; set `vary` on the response where that matters.
+   */
   readonly minBytes?: number
 }
 
@@ -194,6 +200,8 @@ export interface EngineTuning {
   readonly responseBackpressureLimit?: number
   /** Streaming chunk buffer / buffered response threshold in bytes. Default 2 MiB. */
   readonly writeHighWaterMark?: number
+  /** Largest WebSocket message accepted by the engine before closing with 1009 (replaces the listener's default when top-level `wsMaxMessageSize` is omitted; an app's own `wsMaxPayloadBytes` limit still applies). */
+  readonly wsMaxMessageSize?: number
   /** Optional maximum lifetime in ms for any WebSocket connection. 0 disables. */
   readonly wsMaxLifetimeMs?: number
   /** Per-socket queued outbound byte threshold at which `ws.send()` rejects backpressured sends (0 = unlimited). */

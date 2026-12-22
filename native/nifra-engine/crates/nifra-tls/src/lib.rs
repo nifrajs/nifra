@@ -483,6 +483,20 @@ pub fn feed_ciphertext(
     Ok(peer_closed)
 }
 
+/// Append the `close_notify` alert, which tells the peer the stream ended rather than was cut.
+pub fn encrypt_close_notify(
+    conn: &mut ServerConnection,
+    ciphertext_out: &mut Vec<u8>,
+) -> io::Result<()> {
+    conn.send_close_notify();
+    while conn.wants_write() {
+        if conn.write_tls(ciphertext_out)? == 0 {
+            break;
+        }
+    }
+    Ok(())
+}
+
 /// Sans-I/O TLS send step: encrypts `plaintext` into TLS records appended to `ciphertext_out`.
 pub fn encrypt_plaintext(
     conn: &mut ServerConnection,

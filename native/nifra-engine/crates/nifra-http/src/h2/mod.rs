@@ -195,6 +195,43 @@ struct InStream {
     started: Instant,
 }
 
+impl InStream {
+    fn into_request_event(
+        self,
+        stream_id: u32,
+        over_max_body: bool,
+        is_ws_upgrade: bool,
+        is_connect_tunnel: bool,
+        streaming_body: bool,
+    ) -> H2Event {
+        // Judged on the value the request's URL is built from, which a `host` field overrides.
+        let host_valid = self
+            .headers
+            .iter()
+            .find(|(name, _)| &**name == "host")
+            .is_some_and(|(_, value)| is_valid_host(value));
+        let method_idx = method_to_idx(&self.method);
+        H2Event::Request(H2Request {
+            stream_id,
+            method_idx,
+            method: self.method,
+            path: self.path,
+            query: self.query,
+            has_query: self.has_query,
+            authority: self.authority,
+            host_valid,
+            is_json_ct: self.is_json_ct,
+            over_max_body,
+            is_ws_upgrade,
+            is_connect_tunnel,
+            streaming_body,
+            headers: self.headers,
+            trailers: self.trailers,
+            body: self.body,
+        })
+    }
+}
+
 struct HeaderContinuation {
     stream_id: u32,
     end_stream: bool,
@@ -566,30 +603,8 @@ impl H2Conn {
                 .declared_cl
                 .is_some_and(|cl| cl > self.cfg.max_body_size as u64);
         // Judged on the value the request's URL is built from, which a `host` field overrides.
-        let host_valid = st
-            .headers
-            .iter()
-            .find(|(name, _)| &**name == "host")
-            .is_some_and(|(_, value)| is_valid_host(value));
-        let method_idx = method_to_idx(&st.method);
-        res.events.push(H2Event::Request(H2Request {
-            stream_id,
-            method_idx,
-            method: st.method,
-            path: st.path,
-            query: st.query,
-            has_query: st.has_query,
-            authority: st.authority,
-            host_valid,
-            is_json_ct: st.is_json_ct,
-            over_max_body,
-            is_ws_upgrade: false,
-            is_connect_tunnel: false,
-            streaming_body: false,
-            headers: st.headers,
-            trailers: st.trailers,
-            body: st.body,
-        }));
+        res.events
+            .push(st.into_request_event(stream_id, over_max_body, false, false, false));
     }
 }
 

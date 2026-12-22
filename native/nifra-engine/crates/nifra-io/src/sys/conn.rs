@@ -15,6 +15,14 @@ use super::{
 use crate::uv::WriteResult;
 use crate::{ConnAction, SocketConfig};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HalfClose {
+    None,
+    Requested,
+    /// The TLS `close_notify` is queued; the FIN follows it.
+    Notified,
+}
+
 pub(crate) struct ConnCore {
     pub fd: RawSock,
     #[cfg(target_os = "linux")]
@@ -33,6 +41,8 @@ pub(crate) struct ConnCore {
     pub close_after_write: bool,
     /// The close waits for the peer's EOF, for at most `LINGER`.
     pub linger: bool,
+    /// A tunnel's sending side ending once the queued output has drained; reading goes on.
+    pub half_close: HalfClose,
     pub last_activity: Instant,
     pub partial_since: Option<Instant>,
     /// When the connection is closed whether or not the peer has answered (a Close handshake's wait).
@@ -73,6 +83,7 @@ impl ConnCore {
             dispatching: false,
             close_after_write: false,
             linger: false,
+            half_close: HalfClose::None,
             last_activity: now,
             partial_since: None,
             close_deadline: None,
@@ -213,7 +224,10 @@ impl ConnCore {
             }
         }
         if !remove
-            && (self.close_after_write || self.write_pos < self.write_buf.len() || poll_writable)
+            && (self.close_after_write
+                || self.half_close != HalfClose::None
+                || self.write_pos < self.write_buf.len()
+                || poll_writable)
         {
             let fa = flush_write_buf_core(self);
             if fa == FlushAction::Close {
@@ -358,6 +372,20 @@ pub(crate) fn flush_write_buf_core(core: &mut ConnCore) -> FlushAction {
     core.read_paused = false;
     if core.write_buf.capacity() > SHRINK_THRESHOLD {
         core.write_buf.shrink_to(READ_SCRATCH_SIZE);
+    }
+    if core.half_close != HalfClose::None {
+        if core.half_close == HalfClose::Requested {
+            if let Some(tls) = core.tls.as_mut() {
+                if nifra_tls::encrypt_close_notify(tls, &mut core.write_buf).is_err() {
+                    return FlushAction::Close;
+                }
+                core.half_close = HalfClose::Notified;
+                return flush_write_buf_core(core);
+            }
+        }
+        core.half_close = HalfClose::None;
+        // SAFETY: `core.fd` is a live connected socket owned by this connection.
+        unsafe { shutdown_write(core.fd) };
     }
     if core.close_after_write {
         if !core.linger || core.read_ended {
