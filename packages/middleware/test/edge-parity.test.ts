@@ -43,6 +43,9 @@ const requests: [string, string, Record<string, string>, string?][] = [
   ["GET", "/x?pretty", {}],
 ]
 
+const VOLATILE =
+  /^(x-request-id|server-timing|set-cookie|content-length|x-ratelimit-reset|ratelimit-reset|retry-after)$/
+
 async function transcript(make: () => unknown, use: () => unknown): Promise<string[]> {
   let app: App
   let n = 0
@@ -70,24 +73,18 @@ async function transcript(make: () => unknown, use: () => unknown): Promise<stri
           body: body ?? null,
         }),
       )
+      // A value that differs run to run is blanked, never the header: a missing one must still show.
       const kept = [...res.headers]
-        .filter(
-          ([k]) =>
-            !/^(date|x-request-id|server-timing|set-cookie|content-length|x-ratelimit-reset|ratelimit-reset|retry-after)$/.test(
-              k,
-            ),
+        .filter(([k]) => k !== "date")
+        .map(
+          ([k, v]) =>
+            `${k}=${VOLATILE.test(k) ? v.replace(/[^;,=]+(?=[,;]|$)|(?<==)[^;,]+/g, "*") : v}`,
         )
-        .map(([k, v]) => `${k}=${v}`)
         .sort()
         .join(";")
       const bytes = new Uint8Array(await res.arrayBuffer())
       const text = res.headers.get("content-encoding") === "gzip" ? Bun.gunzipSync(bytes) : bytes
-      out.push(
-        `${method} ${path} -> ${res.status} {${kept}} ${new TextDecoder()
-          .decode(text)
-          .replace(/a{20,}/, "a..")
-          .slice(0, 100)}`,
-      )
+      out.push(`${method} ${path} -> ${res.status} {${kept}} ${new TextDecoder().decode(text)}`)
     } catch (error) {
       out.push(`${method} ${path} -> THROWS ${String(error).slice(0, 90)}`)
     }
@@ -200,5 +197,53 @@ describe.each(servers)("%s", (_label, make) => {
       return res.text()
     }
     expect([await send(), await send()]).toEqual(['{"charge":1}', '{"charge":1}'])
+  })
+})
+
+describe.each(servers)("%s keeps one caller's answer from another", (_label, make) => {
+  // The credential travels in a header the idempotency key does not cover, so only the
+  // authentication mark keeps the reply out of the anonymous store.
+  test.each([
+    ["with a body schema", { body: schema }],
+    ["without one", {}],
+  ])(
+    "an optionally authenticated reply is never replayed to nobody, %s",
+    async (_name, options) => {
+      let ran = 0
+      const app = appOf(make)
+        .use(mw.idempotency({ store: new mw.MemoryIdempotencyStore() }))
+        .use(mw.apiKey({ keys: ["good"], header: "x-custom-key", optional: true }))
+        .post("/pay", options, () => ({ charge: ++ran }))
+      const send = async (credential: Record<string, string>) => {
+        const res = await app.fetch(
+          new Request("http://t.test/pay", {
+            method: "POST",
+            body: "{}",
+            headers: { "content-type": "application/json", "idempotency-key": "k", ...credential },
+          }),
+        )
+        return res.text()
+      }
+      expect(await send({ "x-custom-key": "good" })).toBe('{"charge":1}')
+      expect(await send({})).toBe('{"charge":2}')
+    },
+  )
+
+  test("a cached reply is not filed under the URL an onRequest rewrote away from", async () => {
+    const app = appOf(make)
+      .use(mw.cache({ store: new mw.MemoryResponseCache(), ttlMs: 60_000 }))
+      .onRequest(
+        (req) => new Request(`http://t.test/${req.headers.get("x-tenant") ?? "none"}`, req),
+      )
+      .get("/one", () => ({ tenant: "one" }))
+      .get("/two", () => ({ tenant: "two" }))
+    const send = async (tenant: string) => {
+      const res = await app.fetch(
+        new Request("http://t.test/page", { headers: { "x-tenant": tenant } }),
+      )
+      return res.text()
+    }
+    expect(await send("one")).toBe('{"tenant":"one"}')
+    expect(await send("two")).toBe('{"tenant":"two"}')
   })
 })

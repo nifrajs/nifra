@@ -3,7 +3,7 @@ import { repeatedPrefixOf, withResponseObserver } from "@nifrajs/kit/response-ob
 import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
 import { concatBytes } from "./_chunks.ts"
 import { FIXED_DEFLATE_MAX, fixedDeflate } from "./_fixed-deflate.ts"
-import { defineRouterPlugin } from "./_plugins.ts"
+import { defineRouterPlugin, type IdentityPlugin } from "./_plugins.ts"
 
 export interface CompressionOptions {
   /** Don't compress bodies smaller than this many bytes. Default `1024`. Enforced by peeking the body
@@ -696,7 +696,7 @@ function replayRawResponse(
  * app.use(compression())
  * ```
  */
-export function compression(options: CompressionOptions = {}) {
+export function compression(options: CompressionOptions = {}): IdentityPlugin {
   const threshold = options.threshold ?? 1024
   if (!Number.isSafeInteger(threshold) || threshold < 0) {
     throw new Error("compression: threshold must be a non-negative safe integer")

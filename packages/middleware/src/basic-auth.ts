@@ -1,5 +1,5 @@
 import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/kit/assurance"
-import { requestLocal } from "@nifrajs/kit/server/request-local"
+import { requestState } from "@nifrajs/kit/server/request-local"
 import { defineIdentityPlugin, type IdentityPlugin } from "./_plugins.ts"
 import {
   decodeBase64,
@@ -84,7 +84,7 @@ export function basicAuth<P>(
 ): BasicAuthPlugin<P | string> {
   const realm = options.realm ?? "api"
   const optional = options.optional === true
-  const store = requestLocal<P | string>()
+  const store = requestState<P | string>()
   const verifyPromise =
     "verify" in options
       ? Promise.resolve(options.verify)

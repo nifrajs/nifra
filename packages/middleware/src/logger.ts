@@ -1,6 +1,6 @@
 import { routeTemplateOf } from "@nifrajs/core/server"
 import { pathnameOf } from "@nifrajs/kit/server/http"
-import { requestLocal } from "@nifrajs/kit/server/request-local"
+import { requestState } from "@nifrajs/kit/server/request-local"
 import { defineIdentityPlugin, type IdentityPlugin } from "./_plugins.ts"
 
 /** Structured fields logged per request. */
@@ -36,7 +36,7 @@ export interface LoggerOptions {
 export function logger(options: LoggerOptions = {}): IdentityPlugin {
   // A request logger's whole job is to log; the default writes JSON to stdout, routable via `log`.
   const sink = options.log ?? ((fields: RequestLogFields) => console.log(JSON.stringify(fields)))
-  const starts = requestLocal<number>()
+  const starts = requestState<number>()
   // Twin-side starts, keyed by the NodeRequestContext identity (the same object reaches the request
   // and response twins), so Node logging never has to materialize a Web `Request`.
   const nativeStarts = new WeakMap<object, number>()

@@ -49,7 +49,7 @@ import {
 import { EMPTY_PARAMS, type Method, Router } from "@nifrajs/kit/router"
 import { insertBeforeHandle } from "@nifrajs/kit/server/before-handler"
 import type { PortablePlugin } from "@nifrajs/kit/server/portable"
-import { carryRequestLocals, recordRequestReplacement } from "@nifrajs/kit/server/request-local"
+import { recordRequestReplacement } from "@nifrajs/kit/server/request-local"
 import type { StandardResult, StandardSchemaV1 } from "@nifrajs/kit/standard"
 import type { Logger, MaybePromise, Platform } from "@nifrajs/kit/types"
 import {
@@ -927,8 +927,6 @@ export class EdgeServer<Env = unknown> extends EdgeRouteHost<Env, FullEdgeExtras
         return this.#finish(res, current)
       }
       if (outcome instanceof Request) {
-        // The handler may run with a capped copy of the replacement, which only a carried slot follows.
-        carryRequestLocals(current, outcome)
         recordRequestReplacement(outcome, current)
         current = outcome
         continue

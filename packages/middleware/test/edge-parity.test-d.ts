@@ -1,6 +1,8 @@
 /** Every middleware type-checks on both servers. `bun run typecheck` compiles this. */
+import type { Context } from "@nifrajs/core/server"
 import { server as coreServer } from "@nifrajs/core/server"
 import { server as edgeServer } from "../../edge/src/full.ts"
+import * as mw from "../src/index.ts"
 import { cases } from "./middleware-cases.ts"
 
 export const apiKey = () => [
@@ -266,4 +268,13 @@ export const contextStorage = () => [
   edgeServer()
     .use(cases.contextStorage())
     .get("/x", (c) => c.req.url),
+]
+
+const coreOnly = { beforeHandle: (c: Context) => c.json({}) }
+export const coreOnlyBundle = () => [
+  coreServer().use(mw.combine(coreOnly)),
+  // @ts-expect-error a bundle holding a core-only member is not portable
+  edgeServer().use(mw.combine(coreOnly)),
+  // @ts-expect-error nor is a named one
+  edgeServer().use(mw.namedCombine("core-only", coreOnly)),
 ]

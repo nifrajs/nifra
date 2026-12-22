@@ -6,7 +6,7 @@ import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/porta
 import {
   type RequestLocal,
   replacedRequestOf,
-  requestLocal,
+  requestState,
 } from "@nifrajs/kit/server/request-local"
 import { concatBytes } from "./_chunks.ts"
 import { defineIdentityPlugin, type IdentityPlugin } from "./_plugins.ts"
@@ -530,7 +530,7 @@ export function idempotency(options: IdempotencyOptions): IdentityPlugin {
     heartbeat?: ReturnType<typeof setInterval>
     renewing?: Promise<void>
   }
-  const claimed = requestLocal<Claim>()
+  const claimed = requestState<Claim>()
   const stop = (claim: Claim): void => {
     if (claim.heartbeat !== undefined) clearInterval(claim.heartbeat)
   }
@@ -540,8 +540,8 @@ export function idempotency(options: IdempotencyOptions): IdentityPlugin {
     return !claim.lost && (await store.complete(claim.key, claim.reservation, record, ttlMs))
   }
   // Replays held for `beforeHandle`, and fresh claims every guard on a covered route admitted.
-  const deferred = requestLocal<IdempotencyRecord>()
-  const rechecked = requestLocal<true>()
+  const deferred = requestState<IdempotencyRecord>()
+  const rechecked = requestState<true>()
 
   const middleware: Middleware = {
     async onRequest(req) {

@@ -1,10 +1,12 @@
-import type { AnyServer, Middleware, IdentityPlugin as UnmarkedPlugin } from "@nifrajs/core/server"
-import type { PortableMiddleware } from "@nifrajs/kit/server/portable"
-import { defineIdentityPlugin as definePortablePlugin, type IdentityPlugin } from "./_plugins.ts"
+import {
+  type AnyServer,
+  defineIdentityPlugin,
+  type IdentityPlugin,
+  type Middleware,
+} from "@nifrajs/core/server"
+import type { PortableMiddleware, PortablePlugin } from "@nifrajs/kit/server/portable"
 
-export type Composable = Middleware | UnmarkedPlugin
-/** An item every nifra server can apply, as each of this package's is. */
-type PortableItem = PortableMiddleware | IdentityPlugin
+export type Composable = Middleware | IdentityPlugin
 
 function applyAll<S extends AnyServer>(app: S, items: readonly Composable[]): S {
   let current: AnyServer = app
@@ -24,18 +26,29 @@ function applyAll<S extends AnyServer>(app: S, items: readonly Composable[]): S 
  * The bundle is a type **identity**: everything it contains runs, but context a member adds via
  * `derive`/`decorate` is not threaded to the caller's handler types (there is no way to sum unknown
  * members' context at the type level). Apply such a member with its own `.use(...)` instead.
+ *
+ * The bundle also works on `@nifrajs/edge` when every member does.
  */
-export function combine(...items: readonly PortableItem[]): IdentityPlugin
-export function combine(...items: readonly Composable[]): UnmarkedPlugin
-export function combine(...items: readonly Composable[]): UnmarkedPlugin {
+export function combine<const T extends readonly Composable[]>(
+  ...items: T
+): T[number] extends PortableMiddleware | PortablePlugin
+  ? IdentityPlugin & PortablePlugin
+  : IdentityPlugin {
   // No `pluginName`: an unnamed bundle is applied every time rather than deduped.
-  return <S extends AnyServer>(app: S): S => applyAll(app, items)
+  const bundle = <S extends AnyServer>(app: S): S => applyAll(app, items)
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the marker is type-only; the return type claims it only when every member carries it.
+  return bundle as IdentityPlugin & PortablePlugin
 }
 
 /** Compose middleware/plugins into one idempotent named bundle. */
-export function namedCombine(name: string, ...items: readonly PortableItem[]): IdentityPlugin
-export function namedCombine(name: string, ...items: readonly Composable[]): UnmarkedPlugin
-export function namedCombine(name: string, ...items: readonly Composable[]): UnmarkedPlugin {
+export function namedCombine<const T extends readonly Composable[]>(
+  name: string,
+  ...items: T
+): T[number] extends PortableMiddleware | PortablePlugin
+  ? IdentityPlugin & PortablePlugin
+  : IdentityPlugin {
   if (name.trim() === "") throw new Error("namedCombine: name is empty")
-  return definePortablePlugin(name, (app) => applyAll(app, items))
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: as in combine().
+  return defineIdentityPlugin(name, (app) => applyAll(app, items)) as IdentityPlugin &
+    PortablePlugin
 }

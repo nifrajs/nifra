@@ -1,7 +1,7 @@
 import { withResponseObserver } from "@nifrajs/kit/response-observer"
 import { pathnameOf } from "@nifrajs/kit/server/http"
 import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
-import { defineRouterPlugin } from "./_plugins.ts"
+import { defineRouterPlugin, type IdentityPlugin } from "./_plugins.ts"
 
 const JSON_TYPE = /^(?:application\/json|[^/]+\/[^;]+\+json)(?:\s*;|$)/i
 const DEFAULT_MAX_BYTES = 64 * 1024
@@ -144,7 +144,7 @@ function isAlreadyProblemDetails(contentType: string | null): boolean {
  * framework envelope, so custom JSON errors and already-formatted problem documents pass through.
  * Raw JSON error Responses are supported through a capped clone; encoded responses are never drained.
  */
-export function problemDetails(options: ProblemDetailsOptions = {}) {
+export function problemDetails(options: ProblemDetailsOptions = {}): IdentityPlugin {
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
     throw new Error("problemDetails: maxBytes must be a non-negative safe integer")

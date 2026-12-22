@@ -1,6 +1,6 @@
 import { isAuthenticatedRequest } from "@nifrajs/kit/auth"
 import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
-import { requestLocal, sharedResponseCacheBypass } from "@nifrajs/kit/server/request-local"
+import { requestState, sharedResponseCacheBypass } from "@nifrajs/kit/server/request-local"
 import { type ChunkReader, concatBytes, replayFrom } from "./_chunks.ts"
 import { type MaybePromise, withHeaders } from "./_utils.ts"
 
@@ -357,8 +357,8 @@ export function cache(options: CacheOptions): Middleware {
   if (cacheStatusHeader !== false && cacheStatusHeader.trim() === "") {
     throw new Error("cache: cacheStatusHeader is empty")
   }
-  const hits = requestLocal<true>()
-  const requestKeys = requestLocal<string>()
+  const hits = requestState<true>()
+  const requestKeys = requestState<string>()
   const pending = new WeakMap<
     Request,
     Omit<CachedResponse, "body"> & { readonly body: Uint8Array | Tail }

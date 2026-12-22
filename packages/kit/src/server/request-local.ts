@@ -97,5 +97,34 @@ export function recordRequestReplacement(replacement: Request, replaced: Request
  * keyed state on the request its `onRequest` saw walks back from there to find it.
  */
 export function replacedRequestOf(request: Request): Request | undefined {
-  return REPLACED.get(request)
+  return REPLACED.get(originalRequestOf(request))
+}
+
+/** Each body-capped copy a route was handed, mapped to the request it copies. */
+const CAPPED = new WeakMap<Request, Request>()
+
+/** Record that `copy` is `request` itself, with only its body read under a cap. */
+export function recordCappedCopy(request: Request, copy: Request): void {
+  CAPPED.set(copy, originalRequestOf(request))
+}
+
+/** The request a body-capped copy stands for, or `request` when it is not one. */
+export function originalRequestOf(request: Request): Request {
+  return CAPPED.get(request) ?? request
+}
+
+/**
+ * A per-request slot that treats a body-capped copy as the request it copies. Unlike
+ * {@link requestLocal}, no other copy shares it: a rewrite or a mounted app has its own.
+ */
+export function requestState<T>(): RequestLocal<T> {
+  const values = new WeakMap<Request, T>()
+  return {
+    get: (request) => values.get(originalRequestOf(request)),
+    set: (request, value) => {
+      values.set(originalRequestOf(request), value)
+    },
+    has: (request) => values.has(originalRequestOf(request)),
+    delete: (request) => values.delete(originalRequestOf(request)),
+  }
 }

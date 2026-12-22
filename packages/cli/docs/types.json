@@ -4281,7 +4281,7 @@
     "name": "Composable",
     "kind": "type",
     "package": "@nifrajs/middleware",
-    "signature": "export type Composable = Middleware | UnmarkedPlugin;"
+    "signature": "export type Composable = Middleware | IdentityPlugin;"
   },
   {
     "name": "CompressionOptions",
@@ -21255,7 +21255,7 @@
     "name": "appendTrailingSlash",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function appendTrailingSlash(options?: TrailingSlashOptions): import(\"./_plugins.js\").IdentityPlugin<never>;",
+    "signature": "export declare function appendTrailingSlash(options?: TrailingSlashOptions): IdentityPlugin;",
     "doc": "/**\n * Append a trailing slash to non-root paths. By default it skips file-looking paths such as\n * `/app.css`, which keeps static assets and extensionful API routes stable.\n */"
   },
   {
@@ -22076,7 +22076,7 @@
     "name": "cacheControl",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function cacheControl(value: string | ((request: Request) => string | undefined), options?: CacheControlOptions): import(\"./_plugins.js\").IdentityPlugin<never>;",
+    "signature": "export declare function cacheControl(value: string | ((request: Request) => string | undefined), options?: CacheControlOptions): IdentityPlugin;",
     "doc": "/**\n * Set a `Cache-Control` header on matching responses. `value` is either a fixed directive string or a\n * function of the request (return `undefined` to leave a response untouched - e.g. cache by path).\n * Defaults to `GET`/`HEAD` + 2xx, and never clobbers a `Cache-Control` the handler set itself.\n *\n * ```ts\n * app.use(cacheControl(\"public, max-age=3600, stale-while-revalidate=60\"))\n * // or per-path:\n * app.use(cacheControl((req) =>\n *   new URL(req.url).pathname.startsWith(\"/assets/\") ? \"public, max-age=31536000, immutable\" : undefined,\n * ))\n * ```\n */"
   },
   {
@@ -22463,7 +22463,8 @@
     "name": "combine",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function combine(...items: readonly Composable[]): UnmarkedPlugin;"
+    "signature": "export declare function combine<const T extends readonly Composable[]>(...items: T): T[number] extends PortableMiddleware | PortablePlugin ? IdentityPlugin & PortablePlugin : IdentityPlugin;",
+    "doc": "/**\n * Compose middleware/plugins into one reusable bundle. Individual named plugins still dedupe.\n *\n * The bundle is a type **identity**: everything it contains runs, but context a member adds via\n * `derive`/`decorate` is not threaded to the caller's handler types (there is no way to sum unknown\n * members' context at the type level). Apply such a member with its own `.use(...)` instead.\n *\n * The bundle also works on `@nifrajs/edge` when every member does.\n */"
   },
   {
     "name": "combineAgentDeltaSinks",
@@ -22696,7 +22697,7 @@
     "name": "compression",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function compression(options?: CompressionOptions): import(\"./_plugins.js\").IdentityPlugin<never>;",
+    "signature": "export declare function compression(options?: CompressionOptions): IdentityPlugin;",
     "doc": "/**\n * Transparently **gzip** responses when the client sends `Accept-Encoding: gzip` and the body is a\n * compressible type larger than `threshold`. Uses the Web-standard `CompressionStream`, so it runs\n * on every nifra runtime including the edge; gzip is the one encoding `CompressionStream`\n * guarantees everywhere, so brotli isn't offered.\n *\n * Built on the portable `onResponseBody` tier for framework-serialized bytes, with a stream-safe raw\n * fallback for handler-returned/proxied Responses. The common JSON path stays on Node's direct\n * writer; raw streams are compressed incrementally without being fully buffered.\n *\n * On Cloudflare Workers it does nothing: the runtime gzips any body sent with `Content-Encoding:\n * gzip` again, and the platform compresses responses for clients that accept it.\n *\n * Skips: clients that don't accept gzip, already-encoded responses, bodyless responses,\n * `Range` responses (206 / `Content-Range`), `Cache-Control: no-transform`, non-compressible\n * types, and bodies below `threshold` (gzip's ~20-byte overhead would enlarge them). Adds\n * `Vary: Accept-Encoding` to every response it would compress for a gzip-accepting client, the\n * identity one sent to any other client included.\n *\n * **Security (BREACH).** Compression makes the response length depend on its content, so a response\n * that mixes a secret with attacker-reflected input leaks the secret through the compressed size\n * (the BREACH class of attacks). This applies to any HTTP compression, not this middleware\n * specifically. Nifra's own CSRF tokens are HMAC-signed per session and safe to compress, but if a\n * response body reflects request input **and** carries a per-request secret, exclude that route via\n * `compressible`/route scoping, or split the secret and the reflection into separate responses.\n *\n * ```ts\n * app.use(compression())\n * ```\n */"
   },
   {
@@ -24664,7 +24665,7 @@
     "name": "etag",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function etag(options?: ETagOptions): import(\"./_plugins.js\").IdentityPlugin<never>;",
+    "signature": "export declare function etag(options?: ETagOptions): IdentityPlugin;",
     "doc": "/**\n * A {@link defineRouterPlugin} plugin that adds a content-hash `ETag` to `GET` `200` responses and returns\n * **`304 Not Modified`** when the client's `If-None-Match` matches - saving bandwidth on unchanged\n * responses. Built on the portable `onResponseBody` tier: the hook receives the final\n * framework-serialized bytes on every runtime with nothing drained, so the middleware stays on\n * Node's direct writer. Handler-returned raw `Response`s (streams, proxied fetches) use a capped,\n * replaying fallback so oversized bodies remain intact. A response that already carries an `ETag`\n * (a version the app manages) keeps it, and `If-None-Match` is checked against that tag. Idempotent.\n */"
   },
   {
@@ -25230,7 +25231,7 @@
     "kind": "function",
     "package": "@nifrajs/middleware",
     "signature": "export declare function getContext<C extends PortableContext = Context>(): C;",
-    "doc": "/** Return the current request context, or throw when no context-storage wrapper is active. */"
+    "doc": "/** Return the current request context, or throw when no context-storage wrapper is active.\n *\n * On `@nifrajs/edge`, pass `PortableContext` from `@nifrajs/kit`: the default is core's context,\n * which has methods edge's does not.\n */"
   },
   {
     "name": "getFixRecipe",
@@ -26633,7 +26634,7 @@
     "name": "methodOverride",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function methodOverride(options?: MethodOverrideOptions): import(\"./_plugins.js\").IdentityPlugin<never>;",
+    "signature": "export declare function methodOverride(options?: MethodOverrideOptions): IdentityPlugin;",
     "doc": "/**\n * HTTP method override for clients that can only send `POST`. The middleware rewrites the request\n * before routing, so handlers, validation, and response hooks all see the overridden method.\n *\n * Header override is enabled by default; query override is opt-in. Form-body override is deliberately\n * not implemented because reading the body before routing would consume or buffer it for every write.\n */"
   },
   {
@@ -26800,7 +26801,8 @@
     "name": "namedCombine",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function namedCombine(name: string, ...items: readonly Composable[]): UnmarkedPlugin;"
+    "signature": "export declare function namedCombine<const T extends readonly Composable[]>(name: string, ...items: T): T[number] extends PortableMiddleware | PortablePlugin ? IdentityPlugin & PortablePlugin : IdentityPlugin;",
+    "doc": "/** Compose middleware/plugins into one idempotent named bundle. */"
   },
   {
     "name": "narrowCapabilityContext",
@@ -27911,7 +27913,7 @@
     "name": "prettyJson",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function prettyJson(options?: PrettyJsonOptions): import(\"./_plugins.js\").IdentityPlugin<never>;",
+    "signature": "export declare function prettyJson(options?: PrettyJsonOptions): IdentityPlugin;",
     "doc": "/**\n * Pretty-print JSON responses for debugging and developer-facing APIs. It only touches JSON content,\n * skips encoded responses, caps inspection size, and leaves invalid JSON untouched, as well as a\n * document nested deeply enough that its indented form would outgrow it many times over.\n */"
   },
   {
@@ -27946,7 +27948,7 @@
     "name": "problemDetails",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function problemDetails(options?: ProblemDetailsOptions): import(\"./_plugins.js\").IdentityPlugin<never>;",
+    "signature": "export declare function problemDetails(options?: ProblemDetailsOptions): IdentityPlugin;",
     "doc": "/**\n * Opt-in RFC 9457 formatting for Nifra's structured error envelope.\n *\n * The default `{ ok: false, error }` response remains unchanged. This plugin only converts that\n * framework envelope, so custom JSON errors and already-formatted problem documents pass through.\n * Raw JSON error Responses are supported through a capped clone; encoded responses are never drained.\n */"
   },
   {
@@ -30939,7 +30941,7 @@
     "name": "trimTrailingSlash",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function trimTrailingSlash(options?: TrailingSlashOptions): import(\"./_plugins.js\").IdentityPlugin<never>;",
+    "signature": "export declare function trimTrailingSlash(options?: TrailingSlashOptions): IdentityPlugin;",
     "doc": "/**\n * Remove trailing slashes from non-root paths. Redirect mode is the production default because it\n * canonicalizes URLs for clients and caches; rewrite mode is available for compatibility migrations.\n */"
   },
   {
