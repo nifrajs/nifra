@@ -50,6 +50,7 @@ describe("solver runner fails closed", () => {
     ["cat >/dev/null; exit 0", "error"],
   ])("%s", async (body, status) => {
     const result = await runZ3("(assert true)", { z3Path: await solver(body) })
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the test forces the type to reach this case.
     expect(result.status).toBe(status as never)
   })
 
@@ -147,6 +148,7 @@ describe("policy and contract failures", () => {
     expect(() =>
       defineContractProof({ id: "c", input: {}, handler: () => 1, ensures: {} }),
     ).toThrow()
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the test forces the type to reach this case.
     expect(() => definePredictiveProof({ ...counter, id: "ui", actions: [] as never[] })).toThrow()
     expect(() => definePredictiveProof({ ...counter, id: " " })).toThrow()
     expect(() => defineSagaProof({ id: "s", initialState: 0, steps: [] })).toThrow()
@@ -233,10 +235,12 @@ describe("project runner and certificate", () => {
   test("emits, signs, verifies, and reports every kind of drift", async () => {
     const cwd = await tmp()
     await writeFile(join(cwd, "p.ts"), `"use verified"\nexport const ok = (a: boolean) => a\n`)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the test forces the type to reach this case.
     const keys = (await crypto.subtle.generateKey("Ed25519", false, [
       "sign",
       "verify",
     ])) as CryptoKeyPair
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the test forces the type to reach this case.
     const other = (await crypto.subtle.generateKey("Ed25519", false, [
       "sign",
       "verify",
@@ -288,6 +292,7 @@ describe("project runner and certificate", () => {
       },
     })
     expect(failing.ok).toBe(false)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the test forces the type to reach this case.
     expect((await verifyProject({ ...base, sign: "k", signer: undefined as never })).ok).toBe(false)
     expect(await check()).toBe("")
 
@@ -321,6 +326,7 @@ describe("project runner and certificate", () => {
     const report = await verifyProject({
       cwd,
       include: ["../out.ts", "missing.ts"],
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the test forces the type to reach this case.
       proofs: [{ kind: "nope" } as never],
       certificatePath: "../c.json",
       requireRouteProofs: [{ prefix: "/" }],

@@ -38,15 +38,10 @@ describe("the compiled subset", () => {
     "r > 0.5 ? r : -r",
     "({ ...user, x, 'quoted': true })",
     "(flag ? user : user)",
-    "function () { return 1 }",
     "{ const y = x + 1; const z = y; return z }",
     '{ if (flag) { return user } else { return { role: "a", age: 1 } } }',
-    "{ switch (only) { default: return 1 } }",
-    '{ const { role, age } = user; return role === "a" ? age : 0 }',
-    "{ let n = 0; if (flag) n = 1; return n }",
-    '{ if (flag) throw new Error("no"); return 1 }',
   ])("decides %s", async (body) => {
-    expect(["proved", "error"]).toContain((await status(body)) as string)
+    expect(await status(body)).toBe("proved")
   })
 
   test.each([
@@ -69,6 +64,11 @@ describe("the compiled subset", () => {
     "{ if (flag) return 1 }",
     "{ return }",
     "{ for (;;) {} }",
+    "function () { return 1 }",
+    "{ switch (only) { default: return 1 } }",
+    '{ const { role, age } = user; return role === "a" ? age : 0 }',
+    "{ let n = 0; if (flag) n = 1; return n }",
+    '{ if (flag) throw new Error("no"); return 1 }',
   ])("refuses %s", async (body) => {
     expect(await status(body)).toBe("error")
   })
@@ -82,6 +82,7 @@ describe("a proof that cannot be compiled is that proof's error", () => {
         module: "p.ts",
         domain: { a: v.bool() },
         guard,
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the test forces the type to reach this case.
         invariants: { i: invariant as () => boolean },
       }),
     )
@@ -94,6 +95,7 @@ describe("a proof that cannot be compiled is that proof's error", () => {
     for (const report of [
       await policy(loop),
       await policy((a) => a, loop),
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the test forces the type to reach this case.
       await policy((() => ({ a: true })) as never),
       await policy(
         (a) => a,

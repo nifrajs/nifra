@@ -136,6 +136,7 @@ describe("decision core slicing", () => {
     ["({ a }: { a: number }) => { return a }", "unsupported-parameter"],
   ])("%s", (source, reason) => {
     const result = slicePureDecisionCore(source)
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the test forces the type to reach this case.
     expect([result.ok, result.reason]).toEqual([false, reason as never])
   })
 })
@@ -162,6 +163,7 @@ describe("tla adapter verdicts", () => {
   const run = async (check: string, timeoutMs?: number) =>
     verifyTlaModel(proof, {
       tlaModuleSpecifier: await fakeTla(check),
+      // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
     })
 
