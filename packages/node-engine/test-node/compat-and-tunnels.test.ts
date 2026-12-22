@@ -357,3 +357,38 @@ test("a read refused for a locked body can be tried again", BOUND, async () => {
     await running.stop({ force: true })
   }
 })
+
+test("a close listener added just after end() still hears it", BOUND, async () => {
+  const closed = Promise.withResolvers<void>()
+  const handler = fromNodeHandler((_req, res) => {
+    res.end("done")
+    process.nextTick(() => res.once("close", () => closed.resolve()))
+  })
+  await (await handler(new Request("http://x.test/"))).text()
+  await closed.promise
+})
+
+test("a drained body is read again after the request was cloned", BOUND, async () => {
+  const SIZE = 4 * 1024 * 1024
+  const running = await serve(
+    {
+      fetch: () => new Response("unused"),
+      async resolveNodeSource(reading: { request: Request; arrayBuffer(): Promise<ArrayBuffer> }) {
+        reading.request.clone()
+        const lengths: number[] = []
+        for (let i = 0; i < 2; i++) lengths.push((await reading.arrayBuffer()).byteLength)
+        return { kind: "response" as const, response: new Response(lengths.join(" ")) }
+      },
+    },
+    { ...LOCAL, maxBodySize: SIZE, engine: { streamRequestBodies: true } },
+  )
+  try {
+    const response = await fetch(`http://127.0.0.1:${running.port}/`, {
+      method: "POST",
+      body: "x".repeat(SIZE),
+    })
+    assert.equal(await response.text(), `${SIZE} ${SIZE}`)
+  } finally {
+    await running.stop({ force: true })
+  }
+})

@@ -375,18 +375,25 @@ export class RustBatchSource {
   private drainStreamBytes(): Promise<Uint8Array> {
     const state = this.streamState
     if (state === undefined) return Promise.resolve(this.toBytes() ?? NO_BODY_BYTES)
-    // A locked body can be released and read later, so that refusal is not kept.
-    if (state.drained === undefined && state.stream?.locked === true) return this.readStream(state)
+    // A locked body can be released and read later, so that refusal is not kept. The lock that counts
+    // is on the branch `readStream` reads: `clone()` leaves `state.stream` locked under a free one.
+    const reading = state.stream && (this.bodyOwner()?.body ?? state.stream)
+    if (state.drained === undefined && reading?.locked === true) return this.readStream(state)
     // One drain serves every reader: a second would share the chunks out with the first.
     state.drained ??= this.readStream(state)
     return state.drained
+  }
+
+  /** The request whose readers take a streamed body, once one has been built over it. */
+  private bodyOwner(): Request | undefined {
+    return this.method === "GET" || this.method === "HEAD" ? undefined : this.requestValue
   }
 
   private async readStream(state: ReqBodyStreamState): Promise<Uint8Array> {
     // Once a stream exists the chunks go to it and the queue below stays empty. A request that owns
     // it is read through its own prototype: the transport cap shadows the instance's readers.
     if (state.stream !== undefined) {
-      const owner = this.method === "GET" || this.method === "HEAD" ? undefined : this.requestValue
+      const owner = this.bodyOwner()
       const whole: Promise<ArrayBuffer> =
         owner === undefined
           ? new Response(state.stream).arrayBuffer()

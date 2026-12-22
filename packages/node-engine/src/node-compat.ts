@@ -557,7 +557,7 @@ export function createNodeCompat(request: Request): NodeCompatPair {
     cleanup()
     socket.setTimeout(0)
     if (!socket.writableEnded) socket.end()
-    finishResponse(res)
+    process.nextTick(closeResponse, res)
   })
 
   if (control?.writeInformational !== undefined) {
@@ -591,22 +591,15 @@ export function createNodeCompat(request: Request): NodeCompatPair {
   }
 }
 
-function emitResponseClose(res: ServerResponse): void {
-  res.emit("close")
-}
-
 /**
- * `node:http` closes a response once it has finished. The state is set for whoever asks later, and
- * the event is queued only when something could hear it.
+ * `node:http` closes a response a tick after it finishes, whether or not anything listens yet: a
+ * listener added in between still hears it.
  */
-function finishResponse(res: ServerResponse & { _closed?: boolean }): void {
+function closeResponse(res: ServerResponse & { _closed?: boolean }): void {
   if (res._closed === true) return
   res.destroyed = true
   res._closed = true
-  // A `finish` listener after this one may still subscribe to `close`.
-  if (res.listenerCount("close") > 0 || res.listenerCount("finish") > 1) {
-    process.nextTick(emitResponseClose, res)
-  }
+  res.emit("close")
 }
 
 /** Express 5's test for an async listener: any thenable, a native promise or not. */

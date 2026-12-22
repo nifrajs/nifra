@@ -46,7 +46,9 @@ pub(crate) fn compression_plan(
     if body_len == 0 {
         return None;
     }
-    // Most small replies leave here, before either side's headers are walked.
+    // Most small replies leave here, before either side's headers are walked. A reply sent unencoded
+    // on size or type has no `Vary: Accept-Encoding`, though a client refusing identity is given a
+    // coding for the same resource: adding it would build a new header list for every such reply.
     let small = body_len < compression.min_bytes;
     if small
         && pending.h2_headers().is_none()

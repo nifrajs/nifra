@@ -19,6 +19,8 @@ Fix Node compatibility, CONNECT tunnel and HTTP/2 WebSocket bugs:
   a GET or HEAD body reaches `req`, `res` emits `close`, `setTimeout()` runs, and
   `req.socket.getPeerCertificate()` returns names as objects.
 - With `compression` enabled (it is off by default), a client that sends `identity;q=0` is given a coding
-  for small and non-compressible bodies too, or 406.
+  for small and non-compressible bodies too, or 406. Responses already encoded, marked `no-transform` or
+  without a body are not negotiated. The unencoded small or non-compressible reply carries no
+  `Vary: Accept-Encoding`; set `vary` on the response where a shared cache needs it.
 - With `streamRequestBodies`, `c.req` still reads a body the framework has already read, and an
   over-limit read in a raw handler answers 413 instead of 500.
