@@ -2,6 +2,7 @@
 "@nifrajs/verify-core": minor
 "@nifrajs/verify": minor
 "@nifrajs/cli": minor
+"@nifrajs/core": minor
 "@nifrajs/middleware": patch
 ---
 
@@ -22,3 +23,6 @@ feedback plan they ran by default is gone; `--release` still runs the release pl
 A route is proved through a helper only when the registration the running app reports uses a handler
 that does nothing but pass validated request values to it and return the result. Arithmetic has to be
 exact only on the paths that run it.
+
+`defineAssuranceConfig` accepts a `verification` block, typed as `FormalVerificationConfig` in
+`@nifrajs/core/assurance`, that configures what `nifra verify` proves and how its certificate is signed.

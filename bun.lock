@@ -811,7 +811,7 @@
     },
     "packages/verify": {
       "name": "@nifrajs/verify",
-      "version": "5.19.0",
+      "version": "5.20.0",
       "dependencies": {
         "@nifrajs/core": "workspace:*",
         "@nifrajs/verify-core": "workspace:*",
@@ -825,7 +825,7 @@
     },
     "packages/verify-core": {
       "name": "@nifrajs/verify-core",
-      "version": "5.19.0",
+      "version": "5.20.0",
       "devDependencies": {
         "typescript": "^6.0.3",
       },
