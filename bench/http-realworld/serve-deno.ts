@@ -150,13 +150,15 @@ if (framework === "nifra" || framework === "nifra-body") {
   const app = server()
     .use({
       name: "request-id",
+      responseHeaders: {
+        "x-content-type-options": "nosniff",
+        "x-frame-options": "DENY",
+        "referrer-policy": "no-referrer",
+        vary: "Origin",
+        "access-control-allow-origin": "https://app.example.com",
+        "access-control-allow-credentials": "true",
+      },
       beforeHandle: (c) => {
-        c.set.headers["x-content-type-options"] = "nosniff"
-        c.set.headers["x-frame-options"] = "DENY"
-        c.set.headers["referrer-policy"] = "no-referrer"
-        c.set.headers.vary = "Origin"
-        c.set.headers["access-control-allow-origin"] = "https://app.example.com"
-        c.set.headers["access-control-allow-credentials"] = "true"
         c.set.headers["x-request-id"] = c.req.headers.get("x-request-id") ?? crypto.randomUUID()
       },
     })
