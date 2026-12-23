@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { reflectRouteSites } from "@nifrajs/core/reflection"
 import { extractBackendProofs } from "../src/auto/backend-extract.ts"
 import { extractDiffEquivalenceProofs } from "../src/auto/diff-equivalence.ts"
@@ -27,7 +28,11 @@ async function project(files: Readonly<Record<string, string>>): Promise<string>
 }
 
 const policy = `export function refund(balance: number, amount: number) { return balance - amount }`
-const CORE = new URL("../../core/src/server.ts", import.meta.url).pathname
+// Forward slashes keep the path a valid import specifier on Windows too.
+const CORE = fileURLToPath(new URL("../../core/src/server.ts", import.meta.url)).replaceAll(
+  "\\",
+  "/",
+)
 const app = (handler: string, extra = "") => `import { server } from "${CORE}"
 import { refund as pay } from "./policy.ts"
 export const app = server().post("/refund", ${handler})

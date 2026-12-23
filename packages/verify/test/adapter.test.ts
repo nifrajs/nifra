@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { server } from "@nifrajs/core/server"
 import { discoverVerifiableModules } from "../src/auto/discover.ts"
 import { slicePureDecisionCore } from "../src/auto/slice.ts"
@@ -59,7 +60,11 @@ describe("preset and coverage", () => {
 })
 
 describe("backend extraction", () => {
-  const CORE = new URL("../../core/src/server.ts", import.meta.url).pathname
+  // Forward slashes keep the path a valid import specifier on Windows too.
+  const CORE = fileURLToPath(new URL("../../core/src/server.ts", import.meta.url)).replaceAll(
+    "\\",
+    "/",
+  )
   const SCHEMA = new URL("../../schema/src/index.ts", import.meta.url).pathname
   const files = {
     "backend/policy.ts": `
