@@ -5,8 +5,8 @@
 Build MCP servers - and MCP Apps (interactive `ui://` widgets, SEP-1865) - for a nifra app. The transport-agnostic JSON-RPC core (also used by `@nifrajs/cli`'s dev MCP), a Streamable-HTTP handler you mount at `POST /mcp`, and `defineMcpWidget`/`defineMcpTool` for tool results that render real UI in MCP hosts.
 
 > A tight contract card for AI agents: the exports you actually call + the footguns. For the full
-> reference see [`api-reference.md`](../../api-reference.md) (every export + signature) and
-> [`llms-full.txt`](../../llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
+> reference see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md) (every export + signature) and
+> [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
 
 ## Public entrypoints
 
@@ -29,7 +29,7 @@ Build MCP servers - and MCP Apps (interactive `ui://` widgets, SEP-1865) - for a
 - **reactWidget** _(function)_ - `reactWidget: (opts: ReactWidgetOptions) => Promise<McpWidget>` · from `@nifrajs/mcp/react`
 - **respondMcpHttp** _(function)_ - `respondMcpHttp: (request: Request, tools: McpTool[], serverInfo: { name: string; version: string; }, options?: McpHttpOptions) => Promise<R…` · from `@nifrajs/mcp`
 
-_…and 53 more - see [`api-reference.md`](../../api-reference.md#nifrajsmcp) for the complete list._
+_…and 53 more - see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md#nifrajsmcp) for the complete list._
 
 ## Footguns
 

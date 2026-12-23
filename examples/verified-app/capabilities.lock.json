@@ -1,0 +1,26 @@
+{
+  "nifraCapabilities": 1,
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/health",
+      "declared": [],
+      "evidenced": [],
+      "unproven": []
+    },
+    {
+      "method": "POST",
+      "path": "/orders",
+      "declared": [],
+      "evidenced": [],
+      "unproven": []
+    },
+    {
+      "method": "POST",
+      "path": "/orders/refund",
+      "declared": [],
+      "evidenced": [],
+      "unproven": []
+    }
+  ]
+}

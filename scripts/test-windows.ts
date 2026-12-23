@@ -18,6 +18,8 @@ const groups: ReadonlyArray<readonly string[]> = [
     "packages/core/test",
     "packages/client/test",
     "packages/schema/test",
+    "packages/verify/test",
+    "packages/verify-core/test",
     "packages/env/test",
     "packages/cron/test",
     "packages/events/test",

@@ -157,6 +157,8 @@ const MANIFEST_NAMES = new Set([
   "server-manifest.ts",
   "nifra-manifest.json",
   "nifra-manifest.ts",
+  "nifra.manifest.json",
+  "nifra.proof.json",
   "manifest.json",
 ])
 
@@ -313,7 +315,7 @@ export async function collectProjectWorkGraph(
       status: level === undefined ? "skip" : level.ok ? "pass" : "fail",
       fix:
         level?.ok === false
-          ? `Run nifra ${step.level === 0 ? "check" : "levels"} for diagnostics`
+          ? `Run nifra ${step.level === 0 ? "check" : step.level === 5 ? "verify --verify-cert" : "levels"} for diagnostics`
           : undefined,
     }
   })
@@ -526,8 +528,8 @@ export function queryImpact(graph: WorkGraph, changedFiles: readonly string[]): 
 }
 
 export function planProofs(graph: WorkGraph, impact: ImpactReport, targetLevel = 1): ProofPlan {
-  if (!Number.isInteger(targetLevel) || targetLevel < 0 || targetLevel > 4)
-    throw new RangeError("work graph: targetLevel must be an integer from 0 to 4")
+  if (!Number.isInteger(targetLevel) || targetLevel < 0 || targetLevel > 5)
+    throw new RangeError("work graph: targetLevel must be an integer from 0 to 5")
   const nodeIds = impact.impactedNodes
   const routeIds = graph.nodes
     .filter((node) => node.kind === "route" && nodeIds.includes(node.id))

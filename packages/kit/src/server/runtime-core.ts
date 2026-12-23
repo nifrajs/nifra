@@ -186,7 +186,9 @@ export function requestOf(source: RequestSource): Request {
   return source.request ?? (source as Request)
 }
 
-const denoSlots = "Deno" in globalThis ? denoRequestSlots(new Request("http://x/")) : undefined
+/** @internal */
+export const denoSlots =
+  "Deno" in globalThis ? denoRequestSlots(new Request("http://x/")) : undefined
 
 /** @internal Deno's own slots on a `Request`, found by the names Deno gives them. */
 export interface DenoSlots {
@@ -218,6 +220,21 @@ export function denoWireHeader(
   if (typeof inner?.header !== "function") return undefined
   const value: unknown = inner.header(name)
   return value === null || typeof value === "string" ? value : undefined
+}
+
+/**
+ * @internal The text of a body Deno has fully received, read as its own `Request.json()` reads it: in
+ * one synchronous step `text()` has no equivalent of. `undefined` leaves the body unread, for a body
+ * still arriving or already touched. That step keeps a byte order mark, which is dropped here.
+ */
+export function denoBufferedText(request: object, slots: DenoSlots): string | undefined {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: only the request slot is read, and the method and its result are checked before use.
+  const slotted = request as Record<symbol, { readonly consumeTextBody?: unknown } | undefined>
+  const inner = slotted[slots.inner]
+  if (typeof inner?.consumeTextBody !== "function") return undefined
+  const text: unknown = inner.consumeTextBody()
+  if (typeof text !== "string") return undefined
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
 }
 
 /** Prefer an adapter's single-header accessor to materializing the entire header list. */

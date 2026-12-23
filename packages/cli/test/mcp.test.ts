@@ -798,7 +798,7 @@ describe("monorepo detection + tool namespacing", () => {
   })
 
   test("projectTools exposes the shared repository verification plan", async () => {
-    const verify = projectTools("/fake").find((tool) => tool.name === "nifra_verify")
+    const verify = projectTools(process.cwd()).find((tool) => tool.name === "nifra_verify")
     expect(verify).toBeDefined()
     expect(verify?.inputSchema).toMatchObject({
       properties: { release: { type: "boolean" }, dir: { type: "string" } },

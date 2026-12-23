@@ -687,6 +687,26 @@ export default function Errors() {
       </p>
       <FixPrompts code="NIFRA_WASM_BRIDGE" />
 
+      <h3 id="blood-option">NIFRA_BLOOD_OPTION</h3>
+      <p>
+        A <code>@nifrajs/web-blood</code> option was refused: an unsafe <code>.wasm</code> URL or
+        store path.
+      </p>
+      <p>
+        <strong>Fix:</strong> use a root-relative <code>.wasm</code> path or an HTTPS origin listed
+        in <code>allowedOrigins</code>, and a <code>dbPath</code> without control characters.
+      </p>
+      <FixPrompts code="NIFRA_BLOOD_OPTION" />
+
+      <h3 id="blood-fetch">NIFRA_BLOOD_FETCH</h3>
+      <p>
+        A Blood <code>.wasm</code> module answered with a non-success status.
+      </p>
+      <p>
+        <strong>Fix:</strong> build the module and serve it at the URL the island or plugin names.
+      </p>
+      <FixPrompts code="NIFRA_BLOOD_FETCH" />
+
       <h2>CDN caching</h2>
 
       <h3 id="cdn-host-routed">NIFRA_CDN_HOST_ROUTED</h3>

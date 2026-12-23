@@ -5,8 +5,8 @@
 Built-in schema builder `t` - TypeBox-backed (free JSON Schema + compiled validators), implements Standard Schema so nifra routes validate it natively.
 
 > A tight contract card for AI agents: the exports you actually call + the footguns. For the full
-> reference see [`api-reference.md`](../../api-reference.md) (every export + signature) and
-> [`llms-full.txt`](../../llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
+> reference see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md) (every export + signature) and
+> [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
 
 ## Public entrypoints
 
@@ -29,7 +29,7 @@ Built-in schema builder `t` - TypeBox-backed (free JSON Schema + compiled valida
 - **toOpenAPI** _(function)_ - `toOpenAPI: (input: ContractShape | Server | OpenAPIRouteSource, options?: ToOpenAPIOptions) => OpenAPIDocument` · from `@nifrajs/schema`
 - **toOpenAPIFromEvidence** _(function)_ - `toOpenAPIFromEvidence: (evidence: ProjectEvidenceSnapshot, options?: Omit<ToOpenAPIOptions, "evidence">) => OpenAPIDocument` · from `@nifrajs/schema`
 
-_…and 24 more - see [`api-reference.md`](../../api-reference.md#nifrajsschema) for the complete list._
+_…and 24 more - see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md#nifrajsschema) for the complete list._
 
 ## Footguns
 

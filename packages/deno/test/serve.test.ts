@@ -995,6 +995,54 @@ Deno.test("an untouched runtime-framed JSON request uses the BOM-safe text reade
   assertEquals([response.status, await response.json(), reads], [200, { name: "Ada" }, 1])
 })
 
+// The buffered read reaches into Deno's own request slot, so a Deno release that moves it must show
+// here, as a `text()` call for a body that had fully arrived.
+Deno.test("a received JSON body is read without text(), its byte order mark dropped", async () => {
+  const app = server().post("/named", { body: named }, (c) => c.body)
+  let reads = 0
+  const http = Deno.serve({ port: 0, hostname: "127.0.0.1", onListen() {} }, (request) => {
+    Object.defineProperty(request, Symbol.for("nifra.body.trustedFraming"), { value: true })
+    const text = request.text.bind(request)
+    request.text = () => {
+      reads++
+      return text()
+    }
+    return app.fetch(request)
+  })
+  try {
+    const bytes = new TextEncoder().encode('\ufeff{"name":"Ada"}')
+    const send = async (body: BodyInit) => {
+      const response = await fetch(`http://127.0.0.1:${http.addr.port}/named`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+      })
+      return [response.status, await response.json()]
+    }
+    assertEquals([await send(bytes), reads], [[200, { name: "Ada" }], 0])
+    // A sized body still arriving: the slot has nothing whole to give, so `text()` reads it.
+    const socket = await Deno.connect({ hostname: "127.0.0.1", port: http.addr.port })
+    const write = async (chunk: Uint8Array) => {
+      for (let at = 0; at < chunk.byteLength; ) at += await socket.write(chunk.subarray(at))
+    }
+    await write(
+      new TextEncoder().encode(
+        `POST /named HTTP/1.1\r\nhost: x\r\nconnection: close\r\ncontent-type: application/json\r\ncontent-length: ${bytes.byteLength}\r\n\r\n`,
+      ),
+    )
+    await write(bytes.subarray(0, 5))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    await write(bytes.subarray(5))
+    const answer = await new Response(socket.readable).text()
+    assertEquals(
+      [answer.startsWith("HTTP/1.1 200"), answer.includes('{"name":"Ada"}'), reads],
+      [true, true, 1],
+    )
+  } finally {
+    await http.shutdown()
+  }
+})
+
 // The framework's own 404 and 422 said `application/json;charset=utf-8`, Bun's spelling baked into core,
 // while a handler's JSON and a 405 said Deno's `application/json`. Found by
 // scripts/check-runtime-differential.ts.

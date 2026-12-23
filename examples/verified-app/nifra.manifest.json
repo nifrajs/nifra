@@ -1,0 +1,72 @@
+{
+  "contentHash": "6847b4a8bbee1b2588388cd006b357cb7f64739d7efa2f442ff1a01548c95548",
+  "manifestVersion": 1,
+  "routes": [
+    {
+      "assurance": { "evidence": [], "rule": "verified-api" },
+      "capabilities": { "covered": true, "declared": [], "evidenced": [], "unproven": [] },
+      "method": "GET",
+      "path": "/health"
+    },
+    {
+      "assurance": {
+        "evidence": [{ "id": "nifra.body-bounded", "source": "route-schema" }],
+        "rule": "verified-api"
+      },
+      "capabilities": { "covered": true, "declared": [], "evidenced": [], "unproven": [] },
+      "method": "POST",
+      "path": "/orders",
+      "schema": {
+        "body": {
+          "fields": [
+            {
+              "name": "amount",
+              "required": true,
+              "schema": { "maximum": 10000, "minimum": 1, "type": "integer" }
+            }
+          ],
+          "jsonSchema": {
+            "additionalProperties": false,
+            "properties": { "amount": { "maximum": 10000, "minimum": 1, "type": "integer" } },
+            "required": ["amount"],
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "assurance": {
+        "evidence": [{ "id": "nifra.body-bounded", "source": "route-schema" }],
+        "rule": "verified-api"
+      },
+      "capabilities": { "covered": true, "declared": [], "evidenced": [], "unproven": [] },
+      "method": "POST",
+      "path": "/orders/refund",
+      "schema": {
+        "body": {
+          "fields": [
+            {
+              "name": "balance",
+              "required": true,
+              "schema": { "maximum": 10000, "minimum": 0, "type": "integer" }
+            },
+            {
+              "name": "amount",
+              "required": true,
+              "schema": { "maximum": 10000, "minimum": 0, "type": "integer" }
+            }
+          ],
+          "jsonSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "amount": { "maximum": 10000, "minimum": 0, "type": "integer" },
+              "balance": { "maximum": 10000, "minimum": 0, "type": "integer" }
+            },
+            "required": ["balance", "amount"],
+            "type": "object"
+          }
+        }
+      }
+    }
+  ]
+}

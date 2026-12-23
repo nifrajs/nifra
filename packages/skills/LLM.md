@@ -5,8 +5,8 @@
 Agent skills for nifra - portable SKILL.md bundles that teach a coding agent Nifra's contracts, boundaries, and CI gates, and point it at the live MCP server instead of stale recall.
 
 > A tight contract card for AI agents: the exports you actually call + the footguns. For the full
-> reference see [`api-reference.md`](../../api-reference.md) (every export + signature) and
-> [`llms-full.txt`](../../llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
+> reference see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md) (every export + signature) and
+> [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
 
 ## Key exports
 
@@ -14,4 +14,4 @@ _No public value/type exports (CLI or side-effect package)._
 
 ## Footguns
 
-- No package-specific footguns beyond the framework conventions. See [`AGENTS.md`](../../AGENTS.md) and [`llms-full.txt`](../../llms-full.txt) for the full contract.
+- No package-specific footguns beyond the framework conventions. See [`AGENTS.md`](https://github.com/nifrajs/nifra/blob/main/AGENTS.md) and [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt) for the full contract.

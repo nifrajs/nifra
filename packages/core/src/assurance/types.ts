@@ -112,6 +112,40 @@ export interface AssuranceSizeBudget {
   readonly maxGzipBytes?: number
 }
 
+/** Configure L5 formal verification for `@nifrajs/verify` and `nifra verify`. */
+export interface FormalVerificationConfig {
+  /** Automatically extract backend & UI proof obligations with zero extra proof code. Default: `true`. */
+  readonly auto?: boolean
+  /** Model-checker backend for UI/stateful proofs (`"auto"` uses `tla-ts` when installed, falling back to `"nifra-bmc"`). */
+  readonly modelChecker?: "auto" | "nifra-bmc" | "tla-ts"
+  /** Optional invariant names to skip during zero-code auto-extraction (e.g., `["roleMonotonicity"]`). */
+  readonly excludeInvariants?: readonly string[]
+  /** Explicit table/file exemptions for static SQL tenant-scope checking (Track 2B). */
+  readonly allowCrossTenantQueries?: readonly string[]
+  /** Relative file paths of `"use nifra-verified"` modules to check against the AST subset gate. */
+  readonly include?: readonly string[]
+  /** Policy and contract proof definitions exported by the app. */
+  readonly proofs?: readonly unknown[]
+  /** Explicit external I/O boundary axioms declared by verified modules. */
+  readonly boundaries?: readonly unknown[]
+  /** Proof Certificate output path. Default `nifra.proof.json`. */
+  readonly certificatePath?: string
+  /** Resolve an operator key reference to an Ed25519 signer (falls back to `manifest.signer`). */
+  readonly signer?: (keyRef: string) => NifraManifestSigner | Promise<NifraManifestSigner>
+  /** Resolve a `keyId` to its Ed25519 public key when verifying `nifra.proof.json.sig`. */
+  readonly publicKey?: (keyId: string) => CryptoKey | Promise<CryptoKey>
+  /** When true, `--verify-cert` and L5 fail closed unless a valid Ed25519 `.sig` sidecar exists. */
+  readonly requireSignature?: boolean
+  /** Deterministic Z3 resource limit per obligation. Default 500_000. */
+  readonly z3Rlimit?: number
+  /** Per-obligation wall-clock timeout in milliseconds. Default 5_000. */
+  readonly timeoutMs?: number
+  /** Maximum distinct states explored per frontend model check. Default 50_000. */
+  readonly maxStates?: number
+  /** Require every route matching any of these selectors to carry a discharged authz/contract proof. */
+  readonly requireRouteProofs?: readonly AssuranceRouteSelector[]
+}
+
 /** Select the policies and evidence used by the assurance checks. */
 export interface AssuranceConfig {
   readonly source: unknown
@@ -126,6 +160,8 @@ export interface AssuranceConfig {
   }
   /** Dynamic invariant execution is opt-in and must use a disposable/sandboxed target. */
   readonly invariants?: InvariantsConfig
+  /** Formal verification (L5) configuration for `@nifrajs/verify` and `nifra verify`. */
+  readonly verification?: FormalVerificationConfig
   /** Optional application-supplied rule packs appended after built-in verification rules. */
   readonly rulePacks?: readonly AssuranceRulePack[]
   /** Optional sink for an assurance bundle. The CLI validates the callable shape at runtime. */

@@ -124,6 +124,19 @@ describe("rangeResponse()", () => {
     }
   })
 
+  // Elapsed time does not make a date strong: two versions can share one second.
+  test("a date If-Range never stands in for a configured ETag", async () => {
+    const response = rangeResponse(
+      new Request("http://x/file.txt", {
+        headers: { range: "bytes=2-5", "if-range": "Wed, 01 Jan 2020 00:00:00 GMT" },
+      }),
+      new TextEncoder().encode("0123456789"),
+      { etag: '"v1"', lastModified: new Date("2020-01-01T00:00:00.000Z") },
+    )
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe("0123456789")
+  })
+
   // RFC 9110 section 14.2 defines Range for GET only, so HEAD describes the whole representation.
   test("ignores Range on HEAD and keeps it bodyless with the full length", async () => {
     for (const range of ["bytes=2-5", "bytes=99-"]) {

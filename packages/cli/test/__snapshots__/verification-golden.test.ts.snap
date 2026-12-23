@@ -254,6 +254,8 @@ exports[`verification golden output: nifra levels full assurance project: human 
 ✓ L2 capability lockfile
 ✓ L3 route manifest
 ✓ L4 invariant-tested
+✗ L5 formally verified
+    - NF-V301: nifra.assurance.ts declares no \`verification\` config and zero-code auto-extraction found no verifiable obligations.
 [nifra] response contracts: none (0 enforced, 0 warn-only, 0 typed-only)
     - no response/error schemas declared
 [nifra] verification level: L4"
@@ -292,6 +294,14 @@ exports[`verification golden output: nifra levels full assurance project: --json
       "name": "invariant-tested",
       "ok": true,
       "reasons": []
+    },
+    {
+      "level": 5,
+      "name": "formally verified",
+      "ok": false,
+      "reasons": [
+        "NF-V301: nifra.assurance.ts declares no \`verification\` config and zero-code auto-extraction found no verifiable obligations."
+      ]
     }
   ],
   "responseContracts": {
@@ -316,6 +326,8 @@ exports[`verification golden output: nifra levels plain project (no config): lad
 ✗ L3 route manifest
     - [nifra] route assurance config not found: <cwd>/nifra.assurance.ts - create nifra.assurance.ts with a default defineAssuranceConfig({ source, policy }) export.
 ✗ L4 invariant-tested
+    - [nifra] route assurance config not found: <cwd>/nifra.assurance.ts - create nifra.assurance.ts with a default defineAssuranceConfig({ source, policy }) export.
+✗ L5 formally verified
     - [nifra] route assurance config not found: <cwd>/nifra.assurance.ts - create nifra.assurance.ts with a default defineAssuranceConfig({ source, policy }) export.
 [nifra] response contracts: none (0 enforced, 0 warn-only, 0 typed-only)
     - no response/error schemas declared

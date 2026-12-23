@@ -35,6 +35,7 @@ export type {
   AssuranceRulePack,
   AssuranceSizeBudget,
   AssuredRoute,
+  FormalVerificationConfig,
   IdempotencyWorkload,
 } from "./assurance/types.ts"
 export {

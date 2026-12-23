@@ -22,6 +22,8 @@ export interface PublicPackageSpec {
 const LIBRARY_PACKAGE_DIRS = [
   "kit",
   "core",
+  "verify-core",
+  "verify",
   "client",
   "cache",
   "testing",
@@ -70,6 +72,7 @@ const LIBRARY_PACKAGE_DIRS = [
   "web-preact",
   "web-vanilla",
   "web-rust",
+  "web-blood",
   "island-trigger",
   "utils",
   "graphql",

@@ -52,6 +52,10 @@ Ensure you have Bun installed (version `>=1.3.0` is required):
 curl -fsSL https://bun.sh/install | bash
 ```
 
+The formal-verification tests (`packages/verify*`, and the `nifra verify` tests in the CLI) also need
+[Z3](https://github.com/Z3Prover/z3) on your `PATH`, or `NIFRA_Z3_PATH` pointing at it
+(`brew install z3`, `apt-get install z3`).
+
 ### 2. Install Dependencies
 
 Clone the repository and install dependencies from the root:
@@ -180,6 +184,10 @@ Every package ships its `CHANGELOG.md`. In a release PR, `bun run check:packed` 
   ```bash
   npm trust github <package> --file release.yml --repo nifrajs/nifra --env npm-publish --allow-publish
   ```
+
+- **An experimental package** sets `publishConfig.tag` to `experimental`; `scripts/publish-tagged.ts` publishes it
+  under that tag before `changeset publish` runs. npm puts `latest` on the first version of a new package, so the
+  placeholder keeps it: deprecate the placeholder with a message naming `<package>@experimental`.
 
 - **A failed publish** is retried from main with the release PR's merge commit, under the same proofs. An `E404` on the publish request means npm did not accept the workflow for that package: check that the package exists on npm and that its trusted publisher names `nifrajs/nifra`, `release.yml` and the `npm-publish` environment.
 

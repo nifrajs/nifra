@@ -51,6 +51,8 @@ export interface ContractCheckFacts {
   /** `METHOD /path` of each authenticated route that validates its input before its auth hook runs. */
   readonly inputBeforeAuth?: readonly string[]
   readonly error?: string
+  /** Set when a Blood project tracks its `.blood/` compiler store in Git. */
+  readonly trackedStore?: string
 }
 
 /** Check-wide inputs that rules format into diagnostics. Scanners populate facts; rules own policy. */

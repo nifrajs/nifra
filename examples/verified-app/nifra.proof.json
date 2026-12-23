@@ -1,0 +1,108 @@
+{
+  "assumedBoundaries": [],
+  "contentHash": "556b05adeefbd730b2d1b5471ed9677a777db2cedcb6a9a718a9ed83f4e0c722",
+  "manifestContentHash": "6847b4a8bbee1b2588388cd006b357cb7f64739d7efa2f442ff1a01548c95548",
+  "obligations": [
+    {
+      "id": "auto.policy.backend.policy.canReadOrder#guestAlwaysDenied",
+      "kind": "smt-authz",
+      "module": "backend/policy.ts",
+      "solverMs": 6,
+      "specHash": "2644408c5610896c93d4bb917004940bf1793c4a1790143190021f0113905254",
+      "status": "proved"
+    },
+    {
+      "id": "auto.policy.backend.policy.canReadOrder#noCrossTenantAccess",
+      "kind": "smt-authz",
+      "module": "backend/policy.ts",
+      "solverMs": 7,
+      "specHash": "2bcc05fd77a3ab47476fa83f6eed6e09a31f65833d61df87c148a265b94dade7",
+      "status": "proved"
+    },
+    {
+      "id": "auto.policy.backend.policy.canReadOrder#roleMonotonicity_guest_to_member",
+      "kind": "smt-authz",
+      "module": "backend/policy.ts",
+      "solverMs": 6,
+      "specHash": "a62ca592ec22f945d54de594b4e09783dc85c1cea731f279f396243076dea954",
+      "status": "proved"
+    },
+    {
+      "id": "auto.policy.backend.policy.canReadOrder#roleMonotonicity_member_to_admin",
+      "kind": "smt-authz",
+      "module": "backend/policy.ts",
+      "solverMs": 6,
+      "specHash": "46e91063176dc65b13390a59d3ffad683fe1940dc6f3cda328d2c04fc73fb2c5",
+      "status": "proved"
+    },
+    {
+      "exploredStates": 116,
+      "id": "auto.ui.predictive.frontend.checkout.Cart#convergence",
+      "kind": "predictive-ui",
+      "module": "frontend/checkout.ts",
+      "solverMs": 1,
+      "specHash": "d5d864090b0904d9c6e89eac0c2d04d6ea09dd255ca87ce2b44fc05e968e4761",
+      "status": "proved"
+    },
+    {
+      "exploredStates": 116,
+      "id": "auto.ui.predictive.frontend.checkout.Cart#optimistic-invariants",
+      "kind": "predictive-ui",
+      "module": "frontend/checkout.ts",
+      "solverMs": 1,
+      "specHash": "d5d864090b0904d9c6e89eac0c2d04d6ea09dd255ca87ce2b44fc05e968e4761",
+      "status": "proved"
+    },
+    {
+      "exploredStates": 3,
+      "id": "auto.ui.state-machine.frontend.checkout.checkoutTransition#cacheTenantClearedOnSignOut",
+      "kind": "state-machine-safety",
+      "module": "frontend/checkout.ts",
+      "solverMs": 1,
+      "specHash": "4fad048f632d95c6725942c8220aee55423120395dd799daf7a3aef9324e0aa3",
+      "status": "proved"
+    },
+    {
+      "exploredStates": 3,
+      "id": "auto.ui.state-machine.frontend.checkout.checkoutTransition#liveness:submittingAlwaysSettles",
+      "kind": "state-machine-liveness",
+      "module": "frontend/checkout.ts",
+      "solverMs": 1,
+      "specHash": "40f17b54373ae98ddcec92e9b21e3dab8392d0198ded7029f8ecf9a0410d8f81",
+      "status": "proved"
+    },
+    {
+      "exploredStates": 3,
+      "id": "auto.ui.state-machine.frontend.checkout.checkoutTransition#noUnauthSubmit",
+      "kind": "state-machine-safety",
+      "module": "frontend/checkout.ts",
+      "solverMs": 1,
+      "specHash": "26fdf8f963ad6d63a221a9bbb8512a1d0d77184932baec6b6be2da05478cbc33",
+      "status": "proved"
+    },
+    {
+      "id": "orders.refund.non-negative-balance#postcondition",
+      "kind": "smt-contract",
+      "module": "backend/policy.ts",
+      "solverMs": 8,
+      "specHash": "52a2aacf9cd6cc4dba4babfd1807ca72e2c1970d402366105b7c6e9fdd95bd64",
+      "status": "proved"
+    }
+  ],
+  "proofCertificateVersion": 1,
+  "solvers": {
+    "modelChecker": { "engine": "nifra-bmc", "maxStates": 50000, "version": "1.0.0" },
+    "smt": { "engine": "z3", "rlimit": 500000, "seed": 1, "version": "5.5.0" }
+  },
+  "subsetVersion": "nvir-1",
+  "verifiedModules": [
+    {
+      "path": "backend/policy.ts",
+      "sha256": "45a58cfdf34c0dbf3bb2354477aba804ef1d94cb531aab862943ff4d84b01c79"
+    },
+    {
+      "path": "frontend/checkout.ts",
+      "sha256": "ef704903676a37461ec068a7d38d3c1bc2b77c83264c9072ae62b370f5a942dc"
+    }
+  ]
+}

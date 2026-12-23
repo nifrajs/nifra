@@ -4,10 +4,11 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { resolve } from "node:path"
+import { runsBrowserSuites, selectedAdapters } from "./server-components-matrix.ts"
 
 const root = resolve(import.meta.dirname, "..")
 const fixture = "packages/web/test/fixtures/server-components"
-const adapters = ["react", "vue", "svelte", "solid", "preact"] as const
+const adapters = selectedAdapters()
 const selected = process.argv.find((item) => item.startsWith("--target="))?.slice(9)
 const targets = ["dev", "node", "bun", "deno", "cloudflare", "vercel"].filter(
   (item) => selected === undefined || item === selected,
@@ -89,12 +90,7 @@ async function availablePort(): Promise<number> {
   await new Promise<void>((accept) => server.close(() => accept()))
   return address.port
 }
-async function serve(
-  args: readonly string[],
-  adapter: string,
-  target: string,
-  browsers: boolean,
-): Promise<void> {
+async function serve(args: readonly string[], adapter: string, target: string): Promise<void> {
   const port = await availablePort()
   const command = args.map((arg) => arg.replaceAll("{port}", String(port)))
   const child = spawn(command[0]!, command.slice(1), {
@@ -144,7 +140,7 @@ async function serve(
     if (http === undefined) throw new Error("Missing runtime conformance evidence")
     results.push({ ...JSON.parse(http), target })
     console.log(`components: ${adapter}/${target} HTTP passed`)
-    if (browsers) {
+    if (runsBrowserSuites(target)) {
       const browserOutput = await run(["node", `${fixture}/check-browser.mjs`], env)
       const records = browserOutput
         .split("\n")
@@ -237,7 +233,7 @@ try {
   for (const adapter of adapters)
     for (const target of targets) {
       if (target === "dev") {
-        await serve(["node", `${fixture}/dev-fixture.mjs`], adapter, "vite-development", true)
+        await serve(["node", `${fixture}/dev-fixture.mjs`], adapter, "vite-development")
         continue
       }
       console.log(`components: build ${adapter}/${target}`)
@@ -247,27 +243,24 @@ try {
       })
       const out = `.nifra-components-fixtures/${adapter}/${target}`
       if (target === "node") {
-        await serve(["node", `${out}/server.js`], adapter, "node-current", true)
+        await serve(["node", `${out}/server.js`], adapter, "node-current")
         await serve(
           ["npm", "exec", "--yes", "--package=node@22.23.3", "--", "node", `${out}/server.js`],
           adapter,
           "node-22.23.3",
-          true,
         )
       } else if (target === "bun") {
-        await serve(["bun", `${out}/server.js`], adapter, "bun-current", true)
+        await serve(["bun", `${out}/server.js`], adapter, "bun-current")
         await serve(
           ["npm", "exec", "--yes", "--package=bun@1.3.14", "--", "bun", `${out}/server.js`],
           adapter,
           "bun-1.3.14",
-          true,
         )
       } else if (target === "deno") {
         await serve(
           ["deno", "run", "--allow-read", "--allow-net", "--allow-env", `${out}/server.js`],
           adapter,
           "deno-current",
-          true,
         )
         await serve(
           [
@@ -285,7 +278,6 @@ try {
           ],
           adapter,
           "deno-2.0.0",
-          true,
         )
       } else if (target === "vercel") {
         await serve(
@@ -301,7 +293,6 @@ try {
           ],
           adapter,
           "vercel-node22",
-          true,
         )
       } else {
         const config = resolve(root, out, "wrangler.json")
@@ -333,7 +324,6 @@ try {
           ],
           adapter,
           "workers-workerd",
-          true,
         )
         await serve(
           [
@@ -354,7 +344,6 @@ try {
           ],
           adapter,
           "pages-workerd",
-          true,
         )
       }
     }

@@ -22,7 +22,9 @@
     "cli-vue:dev": "cd cli-vue && nifra dev",
     "cli-vue:build": "cd cli-vue && nifra build",
     "cli-vue:start": "cd cli-vue && nifra start",
-    "mcp-app:start": "bun run mcp-app/server.ts"
+    "mcp-app:start": "bun run mcp-app/server.ts",
+    "verified-app:verify": "cd verified-app && nifra verify --verify-cert",
+    "verified-app:levels": "cd verified-app && nifra levels --min 5"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.16",
@@ -40,6 +42,7 @@
     "@nifrajs/middleware": "workspace:*",
     "@nifrajs/node": "workspace:*",
     "@nifrajs/schema": "workspace:*",
+    "@nifrajs/verify": "workspace:*",
     "@nifrajs/web": "workspace:*",
     "@nifrajs/webmcp": "workspace:*",
     "@nifrajs/web-preact": "workspace:*",

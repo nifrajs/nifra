@@ -5,8 +5,8 @@
 Browser-safe, end-to-end-typed client for @nifrajs/core servers (Eden-style proxy).
 
 > A tight contract card for AI agents: the exports you actually call + the footguns. For the full
-> reference see [`api-reference.md`](../../api-reference.md) (every export + signature) and
-> [`llms-full.txt`](../../llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
+> reference see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md) (every export + signature) and
+> [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
 
 ## Key exports
 
@@ -25,7 +25,7 @@ Browser-safe, end-to-end-typed client for @nifrajs/core servers (Eden-style prox
 - **InProcessClientOptions** _(interface)_ - `interface InProcessClientOptions`
 - **LoaderArgs** _(interface)_ - `interface LoaderArgs<Api, Env = unknown, Search = undefined>`
 
-_…and 26 more - see [`api-reference.md`](../../api-reference.md#nifrajsclient) for the complete list._
+_…and 26 more - see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md#nifrajsclient) for the complete list._
 
 ## Footguns
 

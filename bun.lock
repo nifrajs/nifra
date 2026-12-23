@@ -119,6 +119,7 @@
         "@nifrajs/middleware": "workspace:*",
         "@nifrajs/node": "workspace:*",
         "@nifrajs/schema": "workspace:*",
+        "@nifrajs/verify": "workspace:*",
         "@nifrajs/web": "workspace:*",
         "@nifrajs/web-preact": "workspace:*",
         "@nifrajs/web-react": "workspace:*",
@@ -338,7 +339,10 @@
         "@nifrajs/schema": "workspace:*",
         "@nifrajs/testing": "workspace:*",
         "@nifrajs/utils": "workspace:*",
+        "@nifrajs/verify": "workspace:*",
+        "@nifrajs/verify-core": "workspace:*",
         "@nifrajs/web": "workspace:*",
+        "@nifrajs/web-blood": "workspace:*",
         "@nifrajs/web-rust": "workspace:*",
       },
       "devDependencies": {
@@ -810,6 +814,30 @@
       "name": "@nifrajs/utils",
       "version": "5.20.0",
     },
+    "packages/verify": {
+      "name": "@nifrajs/verify",
+      "version": "5.20.0",
+      "dependencies": {
+        "@nifrajs/core": "workspace:*",
+        "@nifrajs/verify-core": "workspace:*",
+      },
+      "devDependencies": {
+        "typescript": "^6.0.3",
+      },
+      "peerDependencies": {
+        "typescript": "^5.0.0 || ^6.0.0 || ^7.0.0",
+      },
+    },
+    "packages/verify-core": {
+      "name": "@nifrajs/verify-core",
+      "version": "5.20.0",
+      "devDependencies": {
+        "typescript": "^6.0.3",
+      },
+      "peerDependencies": {
+        "typescript": "^5.0.0 || ^6.0.0 || ^7.0.0",
+      },
+    },
     "packages/web": {
       "name": "@nifrajs/web",
       "version": "5.20.0",
@@ -875,6 +903,17 @@
         "vite",
         "web-vitals",
       ],
+    },
+    "packages/web-blood": {
+      "name": "@nifrajs/web-blood",
+      "version": "5.20.0",
+      "dependencies": {
+        "@nifrajs/island-trigger": "workspace:^",
+        "@nifrajs/web-rust": "workspace:^",
+      },
+      "peerDependencies": {
+        "@nifrajs/web": "workspace:^",
+      },
     },
     "packages/web-preact": {
       "name": "@nifrajs/web-preact",
@@ -1567,7 +1606,13 @@
 
     "@nifrajs/utils": ["@nifrajs/utils@workspace:packages/utils"],
 
+    "@nifrajs/verify": ["@nifrajs/verify@workspace:packages/verify"],
+
+    "@nifrajs/verify-core": ["@nifrajs/verify-core@workspace:packages/verify-core"],
+
     "@nifrajs/web": ["@nifrajs/web@workspace:packages/web"],
+
+    "@nifrajs/web-blood": ["@nifrajs/web-blood@workspace:packages/web-blood"],
 
     "@nifrajs/web-preact": ["@nifrajs/web-preact@workspace:packages/web-preact"],
 

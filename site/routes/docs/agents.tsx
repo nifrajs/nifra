@@ -101,7 +101,7 @@ const ALL_TOOLS: readonly (readonly [string, string, string])[] = [
   ["nifra_assure", "runs project code", "Each route's required evidence; bundle builds and checks it."],
   ["nifra_levels", "runs project code", "The L0 to L4 verification ladder, running the invariants."],
   ["nifra_replay", "runs project code", "Replays a verification metadata file against its gate."],
-  ["nifra_verify", "runs project code", "The repository's verification plan, running its scripts."],
+  ["nifra_verify", "runs project code", "L5 formal verification; with release, the repository's release plan."],
 ]
 
 const FEED = `nifra_errors                                  # every open error, newest last
