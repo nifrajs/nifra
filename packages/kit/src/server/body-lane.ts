@@ -90,6 +90,26 @@ export function jsonSourceReader(keepBom: boolean) {
   return readBoundedJsonSource
 }
 export const readBoundedJsonSource = /* @__PURE__ */ jsonSourceReader(nativeJsonKeepsBom)
+/**
+ * `source` itself when `source.json()` may read it as it stands: a JSON body the runtime framed, with
+ * a declared length within the cap and no adapter or cap reader in front of it. Every other request
+ * is for {@link readBodyFramedNow}, which also owns each refusal.
+ */
+export function runtimeFramedJson(
+  source: RequestSource,
+  maxBytes: number,
+): Pick<RequestSource, "json"> | undefined {
+  if (nativeJsonKeepsBom || !hasTrustedBodyFraming(source)) return undefined
+  const req: FramedJsonSource = source
+  if (preDecodedBody(req) !== undefined || req[RAW_BODY_READERS] !== undefined) return undefined
+  if (!isJsonMediaType(headerOf(req, "content-type") ?? "")) return undefined
+  const declared = headerOf(req, "content-length")
+  if (declared === null) return undefined
+  const length = parseContentLength(declared)
+  if (length === undefined || length > maxBytes) return undefined
+  return req
+}
+
 /** Parse buffered JSON synchronously when available and stream under the same byte cap otherwise. */
 export function readBoundedJsonNow<T>(
   req: RequestSource,
