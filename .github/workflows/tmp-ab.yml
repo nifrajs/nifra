@@ -1,0 +1,41 @@
+name: tmp header ab
+on:
+  push:
+    branches: [tmp/ctx-ab]
+permissions:
+  contents: read
+jobs:
+  ab:
+    name: Header forms #${{ matrix.copy }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.5.0
+      - name: Install oha 1.16.0
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL -o "$HOME/.local/bin/oha" \
+            https://github.com/hatoo/oha/releases/download/v1.16.0/oha-linux-amd64
+          echo "620bb9e16fb53eabc9a3fc45f88bdb41fefa3fee5c05e75892011ce320391716  $HOME/.local/bin/oha" | sha256sum -c -
+          chmod +x "$HOME/.local/bin/oha"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - name: Build main without the fix, with the same benchmark app
+        run: |
+          git fetch --depth=1 origin 79d96fb8190f982f6e28b013d1046f1858be438e
+          git worktree add ../base FETCH_HEAD
+          cd ../base && bun install --frozen-lockfile && bun run build
+      - shell: bash
+        run: |
+          lscpu | grep "Model name"
+          bun .github/tmp-ab.mjs | tee -a "$GITHUB_STEP_SUMMARY"
