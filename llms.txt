@@ -65,7 +65,8 @@ For an LLM implementing with nifra with no prior training data, read **[llms-ful
 - [Nifra - Project structure](/docs/structure): Where code lives in a Nifra app: routes/, frontend/, backend/, shared/ and public/, the route pair, and the import rules the build enforces so server code never reaches the browser.
 - [Nifra - Contract-derived adversarial testing](/docs/testing): Turn route schemas into hostile input, response-conformance, replay, shrinking, and runtime-matrix tests with @nifrajs/testing.
 - [Nifra - Types-first architecture](/docs/types-first): Nifra infers route types from path literals and handlers automatically, with optional Standard Schemas for validation, explicit contracts, OpenAPI, and agent-readable APIs.
-- [Nifra - Verification ladder](/docs/verification): Five cumulative levels, from a typed contract to contract-derived invariant tests, that say what a Nifra project actually proves.
+- [Nifra - Verification ladder](/docs/verification): Six cumulative levels, from a typed contract to formal proofs, that say what a Nifra project actually proves.
+- [Nifra - Rust and Blood frontends](/docs/wasm-frontends): Server-rendered native HTML with Rust or Blood WebAssembly islands, a shared binary DOM bridge and contract types generated from your route schemas.
 - [Nifra - WebMCP & predictive UI](/docs/webmcp): Expose explicit page-local WebMCP tools from typed Nifra capabilities while keeping remote MCP, authorization, receipts, and predictive UI reconciliation on one contract.
 
 ## Packages

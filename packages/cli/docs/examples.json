@@ -966,6 +966,12 @@
     "code": "import { t } from \"@nifrajs/schema\"\n\n// Add a schema when the boundary needs runtime validation or a declared contract.\nexport const GetUser = {\n  params: t.object({ id: t.string() }),\n  response: t.object({\n    id: t.string(),\n    name: t.string(),\n    role: t.union([t.literal(\"admin\"), t.literal(\"user\")]),\n  }),\n}"
   },
   {
+    "name": "BLOOD_BUILD",
+    "topic": "Nifra - Rust and Blood frontends",
+    "slug": "wasm-frontends",
+    "code": "// build.ts\nimport { buildBloodWasmCommand } from \"@nifrajs/web-blood/plugin\"\n\nconst plan = buildBloodWasmCommand({\n  manifestPath: `${import.meta.dir}/package.blood`,\n  packageName: \"nifra-blood-counter\",\n  optimizeWasm: false,\n})\n\n// The planner does not run the compiler; your build script does.\nfor (const args of [plan.checkArgs, plan.buildArgs]) {\n  const run = Bun.spawnSync([\"blood\", ...args], {\n    cwd: plan.cwd,\n    stdout: \"inherit\",\n    stderr: \"inherit\",\n  })\n  if (run.exitCode !== 0) process.exit(run.exitCode ?? 1)\n}"
+  },
+  {
     "name": "BASIC",
     "topic": "Nifra - WebSockets",
     "slug": "websockets",

@@ -39,6 +39,7 @@ export const DOCS_GROUPS: readonly DocsGroup[] = [
     title: "Frontend",
     links: [
       { href: "/docs/frameworks", label: "Frameworks" },
+      { href: "/docs/wasm-frontends", label: "Rust & Blood (WASM)" },
       { href: "/docs/frontend-guidance", label: "Frontend gotchas" },
       { href: "/docs/routing", label: "Routing" },
       { href: "/docs/data", label: "Loaders & actions" },

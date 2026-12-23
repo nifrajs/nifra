@@ -4,7 +4,7 @@ import { docsMeta } from "../../shared/meta"
 export const meta = docsMeta(
   "/docs/verification",
   "Nifra - Verification ladder",
-  "Five cumulative levels, from a typed contract to contract-derived invariant tests, that say what a Nifra project actually proves.",
+  "Six cumulative levels, from a typed contract to formal proofs, that say what a Nifra project actually proves.",
 )
 
 const LEVELS = `# What does this project prove right now?
@@ -21,6 +21,7 @@ L1  route assurance       ok
 L2  capability lockfile   ok
 L3  route manifest        FAIL  manifest drifted from routes: run \`nifra manifest emit\`
 L4  invariant-tested      FAIL  no isolated invariant executor configured
+L5  formally verified     FAIL  NF-V301: Proof Certificate missing (nifra.proof.json)
 
 achieved: 2`
 
@@ -74,6 +75,56 @@ export default defineAssuranceConfig({
   },
 })`
 
+const VERIFY = `# Prove everything and write nifra.proof.json.
+nifra verify --emit-cert
+
+# Fail unless the committed certificate still matches the source.
+nifra verify --verify-cert
+
+# The full ladder, L0 through L5.
+nifra levels --min 5`
+
+const POLICY = `// backend/policy.ts
+"use nifra-verified"
+
+export function canReadOrder(
+  actor: { readonly tenantId: string; readonly role: "admin" | "member" | "guest" },
+  resource: { readonly tenantId: string },
+): boolean {
+  return actor.role !== "guest" && actor.tenantId === resource.tenantId
+}
+
+export function refundBalance(balance: number, amount: number): { readonly remaining: number } {
+  return { remaining: balance - amount }
+}`
+
+const PROOF = `// nifra.assurance.ts
+// doc-check: skip - the backend and policy modules are app-specific
+import { defineAssuranceConfig } from "@nifrajs/core/assurance"
+import { defineContractProof, v } from "@nifrajs/verify"
+import { backend } from "./backend/app.ts"
+import { refundBalance } from "./backend/policy.ts"
+
+const refundProof = defineContractProof({
+  id: "orders.refund.non-negative-balance",
+  module: "backend/policy.ts",
+  input: { balance: v.int({ min: 0 }), amount: v.int({ min: 0 }) },
+  requires: (balance, amount) => amount <= balance,
+  handler: refundBalance,
+  ensures: (balance, amount, result) =>
+    result.remaining >= 0 && result.remaining + amount === balance,
+})
+
+export default defineAssuranceConfig({
+  source: backend,
+  policy: { rules: [{ name: "verified-api", match: {}, require: [] }] },
+  verification: {
+    // On by default: obligations are also extracted from your code.
+    auto: true,
+    proofs: [refundProof],
+  },
+})`
+
 const CONTRACTS = `// nifra.assurance.ts
 // doc-check: skip - the backend is app-specific
 import { defineAssuranceConfig, NIFRA_ASSURANCE } from "@nifrajs/core/assurance"
@@ -100,11 +151,11 @@ export default function Verification() {
       <h1 className="page">Verification ladder</h1>
       <p className="lead">
         "It compiles" and "it is secure" are different claims. The ladder makes the difference
-        legible: five levels, each earned, so a project can state what it proves instead of what it
+        legible: six levels, each earned, so a project can state what it proves instead of what it
         hopes.
       </p>
 
-      <h2>The five levels</h2>
+      <h2>The six levels</h2>
       <p>
         Levels are <strong>cumulative</strong>. A level only counts when every level below it holds,
         so <code>achieved</code> is the highest rung with unbroken support underneath, and it is{" "}
@@ -131,6 +182,10 @@ export default function Verification() {
           <strong>L4 invariant-tested</strong> - contract-derived invariants ran against an isolated
           executor with nothing skipped.
         </li>
+        <li>
+          <strong>L5 formally verified</strong> - the proof obligations are discharged by the Z3
+          solver and the model checkers, and a current Proof Certificate records them.
+        </li>
       </ul>
 
       <h2>Run it</h2>
@@ -144,7 +199,7 @@ export default function Verification() {
 
       <h2>Wiring the levels</h2>
       <p>
-        L0 needs nothing. L1 through L4 hang off <code>nifra.assurance.ts</code>, and each one you
+        L0 needs nothing. L1 through L5 hang off <code>nifra.assurance.ts</code>, and each one you
         configure is a level you can start claiming.
       </p>
       <CodeBlock code={CONFIG} lang="ts" />
@@ -196,11 +251,70 @@ export default function Verification() {
       </p>
       <CodeBlock code={CONTRACTS} lang="ts" />
 
+      <h2 id="formal-verification">L5: formal verification</h2>
+      <p>
+        L4 tries many inputs. L5 proves a property for every input the proof covers, and returns a
+        counterexample when it does not hold. The CLI includes the verifier. Add{" "}
+        <code>@nifrajs/verify</code> to write proofs of your own, and install{" "}
+        <a href="https://github.com/Z3Prover/z3">Z3</a>; set <code>NIFRA_Z3_PATH</code> when the
+        binary is not in a standard place.
+      </p>
+      <CodeBlock code={"bun add -d @nifrajs/verify"} lang="sh" />
+
+      <h3>What gets checked</h3>
+      <ul>
+        <li>
+          Modules marked <code>"use nifra-verified"</code> must stay inside a TypeScript subset the
+          prover can model.
+        </li>
+        <li>Policy and contract proofs, solved by Z3.</li>
+        <li>Frontend state machines and predictive UI convergence, explored by a model checker.</li>
+        <li>A static check that SQL queries are scoped to a tenant.</li>
+      </ul>
+      <p>
+        With <code>verification.auto</code>, obligations are extracted from your code without extra
+        proof files. Write a proof yourself for an invariant only your domain knows:
+      </p>
+      <CodeBlock code={POLICY} />
+      <CodeBlock code={PROOF} />
+
+      <h3>Run it</h3>
+      <CodeBlock code={VERIFY} lang="sh" />
+      <p>
+        <code>--sign &lt;key-ref&gt;</code> signs the certificate with Ed25519, and{" "}
+        <code>requireSignature</code> makes L5 fail without a valid signature.{" "}
+        <code>--sarif</code> writes diagnostics for code scanning. <code>requireRouteProofs</code>{" "}
+        makes every matching route carry a proof. <code>nifra verify</code> no longer runs your
+        package scripts; use <code>nifra verify --release</code> for that.
+      </p>
+
+      <h3>What a pass does not mean</h3>
+      <ul>
+        <li>
+          Model checks are bounded: they cover the states and inputs the proof declares, up to{" "}
+          <code>maxStates</code>.
+        </li>
+        <li>
+          Reachability is not termination. Proving that some path leads back to idle does not prove
+          that every run settles.
+        </li>
+        <li>
+          Declared boundaries around external I/O are assumptions. The certificate lists them as
+          assumed, not proved.
+        </li>
+      </ul>
+      <p>
+        <code>examples/verified-app</code> reaches L5 across a backend and a frontend.{" "}
+        <code>@nifrajs/verify-core</code> is the same engine without the Nifra adapter.
+      </p>
+
       <h2>For coding agents</h2>
       <p>
         The <code>nifra_levels</code> MCP tool returns the same{" "}
         <code>{"{ achieved, levels[] }"}</code> report. An agent can read what its change proved, and a
-        level that regressed comes back with the reason it broke.
+        level that regressed comes back with the reason it broke. <code>nifra_verify</code> returns{" "}
+        <code>NF-V###</code> diagnostics with counterexamples or the shortest failing trace. Signing
+        is available from the CLI only.
       </p>
     </div>
   )

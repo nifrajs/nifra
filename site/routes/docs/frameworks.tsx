@@ -236,6 +236,11 @@ export default function Frameworks() {
         </li>
       </ul>
 
+      <p>
+        To write islands in Rust or Blood instead of a JavaScript framework, see{" "}
+        <a href={href({ to: "/docs/wasm-frontends" })}>Rust and Blood frontends</a>.
+      </p>
+
       <h2>One line changes</h2>
       <p>
         The adapter is the only framework-specific choice on the server. Swap it and the entire app -
