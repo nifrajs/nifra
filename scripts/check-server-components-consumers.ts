@@ -8,6 +8,7 @@ import {
   CERTIFIED_COMPONENT_REACT,
   CERTIFIED_COMPONENT_VITE,
 } from "../packages/web/src/internal/certified-components.ts"
+import { selectedAdapters } from "./server-components-matrix.ts"
 
 const root = resolve(import.meta.dirname, "..")
 const scratch = await realpath(await mkdtemp(resolve(tmpdir(), "nifra-components-consumers-")))
@@ -234,7 +235,7 @@ try {
   await mkdir(apps)
   for (const name of ["schema.shared.ts", "benchmark.backend.ts", "measure.frontend.ts"])
     await cp(resolve(fixture, name), resolve(apps, name))
-  for (const adapter of ["react", "vue", "svelte", "solid", "preact"]) {
+  for (const adapter of selectedAdapters()) {
     const app = resolve(apps, adapter)
     await cp(
       adapter === "react"
@@ -292,7 +293,7 @@ try {
     JSON.stringify(
       {
         status: "passed",
-        adapters: ["react", "vue", "svelte", "solid", "preact"],
+        adapters: selectedAdapters(),
         packages: [...needed],
         mode: "isolated-tarballs",
         sourceAliases: false,

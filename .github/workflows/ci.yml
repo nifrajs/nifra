@@ -246,7 +246,7 @@ jobs:
         run: node packages/web/node_modules/playwright/cli.js install --with-deps chromium firefox webkit
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/nifra-playwright
-      - name: All five adapters and every runtime, browser and lifecycle row
+      - name: All five adapters on every runtime, browser suites on dev and current Node
         run: bun run check:server-components
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/nifra-playwright
