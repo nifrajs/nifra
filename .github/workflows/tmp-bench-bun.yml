@@ -8,7 +8,9 @@ jobs:
   bun:
     name: HTTP + Real-world (Bun) #${{ matrix.copy }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 300
+    timeout-minutes: 90
+    env:
+      BENCH_ROUNDS: "10"
     strategy:
       fail-fast: false
       matrix:
@@ -43,12 +45,12 @@ jobs:
           mkdir -p bench-ci
           lscpu | grep "Model name"
           bun run bench/ci/run.ts --suite http --runtime bun \
-            --min-runs 8 --max-runs 10 --max-ci-width 5 --pin --out bench-ci/http-bun.json
+            --min-runs 1 --max-runs 1 --max-ci-width 5 --pin --out bench-ci/http-bun.json
           python3 -I .github/tmp-summary.py bench-ci/http-bun.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Real-world
         run: |
           mkdir -p bench-ci
           lscpu | grep "Model name"
           bun run bench/ci/run.ts --suite realworld --runtime bun \
-            --min-runs 8 --max-runs 10 --max-ci-width 5 --pin --out bench-ci/realworld-bun.json
+            --min-runs 1 --max-runs 1 --max-ci-width 5 --pin --out bench-ci/realworld-bun.json
           python3 -I .github/tmp-summary.py bench-ci/realworld-bun.json | tee -a "$GITHUB_STEP_SUMMARY"
