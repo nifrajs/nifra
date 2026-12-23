@@ -1,5 +1,68 @@
 # @nifrajs/cli
 
+## 5.21.0
+
+### Minor Changes
+
+- f3069ac: Add L5 formal verification on `@nifrajs/verify-core`: `@nifrajs/verify`, `nifra verify`, route
+  binding, proof certificates for a project and zero-code auto-extraction.
+  
+  What a proof claims is narrower than "the code is correct":
+  
+  - Integer domains are JavaScript's safe range, and arithmetic that can leave it is not proved.
+    Arithmetic on reals is not modelled. A TypeScript `number` in an extracted proof is a real.
+  - A route is proved through a helper only when its handler answers with that helper.
+  - `defineAgentCapability` predictors get no extracted convergence proof: declare
+    `definePredictiveProof` with a server model.
+  - A state-machine liveness rule shows that a target state stays reachable, not that every run gets there.
+  
+  `nifra verify` and the `nifra_verify` MCP tool now run formal verification. The package-script
+  feedback plan they ran by default is gone; `--release` still runs the release plan.
+  
+  A route is proved through a helper only when the registration the running app reports uses a handler
+  that does nothing but pass validated request values to it and return the result. Arithmetic has to be
+  exact only on the paths that run it.
+  
+  `defineAssuranceConfig` accepts a `verification` block, typed as `FormalVerificationConfig` in
+  `@nifrajs/core/assurance`, that configures what `nifra verify` proves and how its certificate is signed.
+- 8ce1f2d: `@nifrajs/web-blood` (experimental, published under the `experimental` npm dist-tag) adds a Blood/WASM render adapter, lazy islands, a schema to Blood
+  contract generator and build planning plugins. `nifra check` and `nifra contracts snapshot` refresh
+  `.nifra/blood-contracts/contracts.blood` in a Blood project, and `nifra check` fails when `.blood/` is
+  tracked in Git.
+
+### Patch Changes
+
+- Updated dependencies [e422a47]
+- Updated dependencies [11c0754]
+- Updated dependencies [bc1f9fd]
+- Updated dependencies [f3069ac]
+- Updated dependencies [a6a1f35]
+- Updated dependencies [e68f5d3]
+- Updated dependencies [98526da]
+- Updated dependencies [eeb9e00]
+- Updated dependencies [3135d79]
+- Updated dependencies [11c0754]
+- Updated dependencies [532f1e1]
+- Updated dependencies [889b840]
+- Updated dependencies [7cc6ec3]
+- Updated dependencies [8ce1f2d]
+- Updated dependencies [8ce1f2d]
+  - @nifrajs/core@5.21.0
+  - @nifrajs/web@5.21.0
+  - @nifrajs/verify@5.21.0
+  - @nifrajs/verify-core@5.21.0
+  - @nifrajs/schema@5.21.0
+  - @nifrajs/web-blood@5.21.0
+  - @nifrajs/web-rust@5.21.0
+  - @nifrajs/client@5.21.0
+  - @nifrajs/i18n@5.21.0
+  - @nifrajs/mcp@5.21.0
+  - @nifrajs/testing@5.21.0
+  - @nifrajs/agent-review@5.21.0
+  - @nifrajs/mcp-db@5.21.0
+  - @nifrajs/runner@5.21.0
+  - @nifrajs/utils@5.21.0
+
 ## 5.20.0
 
 ### Minor Changes

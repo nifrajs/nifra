@@ -1,5 +1,12 @@
 # @nifrajs/acp
 
+## 5.21.0
+
+### Patch Changes
+
+- @nifrajs/agent-protocol@5.21.0
+  - @nifrajs/utils@5.21.0
+
 ## 5.20.0
 
 ### Patch Changes

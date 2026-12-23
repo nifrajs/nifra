@@ -1,5 +1,26 @@
 # @nifrajs/web
 
+## 5.21.0
+
+### Patch Changes
+
+- 11c0754: Clarify how the client build checks plugin-loaded `import.meta.glob` calls when Bun 1.5 expands them. This updates documentation and tests only.
+- 98526da: Faster output contracts in `bun compile` executables: the projector that strips undeclared fields now
+  uses closures there instead of generated code, which such an executable only interprets. Under a JIT
+  nothing changes. The detection both this and `t` validation use lives in `@nifrajs/core`.
+- Updated dependencies [e422a47]
+- Updated dependencies [bc1f9fd]
+- Updated dependencies [f3069ac]
+- Updated dependencies [98526da]
+- Updated dependencies [eeb9e00]
+- Updated dependencies [11c0754]
+- Updated dependencies [532f1e1]
+- Updated dependencies [889b840]
+- Updated dependencies [7cc6ec3]
+  - @nifrajs/core@5.21.0
+  - @nifrajs/island-trigger@5.21.0
+  - @nifrajs/utils@5.21.0
+
 ## 5.20.0
 
 ### Minor Changes

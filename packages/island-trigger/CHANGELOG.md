@@ -1,5 +1,9 @@
 # @nifrajs/island-trigger
 
+## 5.21.0
+
+No changes in this release.
+
 ## 5.20.0
 
 ### Patch Changes

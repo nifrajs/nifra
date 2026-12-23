@@ -1,5 +1,64 @@
 # @nifrajs/core
 
+## 5.21.0
+
+### Minor Changes
+
+- f3069ac: Add L5 formal verification on `@nifrajs/verify-core`: `@nifrajs/verify`, `nifra verify`, route
+  binding, proof certificates for a project and zero-code auto-extraction.
+  
+  What a proof claims is narrower than "the code is correct":
+  
+  - Integer domains are JavaScript's safe range, and arithmetic that can leave it is not proved.
+    Arithmetic on reals is not modelled. A TypeScript `number` in an extracted proof is a real.
+  - A route is proved through a helper only when its handler answers with that helper.
+  - `defineAgentCapability` predictors get no extracted convergence proof: declare
+    `definePredictiveProof` with a server model.
+  - A state-machine liveness rule shows that a target state stays reachable, not that every run gets there.
+  
+  `nifra verify` and the `nifra_verify` MCP tool now run formal verification. The package-script
+  feedback plan they ran by default is gone; `--release` still runs the release plan.
+  
+  A route is proved through a helper only when the registration the running app reports uses a handler
+  that does nothing but pass validated request values to it and return the result. Arithmetic has to be
+  exact only on the paths that run it.
+  
+  `defineAssuranceConfig` accepts a `verification` block, typed as `FormalVerificationConfig` in
+  `@nifrajs/core/assurance`, that configures what `nifra verify` proves and how its certificate is signed.
+- 7cc6ec3: End-to-end types for replies built with `c.json` and `c.text`, and for declared error bodies.
+  
+  - `c.json(body, status)` carries its status and body to the client, as `status()` does. A route that
+    answers only with `c.json` types `data` as that body; it was `never`, which accepted any use.
+  - A body returned at a status that `response`, `errors` or a contract's `responses` declares must
+    match that schema, or the handler does not compile.
+  - A contract's `responses` schemas for non-2xx statuses now reach the client's types.
+  
+  These can surface compile errors in code that was already wrong at runtime, or that relied on `data`
+  being `never`. A test that sends a deliberately wrong body needs a cast on that value.
+
+### Patch Changes
+
+- e422a47: `c.boundedBody()` on `@nifrajs/node-engine` returns the bytes the server holds instead of a copy. Do not write to or transfer them if anything reads the same body again.
+- bc1f9fd: Lower server CPU per JSON `POST` on Deno: a body that has fully arrived is read in one step through
+  Deno's buffered reader. A body still arriving is read with `text()` as before, and a leading byte
+  order mark is accepted either way.
+- 98526da: Faster output contracts in `bun compile` executables: the projector that strips undeclared fields now
+  uses closures there instead of generated code, which such an executable only interprets. Under a JIT
+  nothing changes. The detection both this and `t` validation use lives in `@nifrajs/core`.
+- eeb9e00: Read a runtime-framed JSON body directly on the fused POST lane, which lowers server CPU per request.
+- 11c0754: On Bun 1.5, the single-copy preload now lets tools check another project's installed packages without substituting the current workspace's copy.
+- 532f1e1: Single-copy resolution reaches dependencies hoisted to a linked workspace's root when there is no
+  `.git` directory, as in a container image. The nearest ancestor declaring `workspaces` bounds the
+  lookup.
+- 889b840: On Bun, a route that sets its own header while the app also declares `responseHeaders()` now renders
+  JSON the same way as one that only sets headers per request. Responses are unchanged.
+- Updated dependencies [e422a47]
+- Updated dependencies [bc1f9fd]
+- Updated dependencies [eeb9e00]
+- Updated dependencies [889b840]
+- Updated dependencies [7cc6ec3]
+  - @nifrajs/kit@5.21.0
+
 ## 5.20.0
 
 ### Minor Changes

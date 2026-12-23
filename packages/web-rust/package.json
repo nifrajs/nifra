@@ -1,6 +1,6 @@
 {
   "name": "@nifrajs/web-rust",
-  "version": "5.20.0",
+  "version": "5.21.0",
   "description": "High-speed native-DOM Rust/WASM frontend adapter and 3-lane binary DOM bridge for @nifrajs/web.",
   "keywords": [
     "bun",

@@ -305,19 +305,19 @@
   "bundle": [
     {
       "name": "Hono",
-      "version": "4.13.18",
+      "version": "4.13.26",
       "kb": 8.4
     },
     {
-      "name": "Nifra",
-      "version": "5.20.0",
-      "kb": 42.5,
-      "you": true
+      "name": "Elysia",
+      "version": "2.0.0-rc.11",
+      "kb": 38.3
     },
     {
-      "name": "Elysia",
-      "version": "1.4.32",
-      "kb": 101
+      "name": "Nifra",
+      "version": "5.21.0",
+      "kb": 42.4,
+      "you": true
     }
   ],
   "proof": [
