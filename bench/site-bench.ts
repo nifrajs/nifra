@@ -329,11 +329,18 @@ const HTTP_PACKAGES: Readonly<Record<string, string>> = {
   hono: "hono",
 }
 
+const HYPER_VERSION = (): string =>
+  manifestVersion(
+    join(import.meta.dir, "node_modules", "hyper-framework", "packages", "core", "package.json"),
+  )
+
 /** The version a published HTTP row carries. */
 export function httpFrameworkVersion(framework: string): string {
   if (framework === "nifra") return NIFRA_VERSION
   if (framework === "nifra-uws") return NODE_UWS_VERSION
   if (framework === "nifra-engine") return NODE_ENGINE_VERSION
+  // Hyper is installed from its repository, whose root manifest carries no version.
+  if (framework === "hyper") return HYPER_VERSION()
   const pkg = HTTP_PACKAGES[framework]
   if (pkg === undefined) throw new Error(`no package recorded for HTTP framework ${framework}`)
   return packageVersion(pkg)
@@ -458,7 +465,7 @@ export function httpWorkloadsFromResults(
     title: string
     frameworks: readonly string[]
   }> = [
-    { key: "bun", title: "Bun", frameworks: ["nifra", "fastify", "elysia", "hono"] },
+    { key: "bun", title: "Bun", frameworks: ["nifra", "fastify", "elysia", "hono", "hyper"] },
     {
       key: "node",
       title: "Node",
@@ -474,6 +481,7 @@ export function httpWorkloadsFromResults(
     fastify: "Fastify",
     express: "Express",
     hono: "Hono",
+    hyper: "Hyper",
   }
   const format = (rps: number): string => Math.round(rps).toLocaleString("en-US")
   const tables: HttpWorkloadTable[] = []
@@ -537,7 +545,7 @@ export function httpRealworldFromResults(
     title: string
     frameworks: readonly string[]
   }> = [
-    { key: "bun", title: "Bun", frameworks: ["nifra", "fastify", "elysia", "hono"] },
+    { key: "bun", title: "Bun", frameworks: ["nifra", "fastify", "elysia", "hono", "hyper"] },
     {
       key: "node",
       title: "Node",
@@ -553,6 +561,7 @@ export function httpRealworldFromResults(
     fastify: "Fastify",
     express: "Express",
     hono: "Hono",
+    hyper: "Hyper",
   }
   const format = (rps: number): string => Math.round(rps).toLocaleString("en-US")
   const ok = (n: number | undefined): n is number => n !== undefined && Number.isFinite(n) && n > 0

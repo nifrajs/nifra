@@ -72,7 +72,7 @@ const WORKLOADS: readonly string[] = FULL
   : ["GET /users/:id", "POST /users"]
 // Canonical row order per section (ceiling last in each list is fine - rows are re-sorted by rps).
 const FRAMEWORKS: Record<string, readonly string[]> = {
-  bun: ["nifra", "elysia", "hono", "fastify", "bun-native"],
+  bun: ["nifra", "elysia", "hono", "hyper", "fastify", "bun-native"],
   node: ["nifra", "nifra-uws", "hono", "fastify", "express", "elysia", "node-raw"],
   deno: ["nifra", "hono", "elysia", "fastify", "deno-raw"],
 }

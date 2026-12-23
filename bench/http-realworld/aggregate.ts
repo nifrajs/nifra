@@ -77,7 +77,7 @@ const WORKLOADS: readonly string[] = [
   BODY_WORKLOAD,
 ]
 const FRAMEWORKS: Record<string, readonly string[]> = {
-  bun: ["nifra", "elysia", "hono", "fastify", "bun-native"],
+  bun: ["nifra", "elysia", "hono", "hyper", "fastify", "bun-native"],
   node: ["nifra", "nifra-uws", "hono", "fastify", "express", "elysia", "node-raw"],
   deno: ["nifra", "hono", "elysia", "fastify", "deno-raw"],
 }
