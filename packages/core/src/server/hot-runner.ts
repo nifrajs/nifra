@@ -600,37 +600,26 @@ export function buildFusedBodyRunner<Ctx>(
   ): T => bareError(state, err, ctx, finalize, wrapResponse)
 
   const applyDeco = compileDecorations(decorations)
-  const runHandler = <T>(
+  // The asynchronous halves are functions of their own. A function that declares a closure allocates the
+  // variables it captures on every call, branch taken or not, so the synchronous path declares none.
+  const awaitOutput = <T>(
+    output: Promise<HandlerResult>,
     ctx: RawContext,
     finalize: Finalize<T>,
     wrapResponse: Wrap<T>,
-  ): MaybePromise<T> => {
-    if (applyDeco !== undefined) applyDeco(ctx)
-    let output: MaybePromise<HandlerResult>
-    try {
-      output = handler(ctx)
-    } catch (err) {
-      return logError(err, ctx, finalize, wrapResponse)
-    }
-    if (output instanceof Promise) {
-      return output.then(
-        (result) => {
-          try {
-            return finalize(result, responseSet(ctx), ctx)
-          } catch (err) {
-            return logError(err, ctx, finalize, wrapResponse)
-          }
-        },
-        (err) => logError(err, ctx, finalize, wrapResponse),
-      )
-    }
-    try {
-      return finalize(output, responseSet(ctx), ctx)
-    } catch (err) {
-      return logError(err, ctx, finalize, wrapResponse)
-    }
-  }
+  ): Promise<T> =>
+    output.then(
+      (result) => {
+        try {
+          return finalize(result, responseSet(ctx), ctx)
+        } catch (err) {
+          return logError(err, ctx, finalize, wrapResponse)
+        }
+      },
+      (err) => logError(err, ctx, finalize, wrapResponse),
+    )
 
+  // Its callers hold the `try`: a throw from validation handling, the handler or the renderer lands there.
   const runValidated = <T>(
     result: StandardResult<unknown>,
     ctx: RawContext,
@@ -639,8 +628,29 @@ export function buildFusedBodyRunner<Ctx>(
   ): MaybePromise<T> => {
     if (result.issues !== undefined) return wrapResponse(plainValidationError(result.issues))
     ctx.body = result.value
-    return runHandler(ctx, finalize, wrapResponse)
+    if (applyDeco !== undefined) applyDeco(ctx)
+    const output: MaybePromise<HandlerResult> = handler(ctx)
+    return output instanceof Promise
+      ? awaitOutput(output, ctx, finalize, wrapResponse)
+      : finalize(output, responseSet(ctx), ctx)
   }
+
+  const awaitValidation = <T>(
+    validation: Promise<StandardResult<unknown>>,
+    ctx: RawContext,
+    finalize: Finalize<T>,
+    wrapResponse: Wrap<T>,
+  ): Promise<T> =>
+    validation.then(
+      (settled) => {
+        try {
+          return runValidated(settled, ctx, finalize, wrapResponse)
+        } catch (err) {
+          return logError(err, ctx, finalize, wrapResponse)
+        }
+      },
+      (err) => logError(err, ctx, finalize, wrapResponse),
+    )
 
   const runParsed = <T>(
     parsed: unknown,
@@ -648,26 +658,11 @@ export function buildFusedBodyRunner<Ctx>(
     finalize: Finalize<T>,
     wrapResponse: Wrap<T>,
   ): MaybePromise<T> => {
-    let validation: ReturnType<(typeof bodySchema)["~standard"]["validate"]>
     try {
-      validation = bodySchema["~standard"].validate(parsed)
-    } catch (err) {
-      return logError(err, ctx, finalize, wrapResponse)
-    }
-    if (validation instanceof Promise) {
-      return validation.then(
-        (settled) => {
-          try {
-            return runValidated(settled, ctx, finalize, wrapResponse)
-          } catch (err) {
-            return logError(err, ctx, finalize, wrapResponse)
-          }
-        },
-        (err) => logError(err, ctx, finalize, wrapResponse),
-      )
-    }
-    try {
-      return runValidated(validation, ctx, finalize, wrapResponse)
+      const validation = bodySchema["~standard"].validate(parsed)
+      return validation instanceof Promise
+        ? awaitValidation(validation, ctx, finalize, wrapResponse)
+        : runValidated(validation, ctx, finalize, wrapResponse)
     } catch (err) {
       return logError(err, ctx, finalize, wrapResponse)
     }
@@ -706,6 +701,24 @@ export function buildFusedBodyRunner<Ctx>(
     )
   }
 
+  // Out of the runner for the same reason as `awaitOutput`: every POST enters the runner.
+  const awaitParams = <T>(
+    validation: Promise<StandardResult<unknown>>,
+    source: RequestSource,
+    ctx: RawContext,
+    finalize: Finalize<T>,
+    wrapResponse: Wrap<T>,
+  ): Promise<T> =>
+    validation.then(
+      (settled) => {
+        if (settled.issues !== undefined) return wrapResponse(plainValidationError(settled.issues))
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the route's params schema defines this validated output; RawContext erases its route-specific type.
+        ctx.params = settled.value as Record<string, string>
+        return readBody(source, ctx, finalize, wrapResponse)
+      },
+      (err) => logError(err, ctx, finalize, wrapResponse),
+    )
+
   return (
     source,
     params,
@@ -728,16 +741,7 @@ export function buildFusedBodyRunner<Ctx>(
       return logError(err, ctx, finalize, wrapResponse)
     }
     if (validation instanceof Promise) {
-      return validation.then(
-        (settled) => {
-          if (settled.issues !== undefined)
-            return wrapResponse(plainValidationError(settled.issues))
-          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the route's params schema defines this validated output; RawContext erases its route-specific type.
-          ctx.params = settled.value as Record<string, string>
-          return readBody(source, ctx, finalize, wrapResponse)
-        },
-        (err) => logError(err, ctx, finalize, wrapResponse),
-      )
+      return awaitParams(validation, source, ctx, finalize, wrapResponse)
     }
     if (validation.issues !== undefined)
       return wrapResponse(plainValidationError(validation.issues))
