@@ -67,6 +67,12 @@ describe("schemaToBlood shapes", () => {
     expect(out).toContain("pub max: T1RowMax,")
   })
 
+  test("a variant spelled like a keyword is renamed", () => {
+    const out = schemaToBlood("Who", { enum: ["self", "string"] })
+    expect(out).toContain('@std.Json(rename: "self")\n  SelfValue,')
+    expect(out).toContain('@std.Json(rename: "string")\n  StringValue,')
+  })
+
   test("a cyclic schema ends in std.json.Value", () => {
     const node: { type: "object"; properties: Record<string, BloodSchemaNode> } = {
       type: "object",

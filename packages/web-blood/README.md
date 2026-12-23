@@ -31,7 +31,7 @@ bun add @nifrajs/web-blood@experimental
 
 ## Guest ABI
 
-What a Blood module built with `--target wasm32-unknown-unknown --emit cdylib` exchanges with the loader (checked against Blood 0.0.19; [`examples/web-blood`](../../examples/web-blood) is a working island):
+What a Blood module built with `--target wasm32-unknown-unknown --emit cdylib` exchanges with the loader (checked against Blood 0.0.19; [`examples/web-blood`](https://github.com/nifrajs/nifra/tree/main/examples/web-blood) is a working island):
 
 | Direction | Name | Notes |
 | --- | --- | --- |
@@ -41,6 +41,8 @@ What a Blood module built with `--target wasm32-unknown-unknown --emit cdylib` e
 | export | `blood_alloc`, `blood_free` | emitted by Blood; the loader places strings with them |
 
 Blood has no mutable globals, so an island keeps its state in what it binds, such as handler ids.
+
+Input and change events call `on_str_evt(event, handler, len) -> i32` after the value is copied to the address `scratch_ptr(len)` returned, so a guest needs both and a buffer it can find again. A Blood island cannot, and the loader throws on such an event.
 
 ## Security Controls
 

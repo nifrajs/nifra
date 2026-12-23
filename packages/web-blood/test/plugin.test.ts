@@ -134,4 +134,24 @@ describe("@nifrajs/web-blood/plugin", () => {
     })
     expect(otherResolved).toBeUndefined()
   })
+
+  test("a manifest at the filesystem root keeps the root as its directory", () => {
+    for (const [manifestPath, cwd] of [
+      ["/package.blood", "/"],
+      ["C:\\package.blood", "C:\\"],
+      ["package.blood", "."],
+    ] as const) {
+      expect(buildBloodWasmCommand({ manifestPath, packageName: "a" }).cwd).toBe(cwd)
+    }
+    const root = buildBloodWasmCommand({ manifestPath: "/package.blood", packageName: "a" })
+    expect(root.outputWasmPath).toBe("/target/wasm32/release/a.wasm")
+  })
+
+  test("Bun accepts the namespace of a dotted package name", async () => {
+    const result = await Bun.build({
+      entrypoints: ["nifra-blood:ui.core"],
+      plugins: [bloodBunPlugin("ssr", { manifestPath: "package.blood", packageName: "ui.core" })],
+    })
+    expect(await result.outputs[0]?.text()).toContain("ui_core.wasm")
+  })
 })

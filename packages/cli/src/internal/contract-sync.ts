@@ -1,6 +1,6 @@
 /** Opt-in detection and write-if-changed shared by the Rust and Blood contract generators. */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { dirname, isAbsolute, join, relative, resolve } from "node:path"
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 
 export interface ContractsSyncResult {
   readonly path: string
@@ -53,7 +53,7 @@ export function syncGeneratedContract(
   const root = resolve(cwd)
   const fullPath = resolve(root, relPath)
   const inside = relative(root, fullPath)
-  if (inside.startsWith("..") || isAbsolute(inside)) {
+  if (inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
     throw new Error(`@nifrajs/cli: outFile "${relPath}" must stay inside project root "${cwd}"`)
   }
   const stale = readOptionalUtf8(fullPath) !== content

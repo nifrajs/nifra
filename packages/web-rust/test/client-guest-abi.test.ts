@@ -13,7 +13,11 @@ afterEach(() => {
 })
 
 /** Stands in for a compiled module, so the loader's half of the guest ABI runs without a toolchain. */
-async function load(exports: Record<string, unknown>, props?: unknown) {
+async function load(
+  exports: Record<string, unknown>,
+  props?: unknown,
+  signal = new AbortController().signal,
+) {
   let imports: Record<string, Record<string, unknown>> = {}
   spies.push(
     spyOn(WebAssembly, "compile").mockResolvedValue(testCast<WebAssembly.Module>({})),
@@ -28,6 +32,7 @@ async function load(exports: Record<string, unknown>, props?: unknown) {
   await loadWasmBridge(root, new ArrayBuffer(0), {
     doc: testCast({ createElement: () => ({}) }),
     props,
+    signal,
   })
   return imports
 }
@@ -62,5 +67,15 @@ describe("guests that import from env and export their allocator", () => {
       "could not allocate",
     )
     await expect(load(init, 1)).rejects.toThrow("must export `scratch_ptr(byteLen)`")
+  })
+
+  test("a load aborted during instantiation never starts the guest", async () => {
+    const calls: string[] = []
+    const stopped = new AbortController()
+    stopped.abort()
+    await expect(
+      load({ nifra_start: () => calls.push("start") }, undefined, stopped.signal),
+    ).rejects.toThrow("aborted")
+    expect(calls).toEqual([])
   })
 })

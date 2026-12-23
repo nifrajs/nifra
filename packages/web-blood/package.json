@@ -68,6 +68,7 @@
     "src",
     "CHANGELOG.md",
     "LICENSE",
+    "LLM.md",
     "README.md"
   ],
   "sideEffects": false,

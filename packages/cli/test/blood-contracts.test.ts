@@ -10,6 +10,8 @@ import {
   reflectedRoutesToBloodInputs,
   syncBloodContracts,
 } from "../src/blood-contracts.ts"
+import { legacyRules } from "../src/rules/legacy.ts"
+import { projectFacts } from "./rule-facts.ts"
 
 const sampleRoutes: readonly ReflectedRoute[] = [
   {
@@ -108,6 +110,19 @@ describe("nifra check Blood contract codegen integration", () => {
     }
   })
 
+  it("accepts a directory whose name only starts with two dots", () => {
+    const dir = mkdtempSync(join(tmpdir(), "nifra-blood-dots-"))
+    try {
+      const outFile = "..contracts/c.blood"
+      expect(syncBloodContracts(dir, sampleRoutes, { outFile }).written).toBe(true)
+      expect(() => syncBloodContracts(dir, sampleRoutes, { outFile: "../c.blood" })).toThrow(
+        "must stay inside",
+      )
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it("finds a tracked store at any depth", () => {
     const dir = mkdtempSync(join(tmpdir(), "nifra-blood-store-"))
     try {
@@ -120,8 +135,26 @@ describe("nifra check Blood contract codegen integration", () => {
       const result = checkBloodStoreHygiene(dir)
       expect(result.ok).toBe(false)
       expect(result.trackedFiles).toEqual(["ui/.blood/objects/nested"])
+
+      // The command the message prescribes clears it.
+      const command = /`git (rm [^`]+)`/.exec(result.message ?? "")?.[1] ?? ""
+      git(...command.split(" ").map((part) => part.replaceAll("'", "")))
+      expect(checkBloodStoreHygiene(dir).ok).toBe(true)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  it("reports a tracked store without the contract snapshot recipe", async () => {
+    const rule = legacyRules.find((candidate) => candidate.code === "NF-K001")
+    const facts = projectFacts("backend/app.ts", "")
+    const project = {
+      ...facts,
+      check: { ...facts.check, contracts: { ...facts.check.contracts, trackedStore: "tracked" } },
+    }
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the contract rule reads only `ctx.project`.
+    const found = await rule?.scan({ project } as never)
+    expect(found?.[0]).toMatchObject({ severity: "error", message: "tracked" })
+    expect(found?.[0]?.fix).toBeUndefined()
   })
 })

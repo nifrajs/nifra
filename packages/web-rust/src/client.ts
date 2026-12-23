@@ -238,6 +238,8 @@ export interface LoadWasmBridgeOptions {
   readonly props?: unknown
   /** Maximum UTF-8 byte length allowed for serialized `props` copied into WASM memory (default 256 KiB). */
   readonly maxPropsBytes?: number
+  /** Aborting before the guest starts rejects the load, so a stopped island never touches the DOM. */
+  readonly signal?: AbortSignal
 }
 
 const PROPS_ENCODER = new TextEncoder()
@@ -305,6 +307,10 @@ export async function loadWasmBridge(
     instance = await WebAssembly.instantiate(mod, imports)
   }
 
+  if (docOrOptions !== undefined && !("createElement" in docOrOptions)) {
+    docOrOptions.signal?.throwIfAborted()
+  }
+
   const rawExports = instance.exports
   const memory = rawExports.memory
   if (!(memory instanceof WebAssembly.Memory)) {
@@ -346,9 +352,13 @@ export async function loadWasmBridge(
     },
     on_str_evt(evtType: number, handlerId: number, byteLen: number): number {
       const fn = rawExports.on_str_evt
-      return typeof fn === "function"
-        ? Number(Reflect.apply(fn, undefined, [evtType, handlerId, byteLen]))
-        : 0
+      // The guest is told only the length, so it has to own the buffer the value was written to.
+      if (typeof fn !== "function" || typeof rawExports.scratch_ptr !== "function") {
+        throw new Error(
+          "@nifrajs/web-rust: WASM module must export `scratch_ptr(byteLen)` and `on_str_evt` to receive string events",
+        )
+      }
+      return Number(Reflect.apply(fn, undefined, [evtType, handlerId, byteLen]))
     },
   }
 

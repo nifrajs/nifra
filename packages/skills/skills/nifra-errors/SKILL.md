@@ -453,6 +453,22 @@ Docs: https://nifra.dev/docs/errors#schema-declaration
 
 Docs: https://nifra.dev/docs/errors#asset-invalid
 
+### NIFRA_BLOOD_OPTION
+
+**Cause:** A `@nifrajs/web-blood` option was refused: an unsafe `.wasm` URL or store path.
+
+**Fix:** Use a root-relative `.wasm` path or an HTTPS origin listed in `allowedOrigins`, and a `dbPath` without control characters.
+
+Docs: https://nifra.dev/docs/errors#blood-option
+
+### NIFRA_BLOOD_FETCH
+
+**Cause:** A Blood `.wasm` module answered with a non-success status.
+
+**Fix:** Build the module and serve it at the URL the island or plugin names.
+
+Docs: https://nifra.dev/docs/errors#blood-fetch
+
 ### NIFRA_HEADER_VALUE_INVALID
 
 **Cause:** A response header or cookie value was refused: a control character, a newline, a leading or trailing space, an illegal character in a cookie Domain or Path, a `__Host-` cookie with a Domain, a cookie over its size limit, or a framing header set statically.
@@ -660,22 +676,6 @@ Docs: https://nifra.dev/docs/errors#schema-parse
 **Fix:** Trigger initial DOM string registration and flushes from the exported `nifra_start` hook instead of the WASM start section.
 
 Docs: https://nifra.dev/docs/errors#wasm-bridge
-
-### NIFRA_BLOOD_OPTION
-
-**Cause:** A `@nifrajs/web-blood` option was refused: an unsafe `.wasm` URL or store path.
-
-**Fix:** Use a root-relative `.wasm` path or an HTTPS origin listed in `allowedOrigins`, and a `dbPath` without control characters.
-
-Docs: https://nifra.dev/docs/errors#blood-option
-
-### NIFRA_BLOOD_FETCH
-
-**Cause:** A Blood `.wasm` module answered with a non-success status.
-
-**Fix:** Build the module and serve it at the URL the island or plugin names.
-
-Docs: https://nifra.dev/docs/errors#blood-fetch
 
 ## `nifra check` findings
 

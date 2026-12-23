@@ -13,7 +13,7 @@ for (const args of [plan.checkArgs, plan.buildArgs]) {
     stdout: "inherit",
     stderr: "inherit",
   })
-  if (run.exitCode !== 0) process.exit(run.exitCode)
+  if (run.exitCode !== 0) process.exit(run.exitCode ?? 1)
 }
 
 const bundle = await Bun.build({

@@ -94,7 +94,7 @@ export function checkBloodStoreHygiene(cwd: string): BloodStoreHygieneResult {
       ok: false,
       trackedFiles,
       message:
-        "Untrusted `.blood/` compiler store files are tracked in Git. Run `git rm -r --cached .blood` and add `.blood/` to `.gitignore`.",
+        "Untrusted `.blood/` compiler store files are tracked in Git. Run `git rm -r --cached -- ':(glob)**/.blood/**'` and add `.blood/` to `.gitignore`.",
     }
   } catch {
     return { ok: true, trackedFiles: [] }

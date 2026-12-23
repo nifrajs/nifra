@@ -103,6 +103,7 @@ export function hydrateBloodIslands(
 ): () => void {
   const hosts = root.querySelectorAll("nifra-blood-island[data-island][data-wasm]")
   const disposers: Array<() => void> = []
+  const stopped = new AbortController()
   let disposed = false
 
   const registerInstance = (inst: NifraWasmInstance | undefined): void => {
@@ -144,7 +145,7 @@ export function hydrateBloodIslands(
 
     const maxPropsBytes = options.maxBytes ?? DEFAULT_MAX_PROPS_BYTES
     const handleError = (err: unknown): void => {
-      options.onError?.(host, err)
+      if (!stopped.signal.aborted) options.onError?.(host, err)
     }
     const stop = scheduleTrigger(
       strategy,
@@ -159,8 +160,10 @@ export function hydrateBloodIslands(
             handleError(err)
           }
         } else {
-          // A redirect would leave the origin `isAllowedWasmUrl` approved.
-          const response = fetch(wasmUrl, { redirect: "error" }).then((res) => {
+          // Neither a redirect nor a `<base href>` may leave the origin `isAllowedWasmUrl` approved.
+          const origin = globalThis.location?.origin
+          const url = origin === undefined ? wasmUrl : new URL(wasmUrl, origin).href
+          const response = fetch(url, { redirect: "error", signal: stopped.signal }).then((res) => {
             if (!res.ok) {
               throw new Error(`@nifrajs/web-blood: failed to fetch ${wasmUrl} (${res.status})`)
             }
@@ -169,6 +172,7 @@ export function hydrateBloodIslands(
           void loadWasmBridge(host, response, {
             props: parsedProps,
             maxPropsBytes,
+            signal: stopped.signal,
           })
             .then(registerInstance)
             .catch(handleError)
@@ -182,6 +186,7 @@ export function hydrateBloodIslands(
   return () => {
     if (disposed) return
     disposed = true
+    stopped.abort()
     for (const stop of disposers) stop()
   }
 }

@@ -363,6 +363,7 @@ class BloodCodegenCtx {
       if (base.charCodeAt(0) >= 48 && base.charCodeAt(0) <= 57) {
         base = `V${base}`
       }
+      if (BLOOD_KEYWORDS.has(base)) base = `${base}Value`
       let variant = base
       let idx = 2
       while (usedVariants.has(variant)) {

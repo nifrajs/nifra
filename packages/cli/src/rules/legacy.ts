@@ -136,6 +136,8 @@ interface LegacyFields {
   readonly fix?: string
   /** A recipe for this one finding, when the rule's findings are not all mechanically fixable. */
   readonly recipe?: Diagnostic["fix"]
+  /** Withholds the rule's canonical recipe from a finding it does not address. */
+  readonly noRecipe?: true
   readonly suggestion?: DiagnosticSuggestion
   readonly verify?: string
   readonly includeCode?: boolean
@@ -156,7 +158,7 @@ function legacyDiagnostic(rule: string, fields: LegacyFields): Diagnostic {
   const code = LEGACY_RULE_CODES[rule]
   if (code === undefined) throw new Error(`unknown legacy rule ${rule}`)
   const evidence = fields.evidence ?? fields.chain
-  const fix = fields.recipe ?? canonicalRecipe(rule)
+  const fix = fields.noRecipe ? undefined : (fields.recipe ?? canonicalRecipe(rule))
   const canonical: {
     verify?: string
     fix?: import("../diagnostics.ts").DiagnosticFix
@@ -1259,7 +1261,9 @@ const contractRule: CheckRule = {
               severity: "error",
               message: trackedStore,
               includeCode: true,
-              verify: "git ls-files .blood",
+              // `nifra fix` picks recipes by code, and a contract snapshot leaves the files tracked.
+              noRecipe: true,
+              verify: "git ls-files -- ':(glob)**/.blood/**'",
             }),
           ]
     return [...store, ...(await scanContractLock(ctx))]

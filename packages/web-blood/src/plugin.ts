@@ -91,7 +91,10 @@ export function buildBloodWasmCommand(options: BloodPluginOptions): BloodWasmBui
     options.manifestPath.lastIndexOf("/"),
     options.manifestPath.lastIndexOf("\\"),
   )
-  const manifestDir = lastSlash === -1 ? "" : options.manifestPath.slice(0, lastSlash)
+  // A root keeps its separator: `/package.blood` lives in `/`, not in the working directory.
+  const isRoot = lastSlash === 0 || options.manifestPath[lastSlash - 1] === ":"
+  const manifestDir =
+    lastSlash === -1 ? "" : options.manifestPath.slice(0, isRoot ? lastSlash + 1 : lastSlash)
   // Paths in the planned arguments are relative to `cwd`.
   const dbPath = options.dbPath ?? (profile === "release" ? ".nifra-blood-release-db" : null)
 
@@ -101,7 +104,9 @@ export function buildBloodWasmCommand(options: BloodPluginOptions): BloodWasmBui
 
   const targetDir = profile === "release" ? "release" : "debug"
   const wasmFile = `target/wasm32/${targetDir}/${artifactName}.wasm`
-  const outputWasmPath = manifestDir.length > 0 ? `${manifestDir}/${wasmFile}` : wasmFile
+  const dirPrefix =
+    manifestDir === "" || /[\\/]$/.test(manifestDir) ? manifestDir : `${manifestDir}/`
+  const outputWasmPath = `${dirPrefix}${wasmFile}`
 
   const buildArgs = [
     ...dbArgs,
@@ -172,7 +177,8 @@ function renderDomVirtualModule(publicUrl: string): string {
     `import { loadWasmBridge } from "@nifrajs/web-blood/client"`,
     `export const wasmUrl = ${JSON.stringify(publicUrl)}`,
     `export async function boot(root, options) {`,
-    `  const res = fetch(wasmUrl, { redirect: "error" }).then((r) => {`,
+    // Resolved against the origin, so a `<base href>` cannot move a root-relative module.
+    `  const res = fetch(new URL(wasmUrl, location.origin), { redirect: "error" }).then((r) => {`,
     `    if (!r.ok) throw new Error(\`@nifrajs/web-blood: failed to fetch \${wasmUrl} (\${r.status})\`)`,
     `    return r`,
     `  })`,
@@ -191,8 +197,8 @@ export function bloodBunPlugin(
 ): NifraBloodBunPlugin {
   const plan = buildBloodWasmCommand(options)
   const expectedSpec = `${VIRTUAL_PREFIX}${options.packageName}`
-  // One namespace per package. Bun refuses `.` there, and `$` cannot occur in a package name.
-  const namespace = `nifra-blood-${options.packageName.replaceAll(".", "$")}`
+  // One namespace per package. Bun refuses `.` there, and `@` cannot occur in a package name.
+  const namespace = `nifra-blood-${options.packageName.replaceAll(".", "@")}`
   return {
     name: `nifra-blood-${generate}-${options.packageName}`,
     setup(build) {

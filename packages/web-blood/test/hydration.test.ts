@@ -93,3 +93,29 @@ describe("instance disposal", () => {
     expect(await run(true)).toBe(1)
   })
 })
+
+describe("default loader and a moved document base", () => {
+  test("fetches from the origin, and a stopped island reports nothing", async () => {
+    Reflect.set(globalThis, "location", { origin: "https://app.example" })
+    let requested = ""
+    let signal: AbortSignal | null | undefined
+    globalThis.fetch = testCast<typeof fetch>((url: string, init: RequestInit) => {
+      requested = url
+      signal = init.signal
+      return Promise.reject(new Error("aborted"))
+    })
+    try {
+      const errors: unknown[] = []
+      const stop = hydrateBloodIslands(hostsOf(EAGER), {
+        onError: (_host, error) => errors.push(error),
+      })
+      stop()
+      await new Promise((resolve) => setImmediate(resolve))
+      expect(requested).toBe("https://app.example/assets/counter.wasm")
+      expect(signal?.aborted).toBe(true)
+      expect(errors).toEqual([])
+    } finally {
+      Reflect.deleteProperty(globalThis, "location")
+    }
+  })
+})
