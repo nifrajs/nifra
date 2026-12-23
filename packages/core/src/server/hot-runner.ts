@@ -9,11 +9,12 @@ import { decodeRouteParams } from "@nifrajs/kit/pattern"
 import { EMPTY_PARAMS } from "@nifrajs/kit/router/router"
 import { renderBareError } from "@nifrajs/kit/server/bare-error-lane"
 import { markTransportCap } from "@nifrajs/kit/server/body"
-import { readBodyFramedNow } from "@nifrajs/kit/server/body-lane"
+import { readBodyFramedNow, runtimeFramedJson } from "@nifrajs/kit/server/body-lane"
 import { NIFRA_PLATFORM_CLIENT_IP_DERIVED, resolveClientIp } from "@nifrajs/kit/server/client-ip"
 import { crossSiteFormRefused } from "@nifrajs/kit/server/form-origin"
 import { declaredHeaderNames, declaredHeaders, headerObjectOf } from "@nifrajs/kit/server/headers"
 import { isRoutableMethod, plainError } from "@nifrajs/kit/server/http"
+import { guardParsedValue } from "@nifrajs/kit/server/proto-guard"
 import { queryObjectOf } from "@nifrajs/kit/server/query"
 import { fusedRespond, fusedRespondNoSet, toResponse } from "@nifrajs/kit/server/respond"
 import {
@@ -677,8 +678,23 @@ export function buildFusedBodyRunner<Ctx>(
     ctx: RawContext,
     finalize: Finalize<T>,
     wrapResponse: Wrap<T>,
-  ): MaybePromise<T> =>
-    readBodyFramedNow(
+  ): MaybePromise<T> => {
+    // The common request skips the general lane: its nested continuations cost measurable server CPU
+    // per POST on Bun.
+    const framed = runtimeFramedJson(source, maxBodyBytes)
+    if (framed !== undefined) {
+      const invalid = (): T => wrapResponse(plainError(400, "invalid_json"))
+      return framed.json().then((parsed) => {
+        let value: unknown
+        try {
+          value = guardParsedValue(parsed, state.protoPoisoning)
+        } catch {
+          return invalid()
+        }
+        return runParsed(value, ctx, finalize, wrapResponse)
+      }, invalid)
+    }
+    return readBodyFramedNow(
       source,
       maxBodyBytes,
       state.protoPoisoning,
@@ -688,6 +704,7 @@ export function buildFusedBodyRunner<Ctx>(
       bodySchema,
       state.formOrigins,
     )
+  }
 
   return (
     source,
