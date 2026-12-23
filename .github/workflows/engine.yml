@@ -147,7 +147,7 @@ jobs:
           command -v timeout >/dev/null || limit=gtimeout
           command -v "$limit" >/dev/null || limit=""
           failed=""
-          for file in packages/node-engine/test-node/*.test.ts packages/node-engine/test/rust-runtime.test.mjs; do
+          for file in packages/node-engine/test-node/*.test.ts packages/node-engine/test-node/blackbox/*.test.mjs packages/node-engine/test/rust-runtime.test.mjs; do
             echo "::group::$file"
             ${limit:+$limit -k 10 240} node --test --test-timeout=120000 "$file" || failed="$failed $file"
             echo "::endgroup::"
@@ -203,7 +203,7 @@ jobs:
             echo "::group::$transport"
             LD_PRELOAD="$(gcc -print-file-name=libasan.so)" ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 \
               NIFRA_ENGINE_TRANSPORT="$transport" NIFRA_RUST_ENGINE_PATH="$RUNNER_TEMP/nifra_napi.node" \
-              node --test --test-timeout=180000 packages/node-engine/test-node/*.test.ts packages/node-engine/test/rust-runtime.test.mjs
+              node --test --test-timeout=180000 packages/node-engine/test-node/*.test.ts packages/node-engine/test-node/blackbox/*.test.mjs packages/node-engine/test/rust-runtime.test.mjs
             echo "::endgroup::"
           done
 
