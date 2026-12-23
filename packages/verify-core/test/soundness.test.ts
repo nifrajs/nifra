@@ -6,6 +6,7 @@ import { join } from "node:path"
 import {
   buildProofCertificate,
   checkVerifiedSubset,
+  defineContractProof,
   defineEquivalenceProof,
   definePolicyProof,
   definePredictiveProof,
@@ -14,6 +15,7 @@ import {
   parseProofCertificate,
   serializeProofCertificate,
   v,
+  verifyContractProof,
   verifyEquivalenceProof,
   verifyPolicyProof,
   verifyPredictiveCapability,
@@ -167,12 +169,12 @@ describe("a changed property changes the obligation's fingerprint", () => {
   })
 })
 
-describe("subset gate", () => {
-  const check = (source: string) =>
-    checkVerifiedSubset("frontend/a.ts", `"use nifra-verified"\n${source}\n`, {
-      target: "frontend",
-    })
+const check = (source: string) =>
+  checkVerifiedSubset("frontend/a.ts", `"use nifra-verified"\n${source}\n`, {
+    target: "frontend",
+  })
 
+describe("subset gate", () => {
   test.each([
     "export const x = ;",
     "export const load = () => import(`node:fs`)",
@@ -284,4 +286,133 @@ describe("certificates on disk", () => {
     expect(existsSync(sidecar)).toBe(false)
     expect(await readFile(first.certificatePath, "utf8")).toContain("contentHash")
   })
+})
+
+describe("code the compiler cannot read as JavaScript runs it", () => {
+  test.each([
+    // 1.0000000000000001e21 - 1e21 is 131072, not the 100000 their spellings differ by.
+    [{ x: v.int() }, "(x) => 1.0000000000000001e21 - 1e21", "(x) => 100000"],
+    // Reading `x` before its own declaration throws.
+    [{ x: v.int() }, "(x) => { { const x = x; return x } }", "(x) => x"],
+    [{ x: v.int() }, "(x) => { { const y = x; const x = 1; return y } }", "(x) => x"],
+    [{ x: v.int() }, "(x) => { return true false }", "(x) => true"],
+  ])("%#", async (domain, before, after) => {
+    expect(await statusOf(equivalence(domain, before, after))).not.toBe("proved")
+  })
+
+  test("a large literal keeps the value the double holds", async () => {
+    const report = equivalence(
+      { x: v.int() },
+      "(x) => 1.0000000000000001e21 - 1e21",
+      "(x) => 131072",
+    )
+    expect(await statusOf(report)).toBe("proved")
+  })
+
+  test("a binding may read the one an outer scope holds under another name", async () => {
+    const report = equivalence({ x: v.int() }, "(x) => { const y = x; return y }", "(x) => x")
+    expect(await statusOf(report)).toBe("proved")
+  })
+
+  test("a precondition that rounds does not filter out the input it rounds on", async () => {
+    const n = Number.MAX_SAFE_INTEGER
+    const report = await verifyContractProof(
+      defineContractProof({
+        id: "rounds",
+        input: { n: v.int({ min: n, max: n }) },
+        requires: (n: number) => n + 2 - n === 1,
+        handler: () => 0,
+        ensures: () => false,
+      }),
+    )
+    expect(report.obligations[0]?.status).not.toBe("proved")
+  })
+})
+
+describe("states an invariant can tell apart are both explored", () => {
+  const holds = <State>(initial: State, next: () => State, invariant: (state: State) => boolean) =>
+    verifyStateMachine(
+      defineStateMachine<State, "go">({
+        id: "apart",
+        initial,
+        events: ["go"],
+        transition: next,
+        invariants: { invariant },
+      }),
+    ).ok
+
+  test("an array with a named property, or a hole", () => {
+    const flagged = () => Object.assign([] as number[], { flag: true })
+    expect(holds<number[]>([], flagged, (s) => !("flag" in s))).toBe(false)
+    const filled = (): (number | undefined)[] => [undefined]
+    // biome-ignore lint/suspicious/noSparseArray: the hole is the case under test.
+    expect(holds<(number | undefined)[]>([,], filled, (s) => !(0 in s))).toBe(false)
+  })
+
+  test("a null prototype", () => {
+    const bare = () => Object.create(null) as object
+    const plain = (s: object) => Object.getPrototypeOf(s) !== null
+    expect(holds<object>({}, bare, plain)).toBe(false)
+    expect(holds<object>(bare(), bare, plain)).toBe(false)
+  })
+
+  test("the initial state's undefined member changes the fingerprint", () => {
+    const specHash = (initial: { flag?: undefined }) =>
+      verifyStateMachine(
+        defineStateMachine<{ flag?: undefined }, "go">({
+          id: "print",
+          initial,
+          events: ["go"],
+          transition: (s) => s,
+          invariants: { any: () => true },
+        }),
+      ).obligations[0]?.specHash
+    expect(specHash({})).not.toBe(specHash({ flag: undefined }))
+  })
+
+  test("a client that lacks a member the server has does not converge", () => {
+    const report = verifyPredictiveCapability(
+      definePredictiveProof<{ flag?: undefined }, number, null>({
+        id: "settle",
+        initialState: {},
+        actions: [0],
+        predict: (s) => s,
+        applyServer: () => ({ state: { flag: undefined }, output: null }),
+        reconcile: () => ({}),
+      }),
+    )
+    expect(report.ok).toBe(false)
+  })
+})
+
+test.each([
+  'import fs = require("node:fs"); export { fs }',
+  "export const f = (el: HTMLElement, html: string) => { el[`innerHTML`] = html }",
+  'export const f = (html: string) => ({ ["innerHTML"]: html })',
+  "export const f = (innerHTML: string) => ({ innerHTML })",
+  'export const f = () => process["env"]',
+])("the frontend gate rejects %s", (source) => {
+  expect(check(source).ok).toBe(false)
+})
+
+test("a certificate whose obligation kind is not a string is refused", () => {
+  const good = buildProofCertificate({
+    manifestContentHash: "a".repeat(64),
+    solvers: {},
+    verifiedModules: [],
+    obligations: [],
+  })
+  const obligations = [
+    {
+      id: "o",
+      kind: ["smt-authz"],
+      module: "m.ts",
+      specHash: "a".repeat(64),
+      solverMs: 1,
+      status: "proved",
+    },
+  ]
+  expect(() => parseProofCertificate(JSON.stringify({ ...good, obligations }))).toThrow(
+    "invalid or non-proved obligation",
+  )
 })

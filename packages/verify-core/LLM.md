@@ -5,8 +5,8 @@
 Framework-agnostic formal verification engine for TypeScript — verifiable AST subset checker, Z3 SMT policy & contract proofs, finite-state & saga model checkers, and Ed25519 Proof Certificates.
 
 > A tight contract card for AI agents: the exports you actually call + the footguns. For the full
-> reference see [`api-reference.md`](../../api-reference.md) (every export + signature) and
-> [`llms-full.txt`](../../llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
+> reference see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md) (every export + signature) and
+> [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
 
 ## Public entrypoints
 
@@ -29,8 +29,8 @@ Framework-agnostic formal verification engine for TypeScript — verifiable AST 
 - **defineStateMachine** _(function)_ - `defineStateMachine: <State, Event extends string>(spec: Omit<StateMachineDefinition<State, Event>, "kind">) => StateMachineDefinition<State…` · from `@nifrajs/verify-core`
 - **flattenDomain** _(function)_ - `flattenDomain: (domain: Readonly<Record<string, DomainType>>) => FlattenedDomain` · from `@nifrajs/verify-core`
 
-_…and 74 more - see [`api-reference.md`](../../api-reference.md#nifrajsverify-core) for the complete list._
+_…and 74 more - see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md#nifrajsverify-core) for the complete list._
 
 ## Footguns
 
-- No package-specific footguns beyond the framework conventions. See [`AGENTS.md`](../../AGENTS.md) and [`llms-full.txt`](../../llms-full.txt) for the full contract.
+- No package-specific footguns beyond the framework conventions. See [`AGENTS.md`](https://github.com/nifrajs/nifra/blob/main/AGENTS.md) and [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt) for the full contract.

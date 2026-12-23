@@ -113,15 +113,16 @@ function exploreMachine<State, Event extends string>(
   const started = performance.now()
   const maxStates = options.maxStates ?? 50_000
   const modulePath = machine.module ?? "<inline>"
-  const specBase = `${machine.id}:${canonicalJson(machine.initial)}:${machine.events.join(",")}:${machine.transition.toString()}`
+  const specBase = `${machine.id}:${canonicalStateKey(machine.initial)}:${machine.events.join(",")}:${machine.transition.toString()}`
 
   const nodes = new Map<string, ExploredNode<State>>()
   const queue: ExploredNode<State>[] = []
 
-  const initialKey = canonicalStateKey(machine.initial)
+  const initialState = structuredClone(machine.initial)
+  const initialKey = canonicalStateKey(initialState)
   const root: ExploredNode<State> = {
     key: initialKey,
-    state: structuredClone(machine.initial),
+    state: initialState,
     parent: undefined,
     event: undefined,
     nextKeys: new Set(),

@@ -732,12 +732,16 @@ for (const p of pkgs) {
   const readme = `${p.dir}/README.md`
   if (!existsSync(readme)) continue
   // Demote the README's own H1 so the package name is a consistent H2 under this section.
+  // Every `##` section is a search result of its own, so it names its package and stays a `##`:
+  // `nifra_docs` weighs only those headings. Fences are kept.
   // A package-relative link would resolve against the corpus, which sits elsewhere.
-  // Every heading drops one level, so a README's sections stay under its package. Fences are kept.
   const body = read(readme)
     .split(/^(```[\s\S]*?^```)/m)
-    .map((part) => (part.startsWith("```") ? part : part.replace(/^(#{1,5}) /gm, "#$1 ")))
+    .map((part) =>
+      part.startsWith("```") ? part : part.replace(/^## (.+)$/gm, `## $1 (${p.name})`),
+    )
     .join("")
+    .replace(/^#\s+/, "## ")
     .replaceAll(
       "](./LLM.md)",
       `](https://github.com/nifrajs/nifra/blob/main/${p.dir.replace(`${ROOT}/`, "")}/LLM.md)`,

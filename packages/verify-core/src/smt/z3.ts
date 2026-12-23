@@ -64,12 +64,15 @@ export function resolveZ3Binary(explicit?: string): string | undefined {
   return undefined
 }
 
-export async function getZ3Version(explicit?: string): Promise<string | undefined> {
+export async function getZ3Version(
+  explicit?: string,
+  timeoutMs = 2_000,
+): Promise<string | undefined> {
   if (cachedZ3Version !== undefined && explicit === undefined) return cachedZ3Version
   const bin = resolveZ3Binary(explicit)
   if (bin === undefined) return undefined
   try {
-    const output = await runProcess(bin, ["--version"], "", 2_000)
+    const output = await runProcess(bin, ["--version"], "", timeoutMs)
     const match = /Z3 version\s+([0-9.]+)/i.exec(output.stdout)
     const version = match?.[1]
     if (version !== undefined && explicit === undefined) cachedZ3Version = version
@@ -219,8 +222,9 @@ export async function runZ3(
 
   try {
     const [proc, solverVersion] = await Promise.all([
-      runProcess(bin, ["-smt2", "-in", `-T:${timeoutSec}`], script, timeoutMs + 500),
-      getZ3Version(options.z3Path),
+      runProcess(bin, ["-smt2", "-in", `-T:${timeoutSec}`], script, timeoutMs),
+      // The version is only a label: it never holds the result past the caller's deadline.
+      getZ3Version(options.z3Path, Math.min(2_000, timeoutMs)),
     ])
     const solverMs = Math.round(performance.now() - started)
 

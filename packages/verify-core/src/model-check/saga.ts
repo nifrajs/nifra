@@ -7,7 +7,7 @@
  */
 
 import { createHash } from "node:crypto"
-import { canonicalJson, canonicalStateKey } from "../canonical-json.ts"
+import { canonicalStateKey } from "../canonical-json.ts"
 import { type VerifyDiagnostic, verifyDiagnostic } from "../diagnostics.ts"
 import type { DischargedObligation, ProofRunReport } from "../dsl.ts"
 import { uncheckable } from "../uncheckable.ts"
@@ -101,7 +101,7 @@ function exploreSaga<TState>(
   const maxRetries = options.maxRetries ?? 1
   const modulePath = proof.module ?? "<inline>"
   const specHash = sha256(
-    canonicalJson({
+    canonicalStateKey({
       id: proof.id,
       initialState: proof.initialState,
       steps: proof.steps.map((s) => ({

@@ -275,6 +275,7 @@ export function parseProofCertificate(
       typeof obligation !== "object" ||
       typeof obligation.id !== "string" ||
       obligation.id.trim() === "" ||
+      typeof obligation.kind !== "string" ||
       !Object.hasOwn(OBLIGATION_KINDS, obligation.kind) ||
       (obligation.exploredStates !== undefined && !Number.isFinite(obligation.exploredStates)) ||
       typeof obligation.module !== "string" ||

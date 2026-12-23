@@ -47,18 +47,32 @@ export function canonicalJson(value: unknown): string {
 
 /**
  * Identity of a model-checker state. Unlike {@link canonicalJson} it keeps what an invariant can
- * still observe: `undefined` members and `-0`. The result is a key, not JSON.
+ * still observe: `undefined` members, `-0`, array holes and extra properties, and a null prototype.
+ * The result is a key, not JSON.
  */
 export function canonicalStateKey(value: unknown): string {
   if (value === undefined) return "undefined"
   if (Object.is(value, -0)) return "-0"
-  if (Array.isArray(value)) return `[${Array.from(value, canonicalStateKey).join(",")}]`
   if (value === null || typeof value !== "object") return canonicalJson(value)
+  if (Array.isArray(value)) {
+    const keys = Object.keys(value)
+    if (keys.length === value.length && keys.every((key, index) => key === String(index))) {
+      return `[${value.map(canonicalStateKey).join(",")}]`
+    }
+    // A hole or a named property: list what is really there, after the length.
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: an array's own keys are read as record members.
+    return `[${value.length};${memberKeys(value as unknown as Record<string, unknown>, keys)}]`
+  }
   const record = plainRecord(value)
-  const members = Object.keys(record)
+  const prefix = Object.getPrototypeOf(record) === null ? "null" : ""
+  return `${prefix}{${memberKeys(record, Object.keys(record))}}`
+}
+
+function memberKeys(record: Record<string, unknown>, keys: string[]): string {
+  return keys
     .sort()
     .map((key) => `${JSON.stringify(key)}:${canonicalStateKey(record[key])}`)
-  return `{${members.join(",")}}`
+    .join(",")
 }
 
 // biome-ignore lint/plugin/noHelperCopy: @nifrajs/verify-core is a zero-dependency standalone package and cannot import sha256Hex from @nifrajs/core.

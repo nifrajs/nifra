@@ -86,8 +86,13 @@ function smtDecimal(text: string): string {
   return `${digits.slice(0, point)}.${digits.slice(point)}`
 }
 
+/** The double's exact value: past 2^53 its shortest spelling names a different integer. */
+function smtMagnitude(n: number): string {
+  return Number.isInteger(n) ? BigInt(n).toString() : smtDecimal(String(n))
+}
+
 function formatNumber(n: number): string {
-  return n < 0 ? `(- ${smtDecimal(String(-n))})` : smtDecimal(String(n))
+  return n < 0 ? `(- ${smtMagnitude(-n)})` : smtMagnitude(n)
 }
 
 const VALID_SMT_IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/
@@ -292,7 +297,7 @@ function compileExpression(
   if (expr.kind === ts.SyntaxKind.TrueKeyword) return bool("true")
   if (expr.kind === ts.SyntaxKind.FalseKeyword) return bool("false")
   if (ts.isNumericLiteral(expr)) {
-    const smt = smtDecimal(expr.text)
+    const smt = smtMagnitude(Number(expr.text))
     return smt.includes(".")
       ? { kind: "expr", smt, real: true, sort: "number" }
       : { kind: "expr", smt, sort: "number" }
@@ -451,10 +456,25 @@ function bindShared(value: SmtValue, bindings: readonly [string, string][]): Smt
   return { ...value, smt: `(let (${list}) ${value.smt})` }
 }
 
+/** `env` as a statement list sees it: a name it declares hides the outer one from the first line. */
+function blockScope(
+  statements: readonly ts.Statement[],
+  env: ReadonlyMap<string, SmtValue>,
+): ReadonlyMap<string, SmtValue> {
+  const scope = new Map(env)
+  for (const statement of statements) {
+    if (!ts.isVariableStatement(statement)) continue
+    for (const declaration of statement.declarationList.declarations) {
+      if (ts.isIdentifier(declaration.name)) scope.delete(declaration.name.text)
+    }
+  }
+  return scope
+}
+
 function compileStatements(
   statements: readonly ts.Statement[],
   index: number,
-  env: ReadonlyMap<string, SmtValue>,
+  outerEnv: ReadonlyMap<string, SmtValue>,
   compilation: Compilation,
   next: Continuation | undefined,
 ): SmtValue {
@@ -464,6 +484,7 @@ function compileStatements(
   }
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: `index` is below the array's length.
   const stmt = statements[index] as ts.Statement
+  const env = index === 0 ? blockScope(statements, outerEnv) : outerEnv
 
   if (ts.isReturnStatement(stmt)) {
     if (stmt.expression === undefined) {
@@ -552,6 +573,12 @@ function parseFunction(fn: Function | string): ts.ArrowFunction | ts.FunctionExp
     true,
     ts.ScriptKind.TS,
   )
+  // A tree with holes in it would compile to whatever the parser guessed.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the parser sets this field on every source file; the type omits it.
+  const { parseDiagnostics } = sf as ts.SourceFile & {
+    readonly parseDiagnostics: readonly ts.Diagnostic[]
+  }
+  if (parseDiagnostics.length > 0) throw new Error("SMT compiler: function source does not parse")
   const first = sf.statements[0]
   if (first === undefined || !ts.isVariableStatement(first)) {
     throw new Error("SMT compiler: failed to parse function source")

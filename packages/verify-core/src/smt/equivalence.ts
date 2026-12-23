@@ -67,7 +67,7 @@ function smtValuesEqual(left: SmtValue, right: SmtValue): string | undefined {
 
 /**
  * Discharge a differential equivalence proof via Z3 SMT:
- * asserts `(not (= before(args) after(args)))`; `unsat` proves equivalence for all inputs.
+ * asserts `(not (= before(args) after(args)))`; `unsat` proves equivalence for every input inside the declared domain, and says nothing outside it.
  */
 export async function verifyEquivalenceProof(
   proof: EquivalenceProofDefinition,

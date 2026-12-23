@@ -119,7 +119,7 @@ function explorePredictive<State, Input, Output>(
   const modulePath = spec.module ?? "<inline>"
   const invariants = Object.entries(spec.invariants ?? {}).map(([name, fn]) => [name, String(fn)])
   const specHash = sha256(
-    `${spec.id}:${canonicalJson(spec.initialState)}:${canonicalJson(spec.actions)}:${spec.predict.toString()}:${spec.applyServer.toString()}:${spec.reconcile.toString()}:${canonicalJson({ maxInFlight, maxDispatches, invariants })}`,
+    `${spec.id}:${canonicalStateKey(spec.initialState)}:${canonicalStateKey(spec.actions)}:${spec.predict.toString()}:${spec.applyServer.toString()}:${spec.reconcile.toString()}:${canonicalJson({ maxInFlight, maxDispatches, invariants })}`,
   )
 
   const visited = new Set<string>()
@@ -169,7 +169,7 @@ function explorePredictive<State, Input, Output>(
     if (
       convergenceFailure === undefined &&
       node.pending.length === 0 &&
-      canonicalJson(uiState) !== canonicalJson(node.serverState)
+      canonicalStateKey(uiState) !== canonicalStateKey(structuredClone(node.serverState))
     ) {
       convergenceFailure = { trace: node.trace }
     }

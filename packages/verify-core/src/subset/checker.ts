@@ -126,6 +126,14 @@ function memberChain(expr: ts.Expression): string | undefined {
   return undefined
 }
 
+/** The sink a property name spells, when it can be read without running anything. */
+function sinkKey(name: ts.PropertyName | ts.Expression | ts.JsxAttributeName): string | undefined {
+  const key = ts.isComputedPropertyName(name) ? name.expression : name
+  if (ts.isComputedPropertyName(name) && !ts.isStringLiteralLike(key)) return undefined
+  if (!ts.isIdentifier(key) && !ts.isStringLiteralLike(key)) return undefined
+  return UNSAFE_HTML_SINKS.has(key.text) ? key.text : undefined
+}
+
 /** Check a single TypeScript source string against the `"use nifra-verified"` subset. */
 export function checkVerifiedSubset(
   file: string,
@@ -232,6 +240,16 @@ export function checkVerifiedSubset(
       if (isServerOnlySpecifier(specifier, extraPackages)) reportServerImport(specifier, line)
     }
 
+    if (
+      isFrontend &&
+      ts.isImportEqualsDeclaration(node) &&
+      ts.isExternalModuleReference(node.moduleReference) &&
+      ts.isStringLiteralLike(node.moduleReference.expression)
+    ) {
+      const specifier = node.moduleReference.expression.text
+      if (isServerOnlySpecifier(specifier, extraPackages)) reportServerImport(specifier, line)
+    }
+
     if (isFrontend && ts.isCallExpression(node)) {
       const firstArg = node.arguments[0]
       const isDynImport = node.expression.kind === ts.SyntaxKind.ImportKeyword
@@ -249,26 +267,18 @@ export function checkVerifiedSubset(
     // NF-V003 (Frontend XSS sink): reject raw HTML sinks (dot access, bracket access, object keys, JSX attrs)
     if (isFrontend) {
       let sinkName: string | undefined
-      if (ts.isPropertyAccessExpression(node) && UNSAFE_HTML_SINKS.has(node.name.text)) {
-        sinkName = node.name.text
+      if (ts.isPropertyAccessExpression(node)) {
+        sinkName = UNSAFE_HTML_SINKS.has(node.name.text) ? node.name.text : undefined
+      } else if (ts.isElementAccessExpression(node)) {
+        // A bare identifier in brackets is a variable, not the member's name.
+        if (ts.isStringLiteralLike(node.argumentExpression))
+          sinkName = sinkKey(node.argumentExpression)
       } else if (
-        ts.isElementAccessExpression(node) &&
-        ts.isStringLiteral(node.argumentExpression) &&
-        UNSAFE_HTML_SINKS.has(node.argumentExpression.text)
+        ts.isPropertyAssignment(node) ||
+        ts.isShorthandPropertyAssignment(node) ||
+        ts.isJsxAttribute(node)
       ) {
-        sinkName = node.argumentExpression.text
-      } else if (
-        ts.isPropertyAssignment(node) &&
-        (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) &&
-        UNSAFE_HTML_SINKS.has(node.name.text)
-      ) {
-        sinkName = node.name.text
-      } else if (
-        ts.isJsxAttribute(node) &&
-        ts.isIdentifier(node.name) &&
-        UNSAFE_HTML_SINKS.has(node.name.text)
-      ) {
-        sinkName = node.name.text
+        sinkName = sinkKey(node.name)
       }
       if (sinkName !== undefined) {
         diagnostics.push(
@@ -403,7 +413,7 @@ export function checkVerifiedSubset(
       }
     }
 
-    if (ts.isPropertyAccessExpression(node)) {
+    if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
       const chain = memberChain(node)
       if (chain === "process.env" || chain?.startsWith("process.env.")) {
         diagnostics.push(

@@ -388,12 +388,13 @@ async function dischargeContract(
   let solverVersion: string | undefined
 
   let precondSmt: string | undefined
+  const preconditionSafety: string[] = []
   const inputSafety: string[] = []
   if (proof.requires !== undefined) {
     const preVal = compileFunctionToSmt(
       proof.requires,
       domainArgsFor(proof.requires, keys, flat.env),
-      inputSafety,
+      preconditionSafety,
     )
     if (preVal.kind !== "expr") {
       throw new Error(`verifyContractProof(${proof.id}): requires must return a boolean`)
@@ -420,11 +421,16 @@ async function dischargeContract(
         throw new Error(`verifyContractProof(${obligationId}): postcondition must return a boolean`)
       }
 
+      const violated = `(not ${allOf([ensuresVal.smt, ...safety])})`
+      // An inexact precondition must not filter out the input that makes it inexact.
+      const refutation =
+        preconditionSafety.length === 0
+          ? [...(precondSmt === undefined ? [] : [precondSmt]), violated]
+          : [`(or (not ${allOf(preconditionSafety)}) (and ${precondSmt} ${violated}))`]
       const smtBody = [
         ...flat.declarations,
         ...flat.constraints,
-        ...(precondSmt === undefined ? [] : [`(assert ${precondSmt})`]),
-        `(assert (not ${allOf([ensuresVal.smt, ...safety])}))`,
+        ...refutation.map((term) => `(assert ${term})`),
       ].join("\n")
 
       const specHash = sha256(smtBody)

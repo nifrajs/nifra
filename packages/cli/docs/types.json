@@ -24645,7 +24645,7 @@
     "name": "getZ3Version",
     "kind": "function",
     "package": "@nifrajs/verify-core",
-    "signature": "export declare function getZ3Version(explicit?: string): Promise<string | undefined>;"
+    "signature": "export declare function getZ3Version(explicit?: string, timeoutMs?: number): Promise<string | undefined>;"
   },
   {
     "name": "githubDeployWorkflow",
@@ -31027,7 +31027,7 @@
     "kind": "function",
     "package": "@nifrajs/verify-core",
     "signature": "export declare function verifyEquivalenceProof(proof: EquivalenceProofDefinition, options?: SmtRunOptions): Promise<ProofRunReport>;",
-    "doc": "/**\n * Discharge a differential equivalence proof via Z3 SMT:\n * asserts `(not (= before(args) after(args)))`; `unsat` proves equivalence for all inputs.\n */"
+    "doc": "/**\n * Discharge a differential equivalence proof via Z3 SMT:\n * asserts `(not (= before(args) after(args)))`; `unsat` proves equivalence for every input inside the declared domain, and says nothing outside it.\n */"
   },
   {
     "name": "verifyJwt",

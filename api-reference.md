@@ -6473,7 +6473,7 @@ _No named exports (side-effect entrypoint)._
 - **flattenDomain** _(function)_ - `flattenDomain: (domain: Readonly<Record<string, DomainType>>) => FlattenedDomain`
   Flatten a named map of symbolic inputs into SMT-LIB2 declarations and domain constraints.
 - **formatCounterexampleEvidence** _(function)_ - `formatCounterexampleEvidence: (model: Readonly<Record<string, string | number | boolean>>) => string`
-- **getZ3Version** _(function)_ - `getZ3Version: (explicit?: string) => Promise<string | undefined>`
+- **getZ3Version** _(function)_ - `getZ3Version: (explicit?: string, timeoutMs?: number) => Promise<string | undefined>`
 - **guardBoundary** _(function)_ - `guardBoundary: <T>(boundaryId: string, validator: BoundaryValidator<T>, call: () => Promise<unknown> | unknown, onViolation?: (error: BoundaryAssumptionError) => void) => Promise<T>`
   Execute an external I/O call and validate its returned value against the boundary's assumed schema before handing it to verified code. Throws `BoundaryAssumptionError` on violation.
 - **matchesRouteSelector** _(function)_ - `matchesRouteSelector: (route: DiscoveredRoute, selector: RouteSelector) => boolean`
@@ -6498,7 +6498,7 @@ _No named exports (side-effect entrypoint)._
   Verify all postconditions of a `ContractProofDefinition` using Z3.
 - **verifyDiagnostic** _(function)_ - `verifyDiagnostic: (input: VerifyDiagnostic) => VerifyDiagnostic`
 - **verifyEquivalenceProof** _(function)_ - `verifyEquivalenceProof: (proof: EquivalenceProofDefinition, options?: SmtRunOptions) => Promise<ProofRunReport>`
-  Discharge a differential equivalence proof via Z3 SMT: asserts `(not (= before(args) after(args)))`; `unsat` proves equivalence for all inputs.
+  Discharge a differential equivalence proof via Z3 SMT: asserts `(not (= before(args) after(args)))`; `unsat` proves equivalence for every input inside the declared domain, and says nothing outside it.
 - **verifyPolicyProof** _(function)_ - `verifyPolicyProof: (proof: PolicyProofDefinition, options?: SmtRunOptions) => Promise<ProofRunReport>`
   Verify all invariants of a `PolicyProofDefinition` using Z3.
 - **verifyPredictiveCapability** _(function)_ - `verifyPredictiveCapability: <State, Input, Output>(spec: PredictiveProofDefinition<State, Input, Output>, options?: PredictiveCheckOptions) => ProofRunReport`
