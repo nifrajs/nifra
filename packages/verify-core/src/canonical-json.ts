@@ -60,18 +60,17 @@ export function canonicalStateKey(value: unknown): string {
       return `[${value.map(canonicalStateKey).join(",")}]`
     }
     // A hole or a named property: list what is really there, after the length.
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: an array's own keys are read as record members.
-    return `[${value.length};${memberKeys(value as unknown as Record<string, unknown>, keys)}]`
+    return `[${value.length};${memberKeys(value, keys)}]`
   }
   const record = plainRecord(value)
   const prefix = Object.getPrototypeOf(record) === null ? "null" : ""
   return `${prefix}{${memberKeys(record, Object.keys(record))}}`
 }
 
-function memberKeys(record: Record<string, unknown>, keys: string[]): string {
+function memberKeys(owner: object, keys: string[]): string {
   return keys
     .sort()
-    .map((key) => `${JSON.stringify(key)}:${canonicalStateKey(record[key])}`)
+    .map((key) => `${JSON.stringify(key)}:${canonicalStateKey(Reflect.get(owner, key))}`)
     .join(",")
 }
 

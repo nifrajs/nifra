@@ -207,6 +207,20 @@ const TARGETS: readonly Target[] = [
     tsconfig: { lib: ["ES2022", "DOM", "DOM.Iterable"] },
   },
   {
+    name: "@nifrajs/web-blood",
+    entries: [
+      "@nifrajs/web-blood",
+      "@nifrajs/web-blood/bridge",
+      "@nifrajs/web-blood/opcodes",
+      "@nifrajs/web-blood/client",
+      "@nifrajs/web-blood/plugin",
+      "@nifrajs/web-blood/contracts",
+      "@nifrajs/web-blood/islands",
+      "@nifrajs/web-blood/security",
+    ],
+    tsconfig: { lib: ["ES2022", "DOM", "DOM.Iterable"] },
+  },
+  {
     name: "@nifrajs/web-svelte",
     entries: ["@nifrajs/web-svelte", "@nifrajs/web-svelte/router"],
     consumerDependencies: {

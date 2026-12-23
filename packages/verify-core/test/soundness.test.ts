@@ -342,7 +342,10 @@ describe("states an invariant can tell apart are both explored", () => {
     ).ok
 
   test("an array with a named property, or a hole", () => {
-    const flagged = () => Object.assign([] as number[], { flag: true })
+    const flagged = (): number[] => {
+      const list: number[] = []
+      return Object.assign(list, { flag: true })
+    }
     expect(holds<number[]>([], flagged, (s) => !("flag" in s))).toBe(false)
     const filled = (): (number | undefined)[] => [undefined]
     // biome-ignore lint/suspicious/noSparseArray: the hole is the case under test.
@@ -350,7 +353,7 @@ describe("states an invariant can tell apart are both explored", () => {
   })
 
   test("a null prototype", () => {
-    const bare = () => Object.create(null) as object
+    const bare = (): object => Object.create(null)
     const plain = (s: object) => Object.getPrototypeOf(s) !== null
     expect(holds<object>({}, bare, plain)).toBe(false)
     expect(holds<object>(bare(), bare, plain)).toBe(false)
