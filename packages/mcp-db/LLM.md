@@ -5,8 +5,8 @@
 Serve a SQLite database as a fail-closed MCP server - allowlisted schema tools by default, opt-in read-only queries with plan verification.
 
 > A tight contract card for AI agents: the exports you actually call + the footguns. For the full
-> reference see [`api-reference.md`](../../api-reference.md) (every export + signature) and
-> [`llms-full.txt`](../../llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
+> reference see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md) (every export + signature) and
+> [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
 
 ## Public entrypoints
 
@@ -29,7 +29,7 @@ Serve a SQLite database as a fail-closed MCP server - allowlisted schema tools b
 - **openReadOnlySqlite** _(function)_ - `openReadOnlySqlite: (file: string) => Promise<Database>` · from `@nifrajs/mcp-db/engine`
 - **parsePostgresUrl** _(function)_ - `parsePostgresUrl: (url: string) => PostgresTarget | DbRefusal` · from `@nifrajs/mcp-db/postgres`
 
-_…and 44 more - see [`api-reference.md`](../../api-reference.md#nifrajsmcp-db) for the complete list._
+_…and 44 more - see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md#nifrajsmcp-db) for the complete list._
 
 ## Footguns
 

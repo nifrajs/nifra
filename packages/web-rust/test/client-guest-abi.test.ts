@@ -78,4 +78,35 @@ describe("guests that import from env and export their allocator", () => {
     ).rejects.toThrow("aborted")
     expect(calls).toEqual([])
   })
+
+  test("an abort rejects a load whose source never settles", async () => {
+    for (const early of [true, false]) {
+      const stopped = new AbortController()
+      if (early) stopped.abort()
+      const loading = loadWasmBridge(root, new Promise<Response>(() => {}), {
+        signal: stopped.signal,
+      })
+      stopped.abort()
+      await expect(loading).rejects.toThrow("aborted")
+    }
+  })
+
+  test("props that abort while serializing never reach the guest", async () => {
+    const calls: string[] = []
+    const stopped = new AbortController()
+    const guest = {
+      __wasm_call_ctors: () => calls.push("ctors"),
+      scratch_ptr: () => calls.push("scratch"),
+      nifra_init_props: () => calls.push("props"),
+      nifra_start: () => calls.push("start"),
+    }
+    const props = {
+      toJSON() {
+        stopped.abort()
+        return { count: 7 }
+      },
+    }
+    await expect(load(guest, props, stopped.signal)).rejects.toThrow("aborted")
+    expect(calls).toEqual([])
+  })
 })

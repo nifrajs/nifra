@@ -5,8 +5,8 @@
 Run a nifra app on Node's http server - a Request<->stream adapter with a graceful stop().
 
 > A tight contract card for AI agents: the exports you actually call + the footguns. For the full
-> reference see [`api-reference.md`](../../api-reference.md) (every export + signature) and
-> [`llms-full.txt`](../../llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
+> reference see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md) (every export + signature) and
+> [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
 
 ## Public entrypoints
 
@@ -29,7 +29,7 @@ Run a nifra app on Node's http server - a Request<->stream adapter with a gracef
 - **resolveRequestTarget** _(const)_ - `resolveRequestTarget: (target: string, normalizeTarget: boolean) => string` · from `@nifrajs/node/transport`
 - **FetchHandler** _(interface)_ - `interface FetchHandler` · from `@nifrajs/node`
 
-_…and 11 more - see [`api-reference.md`](../../api-reference.md#nifrajsnode) for the complete list._
+_…and 11 more - see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md#nifrajsnode) for the complete list._
 
 ## Footguns
 

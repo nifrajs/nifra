@@ -5,8 +5,8 @@
 Shared HTTP primitives for Nifra servers.
 
 > A tight contract card for AI agents: the exports you actually call + the footguns. For the full
-> reference see [`api-reference.md`](../../api-reference.md) (every export + signature) and
-> [`llms-full.txt`](../../llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
+> reference see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md) (every export + signature) and
+> [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
 
 ## Public entrypoints
 
@@ -29,8 +29,8 @@ Shared HTTP primitives for Nifra servers.
 - **browserPathSegment** _(function)_ - `browserPathSegment: (value: string) => string` · from `@nifrajs/kit/pattern`
 - **buildParams** _(function)_ - `buildParams: (names: readonly string[], values: readonly string[]) => Record<string, string>` · from `@nifrajs/kit/router`
 
-_…and 183 more - see [`api-reference.md`](../../api-reference.md#nifrajskit) for the complete list._
+_…and 183 more - see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md#nifrajskit) for the complete list._
 
 ## Footguns
 
-- No package-specific footguns beyond the framework conventions. See [`AGENTS.md`](../../AGENTS.md) and [`llms-full.txt`](../../llms-full.txt) for the full contract.
+- No package-specific footguns beyond the framework conventions. See [`AGENTS.md`](https://github.com/nifrajs/nifra/blob/main/AGENTS.md) and [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt) for the full contract.

@@ -9860,13 +9860,13 @@
     "name": "LoadWasmBridgeOptions",
     "kind": "interface",
     "package": "@nifrajs/web-blood",
-    "signature": "export interface LoadWasmBridgeOptions {\n    readonly doc?: BridgeDocument;\n    /** Optional initial JSON-serializable props passed to `nifra_init_props(ptr, len)` before `nifra_start()`. */\n    readonly props?: unknown;\n    /** Maximum UTF-8 byte length allowed for serialized `props` copied into WASM memory (default 256 KiB). */\n    readonly maxPropsBytes?: number;\n    /** Aborting before the guest starts rejects the load, so a stopped island never touches the DOM. */\n    readonly signal?: AbortSignal;\n}"
+    "signature": "export interface LoadWasmBridgeOptions {\n    readonly doc?: BridgeDocument;\n    /** Optional initial JSON-serializable props passed to `nifra_init_props(ptr, len)` before `nifra_start()`. */\n    readonly props?: unknown;\n    /** Maximum UTF-8 byte length allowed for serialized `props` copied into WASM memory (default 256 KiB). */\n    readonly maxPropsBytes?: number;\n    /**\n     * Aborting before the guest starts rejects the load at once, so a stopped island never touches the\n     * DOM. It does not cancel a response still in flight: pass the signal to your own `fetch` for that.\n     */\n    readonly signal?: AbortSignal;\n}"
   },
   {
     "name": "LoadWasmBridgeOptions",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
-    "signature": "export interface LoadWasmBridgeOptions {\n    readonly doc?: BridgeDocument;\n    /** Optional initial JSON-serializable props passed to `nifra_init_props(ptr, len)` before `nifra_start()`. */\n    readonly props?: unknown;\n    /** Maximum UTF-8 byte length allowed for serialized `props` copied into WASM memory (default 256 KiB). */\n    readonly maxPropsBytes?: number;\n    /** Aborting before the guest starts rejects the load, so a stopped island never touches the DOM. */\n    readonly signal?: AbortSignal;\n}"
+    "signature": "export interface LoadWasmBridgeOptions {\n    readonly doc?: BridgeDocument;\n    /** Optional initial JSON-serializable props passed to `nifra_init_props(ptr, len)` before `nifra_start()`. */\n    readonly props?: unknown;\n    /** Maximum UTF-8 byte length allowed for serialized `props` copied into WASM memory (default 256 KiB). */\n    readonly maxPropsBytes?: number;\n    /**\n     * Aborting before the guest starts rejects the load at once, so a stopped island never touches the\n     * DOM. It does not cancel a response still in flight: pass the signal to your own `fetch` for that.\n     */\n    readonly signal?: AbortSignal;\n}"
   },
   {
     "name": "LoadedRouteSlot",

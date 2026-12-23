@@ -5,8 +5,8 @@
 Solid render adapter for @nifrajs/web - SSR + hydration, with the Solid compiler build plugin (@nifrajs/web-solid/plugin).
 
 > A tight contract card for AI agents: the exports you actually call + the footguns. For the full
-> reference see [`api-reference.md`](../../api-reference.md) (every export + signature) and
-> [`llms-full.txt`](../../llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
+> reference see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md) (every export + signature) and
+> [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
 
 ## Public entrypoints
 
@@ -29,7 +29,7 @@ Solid render adapter for @nifrajs/web - SSR + hydration, with the Solid compiler
 - **href** _(function)_ - `href: <K extends Pattern>(options: HrefOptions<K>) => Href<K>` · from `@nifrajs/web-solid/router`
 - **hydrate** _(function)_ - `hydrate: (chain: readonly unknown[], props: RenderProps, container: unknown) => void` · from `@nifrajs/web-solid/client`
 
-_…and 46 more - see [`api-reference.md`](../../api-reference.md#nifrajsweb-solid) for the complete list._
+_…and 46 more - see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md#nifrajsweb-solid) for the complete list._
 
 ## Footguns
 

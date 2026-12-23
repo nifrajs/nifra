@@ -5,8 +5,8 @@
 Image optimization for nifra - a CLS-safe responsive <Image> + pluggable loaders (CDN or self-hosted) + pure-JS dimension reading. Zero-dependency core; optional Bun.Image-backed resize endpoint at @nifrajs/image/server.
 
 > A tight contract card for AI agents: the exports you actually call + the footguns. For the full
-> reference see [`api-reference.md`](../../api-reference.md) (every export + signature) and
-> [`llms-full.txt`](../../llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
+> reference see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md) (every export + signature) and
+> [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
 
 ## Public entrypoints
 
@@ -29,7 +29,7 @@ Image optimization for nifra - a CLS-safe responsive <Image> + pluggable loaders
 - **resolveImage** _(function)_ - `resolveImage: (props: ImageInputProps, loader?: ImageLoader) => ResolvedImage` · from `@nifrajs/image`
 - **selfHostedLoader** _(function)_ - `selfHostedLoader: (options: SelfHostedLoaderOptions) => ImageLoader` · from `@nifrajs/image`
 
-_…and 42 more - see [`api-reference.md`](../../api-reference.md#nifrajsimage) for the complete list._
+_…and 42 more - see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md#nifrajsimage) for the complete list._
 
 ## Footguns
 

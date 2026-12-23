@@ -5,8 +5,8 @@
 Scaffold a new nifra app - `bun create nifra <dir>`.
 
 > A tight contract card for AI agents: the exports you actually call + the footguns. For the full
-> reference see [`api-reference.md`](../../api-reference.md) (every export + signature) and
-> [`llms-full.txt`](../../llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
+> reference see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md) (every export + signature) and
+> [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
 
 ## Key exports
 
@@ -25,7 +25,7 @@ Scaffold a new nifra app - `bun create nifra <dir>`.
 - **CURSOR_MCP_JSON_PATH** _(const)_ - `CURSOR_MCP_JSON_PATH: ".cursor/mcp.json"`
 - **CURSOR_RULE_PATH** _(const)_ - `CURSOR_RULE_PATH: ".cursor/rules/nifra.mdc"`
 
-_…and 11 more - see [`api-reference.md`](../../api-reference.md#create-nifra) for the complete list._
+_…and 11 more - see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md#create-nifra) for the complete list._
 
 ## Footguns
 

@@ -5,8 +5,8 @@
 Serve a nifra app from Node on Nifra's native Rust engine (HTTP/1.1, HTTP/2, TLS, WebSocket, and CONNECT tunnels over libuv/epoll/io_uring).
 
 > A tight contract card for AI agents: the exports you actually call + the footguns. For the full
-> reference see [`api-reference.md`](../../api-reference.md) (every export + signature) and
-> [`llms-full.txt`](../../llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
+> reference see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md) (every export + signature) and
+> [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
 
 ## Key exports
 
@@ -25,8 +25,8 @@ Serve a nifra app from Node on Nifra's native Rust engine (HTTP/1.1, HTTP/2, TLS
 - **writeEarlyHints** _(function)_ - `writeEarlyHints: (request: Request, hints: Readonly<Record<string, string | readonly string[]>>) => boolean`
 - **writeInformational** _(function)_ - `writeInformational: (request: Request, status: number, headers?: Readonly<Record<string, string | readonly string[]>>) => boolean`
 
-_…and 18 more - see [`api-reference.md`](../../api-reference.md#nifrajsnode-engine) for the complete list._
+_…and 18 more - see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md#nifrajsnode-engine) for the complete list._
 
 ## Footguns
 
-- No package-specific footguns beyond the framework conventions. See [`AGENTS.md`](../../AGENTS.md) and [`llms-full.txt`](../../llms-full.txt) for the full contract.
+- No package-specific footguns beyond the framework conventions. See [`AGENTS.md`](https://github.com/nifrajs/nifra/blob/main/AGENTS.md) and [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt) for the full contract.

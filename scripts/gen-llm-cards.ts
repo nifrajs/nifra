@@ -363,6 +363,8 @@ const FOOTGUNS: Record<string, readonly string[]> = {
 const GENERIC_FOOTGUN =
   "No package-specific footguns beyond the framework conventions. See [`AGENTS.md`](../../AGENTS.md) and [`llms-full.txt`](../../llms-full.txt) for the full contract."
 
+const REPO_DOCS = "https://github.com/nifrajs/nifra/blob/main/"
+
 /** Build the markdown card for one package. The export list is the generated, drift-proof part; the
  * purpose + footguns are curated/sourced from package.json. */
 function cardFor(pkg: Pkg, exports: readonly ExportRow[]): string {
@@ -413,7 +415,8 @@ function cardFor(pkg: Pkg, exports: readonly ExportRow[]): string {
     for (const command of renderCommandCatalogLines()) lines.push(`- ${command}`)
   }
   lines.push("")
-  return lines.join("\n")
+  // Cards ship in the package, where a path up into the repository resolves to nothing.
+  return lines.join("\n").replaceAll("](../../", `](${REPO_DOCS}`)
 }
 
 /** Extract ranked, name-deduplicated exports from every public package entrypoint. */
@@ -472,14 +475,13 @@ function readmeIssues(pkgs: readonly Pkg[]): string[] {
 
     const readme = readFileSync(path, "utf8")
     const missing: string[] = []
-    const repoDocs = "https://github.com/nifrajs/nifra/blob/main/"
     const cardPath = pkg.dir.slice(ROOT.length + 1)
-    if (!readme.includes("](./LLM.md)") && !readme.includes(`](${repoDocs}${cardPath}/LLM.md)`)) {
+    if (!readme.includes("](./LLM.md)") && !readme.includes(`](${REPO_DOCS}${cardPath}/LLM.md)`)) {
       missing.push("./LLM.md")
     }
     if (
       !readme.includes("](../../llms-full.txt)") &&
-      !readme.includes(`](${repoDocs}llms-full.txt)`)
+      !readme.includes(`](${REPO_DOCS}llms-full.txt)`)
     ) {
       missing.push("../../llms-full.txt")
     }
