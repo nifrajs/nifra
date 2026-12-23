@@ -300,7 +300,7 @@ jobs:
       - name: Install Z3 SMT solver
         shell: bash
         run: |
-          python -m pip install z3-solver==4.15.4.0
+          python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/z3-windows.txt
           z3="$(python -c 'import glob, sys; sys.stdout.write(next(glob.iglob(sys.prefix + "/**/z3.exe", recursive=True)))')"
           "$z3" --version
           echo "NIFRA_Z3_PATH=$z3" >> "$GITHUB_ENV"
