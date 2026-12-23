@@ -54,7 +54,7 @@ jobs:
   # The release plan in parallel jobs, one per group of `releaseGroupNames()` in
   # packages/cli/src/verification-plan.ts; `release-verification` below is the check publishing reads.
   verify-release-pr:
-    name: release-verification (${{ matrix.group }})
+    name: release-verification (${{ matrix.group }}${{ matrix.adapter && format(', {0}', matrix.adapter) || '' }})
     if: >-
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
@@ -62,13 +62,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [core, artifacts, packages, runtimes, pipelines, server-components]
+        group: [core, artifacts, packages, runtimes, pipelines]
+        # One job per adapter: the server-component matrix is the longest gate by far.
+        include:
+          - { group: server-components, adapter: react }
+          - { group: server-components, adapter: vue }
+          - { group: server-components, adapter: svelte }
+          - { group: server-components, adapter: solid }
+          - { group: server-components, adapter: preact }
     runs-on: ubuntu-26.04
     timeout-minutes: 75
     # Publishing needs a successful check on the merged head SHA only, so a run for an older head
     # is cancelled once a newer push starts one.
     concurrency:
-      group: release-verification-${{ github.event.pull_request.number }}-${{ matrix.group }}
+      group: release-verification-${{ github.event.pull_request.number }}-${{ matrix.group }}-${{ matrix.adapter }}
       cancel-in-progress: true
     permissions:
       contents: read
@@ -134,6 +141,8 @@ jobs:
         run: bun run verify:release --shared-runner --group "$GROUP"
         env:
           GROUP: ${{ matrix.group }}
+          # Empty outside the server-component shards, which selects every adapter.
+          NIFRA_COMPONENT_ADAPTERS: ${{ matrix.adapter }}
           RELEASE_MODE: "1"
           NIFRA_ENGINE_TEST_DENO: "1"
           PRIVATE_MARKERS: ${{ secrets.PRIVATE_MARKERS }}

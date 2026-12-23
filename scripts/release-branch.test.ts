@@ -127,10 +127,17 @@ test("a release PR run skips the publish queue and a newer push cancels its veri
 test("release verification runs one job per plan group, and one check passes only when all did", () => {
   const release = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8")
   const workflow: unknown = Bun.YAML.parse(release)
-  expect(workflow).toHaveProperty(
-    ["jobs", "verify-release-pr", "strategy", "matrix", "group"],
-    [...releaseGroupNames()],
-  )
+  const matrix = (part: string): unknown =>
+    ["jobs", "verify-release-pr", "strategy", "matrix", part].reduce<unknown>(
+      (node, key) =>
+        typeof node === "object" && node !== null ? Reflect.get(node, key) : undefined,
+      workflow,
+    )
+  const listed = matrix("group")
+  const sharded = matrix("include")
+  if (!Array.isArray(listed) || !Array.isArray(sharded)) throw new Error("Missing release matrix")
+  const shardGroups = new Set(sharded.map((entry) => String(Reflect.get(Object(entry), "group"))))
+  expect([...listed, ...shardGroups]).toEqual([...releaseGroupNames()])
   expect(workflow).toHaveProperty(
     ["jobs", "verify-release-pr", "concurrency", "group"],
     expect.stringContaining("-${{ matrix.group }}"),
