@@ -1,3 +1,4 @@
+import type { TypedResponse } from "@nifrajs/kit/server/runtime-core"
 import type { StandardIssue } from "@nifrajs/kit/standard"
 import type { Platform } from "@nifrajs/kit/types"
 import type { DataClassification } from "../../classification.ts"
@@ -223,6 +224,17 @@ export interface ResponseControls {
 
 export type { Platform }
 
+/** The status `c.json` / `c.text` answers with, as literally as the second argument states it. */
+type ReplyStatus<Init> = Init extends number
+  ? Init
+  : Init extends { readonly status: infer Code extends number }
+    ? Code
+    : Init extends undefined
+      ? 200
+      : "status" extends keyof Init
+        ? number
+        : 200
+
 /**
  * Handler context. `params` are inferred from the path; `body` and `query` are
  * the validated outputs of their schemas when declared (else `undefined` /
@@ -306,7 +318,14 @@ export interface Context<Path extends string = string, S extends RouteSchema = R
    * `throw c.json({ error: "unauthorized" }, 401)`. A terser alternative to
    * `new Response(JSON.stringify(...), { status, headers: { "content-type": "application/json" } })`.
    */
-  readonly json: (body: unknown, init?: ResponseInit | number) => Response
+  readonly json: <Body, const Init extends ResponseInit | number | undefined = undefined>(
+    body: Body,
+    init?: Init,
+  ) => TypedResponse<ReplyStatus<Init>, Body>
   /** Build a `text/plain; charset=utf-8` `Response`. Like {@link json}, pass a status or `ResponseInit`. */
-  readonly text: (body: string, init?: ResponseInit | number) => Response
+  readonly text: <const Init extends ResponseInit | number | undefined = undefined>(
+    body: string,
+    init?: Init,
+    // The client parses a text body that happens to be JSON, so it cannot be promised a `string`.
+  ) => TypedResponse<ReplyStatus<Init>, unknown, string>
 }

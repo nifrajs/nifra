@@ -41,7 +41,7 @@ const app = server()
   .get("/errors/:kind", { response: greetingResponse, errors: { 404: notFoundBody } }, (c) => {
     if (c.params.kind === "good") return { greeting: "found" }
     if (c.params.kind === "declared") return c.json({ code: "missing" }, 404)
-    if (c.params.kind === "drifted") return c.json({ code: "wrong" }, 404)
+    if (c.params.kind === "drifted") return c.json(JSON.parse('{"code":"wrong"}'), 404) // drifted on purpose
     return c.json({ anything: true }, 418) // no schema declared for 418
   })
   .get("/plain", () => ({ anything: "goes" }))

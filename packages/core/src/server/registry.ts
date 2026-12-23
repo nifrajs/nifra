@@ -1,4 +1,4 @@
-import type { StatusResponse } from "@nifrajs/kit/server/runtime-core"
+import type { StatusBrand } from "@nifrajs/kit/server/runtime-core"
 import type { InferInput, InferOutput, StandardSchemaV1 } from "@nifrajs/kit/standard"
 import type { BinaryResponse, RawResponse } from "../binary.ts"
 import type { Params, RoutePaths, RouteSchema } from "./context.ts"
@@ -52,10 +52,10 @@ type RegistryQuery<S extends RouteSchema> = S extends { query: infer Q extends S
   : never
 
 type StatusCodeOf<Output> =
-  Output extends StatusResponse<infer Code, unknown> ? (number extends Code ? never : Code) : never
+  Output extends StatusBrand<infer Code, unknown> ? (number extends Code ? never : Code) : never
 
 type StatusBodyAt<Output, Code extends number> =
-  Output extends StatusResponse<infer Actual, infer Body>
+  Output extends StatusBrand<infer Actual, infer Body>
     ? Code extends Actual
       ? Body
       : never
@@ -65,10 +65,10 @@ type IsSuccessCode<Code extends number> = `${Code}` extends `2${string}` ? true 
 
 type EmptyResponseMap = NonNullable<unknown>
 
-type PlainOutput<Output> = Exclude<Output, StatusResponse<number, unknown> | Response>
+type PlainOutput<Output> = Exclude<Output, StatusBrand<number, unknown> | Response>
 
 type HasDynamicStatus<Output> =
-  Output extends StatusResponse<infer Code, unknown> ? (number extends Code ? true : never) : never
+  Output extends StatusBrand<infer Code, unknown> ? (number extends Code ? true : never) : never
 
 /** A dynamic code may be an error at runtime, but whenever it is a 2xx its body is the one passed to
  * `status()`, so it joins the 200 arm (`StatusBodyAt` matches it there) instead of reading `unknown`. */
@@ -86,7 +86,7 @@ type InferredResponses<
       [Code in Codes]: StatusBodyAt<Output, Code> | (Code extends 200 ? PlainOutput<Output> : never)
     }
 
-type ExplicitResponses<S extends RouteSchema> = (S extends {
+export type ExplicitResponses<S extends RouteSchema> = (S extends {
   response: infer R extends StandardSchemaV1
 }
   ? { 200: InferOutput<R> }
@@ -137,22 +137,24 @@ export type RouteInfoFor<Path extends string, S extends RouteSchema, Output, Hoo
 /**
  * The client-visible output of a handler: its awaited return, with an UNbranded raw `Response` removed
  * (a route returning a bare `Response` has no describable body). A response branded by `bytes()`
- * ({@link BinaryResponse}) or `raw()` ({@link RawResponse}) is KEPT, so the brand reaches the client's
- * `Jsonify` and types `data` as `Blob` / `Jsonify<T>` rather than collapsing to `never`.
+ * ({@link BinaryResponse}), `raw()` ({@link RawResponse}) or `c.json()` / `c.text()` (`TypedResponse`)
+ * is KEPT, so the brand reaches the client and types `data` rather than collapsing to `never`.
  */
 export type OutputOf<H extends (...args: never[]) => unknown> = KeepBrandedResponse<
   Awaited<ReturnType<H>>
 >
 
-/** Preserve a `bytes()`/`raw()`-branded response; drop only a bare `Response`. Distributes over a
+/** Preserve a branded response; drop only a bare `Response`. Distributes over a
  * union return, so `Foo | BinaryResponse` keeps both arms. */
 type KeepBrandedResponse<O> = O extends BinaryResponse
   ? O
   : O extends RawResponse<unknown>
     ? O
-    : O extends Response
-      ? never
-      : O
+    : O extends StatusBrand<number, unknown>
+      ? O
+      : O extends Response
+        ? never
+        : O
 
 /**
  * The registry entry for a WebSocket route (stored under the pseudo-method key `"WS"`, so WS routes

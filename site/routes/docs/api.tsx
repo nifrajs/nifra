@@ -509,8 +509,9 @@ export default function Api() {
         <code>{`throw c.json({ error: "unauthorized" }, 401)`}</code> instead of{" "}
         <code>{`new Response(JSON.stringify(…), { status: 401, headers: … })`}</code>. The second arg is a
         status number or a full <code>ResponseInit</code>, and both work whether you <code>return</code> or{" "}
-        <code>throw</code> them. (In a route's happy path keep returning a plain object, as above, so the
-        typed client stays in sync.)
+        <code>throw</code> them. A returned <code>c.json</code> reply reaches the typed client with its
+        status and body; a thrown one has no return type, so declare it in <code>errors</code>. In a
+        route's happy path, returning a plain object is still the shortest form.
       </p>
       <p>
         The request is on <code>c.req</code>, also available as <code>c.request</code> - the same name a
@@ -526,7 +527,9 @@ export default function Api() {
         <code>Response</code>: the body is serialized like a plain return, the headers ride with it,
         and queued cookies still apply. On the typed client, checking <code>res.status === 409</code>{" "}
         narrows <code>res.data</code> to the declared 409 body; a status the route does not declare
-        falls into one arm whose <code>data</code> is <code>unknown</code>.
+        falls into one arm whose <code>data</code> is <code>unknown</code>. A body returned at a
+        declared status, by <code>status()</code> or <code>c.json()</code>, must match that schema to
+        compile.
       </p>
       <p>
         The code may be a runtime value. Typed as a literal union (<code>200 | 409</code>), it splits

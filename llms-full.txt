@@ -1529,8 +1529,9 @@ and `c.text(body, status?)` build one in a line:
 `throw c.json({ error: "unauthorized" }, 401)` instead of
 `new Response(JSON.stringify(…), { status: 401, headers: … })`. The second arg is a
 status number or a full `ResponseInit`, and both work whether you `return` or
-`throw` them. (In a route's happy path keep returning a plain object, as above, so the
-typed client stays in sync.)
+`throw` them. A returned `c.json` reply reaches the typed client with its
+status and body; a thrown one has no return type, so declare it in `errors`. In a
+route's happy path, returning a plain object is still the shortest form.
 
 The request is on `c.req`, also available as `c.request` - the same name a
 page loader/action receives (which in turn also accepts `ctx.req`), so one name works
@@ -1544,7 +1545,9 @@ ends the request from a handler or any hook, returned or thrown, without buildin
 `Response`: the body is serialized like a plain return, the headers ride with it,
 and queued cookies still apply. On the typed client, checking `res.status === 409`
 narrows `res.data` to the declared 409 body; a status the route does not declare
-falls into one arm whose `data` is `unknown`.
+falls into one arm whose `data` is `unknown`. A body returned at a
+declared status, by `status()` or `c.json()`, must match that schema to
+compile.
 
 The code may be a runtime value. Typed as a literal union (`200 | 409`), it splits
 into one arm per code. Typed as plain `number`, it cannot be sorted into success
