@@ -236,9 +236,12 @@ export interface LoadWasmBridgeOptions {
   readonly doc?: BridgeDocument
   /** Optional initial JSON-serializable props passed to `nifra_init_props(ptr, len)` before `nifra_start()`. */
   readonly props?: unknown
+  /** Maximum UTF-8 byte length allowed for serialized `props` copied into WASM memory (default 256 KiB). */
+  readonly maxPropsBytes?: number
 }
 
 const PROPS_ENCODER = new TextEncoder()
+const DEFAULT_MAX_PROPS_BYTES = 262_144
 
 /**
  * Instantiates a compiled `@nifrajs/web-rust` WASM module (preferring
@@ -255,6 +258,10 @@ export async function loadWasmBridge(
     docOrOptions !== undefined && !("createElement" in docOrOptions)
       ? docOrOptions.props
       : undefined
+  const maxPropsBytes =
+    docOrOptions !== undefined && !("createElement" in docOrOptions)
+      ? (docOrOptions.maxPropsBytes ?? DEFAULT_MAX_PROPS_BYTES)
+      : DEFAULT_MAX_PROPS_BYTES
 
   let bridge: DomBridge | undefined
 
@@ -330,8 +337,22 @@ export async function loadWasmBridge(
   if (initialProps !== undefined) {
     const initPropsFn = rawExports.nifra_init_props
     if (typeof initPropsFn === "function") {
-      const encoded = PROPS_ENCODER.encode(JSON.stringify(initialProps))
+      const serialized = JSON.stringify(initialProps)
+      if (serialized === undefined) {
+        throw new TypeError("@nifrajs/web-rust: initial props must be JSON-serializable")
+      }
+      const encoded = PROPS_ENCODER.encode(serialized)
+      if (encoded.length > maxPropsBytes) {
+        throw new RangeError(
+          `@nifrajs/web-rust: initial props (${encoded.length} bytes) exceed maxPropsBytes (${maxPropsBytes})`,
+        )
+      }
       const ptr = wasmExports.scratch_ptr(encoded.length)
+      if (!Number.isInteger(ptr) || ptr < 0 || ptr + encoded.length > memory.buffer.byteLength) {
+        throw new RangeError(
+          `@nifrajs/web-rust: scratch_ptr(${encoded.length}) returned out-of-bounds offset ${ptr} (memory size ${memory.buffer.byteLength})`,
+        )
+      }
       new Uint8Array(memory.buffer, ptr, encoded.length).set(encoded)
       Reflect.apply(initPropsFn, undefined, [ptr, encoded.length])
     }

@@ -81,6 +81,7 @@
     "@nifrajs/testing": "workspace:*",
     "@nifrajs/utils": "workspace:*",
     "@nifrajs/web": "workspace:*",
+    "@nifrajs/web-blood": "workspace:*",
     "@nifrajs/web-rust": "workspace:*"
   },
   "repository": {

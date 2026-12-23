@@ -337,6 +337,7 @@
         "@nifrajs/testing": "workspace:*",
         "@nifrajs/utils": "workspace:*",
         "@nifrajs/web": "workspace:*",
+        "@nifrajs/web-blood": "workspace:*",
         "@nifrajs/web-rust": "workspace:*",
       },
       "devDependencies": {
@@ -873,6 +874,17 @@
         "vite",
         "web-vitals",
       ],
+    },
+    "packages/web-blood": {
+      "name": "@nifrajs/web-blood",
+      "version": "5.19.0",
+      "dependencies": {
+        "@nifrajs/island-trigger": "workspace:^",
+        "@nifrajs/web-rust": "workspace:^",
+      },
+      "peerDependencies": {
+        "@nifrajs/web": "workspace:^",
+      },
     },
     "packages/web-preact": {
       "name": "@nifrajs/web-preact",
@@ -1566,6 +1578,8 @@
     "@nifrajs/utils": ["@nifrajs/utils@workspace:packages/utils"],
 
     "@nifrajs/web": ["@nifrajs/web@workspace:packages/web"],
+
+    "@nifrajs/web-blood": ["@nifrajs/web-blood@workspace:packages/web-blood"],
 
     "@nifrajs/web-preact": ["@nifrajs/web-preact@workspace:packages/web-preact"],
 

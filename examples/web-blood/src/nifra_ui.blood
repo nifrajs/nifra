@@ -1,0 +1,70 @@
+// Blood guest 3-lane binary DOM encoder for @nifrajs/web-blood.
+//
+// Opcode constants match `packages/web-rust/src/opcodes.ts` 1-to-1 so Blood `.wasm`
+// modules drive Nifra's shared ~1.5 KB gzipped JS bridge with zero per-node FFI calls.
+
+pub const OP_SHIFT: u32 = 5
+pub const OP_MASK: u32 = 31
+
+pub const OP_REG_TPL: u32 = 1
+pub const OP_CLONE_1: u32 = 2
+pub const OP_HYDRATE: u32 = 4
+pub const OP_SET_TEXT_D: u32 = 5
+pub const OP_SET_TEXT_I32: u32 = 7
+pub const OP_BIND_EVENT: u32 = 22
+
+pub const PATH_FIRST_CHILD: u8 = 0
+pub const PATH_NEXT_SIBLING: u8 = 1
+pub const PATH_PARENT: u8 = 2
+pub const PATH_SAVE_SLOT: u8 = 3
+
+pub const EVT_CLICK: u32 = 0
+pub const NODE_ROOT: u32 = 1
+
+pub fn pack_header(node_id: u32, op: u32) -> u32 {
+  (node_id << OP_SHIFT) | (op & OP_MASK)
+}
+
+pub struct DomBuf {
+  pub ops: Vec<u32>,
+  pub strs: Vec<u8>,
+  pub f64s: Vec<f64>,
+}
+
+impl DomBuf {
+  pub fn new() -> DomBuf {
+    DomBuf { ops: Vec.new(), strs: Vec.new(), f64s: Vec.new() }
+  }
+
+  pub fn clear(mut self) {
+    self.ops.clear()
+    self.strs.clear()
+    self.f64s.clear()
+  }
+
+  pub fn reg_tpl(mut self, tpl_id: u32, html: str, path: [u8]) {
+    let bytes = html.as_bytes()
+    self.ops.push(pack_header(tpl_id, OP_REG_TPL))
+    self.ops.push(bytes.len() as u32)
+    self.ops.push(path.len() as u32)
+    self.strs.extend_from_slice(bytes)
+    self.strs.extend_from_slice(path)
+  }
+
+  pub fn clone_one(mut self, parent_id: u32, tpl_id: u32, anchor: u32, base_slot: u32) {
+    self.ops.push(pack_header(parent_id, OP_CLONE_1))
+    self.ops.push(tpl_id)
+    self.ops.push(anchor)
+    self.ops.push(base_slot)
+  }
+
+  pub fn set_text_i32(mut self, node_id: u32, value: i32) {
+    self.ops.push(pack_header(node_id, OP_SET_TEXT_I32))
+    self.ops.push(value as u32)
+  }
+
+  pub fn bind_event(mut self, node_id: u32, evt_type: u32, handler_id: u32) {
+    self.ops.push(pack_header(node_id, OP_BIND_EVENT))
+    self.ops.push((evt_type << 24) | (handler_id & 0x00ff_ffff))
+  }
+}

@@ -1,0 +1,32 @@
+// Minimal Blood counter island for @nifrajs/web-blood.
+//
+// Declares zero host-I/O `needs` so it passes `auditBloodBrowserEffects` and runs inside
+// Nifra's minimal-capability WASM sandbox (`nifra_dom.init_strings` + `nifra_dom.flush` only).
+
+@derive(std.Json, Eq)
+pub struct CounterProps {
+  pub initial: i64,
+}
+
+pub struct CounterState {
+  pub count: i32,
+}
+
+pub fn step_count(mut state: CounterState, handler_id: u32) -> i32 {
+  match handler_id {
+    1 => { state.count = state.count + 1 }
+    2 => { state.count = state.count - 1 }
+    _ => {}
+  }
+  state.count
+}
+
+pub fn render_delta(mut buf: nifra_ui.DomBuf, count: i32) {
+  buf.set_text_i32(3, count)
+}
+
+test "counter increments and decrements deterministically" {
+  let mut state = CounterState { count: 10 }
+  assert step_count(mut state, 1) == 11
+  assert step_count(mut state, 2) == 10
+}
