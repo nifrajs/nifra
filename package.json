@@ -133,7 +133,7 @@
     "release:check": "bun scripts/check-release-branch.ts",
     "changeset:version": "bun run scripts/version.ts",
     "release:build": "bun run build && bun run gen:llms",
-    "changeset:publish": "bun run scripts/resolve-workspace-deps.ts && changeset publish && bun run scripts/point-latest.ts",
+    "changeset:publish": "bun run scripts/resolve-workspace-deps.ts && bun run scripts/publish-tagged.ts && changeset publish && bun run scripts/point-latest.ts",
     "bench:p99": "bun run bench/ops/p99-mixed.ts",
     "bench:memory": "node bench/profiling/run.mjs --mode=memory --packaging=native --rounds=5 --requests=50000",
     "bench:memory:update": "bun bench/memory/update.ts",

@@ -8,6 +8,14 @@ Experimental native-HTML Blood/WASM frontend adapter, `@nifrajs/schema` → Bloo
 
 Agent reference: [`LLM.md`](./LLM.md) and [`llms-full.txt`](../../llms-full.txt).
 
+## Install
+
+Experimental releases are published under the `experimental` dist-tag, so name it:
+
+```sh
+bun add @nifrajs/web-blood@experimental
+```
+
 ## Subpath Exports
 
 | Import | Purpose |
@@ -21,9 +29,22 @@ Agent reference: [`LLM.md`](./LLM.md) and [`llms-full.txt`](../../llms-full.txt)
 | `@nifrajs/web-blood/client` | Browser entry helpers (`hydrate`, `mountRouter`, `loadWasmBridge`) |
 | `@nifrajs/web-blood/security` | `isAllowedWasmUrl`, `validatePropsPayload`, `auditBloodBrowserEffects` |
 
+## Guest ABI
+
+What a Blood module built with `--target wasm32-unknown-unknown --emit cdylib` exchanges with the loader (checked against Blood 0.0.19; [`examples/web-blood`](../../examples/web-blood) is a working island):
+
+| Direction | Name | Notes |
+| --- | --- | --- |
+| import | `env.nifra_flush`, `env.nifra_init_strings` | declared with `extern service`; needs `ld_flags: ["--allow-undefined"]` |
+| export | `nifra_init_props(json: [u8])` | receives the island props |
+| export | `on_evt(event, handler, key, mods) -> i32` | a non-zero result prevents the default action |
+| export | `blood_alloc`, `blood_free` | emitted by Blood; the loader places strings with them |
+
+Blood has no mutable globals, so an island keeps its state in what it binds, such as handler ids.
+
 ## Security Controls
 
-- **Minimal WASM imports:** Only `nifra_dom.init_strings` and `nifra_dom.flush` are exposed; all linear-memory offsets, alignments, and `scratch_ptr` returns are bounds-checked.
+- **Minimal WASM imports:** Only the `init_strings` and `flush` DOM functions are exposed, as `nifra_dom.*` and as `env.nifra_*`; all linear-memory offsets, alignments, and `scratch_ptr` returns are bounds-checked.
 - **Same-origin `.wasm` guard:** `bloodIsland`, `createBloodAdapter`, and `hydrateBloodIslands` reject disallowed URLs unless an HTTPS origin is explicitly allowlisted.
 - **Hash DoS & prototype-pollution guard:** `validatePropsPayload` rejects `__proto__`/`constructor`/`prototype`, enforces a byte cap (default 256 KiB), depth cap (32), and total key cap (512) before JSON enters Blood's `std.Map`.
 - **Isolated `.blood/` store:** `buildBloodWasmCommand` plans release builds with an isolated `--db` directory; `dbPath` overrides it. The plugins do not run the compiler, so your build script must execute the planned `checkArgs` and `buildArgs`.

@@ -16,17 +16,29 @@ const Page = ({ data }: { readonly data: { readonly initial: number } }) => html
       wasmUrl: "/assets/nifra_blood_counter.wasm",
       strategy: "visible",
       props: { initial: data.initial },
-      children: html`<div data-counter>${data.initial}</div>`,
+      // The island walks this exact shape, so keep it free of whitespace between tags.
+      children: html`<div><button type="button">-</button><output>${data.initial}</output><button type="button">+</button></div>`,
     })}
   </section>
 `
 
-export const app = server().get("/", () =>
-  renderPage({
-    adapter,
-    chain: [Layout, Page],
-    data: { initial: 42 },
-    clientEntry: "/client.js",
-    title: "Nifra + @nifrajs/web-blood",
-  }),
-)
+const asset = (path: string, type: string) => () =>
+  new Response(Bun.file(`${import.meta.dir}/${path}`), { headers: { "content-type": type } })
+
+export const app = server()
+  .get("/", () =>
+    renderPage({
+      adapter,
+      chain: [Layout, Page],
+      data: { initial: 42 },
+      clientEntry: "/client.js",
+      title: "Nifra + @nifrajs/web-blood",
+    }),
+  )
+  .get("/client.js", asset("target/web/client.js", "text/javascript"))
+  .get(
+    "/assets/nifra_blood_counter.wasm",
+    asset("target/wasm32/release/nifra_blood_counter.wasm", "application/wasm"),
+  )
+
+if (import.meta.main) app.listen(Number(process.env.PORT ?? 3000))

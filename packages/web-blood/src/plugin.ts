@@ -18,7 +18,7 @@ export interface BloodPluginOptions {
   readonly optimizeWasm?: boolean
   /**
    * Custom `--db` store directory. Release builds default to an isolated directory
-   * (`<manifestDir>/.nifra-blood-release-db`) so untrusted repo `.blood/` caches are never reused.
+   * (`<manifestDir>/.nifra-blood-release-db`); a relative path is read from the manifest directory, so untrusted repo `.blood/` caches are never reused.
    */
   readonly dbPath?: string
   /** Optional pinned Blood compiler version (e.g. `"0.0.19"`) validated before compiling. */
@@ -26,6 +26,8 @@ export interface BloodPluginOptions {
 }
 
 export interface BloodWasmBuildPlan {
+  /** Run every planned command here: Blood finds `package.blood` from its working directory. */
+  readonly cwd: string
   readonly checkArgs: readonly string[]
   readonly buildArgs: readonly string[]
   readonly wasmOptArgs: readonly string[] | null
@@ -90,20 +92,16 @@ export function buildBloodWasmCommand(options: BloodPluginOptions): BloodWasmBui
     options.manifestPath.lastIndexOf("\\"),
   )
   const manifestDir = lastSlash === -1 ? "" : options.manifestPath.slice(0, lastSlash)
-  const targetRoot = manifestDir.length > 0 ? `${manifestDir}/target` : "target"
-  const dbPath =
-    options.dbPath ??
-    (profile === "release"
-      ? manifestDir.length > 0
-        ? `${manifestDir}/.nifra-blood-release-db`
-        : ".nifra-blood-release-db"
-      : null)
+  // Paths in the planned arguments are relative to `cwd`.
+  const dbPath = options.dbPath ?? (profile === "release" ? ".nifra-blood-release-db" : null)
 
   const dbArgs = dbPath !== null ? ["--db", dbPath] : []
-  const checkArgs = ["--json", ...dbArgs, "check", options.packageName]
+  // `check` takes paths and symbols, not a package name.
+  const checkArgs = ["--json", ...dbArgs, "check"]
 
   const targetDir = profile === "release" ? "release" : "debug"
-  const outputWasmPath = `${targetRoot}/wasm32/${targetDir}/${artifactName}.wasm`
+  const wasmFile = `target/wasm32/${targetDir}/${artifactName}.wasm`
+  const outputWasmPath = manifestDir.length > 0 ? `${manifestDir}/${wasmFile}` : wasmFile
 
   const buildArgs = [
     ...dbArgs,
@@ -116,15 +114,27 @@ export function buildBloodWasmCommand(options: BloodPluginOptions): BloodWasmBui
     "cdylib",
     profile === "release" ? "--release" : "--dev",
     "-o",
-    outputWasmPath,
+    wasmFile,
   ]
 
   const wasmOptArgs = optimize
-    ? ["-Oz", "--enable-bulk-memory", "-o", outputWasmPath, outputWasmPath]
+    ? [
+        "-Oz",
+        // Blood emits no `target_features` section, so wasm-opt has to be told.
+        "--enable-bulk-memory",
+        "--enable-simd",
+        "--enable-sign-ext",
+        "--enable-mutable-globals",
+        "--enable-nontrapping-float-to-int",
+        "-o",
+        wasmFile,
+        wasmFile,
+      ]
     : null
 
   const normalizedPrefix = publicBase === "/" ? "" : publicBase
   return {
+    cwd: manifestDir.length > 0 ? manifestDir : ".",
     checkArgs,
     buildArgs,
     wasmOptArgs,

@@ -68,7 +68,7 @@ describe("nifra check Blood contract codegen integration", () => {
       const onDisk = readFileSync(join(dir, BLOOD_CONTRACTS_FILE), "utf8")
       expect(onDisk).toContain("@derive(std.Json, Eq)")
       expect(onDisk).toContain("pub struct GetUsersIdLoaderData {")
-      expect(onDisk).toContain('@json(rename: "displayName")\n  pub display_name: str,')
+      expect(onDisk).toContain('@std.Json(rename: "displayName")\n  pub display_name: str,')
       expect(onDisk).toContain("pub type GetUsersIdLoaderDataAge = i64 where self >= 0")
 
       // Idempotent second sync.

@@ -7,11 +7,13 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { $ } from "bun"
+import { ownDistTag } from "./publish-tagged.ts"
 
 interface Pkg {
   name?: string
   version?: string
   private?: boolean
+  publishConfig?: { tag?: string }
 }
 
 /** Runs one `npm` command; the publish flow passes the real CLI, tests a recorder. */
@@ -38,7 +40,7 @@ export async function pointLatest(
     } catch {
       continue
     }
-    if (!pkg.name || !pkg.version || pkg.private) continue
+    if (!pkg.name || !pkg.version || pkg.private || ownDistTag(pkg) !== undefined) continue
     const spec = `${pkg.name}@${pkg.version}`
     const view = await npm(["view", pkg.name, "dist-tags.latest"])
     if (view.exitCode !== 0) {

@@ -36,20 +36,34 @@ export interface BloodRouteContractInput {
   readonly search?: BloodSchemaInput
 }
 
+// Spellings from Blood 0.0.19 `compiler/syntax/parse/token/kinds.blood`.
 const BLOOD_KEYWORDS = new Set([
+  "_",
+  "all",
   "as",
   "assert",
   "break",
+  "bundle",
+  "buf",
+  "catch",
   "const",
   "continue",
+  "copy",
+  "default",
   "defer",
+  "dyn",
   "else",
   "enum",
   "errdefer",
+  "ensures",
+  "extern",
+  "fail",
   "fails",
   "false",
   "fn",
   "for",
+  "fork",
+  "from",
   "if",
   "impl",
   "in",
@@ -61,23 +75,45 @@ const BLOOD_KEYWORDS = new Set([
   "match",
   "move",
   "mut",
+  "namespace",
   "needs",
+  "priv",
+  "prop",
   "provide",
   "pub",
+  "quote",
   "race",
+  "race_ok",
+  "recur",
+  "region",
+  "requires",
   "return",
-  "self",
+  "scope",
   "Self",
+  "self",
   "service",
+  "shareable",
+  "simd",
+  "String",
   "struct",
+  "Substring",
   "test",
   "trait",
   "true",
+  "try",
   "type",
   "view",
   "where",
   "while",
+  "with_timeout",
 ])
+
+/** Names Blood binds without an import; a type that reuses one breaks its derives. */
+const BLOOD_PRELUDE = new Set(
+  "Box Channel Clone Copy Default Drop Eq Hash Iterator Map NotFound Option Ord Ordering Result Set Shared Show Vec".split(
+    " ",
+  ),
+)
 
 function unwrapBloodSchema(input: BloodSchemaInput): BloodSchemaNode {
   if ("jsonSchema" in input) {
@@ -115,7 +151,8 @@ function bloodStringLiteral(value: string): string {
     else if (code === 0x0a) out += "\\n"
     else if (code === 0x0d) out += "\\r"
     else if (code === 0x09) out += "\\t"
-    else if (code === 0x24) out += "\\$"
+    // `$` starts interpolation in a Blood string, and doubles to stay literal.
+    else if (code === 0x24) out += "$$"
     else if (code < 0x20 || code === 0x7f) out += `\\u{${code.toString(16)}}`
     else out += value[i]!
   }
@@ -136,6 +173,11 @@ function safeBloodIdent(raw: string): { readonly ident: string; readonly needsRe
 
 const MAX_SCHEMA_DEPTH = 64
 
+/** Blood has no bare type alias: `type` takes a `where` rule. */
+function aliasOf(name: string, type: string): string {
+  return `pub type ${name} = ${type} where true`
+}
+
 class BloodCodegenCtx {
   readonly defs: string[] = []
   private readonly emittedNames = new Set<string>()
@@ -145,13 +187,23 @@ class BloodCodegenCtx {
     return this.uniqueName(base)
   }
 
-  emitType(schema: BloodSchemaNode, hintName: string, reservedName?: string, depth = 0): string {
+  /**
+   * `wrapped` marks a type that lands inside `Option`, `Vec` or `Map`. Blood derives neither `Json`
+   * nor `Eq` for a refined type or `()` there.
+   */
+  emitType(
+    schema: BloodSchemaNode,
+    hintName: string,
+    reservedName?: string,
+    depth = 0,
+    wrapped = false,
+  ): string {
     if (depth > MAX_SCHEMA_DEPTH || this.activeSchemas.has(schema)) {
-      return "std.JsonValue"
+      return "std.json.Value"
     }
     this.activeSchemas.add(schema)
     try {
-      return this.emitTypeInner(schema, hintName, reservedName, depth)
+      return this.emitTypeInner(schema, hintName, reservedName, depth, wrapped)
     } finally {
       this.activeSchemas.delete(schema)
     }
@@ -162,6 +214,7 @@ class BloodCodegenCtx {
     hintName: string,
     reservedName: string | undefined,
     depth: number,
+    wrapped: boolean,
   ): string {
     const variants = schema.anyOf ?? schema.oneOf
     if (variants !== undefined && variants.length > 0) {
@@ -173,6 +226,7 @@ class BloodCodegenCtx {
           hintName,
           hasNull ? undefined : reservedName,
           depth + 1,
+          wrapped || hasNull,
         )
         return hasNull ? `Option<${inner}>` : inner
       }
@@ -187,7 +241,7 @@ class BloodCodegenCtx {
         )
         return hasNull ? `Option<${enumName}>` : enumName
       }
-      return "std.JsonValue"
+      return "std.json.Value"
     }
 
     if (schema.enum !== undefined && schema.enum.length > 0) {
@@ -195,7 +249,7 @@ class BloodCodegenCtx {
       if (strs.length === schema.enum.length) {
         return this.emitStringEnum(hintName, strs, reservedName)
       }
-      return "std.JsonValue"
+      return "std.json.Value"
     }
 
     if (typeof schema.const === "string") {
@@ -212,8 +266,9 @@ class BloodCodegenCtx {
               hintName,
               hasNull ? undefined : reservedName,
               depth + 1,
+              wrapped || hasNull,
             )
-          : "std.JsonValue"
+          : "std.json.Value"
       return hasNull ? `Option<${base}>` : base
     }
 
@@ -221,17 +276,17 @@ class BloodCodegenCtx {
       case "string":
         return "str"
       case "integer":
-        return this.maybeRefinedInt(schema, hintName, reservedName)
+        return wrapped ? "i64" : this.maybeRefinedInt(schema, hintName, reservedName)
       case "number":
         return "f64"
       case "boolean":
         return "bool"
       case "null":
-        return "()"
+        return wrapped ? "std.json.Value" : "()"
       case "array": {
         const itemTy = schema.items
-          ? this.emitType(schema.items, `${hintName}Item`, undefined, depth + 1)
-          : "std.JsonValue"
+          ? this.emitType(schema.items, `${hintName}Item`, undefined, depth + 1, true)
+          : "std.json.Value"
         return `Vec<${itemTy}>`
       }
       case "object": {
@@ -247,13 +302,14 @@ class BloodCodegenCtx {
             `${hintName}Value`,
             undefined,
             depth + 1,
+            true,
           )
           return `Map<str, ${valTy}>`
         }
-        return "Map<str, std.JsonValue>"
+        return "Map<str, std.json.Value>"
       }
       default:
-        return "std.JsonValue"
+        return "std.json.Value"
     }
   }
 
@@ -280,7 +336,7 @@ class BloodCodegenCtx {
     if (pascal.charCodeAt(0) >= 48 && pascal.charCodeAt(0) <= 57) {
       pascal = `T${pascal}`
     }
-    if (BLOOD_KEYWORDS.has(pascal)) {
+    if (BLOOD_KEYWORDS.has(pascal) || BLOOD_PRELUDE.has(pascal)) {
       pascal = `${pascal}Type`
     }
     if (!this.emittedNames.has(pascal)) {
@@ -314,7 +370,7 @@ class BloodCodegenCtx {
       }
       usedVariants.add(variant)
       if (variant !== v) {
-        lines.push(`  @json(rename: ${bloodStringLiteral(v)})`)
+        lines.push(`  @std.Json(rename: ${bloodStringLiteral(v)})`)
       }
       lines.push(`  ${variant},`)
     }
@@ -349,10 +405,16 @@ class BloodCodegenCtx {
       }
       usedFields.add(ident)
       const isReq = required.has(key)
-      const rawTy = this.emitType(propSchema, `${name}${pascalName(key)}`, undefined, depth + 1)
+      const rawTy = this.emitType(
+        propSchema,
+        `${name}${pascalName(key)}`,
+        undefined,
+        depth + 1,
+        !isReq,
+      )
       const fieldTy = isReq || rawTy.startsWith("Option<") ? rawTy : `Option<${rawTy}>`
       if (needsRename) {
-        lines.push(`  @json(rename: ${bloodStringLiteral(key)})`)
+        lines.push(`  @std.Json(rename: ${bloodStringLiteral(key)})`)
       }
       lines.push(`  pub ${ident}: ${fieldTy},`)
     }
@@ -370,7 +432,7 @@ export function schemaToBlood(name: string, input: BloodSchemaInput): string {
   const ty = ctx.emitType(schema, rootName, rootName)
   const parts = [...ctx.defs]
   if (ty !== rootName) {
-    parts.push(`pub type ${rootName} = ${ty}`)
+    parts.push(aliasOf(rootName, ty))
   }
   return parts.join("\n\n")
 }
@@ -396,7 +458,7 @@ export function generateBloodRouteContracts(routes: readonly BloodRouteContractI
       const rootName = ctx.reserveName(typeName)
       const resolved = ctx.emitType(unwrapBloodSchema(schema), rootName, rootName)
       if (resolved !== rootName) {
-        aliases.push(`pub type ${rootName} = ${resolved}`)
+        aliases.push(aliasOf(rootName, resolved))
       }
     }
   }

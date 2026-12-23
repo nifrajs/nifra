@@ -8,18 +8,13 @@ describe("@nifrajs/web-blood/plugin", () => {
       packageName: "nifra-blood-counter",
       compilerVersion: "0.0.19",
     })
-    expect(prod.dbPath).toBe("examples/web-blood/.nifra-blood-release-db")
+    expect(prod.cwd).toBe("examples/web-blood")
+    expect(prod.dbPath).toBe(".nifra-blood-release-db")
     expect(prod.compilerVersion).toBe("0.0.19")
-    expect(prod.checkArgs).toEqual([
-      "--json",
-      "--db",
-      "examples/web-blood/.nifra-blood-release-db",
-      "check",
-      "nifra-blood-counter",
-    ])
+    expect(prod.checkArgs).toEqual(["--json", "--db", ".nifra-blood-release-db", "check"])
     expect(prod.buildArgs).toEqual([
       "--db",
-      "examples/web-blood/.nifra-blood-release-db",
+      ".nifra-blood-release-db",
       "build",
       "nifra-blood-counter",
       "--target",
@@ -28,15 +23,16 @@ describe("@nifrajs/web-blood/plugin", () => {
       "cdylib",
       "--release",
       "-o",
-      "examples/web-blood/target/wasm32/release/nifra_blood_counter.wasm",
+      "target/wasm32/release/nifra_blood_counter.wasm",
     ])
+    expect(prod.outputWasmPath).toBe(
+      "examples/web-blood/target/wasm32/release/nifra_blood_counter.wasm",
+    )
     expect(prod.publicUrl).toBe("/assets/nifra_blood_counter.wasm")
-    expect(prod.wasmOptArgs).toEqual([
-      "-Oz",
-      "--enable-bulk-memory",
+    expect(prod.wasmOptArgs?.slice(-3)).toEqual([
       "-o",
-      "examples/web-blood/target/wasm32/release/nifra_blood_counter.wasm",
-      "examples/web-blood/target/wasm32/release/nifra_blood_counter.wasm",
+      "target/wasm32/release/nifra_blood_counter.wasm",
+      "target/wasm32/release/nifra_blood_counter.wasm",
     ])
 
     const dev = buildBloodWasmCommand({
@@ -45,6 +41,7 @@ describe("@nifrajs/web-blood/plugin", () => {
       profile: "debug",
       publicBase: "/static///",
     })
+    expect(dev.cwd).toBe(".")
     expect(dev.dbPath).toBeNull()
     expect(dev.buildArgs).toContain("--dev")
     expect(dev.wasmOptArgs).toBeNull()

@@ -1,17 +1,21 @@
 # `@nifrajs/web-blood` Example
 
-Reference Blood/WASM island setup for Nifra.
+A counter island written in [Blood](https://github.com/anomalyco/blood) 0.0.19 that hydrates
+server-rendered HTML.
 
 ## Files
 
-- `src/nifra_ui.blood` — Zero-allocation Blood 3-lane binary DOM encoder matching `@nifrajs/web-blood/opcodes`.
-- `src/counter.blood` — Pure browser-safe Blood counter island (zero host-I/O `needs`).
-- `server.ts` — Full-stack Nifra server rendering `<nifra-blood-island>` with CSP-safe preloading and validated props.
+- `package.blood` - the Blood manifest. `--allow-undefined` leaves the DOM import for the host.
+- `src/nifra_ui.blood` - encoder for the binary DOM bridge, matching `@nifrajs/web-blood/opcodes`.
+- `src/counter.blood` - the island: `nifra_init_props` hydrates, `on_evt` handles clicks.
+- `build.ts` - compiles the island and bundles `client.ts` into `target/`.
+- `server.ts` - renders the page and serves the bundle and the `.wasm`.
 
-## Local Blood Toolchain Check
+## Run
+
+Needs Blood 0.0.19, Clang 16+ and `wasm-ld`. Set `BLOOD` when `blood` is not on `PATH`.
 
 ```sh
-# Install Blood (macOS 15+ Apple Silicon or Linux glibc 2.27+ / Clang 16+) + wasm-ld
-blood --json check
-blood test
+bun run build.ts
+bun run server.ts
 ```

@@ -30,14 +30,14 @@ describe("@nifrajs/web-blood/contracts", () => {
 
     expect(output).toContain("@derive(std.Json, Eq)")
     expect(output).toContain("pub struct PostOrdersIdActionData {")
-    expect(output).toContain('@json(rename: "needs")\n  pub needs_: str,')
+    expect(output).toContain('@std.Json(rename: "needs")\n  pub needs_: str,')
     expect(output).toContain(
       "pub type PostOrdersIdActionDataQuantity = i64 where self >= 1 && self <= 99",
     )
     expect(output).toContain("pub quantity: PostOrdersIdActionDataQuantity,")
     expect(output).toContain("pub note: Option<str>,")
     expect(output).toContain("pub enum PostOrdersIdActionDataStatus {")
-    expect(output).toContain('@json(rename: "in-progress")\n  InProgress,')
+    expect(output).toContain('@std.Json(rename: "in-progress")\n  InProgress,')
     expect(output).not.toContain("\nimport ")
     expect(output).not.toContain("\nuse ")
   })
@@ -53,7 +53,7 @@ describe("@nifrajs/web-blood/contracts", () => {
       },
     })
 
-    expect(out).toContain('@json(rename: "\\$cost")')
+    expect(out).toContain('@std.Json(rename: "$$cost")')
     expect(out).toContain("pub cost: Option<f64>,")
     expect(out).toContain("pub tags: Vec<str>,")
     expect(out).toContain("pub meta: Map<str, bool>,")
@@ -70,6 +70,6 @@ describe("@nifrajs/web-blood/contracts", () => {
     const cyclic: BloodSchemaNode = { type: "object", properties: props }
     props.selfRef = cyclic
     const cyclicOut = schemaToBlood("Node", cyclic)
-    expect(cyclicOut).toContain("pub self_ref: Option<std.JsonValue>,")
+    expect(cyclicOut).toContain("pub self_ref: Option<std.json.Value>,")
   })
 })

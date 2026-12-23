@@ -1,15 +1,9 @@
-// Blood guest 3-lane binary DOM encoder for @nifrajs/web-blood.
-//
-// Opcode constants match `packages/web-rust/src/opcodes.ts` 1-to-1 so Blood `.wasm`
-// modules drive Nifra's shared ~1.5 KB gzipped JS bridge with zero per-node FFI calls.
+/// Blood encoder for Nifra's binary DOM bridge. Opcodes mirror `packages/web-rust/src/opcodes.ts`.
+namespace nifra_ui
 
 pub const OP_SHIFT: u32 = 5
-pub const OP_MASK: u32 = 31
-
 pub const OP_REG_TPL: u32 = 1
-pub const OP_CLONE_1: u32 = 2
 pub const OP_HYDRATE: u32 = 4
-pub const OP_SET_TEXT_D: u32 = 5
 pub const OP_SET_TEXT_I32: u32 = 7
 pub const OP_BIND_EVENT: u32 = 22
 
@@ -21,50 +15,48 @@ pub const PATH_SAVE_SLOT: u8 = 3
 pub const EVT_CLICK: u32 = 0
 pub const NODE_ROOT: u32 = 1
 
-pub fn pack_header(node_id: u32, op: u32) -> u32 {
-  (node_id << OP_SHIFT) | (op & OP_MASK)
+/// Blood names no wasm import module, so these arrive as `env.<symbol>`.
+pub extern service Dom {
+    fn flush(ops: [u32], @ptr strs: [u8], @ptr f64s: [f64]) = "nifra_flush";
 }
 
 pub struct DomBuf {
-  pub ops: Vec<u32>,
-  pub strs: Vec<u8>,
-  pub f64s: Vec<f64>,
+    pub ops: Vec<u32>
+    pub strs: Vec<u8>
+    pub f64s: Vec<f64>
 }
 
-impl DomBuf {
-  pub fn new() -> DomBuf {
-    DomBuf { ops: Vec.new(), strs: Vec.new(), f64s: Vec.new() }
-  }
+pub fn DomBuf.new() -> DomBuf {
+    DomBuf { ops: [], strs: [], f64s: [] }
+}
 
-  pub fn clear(mut self) {
-    self.ops.clear()
-    self.strs.clear()
-    self.f64s.clear()
-  }
+fn DomBuf.op(mut b: DomBuf, node: u32, code: u32) {
+    b.ops.push((node << OP_SHIFT) | code)
+}
 
-  pub fn reg_tpl(mut self, tpl_id: u32, html: str, path: [u8]) {
-    let bytes = html.as_bytes()
-    self.ops.push(pack_header(tpl_id, OP_REG_TPL))
-    self.ops.push(bytes.len() as u32)
-    self.ops.push(path.len() as u32)
-    self.strs.extend_from_slice(bytes)
-    self.strs.extend_from_slice(path)
-  }
+/// Registers a template that only carries a walk path, for hydrating server-rendered markup.
+pub fn DomBuf.reg_path(mut b: DomBuf, tpl: u32, path: [u8]) {
+    b.op(tpl, OP_REG_TPL)
+    b.ops.push(0)
+    b.ops.push(path.len().to_u32())
+    for byte in path {
+        b.strs.push(byte)
+    }
+}
 
-  pub fn clone_one(mut self, parent_id: u32, tpl_id: u32, anchor: u32, base_slot: u32) {
-    self.ops.push(pack_header(parent_id, OP_CLONE_1))
-    self.ops.push(tpl_id)
-    self.ops.push(anchor)
-    self.ops.push(base_slot)
-  }
+pub fn DomBuf.hydrate(mut b: DomBuf, root: u32, tpl: u32, base_slot: u32) {
+    b.op(root, OP_HYDRATE)
+    b.ops.push(tpl)
+    b.ops.push(base_slot)
+}
 
-  pub fn set_text_i32(mut self, node_id: u32, value: i32) {
-    self.ops.push(pack_header(node_id, OP_SET_TEXT_I32))
-    self.ops.push(value as u32)
-  }
+/// The host reads the word back as a signed 32-bit value.
+pub fn DomBuf.set_text_i32(mut b: DomBuf, node: u32, value: i32) {
+    b.op(node, OP_SET_TEXT_I32)
+    b.ops.push(value.to_u32())
+}
 
-  pub fn bind_event(mut self, node_id: u32, evt_type: u32, handler_id: u32) {
-    self.ops.push(pack_header(node_id, OP_BIND_EVENT))
-    self.ops.push((evt_type << 24) | (handler_id & 0x00ff_ffff))
-  }
+pub fn DomBuf.bind(mut b: DomBuf, node: u32, event: u32, handler: u32) {
+    b.op(node, OP_BIND_EVENT)
+    b.ops.push((event << 24) | (handler & 0x00ff_ffff))
 }

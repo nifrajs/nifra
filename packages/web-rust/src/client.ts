@@ -265,25 +265,28 @@ export async function loadWasmBridge(
 
   let bridge: DomBridge | undefined
 
-  const imports: WebAssembly.Imports = {
-    nifra_dom: {
-      init_strings(ptr: number, len: number) {
-        if (bridge === undefined) {
-          throw new Error(
-            "@nifrajs/web-rust: `nifra_dom.init_strings` called before bridge is ready; run initialization from the exported `nifra_start` hook instead of the WASM start section",
-          )
-        }
-        bridge.initStrings(ptr, len)
-      },
-      flush(opsPtr: number, opsLen: number, strPtr: number, f64Ptr: number) {
-        if (bridge === undefined) {
-          throw new Error(
-            "@nifrajs/web-rust: `nifra_dom.flush` called before bridge is ready; flush mutations from the exported `nifra_start` hook instead of the WASM start section",
-          )
-        }
-        bridge.flush(opsPtr, opsLen, strPtr, f64Ptr)
-      },
+  const dom = {
+    init_strings(ptr: number, len: number) {
+      if (bridge === undefined) {
+        throw new Error(
+          "@nifrajs/web-rust: `nifra_dom.init_strings` called before bridge is ready; run initialization from the exported `nifra_start` hook instead of the WASM start section",
+        )
+      }
+      bridge.initStrings(ptr, len)
     },
+    flush(opsPtr: number, opsLen: number, strPtr: number, f64Ptr: number) {
+      if (bridge === undefined) {
+        throw new Error(
+          "@nifrajs/web-rust: `nifra_dom.flush` called before bridge is ready; flush mutations from the exported `nifra_start` hook instead of the WASM start section",
+        )
+      }
+      bridge.flush(opsPtr, opsLen, strPtr, f64Ptr)
+    },
+  }
+  // A guest toolchain that cannot name an import module, such as Blood, imports from `env`.
+  const imports: WebAssembly.Imports = {
+    nifra_dom: dom,
+    env: { nifra_init_strings: dom.init_strings, nifra_flush: dom.flush },
   }
 
   let instance: WebAssembly.Instance
@@ -308,15 +311,32 @@ export async function loadWasmBridge(
     throw new Error("@nifrajs/web-rust: WASM module must export `memory`")
   }
 
+  // `wasm-ld` leaves static constructors to the host when it exports them.
+  const ctors = rawExports.__wasm_call_ctors
+  if (typeof ctors === "function") Reflect.apply(ctors, undefined, [])
+
+  let scratch = 0
+  let capacity = 0
   const wasmExports: WasmBridgeExports = {
     scratch_ptr(byteLen: number): number {
       const fn = rawExports.scratch_ptr
-      if (typeof fn !== "function") {
+      if (typeof fn === "function") return Number(Reflect.apply(fn, undefined, [byteLen]))
+      // A guest without its own scratch buffer, such as Blood, exports its allocator instead.
+      const { blood_alloc: alloc, blood_free: free } = rawExports
+      if (typeof alloc !== "function" || typeof free !== "function") {
         throw new Error(
-          "@nifrajs/web-rust: WASM module must export `scratch_ptr(byteLen)` to handle string input/change events",
+          "@nifrajs/web-rust: WASM module must export `scratch_ptr(byteLen)`, or `blood_alloc` and `blood_free`, to receive strings",
         )
       }
-      return Number(Reflect.apply(fn, undefined, [byteLen]))
+      if (byteLen > capacity) {
+        if (capacity > 0) Reflect.apply(free, undefined, [scratch, capacity])
+        scratch = Number(Reflect.apply(alloc, undefined, [byteLen, 1])) >>> 0
+        capacity = scratch === 0 ? 0 : byteLen
+        if (scratch === 0) {
+          throw new RangeError(`@nifrajs/web-rust: the guest could not allocate ${byteLen} bytes`)
+        }
+      }
+      return scratch
     },
     on_evt(evtType: number, handlerId: number, keyCode: number, mods: number): number {
       const fn = rawExports.on_evt
