@@ -1,0 +1,71 @@
+{
+  "name": "@nifrajs/verify",
+  "version": "5.20.0",
+  "description": "Nifra L5 formal verification adapter built on @nifrajs/verify-core — adds Nifra server-import guards, route-reflection coverage, and L3 manifest Proof Certificate binding.",
+  "keywords": [
+    "bun",
+    "typescript",
+    "nifra",
+    "formal-verification",
+    "smt",
+    "z3",
+    "proof-certificate",
+    "ai-agent"
+  ],
+  "type": "module",
+  "nifra": {
+    "environment": "backend"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "bun": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./certificate": {
+      "bun": "./src/certificate.ts",
+      "types": "./dist/certificate.d.ts",
+      "default": "./dist/certificate.js"
+    },
+    "./auto": {
+      "bun": "./src/auto/index.ts",
+      "types": "./dist/auto/index.d.ts",
+      "default": "./dist/auto/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && bun run ../../scripts/fix-dts.ts dist"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@nifrajs/core": "workspace:*",
+    "@nifrajs/verify-core": "workspace:*"
+  },
+  "peerDependencies": {
+    "typescript": "^5.0.0 || ^6.0.0 || ^7.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nifrajs/nifra.git",
+    "directory": "packages/verify"
+  },
+  "bugs": {
+    "url": "https://github.com/nifrajs/nifra/issues"
+  },
+  "homepage": "https://github.com/nifrajs/nifra#readme"
+}

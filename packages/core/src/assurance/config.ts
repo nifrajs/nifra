@@ -12,6 +12,18 @@ export function defineAssuranceConfig(config: AssuranceConfig): AssuranceConfig 
   if (config.manifest?.signer !== undefined && typeof config.manifest.signer !== "function") {
     throw new Error("route assurance: manifest signer must be a function")
   }
+  if (
+    config.verification?.signer !== undefined &&
+    typeof config.verification.signer !== "function"
+  ) {
+    throw new Error("route assurance: verification signer must be a function")
+  }
+  if (
+    config.verification?.publicKey !== undefined &&
+    typeof config.verification.publicKey !== "function"
+  ) {
+    throw new Error("route assurance: verification publicKey must be a function")
+  }
   if (config.invariants !== undefined) assertInvariantsConfig(config.invariants)
   if (config.rulePacks !== undefined) {
     if (!Array.isArray(config.rulePacks))
@@ -110,6 +122,9 @@ export function defineAssuranceConfig(config: AssuranceConfig): AssuranceConfig 
       : undefined),
     ...(config.invariants !== undefined
       ? { invariants: frozenInvariantsConfig(config.invariants) }
+      : undefined),
+    ...(config.verification !== undefined
+      ? { verification: Object.freeze({ ...config.verification }) }
       : undefined),
     ...(config.rulePacks !== undefined
       ? { rulePacks: Object.freeze([...config.rulePacks]) }

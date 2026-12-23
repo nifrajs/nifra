@@ -41,7 +41,6 @@ test("manual command help prints usage before dispatching", () => {
       "learn",
       "frontend",
       "runtime",
-      "verify",
       "init-agents",
       "sdk",
     ]) {
