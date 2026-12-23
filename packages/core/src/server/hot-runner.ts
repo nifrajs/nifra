@@ -55,6 +55,7 @@ import {
   thenMaybe,
   unsealedHookAudits,
 } from "./hook-lifecycle.ts"
+import { mergeContext } from "./merge-context.ts"
 import type { FetchMount, MatchedRoute } from "./mount-types.ts"
 import { canUseNodeRequestHooks, runWithNodeRequest, takeResponseRequest } from "./node-request.ts"
 import { RequestContext } from "./request-context.ts"
@@ -848,7 +849,7 @@ export function fusedWebStages<Ctx>(
           return respondHooks(state, settled, ctx, route)
         }
         try {
-          Object.assign(ctx, settled)
+          mergeContext(ctx, settled)
         } catch (err) {
           return fusedWebRouteFail(state, err, ctx, route)
         }
@@ -873,7 +874,7 @@ export function fusedWebStages<Ctx>(
           if (isResponseResult(derived) || derived instanceof Response) {
             return fusedRespond(derived, ctx, state.responseBodyTag, state.staticResponseHeaders)
           }
-          Object.assign(ctx, derived)
+          mergeContext(ctx, derived)
         }
       }
       if (beforeCount !== 0) {
@@ -1066,7 +1067,7 @@ export function fusedNodeStages<Ctx>(
       return finishResult(value, ctx, route, finalize, wrapResponse)
     }
     try {
-      Object.assign(ctx, value)
+      mergeContext(ctx, value)
     } catch (err) {
       return fusedFail(state, err, ctx, route, finalize, wrapResponse)
     }
@@ -1114,7 +1115,7 @@ export function fusedNodeStages<Ctx>(
           return finishResult(derived, ctx, route, finalize, wrapResponse)
         }
         try {
-          Object.assign(ctx, derived)
+          mergeContext(ctx, derived)
         } catch (err) {
           return fusedFail(state, err, ctx, route, finalize, wrapResponse)
         }
@@ -1199,7 +1200,7 @@ export function buildFusedLifecycleWebSingle<Ctx>(
         if (isResponseResult(settled) || settled instanceof Response)
           return respondFused(state, settled, ctx)
         try {
-          Object.assign(ctx, settled)
+          mergeContext(ctx, settled)
         } catch (err) {
           return fusedWebFail(state, err, ctx)
         }
@@ -1245,7 +1246,7 @@ export function buildFusedLifecycleWebSingle<Ctx>(
     let transformed: unknown
     let handlerPromise: Promise<unknown> | undefined
     try {
-      if (derive !== undefined) Object.assign(ctx, derived)
+      if (derive !== undefined) mergeContext(ctx, derived)
       if (before !== undefined) early = before(ctx)
       if (early === undefined) {
         result = handler(ctx)
