@@ -73,6 +73,7 @@ export const TYPECHECK_PROJECTS: readonly string[] = [
   "packages/web-svelte/tsconfig.json",
   "packages/web-vanilla/tsconfig.json",
   "packages/web-rust/tsconfig.json",
+  "packages/web-blood/tsconfig.json",
   "packages/island-trigger/tsconfig.json",
   "apps/workbench/tsconfig.json",
   "scripts/tsconfig.json",

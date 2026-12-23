@@ -236,9 +236,28 @@ export interface LoadWasmBridgeOptions {
   readonly doc?: BridgeDocument
   /** Optional initial JSON-serializable props passed to `nifra_init_props(ptr, len)` before `nifra_start()`. */
   readonly props?: unknown
+  /** Maximum UTF-8 byte length allowed for serialized `props` copied into WASM memory (default 256 KiB). */
+  readonly maxPropsBytes?: number
+  /**
+   * Aborting before the guest starts rejects the load at once, so a stopped island never touches the
+   * DOM. It does not cancel a response still in flight: pass the signal to your own `fetch` for that.
+   */
+  readonly signal?: AbortSignal
 }
 
 const PROPS_ENCODER = new TextEncoder()
+const DEFAULT_MAX_PROPS_BYTES = 262_144
+
+/** Rejects on abort even while `work` is unsettled. The work itself runs on. */
+function abortable<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (signal === undefined) return work
+  return new Promise<T>((resolve, reject) => {
+    const abort = (): void => reject(signal.reason)
+    if (signal.aborted) abort()
+    else signal.addEventListener("abort", abort, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort))
+  })
+}
 
 /**
  * Instantiates a compiled `@nifrajs/web-rust` WASM module (preferring
@@ -255,45 +274,58 @@ export async function loadWasmBridge(
     docOrOptions !== undefined && !("createElement" in docOrOptions)
       ? docOrOptions.props
       : undefined
+  const maxPropsBytes =
+    docOrOptions !== undefined && !("createElement" in docOrOptions)
+      ? (docOrOptions.maxPropsBytes ?? DEFAULT_MAX_PROPS_BYTES)
+      : DEFAULT_MAX_PROPS_BYTES
+
+  const signal =
+    docOrOptions !== undefined && !("createElement" in docOrOptions)
+      ? docOrOptions.signal
+      : undefined
 
   let bridge: DomBridge | undefined
 
-  const imports: WebAssembly.Imports = {
-    nifra_dom: {
-      init_strings(ptr: number, len: number) {
-        if (bridge === undefined) {
-          throw new Error(
-            "@nifrajs/web-rust: `nifra_dom.init_strings` called before bridge is ready; run initialization from the exported `nifra_start` hook instead of the WASM start section",
-          )
-        }
-        bridge.initStrings(ptr, len)
-      },
-      flush(opsPtr: number, opsLen: number, strPtr: number, f64Ptr: number) {
-        if (bridge === undefined) {
-          throw new Error(
-            "@nifrajs/web-rust: `nifra_dom.flush` called before bridge is ready; flush mutations from the exported `nifra_start` hook instead of the WASM start section",
-          )
-        }
-        bridge.flush(opsPtr, opsLen, strPtr, f64Ptr)
-      },
+  const dom = {
+    init_strings(ptr: number, len: number) {
+      if (bridge === undefined) {
+        throw new Error(
+          "@nifrajs/web-rust: `nifra_dom.init_strings` called before bridge is ready; run initialization from the exported `nifra_start` hook instead of the WASM start section",
+        )
+      }
+      bridge.initStrings(ptr, len)
+    },
+    flush(opsPtr: number, opsLen: number, strPtr: number, f64Ptr: number) {
+      if (bridge === undefined) {
+        throw new Error(
+          "@nifrajs/web-rust: `nifra_dom.flush` called before bridge is ready; flush mutations from the exported `nifra_start` hook instead of the WASM start section",
+        )
+      }
+      bridge.flush(opsPtr, opsLen, strPtr, f64Ptr)
     },
   }
+  // A guest toolchain that cannot name an import module, such as Blood, imports from `env`.
+  const imports: WebAssembly.Imports = {
+    nifra_dom: dom,
+    env: { nifra_init_strings: dom.init_strings, nifra_flush: dom.flush },
+  }
 
-  let instance: WebAssembly.Instance
-  if (
-    typeof WebAssembly.instantiateStreaming === "function" &&
-    !(source instanceof ArrayBuffer) &&
-    !ArrayBuffer.isView(source)
-  ) {
-    instance = (await WebAssembly.instantiateStreaming(source, imports)).instance
-  } else {
+  const instantiate = async (): Promise<WebAssembly.Instance> => {
+    if (
+      typeof WebAssembly.instantiateStreaming === "function" &&
+      !(source instanceof ArrayBuffer) &&
+      !ArrayBuffer.isView(source)
+    ) {
+      return (await WebAssembly.instantiateStreaming(source, imports)).instance
+    }
     const bytes =
       source instanceof ArrayBuffer || ArrayBuffer.isView(source)
         ? source
         : await (await source).arrayBuffer()
     const mod = await WebAssembly.compile(bytes)
-    instance = await WebAssembly.instantiate(mod, imports)
+    return WebAssembly.instantiate(mod, imports)
   }
+  const instance = await abortable(instantiate(), signal)
 
   const rawExports = instance.exports
   const memory = rawExports.memory
@@ -301,15 +333,49 @@ export async function loadWasmBridge(
     throw new Error("@nifrajs/web-rust: WASM module must export `memory`")
   }
 
+  const initPropsFn = rawExports.nifra_init_props
+  let encodedProps: Uint8Array | undefined
+  if (initialProps !== undefined && typeof initPropsFn === "function") {
+    const serialized = JSON.stringify(initialProps)
+    if (serialized === undefined) {
+      throw new TypeError("@nifrajs/web-rust: initial props must be JSON-serializable")
+    }
+    encodedProps = PROPS_ENCODER.encode(serialized)
+    if (encodedProps.length > maxPropsBytes) {
+      throw new RangeError(
+        `@nifrajs/web-rust: initial props (${encodedProps.length} bytes) exceed maxPropsBytes (${maxPropsBytes})`,
+      )
+    }
+  }
+  // Nothing of the guest has run and nothing is bound to `root` yet; `toJSON` above may have aborted.
+  signal?.throwIfAborted()
+
+  // `wasm-ld` leaves static constructors to the host when it exports them.
+  const ctors = rawExports.__wasm_call_ctors
+  if (typeof ctors === "function") Reflect.apply(ctors, undefined, [])
+
+  let scratch = 0
+  let capacity = 0
   const wasmExports: WasmBridgeExports = {
     scratch_ptr(byteLen: number): number {
       const fn = rawExports.scratch_ptr
-      if (typeof fn !== "function") {
+      if (typeof fn === "function") return Number(Reflect.apply(fn, undefined, [byteLen]))
+      // A guest without its own scratch buffer, such as Blood, exports its allocator instead.
+      const { blood_alloc: alloc, blood_free: free } = rawExports
+      if (typeof alloc !== "function" || typeof free !== "function") {
         throw new Error(
-          "@nifrajs/web-rust: WASM module must export `scratch_ptr(byteLen)` to handle string input/change events",
+          "@nifrajs/web-rust: WASM module must export `scratch_ptr(byteLen)`, or `blood_alloc` and `blood_free`, to receive strings",
         )
       }
-      return Number(Reflect.apply(fn, undefined, [byteLen]))
+      if (byteLen > capacity) {
+        if (capacity > 0) Reflect.apply(free, undefined, [scratch, capacity])
+        scratch = Number(Reflect.apply(alloc, undefined, [byteLen, 1])) >>> 0
+        capacity = scratch === 0 ? 0 : byteLen
+        if (scratch === 0) {
+          throw new RangeError(`@nifrajs/web-rust: the guest could not allocate ${byteLen} bytes`)
+        }
+      }
+      return scratch
     },
     on_evt(evtType: number, handlerId: number, keyCode: number, mods: number): number {
       const fn = rawExports.on_evt
@@ -319,22 +385,27 @@ export async function loadWasmBridge(
     },
     on_str_evt(evtType: number, handlerId: number, byteLen: number): number {
       const fn = rawExports.on_str_evt
-      return typeof fn === "function"
-        ? Number(Reflect.apply(fn, undefined, [evtType, handlerId, byteLen]))
-        : 0
+      // The guest is told only the length, so it has to own the buffer the value was written to.
+      if (typeof fn !== "function" || typeof rawExports.scratch_ptr !== "function") {
+        throw new Error(
+          "@nifrajs/web-rust: WASM module must export `scratch_ptr(byteLen)` and `on_str_evt` to receive string events",
+        )
+      }
+      return Number(Reflect.apply(fn, undefined, [evtType, handlerId, byteLen]))
     },
   }
 
   bridge = createBridge(root, memory, wasmExports, doc)
 
-  if (initialProps !== undefined) {
-    const initPropsFn = rawExports.nifra_init_props
-    if (typeof initPropsFn === "function") {
-      const encoded = PROPS_ENCODER.encode(JSON.stringify(initialProps))
-      const ptr = wasmExports.scratch_ptr(encoded.length)
-      new Uint8Array(memory.buffer, ptr, encoded.length).set(encoded)
-      Reflect.apply(initPropsFn, undefined, [ptr, encoded.length])
+  if (encodedProps !== undefined && typeof initPropsFn === "function") {
+    const ptr = wasmExports.scratch_ptr(encodedProps.length)
+    if (!Number.isInteger(ptr) || ptr < 0 || ptr + encodedProps.length > memory.buffer.byteLength) {
+      throw new RangeError(
+        `@nifrajs/web-rust: scratch_ptr(${encodedProps.length}) returned out-of-bounds offset ${ptr} (memory size ${memory.buffer.byteLength})`,
+      )
     }
+    new Uint8Array(memory.buffer, ptr, encodedProps.length).set(encodedProps)
+    Reflect.apply(initPropsFn, undefined, [ptr, encodedProps.length])
   }
 
   const start = rawExports.nifra_start

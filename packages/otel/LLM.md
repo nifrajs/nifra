@@ -5,8 +5,8 @@
 Distributed tracing for nifra - W3C traceparent/tracestate propagation + OpenTelemetry-semantic-convention spans via a pluggable exporter. Bridge to the OpenTelemetry SDK or log spans directly; no SDK bundled. Edge-safe.
 
 > A tight contract card for AI agents: the exports you actually call + the footguns. For the full
-> reference see [`api-reference.md`](../../api-reference.md) (every export + signature) and
-> [`llms-full.txt`](../../llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
+> reference see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md) (every export + signature) and
+> [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
 
 ## Public entrypoints
 
@@ -29,7 +29,7 @@ Distributed tracing for nifra - W3C traceparent/tracestate propagation + OpenTel
 - **otelBridge** _(function)_ - `otelBridge: (options: OtelBridgeOptions) => OtelBridge` · from `@nifrajs/otel/sdk-bridge`
 - **otlpExporter** _(function)_ - `otlpExporter: (options: OtlpExporterOptions) => OtlpExporter` · from `@nifrajs/otel`
 
-_…and 53 more - see [`api-reference.md`](../../api-reference.md#nifrajsotel) for the complete list._
+_…and 53 more - see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md#nifrajsotel) for the complete list._
 
 ## Footguns
 

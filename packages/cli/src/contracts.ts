@@ -8,6 +8,7 @@ import {
 } from "@nifrajs/core/evidence"
 import type { ReflectedRoute, SchemaReflection } from "@nifrajs/core/reflection"
 import { BACKEND_APP_FILE } from "./app-files.ts"
+import { refreshBloodContractsFromEvidence } from "./blood-contracts.ts"
 import { codeUnitOrder } from "./internal/code-unit-order.ts"
 import { refreshRustContractsFromEvidence } from "./rust-contracts.ts"
 
@@ -340,6 +341,7 @@ export async function snapshotContractsReport(
   const lock = await buildContractsLock(undefined, evidence)
   await Bun.write(resolve(cwd, out), `${JSON.stringify(lock, null, 2)}\n`)
   refreshRustContractsFromEvidence(cwd, evidence)
+  refreshBloodContractsFromEvidence(cwd, evidence)
   const unreflected = reflectedRoutesFromEvidence(evidence)
     .map((route) => ({ route: `${route.method} ${route.path}`, parts: unreflectedParts(route) }))
     .filter((entry) => entry.parts.length > 0)
@@ -525,6 +527,7 @@ export async function checkContractsLock(
   const parsed = parseContractsLock(JSON.parse(await Bun.file(path).text()))
   const evidence = snapshotProjectEvidence(await loadBackend(cwd))
   refreshRustContractsFromEvidence(cwd, evidence)
+  refreshBloodContractsFromEvidence(cwd, evidence)
   const current = await buildContractsLock(undefined, evidence)
   const vacuous = await isVacuousLock(current)
   const served = Object.keys(current.routes)

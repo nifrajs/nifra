@@ -13825,6 +13825,20 @@ ran during module instantiation before the JS bridge was initialized.
 **Fix:** trigger initial DOM string registration and flushes from the exported
 `nifra_start` hook instead of the WASM start section.
 
+#### NIFRA_BLOOD_OPTION
+
+A `@nifrajs/web-blood` option was refused: an unsafe `.wasm` URL or
+store path.
+
+**Fix:** use a root-relative `.wasm` path or an HTTPS origin listed
+in `allowedOrigins`, and a `dbPath` without control characters.
+
+#### NIFRA_BLOOD_FETCH
+
+A Blood `.wasm` module answered with a non-success status.
+
+**Fix:** build the module and serve it at the URL the island or plugin names.
+
 ### CDN caching
 
 #### NIFRA_CDN_HOST_ROUTED
@@ -23566,6 +23580,65 @@ one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
 done-gate, or `nifra mcp` to give the agent live project tools.
 
+## `@nifrajs/web-blood`
+
+Experimental native-HTML Blood/WASM frontend adapter, `@nifrajs/schema` → Blood contract codegen, and hardened 3-lane binary DOM bridge for `@nifrajs/web`.
+
+> **Pre-alpha notice:** [Blood (`anomalyco/blood`)](https://github.com/anomalyco/blood) is early pre-alpha with no backward compatibility before 1.0, known ownership-checker gaps, and unaudited cryptography/TLS. `@nifrajs/web-blood` keeps Nifra in control of HTTP routing, auth, CSRF, rate limits, body caps, and SSR while sandboxing Blood to minimal-capability `.wasm` islands and compute kernels.
+
+**Trust boundary:** load only modules you built or fully trust. The bridge parses a module's template HTML into the live page, so inline event handlers in it run; a CSP without `'unsafe-inline'` in `script-src` blocks them.
+
+Agent reference: [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/web-blood/LLM.md) and [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt).
+
+## Install
+
+Experimental releases are published under the `experimental` dist-tag, so name it:
+
+```sh
+bun add @nifrajs/web-blood@experimental
+```
+
+## Subpath Exports
+
+| Import | Purpose |
+| --- | --- |
+| `@nifrajs/web-blood` | `bloodAdapter`, `createBloodAdapter`, `html`, `raw`, `slot`, plus re-exports |
+| `@nifrajs/web-blood/bridge` | Shared 3-lane bounds-checked binary DOM bridge (`createBridge`) |
+| `@nifrajs/web-blood/opcodes` | Binary opcode & path-walk constants shared with Blood `nifra_ui` |
+| `@nifrajs/web-blood/islands` | `bloodIsland` SSR helper + `hydrateBloodIslands` lazy `@nifrajs/island-trigger` loader |
+| `@nifrajs/web-blood/contracts` | `generateBloodRouteContracts` + `schemaToBlood` (`@nifrajs/schema` → Blood `@derive(std.Json, Eq)`) |
+| `@nifrajs/web-blood/plugin` | `buildBloodWasmCommand`, `bloodBunPlugin`, `bloodVitePlugin` planning isolated release `--db` stores |
+| `@nifrajs/web-blood/client` | Browser entry helpers (`hydrate`, `mountRouter`, `loadWasmBridge`) |
+| `@nifrajs/web-blood/security` | `isAllowedWasmUrl`, `validatePropsPayload`, `auditBloodBrowserEffects` |
+
+## Guest ABI
+
+What a Blood module built with `--target wasm32-unknown-unknown --emit cdylib` exchanges with the loader (checked against Blood 0.0.19; [`examples/web-blood`](https://github.com/nifrajs/nifra/tree/main/examples/web-blood) is a working island):
+
+| Direction | Name | Notes |
+| --- | --- | --- |
+| import | `env.nifra_flush`, `env.nifra_init_strings` | declared with `extern service`; needs `ld_flags: ["--allow-undefined"]` |
+| export | `nifra_init_props(json: [u8])` | receives the island props |
+| export | `on_evt(event, handler, key, mods) -> i32` | a non-zero result prevents the default action |
+| export | `blood_alloc`, `blood_free` | emitted by Blood; the loader places strings with them |
+
+Blood has no mutable globals, so an island keeps its state in what it binds, such as handler ids.
+
+Input and change events call `on_str_evt(event, handler, len) -> i32` after the value is copied to the address `scratch_ptr(len)` returned, so a guest needs both and a buffer it can find again. A Blood island cannot, and the loader throws on such an event.
+
+## Security Controls
+
+- **Minimal WASM imports:** Only the `init_strings` and `flush` DOM functions are exposed, as `nifra_dom.*` and as `env.nifra_*`; all linear-memory offsets, alignments, and `scratch_ptr` returns are bounds-checked.
+- **Same-origin `.wasm` guard:** `bloodIsland`, `createBloodAdapter`, and `hydrateBloodIslands` reject disallowed URLs unless an HTTPS origin is explicitly allowlisted.
+- **Hash DoS & prototype-pollution guard:** `validatePropsPayload` rejects `__proto__`/`constructor`/`prototype`, enforces a byte cap (default 256 KiB), depth cap (32), and total key cap (512) before JSON enters Blood's `std.Map`.
+- **Isolated `.blood/` store:** `buildBloodWasmCommand` plans release builds with an isolated `--db` directory; `dbPath` overrides it. The plugins do not run the compiler, so your build script must execute the planned `checkArgs` and `buildArgs`.
+- **Tracked store check:** in a Blood project, `nifra check` fails on git-tracked `.blood/` files.
+- **Browser effect audit:** `auditBloodBrowserEffects`, run from your build script, catches forbidden `needs { ... }` host-I/O or unaudited crypto/TLS capabilities in browser-targeted `.blood` modules.
+
+## License
+
+MIT
+
 ## @nifrajs/web-preact
 
 Preact render adapter for @nifrajs/web - streaming SSR + hydration (no build plugin).
@@ -24308,6 +24381,10 @@ done-gate, or `nifra mcp` to give the agent live project tools.
 ## @nifrajs/web
 
 `ACTION_GLOBAL`, `Action`, `BOUNDARY_GLOBAL`, `BackendOnly`, `Blocker`, `BlockerController`, `BlockerFunction`, `BlockerLocation`, `BlockerState`, `Boundary`, `BoundaryDescriptor`, `BoundaryError`, `BoundaryLoaderEntry`, `BoundaryLoadersOf`, `BoundaryMode`, `BoundaryRegistration`, `BoundaryRequestCtx`, `BoundaryState`, `BoundaryStates`, `BoundaryStatus`, `BrowserNavigate`, `BuildAssetSet`, `CacheStore`, `CachedResponse`, `CdnPurgeOutcome`, `CdnPurgeTarget`, `ClientAction`, `ClientActionArgs`, `ClientActionResult`, `ClientLoader`, `ClientLoaderArgs`, `ClientRequestBody`, `ClientRouteHooks`, `ClientRouter`, `ClientRouterOptions`, `ConstantScriptDescriptor`, `CreateCspPolicyOptions`, `CreateNonceResolverOptions`, `CreateWebAppOptions`, `CspHeaderContext`, `CspPolicy`, `CssLoadingMode`, `DATA_GLOBAL`, `DATA_HEADER`, `DEFAULT_CSS_LOADING`, `DEFAULT_DEV_PORT`, `DRAFT_COOKIE`, `DataText`, `Deferred`, `DehydrateOptions`, `DehydratedQueryInfo`, `DehydratedState`, `DocumentParts`, `DraftCookieControls`, `DynamicBoundary`, `DynamicBoundaryBatch`, `EnableDraftOptions`, `FetchRouteData`, `Fetcher`, `FetcherState`, `FontDisplay`, `FontFace`, `FontPreloadInput`, `FontSource`, `GenerateClientEntryOptions`, `GenerateServerManifestOptions`, `GetStaticPaths`, `HANDOVER_ID`, `HostPolicy`, `HostPolicyOptions`, `HostPolicyRule`, `Href`, `HrefOptions`, `HrefRefusal`, `HtmlSanitizer`, `IDLE_BLOCKER`, `ISRApp`, `ISROptions`, `ISRPlatform`, `ISRQuery`, `ISRStoreOp`, `ISR_REVALIDATE_HEADER`, `ISR_REVALIDATE_TAGS_HEADER`, `ISR_STATUS_HEADER`, `IdentityEpochContext`, `InertScriptType`, `InfiniteData`, `InfiniteQueryHandle`, `InfiniteQueryOptions`, `InterceptBoundary`, `Intercepted`, `KVCacheStore`, `KVCacheStoreOptions`, `KVNamespaceLike`, `KeepAliveOptions`, `KeepAliveServerOptions`, `KeptPage`, `LAYOUT_DATA_GLOBAL`, `LOCALES_GLOBAL`, `LayoutEntry`, `LinkDescriptor`, `LiveClientEntry`, `Loader`, `LoaderContext`, `LoaderResponseControls`, `LoadingEntry`, `Manifest`, `MatchChain`, `MemoryCacheStore`, `MemoryCacheStoreOptions`, `MemoryStaticBoundaryCache`, `Meta`, `MetaArgs`, `MetaDescriptor`, `MetaInput`, `MiddlewareOutcome`, `MountRouterOptions`, `MutationCallbacks`, `MutationCancelledError`, `MutationContext`, `MutationHandle`, `MutationState`, `MutationStatus`, `NAV_FROM_HEADER`, `NavigateFunction`, `NavigateOptions`, `NonceContext`, `NonceGenerator`, `NonceHeader`, `NonceHeaderContext`, `NonceResolver`, `NotFoundEntry`, `NotFoundScope`, `OpenGraphInput`, `PREFETCH_HEADER`, `PRE_HYDRATION_GUARD`, `PageLocale`, `PageLocales`, `ParamsOfFrom`, `PendingBoundary`, `PlainKeyDefault`, `PlainQueryKey`, `PrefetchMode`, `PrerenderedPageReaderOptions`, `PrerenderedPages`, `PreviewEndpointOptions`, `QueryClient`, `QueryClientOptions`, `QueryHandle`, `QueryKey`, `QueryOptions`, `QueryState`, `QueryStatus`, `REDIRECT_HEADER`, `RETAIN_HEADER`, `REVALIDATE_HEADER`, `ROOT_ATTRIBUTE`, `ROUTE_GLOBAL`, `RedirectOptions`, `RenderAdapter`, `RenderAdapterConformanceError`, `RenderAdapterConformanceFixture`, `RenderAssemblyCache`, `RenderPageInput`, `RenderPageOptions`, `RenderProps`, `RenderStreamOptions`, `RenderedPage`, `RevalidateEndpointOptions`, `RevalidateOptions`, `RevalidateResult`, `RevalidateTags`, `RevalidateTagsInput`, `RouteEntry`, `RouteFrom`, `RouteMatch`, `RouteMiddleware`, `RouteModule`, `RouteParamsOf`, `RoutePattern`, `RouteSearchInOf`, `RouteSearchOf`, `RouteSlotName`, `RouteSlotPatternsOf`, `RouteSlotRegistry`, `RouteSlotTarget`, `RouteTable`, `RouteTablePattern`, `RouterState`, `SERVER_FN_MODULE`, `STATUS_HEADER`, `SanitizedHtml`, `ScriptDescriptor`, `SearchInputOf`, `SearchOf`, `SearchOfFrom`, `SharedBoundary`, `SharedHoleCtx`, `ShellCtx`, `ShouldRevalidate`, `ShouldRevalidateArgs`, `SsrModuleLoader`, `StaticBoundary`, `StaticBoundaryCache`, `StaticBoundaryImportEdge`, `StaticBoundaryRoot`, `StaticCtx`, `StaticPath`, `StaticPaths`, `StaticRoutes`, `StatusPageOptions`, `Submission`, `SubmitOptions`, `TrustedHtml`, `UIMatch`, `UnsafeScriptDescriptor`, `WebAppI18n`, `assertCssLoadingCompatible`, `assertRenderAdapterConformance`, `assertStaticBoundaryImports`, `boundaryDescriptors`, `boundaryModeKey`, `buildManifest`, `canonical`, `closeBoundary`, `createClientRouter`, `createCspPolicy`, `createHostPolicy`, `createMatcher`, `createMutation`, `createNonceResolver`, `createQueryClient`, `createWebApp`, `defer`, `disableDraft`, `enableDraft`, `enumerateStaticRoutes`, `filePathToPattern`, `filePathToPatterns`, `fontFace`, `fontPreload`, `generateClientEntry`, `generateServerManifest`, `getBrowserNavigate`, `gone`, `hashQueryKey`, `href`, `isCacheablePage`, `isDraftEnabled`, `isHostPolicy`, `isInertHref`, `jsonLd`, `localeOfProps`, `memoizeSearchSchema`, `mergeHeads`, `nifraScriptHashes`, `normalizeCssLoading`, `notFound`, `onHrefRefused`, `openGraph`, `pageLocaleIn`, `prerenderedPageReader`, `previewEndpoint`, `queryKey`, `rawHref`, `redirect`, `registerBlocker`, `renderPage`, `renderPageResult`, `resolveChainMeta`, `resolveDynamicBoundaries`, `resolveMeta`, `resolvePublicPath`, `resolveStaticBoundaries`, `revalidate`, `revalidateEndpoint`, `rotateIdentityEpoch`, `sanitizeHtml`, `sanitizedHtml`, `searchOf`, `searchOfChain`, `serializeData`, `serializeSearch`, `setBlockerController`, `setBrowserNavigate`, `setSsrModuleLoader`, `ssrModuleLoader`, `startDynamicBoundaries`, `statusPage`, `trustHtml`, `unsafeInlineScript`, `webProjectEvidence`, `withISR`
+
+## @nifrajs/web-blood
+
+`BloodAdapterOptions`, `BloodComponent`, `BloodComponentProps`, `BloodEffectViolation`, `BloodIslandOptions`, `BloodRenderResult`, `BloodRouteContractInput`, `BloodSchemaInput`, `BloodSchemaNode`, `BloodSsrEngine`, `BridgeDocument`, `DEFAULT_MAX_PROPS_BYTES`, `DEFAULT_MAX_PROPS_DEPTH`, `DEFAULT_MAX_PROPS_KEYS`, `DomBridge`, `FORBIDDEN_BROWSER_EFFECTS`, `HydrateBloodIslandsOptions`, `JsonSchemaNode`, `NamedSlot`, `PropsValidationOptions`, `PropsValidationResult`, `RouteContractInput`, `SafeHtml`, `SchemaInput`, `WasmBridgeExports`, `WasmUrlOptions`, `auditBloodBrowserEffects`, `bloodAdapter`, `bloodIsland`, `createBloodAdapter`, `createBridge`, `decodeStrategy`, `escapeAttr`, `escapeHtml`, `generateBloodRouteContracts`, `html`, `hydrateBloodIslands`, `isAllowedWasmUrl`, `raw`, `schemaToBlood`, `slot`, `validatePropsPayload`
 
 ## @nifrajs/web-preact
 

@@ -5,8 +5,8 @@
 Composable middleware for nifra - auth, CSRF, JWT/JWKS, IP restriction, CORS, body limits, response cache, timing, and operational helpers.
 
 > A tight contract card for AI agents: the exports you actually call + the footguns. For the full
-> reference see [`api-reference.md`](../../api-reference.md) (every export + signature) and
-> [`llms-full.txt`](../../llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
+> reference see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md) (every export + signature) and
+> [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
 
 ## Public entrypoints
 
@@ -29,7 +29,7 @@ Composable middleware for nifra - auth, CSRF, JWT/JWKS, IP restriction, CORS, bo
 - **contextStorage** _(function)_ - `contextStorage: () => Middleware` · from `@nifrajs/middleware/context-storage`
 - **cors** _(function)_ - `cors: (options?: CorsOptions) => Middleware` · from `@nifrajs/middleware`
 
-_…and 129 more - see [`api-reference.md`](../../api-reference.md#nifrajsmiddleware) for the complete list._
+_…and 129 more - see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md#nifrajsmiddleware) for the complete list._
 
 ## Footguns
 

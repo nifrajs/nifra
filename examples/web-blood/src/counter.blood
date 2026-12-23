@@ -1,0 +1,73 @@
+/// A counter island that hydrates the server-rendered buttons. It declares no host capability.
+namespace counter
+
+/// Blood has no mutable globals, so the count travels in the two buttons' handler ids.
+pub const LIMIT: i64 = 4_000_000
+
+const SLOT_MINUS: u32 = 2
+const SLOT_COUNT: u32 = 3
+const SLOT_PLUS: u32 = 4
+
+@derive(std.Json, Copy)
+pub struct CounterProps {
+    pub initial: i64
+}
+
+pub fn clamp_count(count: i64) -> i64 {
+    if count > LIMIT { LIMIT } else if count < -LIMIT { -LIMIT } else { count }
+}
+
+pub fn handler_id(count: i64, up: bool) -> u32 {
+    let step: u32 = if up { 1 } else { 0 }
+    (clamp_count(count) + LIMIT).to_u32() * 2 + step
+}
+
+pub fn next_count(handler: u32) -> i64 {
+    let count = (handler / 2).to_i64() - LIMIT
+    clamp_count(if handler % 2 == 1 { count + 1 } else { count - 1 })
+}
+
+fn show(mut buf: nifra_ui.DomBuf, count: i64) {
+    buf.set_text_i32(SLOT_COUNT, count.to_i32())
+    buf.bind(SLOT_MINUS, nifra_ui.EVT_CLICK, handler_id(count, false))
+    buf.bind(SLOT_PLUS, nifra_ui.EVT_CLICK, handler_id(count, true))
+}
+
+fn flush(buf: nifra_ui.DomBuf) needs { nifra_ui.Dom } {
+    nifra_ui.Dom.flush(buf.ops.view_of(), buf.strs.view_of(), buf.f64s.view_of())
+}
+
+/// Saves `<div><button/><output>n</output><button/></div>` into slots 2, 3 (the text) and 4.
+@export("nifra_init_props")
+pub fn nifra_init_props(json: [u8]) needs { nifra_ui.Dom } {
+    let count: i64 = try {
+        clamp_count(std.json.decode<CounterProps>(std.text.from_utf8_slice(json)?)?.initial)
+    } catch {
+        std.Malformed { .. } => 0,
+        std.json.Bad { .. } => 0
+    }
+    let path: [u8; 9] = [
+        nifra_ui.PATH_FIRST_CHILD,
+        nifra_ui.PATH_FIRST_CHILD,
+        nifra_ui.PATH_SAVE_SLOT,
+        nifra_ui.PATH_NEXT_SIBLING,
+        nifra_ui.PATH_FIRST_CHILD,
+        nifra_ui.PATH_SAVE_SLOT,
+        nifra_ui.PATH_PARENT,
+        nifra_ui.PATH_NEXT_SIBLING,
+        nifra_ui.PATH_SAVE_SLOT
+    ]
+    let buf = nifra_ui.DomBuf.new()
+    buf.reg_path(0, path)
+    buf.hydrate(nifra_ui.NODE_ROOT, 0, SLOT_MINUS)
+    show(mut buf, count)
+    flush(buf)
+}
+
+@export("on_evt")
+pub fn on_evt(_event: u32, handler: u32, _key: u32, _mods: u32) -> i32 needs { nifra_ui.Dom } {
+    let buf = nifra_ui.DomBuf.new()
+    show(mut buf, next_count(handler))
+    flush(buf)
+    0
+}

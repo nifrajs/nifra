@@ -672,6 +672,22 @@ export const DIAGNOSTIC_CATALOG: readonly CatalogEntry[] = [
     fix: "The message names the family, URL or field. Request only Google-hosted fonts within the limits, and use the manifest values and path characters it lists.",
     docsAnchor: "errors#asset-invalid",
   },
+  {
+    code: "NIFRA_BLOOD_OPTION",
+    match: (_n, m) =>
+      m.includes("@nifrajs/web-blood") &&
+      (m.includes("disallowed wasmUrl") || m.includes("dbPath contains control characters")),
+    cause: "A `@nifrajs/web-blood` option was refused: an unsafe `.wasm` URL or store path.",
+    fix: "Use a root-relative `.wasm` path or an HTTPS origin listed in `allowedOrigins`, and a `dbPath` without control characters.",
+    docsAnchor: "errors#blood-option",
+  },
+  {
+    code: "NIFRA_BLOOD_FETCH",
+    match: (_n, m) => m.includes("@nifrajs/web-blood: failed to fetch"),
+    cause: "A Blood `.wasm` module answered with a non-success status.",
+    fix: "Build the module and serve it at the URL the island or plugin names.",
+    docsAnchor: "errors#blood-fetch",
+  },
   ...FAMILY_ENTRIES,
   {
     code: "NIFRA_OPTION_INVALID",

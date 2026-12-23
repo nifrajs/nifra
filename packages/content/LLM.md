@@ -5,8 +5,8 @@
 Typed, schema-validated content collections for nifra - Markdown + frontmatter, framework-agnostic.
 
 > A tight contract card for AI agents: the exports you actually call + the footguns. For the full
-> reference see [`api-reference.md`](../../api-reference.md) (every export + signature) and
-> [`llms-full.txt`](../../llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
+> reference see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md) (every export + signature) and
+> [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.
 
 ## Public entrypoints
 
@@ -29,7 +29,7 @@ Typed, schema-validated content collections for nifra - Markdown + frontmatter, 
 - **BakedCollectionJoin** _(interface)_ - `interface BakedCollectionJoin<Left extends Record<string, unknown>, Right extends Record<string, unknown>, On extends SharedKey<Left, Right>, Cardinality extends JoinCardinality>` · from `@nifrajs/content`
 - **BakedIndexBucket** _(interface)_ - `interface BakedIndexBucket` · from `@nifrajs/content`
 
-_…and 21 more - see [`api-reference.md`](../../api-reference.md#nifrajscontent) for the complete list._
+_…and 21 more - see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md#nifrajscontent) for the complete list._
 
 ## Footguns
 

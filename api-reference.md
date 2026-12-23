@@ -8204,6 +8204,251 @@ _No named exports (side-effect entrypoint)._
 - **specifierPackage** _(function)_ - `specifierPackage: (specifier: string) => string | undefined`
   The package name a bare specifier names, or `undefined` for a relative path, a builtin, a subpath import (`#x`) or a bundler-virtual id.
 
+## @nifrajs/web-blood
+
+### `@nifrajs/web-blood`
+
+- **BloodAdapterOptions** _(interface)_ - `interface BloodAdapterOptions`
+- **BloodComponent** _(type)_ - `type BloodComponent = RustComponent`
+- **BloodComponentProps** _(type)_ - `type BloodComponentProps = RustComponentProps`
+- **BloodEffectViolation** _(interface)_ - `interface BloodEffectViolation`
+- **BloodIslandOptions** _(interface)_ - `interface BloodIslandOptions`
+- **BloodRenderResult** _(type)_ - `type BloodRenderResult = RustRenderResult`
+- **BloodRouteContractInput** _(interface)_ - `interface BloodRouteContractInput`
+- **BloodSchemaInput** _(type)_ - `type BloodSchemaInput = BloodSchemaNode | { readonly jsonSchema: BloodSchemaNode }`
+- **BloodSchemaNode** _(interface)_ - `interface BloodSchemaNode`
+- **BloodSsrEngine** _(type)_ - `type BloodSsrEngine = RustSsrEngine`
+- **BridgeDocument** _(interface)_ - `interface BridgeDocument`
+  Minimal Document factory surface (defaults to browser `document`; injectable for tests).
+- **DEFAULT_MAX_PROPS_BYTES** _(const)_ - `DEFAULT_MAX_PROPS_BYTES: 262144`
+  `@nifrajs/web-blood/security` — Security boundary guards for pre-alpha Blood/WASM modules.
+- **DEFAULT_MAX_PROPS_DEPTH** _(const)_ - `DEFAULT_MAX_PROPS_DEPTH: 32`
+- **DEFAULT_MAX_PROPS_KEYS** _(const)_ - `DEFAULT_MAX_PROPS_KEYS: 512`
+- **DomBridge** _(interface)_ - `interface DomBridge`
+- **EVT_CHANGE** _(const)_ - `EVT_CHANGE: 2`
+- **EVT_CLICK** _(const)_ - `EVT_CLICK: 0`
+- **EVT_FOCUSIN** _(const)_ - `EVT_FOCUSIN: 5`
+- **EVT_FOCUSOUT** _(const)_ - `EVT_FOCUSOUT: 6`
+- **EVT_INPUT** _(const)_ - `EVT_INPUT: 1`
+- **EVT_KEYDOWN** _(const)_ - `EVT_KEYDOWN: 4`
+- **EVT_NAMES** _(const)_ - `EVT_NAMES: readonly ["click", "input", "change", "submit", "keydown", "focusin", "focusout", "pointerdown"]`
+- **EVT_POINTERDOWN** _(const)_ - `EVT_POINTERDOWN: 7`
+- **EVT_SUBMIT** _(const)_ - `EVT_SUBMIT: 3`
+- **FORBIDDEN_BROWSER_EFFECTS** _(const)_ - `FORBIDDEN_BROWSER_EFFECTS: ReadonlySet<string>`
+  Blood capabilities/packages that must never be required by browser-targeted WASM islands.
+- **HydrateBloodIslandsOptions** _(interface)_ - `interface HydrateBloodIslandsOptions`
+- **JsonSchemaNode** _(interface)_ - `interface JsonSchemaNode`
+  `@nifrajs/web-rust/contracts` — `@nifrajs/schema` (JSON Schema) to Rust `serde` struct codegen.
+- **NODE_NULL** _(const)_ - `NODE_NULL: 0`
+- **NODE_ROOT** _(const)_ - `NODE_ROOT: 1`
+- **NamedSlot** _(class)_ - `class NamedSlot`
+  Named `x-nifra-swap` slot wrapper captured by `renderSlot`.
+- **OP_BIND_EVENT** _(const)_ - `OP_BIND_EVENT: 22`
+- **OP_CLEAR_CHILDREN** _(const)_ - `OP_CLEAR_CHILDREN: 21`
+- **OP_CLONE_1** _(const)_ - `OP_CLONE_1: 2`
+- **OP_CLONE_N** _(const)_ - `OP_CLONE_N: 3`
+- **OP_FOCUS** _(const)_ - `OP_FOCUS: 23`
+- **OP_HYDRATE** _(const)_ - `OP_HYDRATE: 4`
+- **OP_INSERT_BEFORE** _(const)_ - `OP_INSERT_BEFORE: 19`
+- **OP_MASK** _(const)_ - `OP_MASK: 31`
+  Binary opcode, template path bytecode, and delegated event constants.
+- **OP_NOOP** _(const)_ - `OP_NOOP: 0`
+- **OP_REG_TPL** _(const)_ - `OP_REG_TPL: 1`
+- **OP_REMOVE** _(const)_ - `OP_REMOVE: 20`
+- **OP_REMOVE_ATTR** _(const)_ - `OP_REMOVE_ATTR: 12`
+- **OP_SET_ATTR_D** _(const)_ - `OP_SET_ATTR_D: 10`
+- **OP_SET_ATTR_S** _(const)_ - `OP_SET_ATTR_S: 11`
+- **OP_SET_BOOL_PROP** _(const)_ - `OP_SET_BOOL_PROP: 13`
+- **OP_SET_CLASS_D** _(const)_ - `OP_SET_CLASS_D: 15`
+- **OP_SET_CLASS_S** _(const)_ - `OP_SET_CLASS_S: 16`
+- **OP_SET_STYLE_D** _(const)_ - `OP_SET_STYLE_D: 18`
+- **OP_SET_TEXT_D** _(const)_ - `OP_SET_TEXT_D: 5`
+- **OP_SET_TEXT_F64** _(const)_ - `OP_SET_TEXT_F64: 9`
+- **OP_SET_TEXT_I32** _(const)_ - `OP_SET_TEXT_I32: 7`
+- **OP_SET_TEXT_S** _(const)_ - `OP_SET_TEXT_S: 6`
+- **OP_SET_TEXT_U32** _(const)_ - `OP_SET_TEXT_U32: 8`
+- **OP_SET_VALUE_D** _(const)_ - `OP_SET_VALUE_D: 14`
+- **OP_SHIFT** _(const)_ - `OP_SHIFT: 5`
+- **OP_TOGGLE_CLASS** _(const)_ - `OP_TOGGLE_CLASS: 17`
+- **PATH_FIRST_CHILD** _(const)_ - `PATH_FIRST_CHILD: 0`
+- **PATH_NEXT_SIBLING** _(const)_ - `PATH_NEXT_SIBLING: 1`
+- **PATH_PARENT** _(const)_ - `PATH_PARENT: 2`
+- **PATH_SAVE_SLOT** _(const)_ - `PATH_SAVE_SLOT: 3`
+- **PropsValidationOptions** _(interface)_ - `interface PropsValidationOptions`
+- **PropsValidationResult** _(interface)_ - `interface PropsValidationResult`
+- **RouteContractInput** _(interface)_ - `interface RouteContractInput`
+- **SafeHtml** _(class)_ - `class SafeHtml`
+  Trusted pre-escaped HTML fragment produced by Rust SSR or `html` tagged templates.
+- **SchemaInput** _(type)_ - `type SchemaInput = JsonSchemaNode | { readonly jsonSchema: JsonSchemaNode }`
+  Accepts either a raw JSON Schema object or a `@nifrajs/schema` wrapper carrying `.jsonSchema`.
+- **WasmBridgeExports** _(interface)_ - `interface WasmBridgeExports`
+  Minimal WASM exports required by the root event delegation dispatcher.
+- **WasmUrlOptions** _(interface)_ - `interface WasmUrlOptions`
+- **auditBloodBrowserEffects** _(function)_ - `auditBloodBrowserEffects: (source: string, forbidden?: ReadonlySet<string>) => readonly BloodEffectViolation[]`
+  Scans Blood source code (including multi-line `needs { ... }` clauses) for forbidden host-I/O or unaudited crypto/TLS capabilities in a browser-targeted WASM package.
+- **bloodAdapter** _(const)_ - `bloodAdapter: RenderAdapter`
+  Default `@nifrajs/web-blood` render adapter for `@nifrajs/web`'s `renderPage` / `createWebApp`.
+- **bloodIsland** _(function)_ - `bloodIsland: (options: BloodIslandOptions) => SafeHtml`
+  Renders a semantic, zero-JS-fallback SSR wrapper for a lazy-hydrated Blood/WASM island. Throws if `wasmUrl` violates the same-origin/allowlist policy or `props` fails validation.
+- **createBloodAdapter** _(function)_ - `createBloodAdapter: (config?: BloodAdapterOptions) => RenderAdapter`
+  Creates a `@nifrajs/web` `RenderAdapter` for Blood/WASM applications. Validates `wasmUrl` (if provided) before emitting `<link rel="preload">` in `hydrationHead()`.
+- **createBridge** _(function)_ - `createBridge: (root: Element, memory: WebAssembly.Memory, exports: WasmBridgeExports, doc?: BridgeDocument) => DomBridge`
+- **decodeStrategy** _(function)_ - `decodeStrategy: (rawValue: string | null) => IslandStrategy`
+- **escapeAttr** _(function)_ - `escapeAttr: (input: string) => string`
+  Escapes an HTML attribute value (`&`, `"`, `'`, `<`, `>`).
+- **escapeHtml** _(function)_ - `escapeHtml: (input: string) => string`
+  Escapes HTML text (`&`, `<`, `>`).
+- **generateBloodRouteContracts** _(function)_ - `generateBloodRouteContracts: (routes: readonly BloodRouteContractInput[]) => string`
+  Generates a complete `.nifra/blood-contracts/contracts.blood` module for a set of Nifra routes.
+- **html** _(function)_ - `html: (strings: TemplateStringsArray, ...values: readonly RustRenderResult[]) => SafeHtml`
+  Auto-escaping HTML tagged template for Rust-adapter layouts and hybrid routes.
+- **hydrateBloodIslands** _(function)_ - `hydrateBloodIslands: (root?: ParentNode, options?: HydrateBloodIslandsOptions) => () => void`
+  Finds all `<nifra-blood-island>` hosts inside `root`, verifies each host's `data-wasm` URL and `data-props` payload against the security policy, and schedules lazy hydration via `@nifrajs/island-trigger`.
+- **isAllowedWasmUrl** _(function)_ - `isAllowedWasmUrl: (rawUrl: string, options?: WasmUrlOptions) => boolean`
+  Validates that a `.wasm` asset URL is either a safe root-relative path (`/assets/app.wasm`) or an HTTPS URL whose origin is explicitly allowlisted. Blocks `javascript:`, `data:`, `blob:`, protocol-relative URLs (`//evil.com`), control characters, and `..` / `%2e%2e` traversal.
+- **packHeader** _(function)_ - `packHeader: (arg0: number, op: number) => number`
+- **raw** _(function)_ - `raw: (html: string) => SafeHtml`
+  Marks a trusted, pre-escaped HTML string (for example output from `crates/nifra-ui-ssr`).
+- **schemaToBlood** _(function)_ - `schemaToBlood: (name: string, input: BloodSchemaInput) => string`
+  Generates a Blood `@derive(std.Json, Eq)` struct/enum/type definition for a single schema.
+- **slot** _(function)_ - `slot: (name: string, content: RustRenderResult) => NamedSlot`
+  Marks a named `x-nifra-swap` slot inside a component render result.
+- **validatePropsPayload** _(function)_ - `validatePropsPayload: (input: unknown, options?: PropsValidationOptions) => PropsValidationResult`
+  Parses (if string) and validates a JSON props payload before crossing into Blood/WASM memory.
+
+### `@nifrajs/web-blood/bridge`
+
+- **BridgeDocument** _(interface)_ - `interface BridgeDocument`
+  Minimal Document factory surface (defaults to browser `document`; injectable for tests).
+- **DomBridge** _(interface)_ - `interface DomBridge`
+- **WasmBridgeExports** _(interface)_ - `interface WasmBridgeExports`
+  Minimal WASM exports required by the root event delegation dispatcher.
+- **createBridge** _(function)_ - `createBridge: (root: Element, memory: WebAssembly.Memory, exports: WasmBridgeExports, doc?: BridgeDocument) => DomBridge`
+
+### `@nifrajs/web-blood/client`
+
+- **BloodClientEntry** _(interface)_ - `interface BloodClientEntry`
+  Client-side route entry contract produced by `@nifrajs/web-rust/plugin` or handwritten islands.
+- **ErrorBoundaryElement** _(interface)_ - `interface ErrorBoundaryElement`
+- **LoadWasmBridgeOptions** _(interface)_ - `interface LoadWasmBridgeOptions`
+- **MountedBloodRoute** _(interface)_ - `interface MountedBloodRoute`
+  Lifecycle handle returned by a mounted or hydrated Rust/WASM route root.
+- **NifraWasmInstance** _(interface)_ - `interface NifraWasmInstance`
+  Streaming WASM exports expected by `loadWasmBridge`.
+- **errorBoundary** _(function)_ - `errorBoundary: (fallback: unknown) => ErrorBoundaryElement`
+  Builds an error-boundary chain element bound to `fallback` (a route's `_error` component). DOM-transparent when no error occurs so SSR hydration markers stay aligned.
+- **hydrate** _(function)_ - `hydrate: (chain: readonly unknown[], props: RenderProps, container: Element) => MountedRustRoute`
+  Hydrates a single server-rendered Rust layout `chain` inside `container`.
+- **loadWasmBridge** _(function)_ - `loadWasmBridge: (root: Element, source: Response | Promise<Response> | BufferSource, docOrOptions?: BridgeDocument | LoadWasmBridgeOptions) => Promise<NifraWasmInstance>`
+  Instantiates a compiled `@nifrajs/web-rust` WASM module (preferring `WebAssembly.instantiateStreaming`) and wires its `nifra_dom` imports to `createBridge`.
+- **mountRouter** _(function)_ - `mountRouter: (options: MountRouterOptions) => () => void`
+  Mounts the `@nifrajs/web-rust` client router driven by Nifra's agnostic router store.
+
+### `@nifrajs/web-blood/contracts`
+
+- **BloodRouteContractInput** _(interface)_ - `interface BloodRouteContractInput`
+- **BloodSchemaInput** _(type)_ - `type BloodSchemaInput = BloodSchemaNode | { readonly jsonSchema: BloodSchemaNode }`
+- **BloodSchemaNode** _(interface)_ - `interface BloodSchemaNode`
+- **JsonSchemaNode** _(interface)_ - `interface JsonSchemaNode`
+  `@nifrajs/web-rust/contracts` — `@nifrajs/schema` (JSON Schema) to Rust `serde` struct codegen.
+- **RouteContractInput** _(interface)_ - `interface RouteContractInput`
+- **SchemaInput** _(type)_ - `type SchemaInput = JsonSchemaNode | { readonly jsonSchema: JsonSchemaNode }`
+  Accepts either a raw JSON Schema object or a `@nifrajs/schema` wrapper carrying `.jsonSchema`.
+- **generateBloodRouteContracts** _(function)_ - `generateBloodRouteContracts: (routes: readonly BloodRouteContractInput[]) => string`
+  Generates a complete `.nifra/blood-contracts/contracts.blood` module for a set of Nifra routes.
+- **schemaToBlood** _(function)_ - `schemaToBlood: (name: string, input: BloodSchemaInput) => string`
+  Generates a Blood `@derive(std.Json, Eq)` struct/enum/type definition for a single schema.
+
+### `@nifrajs/web-blood/islands`
+
+- **BloodIslandOptions** _(interface)_ - `interface BloodIslandOptions`
+- **HydrateBloodIslandsOptions** _(interface)_ - `interface HydrateBloodIslandsOptions`
+- **bloodIsland** _(function)_ - `bloodIsland: (options: BloodIslandOptions) => SafeHtml`
+  Renders a semantic, zero-JS-fallback SSR wrapper for a lazy-hydrated Blood/WASM island. Throws if `wasmUrl` violates the same-origin/allowlist policy or `props` fails validation.
+- **decodeStrategy** _(function)_ - `decodeStrategy: (rawValue: string | null) => IslandStrategy`
+- **hydrateBloodIslands** _(function)_ - `hydrateBloodIslands: (root?: ParentNode, options?: HydrateBloodIslandsOptions) => () => void`
+  Finds all `<nifra-blood-island>` hosts inside `root`, verifies each host's `data-wasm` URL and `data-props` payload against the security policy, and schedules lazy hydration via `@nifrajs/island-trigger`.
+
+### `@nifrajs/web-blood/opcodes`
+
+- **EVT_CHANGE** _(const)_ - `EVT_CHANGE: 2`
+- **EVT_CLICK** _(const)_ - `EVT_CLICK: 0`
+- **EVT_FOCUSIN** _(const)_ - `EVT_FOCUSIN: 5`
+- **EVT_FOCUSOUT** _(const)_ - `EVT_FOCUSOUT: 6`
+- **EVT_INPUT** _(const)_ - `EVT_INPUT: 1`
+- **EVT_KEYDOWN** _(const)_ - `EVT_KEYDOWN: 4`
+- **EVT_NAMES** _(const)_ - `EVT_NAMES: readonly ["click", "input", "change", "submit", "keydown", "focusin", "focusout", "pointerdown"]`
+- **EVT_POINTERDOWN** _(const)_ - `EVT_POINTERDOWN: 7`
+- **EVT_SUBMIT** _(const)_ - `EVT_SUBMIT: 3`
+- **NODE_NULL** _(const)_ - `NODE_NULL: 0`
+- **NODE_ROOT** _(const)_ - `NODE_ROOT: 1`
+- **OP_BIND_EVENT** _(const)_ - `OP_BIND_EVENT: 22`
+- **OP_CLEAR_CHILDREN** _(const)_ - `OP_CLEAR_CHILDREN: 21`
+- **OP_CLONE_1** _(const)_ - `OP_CLONE_1: 2`
+- **OP_CLONE_N** _(const)_ - `OP_CLONE_N: 3`
+- **OP_FOCUS** _(const)_ - `OP_FOCUS: 23`
+- **OP_HYDRATE** _(const)_ - `OP_HYDRATE: 4`
+- **OP_INSERT_BEFORE** _(const)_ - `OP_INSERT_BEFORE: 19`
+- **OP_MASK** _(const)_ - `OP_MASK: 31`
+  Binary opcode, template path bytecode, and delegated event constants.
+- **OP_NOOP** _(const)_ - `OP_NOOP: 0`
+- **OP_REG_TPL** _(const)_ - `OP_REG_TPL: 1`
+- **OP_REMOVE** _(const)_ - `OP_REMOVE: 20`
+- **OP_REMOVE_ATTR** _(const)_ - `OP_REMOVE_ATTR: 12`
+- **OP_SET_ATTR_D** _(const)_ - `OP_SET_ATTR_D: 10`
+- **OP_SET_ATTR_S** _(const)_ - `OP_SET_ATTR_S: 11`
+- **OP_SET_BOOL_PROP** _(const)_ - `OP_SET_BOOL_PROP: 13`
+- **OP_SET_CLASS_D** _(const)_ - `OP_SET_CLASS_D: 15`
+- **OP_SET_CLASS_S** _(const)_ - `OP_SET_CLASS_S: 16`
+- **OP_SET_STYLE_D** _(const)_ - `OP_SET_STYLE_D: 18`
+- **OP_SET_TEXT_D** _(const)_ - `OP_SET_TEXT_D: 5`
+- **OP_SET_TEXT_F64** _(const)_ - `OP_SET_TEXT_F64: 9`
+- **OP_SET_TEXT_I32** _(const)_ - `OP_SET_TEXT_I32: 7`
+- **OP_SET_TEXT_S** _(const)_ - `OP_SET_TEXT_S: 6`
+- **OP_SET_TEXT_U32** _(const)_ - `OP_SET_TEXT_U32: 8`
+- **OP_SET_VALUE_D** _(const)_ - `OP_SET_VALUE_D: 14`
+- **OP_SHIFT** _(const)_ - `OP_SHIFT: 5`
+- **OP_TOGGLE_CLASS** _(const)_ - `OP_TOGGLE_CLASS: 17`
+- **PATH_FIRST_CHILD** _(const)_ - `PATH_FIRST_CHILD: 0`
+- **PATH_NEXT_SIBLING** _(const)_ - `PATH_NEXT_SIBLING: 1`
+- **PATH_PARENT** _(const)_ - `PATH_PARENT: 2`
+- **PATH_SAVE_SLOT** _(const)_ - `PATH_SAVE_SLOT: 3`
+- **packHeader** _(function)_ - `packHeader: (arg0: number, op: number) => number`
+
+### `@nifrajs/web-blood/plugin`
+
+- **BloodPluginOptions** _(interface)_ - `interface BloodPluginOptions`
+  `@nifrajs/web-blood/plugin` — Bun and Vite build/dev plugins for compiling Blood UI packages to WebAssembly (`wasm32`) with isolated release `.blood/store` caches and optional `wasm-opt`.
+- **BloodWasmBuildPlan** _(interface)_ - `interface BloodWasmBuildPlan`
+- **NifraBloodBunPlugin** _(interface)_ - `interface NifraBloodBunPlugin`
+  Minimal BunPlugin-compatible shape so this module typechecks without global Bun types.
+- **NifraBloodVitePlugin** _(interface)_ - `interface NifraBloodVitePlugin`
+  Minimal Vite plugin shape compatible with `@nifrajs/web`'s Vite dev/build pipeline.
+- **bloodBunPlugin** _(function)_ - `bloodBunPlugin: (generate: "dom" | "ssr", options: BloodPluginOptions) => NifraBloodBunPlugin`
+  Bun build/runtime plugin for `@nifrajs/web-blood`. Pass `"dom"` for the browser bundle and `"ssr"` for the server bundle.
+- **bloodVitePlugin** _(function)_ - `bloodVitePlugin: (options: BloodPluginOptions, onBloodChange?: (file: string) => void) => NifraBloodVitePlugin`
+  Vite plugin exposing `nifra-blood:<pkg>` virtual modules and `.blood` file hot-update hooks.
+- **buildBloodWasmCommand** _(function)_ - `buildBloodWasmCommand: (options: BloodPluginOptions) => BloodWasmBuildPlan`
+
+### `@nifrajs/web-blood/security`
+
+- **BloodEffectViolation** _(interface)_ - `interface BloodEffectViolation`
+- **DEFAULT_MAX_PROPS_BYTES** _(const)_ - `DEFAULT_MAX_PROPS_BYTES: 262144`
+  `@nifrajs/web-blood/security` — Security boundary guards for pre-alpha Blood/WASM modules.
+- **DEFAULT_MAX_PROPS_DEPTH** _(const)_ - `DEFAULT_MAX_PROPS_DEPTH: 32`
+- **DEFAULT_MAX_PROPS_KEYS** _(const)_ - `DEFAULT_MAX_PROPS_KEYS: 512`
+- **FORBIDDEN_BROWSER_EFFECTS** _(const)_ - `FORBIDDEN_BROWSER_EFFECTS: ReadonlySet<string>`
+  Blood capabilities/packages that must never be required by browser-targeted WASM islands.
+- **PropsValidationOptions** _(interface)_ - `interface PropsValidationOptions`
+- **PropsValidationResult** _(interface)_ - `interface PropsValidationResult`
+- **WasmUrlOptions** _(interface)_ - `interface WasmUrlOptions`
+- **auditBloodBrowserEffects** _(function)_ - `auditBloodBrowserEffects: (source: string, forbidden?: ReadonlySet<string>) => readonly BloodEffectViolation[]`
+  Scans Blood source code (including multi-line `needs { ... }` clauses) for forbidden host-I/O or unaudited crypto/TLS capabilities in a browser-targeted WASM package.
+- **isAllowedWasmUrl** _(function)_ - `isAllowedWasmUrl: (rawUrl: string, options?: WasmUrlOptions) => boolean`
+  Validates that a `.wasm` asset URL is either a safe root-relative path (`/assets/app.wasm`) or an HTTPS URL whose origin is explicitly allowlisted. Blocks `javascript:`, `data:`, `blob:`, protocol-relative URLs (`//evil.com`), control characters, and `..` / `%2e%2e` traversal.
+- **validatePropsPayload** _(function)_ - `validatePropsPayload: (input: unknown, options?: PropsValidationOptions) => PropsValidationResult`
+  Parses (if string) and validates a JSON props payload before crossing into Blood/WASM memory.
+
 ## @nifrajs/web-preact
 
 ### `@nifrajs/web-preact`

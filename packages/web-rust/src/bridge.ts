@@ -117,34 +117,60 @@ export function createBridge(
     }
   }
 
+  const MAX_CLONE_COUNT = 200_000
+  const MAX_NODE_ID = 1_000_000
+  const MAX_TPL_ID = 65_535
+  const getStr = (idx: number): string => {
+    const val = strings[idx]
+    if (val === undefined) {
+      throw new RangeError(
+        `@nifrajs/web-rust: string table index (${idx}) out of bounds (table size ${strings.length})`,
+      )
+    }
+    return val
+  }
   let sp = 0
   const readStr = (len: number): string => {
     const start = sp
-    sp += len
+    const next = start + len
+    if (len < 0 || next > buf.byteLength) {
+      throw new RangeError(
+        `@nifrajs/web-rust: readStr(${len}) at offset ${start} out of bounds (memory size ${buf.byteLength})`,
+      )
+    }
+    sp = next
     if (len <= 48) {
       let out = ""
-      for (let i = start; i < sp; i++) {
+      for (let i = start; i < next; i++) {
         const b = u8[i]!
-        if (b & 128) return TD.decode(u8.subarray(start, sp))
+        if (b & 128) return TD.decode(u8.subarray(start, next))
         out += String.fromCharCode(b)
       }
       return out
     }
-    return TD.decode(u8.subarray(start, sp))
+    return TD.decode(u8.subarray(start, next))
   }
 
   const walk = (startNode: Node, path: Uint8Array, base: number): void => {
-    let cur = startNode
+    let cur: Node | null = startNode
     let slot = 0
     for (let i = 0; i < path.length; i++) {
+      if (cur === null) {
+        throw new RangeError("@nifrajs/web-rust: template walk traversed past null node")
+      }
       const cmd = path[i]!
-      if (cmd === PATH_FIRST_CHILD) cur = cur.firstChild!
-      else if (cmd === PATH_NEXT_SIBLING) cur = cur.nextSibling!
-      else if (cmd === PATH_PARENT) cur = cur.parentNode!
+      if (cmd === PATH_FIRST_CHILD) cur = cur.firstChild
+      else if (cmd === PATH_NEXT_SIBLING) cur = cur.nextSibling
+      else if (cmd === PATH_PARENT) cur = cur.parentNode
       else {
         const slotId = base + slot++
+        if (slotId < 0 || slotId > MAX_NODE_ID) {
+          throw new RangeError(
+            `@nifrajs/web-rust: node slot id (${slotId}) exceeds limit (${MAX_NODE_ID})`,
+          )
+        }
         nodes[slotId] = cur
-        if (cur) nodeToId.set(cur, slotId)
+        nodeToId.set(cur, slotId)
       }
     }
   }
@@ -194,6 +220,11 @@ export function createBridge(
             const bytes = TE.encode(typeof rawVal === "string" ? rawVal : "")
             const ptr = exports.scratch_ptr(bytes.length)
             syncViews()
+            if (!Number.isInteger(ptr) || ptr < 0 || ptr + bytes.length > buf.byteLength) {
+              throw new RangeError(
+                `@nifrajs/web-rust: scratch_ptr(${bytes.length}) returned out-of-bounds offset ${ptr} (memory size ${buf.byteLength})`,
+              )
+            }
             u8.set(bytes, ptr)
             prevent = exports.on_str_evt(t, hid, bytes.length)
           } else {
@@ -220,25 +251,71 @@ export function createBridge(
     return evtMap
   }
 
+  const MAX_OPS_PER_FLUSH = 1_000_000
+
   return {
     nodes,
     strings,
     initStrings(ptr: number, len: number): void {
       syncViews()
+      if (
+        !Number.isInteger(ptr) ||
+        !Number.isInteger(len) ||
+        ptr < 0 ||
+        len < 0 ||
+        ptr + len > buf.byteLength
+      ) {
+        throw new RangeError(
+          `@nifrajs/web-rust: initStrings(${ptr}, ${len}) out of bounds for memory size ${buf.byteLength}`,
+        )
+      }
       let i = ptr
       const end = ptr + len
       while (i < end) {
+        if (i + 2 > end) {
+          throw new RangeError("@nifrajs/web-rust: truncated string length in initStrings")
+        }
         const n = u8[i++]! | (u8[i++]! << 8)
+        if (i + n > end) {
+          throw new RangeError("@nifrajs/web-rust: truncated string payload in initStrings")
+        }
         strings.push(TD.decode(u8.subarray(i, i + n)))
         i += n
       }
     },
     flush(opsPtr: number, opsLen: number, strPtr: number, f64Ptr: number): void {
       syncViews()
+      if (
+        !Number.isInteger(opsPtr) ||
+        !Number.isInteger(opsLen) ||
+        !Number.isInteger(strPtr) ||
+        !Number.isInteger(f64Ptr) ||
+        opsPtr < 0 ||
+        opsLen < 0 ||
+        opsLen > MAX_OPS_PER_FLUSH ||
+        strPtr < 0 ||
+        f64Ptr < 0 ||
+        (opsPtr & 3) !== 0 ||
+        (f64Ptr & 7) !== 0 ||
+        opsPtr + opsLen * 4 > buf.byteLength ||
+        strPtr > buf.byteLength ||
+        f64Ptr > buf.byteLength
+      ) {
+        throw new RangeError(
+          `@nifrajs/web-rust: flush(${opsPtr}, ${opsLen}, ${strPtr}, ${f64Ptr}) invalid alignment or bounds for memory size ${buf.byteLength}`,
+        )
+      }
       let p = opsPtr >>> 2
       const end = p + opsLen
       sp = strPtr
       let fp = f64Ptr >>> 3
+
+      const nextU32 = (): number => {
+        if (p >= end) {
+          throw new RangeError("@nifrajs/web-rust: truncated opcode payload in flush")
+        }
+        return u32[p++]!
+      }
 
       while (p < end) {
         const w = u32[p++]!
@@ -246,33 +323,61 @@ export function createBridge(
         const id = w >>> OP_SHIFT
         switch (op) {
           case OP_REG_TPL: {
-            const hLen = u32[p++]!
-            const pLen = u32[p++]!
+            if (id > MAX_TPL_ID) {
+              throw new RangeError(
+                `@nifrajs/web-rust: template id (${id}) exceeds limit (${MAX_TPL_ID})`,
+              )
+            }
+            const hLen = nextU32()
+            const pLen = nextU32()
             const tpl = doc.createElement("template")
             tpl.innerHTML = readStr(hLen)
+            if (sp + pLen > buf.byteLength) {
+              throw new RangeError(
+                `@nifrajs/web-rust: OP_REG_TPL path slice (${pLen}) out of bounds (memory size ${buf.byteLength})`,
+              )
+            }
             tpls[id] = tpl
             paths[id] = u8.slice(sp, sp + pLen)
             sp += pLen
             break
           }
           case OP_CLONE_1: {
-            const tplId = u32[p++]!
-            const anchor = u32[p++]!
-            const base = u32[p++]!
-            const frag = tpls[tplId]!.content.cloneNode(true)
-            walk(frag, paths[tplId]!, base)
+            const tplId = nextU32()
+            const anchor = nextU32()
+            const base = nextU32()
+            const tpl = tpls[tplId]
+            const path = paths[tplId]
+            if (!tpl || !path) {
+              throw new RangeError(
+                `@nifrajs/web-rust: unknown template id (${tplId}) in OP_CLONE_1`,
+              )
+            }
+            const frag = tpl.content.cloneNode(true)
+            walk(frag, path, base)
             nodes[id]!.insertBefore(frag, anchor ? nodes[anchor]! : null)
             break
           }
           case OP_CLONE_N: {
-            const meta = u32[p++]!
-            const anchor = u32[p++]!
-            const base = u32[p++]!
-            const count = u32[p++]!
+            const meta = nextU32()
+            const anchor = nextU32()
+            const base = nextU32()
+            const count = nextU32()
+            if (count > MAX_CLONE_COUNT) {
+              throw new RangeError(
+                `@nifrajs/web-rust: OP_CLONE_N count (${count}) exceeds limit (${MAX_CLONE_COUNT})`,
+              )
+            }
             const tplId = meta >>> 16
             const stride = meta & 65535
-            const tpl = tpls[tplId]!.content
-            const path = paths[tplId]!
+            const tplEntry = tpls[tplId]
+            const path = paths[tplId]
+            if (!tplEntry || !path) {
+              throw new RangeError(
+                `@nifrajs/web-rust: unknown template id (${tplId}) in OP_CLONE_N`,
+              )
+            }
+            const tpl = tplEntry.content
             const frag = doc.createDocumentFragment()
             for (let i = 0; i < count; i++) {
               const row = tpl.cloneNode(true)
@@ -283,64 +388,83 @@ export function createBridge(
             break
           }
           case OP_HYDRATE: {
-            const tplId = u32[p++]!
-            const base = u32[p++]!
-            walk(nodes[id]!, paths[tplId]!, base)
+            const tplId = nextU32()
+            const base = nextU32()
+            const path = paths[tplId]
+            if (!path) {
+              throw new RangeError(
+                `@nifrajs/web-rust: unknown template id (${tplId}) in OP_HYDRATE`,
+              )
+            }
+            walk(nodes[id]!, path, base)
             break
           }
           case OP_SET_TEXT_D:
-            setProp(nodes[id]!, "data", readStr(u32[p++]!))
+            setProp(nodes[id]!, "data", readStr(nextU32()))
             break
           case OP_SET_TEXT_S:
-            setProp(nodes[id]!, "data", strings[u32[p++]!]!)
+            setProp(nodes[id]!, "data", getStr(nextU32()))
             break
           case OP_SET_TEXT_I32:
-            setProp(nodes[id]!, "data", String(u32[p++]! | 0))
+            setProp(nodes[id]!, "data", String(nextU32() | 0))
             break
           case OP_SET_TEXT_U32:
-            setProp(nodes[id]!, "data", String(u32[p++]! >>> 0))
+            setProp(nodes[id]!, "data", String(nextU32() >>> 0))
             break
           case OP_SET_TEXT_F64:
+            if (fp >= f64.length) {
+              throw new RangeError("@nifrajs/web-rust: OP_SET_TEXT_F64 out of bounds")
+            }
             setProp(nodes[id]!, "data", String(f64[fp++]!))
             break
           case OP_SET_ATTR_D: {
-            const m = u32[p++]!
-            callMethod(nodes[id]!, "setAttribute", strings[m >>> 16]!, readStr(m & 65535))
+            const m = nextU32()
+            callMethod(nodes[id]!, "setAttribute", getStr(m >>> 16), readStr(m & 65535))
             break
           }
           case OP_SET_ATTR_S: {
-            const m = u32[p++]!
-            callMethod(nodes[id]!, "setAttribute", strings[m >>> 16]!, strings[m & 65535]!)
+            const m = nextU32()
+            callMethod(nodes[id]!, "setAttribute", getStr(m >>> 16), getStr(m & 65535))
             break
           }
           case OP_REMOVE_ATTR:
-            callMethod(nodes[id]!, "removeAttribute", strings[u32[p++]!]!)
+            callMethod(nodes[id]!, "removeAttribute", getStr(nextU32()))
             break
           case OP_SET_BOOL_PROP: {
-            const m = u32[p++]!
-            setProp(nodes[id]!, strings[m & 65535]!, m >>> 16 !== 0)
+            const m = nextU32()
+            const propName = getStr(m & 65535)
+            if (
+              propName === "__proto__" ||
+              propName === "constructor" ||
+              propName === "prototype"
+            ) {
+              throw new RangeError(
+                `@nifrajs/web-rust: forbidden property "${propName}" in OP_SET_BOOL_PROP`,
+              )
+            }
+            setProp(nodes[id]!, propName, m >>> 16 !== 0)
             break
           }
           case OP_SET_VALUE_D:
-            setProp(nodes[id]!, "value", readStr(u32[p++]!))
+            setProp(nodes[id]!, "value", readStr(nextU32()))
             break
           case OP_SET_CLASS_D:
-            setProp(nodes[id]!, "className", readStr(u32[p++]!))
+            setProp(nodes[id]!, "className", readStr(nextU32()))
             break
           case OP_SET_CLASS_S:
-            setProp(nodes[id]!, "className", strings[u32[p++]!]!)
+            setProp(nodes[id]!, "className", getStr(nextU32()))
             break
           case OP_TOGGLE_CLASS: {
-            const m = u32[p++]!
+            const m = nextU32()
             const classList = propOf(nodes[id]!, "classList")
             if (classList && typeof classList === "object") {
-              callMethod(classList, "toggle", strings[m & 65535]!, m >>> 16 !== 0)
+              callMethod(classList, "toggle", getStr(m & 65535), m >>> 16 !== 0)
             }
             break
           }
           case OP_SET_STYLE_D: {
-            const m = u32[p++]!
-            const propName = strings[m >>> 16]!
+            const m = nextU32()
+            const propName = getStr(m >>> 16)
             const val = readStr(m & 65535)
             const style = propOf(nodes[id]!, "style")
             if (style && typeof style === "object") {
@@ -349,8 +473,8 @@ export function createBridge(
             break
           }
           case OP_INSERT_BEFORE: {
-            const nodeId = u32[p++]!
-            const anchorId = u32[p++]!
+            const nodeId = nextU32()
+            const anchorId = nextU32()
             nodes[id]!.insertBefore(nodes[nodeId]!, anchorId ? nodes[anchorId]! : null)
             break
           }
@@ -372,8 +496,11 @@ export function createBridge(
             break
           }
           case OP_BIND_EVENT: {
-            const m = u32[p++]!
+            const m = nextU32()
             const t = m >>> 24
+            if (t >= EVT_NAMES.length) {
+              throw new RangeError(`@nifrajs/web-rust: unknown event type (${t}) in OP_BIND_EVENT`)
+            }
             const evtMap = ensureEvt(t)
             const target = nodes[id]
             if (target) evtMap.set(target, m & 0xffffff)

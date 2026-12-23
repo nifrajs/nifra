@@ -106,6 +106,10 @@
       "@nifrajs/web/diagnostic-prompt": ["./packages/web/src/diagnostic-prompt.ts"],
       "@nifrajs/web/dev-feed": ["./packages/web/src/dev-feed.ts"],
       "@nifrajs/web/internal/parity": ["./packages/web/src/internal/parity.ts"],
+      "@nifrajs/web-rust": ["./packages/web-rust/src/index.ts"],
+      "@nifrajs/web-rust/*": ["./packages/web-rust/src/*.ts"],
+      "@nifrajs/web-blood": ["./packages/web-blood/src/index.ts"],
+      "@nifrajs/web-blood/*": ["./packages/web-blood/src/*.ts"],
       "create-nifra/agent-files": ["./packages/create-nifra/src/agent-files.ts"],
       "create-nifra/scaffold": ["./packages/create-nifra/src/scaffold/project.ts"]
     }
