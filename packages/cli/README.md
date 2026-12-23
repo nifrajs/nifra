@@ -60,9 +60,10 @@ the frontend asset `dist/manifest.json`.
 It reads source without running it, with one exception: when the project has a `contracts.lock.json`,
 `nifra check` (with `--lints-only` too) imports `backend/app.ts`, running its top-level code, to compare
 the routes it serves against the lock.
-It is not a release claim. `nifra verify` runs the ordered local verification plan; its default mode
-is the feedback plan and reports which release gates it omits. CI and release automation should run
-`nifra verify --release` (or `bun run check:release`), which includes build, coverage, corpus,
+It is not a release claim. `nifra verify` runs L5 formal verification (verifiable-subset, Z3 and
+model-checker proofs); it needs Z3 and does not run your `package.json` scripts. CI that requires L5
+runs `nifra levels --min 5`, which also checks the lower levels and needs a committed certificate from
+`nifra verify --emit-cert`; release automation also runs `nifra verify --release` (or `bun run check:release`), which includes build, coverage, corpus,
 consumer, publish, and cross-runtime gates. Each gate runs a `package.json` script (`bun run lint`,
 `bun run check:docs`, ...); a gate whose script the project does not declare is reported as
 `undeclared` and does not fail the run. The nifra repository's own `bun run verify` and

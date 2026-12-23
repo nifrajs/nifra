@@ -37,6 +37,7 @@ const TOOLING = new Set([
   "skills",
   "testing",
   "ts-plugin",
+  "verify",
   "verify-core",
   "webmcp",
 ])

@@ -25,7 +25,7 @@ import type { ContractsLock } from "./contracts.ts"
 import { dbAuditSpec, dbQuerySpec, dbRoleSpec, dbSchemaSpec } from "./db-tool.ts"
 import { readDeploymentAdapterMetadata } from "./deployment-adapters.ts"
 import { errorsSpec, explainSpec, logsSpec } from "./dev-feed-tool.ts"
-import { toSarifLog } from "./diagnostics.ts"
+import { type Diagnostic, toSarifLog } from "./diagnostics.ts"
 import type { DoctorResult } from "./doctor.ts"
 import { type I18nCheckOutput, i18nCheckPassed, renderI18nCheck } from "./i18n-check.ts"
 import type { VerificationLevelsResult } from "./levels-tool.ts"
@@ -35,6 +35,10 @@ import type { BrowseReport } from "./mcp-browse.ts"
 import type { LayoutMigrationResult } from "./migrate-layout.ts"
 import type { OutputSchemaStatus, OutputSchemasReport } from "./output-schemas.ts"
 import { collectPortResult, type PortResult, renderReport } from "./port.ts"
+import {
+  type ReleaseVerificationResult,
+  renderReleaseVerification,
+} from "./release-verification.ts"
 import type { ReplayResult } from "./replay.ts"
 import { reviewSpec } from "./review.ts"
 import type { RouteTypesReport } from "./route-types.ts"
@@ -47,6 +51,7 @@ import {
   syncManifestsOk,
   syncServerManifests,
 } from "./sync-manifest.ts"
+import { type FormalVerificationResult, renderFormalVerification } from "./verify-tool.ts"
 import {
   collectProjectWorkGraph,
   type ProjectWorkGraphResult,
@@ -327,6 +332,22 @@ interface LevelsInput {
   readonly dir?: string | undefined
 }
 
+interface VerifyInput {
+  readonly config?: string | undefined
+  readonly emitCert?: boolean | undefined
+  readonly verifyCert?: boolean | undefined
+  readonly sign?: string | undefined
+  readonly release?: boolean | undefined
+  readonly noCache?: boolean | undefined
+  readonly strictSolverVersion?: boolean | undefined
+  readonly diff?: string | undefined
+  readonly explain?: boolean | undefined
+  readonly replay?: string | undefined
+  readonly json?: boolean | undefined
+  readonly sarif?: boolean | undefined
+  readonly dir?: string | undefined
+}
+
 interface CapabilitiesInput {
   readonly action: "snapshot" | "check" | "explain"
   readonly config?: string | undefined
@@ -548,6 +569,7 @@ interface AssureCommandOutput {
   readonly ok: boolean
 }
 interface LevelsCommandOutput extends VerificationLevelsResult {}
+type VerifyCommandOutput = FormalVerificationResult | ReleaseVerificationResult
 interface RoutesCommandOutput {
   readonly ok: boolean
   readonly mode: "default" | "graph" | "modes" | "hooks"
@@ -660,7 +682,7 @@ const LEVELS_SCHEMA = input<LevelsInput>(
   objectSchema({
     config: { type: "string" },
     seed: { type: "number" },
-    min: { type: "integer", minimum: 0, maximum: 4 },
+    min: { type: "integer", minimum: 0, maximum: 5 },
     json: { type: "boolean" },
     dir: { type: "string" },
   }),
@@ -670,8 +692,8 @@ const LEVELS_SCHEMA = input<LevelsInput>(
     const min = optionalNumber(raw.min, "min")
     if (seed !== undefined && !Number.isSafeInteger(seed))
       throw new TypeError("seed must be a safe integer")
-    if (min !== undefined && (!Number.isInteger(min) || min < 0 || min > 4))
-      throw new TypeError("min must be an integer from 0 to 4")
+    if (min !== undefined && (!Number.isInteger(min) || min < 0 || min > 5))
+      throw new TypeError("min must be an integer from 0 to 5")
     const obj: { dir?: string; min?: number; seed?: number; config: string | undefined } = {
       ...parseBooleanFlags(raw, ["json"]),
       config: optionalString(raw.config, "config"),
@@ -680,6 +702,44 @@ const LEVELS_SCHEMA = input<LevelsInput>(
     if (!(min === undefined)) obj.min = min
     if (!(raw.dir === undefined)) obj.dir = raw.dir
     return obj
+  },
+)
+
+const VERIFY_SCHEMA = input<VerifyInput>(
+  objectSchema({
+    config: { type: "string" },
+    emitCert: { type: "boolean" },
+    verifyCert: { type: "boolean" },
+    sign: { type: "string" },
+    release: { type: "boolean" },
+    noCache: { type: "boolean" },
+    strictSolverVersion: { type: "boolean" },
+    diff: { type: "string" },
+    explain: { type: "boolean" },
+    replay: { type: "string" },
+    json: { type: "boolean" },
+    sarif: { type: "boolean" },
+    dir: { type: "string" },
+  }),
+  (value) => {
+    const raw = withDir(record(value))
+    return {
+      ...parseBooleanFlags(raw, [
+        "emitCert",
+        "verifyCert",
+        "release",
+        "noCache",
+        "strictSolverVersion",
+        "explain",
+        "json",
+        "sarif",
+      ]),
+      config: optionalString(raw.config, "config"),
+      sign: optionalString(raw.sign, "sign"),
+      diff: optionalString(raw.diff, "diff"),
+      replay: optionalString(raw.replay, "replay"),
+      ...(raw.dir === undefined ? {} : { dir: raw.dir }),
+    }
   },
 )
 
@@ -1087,7 +1147,7 @@ const SYNC_ARGV: CommandArgvBinding<SyncInput> = {
 const PROVE_SCHEMA = input<ProveInput>(
   objectSchema({
     files: { type: "array", items: { type: "string" } },
-    minLevel: { type: "integer", minimum: 0, maximum: 4 },
+    minLevel: { type: "integer", minimum: 0, maximum: 5 },
     run: { type: "boolean" },
     json: { type: "boolean" },
     dir: { type: "string" },
@@ -1102,8 +1162,8 @@ const PROVE_SCHEMA = input<ProveInput>(
       files = raw.files as readonly string[]
     }
     const minLevel = optionalNumber(raw.minLevel, "minLevel")
-    if (minLevel !== undefined && (!Number.isInteger(minLevel) || minLevel < 0 || minLevel > 4))
-      throw new TypeError("minLevel must be an integer from 0 to 4")
+    if (minLevel !== undefined && (!Number.isInteger(minLevel) || minLevel < 0 || minLevel > 5))
+      throw new TypeError("minLevel must be an integer from 0 to 5")
     const obj: { dir?: string; minLevel?: number; files?: readonly string[] } = {
       ...parseBooleanFlags(raw, ["json", "run"]),
     }
@@ -1367,7 +1427,7 @@ const assureSpec: CommandSpec<AssureInput, AssureCommandOutput> = {
 
 const levelsSpec: CommandSpec<LevelsInput, LevelsCommandOutput> = {
   name: "levels",
-  summary: "Compute the cumulative L0 typed-contract through L4 invariant verification ladder.",
+  summary: "Compute the cumulative L0 typed-contract through L5 formally verified ladder.",
   input: LEVELS_SCHEMA,
   output: output({
     type: "object",
@@ -1410,6 +1470,88 @@ const levelsSpec: CommandSpec<LevelsInput, LevelsCommandOutput> = {
       : `[nifra] verification level: L${out.achieved}`,
   ],
   success: (out, value) => out.achieved >= (value.min ?? 0),
+}
+
+const verifySpec: CommandSpec<VerifyInput, VerifyCommandOutput> = {
+  name: "verify",
+  summary:
+    "Run L5 formal verification (AST subset, Z3 SMT policy/contract proofs, frontend state-machine and predictive UI checks) and emit/verify Proof Certificates, or pass --release for the repository release verification plan.",
+  input: VERIFY_SCHEMA,
+  output: output({
+    type: "object",
+    properties: { ok: { type: "boolean" } },
+    required: ["ok"],
+  }),
+  transports: ["cli", "mcp"],
+  stability: "stable",
+  // The signer is the operator's KMS/HSM callback; an agent signing its own proof certificate defeats it.
+  cliOnlyFields: ["sign"],
+  argv: {
+    flags: [
+      { name: "config", field: "config", type: "string" },
+      { name: "emit-cert", field: "emitCert", type: "boolean" },
+      { name: "verify-cert", field: "verifyCert", type: "boolean" },
+      { name: "sign", field: "sign", type: "string" },
+      { name: "release", field: "release", type: "boolean" },
+      { name: "no-cache", field: "noCache", type: "boolean" },
+      { name: "strict-solver-version", field: "strictSolverVersion", type: "boolean" },
+      { name: "diff", field: "diff", type: "string" },
+      { name: "explain", field: "explain", type: "boolean" },
+      { name: "replay", field: "replay", type: "string" },
+      { name: "json", field: "json", type: "boolean" },
+      { name: "sarif", field: "sarif", type: "boolean" },
+    ],
+  },
+  async run(value, ctx) {
+    if (value.release === true) {
+      const { collectReleaseVerification, printReleaseProgress } = await import(
+        "./release-verification.ts"
+      )
+      return collectReleaseVerification(ctx.cwd, {
+        mode: "release",
+        onProgress: printReleaseProgress,
+      })
+    }
+    if (value.replay !== undefined) {
+      const { runVerifyReplay } = await import("./verify-tool.ts")
+      const replayRes = await runVerifyReplay(ctx.cwd, value.replay, {
+        // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
+        ...(value.config === undefined ? {} : { config: value.config }),
+        ...(value.explain === undefined ? {} : { explain: value.explain }),
+      })
+      return replayRes.verification
+    }
+    const { collectFormalVerification } = await import("./verify-tool.ts")
+    return collectFormalVerification(ctx.cwd, {
+      // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
+      ...(value.config === undefined ? {} : { config: value.config }),
+      ...(value.emitCert === undefined ? {} : { emitCert: value.emitCert }),
+      ...(value.verifyCert === undefined ? {} : { verifyCert: value.verifyCert }),
+      ...(value.sign === undefined ? {} : { sign: value.sign }),
+      ...(value.noCache === undefined ? {} : { noCache: value.noCache }),
+      ...(value.strictSolverVersion === undefined
+        ? {}
+        : { strictSolverVersion: value.strictSolverVersion }),
+      ...(value.diff === undefined ? {} : { diff: value.diff }),
+      ...(value.explain === undefined ? {} : { explain: value.explain }),
+    })
+  },
+  render: (out, input) => {
+    if ("gates" in out) return [renderReleaseVerification(out)]
+    if (input?.sarif === true) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
+      return JSON.stringify(toSarifLog(out.diagnostics as readonly Diagnostic[]), null, 2).split(
+        "\n",
+      )
+    }
+    return renderFormalVerification(out, { emitCert: input?.emitCert, sign: input?.sign })
+  },
+  success: (out) => out.ok,
+  json: (out, input) =>
+    !("gates" in out) && input?.sarif === true
+      ? // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
+        toSarifLog(out.diagnostics as readonly Diagnostic[])
+      : out,
 }
 
 const capabilitiesSpec: CommandSpec<
@@ -2563,6 +2705,7 @@ export const commandSpecs = Object.freeze([
   reviewSpec,
   assureSpec,
   levelsSpec,
+  verifySpec,
   capabilitiesSpec,
   manifestSpec,
   routesSpec,

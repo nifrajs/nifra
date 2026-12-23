@@ -1927,6 +1927,8 @@ Every public export of every package and documented subpath - name, kind, signat
   Identify the part of a request exercised by a case.
 - **ContractWitness** _(interface)_ - `interface ContractWitness`
   A known-good request. Missing body/query values are synthesized from inspectable JSON Schema.
+- **FormalVerificationConfig** _(interface)_ - `interface FormalVerificationConfig`
+  Configure L5 formal verification for `@nifrajs/verify` and `nifra verify`.
 - **IdempotencyWorkload** _(interface)_ - `interface IdempotencyWorkload`
   Describe the expected load on the idempotency store.
 - **InvariantExecutor** _(type)_ - `type InvariantExecutor = (request: Request) => Response | Promise<Response>`
@@ -6394,6 +6396,267 @@ _No named exports (side-effect entrypoint)._
 
 - **isRecord** _(function)_ - `isRecord: (value: unknown) => value is Record<string, unknown>`
   A non-null, non-array object; its prototype is not restricted.
+
+## @nifrajs/verify
+
+### `@nifrajs/verify`
+
+- **AnyAutoProofDefinition** _(type)_ - `type AnyAutoProofDefinition = | AnyProofDefinition | TlaModelProofDefinition | EquivalenceProofDefinition`
+- **AnyProofDefinition** _(type)_ - `type AnyProofDefinition = PolicyProofDefinition | ContractProofDefinition | StateMachineDefinition<any, any> | PredictiveProofDefinition | SagaProofDefinition<any>`
+- **AssumedBoundaryRecord** _(interface)_ - `interface AssumedBoundaryRecord`
+- **AutoExtractCoverage** _(interface)_ - `interface AutoExtractCoverage`
+- **AutoExtractOptions** _(interface)_ - `interface AutoExtractOptions`
+- **AutoExtractReport** _(interface)_ - `interface AutoExtractReport`
+- **BackendExtractOptions** _(interface)_ - `interface BackendExtractOptions`
+- **BackendExtractResult** _(interface)_ - `interface BackendExtractResult`
+- **BoundaryAssumptionError** _(class)_ - `class BoundaryAssumptionError`
+- **BoundaryAxiom** _(interface)_ - `interface BoundaryAxiom<TInput = unknown, TOutput = unknown>`
+  Explicit audited boundary for external I/O inside a verified module.
+- **BoundaryValidator** _(type)_ - `type BoundaryValidator<T> = StandardSchemaValidatorLike<T> | ((value: unknown) => value is T)`
+- **BuildProofCertificateInput** _(interface)_ - `interface BuildProofCertificateInput`
+- **CertificateObligation** _(interface)_ - `interface CertificateObligation`
+- **ContractProofDefinition** _(interface)_ - `interface ContractProofDefinition`
+- **ContractProofInput** _(interface)_ - `interface ContractProofInput`
+- **DischargedObligation** _(interface)_ - `interface DischargedObligation`
+- **DiscoverProjectOptions** _(interface)_ - `interface DiscoverProjectOptions`
+- **DiscoveredFunction** _(interface)_ - `interface DiscoveredFunction`
+- **DiscoveredInterface** _(interface)_ - `interface DiscoveredInterface`
+- **DiscoveredModule** _(interface)_ - `interface DiscoveredModule`
+- **DiscoveredProject** _(interface)_ - `interface DiscoveredProject`
+- **DiscoveredRoute** _(interface)_ - `interface DiscoveredRoute`
+  Framework-agnostic extension interfaces (`VerifyPreset`, `RouteDiscoverer`, `RouteSelector`) for plugging any web framework (Nifra, Next.js, Hono, Express, Fastify, SvelteKit, etc.) into `@nifrajs/verify-core` without coupling core to any framework.
+- **DiscoveredTypeAlias** _(interface)_ - `interface DiscoveredTypeAlias`
+- **DomainType** _(type)_ - `type DomainType`
+  Domain types and TypeScript AST -> SMT-LIB2 compiler for `@nifrajs/verify`.
+- **EquivalenceProofDefinition** _(interface)_ - `interface EquivalenceProofDefinition`
+- **FlattenedDomain** _(interface)_ - `interface FlattenedDomain`
+- **IdentityIsolationRule** _(interface)_ - `interface IdentityIsolationRule<State>`
+- **NIFRA_SERVER_ONLY_PACKAGES** _(const)_ - `NIFRA_SERVER_ONLY_PACKAGES: readonly string[]`
+  Nifra-specific server-only packages forbidden inside verified frontend modules.
+- **NifraPresetOptions** _(interface)_ - `interface NifraPresetOptions`
+- **ObligationKind** _(type)_ - `type ObligationKind = "smt-authz" | "smt-contract" | "saga-interleaving" | "state-machine-safety" | "state-machine-liveness" | "predictive-ui" | "tla-model" | "smt-equivalence" | "sql-tenant-scope"`
+- **PolicyProofDefinition** _(interface)_ - `interface PolicyProofDefinition`
+- **PredictiveCheckOptions** _(interface)_ - `interface PredictiveCheckOptions`
+- **PredictiveProofDefinition** _(interface)_ - `interface PredictiveProofDefinition<State = any, Input = any, Output = any>`
+- **ProofCacheKeyInput** _(interface)_ - `interface ProofCacheKeyInput`
+- **ProofCertificate** _(interface)_ - `interface ProofCertificate`
+- **ProofCertificateBody** _(interface)_ - `interface ProofCertificateBody`
+- **ProofCertificateSignature** _(interface)_ - `interface ProofCertificateSignature`
+- **ProofCertificateSigner** _(interface)_ - `interface ProofCertificateSigner`
+  Framework-agnostic Ed25519 signer interface (structurally compatible with Web Crypto and NifraManifestSigner).
+- **ProofCertificateSolvers** _(interface)_ - `interface ProofCertificateSolvers`
+- **ProofRunReport** _(interface)_ - `interface ProofRunReport`
+- **PureSliceResult** _(interface)_ - `interface PureSliceResult`
+- **RouteDiscoverer** _(type)_ - `type RouteDiscoverer = (cwd: string) => Promise<readonly DiscoveredRoute[]> | readonly DiscoveredRoute[]`
+- **RouteSelector** _(interface)_ - `interface RouteSelector`
+- **SagaCheckOptions** _(interface)_ - `interface SagaCheckOptions`
+- **SagaProofDefinition** _(interface)_ - `interface SagaProofDefinition<TState = unknown>`
+- **SagaStepSpec** _(interface)_ - `interface SagaStepSpec<TState>`
+- **SmtRunOptions** _(interface)_ - `interface SmtRunOptions`
+- **SmtRunResult** _(interface)_ - `interface SmtRunResult`
+- **SmtStatus** _(type)_ - `type SmtStatus = "unsat" | "sat" | "unknown" | "error"`
+  Deterministic Z3 SMT-LIB2 runner.
+- **SmtValue** _(type)_ - `type SmtValue = { readonly kind: "expr"; readonly smt: string; readonly real?: true; readonly sort?: SmtSort; } | { readonly kind: "record"; readonly fields: Readonly<Record<string, SmtValue>>; }`
+- **SqlTenantScopeOptions** _(interface)_ - `interface SqlTenantScopeOptions`
+- **SqlTenantScopeResult** _(interface)_ - `interface SqlTenantScopeResult`
+- **StandardSchemaValidatorLike** _(interface)_ - `interface StandardSchemaValidatorLike<T = unknown>`
+  Track 2A: Runtime boundary enforcement wrapper (`guardBoundary`).
+- **StateMachineCheckOptions** _(interface)_ - `interface StateMachineCheckOptions`
+- **StateMachineDefinition** _(interface)_ - `interface StateMachineDefinition<State = any, Event extends string = string>`
+- **StateMachineLivenessRule** _(interface)_ - `interface StateMachineLivenessRule<State>`
+- **SubsetCheckOptions** _(interface)_ - `interface SubsetCheckOptions`
+- **SubsetCheckResult** _(interface)_ - `interface SubsetCheckResult`
+- **TlaErrorClassification** _(type)_ - `type TlaErrorClassification = "unsupported" | "typescript" | "syntax" | "other"`
+- **TlaExtractResult** _(interface)_ - `interface TlaExtractResult`
+- **TlaModelProofDefinition** _(interface)_ - `interface TlaModelProofDefinition`
+- **TlaProofRunReport** _(interface)_ - `interface TlaProofRunReport`
+- **TlaVerifyOptions** _(interface)_ - `interface TlaVerifyOptions`
+- **UiExtractOptions** _(interface)_ - `interface UiExtractOptions`
+  Automatically extract UI state-machine and predictive-UI model-checking obligations from discovered frontend modules and exported `@nifrajs/webmcp` capabilities.
+- **UiExtractResult** _(interface)_ - `interface UiExtractResult`
+- **VerifiedModuleDigest** _(interface)_ - `interface VerifiedModuleDigest`
+- **VerifyDiagnostic** _(interface)_ - `interface VerifyDiagnostic`
+- **VerifyDiagnosticCode** _(type)_ - `type VerifyDiagnosticCode = "NF-V001" | "NF-V002" | "NF-V003" | "NF-V101" | "NF-V102" | "NF-V103" | "NF-V104" | "NF-V105" | "NF-V106" | "NF-V201" | "NF-V202" | "NF-V203" | "NF-V301" | "NF-V302"`
+- **VerifyDiagnosticFix** _(interface)_ - `interface VerifyDiagnosticFix`
+- **VerifyPreset** _(interface)_ - `interface VerifyPreset`
+- **VerifyProjectOptions** _(interface)_ - `interface VerifyProjectOptions`
+- **VerifyProjectResult** _(interface)_ - `interface VerifyProjectResult`
+- **VerifySeverity** _(type)_ - `type VerifySeverity = "error" | "warn" | "info"`
+  Stable NF-V### diagnostics emitted by
+- **autoExtractProjectProofs** _(function)_ - `autoExtractProjectProofs: (cwd: string, options?: AutoExtractOptions) => Promise<AutoExtractReport>`
+  Automatically extract backend and UI formal proof obligations from a Nifra project with zero extra user-authored proof code.
+- **buildProofCertificate** _(function)_ - `buildProofCertificate: (input: BuildProofCertificateInput) => ProofCertificate`
+  Build a fail-closed Proof Certificate; refuses if any obligation is not `proved`.
+- **buildResponseBoundPostcondition** _(function)_ - `buildResponseBoundPostcondition: (responseSchema: JsonSchema | undefined, paramNames: readonly string[]) => ((...args: unknown[]) => boolean) | undefined`
+  Build a pure SMT-compilable postcondition function source string from a response JSON Schema, verifying that returned top-level numeric fields stay within their declared `minimum` and `maximum`. String lengths and other constraints are not checked.
+- **canonicalJson** _(function)_ - `canonicalJson: (value: unknown) => string`
+- **canonicalProofCertificate** _(function)_ - `canonicalProofCertificate: (cert: ProofCertificateBody) => string`
+- **checkNifraRouteProofCoverage** _(function)_ - `checkNifraRouteProofCoverage: (source: unknown, selectors: readonly AssuranceRouteSelector[], provedRoutes: ReadonlySet<string>, definitions?: ReadonlyMap<string, CapabilityDefinition>) => readonly VerifyDiagnostic[]`
+  Verify that every reflected Nifra route matching `selectors` is covered by a discharged policy or contract proof (`METHOD /path`). Returns `NF-V301` diagnostics for any gaps.
+- **checkSqlTenantScope** _(function)_ - `checkSqlTenantScope: (project: DiscoveredProject, options?: SqlTenantScopeOptions) => SqlTenantScopeResult`
+  Statically check that Drizzle fluent `select`, `update` and `delete` chains on tenant-scoped tables include a tenant filter. Raw SQL and other query forms are not inspected, so `ok: true` with `queriesChecked: 0` says nothing about them.
+- **checkVerifiedSubset** _(function)_ - `checkVerifiedSubset: (file: string, sourceText: string, options?: SubsetCheckOptions) => SubsetCheckResult`
+  Nifra-aware wrapper over `@nifrajs/verify-core`'s `checkVerifiedSubset` that automatically includes `NIFRA_SERVER_ONLY_PACKAGES` in the frontend closed-world boundary.
+- **classifyTlaError** _(function)_ - `classifyTlaError: (err: unknown) => TlaErrorClassification`
+- **compileFunctionToSmt** _(function)_ - `compileFunctionToSmt: (fn: Function | string, argValues: readonly SmtValue[], safety?: string[]) => SmtValue`
+  Compile a pure JS/TS function (passed directly as a function value or source string) into an `SmtValue` given symbolic parameter bindings.
+- **computeProofCacheKey** _(function)_ - `computeProofCacheKey: (input: ProofCacheKeyInput) => string`
+  Compute a deterministic 64-char hex cache key for a single formal proof obligation.
+- **defineBoundaryAxiom** _(function)_ - `defineBoundaryAxiom: <TInput = unknown, TOutput = unknown>(spec: Omit<BoundaryAxiom<TInput, TOutput>, "kind">) => BoundaryAxiom<TInput, TOutput>`
+- **defineContractProof** _(function)_ - `defineContractProof: (spec: ContractProofInput) => ContractProofDefinition`
+- **defineEquivalenceProof** _(function)_ - `defineEquivalenceProof: (spec: Omit<EquivalenceProofDefinition, "kind">) => EquivalenceProofDefinition`
+- **definePolicyProof** _(function)_ - `definePolicyProof: (spec: Omit<PolicyProofDefinition, "kind">) => PolicyProofDefinition`
+- **definePredictiveProof** _(function)_ - `definePredictiveProof: <State, Input, Output>(spec: Omit<PredictiveProofDefinition<State, Input, Output>, "kind">) => PredictiveProofDefinition<State, Input, Output>`
+- **defineSagaProof** _(function)_ - `defineSagaProof: <TState>(spec: Omit<SagaProofDefinition<TState>, "kind">) => SagaProofDefinition<TState>`
+- **defineStateMachine** _(function)_ - `defineStateMachine: <State, Event extends string>(spec: Omit<StateMachineDefinition<State, Event>, "kind">) => StateMachineDefinition<State, Event>`
+- **defineTlaModelProof** _(function)_ - `defineTlaModelProof: (spec: Omit<TlaModelProofDefinition, "kind">) => TlaModelProofDefinition`
+  Declare a TLA-ts model-checking proof obligation bound to a TypeScript module.
+- **detectTlaPackageVersion** _(function)_ - `detectTlaPackageVersion: () => string`
+- **discoverVerifiableModules** _(function)_ - `discoverVerifiableModules: (cwd: string, options?: DiscoverProjectOptions) => Promise<DiscoveredProject>`
+  Discover TypeScript modules in a Nifra project without requiring `"use nifra-verified"`.
+- **extractBackendProofs** _(function)_ - `extractBackendProofs: (project: DiscoveredProject, options?: BackendExtractOptions) => Promise<BackendExtractResult>`
+  Automatically extract backend SMT policy proofs, schema-contract proofs, and pure saga proofs from a discovered Nifra project without requiring manual proof boilerplate.
+- **extractDiffEquivalenceProofs** _(function)_ - `extractDiffEquivalenceProofs: (project: DiscoveredProject, baseRef: string) => { readonly proofs: readonly EquivalenceProofDefinition[]; readonly skipped: readonly string[]; }`
+  Extract Z3 differential equivalence proofs for all pure functions modified relative to `baseRef`.
+- **extractTlaProofs** _(function)_ - `extractTlaProofs: (project: DiscoveredProject) => TlaExtractResult`
+  Auto-discover TLA-ts verifiable modules (`*.tla.ts` specs and stateful frontend/TS modules with top-level `let` state + exported actions/invariants that fall outside Nifra's pure subset).
+- **extractUiProofs** _(function)_ - `extractUiProofs: (project: DiscoveredProject, options?: UiExtractOptions) => Promise<UiExtractResult>`
+- **flattenDomain** _(function)_ - `flattenDomain: (domain: Readonly<Record<string, DomainType>>) => FlattenedDomain`
+  Flatten a named map of symbolic inputs into SMT-LIB2 declarations and domain constraints.
+- **formatCounterexampleEvidence** _(function)_ - `formatCounterexampleEvidence: (model: Readonly<Record<string, string | number | boolean>>) => string`
+- **getZ3Version** _(function)_ - `getZ3Version: (explicit?: string) => Promise<string | undefined>`
+- **guardBoundary** _(function)_ - `guardBoundary: <T>(boundaryId: string, validator: BoundaryValidator<T>, call: () => Promise<unknown> | unknown, onViolation?: (error: BoundaryAssumptionError) => void) => Promise<T>`
+  Execute an external I/O call and validate its returned value against the boundary's assumed schema before handing it to verified code. Throws `BoundaryAssumptionError` on violation.
+- **isTlaAvailable** _(function)_ - `isTlaAvailable: (specifier?: string) => Promise<boolean>`
+  Check whether the optional `tla` (`aidenybai/tla-ts`) package is resolvable at runtime.
+- **jsonSchemaToDomain** _(function)_ - `jsonSchemaToDomain: (schema: JsonSchema | undefined) => DomainType | undefined`
+  Lower a JSON Schema node into a `@nifrajs/verify-core` symbolic `DomainType`. Returns `undefined` when the schema uses constructs outside the SMT domain subset (for example arbitrary arrays, unions, or opaque `any`).
+- **matchesRouteSelector** _(function)_ - `matchesRouteSelector: (route: DiscoveredRoute, selector: RouteSelector) => boolean`
+  Check whether a discovered route matches a framework-agnostic `RouteSelector`.
+- **nifraPreset** _(function)_ - `nifraPreset: (options?: NifraPresetOptions) => VerifyPreset`
+  Create a `@nifrajs/verify-core` `VerifyPreset` configured for Nifra apps: - directive: `"use nifra-verified"` - server-only packages: `NIFRA_SERVER_ONLY_PACKAGES` - route discovery via `@nifrajs/core/reflection` (`reflectRoutes`) - subject hash binding to L3 `nifra.manifest.json` when present
+- **parseProofCertificate** _(function)_ - `parseProofCertificate: (content: string, source?: string) => ProofCertificate`
+  Parse and hash-verify a serialized Proof Certificate.
+- **parseProofCertificateSignature** _(function)_ - `parseProofCertificateSignature: (content: string, source?: string) => ProofCertificateSignature`
+- **parseZ3Model** _(function)_ - `parseZ3Model: (output: string, symbolToPath?: ReadonlyMap<string, string>) => Readonly<Record<string, string | number | boolean>>`
+  Parse a Z3 `(get-model)` response into a flat key -> primitive map.
+- **readCachedProof** _(function)_ - `readCachedProof: (cwd: string, cacheKey: string) => Promise<DischargedObligation | undefined>`
+  Read and integrity-check a cached proved obligation from `.nifra/proof-cache/<cacheKey>.json`. Returns `undefined` on cache miss, tampering, or non-proved status.
+- **resolveZ3Binary** _(function)_ - `resolveZ3Binary: (explicit?: string) => string | undefined`
+- **runZ3** _(function)_ - `runZ3: (smt2Body: string, options?: SmtRunOptions, symbolToPath?: ReadonlyMap<string, string>) => Promise<SmtRunResult>`
+  Execute an SMT-LIB2 script in Z3 with deterministic options.
+- **schemaToDomainRecord** _(function)_ - `schemaToDomainRecord: (schema: JsonSchema | undefined) => Readonly<Record<string, DomainType>> | undefined`
+  Lower an object JSON Schema into a named `Record<string, DomainType>` suitable for `definePolicyProof({ domain })` or `defineContractProof({ input })`.
+- **serializeProofCertificate** _(function)_ - `serializeProofCertificate: (cert: ProofCertificate) => string`
+- **serializeProofCertificateSignature** _(function)_ - `serializeProofCertificateSignature: (signature: ProofCertificateSignature) => string`
+- **sha256Hex** _(function)_ - `sha256Hex: (content: string) => string`
+- **signProofCertificate** _(function)_ - `signProofCertificate: (cert: ProofCertificate, signer: ProofCertificateSigner) => Promise<ProofCertificateSignature>`
+- **slicePureDecisionCore** _(function)_ - `slicePureDecisionCore: (fnSource: string) => PureSliceResult`
+  Extract the pure decision region from a TypeScript function source string.
+- **synthesizeRepresentativeInputs** _(function)_ - `synthesizeRepresentativeInputs: (schema: JsonSchema | undefined, limit?: number) => readonly unknown[]`
+  Deterministically synthesize a small, bounded set of valid representative inputs from a JSON Schema for bounded model checking (`definePredictiveProof` / `defineStateMachine`).
+- **v** _(const)_ - `v: { readonly bool: () => DomainType; readonly int: (bounds?: { readonly min?: number; readonly max?: number; }) => DomainType; readonly real: (bounds?: { readonly min?: number; readonly max?: number; }) => DomainType; …`
+  Ergonomic builders for symbolic verification domains.
+- **verifyContractProof** _(function)_ - `verifyContractProof: (proof: ContractProofDefinition, options?: SmtRunOptions) => Promise<ProofRunReport>`
+  Verify all postconditions of a `ContractProofDefinition` using Z3.
+- **verifyDiagnostic** _(function)_ - `verifyDiagnostic: (input: VerifyDiagnostic) => VerifyDiagnostic`
+- **verifyEquivalenceProof** _(function)_ - `verifyEquivalenceProof: (proof: EquivalenceProofDefinition, options?: SmtRunOptions) => Promise<ProofRunReport>`
+  Discharge a differential equivalence proof via Z3 SMT: asserts `(not (= before(args) after(args)))`; `unsat` proves equivalence for all inputs.
+- **verifyPolicyProof** _(function)_ - `verifyPolicyProof: (proof: PolicyProofDefinition, options?: SmtRunOptions) => Promise<ProofRunReport>`
+  Verify all invariants of a `PolicyProofDefinition` using Z3.
+- **verifyPredictiveCapability** _(function)_ - `verifyPredictiveCapability: <State, Input, Output>(spec: PredictiveProofDefinition<State, Input, Output>, options?: PredictiveCheckOptions) => ProofRunReport`
+  Exhaustively verify predictive UI convergence, rollback, and invariant preservation.
+- **verifyProject** _(function)_ - `verifyProject: (options: VerifyProjectOptions) => Promise<VerifyProjectResult>`
+  Run the full formal verification pipeline on any TypeScript project.
+- **verifyProofCertificateSignature** _(function)_ - `verifyProofCertificateSignature: (cert: ProofCertificate, signature: ProofCertificateSignature, publicKey: CryptoKey) => Promise<boolean>`
+- **verifySaga** _(function)_ - `verifySaga: <TState>(proof: SagaProofDefinition<TState>, options?: SagaCheckOptions) => ProofRunReport`
+  Exhaustively verify a durable saga under crashes, retries, and compensations.
+- **verifyStateMachine** _(function)_ - `verifyStateMachine: <State, Event extends string>(machine: StateMachineDefinition<State, Event>, options?: StateMachineCheckOptions) => ProofRunReport`
+  Exhaustively explore a finite state machine via BFS and discharge safety, identity, and liveness obligations.
+- **verifyTlaModel** _(function)_ - `verifyTlaModel: (proof: TlaModelProofDefinition, options?: TlaVerifyOptions) => Promise<TlaProofRunReport>`
+  Discharge a `TlaModelProofDefinition` in-memory using the optional `tla` package. Guarantees deterministic single-worker execution, strict resource caps, and serialized access to `tla.check()`.
+- **writeCachedProof** _(function)_ - `writeCachedProof: (cwd: string, cacheKey: string, obligation: DischargedObligation) => Promise<boolean>`
+  Persist a `status: "proved"` obligation to `.nifra/proof-cache/<cacheKey>.json`. Silently ignores non-proved obligations and read-only filesystem errors.
+
+### `@nifrajs/verify/auto`
+
+- **AnyAutoProofDefinition** _(type)_ - `type AnyAutoProofDefinition = | AnyProofDefinition | TlaModelProofDefinition | EquivalenceProofDefinition`
+- **AutoExtractCoverage** _(interface)_ - `interface AutoExtractCoverage`
+- **AutoExtractOptions** _(interface)_ - `interface AutoExtractOptions`
+- **AutoExtractReport** _(interface)_ - `interface AutoExtractReport`
+- **BackendExtractOptions** _(interface)_ - `interface BackendExtractOptions`
+- **BackendExtractResult** _(interface)_ - `interface BackendExtractResult`
+- **DiscoverProjectOptions** _(interface)_ - `interface DiscoverProjectOptions`
+- **DiscoveredFunction** _(interface)_ - `interface DiscoveredFunction`
+- **DiscoveredInterface** _(interface)_ - `interface DiscoveredInterface`
+- **DiscoveredModule** _(interface)_ - `interface DiscoveredModule`
+- **DiscoveredProject** _(interface)_ - `interface DiscoveredProject`
+- **DiscoveredTypeAlias** _(interface)_ - `interface DiscoveredTypeAlias`
+- **PureSliceResult** _(interface)_ - `interface PureSliceResult`
+- **SqlTenantScopeOptions** _(interface)_ - `interface SqlTenantScopeOptions`
+- **SqlTenantScopeResult** _(interface)_ - `interface SqlTenantScopeResult`
+- **TlaErrorClassification** _(type)_ - `type TlaErrorClassification = "unsupported" | "typescript" | "syntax" | "other"`
+- **TlaExtractResult** _(interface)_ - `interface TlaExtractResult`
+- **TlaModelProofDefinition** _(interface)_ - `interface TlaModelProofDefinition`
+- **TlaProofRunReport** _(interface)_ - `interface TlaProofRunReport`
+- **TlaVerifyOptions** _(interface)_ - `interface TlaVerifyOptions`
+- **UiExtractOptions** _(interface)_ - `interface UiExtractOptions`
+  Automatically extract UI state-machine and predictive-UI model-checking obligations from discovered frontend modules and exported `@nifrajs/webmcp` capabilities.
+- **UiExtractResult** _(interface)_ - `interface UiExtractResult`
+- **autoExtractProjectProofs** _(function)_ - `autoExtractProjectProofs: (cwd: string, options?: AutoExtractOptions) => Promise<AutoExtractReport>`
+  Automatically extract backend and UI formal proof obligations from a Nifra project with zero extra user-authored proof code.
+- **buildResponseBoundPostcondition** _(function)_ - `buildResponseBoundPostcondition: (responseSchema: JsonSchema | undefined, paramNames: readonly string[]) => ((...args: unknown[]) => boolean) | undefined`
+  Build a pure SMT-compilable postcondition function source string from a response JSON Schema, verifying that returned top-level numeric fields stay within their declared `minimum` and `maximum`. String lengths and other constraints are not checked.
+- **checkSqlTenantScope** _(function)_ - `checkSqlTenantScope: (project: DiscoveredProject, options?: SqlTenantScopeOptions) => SqlTenantScopeResult`
+  Statically check that Drizzle fluent `select`, `update` and `delete` chains on tenant-scoped tables include a tenant filter. Raw SQL and other query forms are not inspected, so `ok: true` with `queriesChecked: 0` says nothing about them.
+- **classifyTlaError** _(function)_ - `classifyTlaError: (err: unknown) => TlaErrorClassification`
+- **defineTlaModelProof** _(function)_ - `defineTlaModelProof: (spec: Omit<TlaModelProofDefinition, "kind">) => TlaModelProofDefinition`
+  Declare a TLA-ts model-checking proof obligation bound to a TypeScript module.
+- **detectTlaPackageVersion** _(function)_ - `detectTlaPackageVersion: () => string`
+- **discoverVerifiableModules** _(function)_ - `discoverVerifiableModules: (cwd: string, options?: DiscoverProjectOptions) => Promise<DiscoveredProject>`
+  Discover TypeScript modules in a Nifra project without requiring `"use nifra-verified"`.
+- **extractBackendProofs** _(function)_ - `extractBackendProofs: (project: DiscoveredProject, options?: BackendExtractOptions) => Promise<BackendExtractResult>`
+  Automatically extract backend SMT policy proofs, schema-contract proofs, and pure saga proofs from a discovered Nifra project without requiring manual proof boilerplate.
+- **extractDiffEquivalenceProofs** _(function)_ - `extractDiffEquivalenceProofs: (project: DiscoveredProject, baseRef: string) => { readonly proofs: readonly EquivalenceProofDefinition[]; readonly skipped: readonly string[]; }`
+  Extract Z3 differential equivalence proofs for all pure functions modified relative to `baseRef`.
+- **extractTlaProofs** _(function)_ - `extractTlaProofs: (project: DiscoveredProject) => TlaExtractResult`
+  Auto-discover TLA-ts verifiable modules (`*.tla.ts` specs and stateful frontend/TS modules with top-level `let` state + exported actions/invariants that fall outside Nifra's pure subset).
+- **extractUiProofs** _(function)_ - `extractUiProofs: (project: DiscoveredProject, options?: UiExtractOptions) => Promise<UiExtractResult>`
+- **isTlaAvailable** _(function)_ - `isTlaAvailable: (specifier?: string) => Promise<boolean>`
+  Check whether the optional `tla` (`aidenybai/tla-ts`) package is resolvable at runtime.
+- **jsonSchemaToDomain** _(function)_ - `jsonSchemaToDomain: (schema: JsonSchema | undefined) => DomainType | undefined`
+  Lower a JSON Schema node into a `@nifrajs/verify-core` symbolic `DomainType`. Returns `undefined` when the schema uses constructs outside the SMT domain subset (for example arbitrary arrays, unions, or opaque `any`).
+- **schemaToDomainRecord** _(function)_ - `schemaToDomainRecord: (schema: JsonSchema | undefined) => Readonly<Record<string, DomainType>> | undefined`
+  Lower an object JSON Schema into a named `Record<string, DomainType>` suitable for `definePolicyProof({ domain })` or `defineContractProof({ input })`.
+- **slicePureDecisionCore** _(function)_ - `slicePureDecisionCore: (fnSource: string) => PureSliceResult`
+  Extract the pure decision region from a TypeScript function source string.
+- **synthesizeRepresentativeInputs** _(function)_ - `synthesizeRepresentativeInputs: (schema: JsonSchema | undefined, limit?: number) => readonly unknown[]`
+  Deterministically synthesize a small, bounded set of valid representative inputs from a JSON Schema for bounded model checking (`definePredictiveProof` / `defineStateMachine`).
+- **verifyTlaModel** _(function)_ - `verifyTlaModel: (proof: TlaModelProofDefinition, options?: TlaVerifyOptions) => Promise<TlaProofRunReport>`
+  Discharge a `TlaModelProofDefinition` in-memory using the optional `tla` package. Guarantees deterministic single-worker execution, strict resource caps, and serialized access to `tla.check()`.
+
+### `@nifrajs/verify/certificate`
+
+- **AssumedBoundaryRecord** _(interface)_ - `interface AssumedBoundaryRecord`
+- **BuildProofCertificateInput** _(interface)_ - `interface BuildProofCertificateInput`
+- **CertificateObligation** _(interface)_ - `interface CertificateObligation`
+- **ProofCertificate** _(interface)_ - `interface ProofCertificate`
+- **ProofCertificateBody** _(interface)_ - `interface ProofCertificateBody`
+- **ProofCertificateSignature** _(interface)_ - `interface ProofCertificateSignature`
+- **ProofCertificateSigner** _(interface)_ - `interface ProofCertificateSigner`
+  Framework-agnostic Ed25519 signer interface (structurally compatible with Web Crypto and NifraManifestSigner).
+- **ProofCertificateSolvers** _(interface)_ - `interface ProofCertificateSolvers`
+- **VerifiedModuleDigest** _(interface)_ - `interface VerifiedModuleDigest`
+- **buildProofCertificate** _(function)_ - `buildProofCertificate: (input: BuildProofCertificateInput) => ProofCertificate`
+  Build a fail-closed Proof Certificate; refuses if any obligation is not `proved`.
+- **canonicalProofCertificate** _(function)_ - `canonicalProofCertificate: (cert: ProofCertificateBody) => string`
+- **parseProofCertificate** _(function)_ - `parseProofCertificate: (content: string, source?: string) => ProofCertificate`
+  Parse and hash-verify a serialized Proof Certificate.
+- **parseProofCertificateSignature** _(function)_ - `parseProofCertificateSignature: (content: string, source?: string) => ProofCertificateSignature`
+- **serializeProofCertificate** _(function)_ - `serializeProofCertificate: (cert: ProofCertificate) => string`
+- **serializeProofCertificateSignature** _(function)_ - `serializeProofCertificateSignature: (signature: ProofCertificateSignature) => string`
+- **signProofCertificate** _(function)_ - `signProofCertificate: (cert: ProofCertificate, signer: ProofCertificateSigner) => Promise<ProofCertificateSignature>`
+- **verifyProofCertificateSignature** _(function)_ - `verifyProofCertificateSignature: (cert: ProofCertificate, signature: ProofCertificateSignature, publicKey: CryptoKey) => Promise<boolean>`
 
 ## @nifrajs/verify-core
 

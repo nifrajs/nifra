@@ -214,7 +214,8 @@ Usage:
                                          nifra_run (backend), nifra_render (SSR a page), nifra_docs,
                                          nifra_example (verified snippets), nifra_scaffold (route→file),
                                          nifra_check (drift gate + fixes), nifra_levels (verification
-                                         ladder), nifra_doctor (deps), nifra_errors + nifra_logs (what
+                                         ladder), nifra_verify (L5 formal verification + Proof Certificate),
+                                         nifra_doctor (deps), nifra_errors + nifra_logs (what
                                          the running dev server saw), nifra_db_schema + nifra_db_query +
                                          nifra_db_role (the declared dev database, read-only),
                                          nifra_explain (structured errors), nifra_inspect (request
@@ -237,8 +238,11 @@ Usage:
                                          --incremental reuses local compiler state; --timings reports phase times.
                                          With a contracts.lock.json, both modes import backend/app.ts
                                          (running its top-level code) to compare the routes it serves.
-  nifra verify   [--release] [--json]    Run the shared repository verification gate. --release runs the
-                                         full build, test, coverage, corpus, consumer, and cross-runtime gate.
+  nifra verify   [--config <file>] [--emit-cert] [--verify-cert] [--sign <key-ref>] [--sarif] [--json] [--release]
+                                         Run L5 formal verification (AST subset, Z3 SMT policy/contract proofs,
+                                         frontend state-machine and predictive UI checks) and emit, sign (Ed25519),
+                                         or validate the nifra.proof.json Proof Certificate. --release runs the full
+                                         repository release verification gate.
   nifra fix     [--code <NF-code>]       Apply a registered diagnostic recipe, then print the remaining
                                          structured diagnostics.
   nifra sync-manifest                    Regenerate a committed web server-manifest.ts from routes/ WITHOUT
@@ -280,7 +284,8 @@ Usage:
   nifra levels  [--json] [--min <n>] [--config <file>]
                                          Compute the verification ladder (L0 typed contract → L1 route
                                          assurance → L2 capability lockfile → L3 route manifest → L4
-                                         invariant-tested); --min <n> fails the exit code below level n.
+                                         invariant-tested → L5 formally verified); --min <n> fails the
+                                         exit code below level n.
   nifra prove    [--json] [--file <path>] [--min <n>] [--run]
                                          Plan cumulative verification gates. With --run, execute them
                                          and bind the results to the source and build digests.
@@ -1472,7 +1477,6 @@ const MANUAL_HELP_COMMANDS = new Set([
   "learn",
   "frontend",
   "runtime",
-  "verify",
   "init-agents",
   "sdk",
 ])
@@ -1753,22 +1757,7 @@ async function main(): Promise<void> {
     exitIfHeldOpen(command)
     return
   }
-  if (command === "verify") {
-    try {
-      const commandArgs = argv.slice(1)
-      rejectUnknownManualFlags(commandArgs, [], ["--release", "--json"])
-      const { runReleaseVerification } = await import("./release-verification.ts")
-      const ok = await runReleaseVerification(process.cwd(), {
-        mode: manualBooleanFlag(commandArgs, "--release") ? "release" : "default",
-        json: manualBooleanFlag(commandArgs, "--json"),
-      })
-      if (!ok) process.exitCode = 1
-    } catch (err) {
-      reportFailure(err, argv)
-      process.exitCode = 1
-    }
-    return
-  }
+
   // `init-agents` retrofits the agent files (.mcp.json, CLAUDE.md, AGENTS.md, …) into the cwd. It's a
   // pure file-writing command independent of the app loading, so dispatch it before the eager `loadApp`
   // (an existing app might be API-only or not yet built). It always succeeds unless a write throws.

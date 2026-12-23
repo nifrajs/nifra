@@ -144,6 +144,16 @@ const TARGETS: readonly Target[] = [
     tsconfig: { lib: ["ES2022", "DOM", "DOM.Iterable"], types: ["bun", "node"] },
   },
   {
+    name: "@nifrajs/verify",
+    entries: ["@nifrajs/verify", "@nifrajs/verify/certificate", "@nifrajs/verify/auto"],
+    consumerDependencies: {
+      "@types/bun": "^1.3.0",
+      "@types/node": "^25.0.0",
+      "undici-types": "^7.0.0",
+    },
+    tsconfig: { lib: ["ES2022", "DOM", "DOM.Iterable"], types: ["bun", "node"] },
+  },
+  {
     name: "@nifrajs/authjs",
     entries: ["@nifrajs/authjs", "@nifrajs/authjs/client", "@nifrajs/authjs/react"],
     consumerDependencies: { "@types/react": "^19.0.0" },
