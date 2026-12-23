@@ -2,6 +2,7 @@ import type { Method } from "@nifrajs/kit/router/router"
 import type { InferInput, InferOutput, StandardSchemaV1 } from "@nifrajs/kit/standard"
 import type { DataClassification } from "../../classification.ts"
 import type { Context, IdempotencyConfig, Params, RoutePaths, RouteSchema } from "../context.ts"
+import type { ResponseOf } from "../handler-types.ts"
 import type { OutputOf, RouteInfoFor } from "../registry.ts"
 
 type EmptyResponseMap = NonNullable<unknown>
@@ -167,32 +168,36 @@ type OpResponseSchemas<O extends OperationDef> = O extends {
   responses: infer Rs extends Record<string, ResponseDef>
 }
   ? {
-      [K in keyof Rs as K extends `2${string}`
+      // `{ 404: ... }` keeps a numeric key and `{ "404": ... }` a string one; both name a status.
+      [K in keyof Rs as `${K & (string | number)}` extends `2${string}`
         ? never
         : Rs[K] extends { schema: StandardSchemaV1 }
-          ? K extends `${infer N extends number}`
+          ? `${K & (string | number)}` extends `${infer N extends number}`
             ? N
             : never
           : never]: Rs[K] extends { schema: infer S extends StandardSchemaV1 } ? S : never
     }
   : EmptyResponseMap
 
-type RouteSchemaForOp<O extends OperationDef> = SchemaForOp<O> &
-  RouteSchema &
-  (O extends { response: infer R extends StandardSchemaV1 } ? { response: R } : EmptyResponseMap) &
+/** An op's declared replies. Kept apart from the context schema: intersected with `RouteSchema`, its
+ * optional `errors` record adds an index signature that reads every declared body as `unknown`. */
+type ReplySchemaForOp<O extends OperationDef> = (O extends {
+  response: infer R extends StandardSchemaV1
+}
+  ? { response: R }
+  : EmptyResponseMap) &
   (keyof OpResponseSchemas<O> extends never ? EmptyResponseMap : { errors: OpResponseSchemas<O> })
+
+type RouteSchemaForOp<O extends OperationDef> = SchemaForOp<O> & ReplySchemaForOp<O>
 
 /** Infer the same context an inline handler receives. */
 export type ContextForOp<O extends OperationDef> = Context<O["path"], SchemaForOp<O> & RouteSchema>
 
 type MaybePromise<T> = T | Promise<T>
 
-/** Declared response schemas constrain the handler output. */
-type HandlerReturnForOp<O extends OperationDef> = O extends {
-  response: infer R extends StandardSchemaV1
-}
-  ? Response | InferOutput<R>
-  : unknown
+/** Declared `response` and `errors` schemas constrain the handler output, as on a fluent route. */
+/** Declared `response` and `errors` schemas constrain the handler output, as on a fluent route. */
+type HandlerReturnForOp<O extends OperationDef> = ResponseOf<ReplySchemaForOp<O>>
 
 /** Require one handler per operation with the host’s accumulated context. */
 export type HandlersFor<C extends ContractShape, Ctx = NonNullable<unknown>> = {

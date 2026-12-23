@@ -85,14 +85,26 @@ export interface ResponseResult {
 /** Phantom type carrying the literal status and body for client inference. */
 export declare const STATUS_RESPONSE_TYPE: unique symbol
 
-/** A status-bearing response whose code and body remain visible to TypeScript. */
-export interface StatusResponse<Code extends number = number, Body = unknown>
-  extends ResponseResult {
+/** The type-only record of which status a reply carries and what its body is. `Checked` is what a
+ * declared schema for that status is held against, when it differs from what the client reads. */
+export interface StatusBrand<Code extends number, Body, Checked = Body> {
   readonly [STATUS_RESPONSE_TYPE]: {
     readonly code: Code
     readonly body: Body
+    // Keyed by status so each declared schema meets only its own code; boxed so that a missing
+    // body still mismatches without `exactOptionalPropertyTypes`.
+    readonly byCode: Readonly<Record<Code, readonly [Checked]>>
   }
 }
+
+/** A status-bearing response whose code and body remain visible to TypeScript. */
+export interface StatusResponse<Code extends number = number, Body = unknown>
+  extends ResponseResult,
+    StatusBrand<Code, Body> {}
+
+/** A web `Response` whose code and body remain visible to TypeScript. */
+export type TypedResponse<Code extends number, Body, Checked = Body> = Response &
+  StatusBrand<Code, Body, Checked>
 
 /** Check the shared marker and callable renderer before dispatch. */
 export function isResponseResult(value: unknown): value is ResponseResult {
