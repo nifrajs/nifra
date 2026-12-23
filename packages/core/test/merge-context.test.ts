@@ -18,6 +18,42 @@ const extensions: ReadonlyArray<readonly [string, () => unknown]> = [
   ["a number", () => 3],
   ["null", () => null],
   ["undefined", () => undefined],
+  [
+    "a getter that deletes a later key",
+    () => ({
+      get a() {
+        Reflect.deleteProperty(this, "kept")
+        return 1
+      },
+      kept: false,
+    }),
+  ],
+  [
+    "a getter that reveals a later key",
+    () =>
+      Object.defineProperties(
+        {},
+        {
+          a: {
+            enumerable: true,
+            get(this: object) {
+              Object.defineProperty(this, "b", { enumerable: true })
+              return 1
+            },
+          },
+          b: { value: 2, configurable: true },
+        },
+      ),
+  ],
+  [
+    "a getter that adds a symbol",
+    () => ({
+      get a() {
+        Object.assign(this, { [symbol]: 2 })
+        return 1
+      },
+    }),
+  ],
 ]
 
 describe("assignByKey", () => {
@@ -30,6 +66,23 @@ describe("assignByKey", () => {
       expect(actual).toStrictEqual(expected)
     })
   }
+
+  test("lists a proxy's keys once", () => {
+    let listed = 0
+    assignByKey(
+      {},
+      new Proxy(
+        { a: 1 },
+        {
+          ownKeys: (target) => {
+            listed++
+            return Reflect.ownKeys(target)
+          },
+        },
+      ),
+    )
+    expect(listed).toBe(1)
+  })
 
   test("reads each getter once", () => {
     let reads = 0
