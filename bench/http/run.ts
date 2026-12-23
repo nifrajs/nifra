@@ -16,9 +16,11 @@
  *   bun run bench/http/run.ts            # every section this build knows
  *   bun run bench/http/run.ts bun        # one section only (bun | node | deno)
  */
+
 import { loadavg } from "node:os"
 import { join } from "node:path"
 import { buildNodeBundle } from "../bundle.ts"
+import { elysiaCommand } from "../elysia/server.ts"
 import { cpuListFromEnv, pinned } from "../pinning.ts"
 import {
   type Matrix,
@@ -117,29 +119,38 @@ interface Section {
 
 const bunTarget = (framework: string): Target => ({
   framework,
-  spawn: (port) => ["bun", "bench/http/serve.ts", framework, String(port)],
+  spawn: (port) =>
+    framework === "elysia"
+      ? elysiaCommand("http", "bun", port)
+      : ["bun", "bench/http/serve.ts", framework, String(port)],
 })
 
 const nodeTarget = (framework: string): Target => ({
   framework,
   // Node 24 strips TS types natively - no build step (the spike confirmed it).
-  spawn: (port) => ["node", "bench/http/serve-node.ts", framework, String(port)],
+  spawn: (port) =>
+    framework === "elysia"
+      ? elysiaCommand("http", "node", port)
+      : ["node", "bench/http/serve-node.ts", framework, String(port)],
 })
 
 const denoTarget = (framework: string): Target => ({
   framework,
   // Deno runs the local TS source directly. `--no-check` keeps startup out of the runtime comparison.
-  // `--allow-env`: Elysia reads process.env.NODE_ENV at import (Node/Bun grant env by default; Deno doesn't).
-  spawn: (port) => [
-    "deno",
-    "run",
-    "--allow-net",
-    "--allow-env",
-    "--no-check",
-    "bench/http/serve-deno.ts",
-    framework,
-    String(port),
-  ],
+  // `--allow-env`: frameworks read process.env at import (Node/Bun grant env by default; Deno doesn't).
+  spawn: (port) =>
+    framework === "elysia"
+      ? elysiaCommand("http", "deno", port)
+      : [
+          "deno",
+          "run",
+          "--allow-net",
+          "--allow-env",
+          "--no-check",
+          "bench/http/serve-deno.ts",
+          framework,
+          String(port),
+        ],
 })
 // Keep Fastify's Node HTTP server code identical under Bun and Deno; these rows measure each
 // runtime's node:http compatibility path, not its native Fetch server.

@@ -14,13 +14,13 @@
  * type guard. So that row measures real-world body-parse + validation cost, not
  * pure routing. (Reported as such in BENCHMARKS.md.)
  *
- *   bun run bench/http/serve.ts <nifra|hono|elysia|bun-native> <port>
+ *   bun run bench/http/serve.ts <nifra|hono|bun-native> <port>
  */
 const framework = process.argv[2]
 const port = Number(process.argv[3])
 
 if (!Number.isInteger(port)) {
-  throw new Error("usage: bun run bench/http/serve.ts <nifra|hono|elysia|bun-native> <port>")
+  throw new Error("usage: bun run bench/http/serve.ts <nifra|hono|bun-native> <port>")
 }
 
 /**
@@ -76,19 +76,6 @@ if (framework === "nifra") {
       (c) => c.json({ id: "1", name: c.req.valid("json").name }),
     )
   Bun.serve({ port, fetch: app.fetch })
-} else if (framework === "elysia") {
-  const { Elysia, t } = await import("elysia")
-  new Elysia()
-    .get("/", () => ({ hello: "world" }))
-    .get("/users/:id", ({ params }) => ({ id: params.id }))
-    .get("/search", ({ query }) => ({ q: query.q, limit: query.limit }), {
-      query: t.Object({ q: t.String(), limit: t.String() }),
-    })
-    // Elysia's idiomatic validation: TypeBox, compiled to a fast check.
-    .post("/users", ({ body }) => ({ id: "1", name: body.name }), {
-      body: t.Object({ name: t.String(), age: t.Number() }),
-    })
-    .listen(port)
 } else if (framework === "bun-native") {
   // The Bun routing ceiling: the compiled `routes` table is the platform primitive optimized
   // Bun frameworks build on.

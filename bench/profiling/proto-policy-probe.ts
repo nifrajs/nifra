@@ -28,7 +28,7 @@ const passthrough = {
   },
 }
 const nifra = server().post("/json", { body: passthrough }, (c) => inspect(c.body))
-const elysia = new Elysia().post("/json", ({ body }) => inspect(body), { body: t.Any() })
+const elysia = new Elysia().post("/json", { body: t.Any() }, ({ body }) => inspect(body))
 const fastify = Fastify({ logger: false })
 fastify.post("/json", (request) => inspect(request.body))
 const worstNifra = makeWorstNifraApp(true)

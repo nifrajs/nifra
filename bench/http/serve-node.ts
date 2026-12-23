@@ -14,7 +14,7 @@
  * validator); Hono: its built-in validator; Express: `express.json()` + a manual guard;
  * node-raw: manual parse + guard. (Reported as such in BENCHMARKS.md.)
  *
- *   node bench/http/serve-node.ts <fastify|hono|express|elysia|node-raw> <port>
+ *   node bench/http/serve-node.ts <fastify|hono|express|node-raw> <port>
  */
 
 import type { ServerResponse } from "node:http"
@@ -24,9 +24,7 @@ const framework = process.argv[2]
 const port = Number(process.argv[3])
 
 if (!Number.isInteger(port)) {
-  throw new Error(
-    "usage: node bench/http/serve-node.ts <fastify|hono|express|elysia|node-raw> <port>",
-  )
+  throw new Error("usage: node bench/http/serve-node.ts <fastify|hono|express|node-raw> <port>")
 }
 
 // Duplicated (not imported) so this file stays independently runnable under Node.
@@ -140,21 +138,6 @@ if (framework === "fastify") {
     res.status(400).json({ error: "invalid" })
   })
   app.listen(port)
-} else if (framework === "elysia") {
-  // Elysia on Node via its official adapter - IDENTICAL routes + TypeBox validation to the Bun
-  // server (only `{ adapter: node() }` changes), so a Bun-vs-Node delta is Elysia's own, not ours.
-  const { Elysia, t } = await import("elysia")
-  const { node } = await import("@elysiajs/node")
-  new Elysia({ adapter: node() })
-    .get("/", () => ({ hello: "world" }))
-    .get("/users/:id", ({ params }) => ({ id: params.id }))
-    .get("/search", ({ query }) => ({ q: query.q, limit: query.limit }), {
-      query: t.Object({ q: t.String(), limit: t.String() }),
-    })
-    .post("/users", ({ body }) => ({ id: "1", name: body.name }), {
-      body: t.Object({ name: t.String(), age: t.Number() }),
-    })
-    .listen(port)
 } else if (framework === "node-raw") {
   // The Node ceiling: node:http, manual routing + body parse + validate.
   const usersPrefix = "/users/"

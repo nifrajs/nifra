@@ -13,6 +13,8 @@
  *   bun run bench/http/worst-case/run.ts bun      # one section
  */
 
+import { elysiaCommand } from "../../elysia/server.ts"
+
 const envInt = (name: string, dflt: number, min = 1): number => {
   const n = Bun.env[name] === undefined ? Number.NaN : Number(Bun.env[name])
   return Number.isInteger(n) && n >= min ? n : dflt
@@ -132,7 +134,7 @@ const SECTIONS: readonly Section[] = [
       },
       {
         framework: "elysia",
-        spawn: (p) => ["bun", "bench/http/worst-case/serve.ts", "elysia", String(p)],
+        spawn: (p) => elysiaCommand("worst", "bun", p),
       },
       {
         framework: "fastify",
@@ -176,7 +178,7 @@ const SECTIONS: readonly Section[] = [
       nifraNodeTarget,
       {
         framework: "elysia",
-        spawn: (p) => ["node", "bench/http/worst-case/serve-node-elysia.ts", String(p)],
+        spawn: (p) => elysiaCommand("worst", "node", p),
       },
       {
         framework: "fastify",
@@ -187,8 +189,8 @@ const SECTIONS: readonly Section[] = [
   {
     runtime: "deno",
     targets: [
-      ...(["nifra", "elysia"] as const).map((framework) => ({
-        framework,
+      {
+        framework: "nifra",
         spawn: (p: number) => [
           "deno",
           "run",
@@ -196,10 +198,11 @@ const SECTIONS: readonly Section[] = [
           "--allow-env",
           "--no-check",
           "bench/http/worst-case/serve-deno.ts",
-          framework,
+          "nifra",
           String(p),
         ],
-      })),
+      },
+      { framework: "elysia", spawn: (p: number) => elysiaCommand("worst", "deno", p) },
       {
         framework: "fastify",
         spawn: (p: number) => [
@@ -526,5 +529,3 @@ for (const section of sections) {
 }
 
 if (failures.length > 0) process.exitCode = 1
-
-export {}

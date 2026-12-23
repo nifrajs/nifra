@@ -31,20 +31,16 @@ new Elysia()
     }
     return { userId: auth.slice(7, 19), theme: cookie.theme?.value ?? "light" }
   })
-  .get(
-    "/api/orders",
-    ({ query, userId, theme }) => ({
-      user: userId,
-      theme,
-      orders: ORDERS.slice(0, Number(query.limit) || 10),
-      total: ORDERS.length,
-    }),
-    { query: et.Object({ limit: et.String() }) },
-  )
+  .get("/api/orders", { query: et.Object({ limit: et.String() }) }, ({ query, userId, theme }) => ({
+    user: userId,
+    theme,
+    orders: ORDERS.slice(0, Number(query.limit) || 10),
+    total: ORDERS.length,
+  }))
   .post(
     "/api/orders",
-    ({ body, userId }) => ({ ok: true, id: "ord_new", sku: body.sku, qty: body.qty, by: userId }),
     { body: et.Object({ sku: et.String(), qty: et.Number(), note: et.String() }) },
+    ({ body, userId }) => ({ ok: true, id: "ord_new", sku: body.sku, qty: body.qty, by: userId }),
   )
   .listen(Number(Bun.env.PORT ?? 4502))
 console.log("elysia-rw ready")

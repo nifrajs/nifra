@@ -116,3 +116,6 @@ packages/cli/test/.db-tool-*/
 /examples/web-rust/counter-crate/target/
 /examples/web-rust/browser-bench.html
 /examples/web-rust/live-app.html
+
+# Ahead-of-time Elysia bundles (generated)
+/bench/.elysia-aot/

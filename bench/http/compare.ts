@@ -8,6 +8,8 @@
  * Its job: show whether nifra is in the same class end-to-end, and whether the
  * router's per-request cost is even visible once real HTTP work dominates.
  */
+import { elysiaCommand } from "../elysia/server.ts"
+
 const FRAMEWORKS = ["nifra", "hono", "elysia"] as const
 const ROUTES = ["/", "/users/123"] as const
 const BASE_PORT = 3100
@@ -62,7 +64,11 @@ for (let i = 0; i < FRAMEWORKS.length; i++) {
   const framework = FRAMEWORKS[i]!
   const port = BASE_PORT + i
   const base = `http://localhost:${port}`
-  const proc = Bun.spawn(["bun", "run", "bench/http/serve.ts", framework, String(port)], {
+  const command =
+    framework === "elysia"
+      ? elysiaCommand("http", "bun", port)
+      : ["bun", "run", "bench/http/serve.ts", framework, String(port)]
+  const proc = Bun.spawn(command, {
     stdout: "ignore",
     stderr: "inherit",
   })
@@ -100,5 +106,3 @@ for (const route of ROUTES) {
   }
   console.log("")
 }
-
-export {}

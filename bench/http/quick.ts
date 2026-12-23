@@ -15,6 +15,9 @@
  * runs on Node via its official adapter, so it's benched in both. READ THE RATIO, NOT THE ABSOLUTE:
  * this shares one box with the load client, so absolutes are noisy; the same-run ratio is the signal.
  */
+
+import { elysiaCommand } from "../elysia/server.ts"
+
 const CONNECTIONS = 50
 const WARMUP_S = 1
 const DURATION_S = 2
@@ -133,6 +136,7 @@ async function buildNifraNodeBundle(): Promise<void> {
 /** The argv that boots `framework` on `runtime` at `port` (mirrors run.ts's targets). */
 async function spawnArgv(runtime: string, framework: string, port: number): Promise<string[]> {
   const p = String(port)
+  if (framework === "elysia" && isRuntime(runtime)) return elysiaCommand("http", runtime, port)
   if (runtime === "bun") {
     const server = framework === "fastify" ? `${DIR}/serve-node.ts` : `${DIR}/serve.ts`
     return ["bun", server, framework, p]
@@ -247,6 +251,3 @@ const secs = ((performance.now() - started) / 1000).toFixed(1)
 console.log(
   `\n(${secs}s - smoke signal only; ratios > absolutes. Run \`bun run bench:http:update\` for the medianed matrix.)`,
 )
-
-// Mark this script as a module so the top-level `await` above is allowed under the repo tsconfig.
-export {}

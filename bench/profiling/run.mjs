@@ -6,6 +6,7 @@ import { createRequire } from "node:module"
 import { cpus, platform, release } from "node:os"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
+import { bundleDir } from "../elysia/paths.mjs"
 import { parseOha, summarize } from "./measurements.mjs"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
@@ -123,6 +124,19 @@ if (mode === "memory" && runtime !== "node") {
           { name: "deno-raw", file: nativeServer, args: ["deno-raw"] },
         ]
   targets.splice(0, targets.length, ...nativeTargets)
+}
+// Elysia runs as an ahead-of-time bundle, built for the runtime that serves it.
+const elysia = targets.find((target) => target.name === "elysia")
+if (elysia !== undefined) {
+  const app = worst ? "worst" : "realworld"
+  execFileSync("bun", ["bench/elysia/build.ts", app, runtime], {
+    cwd: root,
+    env: { ...process.env, BENCH_GENERIC: suite === "generic" ? "1" : "0" },
+    stdio: "inherit",
+  })
+  process.env.BENCH_GENERIC = suite === "generic" ? "1" : "0"
+  elysia.file = resolve(bundleDir(app, runtime), "main.js")
+  elysia.args = []
 }
 const selected = option("targets", "").split(",").filter(Boolean)
 if (selected.length > 0) {
@@ -308,7 +322,7 @@ const meta = {
       "@nifrajs/node-uws",
       "fastify",
       "elysia",
-      "@elysiajs/node",
+      "@elysia/node",
       "hono",
       "express",
     ].map((name) => [name, packageVersion(name)]),

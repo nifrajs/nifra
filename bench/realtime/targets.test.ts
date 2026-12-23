@@ -1,13 +1,25 @@
 import { expect, test } from "bun:test"
+import { elysiaCommand } from "../elysia/server.ts"
 import { echoRtt, fanOut, sseThroughput } from "./driver.ts"
 
-async function withTarget(file: string, run: (base: string) => Promise<void>): Promise<void> {
+const script = (file: string) => (port: number) => [
+  "bun",
+  `${import.meta.dir}/${file}`,
+  String(port),
+]
+
+async function withTarget(
+  command: (port: number) => string[],
+  run: (base: string) => Promise<void>,
+): Promise<void> {
   const reserved = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() })
   const port = reserved.port
   reserved.stop(true)
   if (port === undefined) throw new Error("could not reserve a fixture port")
   const base = `http://127.0.0.1:${port}`
-  const proc = Bun.spawn(["bun", `${import.meta.dir}/${file}`, String(port)], {
+  // Built before the readiness deadline starts.
+  const argv = command(port)
+  const proc = Bun.spawn(argv, {
     stdout: "ignore",
     stderr: "pipe",
   })
@@ -28,7 +40,7 @@ async function withTarget(file: string, run: (base: string) => Promise<void>): P
       }
       await Bun.sleep(20)
     }
-    if (!ready) throw new Error(`fixture did not become ready: ${file}`)
+    if (!ready) throw new Error(`fixture did not become ready: ${argv.join(" ")}`)
     await run(base)
   } finally {
     proc.kill()
@@ -38,15 +50,18 @@ async function withTarget(file: string, run: (base: string) => Promise<void>): P
 }
 
 test("Elysia sends exactly the requested echo and broadcast messages", async () => {
-  await withTarget("serve-elysia.ts", async (base) => {
-    expect((await echoRtt(base.replace("http:", "ws:") + "/echo", 1000)).msgs).toBe(1000)
-    const result = await fanOut(base, base.replace("http:", "ws:") + "/room", 10, 3)
-    expect(result.delivered).toBe(30)
-  })
+  await withTarget(
+    (port) => elysiaCommand("realtime", "bun", port),
+    async (base) => {
+      expect((await echoRtt(base.replace("http:", "ws:") + "/echo", 1000)).msgs).toBe(1000)
+      const result = await fanOut(base, base.replace("http:", "ws:") + "/room", 10, 3)
+      expect(result.delivered).toBe(30)
+    },
+  )
 })
 
 test("Nifra's finite fixture budget delivers the complete 200000-event burst", async () => {
-  await withTarget("serve-nifra.ts", async (base) => {
+  await withTarget(script("serve-nifra.ts"), async (base) => {
     expect((await sseThroughput(base, 200_000)).events).toBe(200_000)
   })
 })
