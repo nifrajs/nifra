@@ -1,0 +1,54 @@
+name: tmp bench bun
+on:
+  push:
+    branches: [tmp/bench-long]
+permissions:
+  contents: read
+jobs:
+  bun:
+    name: HTTP + Real-world (Bun) #${{ matrix.copy }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.5.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 26.13.0
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed
+        with:
+          deno-version: 2.9.7
+      - name: Install oha 1.16.0
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL -o "$HOME/.local/bin/oha" \
+            https://github.com/hatoo/oha/releases/download/v1.16.0/oha-linux-amd64
+          echo "620bb9e16fb53eabc9a3fc45f88bdb41fefa3fee5c05e75892011ce320391716  $HOME/.local/bin/oha" | sha256sum -c -
+          chmod +x "$HOME/.local/bin/oha"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Build
+        run: bun run build
+      - name: Normal HTTP
+        run: |
+          mkdir -p bench-ci
+          lscpu | grep "Model name"
+          bun run bench/ci/run.ts --suite http --runtime bun \
+            --min-runs 8 --max-runs 10 --max-ci-width 5 --pin --out bench-ci/http-bun.json
+          python3 -I .github/tmp-summary.py bench-ci/http-bun.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Real-world
+        run: |
+          mkdir -p bench-ci
+          lscpu | grep "Model name"
+          bun run bench/ci/run.ts --suite realworld --runtime bun \
+            --min-runs 8 --max-runs 10 --max-ci-width 5 --pin --out bench-ci/realworld-bun.json
+          python3 -I .github/tmp-summary.py bench-ci/realworld-bun.json | tee -a "$GITHUB_STEP_SUMMARY"
