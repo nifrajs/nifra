@@ -6,6 +6,12 @@
  * `c.requestId` into the handler context.
  */
 
+// Named by public signatures here: combine(), namedCombine() and getContext().
+export type {
+  PortableContext,
+  PortableMiddleware,
+  PortablePlugin,
+} from "@nifrajs/kit/server/portable"
 export {
   type AdmissionControllerHandle,
   type AdmissionEvidence,

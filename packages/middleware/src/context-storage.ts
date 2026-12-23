@@ -28,7 +28,7 @@ export function contextStorage(): Middleware {
 
 /** Return the current request context, or throw when no context-storage wrapper is active.
  *
- * On `@nifrajs/edge`, pass `PortableContext` from `@nifrajs/kit`: the default is core's context,
+ * On `@nifrajs/edge`, pass `PortableContext` from `@nifrajs/middleware`: the default is core's context,
  * which has methods edge's does not.
  */
 export function getContext<C extends PortableContext = Context>(): C {

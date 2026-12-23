@@ -5364,6 +5364,12 @@ _No named exports (side-effect entrypoint)._
 - **OpenApiTag** _(interface)_ - `interface OpenApiTag`
 - **OpenApiUiOptions** _(interface)_ - `interface OpenApiUiOptions`
   Scalar API-reference UI options.
+- **PortableContext** _(interface)_ - `interface PortableContext`
+  The part of a route's context every server provides.
+- **PortableMiddleware** _(type)_ - `type PortableMiddleware = WebMiddleware<PortableContext>`
+  A hook bundle whose hooks read no more than {@link PortableContext}.
+- **PortablePlugin** _(interface)_ - `interface PortablePlugin`
+  Marks a plugin that only uses the hooks every server has, so edge's `use()` accepts one that is otherwise typed against core's server. Type-only: nothing carries it at run time.
 - **PoweredByOptions** _(interface)_ - `interface PoweredByOptions`
 - **PrettyJsonOptions** _(interface)_ - `interface PrettyJsonOptions`
 - **ProblemDetailsOptions** _(interface)_ - `interface ProblemDetailsOptions`
