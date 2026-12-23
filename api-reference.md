@@ -1786,7 +1786,7 @@ Every public export of every package and documented subpath - name, kind, signat
   The stream handed to an `app.sse()` handler: `send` takes the route's TYPED event payload and serializes it (JSON) into the SSE `data:` field - the compile-time half of the `sse` contract.
 - **UrlParts** _(interface)_ - `interface UrlParts`
   The encoded path and search string, excluding the fragment.
-- **VERSION** _(const)_ - `VERSION: "5.20.0"`
+- **VERSION** _(const)_ - `VERSION: "5.21.0"`
 - **ValidationOutcome** _(type)_ - `type ValidationOutcome<Output> = | { readonly ok: true; readonly value: Output } | { readonly ok: false; readonly issues: ReadonlyArray<StandardIssue> }`
   Discriminate validated values from issues.
 - **VercelHandler** _(type)_ - `type VercelHandler = (request: Request) => MaybePromise<Response>`
@@ -10386,7 +10386,7 @@ _No named exports (side-effect entrypoint)._
   The stream handed to an `app.sse()` handler: `send` takes the route's TYPED event payload and serializes it (JSON) into the SSE `data:` field - the compile-time half of the `sse` contract.
 - **UrlParts** _(interface)_ - `interface UrlParts`
   The encoded path and search string, excluding the fragment.
-- **VERSION** _(const)_ - `VERSION: "5.20.0"`
+- **VERSION** _(const)_ - `VERSION: "5.21.0"`
 - **ValidationOutcome** _(type)_ - `type ValidationOutcome<Output> = | { readonly ok: true; readonly value: Output } | { readonly ok: false; readonly issues: ReadonlyArray<StandardIssue> }`
   Discriminate validated values from issues.
 - **VercelHandler** _(type)_ - `type VercelHandler = (request: Request) => MaybePromise<Response>`

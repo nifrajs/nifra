@@ -1,5 +1,5 @@
 {
-  "nifraVersion": "5.20.0",
+  "nifraVersion": "5.21.0",
   "entries": [
     {
       "id": "react",
@@ -8,8 +8,8 @@
       "fragmentHtml": "<div id=\"app\"><main><h1>Items (<!-- -->50<!-- -->)</h1><ul><li>Item 1</li><li>Item 2</li><li>Item 3</li><li>Item 4</li><li>Item 5</li><li>Item 6</li><li>Item 7</li><li>Item 8</li><li>Item 9</li><li>Item 10</li><li>Item 11</li><li>Item 12</li><li>Item 13</li><li>Item 14</li><li>Item 15</li><li>Item 16</li><li>Item 17</li><li>Item 18</li><li>Item 19</li><li>Item 20</li><li>Item 21</li><li>Item 22</li><li>Item 23</li><li>Item 24</li><li>Item 25</li><li>Item 26</li><li>Item 27</li><li>Item 28</li><li>Item 29</li><li>Item 30</li><li>Item 31</li><li>Item 32</li><li>Item 33</li><li>Item 34</li><li>Item 35</li><li>Item 36</li><li>Item 37</li><li>Item 38</li><li>Item 39</li><li>Item 40</li><li>Item 41</li><li>Item 42</li><li>Item 43</li><li>Item 44</li><li>Item 45</li><li>Item 46</li><li>Item 47</li><li>Item 48</li><li>Item 49</li><li>Item 50</li></ul></main></div>",
       "hydrationHead": "",
       "bundleUrl": "/assets/fw-react.client.js",
-      "bytesRaw": 224344,
-      "bytesGzip": 70429
+      "bytesRaw": 224280,
+      "bytesGzip": 69595
     },
     {
       "id": "preact",
@@ -18,8 +18,8 @@
       "fragmentHtml": "<main><h1>Items (50)</h1><ul><li>Item 1</li><li>Item 2</li><li>Item 3</li><li>Item 4</li><li>Item 5</li><li>Item 6</li><li>Item 7</li><li>Item 8</li><li>Item 9</li><li>Item 10</li><li>Item 11</li><li>Item 12</li><li>Item 13</li><li>Item 14</li><li>Item 15</li><li>Item 16</li><li>Item 17</li><li>Item 18</li><li>Item 19</li><li>Item 20</li><li>Item 21</li><li>Item 22</li><li>Item 23</li><li>Item 24</li><li>Item 25</li><li>Item 26</li><li>Item 27</li><li>Item 28</li><li>Item 29</li><li>Item 30</li><li>Item 31</li><li>Item 32</li><li>Item 33</li><li>Item 34</li><li>Item 35</li><li>Item 36</li><li>Item 37</li><li>Item 38</li><li>Item 39</li><li>Item 40</li><li>Item 41</li><li>Item 42</li><li>Item 43</li><li>Item 44</li><li>Item 45</li><li>Item 46</li><li>Item 47</li><li>Item 48</li><li>Item 49</li><li>Item 50</li></ul></main>",
       "hydrationHead": "",
       "bundleUrl": "/assets/fw-preact.client.js",
-      "bytesRaw": 14010,
-      "bytesGzip": 5904
+      "bytesRaw": 14004,
+      "bytesGzip": 5850
     },
     {
       "id": "vue",
@@ -28,8 +28,8 @@
       "fragmentHtml": "<!--[--><main><h1>Items (50)</h1><ul><!--[--><li>Item 1</li><li>Item 2</li><li>Item 3</li><li>Item 4</li><li>Item 5</li><li>Item 6</li><li>Item 7</li><li>Item 8</li><li>Item 9</li><li>Item 10</li><li>Item 11</li><li>Item 12</li><li>Item 13</li><li>Item 14</li><li>Item 15</li><li>Item 16</li><li>Item 17</li><li>Item 18</li><li>Item 19</li><li>Item 20</li><li>Item 21</li><li>Item 22</li><li>Item 23</li><li>Item 24</li><li>Item 25</li><li>Item 26</li><li>Item 27</li><li>Item 28</li><li>Item 29</li><li>Item 30</li><li>Item 31</li><li>Item 32</li><li>Item 33</li><li>Item 34</li><li>Item 35</li><li>Item 36</li><li>Item 37</li><li>Item 38</li><li>Item 39</li><li>Item 40</li><li>Item 41</li><li>Item 42</li><li>Item 43</li><li>Item 44</li><li>Item 45</li><li>Item 46</li><li>Item 47</li><li>Item 48</li><li>Item 49</li><li>Item 50</li><!--]--></ul></main><!--]-->",
       "hydrationHead": "",
       "bundleUrl": "/assets/fw-vue.client.js",
-      "bytesRaw": 74709,
-      "bytesGzip": 29094
+      "bytesRaw": 74701,
+      "bytesGzip": 28793
     },
     {
       "id": "solid",
@@ -38,8 +38,8 @@
       "fragmentHtml": "<main _hk=000><h1>Items (<!--$-->50<!--/-->)</h1><ul><li _hk=00200>Item 1</li><li _hk=00210>Item 2</li><li _hk=00220>Item 3</li><li _hk=00230>Item 4</li><li _hk=00240>Item 5</li><li _hk=00250>Item 6</li><li _hk=00260>Item 7</li><li _hk=00270>Item 8</li><li _hk=00280>Item 9</li><li _hk=00290>Item 10</li><li _hk=002a0>Item 11</li><li _hk=002b0>Item 12</li><li _hk=002c0>Item 13</li><li _hk=002d0>Item 14</li><li _hk=002e0>Item 15</li><li _hk=002f0>Item 16</li><li _hk=002g0>Item 17</li><li _hk=002h0>Item 18</li><li _hk=002i0>Item 19</li><li _hk=002j0>Item 20</li><li _hk=002k0>Item 21</li><li _hk=002l0>Item 22</li><li _hk=002m0>Item 23</li><li _hk=002n0>Item 24</li><li _hk=002o0>Item 25</li><li _hk=002p0>Item 26</li><li _hk=002q0>Item 27</li><li _hk=002r0>Item 28</li><li _hk=002s0>Item 29</li><li _hk=002t0>Item 30</li><li _hk=002u0>Item 31</li><li _hk=002v0>Item 32</li><li _hk=002w0>Item 33</li><li _hk=002x0>Item 34</li><li _hk=002y0>Item 35</li><li _hk=002z0>Item 36</li><li _hk=002A100>Item 37</li><li _hk=002A110>Item 38</li><li _hk=002A120>Item 39</li><li _hk=002A130>Item 40</li><li _hk=002A140>Item 41</li><li _hk=002A150>Item 42</li><li _hk=002A160>Item 43</li><li _hk=002A170>Item 44</li><li _hk=002A180>Item 45</li><li _hk=002A190>Item 46</li><li _hk=002A1a0>Item 47</li><li _hk=002A1b0>Item 48</li><li _hk=002A1c0>Item 49</li><li _hk=002A1d0>Item 50</li></ul></main>",
       "hydrationHead": "<script>window._$HY||(e=>{let t=e=>e&&e.hasAttribute&&(e.hasAttribute(\"_hk\")?e:t(e.host&&e.host.nodeType?e.host:e.parentNode));[\"click\",\"input\"].forEach((o=>document.addEventListener(o,(o=>{if(!e.events)return;let s=t(o.composedPath&&o.composedPath()[0]||o.target);s&&!e.completed.has(s)&&e.events.push([s,o])}))))})(_$HY={events:[],completed:new WeakSet,r:new Proxy({},{set:(r,k,v)=>(v instanceof Promise&&v.catch(()=>{}),r[k]=v,!0)}),fe(){}});</script><!--xs-->",
       "bundleUrl": "/assets/fw-solid.client.js",
-      "bytesRaw": 65559,
-      "bytesGzip": 25431
+      "bytesRaw": 65480,
+      "bytesGzip": 25191
     },
     {
       "id": "svelte",
@@ -48,8 +48,8 @@
       "fragmentHtml": "<!--[--><!--[0--><!--[0--><!--[--><main><h1>Items (50)</h1> <ul><!--[--><li>Item 1</li><li>Item 2</li><li>Item 3</li><li>Item 4</li><li>Item 5</li><li>Item 6</li><li>Item 7</li><li>Item 8</li><li>Item 9</li><li>Item 10</li><li>Item 11</li><li>Item 12</li><li>Item 13</li><li>Item 14</li><li>Item 15</li><li>Item 16</li><li>Item 17</li><li>Item 18</li><li>Item 19</li><li>Item 20</li><li>Item 21</li><li>Item 22</li><li>Item 23</li><li>Item 24</li><li>Item 25</li><li>Item 26</li><li>Item 27</li><li>Item 28</li><li>Item 29</li><li>Item 30</li><li>Item 31</li><li>Item 32</li><li>Item 33</li><li>Item 34</li><li>Item 35</li><li>Item 36</li><li>Item 37</li><li>Item 38</li><li>Item 39</li><li>Item 40</li><li>Item 41</li><li>Item 42</li><li>Item 43</li><li>Item 44</li><li>Item 45</li><li>Item 46</li><li>Item 47</li><li>Item 48</li><li>Item 49</li><li>Item 50</li><!--]--></ul></main><!--]--><!--]--><!--]--><!--]-->",
       "hydrationHead": "",
       "bundleUrl": "/assets/fw-svelte.client.js",
-      "bytesRaw": 59233,
-      "bytesGzip": 21760
+      "bytesRaw": 59051,
+      "bytesGzip": 21297
     }
   ],
   "data": {

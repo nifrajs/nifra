@@ -1,5 +1,20 @@
 # @nifrajs/schema
 
+## 5.21.0
+
+### Patch Changes
+
+- e68f5d3: A schema that nests a schema-valued `additionalProperties` inside another no longer throws on valid
+  input. TypeBox's generated code reads `value[key][key]` there, so such a schema is checked without
+  code generation.
+- 98526da: Faster output contracts in `bun compile` executables: the projector that strips undeclared fields now
+  uses closures there instead of generated code, which such an executable only interprets. Under a JIT
+  nothing changes. The detection both this and `t` validation use lives in `@nifrajs/core`.
+- 3135d79: Faster validation in `bun compile` executables and on runtimes that forbid `new Function`: `t` schemas
+  are checked by closures there, instead of interpreted generated code or TypeBox's `Value.Check`.
+  Under Bun, Node and Deno with a JIT nothing changes. For large payloads in a compiled executable,
+  `compileSchema` from `@nifrajs/schema/compile` is faster still.
+
 ## 5.20.0
 
 ### Patch Changes

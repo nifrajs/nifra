@@ -1,5 +1,16 @@
 # @nifrajs/edge
 
+## 5.21.0
+
+### Patch Changes
+
+- Updated dependencies [e422a47]
+- Updated dependencies [bc1f9fd]
+- Updated dependencies [eeb9e00]
+- Updated dependencies [889b840]
+- Updated dependencies [7cc6ec3]
+  - @nifrajs/kit@5.21.0
+
 ## 5.20.0
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 {
   "name": "@nifrajs/verify",
-  "version": "5.20.0",
+  "version": "5.21.0",
   "description": "Nifra L5 formal verification adapter built on @nifrajs/verify-core — adds Nifra server-import guards, route-reflection coverage, and L3 manifest Proof Certificate binding.",
   "keywords": [
     "bun",
