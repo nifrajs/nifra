@@ -27,6 +27,15 @@ import {
 } from "./requests.ts"
 import { buildPeerCertificate } from "./tls.ts"
 
+const BORROWED_BYTES = Symbol.for("nifra.body.borrowedBytes")
+
+/** The kept bytes themselves, where they are all of their buffer. A pooled or empty one is copied:
+ * its buffer is shared. */
+const borrowOf = (bytes: Uint8Array): Uint8Array =>
+  bytes.byteLength > 0 && bytes.byteLength === bytes.buffer.byteLength
+    ? new Uint8Array(bytes.buffer)
+    : copyOf(bytes)
+
 /** Request view backed by the zero-copy `inData` slice with lazy FFI fallback for headers/bodies. */
 export class RustBatchSource {
   readonly method: string
@@ -534,6 +543,12 @@ export class RustBatchSource {
     const bytes = this.toBytes() ?? NO_BODY_BYTES
     // A copy, as `arrayBuffer()`.
     return Promise.resolve(copyOf(bytes))
+  }
+
+  /** `c.boundedBody`'s read: a second copy of a large upload outlives it until a major collection. */
+  [BORROWED_BYTES](): Promise<Uint8Array> {
+    if (this.streamState !== undefined) return this.drainStreamBytes().then(borrowOf)
+    return Promise.resolve(borrowOf(this.toBytes() ?? NO_BODY_BYTES))
   }
 
   jsonNow(): { readonly value: unknown; readonly byteLength: number } | undefined {

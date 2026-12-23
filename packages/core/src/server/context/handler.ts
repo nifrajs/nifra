@@ -303,7 +303,8 @@ export interface Context<Path extends string = string, S extends RouteSchema = R
    * BYO-validation - where the automatic schema cap doesn't apply. An over-cap body (by
    * `Content-Length` or while streaming) throws a flat `413`; a malformed `Content-Length`
    * throws `400`. Consumes the body stream (call once). Pass a larger `maxBytes` for an
-   * upload route, a smaller one to tighten a specific endpoint.
+   * upload route, a smaller one to tighten a specific endpoint. The bytes may be the server's own
+   * rather than a copy: do not write to or transfer them if anything reads this body again.
    */
   readonly boundedBody: (maxBytes?: number) => Promise<Uint8Array>
   /**

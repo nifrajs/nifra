@@ -107,10 +107,15 @@ export async function drainCapped(
   return { ok: true, bytes: merged }
 }
 
-/** Check declared and delivered bytes before returning a complete request body. */
+/** A transport's read of a body it already holds, without the copy `bytes()` makes. */
+const BORROWED_BYTES = Symbol.for("nifra.body.borrowedBytes")
+
+/** Check declared and delivered bytes before returning a complete request body. `borrow` accepts the
+ * transport's own bytes, so it is only for a caller that hands them on to be read, never kept. */
 export async function readBoundedBytes(
   source: BodySource,
   maxBytes: number,
+  borrow = false,
 ): Promise<{ ok: true; bytes: Uint8Array } | BoundedReadFailure> {
   assertByteLimit(maxBytes)
   const req = rawBodySourceOf(source)
@@ -124,7 +129,11 @@ export async function readBoundedBytes(
   const fromClient = hasTrustedBodyFraming(source) || hasTrustedBodyFraming(req)
   if (length !== undefined && req.headers.get("transfer-encoding") === null) {
     const usedBefore = req.bodyUsed
-    const bytesReader = req.bytes
+    const borrowed = borrow
+      ? // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: an optional reader only a transport installs, keyed by the shared symbol.
+        (req as { [BORROWED_BYTES]?: () => Promise<Uint8Array> })[BORROWED_BYTES]
+      : undefined
+    const bytesReader = borrowed ?? req.bytes
     const reading =
       bytesReader === undefined
         ? req.arrayBuffer().then((buffer) => new Uint8Array(buffer))

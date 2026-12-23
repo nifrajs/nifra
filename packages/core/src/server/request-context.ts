@@ -108,7 +108,7 @@ async function readBoundedBodyOrThrow(
   maxBodyBytes: number,
   maxBytes?: number,
 ): Promise<Uint8Array> {
-  const r = await readBoundedBytes(req, maxBytes ?? maxBodyBytes)
+  const r = await readBoundedBytes(req, maxBytes ?? maxBodyBytes, true)
   if (r.ok) return r.bytes
   throw plainError(r.status, r.error)
 }
