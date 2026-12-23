@@ -116,33 +116,25 @@ describe("rangeResponse()", () => {
     expect(exact.status).toBe(206)
     expect(await exact.text()).toBe("2345")
 
-    // RFC 9110 §13.1.5: a date If-Range must still match Last-Modified when ETag is also provided.
-    const dateWithEtag = rangeResponse(
-      new Request("http://x/file.txt", {
-        headers: { range: "bytes=2-5", "if-range": "Wed, 01 Jan 2020 00:00:00 GMT" },
-      }),
-      body,
-      { etag: '"v1"', lastModified },
-    )
-    expect(dateWithEtag.status).toBe(206)
-    expect(await dateWithEtag.text()).toBe("2345")
-
-    // Weak entity-tags are never valid for If-Range even when both validators are set.
-    const weakEtag = rangeResponse(
-      new Request("http://x/file.txt", {
-        headers: { range: "bytes=2-5", "if-range": 'W/"v1"' },
-      }),
-      body,
-      { etag: 'W/"v1"', lastModified },
-    )
-    expect(weakEtag.status).toBe(200)
-
     // A later date is a different validator, not a fresher one: the whole representation is sent.
     for (const other of ["Thu, 02 Jan 2020 00:00:00 GMT", "Tue, 31 Dec 2019 00:00:00 GMT"]) {
       const response = send(other)
       expect(response.status).toBe(200)
       expect(await response.text()).toBe("0123456789")
     }
+  })
+
+  // Elapsed time does not make a date strong: two versions can share one second.
+  test("a date If-Range never stands in for a configured ETag", async () => {
+    const response = rangeResponse(
+      new Request("http://x/file.txt", {
+        headers: { range: "bytes=2-5", "if-range": "Wed, 01 Jan 2020 00:00:00 GMT" },
+      }),
+      new TextEncoder().encode("0123456789"),
+      { etag: '"v1"', lastModified: new Date("2020-01-01T00:00:00.000Z") },
+    )
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe("0123456789")
   })
 
   // RFC 9110 section 14.2 defines Range for GET only, so HEAD describes the whole representation.

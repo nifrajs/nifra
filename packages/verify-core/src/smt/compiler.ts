@@ -44,8 +44,16 @@ export const v = {
     Object.freeze({ kind: "object", fields: Object.freeze({ ...fields }) }),
 } as const
 
+export type SmtSort = "bool" | "number" | "string"
+
 export type SmtValue =
-  | { readonly kind: "expr"; readonly smt: string; readonly real?: true }
+  | {
+      readonly kind: "expr"
+      readonly smt: string
+      readonly real?: true
+      /** The JavaScript type of the value; absent where a caller supplied the symbol. */
+      readonly sort?: SmtSort
+    }
   | { readonly kind: "record"; readonly fields: Readonly<Record<string, SmtValue>> }
 
 export interface FlattenedDomain {
@@ -55,12 +63,31 @@ export interface FlattenedDomain {
   readonly symbolToPath: ReadonlyMap<string, string>
 }
 
-function escapeSmtString(value: string): string {
-  return `"${value.replaceAll('"', '""')}"`
+/** SMT-LIB reads `\\u{…}` as an escape, so a backslash and anything unprintable go in as one. */
+export function escapeSmtString(value: string): string {
+  const escaped = value.replace(
+    /[^\x20-\x5b\x5d-\x7e]/g,
+    (c) => `\\u{${c.charCodeAt(0).toString(16)}}`,
+  )
+  return `"${escaped.replaceAll('"', '""')}"`
+}
+
+/** A non-negative number as SMT-LIB writes it, which has no exponent form. */
+function smtDecimal(text: string): string {
+  if (!/^\d+(\.\d+)?(e[+-]\d+)?$/.test(text))
+    throw new Error(`SMT compiler: unsupported number "${text}"`)
+  const [mantissa = "", exponent] = text.split("e")
+  if (exponent === undefined) return mantissa
+  const [whole = "", fraction = ""] = mantissa.split(".")
+  const digits = whole + fraction
+  const point = whole.length + Number(exponent)
+  if (point <= 0) return `0.${"0".repeat(-point)}${digits}`
+  if (point >= digits.length) return digits + "0".repeat(point - digits.length)
+  return `${digits.slice(0, point)}.${digits.slice(point)}`
 }
 
 function formatNumber(n: number): string {
-  return n < 0 ? `(- ${Math.abs(n)})` : String(n)
+  return n < 0 ? `(- ${smtDecimal(String(-n))})` : smtDecimal(String(n))
 }
 
 const VALID_SMT_IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/
@@ -100,7 +127,7 @@ function flattenType(
 
   if (type.kind === "bool") {
     declarations.push(`(declare-const ${symPrefix} Bool)`)
-    return { kind: "expr", smt: symPrefix }
+    return { kind: "expr", smt: symPrefix, sort: "bool" }
   }
   if (type.kind === "int" || type.kind === "real") {
     const sort = type.kind === "int" ? "Int" : "Real"
@@ -111,13 +138,13 @@ function flattenType(
     if (min !== undefined) constraints.push(`(assert (>= ${symPrefix} ${formatNumber(min)}))`)
     if (max !== undefined) constraints.push(`(assert (<= ${symPrefix} ${formatNumber(max)}))`)
     return type.kind === "real"
-      ? { kind: "expr", smt: symPrefix, real: true }
-      : { kind: "expr", smt: symPrefix }
+      ? { kind: "expr", smt: symPrefix, real: true, sort: "number" }
+      : { kind: "expr", smt: symPrefix, sort: "number" }
   }
   if (type.kind === "string") {
     declarations.push(`(declare-const ${symPrefix} String)`)
     if (type.nonEmpty === true) constraints.push(`(assert (> (str.len ${symPrefix}) 0))`)
-    return { kind: "expr", smt: symPrefix }
+    return { kind: "expr", smt: symPrefix, sort: "string" }
   }
   // enum -> String constrained to the finite set of literal values
   declarations.push(`(declare-const ${symPrefix} String)`)
@@ -128,7 +155,7 @@ function flattenType(
     const disjuncts = type.values.map((val) => `(= ${symPrefix} ${escapeSmtString(val)})`).join(" ")
     constraints.push(`(assert (or ${disjuncts}))`)
   }
-  return { kind: "expr", smt: symPrefix }
+  return { kind: "expr", smt: symPrefix, sort: "string" }
 }
 
 /** Flatten a named map of symbolic inputs into SMT-LIB2 declarations and domain constraints. */
@@ -160,8 +187,19 @@ function expectExpr(value: SmtValue, context: string): string {
 function mergeIte(cond: string, thenVal: SmtValue, elseVal: SmtValue): SmtValue {
   if (thenVal.kind === "expr" && elseVal.kind === "expr") {
     if (thenVal.smt === elseVal.smt) return thenVal
+    // The solver would coerce a boolean branch to a number, which `===` in JavaScript does not.
+    if (thenVal.sort !== undefined && elseVal.sort !== undefined && thenVal.sort !== elseVal.sort)
+      throw new Error("SMT compiler: branches of different types are not modelled")
     const smt = `(ite ${cond} ${thenVal.smt} ${elseVal.smt})`
-    return thenVal.real || elseVal.real ? { kind: "expr", smt, real: true } : { kind: "expr", smt }
+    const sort = thenVal.sort ?? elseVal.sort
+    return {
+      kind: "expr",
+      smt,
+      // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
+      ...(thenVal.real || elseVal.real ? { real: true as const } : {}),
+      // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: as above.
+      ...(sort === undefined ? {} : { sort }),
+    }
   }
   if (thenVal.kind === "record" && elseVal.kind === "record") {
     const keys = new Set([...Object.keys(thenVal.fields), ...Object.keys(elseVal.fields)])
@@ -229,7 +267,18 @@ function arithmetic(
     )
   const smt = `(${operator} ${left.smt} ${right.smt})`
   compilation.safety.push(`(<= (- ${SAFE_INTEGER}) ${smt} ${SAFE_INTEGER})`)
-  return { kind: "expr", smt }
+  return { kind: "expr", smt, sort: "number" }
+}
+
+const bool = (smt: string): SmtValue => ({ kind: "expr", smt, sort: "bool" })
+
+/** `===` between values of two JavaScript types is false; the solver would coerce instead. */
+export function strictEquals(left: SmtValue, right: SmtValue): string {
+  if (left.kind !== "expr" || right.kind !== "expr")
+    throw new Error("SMT compiler: `===` needs scalar operands")
+  if (left.sort !== undefined && right.sort !== undefined && left.sort !== right.sort)
+    return "false"
+  return `(= ${left.smt} ${right.smt})`
 }
 
 function compileExpression(
@@ -240,15 +289,16 @@ function compileExpression(
   if (ts.isParenthesizedExpression(expr)) {
     return compileExpression(expr.expression, env, compilation)
   }
-  if (expr.kind === ts.SyntaxKind.TrueKeyword) return { kind: "expr", smt: "true" }
-  if (expr.kind === ts.SyntaxKind.FalseKeyword) return { kind: "expr", smt: "false" }
+  if (expr.kind === ts.SyntaxKind.TrueKeyword) return bool("true")
+  if (expr.kind === ts.SyntaxKind.FalseKeyword) return bool("false")
   if (ts.isNumericLiteral(expr)) {
-    return expr.text.includes(".")
-      ? { kind: "expr", smt: expr.text, real: true }
-      : { kind: "expr", smt: expr.text }
+    const smt = smtDecimal(expr.text)
+    return smt.includes(".")
+      ? { kind: "expr", smt, real: true, sort: "number" }
+      : { kind: "expr", smt, sort: "number" }
   }
   if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) {
-    return { kind: "expr", smt: escapeSmtString(expr.text) }
+    return { kind: "expr", smt: escapeSmtString(expr.text), sort: "string" }
   }
   if (ts.isIdentifier(expr)) {
     const bound = env.get(expr.text)
@@ -293,11 +343,20 @@ function compileExpression(
     return { kind: "record", fields }
   }
   if (ts.isPrefixUnaryExpression(expr)) {
-    const operand = expectExpr(compileExpression(expr.operand, env, compilation), "unary operand")
-    if (expr.operator === ts.SyntaxKind.ExclamationToken)
-      return { kind: "expr", smt: `(not ${operand})` }
-    if (expr.operator === ts.SyntaxKind.MinusToken) return { kind: "expr", smt: `(- ${operand})` }
-    if (expr.operator === ts.SyntaxKind.PlusToken) return { kind: "expr", smt: operand }
+    const value = compileExpression(expr.operand, env, compilation)
+    const operand = expectExpr(value, "unary operand")
+    if (expr.operator === ts.SyntaxKind.ExclamationToken) return bool(`(not ${operand})`)
+    const isSign =
+      expr.operator === ts.SyntaxKind.MinusToken || expr.operator === ts.SyntaxKind.PlusToken
+    if (isSign && value.kind === "expr") {
+      if (value.sort === "string")
+        throw new Error("SMT compiler: converting a string to a number is not modelled")
+      const number = value.sort === "bool" ? `(ite ${operand} 1 0)` : operand
+      const smt = expr.operator === ts.SyntaxKind.MinusToken ? `(- ${number})` : number
+      return value.real
+        ? { kind: "expr", smt, real: true, sort: "number" }
+        : { kind: "expr", smt, sort: "number" }
+    }
     throw new Error(`SMT compiler: unsupported unary operator ${ts.SyntaxKind[expr.operator]}`)
   }
   if (ts.isBinaryExpression(expr)) {
@@ -315,21 +374,21 @@ function compileExpression(
     else if (rightRegion.needs !== "true") compilation.safety.push(rightRegion.needs)
     switch (expr.operatorToken.kind) {
       case ts.SyntaxKind.AmpersandAmpersandToken:
-        return { kind: "expr", smt: `(and ${left} ${right})` }
+        return bool(`(and ${left} ${right})`)
       case ts.SyntaxKind.BarBarToken:
-        return { kind: "expr", smt: `(or ${left} ${right})` }
+        return bool(`(or ${left} ${right})`)
       case ts.SyntaxKind.EqualsEqualsEqualsToken:
-        return { kind: "expr", smt: `(= ${left} ${right})` }
+        return bool(strictEquals(leftValue, rightValue))
       case ts.SyntaxKind.ExclamationEqualsEqualsToken:
-        return { kind: "expr", smt: `(not (= ${left} ${right}))` }
+        return bool(`(not ${strictEquals(leftValue, rightValue)})`)
       case ts.SyntaxKind.LessThanToken:
-        return { kind: "expr", smt: `(< ${left} ${right})` }
+        return bool(`(< ${left} ${right})`)
       case ts.SyntaxKind.LessThanEqualsToken:
-        return { kind: "expr", smt: `(<= ${left} ${right})` }
+        return bool(`(<= ${left} ${right})`)
       case ts.SyntaxKind.GreaterThanToken:
-        return { kind: "expr", smt: `(> ${left} ${right})` }
+        return bool(`(> ${left} ${right})`)
       case ts.SyntaxKind.GreaterThanEqualsToken:
-        return { kind: "expr", smt: `(>= ${left} ${right})` }
+        return bool(`(>= ${left} ${right})`)
       case ts.SyntaxKind.PlusToken:
         return arithmetic("+", leftValue, rightValue, compilation)
       case ts.SyntaxKind.MinusToken:
@@ -414,6 +473,9 @@ function compileStatements(
   }
 
   if (ts.isVariableStatement(stmt)) {
+    // A `var` outlives its block; only block-scoped bindings are modelled.
+    if ((stmt.declarationList.flags & ts.NodeFlags.BlockScoped) === 0)
+      throw new Error("SMT compiler: `var` is unsupported - use `const` or `let`")
     const nextEnv = new Map(env)
     for (const decl of stmt.declarationList.declarations) {
       if (!ts.isIdentifier(decl.name) || decl.initializer === undefined) {
@@ -499,6 +561,11 @@ function parseFunction(fn: Function | string): ts.ArrowFunction | ts.FunctionExp
   if (fnNode === undefined || (!ts.isArrowFunction(fnNode) && !ts.isFunctionExpression(fnNode))) {
     throw new Error("SMT compiler: expected arrow function or function expression")
   }
+  const isAsync = fnNode.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) === true
+  if (isAsync || fnNode.asteriskToken !== undefined)
+    throw new Error("SMT compiler: async and generator functions are unsupported")
+  if (fnNode.parameters.some((param) => param.dotDotDotToken !== undefined))
+    throw new Error("SMT compiler: rest parameters are unsupported")
 
   return fnNode
 }
@@ -545,8 +612,8 @@ export function compileFunctionToSmt(
         )
       }
       for (const el of param.name.elements) {
-        if (!ts.isIdentifier(el.name)) {
-          throw new Error("SMT compiler: nested destructuring is not yet supported")
+        if (!ts.isIdentifier(el.name) || el.dotDotDotToken !== undefined) {
+          throw new Error("SMT compiler: nested and rest destructuring are not yet supported")
         }
         const propKey = bindingKey(el)
         const field = value.fields[propKey]

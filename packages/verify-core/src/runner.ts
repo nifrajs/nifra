@@ -6,7 +6,7 @@
  */
 
 import { existsSync } from "node:fs"
-import { readFile, writeFile } from "node:fs/promises"
+import { readFile, rm, writeFile } from "node:fs/promises"
 import { isAbsolute, relative, resolve } from "node:path"
 import { canonicalJson, sha256Hex } from "./canonical-json.ts"
 import {
@@ -40,6 +40,7 @@ import {
 import { type SagaProofDefinition, verifySaga } from "./model-check/saga.ts"
 import { matchesRouteSelector, type RouteSelector, type VerifyPreset } from "./preset.ts"
 import { checkVerifiedSubset } from "./subset/checker.ts"
+import { errorText } from "./uncheckable.ts"
 
 export type AnyProofDefinition =
   | PolicyProofDefinition
@@ -177,7 +178,9 @@ export async function verifyProject(options: VerifyProjectOptions): Promise<Veri
       ...(serverOnlyPackages.size === 0 ? {} : { extraServerOnlyPackages: serverOnlyPackages }),
     })
     diagnostics.push(...subset.diagnostics)
-    verifiedModules.push(Object.freeze({ path: relPath, sha256: sha256Hex(content) }))
+    // A repeated include is one module, so the recorded set cannot be matched by repeating a name.
+    if (!verifiedModules.some((m) => m.path === relPath))
+      verifiedModules.push(Object.freeze({ path: relPath, sha256: sha256Hex(content) }))
   }
 
   // 2. Discharge proofs
@@ -354,7 +357,7 @@ export async function verifyProject(options: VerifyProjectOptions): Promise<Veri
             verifyDiagnostic({
               code: "NF-V301",
               severity: "error",
-              message: err instanceof Error ? err.message : String(err),
+              message: errorText(err),
               evidence: [`sign:${options.sign}`],
             }),
           )
@@ -365,6 +368,8 @@ export async function verifyProject(options: VerifyProjectOptions): Promise<Veri
     // A failed signer writes neither file, so the previous certificate and signature stay a pair.
     if (shouldEmit && (options.sign === undefined || signature !== undefined)) {
       await writeFile(certificatePath, `${serializeProofCertificate(certificate)}\n`, "utf8")
+      // A signature left from an earlier certificate names a hash this one no longer has.
+      if (signature === undefined) await rm(`${certificatePath}.sig`, { force: true })
     }
     if (signature !== undefined) {
       signaturePath = `${certificatePath}.sig`
@@ -422,12 +427,13 @@ export async function verifyProject(options: VerifyProjectOptions): Promise<Veri
               }),
             )
           }
-          const recordedObligations = new Map(
-            recorded.obligations.map((o) => [
-              o.id,
-              `${o.kind}:${o.module}:${o.specHash}:${o.status}`,
-            ]),
-          )
+          // Ids can repeat across kinds, so whole records are matched, each one once.
+          const recordOf = (o: (typeof recorded.obligations)[number]): string =>
+            canonicalJson([o.id, o.kind, o.module, o.specHash, o.status])
+          const unmatched = new Map<string, number>()
+          for (const o of recorded.obligations) {
+            unmatched.set(recordOf(o), (unmatched.get(recordOf(o)) ?? 0) + 1)
+          }
           if (recorded.obligations.length !== certificate.obligations.length) {
             diagnostics.push(
               verifyDiagnostic({
@@ -439,18 +445,20 @@ export async function verifyProject(options: VerifyProjectOptions): Promise<Veri
             )
           } else {
             for (const ob of certificate.obligations) {
-              const key = `${ob.kind}:${ob.module}:${ob.specHash}:${ob.status}`
-              if (recordedObligations.get(ob.id) !== key) {
-                diagnostics.push(
-                  verifyDiagnostic({
-                    code: "NF-V301",
-                    severity: "error",
-                    file: ob.module,
-                    message: `Proof Certificate is stale - proof obligation "${ob.id}" changed.`,
-                    evidence: [`obligation:${ob.id}`, `expected:${ob.specHash}`],
-                  }),
-                )
+              const left = unmatched.get(recordOf(ob)) ?? 0
+              if (left > 0) {
+                unmatched.set(recordOf(ob), left - 1)
+                continue
               }
+              diagnostics.push(
+                verifyDiagnostic({
+                  code: "NF-V301",
+                  severity: "error",
+                  file: ob.module,
+                  message: `Proof Certificate is stale - proof obligation "${ob.id}" changed.`,
+                  evidence: [`obligation:${ob.id}`, `expected:${ob.specHash}`],
+                }),
+              )
             }
           }
           if (
@@ -530,7 +538,7 @@ export async function verifyProject(options: VerifyProjectOptions): Promise<Veri
           verifyDiagnostic({
             code: "NF-V301",
             severity: "error",
-            message: err instanceof Error ? err.message : String(err),
+            message: errorText(err),
             evidence: [`cert:${certRel}`],
           }),
         )

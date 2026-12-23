@@ -2,6 +2,15 @@ import { createHash } from "node:crypto"
 import { type VerifyDiagnostic, verifyDiagnostic } from "./diagnostics.ts"
 import type { ObligationKind, ProofRunReport } from "./dsl.ts"
 
+/** A thrown value as text, without throwing over one that has no string form. */
+export function errorText(error: unknown): string {
+  try {
+    return error instanceof Error ? error.message : String(error)
+  } catch {
+    return "a value with no string form was thrown"
+  }
+}
+
 /** The report of a proof that could not be attempted: an error verdict that names it. */
 export function uncheckable(
   kind: ObligationKind,
@@ -9,8 +18,7 @@ export function uncheckable(
   proof: { readonly id: string; readonly module?: string },
   error: unknown,
 ): ProofRunReport {
-  const cause = error instanceof Error ? error.message : String(error)
-  const message = `Proof "${proof.id}" could not be checked: ${cause}`
+  const message = `Proof "${proof.id}" could not be checked: ${errorText(error)}`
   return Object.freeze({
     ok: false,
     obligations: Object.freeze([

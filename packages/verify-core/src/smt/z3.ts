@@ -103,6 +103,9 @@ function runProcess(
     const timer = setTimeout(() => {
       timedOut = true
       child.kill("SIGKILL")
+      // A descendant can hold the pipes open, and `close` waits for them.
+      child.stdout.destroy()
+      child.stderr.destroy()
     }, timeoutMs)
 
     child.stdout.on("data", (chunk: Buffer) => {
@@ -166,7 +169,12 @@ export function parseZ3Model(
       }
     } else if (sort === "String") {
       if (rawVal.startsWith('"') && rawVal.endsWith('"')) {
-        result[key] = rawVal.slice(1, -1).replaceAll('""', '"')
+        result[key] = rawVal
+          .slice(1, -1)
+          .replaceAll('""', '"')
+          .replace(/\\u\{([0-9a-fA-F]+)\}/g, (_, hex) =>
+            String.fromCodePoint(Number.parseInt(hex, 16)),
+          )
       } else {
         result[key] = rawVal
       }

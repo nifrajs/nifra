@@ -12,6 +12,7 @@ import {
   compileFunctionToSmt,
   type DomainType,
   destructuredKeys,
+  escapeSmtString,
   flattenDomain,
   type SmtValue,
 } from "./smt/compiler.ts"
@@ -164,7 +165,7 @@ function domainArgsFor(
   // Support both `(actor, resource)` positional style and `({ actor, resource })` single-object style.
   const positionalCount = extra === undefined ? domainKeys.length : domainKeys.length + 1
   // `({ count }) => …` has the arity of a positional one-key proof, but names keys of the domain.
-  const named = fn.length === 1 ? destructuredKeys(fn) : undefined
+  const named = fn.length === (extra === undefined ? 1 : 2) ? destructuredKeys(fn) : undefined
   const takesRecord = named?.every((key) => domainKeys.includes(key)) === true
   if (fn.length === positionalCount && !takesRecord) {
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
@@ -260,7 +261,7 @@ async function dischargePolicy(
         kind: "record",
         fields: {
           ...baseParamVal.fields,
-          [rule.field]: { kind: "expr", smt: JSON.stringify(lowRole) },
+          [rule.field]: { kind: "expr", smt: escapeSmtString(lowRole), sort: "string" },
         },
       })
       const highEnv = new Map(flat.env)
@@ -268,7 +269,7 @@ async function dischargePolicy(
         kind: "record",
         fields: {
           ...baseParamVal.fields,
-          [rule.field]: { kind: "expr", smt: JSON.stringify(highRole) },
+          [rule.field]: { kind: "expr", smt: escapeSmtString(highRole), sort: "string" },
         },
       })
       const safety: string[] = []

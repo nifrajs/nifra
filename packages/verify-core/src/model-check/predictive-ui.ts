@@ -9,7 +9,7 @@
  */
 
 import { createHash } from "node:crypto"
-import { canonicalJson } from "../canonical-json.ts"
+import { canonicalJson, canonicalStateKey } from "../canonical-json.ts"
 import { type VerifyDiagnostic, verifyDiagnostic } from "../diagnostics.ts"
 import type { DischargedObligation, ProofRunReport } from "../dsl.ts"
 import { uncheckable } from "../uncheckable.ts"
@@ -117,8 +117,9 @@ function explorePredictive<State, Input, Output>(
   const maxInFlight = spec.maxInFlight ?? 2
   const maxDispatches = spec.maxDispatches ?? 3
   const modulePath = spec.module ?? "<inline>"
+  const invariants = Object.entries(spec.invariants ?? {}).map(([name, fn]) => [name, String(fn)])
   const specHash = sha256(
-    `${spec.id}:${canonicalJson(spec.initialState)}:${canonicalJson(spec.actions)}:${spec.predict.toString()}:${spec.applyServer.toString()}:${spec.reconcile.toString()}`,
+    `${spec.id}:${canonicalJson(spec.initialState)}:${canonicalJson(spec.actions)}:${spec.predict.toString()}:${spec.applyServer.toString()}:${spec.reconcile.toString()}:${canonicalJson({ maxInFlight, maxDispatches, invariants })}`,
   )
 
   const visited = new Set<string>()
@@ -132,10 +133,10 @@ function explorePredictive<State, Input, Output>(
     trace: [],
   }
   const stateKeyOf = (node: ScheduleNode<State, Input>): string =>
-    canonicalJson({
+    canonicalStateKey({
       s: node.serverState,
       b: node.clientBaseState,
-      p: node.pending.map((op) => [op.actionIndex, op.response ?? null]),
+      p: node.pending.map((op) => [op.actionIndex, op.response]),
       d: node.dispatched,
     })
 

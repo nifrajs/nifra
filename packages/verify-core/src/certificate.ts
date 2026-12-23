@@ -83,6 +83,17 @@ export interface BuildProofCertificateInput {
 }
 
 const HEX_64 = /^[0-9a-f]{64}$/
+const OBLIGATION_KINDS: Readonly<Record<ObligationKind, true>> = {
+  "smt-authz": true,
+  "smt-contract": true,
+  "saga-interleaving": true,
+  "state-machine-safety": true,
+  "state-machine-liveness": true,
+  "predictive-ui": true,
+  "tla-model": true,
+  "smt-equivalence": true,
+  "sql-tenant-scope": true,
+}
 const encoder = new TextEncoder()
 
 function cmp(a: string, b: string): number {
@@ -183,6 +194,35 @@ export function buildProofCertificate(input: BuildProofCertificateInput): ProofC
   return Object.freeze({ ...body, contentHash })
 }
 
+const isStringList = (value: unknown): boolean =>
+  Array.isArray(value) && value.every((item) => typeof item === "string")
+
+function isBoundaryRecord(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: a non-null object; every member read is checked.
+  const b = value as Partial<AssumedBoundaryRecord>
+  return (
+    typeof b.id === "string" &&
+    typeof b.module === "string" &&
+    typeof b.runtimeSchemaEnforced === "boolean" &&
+    isStringList(b.assumptions) &&
+    (b.enforcedConstraints === undefined || isStringList(b.enforcedConstraints))
+  )
+}
+
+/** Absent, or an `engine` and `version` with the named numeric settings. */
+function isSolverRecord(value: unknown, numbers: readonly string[]): boolean {
+  if (value === undefined) return true
+  if (value === null || typeof value !== "object") return false
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: a non-null object; every member read is checked.
+  const record = value as Record<string, unknown>
+  return (
+    typeof record.engine === "string" &&
+    typeof record.version === "string" &&
+    numbers.every((key) => Number.isFinite(record[key]))
+  )
+}
+
 /** Parse and hash-verify a serialized Proof Certificate. */
 export function parseProofCertificate(
   content: string,
@@ -209,7 +249,11 @@ export function parseProofCertificate(
     !Array.isArray(c.obligations) ||
     !Array.isArray(c.assumedBoundaries) ||
     c.solvers === null ||
-    typeof c.solvers !== "object"
+    typeof c.solvers !== "object" ||
+    Array.isArray(c.solvers) ||
+    !isSolverRecord(c.solvers.smt, ["seed", "rlimit"]) ||
+    !isSolverRecord(c.solvers.modelChecker, ["maxStates"]) ||
+    !c.assumedBoundaries.every(isBoundaryRecord)
   ) {
     throw new Error(`nifra proof: ${source} is not a valid version 1 Proof Certificate`)
   }
@@ -231,7 +275,8 @@ export function parseProofCertificate(
       typeof obligation !== "object" ||
       typeof obligation.id !== "string" ||
       obligation.id.trim() === "" ||
-      typeof obligation.kind !== "string" ||
+      !Object.hasOwn(OBLIGATION_KINDS, obligation.kind) ||
+      (obligation.exploredStates !== undefined && !Number.isFinite(obligation.exploredStates)) ||
       typeof obligation.module !== "string" ||
       typeof obligation.specHash !== "string" ||
       !HEX_64.test(obligation.specHash) ||

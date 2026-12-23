@@ -6436,7 +6436,7 @@ _No named exports (side-effect entrypoint)._
 - **SmtRunOptions** _(interface)_ - `interface SmtRunOptions`
 - **SmtRunResult** _(interface)_ - `interface SmtRunResult`
 - **SmtStatus** _(type)_ - `type SmtStatus = "unsat" | "sat" | "unknown" | "error"`
-- **SmtValue** _(type)_ - `type SmtValue = | { readonly kind: "expr"; readonly smt: string; readonly real?: true } | { readonly kind: "record"; readonly fields: Readonly<Record<string, SmtValue>> }`
+- **SmtValue** _(type)_ - `type SmtValue = | { readonly kind: "expr"; readonly smt: string; readonly real?: true; readonly sort?: SmtSort } | { readonly kind: "record"; readonly fields: Readonly<Record<string, SmtValue>> }`
 - **StandardSchemaValidatorLike** _(interface)_ - `interface StandardSchemaValidatorLike<T = unknown>`
   Track 2A: Runtime boundary enforcement wrapper (`guardBoundary`).
 - **StateMachineCheckOptions** _(interface)_ - `interface StateMachineCheckOptions`

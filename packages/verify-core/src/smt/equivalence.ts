@@ -1,4 +1,5 @@
 import { canonicalJson, sha256Hex } from "../canonical-json.ts"
+import { errorText, uncheckable } from "../uncheckable.ts"
 /**
  * Track 1A: Differential equivalence proofs (`defineEquivalenceProof` / `verifyEquivalenceProof`).
  *
@@ -13,7 +14,13 @@ import {
   verifyDiagnostic,
 } from "../diagnostics.ts"
 import type { DischargedObligation, ProofRunReport } from "../dsl.ts"
-import { compileFunctionToSmt, type DomainType, flattenDomain, type SmtValue } from "./compiler.ts"
+import {
+  compileFunctionToSmt,
+  type DomainType,
+  flattenDomain,
+  type SmtValue,
+  strictEquals,
+} from "./compiler.ts"
 import { runZ3, type SmtRunOptions } from "./z3.ts"
 
 export interface EquivalenceProofDefinition {
@@ -53,7 +60,7 @@ function smtValuesEqual(left: SmtValue, right: SmtValue): string | undefined {
     return parts.length === 0 ? "true" : parts.length === 1 ? parts[0]! : `(and ${parts.join(" ")})`
   }
   if (left.kind === "expr" && right.kind === "expr") {
-    return `(= ${left.smt} ${right.smt})`
+    return strictEquals(left, right)
   }
   return undefined
 }
@@ -67,11 +74,18 @@ export async function verifyEquivalenceProof(
   options: SmtRunOptions = {},
 ): Promise<ProofRunReport> {
   const started = Date.now()
-  const beforeSrc = typeof proof.before === "string" ? proof.before : proof.before.toString()
-  const afterSrc = typeof proof.after === "string" ? proof.after : proof.after.toString()
-  const specHash = sha256Hex(
-    `${proof.id}\n${proof.module}\n${canonicalJson(proof.domain)}\n${beforeSrc}\n---\n${afterSrc}`,
-  )
+  let beforeSrc: string
+  let afterSrc: string
+  let specHash: string
+  try {
+    beforeSrc = typeof proof.before === "string" ? proof.before : proof.before.toString()
+    afterSrc = typeof proof.after === "string" ? proof.after : proof.after.toString()
+    specHash = sha256Hex(
+      `${proof.id}\n${proof.module}\n${canonicalJson(proof.domain)}\n${beforeSrc}\n---\n${afterSrc}`,
+    )
+  } catch (error) {
+    return uncheckable("smt-equivalence", "NF-V103", proof, error)
+  }
 
   try {
     const flat = flattenDomain(proof.domain)
@@ -191,7 +205,7 @@ export async function verifyEquivalenceProof(
       ...(smt.solverVersion === undefined ? {} : { solverVersion: smt.solverVersion }),
     })
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
+    const message = errorText(err)
     const diag = verifyDiagnostic({
       code: "NF-V103",
       severity: "error",

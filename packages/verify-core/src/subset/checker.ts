@@ -156,6 +156,25 @@ export function checkVerifiedSubset(
     )
   }
 
+  // A module that does not parse has a tree with holes in it, so nothing below can be trusted on it.
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the parser sets this field on every source file; the type omits it.
+  const parsed = sourceFile as ts.SourceFile & {
+    readonly parseDiagnostics: readonly ts.Diagnostic[]
+  }
+  for (const problem of parsed.parseDiagnostics) {
+    const line = lineOf(sourceFile, problem.start ?? 0)
+    diagnostics.push(
+      verifyDiagnostic({
+        code: "NF-V001",
+        severity: "error",
+        file,
+        line,
+        message: `Verified module does not parse: ${ts.flattenDiagnosticMessageText(problem.messageText, " ")}`,
+        evidence: ["syntax:ParseError", `line:${line}`],
+      }),
+    )
+  }
+
   // Reject inline suppressions anywhere in the module: formal verification cannot be silenced.
   const lines = sourceText.split(/\r?\n/)
   for (let idx = 0; idx < lines.length; idx++) {
@@ -217,9 +236,13 @@ export function checkVerifiedSubset(
       const firstArg = node.arguments[0]
       const isDynImport = node.expression.kind === ts.SyntaxKind.ImportKeyword
       const isRequire = ts.isIdentifier(node.expression) && node.expression.text === "require"
-      if ((isDynImport || isRequire) && firstArg !== undefined && ts.isStringLiteral(firstArg)) {
-        if (isServerOnlySpecifier(firstArg.text, extraPackages))
+      if ((isDynImport || isRequire) && firstArg !== undefined) {
+        if (!ts.isStringLiteralLike(firstArg)) {
+          // What is computed cannot be checked against the boundary.
+          reportServerImport(firstArg.getText(sourceFile), line)
+        } else if (isServerOnlySpecifier(firstArg.text, extraPackages)) {
           reportServerImport(firstArg.text, line)
+        }
       }
     }
 

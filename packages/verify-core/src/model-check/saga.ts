@@ -7,7 +7,7 @@
  */
 
 import { createHash } from "node:crypto"
-import { canonicalJson } from "../canonical-json.ts"
+import { canonicalJson, canonicalStateKey } from "../canonical-json.ts"
 import { type VerifyDiagnostic, verifyDiagnostic } from "../diagnostics.ts"
 import type { DischargedObligation, ProofRunReport } from "../dsl.ts"
 import { uncheckable } from "../uncheckable.ts"
@@ -129,7 +129,7 @@ function exploreSaga<TState>(
     trace: [],
   }
   const keyOf = (n: SagaNode<TState>): string =>
-    `${n.phase}:${n.stepIndex}:${n.retriesUsed}:${n.applied}:${canonicalJson(n.appState)}`
+    `${n.phase}:${n.stepIndex}:${n.retriesUsed}:${n.applied}:${canonicalStateKey(n.appState)}`
 
   visited.add(keyOf(initialNode))
   queue.push(initialNode)

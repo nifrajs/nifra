@@ -4,7 +4,7 @@
  */
 
 import { createHash } from "node:crypto"
-import { canonicalJson } from "../canonical-json.ts"
+import { canonicalJson, canonicalStateKey } from "../canonical-json.ts"
 import { type VerifyDiagnostic, verifyDiagnostic } from "../diagnostics.ts"
 import type { DischargedObligation, ProofRunReport } from "../dsl.ts"
 import { uncheckable } from "../uncheckable.ts"
@@ -118,7 +118,7 @@ function exploreMachine<State, Event extends string>(
   const nodes = new Map<string, ExploredNode<State>>()
   const queue: ExploredNode<State>[] = []
 
-  const initialKey = canonicalJson(machine.initial)
+  const initialKey = canonicalStateKey(machine.initial)
   const root: ExploredNode<State> = {
     key: initialKey,
     state: structuredClone(machine.initial),
@@ -143,7 +143,7 @@ function exploreMachine<State, Event extends string>(
     const current = queue[head++] as ExploredNode<State>
     for (const event of machine.events) {
       const nextState = machine.transition(structuredClone(current.state), event)
-      const nextKey = canonicalJson(nextState)
+      const nextKey = canonicalStateKey(nextState)
       current.nextKeys.add(nextKey)
 
       if (machine.identityIsolation !== undefined && identityLeakTrace === undefined) {
@@ -265,7 +265,10 @@ function exploreMachine<State, Event extends string>(
   // 2. Identity-cache isolation proof
   if (machine.identityIsolation !== undefined) {
     const obligationId = `${machine.id}#identity-cache-isolation`
-    const specHash = sha256(`${specBase}:identity-isolation`)
+    const { identityOf, cachedDataOf, isEmptyCache } = machine.identityIsolation
+    const specHash = sha256(
+      `${specBase}:identity-isolation:${identityOf.toString()}:${cachedDataOf.toString()}:${isEmptyCache?.toString() ?? "default"}`,
+    )
     if (identityLeakTrace === undefined) {
       obligations.push(
         Object.freeze({

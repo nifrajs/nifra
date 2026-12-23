@@ -18429,7 +18429,7 @@
     "name": "SmtValue",
     "kind": "type",
     "package": "@nifrajs/verify-core",
-    "signature": "export type SmtValue = {\n    readonly kind: \"expr\";\n    readonly smt: string;\n    readonly real?: true;\n} | {\n    readonly kind: \"record\";\n    readonly fields: Readonly<Record<string, SmtValue>>;\n};"
+    "signature": "export type SmtValue = {\n    readonly kind: \"expr\";\n    readonly smt: string;\n    readonly real?: true;\n    /** The JavaScript type of the value; absent where a caller supplied the symbol. */\n    readonly sort?: SmtSort;\n} | {\n    readonly kind: \"record\";\n    readonly fields: Readonly<Record<string, SmtValue>>;\n};"
   },
   {
     "name": "SourceFile",

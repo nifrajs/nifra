@@ -29,7 +29,7 @@ Framework-agnostic formal verification engine for TypeScript — verifiable AST 
 - **defineStateMachine** _(function)_ - `defineStateMachine: <State, Event extends string>(spec: Omit<StateMachineDefinition<State, Event>, "kind">) => StateMachineDefinition<State…` · from `@nifrajs/verify-core`
 - **flattenDomain** _(function)_ - `flattenDomain: (domain: Readonly<Record<string, DomainType>>) => FlattenedDomain` · from `@nifrajs/verify-core`
 
-_…and 74 more - see [`api-reference.md`](../../api-reference.md#nifrajsverifycore) for the complete list._
+_…and 74 more - see [`api-reference.md`](../../api-reference.md#nifrajsverify-core) for the complete list._
 
 ## Footguns
 
