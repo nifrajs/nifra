@@ -545,7 +545,7 @@ export function httpRealworldFromResults(
     title: string
     frameworks: readonly string[]
   }> = [
-    { key: "bun", title: "Bun", frameworks: ["nifra", "fastify", "elysia", "hono"] },
+    { key: "bun", title: "Bun", frameworks: ["nifra", "fastify", "elysia", "hono", "hyper"] },
     {
       key: "node",
       title: "Node",
@@ -561,6 +561,7 @@ export function httpRealworldFromResults(
     fastify: "Fastify",
     express: "Express",
     hono: "Hono",
+    hyper: "Hyper",
   }
   const format = (rps: number): string => Math.round(rps).toLocaleString("en-US")
   const ok = (n: number | undefined): n is number => n !== undefined && Number.isFinite(n) && n > 0

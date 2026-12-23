@@ -187,6 +187,9 @@ if (framework === "nifra") {
     },
   )
   Bun.serve({ port, fetch: app.fetch })
+} else if (framework === "hyper" || framework === "hyper-body") {
+  const { serveHyper } = await import("./_hyper-app.mjs")
+  serveHyper(port, ORDERS, framework === "hyper-body" ? hash : undefined)
 } else if (framework === "bun-native") {
   // The realistic-shape ceiling: hand-written on Bun.serve's native routes table, same work, no
   // framework. Security headers, CORS, request-id, and the auth guard are applied by hand.
