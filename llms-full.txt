@@ -23588,7 +23588,7 @@ Experimental native-HTML Blood/WASM frontend adapter, `@nifrajs/schema` → Bloo
 
 **Trust boundary:** load only modules you built or fully trust. The bridge parses a module's template HTML into the live page, so inline event handlers in it run; a CSP without `'unsafe-inline'` in `script-src` blocks them.
 
-Agent reference: [`LLM.md`](./LLM.md) and [`llms-full.txt`](../../llms-full.txt).
+Agent reference: [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/web-blood/LLM.md) and [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt).
 
 ## Install
 
