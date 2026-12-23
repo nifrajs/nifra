@@ -44,6 +44,10 @@ bun run bench:coldboot          # cold-start time
 bun run bench/keep-alive/run.ts # keepAlive restore, latency and memory (React + Svelte, Chromium)
 ```
 
+Elysia is measured on its 2.0 release candidate, compiled ahead of time: `bench/elysia/build.ts` bundles
+each app with `elysia/plugin/aot/bun`, and the runners start the bundle. The build fails if a route would
+still compile at runtime.
+
 `bench:p99`, `bench:soak`, and `bench:coldboot` accept `NIFRA_PERF_GATE=1` to fail closed against
 fixed release floors (tail latency, memory drift, boot time) instead of only printing numbers:
 

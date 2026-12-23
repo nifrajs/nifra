@@ -45,15 +45,24 @@ function app(factory: typeof server, general: boolean) {
 const competitor = new Elysia()
   .get("/", () => ({ hello: "world" }))
   .get("/users/:id", (c) => ({ id: c.params.id }))
-  .get("/search", (c) => ({ q: c.query.q, limit: c.query.limit }), {
-    query: et.Object({ q: et.String(), limit: et.String() }),
-  })
-  .post("/users", (c) => ({ name: c.body.name, age: c.body.age }), {
-    body: et.Object({ name: et.String(), age: et.Number() }),
-  })
-  .put("/users/:id", (c) => ({ id: c.params.id, name: c.body.name }), {
-    body: et.Object({ name: et.String(), age: et.Number() }),
-  })
+  .get(
+    "/search",
+    {
+      query: et.Object({ q: et.String(), limit: et.String() }),
+    },
+    (c) => ({ q: c.query.q, limit: c.query.limit }),
+  )
+  .post(
+    "/users",
+    {
+      body: et.Object({ name: et.String(), age: et.Number() }),
+    },
+    (c) => ({ name: c.body.name, age: c.body.age }),
+  )
+  .put("/users/:id", { body: et.Object({ name: et.String(), age: et.Number() }) }, (c) => ({
+    id: c.params.id,
+    name: c.body.name,
+  }))
   .compile()
 const cases = [
   { name: "GET static", make: (_i: number) => new Request("http://localhost/") },

@@ -10,7 +10,7 @@
  *
  * Run by Deno (offline, from local source paths), spawned by run.ts:
  *
- *   deno run --allow-net --allow-env --no-check bench/http/serve-deno.ts <nifra|hono|elysia|deno-raw> <port>
+ *   deno run --allow-net --allow-env --no-check bench/http/serve-deno.ts <nifra|hono|deno-raw> <port>
  */
 import { Hono } from "hono"
 import { validator } from "hono/validator"
@@ -32,7 +32,7 @@ const port = Number(Deno.args[1])
 
 if (!Number.isInteger(port)) {
   throw new Error(
-    "usage: deno run --allow-net --allow-env --no-check bench/http/serve-deno.ts <nifra|hono|elysia|deno-raw> <port>",
+    "usage: deno run --allow-net --allow-env --no-check bench/http/serve-deno.ts <nifra|hono|deno-raw> <port>",
   )
 }
 
@@ -122,20 +122,6 @@ if (framework === "nifra") {
       validator("json", (value, c) => (isUser(value) ? value : c.json({ error: "invalid" }, 400))),
       (c) => c.json({ id: "1", name: c.req.valid("json").name }),
     )
-  serveFetch(app.fetch.bind(app), port)
-} else if (framework === "elysia") {
-  // Elysia on Deno via its Web-Standard adapter and the same ingress as every other row.
-  const { Elysia, t } = await import("elysia")
-  const { WebStandardAdapter } = await import("elysia/adapter/web-standard")
-  const app = new Elysia({ adapter: WebStandardAdapter })
-    .get("/", () => ({ hello: "world" }))
-    .get("/users/:id", ({ params }) => ({ id: params.id }))
-    .get("/search", ({ query }) => ({ q: query.q, limit: query.limit }), {
-      query: t.Object({ q: t.String(), limit: t.String() }),
-    })
-    .post("/users", ({ body }) => ({ id: "1", name: body.name }), {
-      body: t.Object({ name: t.String(), age: t.Number() }),
-    })
   serveFetch(app.fetch.bind(app), port)
 } else if (framework === "deno-raw") {
   const usersPrefix = "/users/"

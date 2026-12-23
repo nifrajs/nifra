@@ -28,9 +28,11 @@
  * built artifact rather than `src/` (see _nifra-app.ts), so the published mode closes the narrower
  * gap between a local build and the tarball actually shipped.
  */
+
 import { loadavg } from "node:os"
 import { join } from "node:path"
 import { buildNodeBundle } from "../bundle.ts"
+import { elysiaCommand } from "../elysia/server.ts"
 import { isRecord } from "../is-record.ts"
 import { cpuListFromEnv, pinned } from "../pinning.ts"
 import {
@@ -123,29 +125,44 @@ interface Section {
   readonly targets: readonly Target[]
 }
 
+const elysiaTarget = (framework: string) =>
+  framework === "elysia" ? "realworld" : framework === "elysia-body" ? "realworld-body" : undefined
+
 const bunTarget = (framework: string): Target => ({
   framework,
-  spawn: (port) => ["bun", ...BUN_CORE_PRELOAD, `${APP_DIR}/serve.ts`, framework, String(port)],
+  spawn: (port) => {
+    const app = elysiaTarget(framework)
+    if (app !== undefined) return elysiaCommand(app, "bun", port)
+    return ["bun", ...BUN_CORE_PRELOAD, `${APP_DIR}/serve.ts`, framework, String(port)]
+  },
 })
 
 const nodeTarget = (framework: string): Target => ({
   framework,
-  spawn: (port) => ["node", `${APP_DIR}/serve-node.ts`, framework, String(port)],
+  spawn: (port) => {
+    const app = elysiaTarget(framework)
+    if (app !== undefined) return elysiaCommand(app, "node", port)
+    return ["node", `${APP_DIR}/serve-node.ts`, framework, String(port)]
+  },
 })
 
 const denoTarget = (framework: string): Target => ({
   framework,
-  spawn: (port) => [
-    "deno",
-    "run",
-    "--allow-net",
-    "--allow-env",
-    "--allow-read",
-    "--no-check",
-    `${APP_DIR}/serve-deno.ts`,
-    framework,
-    String(port),
-  ],
+  spawn: (port) => {
+    const app = elysiaTarget(framework)
+    if (app !== undefined) return elysiaCommand(app, "deno", port)
+    return [
+      "deno",
+      "run",
+      "--allow-net",
+      "--allow-env",
+      "--allow-read",
+      "--no-check",
+      `${APP_DIR}/serve-deno.ts`,
+      framework,
+      String(port),
+    ]
+  },
 })
 // Keep Fastify's Node HTTP server code identical under Bun and Deno; these rows include each
 // runtime's node:http compatibility path, including the matching body-observer variant.

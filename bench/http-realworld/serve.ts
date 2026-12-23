@@ -15,14 +15,14 @@
  * ceiling. Same route, same auth, same response; the delta against the plain row is what each
  * framework charges to let middleware SEE the response body.
  *
- *   bun run bench/http-realworld/serve.ts <nifra|hono|elysia|bun-native|*-body> <port>
+ *   bun run bench/http-realworld/serve.ts <nifra|hono|bun-native|*-body> <port>
  */
 const framework = process.argv[2]
 const port = Number(process.argv[3])
 
 if (!Number.isInteger(port)) {
   throw new Error(
-    "usage: bun run bench/http-realworld/serve.ts <nifra|hono|elysia|bun-native|*-body> <port>",
+    "usage: bun run bench/http-realworld/serve.ts <nifra|hono|bun-native|*-body> <port>",
   )
 }
 
@@ -187,88 +187,6 @@ if (framework === "nifra") {
     },
   )
   Bun.serve({ port, fetch: app.fetch })
-} else if (framework === "elysia") {
-  const { Elysia, t } = await import("elysia")
-  new Elysia()
-    .onAfterHandle(({ set, request }) => {
-      set.headers["x-content-type-options"] = "nosniff"
-      set.headers["x-frame-options"] = "DENY"
-      set.headers["referrer-policy"] = "no-referrer"
-      set.headers.vary = "Origin"
-      set.headers["access-control-allow-origin"] = "https://app.example.com"
-      set.headers["access-control-allow-credentials"] = "true"
-      set.headers["x-request-id"] = request.headers.get("x-request-id") ?? crypto.randomUUID()
-    })
-    .derive(({ request, cookie, status }) => {
-      const auth = request.headers.get("authorization")
-      if (auth === null || !auth.startsWith("Bearer ") || auth.length < 24) {
-        return status(401, { ok: false, error: "unauthorized" }) as never
-      }
-      return { userId: auth.slice(7, 19), theme: cookie.theme?.value ?? "light" }
-    })
-    .get(
-      "/api/orders",
-      ({ query, userId, theme }) => ({
-        user: userId,
-        theme,
-        orders: ORDERS.slice(0, Number(query.limit) || 10),
-        total: ORDERS.length,
-      }),
-      { query: t.Object({ limit: t.String() }) },
-    )
-    .post(
-      "/api/orders",
-      ({ body, userId }) => ({ ok: true, id: "ord_new", sku: body.sku, qty: body.qty, by: userId }),
-      { body: t.Object({ sku: t.String(), qty: t.Number(), note: t.String() }) },
-    )
-    .listen(port)
-} else if (framework === "elysia-body") {
-  const { Elysia, t } = await import("elysia")
-  new Elysia()
-    .onAfterHandle(({ set, request }) => {
-      set.headers["x-content-type-options"] = "nosniff"
-      set.headers["x-frame-options"] = "DENY"
-      set.headers["referrer-policy"] = "no-referrer"
-      set.headers.vary = "Origin"
-      set.headers["access-control-allow-origin"] = "https://app.example.com"
-      set.headers["access-control-allow-credentials"] = "true"
-      set.headers["x-request-id"] = request.headers.get("x-request-id") ?? crypto.randomUUID()
-    })
-    // Elysia's body-observing tier: mapResponse replaces the framework's own serialization - the
-    // plugin serializes the value itself (how Elysia's compression/etag plugins work).
-    .mapResponse(({ response, set }) => {
-      if (response instanceof Response) return undefined
-      const text = typeof response === "string" ? response : JSON.stringify(response)
-      set.headers["x-body-hash"] = hash(text)
-      return new Response(text, {
-        headers: {
-          "content-type": typeof response === "string" ? "text/plain" : "application/json",
-        },
-      })
-    })
-    .derive(({ request, cookie, status }) => {
-      const auth = request.headers.get("authorization")
-      if (auth === null || !auth.startsWith("Bearer ") || auth.length < 24) {
-        return status(401, { ok: false, error: "unauthorized" }) as never
-      }
-      return { userId: auth.slice(7, 19), theme: cookie.theme?.value ?? "light" }
-    })
-    .get(
-      "/api/orders",
-      ({ query, userId, theme }) => ({
-        user: userId,
-        theme,
-        orders: ORDERS.slice(0, Number(query.limit) || 10),
-        total: ORDERS.length,
-      }),
-      { query: t.Object({ limit: t.String() }) },
-    )
-    .post(
-      "/api/orders",
-      ({ body, userId }) => ({ ok: true, id: "ord_new", sku: body.sku, qty: body.qty, by: userId }),
-      { body: t.Object({ sku: t.String(), qty: t.Number(), note: t.String() }) },
-    )
-    .listen(port)
 } else if (framework === "bun-native") {
   // The realistic-shape ceiling: hand-written on Bun.serve's native routes table, same work, no
   // framework. Security headers, CORS, request-id, and the auth guard are applied by hand.

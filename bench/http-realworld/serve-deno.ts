@@ -14,7 +14,7 @@
  * TypeScript only because it is erased at runtime; the shared ingress keeps every row on direct
  * `Deno.serve` with the same parser-framing marker.
  *
- *   deno run --allow-net --allow-env --no-check bench/http-realworld/serve-deno.ts <nifra|hono|elysia|deno-raw|*-body> <port>
+ *   deno run --allow-net --allow-env --no-check bench/http-realworld/serve-deno.ts <nifra|hono|deno-raw|*-body> <port>
  */
 import { Hono } from "hono"
 import { getCookie } from "hono/cookie"
@@ -33,7 +33,7 @@ const port = Number(Deno.args[1])
 
 if (!Number.isInteger(port)) {
   throw new Error(
-    "usage: deno run --allow-net --allow-env --no-check bench/http-realworld/serve-deno.ts <nifra|hono|elysia|deno-raw|*-body> <port>",
+    "usage: deno run --allow-net --allow-env --no-check bench/http-realworld/serve-deno.ts <nifra|hono|deno-raw|*-body> <port>",
   )
 }
 
@@ -294,91 +294,6 @@ if (framework === "nifra" || framework === "nifra-body") {
       return c.json({ ok: true, id: "ord_new", sku, qty, by: c.get("userId") })
     },
   )
-  serveFetch(app.fetch.bind(app), port)
-} else if (framework === "elysia") {
-  const { Elysia, t } = await import("elysia")
-  const { WebStandardAdapter } = await import("elysia/adapter/web-standard")
-  const app = new Elysia({ adapter: WebStandardAdapter })
-    .onAfterHandle(({ set, request }) => {
-      set.headers["x-content-type-options"] = "nosniff"
-      set.headers["x-frame-options"] = "DENY"
-      set.headers["referrer-policy"] = "no-referrer"
-      set.headers.vary = "Origin"
-      set.headers["access-control-allow-origin"] = "https://app.example.com"
-      set.headers["access-control-allow-credentials"] = "true"
-      set.headers["x-request-id"] = request.headers.get("x-request-id") ?? crypto.randomUUID()
-    })
-    .derive(({ request, cookie, status }) => {
-      const auth = request.headers.get("authorization")
-      if (auth === null || !auth.startsWith("Bearer ") || auth.length < 24) {
-        return status(401, { ok: false, error: "unauthorized" }) as never
-      }
-      return { userId: auth.slice(7, 19), theme: cookie.theme?.value ?? "light" }
-    })
-    .get(
-      "/api/orders",
-      ({ query, userId, theme }) => ({
-        user: userId,
-        theme,
-        orders: ORDERS.slice(0, Number(query.limit) || 10),
-        total: ORDERS.length,
-      }),
-      { query: t.Object({ limit: t.String() }) },
-    )
-    .post(
-      "/api/orders",
-      ({ body, userId }) => ({ ok: true, id: "ord_new", sku: body.sku, qty: body.qty, by: userId }),
-      { body: t.Object({ sku: t.String(), qty: t.Number(), note: t.String() }) },
-    )
-  serveFetch(app.fetch.bind(app), port)
-} else if (framework === "elysia-body") {
-  const { Elysia, t } = await import("elysia")
-  const { WebStandardAdapter } = await import("elysia/adapter/web-standard")
-  const app = new Elysia({ adapter: WebStandardAdapter })
-    .onAfterHandle(({ set, request }) => {
-      set.headers["x-content-type-options"] = "nosniff"
-      set.headers["x-frame-options"] = "DENY"
-      set.headers["referrer-policy"] = "no-referrer"
-      set.headers.vary = "Origin"
-      set.headers["access-control-allow-origin"] = "https://app.example.com"
-      set.headers["access-control-allow-credentials"] = "true"
-      set.headers["x-request-id"] = request.headers.get("x-request-id") ?? crypto.randomUUID()
-    })
-    // Elysia's body-observing tier: mapResponse replaces the framework's own serialization - the
-    // plugin serializes the value itself (how Elysia's compression/etag plugins work).
-    .mapResponse(({ response, set }) => {
-      if (response instanceof Response) return undefined
-      const text = typeof response === "string" ? response : JSON.stringify(response)
-      set.headers["x-body-hash"] = hash(text)
-      // nifra-expect raw-response - adapter benchmark owns serialization
-      return new Response(text, {
-        headers: {
-          "content-type": typeof response === "string" ? "text/plain" : "application/json",
-        },
-      })
-    })
-    .derive(({ request, cookie, status }) => {
-      const auth = request.headers.get("authorization")
-      if (auth === null || !auth.startsWith("Bearer ") || auth.length < 24) {
-        return status(401, { ok: false, error: "unauthorized" }) as never
-      }
-      return { userId: auth.slice(7, 19), theme: cookie.theme?.value ?? "light" }
-    })
-    .get(
-      "/api/orders",
-      ({ query, userId, theme }) => ({
-        user: userId,
-        theme,
-        orders: ORDERS.slice(0, Number(query.limit) || 10),
-        total: ORDERS.length,
-      }),
-      { query: t.Object({ limit: t.String() }) },
-    )
-    .post(
-      "/api/orders",
-      ({ body, userId }) => ({ ok: true, id: "ord_new", sku: body.sku, qty: body.qty, by: userId }),
-      { body: t.Object({ sku: t.String(), qty: t.Number(), note: t.String() }) },
-    )
   serveFetch(app.fetch.bind(app), port)
 } else if (framework === "deno-raw") {
   // NOT an `async` handler: that would return a promise for every request including the GET

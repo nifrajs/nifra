@@ -9,6 +9,7 @@
  *   bun run bench/realtime/run.ts            # full
  *   bun run bench/realtime/run.ts --quick    # lighter counts
  */
+import { elysiaCommand } from "../elysia/server.ts"
 import {
   type EchoResult,
   echoRtt,
@@ -28,7 +29,7 @@ type Target = { name: string; file: string }
 const TARGETS: readonly Target[] = [
   { name: "bun-raw", file: "serve-bun.ts" },
   { name: "nifra", file: "serve-nifra.ts" },
-  { name: "elysia", file: "serve-elysia.ts" },
+  { name: "elysia", file: "elysia-app.ts" },
   { name: "hono", file: "serve-hono.ts" },
 ]
 
@@ -61,7 +62,11 @@ async function waitReady(proc: Bun.Subprocess, timeoutMs = 15_000): Promise<void
 }
 
 async function measure(target: Target, port: number): Promise<Row> {
-  const proc = Bun.spawn(["bun", `${HERE}${target.file}`, String(port)], {
+  const command =
+    target.name === "elysia"
+      ? elysiaCommand("realtime", "bun", port)
+      : ["bun", `${HERE}${target.file}`, String(port)]
+  const proc = Bun.spawn(command, {
     stdout: "pipe",
     stderr: "pipe",
   })

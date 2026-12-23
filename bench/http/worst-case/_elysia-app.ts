@@ -30,11 +30,6 @@ export function makeWorstElysiaApp(
   return app
     .get(
       "/orgs/:org/projects/:proj/tasks/:id",
-      ({ params, query, requestId, set }) => {
-        set.headers["x-request-id"] = requestId
-        set.headers["x-trace"] = query.trace
-        return { org: params.org, proj: params.proj, id: params.id, verbose: query.verbose }
-      },
       {
         params: t.Object({
           org: t.String({ pattern: "^[a-z]+$" }),
@@ -43,19 +38,14 @@ export function makeWorstElysiaApp(
         }),
         query: t.Object({ verbose: t.String(), trace: t.String() }),
       },
+      ({ params, query, requestId, set }) => {
+        set.headers["x-request-id"] = requestId
+        set.headers["x-trace"] = query.trace
+        return { org: params.org, proj: params.proj, id: params.id, verbose: query.verbose }
+      },
     )
     .post(
       "/orgs/:org/projects/:proj/tasks",
-      ({ params, body, requestId, set }) => {
-        set.headers["x-request-id"] = requestId
-        set.headers["x-count"] = String(body.items.length)
-        return {
-          org: params.org,
-          proj: params.proj,
-          count: body.items.length,
-          first: body.items[0]?.title ?? "",
-        }
-      },
       {
         params: t.Object({
           org: t.String({ pattern: "^[a-z]+$" }),
@@ -71,6 +61,16 @@ export function makeWorstElysiaApp(
             }),
           ),
         }),
+      },
+      ({ params, body, requestId, set }) => {
+        set.headers["x-request-id"] = requestId
+        set.headers["x-count"] = String(body.items.length)
+        return {
+          org: params.org,
+          proj: params.proj,
+          count: body.items.length,
+          first: body.items[0]?.title ?? "",
+        }
       },
     )
 }

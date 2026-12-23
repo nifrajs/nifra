@@ -17,6 +17,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 import { gzipSync } from "bun"
 import { kitEntries } from "../../scripts/kit-entry.ts"
+import { aotPlugin } from "../elysia/plugin.ts"
 import { benchmarkTarget } from "../target.ts"
 
 const selected = benchmarkTarget(process.argv.slice(2))
@@ -74,6 +75,10 @@ async function measure(
       // inject this define, so framework dev-only branches (guarded by `process.env.NODE_ENV`)
       // dead-code-eliminate. Measuring without it over-counts what actually ships.
       define: { "process.env.NODE_ENV": '"production"' },
+      // Elysia 2 is measured the way it ships: compiled ahead of time.
+      ...(source.includes('from "elysia"') && opts.target === "bun"
+        ? { plugins: [aotPlugin(entry, { target: "bun" })] }
+        : {}),
       ...(opts.attribution ? { metafile: true } : {}),
       ...(opts.external ? { external: opts.external } : {}),
       ...(opts.conditions ? { conditions: opts.conditions } : {}),

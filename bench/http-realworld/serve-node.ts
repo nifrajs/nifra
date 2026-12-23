@@ -8,7 +8,7 @@
  * Elysia's `mapResponse`, Express's `res.json` wrap, Hono's buffer-and-rewrap middleware shape, and
  * inline for the raw ceiling. The nifra counterpart lives in serve-node-nifra.ts (`body` arg).
  *
- *   node bench/http-realworld/serve-node.ts <fastify|hono|express|elysia|node-raw|*-body> <port>
+ *   node bench/http-realworld/serve-node.ts <fastify|hono|express|node-raw|*-body> <port>
  */
 import type { ServerResponse } from "node:http"
 import { createServer } from "node:http"
@@ -18,7 +18,7 @@ const port = Number(process.argv[3])
 
 if (!Number.isInteger(port)) {
   throw new Error(
-    "usage: node bench/http-realworld/serve-node.ts <fastify|hono|express|elysia|node-raw|*-body> <port>",
+    "usage: node bench/http-realworld/serve-node.ts <fastify|hono|express|node-raw|*-body> <port>",
   )
 }
 
@@ -428,90 +428,6 @@ if (framework === "fastify") {
     res.json({ ok: true, id: "ord_new", sku: body.sku, qty: body.qty, by: who.userId })
   })
   app.listen(port)
-} else if (framework === "elysia") {
-  const { Elysia, t } = await import("elysia")
-  const { node } = await import("@elysiajs/node")
-  new Elysia({ adapter: node() })
-    .onAfterHandle(({ set, request }) => {
-      set.headers["x-content-type-options"] = "nosniff"
-      set.headers["x-frame-options"] = "DENY"
-      set.headers["referrer-policy"] = "no-referrer"
-      set.headers.vary = "Origin"
-      set.headers["access-control-allow-origin"] = "https://app.example.com"
-      set.headers["access-control-allow-credentials"] = "true"
-      set.headers["x-request-id"] = request.headers.get("x-request-id") ?? crypto.randomUUID()
-    })
-    .derive(({ request, cookie, status }) => {
-      const auth = request.headers.get("authorization")
-      if (auth === null || !auth.startsWith("Bearer ") || auth.length < 24) {
-        return status(401, { ok: false, error: "unauthorized" }) as never
-      }
-      return { userId: auth.slice(7, 19), theme: cookie.theme?.value ?? "light" }
-    })
-    .get(
-      "/api/orders",
-      ({ query, userId, theme }) => ({
-        user: userId,
-        theme,
-        orders: ORDERS.slice(0, Number(query.limit) || 10),
-        total: ORDERS.length,
-      }),
-      { query: t.Object({ limit: t.String() }) },
-    )
-    .post(
-      "/api/orders",
-      ({ body, userId }) => ({ ok: true, id: "ord_new", sku: body.sku, qty: body.qty, by: userId }),
-      { body: t.Object({ sku: t.String(), qty: t.Number(), note: t.String() }) },
-    )
-    .listen(port)
-} else if (framework === "elysia-body") {
-  const { Elysia, t } = await import("elysia")
-  const { node } = await import("@elysiajs/node")
-  new Elysia({ adapter: node() })
-    .onAfterHandle(({ set, request }) => {
-      set.headers["x-content-type-options"] = "nosniff"
-      set.headers["x-frame-options"] = "DENY"
-      set.headers["referrer-policy"] = "no-referrer"
-      set.headers.vary = "Origin"
-      set.headers["access-control-allow-origin"] = "https://app.example.com"
-      set.headers["access-control-allow-credentials"] = "true"
-      set.headers["x-request-id"] = request.headers.get("x-request-id") ?? crypto.randomUUID()
-    })
-    // Elysia's body-observing tier: mapResponse replaces the framework's own serialization - the
-    // plugin serializes the value itself (how Elysia's compression/etag plugins work).
-    .mapResponse(({ response, set }) => {
-      if (response instanceof Response) return undefined
-      const text = typeof response === "string" ? response : JSON.stringify(response)
-      set.headers["x-body-hash"] = hash(text)
-      return new Response(text, {
-        headers: {
-          "content-type": typeof response === "string" ? "text/plain" : "application/json",
-        },
-      })
-    })
-    .derive(({ request, cookie, status }) => {
-      const auth = request.headers.get("authorization")
-      if (auth === null || !auth.startsWith("Bearer ") || auth.length < 24) {
-        return status(401, { ok: false, error: "unauthorized" }) as never
-      }
-      return { userId: auth.slice(7, 19), theme: cookie.theme?.value ?? "light" }
-    })
-    .get(
-      "/api/orders",
-      ({ query, userId, theme }) => ({
-        user: userId,
-        theme,
-        orders: ORDERS.slice(0, Number(query.limit) || 10),
-        total: ORDERS.length,
-      }),
-      { query: t.Object({ limit: t.String() }) },
-    )
-    .post(
-      "/api/orders",
-      ({ body, userId }) => ({ ok: true, id: "ord_new", sku: body.sku, qty: body.qty, by: userId }),
-      { body: t.Object({ sku: t.String(), qty: t.Number(), note: t.String() }) },
-    )
-    .listen(port)
 } else if (framework === "node-raw") {
   // The Node ceiling: node:http, manual routing + auth + validation. Same work, no framework.
   const server = createServer((req, res) => {
