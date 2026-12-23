@@ -65,7 +65,10 @@ describe("backend extraction", () => {
     "\\",
     "/",
   )
-  const SCHEMA = new URL("../../schema/src/index.ts", import.meta.url).pathname
+  const SCHEMA = fileURLToPath(new URL("../../schema/src/index.ts", import.meta.url)).replaceAll(
+    "\\",
+    "/",
+  )
   const files = {
     "backend/policy.ts": `
 export interface Actor { readonly tenantId: string; readonly role: "guest" | "member" | "admin"; readonly level: number }
