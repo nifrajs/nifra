@@ -60,6 +60,19 @@ function extractSimpleBindingName(stmt: ts.Statement): string | undefined {
   return decl.name.text
 }
 
+/** Every name a variable statement binds, destructured ones included. */
+function boundNames(stmt: ts.Statement): readonly string[] {
+  if (!ts.isVariableStatement(stmt)) return []
+  const names: string[] = []
+  const collect = (name: ts.BindingName): void => {
+    if (ts.isIdentifier(name)) names.push(name.text)
+    else
+      for (const element of name.elements) if (ts.isBindingElement(element)) collect(element.name)
+  }
+  for (const declaration of stmt.declarationList.declarations) collect(declaration.name)
+  return names
+}
+
 /**
  * Extract the pure decision region from a TypeScript function source string.
  */
@@ -102,8 +115,10 @@ export function slicePureDecisionCore(fnSource: string): PureSliceResult {
     const hasIo = containsAwaitOrIo(stmt, sf)
     if (phase === "pre-io") {
       if (hasIo) {
-        const binding = extractSimpleBindingName(stmt)
-        if (binding !== undefined && !params.includes(binding)) params.push(binding)
+        for (const name of boundNames(stmt)) {
+          if (!SAFE_IDENT_RE.test(name)) return { ok: false, reason: "unsupported-parameter" }
+          if (!params.includes(name)) params.push(name)
+        }
         continue
       }
       phase = "pure"

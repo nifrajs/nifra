@@ -9,7 +9,12 @@
  */
 
 import { createHash } from "node:crypto"
-import { type ReflectedRoute, reflectRouteSites, reflectRoutes } from "@nifrajs/core/reflection"
+import {
+  type ReflectedRoute,
+  reflectHooks,
+  reflectRouteSites,
+  reflectRoutes,
+} from "@nifrajs/core/reflection"
 import {
   type AnyProofDefinition,
   type DomainType,
@@ -19,7 +24,7 @@ import {
   v,
 } from "@nifrajs/verify-core"
 import type { DiscoveredModule, DiscoveredProject } from "./discover.ts"
-import { moduleSlug } from "./discover.ts"
+import { moduleSlug, scalarDomain } from "./discover.ts"
 import { createModuleImporter } from "./import-cache.ts"
 import { sourcePredicate } from "./predicate.ts"
 import { routeAnswersWith } from "./route-binding.ts"
@@ -42,7 +47,16 @@ export interface BackendExtractResult {
 
 const POLICY_FN_NAME_RE =
   /^(?:can[A-Z]|authorize|isAllowed|allow[A-Z]|checkAuth|.*Guard$|.*Policy$)/
-const STRING_LITERAL_UNION_RE = /^["'][^"']+["'](?:\s*\|\s*["'][^"']+["'])+$/
+// Each can answer in the handler's place, rewrite its answer, or change what the handler reads.
+const REPLACING_HOOKS: ReadonlySet<string> = new Set([
+  "onRequest",
+  "around",
+  "derive",
+  "beforeHandle",
+  "afterHandle",
+  "onError",
+  "onResponse",
+])
 
 function parseFieldTypeToDomain(
   typeText: string,
@@ -50,23 +64,8 @@ function parseFieldTypeToDomain(
   seen: ReadonlySet<string> = new Set(),
 ): DomainType | undefined {
   const cleaned = typeText.replace(/^readonly\s+/, "").trim()
-  if (cleaned === "boolean") return v.bool()
-  // A TypeScript `number` may be fractional and a `string` may be empty: neither is narrowed.
-  if (cleaned === "number") return v.real()
-  if (cleaned === "string") return v.string()
-  if (STRING_LITERAL_UNION_RE.test(cleaned)) {
-    const values = cleaned
-      .split("|")
-      .map((part) => part.trim().slice(1, -1))
-      .filter((item) => item.length > 0)
-    const [first, ...rest] = values
-    if (first !== undefined) return v.enum(first, ...rest)
-  }
-  const alias = mod.typeAliases[cleaned]
-  if (alias?.stringLiterals !== undefined && alias.stringLiterals.length > 0) {
-    const [first, ...rest] = alias.stringLiterals
-    if (first !== undefined) return v.enum(first, ...rest)
-  }
+  const scalar = scalarDomain(cleaned, mod)
+  if (scalar !== undefined) return scalar
   const nested = mod.interfaces[cleaned]
   // A type that reaches itself has no finite domain.
   if (nested !== undefined && !seen.has(cleaned)) {
@@ -290,6 +289,13 @@ export async function extractBackendProofs(
     }
   }
 
+  const hooked = new Map(
+    (options.source === undefined ? [] : reflectHooks(options.source).routes).map((route) => [
+      `${route.method.toUpperCase()} ${route.path}`,
+      route.hooks.find((hook) => REPLACING_HOOKS.has(hook.kind))?.kind,
+    ]),
+  )
+
   // 2. Auto-extract Z3 SMT contract proofs for routes whose input/response schemas match pure helpers
   for (const route of routes) {
     const routeKey = `${route.method.toUpperCase()} ${route.path}`
@@ -299,15 +305,24 @@ export async function extractBackendProofs(
     if (input === undefined || responseSchema === undefined) continue
     const inputDomains = input.domains
 
+    const replacing = hooked.get(routeKey)
+    if (replacing !== undefined) {
+      skipped.push(`${routeKey}: a ${replacing} hook can replace what the handler answers`)
+      continue
+    }
+
     const inputKeys = Object.keys(inputDomains).sort().join(",")
-    for (const mod of backendPureModules) {
-      const matchingFn = mod.exportedFunctions.find(
-        (fn) =>
-          !fn.isAsync &&
-          fn.params.length > 0 &&
-          [...fn.params.map((p) => p.name)].sort().join(",") === inputKeys,
-      )
-      if (matchingFn === undefined) continue
+    const candidates = backendPureModules.flatMap((mod) =>
+      mod.exportedFunctions
+        .filter(
+          (fn) =>
+            !fn.isAsync &&
+            fn.params.length > 0 &&
+            [...fn.params.map((p) => p.name)].sort().join(",") === inputKeys,
+        )
+        .map((matchingFn) => ({ mod, matchingFn })),
+    )
+    for (const { mod, matchingFn } of candidates) {
       const helperParams = matchingFn.params.map((p) => p.name)
       if (site === undefined) {
         // The CLI records sites while it loads the app; another caller has to ask for them.
@@ -424,6 +439,7 @@ export async function extractBackendProofs(
         }
       }
       for (const field of numFields) {
+        if (excludeSet.has(`nonNegative_${field}`)) continue
         terminalInvariants[`nonNegative_${field}`] = (state) =>
           // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: shape verified by preceding runtime/AST guard or local contract.
           typeof state[field] === "number" && (state[field] as number) >= 0

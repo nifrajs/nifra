@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { buildExplainReport, minimizeCounterexampleTrace } from "../../cli/src/verify-tool.ts"
+import { buildExplainReport } from "../../cli/src/verify-tool.ts"
 import {
   autoExtractProjectProofs,
   BoundaryAssumptionError,
@@ -293,14 +293,8 @@ describe("Track 3A & 3B: pure-core AST slicer & TLA error classification", () =>
   })
 })
 
-describe("Track 5A: explain report & trace minimization", () => {
-  test("minimizes redundant trace steps and builds structured repair payload with readOnlySpecFiles", () => {
-    expect(minimizeCounterexampleTrace(["init", "noop", "noop", "submit", "submit"])).toEqual([
-      "init",
-      "noop",
-      "submit",
-    ])
-
+describe("Track 5A: explain report", () => {
+  test("keeps repeated events and builds a repair payload with readOnlySpecFiles", () => {
     const explain = buildExplainReport({
       ok: false,
       obligations: [
@@ -328,7 +322,7 @@ describe("Track 5A: explain report & trace minimization", () => {
 
     expect(explain.ok).toBe(false)
     expect(explain.readOnlySpecFiles).toContain("nifra.assurance.ts")
-    expect(explain.failingObligations[0]?.minimizedTrace).toEqual(["open", "submit"])
+    expect(explain.failingObligations[0]?.minimizedTrace).toEqual(["open", "open", "submit"])
     expect(explain.repairCommand).toBe(
       "bunx nifra verify --replay .nifra/replays/verify-1234567890abcdef.json",
     )

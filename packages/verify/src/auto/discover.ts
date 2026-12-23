@@ -9,7 +9,7 @@
 import { existsSync } from "node:fs"
 import { lstat, open, readdir, realpath } from "node:fs/promises"
 import { isAbsolute, join, relative, resolve } from "node:path"
-import { type BoundaryAxiom, defineBoundaryAxiom } from "@nifrajs/verify-core"
+import { type BoundaryAxiom, type DomainType, defineBoundaryAxiom, v } from "@nifrajs/verify-core"
 import ts from "typescript"
 import { checkVerifiedSubset } from "../index.ts"
 
@@ -157,6 +157,33 @@ function extractStringUnion(typeNode: ts.TypeNode): readonly string[] | undefine
     return literals.length > 0 ? literals : undefined
   }
   return undefined
+}
+
+/** The decoded values of an inline string-literal union, as written in a type position. */
+export function stringLiteralsOf(typeText: string): readonly string[] | undefined {
+  const source = ts.createSourceFile(
+    "union.ts",
+    `type T = ${typeText}`,
+    ts.ScriptTarget.Latest,
+    true,
+  )
+  const [alias] = source.statements
+  return alias !== undefined && ts.isTypeAliasDeclaration(alias)
+    ? extractStringUnion(alias.type)
+    : undefined
+}
+
+/**
+ * The domain of a type that needs no structural walk. A TypeScript `number` may be fractional and a
+ * `string` may be empty, so neither is narrowed.
+ */
+export function scalarDomain(typeText: string, mod: DiscoveredModule): DomainType | undefined {
+  if (typeText === "boolean") return v.bool()
+  if (typeText === "number") return v.real()
+  if (typeText === "string") return v.string()
+  const [first, ...rest] =
+    stringLiteralsOf(typeText) ?? mod.typeAliases[typeText]?.stringLiterals ?? []
+  return first === undefined ? undefined : v.enum(first, ...rest)
 }
 
 function inspectModuleAst(absPath: string, relPath: string, content: string): DiscoveredModule {

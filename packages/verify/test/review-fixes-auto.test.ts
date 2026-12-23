@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { reflectRouteSites } from "@nifrajs/core/reflection"
+import { extractBackendProofs } from "../src/auto/backend-extract.ts"
 import { extractDiffEquivalenceProofs } from "../src/auto/diff-equivalence.ts"
 import { discoverVerifiableModules } from "../src/auto/discover.ts"
 import { createModuleImporter } from "../src/auto/import-cache.ts"
@@ -92,6 +93,48 @@ describe("a route proof needs a handler that answers with the helper", () => {
   test("a registration on another application binds nothing", async () => {
     const unused = `export const other = server().post("/refund", (c) => ${CALL})`
     expect(await bound("() => ({ remaining: -1 })", unused)).toBe(false)
+  })
+})
+
+describe("route contract extraction", () => {
+  const extract = async (chain: string) => {
+    const cwd = await project({
+      "backend/policy.ts": `export function other(balance: number, amount: number) { return { left: balance } }
+export function refund(balance: number, amount: number) { return { left: balance - amount } }
+`,
+      "backend/app.ts": `import { server } from "${CORE}"
+import { refund } from "./policy.ts"
+const int = { type: "integer", minimum: 0, maximum: 9 }
+const shape = (properties: object) => ({
+  "~standard": { version: 1 as const, vendor: "t", validate: (value: unknown) => ({ value }) },
+  jsonSchema: { type: "object", properties, required: Object.keys(properties) },
+})
+export const app = server()${chain}.post(
+  "/refund",
+  { body: shape({ balance: int, amount: int }), response: shape({ left: int }) },
+  (c) => refund(c.body.balance, c.body.amount),
+)
+`,
+    })
+    process.env.NIFRA_ROUTE_SITES = "1"
+    const loaded = await import(join(cwd, "backend/app.ts")).finally(() => {
+      delete process.env.NIFRA_ROUTE_SITES
+    })
+    return extractBackendProofs(await discoverVerifiableModules(cwd), { source: loaded.app })
+  }
+
+  test("a helper declared after a same-shaped one still proves the route", async () => {
+    expect((await extract("")).routesAutoProved).toBe(1)
+  })
+
+  test.each([
+    ".onResponse(() => new Response('{}'))",
+    ".afterHandle(() => ({ left: -1 }))",
+    ".beforeHandle(() => undefined)",
+  ])("a route behind %s is left unproved", async (hook) => {
+    const report = await extract(hook)
+    expect(report.routesAutoProved).toBe(0)
+    expect(report.skipped.join("\n")).toContain("hook can replace")
   })
 })
 

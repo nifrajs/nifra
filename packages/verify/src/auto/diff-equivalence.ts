@@ -15,7 +15,7 @@ import {
 } from "@nifrajs/verify-core"
 import ts from "typescript"
 import type { DiscoveredModule, DiscoveredProject } from "./discover.ts"
-import { moduleSlug } from "./discover.ts"
+import { moduleSlug, scalarDomain } from "./discover.ts"
 
 const SAFE_GIT_REF_RE = /^[A-Za-z0-9._/~^-]+$/
 
@@ -51,12 +51,26 @@ function assertBaseline(cwd: string, baseRef: string): void {
   )
 }
 
+interface FunctionSource {
+  readonly source: string
+  readonly paramCount: number
+  /** Async and generator functions answer with a wrapper the extracted arrow would not have. */
+  readonly wrapped: boolean
+}
+
+function isWrapped(node: ts.FunctionLikeDeclaration): boolean {
+  return (
+    node.asteriskToken !== undefined ||
+    ts.getModifiers(node)?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) === true
+  )
+}
+
 function extractExportedFunctionSources(
   relPath: string,
   content: string,
-): ReadonlyMap<string, { readonly source: string; readonly paramCount: number }> {
+): ReadonlyMap<string, FunctionSource> {
   const sf = ts.createSourceFile(relPath, content, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
-  const out = new Map<string, { readonly source: string; readonly paramCount: number }>()
+  const out = new Map<string, FunctionSource>()
 
   for (const stmt of sf.statements) {
     const isExp =
@@ -69,6 +83,7 @@ function extractExportedFunctionSources(
       out.set(stmt.name.text, {
         source: `(${params}) => ${stmt.body.getText(sf)}`,
         paramCount: stmt.parameters.length,
+        wrapped: isWrapped(stmt),
       })
     } else if (ts.isVariableStatement(stmt)) {
       for (const decl of stmt.declarationList.declarations) {
@@ -80,6 +95,7 @@ function extractExportedFunctionSources(
           out.set(decl.name.text, {
             source: decl.initializer.getText(sf),
             paramCount: decl.initializer.parameters.length,
+            wrapped: isWrapped(decl.initializer),
           })
         }
       }
@@ -95,30 +111,8 @@ function inferSimpleDomain(
 ): DomainType | undefined {
   if (typeText === undefined) return undefined
   const cleaned = typeText.replace(/^readonly\s+/, "").trim()
-  if (cleaned === "boolean") return v.bool()
-  if (cleaned === "number") return v.real()
-  if (cleaned === "string") return v.string()
-  if (cleaned.includes("|")) {
-    const parts = cleaned.split("|").map((p) => p.trim())
-    const literals: string[] = []
-    for (const part of parts) {
-      const m = /^["']([^"']+)["']$/.exec(part)
-      if (m?.[1] === undefined) {
-        literals.length = 0
-        break
-      }
-      literals.push(m[1])
-    }
-    if (literals.length > 0) {
-      const [first, ...rest] = literals
-      if (first !== undefined) return v.enum(first, ...rest)
-    }
-  }
-  const alias = mod.typeAliases[cleaned]
-  if (alias?.stringLiterals !== undefined && alias.stringLiterals.length > 0) {
-    const [first, ...rest] = alias.stringLiterals
-    if (first !== undefined) return v.enum(first, ...rest)
-  }
+  const scalar = scalarDomain(cleaned, mod)
+  if (scalar !== undefined) return scalar
   const iface = mod.interfaces[cleaned]
   // A type that reaches itself has no finite domain.
   if (iface !== undefined && !seen.has(cleaned)) {
@@ -155,7 +149,13 @@ export function extractDiffEquivalenceProofs(
       if (fnMeta.isAsync) continue
       const before = baseFns.get(fnMeta.name)
       const after = headFns.get(fnMeta.name)
-      if (before === undefined || after === undefined || before.source === after.source) continue
+      if (before === undefined || after === undefined) continue
+      // Checked before the sources are compared: dropping `async` leaves the text identical.
+      if (before.wrapped || after.wrapped) {
+        skipped.push(`${mod.relPath}#${fnMeta.name}: async or generator revision is not modelled`)
+        continue
+      }
+      if (before.source === after.source) continue
       if (before.paramCount !== after.paramCount) {
         skipped.push(
           `${mod.relPath}#${fnMeta.name}: signature arity changed (${before.paramCount} -> ${after.paramCount})`,

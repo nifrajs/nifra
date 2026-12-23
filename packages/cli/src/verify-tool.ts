@@ -10,7 +10,7 @@ import { sha256Hex } from "@nifrajs/verify-core"
 
 import { existsSync } from "node:fs"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { isAbsolute, join, relative, resolve } from "node:path"
+import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import { type FormalVerificationConfig, matchesAssuranceSelector } from "@nifrajs/core/assurance"
 import type { CapabilityDefinition } from "@nifrajs/core/capabilities"
 import { parseNifraManifest } from "@nifrajs/core/manifest"
@@ -58,6 +58,7 @@ import {
 import { loadAssuranceConfig } from "./assure.ts"
 import { type Diagnostic, toSarifLog } from "./diagnostics.ts"
 import { DEFAULT_MANIFEST_FILE } from "./manifest-tool.ts"
+import { writeTargetOf } from "./project-path.ts"
 
 export const DEFAULT_PROOF_FILE = "nifra.proof.json"
 
@@ -132,9 +133,13 @@ function capabilityMap(
   return new Map((definitions ?? []).map((definition) => [definition.id, definition]))
 }
 
+// Compared after symlinks are followed: a link inside the project can name a file outside it.
 function isInsideProject(cwd: string, targetAbs: string): boolean {
-  const rel = relative(cwd, targetAbs)
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))
+  const root = writeTargetOf(cwd)
+  const target = writeTargetOf(targetAbs)
+  if (root === undefined || target === undefined) return false
+  const rel = relative(root, target)
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
 }
 
 function isPolicyProof(value: unknown): value is PolicyProofDefinition {
@@ -210,21 +215,6 @@ function isEquivalenceProof(value: unknown): value is EquivalenceProofDefinition
 }
 
 /**
- * Minimize a counterexample action trace by removing consecutive duplicate/no-op steps
- * while preserving the first and final violating step.
- */
-export function minimizeCounterexampleTrace(trace: readonly string[]): readonly string[] {
-  if (trace.length <= 2) return Object.freeze([...trace])
-  const out: string[] = []
-  for (const step of trace) {
-    if (out.length === 0 || out[out.length - 1] !== step) {
-      out.push(step)
-    }
-  }
-  return Object.freeze(out)
-}
-
-/**
  * Build a structured agent-repair payload (`--explain`) that pairs failing obligations with
  * minimized traces, replay files, and explicit read-only spec guardrails.
  */
@@ -262,9 +252,7 @@ export function buildExplainReport(
         status: ob.status,
         // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
         ...(ob.counterexample === undefined ? {} : { counterexample: ob.counterexample }),
-        ...(rawActions === undefined
-          ? {}
-          : { minimizedTrace: minimizeCounterexampleTrace(rawActions) }),
+        ...(rawActions === undefined ? {} : { minimizedTrace: Object.freeze(rawActions) }),
         ...(ob.error === undefined ? {} : { error: ob.error }),
         suggestedFixes: Object.freeze([...new Set(suggestedFixes)]),
       }),

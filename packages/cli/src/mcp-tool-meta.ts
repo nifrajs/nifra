@@ -32,7 +32,7 @@ const EXECUTE: McpToolAnnotations = {
 
 const DIR = "Project subdirectory to run in, relative to the project root this server serves."
 const JSON_RESULT = "Return the structured JSON result instead of the human-readable report."
-const CONFIG = "Config file to read instead of the project's default nifra.config.ts."
+const CONFIG = "Config file to read instead of the project's default nifra.assurance.ts."
 const TARGET = "Deploy target to judge against (bun, node, deno, cloudflare, vercel)."
 
 interface ToolMeta {

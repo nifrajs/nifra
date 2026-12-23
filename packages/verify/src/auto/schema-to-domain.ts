@@ -14,6 +14,34 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
+const UNSAMPLED_KEYWORDS = [
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "multipleOf",
+  "pattern",
+  "format",
+  "allOf",
+  "anyOf",
+  "oneOf",
+  "not",
+] as const
+
+const RESPONSE_BOUNDS = [
+  ["minimum", ">="],
+  ["maximum", "<="],
+  ["exclusiveMinimum", ">"],
+  ["exclusiveMaximum", "<"],
+] as const
+
+type BoundOperator = (typeof RESPONSE_BOUNDS)[number][1]
+
+const HOLDS: Readonly<Record<BoundOperator, (held: number, bound: number) => boolean>> = {
+  ">=": (held, bound) => held >= bound,
+  "<=": (held, bound) => held <= bound,
+  ">": (held, bound) => held > bound,
+  "<": (held, bound) => held < bound,
+}
+
 function asFiniteNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined
 }
@@ -117,6 +145,9 @@ export function synthesizeRepresentativeInputs(
     return Object.freeze([false, true].slice(0, limit))
   }
 
+  // A sample that violates a constraint is not an input the route accepts, so give none.
+  if (UNSAMPLED_KEYWORDS.some((keyword) => schema[keyword] !== undefined)) return Object.freeze([])
+
   if (type === "integer" || type === "number") {
     const rawMin = asFiniteNumber(schema.minimum)
     const rawMax = asFiniteNumber(schema.maximum)
@@ -137,10 +168,11 @@ export function synthesizeRepresentativeInputs(
   if (type === "string") {
     const minLength = asFiniteNumber(schema.minLength) ?? 0
     // A shorter sample would not be a valid input; past a small bound, give none.
-    if (minLength > 1024) return Object.freeze([])
-    const base = "a".repeat(Math.max(1, minLength))
-    const second = "b".repeat(Math.max(1, minLength))
-    return Object.freeze([base, second].slice(0, limit))
+    const maxLength = asFiniteNumber(schema.maxLength) ?? Number.POSITIVE_INFINITY
+    if (minLength > 1024 || minLength > maxLength) return Object.freeze([])
+    const length = Math.min(Math.max(1, minLength), maxLength)
+    const samples = length === 0 ? [""] : ["a".repeat(length), "b".repeat(length)]
+    return Object.freeze(samples.slice(0, limit))
   }
 
   if (type === "object" && isRecord(schema.properties)) {
@@ -175,8 +207,9 @@ export function synthesizeRepresentativeInputs(
 
 /**
  * Build a pure SMT-compilable postcondition function source string from a response JSON Schema,
- * verifying that returned top-level numeric fields stay within their declared `minimum` and
- * `maximum`. String lengths and other constraints are not checked.
+ * verifying that returned top-level numeric fields stay within their declared inclusive and
+ * exclusive bounds. String lengths and other constraints are not checked. A numeric bound it cannot
+ * express yields no postcondition, which leaves the route unproved.
  */
 export function buildResponseBoundPostcondition(
   responseSchema: JsonSchema | undefined,
@@ -201,25 +234,25 @@ export function buildResponseBoundPostcondition(
     seenParams.add(name)
   }
 
-  const checks: { readonly key: string; readonly atLeast: boolean; readonly bound: number }[] = []
+  const checks: { readonly key: string; readonly op: BoundOperator; readonly bound: number }[] = []
   for (const [key, propSchema] of Object.entries(responseSchema.properties)) {
     if (!SAFE_IDENT_RE.test(key) || !isRecord(propSchema)) continue
     if (propSchema.type === "integer" || propSchema.type === "number") {
-      const min = asFiniteNumber(propSchema.minimum)
-      const max = asFiniteNumber(propSchema.maximum)
-      if (min !== undefined) checks.push({ key, atLeast: true, bound: min })
-      if (max !== undefined) checks.push({ key, atLeast: false, bound: max })
+      if (propSchema.multipleOf !== undefined) return undefined
+      for (const [keyword, op] of RESPONSE_BOUNDS) {
+        if (propSchema[keyword] === undefined) continue
+        const bound = asFiniteNumber(propSchema[keyword])
+        if (bound === undefined) return undefined
+        checks.push({ key, op, bound })
+      }
     }
   }
 
   if (checks.length === 0) return undefined
   return sourcePredicate(
     [...paramNames, "__result"],
-    checks.map((c) => `__result.${c.key} ${c.atLeast ? ">=" : "<="} ${c.bound}`).join(" && "),
+    checks.map((c) => `__result.${c.key} ${c.op} ${c.bound}`).join(" && "),
     (args) =>
-      checks.every((c) => {
-        const held = Number(Reflect.get(Object(args.at(-1)), c.key))
-        return c.atLeast ? held >= c.bound : held <= c.bound
-      }),
+      checks.every((c) => HOLDS[c.op](Number(Reflect.get(Object(args.at(-1)), c.key)), c.bound)),
   )
 }

@@ -21933,7 +21933,7 @@
     "kind": "function",
     "package": "@nifrajs/verify",
     "signature": "export declare function buildResponseBoundPostcondition(responseSchema: JsonSchema | undefined, paramNames: readonly string[]): ((...args: unknown[]) => boolean) | undefined;",
-    "doc": "/**\n * Build a pure SMT-compilable postcondition function source string from a response JSON Schema,\n * verifying that returned top-level numeric fields stay within their declared `minimum` and\n * `maximum`. String lengths and other constraints are not checked.\n */"
+    "doc": "/**\n * Build a pure SMT-compilable postcondition function source string from a response JSON Schema,\n * verifying that returned top-level numeric fields stay within their declared inclusive and\n * exclusive bounds. String lengths and other constraints are not checked. A numeric bound it cannot\n * express yields no postcondition, which leaves the route unproved.\n */"
   },
   {
     "name": "buildRouteManifest",
@@ -22303,7 +22303,7 @@
     "kind": "function",
     "package": "@nifrajs/verify",
     "signature": "export declare function checkSqlTenantScope(project: DiscoveredProject, options?: SqlTenantScopeOptions): SqlTenantScopeResult;",
-    "doc": "/**\n * Statically check that Drizzle fluent `select`, `update` and `delete` chains on tenant-scoped tables\n * include a tenant filter. Raw SQL and other query forms are not inspected, so `ok: true` with\n * `queriesChecked: 0` says nothing about them.\n */"
+    "doc": "/**\n * Statically check that Drizzle fluent `select`, `update` and `delete` chains on tenant-scoped tables\n * include a tenant filter, joined tables included. Raw SQL and other query forms are not inspected, so `ok: true` with\n * `queriesChecked: 0` says nothing about them.\n */"
   },
   {
     "name": "checkTrajectoryInvariants",

@@ -17,6 +17,25 @@ function erasedImport(clause: ts.ImportClause | undefined): boolean {
   return bindings.elements.length > 0 && bindings.elements.every((element) => element.isTypeOnly)
 }
 
+/** `export { type A, type B } from "x"` leaves nothing at run time either. */
+function erasedExport(statement: ts.ExportDeclaration): boolean {
+  if (statement.isTypeOnly) return true
+  const clause = statement.exportClause
+  if (clause === undefined || !ts.isNamedExports(clause)) return false
+  return clause.elements.length > 0 && clause.elements.every((element) => element.isTypeOnly)
+}
+
+/** `import()` and `require()` load modules the static closure never sees. */
+function loadsAtRunTime(node: ts.Node): boolean {
+  if (
+    ts.isCallExpression(node) &&
+    (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+      (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+  )
+    return true
+  return ts.forEachChild(node, (child) => (loadsAtRunTime(child) ? true : undefined)) === true
+}
+
 /**
  * Whether importing `absPath` runs only code from modules inside the pure subset. Importing runs a
  * module's whole import closure, so the module's own check says nothing about that.
@@ -27,11 +46,12 @@ function closureIsPure(absPath: string, project: DiscoveredProject, seen: Set<st
   const module = project.pureModules.find((candidate) => candidate.absPath === absPath)
   if (module === undefined) return false
   const source = ts.createSourceFile(module.relPath, module.content, ts.ScriptTarget.Latest, true)
+  if (loadsAtRunTime(source)) return false
   return source.statements.every((statement) => {
     if (ts.isImportDeclaration(statement)) {
       if (erasedImport(statement.importClause)) return true
     } else if (ts.isExportDeclaration(statement)) {
-      if (statement.isTypeOnly || statement.moduleSpecifier === undefined) return true
+      if (erasedExport(statement) || statement.moduleSpecifier === undefined) return true
     } else return true
     const specifier = statement.moduleSpecifier
     if (specifier === undefined || !ts.isStringLiteral(specifier)) return false

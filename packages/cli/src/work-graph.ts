@@ -315,7 +315,7 @@ export async function collectProjectWorkGraph(
       status: level === undefined ? "skip" : level.ok ? "pass" : "fail",
       fix:
         level?.ok === false
-          ? `Run nifra ${step.level === 0 ? "check" : step.level === 5 ? "verify" : "levels"} for diagnostics`
+          ? `Run nifra ${step.level === 0 ? "check" : step.level === 5 ? "verify --verify-cert" : "levels"} for diagnostics`
           : undefined,
     }
   })

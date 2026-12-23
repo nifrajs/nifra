@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import { existsSync } from "node:fs"
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises"
+import { mkdir, readFile, symlink, unlink, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { server } from "@nifrajs/core/server"
 import { bindCommandArgv, commandMcpName, findCommandSpec } from "../src/command-catalog.ts"
@@ -135,6 +135,15 @@ describe("nifra verify and L5 gate", () => {
     expect(replay.ok).toBe(false)
     expect(replay.verification.ok).toBe(false)
     expect(replay.verification.diagnostics.map((d) => d.code)).toContain("NF-V301")
+  })
+
+  test("refuses a replay path that leaves the project through a symlink", async () => {
+    const cwd = await createVerifiedProject("replay-link")
+    const outside = createFixtureProject(FIXTURES, "replay-outside-")
+    await writeFile(join(outside, "replay.json"), JSON.stringify({ gate: "verify", case: "x" }))
+    await symlink(join(outside, "replay.json"), join(cwd, "replay.json"))
+
+    expect(runVerifyReplay(cwd, "replay.json")).rejects.toThrow("escapes project root")
   })
 
   test("rejects forbidden subset escape hatches (any / as) with NF-V002", async () => {

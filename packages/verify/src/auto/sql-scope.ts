@@ -34,11 +34,17 @@ const TENANT_COL_RE = /\b(?:tenantId|tenant_id|orgId|org_id)\b/
 const TENANT_COLUMN_NAMES = new Set(["tenantId", "tenant_id", "orgId", "org_id"])
 const TABLE_DEF_CALL_RE = /^(?:pgTable|sqliteTable|mysqlTable|table)$/
 const QUERY_START_RE = /^(?:select|update|delete)$/
+const JOIN_RE = /^(?:inner|left|right|full|cross)Join$/
+const RESTRICTING_JOIN_RE = /^(?:inner|left)Join$/
 
-function collectTenantScopedTables(project: DiscoveredProject): Set<string> {
-  const tables = new Set<string>()
+function collectTables(project: DiscoveredProject): {
+  readonly all: ReadonlySet<string>
+  readonly scoped: ReadonlySet<string>
+} {
+  const all = new Set<string>()
+  const scoped = new Set<string>()
   for (const mod of project.modules) {
-    if (mod.target !== "backend" || !TENANT_COL_RE.test(mod.content)) continue
+    if (mod.target !== "backend") continue
     const sf = ts.createSourceFile(
       mod.relPath,
       mod.content,
@@ -59,18 +65,28 @@ function collectTenantScopedTables(project: DiscoveredProject): Set<string> {
           : ts.isPropertyAccessExpression(callee)
             ? callee.name.text
             : ""
-        if (
-          TABLE_DEF_CALL_RE.test(calleeName) &&
-          TENANT_COL_RE.test(node.initializer.getText(sf))
-        ) {
-          tables.add(node.name.text)
+        if (TABLE_DEF_CALL_RE.test(calleeName)) {
+          all.add(node.name.text)
+          if (TENANT_COL_RE.test(node.initializer.getText(sf))) scoped.add(node.name.text)
         }
       }
       ts.forEachChild(node, visit)
     }
     visit(sf)
   }
-  return tables
+  return { all, scoped }
+}
+
+/** A value fixed before the query runs: a literal, or a path that does not start at a table. */
+function isRowIndependent(wrapped: ts.Expression, tables: ReadonlySet<string>): boolean {
+  const node = unwrapped(wrapped)
+  if (ts.isStringLiteralLike(node) || ts.isNumericLiteral(node)) return true
+  let root: ts.Expression = node
+  while (ts.isPropertyAccessExpression(root) || ts.isElementAccessExpression(root)) {
+    if (tables.has(root.getText())) return false
+    root = unwrapped(root.expression)
+  }
+  return ts.isIdentifier(root) && !tables.has(root.text)
 }
 
 function unwrapped(node: ts.Expression): ts.Expression {
@@ -83,19 +99,25 @@ function unwrapped(node: ts.Expression): ts.Expression {
  * Whether a `where` condition restricts rows to one tenant: an `eq` on the queried table's tenant
  * column, alone or as a term of an `and`. The column name appearing elsewhere restricts nothing.
  */
-function filtersByTenant(wrapped: ts.Expression, table: string): boolean {
+function filtersByTenant(
+  wrapped: ts.Expression,
+  table: string,
+  tables: ReadonlySet<string>,
+): boolean {
   const node = unwrapped(wrapped)
   if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression)) return false
-  if (node.expression.text === "and") return node.arguments.some((a) => filtersByTenant(a, table))
-  if (node.expression.text !== "eq") return false
-  return node.arguments
-    .map(unwrapped)
-    .some(
-      (argument) =>
-        ts.isPropertyAccessExpression(argument) &&
-        argument.expression.getText() === table &&
-        TENANT_COLUMN_NAMES.has(argument.name.text),
-    )
+  if (node.expression.text === "and")
+    return node.arguments.some((a) => filtersByTenant(a, table, tables))
+  if (node.expression.text !== "eq" || node.arguments.length !== 2) return false
+  const [left, right] = node.arguments.map(unwrapped)
+  const isColumn = (side: ts.Expression): boolean =>
+    ts.isPropertyAccessExpression(side) &&
+    side.expression.getText() === table &&
+    TENANT_COLUMN_NAMES.has(side.name.text)
+  return (
+    (isColumn(left!) && isRowIndependent(right!, tables)) ||
+    (isColumn(right!) && isRowIndependent(left!, tables))
+  )
 }
 
 /** The scoped tables by the names this module knows them under: `a`, `b` for `a as b`, `ns.a`. */
@@ -126,10 +148,12 @@ function inspectDrizzleQueries(
   relPath: string,
   content: string,
   scopedTables: ReadonlySet<string>,
+  allTables: ReadonlySet<string>,
 ): readonly ChainQuery[] {
   const results: ChainQuery[] = []
   const sf = ts.createSourceFile(relPath, content, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   const tables = localTableNames(sf, scopedTables)
+  const known = localTableNames(sf, allTables)
 
   // Visit outermost CallExpressions representing a query chain (parent is not PropertyAccessExpression)
   const visit = (node: ts.Node): void => {
@@ -140,6 +164,7 @@ function inspectDrizzleQueries(
         let op: string | undefined
         let table: string | undefined
         const conditions: ts.Expression[] = []
+        const joins: { readonly table: string; readonly on: ts.Expression | undefined }[] = []
 
         // Walk down the fluent call chain
         let cur: ts.Expression = node
@@ -152,6 +177,10 @@ function inspectDrizzleQueries(
               if (first !== undefined) conditions.push(first)
             } else if (method === "from") {
               if (tables.has(named)) table = named
+            } else if (JOIN_RE.test(method)) {
+              // Only an inner or left join's condition restricts the rows of the table it joins.
+              const on = RESTRICTING_JOIN_RE.test(method) ? cur.arguments[1] : undefined
+              if (tables.has(named)) joins.push({ table: named, on })
             } else if (QUERY_START_RE.test(method)) {
               op = method
               if ((method === "update" || method === "delete") && tables.has(named)) table = named
@@ -162,11 +191,17 @@ function inspectDrizzleQueries(
           }
         }
 
-        if (op !== undefined && table !== undefined) {
+        if (op !== undefined) {
           const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1
-          const queried = table
-          const hasTenantWhere = conditions.some((c) => filtersByTenant(c, queried))
-          results.push({ op, table, hasTenantWhere, line })
+          // A later `where` replaces an earlier one, so only a sole `where` can be relied on.
+          const where = conditions.length === 1 ? conditions[0] : undefined
+          const touched = table === undefined ? joins : [{ table, on: undefined }, ...joins]
+          for (const each of touched) {
+            const hasTenantWhere = [where, each.on].some(
+              (c) => c !== undefined && filtersByTenant(c, each.table, known),
+            )
+            results.push({ op, table: each.table, hasTenantWhere, line })
+          }
         }
       }
     }
@@ -178,7 +213,7 @@ function inspectDrizzleQueries(
 
 /**
  * Statically check that Drizzle fluent `select`, `update` and `delete` chains on tenant-scoped tables
- * include a tenant filter. Raw SQL and other query forms are not inspected, so `ok: true` with
+ * include a tenant filter, joined tables included. Raw SQL and other query forms are not inspected, so `ok: true` with
  * `queriesChecked: 0` says nothing about them.
  */
 export function checkSqlTenantScope(
@@ -186,7 +221,7 @@ export function checkSqlTenantScope(
   options: SqlTenantScopeOptions = {},
 ): SqlTenantScopeResult {
   const started = Date.now()
-  const scopedTables = collectTenantScopedTables(project)
+  const { all: allTables, scoped: scopedTables } = collectTables(project)
   if (scopedTables.size === 0) {
     return Object.freeze({
       ok: true,
@@ -205,7 +240,7 @@ export function checkSqlTenantScope(
   for (const mod of project.modules) {
     if (mod.target !== "backend") continue
     if (exemptions.has(mod.relPath)) continue
-    const queries = inspectDrizzleQueries(mod.relPath, mod.content, scopedTables)
+    const queries = inspectDrizzleQueries(mod.relPath, mod.content, scopedTables, allTables)
     if (queries.length === 0) continue
 
     queriesChecked += queries.length

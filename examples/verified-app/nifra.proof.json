@@ -1,6 +1,6 @@
 {
   "assumedBoundaries": [],
-  "contentHash": "1fc2b6e02fba7a3550ff29454445f6d69ba9d2634e62ed89a811ccf685722abd",
+  "contentHash": "556b05adeefbd730b2d1b5471ed9677a777db2cedcb6a9a718a9ed83f4e0c722",
   "manifestContentHash": "6847b4a8bbee1b2588388cd006b357cb7f64739d7efa2f442ff1a01548c95548",
   "obligations": [
     {
@@ -15,7 +15,7 @@
       "id": "auto.policy.backend.policy.canReadOrder#noCrossTenantAccess",
       "kind": "smt-authz",
       "module": "backend/policy.ts",
-      "solverMs": 6,
+      "solverMs": 7,
       "specHash": "2bcc05fd77a3ab47476fa83f6eed6e09a31f65833d61df87c148a265b94dade7",
       "status": "proved"
     },
@@ -23,7 +23,7 @@
       "id": "auto.policy.backend.policy.canReadOrder#roleMonotonicity_guest_to_member",
       "kind": "smt-authz",
       "module": "backend/policy.ts",
-      "solverMs": 5,
+      "solverMs": 6,
       "specHash": "a62ca592ec22f945d54de594b4e09783dc85c1cea731f279f396243076dea954",
       "status": "proved"
     },
@@ -31,26 +31,26 @@
       "id": "auto.policy.backend.policy.canReadOrder#roleMonotonicity_member_to_admin",
       "kind": "smt-authz",
       "module": "backend/policy.ts",
-      "solverMs": 5,
+      "solverMs": 6,
       "specHash": "46e91063176dc65b13390a59d3ffad683fe1940dc6f3cda328d2c04fc73fb2c5",
       "status": "proved"
     },
     {
       "exploredStates": 116,
-      "id": "auto.ui.predictive.frontend.checkout.cart#convergence",
+      "id": "auto.ui.predictive.frontend.checkout.Cart#convergence",
       "kind": "predictive-ui",
       "module": "frontend/checkout.ts",
       "solverMs": 1,
-      "specHash": "dab51151cccf6ffaf502373411562e47d307e2f44b86806d22a866829843a6b9",
+      "specHash": "d5d864090b0904d9c6e89eac0c2d04d6ea09dd255ca87ce2b44fc05e968e4761",
       "status": "proved"
     },
     {
       "exploredStates": 116,
-      "id": "auto.ui.predictive.frontend.checkout.cart#optimistic-invariants",
+      "id": "auto.ui.predictive.frontend.checkout.Cart#optimistic-invariants",
       "kind": "predictive-ui",
       "module": "frontend/checkout.ts",
       "solverMs": 1,
-      "specHash": "dab51151cccf6ffaf502373411562e47d307e2f44b86806d22a866829843a6b9",
+      "specHash": "d5d864090b0904d9c6e89eac0c2d04d6ea09dd255ca87ce2b44fc05e968e4761",
       "status": "proved"
     },
     {
@@ -84,7 +84,7 @@
       "id": "orders.refund.non-negative-balance#postcondition",
       "kind": "smt-contract",
       "module": "backend/policy.ts",
-      "solverMs": 9,
+      "solverMs": 8,
       "specHash": "52a2aacf9cd6cc4dba4babfd1807ca72e2c1970d402366105b7c6e9fdd95bd64",
       "status": "proved"
     }

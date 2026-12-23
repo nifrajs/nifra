@@ -6488,13 +6488,13 @@ _No named exports (side-effect entrypoint)._
 - **buildProofCertificate** _(function)_ - `buildProofCertificate: (input: BuildProofCertificateInput) => ProofCertificate`
   Build a fail-closed Proof Certificate; refuses if any obligation is not `proved`.
 - **buildResponseBoundPostcondition** _(function)_ - `buildResponseBoundPostcondition: (responseSchema: JsonSchema | undefined, paramNames: readonly string[]) => ((...args: unknown[]) => boolean) | undefined`
-  Build a pure SMT-compilable postcondition function source string from a response JSON Schema, verifying that returned top-level numeric fields stay within their declared `minimum` and `maximum`. String lengths and other constraints are not checked.
+  Build a pure SMT-compilable postcondition function source string from a response JSON Schema, verifying that returned top-level numeric fields stay within their declared inclusive and exclusive bounds. String lengths and other constraints are not checked. A numeric bound it cannot express yields no…
 - **canonicalJson** _(function)_ - `canonicalJson: (value: unknown) => string`
 - **canonicalProofCertificate** _(function)_ - `canonicalProofCertificate: (cert: ProofCertificateBody) => string`
 - **checkNifraRouteProofCoverage** _(function)_ - `checkNifraRouteProofCoverage: (source: unknown, selectors: readonly AssuranceRouteSelector[], provedRoutes: ReadonlySet<string>, definitions?: ReadonlyMap<string, CapabilityDefinition>) => readonly VerifyDiagnostic[]`
   Verify that every reflected Nifra route matching `selectors` is covered by a discharged policy or contract proof (`METHOD /path`). Returns `NF-V301` diagnostics for any gaps.
 - **checkSqlTenantScope** _(function)_ - `checkSqlTenantScope: (project: DiscoveredProject, options?: SqlTenantScopeOptions) => SqlTenantScopeResult`
-  Statically check that Drizzle fluent `select`, `update` and `delete` chains on tenant-scoped tables include a tenant filter. Raw SQL and other query forms are not inspected, so `ok: true` with `queriesChecked: 0` says nothing about them.
+  Statically check that Drizzle fluent `select`, `update` and `delete` chains on tenant-scoped tables include a tenant filter, joined tables included. Raw SQL and other query forms are not inspected, so `ok: true` with `queriesChecked: 0` says nothing about them.
 - **checkVerifiedSubset** _(function)_ - `checkVerifiedSubset: (file: string, sourceText: string, options?: SubsetCheckOptions) => SubsetCheckResult`
   Nifra-aware wrapper over `@nifrajs/verify-core`'s `checkVerifiedSubset` that automatically includes `NIFRA_SERVER_ONLY_PACKAGES` in the frontend closed-world boundary.
 - **classifyTlaError** _(function)_ - `classifyTlaError: (err: unknown) => TlaErrorClassification`
@@ -6606,9 +6606,9 @@ _No named exports (side-effect entrypoint)._
 - **autoExtractProjectProofs** _(function)_ - `autoExtractProjectProofs: (cwd: string, options?: AutoExtractOptions) => Promise<AutoExtractReport>`
   Automatically extract backend and UI formal proof obligations from a Nifra project with zero extra user-authored proof code.
 - **buildResponseBoundPostcondition** _(function)_ - `buildResponseBoundPostcondition: (responseSchema: JsonSchema | undefined, paramNames: readonly string[]) => ((...args: unknown[]) => boolean) | undefined`
-  Build a pure SMT-compilable postcondition function source string from a response JSON Schema, verifying that returned top-level numeric fields stay within their declared `minimum` and `maximum`. String lengths and other constraints are not checked.
+  Build a pure SMT-compilable postcondition function source string from a response JSON Schema, verifying that returned top-level numeric fields stay within their declared inclusive and exclusive bounds. String lengths and other constraints are not checked. A numeric bound it cannot express yields no…
 - **checkSqlTenantScope** _(function)_ - `checkSqlTenantScope: (project: DiscoveredProject, options?: SqlTenantScopeOptions) => SqlTenantScopeResult`
-  Statically check that Drizzle fluent `select`, `update` and `delete` chains on tenant-scoped tables include a tenant filter. Raw SQL and other query forms are not inspected, so `ok: true` with `queriesChecked: 0` says nothing about them.
+  Statically check that Drizzle fluent `select`, `update` and `delete` chains on tenant-scoped tables include a tenant filter, joined tables included. Raw SQL and other query forms are not inspected, so `ok: true` with `queriesChecked: 0` says nothing about them.
 - **classifyTlaError** _(function)_ - `classifyTlaError: (err: unknown) => TlaErrorClassification`
 - **defineTlaModelProof** _(function)_ - `defineTlaModelProof: (spec: Omit<TlaModelProofDefinition, "kind">) => TlaModelProofDefinition`
   Declare a TLA-ts model-checking proof obligation bound to a TypeScript module.

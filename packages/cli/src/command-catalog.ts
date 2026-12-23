@@ -1518,6 +1518,11 @@ const verifySpec: CommandSpec<VerifyInput, VerifyCommandOutput> = {
         // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
         ...(value.config === undefined ? {} : { config: value.config }),
         ...(value.explain === undefined ? {} : { explain: value.explain }),
+        ...(value.verifyCert === undefined ? {} : { verifyCert: value.verifyCert }),
+        ...(value.strictSolverVersion === undefined
+          ? {}
+          : { strictSolverVersion: value.strictSolverVersion }),
+        ...(value.diff === undefined ? {} : { diff: value.diff }),
       })
       return replayRes.verification
     }

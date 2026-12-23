@@ -258,7 +258,7 @@ export async function extractUiProofs(
       predictiveCapabilitiesAutoProved += 1
       proofs.push(
         definePredictiveProof({
-          id: `auto.ui.predictive.${moduleSlug(mod.relPath)}.${stem.toLowerCase()}`,
+          id: `auto.ui.predictive.${moduleSlug(mod.relPath)}.${stem}`,
           module: mod.relPath,
           initialState,
           actions,
