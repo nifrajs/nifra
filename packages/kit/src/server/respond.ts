@@ -676,17 +676,17 @@ function renderValue(
       request,
     )
   }
+  // A record here means the request set headers of its own (`own`) and queued no cookies.
   if (
     own !== undefined &&
-    !(own instanceof Headers) &&
-    statics === undefined &&
-    (set._cookies === undefined || set._cookies.length === 0) &&
+    headers !== undefined &&
+    !(headers instanceof Headers) &&
     (IS_BUN || IS_DENO) &&
     !tagResponseBody &&
     typeof result === "object" &&
     result !== null
   ) {
-    return jsonResponseWithOwnHeaders(result, status, own, unstamped)
+    return jsonResponseWithOwnHeaders(result, status, headers, unstamped)
   }
   if (own === undefined && result !== undefined) {
     const body: string | undefined = jsonText(result)
