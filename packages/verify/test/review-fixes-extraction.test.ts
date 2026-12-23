@@ -103,9 +103,17 @@ describe("representative inputs and response bounds", () => {
     expect(synthesizeRepresentativeInputs({ type: "number", exclusiveMinimum: 0 })).toEqual([])
   })
 
+  const bounds = (field: Record<string, unknown>) =>
+    buildResponseBoundPostcondition({ type: "object", properties: { left: field } }, ["amount"])
+
+  test("both upper bounds are checked, the exclusive one strictly", () => {
+    const inclusive = bounds({ type: "integer", maximum: 9 })
+    expect([inclusive?.(0, { left: 9 }), inclusive?.(0, { left: 10 })]).toEqual([true, false])
+    const exclusive = bounds({ type: "integer", exclusiveMaximum: 9 })
+    expect([exclusive?.(0, { left: 8 }), exclusive?.(0, { left: 9 })]).toEqual([true, false])
+  })
+
   test("an exclusive bound is checked, and an inexpressible one proves nothing", () => {
-    const bounds = (field: Record<string, unknown>) =>
-      buildResponseBoundPostcondition({ type: "object", properties: { left: field } }, ["amount"])
     const strict = bounds({ type: "integer", minimum: 0, exclusiveMinimum: 0 })
     expect([strict?.(0, { left: 0 }), strict?.(0, { left: 1 })]).toEqual([false, true])
     expect(bounds({ type: "integer", minimum: 0, multipleOf: 2 })).toBeUndefined()
