@@ -12,6 +12,16 @@ const ORDERS = Array.from({ length: 25 }, (_, i) => ({
   placedAt: "2026-06-01T10:00:00.000Z",
 }))
 
+// Elysia's `headers()` precomputes what never changes, rather than assigning it on each request.
+const STATIC_HEADERS = {
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "referrer-policy": "no-referrer",
+  vary: "Origin",
+  "access-control-allow-origin": "https://app.example.com",
+  "access-control-allow-credentials": "true",
+}
+
 function hash(body: string | Uint8Array): string {
   let h = 5381
   if (typeof body === "string") {
@@ -44,13 +54,8 @@ export const httpApp = (options?: Options) =>
 
 export const realworldApp = (options?: Options) =>
   new Elysia(options)
+    .headers(STATIC_HEADERS)
     .onAfterHandle(({ set, request }) => {
-      set.headers["x-content-type-options"] = "nosniff"
-      set.headers["x-frame-options"] = "DENY"
-      set.headers["referrer-policy"] = "no-referrer"
-      set.headers.vary = "Origin"
-      set.headers["access-control-allow-origin"] = "https://app.example.com"
-      set.headers["access-control-allow-credentials"] = "true"
       set.headers["x-request-id"] = request.headers.get("x-request-id") ?? crypto.randomUUID()
     })
     .derive(({ request, cookie, status }) => {
@@ -74,13 +79,8 @@ export const realworldApp = (options?: Options) =>
 
 export const realworldBodyApp = (options?: Options) =>
   new Elysia(options)
+    .headers(STATIC_HEADERS)
     .onAfterHandle(({ set, request }) => {
-      set.headers["x-content-type-options"] = "nosniff"
-      set.headers["x-frame-options"] = "DENY"
-      set.headers["referrer-policy"] = "no-referrer"
-      set.headers.vary = "Origin"
-      set.headers["access-control-allow-origin"] = "https://app.example.com"
-      set.headers["access-control-allow-credentials"] = "true"
       set.headers["x-request-id"] = request.headers.get("x-request-id") ?? crypto.randomUUID()
     })
     // Elysia's body-observing tier: mapResponse replaces the framework's own serialization - the

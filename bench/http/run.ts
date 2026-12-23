@@ -212,6 +212,7 @@ const SECTIONS: readonly Section[] = [
       bunTarget("nifra"),
       bunTarget("elysia"),
       bunTarget("hono"),
+      bunTarget("hyper"),
       fastifyCompatTarget("bun"),
       { ...bunTarget("bun-native"), isCeiling: true },
     ],

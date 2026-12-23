@@ -11,8 +11,8 @@
  *
  * The POST row uses each framework's *idiomatic* validation - nifra: a Standard
  * Schema; Elysia: TypeBox (`t`); Hono: the built-in `validator`; raw rows: a manual
- * type guard. So that row measures real-world body-parse + validation cost, not
- * pure routing. (Reported as such in BENCHMARKS.md.)
+ * type guard; Hyper: a Valibot schema. So that row measures real-world body-parse + validation
+ * cost, not pure routing. (Reported as such in BENCHMARKS.md.)
  *
  *   bun run bench/http/serve.ts <nifra|hono|bun-native> <port>
  */
@@ -76,6 +76,9 @@ if (framework === "nifra") {
       (c) => c.json({ id: "1", name: c.req.valid("json").name }),
     )
   Bun.serve({ port, fetch: app.fetch })
+} else if (framework === "hyper") {
+  const { serveHyper } = await import("./_hyper-app.mjs")
+  serveHyper(port)
 } else if (framework === "bun-native") {
   // The Bun routing ceiling: the compiled `routes` table is the platform primitive optimized
   // Bun frameworks build on.
