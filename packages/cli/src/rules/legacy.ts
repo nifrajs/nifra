@@ -1250,64 +1250,80 @@ const contractRule: CheckRule = {
   code: LEGACY_RULE_CODES["contract-drift"]!,
   title: TITLES["contract-drift"]!,
   async scan(ctx) {
-    const contract = ctx.project.check.contracts
-    if (!contract.present) {
-      return [
-        diagnostic({
-          code: LEGACY_RULE_CODES["contract-drift"]!,
-          severity: "info",
-          message: "no contract lock; run `nifra contracts snapshot` to enable drift detection",
-          verify: "nifra contracts snapshot",
-        }),
-      ]
-    }
-    // `vacuous` describes the routes as they are now, so it only stands in for drift when the lock has
-    // none: a lock whose schemas were all deleted is drift, not an empty contract.
-    if (contract.vacuous && contract.error === undefined && contract.diagnostics.length === 0) {
-      return [
-        diagnostic({
-          code: LEGACY_RULE_CODES["contract-drift"]!,
-          severity: "info",
-          message:
-            "no route schemas declared - the trust manifest is vacuous: every contract hash is the empty-schema digest, so drift detection guards nothing. Declare route schemas (body/query/params/response) so the lock has a contract to protect.",
-          verify: "nifra check --lints-only",
-        }),
-      ]
-    }
-    if (contract.error !== undefined) {
-      return [
-        legacyDiagnostic("contract-drift", {
-          severity: "error",
-          message: `contract lock could not be checked: ${contract.error}`,
-          includeCode: true,
-          verify: "nifra contracts snapshot",
-        }),
-      ]
-    }
-    return contract.diagnostics.map((finding) =>
-      legacyDiagnostic(
-        "contract-drift",
-        (() => {
-          const obj: {
-            message: string
-            fix: string
-            includeCode: true
-            verify: string
-            evidence?: string[]
-            severity: "error"
-          } = {
-            severity: "error",
-            message: finding.message,
-            fix: "run `nifra contracts snapshot` after reviewing the contract change",
-            includeCode: true,
-            verify: "nifra check --lints-only",
-          }
-          if (!(finding.route === undefined)) obj.evidence = [finding.route]
-          return obj
-        })(),
-      ),
-    )
+    const { trackedStore } = ctx.project.check.contracts
+    const store =
+      trackedStore === undefined
+        ? []
+        : [
+            legacyDiagnostic("contract-drift", {
+              severity: "error",
+              message: trackedStore,
+              includeCode: true,
+              verify: "git ls-files .blood",
+            }),
+          ]
+    return [...store, ...(await scanContractLock(ctx))]
   },
+}
+
+const scanContractLock: CheckRule["scan"] = async (ctx) => {
+  const contract = ctx.project.check.contracts
+  if (!contract.present) {
+    return [
+      diagnostic({
+        code: LEGACY_RULE_CODES["contract-drift"]!,
+        severity: "info",
+        message: "no contract lock; run `nifra contracts snapshot` to enable drift detection",
+        verify: "nifra contracts snapshot",
+      }),
+    ]
+  }
+  // `vacuous` describes the routes as they are now, so it only stands in for drift when the lock has
+  // none: a lock whose schemas were all deleted is drift, not an empty contract.
+  if (contract.vacuous && contract.error === undefined && contract.diagnostics.length === 0) {
+    return [
+      diagnostic({
+        code: LEGACY_RULE_CODES["contract-drift"]!,
+        severity: "info",
+        message:
+          "no route schemas declared - the trust manifest is vacuous: every contract hash is the empty-schema digest, so drift detection guards nothing. Declare route schemas (body/query/params/response) so the lock has a contract to protect.",
+        verify: "nifra check --lints-only",
+      }),
+    ]
+  }
+  if (contract.error !== undefined) {
+    return [
+      legacyDiagnostic("contract-drift", {
+        severity: "error",
+        message: `contract lock could not be checked: ${contract.error}`,
+        includeCode: true,
+        verify: "nifra contracts snapshot",
+      }),
+    ]
+  }
+  return contract.diagnostics.map((finding) =>
+    legacyDiagnostic(
+      "contract-drift",
+      (() => {
+        const obj: {
+          message: string
+          fix: string
+          includeCode: true
+          verify: string
+          evidence?: string[]
+          severity: "error"
+        } = {
+          severity: "error",
+          message: finding.message,
+          fix: "run `nifra contracts snapshot` after reviewing the contract change",
+          includeCode: true,
+          verify: "nifra check --lints-only",
+        }
+        if (!(finding.route === undefined)) obj.evidence = [finding.route]
+        return obj
+      })(),
+    ),
+  )
 }
 
 /** Built-in rules that used to be formatted imperatively in check-diagnostics.ts. */

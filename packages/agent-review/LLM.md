@@ -25,7 +25,7 @@ A bounded, content-free review report contract for Nifra tooling.
 - **REVIEW_MAX_REF_BYTES** _(const)_ - `REVIEW_MAX_REF_BYTES: 256`
 - **REVIEW_REPORT_VERSION** _(const)_ - `REVIEW_REPORT_VERSION: 1`
 
-_…and 21 more - see [`api-reference.md`](../../api-reference.md#nifrajsagentreview) for the complete list._
+_…and 21 more - see [`api-reference.md`](../../api-reference.md#nifrajsagent-review) for the complete list._
 
 ## Footguns
 

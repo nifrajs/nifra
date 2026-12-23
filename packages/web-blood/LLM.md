@@ -29,7 +29,7 @@ Experimental native-DOM Blood/WASM frontend adapter, schema-to-Blood contract sy
 - **html** _(function)_ - `html: (strings: TemplateStringsArray, ...values: readonly RustRenderResult[]) => SafeHtml` · from `@nifrajs/web-blood`
 - **hydrate** _(function)_ - `hydrate: (chain: readonly unknown[], props: RenderProps, container: Element) => MountedRustRoute` · from `@nifrajs/web-blood/client`
 
-_…and 86 more - see [`api-reference.md`](../../api-reference.md#nifrajswebblood) for the complete list._
+_…and 86 more - see [`api-reference.md`](../../api-reference.md#nifrajsweb-blood) for the complete list._
 
 ## Footguns
 

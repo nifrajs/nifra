@@ -661,6 +661,22 @@ Docs: https://nifra.dev/docs/errors#schema-parse
 
 Docs: https://nifra.dev/docs/errors#wasm-bridge
 
+### NIFRA_BLOOD_OPTION
+
+**Cause:** A `@nifrajs/web-blood` option was refused: an unsafe `.wasm` URL or store path.
+
+**Fix:** Use a root-relative `.wasm` path or an HTTPS origin listed in `allowedOrigins`, and a `dbPath` without control characters.
+
+Docs: https://nifra.dev/docs/errors#blood-option
+
+### NIFRA_BLOOD_FETCH
+
+**Cause:** A Blood `.wasm` module answered with a non-success status.
+
+**Fix:** Build the module and serve it at the URL the island or plugin names.
+
+Docs: https://nifra.dev/docs/errors#blood-fetch
+
 ## `nifra check` findings
 
 ### NF-A001

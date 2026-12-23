@@ -29,7 +29,7 @@ Standalone, extensible Nifra coding-agent host and CLI.
 - **createDurableJobsStore** _(function)_ - `createDurableJobsStore: (options?: DurableJobsStoreOptions) => RunDispatchStore & { readonly jobs: JobStore; deadLetters(): readonly RunDis…` · from `@nifrajs/coding-agent/orchestration`
 - **createLocalProcessDeploymentAdapter** _(function)_ - `createLocalProcessDeploymentAdapter: () => LocalProcessDeploymentAdapter` · from `@nifrajs/coding-agent`
 
-_…and 252 more - see [`api-reference.md`](../../api-reference.md#nifrajscodingagent) for the complete list._
+_…and 252 more - see [`api-reference.md`](../../api-reference.md#nifrajscoding-agent) for the complete list._
 
 ## Footguns
 

@@ -29,7 +29,7 @@ High-speed native-DOM Rust/WASM frontend adapter and 3-lane binary DOM bridge fo
 - **loadWasmBridge** _(function)_ - `loadWasmBridge: (root: Element, source: Response | Promise<Response> | BufferSource, docOrOptions?: BridgeDocument | LoadWasmBridgeOptions)…` · from `@nifrajs/web-rust/client`
 - **mountRouter** _(function)_ - `mountRouter: (options: MountRouterOptions) => () => void` · from `@nifrajs/web-rust/client`
 
-_…and 87 more - see [`api-reference.md`](../../api-reference.md#nifrajswebrust) for the complete list._
+_…and 87 more - see [`api-reference.md`](../../api-reference.md#nifrajsweb-rust) for the complete list._
 
 ## Footguns
 

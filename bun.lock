@@ -877,7 +877,7 @@
     },
     "packages/web-blood": {
       "name": "@nifrajs/web-blood",
-      "version": "5.19.0",
+      "version": "5.20.0",
       "dependencies": {
         "@nifrajs/island-trigger": "workspace:^",
         "@nifrajs/web-rust": "workspace:^",

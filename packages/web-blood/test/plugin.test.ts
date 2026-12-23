@@ -23,7 +23,9 @@ describe("@nifrajs/web-blood/plugin", () => {
       "build",
       "nifra-blood-counter",
       "--target",
-      "wasm32",
+      "wasm32-unknown-unknown",
+      "--emit",
+      "cdylib",
       "--release",
       "-o",
       "examples/web-blood/target/wasm32/release/nifra_blood_counter.wasm",
@@ -44,6 +46,7 @@ describe("@nifrajs/web-blood/plugin", () => {
       publicBase: "/static///",
     })
     expect(dev.dbPath).toBeNull()
+    expect(dev.buildArgs).toContain("--dev")
     expect(dev.wasmOptArgs).toBeNull()
     expect(dev.outputWasmPath).toBe("target/wasm32/debug/counter.wasm")
     expect(dev.publicUrl).toBe("/static/counter.wasm")
@@ -64,7 +67,10 @@ describe("@nifrajs/web-blood/plugin", () => {
         domLoaded = cb({ path: "nifra-blood:my-blood-ui" }).contents
       },
     })
-    expect(resolved).toEqual({ path: "nifra-blood:my-blood-ui", namespace: "nifra-blood" })
+    expect(resolved).toEqual({
+      path: "nifra-blood:my-blood-ui",
+      namespace: "nifra-blood-my-blood-ui",
+    })
     expect(domLoaded.includes("@nifrajs/web-blood/client")).toBe(true)
     expect(domLoaded.includes("/assets/my_blood_ui.wasm")).toBe(true)
 

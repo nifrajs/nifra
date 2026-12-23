@@ -51,7 +51,17 @@ export function bloodIsland(options: BloodIslandOptions): SafeHtml {
 
   let propsAttr = ""
   if (options.props !== undefined) {
-    const validated = validatePropsPayload(options.props, {
+    // The validator reads a string as encoded JSON, so a raw string prop is serialized first.
+    let serialized: string | undefined
+    try {
+      serialized = JSON.stringify(options.props)
+    } catch {
+      serialized = undefined
+    }
+    if (serialized === undefined) {
+      throw new Error("@nifrajs/web-blood: invalid island props: not JSON-serializable")
+    }
+    const validated = validatePropsPayload(serialized, {
       maxBytes: options.maxBytes,
       maxKeys: options.maxKeys,
       maxDepth: options.maxDepth,
@@ -149,7 +159,8 @@ export function hydrateBloodIslands(
             handleError(err)
           }
         } else {
-          const response = fetch(wasmUrl).then((res) => {
+          // A redirect would leave the origin `isAllowedWasmUrl` approved.
+          const response = fetch(wasmUrl, { redirect: "error" }).then((res) => {
             if (!res.ok) {
               throw new Error(`@nifrajs/web-blood: failed to fetch ${wasmUrl} (${res.status})`)
             }

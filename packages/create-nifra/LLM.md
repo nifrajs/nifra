@@ -25,7 +25,7 @@ Scaffold a new nifra app - `bun create nifra <dir>`.
 - **CURSOR_MCP_JSON_PATH** _(const)_ - `CURSOR_MCP_JSON_PATH: ".cursor/mcp.json"`
 - **CURSOR_RULE_PATH** _(const)_ - `CURSOR_RULE_PATH: ".cursor/rules/nifra.mdc"`
 
-_…and 11 more - see [`api-reference.md`](../../api-reference.md#createnifra) for the complete list._
+_…and 11 more - see [`api-reference.md`](../../api-reference.md#create-nifra) for the complete list._
 
 ## Footguns
 

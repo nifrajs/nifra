@@ -29,7 +29,7 @@ Small backend-neutral session and event protocol for Nifra coding agents.
 - **evidenceEventId** _(function)_ - `evidenceEventId: (runId: string, seq: number) => string` · from `@nifrajs/agent-protocol`
 - **isAgentEvent** _(function)_ - `isAgentEvent: (value: unknown) => value is AgentEvent` · from `@nifrajs/agent-protocol`
 
-_…and 116 more - see [`api-reference.md`](../../api-reference.md#nifrajsagentprotocol) for the complete list._
+_…and 116 more - see [`api-reference.md`](../../api-reference.md#nifrajsagent-protocol) for the complete list._
 
 ## Footguns
 

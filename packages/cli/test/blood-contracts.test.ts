@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { ReflectedRoute } from "@nifrajs/core/reflection"
@@ -103,6 +103,23 @@ describe("nifra check Blood contract codegen integration", () => {
 
       // Non-git directory passes hygiene cleanly.
       expect(checkBloodStoreHygiene(dir).ok).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it("finds a tracked store at any depth", () => {
+    const dir = mkdtempSync(join(tmpdir(), "nifra-blood-store-"))
+    try {
+      const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: dir })
+      git("init", "-q")
+      mkdirSync(join(dir, "ui/.blood/objects"), { recursive: true })
+      writeFileSync(join(dir, "ui/.blood/objects/nested"), "x")
+      git("add", "-f", "ui/.blood/objects/nested")
+
+      const result = checkBloodStoreHygiene(dir)
+      expect(result.ok).toBe(false)
+      expect(result.trackedFiles).toEqual(["ui/.blood/objects/nested"])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

@@ -21,6 +21,7 @@ import { tmpdir } from "node:os"
 import { dirname, isAbsolute, join, relative, resolve } from "node:path"
 import { declaredSide, specifierPackage } from "@nifrajs/web/zones"
 import { BACKEND_APP_FILE } from "./app-files.ts"
+import { checkBloodStoreHygiene, hasBloodUiProject } from "./blood-contracts.ts"
 import {
   type CheckAssuranceContext,
   type CheckConfig,
@@ -390,6 +391,12 @@ interface ProjectScan {
 }
 
 async function collectContractFacts(cwd: string): Promise<ContractCheckFacts> {
+  const facts = await collectLockFacts(cwd)
+  const hygiene = hasBloodUiProject(cwd) ? checkBloodStoreHygiene(cwd) : undefined
+  return hygiene?.message === undefined ? facts : { ...facts, trackedStore: hygiene.message }
+}
+
+async function collectLockFacts(cwd: string): Promise<ContractCheckFacts> {
   const hasBackend = existsSync(join(cwd, BACKEND_APP_FILE))
   const hasLock = existsSync(join(cwd, DEFAULT_CONTRACTS_LOCK))
   if (!hasBackend && !hasLock) return { present: false, vacuous: false, diagnostics: [] }

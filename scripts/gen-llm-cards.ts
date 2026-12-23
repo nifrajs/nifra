@@ -402,7 +402,7 @@ function cardFor(pkg: Pkg, exports: readonly ExportRow[]): string {
     if (more > 0) {
       lines.push(
         "",
-        `_…and ${more} more - see [\`api-reference.md\`](../../api-reference.md#${pkg.name.replace(/[^a-z0-9]+/gi, "").toLowerCase()}) for the complete list._`,
+        `_…and ${more} more - see [\`api-reference.md\`](../../api-reference.md#${pkg.name.replace(/[^a-z0-9-]+/gi, "").toLowerCase()}) for the complete list._`,
       )
     }
   }

@@ -115,19 +115,19 @@ describe("@nifrajs/web-blood/islands + hardened bridge", () => {
     )
 
     // Misaligned opsPtr (not divisible by 4)
-    expect(() => bridge.flush(2, 1, 0, 0)).toThrow(RangeError)
+    expect(() => bridge.flush(2, 1, 0, 0)).toThrow("alignment or bounds")
     // Misaligned f64Ptr (not divisible by 8)
-    expect(() => bridge.flush(0, 0, 0, 4)).toThrow(RangeError)
+    expect(() => bridge.flush(0, 0, 0, 4)).toThrow("alignment or bounds")
     // Out-of-bounds initStrings
-    expect(() => bridge.initStrings(memory.buffer.byteLength - 2, 16)).toThrow(RangeError)
+    expect(() => bridge.initStrings(memory.buffer.byteLength - 2, 16)).toThrow("initStrings")
     // Out-of-bounds opsLen
-    expect(() => bridge.flush(0, memory.buffer.byteLength, 0, 0)).toThrow(RangeError)
+    expect(() => bridge.flush(0, memory.buffer.byteLength, 0, 0)).toThrow("alignment or bounds")
 
     // Truncated OP_REG_TPL payload (missing pLen word)
     const u32 = new Uint32Array(memory.buffer)
     u32[0] = (1 << 5) | 1 // OP_REG_TPL
     u32[1] = 4 // hLen only
-    expect(() => bridge.flush(0, 2, 0, 0)).toThrow(RangeError)
+    expect(() => bridge.flush(0, 2, 0, 0)).toThrow("truncated opcode payload")
 
     // Excessive OP_CLONE_N count (DoS guard)
     u32[0] = (1 << 5) | 3 // OP_CLONE_N
@@ -135,35 +135,35 @@ describe("@nifrajs/web-blood/islands + hardened bridge", () => {
     u32[2] = 0
     u32[3] = 2
     u32[4] = 500_000
-    expect(() => bridge.flush(0, 5, 0, 0)).toThrow(RangeError)
+    expect(() => bridge.flush(0, 5, 0, 0)).toThrow("OP_CLONE_N count")
 
     // Truncated OP_HYDRATE (missing base word)
     u32[0] = (1 << 5) | 4 // OP_HYDRATE
     u32[1] = 0
-    expect(() => bridge.flush(0, 2, 0, 0)).toThrow(RangeError)
+    expect(() => bridge.flush(0, 2, 0, 0)).toThrow("truncated opcode payload")
 
     // Unknown event type in OP_BIND_EVENT
     u32[0] = (1 << 5) | 22 // OP_BIND_EVENT
     u32[1] = (255 << 24) | 1
-    expect(() => bridge.flush(0, 2, 0, 0)).toThrow(RangeError)
+    expect(() => bridge.flush(0, 2, 0, 0)).toThrow("unknown event type")
 
     // Unknown template id in OP_CLONE_1
     u32[0] = (1 << 5) | 2 // OP_CLONE_1
     u32[1] = 99
     u32[2] = 0
     u32[3] = 2
-    expect(() => bridge.flush(0, 4, 0, 0)).toThrow(RangeError)
+    expect(() => bridge.flush(0, 4, 0, 0)).toThrow("unknown template id")
 
     // Excessive template id in OP_REG_TPL (sparse array DoS guard)
     u32[0] = (100_000 << 5) | 1 // OP_REG_TPL
     u32[1] = 0
     u32[2] = 0
-    expect(() => bridge.flush(0, 3, 0, 0)).toThrow(RangeError)
+    expect(() => bridge.flush(0, 3, 0, 0)).toThrow("template id (100000) exceeds")
 
     // Out-of-bounds interned string lookup in OP_SET_TEXT_S
     u32[0] = (1 << 5) | 6 // OP_SET_TEXT_S
     u32[1] = 999
-    expect(() => bridge.flush(0, 2, 0, 0)).toThrow(RangeError)
+    expect(() => bridge.flush(0, 2, 0, 0)).toThrow("string table index")
 
     bridge.dispose()
   })

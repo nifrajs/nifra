@@ -226,6 +226,17 @@ export function validatePropsPayload(
   if (err !== null) {
     return { ok: false, reason: err }
   }
+  // `1e20` parses to a longer spelling: the limit must hold for what gets serialized again.
+  if (typeof input === "string") {
+    byteLength = UTF8_ENCODER.encode(JSON.stringify(parsed)).length
+    if (byteLength > maxBytes) {
+      return {
+        ok: false,
+        byteLength,
+        reason: `props size (${byteLength} bytes) exceeds limit (${maxBytes})`,
+      }
+    }
+  }
   return { ok: true, value: parsed, byteLength }
 }
 

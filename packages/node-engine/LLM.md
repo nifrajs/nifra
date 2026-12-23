@@ -25,7 +25,7 @@ Serve a nifra app from Node on Nifra's native Rust engine (HTTP/1.1, HTTP/2, TLS
 - **writeEarlyHints** _(function)_ - `writeEarlyHints: (request: Request, hints: Readonly<Record<string, string | readonly string[]>>) => boolean`
 - **writeInformational** _(function)_ - `writeInformational: (request: Request, status: number, headers?: Readonly<Record<string, string | readonly string[]>>) => boolean`
 
-_…and 18 more - see [`api-reference.md`](../../api-reference.md#nifrajsnodeengine) for the complete list._
+_…and 18 more - see [`api-reference.md`](../../api-reference.md#nifrajsnode-engine) for the complete list._
 
 ## Footguns
 

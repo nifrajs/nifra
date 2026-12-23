@@ -29,7 +29,7 @@ Solid render adapter for @nifrajs/web - SSR + hydration, with the Solid compiler
 - **href** _(function)_ - `href: <K extends Pattern>(options: HrefOptions<K>) => Href<K>` · from `@nifrajs/web-solid/router`
 - **hydrate** _(function)_ - `hydrate: (chain: readonly unknown[], props: RenderProps, container: unknown) => void` · from `@nifrajs/web-solid/client`
 
-_…and 46 more - see [`api-reference.md`](../../api-reference.md#nifrajswebsolid) for the complete list._
+_…and 46 more - see [`api-reference.md`](../../api-reference.md#nifrajsweb-solid) for the complete list._
 
 ## Footguns
 

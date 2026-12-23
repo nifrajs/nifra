@@ -70,6 +70,7 @@ const LIBRARY_PACKAGE_DIRS = [
   "web-preact",
   "web-vanilla",
   "web-rust",
+  "web-blood",
   "island-trigger",
   "utils",
   "graphql",

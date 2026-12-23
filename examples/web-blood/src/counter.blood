@@ -26,7 +26,7 @@ pub fn render_delta(mut buf: nifra_ui.DomBuf, count: i32) {
 }
 
 test "counter increments and decrements deterministically" {
-  let mut state = CounterState { count: 10 }
+  let state = CounterState { count: 10 }
   assert step_count(mut state, 1) == 11
   assert step_count(mut state, 2) == 10
 }

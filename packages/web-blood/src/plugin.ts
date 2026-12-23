@@ -110,8 +110,11 @@ export function buildBloodWasmCommand(options: BloodPluginOptions): BloodWasmBui
     "build",
     options.packageName,
     "--target",
-    "wasm32",
-    ...(profile === "release" ? ["--release"] : []),
+    // Blood reads a bare `wasm32` as WASI, and builds an executable without `--emit`.
+    "wasm32-unknown-unknown",
+    "--emit",
+    "cdylib",
+    profile === "release" ? "--release" : "--dev",
     "-o",
     outputWasmPath,
   ]
@@ -159,7 +162,7 @@ function renderDomVirtualModule(publicUrl: string): string {
     `import { loadWasmBridge } from "@nifrajs/web-blood/client"`,
     `export const wasmUrl = ${JSON.stringify(publicUrl)}`,
     `export async function boot(root, options) {`,
-    `  const res = fetch(wasmUrl).then((r) => {`,
+    `  const res = fetch(wasmUrl, { redirect: "error" }).then((r) => {`,
     `    if (!r.ok) throw new Error(\`@nifrajs/web-blood: failed to fetch \${wasmUrl} (\${r.status})\`)`,
     `    return r`,
     `  })`,
@@ -178,6 +181,8 @@ export function bloodBunPlugin(
 ): NifraBloodBunPlugin {
   const plan = buildBloodWasmCommand(options)
   const expectedSpec = `${VIRTUAL_PREFIX}${options.packageName}`
+  // One namespace per package. Bun refuses `.` there, and `$` cannot occur in a package name.
+  const namespace = `nifra-blood-${options.packageName.replaceAll(".", "$")}`
   return {
     name: `nifra-blood-${generate}-${options.packageName}`,
     setup(build) {
@@ -185,10 +190,10 @@ export function bloodBunPlugin(
         if (args.path !== expectedSpec) return undefined
         return {
           path: args.path,
-          namespace: "nifra-blood",
+          namespace,
         }
       })
-      build.onLoad({ filter: /.*/, namespace: "nifra-blood" }, () => {
+      build.onLoad({ filter: /.*/, namespace }, () => {
         if (generate === "dom") {
           return {
             loader: "ts",
