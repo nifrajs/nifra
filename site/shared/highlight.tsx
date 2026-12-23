@@ -105,9 +105,6 @@ export function highlight(code: string): string {
   return out
 }
 
-// `chrome` (default on) wraps the block in a mac-style window - dots + a language/filename tab -
-// matching the docs code-windows so every code block reads the same. Pass `chrome={false}` for the
-// compact inline snippets (e.g. ecosystem cards) that shouldn't carry a header bar.
 export function CodeBlock({
   code,
   lang = "ts",
@@ -130,11 +127,6 @@ export function CodeBlock({
   return (
     <div className="code-window">
       <div className="code-window-header">
-        <div className="code-window-dots" aria-hidden="true">
-          <span className="code-window-dot red" />
-          <span className="code-window-dot yellow" />
-          <span className="code-window-dot green" />
-        </div>
         <div className="code-window-lang">{label}</div>
       </div>
       {pre}

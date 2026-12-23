@@ -62,12 +62,11 @@ const NAV_SCRIPT = `(function(){
     });
   }
 
-  // 3. MacOS-Style Code Windows & Copy Buttons
+  // MDX can emit bare pre elements alongside server-rendered CodeBlock components.
   function decorateCodeBlocks() {
     document.querySelectorAll('.prose pre.code').forEach(function(pre) {
       if (pre.parentNode.classList.contains('code-window')) return;
       
-      // Wrap in code-window
       var wrapper = document.createElement("div");
       wrapper.className = "code-window";
       
@@ -86,29 +85,14 @@ const NAV_SCRIPT = `(function(){
       
       var header = document.createElement("div");
       header.className = "code-window-header";
-      header.innerHTML = '<div class="code-window-dots" aria-hidden="true"><span class="code-window-dot red"></span><span class="code-window-dot yellow"></span><span class="code-window-dot green"></span></div><div class="code-window-lang">' + lang + '</div>';
+      var language = document.createElement("span");
+      language.className = "code-window-lang";
+      language.textContent = lang;
+      header.appendChild(language);
       
       pre.parentNode.insertBefore(wrapper, pre);
       wrapper.appendChild(header);
       wrapper.appendChild(pre);
-
-      // Copy button
-      if (pre.querySelector('.code-copy-btn')) return;
-      var btn = document.createElement("button");
-      btn.className = "code-copy-btn";
-      btn.type = "button";
-      btn.ariaLabel = "Copy code";
-      btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="copy-icon"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span class="copied-toast">Copied!</span>';
-      
-      btn.addEventListener("click", function() {
-        if (!codeNode) return;
-        var code = codeNode.innerText;
-        navigator.clipboard.writeText(code);
-        btn.classList.add("copied");
-        setTimeout(function() { btn.classList.remove("copied"); }, 1500);
-      });
-      pre.style.position = "relative";
-      pre.appendChild(btn);
     });
   }
 
@@ -288,9 +272,18 @@ export default function DocsLayout(props: { children?: ReactNode }) {
       <script dangerouslySetInnerHTML={{ __html: NAV_SCRIPT }} />
       <aside className="docs-side">
         <div className="docs-search-container">
-          <input type="search" id="docs-search-input" placeholder="Ask AI or search docs..." autoComplete="off" />
+          <input type="search" id="docs-search-input" aria-label="Search documentation" placeholder="Ask AI or search docs..." autoComplete="off" />
         </div>
-        <nav>
+        <button type="button" className="docs-menu" popoverTarget="docs-topics">
+          Topics
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <path d="m3 6 5 5 5-5" />
+          </svg>
+        </button>
+        <nav id="docs-topics" aria-label="Documentation topics" popover="auto">
+          <button type="button" className="docs-menu" popoverTarget="docs-topics" popoverTargetAction="hide">
+            Close topics
+          </button>
           {GROUPS.map((group) => (
             <div className="nav-group" key={group.title}>
               <span className="nav-group-title">{group.title}</span>

@@ -25,6 +25,9 @@ if (changesets.length === 0)
 
 console.log(`Preparing ${branch} from ${changesets.length} pending changeset(s).`)
 run("bun", ["run", "changeset:version"])
+// The release's blog post, its sitemap URL and its feed item, from the CHANGELOGs just written.
+run("bun", ["scripts/gen-releases.ts"])
+run("bun", ["run", "gen:sitemap"])
 // The pull request carries each package's published file list, so every file a package gains or
 // loses since the last release is in its diff; release verification holds the packs to it.
 run("bun", ["run", "build"])

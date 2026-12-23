@@ -1,69 +1,7 @@
-import { href, rawHref } from "@nifrajs/web-react/router"
+import { href, NavLink, rawHref } from "@nifrajs/web-react/router"
 import type { ReactNode } from "react"
 import fonts from "../shared/data/fonts.json"
-
-// The hero demo plays once on load and again on Replay. A CSS animation only restarts when its name
-// changes, so the two autoplay radios get identical rules under different keyframe names. Frame 1
-// starts opaque with its lines in place, so the figure never paints as an empty box.
-const demoAutoplay = (id: string, k: string): string => `
-  #${id}:checked ~ .demo-screen .demo-frame {
-    animation: demo-frame-${k} var(--demo-step) linear calc(var(--n) * var(--demo-step)) forwards;
-  }
-  #${id}:checked ~ .demo-screen .demo-frame[data-step="1"] { animation-name: demo-lead-${k}; }
-  #${id}:checked ~ .demo-screen .demo-frame[data-step="4"] { animation-name: demo-hold-${k}; }
-  #${id}:checked ~ .demo-screen .demo-line {
-    animation: demo-line-${k} 0.32s ease-out calc(var(--n) * var(--demo-step) + 0.3s + var(--i) * 0.11s) both;
-  }
-  #${id}:checked ~ .demo-screen .demo-frame[data-step="1"] .demo-line { animation: none; }
-  #${id}:checked ~ .demo-steps .demo-step::after {
-    animation: demo-fill-${k} var(--demo-step) linear calc(var(--n) * var(--demo-step)) forwards;
-  }
-  @keyframes demo-lead-${k} {
-    0%, 95% { opacity: 1; visibility: visible; }
-    100% { opacity: 0; visibility: hidden; }
-  }
-  @keyframes demo-frame-${k} {
-    0% { opacity: 0; visibility: visible; }
-    5%, 95% { opacity: 1; visibility: visible; }
-    100% { opacity: 0; visibility: hidden; }
-  }
-  @keyframes demo-hold-${k} {
-    0% { opacity: 0; visibility: visible; }
-    5%, 100% { opacity: 1; visibility: visible; }
-  }
-  @keyframes demo-line-${k} { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-  @keyframes demo-fill-${k} { from { opacity: 1; transform: scaleX(0); } to { opacity: 1; transform: scaleX(1); } }
-`
-
-// Choosing a step by hand shows that frame and stops the timed run.
-const demoManual = [1, 2, 3, 4]
-  .map(
-    (n) => `
-  #demo-${n}:checked ~ .demo-screen .demo-frame[data-step="${n}"] { opacity: 1; visibility: visible; }
-  #demo-${n}:checked ~ .demo-screen .demo-frame[data-step="${n}"] .demo-line {
-    animation: demo-line-m 0.28s ease-out calc(var(--i) * 0.04s) both;
-  }
-  #demo-${n}:checked ~ .demo-steps .demo-step[data-step="${n}"] { color: var(--color-graphite-ink); }
-  #demo-${n}:checked ~ .demo-steps .demo-step[data-step="${n}"]::after { opacity: 1; }
-  #demo-${n}:focus-visible ~ .demo-steps .demo-step[data-step="${n}"] {
-    outline: 2px solid var(--color-graphite-accent); outline-offset: -2px;
-  }`,
-  )
-  .join("")
-
-// The home page's framework tabs: one checked radio shows one panel. Keys match FW_TABS in index.tsx.
-const homeFwRules = ["react", "solid", "vue", "preact", "svelte"]
-  .map(
-    (key) => `
-  #home-fw-${key}:checked ~ .home-fw-panels .home-fw-panel[data-fw="${key}"] { display: block; }
-  #home-fw-${key}:checked ~ .home-fw-tabs label[for="home-fw-${key}"] {
-    color: var(--fg); border-bottom-color: var(--color-accent);
-  }
-  #home-fw-${key}:focus-visible ~ .home-fw-tabs label[for="home-fw-${key}"] {
-    outline: 2px solid var(--color-focus); outline-offset: -2px;
-  }`,
-  )
-  .join("")
+import { effectStyles } from "../shared/effects"
 
 const css = `
   :root {
@@ -116,10 +54,6 @@ const css = `
     --color-code-string: oklch(76.5% 0.177 163);
     --color-code-comment: oklch(61% 0.027 264);
     --color-code-literal: oklch(70.7% 0.165 255);
-    /* window controls */
-    --color-dot-close: oklch(69.5% 0.2 27);
-    --color-dot-min: oklch(84% 0.16 80);
-    --color-dot-max: oklch(73% 0.2 145);
     /* type */
     --font-display: "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
     --font-body: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -137,9 +71,8 @@ const css = `
     --edge: color-mix(in oklch, var(--color-graphite-ink) 8%, transparent);
     --gradient-accent: linear-gradient(135deg, var(--color-accent-ink), var(--color-accent-2-ink));
     --gradient-text: linear-gradient(120deg, var(--color-accent-ink) 5%, var(--color-accent-2-ink) 95%);
-    --atmo-veil-top: 74%;
-    --atmo-veil-bottom: 96%;
     --atmo-glow: 16%;
+    --headline: linear-gradient(103deg, #174abf, #0079bb 90%);
 
     /* Short names the docs, playground, benchmark and framework pages are written against. Each one
        resolves through a --color-* token, so the dark block below only has to restate those. */
@@ -171,15 +104,18 @@ const css = `
   }
   :root[data-theme="dark"] {
     color-scheme: dark;
-    --color-paper: oklch(13% 0.028 262);
-    --color-paper-2: oklch(16.5% 0.025 264);
-    --color-paper-3: oklch(21% 0.034 265);
-    --color-surface: oklch(16.5% 0.025 264);
-    --color-ink: oklch(96.7% 0.003 265);
-    --color-ink-2: oklch(87.2% 0.01 258);
-    --color-ink-3: oklch(70.7% 0.022 261);
-    --color-rule: oklch(23% 0.034 265);
-    --color-rule-2: oklch(29.5% 0.033 258);
+    --color-paper: #03060d;
+    --color-paper-2: #0a0f1a;
+    --color-paper-3: #121a29;
+    --color-surface: #0b101b;
+    --color-ink: #f7faff;
+    --color-ink-2: #c3cbda;
+    --color-ink-3: #99a6bc;
+    --color-rule: #1b2331;
+    --color-rule-2: #303949;
+    --color-graphite: #080d17;
+    --color-graphite-2: #0d1420;
+    --headline: linear-gradient(107deg, #ade8ff, #69baff 46%, #3786ff 96%);
     --color-accent: oklch(70% 0.13 248);
     --color-accent-ink: oklch(76% 0.11 243);
     --color-accent-hover: oklch(84% 0.08 238);
@@ -193,13 +129,11 @@ const css = `
     --color-warn: oklch(82.8% 0.189 84);
     --color-danger: oklch(71.2% 0.194 13);
     --color-shadow: oklch(0% 0 0);
-    --color-graphite-rule: oklch(27.8% 0.033 257);
+    --color-graphite-rule: #202b3c;
     --color-band: oklch(16.5% 0.025 264);
     --shadow: 0 20px 40px -12px color-mix(in oklch, var(--color-shadow) 55%, transparent);
     --shadow-lg: 0 40px 80px -24px color-mix(in oklch, var(--color-shadow) 75%, transparent);
     --glow: 0 0 130px -24px color-mix(in oklch, var(--color-accent) 50%, transparent);
-    --atmo-veil-top: 42%;
-    --atmo-veil-bottom: 84%;
     --atmo-glow: 20%;
   }
 
@@ -221,25 +155,11 @@ const css = `
   * { box-sizing: border-box; }
   html { background: var(--bg); scroll-behavior: smooth; overflow-x: clip; }
   #app { position: relative; isolation: isolate; }
-  /* One layer behind everything: an accent glow on every page, plus the mountain photo on Home. */
   .site-atmosphere {
     position: absolute; inset: 0 0 auto 0; z-index: -1; height: 420px; pointer-events: none;
     background: radial-gradient(ellipse 62% 70% at 50% -12%,
       color-mix(in oklch, var(--color-accent) var(--atmo-glow), transparent) 0%,
       color-mix(in oklch, var(--color-accent-2) 6%, transparent) 55%, transparent 100%);
-  }
-  #app:has(.home-hero) .site-atmosphere {
-    height: min(86vh, 760px);
-    background:
-      radial-gradient(ellipse 62% 60% at 50% -12%,
-        color-mix(in oklch, var(--color-accent) var(--atmo-glow), transparent) 0%,
-        color-mix(in oklch, var(--color-accent-2) 6%, transparent) 55%, transparent 100%),
-      linear-gradient(to bottom,
-        color-mix(in oklch, var(--color-paper) var(--atmo-veil-top), transparent),
-        color-mix(in oklch, var(--color-paper) var(--atmo-veil-bottom), transparent)),
-      url(/assets/background.png) center top / cover no-repeat;
-    -webkit-mask-image: linear-gradient(to bottom, black 0%, black 45%, transparent 100%);
-    mask-image: linear-gradient(to bottom, black 0%, black 45%, transparent 100%);
   }
   body {
     margin: 0;
@@ -276,34 +196,36 @@ const css = `
     -webkit-backdrop-filter: saturate(1.5) blur(14px);
     backdrop-filter: saturate(1.5) blur(14px);
   }
+
   header.site .wrap {
     display: flex; align-items: center; justify-content: space-between;
-    height: 60px; gap: 24px;
+    height: 76px; gap: 24px;
   }
   .logo {
-    display: inline-flex; align-items: center; gap: 12px; color: var(--fg);
-    font-weight: 600; font-size: 18px; letter-spacing: -0.02em; white-space: nowrap;
+    font-family: var(--font-body);
+    display: inline-flex; align-items: center; gap: 9px; color: var(--fg);
+    font-weight: 700; font-size: 26px; letter-spacing: -0.055em; white-space: nowrap;
   }
   .logo:hover { color: var(--fg); text-decoration: none; }
-  .logo-mark {
-    display: block; width: 28px; height: 28px; flex-shrink: 0;
-    object-fit: contain; object-position: center; border-radius: var(--radius);
+  .logo-mark { width: 42px; height: 42px; }
+  nav.top {
+    display: flex; flex: 1; align-items: center; gap: clamp(0px, .6vw, 10px);
   }
-  .logo-badge {
-    font-family: var(--font-mono); font-size: 10px; font-weight: 500; color: var(--muted);
-    border: 1px solid var(--line-2); padding: 2px 8px; border-radius: 4px;
-    letter-spacing: 0.06em; text-transform: uppercase;
-  }
-  nav.top { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
   nav.top a {
-    color: var(--soft); font-size: 14px; font-weight: 500; padding: 8px 12px;
+    color: var(--soft); font-size: 14px; font-weight: 500; padding: 8px clamp(7px, .9vw, 16px);
     border-radius: var(--radius); white-space: nowrap;
     transition: color 0.15s ease, background-color 0.15s ease;
   }
+  nav.top a:first-child, nav.top a.icon-link { margin-left: auto; }
+  nav.top a.icon-link {
+    display: inline-flex; align-items: center; gap: 9px; color: var(--fg);
+    border: 1px solid var(--line-2); border-radius: 8px; padding: 7px 14px;
+  }
+  nav.top a.icon-link svg { width: 18px; height: 18px; }
+  .theme-toggle { border-color: transparent; background: transparent; color: var(--soft); }
   nav.top a:hover { color: var(--fg); background: var(--hover); text-decoration: none; }
+  nav.top a[aria-current] { background: var(--color-accent-soft); color: var(--link); }
   nav.top a:active { background: var(--panel-2); }
-  nav.top a.icon-link { display: inline-flex; align-items: center; padding: 8px; color: var(--muted); }
-  nav.top a.icon-link svg { width: 20px; height: 20px; display: block; }
   /* A popover only so phone widths can fold it behind .nav-menu; elsewhere its links sit in the bar.
      Declaring display here also lifts the UA's display:none from a closed popover. */
   .nav-links { display: contents; }
@@ -314,11 +236,21 @@ const css = `
   .nowrap { white-space: nowrap; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
-  footer.site { border-top: 1px solid var(--line); color: var(--muted); font-size: 13.5px; }
-  footer.site .wrap { padding: 24px 0; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; }
-  footer.site a { color: var(--muted); font-weight: 500; white-space: nowrap; }
-  footer.site a:hover { color: var(--fg); }
-  .foot-links { display: inline-flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+  footer.site { border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+  footer.site .wrap {
+    display: grid; grid-template-columns: 2fr repeat(3, minmax(0, 1fr)); gap: 36px;
+    padding: 56px 0 32px;
+  }
+  .foot-brand p { margin: 12px 0 0; max-width: 30ch; text-wrap: balance; }
+  .foot-links { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+  .foot-links h2 { margin: 6px 0; font: 600 14px var(--font-body); color: var(--fg); }
+  .foot-links a, .foot-legal a { color: var(--muted); white-space: nowrap; }
+  .foot-links a:hover, .foot-legal a:hover { color: var(--link); }
+  .foot-legal {
+    grid-column: 1 / -1; border-top: 1px solid var(--line); padding: 24px 60px 0 0;
+    display: flex; flex-wrap: wrap; gap: 12px 24px; font-size: 13px;
+  }
+  .foot-legal span { margin-right: auto; }
 
   /* ---- buttons / install ---- */
   .button {
@@ -442,6 +374,7 @@ const css = `
   .bench-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; margin-top: 20px; }
   /* A three-number row is wider than a phone: the block scrolls, the page does not. */
   .bench-block { min-width: 0; overflow-x: auto; }
+  .bench div:has(> table) { overflow-x: auto; }
   .bench-block h2 { font-size: 18px; margin: 0 0 12px; }
   .bench-block table { font-size: 13px; }
   tr:last-child td { border-bottom: none; }
@@ -518,7 +451,10 @@ const css = `
   .docs-toc::-webkit-scrollbar-track {
     background: transparent;
   }
+  .docs-menu { display: none; }
   .docs-side nav {
+    position: static; inset: auto; width: auto; height: auto; margin: 0;
+    padding: 0; border: none; background: transparent; color: inherit;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -637,7 +573,6 @@ const css = `
     box-shadow: 0 0 0 3px var(--green-soft);
   }
 
-  /* ---- code windows: a deep navy window with traffic-light controls and a filename tab ---- */
   .code-window {
     background: var(--code-bg); border: 1px solid var(--code-border); border-radius: var(--radius-lg);
     overflow: hidden; margin: 24px 0; min-width: 0; max-width: 100%;
@@ -645,18 +580,13 @@ const css = `
   }
   .code-window-header {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    padding: 12px 16px; background: var(--color-graphite-2);
+    padding: 6px 12px 6px 18px; min-height: 46px; background: var(--color-graphite-2);
     border-bottom: 1px solid var(--code-border);
   }
-  .code-window-dots { display: inline-flex; align-items: center; gap: 7px; flex: 0 0 auto; }
-  .code-window-dot { width: 11px; height: 11px; border-radius: 50%; background: var(--color-graphite-rule); }
-  .code-window-dot.red { background: var(--color-dot-close); }
-  .code-window-dot.yellow { background: var(--color-dot-min); }
-  .code-window-dot.green { background: var(--color-dot-max); }
   .code-window-lang {
     font-family: var(--font-mono); font-size: 11px; font-weight: 600; min-width: 0;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    color: var(--color-graphite-muted); text-transform: uppercase; letter-spacing: 0.06em;
+    color: var(--color-graphite-ink); letter-spacing: 0.03em;
   }
   .code-window pre.code {
     border: none; border-radius: 0; box-shadow: none; padding: 16px 20px; margin: 0;
@@ -670,38 +600,22 @@ const css = `
   /* ---- responsive ---- */
   @media (max-width: 960px) {
     .mult-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .docs-shell { flex-direction: column; align-items: stretch; gap: 0; }
-    .docs-side { position: static; flex-basis: auto; padding-top: 28px; width: 100%; }
-    .docs-main { width: 100%; }
-    .docs-side nav { flex-direction: row; flex-wrap: wrap; border-left: none; gap: 4px; }
-    .docs-side .nav-group { width: 100%; flex-direction: row; flex-wrap: wrap; gap: 4px; }
-    .docs-side .nav-group + .nav-group { margin-top: 8px; }
-    .docs-side .nav-group-title { width: 100%; padding: 8px 0 2px; }
-    .docs-side a { border: 1px solid var(--line); border-radius: var(--radius); margin-left: 0; }
+    .prose > table:not(.cmd-table) { display: block; overflow-x: auto; }
+    footer.site .wrap { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .foot-brand { grid-column: 1 / -1; }
+    .foot-brand p { max-width: none; }
   }
   @media (max-width: 900px) {
-    /* The bar holds seven links plus three icons; below this it wraps onto a second row. */
     header.site { position: static; }
-    header.site .wrap {
-      position: relative; height: auto; padding: 12px 0;
-      flex-direction: column; align-items: flex-start; gap: 8px;
-    }
-    nav.top { width: 100%; flex-wrap: wrap; gap: 0 4px; }
-    nav.top a { padding-left: 0; padding-right: 12px; }
-    nav.top a:hover { background: transparent; }
-    nav.top a.icon-link { padding: 8px 12px 8px 0; }
-    /* Lifted onto the logo row: left in the flow it lands alone on a row of its own once the links wrap. */
-    .theme-toggle { position: absolute; top: 8px; right: 0; margin: 0; }
-  }
-  @media (max-width: 620px) {
-    /* One row again: the links fold into a popover opened by .nav-menu, dropped just under the bar. */
-    header.site .wrap { height: 60px; padding: 0; flex-direction: row; align-items: center; gap: 8px; }
-    nav.top { width: auto; flex-wrap: nowrap; gap: 8px; }
+    header.site .wrap { height: 64px; gap: 8px; }
+    nav.top { flex: none; gap: 8px; }
+    nav.top a:first-child, nav.top a.icon-link { margin: 0; }
     .theme-toggle, .nav-menu { position: static; margin: 0; }
     .nav-menu { display: inline-grid; }
     .nav-links:not(:popover-open) { display: none; }
     .nav-links:popover-open {
-      position: absolute; inset: 60px 16px auto; width: auto; height: auto; margin: 0;
+      position: fixed; inset: 64px 16px auto; width: auto; height: auto; margin: 0;
+      max-height: calc(100dvh - 80px); overflow-y: auto;
       display: flex; flex-wrap: wrap; gap: 4px; padding: 8px;
       color: inherit; background: var(--surface);
       border: 1px solid var(--line-2); border-radius: var(--radius-lg); box-shadow: var(--shadow);
@@ -709,9 +623,6 @@ const css = `
     nav.top .nav-links a { flex: 1 0 100%; padding: 12px; font-size: 15px; }
     nav.top .nav-links a:hover { background: var(--hover); }
     nav.top .nav-links a.icon-link { flex: 0 0 auto; padding: 12px; }
-  }
-  @media (max-width: 360px) {
-    .logo-badge { display: none; }
   }
   @media (max-width: 620px) {
     .wrap { width: min(calc(100% - 32px), 1140px); }
@@ -721,7 +632,12 @@ const css = `
     .cmd-table thead { display: none; }
     .cmd-table tr, .cmd-table td { display: block; }
     .cmd-table td:first-child { padding-bottom: 6px; border-bottom: none; }
-    footer.site .wrap { flex-direction: column; }
+    footer.site .wrap { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-top: 32px; gap: 28px 12px; }
+    .foot-brand { grid-column: auto; }
+    .foot-brand p { font-size: 13px; }
+    .foot-legal { gap: 8px 16px; }
+    .foot-legal span { width: 100%; }
+    .code-window pre.code { padding: 14px; font-size: 12px; }
     .mult-grid { grid-template-columns: minmax(0, 1fr); }
   }
 
@@ -1267,32 +1183,6 @@ const css = `
   .nifra-bot:active { opacity: 0.8; }
   .nifra-bot:focus-visible { opacity: 1; outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
-  /* "Dependencies Nifra replaces": ruled lists, old stack on the left, the package on the right. */
-  .replace-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
-  .replace-cat {
-    min-width: 0; padding: 20px 20px 8px;
-    border: 1px solid var(--line); border-radius: var(--radius-lg);
-    background: var(--surface); box-shadow: var(--shadow);
-  }
-  .replace-cat-head {
-    margin: 0; padding: 0 0 12px; border-bottom: 1px solid var(--line);
-    font-family: var(--font-mono); font-size: 11.5px; font-weight: 600; color: var(--color-accent-ink);
-    letter-spacing: 0.08em; text-transform: uppercase;
-  }
-  .replace-row:last-child { border-bottom: 0; }
-  .replace-row {
-    display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
-    padding: 12px 0; border-bottom: 1px solid var(--line); min-width: 0;
-  }
-  .replace-old { color: var(--muted); font-size: 13.5px; min-width: 0; }
-  .replace-arrow { color: var(--color-accent-2-ink); flex: 0 0 auto; margin-left: auto; }
-  .replace-pkg {
-    font-family: var(--font-mono); font-size: 12.5px; font-weight: 500; color: var(--fg);
-    white-space: nowrap; flex: 0 0 auto;
-  }
-  @media (max-width: 1020px) { .replace-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 680px) { .replace-groups { grid-template-columns: minmax(0, 1fr); } }
-
   @media (max-width: 620px) {
     .nifra-bot-container {
       bottom: 16px;
@@ -1364,56 +1254,13 @@ const css = `
 
   /* Code block copy button */
   .code-copy-btn {
-    position: absolute;
-    top: 10px;
-    right: 10px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 6px;
-    background: var(--surface);
-    border: 1px solid var(--line-2);
-    color: var(--muted);
-    cursor: pointer;
-    opacity: 0;
-    transition: opacity 0.2s ease, border-color 0.15s, color 0.15s;
-    z-index: 10;
+    display: inline-flex; align-items: center; gap: 6px;
+    min-height: 32px; padding: 0 8px; border-radius: 6px; border: none;
+    background: transparent; color: var(--color-graphite-muted); font-size: 12px; cursor: pointer;
   }
-  pre.code:hover .code-copy-btn {
-    opacity: 1;
-  }
-  .code-copy-btn:hover {
-    color: var(--fg);
-    border-color: var(--green);
-  }
-  .code-copy-btn svg.copy-icon {
-    width: 14px;
-    height: 14px;
-  }
-  .code-copy-btn .copied-toast {
-    display: none;
-    position: absolute;
-    right: 36px;
-    background: var(--fg);
-    color: var(--bg);
-    font-family: var(--font-mono);
-    font-size: 10px;
-    font-weight: 700;
-    padding: 4px 8px;
-    border-radius: 4px;
-    white-space: nowrap;
-    box-shadow: var(--shadow);
-  }
-  .code-copy-btn.copied .copied-toast {
-    display: block;
-    animation: fadeIn 0.15s ease;
-  }
-  @keyframes fadeIn {
-    from { opacity: 0; transform: translateX(4px); }
-    to { opacity: 1; transform: translateX(0); }
-  }
+  .code-copy-btn:hover { color: var(--color-graphite-ink); background: var(--color-graphite-rule); }
+  .code-copy-btn:active { transform: translateY(1px); }
+  .code-copy-btn[data-copied] { color: var(--color-graphite-ok); }
 
   /* GitHub Alert callouts */
   .alert-callout {
@@ -1470,45 +1317,35 @@ const css = `
     }
   }
 
-  @media (max-width: 800px) {
-    .docs-shell {
-      grid-template-columns: 1fr;
-      gap: 16px;
-      padding-top: 16px;
-    }
+  @media (max-width: 960px) {
+    .docs-shell, .docs-shell.no-toc { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 16px; }
     .docs-side {
-      position: static;
-      height: auto;
-      padding-top: 12px;
-      width: 100%;
-      overflow-y: visible;
-      border-bottom: 1px solid var(--line);
-      padding-bottom: 16px;
-      padding-right: 0;
+      display: flex; align-items: center; gap: 10px; width: 100%; position: static;
+      height: auto; padding: 0; overflow: visible;
     }
-    .docs-side nav {
-      flex-direction: row;
-      flex-wrap: wrap;
-      gap: 8px;
+    .docs-search-container { flex: 1; min-width: 0; margin: 0; padding: 0; }
+    .docs-search-container input { min-height: 44px; }
+    .docs-menu {
+      display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: 44px;
+      background: var(--surface); color: var(--fg); padding: 0 14px; font-size: 14px;
+      border: 1px solid var(--line-2); border-radius: 8px; cursor: pointer;
     }
-    .docs-side .nav-group {
-      width: 100%;
-      flex-direction: row;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 8px;
+    .docs-menu:hover, .docs-side:has(:popover-open) > .docs-menu { color: var(--link); border-color: var(--link); }
+    .docs-side nav:not(:popover-open) { display: none; }
+    .docs-side nav:popover-open {
+      position: fixed; inset: 0; margin: auto; width: min(440px, 92vw); max-height: 82dvh;
+      background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius-lg);
+      padding: 0 12px 12px; box-shadow: var(--shadow-lg); overflow: auto; overscroll-behavior: contain;
     }
-    .docs-side .nav-group-title {
-      width: 100%;
-      padding: 4px 0;
-    }
-    .docs-side a {
-      border: 1px solid var(--line);
-    }
-    .docs-search-container {
-      width: 100%;
-      padding: 0;
-    }
+    .docs-side nav::backdrop { background: color-mix(in srgb, var(--color-graphite) 65%, transparent); }
+    .docs-side nav .docs-menu { position: sticky; top: 0; margin: 10px 0; flex-shrink: 0; z-index: 1; }
+    .docs-side nav { scroll-padding-top: 64px; }
+    .docs-side a { min-height: 44px; padding: 10px 12px; font-size: 14px; }
+    .docs-side .nav-group { flex-shrink: 0; }
+    .docs-breadcrumbs { font-size: 12px; }
+    .docs-breadcrumbs .crumb-sep { margin: 0 2px; }
+    .docs-topbar { padding: 0 0 16px; gap: 10px; }
+    .docs-main { overflow-wrap: anywhere; }
   }
 
   /* A changed tip fades in, so it is noticeable without moving. */
@@ -1516,431 +1353,8 @@ const css = `
   @keyframes tip-fade { from { opacity: 0; } to { opacity: 1; } }
 
   /* Docs: collapse the right "On this page" column when a page has no headings */
-  .docs-shell.no-toc { grid-template-columns: 240px minmax(0, 1fr); }
+  @media (min-width: 961px) { .docs-shell.no-toc { grid-template-columns: 240px minmax(0, 1fr); } }
   .docs-shell.no-toc .docs-toc { display: none; }
-
-  /* ===================== Home ===================== */
-  .home-hero {
-    display: grid; grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
-    gap: 56px; align-items: center; padding: 80px 0 72px;
-  }
-  .home-hero-copy { min-width: 0; }
-  .hero-badge {
-    display: inline-flex; align-items: center; gap: 10px; margin: 0 0 24px; padding: 6px 14px 6px 12px;
-    border: 1px solid color-mix(in oklch, var(--color-accent) 30%, transparent); border-radius: 999px;
-    background: color-mix(in oklch, var(--color-accent-soft) 78%, transparent);
-    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
-    color: var(--color-accent-ink); font-size: 13px; font-weight: 600; line-height: 1.4; white-space: nowrap;
-  }
-  .badge-dot { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--color-accent-2); flex: 0 0 auto; }
-  .badge-dot::after {
-    content: ""; position: absolute; inset: -4px; border-radius: 50%; background: var(--color-accent-2);
-    opacity: 0.35; animation: badge-pulse 2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
-  }
-  @keyframes badge-pulse { 0% { transform: scale(1); opacity: 0.5; } 100% { transform: scale(2.4); opacity: 0; } }
-  .home-hero h1 {
-    margin: 0; font-size: clamp(34px, 4.6vw, 58px); font-weight: 700; line-height: 1.05;
-    letter-spacing: -0.035em; text-wrap: balance; overflow-wrap: anywhere; min-width: 0;
-  }
-  .home-hero h1 b {
-    font-weight: inherit; color: transparent;
-    background: var(--gradient-text); -webkit-background-clip: text; background-clip: text;
-    -webkit-box-decoration-break: clone; box-decoration-break: clone;
-  }
-  .home-lede { margin: 24px 0 0; max-width: 52ch; font-size: 17px; line-height: 1.6; }
-  .home-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 32px 0 0; }
-  .home-install { margin: 32px 0 0; }
-  .home-install + .home-actions { margin-top: 12px; }
-  .home-fine { margin: 16px 0 0; color: var(--muted); font-size: 13.5px; }
-
-  /* ---- hero demo: four frames of one change, played once, then stepped by hand ---- */
-  .demo {
-    --demo-step: 5s;
-    position: relative; margin: 0; min-width: 0; overflow: hidden;
-    color: var(--color-graphite-ink);
-    /* A hairline that runs accent to accent: the fill sits on the padding box, the gradient on the border. */
-    background:
-      linear-gradient(var(--color-graphite), var(--color-graphite)) padding-box,
-      linear-gradient(140deg,
-        color-mix(in oklch, var(--color-graphite-accent) 75%, var(--color-graphite-rule)),
-        var(--color-graphite-rule) 32%, var(--color-graphite-rule) 68%,
-        color-mix(in oklch, var(--color-graphite-accent-2) 65%, var(--color-graphite-rule))) border-box;
-    border: 1px solid transparent; border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-lg), var(--glow), inset 0 1px 0 var(--edge);
-  }
-  .demo-bar {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px;
-    padding: 12px 16px; background: var(--color-graphite-2);
-    border-bottom: 1px solid var(--color-graphite-rule);
-  }
-  .demo-title {
-    font-family: var(--font-mono); font-size: 11.5px; font-weight: 500; white-space: nowrap;
-    color: var(--color-graphite-muted);
-  }
-  /* Kept in the figure's own box (not display:none) so the group stays keyboard-operable, and
-     pinned to its top-left so choosing a step never scrolls the page. */
-  .demo-radio {
-    position: absolute; top: 0; left: 0; width: 1px; height: 1px; margin: 0;
-    opacity: 0; pointer-events: none;
-  }
-  .demo-steps { display: flex; align-items: stretch; border-bottom: 1px solid var(--color-graphite-rule); }
-  .demo-step, .demo-replay {
-    position: relative; display: inline-flex; align-items: center; gap: 8px;
-    min-height: 44px; padding: 0 16px; cursor: pointer; white-space: nowrap; user-select: none;
-    font-family: var(--font-mono); font-size: 11px; font-weight: 500;
-    letter-spacing: 0.06em; text-transform: uppercase;
-    color: var(--color-graphite-muted);
-    transition: color 0.15s ease;
-  }
-  .demo-step b { font-weight: 500; opacity: 0.6; }
-  .demo-step:hover, .demo-replay:hover { color: var(--color-graphite-ink); }
-  .demo-step:active, .demo-replay:active { color: var(--color-graphite-accent); }
-  .demo-step::after {
-    content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px;
-    background: linear-gradient(90deg, var(--color-graphite-accent), var(--color-graphite-accent-2));
-    opacity: 0; transform-origin: left center;
-  }
-  .demo-replay { margin-left: auto; }
-  /* Replay always points at the autoplay radio that is NOT checked, so it restarts from any state. */
-  .demo-replay-b { display: none; }
-  #demo-auto:checked ~ .demo-steps .demo-replay-a { display: none; }
-  #demo-auto:checked ~ .demo-steps .demo-replay-b { display: inline-flex; }
-  #demo-auto:focus-visible ~ .demo-steps .demo-replay,
-  #demo-auto-b:focus-visible ~ .demo-steps .demo-replay {
-    outline: 2px solid var(--color-graphite-accent); outline-offset: -2px;
-  }
-
-  .demo-screen { position: relative; display: grid; padding: 20px; }
-  .demo-frame {
-    grid-area: 1 / 1; min-width: 0; display: flex; flex-direction: column;
-    opacity: 0; visibility: hidden;
-  }
-  .demo-body { min-width: 0; padding-bottom: 20px; }
-  .demo-file {
-    margin: 0 0 8px; font-family: var(--font-mono); font-size: 11px; font-weight: 500;
-    letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-graphite-muted);
-  }
-  .demo-line {
-    display: grid; grid-template-columns: 2ch minmax(0, 1fr);
-    margin: 0 -20px; padding: 0 20px;
-    font-family: var(--font-mono); font-size: 12.5px; line-height: 1.75;
-    color: var(--color-graphite-ink);
-  }
-  .demo-line > i { font-style: normal; color: var(--color-graphite-muted); user-select: none; }
-  .demo-line > span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .demo-gap { margin-top: 16px; }
-  .demo-line[data-k="add"] {
-    color: var(--color-graphite-ok);
-    background: color-mix(in oklch, var(--color-graphite-ok) 10%, transparent);
-  }
-  .demo-line[data-k="del"] {
-    color: var(--color-graphite-danger);
-    background: color-mix(in oklch, var(--color-graphite-danger) 10%, transparent);
-  }
-  .demo-line[data-k="add"] > i, .demo-line[data-k="del"] > i { color: inherit; }
-  .demo-line[data-k="cmd"] > i { color: var(--color-graphite-accent-2); }
-  .demo-line[data-k="err"] { color: var(--color-graphite-danger); }
-  .demo-line[data-k="ok"] { color: var(--color-graphite-ok); }
-  .demo-line[data-k="dim"] { color: var(--color-graphite-muted); }
-  /* What the agent was asked, in prose: the one line that is not code or CLI output. */
-  .demo-line[data-k="ask"] {
-    margin-bottom: 14px; padding-top: 8px; padding-bottom: 8px;
-    font-family: var(--font-body); font-size: 13.5px; line-height: 1.5;
-    background: color-mix(in oklch, var(--color-graphite-accent) 14%, transparent);
-  }
-  .demo-line[data-k="ask"] > i { font-family: var(--font-mono); color: var(--color-graphite-accent); }
-  .demo-cap {
-    margin: auto 0 0; padding-top: 16px; border-top: 1px solid var(--color-graphite-rule);
-    font-family: var(--font-body); font-size: 13.5px; line-height: 1.5;
-    color: var(--color-graphite-muted);
-  }
-  .demo-cap code { font-size: 0.92em; color: var(--color-graphite-ink); }
-${demoAutoplay("demo-auto", "a")}${demoAutoplay("demo-auto-b", "b")}${demoManual}
-  @keyframes demo-line-m { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
-  /* Reading a frame holds it. The autoplay rules carry an id, so this needs the flag to win. */
-  .demo:has(.demo-screen:hover) .demo-frame,
-  .demo:has(.demo-screen:hover) .demo-line,
-  .demo:has(.demo-screen:hover) .demo-step::after { animation-play-state: paused !important; }
-  @media (prefers-reduced-motion: reduce) {
-    /* No timed playback: open on the failing check and leave the steps to be chosen by hand. */
-    .demo .demo-frame, .demo .demo-line, .demo .demo-step::after { animation: none !important; }
-    .demo .demo-replay { display: none !important; }
-    #demo-auto:checked ~ .demo-screen .demo-frame[data-step="2"],
-    #demo-auto-b:checked ~ .demo-screen .demo-frame[data-step="2"] { opacity: 1; visibility: visible; }
-    #demo-auto:checked ~ .demo-steps .demo-step[data-step="2"]::after,
-    #demo-auto-b:checked ~ .demo-steps .demo-step[data-step="2"]::after { opacity: 1; }
-  }
-
-  /* ---- proof numbers ---- */
-  .home-proof-section {
-    position: relative; isolation: isolate; overflow: hidden;
-    margin: 0 0 72px; padding: 22px 28px 12px;
-    border: 1px solid var(--color-graphite-rule); border-radius: 20px;
-    background:
-      radial-gradient(ellipse 62% 130% at 0% 0%, color-mix(in oklch, var(--color-graphite-accent) 20%, transparent), transparent 72%),
-      linear-gradient(125deg, var(--color-graphite), var(--color-band));
-    color: var(--color-graphite-ink); box-shadow: var(--shadow-lg);
-  }
-  .home-proof-head {
-    display: flex; justify-content: space-between; align-items: center; gap: 16px;
-    padding: 0 0 16px; border-bottom: 1px solid var(--color-graphite-rule);
-  }
-  .home-proof-eyebrow {
-    margin: 0; color: var(--color-graphite-accent-2); font-family: var(--font-mono);
-    font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase;
-  }
-  .home-proof-head a {
-    color: var(--color-graphite-muted); font-size: 13px; text-decoration: none;
-  }
-  .home-proof-head a:hover { color: var(--color-graphite-ink); }
-  .home-proof-head a:focus-visible { outline: 2px solid var(--color-graphite-accent); outline-offset: 4px; }
-  .home-proof {
-    display: grid; grid-template-columns: 1.12fr repeat(3, minmax(0, 1fr));
-    margin: 0; padding: 0; list-style: none;
-  }
-  .home-proof li { padding: 26px 20px 22px; border-left: 1px solid var(--color-graphite-rule); min-width: 0; }
-  .home-proof li:first-child { border-left: 0; padding-left: 0; }
-  .home-proof strong {
-    display: block; font-family: var(--font-display); font-size: clamp(30px, 3.3vw, 42px);
-    font-weight: 600; line-height: 1; letter-spacing: -0.04em; color: var(--color-graphite-ink);
-    font-variant-numeric: tabular-nums;
-  }
-  .home-proof li.is-featured strong { font-size: clamp(44px, 5.2vw, 66px); }
-  .home-proof span { display: block; margin-top: 12px; color: var(--color-graphite-muted); font-size: 13px; line-height: 1.55; }
-  .home-proof li.is-featured span { max-width: 30ch; }
-
-  /* ---- what it replaces: an editorial introduction beside one ordered stack ---- */
-  .home-swap {
-    display: grid; grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.28fr);
-    gap: clamp(36px, 6vw, 80px); align-items: center; margin: 0 0 96px;
-  }
-  .home-swap-copy { min-width: 0; }
-  .home-swap-copy h2 {
-    margin: 0; font-size: clamp(30px, 3.6vw, 44px); font-weight: 600;
-    line-height: 1.08; letter-spacing: -0.035em; text-wrap: balance;
-  }
-  .home-swap-copy > p:not(.kicker) {
-    margin: 18px 0 0; max-width: 38ch; color: var(--muted); font-size: 15px; line-height: 1.7;
-  }
-  .home-swap-list {
-    list-style: none; margin: 0; padding: 8px 22px;
-    display: grid; grid-template-columns: minmax(0, 1fr);
-    border: 1px solid var(--line); border-radius: 18px; background: var(--surface);
-    box-shadow: var(--shadow-lg); min-width: 0;
-  }
-  .home-swap-list li {
-    display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 14px;
-    align-items: center; min-width: 0; padding: 16px 0; border-bottom: 1px solid var(--line);
-  }
-  .home-swap-list li:last-child { border-bottom: 0; }
-  .replace-index {
-    color: var(--color-accent-ink); font-family: var(--font-mono); font-size: 11px;
-    font-weight: 600; font-variant-numeric: tabular-nums;
-  }
-  .replace-body { min-width: 0; }
-  .replace-category {
-    display: block; margin-bottom: 5px; color: var(--muted); font-size: 10.5px;
-    font-weight: 600; letter-spacing: 0.075em; text-transform: uppercase;
-  }
-  .replace-flow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 10px; min-width: 0; }
-  .replace-old { color: var(--soft); font-size: 13px; overflow-wrap: anywhere; }
-  .replace-arrow { color: var(--color-accent-ink); font-size: 16px; }
-  .replace-pkg { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
-
-  /* ---- sections ---- */
-  .home-section { margin: 0 0 96px; }
-  .home-head { max-width: 62ch; margin: 0 0 32px; }
-  .home-section h2, .home-band h2, .home-end h2 {
-    margin: 0; font-size: clamp(26px, 3vw, 36px); font-weight: 600; line-height: 1.12;
-    letter-spacing: -0.025em; text-wrap: balance; overflow-wrap: anywhere; min-width: 0;
-  }
-  .home-copy { min-width: 0; }
-  .home-head p, .home-copy > p { margin: 16px 0 0; max-width: 60ch; }
-  .home-link { display: inline-block; margin-top: 24px; font-weight: 500; white-space: nowrap; }
-  .home-section .code-window, .home-band .code-window { margin: 0; }
-  .home-duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
-  .home-split {
-    display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
-    gap: 56px; align-items: start;
-  }
-  .home-list, .home-runtimes {
-    list-style: none; margin: 32px 0 0; padding: 4px 20px;
-    border: 1px solid var(--line); border-radius: var(--radius-lg);
-    background: var(--surface); box-shadow: var(--shadow);
-  }
-  .home-list li { padding: 16px 0; border-bottom: 1px solid var(--line); }
-  .home-list li:last-child, .home-runtimes li:last-child { border-bottom: 0; }
-  .home-list code { display: block; font-size: 13px; font-weight: 600; color: var(--color-accent-ink); }
-  .home-list span { display: block; margin-top: 4px; color: var(--muted); font-size: 14px; line-height: 1.55; }
-
-  /* ---- the one dark band. It sits inside .wrap, so one viewport-wide layer behind it paints it
-     edge to edge (a single layer: a shadow beside the box leaves a seam on a fractional pixel). ---- */
-  .home-band {
-    position: relative; isolation: isolate;
-    display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
-    gap: 56px; align-items: start;
-    margin: 0 0 96px; padding: 72px 0;
-    color: var(--color-graphite-ink);
-  }
-  .home-band::before {
-    content: ""; position: absolute; z-index: -1;
-    top: 0; bottom: 0; left: calc(50% - 50vw); right: calc(50% - 50vw);
-    background:
-      radial-gradient(ellipse 50% 90% at 14% 0%, color-mix(in oklch, var(--color-graphite-accent) 20%, transparent), transparent 70%),
-      radial-gradient(ellipse 45% 80% at 90% 100%, color-mix(in oklch, var(--color-graphite-accent-2) 13%, transparent), transparent 70%),
-      var(--color-band);
-    border-top: 1px solid var(--color-graphite-rule); border-bottom: 1px solid var(--color-graphite-rule);
-  }
-  .home-band .kicker { color: var(--color-graphite-accent); }
-  .home-band h2 { color: var(--color-graphite-ink); }
-  .home-band .home-copy > p { color: var(--color-graphite-muted); }
-  .home-band .home-copy > p code { color: var(--color-graphite-ink); }
-  .home-band a { color: var(--color-graphite-accent); }
-  .home-band a:hover { color: var(--color-graphite-ink); }
-  .home-band a:focus-visible, .home-band button:focus-visible { outline-color: var(--color-graphite-accent); }
-  .home-band .install-widget {
-    margin-top: 32px; background: var(--color-graphite-2); color: var(--color-graphite-ink);
-    border-color: var(--color-graphite-rule);
-  }
-  .home-band .install-widget:hover { border-color: var(--color-graphite-muted); }
-  .home-band .install-widget:active { background: var(--color-graphite); }
-  .home-band .install-widget .prompt { color: var(--color-graphite-accent-2); }
-  .home-band .install-widget .copy-btn { color: var(--color-graphite-muted); }
-  .home-band .install-widget:hover .copy-btn { color: var(--color-graphite-ink); }
-  .home-band .install-widget .copied-toast { color: var(--color-graphite-ok); }
-  .home-band-links { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 24px; }
-  .home-band-links a { font-weight: 500; white-space: nowrap; }
-  /* A timeline: numbered circles joined by a hairline. */
-  .home-tools { list-style: none; margin: 0; padding: 0; }
-  .home-tools li {
-    position: relative; display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 16px;
-    padding: 0 0 24px;
-  }
-  .home-tools li:last-child { padding-bottom: 0; }
-  .home-tools li::before {
-    content: ""; position: absolute; left: 17.5px; top: 40px; bottom: 4px; width: 1px;
-    background: var(--color-graphite-rule);
-  }
-  .home-tools li:last-child::before { display: none; }
-  .home-tools .n {
-    display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
-    border: 1px solid color-mix(in oklch, var(--color-graphite-accent) 55%, var(--color-graphite-rule));
-    background: var(--color-graphite-2); box-shadow: inset 0 1px 0 var(--edge);
-    font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--color-graphite-accent);
-  }
-  .home-tools li > div { padding-top: 6px; min-width: 0; }
-  .home-tools code { display: block; font-size: 12.5px; color: var(--color-graphite-accent); }
-  .home-tools strong { display: block; margin-top: 4px; font-size: 15px; font-weight: 600; color: var(--color-graphite-ink); }
-  .home-tools p { margin: 4px 0 0; font-size: 14px; line-height: 1.55; color: var(--color-graphite-muted); }
-
-  /* The recording spans the band under the copy and the loop. No drawn window around it: the
-     player is the chrome. */
-  .home-film { grid-column: 1 / -1; margin: 0; min-width: 0; }
-  .home-film video {
-    display: block; width: 100%; height: auto; aspect-ratio: 32 / 21;
-    border: 1px solid var(--color-graphite-rule); border-radius: var(--radius-lg);
-    background: var(--color-graphite); box-shadow: var(--shadow-lg);
-  }
-  .home-film video:focus-visible { outline: 2px solid var(--color-graphite-accent); outline-offset: 3px; }
-  .home-film figcaption {
-    margin-top: 12px; max-width: 76ch; font-size: 13.5px; line-height: 1.55;
-    color: var(--color-graphite-muted);
-  }
-
-  /* ---- the embedded playground ---- */
-  .home-play { overflow: hidden; border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); }
-  /* The height is a first guess; the frame reports its real height once it has loaded. */
-  .home-play iframe { display: block; width: 100%; height: 600px; border: 0; }
-
-  /* ---- measured bars + the compare row ---- */
-  .home-bars-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
-  .home-bars {
-    min-width: 0; margin: 0; padding: 24px;
-    border: 1px solid var(--line); border-radius: var(--radius-lg);
-    background: var(--surface); box-shadow: var(--shadow);
-  }
-  .home-bars h3 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; color: var(--fg); }
-  .home-bars-unit { margin: 4px 0 20px; font-size: 13px; color: var(--muted); }
-  .home-bars ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; }
-  .home-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: baseline; }
-  .home-bar-name { min-width: 0; font-size: 13.5px; font-weight: 500; color: var(--muted); overflow-wrap: anywhere; }
-  .home-bar-version { font-family: var(--font-mono); font-size: 12px; opacity: 0.75; }
-  .home-bar-value {
-    font-family: var(--font-mono); font-size: 13px; font-variant-numeric: tabular-nums; color: var(--soft);
-  }
-  .home-bar-track {
-    grid-column: 1 / -1; height: 10px; border-radius: 99px; background: var(--panel-2); overflow: hidden;
-  }
-  .home-bar-fill {
-    display: block; height: 100%; width: calc(var(--w) * 1%); min-width: 4px;
-    border-radius: inherit; background: var(--bar-fill);
-  }
-  .home-bar[data-you] .home-bar-name { color: var(--fg); font-weight: 600; }
-  .home-bar[data-you] .home-bar-value { color: var(--color-accent-ink); font-weight: 600; }
-  .home-bar[data-you] .home-bar-fill { background: var(--gradient-accent); }
-  .home-bars-note { margin: 16px 0 0; max-width: 76ch; font-size: 13.5px; color: var(--muted); }
-  .home-vs {
-    list-style: none; margin: 40px 0 0; padding: 0;
-    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px;
-  }
-  .home-vs li { min-width: 0; }
-  .home-vs a {
-    display: flex; flex-direction: column; height: 100%; padding: 20px;
-    border: 1px solid var(--line); border-radius: var(--radius-lg);
-    background: var(--surface); box-shadow: var(--shadow); color: inherit;
-    transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
-  }
-  .home-vs a:hover { text-decoration: none; border-color: var(--line-2); transform: translateY(-2px); box-shadow: var(--shadow-lg); }
-  .home-vs a:active { transform: none; box-shadow: var(--shadow); }
-  .home-vs strong { font-size: 15px; font-weight: 600; color: var(--fg); }
-  .home-vs p { margin: 8px 0 16px; font-size: 13.5px; line-height: 1.55; color: var(--muted); }
-  .home-vs-go { margin-top: auto; font-size: 13.5px; font-weight: 500; color: var(--color-accent-ink); white-space: nowrap; }
-
-  /* ---- runtimes + framework switcher ---- */
-  .home-runtimes li {
-    display: grid; grid-template-columns: 104px minmax(0, 1fr); column-gap: 16px;
-    padding: 14px 0; border-bottom: 1px solid var(--line);
-  }
-  .home-runtimes strong { font-weight: 600; color: var(--fg); font-size: 15px; }
-  .home-runtimes span { color: var(--muted); font-size: 13.5px; }
-  .home-runtimes code { display: block; margin-top: 4px; font-size: 12px; color: var(--soft); overflow-wrap: anywhere; }
-  .home-fw { position: relative; min-width: 0; }
-  .home-fw-radio {
-    position: absolute; top: 0; left: 0; width: 1px; height: 1px; margin: 0;
-    opacity: 0; pointer-events: none;
-  }
-  .home-fw-tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
-  .home-fw-tabs label {
-    display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; margin-bottom: -1px;
-    border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; user-select: none;
-    font-size: 14px; font-weight: 500; color: var(--muted);
-    transition: color 0.15s ease, border-color 0.15s ease;
-  }
-  .home-fw-tabs label:hover { color: var(--fg); }
-  .home-fw-tabs label:active { color: var(--color-accent-ink); }
-  .home-fw-panel { display: none; }
-${homeFwRules}
-  /* ---- closing ---- */
-  .home-end {
-    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 56px; align-items: center;
-    margin: 0 0 48px; padding: 56px;
-    border: 1px solid var(--line); border-radius: calc(var(--radius-lg) + 6px);
-    background:
-      radial-gradient(ellipse 60% 120% at 0% 0%, color-mix(in oklch, var(--color-accent) 13%, transparent), transparent 62%),
-      radial-gradient(ellipse 50% 110% at 100% 100%, color-mix(in oklch, var(--color-accent-2) 10%, transparent), transparent 62%),
-      var(--surface);
-    box-shadow: var(--shadow);
-  }
-  .home-more { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
-  .home-more a {
-    display: flex; align-items: center; justify-content: space-between; gap: 16px;
-    min-height: 52px; border-bottom: 1px solid var(--line);
-    color: var(--fg); font-weight: 500; white-space: nowrap;
-    transition: color 0.15s ease;
-  }
-  .home-more a:hover { color: var(--color-accent-ink); text-decoration: none; }
-  .home-more a:active { color: var(--color-accent-hover); }
-  .home-more a span { color: var(--muted); }
 
   /* ---- 404 ---- */
   .notfound { padding: 96px 0; }
@@ -1950,49 +1364,13 @@ ${homeFwRules}
   }
   .notfound p { margin: 16px 0 32px; color: var(--muted); max-width: 52ch; }
 
-  @media (max-width: 960px) {
-    .home-hero { grid-template-columns: minmax(0, 1fr); gap: 40px; padding: 48px 0; }
-    .home-duo, .home-split, .home-band, .home-end { grid-template-columns: minmax(0, 1fr); gap: 32px; }
-    .home-end { padding: 40px; }
-    .home-proof { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .home-proof li:nth-child(odd) { border-left: 0; }
-    .home-proof li:nth-child(n + 3) { border-top: 1px solid var(--color-graphite-rule); }
-    .home-swap { grid-template-columns: minmax(0, 1fr); gap: 28px; }
-    .home-vs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .home-bars-grid { grid-template-columns: minmax(0, 1fr); }
-    .home-play iframe { height: 880px; }
-  }
-  @media (max-width: 620px) {
-    .home-section, .home-band, .home-swap { margin-bottom: 64px; }
-    .home-proof-section { margin-bottom: 56px; padding: 20px 18px 8px; border-radius: 16px; }
-    .home-proof-head { align-items: flex-start; }
-    .home-proof-head a { font-size: 12px; text-align: right; }
-    .home-vs { grid-template-columns: minmax(0, 1fr); }
-    .home-bars { padding: 20px 16px; }
-    .home-band { padding: 56px 0; }
-    .home-end { padding: 28px 20px; margin-bottom: 32px; }
-    .home-actions .install-widget, .home-actions .button { width: 100%; }
-    .home-proof li { padding: 20px 14px; }
-    .home-proof li.is-featured strong { font-size: clamp(38px, 11vw, 54px); }
-    .home-proof span { font-size: 12px; }
-    .home-swap-list { padding: 5px 16px; border-radius: 15px; }
-    .home-swap-list li { grid-template-columns: 28px minmax(0, 1fr); gap: 10px; padding: 14px 0; }
-    .replace-flow { gap: 4px 8px; }
-    .demo-screen { padding: 16px; }
-    .demo-line { margin: 0 -16px; padding: 0 16px; font-size: 12px; }
-    .demo-step, .demo-replay { padding: 0 12px; }
-    .demo-step b { display: none; }
-    .home-runtimes li { grid-template-columns: 88px minmax(0, 1fr); }
-    .home-fw-tabs label { padding: 0 12px; }
-  }
-  @media (max-width: 360px) {
-    .demo-step, .demo-replay { padding: 0 8px; letter-spacing: 0.03em; }
-  }
 `.trim()
 
-// No-FOUC theme init + delegated toggle. The IIFE sets `data-theme` on <html> before the body paints
-// (reads localStorage, falls back to the OS preference); the delegated click handler flips + persists it.
-const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem('nifra-theme')||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
+const THEME_SCRIPT = `(function(){
+  var theme = 'dark';
+  try { if (localStorage.getItem('nifra-theme') === 'light') theme = 'light'; } catch {}
+  document.documentElement.setAttribute('data-theme', theme);
+})();
 document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('#theme-toggle');if(!b)return;var n=document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark';document.documentElement.setAttribute('data-theme',n);try{localStorage.setItem('nifra-theme',n);}catch(e){}});`
 
 // The playground embed (/play?embed=1 inside the home page's <iframe>), same origin both ways.
@@ -2004,28 +1382,58 @@ if(parent!==window&&'ResizeObserver' in window)document.addEventListener('DOMCon
 addEventListener('message',function(e){var f=document.querySelector('.home-play iframe');if(!f||e.origin!==location.origin||e.source!==f.contentWindow||!e.data||typeof e.data.nifraPlayHeight!=='number')return;f.style.height=Math.ceil(e.data.nifraPlayHeight)+'px';});
 addEventListener('storage',function(e){if(e.key==='nifra-theme'&&e.newValue)d.setAttribute('data-theme',e.newValue);});})();`
 
+const COPY_SCRIPT = `document.addEventListener('DOMContentLoaded', function(){
+  document.querySelectorAll('.code-window-header').forEach(function(header){
+    var code = header.parentElement.querySelector('pre code');
+    if (!code) return;
+    var button = document.createElement('button');
+    button.className = 'code-copy-btn';
+    button.type = 'button';
+    button.setAttribute('aria-live', 'polite');
+    button.textContent = 'Copy code';
+    var timer;
+    button.addEventListener('click', async function(){
+      try {
+        await navigator.clipboard.writeText(code.textContent);
+        button.textContent = 'Copied';
+        button.dataset.copied = 'true';
+      } catch {
+        delete button.dataset.copied;
+        button.textContent = 'Copy unavailable';
+      }
+      clearTimeout(timer);
+      timer = setTimeout(function(){
+        delete button.dataset.copied;
+        button.textContent = 'Copy code';
+      }, 2000);
+    });
+    header.appendChild(button);
+  });
+});`
+
 export default function Layout(props: { children?: ReactNode }) {
   return (
     <div id="app">
       {/* biome-ignore lint/security/noDangerouslySetInnerHtml: trusted, static, build-time theme bootstrap. */}
       <script dangerouslySetInnerHTML={{ __html: `${THEME_SCRIPT}\n${EMBED_SCRIPT}` }} />
-      <style>{`${fonts.css}\n${css}`}</style>
+      <style>{`${fonts.css}\n${css}\n${effectStyles}`}</style>
       <div className="site-atmosphere" aria-hidden="true" />
       <header className="site">
         <div className="wrap">
           <a href={href({ to: "/" })} className="logo" aria-label="Nifra home" rel="external">
-            <img className="logo-mark" src="/assets/logo-mark.png" alt="" width={28} height={28} />
+            <img className="logo-mark" src="/assets/logo-mark.png" alt="" width={42} height={42} />
             Nifra
-            <span className="logo-badge">Built in Nifra</span>
           </a>
           <nav className="top" aria-label="Primary navigation">
             <div className="nav-links" id="nav-links" popover="auto">
-              <a href={href({ to: "/docs" })}>Docs</a>
-              <a href={href({ to: "/play" })}>Playground</a>
-              <a href={href({ to: "/frameworks" })}>Frameworks</a>
-              <a href={href({ to: "/benchmarks" })}>Benchmarks</a>
-              <a href={href({ to: "/blog" })}>Blog</a>
-              <a href={href({ to: "/docs/security" })}>Security</a>
+              <NavLink end to={href({ to: "/docs" })}>
+                Docs
+              </NavLink>
+              <NavLink to={href({ to: "/play" })}>Playground</NavLink>
+              <NavLink to={href({ to: "/frameworks" })}>Frameworks</NavLink>
+              <NavLink to={href({ to: "/benchmarks" })}>Benchmarks</NavLink>
+              <NavLink to={href({ to: "/blog" })}>Blog</NavLink>
+              <NavLink to={href({ to: "/docs/security" })}>Security</NavLink>
               <a
                 className="icon-link"
                 href="https://github.com/nifrajs/nifra"
@@ -2036,19 +1444,7 @@ export default function Layout(props: { children?: ReactNode }) {
                 <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M12 .5A11.5 11.5 0 0 0 .5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.34-1.3-1.7-1.3-1.7-1.06-.72.08-.71.08-.71 1.17.08 1.79 1.2 1.79 1.2 1.04 1.79 2.73 1.27 3.4.97.1-.76.41-1.27.74-1.56-2.56-.29-5.26-1.28-5.26-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.43-2.7 5.41-5.27 5.69.42.36.8 1.08.8 2.18v3.23c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5z" />
                 </svg>
-                <span className="sr-only">GitHub</span>
-              </a>
-              <a
-                className="icon-link"
-                href="https://www.npmjs.com/package/nifra"
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Nifra on npm"
-              >
-                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path d="M0 7.334v8h6.666v1.334H12v-1.334h12v-8zm6.666 6.665H5.334v-4H3.999v4H1.335V8.667h5.331zm4 0v1.336H8.001V8.667h5.334v5.332h-2.669zm12.001 0h-1.33v-4h-1.336v4h-1.335v-4h-1.33v4h-2.671V8.667h8.002z" />
-                </svg>
-                <span className="sr-only">npm</span>
+                GitHub
               </a>
             </div>
             <button
@@ -2118,27 +1514,54 @@ export default function Layout(props: { children?: ReactNode }) {
       <main className="wrap">{props.children}</main>
       <footer className="site">
         <div className="wrap">
-          <span>Proudly built with Nifra - server-rendered on Cloudflare Pages.</span>
-          <span className="foot-links">
-            <a href={href({ to: "/about" })}>About</a>
-            <a href={href({ to: "/contact" })}>Contact</a>
-            <a href={rawHref("/agents.md")}>Agents</a>
+          <div className="foot-brand">
+            <a className="logo" href={href({ to: "/" })} aria-label="Nifra home" rel="external">
+              <img
+                className="logo-mark"
+                src="/assets/logo-mark.png"
+                alt=""
+                width={42}
+                height={42}
+              />
+              Nifra
+            </a>
+            <p>Built with Nifra and served on Cloudflare Pages.</p>
+          </div>
+          <nav className="foot-links" aria-label="Framework">
+            <h2>Framework</h2>
+            <a href={href({ to: "/docs" })}>Documentation</a>
+            <a href={href({ to: "/play" })}>Playground</a>
             <a href={href({ to: "/frameworks" })}>Frameworks</a>
+            <a href={href({ to: "/benchmarks" })}>Benchmarks</a>
+          </nav>
+          <nav className="foot-links" aria-label="Resources">
+            <h2>Resources</h2>
             <a href={href({ to: "/blog" })}>Blog</a>
             <a href={href({ to: "/compare" })}>Compare</a>
+            <a href={href({ to: "/docs/security" })}>Security</a>
+            <a href={rawHref("/agents.md")}>Agents</a>
+          </nav>
+          <nav className="foot-links" aria-label="Project">
+            <h2>Project</h2>
+            <a href={href({ to: "/about" })}>About</a>
+            <a href={href({ to: "/contact" })}>Contact</a>
             <a href="https://github.com/nifrajs/nifra" target="_blank" rel="noopener noreferrer">
               GitHub
             </a>
             <a href="https://www.npmjs.com/package/nifra" target="_blank" rel="noopener noreferrer">
               npm
             </a>
+          </nav>
+          <div className="foot-legal">
+            <span>Released under the MIT license</span>
             <a href={href({ to: "/privacy" })}>Privacy</a>
             <a href={href({ to: "/terms" })}>Terms</a>
-            <span>MIT</span>
-          </span>
+          </div>
         </div>
       </footer>
 
+      {/* biome-ignore lint/security/noDangerouslySetInnerHtml: registers after the docs layout decorates MDX code blocks. */}
+      <script dangerouslySetInnerHTML={{ __html: COPY_SCRIPT }} />
       <script type="module" src="/assets/nifra-bot.client.js?v=7" />
     </div>
   )

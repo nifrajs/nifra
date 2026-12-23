@@ -505,6 +505,7 @@ function parseDocs(source: string): readonly DocSection[] {
 }
 
 async function loadDocs(): Promise<readonly DocSection[]> {
+  // nifra-expect NF-C002: site/build.ts copies the static documentation corpus to this path.
   docsPromise ??= fetch("/llms-full.txt", { cache: "force-cache" })
     .then((response) => (response.ok ? response.text() : ""))
     .then(parseDocs)

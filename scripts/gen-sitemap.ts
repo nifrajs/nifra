@@ -17,11 +17,28 @@
  * file. Regenerate locally (full history) and commit the result.
  */
 import { execFileSync } from "node:child_process"
-import { readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import type { Post } from "../site/shared/data/posts"
 import { POSTS } from "../site/shared/data/posts"
+import { RELEASES, releaseSlug } from "../site/shared/data/releases"
+import { codeUnitOrder } from "./code-unit-order.ts"
 
 const SITE = "https://nifra.dev"
 const ROOT = new URL("..", import.meta.url).pathname.replace(/\/$/, "")
+
+/** The one dynamic route with a known URL set: a page per release. */
+const RELEASE_ROUTE = "site/routes/blog/releases/[version].tsx"
+
+/** The feed, newest first: the written posts and one per release. */
+const FEED: readonly Post[] = [
+  ...POSTS,
+  ...RELEASES.map((release) => ({
+    slug: `releases/${releaseSlug(release.version)}`,
+    date: release.date,
+    title: `Nifra ${release.version}`,
+    summary: release.summary,
+  })),
+].sort((a, b) => codeUnitOrder(b.date, a.date))
 
 /** Route files that render a page for a crawler. Excluded: `_`-prefixed framework files (layouts,
  * `_404`), dynamic segments (no fixed URL to list), and anything that is not a route module. */
@@ -118,7 +135,7 @@ function buildSitemap(routes: readonly Route[], tip: string): string {
   const dirty = dirtyFiles()
   const today = new Date().toISOString().slice(0, 10)
   const lines = routes.map((route) => {
-    const post = POSTS.find((entry) => `/blog/${entry.slug}` === route.url)
+    const post = FEED.find((entry) => `/blog/${entry.slug}` === route.url)
     const git = dirty.has(route.file) ? today : lastCommitDate(route.file)
     // A post's publication date is a floor: a page cannot have been modified before it existed, and
     // in a shallow clone git gives the checkout date rather than the file's own.
@@ -129,7 +146,7 @@ function buildSitemap(routes: readonly Route[], tip: string): string {
 }
 
 function buildRss(): string {
-  const items = POSTS.map(
+  const items = FEED.map(
     (post) => `    <item>
       <title>${xmlEscape(post.title)}</title>
       <link>${SITE}/blog/${post.slug}</link>
@@ -140,9 +157,9 @@ function buildRss(): string {
   ).join("\n")
   // `lastBuildDate` is the newest post rather than the build clock: a feed whose timestamp moves on
   // every deploy tells aggregators to re-poll for content that did not change.
-  const first = POSTS[0]
+  const first = FEED[0]
   if (first === undefined) throw new Error("gen-sitemap: the feed has no posts")
-  const newest = POSTS.reduce((max, post) => (post.date > max ? post.date : max), first.date)
+  const newest = FEED.reduce((max, post) => (post.date > max ? post.date : max), first.date)
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
@@ -166,6 +183,9 @@ function urlsOf(xml: string): string[] {
 export function routesUnder(root: string): Route[] {
   const routes: Route[] = []
   collect(`${root}/site/routes`, "", routes, root)
+  if (existsSync(`${root}/${RELEASE_ROUTE}`))
+    for (const release of RELEASES)
+      routes.push({ url: `/blog/releases/${releaseSlug(release.version)}`, file: RELEASE_ROUTE })
   return routes.sort((a, b) => (a.url < b.url ? -1 : 1))
 }
 
@@ -175,7 +195,7 @@ export function routesUnder(root: string): Route[] {
  */
 export function sitemapProblems(
   root: string = ROOT,
-  posts: readonly { readonly slug: string }[] = POSTS,
+  posts: readonly { readonly slug: string }[] = FEED,
 ): string[] {
   const expected = routesUnder(root).map((route) => `${SITE}${route.url}`)
   // A routes tree with no page would agree with an empty sitemap, so it is a problem in itself.
@@ -208,6 +228,6 @@ if (import.meta.main) {
   } else {
     writeFileSync(`${ROOT}/site/public/sitemap.xml`, buildSitemap(routes, repoTipDate()))
     writeFileSync(`${ROOT}/site/public/rss.xml`, buildRss())
-    console.log(`sitemap.xml: ${routes.length} URLs · rss.xml: ${POSTS.length} posts`)
+    console.log(`sitemap.xml: ${routes.length} URLs · rss.xml: ${FEED.length} posts`)
   }
 }
