@@ -52,7 +52,9 @@ export function ReleaseCards(props: { releases: readonly ReleaseCard[] }) {
 
 /** Releases under one heading per major series, newest series first. */
 export function ReleaseSeries(props: { releases: readonly ReleaseCard[] }) {
-  const series = Map.groupBy(props.releases, (release) => release.version.split(".")[0] as string)
+  const series = Map.groupBy(props.releases, ({ version }) =>
+    version.slice(0, version.indexOf(".")),
+  )
   return (
     <>
       {[...series].map(([major, releases]) => (

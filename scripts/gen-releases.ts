@@ -46,7 +46,8 @@ const entriesOf = (section: string): { kind: ChangeKind; markdown: string }[] =>
   for (const line of section.split("\n")) {
     const heading = /^### (Major|Minor|Patch) Changes/.exec(line)
     if (heading !== null) {
-      kind = (heading[1] as string).toLowerCase() as ChangeKind
+      const named = heading[1]?.toLowerCase()
+      kind = KINDS.find((candidate) => candidate === named) ?? kind
       open = undefined
     } else if (line.startsWith("- ")) {
       open = [line.slice(2).replace(/^[0-9a-f]{7,40}: /, "")]
@@ -92,7 +93,7 @@ export const releasesFrom = (
 ): Release[] => {
   const versions = new Set(
     packages.flatMap((pkg) =>
-      [...pkg.changelog.matchAll(/^## (\d+\.\d+\.\d+)\r?$/gm)].map((match) => match[1] as string),
+      [...pkg.changelog.matchAll(/^## (\d+\.\d+\.\d+)\r?$/gm)].flatMap((match) => match.slice(1)),
     ),
   )
   return [...versions].sort(newestFirst).flatMap((version) => {

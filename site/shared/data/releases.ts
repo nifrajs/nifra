@@ -21,7 +21,7 @@ export interface Release {
 }
 
 // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: scripts/gen-releases.test.ts holds the file to what the generator writes, which is typed as Release[].
-export const RELEASES = data as unknown as readonly Release[]
+export const RELEASES = data as readonly Release[]
 
 /** No dots: a static host reads `/x/5.20.0` as a request for a `.0` file. */
 export const releaseSlug = (version: string): string => `v${version.replaceAll(".", "-")}`
