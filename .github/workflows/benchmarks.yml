@@ -87,7 +87,7 @@ jobs:
 
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed
         with:
-          deno-version: 2.9.7
+          deno-version: 2.9.10
 
       # The harness passes oha 1.16 flags, so the version is pinned, and the binary by its digest.
       - name: Install oha 1.16.0
@@ -270,7 +270,7 @@ jobs:
 
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed
         with:
-          deno-version: 2.9.7
+          deno-version: 2.9.10
 
       - name: Install oha 1.16.0
         run: |

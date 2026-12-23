@@ -17,10 +17,10 @@ RUN curl -fsSL -o /tmp/bun.zip \
     && ln -sf bun /usr/local/bin/bunx \
     && rm -rf /tmp/bun.zip /tmp/bun-linux-aarch64
 
-# deno (match host 2.9.7)
+# deno (match host 2.9.10)
 RUN curl -fsSL -o /tmp/deno.zip \
-    https://github.com/denoland/deno/releases/download/v2.9.7/deno-aarch64-unknown-linux-gnu.zip \
-    && echo "c832298b1ad4422481334855f6003e0f54145762c5a134f20a489511d2f65bbf  /tmp/deno.zip" | sha256sum -c - \
+    https://github.com/denoland/deno/releases/download/v2.9.10/deno-aarch64-unknown-linux-gnu.zip \
+    && echo "1bd35139f9c0834e9b79d251584109cbe645954262f6378de313dae527d98e2c  /tmp/deno.zip" | sha256sum -c - \
     && unzip -q /tmp/deno.zip -d /usr/local/bin \
     && chmod 0755 /usr/local/bin/deno \
     && ln -sf /usr/local/bin/deno /usr/bin/deno \
