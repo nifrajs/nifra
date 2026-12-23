@@ -5,8 +5,15 @@ import { plainError } from "./http.ts"
 import type { ProtoPoisoning } from "./proto-guard.ts"
 import { guardParsedValue, parseJsonGuarded } from "./proto-guard.ts"
 import { isJsonMediaType, isUrlEncodedForm, readBoundedForm } from "./query.ts"
-import type { ResponseResult } from "./runtime-core.ts"
-import { headerOf, isResponseResult, preDecodedBody, TEXT_DECODER } from "./runtime-core.ts"
+import type { DenoSlots, ResponseResult } from "./runtime-core.ts"
+import {
+  denoBufferedText,
+  denoSlots,
+  headerOf,
+  isResponseResult,
+  preDecodedBody,
+  TEXT_DECODER,
+} from "./runtime-core.ts"
 
 export { crossSiteFormRefused, type FormOrigins, guardsBodylessForm } from "./form-origin.ts"
 
@@ -55,7 +62,7 @@ function settleParsed<T>(
   return onResult === undefined ? guarded : onResult(guarded)
 }
 /** Capture the runtime at entry load so an isolated dispatcher can select its own BOM policy. */
-export function jsonSourceReader(keepBom: boolean) {
+export function jsonSourceReader(keepBom: boolean, slots: DenoSlots | undefined = denoSlots) {
   /** Read a JSON source with the declared-length precheck, delivered-byte recheck, streaming cap, and
    * prototype-poisoning guard in one lane. */
   function readBoundedJsonSource(
@@ -79,7 +86,7 @@ export function jsonSourceReader(keepBom: boolean) {
   ): Promise<unknown | ResponseResult | T> {
     let settled: MaybePromise<unknown | ResponseResult | T>
     try {
-      settled = readBoundedJsonNow(req, maxBytes, protoPoisoning, onResult, onError, keepBom)
+      settled = readBoundedJsonNow(req, maxBytes, protoPoisoning, onResult, onError, keepBom, slots)
     } catch (error) {
       // The continuation ran synchronously on a ready body: its throw is still this promise's rejection.
       return Promise.reject(error)
@@ -125,6 +132,7 @@ export function readBoundedJsonNow<T>(
   onResult?: JsonResultContinuation<T>,
   onError?: JsonErrorContinuation<T>,
   keepBom?: boolean,
+  slots?: DenoSlots,
 ): MaybePromise<unknown | ResponseResult | T>
 export function readBoundedJsonNow<T>(
   req: FramedJsonSource,
@@ -133,6 +141,7 @@ export function readBoundedJsonNow<T>(
   onResult?: JsonResultContinuation<T>,
   onError?: JsonErrorContinuation<T>,
   keepBom = nativeJsonKeepsBom,
+  slots: DenoSlots | undefined = denoSlots,
 ): MaybePromise<unknown | ResponseResult | T> {
   // `maxBytes` is a configured limit checked at construction; the ready-body fast path skips a
   // per-request re-check, the streaming readers below still check it.
@@ -165,6 +174,20 @@ export function readBoundedJsonNow<T>(
       raw.text !== undefined &&
       headerOf(req, "transfer-encoding") === null
     ) {
+      if (slots !== undefined) {
+        let held: string | undefined
+        let parsed: unknown
+        try {
+          held = denoBufferedText(req, slots)
+          if (held !== undefined) parsed = parseJsonGuarded(held, protoPoisoning)
+        } catch {
+          parsed = INVALID_JSON()
+        }
+        // A refused read or parse set `parsed`; an unavailable one set neither.
+        if (held !== undefined || parsed !== undefined) {
+          return onResult === undefined ? Promise.resolve(parsed) : onResult(parsed)
+        }
+      }
       return raw.text().then(
         (text) => {
           let parsed: unknown
