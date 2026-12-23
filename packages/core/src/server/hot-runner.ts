@@ -600,37 +600,8 @@ export function buildFusedBodyRunner<Ctx>(
   ): T => bareError(state, err, ctx, finalize, wrapResponse)
 
   const applyDeco = compileDecorations(decorations)
-  const runHandler = <T>(
-    ctx: RawContext,
-    finalize: Finalize<T>,
-    wrapResponse: Wrap<T>,
-  ): MaybePromise<T> => {
-    if (applyDeco !== undefined) applyDeco(ctx)
-    let output: MaybePromise<HandlerResult>
-    try {
-      output = handler(ctx)
-    } catch (err) {
-      return logError(err, ctx, finalize, wrapResponse)
-    }
-    if (output instanceof Promise) {
-      return output.then(
-        (result) => {
-          try {
-            return finalize(result, responseSet(ctx), ctx)
-          } catch (err) {
-            return logError(err, ctx, finalize, wrapResponse)
-          }
-        },
-        (err) => logError(err, ctx, finalize, wrapResponse),
-      )
-    }
-    try {
-      return finalize(output, responseSet(ctx), ctx)
-    } catch (err) {
-      return logError(err, ctx, finalize, wrapResponse)
-    }
-  }
-
+  // Validation result to response in one function with one `try`: every extra frame on this path costs
+  // server CPU on each POST. `runParsed` wraps the synchronous call, so it needs no guard for that.
   const runValidated = <T>(
     result: StandardResult<unknown>,
     ctx: RawContext,
@@ -639,7 +610,21 @@ export function buildFusedBodyRunner<Ctx>(
   ): MaybePromise<T> => {
     if (result.issues !== undefined) return wrapResponse(plainValidationError(result.issues))
     ctx.body = result.value
-    return runHandler(ctx, finalize, wrapResponse)
+    if (applyDeco !== undefined) applyDeco(ctx)
+    const output: MaybePromise<HandlerResult> = handler(ctx)
+    if (output instanceof Promise) {
+      return output.then(
+        (value) => {
+          try {
+            return finalize(value, responseSet(ctx), ctx)
+          } catch (err) {
+            return logError(err, ctx, finalize, wrapResponse)
+          }
+        },
+        (err) => logError(err, ctx, finalize, wrapResponse),
+      )
+    }
+    return finalize(output, responseSet(ctx), ctx)
   }
 
   const runParsed = <T>(
