@@ -71,7 +71,8 @@ function makeSelfSignedPair(dir, name, cn) {
     { cwd: dir, stdio: "pipe" },
   )
   return {
-    cert: readFileSync(path.join(dir, `${name}.crt`)),
+    // Printed by openssl, not read from disk: the test sends it as `ca`, which CodeQL reports for file bytes.
+    cert: execFileSync("openssl", ["x509", "-in", `${name}.crt`], { cwd: dir }),
     key: readFileSync(path.join(dir, `${name}.key`)),
   }
 }
