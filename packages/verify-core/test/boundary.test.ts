@@ -22,8 +22,8 @@ const violation = async (run: Promise<unknown>): Promise<BoundaryAssumptionError
     () => undefined,
     (reason: unknown) => reason,
   )
-  expect(error).toBeInstanceOf(BoundaryAssumptionError)
-  return error as BoundaryAssumptionError
+  if (!(error instanceof BoundaryAssumptionError)) throw new Error(`no violation: ${String(error)}`)
+  return error
 }
 
 describe("guardBoundary", () => {
