@@ -809,6 +809,16 @@
       "name": "@nifrajs/utils",
       "version": "5.20.0",
     },
+    "packages/verify-core": {
+      "name": "@nifrajs/verify-core",
+      "version": "5.20.0",
+      "devDependencies": {
+        "typescript": "^6.0.3",
+      },
+      "peerDependencies": {
+        "typescript": "^5.0.0 || ^6.0.0 || ^7.0.0",
+      },
+    },
     "packages/web": {
       "name": "@nifrajs/web",
       "version": "5.20.0",
@@ -1576,6 +1586,8 @@
     "@nifrajs/uploads": ["@nifrajs/uploads@workspace:packages/uploads"],
 
     "@nifrajs/utils": ["@nifrajs/utils@workspace:packages/utils"],
+
+    "@nifrajs/verify-core": ["@nifrajs/verify-core@workspace:packages/verify-core"],
 
     "@nifrajs/web": ["@nifrajs/web@workspace:packages/web"],
 

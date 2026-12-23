@@ -6395,6 +6395,147 @@ _No named exports (side-effect entrypoint)._
 - **isRecord** _(function)_ - `isRecord: (value: unknown) => value is Record<string, unknown>`
   A non-null, non-array object; its prototype is not restricted.
 
+## @nifrajs/verify-core
+
+### `@nifrajs/verify-core`
+
+- **AnyProofDefinition** _(type)_ - `type AnyProofDefinition = | PolicyProofDefinition | ContractProofDefinition | StateMachineDefinition<any, any> | PredictiveProofDefinition | SagaProofDefinition<any>`
+- **AssumedBoundaryRecord** _(interface)_ - `interface AssumedBoundaryRecord`
+- **BoundaryAssumptionError** _(class)_ - `class BoundaryAssumptionError`
+- **BoundaryAxiom** _(interface)_ - `interface BoundaryAxiom<TInput = unknown, TOutput = unknown>`
+  Explicit audited boundary for external I/O inside a verified module.
+- **BoundaryValidator** _(type)_ - `type BoundaryValidator<T> = StandardSchemaValidatorLike<T> | ((value: unknown) => value is T)`
+- **BuildProofCertificateInput** _(interface)_ - `interface BuildProofCertificateInput`
+- **CertificateObligation** _(interface)_ - `interface CertificateObligation`
+- **ContractProofDefinition** _(interface)_ - `interface ContractProofDefinition`
+- **ContractProofInput** _(interface)_ - `interface ContractProofInput`
+- **DischargedObligation** _(interface)_ - `interface DischargedObligation`
+- **DiscoveredRoute** _(interface)_ - `interface DiscoveredRoute`
+  Framework-agnostic extension interfaces (`VerifyPreset`, `RouteDiscoverer`, `RouteSelector`) for plugging any web framework (Nifra, Next.js, Hono, Express, Fastify, SvelteKit, etc.) into `@nifrajs/verify-core` without coupling core to any framework.
+- **DomainType** _(type)_ - `type DomainType`
+- **EquivalenceProofDefinition** _(interface)_ - `interface EquivalenceProofDefinition`
+- **FlattenedDomain** _(interface)_ - `interface FlattenedDomain`
+- **IdentityIsolationRule** _(interface)_ - `interface IdentityIsolationRule<State>`
+- **ObligationKind** _(type)_ - `type ObligationKind = | "smt-authz" | "smt-contract" | "saga-interleaving" | "state-machine-safety" | "state-machine-liveness" | "predictive-ui" | "tla-model" | "smt-equivalence" | "sql-tenant-scope"`
+- **PolicyProofDefinition** _(interface)_ - `interface PolicyProofDefinition`
+- **PredictiveCheckOptions** _(interface)_ - `interface PredictiveCheckOptions`
+- **PredictiveProofDefinition** _(interface)_ - `interface PredictiveProofDefinition<State = any, Input = any, Output = any>`
+- **ProofCacheKeyInput** _(interface)_ - `interface ProofCacheKeyInput`
+- **ProofCertificate** _(interface)_ - `interface ProofCertificate`
+- **ProofCertificateBody** _(interface)_ - `interface ProofCertificateBody`
+- **ProofCertificateSignature** _(interface)_ - `interface ProofCertificateSignature`
+- **ProofCertificateSigner** _(interface)_ - `interface ProofCertificateSigner`
+  Framework-agnostic Ed25519 signer interface (structurally compatible with Web Crypto and NifraManifestSigner).
+- **ProofCertificateSolvers** _(interface)_ - `interface ProofCertificateSolvers`
+- **ProofRunReport** _(interface)_ - `interface ProofRunReport`
+- **RouteDiscoverer** _(type)_ - `type RouteDiscoverer = ( cwd: string, ) => Promise<readonly DiscoveredRoute[]> | readonly DiscoveredRoute[]`
+- **RouteSelector** _(interface)_ - `interface RouteSelector`
+- **SagaCheckOptions** _(interface)_ - `interface SagaCheckOptions`
+- **SagaProofDefinition** _(interface)_ - `interface SagaProofDefinition<TState = unknown>`
+- **SagaStepSpec** _(interface)_ - `interface SagaStepSpec<TState>`
+- **SmtRunOptions** _(interface)_ - `interface SmtRunOptions`
+- **SmtRunResult** _(interface)_ - `interface SmtRunResult`
+- **SmtStatus** _(type)_ - `type SmtStatus = "unsat" | "sat" | "unknown" | "error"`
+- **SmtValue** _(type)_ - `type SmtValue = | { readonly kind: "expr"; readonly smt: string; readonly real?: true; readonly sort?: SmtSort } | { readonly kind: "record"; readonly fields: Readonly<Record<string, SmtValue>> }`
+- **StandardSchemaValidatorLike** _(interface)_ - `interface StandardSchemaValidatorLike<T = unknown>`
+  Track 2A: Runtime boundary enforcement wrapper (`guardBoundary`).
+- **StateMachineCheckOptions** _(interface)_ - `interface StateMachineCheckOptions`
+- **StateMachineDefinition** _(interface)_ - `interface StateMachineDefinition<State = any, Event extends string = string>`
+- **StateMachineLivenessRule** _(interface)_ - `interface StateMachineLivenessRule<State>`
+- **SubsetCheckOptions** _(interface)_ - `interface SubsetCheckOptions`
+- **SubsetCheckResult** _(interface)_ - `interface SubsetCheckResult`
+- **VerifiedModuleDigest** _(interface)_ - `interface VerifiedModuleDigest`
+- **VerifyDiagnostic** _(interface)_ - `interface VerifyDiagnostic`
+- **VerifyDiagnosticCode** _(type)_ - `type VerifyDiagnosticCode = | "NF-V001" | "NF-V002" | "NF-V003" | "NF-V101" | "NF-V102" | "NF-V103" | "NF-V104" | "NF-V105" | "NF-V106" | "NF-V201" | "NF-V202" | "NF-V203" | "NF-V301" | "NF-V302"`
+- **VerifyDiagnosticFix** _(interface)_ - `interface VerifyDiagnosticFix`
+- **VerifyPreset** _(interface)_ - `interface VerifyPreset`
+- **VerifyProjectOptions** _(interface)_ - `interface VerifyProjectOptions`
+- **VerifyProjectResult** _(interface)_ - `interface VerifyProjectResult`
+- **VerifySeverity** _(type)_ - `type VerifySeverity = "error" | "warn" | "info"`
+  Stable NF-V### diagnostics emitted by
+- **buildProofCertificate** _(function)_ - `buildProofCertificate: (input: BuildProofCertificateInput) => ProofCertificate`
+  Build a fail-closed Proof Certificate; refuses if any obligation is not `proved`.
+- **canonicalJson** _(function)_ - `canonicalJson: (value: unknown) => string`
+- **canonicalProofCertificate** _(function)_ - `canonicalProofCertificate: (cert: ProofCertificateBody) => string`
+- **checkVerifiedSubset** _(function)_ - `checkVerifiedSubset: (file: string, sourceText: string, options?: SubsetCheckOptions) => SubsetCheckResult`
+  Check a single TypeScript source string against the `"use nifra-verified"` subset.
+- **compileFunctionToSmt** _(function)_ - `compileFunctionToSmt: (fn: Function | string, argValues: readonly SmtValue[], safety?: string[]) => SmtValue`
+  Compile a pure JS/TS function (passed directly as a function value or source string) into an `SmtValue` given symbolic parameter bindings.
+- **computeProofCacheKey** _(function)_ - `computeProofCacheKey: (input: ProofCacheKeyInput) => string`
+  Compute a deterministic 64-char hex cache key for a single formal proof obligation.
+- **defineBoundaryAxiom** _(function)_ - `defineBoundaryAxiom: <TInput = unknown, TOutput = unknown>(spec: Omit<BoundaryAxiom<TInput, TOutput>, "kind">) => BoundaryAxiom<TInput, TOutput>`
+- **defineContractProof** _(function)_ - `defineContractProof: (spec: ContractProofInput) => ContractProofDefinition`
+- **defineEquivalenceProof** _(function)_ - `defineEquivalenceProof: (spec: Omit<EquivalenceProofDefinition, "kind">) => EquivalenceProofDefinition`
+- **definePolicyProof** _(function)_ - `definePolicyProof: (spec: Omit<PolicyProofDefinition, "kind">) => PolicyProofDefinition`
+- **definePredictiveProof** _(function)_ - `definePredictiveProof: <State, Input, Output>(spec: Omit<PredictiveProofDefinition<State, Input, Output>, "kind">) => PredictiveProofDefinition<State, Input, Output>`
+- **defineSagaProof** _(function)_ - `defineSagaProof: <TState>(spec: Omit<SagaProofDefinition<TState>, "kind">) => SagaProofDefinition<TState>`
+- **defineStateMachine** _(function)_ - `defineStateMachine: <State, Event extends string>(spec: Omit<StateMachineDefinition<State, Event>, "kind">) => StateMachineDefinition<State, Event>`
+- **flattenDomain** _(function)_ - `flattenDomain: (domain: Readonly<Record<string, DomainType>>) => FlattenedDomain`
+  Flatten a named map of symbolic inputs into SMT-LIB2 declarations and domain constraints.
+- **formatCounterexampleEvidence** _(function)_ - `formatCounterexampleEvidence: (model: Readonly<Record<string, string | number | boolean>>) => string`
+- **getZ3Version** _(function)_ - `getZ3Version: (explicit?: string, timeoutMs?: number) => Promise<string | undefined>`
+- **guardBoundary** _(function)_ - `guardBoundary: <T>(boundaryId: string, validator: BoundaryValidator<T>, call: () => Promise<unknown> | unknown, onViolation?: (error: BoundaryAssumptionError) => void) => Promise<T>`
+  Execute an external I/O call and validate its returned value against the boundary's assumed schema before handing it to verified code. Throws `BoundaryAssumptionError` on violation.
+- **matchesRouteSelector** _(function)_ - `matchesRouteSelector: (route: DiscoveredRoute, selector: RouteSelector) => boolean`
+  Check whether a discovered route matches a framework-agnostic `RouteSelector`.
+- **parseProofCertificate** _(function)_ - `parseProofCertificate: (content: string, source?: string) => ProofCertificate`
+  Parse and hash-verify a serialized Proof Certificate.
+- **parseProofCertificateSignature** _(function)_ - `parseProofCertificateSignature: (content: string, source?: string) => ProofCertificateSignature`
+- **parseZ3Model** _(function)_ - `parseZ3Model: (output: string, symbolToPath?: ReadonlyMap<string, string>) => Readonly<Record<string, string | number | boolean>>`
+  Parse a Z3 `(get-model)` response into a flat key -> primitive map.
+- **readCachedProof** _(function)_ - `readCachedProof: (cwd: string, cacheKey: string) => Promise<DischargedObligation | undefined>`
+  Read and integrity-check a cached proved obligation from `.nifra/proof-cache/<cacheKey>.json`. Returns `undefined` on cache miss, tampering, or non-proved status.
+- **resolveZ3Binary** _(function)_ - `resolveZ3Binary: (explicit?: string) => string | undefined`
+- **runZ3** _(function)_ - `runZ3: (smt2Body: string, options?: SmtRunOptions, symbolToPath?: ReadonlyMap<string, string>) => Promise<SmtRunResult>`
+  Execute an SMT-LIB2 script in Z3 with deterministic options.
+- **serializeProofCertificate** _(function)_ - `serializeProofCertificate: (cert: ProofCertificate) => string`
+- **serializeProofCertificateSignature** _(function)_ - `serializeProofCertificateSignature: (signature: ProofCertificateSignature) => string`
+- **sha256Hex** _(function)_ - `sha256Hex: (content: string) => string`
+- **signProofCertificate** _(function)_ - `signProofCertificate: (cert: ProofCertificate, signer: ProofCertificateSigner) => Promise<ProofCertificateSignature>`
+- **v** _(const)_ - `v: { readonly bool: () => DomainType; readonly int: (bounds?: { readonly min?: number; readonly max?: number; }) => DomainType; readonly real: (bounds?: { readonly min?: number; readonly max?: number; }) => DomainType; …`
+  Ergonomic builders for symbolic verification domains.
+- **verifyContractProof** _(function)_ - `verifyContractProof: (proof: ContractProofDefinition, options?: SmtRunOptions) => Promise<ProofRunReport>`
+  Verify all postconditions of a `ContractProofDefinition` using Z3.
+- **verifyDiagnostic** _(function)_ - `verifyDiagnostic: (input: VerifyDiagnostic) => VerifyDiagnostic`
+- **verifyEquivalenceProof** _(function)_ - `verifyEquivalenceProof: (proof: EquivalenceProofDefinition, options?: SmtRunOptions) => Promise<ProofRunReport>`
+  Discharge a differential equivalence proof via Z3 SMT: asserts `(not (= before(args) after(args)))`; `unsat` proves equivalence for every input inside the declared domain, and says nothing outside it.
+- **verifyPolicyProof** _(function)_ - `verifyPolicyProof: (proof: PolicyProofDefinition, options?: SmtRunOptions) => Promise<ProofRunReport>`
+  Verify all invariants of a `PolicyProofDefinition` using Z3.
+- **verifyPredictiveCapability** _(function)_ - `verifyPredictiveCapability: <State, Input, Output>(spec: PredictiveProofDefinition<State, Input, Output>, options?: PredictiveCheckOptions) => ProofRunReport`
+  Exhaustively verify predictive UI convergence, rollback, and invariant preservation.
+- **verifyProject** _(function)_ - `verifyProject: (options: VerifyProjectOptions) => Promise<VerifyProjectResult>`
+  Run the full formal verification pipeline on any TypeScript project.
+- **verifyProofCertificateSignature** _(function)_ - `verifyProofCertificateSignature: (cert: ProofCertificate, signature: ProofCertificateSignature, publicKey: CryptoKey) => Promise<boolean>`
+- **verifySaga** _(function)_ - `verifySaga: <TState>(proof: SagaProofDefinition<TState>, options?: SagaCheckOptions) => ProofRunReport`
+  Exhaustively verify a durable saga under crashes, retries, and compensations.
+- **verifyStateMachine** _(function)_ - `verifyStateMachine: <State, Event extends string>(machine: StateMachineDefinition<State, Event>, options?: StateMachineCheckOptions) => ProofRunReport`
+  Exhaustively explore a finite state machine via BFS and discharge safety, identity, and liveness obligations.
+- **writeCachedProof** _(function)_ - `writeCachedProof: (cwd: string, cacheKey: string, obligation: DischargedObligation) => Promise<boolean>`
+  Persist a `status: "proved"` obligation to `.nifra/proof-cache/<cacheKey>.json`. Silently ignores non-proved obligations and read-only filesystem errors.
+
+### `@nifrajs/verify-core/certificate`
+
+- **AssumedBoundaryRecord** _(interface)_ - `interface AssumedBoundaryRecord`
+- **BuildProofCertificateInput** _(interface)_ - `interface BuildProofCertificateInput`
+- **CertificateObligation** _(interface)_ - `interface CertificateObligation`
+- **ProofCertificate** _(interface)_ - `interface ProofCertificate`
+- **ProofCertificateBody** _(interface)_ - `interface ProofCertificateBody`
+- **ProofCertificateSignature** _(interface)_ - `interface ProofCertificateSignature`
+- **ProofCertificateSigner** _(interface)_ - `interface ProofCertificateSigner`
+  Framework-agnostic Ed25519 signer interface (structurally compatible with Web Crypto and NifraManifestSigner).
+- **ProofCertificateSolvers** _(interface)_ - `interface ProofCertificateSolvers`
+- **VerifiedModuleDigest** _(interface)_ - `interface VerifiedModuleDigest`
+- **buildProofCertificate** _(function)_ - `buildProofCertificate: (input: BuildProofCertificateInput) => ProofCertificate`
+  Build a fail-closed Proof Certificate; refuses if any obligation is not `proved`.
+- **canonicalProofCertificate** _(function)_ - `canonicalProofCertificate: (cert: ProofCertificateBody) => string`
+- **parseProofCertificate** _(function)_ - `parseProofCertificate: (content: string, source?: string) => ProofCertificate`
+  Parse and hash-verify a serialized Proof Certificate.
+- **parseProofCertificateSignature** _(function)_ - `parseProofCertificateSignature: (content: string, source?: string) => ProofCertificateSignature`
+- **serializeProofCertificate** _(function)_ - `serializeProofCertificate: (cert: ProofCertificate) => string`
+- **serializeProofCertificateSignature** _(function)_ - `serializeProofCertificateSignature: (signature: ProofCertificateSignature) => string`
+- **signProofCertificate** _(function)_ - `signProofCertificate: (cert: ProofCertificate, signer: ProofCertificateSigner) => Promise<ProofCertificateSignature>`
+- **verifyProofCertificateSignature** _(function)_ - `verifyProofCertificateSignature: (cert: ProofCertificate, signature: ProofCertificateSignature, publicKey: CryptoKey) => Promise<boolean>`
+
 ## @nifrajs/web
 
 ### `@nifrajs/web`

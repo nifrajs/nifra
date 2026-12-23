@@ -18668,13 +18668,13 @@ Mount a nifra agent as an [Agent2Agent (A2A)](https://a2a-protocol.org) protocol
 
 A protocol bridge over [`@nifrajs/agent`](../agent) - the request body reuses core's single bounded, prototype-guarded trust boundary, and the model, durable state store, and approval transport are injected per request through the same `ports` factory `mountAgent` uses. Dependency-free beyond the two nifra peers.
 
-## Install
+## Install (@nifrajs/a2a)
 
 ```bash
 bun add @nifrajs/a2a @nifrajs/agent
 ```
 
-## Mount
+## Mount (@nifrajs/a2a)
 
 ```ts
 import { server } from "@nifrajs/core"
@@ -18695,7 +18695,7 @@ mountA2A(app, {
 // POST /a2a                          - SendMessage | SendStreamingMessage | GetTask
 ```
 
-## Task mapping
+## Task mapping (@nifrajs/a2a)
 
 One A2A task is one agent turn: `taskId` is the runner's `turnId`.
 
@@ -18708,7 +18708,7 @@ One A2A task is one agent turn: `taskId` is the runner's `turnId`.
 
 Agent input is `message.metadata.input` when present, otherwise the first `text` part. Structured output returns as a `text` part carrying JSON.
 
-## Human-in-the-loop resume
+## Human-in-the-loop resume (@nifrajs/a2a)
 
 A suspended task's status message carries the pending continuation in `metadata`. Send it back to continue the same task - the runtime keeps state token-only, so a suspended tool's input must be replayed in `continuation.input`. The turn keeps a digest of that input: a continuation naming another tool, effect, kind or input is refused, and an `approval` answers only an `approval` suspension:
 
@@ -18739,11 +18739,11 @@ A reply larger than `maxOutputBytes` answers the request with a JSON-RPC interna
 
 The seam performs no authentication or authorization - wrap it with your app's route guards and scope every port in `ports(c)` to the caller.
 
-## Docs
+## Docs (@nifrajs/a2a)
 
 Part of the **[nifra](https://nifra.dev)** full-stack TypeScript framework - one core, five UI libraries, every runtime. Scaffold a new app with `bun create nifra`.
 
-For AI agents, see [`LLM.md`](./LLM.md) and the full corpus
+For AI agents, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/a2a/LLM.md) and the full corpus
 [`../../llms-full.txt`](../../llms-full.txt).
 
 ## @nifrajs/acp
@@ -18799,7 +18799,7 @@ JSON-RPC, one message per line, each at most `maxRecordBytes` (default 1 MiB).
 
 The package passes `@nifrajs/agent-protocol/conformance` against a scripted ACP agent.
 
-For AI agents, see [`LLM.md`](./LLM.md) and the full corpus
+For AI agents, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/acp/LLM.md) and the full corpus
 [`../../llms-full.txt`](../../llms-full.txt).
 
 ## @nifrajs/ag-ui
@@ -18808,13 +18808,13 @@ Mount a nifra agent as an [AG-UI](https://docs.ag-ui.com) (Agent-User Interactio
 
 A protocol bridge over [`@nifrajs/agent`](../agent) - the request body reuses core's single bounded, prototype-guarded trust boundary, and the model, durable state store, and approval transport are injected per request through the same `ports` factory `mountAgent` uses. Dependency-free beyond the two nifra peers.
 
-## Install
+## Install (@nifrajs/ag-ui)
 
 ```bash
 bun add @nifrajs/ag-ui @nifrajs/agent
 ```
 
-## Mount
+## Mount (@nifrajs/ag-ui)
 
 ```ts
 import { server } from "@nifrajs/core"
@@ -18833,7 +18833,7 @@ mountAgUI(app, {
 // POST /agui - RunAgentInput in, AG-UI events out (SSE)
 ```
 
-## Event mapping
+## Event mapping (@nifrajs/ag-ui)
 
 | Runner | AG-UI events |
 | --- | --- |
@@ -18853,7 +18853,7 @@ Evidence-derived events carry the evidence `timestamp`. The runtime is token-onl
 
 Agent input is `forwardedProps.input` when present, otherwise the content of the last `role: "user"` message.
 
-## Token streaming
+## Token streaming (@nifrajs/ag-ui)
 
 A model port that calls the request's optional `onDelta` callback (see `@nifrajs/agent`'s `AgentModelDelta`) streams live:
 
@@ -18864,7 +18864,7 @@ A model port that calls the request's optional `onDelta` callback (see `@nifrajs
 
 Each stream closes when a different delta kind starts, when tool evidence lands, or at the end of the run. Deltas are transient observer data: a `Last-Event-ID` replay carries evidence frames and the stored, unsuppressed terminal events only - the stored `RUN_FINISHED` keeps its `usage`.
 
-## Shared state
+## Shared state (@nifrajs/ag-ui)
 
 The `ports` factory receives `(c, run)`; `run.sharedState` is the run's `AgentSharedState` channel and `run.turnId` the resolved turn id. `body.state` seeds the document and is announced with an upfront `STATE_SNAPSHOT`; every `patch` from a port or tool executor streams as `STATE_DELTA` carrying the RFC 6902 ops. A first patch on an unseeded document announces itself as a `STATE_SNAPSHOT` instead of a delta against a base the client never saw. The channel is per-run and transient - nothing in it is persisted.
 
@@ -18880,7 +18880,7 @@ mountAgUI(app, {
 
 With `emitMessagesSnapshot: true`, a successful run also emits `MESSAGES_SNAPSHOT` - the request's `messages` echoed back with the assistant output message appended - before `RUN_FINISHED`. It is off by default: the snapshot echoes client message payloads, and terminal events persist to the evidence log when one is configured.
 
-## Human-in-the-loop resume
+## Human-in-the-loop resume (@nifrajs/ag-ui)
 
 A suspended run finishes with `outcome: { "type": "interrupt", "interrupts": [interrupt] }` where the interrupt is:
 
@@ -18913,7 +18913,7 @@ Resume with the AG-UI `resume` array. The runtime keeps state token-only - it ho
 
 The pre-interrupt form - the same `{ continuation, approval? }` object in `forwardedProps.resume` plus `forwardedProps.turnId` - keeps working. A resume that fails validation is ignored and the POST starts a fresh run.
 
-## Resumable streams
+## Resumable streams (@nifrajs/ag-ui)
 
 Pass an `evidenceLog` to make a dropped SSE connection resumable. Evidence-derived frames then
 carry SSE `id: <seq>`; a client reconnects by re-POSTing the same body with a `Last-Event-ID`
@@ -18945,11 +18945,11 @@ a reconnect, before anything is replayed, so a budget or rate-limit charge made 
 
 The seam performs no authentication or authorization - wrap it with your app's route guards and scope every port in `ports(c)` to the caller.
 
-## Docs
+## Docs (@nifrajs/ag-ui)
 
 Part of the **[nifra](https://nifra.dev)** full-stack TypeScript framework - one core, five UI libraries, every runtime. Scaffold a new app with `bun create nifra`.
 
-For AI agents, see [`LLM.md`](./LLM.md) and the full corpus
+For AI agents, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/ag-ui/LLM.md) and the full corpus
 [`../../llms-full.txt`](../../llms-full.txt).
 
 ## @nifrajs/agent
@@ -19047,7 +19047,7 @@ timeout or cancel ends the command's whole process tree (`taskkill /T /F`), but 
 still running after the command exits normally is not tracked. The local adapter is NOT a
 security boundary. Without OS-level sandboxing it contains crashes and accidents, not hostile code.
 
-For the compact agent contract, see [`LLM.md`](./LLM.md). The full machine-readable corpus is
+For the compact agent contract, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/agent/LLM.md). The full machine-readable corpus is
 [`../../llms-full.txt`](../../llms-full.txt).
 
 ## @nifrajs/agent-app
@@ -19061,7 +19061,7 @@ model: identifiers, lifecycle statuses, counters, and opaque references. A promp
 count; a tool result becomes an `ok` flag and an error *code*; a compaction becomes before/after token
 counts.
 
-## What it does
+## What it does (@nifrajs/agent-app)
 
 - **Feature negotiation.** On session creation the client intersects the features it can drive with the
   capabilities the host advertises, and gates the matching operations behind `requireFeature`.
@@ -19085,7 +19085,7 @@ counts.
 - **Escape hatch.** `command()` reaches host-specific surfaces outside the negotiated contract and
   still returns a bounded `CommandOutcome` - it never throws the credential.
 
-## Usage
+## Usage (@nifrajs/agent-app)
 
 ```ts
 import { AgentAppClient, HttpAgentTransport } from "@nifrajs/agent-app"
@@ -19107,7 +19107,7 @@ for await (const view of client.send("summarize the diff")) {
 }
 ```
 
-## Boundary
+## Boundary (@nifrajs/agent-app)
 
 The transport receives the host's full event stream in order to derive counts, but the client's public
 output is projected to content-free view models. That projection is the seam: an application built on
@@ -19119,11 +19119,11 @@ The SDK is transport-neutral and opt-in: it does not retain payloads, provide id
 claim a remote security boundary, or imply durable delivery. Production hosts own authorization,
 retention, and adapter policy.
 
-## License
+## License (@nifrajs/agent-app)
 
 MIT
 
-For AI agents, see [`LLM.md`](./LLM.md) and the full corpus
+For AI agents, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/agent-app/LLM.md) and the full corpus
 [`../../llms-full.txt`](../../llms-full.txt).
 
 ## @nifrajs/agent-protocol
@@ -19167,7 +19167,7 @@ Use `@nifrajs/pi` for the Pi backend or implement `AgentBackend` for another
 runtime. The protocol is intentionally small so CLI, desktop, mobile, and CI
 clients can share it without pulling in the Nifra application framework.
 
-## Conformance kit
+## Conformance kit (@nifrajs/agent-protocol)
 
 `@nifrajs/agent-protocol/conformance` drives an `AgentBackend` through what a host relies on and
 returns a report, so an adapter for another agent can prove itself in any test runner:
@@ -19192,7 +19192,7 @@ ending it; a cancel that ends with `session.stopped` and leaves the session usab
 and denied; `undefined` from `resolveApproval` for an approval it never asked for or whose turn was
 cancelled; and no turn for a closed session.
 
-## Version 1 compatibility
+## Version 1 compatibility (@nifrajs/agent-protocol)
 
 Version 1 is additive. Hosts advertise capabilities and clients use only the negotiated intersection;
 an unsupported command is a stable `feature_unsupported` result. Optional fields are ignored by older
@@ -19204,7 +19204,7 @@ Run evidence and lifecycle values are structural only: identifiers, statuses, co
 digests, and opaque references. Prompts, model output, tool arguments, and filesystem paths do not
 belong in these public contracts.
 
-For AI agents, see [`LLM.md`](./LLM.md) and the full corpus
+For AI agents, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/agent-protocol/LLM.md) and the full corpus
 [`../../llms-full.txt`](../../llms-full.txt).
 
 ## @nifrajs/agent-review
@@ -19254,7 +19254,7 @@ sorts and copies them, derives the outcome, signs the canonical report, and runs
 boundary before returning it. Repository collectors, CLI/MCP projections, SARIF, and safe fix
 recipes belong in higher-level packages.
 
-For coding agents, see [`LLM.md`](./LLM.md). The full machine-readable corpus is [`../../llms-full.txt`](../../llms-full.txt).
+For coding agents, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/agent-review/LLM.md). The full machine-readable corpus is [`../../llms-full.txt`](../../llms-full.txt).
 
 ## @nifrajs/agent-telemetry
 
@@ -19274,7 +19274,7 @@ Requests under `/_nifra/tool/*` and requests to `/mcp` receive tool-name, input-
 duration, and status observations. When `@nifrajs/otel` owns the request observation, tool spans are
 attached as children; otherwise the plugin creates a standalone observation. Other routes pass through.
 
-## Tracing agent runs
+## Tracing agent runs (@nifrajs/agent-telemetry)
 
 `traceAgentRun` turns a `@nifrajs/agent` run's step evidence into an OpenTelemetry trace: one
 `nifra.agent.run` span per run, one child span per evidence item, with tool names, effect ids, error
@@ -19303,9 +19303,9 @@ tool, approval, budget, and state evidence are terminal-only and become instant 
 span, or `traceparent` to continue an inbound W3C trace; `trace.context` is the run span's identity,
 forwardable with `traceHeaders`. Telemetry is fail-open: a throwing exporter never fails the turn.
 
-## For AI agents
+## For AI agents (@nifrajs/agent-telemetry)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/agent-telemetry/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -19320,13 +19320,13 @@ must decide ownership and permissions; Nifra stores no policy, tenant, or subjec
 
 Part of the **[nifra](https://nifra.dev)** full-stack TypeScript framework - one core, five UI libraries, every runtime. Scaffold a new app with `bun create nifra`.
 
-## Install
+## Install (@nifrajs/auth)
 
 ```sh
 bun add @nifrajs/auth
 ```
 
-## Store revocation and rotation
+## Store revocation and rotation (@nifrajs/auth)
 
 Store mode requires strongly consistent reads: every instance must observe completed writes and
 deletes, including revocation markers. `createSessions` refuses adapters declaring
@@ -19358,16 +19358,16 @@ The built-in memory store implements this operation. Adapters with only `get`/`s
 logout markers separate from rotation markers and check family revocation after writing; concurrent
 rotations can produce multiple replacement IDs, all revoked by one logout of the family.
 
-## Docs
+## Docs (@nifrajs/auth)
 
 - Reference: <https://nifra.dev/docs>
 - AI-readable: <https://nifra.dev/llms.txt>
 
 MIT
 
-## For AI agents
+## For AI agents (@nifrajs/auth)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/auth/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -19406,9 +19406,9 @@ Auth.js itself does the security-critical work (PKCE, state, token verification)
 is the nifra-shaped surface over `@auth/core`. See `/docs/auth` (Auth.js section) for the full
 guide, including proxies (`authUrl`) and edge secret bindings.
 
-## For AI agents
+## For AI agents (@nifrajs/authjs)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card. For the wider framework, see the
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/authjs/LLM.md) - this package's contract card. For the wider framework, see the
 repository [`llms-full.txt`](../../llms-full.txt) corpus.
 
 ## @nifrajs/aws-lambda
@@ -19417,13 +19417,13 @@ AWS Lambda adapter for nifra - API Gateway HTTP API (payload v2) and Lambda Func
 
 Part of the **[nifra](https://nifra.dev)** full-stack TypeScript framework - one core, five UI libraries, every runtime. Scaffold a new app with `bun create nifra`.
 
-## Install
+## Install (@nifrajs/aws-lambda)
 
 ```sh
 bun add @nifrajs/aws-lambda
 ```
 
-## Use
+## Use (@nifrajs/aws-lambda)
 
 ```ts
 // handler.ts - one app per container, built at module scope
@@ -19450,16 +19450,16 @@ How it holds the line:
 
 The event and invocation context ride on `c.env.event` / `c.env.context` (type your app `server<LambdaEnv>()`). REST APIs (payload v1) and ALB events are out of scope; API Gateway does not support response streaming - `streamHandle` is for Function URLs.
 
-## Docs
+## Docs (@nifrajs/aws-lambda)
 
 - Reference: <https://nifra.dev/docs>
 - AI-readable: <https://nifra.dev/llms.txt>
 
 MIT
 
-## For AI agents
+## For AI agents (@nifrajs/aws-lambda)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/aws-lambda/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -19475,13 +19475,13 @@ for reading and protecting routes.
 This package has **no runtime dependency on better-auth** - it consumes your `auth` object
 structurally, so your better-auth types flow through by inference and your tests need no DB.
 
-## Install
+## Install (@nifrajs/better-auth)
 
 ```sh
 bun add @nifrajs/better-auth better-auth
 ```
 
-## Setup
+## Setup (@nifrajs/better-auth)
 
 Configure better-auth as usual (database, providers, …), then mount it:
 
@@ -19509,7 +19509,7 @@ export const app = server()
 `betterAuth(auth, { basePath })` overrides the mount path; otherwise it uses `auth.options.basePath`,
 then `/api/auth`. The plugin is **idempotent** (named `"better-auth"`): applying it twice mounts once.
 
-## Read the session
+## Read the session (@nifrajs/better-auth)
 
 `getSession(auth, request)` is a typed wrapper over `auth.api.getSession`. Pass the raw `Request` so it
 works in both core handlers (`c.req`) and `@nifrajs/web` loaders/actions (`request`):
@@ -19523,7 +19523,7 @@ app.get("/me", async (c) => {
 })
 ```
 
-## Protect a route
+## Protect a route (@nifrajs/better-auth)
 
 `requireSession(auth, request, options?)` returns the non-null session or **throws a Nifra `ResponseResult`** -
 nifra handles the thrown `ResponseResult` as control flow, short-circuiting the handler:
@@ -19544,7 +19544,7 @@ export const loader = async ({ request }) => {
 }
 ```
 
-## API
+## API (@nifrajs/better-auth)
 
 | Export | Description |
 | --- | --- |
@@ -19554,13 +19554,13 @@ export const loader = async ({ request }) => {
 | `SessionOf<A>` | The non-null session payload type inferred from your `auth`. |
 | `BetterAuthLike` | The structural contract a better-auth instance satisfies. |
 
-## License
+## License (@nifrajs/better-auth)
 
 MIT
 
-## For AI agents
+## For AI agents (@nifrajs/better-auth)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/better-auth/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -19591,7 +19591,7 @@ export async function loader({ params }) {
 await cache.invalidateTag(`user:${id}`)
 ```
 
-## Semantics
+## Semantics (@nifrajs/cache)
 
 - **`wrap(key, loader, opts)`** - returns the cached value, or runs `loader`, stores, and returns it.
   - **Fresh** (`now < staleAt`): the cached value, no loader call.
@@ -19607,7 +19607,7 @@ await cache.invalidateTag(`user:${id}`)
 - **`set` / `get` / `has` / `delete`**, **`invalidateTag(tag)`**, **`clear()`**. A `delete`, `invalidateTag`, `clear` or newer `set` also stops a `wrap` load or background refresh already running for that key or tag from storing its result, and the next `wrap` loads afresh. A `delete`, `invalidateTag` or `clear` runs after this cache's own async store writes it covers, so a store that applies requests out of order cannot land one after it.
 - TTL: `ttlMs` (→ stale) + optional `swrMs` (→ served-stale window) + optional `tags`.
 
-## Stores
+## Stores (@nifrajs/cache)
 
 The default `MemoryCache` is in-process with incremental expiry, a tag index, and a 10,000-entry LRU
 cap. Tune it with `new MemoryCache({ maxEntries: 2_000 })`; `maxEntries: 0` is the explicit unbounded
@@ -19629,7 +19629,7 @@ implements both, and `cacheStoreCertificationProfile({ fencing: true })` from
 On **Cloudflare Workers** the in-memory cache is per-isolate and short-lived - back it with **CF KV** (or
 the Cache API) via a `CacheStore` for anything that should survive across requests/instances.
 
-## Observing operations and tracing
+## Observing operations and tracing (@nifrajs/cache)
 
 `observer` receives one event per operation after it settles: `{ op, outcome, startedAt, durationMs,
 key, tag, tagCount, context }`. `outcome` is `hit`, `stale` or `miss` for reads, `ok` for writes and a
@@ -19655,16 +19655,16 @@ before the first `:`, when it is a short lowercase name) unless `keyAttribute` s
 linked to the request span. `for(c)` needs a `beacon`, an `observer`, or both; the beacon is enforced
 whenever it is set.
 
-## API
+## API (@nifrajs/cache)
 
 - `createCache(options?)` → `Cache` - `{ store?, defaultTtlMs?, now?, onError?, onStoreError?, observer?, beacon?, capabilities? }`.
 - `cache.wrap(key, loader, { ttlMs?, swrMs?, tags? })` · `get` · `has` · `set` · `delete` · `invalidateTag` · `clear`.
 - `cache.for(context)` → the same surface bound to a request or job context.
 - `MemoryCache({ maxEntries?, now? })` - the default store; implement `CacheStore` for your own.
 
-## For AI agents
+## For AI agents (@nifrajs/cache)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/cache/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -19697,14 +19697,14 @@ nifra doctor  [--json] [--auto-fix]       Catch undeclared imports and duplicate
 `nifra dev`, `build` and `start` take a flag's value as `--target vercel` or `--target=vercel`, and refuse
 a flag or argument they do not know instead of ignoring it.
 
-## `nifra doctor` - dependency health
+## `nifra doctor` - dependency health (@nifrajs/cli)
 
 Doctor diffs source imports against declared dependencies, then resolves identity-sensitive
 dependencies from every workspace package. More than one physical `@nifrajs/*`, `react`, or
 `react-dom` copy fails even when versions match; module identity is path-based. Doctor reports
 paths/importers and never deletes installations.
 
-## `nifra assure` - the route-enforcement gate
+## `nifra assure` - the route-enforcement gate (@nifrajs/cli)
 
 Create `nifra.assurance.ts` with a default `defineAssuranceConfig({ source, policy })` export, then run
 `nifra assure` in CI. Official middleware publishes evidence at the same seam where it installs its
@@ -19712,7 +19712,7 @@ hooks; the gate classifies every reflected route with the first matching rule an
 unclassified route, missing evidence, or forbidden evidence. Evaluation is startup/CI-only and adds no
 request-path overhead. Use `--json` for the complete per-route report or `--config` for another file.
 
-## `nifra manifest` - the deploy trust artifact
+## `nifra manifest` - the deploy trust artifact (@nifrajs/cli)
 
 Add optional `manifest: { path, signer }` settings to `nifra.assurance.ts`, then run
 `nifra manifest emit`. Emission refuses failing route or capability assurance and joins the route
@@ -19726,7 +19726,7 @@ increased data sensitivity. A new route counts as well: one that declares a capa
 or `secret` data blocks promotion as the same change to an existing route would. This is separate from
 the frontend asset `dist/manifest.json`.
 
-## `nifra verify` - verification tiers
+## `nifra verify` - verification tiers (@nifrajs/cli)
 
 `nifra check` is the fast project done-gate: TypeScript plus static contract and boundary diagnostics.
 It reads source without running it, with one exception: when the project has a `contracts.lock.json`,
@@ -19742,7 +19742,7 @@ consumer, publish, and cross-runtime gates. Each gate runs a `package.json` scri
 marks each gate as it starts and finishes, with its time. Run `nifra port --ci --target <target>` for an app's
 resolved deployment target; CI never guesses a target when none is configured.
 
-## `nifra check` - the drift gate (run as "done")
+## `nifra check` - the drift gate (run as "done") (@nifrajs/cli)
 
 `nifra check` makes nifra's anti-drift guarantees actually fire instead of relying on the agent to
 remember them. It does three things and exits non-zero if any fails:
@@ -19777,7 +19777,7 @@ Run `nifra check --incremental --timings` while editing. TypeScript 5 and 6 reus
 in `.nifra/check/`. The report includes elapsed milliseconds for the typecheck, source reads,
 lint and diagnostic phases. Pass `--json` for the same timings as structured data.
 
-## `nifra browse` - use the app in a real browser
+## `nifra browse` - use the app in a real browser (@nifrajs/cli)
 
 ```bash
 bun add -d @nifrajs/e2e playwright
@@ -19808,7 +19808,7 @@ accessibility outline, browser errors and failed requests, and server errors. Th
 - The backend is the real one: a submit writes to the database the app is configured with.
 - Apps that build with Vite are not supported, and WebSockets are not served.
 
-## `nifra i18n check` - the catalog gate
+## `nifra i18n check` - the catalog gate (@nifrajs/cli)
 
 `nifra i18n check [entry]` imports the module that exports your `locales` (from `defineLocales`) and
 `catalogs` - unlike `nifra check`, it runs that code - and reports per-locale coverage, missing and
@@ -19817,7 +19817,7 @@ the locale's grammar needs, script purity (letters from a script the locale does
 untranslated messages. It exits 1 on an error, `--strict` also fails on warnings, and `--json` prints
 the result. The checks are `checkCatalogs()` from `@nifrajs/i18n/check`, usable in a test.
 
-## `nifra migrate --from tailwind --to stylex`
+## `nifra migrate --from tailwind --to stylex` (@nifrajs/cli)
 
 This command is a dry run by default. It rewrites static `className` attributes whose utilities have a
 direct StyleX equivalent into `stylex.props(...)` plus a local `stylex.create(...)` table. Use
@@ -19837,7 +19837,7 @@ The match is segment-anchored (`/auth` never suppresses `/authors`) and traversa
 The normalized prefixes are echoed in human, JSON, and MCP results so the lint bypass stays auditable.
 This suppresses only the typed-client diagnostic; it does not mount or authorize the external handler.
 
-## For AI coding agents
+## For AI coding agents (@nifrajs/cli)
 
 **`nifra context`** prints this project's actual surface - API routes (from `backend.routes()`), page
 routes (from `routes/`), and the framework conventions - as Markdown. Pipe it into a prompt:
@@ -19913,7 +19913,7 @@ config that exits or hangs fails only that call. Values from the environment and
 `nifra_run`/`nifra_render` keeps one worker with the app loaded until a source file changes. Details
 and limits: [Where your code and secrets run](https://nifra.dev/docs/agents#project-code).
 
-## Structured verification
+## Structured verification (@nifrajs/cli)
 
 `nifra check --json` returns stable diagnostic codes and machine-actionable evidence. `nifra assure --json --strict` returns one versioned bundle with explicit pass, fail, and skip gate results plus a `green` or `red` verdict. Use `nifra fix --code NF-...` for a registered fix recipe, and `nifra contracts snapshot` to opt into route contract drift detection.
 
@@ -19929,9 +19929,9 @@ Assurance configs may append application-supplied rule packs. Pack codes must no
 Run the client from (or point it at) your project root. The protocol is hand-rolled
 (newline-delimited JSON-RPC 2.0) - no SDK dependency.
 
-## For AI agents
+## For AI agents (@nifrajs/cli)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/cli/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -19980,9 +19980,9 @@ const { ok, status, data, error } = await api.users({ id: "42" }).get()
 
 ESM-only. MIT.
 
-## For AI agents
+## For AI agents (@nifrajs/client)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/client/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -20068,7 +20068,7 @@ consecutive `assistant.message` events, and a tool's event shows a bounded copy 
 the tool runs with all of it. `ReplayBackend` and `readReplayEvents` provide deterministic protocol
 replays for CI and Workbench regression tests.
 
-## At-least-once run dispatch
+## At-least-once run dispatch (@nifrajs/coding-agent)
 
 `@nifrajs/coding-agent/orchestration` also exports an evidence-only run dispatch port and an adapter
 over `@nifrajs/jobs`. Dispatch is at-least-once: a lease may be delivered again after worker loss or
@@ -20091,7 +20091,7 @@ new directory yourself. `FileSessionStore` reads the migrated rows as content-fr
 type is the stable event code, and new appends continue the sequence. To roll back, point it at the legacy directory again and remove the new
 target; a failed or interrupted migration leaves the active choice unchanged.
 
-For AI agents, see [`LLM.md`](./LLM.md) and the full corpus
+For AI agents, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/coding-agent/LLM.md) and the full corpus
 [`../../llms-full.txt`](../../llms-full.txt).
 
 ## @nifrajs/content
@@ -20100,13 +20100,13 @@ Typed, schema-validated content collections for nifra - Markdown + frontmatter, 
 
 Part of the **[nifra](https://nifra.dev)** full-stack TypeScript framework - one core, five UI libraries, every runtime. Scaffold a new app with `bun create nifra`.
 
-## Install
+## Install (@nifrajs/content)
 
 ```sh
 bun add @nifrajs/content
 ```
 
-## Rendering an entry
+## Rendering an entry (@nifrajs/content)
 
 `entry.html` is `marked` output, unsanitized: raw HTML and `javascript:` links in the Markdown pass
 through. That is right for content you author. Mark it trusted for an adapter's `<Content>`:
@@ -20121,12 +20121,12 @@ import { Content } from "@nifrajs/web-react/content"
 For a collection that contributors or a CMS write, pass `sanitizeHtml(entry.html, sanitizer)` with an
 allowlist sanitizer you choose instead.
 
-## Docs
+## Docs (@nifrajs/content)
 
 - Reference: <https://nifra.dev/docs>
 - AI-readable: <https://nifra.dev/llms.txt>
 
-## Typed indexes and joins
+## Typed indexes and joins (@nifrajs/content)
 
 Build an equality lookup and deterministic query index from a baked collection. `where` is field
 equality, `range` supports typed string/number comparisons, sorting is stable (slug is the tie-breaker),
@@ -20153,9 +20153,9 @@ outside this public package.
 
 MIT
 
-## For AI agents
+## For AI agents (@nifrajs/content)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/content/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -20339,9 +20339,9 @@ payload during migration. The contract judges what JSON writes: a `toJSON` hook'
 Raw `Response`, streams, redirects, and `mountFetch` remain explicit transport escape hatches and
 must be governed by assurance/static review.
 
-## For AI agents
+## For AI agents (@nifrajs/core)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/core/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -20367,7 +20367,7 @@ cron.start()           // checks every 15s; fires each job once per matching min
 cron.stop()            // graceful - in-flight handlers finish
 ```
 
-## Expressions
+## Expressions (@nifrajs/cron)
 
 `minute hour day-of-month month day-of-week`, **local time**. Each field:
 
@@ -20388,7 +20388,7 @@ Day-of-month + day-of-week follow the **standard OR rule**: when both are restri
 either fires the job. A field that starts with `*` is not restricted, a step like `*/2` included,
 so `0 0 */2 * 1` fires on an odd day that is also a Monday, as in Vixie cron.
 
-## Guarantees
+## Guarantees (@nifrajs/cron)
 
 - **Overlap-safe** - a job still running when its next minute arrives is *skipped*, not stacked.
 - **Error-isolated** - a handler that throws or rejects goes to `onError` (default `console.error`);
@@ -20398,22 +20398,22 @@ so `0 0 */2 * 1` fires on an odd day that is also a Monday, as in Vixie cron.
 - **Doesn't pin the process** - the interval is `unref`'d, so the scheduler alone won't keep a
   process alive.
 
-## Testing
+## Testing (@nifrajs/cron)
 
 `tick(date)` runs every job due at a given instant with no real timers - drive it with controlled
 dates to test schedules deterministically. `runNow(name)` fires a job off-schedule (e.g. an admin
 "run now" button). The pure core - `parseCron(expr)`, `matches(fields, date)`, `nextRun(fields, from)`
 - is exported too.
 
-## Cloudflare Workers
+## Cloudflare Workers (@nifrajs/cron)
 
 Workers has no long-lived process, so in-process cron doesn't apply. Use the platform `scheduled`
 trigger instead: `toFetchHandler(app, { scheduled })` from `@nifrajs/core` + a `[triggers]` cron in
 `wrangler.toml`. This package is for Bun/Node/Deno servers.
 
-## For AI agents
+## For AI agents (@nifrajs/cron)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/cron/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -20442,14 +20442,14 @@ Because `Deno.serve`'s handler already speaks Web `Request`/`Response`, the app'
 *is* the handler - there's no stream bridge (unlike `@nifrajs/node`). This adapter just adds
 a Bun-`listen()`-style graceful `stop()` and opt-in signals.
 
-## Graceful shutdown on signals
+## Graceful shutdown on signals (@nifrajs/deno)
 
 ```ts
 await serve(app, { port: 3000, gracefulSignals: true }) // SIGTERM/SIGINT → graceful stop()
 await serve(app, { port: 3000, gracefulSignals: { drainMs: 8_000 } }) // the same, with an 8 s drain window
 ```
 
-## Files ahead of the app
+## Files ahead of the app (@nifrajs/deno)
 
 ```ts
 await serve(app, {
@@ -20479,7 +20479,7 @@ mount sets `fallthrough: true`, which hands it to the next mount and then the ap
 `--allow-read` for the served directories. The server that `nifra build --target deno` emits serves
 its client bundle and public files this way.
 
-## Client disconnect and `c.req.signal`
+## Client disconnect and `c.req.signal` (@nifrajs/deno)
 
 `Deno.serve` aborts a request's `signal` when the client goes away and, by default, also once a
 response has been sent in full. Deno prints a one-time notice about that default when it finishes
@@ -20492,14 +20492,14 @@ and no notice, run Deno with `--unstable-no-legacy-abort`:
 deno run --allow-net --unstable-no-legacy-abort main.ts
 ```
 
-## What you get for free
+## What you get for free (@nifrajs/deno)
 
 The request timeout (`server({ requestTimeoutMs })` → `503 request_timeout`) and body-size
 cap live inside `app.fetch`, so they apply through this adapter automatically.
 
 Works with any `{ fetch(req): Promise<Response> }` handler, not just nifra. ESM/TS. MIT.
 
-## WebSocket message size
+## WebSocket message size (@nifrajs/deno)
 
 `app.ws()` routes upgrade through `Deno.upgradeWebSocket`, which takes no size limit: Deno receives
 each inbound message whole (up to its own limit, 64 MiB on Deno 2.9) before the app sees it.
@@ -20507,9 +20507,9 @@ each inbound message whole (up to its own limit, 64 MiB on Deno 2.9) before the 
 handler, but it cannot bound the memory Deno spent receiving it. Where that matters, cap message
 size in a proxy in front of the app. On Bun and Node the cap is enforced while the message arrives.
 
-## For AI agents
+## For AI agents (@nifrajs/deno)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/deno/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -20584,7 +20584,7 @@ Adapters execute as trusted build-time code in the Nifra CLI process. Their API 
 output is declarative, and Nifra rejects unsafe paths, collisions, credential findings, and failed
 builds before replacing the last successful deploy directory.
 
-For agent-oriented package guidance, see [`LLM.md`](./LLM.md) and the full
+For agent-oriented package guidance, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/deploy-fly/LLM.md) and the full
 [`llms-full.txt`](../../llms-full.txt) corpus.
 
 ## @nifrajs/devtools
@@ -20616,9 +20616,9 @@ connection slot. Already queued frames drain before EOF; the overflow frame is d
 that fits the byte budget. This is a recent trace view, so reconnects can have event-id gaps when
 older events no longer fit the history or connection budget; it does not guarantee lossless replay.
 
-## For AI agents
+## For AI agents (@nifrajs/devtools)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/devtools/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -20645,7 +20645,7 @@ test("a user page renders", async () => {
 
 `await using` closes the browser and the server at scope exit; `t.close()` does the same by hand.
 
-## Locators and assertions
+## Locators and assertions (@nifrajs/e2e)
 
 `getByRole(role, name)`, `getByLabel`, `getByText`, `getByTestId`, `.filter({ hasText })`, and chaining
 to scope into a row. Names and text match as a case-insensitive substring; pass `{ exact: true }` for
@@ -20656,13 +20656,13 @@ a full match. Actions: `tap`, `fill`, `press`. Assertions retry until they pass 
 A locator that matches several elements is an error for `tap`, `fill`, `press` and the one-element
 assertions (`LOCATOR_AMBIGUOUS`, or a failed assertion naming the count).
 
-## Hydration
+## Hydration (@nifrajs/e2e)
 
 On a page that loads a module script, the Playwright engine waits for `data-nifra-hydrated` on `<html>`
 after each navigation and before each action, so a tap does not land before its handler exists. Pass
 `hydration: "off"` for a page that is not a hydrated Nifra page.
 
-## Signed-in sessions
+## Signed-in sessions (@nifrajs/e2e)
 
 ```ts
 const { client, cookies } = testSession<typeof app>(app)
@@ -20670,7 +20670,7 @@ await client.auth.login.post(credentials)
 await using t = await e2e(app, { cookies })
 ```
 
-## Agent steps
+## Agent steps (@nifrajs/e2e)
 
 Say what you want in words; a model you supply drives the page. Locators and agent steps mix in one test.
 
@@ -20700,7 +20700,7 @@ vendor; you own the credentials, the retries and the cost. Without `model`, agen
 - **`extract`** validates the answer with your Standard Schema (`EXTRACT_INVALID` on a mismatch).
 - **`waitFor`** asks the model again only when the page outline changed.
 
-## Replay cache
+## Replay cache (@nifrajs/e2e)
 
 The first run of an `act` asks the model; the next runs replay what it did, with no model call.
 
@@ -20734,25 +20734,25 @@ console.log(formatReport(t.agent.report()))                    // Cache: 1 repla
 - Replay needs no model: in CI `model` can be left out and a stale recording then fails with
   `MODEL_MISSING`. `assert`, `waitFor` and `extract` always ask the model.
 
-## Browser errors
+## Browser errors (@nifrajs/e2e)
 
 `playwrightEngine({ onProblem })` reports console errors, uncaught errors, failed requests and 4xx/5xx
 answers. To drive an app without writing a test file, use `nifra browse`.
 
-## Engines
+## Engines (@nifrajs/e2e)
 
 `e2e()` uses the Playwright engine by default; install `playwright` yourself (optional peer). The engine
 is a six-method interface (`goto`, `url`, `resolve`, `act`, `snapshot`, `close`), so anything else can plug in with
 `e2e(app, { engine })`. `@nifrajs/e2e/fake` is an in-memory engine with the same locator semantics, for
 testing code built on this package without a browser.
 
-## Not included yet
+## Not included yet (@nifrajs/e2e)
 
 Token counts (the model port returns decisions, not usage) and a test runner. Use `bun:test` or Vitest.
 
-## For AI agents
+## For AI agents (@nifrajs/e2e)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/e2e/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -20764,19 +20764,19 @@ Compact fetch-handler server for edge and serverless runtimes - Cloudflare Worke
 
 Part of the **[nifra](https://nifra.dev)** full-stack TypeScript framework - one core, five UI libraries, every runtime. Scaffold a new app with `bun create nifra`.
 
-## Why
+## Why (@nifrajs/edge)
 
 `@nifrajs/core`'s `server()` carries lifecycle hooks, cookies, response contracts, deadlines, WebSockets, and a plugin system. On an edge worker you often want none of that - just typed routing and a safe body. `@nifrajs/edge` is that subset: the same routing DX, the *same* body trust boundary (shared with core through `@nifrajs/kit`, never re-derived, so there is no second copy of the security contract to drift), and nothing else.
 
 The rejection envelopes are byte-for-byte the full Server's - so an app can start on `@nifrajs/edge` and graduate to `@nifrajs/core`'s `server()` without its clients noticing.
 
-## Install
+## Install (@nifrajs/edge)
 
 ```sh
 bun add @nifrajs/edge
 ```
 
-## Use
+## Use (@nifrajs/edge)
 
 ```ts
 // worker.ts
@@ -20793,7 +20793,7 @@ export default app // { fetch } - a module worker handler
 
 `c.params` is typed from the route pattern. `c.body` is narrowed to the schema's output. Return a value (rendered as JSON) or a `Response` for full control. Throw a `Response` for an early exit; any other throw becomes a flat `500`.
 
-## Context
+## Context (@nifrajs/edge)
 
 | Member | What |
 | --- | --- |
@@ -20803,7 +20803,7 @@ export default app // { fetch } - a module worker handler
 | `c.query()` | query string parsed to an object, on demand |
 | `c.header(name)` | a request header (case-insensitive), or `null` |
 
-## Options
+## Options (@nifrajs/edge)
 
 ```ts
 server({ maxBodyBytes: 256_000, protoPoisoning: "strip" })
@@ -20834,23 +20834,23 @@ const app = server({
 
 The rules are the full Server's, imported rather than restated: the handler runs for a `404` only (a wrong method stays a `405`), it is given the request line and headers but never the body, a `2xx` answer is sent as a `404`, and `undefined` keeps the default body. `pathname` is the path as sent, not percent-decoded - escape it before writing it into HTML. A throw or a value that is not a `Response` is the same flat `500` a route's fault is; there is no logger and no request timeout here, so bound any I/O the handler does. An app that does not import `notFound` ships none of it.
 
-## Platform bindings
+## Platform bindings (@nifrajs/edge)
 
 Use `server<Env>()` to type `c.env`. The optional second argument to `app.fetch` supplies `env`, `waitUntil` and `clientIp` for one request. The Workers adapter forwards bindings and background work. Only a trusted adapter can supply the peer address. With no platform, bindings and address are undefined and background rejections are handled locally.
 
-## Typed client
+## Typed client (@nifrajs/edge)
 
 Pass the chained app to `inProcessClient(app)` or use `client<typeof app>(baseUrl)`. The client infers path parameters, the schema input sent on the wire and the resolved handler output. Transformed bodies use the schema output inside the handler. The registry exists only in types.
 
-## Middleware and groups
+## Middleware and groups (@nifrajs/edge)
 
 Import `server` from `@nifrajs/edge/full` for the same chain with lifecycle hooks and composition: `use`, `onRequest`, `authenticate`, `derive`, `decorate`, `beforeHandle`, `around`, `afterHandle`, `onError`, `onResponse`, `responseHeaders`, `group` and `merge`. It runs the shared `@nifrajs/kit` router, body boundary and response observer, and is larger than the bare entry. `@nifrajs/edge` itself stays the minimal bundle.
 
-## Per-route input schemas
+## Per-route input schemas (@nifrajs/edge)
 
 Import `inputs` from `@nifrajs/edge/inputs` and pass `inputs({ query, params, headers, cookies, response }, handler)` as the route handler. Only declare the Standard Schemas the route needs. Validated fields appear under `c.input`. The route's `{ body }` schema still validates the bounded body before the wrapper runs. Invalid input returns 422. Response validation failures return a generic 500.
 
-## Security
+## Security (@nifrajs/edge)
 
 The body trust boundary is on by default and imported from `@nifrajs/kit` - the same lane the full Server runs, so there is one implementation, never a trimmed copy that could drift. On every body-bearing route it enforces:
 
@@ -20870,17 +20870,17 @@ Rejection envelopes are byte-for-byte the full Server's.
 
 The prototype-pollution guard is **platform-independent**: no runtime guards `JSON.parse` for you, and a `__proto__`-bearing object becomes pollution the moment downstream code merges it. The guard stops it at ingress. Both defenses tune via [Options](#options).
 
-## Not included
+## Not included (@nifrajs/edge)
 
 By design: no lifecycle / `around` hooks, cookies, response contracts, deadlines, WebSockets, or plugins. Reach for `@nifrajs/core`'s `server()` when an app needs those.
 
-## License
+## License (@nifrajs/edge)
 
 MIT
 
-## For AI agents
+## For AI agents (@nifrajs/edge)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/edge/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -20922,7 +20922,7 @@ A missing/invalid var fails at import:
 Set the variable(s) above and restart.
 ```
 
-## Coercing helpers
+## Coercing helpers (@nifrajs/env)
 
 Every value in `process.env` is a `string | undefined`; these turn it into the value you want:
 
@@ -20937,19 +20937,19 @@ Every value in `process.env` is a `string | undefined`; these turn it into the v
 
 `optional: true` makes the type `T | undefined`; `default` supplies a fallback when unset.
 
-## Bring your own validator
+## Bring your own validator (@nifrajs/env)
 
 `defineEnv` accepts **any Standard Schema** (`t` from `@nifrajs/schema`, zod, valibot), not just the
 `env.*` helpers - handy for a shape the helpers don't cover. Only the `env.*` helpers coerce from
 strings, though: a plain `t.number()` would see the raw string, so reach for `env.number()` when you
 need coercion.
 
-## Edge runtimes
+## Edge runtimes (@nifrajs/env)
 
 `defineEnv` reads `process.env` by default (Bun/Node). Cloudflare Workers has no `process.env` -
 pass the request's bindings: `defineEnv(shape, { source: env })`.
 
-## Secret safety
+## Secret safety (@nifrajs/env)
 
 Error messages name the offending variable and the reason - **never its value** (it may be a
 secret). A BYO validator such as valibot or zod may quote the value in its message, escaped or
@@ -20958,9 +20958,9 @@ validator's message. For an unset variable the message is shown, since there is 
 Use the `env.*` helpers when you want the reason as well. `defineEnv` returns a frozen object, so a
 validated config can't be mutated downstream.
 
-## For AI agents
+## For AI agents (@nifrajs/env)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/env/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -20976,9 +20976,9 @@ lineage metadata.
 
 See the [nifra docs](https://github.com/nifrajs/nifra#readme).
 
-## For AI agents
+## For AI agents (@nifrajs/events)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/events/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -20990,7 +20990,7 @@ Mount a GraphQL endpoint on a nifra app. A spec-compliant [GraphQL-over-HTTP](ht
 
 It executes with the `graphql` package's own `parse`/`validate`/`execute`/`subscribe` - no HTTP framework is re-bundled, the request body reuses core's single bounded, prototype-guarded trust boundary, and the query text is never logged.
 
-## Install
+## Install (@nifrajs/graphql)
 
 ```bash
 bun add @nifrajs/graphql graphql
@@ -21000,7 +21000,7 @@ bun add graphql-ws
 
 `graphql` is a required peer; `graphql-ws` is optional (only for subscriptions).
 
-## Queries and mutations
+## Queries and mutations (@nifrajs/graphql)
 
 ```ts
 import { server } from "@nifrajs/core"
@@ -21031,7 +21031,7 @@ import { respondGraphql } from "@nifrajs/graphql"
 app.post("/graphql", (c) => respondGraphql(c.req, { schema, rootValue }))
 ```
 
-## Context injection
+## Context injection (@nifrajs/graphql)
 
 The one thing a plain third-party mount cannot do: derive the resolver `contextValue` from what your nifra handler already resolved (auth subject, env, params).
 
@@ -21047,7 +21047,7 @@ mountGraphql(app, {
 
 Resolvers read it as their third argument.
 
-## Subscriptions
+## Subscriptions (@nifrajs/graphql)
 
 Subscriptions run over the same route via `graphql-transport-ws`. Bring a subscription source - the bundled in-memory `createPubSub` is the reference implementation; swap in a durable bus (Redis, a Durable Object, NATS) that exposes the same `{ publish, subscribe }` shape for multi-instance deploys.
 
@@ -21084,7 +21084,7 @@ The route must negotiate the `graphql-transport-ws` subprotocol at the WebSocket
 
 With `subscriptions: true`, a socket is admitted only when `authorize` accepts its upgrade request, and operations over it get the same query limits as HTTP. A browser cannot set headers on a WebSocket upgrade, so cookie auth carries over and bearer-header auth does not; for a token sent in `connection_init`, pass WS options with `onConnect` instead. When `authorize` is set, WS options must have their own `authorize` or `onConnect` (`onConnect: () => true` admits every socket on purpose), or `mountGraphql` throws.
 
-## Options
+## Options (@nifrajs/graphql)
 
 | Option | Default | Purpose |
 | --- | --- | --- |
@@ -21100,7 +21100,7 @@ With `subscriptions: true`, a socket is admitted only when `authorize` accepts i
 | `subscriptions` | `false` | `true` (reuse schema, context, `authorize` and limits) or explicit WS options. |
 | `legacyJsonResponse` | `false` | Old always-200 `application/json` shape. |
 
-## Responses
+## Responses (@nifrajs/graphql)
 
 By default responses use the `application/graphql-response+json` media type with spec status codes: `200` for an executed result (including field errors in `errors`), `400` for a parse or validation failure, `401` for a rejected `authorize`, `405` for a mutation attempted over GET, `415` for a POST whose body is not `application/json` (or another `+json` type). The last keeps a cross-site HTML form, which can send only urlencoded, multipart or plain-text bodies, from posting a mutation with the visitor's cookies. Set `legacyJsonResponse: true` for the older always-`200` `application/json` behavior some clients expect.
 
@@ -21108,13 +21108,13 @@ Over HTTP, an `authorize` that throws is answered with a `500`. The default form
 
 The thrown value is passed whole to `console.error`, so keep credentials out of its message, its attached properties and its `cause`. The handler adds nothing from the request to that log.
 
-## License
+## License (@nifrajs/graphql)
 
 MIT
 
-## For AI agents
+## For AI agents (@nifrajs/graphql)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/graphql/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -21126,13 +21126,13 @@ Framework-agnostic i18n for nifra - locale negotiation + a tiny ICU message form
 
 Part of the **[nifra](https://nifra.dev)** full-stack TypeScript framework - one core, five UI libraries, every runtime. Scaffold a new app with `bun create nifra`.
 
-## Install
+## Install (@nifrajs/i18n)
 
 ```sh
 bun add @nifrajs/i18n
 ```
 
-## Locales and URLs
+## Locales and URLs (@nifrajs/i18n)
 
 Declare each locale once with `defineLocales()` - URL segment, BCP-47 tag, `hreflang`, direction and
 native name, each defaulted from the segment - and bind it to a locale-prefixed URL scheme with
@@ -21168,7 +21168,7 @@ sets every document's `<html lang dir>` and `Content-Language` from it, guards `
 routes with `matchSegment`, and each adapter's `useLocale()` and `<I18nProvider>` read the page's
 locale.
 
-## Messages
+## Messages (@nifrajs/i18n)
 
 `createFormatter(locale, messages, options)` formats ICU messages: interpolation, `plural`,
 `selectordinal` and `select`, nested, with `#` in the locale's own number format. Catalogs may nest
@@ -21198,7 +21198,7 @@ entry exports a `rich()` that returns framework nodes (Svelte: `<Rich>` with one
 `localeCookie(name, locale)` is the browser half of the detector's `persist` cookie: assign it to
 `document.cookie` in a language switcher and it is byte-identical to the detector's `Set-Cookie`.
 
-## Copy tables
+## Copy tables (@nifrajs/i18n)
 
 `defineCopy(locales)` from `@nifrajs/i18n/copy` keeps a page's text and its translations beside the
 code that shows it, with no key to name. The default locale's value is required, an undeclared locale
@@ -21223,7 +21223,7 @@ TypeScript; a table written any other way keeps every locale in the bundle. `nif
 the tables of a `copy` export like catalogs, at each table's `file:line`; `tablesToCatalogs()` from
 `@nifrajs/i18n/check` is the pure transpose.
 
-## Checking catalogs
+## Checking catalogs (@nifrajs/i18n)
 
 `checkCatalogs({ locales, catalogs, ignore })` from `@nifrajs/i18n/check` reports coverage, missing
 and unused keys, ICU syntax errors, placeholder and rich-tag parity with the default message, plural
@@ -21237,7 +21237,7 @@ message translated to under a third of its length. `rules` adds the app's own ch
 It is pure; `nifra i18n check [entry]` runs it over the module exporting `locales` and `catalogs`,
 and passes the rest of the options from its `check` export.
 
-## Locale detection
+## Locale detection (@nifrajs/i18n)
 
 `negotiateLocale()` / `resolveLocale()` are pure: query parameter → cookie → `Accept-Language` →
 default, always answering from your `locales` allow-list (request input is matched, never echoed).
@@ -21258,16 +21258,16 @@ app.use(
 // handlers see c.locale / c.localeSource; responses carry Content-Language
 ```
 
-## Docs
+## Docs (@nifrajs/i18n)
 
 - Reference: <https://nifra.dev/docs>
 - AI-readable: <https://nifra.dev/llms.txt>
 
 MIT
 
-## For AI agents
+## For AI agents (@nifrajs/i18n)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/i18n/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -21290,22 +21290,22 @@ const rasterizer = createResvgRasterizer(Resvg)
 
 The codec remains an application dependency; the package's default stays explicit SVG output.
 
-## Install
+## Install (@nifrajs/image)
 
 ```sh
 bun add @nifrajs/image
 ```
 
-## Docs
+## Docs (@nifrajs/image)
 
 - Reference: <https://nifra.dev/docs>
 - AI-readable: <https://nifra.dev/llms.txt>
 
 MIT
 
-## For AI agents
+## For AI agents (@nifrajs/image)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/image/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -21338,7 +21338,7 @@ the host during mount start with the next click. The callback runs at once when 
 listeners. Each island runtime owns its own markers,
 registry, signals, and framework integration.
 
-For AI agents, see [`LLM.md`](./LLM.md). The wider reference is in
+For AI agents, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/island-trigger/LLM.md). The wider reference is in
 [`llms-full.txt`](../../llms-full.txt).
 
 ## @nifrajs/jobs
@@ -21374,7 +21374,7 @@ const worker = q.start({ concurrency: 4 })
 validator - `@nifrajs/schema`'s `t`, Zod, Valibot, …) validates it before it's stored, so a bad payload
 fails at the call site, not three retries later.
 
-## Retries
+## Retries (@nifrajs/jobs)
 
 Per-job: `retries: number` (attempts) or `{ attempts, backoff }`. A handler that throws is routed to
 `onError`, then retried with the backoff delay; after the last attempt it's **dead-lettered**, not lost.
@@ -21388,7 +21388,7 @@ q.define("flaky", { retries: { attempts: 3, backoff: fixedBackoff(5_000) }, hand
 createQueue({ backoff: exponentialBackoff({ baseMs: 500, maxMs: 60_000, jitter: 0.2 }) }) // queue default
 ```
 
-## Stores
+## Stores (@nifrajs/jobs)
 
 The default `MemoryJobStore` is single-process - correct for dev and a single server, but not durable and
 not multi-worker. Implement the `JobStore` interface (`enqueue` / `lease` / `complete` / `retry` /
@@ -21429,7 +21429,7 @@ identities in a dedicated `JobStore`, but this package does not import or define
 retention, reconciliation, and worker coordination belong to the caller's operated adapter. No
 exactly-once delivery guarantee is implied by a lease.
 
-## Tracing
+## Tracing (@nifrajs/jobs)
 
 `instrument` takes around-hooks for each enqueue and each attempt. `jobTracing()` from
 `@nifrajs/otel/jobs` fills them with OpenTelemetry messaging spans:
@@ -21459,7 +21459,7 @@ app.post("/signup", async (c) => ({ id: await email.for(c).enqueue({ to: c.body.
 
 A hook that throws, or never calls `next`, cannot change behavior: the work still runs, uninstrumented.
 
-## Cloudflare Workers
+## Cloudflare Workers (@nifrajs/jobs)
 
 Workers has no long-lived process, so don't call `start()`. Back the queue with a durable store and a
 [CF Queue](https://developers.cloudflare.com/queues/), enqueue via the producer binding, and drain from
@@ -21478,7 +21478,7 @@ When a CF Queue message carries the job itself rather than a pointer into the st
 `traceparent` in the message body next to the payload and hand it back as `StoredJob.traceparent`, so
 the run stays in the producer's trace.
 
-## API
+## API (@nifrajs/jobs)
 
 - `createQueue(options?)` → `Queue` - `{ store?, onError?, now?, defaultAttempts?, backoff?, beacon?, capabilities?, instrument? }`.
 - `queue.define(name, { handler, input?, retries?, timeoutMs? })` → typed `JobHandle` with `.enqueue(payload, { delayMs? | runAt?, traceparent? })` and `.for(context)`.
@@ -21488,9 +21488,9 @@ the run stays in the producer's trace.
 - `queue.counts()` → `{ pending, active, dead }`. `queue.store` - the underlying store.
 - Stores: `MemoryJobStore`. Backoff: `exponentialBackoff`, `fixedBackoff`, `noBackoff`.
 
-## For AI agents
+## For AI agents (@nifrajs/jobs)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/jobs/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -21535,7 +21535,7 @@ function identity<Host extends PluginHost>(app: Host): Host {
 ```
 
 Keep one installation per application so request readers and response hooks
-share the same state. See the [package contract](./LLM.md) for the export list
+share the same state. See the [package contract](https://github.com/nifrajs/nifra/blob/main/packages/kit/LLM.md) for the export list
 and the [framework reference](https://github.com/nifrajs/nifra/blob/main/llms-full.txt)
 for the full Nifra documentation.
 
@@ -21594,7 +21594,7 @@ Clients that include `text/event-stream` in `Accept` receive progress notificati
 followed by the final JSON-RPC response in the same stream. An SSE `GET /mcp` opens a cancellable
 server-message connection; a plain `GET /mcp` remains a health page.
 
-## stdio
+## stdio (@nifrajs/mcp)
 
 A command an agent launches (`"command": "my-server"` in its MCP config) talks over stdin and stdout
 instead. `serveStdio` runs the same server that way, on Bun, Node or Deno:
@@ -21610,15 +21610,15 @@ stdin can call every tool, so the HTTP origin, host and `authorizeMessage` optio
 logs to stderr: anything else on stdout corrupts the stream. `runStdioTransport` is the framing layer
 underneath, for a host that dispatches messages itself.
 
-## Widgets on Node and Deno
+## Widgets on Node and Deno (@nifrajs/mcp)
 
 A React widget from `@nifrajs/mcp/react` is bundled with `Bun.build`. For a server that runs on Node
 or Deno, bundle it at build time with `bundleReactWidget({ component })`, ship the returned body as a
 file, and pass that file's text to `defineMcpWidget({ uri, name, html })` at run time.
 
-## For AI agents
+## For AI agents (@nifrajs/mcp)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/mcp/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -21650,7 +21650,7 @@ query-only mode, single-statement/read-only checks, verification of the compiled
 bounded output. D1 is not supported
 because it cannot provide the same engine-level read-only guarantee.
 
-## The engine: `@nifrajs/mcp-db/engine`
+## The engine: `@nifrajs/mcp-db/engine` (@nifrajs/mcp-db)
 
 The read-only SQLite engine behind the MCP server, without the MCP layer. `nifra db` uses it.
 
@@ -21680,7 +21680,7 @@ if ("code" in result) console.error(result.code, result.fix)
   `<n bytes>`.
 - Every refusal is a `DbRefusal`: a stable `NIFRA_DB_*` code, a message, a fix and a docs anchor.
 
-## Postgres: `@nifrajs/mcp-db/postgres`
+## Postgres: `@nifrajs/mcp-db/postgres` (@nifrajs/mcp-db)
 
 The same result shape and refusal codes for a development Postgres, on `Bun.SQL`.
 
@@ -21761,9 +21761,9 @@ refused with `NIFRA_DB_COLUMN_REFUSED`, naming the columns it may.
 
 The live tests run against a throwaway server: set `NIFRA_TEST_POSTGRES_URL` to its superuser URL.
 
-## For AI agents
+## For AI agents (@nifrajs/mcp-db)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/mcp-db/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -21863,7 +21863,7 @@ const app = server()
   gzip buffered bodies up to that size on the calling thread; streamed bodies are unaffected. At 1 CPU
   per process on Node 26 (2-66 KB bodies) it measured 1.5-4x the pool's throughput.
 
-## Header middleware: declared headers and `onResponseHeaders`
+## Header middleware: declared headers and `onResponseHeaders` (@nifrajs/middleware)
 
 A bundle whose headers are FIXED at construction should declare them (`responseHeaders`) rather than
 write them from a hook: declared headers register no hook at all, so they fold into response
@@ -21894,9 +21894,9 @@ const app = server({ requestTimeoutMs: 5_000 })
 
 `@nifrajs/core` is a peer dependency. ESM-only. MIT.
 
-## For AI agents
+## For AI agents (@nifrajs/middleware)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/middleware/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -21933,9 +21933,9 @@ import { zodJsonSchema } from "@nifrajs/testing/zod"
 const mock = createMockServer(app, { reflectJsonSchema: zodJsonSchema })
 ```
 
-## For AI agents
+## For AI agents (@nifrajs/mock)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/mock/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -21966,7 +21966,7 @@ const node = await serve(app, { port: 3000 })
 nifra's lifecycle is already Web-standard. It also gives you a graceful `stop()`, the
 Node equivalent of Bun's `app.listen()`.
 
-## Public URL protocol
+## Public URL protocol (@nifrajs/node)
 
 The adapter creates a plain Node `http` server, so `Request.url` uses `http://` by
 default. If TLS terminates in front of Node, set the public protocol explicitly:
@@ -21990,7 +21990,7 @@ security decisions unless the deployment validates it. Set `allowedHosts` to rej
 host authorities, or set `canonicalHost` behind a trusted proxy to build URLs from a fixed
 authority. If neither option is set, treat the host in `request.url` as client-controlled.
 
-## Static files
+## Static files (@nifrajs/node)
 
 `static` sees every request before `app.fetch`, as it does on Bun's `app.listen()` and
 `@nifrajs/deno`'s `serve()`: a function from the Web `Request` to the file's `Response`, or
@@ -22039,7 +22039,7 @@ every runtime's `serveStatic` uses, and gated by `If-Range`: it must name the fi
 when the file has no strong tag. One range (overlapping or adjacent ones merge into one) gets 206, a
 range-set that selects nothing gets 416, and several disjoint ranges get the whole file.
 
-## Graceful shutdown on signals
+## Graceful shutdown on signals (@nifrajs/node)
 
 Opt in to SIGTERM/SIGINT handling so a `docker stop` / Ctrl-C drains in-flight requests
 before exit (the same `gracefulSignals` as Bun's `server({ gracefulSignals })` - off by default,
@@ -22056,7 +22056,7 @@ the platform's kill grace period:
 await serve(app, { port: 3000, gracefulSignals: { drainMs: 8_000 } })
 ```
 
-## What you get for free
+## What you get for free (@nifrajs/node)
 
 The request timeout (`server({ requestTimeoutMs })` → `503 request_timeout`) and body-size
 cap live **inside `app.fetch`**, not Bun's `listen()` - so they apply through this adapter
@@ -22069,9 +22069,9 @@ with `req.clone()`, not `new Request(req)`, which Node's `Request` constructor r
 
 Works with any `{ fetch(req): Promise<Response> }` handler, not just nifra. ESM-only. MIT.
 
-## For AI agents
+## For AI agents (@nifrajs/node)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/node/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -22111,7 +22111,7 @@ On Linux, use `libnifra_napi.so`.
 Set `NIFRA_ENGINE_TEST_DENO=1` with Deno on `PATH` to include the live adapter comparison in
 `parity.test.ts`. CI enables this comparison.
 
-## Robustness checks
+## Robustness checks (@nifrajs/node-engine)
 
 - Parser fuzzing: `cargo test --manifest-path native/nifra-engine/Cargo.toml -p nifra-http -p nifra-ws --test fuzz`; `NIFRA_FUZZ_CASES` lengthens it.
 - WebSocket conformance (Docker): `node packages/node-engine/conformance/autobahn.mjs`.
@@ -22123,7 +22123,7 @@ Each takes the addon from `NIFRA_RUST_ENGINE_PATH` and the package's built `dist
 engine closes the connection or fails the request that raised it; an out-of-memory abort or a stack
 overflow still ends the process.
 
-## `serve(app, options)`
+## `serve(app, options)` (@nifrajs/node-engine)
 
 Resolves to an `EngineServer` once the port is bound. Invalid options throw before anything is started.
 
@@ -22159,13 +22159,13 @@ Resolves to an `EngineServer` once the port is bound. Invalid options throw befo
 | `addServerName(entry)` / `removeServerName(host)` | Adds/replaces or removes an SNI certificate at runtime. |
 | `[Symbol.asyncDispose]()` | `await using` support; same as `stop()`. |
 
-## Request bodies
+## Request bodies (@nifrajs/node-engine)
 
 By default the engine buffers a request whole before the app runs, so `maxBodySize` bounds the memory one request can hold. This section describes that mode; with `engine.streamRequestBodies` on, see [buffered vs streaming request bodies](#notes-on-buffered-vs-streaming-request-bodies). The default is 1 MiB, or the largest `maxBodyBytes` among the app and the apps mounted in it when that is more; a route with its own larger `schema.bodyLimit` needs `maxBodySize` set to match.
 
 A body over `maxBodySize` gets a 413. The engine buffers up to `oversizeWindow` (default 1 MiB) past the cap so that a body only a little over it is answered with the same JSON body the app's own 413 carries (`{"ok":false,"error":"payload_too_large"}`), on a connection that stays usable. Past the window the engine refuses natively and closes the connection as the body passes it: a declared `Content-Length` is refused before any body is read, and a chunked upload is cut off a chunk or so past the window. That refusal has an empty body, which the engine gives no way to change. `oversizeWindow: 0` skips the window: every body over the cap is refused natively and the request path does no size check. A request therefore holds at most `maxBodySize` plus `oversizeWindow` in memory.
 
-## Headers
+## Headers (@nifrajs/node-engine)
 
 The engine hands headers over one call at a time or all at once, and the second costs more the more headers a request carries. The request path asks for the few it needs (`Host`, `Content-Length`, `Content-Type`, `Transfer-Encoding`, `Upgrade`) and reads the whole list only if the app asks for another header or for `Headers`. A repeated `Content-Type` reads as its first value, as on Node; the engine refuses a repeated `Host`, a conflicting `Content-Length` and a repeated `Transfer-Encoding` before the app runs. A request's headers are read from the engine while it is being answered, so a handler still running after its client disconnected finds none that it had not already read.
 
@@ -22179,11 +22179,11 @@ Off by default, as `validateHost` is on the Bun and Deno server. With it off, `H
 
 `req.signal` is created when a handler first reads it, so a request nobody reads it from pays nothing. A `Request` made from the incoming one with `new Request(req)` has its own signal that the engine never reaches, so it does not abort when the client leaves, and work started from it (an upstream call) runs until it finishes. `req.signal`, `req.clone()` and `new Request(url, req)` are connected. A handler that forwards the request this way sets `engine.eagerRequestSignal: true`: the signal is connected as the request is built, at about 1 to 2 microseconds a request.
 
-## Fixed replies
+## Fixed replies (@nifrajs/node-engine)
 
 `staticResponse()` (`GET` and `POST`) and `echoParam()` `GET` routes are registered with the engine, which answers them without calling into JS. They are skipped under a Host policy (every request's Host must be read), `GET` fast paths are skipped when `static` middleware is active, and a fixed `POST` carrying browser origin headers (`Origin` / `Sec-Fetch-Site`) stays on the router for cross-site checks.
 
-## HTTP/2
+## HTTP/2 (@nifrajs/node-engine)
 
 ```ts
 await serve(app, { port: 443, tls: { cert, key }, http2: true })
@@ -22256,7 +22256,7 @@ h2load -c 64 -m 10 -D 10 --h1 http://127.0.0.1:3000/hello
 
 `h2load` ships with nghttp2. `oha --http2` and `bombardier --http2` also work, but on a fast server they run out of client before the server does, so a figure from them says little about the server. A comparison is only fair against another server on the same machine, with the same route, the same TLS settings, and `http2: true` on this one. Report the scope with every number: runtime and engine version, cleartext or TLS, connections and streams per connection, and whether the client was the bottleneck.
 
-## WebSockets
+## WebSockets (@nifrajs/node-engine)
 
 An app that exposes `resolveWebSocketUpgrade` (every nifra app does) serves its `app.ws()` routes. A plain `{ fetch }` handler cannot, and a handshake to it is refused with 501.
 
@@ -22268,12 +22268,12 @@ An app that exposes `resolveWebSocketUpgrade` (every nifra app does) serves its 
 
 - The peer's close code and close reason (`ws.close` / `handler.close`) are reported verbatim, and `ws.getBufferedAmount()` / `handler.drain` track per-socket backpressure.
 
-## Notes on buffered vs streaming request bodies
+## Notes on buffered vs streaming request bodies (@nifrajs/node-engine)
 
 - By default, request bodies are buffered up to `maxBodySize` plus `oversizeWindow`; a body past the window gets the engine's empty 413 rather than the app's own error.
 - Set `engine.streamRequestBodies: true` to stream HTTP/1.1 and HTTP/2 request bodies incrementally with socket/window backpressure. `requestTimeoutMs` bounds the whole upload, and an HTTP/2 peer that sends more than the larger of `http2.initialWindowSize` and 65535 bytes into a paused stream has that stream reset. `maxBodySize` does not apply to a streamed body: the route's `bodyLimit` does, except that `c.boundedBody(maxBytes)` and `c.boundedJson(maxBytes)` use the cap they are given, which may be larger. Where no route limit applies (a `bodyLimit: "unlimited"` route, or an `onRequest` hook), the request's own readers (`text()`, `json()`, `arrayBuffer()`, `bytes()`, `blob()`, `formData()`, `clone()`) are held to `maxBodySize` and answer 413 past it; reading `req.body` yourself has no cap.
 
-## Certificate reload
+## Certificate reload (@nifrajs/node-engine)
 
 ```ts
 running.reloadTls({ cert, key }) // a new certificate
@@ -22282,7 +22282,7 @@ running.reloadTls() // read the current files again
 
 New handshakes, HTTP/1.1 and HTTP/2, get the new certificate; connections already open keep theirs. The argument is the whole `tls` shape, not a diff. With none, the current `tls` options are read again, which is how rotated certificate files are picked up. Session tickets carry over, so resumption survives the new certificate. It throws, leaving the certificate in place, on material the engine refuses, on a server without `tls`, and after `stop()`. Nothing watches the files; call it from a signal handler or a timer.
 
-## Failed streams
+## Failed streams (@nifrajs/node-engine)
 
 When a streamed body fails after its head is out, the response is cut so the client sees a failure instead of a complete answer. The engine has no call that cuts one connection, so this uses two of its own behaviours:
 
@@ -22293,7 +22293,7 @@ When a streamed body fails after its head is out, the response is cut so the cli
 
 The failure is also reported through the app's error hook.
 
-## Clustering
+## Clustering (@nifrajs/node-engine)
 
 ```ts
 import { serveCluster } from "@nifrajs/node-engine/cluster"
@@ -22328,11 +22328,11 @@ On Linux, closing a worker's listening socket resets the connections that were s
 
 `port` must be fixed: workers cannot share an ephemeral one. Windows has no `SO_REUSEPORT` and is refused. The Linux kernel balances accepts across the workers; macOS and BSD accept the shared bind but send new connections to one worker, so use it there for development only.
 
-## Feature parity
+## Feature parity (@nifrajs/node-engine)
 
 `@nifrajs/node-engine` supports `static`, `fastResponse`, `compression`, `path` (Unix domain sockets), SNI multi-cert (`tls.serverNames` + `addServerName`/`removeServerName`), WebSocket native pub/sub + backpressure + peer close reason + RFC 8441 over HTTP/2, `> 4 GiB` response framing, and incremental streaming request bodies (`engine.streamRequestBodies`).
 
-## Benchmark
+## Benchmark (@nifrajs/node-engine)
 
 `bench/compare.mjs` runs a rotated, serial `wrk` comparison on one Linux box, in two tiers:
 
@@ -22350,7 +22350,7 @@ ROOT="$PWD" MORO_DIR="$PWD/packages/node-engine/bench/moro" NIFRA_RUST_ENGINE_PA
 
 Numbers that are reported come from the `Engine compare` workflow (manual dispatch), not from a developer machine. Configuration is environment: `ROUNDS`, `DURATION`, `TARGETS`, `WORKLOADS`, `OUT`.
 
-## For AI agents
+## For AI agents (@nifrajs/node-engine)
 
 See the [package contract card](https://github.com/nifrajs/nifra/blob/main/packages/node-engine/LLM.md) and the [full Nifra corpus](https://github.com/nifrajs/nifra/blob/main/llms-full.txt).
 
@@ -22358,7 +22358,7 @@ See the [package contract card](https://github.com/nifrajs/nifra/blob/main/packa
 
 Prebuilt native Rust engine binary for `@nifrajs/node-engine` on `darwin-arm64`.
 
-## For AI agents
+## For AI agents (@nifrajs/node-engine-darwin-arm64)
 
 See the [package contract card](https://github.com/nifrajs/nifra/blob/main/packages/node-engine-darwin-arm64/LLM.md) and the [full Nifra corpus](https://github.com/nifrajs/nifra/blob/main/llms-full.txt).
 
@@ -22366,7 +22366,7 @@ See the [package contract card](https://github.com/nifrajs/nifra/blob/main/packa
 
 Prebuilt native Rust engine binary for `@nifrajs/node-engine` on `darwin-x64`.
 
-## For AI agents
+## For AI agents (@nifrajs/node-engine-darwin-x64)
 
 See the [package contract card](https://github.com/nifrajs/nifra/blob/main/packages/node-engine-darwin-x64/LLM.md) and the [full Nifra corpus](https://github.com/nifrajs/nifra/blob/main/llms-full.txt).
 
@@ -22374,7 +22374,7 @@ See the [package contract card](https://github.com/nifrajs/nifra/blob/main/packa
 
 Prebuilt native Rust engine binary for `@nifrajs/node-engine` on `linux-arm64-gnu`.
 
-## For AI agents
+## For AI agents (@nifrajs/node-engine-linux-arm64-gnu)
 
 See the [package contract card](https://github.com/nifrajs/nifra/blob/main/packages/node-engine-linux-arm64-gnu/LLM.md) and the [full Nifra corpus](https://github.com/nifrajs/nifra/blob/main/llms-full.txt).
 
@@ -22382,7 +22382,7 @@ See the [package contract card](https://github.com/nifrajs/nifra/blob/main/packa
 
 Prebuilt native Rust engine binary for `@nifrajs/node-engine` on `linux-arm64-musl`.
 
-## For AI agents
+## For AI agents (@nifrajs/node-engine-linux-arm64-musl)
 
 See the [package contract card](https://github.com/nifrajs/nifra/blob/main/packages/node-engine-linux-arm64-musl/LLM.md) and the [full Nifra corpus](https://github.com/nifrajs/nifra/blob/main/llms-full.txt).
 
@@ -22390,7 +22390,7 @@ See the [package contract card](https://github.com/nifrajs/nifra/blob/main/packa
 
 Prebuilt native Rust engine binary for `@nifrajs/node-engine` on `linux-x64-gnu`.
 
-## For AI agents
+## For AI agents (@nifrajs/node-engine-linux-x64-gnu)
 
 See the [package contract card](https://github.com/nifrajs/nifra/blob/main/packages/node-engine-linux-x64-gnu/LLM.md) and the [full Nifra corpus](https://github.com/nifrajs/nifra/blob/main/llms-full.txt).
 
@@ -22398,7 +22398,7 @@ See the [package contract card](https://github.com/nifrajs/nifra/blob/main/packa
 
 Prebuilt native Rust engine binary for `@nifrajs/node-engine` on `linux-x64-musl`.
 
-## For AI agents
+## For AI agents (@nifrajs/node-engine-linux-x64-musl)
 
 See the [package contract card](https://github.com/nifrajs/nifra/blob/main/packages/node-engine-linux-x64-musl/LLM.md) and the [full Nifra corpus](https://github.com/nifrajs/nifra/blob/main/llms-full.txt).
 
@@ -22406,7 +22406,7 @@ See the [package contract card](https://github.com/nifrajs/nifra/blob/main/packa
 
 Prebuilt native Rust engine binary for `@nifrajs/node-engine` on `win32-x64`.
 
-## For AI agents
+## For AI agents (@nifrajs/node-engine-win32-x64)
 
 See the [package contract card](https://github.com/nifrajs/nifra/blob/main/packages/node-engine-win32-x64/LLM.md) and the [full Nifra corpus](https://github.com/nifrajs/nifra/blob/main/llms-full.txt).
 
@@ -22427,7 +22427,7 @@ const handle = await serve(app, { port: 3000 })
 // await handle.stop()  stop accepting, drain in-flight requests, close the rest
 ```
 
-## Install
+## Install (@nifrajs/node-uws)
 
 Install this package with its core and Node adapter dependencies:
 
@@ -22447,7 +22447,7 @@ publishes one. The Node 24 binary for Linux arm64 needs glibc 2.38 or newer, so 
 cannot load it. Importing this package succeeds either way; `serve()` loads the addon and throws an error
 that says so when it cannot load. Use `@nifrajs/node` where that matters.
 
-## Options
+## Options (@nifrajs/node-uws)
 
 | Option | |
 |---|---|
@@ -22463,7 +22463,7 @@ front.
 `stop({ drainMs, delayMs })`, `await using`, and the app's `onStopping` / `onStop` hooks behave as they
 do on `@nifrajs/node`.
 
-## How it differs from `@nifrajs/node`
+## How it differs from `@nifrajs/node` (@nifrajs/node-uws)
 
 - **Fixed replies skip the app.** A `staticResponse()` GET route (no path parameter, no
   schema, auth or other route-level stage) is compiled into uWS and answered without calling into
@@ -22491,7 +22491,7 @@ do on `@nifrajs/node`.
   dropped, so the next request on that connection is read; reading the body afterwards rejects.
 - **An empty header value reads as absent** through `c.header()`.
 
-## Notes for contributors
+## Notes for contributors (@nifrajs/node-uws)
 
 The shared pieces - the outcome runtime, Host and target policy, lifecycle and error hooks - come from
 `@nifrajs/node/transport`. uWS objects are valid only while their callback runs, so the request copies
@@ -22500,9 +22500,9 @@ aborted: uWS throws on that, and an uncaught throw there ends the process.
 
 Tests run on Node (`bun run test:node`), because uWS does not load under Bun.
 
-## For AI agents
+## For AI agents (@nifrajs/node-uws)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/node-uws/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -22528,7 +22528,7 @@ const app = server()
   })
 ```
 
-## What it does per request
+## What it does per request (@nifrajs/otel)
 
 - **Continues an inbound trace** - parses the `traceparent` header; reuses its `trace-id` and records
   the inbound span as the parent. No inbound header → starts a fresh trace.
@@ -22546,7 +22546,7 @@ const app = server()
   attach an adapter without rebuilding request lifecycle state.
 - `responseHeader: true` also sets `traceparent` on the response (browser/client correlation).
 
-## Durable causality and trust
+## Durable causality and trust (@nifrajs/otel)
 
 Pass a durable recorder to append the request root before the handler runs. An explicitly configured
 recorder is correctness evidence, so its failure fails the request closed:
@@ -22571,7 +22571,7 @@ Use `causalitySpanLink(context)` when durable work opens a later observation. It
 link to the nearest observed causal ancestor and drops invalid/unanchored contexts rather than
 inventing trace identity.
 
-## Adapters
+## Adapters (@nifrajs/otel)
 
 Implement `ObservationAdapter` to send spans wherever you collect them:
 
@@ -22592,7 +22592,7 @@ Every span carries an OTel `kind`: request spans are `server`, capability and ca
 `internal`, job enqueues `producer`, job runs and event consumers `consumer`. `otlpExporter()` sends
 it as the OTLP enum; a span without one goes out as `SERVER`.
 
-## Cache, jobs and events
+## Cache, jobs and events (@nifrajs/otel)
 
 Work that runs through a context bound to the request joins the request's trace. Each tracer takes
 the same `exporter` / `adapters` options as `tracing()`; pass the same adapters to all of them.
@@ -22637,7 +22637,7 @@ app.use(tracing({ exporter })).get("/orders", async (c) => {
 
 Error text and payloads never enter a span.
 
-## OpenTelemetry SDK bridge
+## OpenTelemetry SDK bridge (@nifrajs/otel)
 
 The SDK's own instrumentations (pg, mysql2, ioredis, undici, prisma) read the active span from the
 OTel context. `otelBridge()` puts nifra's spans there; the app passes its own `@opentelemetry/api`.
@@ -22676,7 +22676,7 @@ Deno 2.9 and workerd (`nodejs_compat`): a span started in a handler, after an `a
 the request span on all four. The SDK's undici instrumentation records `fetch` only on Node, where
 `fetch` is undici; Bun's and Deno's `fetch` produce no undici span.
 
-## Connect your collector
+## Connect your collector (@nifrajs/otel)
 
 Use `traceparent` and the built-in semantic attributes in every request span, then send spans to
 your own collector through an exporter. Keep the package edge-safe by installing the OpenTelemetry
@@ -22685,9 +22685,9 @@ SDK only in apps that need that exporter.
 For non-HTTP work, `createObservationLifecycle()` exposes the same state machine directly. Prefer
 it over hand-rolling traceparent parsing, clocks, error status, or completion guards.
 
-## For AI agents
+## For AI agents (@nifrajs/otel)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/otel/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -22733,7 +22733,7 @@ Pi stays an optional dependency of the agent product. Nothing in this package is
 reachable from `@nifrajs/core`, `@nifrajs/client`, `@nifrajs/web`, or
 `@nifrajs/schema`.
 
-For AI agents, see [`LLM.md`](./LLM.md) and the full corpus
+For AI agents, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/pi/LLM.md) and the full corpus
 [`../../llms-full.txt`](../../llms-full.txt).
 
 ## @nifrajs/prompt
@@ -22759,9 +22759,9 @@ The package imports no vendor SDK. Supply a `complete` adapter for your provider
 before the call and model output is parsed and validated before it reaches application code. An optional
 `heal` hook can repair and retry invalid structured output.
 
-## For AI agents
+## For AI agents (@nifrajs/prompt)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/prompt/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -22773,13 +22773,13 @@ Reverse proxy for nifra - stream requests to one fixed upstream origin with hop-
 
 Part of the **[nifra](https://nifra.dev)** full-stack TypeScript framework - one core, five UI libraries, every runtime. Scaffold a new app with `bun create nifra`.
 
-## Install
+## Install (@nifrajs/proxy)
 
 ```sh
 bun add @nifrajs/proxy
 ```
 
-## Use
+## Use (@nifrajs/proxy)
 
 ```ts
 import { server } from "@nifrajs/core"
@@ -22791,16 +22791,16 @@ const app = server().mountFetch("/api", upstream, { stripPrefix: true })
 
 The upstream is a **bare origin** fixed at construction - the forwarded URL is built by mutating a clone of that origin, never by resolving request-derived strings, so no request input can change which host is dialed. Hop-by-hop and `Connection`-nominated headers are stripped in both directions. Every inbound `Forwarded` and `X-Forwarded-*` header is dropped; caller IP/protocol metadata is re-added only under `forwardClientIp: true`, and any other forwarding header only as a fixed `headers` entry. The one exception is `trustForwardedFor: true` (with `forwardClientIp`), which keeps the inbound `X-Forwarded-For` chain and appends the caller: set it only behind a proxy you control, since any caller that reaches this one directly can forge the leading entries. The inbound Host is never trusted, and `X-Forwarded-Host` is emitted only from a fixed `forwardedHost`. Upstream redirects are never followed, and TLS verification has no off switch. Unreachable upstreams answer a flat `502`; the deadline (`timeoutMs`, default 30s) answers `504`.
 
-## Docs
+## Docs (@nifrajs/proxy)
 
 - Reference: <https://nifra.dev/docs>
 - AI-readable: <https://nifra.dev/llms.txt>
 
 MIT
 
-## For AI agents
+## For AI agents (@nifrajs/proxy)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/proxy/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -22836,9 +22836,9 @@ It's a **runner, not a security sandbox**: it calls the app you hand it in-proce
 Isolation, when you need it, comes from the host - the browser tab for the playground, your own
 process/CI for the agent runner. Don't feed it code you wouldn't already run.
 
-## For AI agents
+## For AI agents (@nifrajs/runner)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/runner/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23032,9 +23032,9 @@ without body/response detail.
 
 `@nifrajs/core` is a peer dependency. ESM-only. MIT.
 
-## For AI agents
+## For AI agents (@nifrajs/schema)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/schema/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23058,7 +23058,7 @@ skills/
   nifra-errors/SKILL.md  every stable error and `nifra check` code, with its cause and repair (generated)
 ```
 
-## Install
+## Install (@nifrajs/skills)
 
 **Pi**
 
@@ -23085,7 +23085,7 @@ bun add -d @nifrajs/skills
 cp -R node_modules/@nifrajs/skills/skills/* .agents/skills/
 ```
 
-## These skills are deliberately thin
+## These skills are deliberately thin (@nifrajs/skills)
 
 They teach shape and rules, not signatures. Signatures come from the MCP server, which is typechecked
 against the version installed in the project being edited:
@@ -23103,9 +23103,9 @@ That split is the anti-drift design: a skill that restated the API would rot on 
 while a skill that says "ask `nifra_types`" stays correct. Keep it that way when editing these files -
 if you find yourself pasting a signature in, reach for a tool reference instead.
 
-## For AI agents
+## For AI agents (@nifrajs/skills)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card, one cheap read instead of the whole
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/skills/LLM.md) - this package's contract card, one cheap read instead of the whole
 corpus. For the wider framework: the repo's [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick
 reference, and [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run
 `nifra check` as the done-gate, or `nifra mcp` to give the agent live project tools.
@@ -23129,7 +23129,7 @@ await storage.delete("avatars/u1.png")
 const keys = await storage.list({ prefix: "avatars/" })
 ```
 
-## Adapters
+## Adapters (@nifrajs/storage)
 
 | Adapter | Use | Notes |
 |---|---|---|
@@ -23153,7 +23153,7 @@ and/or `MovableStorageAdapter` only when the provider supports cursor listing, U
 copy/move. Asset sensitivity, bucket routing, credentials, and TTL policy belong in the consuming app or
 private package-not in these mechanical interfaces.
 
-## Key safety
+## Key safety (@nifrajs/storage)
 
 Keys are POSIX-ish relative paths (`avatars/u1.png`). **Every** adapter rejects unsafe keys - absolute
 paths, `..` traversal, NUL bytes, backslashes - via `assertSafeKey`, so a `FileStorage` key can never
@@ -23167,7 +23167,7 @@ principals from modifying or replacing them. FileStorage cannot verify those ACL
 import { assertSafeKey, StorageKeyError } from "@nifrajs/storage"
 ```
 
-## API
+## API (@nifrajs/storage)
 
 - `new MemoryStorage()` · `new FileStorage(root, { maxReadBytes?, maxMetadataBytes? })` · `new R2Storage(bucket, { maxReadBytes? })`.
 - `put(key, data, { contentType?, metadata? })` - `data` is `Uint8Array | ArrayBuffer | string`.
@@ -23181,9 +23181,9 @@ import { assertSafeKey, StorageKeyError } from "@nifrajs/storage"
 - `assertStorageAdapterConformance({ createAdapter })` - dependency-free executable adapter contract.
 - Optional interfaces: `PagedStorageAdapter` · `PresignableStorageAdapter` · `MovableStorageAdapter`.
 
-## For AI agents
+## For AI agents (@nifrajs/storage)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/storage/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23193,7 +23193,7 @@ done-gate, or `nifra mcp` to give the agent live project tools.
 
 Contract-derived adversarial testing and stateful in-process helpers for Nifra apps.
 
-## Contract laboratory
+## Contract laboratory (@nifrajs/testing)
 
 `assertAdversarialContract` turns the schemas already registered on an app into executable tests. It:
 
@@ -23301,7 +23301,7 @@ separate opt-in, installed by the `responseContract()` plugin.)
 `nifra levels` L4 uses this same deep engine through the explicitly configured isolated executor;
 the older core invariant runner remains only as a compatibility export.
 
-## Durable failure laboratory
+## Durable failure laboratory (@nifrajs/testing)
 
 `createFailureLab` injects replayable failures at named seams in a disposable test adapter. It
 supports crash-after-commit, duplicate delivery, event reordering, virtual delay, budget expiry,
@@ -23332,7 +23332,7 @@ Use `lab.deliveries()` around a relay batch, `lab.provider()` around a provider 
 `lab.remaining()` before a deadline-bound hop, and `lab.checkpointContended()` at a projection CAS.
 The laboratory is a test port: production code does not import it and pays no hot-path cost.
 
-## Adapter certification
+## Adapter certification (@nifrajs/testing)
 
 `@nifrajs/testing/certification` turns an adapter interface into portable, hash-verifiable evidence.
 Built-in profiles cover storage (including optional paging/signing/copy-move), cache, jobs, Node/Deno-
@@ -23384,7 +23384,7 @@ if (!report.ok) throw new Error("adapter is not production-conformant")
 Run it against disposable namespaces in CI. An in-memory adapter should intentionally fail the
 multi-instance check unless it is backed by a shared durable store.
 
-## Stateful sessions
+## Stateful sessions (@nifrajs/testing)
 
 [`@nifrajs/client`](../client)'s **`testClient`** is already the typed, no-network in-process request
 client (Nifra's supertest / `inject`). `testSession` adds a **cookie jar**, so a login → authenticated
@@ -23409,7 +23409,7 @@ Same in-process client as `testClient` - the app's own `fetch`, no server/port/n
 lifecycle (validation, middleware, contracts, auth) and end-to-end types from `App`. The only addition is
 that every call carries and captures cookies via a shared jar.
 
-## API
+## API (@nifrajs/testing)
 
 - `assertAdversarialContract(app, options?)` → green report or throws `AdversarialContractError`.
 - `runAdversarialContract(app, options?)` → structured `{ ok, results, failures, gaps, seed }` report.
@@ -23432,9 +23432,9 @@ stable regression IDs, schedule tokens, and digests; they do not retain prompts,
 model output, labels, or a single opaque quality score. The failure matrix covers model, tool,
 approval, cancellation, lease, cursor, registry, and deployment boundaries.
 
-## For AI agents
+## For AI agents (@nifrajs/testing)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/testing/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23448,13 +23448,13 @@ The routing rules are nifra's own - it discovers routes with `@nifrajs/web` and 
 
 It also shows the frontend/backend zone rules as you type: a value import that the build would refuse - backend code in a page, frontend code in `backend/`, anything but shared code in `shared/`, a Node built-in or a server package (`pg`, a mailer, a server SDK) in browser code - is an error on the import itself. `import type` is always allowed. The rules come from `@nifrajs/web/zones`, the same classifier the builds and `nifra check` use; the build stays authoritative and reports the full import chain.
 
-## Install
+## Install (@nifrajs/ts-plugin)
 
 ```sh
 npm install -D @nifrajs/ts-plugin
 ```
 
-## Enable
+## Enable (@nifrajs/ts-plugin)
 
 Add it to your `tsconfig.json`:
 
@@ -23468,11 +23468,11 @@ Add it to your `tsconfig.json`:
 
 In VS Code, run "TypeScript: Select TypeScript Version" from the Command Palette and choose "Use Workspace Version" so the editor loads the plugin from your project.
 
-## For agents
+## For agents (@nifrajs/ts-plugin)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports it ships and how it wires in). [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus for the whole framework.
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/ts-plugin/LLM.md) - this package's contract card (the exports it ships and how it wires in). [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus for the whole framework.
 
-## License
+## License (@nifrajs/ts-plugin)
 
 MIT
 
@@ -23482,13 +23482,13 @@ File-upload hardening for nifra - size + magic-byte type validation, short-TTL s
 
 Part of the **[nifra](https://nifra.dev)** full-stack TypeScript framework - one core, five UI libraries, every runtime. Scaffold a new app with `bun create nifra`.
 
-## Install
+## Install (@nifrajs/uploads)
 
 ```sh
 bun add @nifrajs/uploads
 ```
 
-## With a schema
+## With a schema (@nifrajs/uploads)
 
 `validateUpload` is for a route that reads the upload itself. To declare the file in the route's
 body schema instead - validated before the handler runs, typed in `c.body` - use `t.file` and
@@ -23498,16 +23498,16 @@ For code that needs file-type detection and nothing else, import `detectFileType
 `DETECTABLE_MIME_TYPES`, `FILE_TYPE_PREFIX_BYTES` and the `FileType` type from
 `@nifrajs/core/file-type`.
 
-## Docs
+## Docs (@nifrajs/uploads)
 
 - Reference: <https://nifra.dev/docs>
 - AI-readable: <https://nifra.dev/llms.txt>
 
 MIT
 
-## For AI agents
+## For AI agents (@nifrajs/uploads)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/uploads/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23521,7 +23521,23 @@ Runtime-neutral utility functions shared by Nifra packages. The package has no r
 import { isRecord, sha256Hex } from "@nifrajs/utils"
 ```
 
-See the [package LLM guide](./LLM.md) and the [full repository LLM context](../../llms-full.txt).
+See the [package LLM guide](https://github.com/nifrajs/nifra/blob/main/packages/utils/LLM.md) and the [full repository LLM context](../../llms-full.txt).
+
+## `@nifrajs/verify-core`
+
+Framework-agnostic formal verification engine for TypeScript with **zero framework dependencies** (`dependencies: {}`). Works standalone in Next.js, Express, Hono, Fastify, React, Bun, or Node—and serves as the foundation for Nifra's `@nifrajs/verify` L5 adapter.
+
+## What's Included (@nifrajs/verify-core)
+
+- **AST Subset & Frontend Boundary Gate** (`checkVerifiedSubset`): Checks a syntactic TypeScript subset - it rejects a fixed list of ambient calls and type escape hatches, which is not a proof that a module has no side effects - (configurable directive, e.g. `"use verified"` or `"use nifra-verified"`) and blocks server/ORM imports (`node:*`, `bun:*`, `prisma`, `drizzle-orm`, `pg`, etc.) and raw HTML sinks (`innerHTML`, `dangerouslySetInnerHTML`) in frontend modules.
+- **Z3 SMT Proofs** (`definePolicyProof`, `defineContractProof`, `v`): Proves authorization/tenant isolation and arithmetic/contract postconditions across all symbolic inputs with concrete counterexamples.
+- **Finite-State & Interleaving Model Checkers** (`defineStateMachine`, `definePredictiveProof`, `defineSagaProof`): BFS checks for UI safety/liveness/identity-cache isolation, optimistic UI convergence, and crash/retry/compensation saga interleavings. The saga checker proves only the invariants it is given, so state atomicity as a `terminalInvariants` entry. A check is exhaustive only within its bounds, so set them for the application: predictive proofs default to `maxDispatches: 3` and `maxInFlight: 2`, sagas to `maxRetries: 1`, and every checker to `maxStates: 50000`.
+- **Signed Proof Certificates & Standalone Runner** (`verifyProject`, `buildProofCertificate`, `signProofCertificate`, `verifyProofCertificateSignature`): Deterministic SHA-256 + Ed25519 certificates for CI gates and compliance attestation.
+
+## Documentation (@nifrajs/verify-core)
+
+- Package card: [LLM.md](https://github.com/nifrajs/nifra/blob/main/packages/verify-core/LLM.md)
+- Full index: [llms-full.txt](https://github.com/nifrajs/nifra/blob/main/llms-full.txt)
 
 ## @nifrajs/web
 
@@ -23551,7 +23567,7 @@ One package, the same on React, Preact, Vue, Solid and Svelte (pick the renderer
   `/server-components/islands` and `/server-components/build` exports with a `componentPipeline`
   config export; the repository has a runnable example per adapter.
 
-## Guarding pages
+## Guarding pages (@nifrajs/web)
 
 A `_layout.backend.ts` loader is data, not a guard: a client navigation can skip it while the browser
 keeps the layout's data, and an action below it runs without it. Refuse access in that file's
@@ -23559,22 +23575,22 @@ keeps the layout's data, and an action below it runs without it. Refuse access i
 ahead of the page loader. In development, nifra warns when a layout loader without `gate` refuses a
 request, and `nifra check` reports one whose refusal it can read (NF-C042). See [Layout loaders on navigation](https://nifra.dev/docs/data).
 
-## Install
+## Install (@nifrajs/web)
 
 ```sh
 bun add @nifrajs/web
 ```
 
-## Docs
+## Docs (@nifrajs/web)
 
 - Reference: <https://nifra.dev/docs>
 - AI-readable: <https://nifra.dev/llms.txt>
 
 MIT
 
-## For AI agents
+## For AI agents (@nifrajs/web)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/web/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23590,7 +23606,7 @@ Experimental native-HTML Blood/WASM frontend adapter, `@nifrajs/schema` → Bloo
 
 Agent reference: [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/web-blood/LLM.md) and [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt).
 
-## Install
+## Install (@nifrajs/web-blood)
 
 Experimental releases are published under the `experimental` dist-tag, so name it:
 
@@ -23598,7 +23614,7 @@ Experimental releases are published under the `experimental` dist-tag, so name i
 bun add @nifrajs/web-blood@experimental
 ```
 
-## Subpath Exports
+## Subpath Exports (@nifrajs/web-blood)
 
 | Import | Purpose |
 | --- | --- |
@@ -23611,7 +23627,7 @@ bun add @nifrajs/web-blood@experimental
 | `@nifrajs/web-blood/client` | Browser entry helpers (`hydrate`, `mountRouter`, `loadWasmBridge`) |
 | `@nifrajs/web-blood/security` | `isAllowedWasmUrl`, `validatePropsPayload`, `auditBloodBrowserEffects` |
 
-## Guest ABI
+## Guest ABI (@nifrajs/web-blood)
 
 What a Blood module built with `--target wasm32-unknown-unknown --emit cdylib` exchanges with the loader (checked against Blood 0.0.19; [`examples/web-blood`](https://github.com/nifrajs/nifra/tree/main/examples/web-blood) is a working island):
 
@@ -23626,7 +23642,7 @@ Blood has no mutable globals, so an island keeps its state in what it binds, suc
 
 Input and change events call `on_str_evt(event, handler, len) -> i32` after the value is copied to the address `scratch_ptr(len)` returned, so a guest needs both and a buffer it can find again. A Blood island cannot, and the loader throws on such an event.
 
-## Security Controls
+## Security Controls (@nifrajs/web-blood)
 
 - **Minimal WASM imports:** Only the `init_strings` and `flush` DOM functions are exposed, as `nifra_dom.*` and as `env.nifra_*`; all linear-memory offsets, alignments, and `scratch_ptr` returns are bounds-checked.
 - **Same-origin `.wasm` guard:** `bloodIsland`, `createBloodAdapter`, and `hydrateBloodIslands` reject disallowed URLs unless an HTTPS origin is explicitly allowlisted.
@@ -23635,7 +23651,7 @@ Input and change events call `on_str_evt(event, handler, len) -> i32` after the 
 - **Tracked store check:** in a Blood project, `nifra check` fails on git-tracked `.blood/` files.
 - **Browser effect audit:** `auditBloodBrowserEffects`, run from your build script, catches forbidden `needs { ... }` host-I/O or unaudited crypto/TLS capabilities in browser-targeted `.blood` modules.
 
-## License
+## License (@nifrajs/web-blood)
 
 MIT
 
@@ -23645,22 +23661,22 @@ Preact render adapter for @nifrajs/web - streaming SSR + hydration (no build plu
 
 Part of the **[nifra](https://nifra.dev)** full-stack TypeScript framework - one core, five UI libraries, every runtime. Scaffold a new app with `bun create nifra`.
 
-## Install
+## Install (@nifrajs/web-preact)
 
 ```sh
 bun add @nifrajs/web-preact
 ```
 
-## Docs
+## Docs (@nifrajs/web-preact)
 
 - Reference: <https://nifra.dev/docs>
 - AI-readable: <https://nifra.dev/llms.txt>
 
 MIT
 
-## For AI agents
+## For AI agents (@nifrajs/web-preact)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/web-preact/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23672,22 +23688,22 @@ React render adapter for @nifrajs/web - SSR + hydration (Bun-native JSX, no Babe
 
 Part of the **[nifra](https://nifra.dev)** full-stack TypeScript framework - one core, five UI libraries, every runtime. Scaffold a new app with `bun create nifra`.
 
-## Install
+## Install (@nifrajs/web-react)
 
 ```sh
 bun add @nifrajs/web-react
 ```
 
-## Docs
+## Docs (@nifrajs/web-react)
 
 - Reference: <https://nifra.dev/docs>
 - AI-readable: <https://nifra.dev/llms.txt>
 
 MIT
 
-## For AI agents
+## For AI agents (@nifrajs/web-react)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/web-react/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23699,7 +23715,7 @@ High-speed, native-HTML Rust/WASM frontend engine and 3-lane binary DOM bridge f
 
 `@nifrajs/web-rust` targets **real native HTML**—preserving native accessibility (screen readers, Tab focus, semantics), CSS, forms, autofill, SEO, SSR, and Nifra's `keepAlive`, PPR, `x-nifra-swap`, and `@nifrajs/island-trigger` islands—while giving you **1.00× Vanilla JS DOM speed**, **2×–5× faster Rust `.wasm` compute**, O(1) `VirtualList` recycling for 100,000+ rows, and an optional zero-copy GPU/Canvas island (`@nifrajs/web-rust/canvas`) when a widget needs 10,000+ simultaneous primitives.
 
-## Architecture
+## Architecture (@nifrajs/web-rust)
 
 - **Intrusive `#![no_std]` reactive signals (`nifra-ui-reactive`):** Push-pull glitch-free signal arena with O(1) dependency tracking and LIFO owner disposal.
 - **3-lane aligned binary DOM bridge (`nifra-ui-dom` + `@nifrajs/web-rust/bridge`):** Encodes DOM mutations into three zero-copy WASM linear memory lanes (`ops: Uint32Array`, `strs: Uint8Array`, `f64s: Float64Array`) with 5-bit opcodes (`0..23`), `OP_CLONE_N`, path-walk bytecode, LIS keyed reconciliation, and O(1) `VirtualList` DOM recycling.
@@ -23708,7 +23724,7 @@ High-speed, native-HTML Rust/WASM frontend engine and 3-lane binary DOM bridge f
 - **Schema → Rust contract sync (`@nifrajs/web-rust/contracts`):** Generates Rust `serde` structs directly from `@nifrajs/schema` route loaders and actions, wired into `nifra check`.
 - **Hybrid GPU/Canvas islands (`@nifrajs/web-rust/canvas`):** Optional `<nifra-rust-canvas>` escape hatch (WebGPU → WebGL2 → Canvas 2D fallback) for heatmaps, charts, and 10k+ primitive viewports without giving up native HTML for the rest of the page.
 
-## Measured Performance
+## Measured Performance (@nifrajs/web-rust)
 
 Measured on the real compiled `examples/web-rust/counter-crate` `.wasm` binary (**~11 KB gzipped** minimal counter; **21.4 KB gzipped** full 100k-row market app + 10k-cell heatmap, before `wasm-opt`):
 
@@ -23720,7 +23736,7 @@ Measured on the real compiled `examples/web-rust/counter-crate` `.wasm` binary (
 | **10,000-cell heatmap from 100k rows (Node v26)** | 0.56 ms | 0.11 ms | **~5× faster** |
 | **100,000-row `VirtualList` scroll step (25-row DOM pool)** | — | **2.17 µs** E2E (`< 1 µs` WASM) | **0.026% of 120 fps** |
 
-## Subpath Exports
+## Subpath Exports (@nifrajs/web-rust)
 
 | Import | Purpose |
 | --- | --- |
@@ -23733,7 +23749,7 @@ Measured on the real compiled `examples/web-rust/counter-crate` `.wasm` binary (
 | `@nifrajs/web-rust/plugin` | `rustBunPlugin` / `rustVitePlugin` build plugins for `.wasm` bundling |
 | `@nifrajs/web-rust/client` | Browser entry helpers (`hydrate`, `mountRouter`, `loadWasmBridge`) |
 
-## Quick Start
+## Quick Start (@nifrajs/web-rust)
 
 ```ts
 import { server } from "@nifrajs/core/server"
@@ -23787,13 +23803,13 @@ hydrateRustIslands(document)
 hydrateRustCanvases(document)
 ```
 
-## License
+## License (@nifrajs/web-rust)
 
 MIT
 
-## For AI agents
+## For AI agents (@nifrajs/web-rust)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/web-rust/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23805,22 +23821,22 @@ Solid render adapter for @nifrajs/web - SSR + hydration + the Solid compiler bui
 
 Part of the **[nifra](https://nifra.dev)** full-stack TypeScript framework - one core, five UI libraries, every runtime. Scaffold a new app with `bun create nifra`.
 
-## Install
+## Install (@nifrajs/web-solid)
 
 ```sh
 bun add @nifrajs/web-solid
 ```
 
-## Docs
+## Docs (@nifrajs/web-solid)
 
 - Reference: <https://nifra.dev/docs>
 - AI-readable: <https://nifra.dev/llms.txt>
 
 MIT
 
-## For AI agents
+## For AI agents (@nifrajs/web-solid)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/web-solid/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23832,22 +23848,22 @@ Svelte 5 render adapter for @nifrajs/web - SSR + hydration + the .svelte compile
 
 Part of the **[nifra](https://nifra.dev)** full-stack TypeScript framework - one core, five UI libraries, every runtime. Scaffold a new app with `bun create nifra`.
 
-## Install
+## Install (@nifrajs/web-svelte)
 
 ```sh
 bun add @nifrajs/web-svelte
 ```
 
-## Docs
+## Docs (@nifrajs/web-svelte)
 
 - Reference: <https://nifra.dev/docs>
 - AI-readable: <https://nifra.dev/llms.txt>
 
 MIT
 
-## For AI agents
+## For AI agents (@nifrajs/web-svelte)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/web-svelte/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23859,7 +23875,7 @@ Zero-framework render adapter for @nifrajs/web - auto-escaping tagged-template H
 
 Part of the **[nifra](https://nifra.dev)** full-stack TypeScript framework - one core, five UI libraries, every runtime. Scaffold a new app with `bun create nifra`.
 
-## The AI-safe lane
+## The AI-safe lane (@nifrajs/web-vanilla)
 
 Vanilla is the render adapter an agent gets right on the first try. It ships no framework runtime, so there is no hydration, no reactivity, and none of the failure modes (stale closures, hydration mismatch, what-re-runs-when) that trip up generated code. You get true SSR plus every server feature - loaders, actions, ISR/SSG, streaming, head management - unchanged from `@nifrajs/web`; those live in the core, not the view layer.
 
@@ -23867,7 +23883,7 @@ Interactivity is added with **islands**, not hydration: small imperative DOM enh
 
 To refresh one region from a link or GET form without a full reload, render it with `slot(name, content)` inside a `data-swap-slot="<name>"` element and mark the link or form `data-swap="replace:<name>"` or `"append:<name>"`; the page then answers a swap request with that slot alone, and `enableSwap` from `@nifrajs/web/islands/swap` puts it in place. POST forms submit natively, and a swapped slot runs under the current page's Content-Security-Policy. See [Refresh part of the page](https://nifra.dev/docs/islands).
 
-## Escaping
+## Escaping (@nifrajs/web-vanilla)
 
 `html` writes each interpolated value for the place it lands, read from the template's own text:
 
@@ -23878,22 +23894,22 @@ To refresh one region from a link or GET form without a full reload, render it w
 
 Need a stateful app UI with reactive components? That is what the five framework adapters are for - reach for `@nifrajs/web-preact` or `@nifrajs/web-solid` when you want a small reactive runtime.
 
-## Install
+## Install (@nifrajs/web-vanilla)
 
 ```sh
 bun add @nifrajs/web-vanilla
 ```
 
-## Docs
+## Docs (@nifrajs/web-vanilla)
 
 - Reference: <https://nifra.dev/docs>
 - AI-readable: <https://nifra.dev/llms.txt>
 
 MIT
 
-## For AI agents
+## For AI agents (@nifrajs/web-vanilla)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/web-vanilla/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23905,22 +23921,22 @@ Vue render adapter for @nifrajs/web - streaming SSR + hydration, with a .vue SFC
 
 Part of the **[nifra](https://nifra.dev)** full-stack TypeScript framework - one core, five UI libraries, every runtime. Scaffold a new app with `bun create nifra`.
 
-## Install
+## Install (@nifrajs/web-vue)
 
 ```sh
 bun add @nifrajs/web-vue
 ```
 
-## Docs
+## Docs (@nifrajs/web-vue)
 
 - Reference: <https://nifra.dev/docs>
 - AI-readable: <https://nifra.dev/llms.txt>
 
 MIT
 
-## For AI agents
+## For AI agents (@nifrajs/web-vue)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/web-vue/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -23971,7 +23987,7 @@ limit (16 KiB by default, 64 KiB maximum); oversized or non-JSON output is repre
 `outputTruncated: true`. Use `resultMode: "output"` only when the embedding host provides its own
 response-size and serialization boundary.
 
-## Predictive UI
+## Predictive UI (@nifrajs/webmcp)
 
 Predictions are application-owned and deterministic. They are not LLM guesses. Pair `predict` with
 `reconcile`; prediction patches use an atomic, defensive subset of RFC 6902 (`add`, `replace`, `remove`):
@@ -24011,7 +24027,7 @@ commits become conflicts. A capability declared with `reconciliation: "accept-se
 commits the server's state even when its prediction conflicted with a newer commit, so concurrent
 calls end on the latest server response.
 
-## Remote MCP and MCP Apps
+## Remote MCP and MCP Apps (@nifrajs/webmcp)
 
 The capability contains the canonical `capability.tool`. Project it into the existing MCP adapter without
 creating a second contract:
@@ -24028,7 +24044,7 @@ Use `@nifrajs/mcp`'s existing `defineMcpTool`, `structuredContent`, `ui://` widg
 when the result should render as an MCP App. WebMCP is page-local; remote MCP remains available without an
 open page.
 
-## Security
+## Security (@nifrajs/webmcp)
 
 - Register an explicit allowlist; never expose every route, DOM event, or `fetch` call.
 - WebMCP registration is not authorization. Enforce authorization again at the server boundary.
@@ -24038,7 +24054,7 @@ open page.
   stack traces.
 - Normal browsers and non-WebMCP hosts receive a safe unsupported report.
 
-## AI conformance
+## AI conformance (@nifrajs/webmcp)
 
 `runAgentSurfaceConformance` accepts an injectable host and optional deterministic calls, so CI can verify
 the surface without ChatGPT or a live model:
@@ -24050,7 +24066,7 @@ const result = await runAgentSurfaceConformance([addItem], {
 })
 ```
 
-For the complete contract, see [`LLM.md`](./LLM.md), the repository [`AGENTS.md`](../../AGENTS.md), and
+For the complete contract, see [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/webmcp/LLM.md), the repository [`AGENTS.md`](../../AGENTS.md), and
 the root machine-readable [`llms-full.txt`](../../llms-full.txt) corpus.
 
 See [`examples/webmcp`](../../examples/webmcp) for a complete capability projected to both WebMCP and
@@ -24062,22 +24078,22 @@ Cloudflare Workers helpers for nifra - a Durable Object hub for cross-connection
 
 Part of the **[nifra](https://nifra.dev)** full-stack TypeScript framework - one core, five UI libraries, every runtime. Scaffold a new app with `bun create nifra`.
 
-## Install
+## Install (@nifrajs/workers)
 
 ```sh
 bun add @nifrajs/workers
 ```
 
-## Docs
+## Docs (@nifrajs/workers)
 
 - Reference: <https://nifra.dev/docs>
 - AI-readable: <https://nifra.dev/llms.txt>
 
 MIT
 
-## For AI agents
+## For AI agents (@nifrajs/workers)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/workers/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -24092,7 +24108,7 @@ bun create nifra my-app
 # or:  npm create nifra my-app
 ```
 
-## Templates
+## Templates (create-nifra)
 
 `--template <name>` (default `api`):
 
@@ -24119,7 +24135,7 @@ bun install
 bun run dev
 ```
 
-## As a library
+## As a library (create-nifra)
 
 A tool that generates a nifra app can write the same starter without shelling out to the CLI.
 `create-nifra/scaffold` runs on Bun, Node and Deno, and importing it never starts the CLI:
@@ -24135,9 +24151,9 @@ It takes the CLI's options (`template`, `framework`, `deployTarget`, `docker`, `
 
 MIT.
 
-## For AI agents
+## For AI agents (create-nifra)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/create-nifra/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -24170,9 +24186,9 @@ Docs + an AI-readable reference: [`/llms.txt`](https://nifra.dev/llms.txt) · [`
 
 MIT.
 
-## For AI agents
+## For AI agents (nifra)
 
-Start with [`LLM.md`](./LLM.md) - this package's contract card (the exports you call + its footguns),
+Start with [`LLM.md`](https://github.com/nifrajs/nifra/blob/main/packages/nifra/LLM.md) - this package's contract card (the exports you call + its footguns),
 one cheap read instead of the whole corpus. For the wider framework: the repo's
 [`AGENTS.md`](../../AGENTS.md) is the copy-paste quick reference, and
 [`llms-full.txt`](../../llms-full.txt) is the full machine-readable corpus. Run `nifra check` as the
@@ -24204,11 +24220,11 @@ done-gate, or `nifra mcp` to give the agent live project tools.
 
 ## @nifrajs/agent-protocol
 
-`AGENT_MAX_EVENT_TEXT`, `AGENT_MAX_PAYLOAD_STRING`, `AGENT_PROTOCOL_VERSION`, `AgentApprovalRequiredEvent`, `AgentApprovalResolvedEvent`, `AgentAssistantDeltaEvent`, `AgentAssistantMessageEvent`, `AgentBackend`, `AgentBackendInfo`, `AgentContextUsageEvent`, `AgentError`, `AgentEvent`, `AgentEventPayload`, `AgentEventSink`, `AgentEventStream`, `AgentEventType`, `AgentExtensionEvent`, `AgentExtensionEventType`, `AgentExtensionReloadedEvent`, `AgentMemoryCompactedEvent`, `AgentPlanEntry`, `AgentPlanEntryStatus`, `AgentPlanUpdatedEvent`, `AgentReasoningDeltaEvent`, `AgentRepairRequiredEvent`, `AgentRepairTask`, `AgentSessionCheckpoint`, `AgentSessionCompletedEvent`, `AgentSessionEventBase`, `AgentSessionFailedEvent`, `AgentSessionSnapshot`, `AgentSessionStartedEvent`, `AgentSessionStatus`, `AgentSessionStoppedEvent`, `AgentSessionUpdatedEvent`, `AgentToolCompletedEvent`, `AgentToolDeltaEvent`, `AgentToolStartedEvent`, `AgentTurnStartedEvent`, `AgentVerificationCompletedEvent`, `CreateSessionInput`, `ForkSessionInput`, `ForkSessionResult`, `ReloadResult`, `SendMessageInput`, `agentError`, `agentEventProblem`, `boundAgentText`, `boundAgentValue`, `createAgentEventStream`, `isAgentEvent`, `isAgentExtensionEventType`, `splitAgentText`
+`AGENT_MAX_EVENT_TEXT`, `AGENT_MAX_PAYLOAD_STRING`, `AGENT_PROTOCOL_VERSION`, `AgentApprovalRequiredEvent`, `AgentApprovalResolvedEvent`, `AgentAssistantDeltaEvent`, `AgentAssistantMessageEvent`, `AgentBackend`, `AgentBackendInfo`, `AgentContextUsageEvent`, `AgentError`, `AgentEvent`, `AgentEventPayload`, `AgentEventSink`, `AgentEventStream`, `AgentEventType`, `AgentExtensionEvent`, `AgentExtensionEventType`, `AgentExtensionReloadedEvent`, `AgentMemoryCompactedEvent`, `AgentPlanEntry`, `AgentPlanEntryStatus`, `AgentPlanUpdatedEvent`, `AgentReasoningDeltaEvent`, `AgentRepairRequiredEvent`, `AgentRepairTask`, `AgentSessionCheckpoint`, `AgentSessionCompletedEvent`, `AgentSessionEventBase`, `AgentSessionFailedEvent`, `AgentSessionSnapshot`, `AgentSessionStartedEvent`, `AgentSessionStatus`, `AgentSessionStoppedEvent`, `AgentSessionUpdatedEvent`, `AgentToolCompletedEvent`, `AgentToolDeltaEvent`, `AgentToolStartedEvent`, `AgentTurnStartedEvent`, `AgentVerificationCompletedEvent`, `ApprovalLifecycleState`, `ArtifactContext`, `ArtifactPort`, `ArtifactRef`, `BOUNDARY_COMMANDS`, `BoundaryCommand`, `BoundaryKind`, `BoundaryOp`, `BoundaryRejection`, `BoundedTransportRead`, `CURSOR_BEFORE_ALL`, `ChildProcessEnvInput`, `CreateSessionInput`, `CursorResume`, `CursorResumeOk`, `CursorResyncReason`, `CursorResyncRequired`, `DecisionCoordinate`, `EVIDENCE_MAX_BYTES`, `EvidenceRef`, `FORBIDDEN_CONTENT_KEYS`, `FeatureNegotiation`, `ForkSessionInput`, `ForkSessionResult`, `HandoffLifecycleState`, `HandoffSnapshot`, `HandoffStatus`, `MAX_TRANSPORT_BYTES`, `NodeEffectKey`, `RUN_LIFECYCLE_VERSION`, `RUN_PLAN_VERSION`, `ReloadResult`, `RunBranchNode`, `RunContractError`, `RunCounters`, `RunEvidence`, `RunEvidenceEvent`, `RunEvidenceStatus`, `RunLeafKind`, `RunLeafNode`, `RunLifecycleState`, `RunNode`, `RunNodeKind`, `RunParallelNode`, `RunPlan`, `RunPlanRef`, `RunRetryNode`, `RunRetryPolicy`, `RunSequenceNode`, `RunSnapshot`, `RunStructuralKind`, `SendMessageInput`, `TransportByteLimitOptions`, `agentError`, `agentEventProblem`, `assertEvidenceSize`, `assertTransportByteLimit`, `boundAgentText`, `boundAgentValue`, `childProcessBaseEnv`, `childProcessEnv`, `coordinateIsFresh`, `coordinatesMatch`, `createAgentEventStream`, `evidenceEventId`, `isAgentEvent`, `isAgentExtensionEventType`, `isTerminalApprovalState`, `isTerminalHandoffState`, `negotiateFeatures`, `nextApprovalState`, `nextHandoffState`, `parseArtifactRef`, `parseDecisionCoordinate`, `parseHandoffSnapshot`, `parseRunEvidence`, `parseRunEvidenceEvent`, `parseRunPlan`, `parseRunPlanRef`, `parseRunSnapshot`, `parseTransportContentLength`, `readBoundedTransportBytes`, `resumeFromCursor`, `splitAgentText`, `vectorAdvances`
 
 ## @nifrajs/agent-review
 
-`REVIEW_MAX_ARRAY_ITEMS`, `REVIEW_MAX_BYTES`, `REVIEW_MAX_CODE_BYTES`, `REVIEW_MAX_DEPTH`, `REVIEW_MAX_ID_BYTES`, `REVIEW_MAX_OBJECT_KEYS`, `REVIEW_MAX_PATH_BYTES`, `REVIEW_MAX_REF_BYTES`, `ReviewParserError`, `canonicalizeReviewReport`, `composeReviewReport`, `digestReviewReport`, `parseReviewReport`
+`REVIEW_MAX_ARRAY_ITEMS`, `REVIEW_MAX_BYTES`, `REVIEW_MAX_CODE_BYTES`, `REVIEW_MAX_DEPTH`, `REVIEW_MAX_ID_BYTES`, `REVIEW_MAX_OBJECT_KEYS`, `REVIEW_MAX_PATH_BYTES`, `REVIEW_MAX_REF_BYTES`, `REVIEW_REPORT_VERSION`, `ReviewCategory`, `ReviewCheckId`, `ReviewCheckResult`, `ReviewCheckStatus`, `ReviewCounts`, `ReviewDurationBucket`, `ReviewEvidenceRef`, `ReviewEvidenceSource`, `ReviewFinding`, `ReviewFixRecipeId`, `ReviewFixRef`, `ReviewFixResult`, `ReviewFixStatus`, `ReviewLocation`, `ReviewParserError`, `ReviewParserErrorCode`, `ReviewReasonCode`, `ReviewReport`, `ReviewReportDraft`, `ReviewScope`, `ReviewSeverity`, `ReviewStatus`, `canonicalizeReviewReport`, `composeReviewReport`, `digestReviewReport`, `parseReviewReport`
 
 ## @nifrajs/agent-telemetry
 
@@ -24308,7 +24324,7 @@ done-gate, or `nifra mcp` to give the agent live project tools.
 
 ## @nifrajs/mcp
 
-`CreateMcpServerOptions`, `DefineMcpToolOptions`, `DefineMcpWidgetOptions`, `InferOutput`, `McpAppBridge`, `McpHttpOptions`, `McpServer`, `McpToolHandlerResult`, `McpUiIntent`, `McpWidget`, `StandardIssue`, `StandardResult`, `StandardSchemaV1`, `bridgeScript`, `createMcpServer`, `defineMcpTool`, `defineMcpWidget`, `respondMcpHttp`, `uiResourceMeta`, `widgetDocument`
+`CreateMcpServerOptions`, `DefineMcpToolOptions`, `DefineMcpWidgetOptions`, `InferOutput`, `JsonRpcNotification`, `JsonRpcRequest`, `JsonRpcResponse`, `MCP_ERROR`, `MODERN_PROTOCOL_VERSION`, `McpAppBridge`, `McpContentBlock`, `McpHttpOptions`, `McpPrompt`, `McpPromptMessage`, `McpProtocolOptions`, `McpProtocolState`, `McpResource`, `McpServer`, `McpServerFeatures`, `McpTool`, `McpToolAnnotations`, `McpToolContext`, `McpToolHandlerResult`, `McpToolResult`, `McpUiIntent`, `McpWidget`, `PROTOCOL_VERSION`, `StandardIssue`, `StandardResult`, `StandardSchemaV1`, `UI_EXTENSION_KEY`, `UI_MIME`, `bridgeScript`, `createMcpProtocolState`, `createMcpServer`, `defineMcpTool`, `defineMcpWidget`, `handleRpc`, `isJsonRpcRequest`, `isJsonRpcResponse`, `modernVersionOf`, `respondMcpHttp`, `rpcError`, `rpcResult`, `uiResourceMeta`, `widgetDocument`
 
 ## @nifrajs/mcp-db
 
@@ -24378,6 +24394,10 @@ done-gate, or `nifra mcp` to give the agent live project tools.
 
 `bytesToHex`, `concatBytes`, `escapeRegExp`, `isRecord`, `sha256Hex`
 
+## @nifrajs/verify-core
+
+`AnyProofDefinition`, `AssumedBoundaryRecord`, `BoundaryAssumptionError`, `BoundaryAxiom`, `BoundaryValidator`, `BuildProofCertificateInput`, `CertificateObligation`, `ContractProofDefinition`, `ContractProofInput`, `DischargedObligation`, `DiscoveredRoute`, `DomainType`, `EquivalenceProofDefinition`, `FlattenedDomain`, `IdentityIsolationRule`, `ObligationKind`, `PolicyProofDefinition`, `PredictiveCheckOptions`, `PredictiveProofDefinition`, `ProofCacheKeyInput`, `ProofCertificate`, `ProofCertificateBody`, `ProofCertificateSignature`, `ProofCertificateSigner`, `ProofCertificateSolvers`, `ProofRunReport`, `RouteDiscoverer`, `RouteSelector`, `SagaCheckOptions`, `SagaProofDefinition`, `SagaStepSpec`, `SmtRunOptions`, `SmtRunResult`, `SmtStatus`, `SmtValue`, `StandardSchemaValidatorLike`, `StateMachineCheckOptions`, `StateMachineDefinition`, `StateMachineLivenessRule`, `SubsetCheckOptions`, `SubsetCheckResult`, `VerifiedModuleDigest`, `VerifyDiagnostic`, `VerifyDiagnosticCode`, `VerifyDiagnosticFix`, `VerifyPreset`, `VerifyProjectOptions`, `VerifyProjectResult`, `VerifySeverity`, `buildProofCertificate`, `canonicalJson`, `canonicalProofCertificate`, `checkVerifiedSubset`, `compileFunctionToSmt`, `computeProofCacheKey`, `defineBoundaryAxiom`, `defineContractProof`, `defineEquivalenceProof`, `definePolicyProof`, `definePredictiveProof`, `defineSagaProof`, `defineStateMachine`, `flattenDomain`, `formatCounterexampleEvidence`, `getZ3Version`, `guardBoundary`, `matchesRouteSelector`, `parseProofCertificate`, `parseProofCertificateSignature`, `parseZ3Model`, `readCachedProof`, `resolveZ3Binary`, `runZ3`, `serializeProofCertificate`, `serializeProofCertificateSignature`, `sha256Hex`, `signProofCertificate`, `v`, `verifyContractProof`, `verifyDiagnostic`, `verifyEquivalenceProof`, `verifyPolicyProof`, `verifyPredictiveCapability`, `verifyProject`, `verifyProofCertificateSignature`, `verifySaga`, `verifyStateMachine`, `writeCachedProof`
+
 ## @nifrajs/web
 
 `ACTION_GLOBAL`, `Action`, `BOUNDARY_GLOBAL`, `BackendOnly`, `Blocker`, `BlockerController`, `BlockerFunction`, `BlockerLocation`, `BlockerState`, `Boundary`, `BoundaryDescriptor`, `BoundaryError`, `BoundaryLoaderEntry`, `BoundaryLoadersOf`, `BoundaryMode`, `BoundaryRegistration`, `BoundaryRequestCtx`, `BoundaryState`, `BoundaryStates`, `BoundaryStatus`, `BrowserNavigate`, `BuildAssetSet`, `CacheStore`, `CachedResponse`, `CdnPurgeOutcome`, `CdnPurgeTarget`, `ClientAction`, `ClientActionArgs`, `ClientActionResult`, `ClientLoader`, `ClientLoaderArgs`, `ClientRequestBody`, `ClientRouteHooks`, `ClientRouter`, `ClientRouterOptions`, `ConstantScriptDescriptor`, `CreateCspPolicyOptions`, `CreateNonceResolverOptions`, `CreateWebAppOptions`, `CspHeaderContext`, `CspPolicy`, `CssLoadingMode`, `DATA_GLOBAL`, `DATA_HEADER`, `DEFAULT_CSS_LOADING`, `DEFAULT_DEV_PORT`, `DRAFT_COOKIE`, `DataText`, `Deferred`, `DehydrateOptions`, `DehydratedQueryInfo`, `DehydratedState`, `DocumentParts`, `DraftCookieControls`, `DynamicBoundary`, `DynamicBoundaryBatch`, `EnableDraftOptions`, `FetchRouteData`, `Fetcher`, `FetcherState`, `FontDisplay`, `FontFace`, `FontPreloadInput`, `FontSource`, `GenerateClientEntryOptions`, `GenerateServerManifestOptions`, `GetStaticPaths`, `HANDOVER_ID`, `HostPolicy`, `HostPolicyOptions`, `HostPolicyRule`, `Href`, `HrefOptions`, `HrefRefusal`, `HtmlSanitizer`, `IDLE_BLOCKER`, `ISRApp`, `ISROptions`, `ISRPlatform`, `ISRQuery`, `ISRStoreOp`, `ISR_REVALIDATE_HEADER`, `ISR_REVALIDATE_TAGS_HEADER`, `ISR_STATUS_HEADER`, `IdentityEpochContext`, `InertScriptType`, `InfiniteData`, `InfiniteQueryHandle`, `InfiniteQueryOptions`, `InterceptBoundary`, `Intercepted`, `KVCacheStore`, `KVCacheStoreOptions`, `KVNamespaceLike`, `KeepAliveOptions`, `KeepAliveServerOptions`, `KeptPage`, `LAYOUT_DATA_GLOBAL`, `LOCALES_GLOBAL`, `LayoutEntry`, `LinkDescriptor`, `LiveClientEntry`, `Loader`, `LoaderContext`, `LoaderResponseControls`, `LoadingEntry`, `Manifest`, `MatchChain`, `MemoryCacheStore`, `MemoryCacheStoreOptions`, `MemoryStaticBoundaryCache`, `Meta`, `MetaArgs`, `MetaDescriptor`, `MetaInput`, `MiddlewareOutcome`, `MountRouterOptions`, `MutationCallbacks`, `MutationCancelledError`, `MutationContext`, `MutationHandle`, `MutationState`, `MutationStatus`, `NAV_FROM_HEADER`, `NavigateFunction`, `NavigateOptions`, `NonceContext`, `NonceGenerator`, `NonceHeader`, `NonceHeaderContext`, `NonceResolver`, `NotFoundEntry`, `NotFoundScope`, `OpenGraphInput`, `PREFETCH_HEADER`, `PRE_HYDRATION_GUARD`, `PageLocale`, `PageLocales`, `ParamsOfFrom`, `PendingBoundary`, `PlainKeyDefault`, `PlainQueryKey`, `PrefetchMode`, `PrerenderedPageReaderOptions`, `PrerenderedPages`, `PreviewEndpointOptions`, `QueryClient`, `QueryClientOptions`, `QueryHandle`, `QueryKey`, `QueryOptions`, `QueryState`, `QueryStatus`, `REDIRECT_HEADER`, `RETAIN_HEADER`, `REVALIDATE_HEADER`, `ROOT_ATTRIBUTE`, `ROUTE_GLOBAL`, `RedirectOptions`, `RenderAdapter`, `RenderAdapterConformanceError`, `RenderAdapterConformanceFixture`, `RenderAssemblyCache`, `RenderPageInput`, `RenderPageOptions`, `RenderProps`, `RenderStreamOptions`, `RenderedPage`, `RevalidateEndpointOptions`, `RevalidateOptions`, `RevalidateResult`, `RevalidateTags`, `RevalidateTagsInput`, `RouteEntry`, `RouteFrom`, `RouteMatch`, `RouteMiddleware`, `RouteModule`, `RouteParamsOf`, `RoutePattern`, `RouteSearchInOf`, `RouteSearchOf`, `RouteSlotName`, `RouteSlotPatternsOf`, `RouteSlotRegistry`, `RouteSlotTarget`, `RouteTable`, `RouteTablePattern`, `RouterState`, `SERVER_FN_MODULE`, `STATUS_HEADER`, `SanitizedHtml`, `ScriptDescriptor`, `SearchInputOf`, `SearchOf`, `SearchOfFrom`, `SharedBoundary`, `SharedHoleCtx`, `ShellCtx`, `ShouldRevalidate`, `ShouldRevalidateArgs`, `SsrModuleLoader`, `StaticBoundary`, `StaticBoundaryCache`, `StaticBoundaryImportEdge`, `StaticBoundaryRoot`, `StaticCtx`, `StaticPath`, `StaticPaths`, `StaticRoutes`, `StatusPageOptions`, `Submission`, `SubmitOptions`, `TrustedHtml`, `UIMatch`, `UnsafeScriptDescriptor`, `WebAppI18n`, `assertCssLoadingCompatible`, `assertRenderAdapterConformance`, `assertStaticBoundaryImports`, `boundaryDescriptors`, `boundaryModeKey`, `buildManifest`, `canonical`, `closeBoundary`, `createClientRouter`, `createCspPolicy`, `createHostPolicy`, `createMatcher`, `createMutation`, `createNonceResolver`, `createQueryClient`, `createWebApp`, `defer`, `disableDraft`, `enableDraft`, `enumerateStaticRoutes`, `filePathToPattern`, `filePathToPatterns`, `fontFace`, `fontPreload`, `generateClientEntry`, `generateServerManifest`, `getBrowserNavigate`, `gone`, `hashQueryKey`, `href`, `isCacheablePage`, `isDraftEnabled`, `isHostPolicy`, `isInertHref`, `jsonLd`, `localeOfProps`, `memoizeSearchSchema`, `mergeHeads`, `nifraScriptHashes`, `normalizeCssLoading`, `notFound`, `onHrefRefused`, `openGraph`, `pageLocaleIn`, `prerenderedPageReader`, `previewEndpoint`, `queryKey`, `rawHref`, `redirect`, `registerBlocker`, `renderPage`, `renderPageResult`, `resolveChainMeta`, `resolveDynamicBoundaries`, `resolveMeta`, `resolvePublicPath`, `resolveStaticBoundaries`, `revalidate`, `revalidateEndpoint`, `rotateIdentityEpoch`, `sanitizeHtml`, `sanitizedHtml`, `searchOf`, `searchOfChain`, `serializeData`, `serializeSearch`, `setBlockerController`, `setBrowserNavigate`, `setSsrModuleLoader`, `ssrModuleLoader`, `startDynamicBoundaries`, `statusPage`, `trustHtml`, `unsafeInlineScript`, `webProjectEvidence`, `withISR`
@@ -24396,7 +24416,7 @@ done-gate, or `nifra mcp` to give the agent live project tools.
 
 ## @nifrajs/web-rust
 
-`BridgeDocument`, `CanvasBackend`, `CanvasSurfaceLike`, `DomBridge`, `HydrateCanvasesOptions`, `HydrateIslandsOptions`, `JsonSchemaNode`, `MountRustCanvasOptions`, `MountedRustCanvas`, `NamedSlot`, `POINTER_DOWN`, `POINTER_MOVE`, `POINTER_UP`, `POINTER_WHEEL`, `RouteContractInput`, `RustAdapterOptions`, `RustCanvasExports`, `RustCanvasIslandOptions`, `RustComponent`, `RustComponentProps`, `RustIslandOptions`, `RustRenderResult`, `RustSsrEngine`, `SafeHtml`, `SchemaInput`, `WasmBridgeExports`, `createBridge`, `createRustAdapter`, `decodeStrategy`, `escapeAttr`, `escapeHtml`, `generateRouteContracts`, `html`, `hydrateRustCanvases`, `hydrateRustIslands`, `mountRustCanvas`, `raw`, `resolveCanvasBackend`, `rustAdapter`, `rustCanvasIsland`, `rustIsland`, `schemaToRust`, `slot`
+`BridgeDocument`, `CanvasBackend`, `CanvasSurfaceLike`, `DomBridge`, `EVT_CHANGE`, `EVT_CLICK`, `EVT_FOCUSIN`, `EVT_FOCUSOUT`, `EVT_INPUT`, `EVT_KEYDOWN`, `EVT_NAMES`, `EVT_POINTERDOWN`, `EVT_SUBMIT`, `HydrateCanvasesOptions`, `HydrateIslandsOptions`, `JsonSchemaNode`, `MountRustCanvasOptions`, `MountedRustCanvas`, `NODE_NULL`, `NODE_ROOT`, `NamedSlot`, `OP_BIND_EVENT`, `OP_CLEAR_CHILDREN`, `OP_CLONE_1`, `OP_CLONE_N`, `OP_FOCUS`, `OP_HYDRATE`, `OP_INSERT_BEFORE`, `OP_MASK`, `OP_NOOP`, `OP_REG_TPL`, `OP_REMOVE`, `OP_REMOVE_ATTR`, `OP_SET_ATTR_D`, `OP_SET_ATTR_S`, `OP_SET_BOOL_PROP`, `OP_SET_CLASS_D`, `OP_SET_CLASS_S`, `OP_SET_STYLE_D`, `OP_SET_TEXT_D`, `OP_SET_TEXT_F64`, `OP_SET_TEXT_I32`, `OP_SET_TEXT_S`, `OP_SET_TEXT_U32`, `OP_SET_VALUE_D`, `OP_SHIFT`, `OP_TOGGLE_CLASS`, `PATH_FIRST_CHILD`, `PATH_NEXT_SIBLING`, `PATH_PARENT`, `PATH_SAVE_SLOT`, `POINTER_DOWN`, `POINTER_MOVE`, `POINTER_UP`, `POINTER_WHEEL`, `RouteContractInput`, `RustAdapterOptions`, `RustCanvasExports`, `RustCanvasIslandOptions`, `RustComponent`, `RustComponentProps`, `RustIslandOptions`, `RustRenderResult`, `RustSsrEngine`, `SafeHtml`, `SchemaInput`, `WasmBridgeExports`, `createBridge`, `createRustAdapter`, `decodeStrategy`, `escapeAttr`, `escapeHtml`, `generateRouteContracts`, `html`, `hydrateRustCanvases`, `hydrateRustIslands`, `mountRustCanvas`, `packHeader`, `raw`, `resolveCanvasBackend`, `rustAdapter`, `rustCanvasIsland`, `rustIsland`, `schemaToRust`, `slot`
 
 ## @nifrajs/web-solid
 
@@ -24421,3 +24441,7 @@ done-gate, or `nifra mcp` to give the agent live project tools.
 ## @nifrajs/workers
 
 `NifraWebSocketHub`, `WebSocketHubApp`, `WebSocketHubClass`, `createWebSocketHub`
+
+## nifra
+
+`AdmissionController`, `AdmissionDecision`, `AnyServer`, `AuthHeaders`, `AuthMaybePromise`, `AuthenticationFailure`, `AuthenticationFailureReason`, `AuthenticationInput`, `AuthenticationResult`, `AuthenticationStage`, `AuthenticationSuccess`, `Context`, `ContextPlugin`, `CookieOptions`, `CookieSecret`, `DeclaredMountRoute`, `DefinePluginResult`, `DurableObjectNamespaceLike`, `ExecutionContext`, `FRAMEWORK_NAME`, `FetchApp`, `FrameworkError`, `FrameworkName`, `Handler`, `IdentityPlugin`, `InferInput`, `InferOutput`, `JoinRoutePath`, `LambdaEvent`, `LambdaHandler`, `LambdaResponse`, `LambdaV1Event`, `LambdaV2Event`, `ListenTlsOptions`, `LogFields`, `Logger`, `METHODS`, `McpPromptDescriptor`, `McpResourceDescriptor`, `Method`, `Middleware`, `MountFetchOptions`, `MountOptions`, `MountableApp`, `NetlifyEvent`, `NetlifyHandler`, `NifraFeatureVersion`, `NifraPlugin`, `NifraWebSocket`, `NodeRequestContext`, `NodeRequestHook`, `NodeResponseBodyHook`, `NodeResponseContext`, `NodeResponseHook`, `NodeServeOutcome`, `OnRequestResult`, `OpaqueMountDeclaration`, `Params`, `PlainRender`, `Platform`, `PlatformResponse`, `PluginTypeCollapsed`, `PrefixRegistry`, `Prettify`, `PromptArgument`, `PromptMessage`, `ROUTE_PATTERN_OVERLAP_MAX_STATES`, `RedactOptions`, `Registry`, `RequestLocal`, `RequestPath`, `ResponseBodyHook`, `ResponseBodyReplacement`, `ResponseControls`, `ResponseFinalization`, `ResponseHeadersHook`, `ResponseHeadersView`, `ResponseMapFor`, `ResponseResult`, `RouteConfigError`, `RouteConfigErrorCode`, `RouteDescriptor`, `RouteInfo`, `RouteInfoFor`, `RouteMethod`, `RoutePatternOverlapLimitError`, `RouteSchema`, `Router`, `RouterMatch`, `RunningServer`, `SSEContext`, `SSEInit`, `SSEMessage`, `SSEStream`, `ScheduledController`, `ScheduledHandler`, `Server`, `ServerOptions`, `StandardIssue`, `StandardResult`, `StandardSchemaV1`, `StandardTypes`, `StandardWebSocket`, `StatusResponse`, `ToolAnnotations`, `TopicAdapter`, `TypedSSEStream`, `UrlParts`, `VERSION`, `ValidationOutcome`, `VercelHandler`, `Version`, `WebSocketContext`, `WebSocketData`, `WebSocketHandler`, `WebSocketUpgradeOutcome`, `authenticated`, `beforeHandler`, `carryRequestLocals`, `commonSecretPatterns`, `cookieNamePrefix`, `defineContextPlugin`, `defineIdentityPlugin`, `definePlugin`, `defineRouterPlugin`, `echoParam`, `hasDuplicateCookie`, `isAuthenticatedRequest`, `isSameOriginForm`, `isSameOriginPath`, `isSameOriginRequest`, `jsonLogger`, `markAuthenticatedRequest`, `parseCookies`, `pathnameOf`, `redactLogFields`, `rejected`, `replacedRequestOf`, `requestLocal`, `routePatternOverlap`, `routeTemplateOf`, `serializeCookie`, `server`, `sharedResponseCacheBypass`, `signCookie`, `signValue`, `silentLogger`, `staticResponse`, `status`, `toFetchHandler`, `toLambdaHandler`, `toNetlifyHandler`, `toVercelHandler`, `unsignCookie`, `unsignValue`, `urlPartsOf`, `varyOn`, `writableResponse`

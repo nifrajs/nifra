@@ -128,6 +128,7 @@ For an LLM implementing with nifra with no prior training data, read **[llms-ful
 - `@nifrajs/ts-plugin` - TypeScript language-service plugin for nifra - go-to-definition from a route-path string literal to the routes/ file that serves it, and the frontend/backend zone rules as editor errors.
 - `@nifrajs/uploads` - File-upload hardening for nifra - size + magic-byte type validation, short-TTL signed download URLs, and EXIF/metadata stripping. Edge-safe.
 - `@nifrajs/utils` - Runtime-neutral utility functions shared across Nifra packages.
+- `@nifrajs/verify-core` - Framework-agnostic formal verification engine for TypeScript — verifiable AST subset checker, Z3 SMT policy & contract proofs, finite-state & saga model checkers, and Ed25519 Proof Certificates.
 - `@nifrajs/web` - Framework-agnostic SSR core for nifra - the render seam + HTML document orchestration.
 - `@nifrajs/web-blood` - Experimental native-DOM Blood/WASM frontend adapter, schema-to-Blood contract sync, and hardened 3-lane binary DOM bridge for @nifrajs/web.
 - `@nifrajs/web-preact` - Preact render adapter for @nifrajs/web - streaming SSR + hydration (no build plugin).

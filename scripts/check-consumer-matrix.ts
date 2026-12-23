@@ -134,6 +134,16 @@ const TARGETS: readonly Target[] = [
   },
   { name: "@nifrajs/utils", entries: ["@nifrajs/utils"] },
   {
+    name: "@nifrajs/verify-core",
+    entries: ["@nifrajs/verify-core", "@nifrajs/verify-core/certificate"],
+    consumerDependencies: {
+      "@types/bun": "^1.3.0",
+      "@types/node": "^25.0.0",
+      "undici-types": "^7.0.0",
+    },
+    tsconfig: { lib: ["ES2022", "DOM", "DOM.Iterable"], types: ["bun", "node"] },
+  },
+  {
     name: "@nifrajs/authjs",
     entries: ["@nifrajs/authjs", "@nifrajs/authjs/client", "@nifrajs/authjs/react"],
     consumerDependencies: { "@types/react": "^19.0.0" },
@@ -193,6 +203,20 @@ const TARGETS: readonly Target[] = [
       "@nifrajs/web-rust/contracts",
       "@nifrajs/web-rust/islands",
       "@nifrajs/web-rust/canvas",
+    ],
+    tsconfig: { lib: ["ES2022", "DOM", "DOM.Iterable"] },
+  },
+  {
+    name: "@nifrajs/web-blood",
+    entries: [
+      "@nifrajs/web-blood",
+      "@nifrajs/web-blood/bridge",
+      "@nifrajs/web-blood/opcodes",
+      "@nifrajs/web-blood/client",
+      "@nifrajs/web-blood/plugin",
+      "@nifrajs/web-blood/contracts",
+      "@nifrajs/web-blood/islands",
+      "@nifrajs/web-blood/security",
     ],
     tsconfig: { lib: ["ES2022", "DOM", "DOM.Iterable"] },
   },
