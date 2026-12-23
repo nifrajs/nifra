@@ -2,9 +2,11 @@
  * Every middleware behaves on `@nifrajs/edge/full` as it does on core's `server()`. The list is
  * checked against the package's exports, so a new middleware cannot skip the comparison.
  */
+
 import { describe, expect, test } from "bun:test"
 import { server as coreServer } from "@nifrajs/core/server"
 import { server as edgeServer } from "../../edge/src/full.ts"
+import { contextStorage, getContext } from "../src/context-storage.ts"
 import * as mw from "../src/index.ts"
 import { cases, token } from "./middleware-cases.ts"
 
@@ -245,5 +247,32 @@ describe.each(servers)("%s keeps one caller's answer from another", (_label, mak
     }
     expect(await send("one")).toBe('{"tenant":"one"}')
     expect(await send("two")).toBe('{"tenant":"two"}')
+  })
+})
+
+describe.each(servers)("%s provides the portable context", (_label, make) => {
+  test("every member the accessor's default names exists at run time", async () => {
+    const app = appOf(make)
+      .use(contextStorage())
+      .get("/portable", () => {
+        const c = getContext()
+        return {
+          same: c.req === c.request,
+          header: c.header("x-a"),
+          params: Object.keys(c.params).length,
+          signal: c.signal instanceof AbortSignal,
+          waitUntil: typeof c.waitUntil,
+          members: ["env", "clientIp"].filter((name) => name in c),
+        }
+      })
+    const res = await app.fetch(new Request("http://t.test/portable", { headers: { "x-a": "1" } }))
+    expect(await res.json()).toEqual({
+      same: true,
+      header: "1",
+      params: 0,
+      signal: true,
+      waitUntil: "function",
+      members: ["env", "clientIp"],
+    })
   })
 })

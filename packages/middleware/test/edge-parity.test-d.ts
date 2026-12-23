@@ -1,7 +1,9 @@
 /** Every middleware type-checks on both servers. `bun run typecheck` compiles this. */
+
 import type { Context } from "@nifrajs/core/server"
 import { server as coreServer } from "@nifrajs/core/server"
 import { server as edgeServer } from "../../edge/src/full.ts"
+import { getContext, tryGetContext } from "../src/context-storage.ts"
 import * as mw from "../src/index.ts"
 import { cases } from "./middleware-cases.ts"
 
@@ -278,3 +280,12 @@ export const coreOnlyBundle = () => [
   // @ts-expect-error nor is a named one
   edgeServer().use(mw.namedCombine("core-only", coreOnly)),
 ]
+
+/** The accessors' default promises only what both servers provide. */
+export const accessorDefault = () => {
+  // @ts-expect-error core's reply helpers are not on every server's context
+  getContext().json({})
+  // @ts-expect-error nor is its response builder
+  const set = tryGetContext()?.set
+  return [set, getContext<Context>().json({}), getContext().request, getContext().header("x")]
+}

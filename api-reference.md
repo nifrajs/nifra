@@ -5499,9 +5499,9 @@ _No named exports (side-effect entrypoint)._
 
 - **contextStorage** _(function)_ - `contextStorage: () => Middleware`
   Store the current nifra `Context` in `AsyncLocalStorage` for helpers that run away from the handler argument, e.g. repository/logger functions called deep in the stack.
-- **getContext** _(function)_ - `getContext: <C extends PortableContext = Context<string, import("@nifrajs/core").RouteSchema>>() => C`
+- **getContext** _(function)_ - `getContext: <C extends PortableContext = PortableContext>() => C`
   Return the current request context, or throw when no context-storage wrapper is active.
-- **tryGetContext** _(function)_ - `tryGetContext: <C extends PortableContext = Context<string, import("@nifrajs/core").RouteSchema>>() => C | undefined`
+- **tryGetContext** _(function)_ - `tryGetContext: <C extends PortableContext = PortableContext>() => C | undefined`
   Return the current request context, or `undefined` outside a context-storage request.
 
 ## @nifrajs/mock

@@ -25230,8 +25230,8 @@
     "name": "getContext",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function getContext<C extends PortableContext = Context>(): C;",
-    "doc": "/** Return the current request context, or throw when no context-storage wrapper is active.\n *\n * On `@nifrajs/edge`, pass `PortableContext` from `@nifrajs/middleware`: the default is core's context,\n * which has methods edge's does not.\n */"
+    "signature": "export declare function getContext<C extends PortableContext = PortableContext>(): C;",
+    "doc": "/**\n * Return the current request context, or throw when no context-storage wrapper is active.\n *\n * The default type holds what every server provides. For the rest, name your server's context:\n * `getContext<Context>()` with `Context` from `@nifrajs/core/server`.\n */"
   },
   {
     "name": "getFixRecipe",
@@ -30955,7 +30955,7 @@
     "name": "tryGetContext",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function tryGetContext<C extends PortableContext = Context>(): C | undefined;",
+    "signature": "export declare function tryGetContext<C extends PortableContext = PortableContext>(): C | undefined;",
     "doc": "/** Return the current request context, or `undefined` outside a context-storage request. */"
   },
   {

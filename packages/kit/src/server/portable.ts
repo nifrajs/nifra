@@ -4,7 +4,13 @@ import type { WebMiddleware } from "./web-hooks.ts"
 /** The part of a route's context every server provides. */
 export interface PortableContext {
   readonly req: Request
+  readonly request: Request
   readonly params: Record<string, string>
+  readonly header: (name: string) => string | null
+  readonly signal: AbortSignal
+  readonly env: unknown
+  readonly clientIp: string | undefined
+  readonly waitUntil: (promise: Promise<unknown>) => void
 }
 
 /** A hook bundle whose hooks read no more than {@link PortableContext}. */

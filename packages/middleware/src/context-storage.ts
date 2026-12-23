@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from "node:async_hooks"
-import type { Context } from "@nifrajs/core/server"
 import type {
   PortableMiddleware as Middleware,
   PortableContext,
@@ -26,12 +25,13 @@ export function contextStorage(): Middleware {
   }
 }
 
-/** Return the current request context, or throw when no context-storage wrapper is active.
+/**
+ * Return the current request context, or throw when no context-storage wrapper is active.
  *
- * On `@nifrajs/edge`, pass `PortableContext` from `@nifrajs/middleware`: the default is core's context,
- * which has methods edge's does not.
+ * The default type holds what every server provides. For the rest, name your server's context:
+ * `getContext<Context>()` with `Context` from `@nifrajs/core/server`.
  */
-export function getContext<C extends PortableContext = Context>(): C {
+export function getContext<C extends PortableContext = PortableContext>(): C {
   const context = tryGetContext<C>()
   if (context === undefined) {
     throw new Error(
@@ -42,7 +42,7 @@ export function getContext<C extends PortableContext = Context>(): C {
 }
 
 /** Return the current request context, or `undefined` outside a context-storage request. */
-export function tryGetContext<C extends PortableContext = Context>(): C | undefined {
+export function tryGetContext<C extends PortableContext = PortableContext>(): C | undefined {
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: callers narrow the active request context to their derived C shape.
   return storage?.getStore() as C | undefined
 }

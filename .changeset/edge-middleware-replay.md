@@ -13,3 +13,7 @@ schema, middleware state and the authentication mark are now shared with the ori
 
 `@nifrajs/middleware` now type-checks with `use()` on `@nifrajs/edge/full`. Hook bundles are typed as
 `PortableMiddleware` from `@nifrajs/kit`, which core's `server()` accepts as before.
+
+`getContext()` and `tryGetContext()` now default to `PortableContext`, the members every server
+provides. Code that reads `json`, `set`, `cookies` or another core member through them names the
+type: `getContext<Context>()`.
