@@ -1,7 +1,7 @@
 import type { NodeRequestContext, NodeResponseContext, Platform } from "@nifrajs/core/server"
 import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/kit/assurance"
 import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
-import { requestState } from "@nifrajs/kit/server/request-local"
+import { requestLocal } from "@nifrajs/kit/server/request-local"
 import { forwardedClient, ipBucket, ipBucketForAddress } from "./_ip.ts"
 import { guardName, setNodeHeader, withHeaders } from "./_utils.ts"
 
@@ -359,7 +359,7 @@ function limiter(
   pathAware: boolean,
   skip: RateLimitOptions["skip"],
 ): RateLimiter {
-  const quota = requestState<QuotaInfo>()
+  const quota = requestLocal<QuotaInfo>()
   // State for the Node twins, keyed by the NodeRequestContext identity (the same object is passed
   // to the request and response twins - the core identity contract that replaces `Request` keying).
   const nativeQuota = new WeakMap<object, QuotaInfo>()

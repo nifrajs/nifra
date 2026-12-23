@@ -476,7 +476,20 @@ function resolveDts(fromFile: string, spec: string): string | undefined {
   if (dir === undefined) return undefined
   const subpath = spec === name ? "." : `.${spec.slice(name.length)}`
   const manifest = JSON.parse(read(`${dir}/package.json`)) as { exports?: Record<string, unknown> }
-  return declarationFiles(dir, manifest.exports?.[subpath])[0]
+  return declarationFiles(dir, exportEntry(manifest.exports, subpath))[0]
+}
+
+/** The export entry for `subpath`: its own key, else the `*` pattern that covers it. */
+function exportEntry(exportsMap: Record<string, unknown> | undefined, subpath: string): unknown {
+  if (exportsMap === undefined || Object.hasOwn(exportsMap, subpath)) return exportsMap?.[subpath]
+  for (const [pattern, entry] of Object.entries(exportsMap)) {
+    const [head = "", tail, ...rest] = pattern.split("*")
+    if (tail === undefined || rest.length > 0) continue
+    if (!subpath.startsWith(head) || !subpath.endsWith(tail)) continue
+    const matched = subpath.slice(head.length, subpath.length - tail.length)
+    return JSON.parse(JSON.stringify(entry).replaceAll("*", () => matched))
+  }
+  return undefined
 }
 
 /** Every name a module exports, following `export *`. */

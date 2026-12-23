@@ -17,3 +17,6 @@ schema, middleware state and the authentication mark are now shared with the ori
 `getContext()` and `tryGetContext()` now default to `PortableContext`, the members every server
 provides. Code that reads `json`, `set`, `cookies` or another core member through them names the
 type: `getContext<Context>()`.
+
+`logger`, `timing` and `rateLimit` keep their per-request values when `methodOverride` or a mount
+replaces the request, so durations, `Server-Timing` metrics and quota headers are no longer lost.

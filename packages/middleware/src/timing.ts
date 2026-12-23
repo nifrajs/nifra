@@ -1,4 +1,4 @@
-import { requestState } from "@nifrajs/kit/server/request-local"
+import { requestLocal } from "@nifrajs/kit/server/request-local"
 import { type ContextPlugin, defineContextPlugin } from "./_plugins.ts"
 import { withHeaders } from "./_utils.ts"
 
@@ -72,7 +72,7 @@ export function timing(options: TimingOptions = {}): ContextPlugin<{ timing: Tim
   }
   const enabled = options.enabled ?? true
   const isEnabled = typeof enabled === "function" ? enabled : enabled ? () => true : () => false
-  const states = requestState<TimingState>()
+  const states = requestLocal<TimingState>()
 
   const controls = (req: Request): TimingControls => ({
     mark(name) {

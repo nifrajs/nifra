@@ -16,6 +16,7 @@ interface App {
   get(path: string, handler: Handler): App
   post(path: string, handler: Handler): App
   post(path: string, options: object, handler: Handler): App
+  delete(path: string, handler: Handler): App
   beforeHandle(hook: () => Response | undefined): App
   onRequest(hook: (request: Request) => Request): App
   fetch(request: Request): Response | Promise<Response>
@@ -274,5 +275,37 @@ describe.each(servers)("%s provides the portable context", (_label, make) => {
       waitUntil: "function",
       members: ["env", "clientIp"],
     })
+  })
+})
+
+describe.each(servers)("%s keeps telemetry across a method override", (_label, make) => {
+  test("quota headers, timing and the logged duration survive the replaced request", async () => {
+    const entries: string[] = []
+    const app = appOf(make)
+      .use(mw.logger({ log: (entry) => entries.push(JSON.stringify(entry)) }))
+      .use(mw.timing())
+      .use(
+        mw.rateLimit({
+          store: new mw.MemoryStore(),
+          max: 5,
+          windowMs: 60_000,
+          allowGlobalKey: true,
+        }),
+      )
+      .use(mw.methodOverride())
+      .delete("/item", async () => {
+        await Bun.sleep(5)
+        return "gone"
+      })
+    const res = await app.fetch(
+      new Request("http://t.test/item", {
+        method: "POST",
+        headers: { "x-http-method-override": "DELETE" },
+      }),
+    )
+    expect(await res.json()).toBe("gone")
+    expect(res.headers.get("ratelimit-limit")).toBe("5")
+    expect(res.headers.get("server-timing")).toContain("total")
+    expect(entries.join()).not.toContain('"ms":0,')
   })
 })

@@ -80,15 +80,25 @@ export function requestLocal<T>(): RequestLocal<T> {
 export const sharedResponseCacheBypass: RequestLocal<(request: Request) => boolean> =
   /* @__PURE__ */ requestLocal<(request: Request) => boolean>()
 
+// Global like the scope table: the server and a middleware may load separate copies of this module.
+// biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: only this module writes these slots, and only request tables.
+const pairs = globalThis as typeof globalThis &
+  Record<symbol, WeakMap<Request, Request> | undefined>
 /** Each request an `onRequest` hook returned in place of the one it was handed, mapped to that one. */
-const REPLACED = new WeakMap<Request, Request>()
+const REPLACED = Symbol.for("nifra.requestReplacements")
+/** Each body-capped copy a route was handed, mapped to the request it copies. */
+const CAPPED = Symbol.for("nifra.cappedRequests")
 
 export function recordRequestReplacement(replacement: Request, replaced: Request): void {
-  // A hook can return an earlier request. Keep that request's existing ancestry.
-  for (let ancestor: Request | undefined = replaced; ancestor; ancestor = REPLACED.get(ancestor)) {
-    if (ancestor === replacement) return
+  const to = originalRequestOf(replacement)
+  const from = originalRequestOf(replaced)
+  pairs[REPLACED] ??= new WeakMap()
+  const links = pairs[REPLACED]
+  // A hook can return an earlier request, or a capped copy of one. Keep that request's ancestry.
+  for (let ancestor: Request | undefined = from; ancestor; ancestor = links.get(ancestor)) {
+    if (ancestor === to) return
   }
-  REPLACED.set(replacement, replaced)
+  links.set(to, from)
 }
 
 /**
@@ -97,20 +107,18 @@ export function recordRequestReplacement(replacement: Request, replaced: Request
  * keyed state on the request its `onRequest` saw walks back from there to find it.
  */
 export function replacedRequestOf(request: Request): Request | undefined {
-  return REPLACED.get(originalRequestOf(request))
+  return pairs[REPLACED]?.get(originalRequestOf(request))
 }
-
-/** Each body-capped copy a route was handed, mapped to the request it copies. */
-const CAPPED = new WeakMap<Request, Request>()
 
 /** Record that `copy` is `request` itself, with only its body read under a cap. */
 export function recordCappedCopy(request: Request, copy: Request): void {
-  CAPPED.set(copy, originalRequestOf(request))
+  pairs[CAPPED] ??= new WeakMap()
+  pairs[CAPPED].set(copy, originalRequestOf(request))
 }
 
 /** The request a body-capped copy stands for, or `request` when it is not one. */
 export function originalRequestOf(request: Request): Request {
-  return CAPPED.get(request) ?? request
+  return pairs[CAPPED]?.get(request) ?? request
 }
 
 /**
