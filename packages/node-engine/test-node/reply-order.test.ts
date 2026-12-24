@@ -3,8 +3,10 @@
 import assert from "node:assert/strict"
 import { connect } from "node:net"
 import { type TestContext, test } from "node:test"
+import { server } from "@nifrajs/core"
 import type { RustUvServer } from "../src/abi.ts"
 import { loadRustAddon } from "../src/addon.ts"
+import { serve } from "../src/index.ts"
 
 const post = (extra = ""): string =>
   `POST / HTTP/1.1\r\nhost: a\r\ntransfer-encoding: chunked\r\n${extra}\r\n`
@@ -70,13 +72,19 @@ function client(t: TestContext, port: number) {
 
 const OK = "HTTP/1.1 200"
 
+/** The first reply, then `/late`: answered by JS, or natively when TCP delivers it in a later read. */
+function assertOrdered(got: string[]): void {
+  assert.deepEqual(got.slice(0, 3), [OK, "js-1", OK])
+  assert.match(got[3] ?? "", /^(js-2|native)$/)
+}
+
 test("a native route does not overtake the reply JS queued mid-read", BOUND, async (t) => {
   const server = start(t, (ids, batch) => {
     for (const id of ids) answer(server, id, `js-${batch}`)
   })
   const socket = client(t, server.port)
   socket.write(`${post()}${LAST_CHUNK}${LATE}`)
-  assert.deepEqual(await socket.read(4), [OK, "js-1", OK, "js-2"])
+  assertOrdered(await socket.read(4))
 })
 
 test("a native route parks behind a request JS has not answered", BOUND, async (t) => {
@@ -121,13 +129,35 @@ async function behindBodyEnd(t: TestContext, second: (server: RustUvServer, id: 
 test("a native route does not overtake a reply sent when the body completes", BOUND, async (t) => {
   const socket = await behindBodyEnd(t, (server, id) => answer(server, id, "js-2"))
   socket.write(`${LAST_CHUNK}${LATE}`)
-  assert.deepEqual(await socket.read(4), [OK, "js-1", OK, "js-2"])
+  assertOrdered(await socket.read(4))
 })
 
-test("100 Continue does not follow the reply it would have preceded", BOUND, async (t) => {
+const CONTINUE = "HTTP/1.1 100"
+
+test("100 Continue precedes the final reply of its own request", BOUND, async (t) => {
   const socket = await behindBodyEnd(t, (server, id) => answer(server, id, "js-2"))
   socket.write(`${LAST_CHUNK}${EXPECTING}`)
-  assert.deepEqual(await socket.read(4), [OK, "js-1", OK, "js-2"])
+  assert.deepEqual(await socket.read(5), [OK, "js-1", CONTINUE, OK, "js-2"])
+})
+
+test("100 Continue precedes a response that streams", BOUND, async (t) => {
+  const socket = await behindBodyEnd(t, (server, id) => {
+    server.writeHead(id, 200, [])
+    server.end(id, Buffer.from("js-2"))
+  })
+  socket.write(`${LAST_CHUNK}${EXPECTING}`)
+  assert.deepEqual(await socket.read(5), [OK, "js-1", CONTINUE, OK, "js-2"])
+})
+
+test("100 Continue keeps its place through serve()", BOUND, async (t) => {
+  const running = await serve(
+    server().post("/", () => new Response("js-1")),
+    { port: 0, hostname: "127.0.0.1", engine: { streamRequestBodies: true } },
+  )
+  t.after(() => running.stop())
+  const socket = client(t, running.port)
+  socket.write(`${post()}${LAST_CHUNK}${EXPECTING}`)
+  assert.deepEqual(await socket.read(5), [OK, "js-1", CONTINUE, OK, "js-1"])
 })
 
 test("100 Continue follows the earlier reply while its request is unanswered", BOUND, async (t) => {

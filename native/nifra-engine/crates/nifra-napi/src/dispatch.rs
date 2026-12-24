@@ -44,6 +44,8 @@ pub(crate) struct UvHttpShared {
     /// Set when this read has called into JS: the write buffer's length at that first call. Replies
     /// JS queued on the connection go there, ahead of anything written natively afterwards.
     pub(crate) queued_write_at: Option<usize>,
+    /// The request whose `100 Continue` waits for its dispatch in this read; 0 for none.
+    pub(crate) continue_owed: u32,
     pub(crate) on_batch_ref: sys::napi_ref,
     pub(crate) on_writable_ref: sys::napi_ref,
     pub(crate) on_aborted_ref: sys::napi_ref,

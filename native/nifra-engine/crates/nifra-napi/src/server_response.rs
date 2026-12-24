@@ -242,6 +242,7 @@ impl UvHttpServer {
             return false;
         }
         if direct_h1 {
+            send_owed_continue(&self.server, st, pending.conn_id, req_id);
             return self.server.write_to_conn_h1_at(
                 pending.conn_id,
                 frame,
@@ -333,6 +334,7 @@ impl UvHttpServer {
             frame.clear();
             write_block_response(frame, status, block, body);
             if direct_h1 {
+                send_owed_continue(&self.server, st, pending.conn_id, req_id);
                 let _ = self.server.write_to_conn_h1_at(
                     pending.conn_id,
                     frame,

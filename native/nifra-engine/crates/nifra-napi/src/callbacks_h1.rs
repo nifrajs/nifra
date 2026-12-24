@@ -3,8 +3,6 @@
 use super::callbacks::HttpUvCallbacks;
 use super::*;
 
-const CONTINUE: &[u8] = b"HTTP/1.1 100 Continue\r\n\r\n";
-
 impl HttpUvCallbacks {
     /// HTTP/1.1 request parsing and fast-route/batch dispatch loop with `st` already borrowed.
     pub(super) fn on_h1_data_locked<'a>(
@@ -109,6 +107,7 @@ impl HttpUvCallbacks {
                         st.queued_write_at.get_or_insert(write_buf.len());
                         drop(st);
                         invoke_on_batch_unlocked(&self.shared);
+                        cached_date = None;
                         st = self.shared.borrow_mut();
                     }
 
@@ -268,9 +267,6 @@ impl HttpUvCallbacks {
                             read_buf.len(),
                         );
                     }
-                    // Behind a call into JS, a `100 Continue` waits for this request's dispatch: written now,
-                    // it could end up after the final reply.
-                    let mut continue_after_dispatch = false;
                     if read_buf.len() == consumed {
                         if let Some(true) = awaits_continue(req_head) {
                             let js_ran = st.queued_write_at.is_some();
@@ -282,7 +278,8 @@ impl HttpUvCallbacks {
                                     return ConnAction::CloseNow;
                                 }
                             } else if js_ran {
-                                continue_after_dispatch = true;
+                                // Written here it would leave ahead of the replies JS has queued.
+                                st.continue_owed = req_id;
                             } else {
                                 write_buf.extend_from_slice(CONTINUE);
                             }
@@ -305,14 +302,13 @@ impl HttpUvCallbacks {
                     st.queued_write_at.get_or_insert(write_buf.len());
                     drop(st);
                     invoke_on_batch_unlocked(&self.shared);
+                    cached_date = None;
                     match deliver_h1_body_stream(&self.shared, conn_id, &read_buf[consumed..]) {
                         Ok((step_consumed, done)) => {
                             consumed += step_consumed;
                             st = self.shared.borrow_mut();
-                            if continue_after_dispatch
-                                && available_response(&st, req_id)
-                                && st.pending.get(req_id).is_some_and(|p| !p.streaming())
-                            {
+                            // Still owed: nothing of the response has left.
+                            if std::mem::take(&mut st.continue_owed) != 0 {
                                 write_buf.extend_from_slice(CONTINUE);
                             }
                             if !done {

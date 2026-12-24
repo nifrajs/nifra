@@ -21,6 +21,7 @@ impl HttpUvCallbacks {
         let special_action = {
             let mut st = self.shared.borrow_mut();
             st.queued_write_at = None;
+            st.continue_owed = 0;
             let check_special = match st.conn_meta.get_mut(conn_id) {
                 Some(slot) => {
                     if slot.is_special_mode() || maybe_h2_preface {

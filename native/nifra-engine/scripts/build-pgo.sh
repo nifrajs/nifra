@@ -69,8 +69,8 @@ fi
 PGO_DIR="${PGO_DIR:-$(mktemp -d)}"
 mkdir -p "${PGO_DIR}"
 # The build and the workload run from ENGINE_DIR, so a relative path would name another directory.
-PGO_DIR="$(cd "${PGO_DIR}" && pwd)"
-rm -f "${PGO_DIR}"/*.profraw "${PGO_DIR}/merged.profdata"
+# A directory per run, so two runs given one PGO_DIR cannot take each other's profiles.
+PGO_DIR="$(mktemp -d "$(cd "${PGO_DIR}" && pwd)/run.XXXXXX")"
 
 echo "==> [1/3] Building instrumented nifra-napi (target-cpu=${TARGET_CPU})"
 (

@@ -276,6 +276,7 @@ pub fn create_uv_server(
     let shared = Rc::new(RefCell::new(UvHttpShared {
         raw_env: env.raw(),
         queued_write_at: None,
+        continue_owed: 0,
         on_batch_ref: cb_ref,
         on_writable_ref: std::ptr::null_mut(),
         on_aborted_ref: std::ptr::null_mut(),
