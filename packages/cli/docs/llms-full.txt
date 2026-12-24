@@ -18599,10 +18599,17 @@ proof files. Write a proof yourself for an invariant only your domain knows:
 // backend/policy.ts
 "use nifra-verified"
 
-export function canReadOrder(
-  actor: { readonly tenantId: string; readonly role: "admin" | "member" | "guest" },
-  resource: { readonly tenantId: string },
-): boolean {
+// Automatic extraction reads named interfaces, not inline object types.
+export interface OrderActor {
+  readonly tenantId: string
+  readonly role: "admin" | "member" | "guest"
+}
+
+export interface OrderResource {
+  readonly tenantId: string
+}
+
+export function canReadOrder(actor: OrderActor, resource: OrderResource): boolean {
   return actor.role !== "guest" && actor.tenantId === resource.tenantId
 }
 
@@ -18632,6 +18639,7 @@ const refundProof = defineContractProof({
 export default defineAssuranceConfig({
   source: backend,
   policy: { rules: [{ name: "verified-api", match: {}, require: [] }] },
+  // Only what L5 adds. L2 to L4 still need capabilities, manifest and invariants, as above.
   verification: {
     // On by default: obligations are also extracted from your code.
     auto: true,
@@ -18780,6 +18788,10 @@ import { hydrateRustIslands } from "@nifrajs/web-rust/islands"
 hydrateRustIslands(document)
 ```
 
+Your server also serves the two assets the page asks for: `/client.js`, bundled
+from `client.ts`, and `/assets/app.wasm`, the crate's build output.
+`examples/web-rust/server.ts` does both.
+
 #### The island crate
 
 ```text
@@ -18828,13 +18840,13 @@ You need Blood 0.0.19, Clang 16 or newer and `wasm-ld`.
 ```ts
 import { bloodIsland, createBloodAdapter, html } from "@nifrajs/web-blood"
 
-export const adapter = createBloodAdapter({ wasmUrl: "/assets/counter.wasm" })
+export const adapter = createBloodAdapter({ wasmUrl: "/assets/nifra_blood_counter.wasm" })
 
 export const Page = ({ data }: { readonly data: { readonly initial: number } }) => html`
   <section>
     ${bloodIsland({
       name: "counter",
-      wasmUrl: "/assets/counter.wasm",
+      wasmUrl: "/assets/nifra_blood_counter.wasm",
       strategy: "visible",
       props: { initial: data.initial },
       // The island walks this exact shape, so keep it free of whitespace between tags.
@@ -18923,10 +18935,11 @@ unaudited crypto in modules meant for the browser.
 
 ### Types from your route schemas
 
-`nifra check` and `nifra contracts snapshot` generate types for the
-island from each route's `response`, `body`, `params` and
-`query` schemas, so a backend change that the island does not handle fails to
-compile.
+`nifra contracts snapshot` generates types for the island from each route's
+`response`, `body`, `params` and `query` schemas,
+so a backend change that the island does not handle fails to compile. Run it once in a new
+project: it also writes `contracts.lock.json`, and with that lock present
+`nifra check` refreshes the types too.
 
 Project uses
 Generated file

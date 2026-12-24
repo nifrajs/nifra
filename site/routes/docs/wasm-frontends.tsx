@@ -74,13 +74,13 @@ const RUST_BUILD = `cargo build --release --target wasm32-unknown-unknown`
 
 const BLOOD_SERVER = `import { bloodIsland, createBloodAdapter, html } from "@nifrajs/web-blood"
 
-export const adapter = createBloodAdapter({ wasmUrl: "/assets/counter.wasm" })
+export const adapter = createBloodAdapter({ wasmUrl: "/assets/nifra_blood_counter.wasm" })
 
 export const Page = ({ data }: { readonly data: { readonly initial: number } }) => html\`
   <section>
     \${bloodIsland({
       name: "counter",
-      wasmUrl: "/assets/counter.wasm",
+      wasmUrl: "/assets/nifra_blood_counter.wasm",
       strategy: "visible",
       props: { initial: data.initial },
       // The island walks this exact shape, so keep it free of whitespace between tags.
@@ -176,6 +176,11 @@ export default function WasmFrontends() {
       <h3>Server and client</h3>
       <CodeBlock code={SERVER} />
       <CodeBlock code={CLIENT} />
+      <p>
+        Your server also serves the two assets the page asks for: <code>/client.js</code>, bundled
+        from <code>client.ts</code>, and <code>/assets/app.wasm</code>, the crate&apos;s build output.{" "}
+        <code>examples/web-rust/server.ts</code> does both.
+      </p>
 
       <h3>The island crate</h3>
       <CodeBlock code={CARGO} lang="text" filename="Cargo.toml" />
@@ -275,10 +280,11 @@ export default function WasmFrontends() {
 
       <h2>Types from your route schemas</h2>
       <p>
-        <code>nifra check</code> and <code>nifra contracts snapshot</code> generate types for the
-        island from each route's <code>response</code>, <code>body</code>, <code>params</code> and{" "}
-        <code>query</code> schemas, so a backend change that the island does not handle fails to
-        compile.
+        <code>nifra contracts snapshot</code> generates types for the island from each route&apos;s{" "}
+        <code>response</code>, <code>body</code>, <code>params</code> and <code>query</code> schemas,
+        so a backend change that the island does not handle fails to compile. Run it once in a new
+        project: it also writes <code>contracts.lock.json</code>, and with that lock present{" "}
+        <code>nifra check</code> refreshes the types too.
       </p>
       <table>
         <thead>

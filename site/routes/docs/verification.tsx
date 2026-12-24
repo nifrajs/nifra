@@ -87,10 +87,17 @@ nifra levels --min 5`
 const POLICY = `// backend/policy.ts
 "use nifra-verified"
 
-export function canReadOrder(
-  actor: { readonly tenantId: string; readonly role: "admin" | "member" | "guest" },
-  resource: { readonly tenantId: string },
-): boolean {
+// Automatic extraction reads named interfaces, not inline object types.
+export interface OrderActor {
+  readonly tenantId: string
+  readonly role: "admin" | "member" | "guest"
+}
+
+export interface OrderResource {
+  readonly tenantId: string
+}
+
+export function canReadOrder(actor: OrderActor, resource: OrderResource): boolean {
   return actor.role !== "guest" && actor.tenantId === resource.tenantId
 }
 
@@ -118,6 +125,7 @@ const refundProof = defineContractProof({
 export default defineAssuranceConfig({
   source: backend,
   policy: { rules: [{ name: "verified-api", match: {}, require: [] }] },
+  // Only what L5 adds. L2 to L4 still need capabilities, manifest and invariants, as above.
   verification: {
     // On by default: obligations are also extracted from your code.
     auto: true,

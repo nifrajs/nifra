@@ -26,6 +26,23 @@ describe("release posts", () => {
     ])
   })
 
+  test("a shared entry takes the larger change type, whichever package sorts first", () => {
+    const patch = log("### Patch Changes\n\n- Add a package.")
+    const minor = log("### Minor Changes\n\n- Add a package.")
+    for (const [first, second] of [
+      [patch, minor],
+      [minor, patch],
+    ] as const) {
+      const changes = changesOf("2.0.0", [
+        { name: "a", changelog: first },
+        { name: "b", changelog: second },
+      ])
+      expect(changes).toStrictEqual([
+        { kind: "minor", packages: ["a", "b"], markdown: "Add a package." },
+      ])
+    }
+  })
+
   test("raw HTML in an entry is rendered as text", () => {
     const [release] = releasesFrom(
       [{ name: "a", changelog: log("### Patch Changes\n\n- Escape <script>alert(1)</script>.") }],

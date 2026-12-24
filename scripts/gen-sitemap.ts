@@ -3,7 +3,7 @@
  * `site/public/rss.xml`.
  *
  *   bun run scripts/gen-sitemap.ts           # rewrite both files
- *   bun run scripts/gen-sitemap.ts --check   # fail if the sitemap's URL set has drifted
+ *   bun run scripts/gen-sitemap.ts --check   # fail if the sitemap's URL set or the feed has drifted
  *
  * Why generate rather than hand-maintain: the sitemap is the one file nothing breaks when it goes
  * stale, so it silently rots - a new page ships uncrawled, a removed page keeps 404ing at Google for
@@ -219,6 +219,9 @@ if (import.meta.main) {
   const routes = routesUnder(ROOT)
   if (process.argv.includes("--check")) {
     const problems = sitemapProblems()
+    // The feed holds no git dates, so all of it is comparable: a corrected summary must reach it.
+    if (readFileSync(`${ROOT}/site/public/rss.xml`, "utf8") !== buildRss())
+      problems.push("rss.xml is not what the posts and releases generate")
     if (problems.length > 0) {
       for (const problem of problems) console.error(problem)
       console.error("\nRegenerate: bun run gen:sitemap")

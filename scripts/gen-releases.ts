@@ -21,6 +21,8 @@ const ROOT = join(import.meta.dir, "..")
 export const RELEASES_FILE = "site/shared/data/releases.json"
 
 const KINDS: readonly ChangeKind[] = ["major", "minor", "patch"]
+/** The versions that get a release page. A prerelease has none. */
+const STABLE = String.raw`\d+\.\d+\.\d+`
 const HEADINGS: Record<ChangeKind, string> = {
   major: "Breaking changes",
   minor: "New",
@@ -65,8 +67,13 @@ export const changesOf = (version: string, packages: readonly Changelog[]): Chan
     if (own === undefined) continue
     for (const { kind, markdown } of entriesOf(own)) {
       const seen = byText.get(markdown)
-      if (seen === undefined) byText.set(markdown, { kind, packages: [pkg.name], markdown })
-      else if (!seen.packages.includes(pkg.name)) seen.packages.push(pkg.name)
+      if (seen === undefined) {
+        byText.set(markdown, { kind, packages: [pkg.name], markdown })
+        continue
+      }
+      if (!seen.packages.includes(pkg.name)) seen.packages.push(pkg.name)
+      // One entry can be a patch to one package and new in another: the larger change names it.
+      if (KINDS.indexOf(kind) < KINDS.indexOf(seen.kind)) byText.set(markdown, { ...seen, kind })
     }
   }
   return [...byText.values()].sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind))
@@ -93,7 +100,9 @@ export const releasesFrom = (
 ): Release[] => {
   const versions = new Set(
     packages.flatMap((pkg) =>
-      [...pkg.changelog.matchAll(/^## (\d+\.\d+\.\d+)\r?$/gm)].flatMap((match) => match.slice(1)),
+      [...pkg.changelog.matchAll(new RegExp(`^## (${STABLE})\\r?$`, "gm"))].flatMap((match) =>
+        match.slice(1),
+      ),
     ),
   )
   return [...versions].sort(newestFirst).flatMap((version) => {
@@ -163,6 +172,8 @@ if (import.meta.main) {
   const printAt = process.argv.indexOf("--print")
   if (printAt !== -1) {
     const version = process.argv[printAt + 1] ?? ""
+    if (!new RegExp(`^${STABLE}$`).test(version))
+      throw new Error(`gen-releases: "${version}" has no release page; pass a stable version`)
     const changes = changesOf(version, packages)
     if (changes.length === 0) throw new Error(`gen-releases: no changes recorded for "${version}"`)
     process.stdout.write(releaseMarkdown(version, changes))
