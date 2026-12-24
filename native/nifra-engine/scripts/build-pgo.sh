@@ -42,8 +42,14 @@ case "$(uname -s)" in
   Darwin) LIBRARY="libnifra_napi.dylib" ;;
   *) LIBRARY="libnifra_napi.so" ;;
 esac
-PROFILE_DIR="${CARGO_PROFILE}"
-[[ "${CARGO_PROFILE}" == "dev" ]] && PROFILE_DIR="debug"
+# Cargo's built-in profiles share the debug and release directories.
+case "${CARGO_PROFILE}" in
+  dev | test) PROFILE_DIR="debug" ;;
+  bench) PROFILE_DIR="release" ;;
+  *) PROFILE_DIR="${CARGO_PROFILE}" ;;
+esac
+# CARGO_ENCODED_RUSTFLAGS separates arguments with 0x1f, so a path with spaces stays whole.
+SEP=$'\x1f'
 
 LLVM_PROFDATA="${LLVM_PROFDATA:-}"
 if [[ -z "${LLVM_PROFDATA}" ]]; then
@@ -68,7 +74,7 @@ rm -f "${PGO_DIR}"/*.profraw "${PGO_DIR}/merged.profdata"
 echo "==> [1/3] Building instrumented nifra-napi (target-cpu=${TARGET_CPU})"
 (
   cd "${ENGINE_DIR}"
-  RUSTFLAGS="-C target-cpu=${TARGET_CPU} -C profile-generate=${PGO_DIR}" \
+  CARGO_ENCODED_RUSTFLAGS="-C${SEP}target-cpu=${TARGET_CPU}${SEP}-C${SEP}profile-generate=${PGO_DIR}" \
     cargo build --locked --profile "${CARGO_PROFILE}" -p nifra-napi \
       --target "${HOST_TRIPLE}" --target-dir "${PGO_DIR}/instrumented"
 )
@@ -95,7 +101,7 @@ echo "==> Merging ${#PROFRAW_FILES[@]} profile file(s) -> ${MERGED_PROFDATA}"
 echo "==> [3/3] Building PGO-optimized nifra-napi (target-cpu=${TARGET_CPU})"
 (
   cd "${ENGINE_DIR}"
-  RUSTFLAGS="-C target-cpu=${TARGET_CPU} -C profile-use=${MERGED_PROFDATA} -C llvm-args=-pgo-warn-missing-function" \
+  CARGO_ENCODED_RUSTFLAGS="-C${SEP}target-cpu=${TARGET_CPU}${SEP}-C${SEP}profile-use=${MERGED_PROFDATA}${SEP}-C${SEP}llvm-args=-pgo-warn-missing-function" \
     cargo build --locked --profile "${CARGO_PROFILE}" -p nifra-napi \
       --target "${HOST_TRIPLE}" --target-dir "${ENGINE_DIR}/target/pgo"
 )

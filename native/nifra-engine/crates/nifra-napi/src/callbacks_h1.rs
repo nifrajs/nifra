@@ -3,6 +3,8 @@
 use super::callbacks::HttpUvCallbacks;
 use super::*;
 
+const CONTINUE: &[u8] = b"HTTP/1.1 100 Continue\r\n\r\n";
+
 impl HttpUvCallbacks {
     /// HTTP/1.1 request parsing and fast-route/batch dispatch loop with `st` already borrowed.
     pub(super) fn on_h1_data_locked<'a>(
@@ -38,9 +40,10 @@ impl HttpUvCallbacks {
                     // 1) Try native fast-path routes (zero JS crossing).
                     let mut parked = false;
                     let mut over_held = false;
-                    // A request behind a call into JS goes to JS too: a native reply written now could
-                    // leave ahead of one JS has queued.
-                    let fast_date = cached_date.filter(|_| st.queued_write_at.is_none());
+                    // Behind a call into JS, a native reply written now could leave ahead of one JS has
+                    // queued, so the request goes to JS. A parked reply keeps its place.
+                    let fast_date =
+                        cached_date.filter(|_| has_h1_pending || st.queued_write_at.is_none());
                     let fast_hit = if let Some((sec, ref date_text)) = fast_date {
                         let can_fast_get =
                             req.method_idx == 0 && !req.is_ws_upgrade && !req.over_max_body;
@@ -263,17 +266,23 @@ impl HttpUvCallbacks {
                             read_buf.len(),
                         );
                     }
+                    // Behind a call into JS, a `100 Continue` waits for this request's dispatch: written now,
+                    // it could end up after the final reply.
+                    let mut continue_after_dispatch = false;
                     if read_buf.len() == consumed {
                         if let Some(true) = awaits_continue(req_head) {
-                            const CONTINUE: &[u8] = b"HTTP/1.1 100 Continue\r\n\r\n";
+                            let js_ran = st.queued_write_at.is_some();
                             let slot = st.conn_meta.ensure(conn_id);
                             slot.continue_checked = true;
-                            if !slot.has_h1_pending() {
+                            if slot.has_h1_pending() {
+                                if park_behind_pending(&mut st, conn_id, CONTINUE.to_vec(), true) {
+                                    st.remove_pending(req_id);
+                                    return ConnAction::CloseNow;
+                                }
+                            } else if js_ran {
+                                continue_after_dispatch = true;
+                            } else {
                                 write_buf.extend_from_slice(CONTINUE);
-                            } else if park_behind_pending(&mut st, conn_id, CONTINUE.to_vec(), true)
-                            {
-                                st.remove_pending(req_id);
-                                return ConnAction::CloseNow;
                             }
                         }
                     }
@@ -298,6 +307,12 @@ impl HttpUvCallbacks {
                         Ok((step_consumed, done)) => {
                             consumed += step_consumed;
                             st = self.shared.borrow_mut();
+                            if continue_after_dispatch
+                                && available_response(&st, req_id)
+                                && st.pending.get(req_id).is_some_and(|p| !p.streaming())
+                            {
+                                write_buf.extend_from_slice(CONTINUE);
+                            }
                             if !done {
                                 break;
                             }

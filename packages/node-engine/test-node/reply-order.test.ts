@@ -3,19 +3,31 @@
 import assert from "node:assert/strict"
 import { connect } from "node:net"
 import { type TestContext, test } from "node:test"
+import type { RustUvServer } from "../src/abi.ts"
 import { loadRustAddon } from "../src/addon.ts"
-import { raw } from "./support.ts"
 
-const HEAD = "POST /first HTTP/1.1\r\nhost: a\r\ntransfer-encoding: chunked\r\n\r\n"
+const post = (extra = ""): string =>
+  `POST / HTTP/1.1\r\nhost: a\r\ntransfer-encoding: chunked\r\n${extra}\r\n`
+const LAST_CHUNK = "0\r\n\r\n"
 const LATE = "GET /late HTTP/1.1\r\nhost: a\r\n\r\n"
+const EXPECTING = post("expect: 100-continue\r\n")
+const BOUND = { timeout: 10_000 }
 
-function start(t: TestContext, onBatch: (ids: number[]) => void) {
+const answer = (server: RustUvServer, id: number, body: string): boolean =>
+  server.respond(id, 200, [], Buffer.from(body))
+
+function start(t: TestContext, onBatch: (ids: number[], batch: number) => void) {
+  let batches = 0
   const server = loadRustAddon().createUvServer(
     "127.0.0.1",
     0,
     (count) => {
       const { inMeta, inSlotU32s } = server.getBatchBuffers()
-      onBatch(Array.from({ length: count }, (_, i) => inMeta[i * inSlotU32s] ?? 0))
+      batches += 1
+      onBatch(
+        Array.from({ length: count }, (_, i) => inMeta[i * inSlotU32s] ?? 0),
+        batches,
+      )
     },
     { streamRequestBodies: true },
   )
@@ -24,53 +36,95 @@ function start(t: TestContext, onBatch: (ids: number[]) => void) {
   return server
 }
 
-const replies = (text: string): string[] => text.match(/from-js|native|Bad Request$/g) ?? []
+/** The status lines and reply bodies of `text`, in the order they arrived. */
+const replies = (text: string): string[] => text.match(/HTTP\/1\.1 \d{3}|js-\d|native/g) ?? []
 
-test("a native route does not overtake the reply JS queued mid-read", async (t) => {
-  const server = start(t, (ids) => {
-    for (const id of ids) server.respond(id, 200, [], Buffer.from("from-js"))
-  })
-  const received = await raw(
-    server.port,
-    `${HEAD}0\r\n\r\n${LATE}`,
-    (text) => replies(text).length === 2,
-  )
-  assert.equal(replies(received)[0], "from-js")
-})
-
-test("a refusal does not overtake the reply JS queued mid-read", async (t) => {
-  const server = start(t, (ids) => {
-    for (const id of ids) server.respond(id, 200, [], Buffer.from("from-js"))
-  })
-  const received = await raw(server.port, `${HEAD}0\r\n\r\nnot a request\r\n\r\n`)
-  assert.match(received, /^HTTP\/1\.1 200[\s\S]*from-js[\s\S]*HTTP\/1\.1 400/)
-})
-
-const BOUND = { timeout: 10_000 }
-
-test("a native route does not overtake a reply sent when the body completes", BOUND, async (t) => {
-  const dispatched = Promise.withResolvers<void>()
-  let posted = false
-  const server = start(t, (ids) => {
-    // The first batch is the POST, answered when its body ends; `/late` arrives in the second.
-    if (posted) for (const id of ids) server.respond(id, 200, [], Buffer.from("from-js"))
-    posted = true
-    dispatched.resolve()
-  })
-  server.setReqBodyCallback((id, _chunk, isLast) => {
-    if (isLast) server.respond(id, 200, [], Buffer.from("from-js"))
-  })
-  const socket = connect(server.port, "127.0.0.1")
+/** A connection that resolves `read(n)` once `n` status lines and bodies have arrived. */
+function client(t: TestContext, port: number) {
+  const socket = connect(port, "127.0.0.1")
   t.after(() => socket.destroy())
   let received = ""
-  const done = Promise.withResolvers<void>()
+  let wake = (): void => undefined
   socket.on("data", (chunk) => {
     received += chunk.toString("latin1")
-    if (replies(received).length === 2) done.resolve()
+    wake()
   })
-  socket.write(HEAD)
+  return {
+    write: (text: string) => socket.write(text),
+    read: (count: number): Promise<string[]> =>
+      new Promise((resolve) => {
+        wake = () => {
+          if (replies(received).length >= count) resolve(replies(received))
+        }
+        wake()
+      }),
+  }
+}
+
+const OK = "HTTP/1.1 200"
+
+test("a native route does not overtake the reply JS queued mid-read", BOUND, async (t) => {
+  const server = start(t, (ids, batch) => {
+    for (const id of ids) answer(server, id, `js-${batch}`)
+  })
+  const socket = client(t, server.port)
+  socket.write(`${post()}${LAST_CHUNK}${LATE}`)
+  assert.deepEqual(await socket.read(4), [OK, "js-1", OK, "js-2"])
+})
+
+test("a native route parks behind a request JS has not answered", BOUND, async (t) => {
+  const server = start(t, (ids, batch) => {
+    setImmediate(() => {
+      for (const id of ids) answer(server, id, `js-${batch}`)
+    })
+  })
+  const socket = client(t, server.port)
+  socket.write(`${post()}${LAST_CHUNK}${LATE}`)
+  assert.deepEqual(await socket.read(4), [OK, "js-1", OK, "native"])
+})
+
+test("a refusal does not overtake the reply JS queued mid-read", BOUND, async (t) => {
+  const server = start(t, (ids, batch) => {
+    for (const id of ids) answer(server, id, `js-${batch}`)
+  })
+  const socket = client(t, server.port)
+  socket.write(`${post()}${LAST_CHUNK}not a request\r\n\r\n`)
+  assert.deepEqual(await socket.read(3), [OK, "js-1", "HTTP/1.1 400"])
+})
+
+/** Answers the first request when its body ends, so the next head is parsed behind that call. */
+async function behindBodyEnd(t: TestContext, second: (server: RustUvServer, id: number) => void) {
+  const dispatched = Promise.withResolvers<void>()
+  let first: number | undefined
+  const server = start(t, (ids, batch) => {
+    if (batch === 1) {
+      first = ids[0]
+      dispatched.resolve()
+    } else for (const id of ids) second(server, id)
+  })
+  server.setReqBodyCallback((id, _chunk, isLast) => {
+    if (isLast && id === first) answer(server, id, "js-1")
+  })
+  const socket = client(t, server.port)
+  socket.write(post())
   await dispatched.promise
-  socket.write(`0\r\n\r\n${LATE}`)
-  await done.promise
-  assert.equal(replies(received)[0], "from-js")
+  return socket
+}
+
+test("a native route does not overtake a reply sent when the body completes", BOUND, async (t) => {
+  const socket = await behindBodyEnd(t, (server, id) => answer(server, id, "js-2"))
+  socket.write(`${LAST_CHUNK}${LATE}`)
+  assert.deepEqual(await socket.read(4), [OK, "js-1", OK, "js-2"])
+})
+
+test("100 Continue does not follow the reply it would have preceded", BOUND, async (t) => {
+  const socket = await behindBodyEnd(t, (server, id) => answer(server, id, "js-2"))
+  socket.write(`${LAST_CHUNK}${EXPECTING}`)
+  assert.deepEqual(await socket.read(4), [OK, "js-1", OK, "js-2"])
+})
+
+test("100 Continue follows the earlier reply while its request is unanswered", BOUND, async (t) => {
+  const socket = await behindBodyEnd(t, () => undefined)
+  socket.write(`${LAST_CHUNK}${EXPECTING}`)
+  assert.deepEqual(await socket.read(3), [OK, "js-1", "HTTP/1.1 100"])
 })
