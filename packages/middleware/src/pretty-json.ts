@@ -1,6 +1,8 @@
-import { withResponseObserver } from "@nifrajs/core/response-observer"
-import { defineRouterPlugin, type Middleware, type NodeRequestContext } from "@nifrajs/core/server"
+import type { NodeRequestContext } from "@nifrajs/kit/response-observer"
+import { withResponseObserver } from "@nifrajs/kit/response-observer"
+import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
 import { readBytesCapped } from "./_chunks.ts"
+import { defineRouterPlugin, type IdentityPlugin } from "./_plugins.ts"
 
 export interface PrettyJsonOptions {
   /** JSON indentation spaces. Default `2`. */
@@ -120,7 +122,7 @@ function requestView(request: Request): NodeRequestContext {
  * skips encoded responses, caps inspection size, and leaves invalid JSON untouched, as well as a
  * document nested deeply enough that its indented form would outgrow it many times over.
  */
-export function prettyJson(options: PrettyJsonOptions = {}) {
+export function prettyJson(options: PrettyJsonOptions = {}): IdentityPlugin {
   const spaces = options.spaces ?? 2
   if (!Number.isInteger(spaces) || spaces < 0 || spaces > 10) {
     throw new Error("prettyJson: spaces must be an integer from 0 to 10")

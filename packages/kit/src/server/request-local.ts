@@ -79,3 +79,60 @@ export function requestLocal<T>(): RequestLocal<T> {
 /** Early request policy for the shared response cache. The ISR cache applies its own route policy. */
 export const sharedResponseCacheBypass: RequestLocal<(request: Request) => boolean> =
   /* @__PURE__ */ requestLocal<(request: Request) => boolean>()
+
+// Global like the scope table: the server and a middleware may load separate copies of this module.
+// biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: only this module writes these slots, and only request tables.
+const pairs = globalThis as typeof globalThis &
+  Record<symbol, WeakMap<Request, Request> | undefined>
+/** Each request an `onRequest` hook returned in place of the one it was handed, mapped to that one. */
+const REPLACED = Symbol.for("nifra.requestReplacements")
+/** Each body-capped copy a route was handed, mapped to the request it copies. */
+const CAPPED = Symbol.for("nifra.cappedRequests")
+
+export function recordRequestReplacement(replacement: Request, replaced: Request): void {
+  const to = originalRequestOf(replacement)
+  const from = originalRequestOf(replaced)
+  pairs[REPLACED] ??= new WeakMap()
+  const links = pairs[REPLACED]
+  // A hook can return an earlier request, or a capped copy of one. Keep that request's ancestry.
+  for (let ancestor: Request | undefined = from; ancestor; ancestor = links.get(ancestor)) {
+    if (ancestor === to) return
+  }
+  links.set(to, from)
+}
+
+/**
+ * The request an `onRequest` hook returned this one in place of, or `undefined` for the request the
+ * exchange began with. Response hooks receive the request the route ran with, so a middleware that
+ * keyed state on the request its `onRequest` saw walks back from there to find it.
+ */
+export function replacedRequestOf(request: Request): Request | undefined {
+  return pairs[REPLACED]?.get(originalRequestOf(request))
+}
+
+/** Record that `copy` is `request` itself, with only its body read under a cap. */
+export function recordCappedCopy(request: Request, copy: Request): void {
+  pairs[CAPPED] ??= new WeakMap()
+  pairs[CAPPED].set(copy, originalRequestOf(request))
+}
+
+/** The request a body-capped copy stands for, or `request` when it is not one. */
+export function originalRequestOf(request: Request): Request {
+  return pairs[CAPPED]?.get(request) ?? request
+}
+
+/**
+ * A per-request slot that treats a body-capped copy as the request it copies. Unlike
+ * {@link requestLocal}, no other copy shares it: a rewrite or a mounted app has its own.
+ */
+export function requestState<T>(): RequestLocal<T> {
+  const values = new WeakMap<Request, T>()
+  return {
+    get: (request) => values.get(originalRequestOf(request)),
+    set: (request, value) => {
+      values.set(originalRequestOf(request), value)
+    },
+    has: (request) => values.has(originalRequestOf(request)),
+    delete: (request) => values.delete(originalRequestOf(request)),
+  }
+}

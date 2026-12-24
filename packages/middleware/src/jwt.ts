@@ -1,5 +1,6 @@
-import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/core/assurance"
-import { defineIdentityPlugin, type IdentityPlugin } from "@nifrajs/core/server"
+import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/kit/assurance"
+import { requestState } from "@nifrajs/kit/server/request-local"
+import { defineIdentityPlugin, type IdentityPlugin } from "./_plugins.ts"
 import {
   base64UrlDecode,
   bearerToken,
@@ -348,7 +349,7 @@ export function jwt<C extends JwtClaims = JwtClaims>(options: JwtOptions): JwtPl
   const realm = options.realm ?? "api"
   const optional = options.optional === true
   const header = (options.header ?? "authorization").toLowerCase()
-  const store = new WeakMap<Request, C>()
+  const store = requestState<C>()
 
   const plugin = defineIdentityPlugin(guardName("jwt"), (app) =>
     installAuthGuard(

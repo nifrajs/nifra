@@ -244,14 +244,21 @@
     "kind": "interface",
     "package": "@nifrajs/core",
     "signature": "export interface AdmissionController {\n    admit(req: Request): AdmissionDecision | Promise<AdmissionDecision>;\n}",
-    "doc": "/**\n * A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now -\n * bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an\n * implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as {@link ServerOptions.admission}.\n *\n * Enabling it trades the fused native-route lane for native matching + this gate (the gate cannot be a\n * per-request `onRequest` hook without disabling native routes entirely); when unset, the request path\n * is untouched.\n */"
+    "doc": "/**\n * A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now -\n * bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an\n * implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as `ServerOptions.admission`.\n *\n * Enabling it trades the fused native-route lane for native matching + this gate (the gate cannot be a\n * per-request `onRequest` hook without disabling native routes entirely); when unset, the request path\n * is untouched.\n */"
+  },
+  {
+    "name": "AdmissionController",
+    "kind": "interface",
+    "package": "@nifrajs/kit",
+    "signature": "export interface AdmissionController {\n    admit(req: Request): AdmissionDecision | Promise<AdmissionDecision>;\n}",
+    "doc": "/**\n * A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now -\n * bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an\n * implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as `ServerOptions.admission`.\n *\n * Enabling it trades the fused native-route lane for native matching + this gate (the gate cannot be a\n * per-request `onRequest` hook without disabling native routes entirely); when unset, the request path\n * is untouched.\n */"
   },
   {
     "name": "AdmissionController",
     "kind": "interface",
     "package": "nifra",
     "signature": "export interface AdmissionController {\n    admit(req: Request): AdmissionDecision | Promise<AdmissionDecision>;\n}",
-    "doc": "/**\n * A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now -\n * bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an\n * implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as {@link ServerOptions.admission}.\n *\n * Enabling it trades the fused native-route lane for native matching + this gate (the gate cannot be a\n * per-request `onRequest` hook without disabling native routes entirely); when unset, the request path\n * is untouched.\n */"
+    "doc": "/**\n * A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now -\n * bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an\n * implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as `ServerOptions.admission`.\n *\n * Enabling it trades the fused native-route lane for native matching + this gate (the gate cannot be a\n * per-request `onRequest` hook without disabling native routes entirely); when unset, the request path\n * is untouched.\n */"
   },
   {
     "name": "AdmissionControllerHandle",
@@ -263,6 +270,13 @@
     "name": "AdmissionDecision",
     "kind": "type",
     "package": "@nifrajs/core",
+    "signature": "export type AdmissionDecision = {\n    readonly admitted: true;\n    release(): void;\n} | {\n    readonly admitted: false;\n    readonly response: Response;\n};",
+    "doc": "/**\n * The outcome of a capacity-admission decision. `admitted` requests carry a `release` the server calls\n * exactly once when the response is finalized; a shed request carries a ready `429` Response.\n */"
+  },
+  {
+    "name": "AdmissionDecision",
+    "kind": "type",
+    "package": "@nifrajs/kit",
     "signature": "export type AdmissionDecision = {\n    readonly admitted: true;\n    release(): void;\n} | {\n    readonly admitted: false;\n    readonly response: Response;\n};",
     "doc": "/**\n * The outcome of a capacity-admission decision. `admitted` requests carry a `release` the server calls\n * exactly once when the response is finalized; a shed request carries a ready `429` Response.\n */"
   },
@@ -4479,14 +4493,14 @@
     "name": "ContextPlugin",
     "kind": "type",
     "package": "@nifrajs/core",
-    "signature": "export type ContextPlugin<D extends object> = (<R extends Registry, Ctx>(app: Server<R, Ctx>) => Server<R, Ctx & D>) & {\n    readonly pluginName?: string;\n};",
+    "signature": "export type ContextPlugin<D extends object> = (<R extends Registry, Ctx>(app: Server<R, Ctx>) => Server<R, Ctx & D>) & {\n    readonly pluginName?: string;\n    /** Type-only: keeps `D` inferable when the plugin type is intersected with a marker. */\n    readonly \"~adds\"?: D;\n};",
     "doc": "/**\n * A named plugin built with `defineContextPlugin`: it adds the context `D` to every handler\n * downstream while threading the caller's route registry and existing context UNCHANGED. This is the\n * type `definePlugin` cannot express - `definePlugin` infers its parameter from an untyped\n * `(app) => ...` arrow, which lands on `AnyServer`, so `use` returns `Server<any, any>`.\n */"
   },
   {
     "name": "ContextPlugin",
     "kind": "type",
     "package": "nifra",
-    "signature": "export type ContextPlugin<D extends object> = (<R extends Registry, Ctx>(app: Server<R, Ctx>) => Server<R, Ctx & D>) & {\n    readonly pluginName?: string;\n};",
+    "signature": "export type ContextPlugin<D extends object> = (<R extends Registry, Ctx>(app: Server<R, Ctx>) => Server<R, Ctx & D>) & {\n    readonly pluginName?: string;\n    /** Type-only: keeps `D` inferable when the plugin type is intersected with a marker. */\n    readonly \"~adds\"?: D;\n};",
     "doc": "/**\n * A named plugin built with `defineContextPlugin`: it adds the context `D` to every handler\n * downstream while threading the caller's route registry and existing context UNCHANGED. This is the\n * type `definePlugin` cannot express - `definePlugin` infers its parameter from an untyped\n * `(app) => ...` arrow, which lands on `AnyServer`, so `use` returns `Server<any, any>`.\n */"
   },
   {
@@ -6431,6 +6445,20 @@
     "doc": "/** Expose durable execution stores over object storage. */"
   },
   {
+    "name": "DurableObjectNamespaceLike",
+    "kind": "interface",
+    "package": "@nifrajs/core",
+    "signature": "export interface DurableObjectNamespaceLike {\n    idFromName(name: string): unknown;\n    get(id: unknown): {\n        fetch(request: Request): Promise<Response>;\n    };\n}",
+    "doc": "/** Structural view of a Cloudflare Durable Object namespace binding - keeps `@cloudflare/workers-types`\n * out of `@nifrajs/core`. The real `DurableObjectNamespace` satisfies it. */"
+  },
+  {
+    "name": "DurableObjectNamespaceLike",
+    "kind": "interface",
+    "package": "nifra",
+    "signature": "export interface DurableObjectNamespaceLike {\n    idFromName(name: string): unknown;\n    get(id: unknown): {\n        fetch(request: Request): Promise<Response>;\n    };\n}",
+    "doc": "/** Structural view of a Cloudflare Durable Object namespace binding - keeps `@cloudflare/workers-types`\n * out of `@nifrajs/core`. The real `DurableObjectNamespace` satisfies it. */"
+  },
+  {
     "name": "DurableObjectRecordBackend",
     "kind": "class",
     "package": "@nifrajs/core",
@@ -6536,6 +6564,13 @@
     "kind": "interface",
     "package": "@nifrajs/e2e",
     "signature": "export interface E2ESession<App> extends UrlSource, AsyncDisposable {\n    readonly baseUrl: string;\n    readonly screen: Screen;\n    readonly agent: Agent;\n    open<P extends E2EPaths<App>>(path: P, ...args: OpenArgs<P>): Promise<void>;\n    close(): Promise<void>;\n}"
+  },
+  {
+    "name": "EMPTY_PARAMS",
+    "kind": "const",
+    "package": "@nifrajs/core",
+    "signature": "export declare const EMPTY_PARAMS: Record<string, string>;",
+    "doc": "/** Shared immutable result for routes without captures. */"
   },
   {
     "name": "EMPTY_PARAMS",
@@ -7160,6 +7195,20 @@
     "signature": "export interface ExecutePredictedOptions extends Omit<ToolCallOptions, \"capabilities\"> {\n    readonly capabilities?: readonly string[];\n    readonly predictionId?: string;\n    readonly now?: () => number;\n}"
   },
   {
+    "name": "ExecutionContext",
+    "kind": "interface",
+    "package": "@nifrajs/core",
+    "signature": "export interface ExecutionContext {\n    waitUntil(promise: Promise<unknown>): void;\n}",
+    "doc": "/** A Cloudflare Workers-style execution context (the `fetch` 3rd arg). Structural - only\n * `waitUntil` is used; declared here so `@nifrajs/core` needs no Workers type dependency. */"
+  },
+  {
+    "name": "ExecutionContext",
+    "kind": "interface",
+    "package": "nifra",
+    "signature": "export interface ExecutionContext {\n    waitUntil(promise: Promise<unknown>): void;\n}",
+    "doc": "/** A Cloudflare Workers-style execution context (the `fetch` 3rd arg). Structural - only\n * `waitUntil` is used; declared here so `@nifrajs/core` needs no Workers type dependency. */"
+  },
+  {
     "name": "ExecutionFilesystemScope",
     "kind": "type",
     "package": "@nifrajs/core",
@@ -7340,6 +7389,20 @@
     "package": "@nifrajs/coding-agent",
     "signature": "export declare const FORBIDDEN_CONTENT_KEYS: readonly string[];",
     "doc": "/**\n * Keys that represent raw model, prompt, or tool payload content. Any record carrying one of these\n * is rejected by the strict parsers even if it would otherwise fit the size cap.\n */"
+  },
+  {
+    "name": "FRAMEWORK_NAME",
+    "kind": "const",
+    "package": "@nifrajs/core",
+    "signature": "export declare const FRAMEWORK_NAME: \"Nifra\";",
+    "doc": "/** Shared brand for user-facing errors. */"
+  },
+  {
+    "name": "FRAMEWORK_NAME",
+    "kind": "const",
+    "package": "nifra",
+    "signature": "export declare const FRAMEWORK_NAME: \"Nifra\";",
+    "doc": "/** Shared brand for user-facing errors. */"
   },
   {
     "name": "FRONTEND_ROUTE_EXPORTS",
@@ -7882,6 +7945,20 @@
     "package": "nifra",
     "signature": "export declare class FrameworkError extends Error {\n    readonly code: string;\n    constructor(code: string, message: string);\n}",
     "doc": "/** A framework failure with a stable code for programmatic handling. */"
+  },
+  {
+    "name": "FrameworkName",
+    "kind": "type",
+    "package": "@nifrajs/core",
+    "signature": "export type FrameworkName = typeof FRAMEWORK_NAME;",
+    "doc": "/** The literal brand used in framework diagnostics. */"
+  },
+  {
+    "name": "FrameworkName",
+    "kind": "type",
+    "package": "nifra",
+    "signature": "export type FrameworkName = typeof FRAMEWORK_NAME;",
+    "doc": "/** The literal brand used in framework diagnostics. */"
   },
   {
     "name": "GEMINI_MD_PATH",
@@ -9070,6 +9147,27 @@
     "doc": "/** One `<script>` element a route contributes to `<head>` - for structured data (JSON-LD) and other\n * inert, non-executable head scripts. The `content` is the script body; `type` defaults to\n * `\"application/ld+json\"` (the common case). The renderer escapes `content` against an HTML breakout\n * (`</`, `<!--`, `]]>`) - see `escapeScriptContent` - so a JSON-LD payload can never close the\n * `<script>` element early. `content` is **JSON/text, never raw HTML**: this slot is not an XSS escape\n * hatch for arbitrary markup. */"
   },
   {
+    "name": "InferInput",
+    "kind": "type",
+    "package": "@nifrajs/core",
+    "signature": "export type InferInput<Schema extends StandardSchemaV1> = NonNullable<Schema[\"~standard\"][\"types\"]>[\"input\"];",
+    "doc": "/** Extract the accepted input type. */"
+  },
+  {
+    "name": "InferInput",
+    "kind": "type",
+    "package": "nifra",
+    "signature": "export type InferInput<Schema extends StandardSchemaV1> = NonNullable<Schema[\"~standard\"][\"types\"]>[\"input\"];",
+    "doc": "/** Extract the accepted input type. */"
+  },
+  {
+    "name": "InferOutput",
+    "kind": "type",
+    "package": "@nifrajs/core",
+    "signature": "export type InferOutput<Schema extends StandardSchemaV1> = NonNullable<Schema[\"~standard\"][\"types\"]>[\"output\"];",
+    "doc": "/** Extract the validated output type. */"
+  },
+  {
     "name": "InferOutput",
     "kind": "type",
     "package": "@nifrajs/env",
@@ -9082,6 +9180,13 @@
     "package": "@nifrajs/mcp",
     "signature": "export type InferOutput<Schema extends StandardSchemaV1> = NonNullable<Schema[\"~standard\"][\"types\"]>[\"output\"];",
     "doc": "/** The validated (post-transform) type of a Standard Schema. */"
+  },
+  {
+    "name": "InferOutput",
+    "kind": "type",
+    "package": "nifra",
+    "signature": "export type InferOutput<Schema extends StandardSchemaV1> = NonNullable<Schema[\"~standard\"][\"types\"]>[\"output\"];",
+    "doc": "/** Extract the validated output type. */"
   },
   {
     "name": "InferSchema",
@@ -10512,7 +10617,21 @@
   {
     "name": "METHODS",
     "kind": "const",
+    "package": "@nifrajs/core",
+    "signature": "export declare const METHODS: readonly [\"GET\", \"POST\", \"PUT\", \"PATCH\", \"DELETE\", \"HEAD\", \"OPTIONS\", \"QUERY\"];",
+    "doc": "/** The standard HTTP methods: the ones the typed registry and the typed client know. Each has a server\n * builder except `QUERY` (RFC 9110's safe, idempotent read with a body), which `method()` registers. */"
+  },
+  {
+    "name": "METHODS",
+    "kind": "const",
     "package": "@nifrajs/kit",
+    "signature": "export declare const METHODS: readonly [\"GET\", \"POST\", \"PUT\", \"PATCH\", \"DELETE\", \"HEAD\", \"OPTIONS\", \"QUERY\"];",
+    "doc": "/** The standard HTTP methods: the ones the typed registry and the typed client know. Each has a server\n * builder except `QUERY` (RFC 9110's safe, idempotent read with a body), which `method()` registers. */"
+  },
+  {
+    "name": "METHODS",
+    "kind": "const",
+    "package": "nifra",
     "signature": "export declare const METHODS: readonly [\"GET\", \"POST\", \"PUT\", \"PATCH\", \"DELETE\", \"HEAD\", \"OPTIONS\", \"QUERY\"];",
     "doc": "/** The standard HTTP methods: the ones the typed registry and the typed client know. Each has a server\n * builder except `QUERY` (RFC 9110's safe, idempotent read with a body), which `method()` registers. */"
   },
@@ -11118,6 +11237,13 @@
   {
     "name": "Method",
     "kind": "type",
+    "package": "@nifrajs/core",
+    "signature": "export type Method = (typeof METHODS)[number];",
+    "doc": "/** A built-in router method. */"
+  },
+  {
+    "name": "Method",
+    "kind": "type",
     "package": "@nifrajs/edge",
     "signature": "export type Method = (typeof METHODS)[number];",
     "doc": "/** A built-in router method. */"
@@ -11126,6 +11252,13 @@
     "name": "Method",
     "kind": "type",
     "package": "@nifrajs/kit",
+    "signature": "export type Method = (typeof METHODS)[number];",
+    "doc": "/** A built-in router method. */"
+  },
+  {
+    "name": "Method",
+    "kind": "type",
+    "package": "nifra",
     "signature": "export type Method = (typeof METHODS)[number];",
     "doc": "/** A built-in router method. */"
   },
@@ -13374,8 +13507,29 @@
   {
     "name": "Params",
     "kind": "type",
+    "package": "@nifrajs/core",
+    "signature": "export type Params<Path extends string> = Path extends `${string}?` ? SplitOptionalRun<Path> extends [infer Head extends string, infer Run extends string] ? Prettify<RawParams<Head> & Partial<RawParams<Run>>> : Prettify<RawParams<Path>> : Prettify<RawParams<Path>>;",
+    "doc": "/**\n * The params a handler for `Path` reads. A parameter in a trailing optional run is optional, since\n * the one handler serves the path with and without it: `/users/:id?` → `{ id?: string }`.\n */"
+  },
+  {
+    "name": "Params",
+    "kind": "type",
     "package": "@nifrajs/e2e",
     "signature": "export type Params = Readonly<Record<string, Param>>;"
+  },
+  {
+    "name": "Params",
+    "kind": "type",
+    "package": "@nifrajs/edge",
+    "signature": "export type Params<Path extends string> = Path extends `${string}?` ? SplitOptionalRun<Path> extends [infer Head extends string, infer Run extends string] ? Prettify<RawParams<Head> & Partial<RawParams<Run>>> : Prettify<RawParams<Path>> : Prettify<RawParams<Path>>;",
+    "doc": "/**\n * The params a handler for `Path` reads. A parameter in a trailing optional run is optional, since\n * the one handler serves the path with and without it: `/users/:id?` → `{ id?: string }`.\n */"
+  },
+  {
+    "name": "Params",
+    "kind": "type",
+    "package": "nifra",
+    "signature": "export type Params<Path extends string> = Path extends `${string}?` ? SplitOptionalRun<Path> extends [infer Head extends string, infer Run extends string] ? Prettify<RawParams<Head> & Partial<RawParams<Run>>> : Prettify<RawParams<Path>> : Prettify<RawParams<Path>>;",
+    "doc": "/**\n * The params a handler for `Path` reads. A parameter in a trailing optional run is optional, since\n * the one handler serves the path with and without it: `/users/:id?` → `{ id?: string }`.\n */"
   },
   {
     "name": "ParamsOfFrom",
@@ -13497,6 +13651,20 @@
     "package": "@nifrajs/web",
     "signature": "export type PlainQueryKey<K> = K & {\n    readonly \"~nifraQueryData\"?: undefined;\n};",
     "doc": "/**\n * A key that is not a {@link QueryKey}. A typed key does not fit it, so the plain-key overload of `query`\n * / `useQuery` cannot take one: a typed key goes through the overload that checks its data type.\n */"
+  },
+  {
+    "name": "PlainRender",
+    "kind": "interface",
+    "package": "@nifrajs/core",
+    "signature": "export interface PlainRender {\n    readonly status: number;\n    /** Headers belonging to this render. They win over anything the request left in `c.set.headers`. */\n    readonly headers?: Readonly<Record<string, string>>;\n    /** The body as a value, serialized by the lane that renders it. `undefined` means no body. */\n    readonly body: unknown;\n}",
+    "doc": "/** A JSON response represented as plain data until the selected adapter writes it. */"
+  },
+  {
+    "name": "PlainRender",
+    "kind": "interface",
+    "package": "nifra",
+    "signature": "export interface PlainRender {\n    readonly status: number;\n    /** Headers belonging to this render. They win over anything the request left in `c.set.headers`. */\n    readonly headers?: Readonly<Record<string, string>>;\n    /** The body as a value, serialized by the lane that renders it. `undefined` means no body. */\n    readonly body: unknown;\n}",
+    "doc": "/** A JSON response represented as plain data until the selected adapter writes it. */"
   },
   {
     "name": "PlanEvent",
@@ -13635,6 +13803,27 @@
     "kind": "interface",
     "package": "@nifrajs/verify-core",
     "signature": "export interface PolicyProofDefinition {\n    readonly kind: \"policy-proof\";\n    readonly id: string;\n    readonly module?: string;\n    readonly route?: {\n        readonly method: string;\n        readonly path: string;\n    };\n    readonly domain: Readonly<Record<string, DomainType>>;\n    /** Pure boolean guard taking `(domain)` or positional args matching `Object.keys(domain)`. */\n    readonly guard: (...args: any[]) => boolean;\n    /** Named invariants taking `(domain, allowed)` (or `(...domainArgs, allowed)`). */\n    readonly invariants: Readonly<Record<string, (...args: any[]) => boolean>>;\n    /** Optional role/privilege monotonicity rules verified symbolically via Z3. */\n    readonly monotonicity?: readonly PolicyMonotonicityRule[];\n}"
+  },
+  {
+    "name": "PortableContext",
+    "kind": "interface",
+    "package": "@nifrajs/middleware",
+    "signature": "export interface PortableContext {\n    readonly req: Request;\n    readonly request: Request;\n    readonly params: Record<string, string>;\n    readonly header: (name: string) => string | null;\n    readonly signal: AbortSignal;\n    readonly env: unknown;\n    readonly clientIp: string | undefined;\n    readonly waitUntil: (promise: Promise<unknown>) => void;\n}",
+    "doc": "/** The part of a route's context every server provides. */"
+  },
+  {
+    "name": "PortableMiddleware",
+    "kind": "type",
+    "package": "@nifrajs/middleware",
+    "signature": "export type PortableMiddleware = WebMiddleware<PortableContext>;",
+    "doc": "/** A hook bundle whose hooks read no more than {@link PortableContext}. */"
+  },
+  {
+    "name": "PortablePlugin",
+    "kind": "interface",
+    "package": "@nifrajs/middleware",
+    "signature": "export interface PortablePlugin {\n    readonly [PORTABLE]: true;\n}",
+    "doc": "/**\n * Marks a plugin that only uses the hooks every server has, so edge's `use()` accepts one that is\n * otherwise typed against core's server. Type-only: nothing carries it at run time.\n */"
   },
   {
     "name": "PostcssConfigLoader",
@@ -13969,6 +14158,20 @@
     "package": "@nifrajs/storage",
     "signature": "export interface PresignableStorageAdapter extends StorageAdapter {\n    presign(key: string, operation: StoragePresignOperation, options?: StoragePresignOptions): Promise<StoragePresignedUrl>;\n}",
     "doc": "/** Optional provider-side URL-signing capability. Asset sensitivity and TTL policy stay with callers. */"
+  },
+  {
+    "name": "Prettify",
+    "kind": "type",
+    "package": "@nifrajs/core",
+    "signature": "export type Prettify<T> = {\n    [K in keyof T]: T[K];\n} & {};",
+    "doc": "/** Flattens an intersection into a single object type for readable hovers. */"
+  },
+  {
+    "name": "Prettify",
+    "kind": "type",
+    "package": "nifra",
+    "signature": "export type Prettify<T> = {\n    [K in keyof T]: T[K];\n} & {};",
+    "doc": "/** Flattens an intersection into a single object type for readable hovers. */"
   },
   {
     "name": "PrettyJsonOptions",
@@ -15483,11 +15686,39 @@
     "doc": "/** Per-request ledger. `append` is synchronous (hot-path safe); `seal` is idempotent and async. */"
   },
   {
+    "name": "RequestLocal",
+    "kind": "interface",
+    "package": "@nifrajs/core",
+    "signature": "export interface RequestLocal<T> {\n    /** The value set through `request` or any request in its scope, else `undefined`. */\n    get(request: Request): T | undefined;\n    /** Set the value for `request`'s whole scope. */\n    set(request: Request, value: T): void;\n    has(request: Request): boolean;\n    /** Remove the value from `request`'s scope; `true` when there was one. */\n    delete(request: Request): boolean;\n}",
+    "doc": "/** One request-local slot from {@link requestLocal}. */"
+  },
+  {
+    "name": "RequestLocal",
+    "kind": "interface",
+    "package": "nifra",
+    "signature": "export interface RequestLocal<T> {\n    /** The value set through `request` or any request in its scope, else `undefined`. */\n    get(request: Request): T | undefined;\n    /** Set the value for `request`'s whole scope. */\n    set(request: Request, value: T): void;\n    has(request: Request): boolean;\n    /** Remove the value from `request`'s scope; `true` when there was one. */\n    delete(request: Request): boolean;\n}",
+    "doc": "/** One request-local slot from {@link requestLocal}. */"
+  },
+  {
     "name": "RequestLogFields",
     "kind": "interface",
     "package": "@nifrajs/middleware",
     "signature": "export interface RequestLogFields {\n    readonly method: string;\n    /**\n     * The matched route template (`/share/:token`), so ids and tokens a path carries stay out of the\n     * logs; the raw pathname when no route matched, or with `rawPath`.\n     */\n    readonly path: string;\n    readonly status: number;\n    /** Wall-clock duration in ms (0 if the start couldn't be paired). */\n    readonly ms: number;\n}",
     "doc": "/** Structured fields logged per request. */"
+  },
+  {
+    "name": "RequestPath",
+    "kind": "type",
+    "package": "@nifrajs/core",
+    "signature": "export type RequestPath<Path extends string> = string extends Path ? string : RoutePaths<Path> extends infer Form extends string ? Form extends unknown ? PathText<Form> : never : never;",
+    "doc": "/**\n * The text of a request a route path serves, as a template: `/users/:id` → `` `/users/${string}` ``,\n * `/files/:name.json` → `` `/files/${string}.json` ``, `/files/*path` → `` `/files/${string}` ``.\n * Literal text is kept, so a value has to carry it. A constraint is not checked - `/users/:id{[0-9]+}`\n * is `` `/users/${string}` `` - and a path ending in optional parameters is one template per form:\n * `/users/:id?` → `` \"/users\" | `/users/${string}` ``. A non-literal `string` path stays `string`.\n */"
+  },
+  {
+    "name": "RequestPath",
+    "kind": "type",
+    "package": "nifra",
+    "signature": "export type RequestPath<Path extends string> = string extends Path ? string : RoutePaths<Path> extends infer Form extends string ? Form extends unknown ? PathText<Form> : never : never;",
+    "doc": "/**\n * The text of a request a route path serves, as a template: `/users/:id` → `` `/users/${string}` ``,\n * `/files/:name.json` → `` `/files/${string}.json` ``, `/files/*path` → `` `/files/${string}` ``.\n * Literal text is kept, so a value has to carry it. A constraint is not checked - `/users/:id{[0-9]+}`\n * is `` `/users/${string}` `` - and a path ending in optional parameters is one template per form:\n * `/users/:id?` → `` \"/users\" | `/users/${string}` ``. A non-literal `string` path stays `string`.\n */"
   },
   {
     "name": "RequestProtocol",
@@ -15850,6 +16081,13 @@
     "name": "ResponseResult",
     "kind": "interface",
     "package": "@nifrajs/kit",
+    "signature": "export interface ResponseResult {\n    readonly [RESPONSE_RESULT]: true;\n    toResponse(): Response;\n    toNodeBody?(): {\n        readonly status: number;\n        readonly headers: Readonly<Record<string, string | readonly string[]>> | undefined;\n        readonly body: string | Uint8Array;\n    };\n    /** Present when this result can be rendered as plain data - see {@link PlainRender}. Every lane\n     * checks it before `toNodeBody`/`toResponse`, so a carrier that has one never builds a `Response`. */\n    readonly plain?: PlainRender;\n}",
+    "doc": "/** A renderable response with optional plain data for direct writers. */"
+  },
+  {
+    "name": "ResponseResult",
+    "kind": "interface",
+    "package": "nifra",
     "signature": "export interface ResponseResult {\n    readonly [RESPONSE_RESULT]: true;\n    toResponse(): Response;\n    toNodeBody?(): {\n        readonly status: number;\n        readonly headers: Readonly<Record<string, string | readonly string[]>> | undefined;\n        readonly body: string | Uint8Array;\n    };\n    /** Present when this result can be rendered as plain data - see {@link PlainRender}. Every lane\n     * checks it before `toNodeBody`/`toResponse`, so a carrier that has one never builds a `Response`. */\n    readonly plain?: PlainRender;\n}",
     "doc": "/** A renderable response with optional plain data for direct writers. */"
   },
@@ -16434,7 +16672,21 @@
   {
     "name": "RouteMethod",
     "kind": "type",
+    "package": "@nifrajs/core",
+    "signature": "export type RouteMethod = Method | (string & {});",
+    "doc": "/** A built-in or application-defined route method. */"
+  },
+  {
+    "name": "RouteMethod",
+    "kind": "type",
     "package": "@nifrajs/kit",
+    "signature": "export type RouteMethod = Method | (string & {});",
+    "doc": "/** A built-in or application-defined route method. */"
+  },
+  {
+    "name": "RouteMethod",
+    "kind": "type",
+    "package": "nifra",
     "signature": "export type RouteMethod = Method | (string & {});",
     "doc": "/** A built-in or application-defined route method. */"
   },
@@ -16735,7 +16987,21 @@
   {
     "name": "Router",
     "kind": "class",
+    "package": "@nifrajs/core",
+    "signature": "export declare class Router<T> {\n    private readonly root;\n    private readonly staticRoutes;\n    /** One bit per static path length, modulo 32. Looking a new string up means hashing it, and\n     * most parameterized paths have a length no static route has. */\n    private staticLengths;\n    private dynamicCache;\n    /** Lookups left to skip the cache, and the current sample of how often it answers. */\n    private cacheRest;\n    private cacheProbes;\n    private cacheHits;\n    add(method: string, pattern: string | CompiledRoutePattern, payload: T): void;\n    find(method: string, path: string): RouterMatch<T>;\n    /** Rest the cache when it answered under half of the last sample, then sample again. */\n    private sampleCache;\n    private maybeCacheDynamicMatch;\n}",
+    "doc": "/** Match registered routes by method and encoded path using a compressed prefix tree. */"
+  },
+  {
+    "name": "Router",
+    "kind": "class",
     "package": "@nifrajs/kit",
+    "signature": "export declare class Router<T> {\n    private readonly root;\n    private readonly staticRoutes;\n    /** One bit per static path length, modulo 32. Looking a new string up means hashing it, and\n     * most parameterized paths have a length no static route has. */\n    private staticLengths;\n    private dynamicCache;\n    /** Lookups left to skip the cache, and the current sample of how often it answers. */\n    private cacheRest;\n    private cacheProbes;\n    private cacheHits;\n    add(method: string, pattern: string | CompiledRoutePattern, payload: T): void;\n    find(method: string, path: string): RouterMatch<T>;\n    /** Rest the cache when it answered under half of the last sample, then sample again. */\n    private sampleCache;\n    private maybeCacheDynamicMatch;\n}",
+    "doc": "/** Match registered routes by method and encoded path using a compressed prefix tree. */"
+  },
+  {
+    "name": "Router",
+    "kind": "class",
+    "package": "nifra",
     "signature": "export declare class Router<T> {\n    private readonly root;\n    private readonly staticRoutes;\n    /** One bit per static path length, modulo 32. Looking a new string up means hashing it, and\n     * most parameterized paths have a length no static route has. */\n    private staticLengths;\n    private dynamicCache;\n    /** Lookups left to skip the cache, and the current sample of how often it answers. */\n    private cacheRest;\n    private cacheProbes;\n    private cacheHits;\n    add(method: string, pattern: string | CompiledRoutePattern, payload: T): void;\n    find(method: string, path: string): RouterMatch<T>;\n    /** Rest the cache when it answered under half of the last sample, then sample again. */\n    private sampleCache;\n    private maybeCacheDynamicMatch;\n}",
     "doc": "/** Match registered routes by method and encoded path using a compressed prefix tree. */"
   },
@@ -16762,7 +17028,21 @@
   {
     "name": "RouterMatch",
     "kind": "type",
+    "package": "@nifrajs/core",
+    "signature": "export type RouterMatch<T> = {\n    readonly found: true;\n    readonly payload: T;\n    readonly params: Record<string, string>;\n} | {\n    readonly found: false;\n    readonly reason: \"not-found\";\n} | {\n    readonly found: false;\n    readonly reason: \"method-not-allowed\";\n    readonly allowed: string[];\n};",
+    "doc": "/** A method-specific route match or the reason dispatch must continue. */"
+  },
+  {
+    "name": "RouterMatch",
+    "kind": "type",
     "package": "@nifrajs/kit",
+    "signature": "export type RouterMatch<T> = {\n    readonly found: true;\n    readonly payload: T;\n    readonly params: Record<string, string>;\n} | {\n    readonly found: false;\n    readonly reason: \"not-found\";\n} | {\n    readonly found: false;\n    readonly reason: \"method-not-allowed\";\n    readonly allowed: string[];\n};",
+    "doc": "/** A method-specific route match or the reason dispatch must continue. */"
+  },
+  {
+    "name": "RouterMatch",
+    "kind": "type",
+    "package": "nifra",
     "signature": "export type RouterMatch<T> = {\n    readonly found: true;\n    readonly payload: T;\n    readonly params: Record<string, string>;\n} | {\n    readonly found: false;\n    readonly reason: \"not-found\";\n} | {\n    readonly found: false;\n    readonly reason: \"method-not-allowed\";\n    readonly allowed: string[];\n};",
     "doc": "/** A method-specific route match or the reason dispatch must continue. */"
   },
@@ -17714,6 +17994,34 @@
     "kind": "interface",
     "package": "create-nifra",
     "signature": "export interface ScaffoldResult {\n    readonly name: string;\n    readonly template: TemplateName;\n    readonly framework?: Framework;\n    /** Where a site deploys, and whether it ships a Dockerfile. */\n    readonly deploy?: {\n        readonly target: DeployTarget;\n        readonly label: string;\n        readonly docker: boolean;\n    };\n    /** The native shell added, when `--shell` was passed. */\n    readonly shell?: \"tauri\";\n    /** The CI provider a workflow was generated for, when `--ci` was passed. */\n    readonly ci?: \"github\";\n    /** Repo secrets the generated workflow needs (for the next-steps message). */\n    readonly ciSecrets?: readonly string[];\n    /** The Drizzle preset wired in, when `--db` was passed. */\n    readonly db?: DbChoice;\n    /** The auth preset wired in, when `--auth` was passed. */\n    readonly auth?: AuthChoice;\n    /** Local nifra monorepo path when `--link` was used; undefined when using published packages. */\n    readonly link?: string;\n}"
+  },
+  {
+    "name": "ScheduledController",
+    "kind": "interface",
+    "package": "@nifrajs/core",
+    "signature": "export interface ScheduledController {\n    /** Epoch ms the run was scheduled for. */\n    readonly scheduledTime: number;\n    /** The matching cron expression from `wrangler.toml` `[triggers]`. */\n    readonly cron: string;\n    /** Tell the platform not to retry this run on failure. */\n    noRetry(): void;\n}",
+    "doc": "/** A Cloudflare Workers-style scheduled (cron) controller. Structural - no Workers type dependency. */"
+  },
+  {
+    "name": "ScheduledController",
+    "kind": "interface",
+    "package": "nifra",
+    "signature": "export interface ScheduledController {\n    /** Epoch ms the run was scheduled for. */\n    readonly scheduledTime: number;\n    /** The matching cron expression from `wrangler.toml` `[triggers]`. */\n    readonly cron: string;\n    /** Tell the platform not to retry this run on failure. */\n    noRetry(): void;\n}",
+    "doc": "/** A Cloudflare Workers-style scheduled (cron) controller. Structural - no Workers type dependency. */"
+  },
+  {
+    "name": "ScheduledHandler",
+    "kind": "type",
+    "package": "@nifrajs/core",
+    "signature": "export type ScheduledHandler<Env = unknown> = (controller: ScheduledController, context: {\n    readonly env: Env;\n    waitUntil(promise: Promise<unknown>): void;\n}) => MaybePromise<void>;",
+    "doc": "/** A nifra cron handler: the platform controller + the same typed `env`/`waitUntil` nifra threads into\n * request handlers. Schedule background work with `waitUntil` so it outlives the trigger. */"
+  },
+  {
+    "name": "ScheduledHandler",
+    "kind": "type",
+    "package": "nifra",
+    "signature": "export type ScheduledHandler<Env = unknown> = (controller: ScheduledController, context: {\n    readonly env: Env;\n    waitUntil(promise: Promise<unknown>): void;\n}) => MaybePromise<void>;",
+    "doc": "/** A nifra cron handler: the platform controller + the same typed `env`/`waitUntil` nifra threads into\n * request handlers. Schedule background work with `waitUntil` so it outlives the trigger. */"
   },
   {
     "name": "Scheduler",
@@ -18846,6 +19154,20 @@
     "signature": "export declare class StaleBuildError extends Error {\n    readonly freshness: BuildFreshness;\n    constructor(freshness: BuildFreshness);\n}"
   },
   {
+    "name": "StandardFailure",
+    "kind": "interface",
+    "package": "@nifrajs/core",
+    "signature": "export interface StandardFailure {\n    readonly issues: ReadonlyArray<StandardIssue>;\n}",
+    "doc": "/** Carry the validation issues. */"
+  },
+  {
+    "name": "StandardIssue",
+    "kind": "interface",
+    "package": "@nifrajs/core",
+    "signature": "export interface StandardIssue {\n    readonly message: string;\n    readonly path?: ReadonlyArray<PropertyKey | {\n        readonly key: PropertyKey;\n    }> | undefined;\n}",
+    "doc": "/** A validation issue with an optional path through the input. */"
+  },
+  {
     "name": "StandardIssue",
     "kind": "interface",
     "package": "@nifrajs/kit",
@@ -18857,6 +19179,27 @@
     "kind": "interface",
     "package": "@nifrajs/mcp",
     "signature": "export interface StandardIssue {\n    readonly message: string;\n    readonly path?: ReadonlyArray<PropertyKey | {\n        readonly key: PropertyKey;\n    }> | undefined;\n}"
+  },
+  {
+    "name": "StandardIssue",
+    "kind": "interface",
+    "package": "nifra",
+    "signature": "export interface StandardIssue {\n    readonly message: string;\n    readonly path?: ReadonlyArray<PropertyKey | {\n        readonly key: PropertyKey;\n    }> | undefined;\n}",
+    "doc": "/** A validation issue with an optional path through the input. */"
+  },
+  {
+    "name": "StandardPathSegment",
+    "kind": "interface",
+    "package": "@nifrajs/core",
+    "signature": "export interface StandardPathSegment {\n    readonly key: PropertyKey;\n}",
+    "doc": "/** Identify a property on the validation path. */"
+  },
+  {
+    "name": "StandardResult",
+    "kind": "type",
+    "package": "@nifrajs/core",
+    "signature": "export type StandardResult<Output> = StandardSuccess<Output> | StandardFailure;",
+    "doc": "/** Describe a validated value or a collection of issues. */"
   },
   {
     "name": "StandardResult",
@@ -18878,11 +19221,39 @@
     "signature": "export type StandardResult<Output> = {\n    readonly value: Output;\n    readonly issues?: undefined;\n} | {\n    readonly issues: ReadonlyArray<StandardIssue>;\n};"
   },
   {
+    "name": "StandardResult",
+    "kind": "type",
+    "package": "nifra",
+    "signature": "export type StandardResult<Output> = StandardSuccess<Output> | StandardFailure;",
+    "doc": "/** Describe a validated value or a collection of issues. */"
+  },
+  {
+    "name": "StandardSchemaProps",
+    "kind": "interface",
+    "package": "@nifrajs/core",
+    "signature": "export interface StandardSchemaProps<Input = unknown, Output = Input> {\n    readonly version: 1;\n    readonly vendor: string;\n    readonly validate: (value: unknown) => StandardResult<Output> | Promise<StandardResult<Output>>;\n    readonly types?: StandardTypes<Input, Output> | undefined;\n}",
+    "doc": "/** Expose vendor metadata and validation for a schema. */"
+  },
+  {
     "name": "StandardSchemaV1",
     "kind": "interface",
     "package": "@nifrajs/content",
     "signature": "export interface StandardSchemaV1<Output = unknown> {\n    readonly \"~standard\": {\n        readonly validate: (value: unknown) => {\n            readonly value: Output;\n            readonly issues?: undefined;\n        } | {\n            readonly issues: ReadonlyArray<StandardIssue>;\n        } | Promise<{\n            readonly value: Output;\n            readonly issues?: undefined;\n        } | {\n            readonly issues: ReadonlyArray<StandardIssue>;\n        }>;\n    };\n}",
     "doc": "/**\n * Minimal [Standard Schema](https://standardschema.dev) shape - lets frontmatter validate against any\n * compliant validator (`@nifrajs/schema`'s `t`, zod, valibot, …) without coupling `@nifrajs/content` to one.\n */"
+  },
+  {
+    "name": "StandardSchemaV1",
+    "kind": "interface",
+    "package": "@nifrajs/core",
+    "signature": "export interface StandardSchemaV1<Input = unknown, Output = Input> {\n    readonly \"~standard\": StandardSchemaProps<Input, Output>;\n}",
+    "doc": "/** Standard Schema v1 validator contract (standardschema.dev, MIT). */"
+  },
+  {
+    "name": "StandardSchemaV1",
+    "kind": "interface",
+    "package": "@nifrajs/edge",
+    "signature": "export interface StandardSchemaV1<Input = unknown, Output = Input> {\n    readonly \"~standard\": StandardSchemaProps<Input, Output>;\n}",
+    "doc": "/** Standard Schema v1 validator contract (standardschema.dev, MIT). */"
   },
   {
     "name": "StandardSchemaV1",
@@ -18905,6 +19276,13 @@
     "doc": "/**\n * The Standard Schema v1 interface (https://standardschema.dev), vendored as types + a tiny\n * runtime so any compliant validator - nifra's `t`, zod, valibot, arktype, … - can type and\n * validate tool arguments without coupling this package to a validator. The spec is MIT-licensed\n * and explicitly designed to be copied; this package stays dependency-free.\n */"
   },
   {
+    "name": "StandardSchemaV1",
+    "kind": "interface",
+    "package": "nifra",
+    "signature": "export interface StandardSchemaV1<Input = unknown, Output = Input> {\n    readonly \"~standard\": StandardSchemaProps<Input, Output>;\n}",
+    "doc": "/** Standard Schema v1 validator contract (standardschema.dev, MIT). */"
+  },
+  {
     "name": "StandardSchemaValidatorLike",
     "kind": "interface",
     "package": "@nifrajs/verify",
@@ -18917,6 +19295,41 @@
     "package": "@nifrajs/verify-core",
     "signature": "export interface StandardSchemaValidatorLike<T = unknown> {\n    readonly \"~standard\": {\n        readonly version: 1;\n        readonly validate: (value: unknown) => {\n            readonly value?: T;\n            readonly issues?: readonly {\n                readonly message: string;\n            }[];\n        } | Promise<{\n            readonly value?: T;\n            readonly issues?: readonly {\n                readonly message: string;\n            }[];\n        }>;\n    };\n}",
     "doc": "/**\n * Track 2A: Runtime boundary enforcement wrapper (`guardBoundary`).\n *\n * Enforces the output assumptions of an `AssumedBoundaryRecord` at runtime using a declarative\n * Standard Schema validator or predicate—so if an external API, DB, or third-party SDK violates\n * an axiom relied upon by a formal proof, production fails loudly instead of silently breaking\n * the proved invariant.\n */"
+  },
+  {
+    "name": "StandardSuccess",
+    "kind": "interface",
+    "package": "@nifrajs/core",
+    "signature": "export interface StandardSuccess<Output> {\n    readonly value: Output;\n    readonly issues?: undefined;\n}",
+    "doc": "/** Carry the validated output. */"
+  },
+  {
+    "name": "StandardTypes",
+    "kind": "interface",
+    "package": "@nifrajs/core",
+    "signature": "export interface StandardTypes<Input = unknown, Output = Input> {\n    readonly input: Input;\n    readonly output: Output;\n}",
+    "doc": "/** Associate schema input and output types. */"
+  },
+  {
+    "name": "StandardTypes",
+    "kind": "interface",
+    "package": "nifra",
+    "signature": "export interface StandardTypes<Input = unknown, Output = Input> {\n    readonly input: Input;\n    readonly output: Output;\n}",
+    "doc": "/** Associate schema input and output types. */"
+  },
+  {
+    "name": "StandardWebSocket",
+    "kind": "interface",
+    "package": "@nifrajs/core",
+    "signature": "export interface StandardWebSocket {\n    send(data: string | ArrayBufferView | ArrayBuffer): void;\n    close(code?: number, reason?: string): void;\n    readonly readyState: number;\n    binaryType?: string;\n    addEventListener(type: string, listener: (event: never) => void): void;\n}",
+    "doc": "/** A server socket provided by the host runtime. */"
+  },
+  {
+    "name": "StandardWebSocket",
+    "kind": "interface",
+    "package": "nifra",
+    "signature": "export interface StandardWebSocket {\n    send(data: string | ArrayBufferView | ArrayBuffer): void;\n    close(code?: number, reason?: string): void;\n    readonly readyState: number;\n    binaryType?: string;\n    addEventListener(type: string, listener: (event: never) => void): void;\n}",
+    "doc": "/** A server socket provided by the host runtime. */"
   },
   {
     "name": "StartCausalityOptions",
@@ -19139,6 +19552,20 @@
     "package": "@nifrajs/web",
     "signature": "export interface StatusPageOptions {\n    /**\n     * Extra headers for the rendered response - `cache-control` above all.\n     *\n     * The defaults differ by status for a reason: a 404 may be a race with publication, so it wants a\n     * short TTL, while a 410 is a promise that the URL is permanently gone and can be cached hard.\n     * Getting this wrong is the difference between a crawler dropping a dead URL and re-fetching it\n     * for weeks.\n     */\n    readonly headers?: HeadersLike;\n}",
     "doc": "/** Options shared by {@link notFound}, {@link gone}, and {@link statusPage}. */"
+  },
+  {
+    "name": "StatusResponse",
+    "kind": "interface",
+    "package": "@nifrajs/core",
+    "signature": "export interface StatusResponse<Code extends number = number, Body = unknown> extends ResponseResult, StatusBrand<Code, Body> {\n}",
+    "doc": "/** A status-bearing response whose code and body remain visible to TypeScript. */"
+  },
+  {
+    "name": "StatusResponse",
+    "kind": "interface",
+    "package": "nifra",
+    "signature": "export interface StatusResponse<Code extends number = number, Body = unknown> extends ResponseResult, StatusBrand<Code, Body> {\n}",
+    "doc": "/** A status-bearing response whose code and body remain visible to TypeScript. */"
   },
   {
     "name": "StdioConnection",
@@ -20375,6 +20802,20 @@
     "signature": "export interface UrlMatchers {\n    toHaveURL(expected: string | RegExp, options?: MatcherOptions): Promise<void>;\n    readonly not: UrlMatchers;\n}"
   },
   {
+    "name": "UrlParts",
+    "kind": "interface",
+    "package": "@nifrajs/core",
+    "signature": "export interface UrlParts {\n    readonly pathname: string;\n    readonly search: string;\n}",
+    "doc": "/** The encoded path and search string, excluding the fragment. */"
+  },
+  {
+    "name": "UrlParts",
+    "kind": "interface",
+    "package": "nifra",
+    "signature": "export interface UrlParts {\n    readonly pathname: string;\n    readonly search: string;\n}",
+    "doc": "/** The encoded path and search string, excluding the fragment. */"
+  },
+  {
     "name": "UrlSource",
     "kind": "interface",
     "package": "@nifrajs/e2e",
@@ -20516,6 +20957,20 @@
     "kind": "interface",
     "package": "@nifrajs/uploads",
     "signature": "export interface ValidateUploadOptions {\n    /** Max byte length. A `Blob` over this is rejected without reading it. */\n    readonly maxBytes: number;\n    /** Allowed MIME types - exact (`\"image/png\"`) or a `image/*` wildcard. Omit ⇒ any recognized type. */\n    readonly accept?: readonly string[];\n}"
+  },
+  {
+    "name": "ValidationOutcome",
+    "kind": "type",
+    "package": "@nifrajs/core",
+    "signature": "export type ValidationOutcome<Output> = {\n    readonly ok: true;\n    readonly value: Output;\n} | {\n    readonly ok: false;\n    readonly issues: ReadonlyArray<StandardIssue>;\n};",
+    "doc": "/** Discriminate validated values from issues. */"
+  },
+  {
+    "name": "ValidationOutcome",
+    "kind": "type",
+    "package": "nifra",
+    "signature": "export type ValidationOutcome<Output> = {\n    readonly ok: true;\n    readonly value: Output;\n} | {\n    readonly ok: false;\n    readonly issues: ReadonlyArray<StandardIssue>;\n};",
+    "doc": "/** Discriminate validated values from issues. */"
   },
   {
     "name": "VanillaComponent",
@@ -21255,7 +21710,7 @@
     "name": "appendTrailingSlash",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function appendTrailingSlash(options?: TrailingSlashOptions): import(\"@nifrajs/core/server\").IdentityPlugin<never>;",
+    "signature": "export declare function appendTrailingSlash(options?: TrailingSlashOptions): IdentityPlugin;",
     "doc": "/**\n * Append a trailing slash to non-root paths. By default it skips file-looking paths such as\n * `/app.css`, which keeps static assets and extensionful API routes stable.\n */"
   },
   {
@@ -22076,7 +22531,7 @@
     "name": "cacheControl",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function cacheControl(value: string | ((request: Request) => string | undefined), options?: CacheControlOptions): import(\"@nifrajs/core/server\").IdentityPlugin<never>;",
+    "signature": "export declare function cacheControl(value: string | ((request: Request) => string | undefined), options?: CacheControlOptions): IdentityPlugin;",
     "doc": "/**\n * Set a `Cache-Control` header on matching responses. `value` is either a fixed directive string or a\n * function of the request (return `undefined` to leave a response untouched - e.g. cache by path).\n * Defaults to `GET`/`HEAD` + 2xx, and never clobbers a `Cache-Control` the handler set itself.\n *\n * ```ts\n * app.use(cacheControl(\"public, max-age=3600, stale-while-revalidate=60\"))\n * // or per-path:\n * app.use(cacheControl((req) =>\n *   new URL(req.url).pathname.startsWith(\"/assets/\") ? \"public, max-age=31536000, immutable\" : undefined,\n * ))\n * ```\n */"
   },
   {
@@ -22207,6 +22662,20 @@
     "package": "@nifrajs/web",
     "signature": "export declare function captureInto(feed: DevFeed): () => void;",
     "doc": "/**\n * Record the process's console and stream output into `feed`: every line as a log entry, and core's\n * `unhandled request error` line additionally as an `api` error with a full Diagnostic. The one sink\n * both dev servers and `nifra_run` use. Returns the detach function.\n */"
+  },
+  {
+    "name": "carryRequestLocals",
+    "kind": "function",
+    "package": "@nifrajs/core",
+    "signature": "export declare function carryRequestLocals(from: Request, to: Request): void;",
+    "doc": "/** Preserve the request scope when an adapter replaces a request. */"
+  },
+  {
+    "name": "carryRequestLocals",
+    "kind": "function",
+    "package": "nifra",
+    "signature": "export declare function carryRequestLocals(from: Request, to: Request): void;",
+    "doc": "/** Preserve the request scope when an adapter replaces a request. */"
   },
   {
     "name": "catalogFixPrompts",
@@ -22463,8 +22932,8 @@
     "name": "combine",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function combine(...items: readonly Composable[]): IdentityPlugin;",
-    "doc": "/**\n * Compose middleware/plugins into one reusable bundle. Individual named plugins still dedupe.\n *\n * The bundle is a type **identity**: everything it contains runs, but context a member adds via\n * `derive`/`decorate` is not threaded to the caller's handler types (there is no way to sum unknown\n * members' context at the type level). Apply such a member with its own `.use(...)` instead.\n */"
+    "signature": "export declare function combine<const T extends readonly Composable[]>(...items: T): T[number] extends PortableMiddleware | PortablePlugin ? IdentityPlugin & PortablePlugin : IdentityPlugin;",
+    "doc": "/**\n * Compose middleware/plugins into one reusable bundle. Individual named plugins still dedupe.\n *\n * The bundle is a type **identity**: everything it contains runs, but context a member adds via\n * `derive`/`decorate` is not threaded to the caller's handler types (there is no way to sum unknown\n * members' context at the type level). Apply such a member with its own `.use(...)` instead.\n *\n * The bundle also works on `@nifrajs/edge` when every member does.\n */"
   },
   {
     "name": "combineAgentDeltaSinks",
@@ -22697,7 +23166,7 @@
     "name": "compression",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function compression(options?: CompressionOptions): import(\"@nifrajs/core/server\").IdentityPlugin<never>;",
+    "signature": "export declare function compression(options?: CompressionOptions): IdentityPlugin;",
     "doc": "/**\n * Transparently **gzip** responses when the client sends `Accept-Encoding: gzip` and the body is a\n * compressible type larger than `threshold`. Uses the Web-standard `CompressionStream`, so it runs\n * on every nifra runtime including the edge; gzip is the one encoding `CompressionStream`\n * guarantees everywhere, so brotli isn't offered.\n *\n * Built on the portable `onResponseBody` tier for framework-serialized bytes, with a stream-safe raw\n * fallback for handler-returned/proxied Responses. The common JSON path stays on Node's direct\n * writer; raw streams are compressed incrementally without being fully buffered.\n *\n * On Cloudflare Workers it does nothing: the runtime gzips any body sent with `Content-Encoding:\n * gzip` again, and the platform compresses responses for clients that accept it.\n *\n * Skips: clients that don't accept gzip, already-encoded responses, bodyless responses,\n * `Range` responses (206 / `Content-Range`), `Cache-Control: no-transform`, non-compressible\n * types, and bodies below `threshold` (gzip's ~20-byte overhead would enlarge them). Adds\n * `Vary: Accept-Encoding` to every response it would compress for a gzip-accepting client, the\n * identity one sent to any other client included.\n *\n * **Security (BREACH).** Compression makes the response length depend on its content, so a response\n * that mixes a secret with attacker-reflected input leaks the secret through the compressed size\n * (the BREACH class of attacks). This applies to any HTTP compression, not this middleware\n * specifically. Nifra's own CSRF tokens are HMAC-signed per session and safe to compress, but if a\n * response body reflects request input **and** carries a per-request secret, exclude that route via\n * `compressible`/route scoping, or split the secret and the reflection into separate responses.\n *\n * ```ts\n * app.use(compression())\n * ```\n */"
   },
   {
@@ -23687,6 +24156,13 @@
     "doc": "/**\n * Read the route's token-only declaration for admission plugins. This intentionally exposes neither\n * the request nor runtime evidence; it is the stable public seam for private entitlement policy.\n */"
   },
   {
+    "name": "declaredHeaderNames",
+    "kind": "function",
+    "package": "@nifrajs/core",
+    "signature": "export declare function declaredHeaderNames(schema: object): readonly string[] | undefined;",
+    "doc": "/**\n * The names a closed header schema declares, or `undefined` when it is open or lists no names.\n * Every client sends headers no route declares (`host`, `user-agent`, `accept`), so a closed schema\n * fed the whole record would refuse all real traffic; it is fed the names it declares instead,\n * which is also how OpenAPI publishes it. A name that is not a valid header token is never sent.\n */"
+  },
+  {
     "name": "declaredSide",
     "kind": "function",
     "package": "@nifrajs/web",
@@ -24665,7 +25141,7 @@
     "name": "etag",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function etag(options?: ETagOptions): import(\"@nifrajs/core/server\").IdentityPlugin<never>;",
+    "signature": "export declare function etag(options?: ETagOptions): IdentityPlugin;",
     "doc": "/**\n * A {@link defineRouterPlugin} plugin that adds a content-hash `ETag` to `GET` `200` responses and returns\n * **`304 Not Modified`** when the client's `If-None-Match` matches - saving bandwidth on unchanged\n * responses. Built on the portable `onResponseBody` tier: the hook receives the final\n * framework-serialized bytes on every runtime with nothing drained, so the middleware stays on\n * Node's direct writer. Handler-returned raw `Response`s (streams, proxied fetches) use a capped,\n * replaying fallback so oversized bodies remain intact. A response that already carries an `ETag`\n * (a version the app manages) keeps it, and `If-None-Match` is checked against that tag. Idempotent.\n */"
   },
   {
@@ -25069,6 +25545,13 @@
     "doc": "/** The message every surface reports shadowed pages with. */"
   },
   {
+    "name": "formatStandardIssues",
+    "kind": "function",
+    "package": "@nifrajs/core",
+    "signature": "export declare function formatStandardIssues(issues: ReadonlyArray<StandardIssue>): string;",
+    "doc": "/** Format Standard Schema issues consistently across server and client contract diagnostics. */"
+  },
+  {
     "name": "formatTraceparent",
     "kind": "function",
     "package": "@nifrajs/otel",
@@ -25230,8 +25713,8 @@
     "name": "getContext",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function getContext<C extends Context = Context>(): C;",
-    "doc": "/** Return the current request context, or throw when no context-storage wrapper is active. */"
+    "signature": "export declare function getContext<C extends PortableContext = PortableContext>(): C;",
+    "doc": "/**\n * Return the current request context, or throw when no context-storage wrapper is active.\n *\n * The default type holds what every server provides. For the rest, name your server's context:\n * `getContext<Context>()` with `Context` from `@nifrajs/core/server`.\n */"
   },
   {
     "name": "getFixRecipe",
@@ -25390,6 +25873,20 @@
     "package": "@nifrajs/mcp",
     "signature": "export declare function handleRpc(message: JsonRpcRequest, tools: readonly McpTool[], serverInfo: {\n    name: string;\n    version: string;\n}, features?: McpServerFeatures, options?: McpProtocolOptions): Promise<JsonRpcResponse | null>;",
     "doc": "/**\n * Dispatch one JSON-RPC message against the given tools. Returns the response, or `null` for a\n * notification (no reply). Tool errors are reported in-band (`isError`) so the agent can react to them.\n */"
+  },
+  {
+    "name": "hasDuplicateCookie",
+    "kind": "function",
+    "package": "@nifrajs/core",
+    "signature": "export declare function hasDuplicateCookie(header: string | null | undefined, targetName: string): boolean;",
+    "doc": "/** True when a raw Cookie header contains the same exact cookie name more than once. */"
+  },
+  {
+    "name": "hasDuplicateCookie",
+    "kind": "function",
+    "package": "nifra",
+    "signature": "export declare function hasDuplicateCookie(header: string | null | undefined, targetName: string): boolean;",
+    "doc": "/** True when a raw Cookie header contains the same exact cookie name more than once. */"
   },
   {
     "name": "hasResidentBody",
@@ -26038,6 +26535,13 @@
   {
     "name": "isRegistrableMethod",
     "kind": "function",
+    "package": "@nifrajs/core",
+    "signature": "export declare function isRegistrableMethod(method: string): boolean;",
+    "doc": "/** Check the route method grammar and exclude methods reserved by the transport. */"
+  },
+  {
+    "name": "isRegistrableMethod",
+    "kind": "function",
     "package": "@nifrajs/kit",
     "signature": "export declare function isRegistrableMethod(method: string): boolean;",
     "doc": "/** Check the route method grammar and exclude methods reserved by the transport. */"
@@ -26057,6 +26561,20 @@
     "doc": "/** Validate the only repository selector exposed by the host review RPC. */"
   },
   {
+    "name": "isSameOriginForm",
+    "kind": "function",
+    "package": "@nifrajs/core",
+    "signature": "export declare function isSameOriginForm(origin: string | null, secFetchSite: string | null, request: {\n    readonly url: string;\n}): boolean;",
+    "doc": "/** Check a browser form's origin and Fetch Metadata, including opaque origins. */"
+  },
+  {
+    "name": "isSameOriginForm",
+    "kind": "function",
+    "package": "nifra",
+    "signature": "export declare function isSameOriginForm(origin: string | null, secFetchSite: string | null, request: {\n    readonly url: string;\n}): boolean;",
+    "doc": "/** Check a browser form's origin and Fetch Metadata, including opaque origins. */"
+  },
+  {
     "name": "isSameOriginPath",
     "kind": "function",
     "package": "@nifrajs/core",
@@ -26069,6 +26587,27 @@
     "package": "@nifrajs/kit",
     "signature": "export declare function isSameOriginPath(value: string): boolean;",
     "doc": "/** Accept absolute paths that stay on the same origin after browser normalization. */"
+  },
+  {
+    "name": "isSameOriginPath",
+    "kind": "function",
+    "package": "nifra",
+    "signature": "export declare function isSameOriginPath(value: string): boolean;",
+    "doc": "/** Accept absolute paths that stay on the same origin after browser normalization. */"
+  },
+  {
+    "name": "isSameOriginRequest",
+    "kind": "function",
+    "package": "@nifrajs/core",
+    "signature": "export declare function isSameOriginRequest(origin: string, request: {\n    readonly url: string;\n}): boolean;",
+    "doc": "/** Compare hosts and allow TLS termination by an upstream proxy. */"
+  },
+  {
+    "name": "isSameOriginRequest",
+    "kind": "function",
+    "package": "nifra",
+    "signature": "export declare function isSameOriginRequest(origin: string, request: {\n    readonly url: string;\n}): boolean;",
+    "doc": "/** Compare hosts and allow TLS termination by an upstream proxy. */"
   },
   {
     "name": "isSensitiveFieldName",
@@ -26627,7 +27166,7 @@
     "name": "methodOverride",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function methodOverride(options?: MethodOverrideOptions): import(\"@nifrajs/core/server\").IdentityPlugin<never>;",
+    "signature": "export declare function methodOverride(options?: MethodOverrideOptions): IdentityPlugin;",
     "doc": "/**\n * HTTP method override for clients that can only send `POST`. The middleware rewrites the request\n * before routing, so handlers, validation, and response hooks all see the overridden method.\n *\n * Header override is enabled by default; query override is opt-in. Form-body override is deliberately\n * not implemented because reading the body before routing would consume or buffer it for every write.\n */"
   },
   {
@@ -26794,7 +27333,7 @@
     "name": "namedCombine",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function namedCombine(name: string, ...items: readonly Composable[]): IdentityPlugin;",
+    "signature": "export declare function namedCombine<const T extends readonly Composable[]>(name: string, ...items: T): T[number] extends PortableMiddleware | PortablePlugin ? IdentityPlugin & PortablePlugin : IdentityPlugin;",
     "doc": "/** Compose middleware/plugins into one idempotent named bundle. */"
   },
   {
@@ -27328,6 +27867,20 @@
     "signature": "export declare function parseComponentState(value: unknown, maxBytes?: number, externalParent?: string | null): ComponentState;"
   },
   {
+    "name": "parseCookies",
+    "kind": "function",
+    "package": "@nifrajs/core",
+    "signature": "export declare function parseCookies(header: string | null | undefined): Record<string, string>;",
+    "doc": "/** Parse a request `Cookie` header into a name→value map (values URL-decoded). Unparseable pairs are\n * skipped rather than throwing - a junk `Cookie` header shouldn't fail the request.\n *\n * Hand-rolled index walk instead of `split(\";\")` + `trim()` chains: those allocated an array + up\n * to three substrings per pair and showed up at ~6% of a realistic (auth + cookie) request. Same\n * semantics, two slices per pair, no intermediate array. Duplicate names use the first value\n * deterministically; security-sensitive callers can use {@link hasDuplicateCookie} and fail closed. */"
+  },
+  {
+    "name": "parseCookies",
+    "kind": "function",
+    "package": "nifra",
+    "signature": "export declare function parseCookies(header: string | null | undefined): Record<string, string>;",
+    "doc": "/** Parse a request `Cookie` header into a name→value map (values URL-decoded). Unparseable pairs are\n * skipped rather than throwing - a junk `Cookie` header shouldn't fail the request.\n *\n * Hand-rolled index walk instead of `split(\";\")` + `trim()` chains: those allocated an array + up\n * to three substrings per pair and showed up at ~6% of a realistic (auth + cookie) request. Same\n * semantics, two slices per pair, no intermediate array. Duplicate names use the first value\n * deterministically; security-sensitive callers can use {@link hasDuplicateCookie} and fail closed. */"
+  },
+  {
     "name": "parseCoreLogLine",
     "kind": "function",
     "package": "@nifrajs/web",
@@ -27692,6 +28245,20 @@
     "doc": "/**\n * The tag every page a CDN stores carries for its own path, so a path purge works on CDNs that only\n * purge by tag. It hashes the normalized pathname alone: the query and the host stay out, so one purge\n * reaches every query variant and needs no knowledge of the public origin. Two hosts serving the same\n * path share the tag, which can only make a purge reach more than asked, never serve a wrong page.\n */"
   },
   {
+    "name": "pathnameOf",
+    "kind": "function",
+    "package": "@nifrajs/core",
+    "signature": "export declare function pathnameOf(url: string): string;",
+    "doc": "/** Extract only the path for routing or logging. */"
+  },
+  {
+    "name": "pathnameOf",
+    "kind": "function",
+    "package": "nifra",
+    "signature": "export declare function pathnameOf(url: string): string;",
+    "doc": "/** Extract only the path for routing or logging. */"
+  },
+  {
     "name": "payloadCeiling",
     "kind": "function",
     "package": "@nifrajs/node-engine",
@@ -27906,7 +28473,7 @@
     "name": "prettyJson",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function prettyJson(options?: PrettyJsonOptions): import(\"@nifrajs/core/server\").IdentityPlugin<never>;",
+    "signature": "export declare function prettyJson(options?: PrettyJsonOptions): IdentityPlugin;",
     "doc": "/**\n * Pretty-print JSON responses for debugging and developer-facing APIs. It only touches JSON content,\n * skips encoded responses, caps inspection size, and leaves invalid JSON untouched, as well as a\n * document nested deeply enough that its indented form would outgrow it many times over.\n */"
   },
   {
@@ -27941,7 +28508,7 @@
     "name": "problemDetails",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function problemDetails(options?: ProblemDetailsOptions): import(\"@nifrajs/core/server\").IdentityPlugin<never>;",
+    "signature": "export declare function problemDetails(options?: ProblemDetailsOptions): IdentityPlugin;",
     "doc": "/**\n * Opt-in RFC 9457 formatting for Nifra's structured error envelope.\n *\n * The default `{ ok: false, error }` response remains unchanged. This plugin only converts that\n * framework envelope, so custom JSON errors and already-formatted problem documents pass through.\n * Raw JSON error Responses are supported through a capped clone; encoded responses are never drained.\n */"
   },
   {
@@ -28717,6 +29284,20 @@
     "doc": "/**\n * A {@link defineContextPlugin} plugin that gives every request a stable id: it reuses an inbound\n * `x-request-id` (or generates one), exposes it on the handler context as **`c.requestId`** (typed,\n * threaded by `derive`), and echoes it on EVERY response leaving the app - handler-returned raw\n * `Response`s and redirects, `onRequest` short-circuits (an auth 401, an admission 429), and\n * framework-generated 404/405/422/timeout responses included. Core deliberately does not merge\n * `c.set.headers` onto a handler-returned `Response`, so the echo lives in an app-global\n * `onResponse` hook (paired with the derive through a `WeakMap` keyed on the request) with a node\n * twin, keeping the Node adapter on its direct writer with no request-walk cost. Idempotent -\n * applying it twice is a no-op.\n *\n * ```ts\n * app.use(requestId())          // c.requestId available downstream; X-Request-Id on responses\n * ```\n */"
   },
   {
+    "name": "requestLocal",
+    "kind": "function",
+    "package": "@nifrajs/core",
+    "signature": "export declare function requestLocal<T>(): RequestLocal<T>;",
+    "doc": "/** Create a typed slot shared by related request copies. */"
+  },
+  {
+    "name": "requestLocal",
+    "kind": "function",
+    "package": "nifra",
+    "signature": "export declare function requestLocal<T>(): RequestLocal<T>;",
+    "doc": "/** Create a typed slot shared by related request copies. */"
+  },
+  {
     "name": "requireAuthUser",
     "kind": "function",
     "package": "@nifrajs/authjs",
@@ -29133,14 +29714,14 @@
     "name": "routeTemplateOf",
     "kind": "function",
     "package": "@nifrajs/core",
-    "signature": "export declare function routeTemplateOf(app: {\n    routes(): ReadonlyArray<RouteDescriptor>;\n}): (method: string, path: string) => string | undefined;",
+    "signature": "export declare function routeTemplateOf(app: {\n    routes(): ReadonlyArray<{\n        readonly method: string;\n        readonly path: string;\n    }>;\n}): (method: string, path: string) => string | undefined;",
     "doc": "/**\n * A request's matched route template (`/users/:id`, never `/users/42`), or `undefined` when no route\n * serves it. The matcher is built on first use: by serving time every route is registered, so\n * `app.routes()` is complete, where building it when a plugin is applied would miss later routes.\n */"
   },
   {
     "name": "routeTemplateOf",
     "kind": "function",
     "package": "nifra",
-    "signature": "export declare function routeTemplateOf(app: {\n    routes(): ReadonlyArray<RouteDescriptor>;\n}): (method: string, path: string) => string | undefined;",
+    "signature": "export declare function routeTemplateOf(app: {\n    routes(): ReadonlyArray<{\n        readonly method: string;\n        readonly path: string;\n    }>;\n}): (method: string, path: string) => string | undefined;",
     "doc": "/**\n * A request's matched route template (`/users/:id`, never `/users/42`), or `undefined` when no route\n * serves it. The matcher is built on first use: by serving time every route is registered, so\n * `app.routes()` is complete, where building it when a plugin is applied would miss later routes.\n */"
   },
   {
@@ -29982,6 +30563,20 @@
     "doc": "/**\n * Cap, mask and normalize rows fetched as arrays (at most `maxRows + 1`, so truncation is known\n * without counting). The byte cap halves the row count until the JSON fits.\n */"
   },
   {
+    "name": "sharedResponseCacheBypass",
+    "kind": "const",
+    "package": "@nifrajs/core",
+    "signature": "export declare const sharedResponseCacheBypass: RequestLocal<(request: Request) => boolean>;",
+    "doc": "/** Early request policy for the shared response cache. The ISR cache applies its own route policy. */"
+  },
+  {
+    "name": "sharedResponseCacheBypass",
+    "kind": "const",
+    "package": "nifra",
+    "signature": "export declare const sharedResponseCacheBypass: RequestLocal<(request: Request) => boolean>;",
+    "doc": "/** Early request policy for the shared response cache. The ISR cache applies its own route policy. */"
+  },
+  {
     "name": "sharpImageBackend",
     "kind": "function",
     "package": "@nifrajs/image",
@@ -30367,6 +30962,18 @@
     "doc": "/**\n * Declare a bodyless response with fixed status and headers.\n * Caller-supplied Content-Length and Transfer-Encoding are rejected.\n */"
   },
   {
+    "name": "status",
+    "kind": "function",
+    "package": "@nifrajs/core",
+    "signature": "export declare function status<const Code extends number, const Body>(code: Code, body: Body, init?: {\n    readonly headers?: Readonly<Record<string, string>>;\n}): StatusResponse<Code, Body>;"
+  },
+  {
+    "name": "status",
+    "kind": "function",
+    "package": "nifra",
+    "signature": "export declare function status<const Code extends number, const Body>(code: Code, body: Body, init?: {\n    readonly headers?: Readonly<Record<string, string>>;\n}): StatusResponse<Code, Body>;"
+  },
+  {
     "name": "statusPage",
     "kind": "function",
     "package": "@nifrajs/web",
@@ -30701,6 +31308,13 @@
   {
     "name": "toFetchHandler",
     "kind": "function",
+    "package": "@nifrajs/edge",
+    "signature": "export declare function toFetchHandler<Env = unknown, Handler = unknown, Topics = unknown>(app: {\n    fetch(request: Request, platform?: Platform<Env>): MaybePromise<Response>;\n    resolveWebSocketUpgrade?(request: Request, platform?: Platform<Env>): MaybePromise<Upgrade<Handler, Topics>>;\n}, options?: WorkerOptions<Env>): WorkerModule<Env>;",
+    "doc": "/**\n * Adapt a nifra app to an edge \"ExportedHandler\" - use it as a Cloudflare Workers (or any\n * `fetch(request, env, ctx)` runtime) default export. It threads `env` + `ctx.waitUntil` into the\n * nifra Context, so handlers read `c.env` and schedule background work via `c.waitUntil`:\n *\n *   export default toFetchHandler(app)\n *\n * Pass `{ scheduled }` to also export a Workers cron handler (for a `[triggers]` schedule) - it\n * receives the platform controller plus the same typed `env`/`waitUntil`:\n *\n *   export default toFetchHandler(app, {\n *     scheduled: (controller, { env, waitUntil }) =>\n *       waitUntil(env.KV.put(\"last-run\", String(controller.scheduledTime))),\n *   })\n *\n * No Workers-only deps - `app.fetch` stays a portable Web-standard handler; this is the thin\n * shim from the platform's 3-arg `fetch`/`scheduled` to it.\n */"
+  },
+  {
+    "name": "toFetchHandler",
+    "kind": "function",
     "package": "nifra",
     "signature": "export declare function toFetchHandler<Env = unknown>(app: {\n    fetch(request: Request, platform?: Platform<Env>): MaybePromise<Response>;\n    resolveWebSocketUpgrade?(request: Request, platform?: Platform<Env>): MaybePromise<WebSocketUpgradeOutcome>;\n}, options?: WorkerOptions<Env>): WorkerModule<Env>;",
     "doc": "/** Forward the platform bindings and installed WebSocket runtime to the shared adapter. */"
@@ -30934,7 +31548,7 @@
     "name": "trimTrailingSlash",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function trimTrailingSlash(options?: TrailingSlashOptions): import(\"@nifrajs/core/server\").IdentityPlugin<never>;",
+    "signature": "export declare function trimTrailingSlash(options?: TrailingSlashOptions): IdentityPlugin;",
     "doc": "/**\n * Remove trailing slashes from non-root paths. Redirect mode is the production default because it\n * canonicalizes URLs for clients and caches; rewrite mode is available for compatibility migrations.\n */"
   },
   {
@@ -30948,7 +31562,7 @@
     "name": "tryGetContext",
     "kind": "function",
     "package": "@nifrajs/middleware",
-    "signature": "export declare function tryGetContext<C extends Context = Context>(): C | undefined;",
+    "signature": "export declare function tryGetContext<C extends PortableContext = PortableContext>(): C | undefined;",
     "doc": "/** Return the current request context, or `undefined` outside a context-storage request. */"
   },
   {
@@ -31059,6 +31673,20 @@
     "package": "@nifrajs/env",
     "signature": "export declare function url(opts?: Base<string> & Optional): StandardSchemaV1<string | undefined>;",
     "doc": "/** A valid absolute URL (parses with the WHATWG `URL`). Returns the normalized href string. */"
+  },
+  {
+    "name": "urlPartsOf",
+    "kind": "function",
+    "package": "@nifrajs/core",
+    "signature": "export declare function urlPartsOf(url: string): UrlParts;",
+    "doc": "/** Split a normalized request URL without constructing a URL object. */"
+  },
+  {
+    "name": "urlPartsOf",
+    "kind": "function",
+    "package": "nifra",
+    "signature": "export declare function urlPartsOf(url: string): UrlParts;",
+    "doc": "/** Split a normalized request URL without constructing a URL object. */"
   },
   {
     "name": "useAuthSession",
@@ -31713,6 +32341,13 @@
     "signature": "export declare function validateRulePacks(packs: readonly RulePack[] | undefined): readonly RulePack[];"
   },
   {
+    "name": "validateStandard",
+    "kind": "function",
+    "package": "@nifrajs/core",
+    "signature": "export declare function validateStandard<Schema extends StandardSchemaV1>(schema: Schema, value: unknown): ValidationOutcome<InferOutput<Schema>> | Promise<ValidationOutcome<InferOutput<Schema>>>;",
+    "doc": "/** Run a Standard Schema and normalize the result. Sync validators stay sync; async validators are awaited. */"
+  },
+  {
     "name": "validateUpload",
     "kind": "function",
     "package": "@nifrajs/uploads",
@@ -31732,6 +32367,20 @@
     "package": "@nifrajs/web-vanilla",
     "signature": "export declare const vanillaAdapter: RenderAdapter;",
     "doc": "/** The zero-framework server render adapter - pass to @nifrajs/web's `renderPage`/`createWebApp`. */"
+  },
+  {
+    "name": "varyOn",
+    "kind": "function",
+    "package": "@nifrajs/core",
+    "signature": "export declare function varyOn(value: string | null, names: readonly string[]): string;",
+    "doc": "/** Add missing Vary fields without changing an existing wildcard. */"
+  },
+  {
+    "name": "varyOn",
+    "kind": "function",
+    "package": "nifra",
+    "signature": "export declare function varyOn(value: string | null, names: readonly string[]): string;",
+    "doc": "/** Add missing Vary fields without changing an existing wildcard. */"
   },
   {
     "name": "vectorAdvances",
@@ -32135,6 +32784,20 @@
     "kind": "function",
     "package": "@nifrajs/core",
     "signature": "export declare function wrapWebSocketMessageValidation(handler: WebSocketHandler, protoPoisoning?: ProtoPoisoning): WebSocketHandler;"
+  },
+  {
+    "name": "writableResponse",
+    "kind": "function",
+    "package": "@nifrajs/core",
+    "signature": "export declare function writableResponse(response: Response, request?: Request): Response;",
+    "doc": "/** Reuse a response only when the current request can safely change its headers. */"
+  },
+  {
+    "name": "writableResponse",
+    "kind": "function",
+    "package": "nifra",
+    "signature": "export declare function writableResponse(response: Response, request?: Request): Response;",
+    "doc": "/** Reuse a response only when the current request can safely change its headers. */"
   },
   {
     "name": "writeCachedProof",

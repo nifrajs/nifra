@@ -1,4 +1,5 @@
-import { carryRequestLocals, defineRouterPlugin } from "@nifrajs/core/server"
+import { carryRequestLocals } from "@nifrajs/kit/server/request-local"
+import { defineRouterPlugin, type IdentityPlugin } from "./_plugins.ts"
 
 export interface TrailingSlashOptions {
   /** Redirect (default) or route internally with a rewritten URL. */
@@ -68,7 +69,7 @@ function methodsOf(methods: readonly string[] | undefined): ReadonlySet<string> 
  * Remove trailing slashes from non-root paths. Redirect mode is the production default because it
  * canonicalizes URLs for clients and caches; rewrite mode is available for compatibility migrations.
  */
-export function trimTrailingSlash(options: TrailingSlashOptions = {}) {
+export function trimTrailingSlash(options: TrailingSlashOptions = {}): IdentityPlugin {
   const mode = options.mode ?? "redirect"
   const status = options.status ?? 308
   validateStatus(status)
@@ -92,7 +93,7 @@ export function trimTrailingSlash(options: TrailingSlashOptions = {}) {
  * Append a trailing slash to non-root paths. By default it skips file-looking paths such as
  * `/app.css`, which keeps static assets and extensionful API routes stable.
  */
-export function appendTrailingSlash(options: TrailingSlashOptions = {}) {
+export function appendTrailingSlash(options: TrailingSlashOptions = {}): IdentityPlugin {
   const mode = options.mode ?? "redirect"
   const status = options.status ?? 308
   const ignoreFileExtensions = options.ignoreFileExtensions !== false

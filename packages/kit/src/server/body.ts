@@ -1,5 +1,5 @@
 import { jsonError } from "./http.ts"
-import { carryToCopy } from "./request-local.ts"
+import { carryToCopy, recordCappedCopy } from "./request-local.ts"
 
 /** Default request-body cap shared by the full Server and the compact edge server. */
 export const DEFAULT_MAX_BODY_BYTES = 1_000_000
@@ -227,6 +227,7 @@ export function capBodyBytes(request: Request, maxBytes: number): Request {
   }
   const capped = new Request(request, init)
   carryToCopy(request, capped)
+  recordCappedCopy(request, capped)
   return capped
 }
 /** First matching own-or-inherited descriptor, so instance shadows and prototype accessors both resolve. */

@@ -1,6 +1,7 @@
 import type { RequestBudget } from "@nifrajs/kit/budget"
 import { EMPTY_PARAMS } from "@nifrajs/kit/router/router"
 import { emitRequestErrorLog } from "@nifrajs/kit/server/bare-error-lane"
+import { beforeHandler as markBeforeHandler } from "@nifrajs/kit/server/before-handler"
 import { clientBodyErrorCode, UNLIMITED_BODY_BYTES } from "@nifrajs/kit/server/body"
 import { pathnameOf, plainError } from "@nifrajs/kit/server/http"
 import {
@@ -21,13 +22,10 @@ import type { CtxSet, MaybePromise, RawContext, RequestSource } from "./request-
 import type { RouteFinalize, RunnerHost } from "./runner-host.ts"
 import { BODY_ERROR, BODY_RESPONSE } from "./runtime-config.ts"
 
-/** Hooks {@link beforeHandler} marked; the kernel keeps them after guards registered later. */
 export type Wrap<T> = (response: Response | ResponseResult) => T
 export function responseSet(ctx: RawContext): CtxSet {
   return ctx[CONTEXT_SET]() ?? EMPTY_RESPONSE_CONTROLS
 }
-
-export const LAST_BEFORE_HANDLE = new WeakSet<object>()
 
 /**
  * Mark a `beforeHandle` hook to run just before the handler: a guard registered after it in the same
@@ -35,8 +33,7 @@ export const LAST_BEFORE_HANDLE = new WeakSet<object>()
  * from stored state (an idempotency replay) needs this, or it would answer ahead of a later guard.
  */
 export function beforeHandler<H extends (context: Context) => unknown>(hook: H): H {
-  LAST_BEFORE_HANDLE.add(hook)
-  return hook
+  return markBeforeHandler(hook)
 }
 
 export function contextlessBareError<Ctx, T>(

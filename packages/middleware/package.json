@@ -50,6 +50,7 @@
     "access": "public"
   },
   "dependencies": {
+    "@nifrajs/kit": "workspace:*",
     "@nifrajs/schema": "workspace:*",
     "@nifrajs/utils": "workspace:*"
   },
@@ -59,6 +60,7 @@
   "devDependencies": {
     "@nifrajs/test-utils": "workspace:*",
     "@nifrajs/core": "workspace:*",
+    "@nifrajs/edge": "workspace:*",
     "@nifrajs/schema": "workspace:*"
   },
   "repository": {

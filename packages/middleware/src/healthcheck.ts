@@ -1,9 +1,5 @@
-import {
-  defineRouterPlugin,
-  type IdentityPlugin,
-  jsonLogger,
-  type Logger,
-} from "@nifrajs/core/server"
+import { jsonLogger, type Logger } from "@nifrajs/kit/logger"
+import { defineRouterPlugin, type IdentityPlugin } from "./_plugins.ts"
 
 type MaybePromise<T> = T | Promise<T>
 

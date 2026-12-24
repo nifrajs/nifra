@@ -1,12 +1,10 @@
-import { withResponseObserver } from "@nifrajs/core/response-observer"
-import {
-  defineRouterPlugin,
-  type Middleware,
-  type ResponseBodyReplacement,
-} from "@nifrajs/core/server"
+import type { ResponseBodyReplacement } from "@nifrajs/kit/response-observer"
+import { withResponseObserver } from "@nifrajs/kit/response-observer"
+import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
 import { readBytesCapped } from "./_chunks.ts"
 import { ifNoneMatchIncludes } from "./_entity-tag.ts"
 import { weakFingerprint } from "./_fingerprint.ts"
+import { defineRouterPlugin, type IdentityPlugin } from "./_plugins.ts"
 
 /** Whether `body` is over `maxBytes` as UTF-8. A UTF-16 unit is 1 to 3 bytes, so only a string
  * between those bounds is encoded to find out. */
@@ -43,7 +41,7 @@ async function sha256Tag(bytes: Uint8Array): Promise<string> {
  * replaying fallback so oversized bodies remain intact. A response that already carries an `ETag`
  * (a version the app manages) keeps it, and `If-None-Match` is checked against that tag. Idempotent.
  */
-export function etag(options: ETagOptions = {}) {
+export function etag(options: ETagOptions = {}): IdentityPlugin {
   const weak = options.weak ?? true
   const prefix = weak ? "W/" : ""
   const maxBytes = options.maxBytes ?? 1_000_000

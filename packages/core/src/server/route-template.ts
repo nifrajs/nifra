@@ -1,1 +1,1 @@
-export { routeTemplateOf } from "./declarative-routes-core.ts"
+export { routeTemplateOf } from "@nifrajs/kit/route-template"

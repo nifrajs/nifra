@@ -1,5 +1,6 @@
-import { withResponseObserver } from "@nifrajs/core/response-observer"
-import type { Middleware, NodeRequestContext, NodeResponseContext } from "@nifrajs/core/server"
+import type { NodeRequestContext, NodeResponseContext } from "@nifrajs/kit/response-observer"
+import { withResponseObserver } from "@nifrajs/kit/response-observer"
+import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
 import { setNodeHeader, TRUSTED_ORIGINS } from "./_utils.ts"
 
 const BUN_NATIVE_REQUEST_SAFE = Symbol.for("@nifrajs/core/bun-native-request-safe")

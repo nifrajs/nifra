@@ -1,5 +1,5 @@
-import { withResponseObserver } from "@nifrajs/core/response-observer"
-import type { Middleware } from "@nifrajs/core/server"
+import { withResponseObserver } from "@nifrajs/kit/response-observer"
+import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
 
 export interface PoweredByOptions {
   /** Header name. Default `"x-powered-by"`. */

@@ -176,7 +176,7 @@ export const VENDORED: readonly VendoredCopy[] = [
     why: "Copied so each adapter matches, types and answers served files exactly as core does, without depending on it.",
   },
   {
-    source: "packages/core/src/range.ts",
+    source: "packages/kit/src/range.ts",
     targets: ["packages/node/src/generated/range.ts", "packages/deno/src/generated/range.ts"],
     why: "Copied so each adapter parses byte ranges exactly as core does, without depending on it.",
   },

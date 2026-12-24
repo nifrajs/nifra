@@ -1594,7 +1594,7 @@ Every public export of every package and documented subpath - name, kind, signat
 ### `@nifrajs/core`
 
 - **AdmissionController** _(interface)_ - `interface AdmissionController`
-  A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now - bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as {@link ServerOptions.admis…
+  A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now - bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as `ServerOptions.admission`.
 - **AdmissionDecision** _(type)_ - `type AdmissionDecision = | { readonly admitted: true; release(): void } | { readonly admitted: false; readonly response: Response }`
   The outcome of a capacity-admission decision. `admitted` requests carry a `release` the server calls exactly once when the response is finalized; a shed request carries a ready `429` Response.
 - **AnyServer** _(type)_ - `type AnyServer = Server<any, any, any>`
@@ -1612,7 +1612,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **AuthenticationSuccess** _(interface)_ - `interface AuthenticationSuccess<Principal>`
 - **Context** _(interface)_ - `interface Context<Path extends string = string, S extends RouteSchema = RouteSchema>`
   Handler context. `params` are inferred from the path; `body` and `query` are the validated outputs of their schemas when declared (else `undefined` / raw `URLSearchParams`).
-- **ContextPlugin** _(type)_ - `type ContextPlugin<D extends object> = (<R extends Registry, Ctx>( app: Server<R, Ctx>, ) => Server<R, Ctx & D>) & { readonly pluginName?: string }`
+- **ContextPlugin** _(type)_ - `type ContextPlugin<D extends object> = (<R extends Registry, Ctx>( app: Server<R, Ctx>, ) => Server<R, Ctx & D>) & { readonly pluginName?: string; readonly "~adds"?: D }`
   A named plugin built with `defineContextPlugin`: it adds the context `D` to every handler downstream while threading the caller's route registry and existing context UNCHANGED. This is the type `definePlugin` cannot express - `definePlugin` infers its parameter from an untyped `(app) => ...` arrow,…
 - **CookieOptions** _(interface)_ - `interface CookieOptions`
   Attributes for a `Set-Cookie`. `expires` is a `Date`; `maxAge` is in **seconds**.
@@ -1844,7 +1844,7 @@ Every public export of every package and documented subpath - name, kind, signat
   Create a typed slot shared by related request copies.
 - **routePatternOverlap** _(function)_ - `routePatternOverlap: (left: string, right: string) => string | undefined`
   Return a deterministic path accepted by both patterns, or `undefined` when their path languages are disjoint. A pattern ending in optional params is every concrete path it serves, so `/users/:id?` overlaps `/users` as well as `/users/me`.
-- **routeTemplateOf** _(function)_ - `routeTemplateOf: (app: { routes(): ReadonlyArray<RouteDescriptor>; }) => (method: string, path: string) => string | undefined`
+- **routeTemplateOf** _(function)_ - `routeTemplateOf: (app: { routes(): ReadonlyArray<{ readonly method: string; readonly path: string; }>; }) => (method: string, path: string) => string | undefined`
   A request's matched route template (`/users/:id`, never `/users/42`), or `undefined` when no route serves it. The matcher is built on first use: by serving time every route is registered, so `app.routes()` is complete, where building it when a plugin is applied would miss later routes.
 - **serializeCookie** _(function)_ - `serializeCookie: (name: string, value: string, options?: CookieOptions) => string`
   Serialize a `Set-Cookie` header value. Pure - applies **no** security defaults (the caller, e.g. `c.set.cookie`, layers `HttpOnly`/`Secure`/`SameSite` on). Throws on an invalid cookie name, a header-injecting `Path`/`Domain`, a non-integer `maxAge`, a `__Secure-`/`__Host-` name whose attributes vio…
@@ -3237,7 +3237,7 @@ Every public export of every package and documented subpath - name, kind, signat
 ### `@nifrajs/core/server`
 
 - **AdmissionController** _(interface)_ - `interface AdmissionController`
-  A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now - bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as {@link ServerOptions.admis…
+  A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now - bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as `ServerOptions.admission`.
 - **AdmissionDecision** _(type)_ - `type AdmissionDecision = | { readonly admitted: true; release(): void } | { readonly admitted: false; readonly response: Response }`
   The outcome of a capacity-admission decision. `admitted` requests carry a `release` the server calls exactly once when the response is finalized; a shed request carries a ready `429` Response.
 - **AnyServer** _(type)_ - `type AnyServer = Server<any, any, any>`
@@ -3255,7 +3255,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **AuthenticationSuccess** _(interface)_ - `interface AuthenticationSuccess<Principal>`
 - **Context** _(interface)_ - `interface Context<Path extends string = string, S extends RouteSchema = RouteSchema>`
   Handler context. `params` are inferred from the path; `body` and `query` are the validated outputs of their schemas when declared (else `undefined` / raw `URLSearchParams`).
-- **ContextPlugin** _(type)_ - `type ContextPlugin<D extends object> = (<R extends Registry, Ctx>( app: Server<R, Ctx>, ) => Server<R, Ctx & D>) & { readonly pluginName?: string }`
+- **ContextPlugin** _(type)_ - `type ContextPlugin<D extends object> = (<R extends Registry, Ctx>( app: Server<R, Ctx>, ) => Server<R, Ctx & D>) & { readonly pluginName?: string; readonly "~adds"?: D }`
   A named plugin built with `defineContextPlugin`: it adds the context `D` to every handler downstream while threading the caller's route registry and existing context UNCHANGED. This is the type `definePlugin` cannot express - `definePlugin` infers its parameter from an untyped `(app) => ...` arrow,…
 - **CookieOptions** _(interface)_ - `interface CookieOptions`
   Attributes for a `Set-Cookie`. `expires` is a `Date`; `maxAge` is in **seconds**.
@@ -3483,7 +3483,7 @@ Every public export of every package and documented subpath - name, kind, signat
   Create a typed slot shared by related request copies.
 - **routePatternOverlap** _(function)_ - `routePatternOverlap: (left: string, right: string) => string | undefined`
   Return a deterministic path accepted by both patterns, or `undefined` when their path languages are disjoint. A pattern ending in optional params is every concrete path it serves, so `/users/:id?` overlaps `/users` as well as `/users/me`.
-- **routeTemplateOf** _(function)_ - `routeTemplateOf: (app: { routes(): ReadonlyArray<RouteDescriptor>; }) => (method: string, path: string) => string | undefined`
+- **routeTemplateOf** _(function)_ - `routeTemplateOf: (app: { routes(): ReadonlyArray<{ readonly method: string; readonly path: string; }>; }) => (method: string, path: string) => string | undefined`
   A request's matched route template (`/users/:id`, never `/users/42`), or `undefined` when no route serves it. The matcher is built on first use: by serving time every route is registered, so `app.routes()` is complete, where building it when a plugin is applied would miss later routes.
 - **serializeCookie** _(function)_ - `serializeCookie: (name: string, value: string, options?: CookieOptions) => string`
   Serialize a `Set-Cookie` header value. Pure - applies **no** security defaults (the caller, e.g. `c.set.cookie`, layers `HttpOnly`/`Secure`/`SameSite` on). Throws on an invalid cookie name, a header-injecting `Path`/`Domain`, a non-integer `maxAge`, a `__Secure-`/`__Host-` name whose attributes vio…
@@ -4947,6 +4947,10 @@ _No named exports (side-effect entrypoint)._
 
 ### `@nifrajs/kit/types`
 
+- **AdmissionController** _(interface)_ - `interface AdmissionController`
+  A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now - bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as `ServerOptions.admission`.
+- **AdmissionDecision** _(type)_ - `type AdmissionDecision = | { readonly admitted: true; release(): void } | { readonly admitted: false; readonly response: Response }`
+  The outcome of a capacity-admission decision. `admitted` requests carry a `release` the server calls exactly once when the response is finalized; a shed request carries a ready `429` Response.
 - **CtxSet** _(interface)_ - `interface CtxSet`
   Lazy response fields observed by the renderer.
 - **Logger** _(interface)_ - `interface Logger`
@@ -5362,6 +5366,12 @@ _No named exports (side-effect entrypoint)._
 - **OpenApiTag** _(interface)_ - `interface OpenApiTag`
 - **OpenApiUiOptions** _(interface)_ - `interface OpenApiUiOptions`
   Scalar API-reference UI options.
+- **PortableContext** _(interface)_ - `interface PortableContext`
+  The part of a route's context every server provides.
+- **PortableMiddleware** _(type)_ - `type PortableMiddleware = WebMiddleware<PortableContext>`
+  A hook bundle whose hooks read no more than {@link PortableContext}.
+- **PortablePlugin** _(interface)_ - `interface PortablePlugin`
+  Marks a plugin that only uses the hooks every server has, so edge's `use()` accepts one that is otherwise typed against core's server. Type-only: nothing carries it at run time.
 - **PoweredByOptions** _(interface)_ - `interface PoweredByOptions`
 - **PrettyJsonOptions** _(interface)_ - `interface PrettyJsonOptions`
 - **ProblemDetailsOptions** _(interface)_ - `interface ProblemDetailsOptions`
@@ -5401,7 +5411,7 @@ _No named exports (side-effect entrypoint)._
 - **VerifyJwtResult** _(type)_ - `type VerifyJwtResult<C extends JwtClaims = JwtClaims> = | { readonly ok: true; readonly data: VerifiedJwt<C> } | { readonly ok: false; readonly error: Error }`
 - **apiKey** _(function)_ - `apiKey: { (options: ApiKeyStaticOptions): AuthPlugin<string>; <P>(options: ApiKeyVerifyOptions<P>): AuthPlugin<P>; }`
   API-key authentication via a header (default `x-api-key`). Two forms: - `apiKey({ keys })` - a fixed key set, compared in **constant time**; the matched key is the principal. - `apiKey({ verify })` - custom (e.g. DB-backed) verification returning a typed principal.
-- **appendTrailingSlash** _(function)_ - `appendTrailingSlash: (options?: TrailingSlashOptions) => import("@nifrajs/core").IdentityPlugin<never>`
+- **appendTrailingSlash** _(function)_ - `appendTrailingSlash: (options?: TrailingSlashOptions) => IdentityPlugin`
   Append a trailing slash to non-root paths. By default it skips file-looking paths such as `/app.css`, which keeps static assets and extensionful API routes stable.
 - **basicAuth** _(function)_ - `basicAuth: { (options: BasicAuthStaticOptions): BasicAuthPlugin<string>; <P>(options: BasicAuthStaticOptions<P>): BasicAuthPlugin<P>; <P>(options: BasicAuthVerifyOptions<P>): BasicAuthPlugin<P>; }`
   HTTP Basic authentication. Prefer short-lived Basic Auth for internal tools and staging gates, not public user login. Static credentials are compared in constant time after SHA-256 hashing; the callback form is available for external stores.
@@ -5412,11 +5422,11 @@ _No named exports (side-effect entrypoint)._
 - **buildOpenApiDocument** _(function)_ - `buildOpenApiDocument: (routes: readonly RouteLike[], options?: OpenApiOptions) => Record<string, unknown>`
 - **cache** _(function)_ - `cache: (options: CacheOptions) => Middleware`
   Full response cache for small, cacheable responses. Use a shared `store` in production. The middleware honors `Cache-Control` by default, avoids `Set-Cookie`, caps stored bytes, emits `Age`, and keeps `Vary` headers aligned with the cache key. A body with a pending read when the zero-delay capture …
-- **cacheControl** _(function)_ - `cacheControl: (value: string | ((request: Request) => string | undefined), options?: CacheControlOptions) => import("@nifrajs/core").IdentityPlugin<never>`
+- **cacheControl** _(function)_ - `cacheControl: (value: string | ((request: Request) => string | undefined), options?: CacheControlOptions) => IdentityPlugin`
   Set a `Cache-Control` header on matching responses. `value` is either a fixed directive string or a function of the request (return `undefined` to leave a response untouched - e.g. cache by path). Defaults to `GET`/`HEAD` + 2xx, and never clobbers a `Cache-Control` the handler set itself.
-- **combine** _(function)_ - `combine: (...items: readonly Composable[]) => IdentityPlugin`
+- **combine** _(function)_ - `combine: <const T extends readonly Composable[]>(...items: T) => T[number] extends PortableMiddleware | PortablePlugin ? IdentityPlugin & PortablePlugin : IdentityPlugin`
   Compose middleware/plugins into one reusable bundle. Individual named plugins still dedupe.
-- **compression** _(function)_ - `compression: (options?: CompressionOptions) => import("@nifrajs/core").IdentityPlugin<never>`
+- **compression** _(function)_ - `compression: (options?: CompressionOptions) => IdentityPlugin`
   Transparently **gzip** responses when the client sends `Accept-Encoding: gzip` and the body is a compressible type larger than `threshold`. Uses the Web-standard `CompressionStream`, so it runs on every nifra runtime including the edge; gzip is the one encoding `CompressionStream` guarantees everyw…
 - **conditionalResponse** _(function)_ - `conditionalResponse: (request: Request, response: Response, options?: ConditionalResponseOptions) => Response`
   Apply validators to a response and produce a standards-compliant 304 when it is fresh.
@@ -5431,7 +5441,7 @@ _No named exports (side-effect entrypoint)._
   Signed double-submit CSRF protection. A protected request must carry the same signed token in a cookie and in a header (or, for a plain HTML form, the {@link CsrfOptions.field} form field), and must come from an allowed Origin/Referer unless `checkOrigin:false` is set.
 - **durableCommand** _(function)_ - `durableCommand: (options: DurableCommandOptions) => IdentityPlugin`
   Journal every capability effect on the routes below it, and declare the evidence that says so.
-- **etag** _(function)_ - `etag: (options?: ETagOptions) => import("@nifrajs/core").IdentityPlugin<never>`
+- **etag** _(function)_ - `etag: (options?: ETagOptions) => IdentityPlugin`
   A {@link defineRouterPlugin} plugin that adds a content-hash `ETag` to `GET` `200` responses and returns **`304 Not Modified`** when the client's `If-None-Match` matches - saving bandwidth on unchanged responses. Built on the portable `onResponseBody` tier: the hook receives the final framework-ser…
 - **healthcheck** _(function)_ - `healthcheck: (options?: HealthcheckOptions) => IdentityPlugin`
   Register **liveness** (`/health`) and **readiness** (`/ready`) endpoints. Liveness is a flat `200` (the process is serving). Readiness runs every check concurrently, each under its own timeout, and answers a {@link ReadinessReport}: `200` while every required check passes, `503` otherwise. Both are…
@@ -5446,11 +5456,11 @@ _No named exports (side-effect entrypoint)._
   Derives `c.language` from `Accept-Language` and emits `Content-Language` by default.
 - **logger** _(function)_ - `logger: (options?: LoggerOptions) => IdentityPlugin`
   A {@link defineIdentityPlugin} plugin that logs one structured line per request - method, route, status, and duration - via `onRequest`/`onResponse` (so it covers 404s and errors too). The query string is never logged. The start time is paired to the request through a `WeakMap` (no per-request allo…
-- **methodOverride** _(function)_ - `methodOverride: (options?: MethodOverrideOptions) => import("@nifrajs/core").IdentityPlugin<never>`
+- **methodOverride** _(function)_ - `methodOverride: (options?: MethodOverrideOptions) => IdentityPlugin`
   HTTP method override for clients that can only send `POST`. The middleware rewrites the request before routing, so handlers, validation, and response hooks all see the overridden method.
 - **multipartResponse** _(function)_ - `multipartResponse: (parts: Iterable<MultipartPart> | AsyncIterable<MultipartPart>, options?: MultipartResponseOptions) => Response`
   Stream a multipart response without buffering the parts. The part headers and bodies are emitted as supplied; this helper deliberately does not persist, inspect, or serialize payloads.
-- **namedCombine** _(function)_ - `namedCombine: (name: string, ...items: readonly Composable[]) => IdentityPlugin`
+- **namedCombine** _(function)_ - `namedCombine: <const T extends readonly Composable[]>(name: string, ...items: T) => T[number] extends PortableMiddleware | PortablePlugin ? IdentityPlugin & PortablePlugin : IdentityPlugin`
   Compose middleware/plugins into one idempotent named bundle.
 - **negotiateContentType** _(function)_ - `negotiateContentType: (accept: string | null | Headers | Request, offered: readonly string[]) => string | undefined`
   Select the best offered media type for an `Accept` header. The returned string is the original offered value, so parameters such as `profile` are preserved. An absent/empty header accepts the first offer; an explicit `q=0` or no matching offer returns `undefined`.
@@ -5464,9 +5474,9 @@ _No named exports (side-effect entrypoint)._
   Pick the best supported language for an `Accept-Language` header. Exact tags win, then compatible base-language matches, then `*`, then the configured default.
 - **poweredBy** _(function)_ - `poweredBy: (options?: PoweredByOptions) => Middleware`
   Opt-in `X-Powered-By` style header. Nifra does not emit this by default; use it only when you want a public framework/product marker.
-- **prettyJson** _(function)_ - `prettyJson: (options?: PrettyJsonOptions) => import("@nifrajs/core").IdentityPlugin<never>`
+- **prettyJson** _(function)_ - `prettyJson: (options?: PrettyJsonOptions) => IdentityPlugin`
   Pretty-print JSON responses for debugging and developer-facing APIs. It only touches JSON content, skips encoded responses, caps inspection size, and leaves invalid JSON untouched, as well as a document nested deeply enough that its indented form would outgrow it many times over.
-- **problemDetails** _(function)_ - `problemDetails: (options?: ProblemDetailsOptions) => import("@nifrajs/core").IdentityPlugin<never>`
+- **problemDetails** _(function)_ - `problemDetails: (options?: ProblemDetailsOptions) => IdentityPlugin`
   Opt-in RFC 9457 formatting for Nifra's structured error envelope.
 - **rangeResponse** _(function)_ - `rangeResponse: (request: Request, body: string | ArrayBuffer | ArrayBufferView | Uint8Array, options?: RangeResponseOptions) => Response`
   Create a standards-shaped byte representation response with Range, If-Range, and conditional validator handling. The input is already caller-owned memory; this helper does not read or retain external state. Multiple ranges use `multipart/byteranges` and adjacent ranges are coalesced.
@@ -5481,7 +5491,7 @@ _No named exports (side-effect entrypoint)._
   A safe-by-default set of response security headers, covering errors and 404s too: `X-Content-Type-Options: nosniff`, `X-Frame-Options`, and `Referrer-Policy` always; `Strict-Transport-Security` and `Content-Security-Policy` only when configured (both are environment-/app-specific).
 - **timing** _(function)_ - `timing: (options?: TimingOptions) => ContextPlugin<{ timing: TimingControls; }>`
   Adds a `Server-Timing` response header and typed `c.timing` controls for custom metrics. Put request-rewriting middleware (for example `methodOverride`) before `timing()` so timing is attached to the final routed request.
-- **trimTrailingSlash** _(function)_ - `trimTrailingSlash: (options?: TrailingSlashOptions) => import("@nifrajs/core").IdentityPlugin<never>`
+- **trimTrailingSlash** _(function)_ - `trimTrailingSlash: (options?: TrailingSlashOptions) => IdentityPlugin`
   Remove trailing slashes from non-root paths. Redirect mode is the production default because it canonicalizes URLs for clients and caches; rewrite mode is available for compatibility migrations.
 - **tryVerifyJwt** _(function)_ - `tryVerifyJwt: <C extends JwtClaims = JwtClaims>(token: string, options: VerifyJwtOptions) => Promise<VerifyJwtResult<C>>`
 - **verifyCsrfToken** _(function)_ - `verifyCsrfToken: (token: string, secret: CsrfSecret) => Promise<boolean>`
@@ -5491,9 +5501,9 @@ _No named exports (side-effect entrypoint)._
 
 - **contextStorage** _(function)_ - `contextStorage: () => Middleware`
   Store the current nifra `Context` in `AsyncLocalStorage` for helpers that run away from the handler argument, e.g. repository/logger functions called deep in the stack.
-- **getContext** _(function)_ - `getContext: <C extends Context = Context<string, import("@nifrajs/core").RouteSchema>>() => C`
+- **getContext** _(function)_ - `getContext: <C extends PortableContext = PortableContext>() => C`
   Return the current request context, or throw when no context-storage wrapper is active.
-- **tryGetContext** _(function)_ - `tryGetContext: <C extends Context = Context<string, import("@nifrajs/core").RouteSchema>>() => C | undefined`
+- **tryGetContext** _(function)_ - `tryGetContext: <C extends PortableContext = PortableContext>() => C | undefined`
   Return the current request context, or `undefined` outside a context-storage request.
 
 ## @nifrajs/mock
@@ -10192,7 +10202,7 @@ _No named exports (side-effect entrypoint)._
 ## nifra
 
 - **AdmissionController** _(interface)_ - `interface AdmissionController`
-  A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now - bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as {@link ServerOptions.admis…
+  A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now - bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as `ServerOptions.admission`.
 - **AdmissionDecision** _(type)_ - `type AdmissionDecision = | { readonly admitted: true; release(): void } | { readonly admitted: false; readonly response: Response }`
   The outcome of a capacity-admission decision. `admitted` requests carry a `release` the server calls exactly once when the response is finalized; a shed request carries a ready `429` Response.
 - **AnyServer** _(type)_ - `type AnyServer = Server<any, any, any>`
@@ -10210,7 +10220,7 @@ _No named exports (side-effect entrypoint)._
 - **AuthenticationSuccess** _(interface)_ - `interface AuthenticationSuccess<Principal>`
 - **Context** _(interface)_ - `interface Context<Path extends string = string, S extends RouteSchema = RouteSchema>`
   Handler context. `params` are inferred from the path; `body` and `query` are the validated outputs of their schemas when declared (else `undefined` / raw `URLSearchParams`).
-- **ContextPlugin** _(type)_ - `type ContextPlugin<D extends object> = (<R extends Registry, Ctx>( app: Server<R, Ctx>, ) => Server<R, Ctx & D>) & { readonly pluginName?: string }`
+- **ContextPlugin** _(type)_ - `type ContextPlugin<D extends object> = (<R extends Registry, Ctx>( app: Server<R, Ctx>, ) => Server<R, Ctx & D>) & { readonly pluginName?: string; readonly "~adds"?: D }`
   A named plugin built with `defineContextPlugin`: it adds the context `D` to every handler downstream while threading the caller's route registry and existing context UNCHANGED. This is the type `definePlugin` cannot express - `definePlugin` infers its parameter from an untyped `(app) => ...` arrow,…
 - **CookieOptions** _(interface)_ - `interface CookieOptions`
   Attributes for a `Set-Cookie`. `expires` is a `Date`; `maxAge` is in **seconds**.
@@ -10442,7 +10452,7 @@ _No named exports (side-effect entrypoint)._
   Create a typed slot shared by related request copies.
 - **routePatternOverlap** _(function)_ - `routePatternOverlap: (left: string, right: string) => string | undefined`
   Return a deterministic path accepted by both patterns, or `undefined` when their path languages are disjoint. A pattern ending in optional params is every concrete path it serves, so `/users/:id?` overlaps `/users` as well as `/users/me`.
-- **routeTemplateOf** _(function)_ - `routeTemplateOf: (app: { routes(): ReadonlyArray<RouteDescriptor>; }) => (method: string, path: string) => string | undefined`
+- **routeTemplateOf** _(function)_ - `routeTemplateOf: (app: { routes(): ReadonlyArray<{ readonly method: string; readonly path: string; }>; }) => (method: string, path: string) => string | undefined`
   A request's matched route template (`/users/:id`, never `/users/42`), or `undefined` when no route serves it. The matcher is built on first use: by serving time every route is registered, so `app.routes()` is complete, where building it when a plugin is applied would miss later routes.
 - **serializeCookie** _(function)_ - `serializeCookie: (name: string, value: string, options?: CookieOptions) => string`
   Serialize a `Set-Cookie` header value. Pure - applies **no** security defaults (the caller, e.g. `c.set.cookie`, layers `HttpOnly`/`Secure`/`SameSite` on). Throws on an invalid cookie name, a header-injecting `Path`/`Domain`, a non-integer `maxAge`, a `__Secure-`/`__Host-` name whose attributes vio…

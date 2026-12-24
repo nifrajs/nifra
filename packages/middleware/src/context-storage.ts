@@ -1,9 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks"
-import type { Context, Middleware } from "@nifrajs/core/server"
+import type {
+  PortableMiddleware as Middleware,
+  PortableContext,
+} from "@nifrajs/kit/server/portable"
 
 // Created on first use: a module with no top-level work is dropped from a bundle that imports it
 // without calling it, which is how a partially prerendered shell's import check tells the two apart.
-let storage: AsyncLocalStorage<Context> | undefined
+let storage: AsyncLocalStorage<PortableContext> | undefined
 
 /**
  * Store the current nifra `Context` in `AsyncLocalStorage` for helpers that run away from the handler
@@ -16,14 +19,19 @@ export function contextStorage(): Middleware {
   return {
     name: "context-storage",
     around(context, next) {
-      storage ??= new AsyncLocalStorage<Context>()
+      storage ??= new AsyncLocalStorage<PortableContext>()
       return storage.run(context, next)
     },
   }
 }
 
-/** Return the current request context, or throw when no context-storage wrapper is active. */
-export function getContext<C extends Context = Context>(): C {
+/**
+ * Return the current request context, or throw when no context-storage wrapper is active.
+ *
+ * The default type holds what every server provides. For the rest, name your server's context:
+ * `getContext<Context>()` with `Context` from `@nifrajs/core/server`.
+ */
+export function getContext<C extends PortableContext = PortableContext>(): C {
   const context = tryGetContext<C>()
   if (context === undefined) {
     throw new Error(
@@ -34,7 +42,7 @@ export function getContext<C extends Context = Context>(): C {
 }
 
 /** Return the current request context, or `undefined` outside a context-storage request. */
-export function tryGetContext<C extends Context = Context>(): C | undefined {
+export function tryGetContext<C extends PortableContext = PortableContext>(): C | undefined {
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: callers narrow the active request context to their derived C shape.
   return storage?.getStore() as C | undefined
 }

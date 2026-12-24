@@ -1,5 +1,6 @@
-import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/core/assurance"
-import { defineIdentityPlugin, type IdentityPlugin } from "@nifrajs/core/server"
+import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/kit/assurance"
+import { requestState } from "@nifrajs/kit/server/request-local"
+import { defineIdentityPlugin, type IdentityPlugin } from "./_plugins.ts"
 import { bearerToken, guardName, type HeaderGet, installAuthGuard } from "./_utils.ts"
 
 type MaybePromise<T> = T | Promise<T>
@@ -40,7 +41,7 @@ interface TokenAuthConfig<P> {
 
 function createTokenAuth<P>(config: TokenAuthConfig<P>): AuthPlugin<P> {
   // Per-request principal cache: verify runs once, in the guard; reads are free and can't desync.
-  const store = new WeakMap<Request, P>()
+  const store = requestState<P>()
   const reject = (): Response =>
     Response.json(
       { ok: false, error: "unauthorized" },

@@ -1,7 +1,7 @@
-import { type ByteRange, type ByteRangeResult, parseByteRange } from "@nifrajs/core/range"
+import { type ByteRange, type ByteRangeResult, parseByteRange } from "@nifrajs/kit/range"
 import { ifNoneMatchIncludes } from "./_entity-tag.ts"
 
-// The parser lives in core because `@nifrajs/web`'s `public/` handler needs the identical answer for
+// The parser lives in kit because `@nifrajs/web`'s `public/` handler needs the identical answer for
 // files on disk, and web cannot depend on this package. Re-exported here so the middleware surface
 // stays one import.
 export { type ByteRange, type ByteRangeResult, parseByteRange }

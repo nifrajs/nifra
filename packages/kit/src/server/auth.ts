@@ -1,3 +1,4 @@
+import { originalRequestOf } from "./request-local.ts"
 import type { ResponseResult } from "./runtime-core.ts"
 
 /** A promise-or-value return used by authentication providers. */
@@ -104,7 +105,7 @@ const authenticatedRequests = shared[AUTHENTICATED]
  * this from an integration that verifies a credential elsewhere (an optional guard in `beforeHandle`).
  */
 export function markAuthenticatedRequest(request: Request): void {
-  authenticatedRequests.add(request)
+  authenticatedRequests.add(originalRequestOf(request))
 }
 
 /**
@@ -113,5 +114,5 @@ export function markAuthenticatedRequest(request: Request): void {
  * receive, including one an `onRequest` hook replaced.
  */
 export function isAuthenticatedRequest(request: Request): boolean {
-  return authenticatedRequests.has(request)
+  return authenticatedRequests.has(originalRequestOf(request))
 }

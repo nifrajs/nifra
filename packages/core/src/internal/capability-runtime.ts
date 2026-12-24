@@ -1,3 +1,7 @@
+import type {
+  CapabilityExecutionIdentity,
+  CapabilityExecutionJournal,
+} from "@nifrajs/kit/capability-journal"
 import type { EffectCost } from "../ledger/types.ts"
 import type { Draft } from "./draft.ts"
 import type { EffectLifecycleObserver } from "./lifecycle-types.ts"
@@ -28,11 +32,7 @@ export interface CapabilityInterceptorEvent extends CapabilityUseEvent {
   readonly digest?: string
 }
 
-/** Server-owned identity binding for durable admission. Values are opaque tokens, never payloads. */
-export interface CapabilityExecutionIdentity {
-  readonly tenantId: string
-  readonly principalId: string
-}
+export type { CapabilityExecutionIdentity, CapabilityExecutionJournal }
 
 /** Identity and metadata used for an approval decision. */
 export interface CapabilityApprovalInput extends CapabilityExecutionIdentity {
@@ -51,23 +51,6 @@ export interface CapabilityApprovalGate {
     readonly resumeToken?: string
     readonly signal: AbortSignal
   }): void | PromiseLike<void>
-}
-
-/** Durable, token-only journal seam. Implementations must fail closed on transition failure. */
-export interface CapabilityExecutionJournal {
-  intent(input: {
-    readonly effectId: string
-    readonly capability: string
-    readonly target?: string
-    readonly digest?: string
-    readonly identity?: CapabilityExecutionIdentity
-  }): void | PromiseLike<void>
-  executing(effectId: string): void | PromiseLike<void>
-  committed(effectId: string): void | PromiseLike<void>
-  failed(
-    effectId: string,
-    input: { readonly began: boolean; readonly errorCode: string },
-  ): void | PromiseLike<void>
 }
 
 /** Continue to the next admission policy. The owned effect runs only after the full chain admits. */
