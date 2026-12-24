@@ -4,8 +4,9 @@
 # Usage:
 #   ./scripts/build-pgo.sh <workload-command>
 #
-# The workload runs with NIFRA_RUST_ENGINE_PATH naming the instrumented addon. The addon under
-# target/ is replaced only after the whole run succeeds.
+# The workload runs with NIFRA_RUST_ENGINE_PATH naming the instrumented addon. The result is
+# written to target/pgo/nifra_napi.node, which neither the addon loader nor staging reads: it is
+# built for TARGET_CPU, so name it with NIFRA_RUST_ENGINE_PATH on a machine that has that CPU.
 #
 # Example (using a local server + wrk/oha/autocannon workload script):
 #   ./scripts/build-pgo.sh "node ../../bench/pgo-workload.mjs"
@@ -78,12 +79,14 @@ echo "==> [1/3] Building instrumented nifra-napi (target-cpu=${TARGET_CPU})"
     cargo build --locked --profile "${CARGO_PROFILE}" -p nifra-napi \
       --target "${HOST_TRIPLE}" --target-dir "${PGO_DIR}/instrumented"
 )
-cp "${PGO_DIR}/instrumented/${HOST_TRIPLE}/${PROFILE_DIR}/${LIBRARY}" "${PGO_DIR}/nifra_napi.node"
+# Under its own directory: a PGO_DIR the loader searches must not gain an instrumented addon.
+INSTRUMENTED="${PGO_DIR}/instrumented/nifra_napi.node"
+cp "${PGO_DIR}/instrumented/${HOST_TRIPLE}/${PROFILE_DIR}/${LIBRARY}" "${INSTRUMENTED}"
 
 echo "==> [2/3] Running PGO training workload: ${WORKLOAD_CMD}"
 (
   cd "${ENGINE_DIR}"
-  NIFRA_RUST_ENGINE_PATH="${PGO_DIR}/nifra_napi.node" \
+  NIFRA_RUST_ENGINE_PATH="${INSTRUMENTED}" \
     LLVM_PROFILE_FILE="${PGO_DIR}/nifra-%p-%m.profraw" bash -lc "${WORKLOAD_CMD}"
 )
 
@@ -103,13 +106,14 @@ echo "==> [3/3] Building PGO-optimized nifra-napi (target-cpu=${TARGET_CPU})"
   cd "${ENGINE_DIR}"
   CARGO_ENCODED_RUSTFLAGS="-C${SEP}target-cpu=${TARGET_CPU}${SEP}-C${SEP}profile-use=${MERGED_PROFDATA}${SEP}-C${SEP}llvm-args=-pgo-warn-missing-function" \
     cargo build --locked --profile "${CARGO_PROFILE}" -p nifra-napi \
-      --target "${HOST_TRIPLE}" --target-dir "${ENGINE_DIR}/target/pgo"
+      --target "${HOST_TRIPLE}" --target-dir "${PGO_DIR}/optimized"
 )
 
-# Renamed into place, so a process that has the old library loaded keeps it intact.
-OUT_DIR="${ENGINE_DIR}/target/${PROFILE_DIR}"
+# A per-run name then a rename, so concurrent runs and a process holding the old file are safe.
+OUT_DIR="${ENGINE_DIR}/target/pgo"
+OUT="${OUT_DIR}/nifra_napi.node"
 mkdir -p "${OUT_DIR}"
-cp "${ENGINE_DIR}/target/pgo/${HOST_TRIPLE}/${PROFILE_DIR}/${LIBRARY}" "${OUT_DIR}/${LIBRARY}.new"
-mv "${OUT_DIR}/${LIBRARY}.new" "${OUT_DIR}/${LIBRARY}"
+cp "${PGO_DIR}/optimized/${HOST_TRIPLE}/${PROFILE_DIR}/${LIBRARY}" "${OUT}.$$"
+mv "${OUT}.$$" "${OUT}"
 
-echo "==> Done. PGO-optimized library: ${OUT_DIR}/${LIBRARY}"
+echo "==> Done. PGO-optimized addon: ${OUT}"

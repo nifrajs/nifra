@@ -402,6 +402,10 @@ pub(crate) fn deliver_h1_body_stream(
                     .pending
                     .get(req_id)
                     .is_some_and(|p| p.stream_token == token);
+            if deliver {
+                // An earlier call in this read already set it. Otherwise nothing is written yet.
+                st.queued_write_at.get_or_insert(0);
+            }
             (raw_env, body_ref, req_id, chunk, done, advanced, deliver)
         };
         let (raw_env, body_ref, req_id, chunk, done, advanced, deliver) = step_out;

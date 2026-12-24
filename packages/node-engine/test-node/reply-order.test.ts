@@ -16,7 +16,14 @@ const BOUND = { timeout: 10_000 }
 const answer = (server: RustUvServer, id: number, body: string): boolean =>
   server.respond(id, 200, [], Buffer.from(body))
 
-function start(t: TestContext, onBatch: (ids: number[], batch: number) => void) {
+const lateRoute = (server: RustUvServer): void =>
+  server.setStaticRoute("/late", 200, [], Buffer.from("native"))
+
+function start(
+  t: TestContext,
+  onBatch: (ids: number[], batch: number) => void,
+  register = lateRoute,
+) {
   let batches = 0
   const server = loadRustAddon().createUvServer(
     "127.0.0.1",
@@ -31,7 +38,7 @@ function start(t: TestContext, onBatch: (ids: number[], batch: number) => void) 
     },
     { streamRequestBodies: true },
   )
-  server.setStaticRoute("/late", 200, [], Buffer.from("native"))
+  register(server)
   t.after(() => server.close())
   return server
 }
@@ -127,4 +134,32 @@ test("100 Continue follows the earlier reply while its request is unanswered", B
   const socket = await behindBodyEnd(t, () => undefined)
   socket.write(`${LAST_CHUNK}${EXPECTING}`)
   assert.deepEqual(await socket.read(3), [OK, "js-1", "HTTP/1.1 100"])
+})
+
+test("a route registered mid-read parks behind a request JS has not answered", BOUND, async (t) => {
+  const server = start(
+    t,
+    (ids, batch) => {
+      lateRoute(server)
+      setImmediate(() => {
+        for (const id of ids) answer(server, id, `js-${batch}`)
+      })
+    },
+    () => undefined,
+  )
+  const socket = client(t, server.port)
+  socket.write(`${post()}${LAST_CHUNK}${LATE}`)
+  assert.deepEqual(await socket.read(4), [OK, "js-1", OK, "native"])
+})
+
+test("a body that ends without a call into JS leaves native routes native", BOUND, async (t) => {
+  const server = start(t, (ids, batch) => {
+    for (const id of ids) answer(server, id, `js-${batch}`)
+  })
+  const socket = client(t, server.port)
+  socket.write(post())
+  assert.deepEqual(await socket.read(2), [OK, "js-1"])
+  // The request is answered already, so the end of its body is read and dropped.
+  socket.write(`${LAST_CHUNK}${LATE}`)
+  assert.deepEqual((await socket.read(4)).slice(2), [OK, "native"])
 })

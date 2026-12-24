@@ -18,7 +18,7 @@ impl HttpUvCallbacks {
     ) -> ConnAction {
         let mut close_after = false;
         let limits = st.limits;
-        let cached_date = (!st.routes.is_empty()).then(nifra_http::date::now_cached);
+        let mut cached_date = None;
 
         loop {
             if consumed >= read_buf.len() {
@@ -42,8 +42,10 @@ impl HttpUvCallbacks {
                     let mut over_held = false;
                     // Behind a call into JS, a native reply written now could leave ahead of one JS has
                     // queued, so the request goes to JS. A parked reply keeps its place.
-                    let fast_date =
-                        cached_date.filter(|_| has_h1_pending || st.queued_write_at.is_none());
+                    // That call can register the first route, so the table is asked on every request.
+                    let fast_date = (!st.routes.is_empty()
+                        && (has_h1_pending || st.queued_write_at.is_none()))
+                    .then(|| *cached_date.get_or_insert_with(nifra_http::date::now_cached));
                     let fast_hit = if let Some((sec, ref date_text)) = fast_date {
                         let can_fast_get =
                             req.method_idx == 0 && !req.is_ws_upgrade && !req.over_max_body;
