@@ -16715,8 +16715,8 @@
     "name": "RouteNode",
     "kind": "interface",
     "package": "@nifrajs/kit",
-    "signature": "export interface RouteNode<T> {\n    /** Exact-segment children keyed by literal segment. */\n    readonly staticChildren: Map<string, RouteNode<T>>;\n    /** Single `:param` child, if any. */\n    paramChild: RouteNode<T> | undefined;\n    mixedChildren: MixedChild<T>[] | undefined;\n    /** Catch-all `*` child, if any - always terminal. */\n    wildcardChild: RouteNode<T> | undefined;\n    /** Set once this node terminates one or more routes. */\n    terminal: Terminal<T> | undefined;\n}",
-    "doc": "/** One trie position with separate branches for each segment kind. */"
+    "signature": "export interface RouteNode<T> {\n    /** Text a path must carry here before anything below this node applies. */\n    text: string;\n    /** First character code of each static child, parallel to `children`. */\n    readonly heads: number[];\n    readonly children: RouteNode<T>[];\n    /** Single `:param` child, if any. */\n    paramChild: RouteNode<T> | undefined;\n    mixedChildren: MixedChild<T>[] | undefined;\n    /** Catch-all `*` child, if any - always terminal. */\n    wildcardChild: RouteNode<T> | undefined;\n    /** Set once this node terminates one or more routes. */\n    terminal: Terminal<T> | undefined;\n}",
+    "doc": "/** One position in the compressed tree. Static text is stored in runs that may span segments;\n * a parameter, mixed segment or wildcard only ever hangs off a run that ends in a separator. */"
   },
   {
     "name": "RouteParamsOf",
@@ -16988,22 +16988,22 @@
     "name": "Router",
     "kind": "class",
     "package": "@nifrajs/core",
-    "signature": "export declare class Router<T> {\n    private readonly root;\n    private readonly staticRoutes;\n    private readonly paramValuesScratch;\n    private dynamicCache;\n    constructor();\n    add(method: string, pattern: string | CompiledRoutePattern, payload: T): void;\n    find(method: string, path: string): RouterMatch<T>;\n    private findDynamic;\n    private maybeCacheDynamicMatch;\n}",
-    "doc": "/** Match registered routes by method and encoded path using a segment trie. */"
+    "signature": "export declare class Router<T> {\n    private readonly root;\n    private readonly staticRoutes;\n    /** One bit per static path length, modulo 32. Looking a new string up means hashing it, and\n     * most parameterized paths have a length no static route has. */\n    private staticLengths;\n    private dynamicCache;\n    /** Lookups left to skip the cache, and the current sample of how often it answers. */\n    private cacheRest;\n    private cacheProbes;\n    private cacheHits;\n    add(method: string, pattern: string | CompiledRoutePattern, payload: T): void;\n    find(method: string, path: string): RouterMatch<T>;\n    /** Rest the cache when it answered under half of the last sample, then sample again. */\n    private sampleCache;\n    private maybeCacheDynamicMatch;\n}",
+    "doc": "/** Match registered routes by method and encoded path using a compressed prefix tree. */"
   },
   {
     "name": "Router",
     "kind": "class",
     "package": "@nifrajs/kit",
-    "signature": "export declare class Router<T> {\n    private readonly root;\n    private readonly staticRoutes;\n    private readonly paramValuesScratch;\n    private dynamicCache;\n    constructor();\n    add(method: string, pattern: string | CompiledRoutePattern, payload: T): void;\n    find(method: string, path: string): RouterMatch<T>;\n    private findDynamic;\n    private maybeCacheDynamicMatch;\n}",
-    "doc": "/** Match registered routes by method and encoded path using a segment trie. */"
+    "signature": "export declare class Router<T> {\n    private readonly root;\n    private readonly staticRoutes;\n    /** One bit per static path length, modulo 32. Looking a new string up means hashing it, and\n     * most parameterized paths have a length no static route has. */\n    private staticLengths;\n    private dynamicCache;\n    /** Lookups left to skip the cache, and the current sample of how often it answers. */\n    private cacheRest;\n    private cacheProbes;\n    private cacheHits;\n    add(method: string, pattern: string | CompiledRoutePattern, payload: T): void;\n    find(method: string, path: string): RouterMatch<T>;\n    /** Rest the cache when it answered under half of the last sample, then sample again. */\n    private sampleCache;\n    private maybeCacheDynamicMatch;\n}",
+    "doc": "/** Match registered routes by method and encoded path using a compressed prefix tree. */"
   },
   {
     "name": "Router",
     "kind": "class",
     "package": "nifra",
-    "signature": "export declare class Router<T> {\n    private readonly root;\n    private readonly staticRoutes;\n    private readonly paramValuesScratch;\n    private dynamicCache;\n    constructor();\n    add(method: string, pattern: string | CompiledRoutePattern, payload: T): void;\n    find(method: string, path: string): RouterMatch<T>;\n    private findDynamic;\n    private maybeCacheDynamicMatch;\n}",
-    "doc": "/** Match registered routes by method and encoded path using a segment trie. */"
+    "signature": "export declare class Router<T> {\n    private readonly root;\n    private readonly staticRoutes;\n    /** One bit per static path length, modulo 32. Looking a new string up means hashing it, and\n     * most parameterized paths have a length no static route has. */\n    private staticLengths;\n    private dynamicCache;\n    /** Lookups left to skip the cache, and the current sample of how often it answers. */\n    private cacheRest;\n    private cacheProbes;\n    private cacheHits;\n    add(method: string, pattern: string | CompiledRoutePattern, payload: T): void;\n    find(method: string, path: string): RouterMatch<T>;\n    /** Rest the cache when it answered under half of the last sample, then sample again. */\n    private sampleCache;\n    private maybeCacheDynamicMatch;\n}",
+    "doc": "/** Match registered routes by method and encoded path using a compressed prefix tree. */"
   },
   {
     "name": "RouterContext",
@@ -17638,7 +17638,7 @@
     "kind": "const",
     "package": "@nifrajs/kit",
     "signature": "export declare const SLASH = 47;",
-    "doc": "/** ASCII path separator used during trie traversal. */"
+    "doc": "/** ASCII path separator used during tree traversal. */"
   },
   {
     "name": "SOLID_ERROR_CODES",
@@ -23768,8 +23768,8 @@
     "name": "createNode",
     "kind": "function",
     "package": "@nifrajs/kit",
-    "signature": "export declare function createNode<T>(): RouteNode<T>;",
-    "doc": "/** Allocate an empty trie position. */"
+    "signature": "export declare function createNode<T>(text?: string): RouteNode<T>;",
+    "doc": "/** Allocate an empty tree position. */"
   },
   {
     "name": "createNodeCompat",
@@ -26988,13 +26988,6 @@
     "package": "@nifrajs/kit",
     "signature": "export declare function matchMixedSegment(shape: MixedSegmentShape, segment: string, out: string[], checked?: readonly MixedPart[]): boolean;",
     "doc": "/** Capture one mixed segment without compiling user-supplied regular expressions. */"
-  },
-  {
-    "name": "matchNode",
-    "kind": "function",
-    "package": "@nifrajs/kit",
-    "signature": "export declare function matchNode<T>(node: RouteNode<T>, path: string, start: number, len: number, paramValues: string[]): Terminal<T> | undefined;",
-    "doc": "/** Descend a route trie with backtracking in segment specificity order. */"
   },
   {
     "name": "matchRoutePattern",
