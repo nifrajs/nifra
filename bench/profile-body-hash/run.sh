@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The body-hash lane, old and new router, across Node releases on one machine.
+# What changes between two Node releases for the body-hash lanes: throughput, CPU profiles, perf.
 set -euo pipefail
 out=${OUT:-profile-out}
-versions=${VERSIONS:-"26.13.0 26.15.1"}
+versions=${VERSIONS:-"26.15.0 26.15.1"}
 requests=${REQUESTS:-400000}
 rounds=${ROUNDS:-5}
 here=bench/profile-body-hash
@@ -10,19 +10,7 @@ pin_server=""
 pin_load=""
 if command -v taskset >/dev/null; then pin_server="taskset -c 0,1"; pin_load="taskset -c 2,3"; fi
 mkdir -p "$out/node" "$out/prof"
-bundle() {
-  bun build bench/http-realworld/serve-node-nifra.ts --target node --outfile "$out/$1.mjs" >/dev/null
-}
-router=packages/kit/src/router/router.ts
-bundle new
-cp "$here/router.old.ts" "$router"
-bun run build >/dev/null
-bundle old
-git checkout -q -- "$router"
-if cmp -s "$out/old.mjs" "$out/new.mjs"; then
-  echo "old and new bundles are identical" >&2
-  exit 1
-fi
+bun build bench/http-realworld/serve-node-nifra.ts --target node --outfile "$out/nifra.mjs" >/dev/null
 
 node_for() { echo "${NODE_BIN:-$out/node/node-v$1-linux-x64/bin/node}"; }
 if [ -z "${NODE_BIN:-}" ]; then
@@ -62,15 +50,21 @@ stop() {
   wait "$server" || true
 }
 
+# micro-* is the response write alone, with no framework.
+server_args() {
+  case $1 in
+    nifra) args=("$out/nifra.mjs" 3000 body) ;;
+    fastify) args=(bench/http-realworld/serve-node.ts fastify-body 3000) ;;
+    micro-*) args=("$here/micro.mjs" "${1#micro-}") ;;
+  esac
+}
+
 printf 'round\tnode\tserver\trps\tcpu_us_per_req\n' >"$out/results.tsv"
 warm=$((requests / 4))
 for r in $(seq "$rounds"); do
   for v in $versions; do
-    for s in nifra-old nifra-new fastify; do
-      case $s in
-        nifra-*) args=("$out/${s#nifra-}.mjs" 3000 body) ;;
-        *) args=(bench/http-realworld/serve-node.ts fastify-body 3000) ;;
-      esac
+    for s in nifra fastify micro-nifra micro-latin1 micro-fastify; do
+      server_args "$s"
       serve "$out/server.log" "$(node_for "$v")" "${args[@]}"
       load "$warm" >/dev/null
       rps=$(load "$requests" | jq '.summary.requestsPerSec | floor')
@@ -82,14 +76,26 @@ for r in $(seq "$rounds"); do
   done
 done
 
+# perf is best effort: it names the C++ and kernel time the JS profile lumps together.
+mkdir -p "$out/perf"
 for v in $versions; do
-  for b in old new; do
-    serve "$out/server.log" "$(node_for "$v")" --cpu-prof --cpu-prof-dir="$out/prof/$v-$b" "$out/$b.mjs" 3000 body
+  for s in nifra fastify micro-nifra; do
+    server_args "$s"
+    serve "$out/server.log" "$(node_for "$v")" --cpu-prof --cpu-prof-dir="$out/prof/$v-$s" "${args[@]}"
     load "$requests" >/dev/null
     stop
-    serve "$out/prof/deopt-$v-$b.log" "$(node_for "$v")" --trace-deopt "$out/$b.mjs" 3000 body
-    load "$requests" >/dev/null
-    stop
+    if command -v perf >/dev/null; then
+      serve "$out/server.log" "$(node_for "$v")" --perf-basic-prof "${args[@]}"
+      load "$warm" >/dev/null
+      sudo perf record -q -F 4999 -p "$server" -o "$out/perf.data" -- sleep 6 &
+      recorder=$!
+      load "$requests" >/dev/null
+      wait "$recorder" || true
+      sudo perf report -f -i "$out/perf.data" --no-children --sort dso,sym --percent-limit 0.3 \
+        >"$out/perf/$v-$s.txt" 2>/dev/null || true
+      sudo rm -f "$out/perf.data"
+      stop
+    fi
   done
 done
 rm -rf "$out/node"
