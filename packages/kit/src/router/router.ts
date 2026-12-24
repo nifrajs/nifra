@@ -179,7 +179,8 @@ export function buildParams(
 ): Record<string, string> {
   const len = names.length
   if (len === 0) return EMPTY_PARAMS
-  if (len === 1) return { [names[0]!]: values[0]! }
+  // Assigned even for one name: on V8 a computed key in a literal costs several times more once
+  // routes use different names. Assignment is safe because registration refuses `__proto__`.
   const params: Record<string, string> = {}
   for (let i = 0; i < len; i++) {
     // names and values align: one value was pushed per param/wildcard node along
