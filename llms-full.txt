@@ -3957,6 +3957,9 @@ partial prerendering.
 True HMR in dev for all five (`@nifrajs/web/vite`) - see
 Dev & HMR.
 
+To write islands in Rust or Blood instead of a JavaScript framework, see
+Rust and Blood frontends.
+
 ### One line changes
 
 The adapter is the only framework-specific choice on the server. Swap it and the entire app -
@@ -18379,13 +18382,13 @@ it reflects exactly what the routes declare, not hand-authored prose.
 
 ## Nifra - Verification ladder
 
-> Five cumulative levels, from a typed contract to contract-derived invariant tests, that say what a Nifra project actually proves.
+> Six cumulative levels, from a typed contract to formal proofs, that say what a Nifra project actually proves.
 
 "It compiles" and "it is secure" are different claims. The ladder makes the difference
-legible: five levels, each earned, so a project can state what it proves instead of what it
+legible: six levels, each earned, so a project can state what it proves instead of what it
 hopes.
 
-### The five levels
+### The six levels
 
 Levels are **cumulative**. A level only counts when every level below it holds,
 so `achieved` is the highest rung with unbroken support underneath, and it is
@@ -18411,6 +18414,10 @@ evidence, effects, and response classification it was emitted from.
 **L4 invariant-tested** - contract-derived invariants ran against an isolated
 executor with nothing skipped.
 
+-
+**L5 formally verified** - the proof obligations are discharged by the Z3
+solver and the model checkers, and a current Proof Certificate records them.
+
 ### Run it
 
 ```sh
@@ -18430,6 +18437,7 @@ L1  route assurance       ok
 L2  capability lockfile   ok
 L3  route manifest        FAIL  manifest drifted from routes: run `nifra manifest emit`
 L4  invariant-tested      FAIL  no isolated invariant executor configured
+L5  formally verified     FAIL  NF-V301: Proof Certificate missing (nifra.proof.json)
 
 achieved: 2
 ```
@@ -18440,7 +18448,7 @@ the build fails when a change quietly costs you a rung.
 
 ### Wiring the levels
 
-L0 needs nothing. L1 through L4 hang off `nifra.assurance.ts`, and each one you
+L0 needs nothing. L1 through L5 hang off `nifra.assurance.ts`, and each one you
 configure is a level you can start claiming.
 
 ```ts
@@ -18560,11 +18568,391 @@ export default defineAssuranceConfig({
 })
 ```
 
+### L5: formal verification
+
+L4 tries many inputs. L5 proves a property for every input the proof covers, and returns a
+counterexample when it does not hold. The CLI includes the verifier. Add
+`@nifrajs/verify` to write proofs of your own, and install
+[Z3](https://github.com/Z3Prover/z3); set `NIFRA_Z3_PATH` when the
+binary is not in a standard place.
+
+```sh
+bun add -d @nifrajs/verify
+```
+
+#### What gets checked
+
+-
+Modules marked `"use nifra-verified"` must stay inside a TypeScript subset the
+prover can model.
+
+- Policy and contract proofs, solved by Z3.
+
+- Frontend state machines and predictive UI convergence, explored by a model checker.
+
+- A static check that SQL queries are scoped to a tenant.
+
+With `verification.auto`, obligations are extracted from your code without extra
+proof files. Write a proof yourself for an invariant only your domain knows:
+
+```ts
+// backend/policy.ts
+"use nifra-verified"
+
+// Automatic extraction reads named interfaces, not inline object types.
+export interface OrderActor {
+  readonly tenantId: string
+  readonly role: "admin" | "member" | "guest"
+}
+
+export interface OrderResource {
+  readonly tenantId: string
+}
+
+export function canReadOrder(actor: OrderActor, resource: OrderResource): boolean {
+  return actor.role !== "guest" && actor.tenantId === resource.tenantId
+}
+
+export function refundBalance(balance: number, amount: number): { readonly remaining: number } {
+  return { remaining: balance - amount }
+}
+```
+
+```ts
+// nifra.assurance.ts
+// doc-check: skip - the backend and policy modules are app-specific
+import { defineAssuranceConfig } from "@nifrajs/core/assurance"
+import { defineContractProof, v } from "@nifrajs/verify"
+import { backend } from "./backend/app.ts"
+import { refundBalance } from "./backend/policy.ts"
+
+const refundProof = defineContractProof({
+  id: "orders.refund.non-negative-balance",
+  module: "backend/policy.ts",
+  input: { balance: v.int({ min: 0 }), amount: v.int({ min: 0 }) },
+  requires: (balance, amount) => amount <= balance,
+  handler: refundBalance,
+  ensures: (balance, amount, result) =>
+    result.remaining >= 0 && result.remaining + amount === balance,
+})
+
+export default defineAssuranceConfig({
+  source: backend,
+  policy: { rules: [{ name: "verified-api", match: {}, require: [] }] },
+  // Only what L5 adds. L2 to L4 still need capabilities, manifest and invariants, as above.
+  verification: {
+    // On by default: obligations are also extracted from your code.
+    auto: true,
+    proofs: [refundProof],
+  },
+})
+```
+
+#### Run it
+
+```sh
+# Prove everything and write nifra.proof.json.
+nifra verify --emit-cert
+
+# Fail unless the committed certificate still matches the source.
+nifra verify --verify-cert
+
+# The full ladder, L0 through L5.
+nifra levels --min 5
+```
+
+`--sign <key-ref>` signs the certificate with Ed25519, and
+`requireSignature` makes L5 fail without a valid signature.
+`--sarif` writes diagnostics for code scanning. `requireRouteProofs`
+makes every matching route carry a proof. `nifra verify` no longer runs your
+package scripts; use `nifra verify --release` for that.
+
+#### What a pass does not mean
+
+-
+Model checks are bounded: they cover the states and inputs the proof declares, up to
+`maxStates`.
+
+-
+Reachability is not termination. Proving that some path leads back to idle does not prove
+that every run settles.
+
+-
+Declared boundaries around external I/O are assumptions. The certificate lists them as
+assumed, not proved.
+
+`examples/verified-app` reaches L5 across a backend and a frontend.
+`@nifrajs/verify-core` is the same engine without the Nifra adapter.
+
 ### For coding agents
 
 The `nifra_levels` MCP tool returns the same
 `{ achieved, levels[] }` report. An agent can read what its change proved, and a
-level that regressed comes back with the reason it broke.
+level that regressed comes back with the reason it broke. `nifra_verify` returns
+`NF-V###` diagnostics with counterexamples or the shortest failing trace. Signing
+is available from the CLI only.
+
+## Nifra - Rust and Blood frontends
+
+> Server-rendered native HTML with Rust or Blood WebAssembly islands, a shared binary DOM bridge and contract types generated from your route schemas.
+
+Write the interactive parts of a page in Rust or Blood, compiled to WebAssembly. The server
+still renders real HTML, and routing, auth, CSRF, body limits and data loading stay in Nifra.
+
+### Which one
+
+Package
+Island language
+Status
+
+`@nifrajs/web-rust`
+
+Rust
+The guest crates are used from the repository; they are not on crates.io.
+
+`@nifrajs/web-blood`
+
+[Blood](https://github.com/anomalyco/blood)
+
+Experimental. Blood is pre-alpha, with no backward compatibility before 1.0, known
+ownership-checker gaps and unaudited cryptography and TLS.
+
+```sh
+bun add @nifrajs/web-rust
+
+# Blood releases are published under the experimental dist-tag.
+bun add @nifrajs/web-blood@experimental
+```
+
+### How it fits together
+
+-
+The adapter renders pages from `html` templates on the server, with layouts,
+keep-alive and
+partial prerendering.
+
+-
+An island wraps server-rendered markup. Its `.wasm` module loads according to the
+island strategy and attaches to that markup. See
+Islands.
+
+-
+The module changes the DOM through a bounds-checked binary bridge that both packages share.
+
+[!WARNING] Load only modules you built or fully trust. The bridge parses a module's template
+HTML into the live page, so inline event handlers in it run. A CSP without
+`'unsafe-inline'` in `script-src` blocks them.
+
+### Rust
+
+#### Server and client
+
+```ts
+import { server } from "@nifrajs/core/server"
+import { renderPage } from "@nifrajs/web"
+import { html, type RustRenderResult, rustAdapter } from "@nifrajs/web-rust"
+import { rustIsland } from "@nifrajs/web-rust/islands"
+
+const Layout = ({ children }: { children?: RustRenderResult }) => html`
+  <main id="main-content">${children}</main>
+`
+
+const Page = ({ data }: { data: { totalRows: number } }) => html`
+  <section>
+    ${rustIsland({
+      name: "market-grid",
+      wasmUrl: "/assets/app.wasm",
+      strategy: "load",
+      props: { totalRows: data.totalRows },
+      children: html`<div role="grid" aria-rowcount="${data.totalRows}">Loading...</div>`,
+    })}
+  </section>
+`
+
+export const app = server().get("/", () =>
+  renderPage({
+    adapter: rustAdapter,
+    chain: [Layout, Page],
+    data: { totalRows: 100_000 },
+    clientEntry: "/client.js",
+    title: "Market",
+  }),
+)
+```
+
+```ts
+// client.ts
+// doc-check: skip - browser entry; the sample checker has no DOM lib
+import { hydrateRustIslands } from "@nifrajs/web-rust/islands"
+
+hydrateRustIslands(document)
+```
+
+Your server also serves the two assets the page asks for: `/client.js`, bundled
+from `client.ts`, and `/assets/app.wasm`, the crate's build output.
+`examples/web-rust/server.ts` does both.
+
+#### The island crate
+
+```text
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Paths into a checkout of the nifra repository.
+nifra-ui-reactive = { path = "../nifra/native/nifra-engine/crates/nifra-ui-reactive" }
+nifra-ui-dom = { path = "../nifra/native/nifra-engine/crates/nifra-ui-dom" }
+nifra-ui-macro = { path = "../nifra/native/nifra-engine/crates/nifra-ui-macro" }
+```
+
+`template!` splits static HTML from dynamic slots at compile time, and the build
+fails on a missing `alt`, an unlabeled icon button, a clickable
+`<div>` without a role and tab index, nested interactive elements or invalid
+ARIA attributes.
+
+```text
+use nifra_ui_dom::TemplateSpec;
+use nifra_ui_macro::template;
+
+const COUNTER_TPL: TemplateSpec = template! {
+    <div class="counter-island">
+        <button type="button" aria-label="Decrement count" on:click={0}>"-"</button>
+        <output aria-live="polite">{1}</output>
+        <button type="button" aria-label="Increment count" on:click={2}>"+"</button>
+    </div>
+};
+```
+
+```sh
+cargo build --release --target wasm32-unknown-unknown
+```
+
+`examples/web-rust` is a complete app with the crate, the server, a 100,000-row
+`VirtualList` and a canvas heatmap island (
+`@nifrajs/web-rust/canvas`) for views that need thousands of primitives.
+
+### Blood
+
+You need Blood 0.0.19, Clang 16 or newer and `wasm-ld`.
+
+#### Server
+
+```ts
+import { bloodIsland, createBloodAdapter, html } from "@nifrajs/web-blood"
+
+export const adapter = createBloodAdapter({ wasmUrl: "/assets/nifra_blood_counter.wasm" })
+
+export const Page = ({ data }: { readonly data: { readonly initial: number } }) => html`
+  <section>
+    ${bloodIsland({
+      name: "counter",
+      wasmUrl: "/assets/nifra_blood_counter.wasm",
+      strategy: "visible",
+      props: { initial: data.initial },
+      // The island walks this exact shape, so keep it free of whitespace between tags.
+      children: html`<div><button type="button">-</button><output>${data.initial}</output><button type="button">+</button></div>`,
+    })}
+  </section>
+`
+```
+
+#### Build
+
+```ts
+// build.ts
+import { buildBloodWasmCommand } from "@nifrajs/web-blood/plugin"
+
+const plan = buildBloodWasmCommand({
+  manifestPath: `${import.meta.dir}/package.blood`,
+  packageName: "nifra-blood-counter",
+  optimizeWasm: false,
+})
+
+// The planner does not run the compiler; your build script does.
+for (const args of [plan.checkArgs, plan.buildArgs]) {
+  const run = Bun.spawnSync(["blood", ...args], {
+    cwd: plan.cwd,
+    stdout: "inherit",
+    stderr: "inherit",
+  })
+  if (run.exitCode !== 0) process.exit(run.exitCode ?? 1)
+}
+```
+
+In the browser entry, call `hydrateBloodIslands(document)` from
+`@nifrajs/web-blood/islands`. `examples/web-blood` is a working counter
+island, including the Blood encoder for the DOM bridge.
+
+#### What a module imports and exports
+
+Direction
+Name
+Purpose
+
+import
+
+`env.nifra_flush`, `env.nifra_init_strings`
+
+Declared with `extern service`; needs
+`ld_flags: ["--allow-undefined"]`.
+
+export
+
+`nifra_init_props(json: [u8])`
+
+Receives the island props.
+
+export
+
+`on_evt(event, handler, key, mods) -> i32`
+
+A non-zero result prevents the default action.
+
+export
+
+`blood_alloc`, `blood_free`
+
+Emitted by Blood; the loader places strings with them.
+
+Blood has no mutable globals, so an island keeps its state in what it binds, such as handler
+ids. A Blood island cannot handle input or change events: the loader throws on one.
+
+#### Blood safety controls
+
+-
+`.wasm` URLs must be same-origin unless an HTTPS origin is allowlisted.
+
+-
+Island props are capped in bytes, depth and key count, and prototype keys are rejected.
+
+-
+Release builds use an isolated `--db` store, and `nifra check` fails on
+git-tracked `.blood/` files.
+
+-
+Call `auditBloodBrowserEffects` from your build script to catch host I/O or
+unaudited crypto in modules meant for the browser.
+
+### Types from your route schemas
+
+`nifra contracts snapshot` generates types for the island from each route's
+`response`, `body`, `params` and `query` schemas,
+so a backend change that the island does not handle fails to compile. Run it once in a new
+project: it also writes `contracts.lock.json`, and with that lock present
+`nifra check` refreshes the types too.
+
+Project uses
+Generated file
+
+`@nifrajs/web-rust`
+
+`.nifra/rust-contracts/mod.rs` (`serde` structs)
+
+`@nifrajs/web-blood`
+
+`.nifra/blood-contracts/contracts.blood`
+
+Bridge and option errors are listed in Error codes.
 
 ## Nifra - WebMCP & predictive UI
 

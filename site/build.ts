@@ -113,8 +113,11 @@ writeFileSync(
   `${dist}/_routes.json`,
   `${JSON.stringify({ version: 1, include: ["/*"], exclude }, null, 2)}\n`,
 )
-// The nano lane merged into islands; old links land on the page that replaced it.
-writeFileSync(`${dist}/_redirects`, "/docs/nano /docs/islands 301\n")
+// Removed pages whose old links, feed permalinks included, land on what replaced them.
+writeFileSync(
+  `${dist}/_redirects`,
+  "/docs/nano /docs/islands 301\n/blog/elysia-2-aot-measured /blog 301\n",
+)
 const securityHeaders = Object.entries(SECURITY_HEADERS).map(
   ([name, value]) => `  ${name}: ${value}`,
 )

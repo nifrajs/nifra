@@ -28,13 +28,6 @@ export const POSTS: readonly Post[] = [
       "A Node HTTP server that first touches AsyncContextFrame after its tick loop is hot pays for it on every tick. How we found it, what ruled out the kernel and the payload, and the one-line fix.",
   },
   {
-    slug: "elysia-2-aot-measured",
-    date: "2026-09-30",
-    title: "We measured Elysia 2's AOT mode before deciding not to copy it",
-    summary:
-      "The Elysia 2 beta moves code generation to build time. Steady state, cold start, bundle size, and a deliberately worst-case route, measured against Nifra - with our bias disclosed.",
-  },
-  {
     slug: "optimizations-we-rejected",
     date: "2026-09-30",
     title: "Three optimizations we built, measured, and deleted",
