@@ -26451,13 +26451,6 @@
     "doc": "/** Capture one mixed segment without compiling user-supplied regular expressions. */"
   },
   {
-    "name": "matchNode",
-    "kind": "function",
-    "package": "@nifrajs/kit",
-    "signature": "export declare function matchNode<T>(node: RouteNode<T>, path: string, at: number, len: number, paramValues: string[]): Terminal<T> | undefined;",
-    "doc": "/** Match below a node whose own text ends at `at`, backtracking in segment specificity order:\n * static text, mixed segments, a parameter, then a wildcard. */"
-  },
-  {
     "name": "matchRoutePattern",
     "kind": "function",
     "package": "@nifrajs/core",

@@ -4940,8 +4940,6 @@ _No named exports (side-effect entrypoint)._
   Allocate an empty tree position.
 - **isRegistrableMethod** _(function)_ - `isRegistrableMethod: (method: string) => boolean`
   Check the route method grammar and exclude methods reserved by the transport.
-- **matchNode** _(function)_ - `matchNode: <T>(node: RouteNode<T>, path: string, at: number, len: number, paramValues: string[]) => Terminal<T> | undefined`
-  Match below a node whose own text ends at `at`, backtracking in segment specificity order: static text, mixed segments, a parameter, then a wildcard.
 - **resolve** _(function)_ - `resolve: <T>(terminal: Terminal<T>, method: string, params: Record<string, string>) => RouterMatch<T>`
   Resolve a method against the handlers registered at a terminal.
 - **sameNames** _(function)_ - `sameNames: (a: readonly string[], b: readonly string[]) => boolean`
