@@ -5342,34 +5342,6 @@
     "doc": "/** The cookie name nifra uses for draft/preview mode. */"
   },
   {
-    "name": "DYNAMIC_MATCH_CACHE_CHARS",
-    "kind": "const",
-    "package": "@nifrajs/kit",
-    "signature": "export declare const DYNAMIC_MATCH_CACHE_CHARS: number;",
-    "doc": "/** Total character budget for dynamic cache keys. */"
-  },
-  {
-    "name": "DYNAMIC_MATCH_CACHE_MAX",
-    "kind": "const",
-    "package": "@nifrajs/kit",
-    "signature": "export declare const DYNAMIC_MATCH_CACHE_MAX = 2048;",
-    "doc": "/** Maximum number of admitted dynamic path matches per router. */"
-  },
-  {
-    "name": "DYNAMIC_MATCH_PENDING_CHARS",
-    "kind": "const",
-    "package": "@nifrajs/kit",
-    "signature": "export declare const DYNAMIC_MATCH_PENDING_CHARS = 512;",
-    "doc": "/** Longest path eligible for dynamic cache admission. */"
-  },
-  {
-    "name": "DYNAMIC_MATCH_PENDING_MAX",
-    "kind": "const",
-    "package": "@nifrajs/kit",
-    "signature": "export declare const DYNAMIC_MATCH_PENDING_MAX = 256;",
-    "doc": "/** Maximum number of distinct paths awaiting a repeat hit. */"
-  },
-  {
     "name": "DataAccess",
     "kind": "type",
     "package": "@nifrajs/core",
@@ -6477,20 +6449,6 @@
     "package": "@nifrajs/web",
     "signature": "export interface DynamicBoundaryBatch {\n    readonly initial: BoundaryStates;\n    readonly pending: ReadonlyArray<PendingBoundary>;\n    /** Resolves to final per-boundary states for non-streaming consumers and tests. */\n    readonly complete: Promise<BoundaryStates>;\n}",
     "doc": "/** Runtime handles for a concurrent boundary batch. `initial` is renderable immediately. */"
-  },
-  {
-    "name": "DynamicMatchCacheEntry",
-    "kind": "interface",
-    "package": "@nifrajs/kit",
-    "signature": "export interface DynamicMatchCacheEntry<T> {\n    readonly terminal: Terminal<T>;\n    readonly values: readonly string[];\n}",
-    "doc": "/** Terminal and raw captures reusable for one dynamic path. */"
-  },
-  {
-    "name": "DynamicMatchCacheState",
-    "kind": "interface",
-    "package": "@nifrajs/kit",
-    "signature": "export interface DynamicMatchCacheState<T> {\n    cache: Map<string, DynamicMatchCacheEntry<T>> | undefined;\n    /** Total length of the cached paths. */\n    chars: number;\n    /** Bounded 2-hit admission window so interleaved hot dynamic paths still promote to cache. */\n    pending: Set<string> | undefined;\n}",
-    "doc": "/** Per-router admission window and bounded cache for repeated path matches. */"
   },
   {
     "name": "E2EApp",
@@ -16463,8 +16421,8 @@
     "name": "RouteNode",
     "kind": "interface",
     "package": "@nifrajs/kit",
-    "signature": "export interface RouteNode<T> {\n    /** Exact-segment children keyed by literal segment. */\n    readonly staticChildren: Map<string, RouteNode<T>>;\n    /** Single `:param` child, if any. */\n    paramChild: RouteNode<T> | undefined;\n    mixedChildren: MixedChild<T>[] | undefined;\n    /** Catch-all `*` child, if any - always terminal. */\n    wildcardChild: RouteNode<T> | undefined;\n    /** Set once this node terminates one or more routes. */\n    terminal: Terminal<T> | undefined;\n}",
-    "doc": "/** One trie position with separate branches for each segment kind. */"
+    "signature": "export interface RouteNode<T> {\n    /** Text a path must carry here before anything below this node applies. */\n    text: string;\n    /** First character code of each static child, parallel to `children`. */\n    readonly heads: number[];\n    readonly children: RouteNode<T>[];\n    /** Single `:param` child, if any. */\n    paramChild: RouteNode<T> | undefined;\n    mixedChildren: MixedChild<T>[] | undefined;\n    /** Catch-all `*` child, if any - always terminal. */\n    wildcardChild: RouteNode<T> | undefined;\n    /** Set once this node terminates one or more routes. */\n    terminal: Terminal<T> | undefined;\n}",
+    "doc": "/** One position in the compressed tree. Static text is stored in runs that may span segments;\n * a parameter, mixed segment or wildcard only ever hangs off a run that ends in a separator. */"
   },
   {
     "name": "RouteParamsOf",
@@ -16736,8 +16694,8 @@
     "name": "Router",
     "kind": "class",
     "package": "@nifrajs/kit",
-    "signature": "export declare class Router<T> {\n    private readonly root;\n    private readonly staticRoutes;\n    private readonly paramValuesScratch;\n    private dynamicCache;\n    constructor();\n    add(method: string, pattern: string | CompiledRoutePattern, payload: T): void;\n    find(method: string, path: string): RouterMatch<T>;\n    private findDynamic;\n    private maybeCacheDynamicMatch;\n}",
-    "doc": "/** Match registered routes by method and encoded path using a segment trie. */"
+    "signature": "export declare class Router<T> {\n    private readonly root;\n    private readonly staticRoutes;\n    /** One bit per static path length, modulo 32. Looking a new string up means hashing it, and\n     * most parameterized paths have a length no static route has. */\n    private staticLengths;\n    add(method: string, pattern: string | CompiledRoutePattern, payload: T): void;\n    find(method: string, path: string): RouterMatch<T>;\n}",
+    "doc": "/** Match registered routes by method and encoded path using a compressed prefix tree. */"
   },
   {
     "name": "RouterContext",
@@ -17358,7 +17316,7 @@
     "kind": "const",
     "package": "@nifrajs/kit",
     "signature": "export declare const SLASH = 47;",
-    "doc": "/** ASCII path separator used during trie traversal. */"
+    "doc": "/** ASCII path separator used during tree traversal. */"
   },
   {
     "name": "SOLID_ERROR_CODES",
@@ -23299,8 +23257,8 @@
     "name": "createNode",
     "kind": "function",
     "package": "@nifrajs/kit",
-    "signature": "export declare function createNode<T>(): RouteNode<T>;",
-    "doc": "/** Allocate an empty trie position. */"
+    "signature": "export declare function createNode<T>(text?: string): RouteNode<T>;",
+    "doc": "/** Allocate an empty tree position. */"
   },
   {
     "name": "createNodeCompat",
@@ -26454,8 +26412,8 @@
     "name": "matchNode",
     "kind": "function",
     "package": "@nifrajs/kit",
-    "signature": "export declare function matchNode<T>(node: RouteNode<T>, path: string, start: number, len: number, paramValues: string[]): Terminal<T> | undefined;",
-    "doc": "/** Descend a route trie with backtracking in segment specificity order. */"
+    "signature": "export declare function matchNode<T>(node: RouteNode<T>, path: string, at: number, len: number, paramValues: string[]): Terminal<T> | undefined;",
+    "doc": "/** Match below a node whose own text ends at `at`, backtracking in segment specificity order:\n * static text, mixed segments, a parameter, then a wildcard. */"
   },
   {
     "name": "matchRoutePattern",

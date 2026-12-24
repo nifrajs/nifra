@@ -1748,7 +1748,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **RouteSchema** _(interface)_ - `interface RouteSchema`
   Per-route input schemas. Each is any Standard Schema (zod/valibot/arktype/…).
 - **Router** _(class)_ - `class Router<T>`
-  Match registered routes by method and encoded path using a segment trie.
+  Match registered routes by method and encoded path using a compressed prefix tree.
 - **RouterMatch** _(type)_ - `type RouterMatch<T>`
   A method-specific route match or the reason dispatch must continue.
 - **RunningServer** _(interface)_ - `interface RunningServer`
@@ -3169,7 +3169,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **RouteMethod** _(type)_ - `type RouteMethod = Method | (string & {})`
   A built-in or application-defined route method.
 - **Router** _(class)_ - `class Router<T>`
-  Match registered routes by method and encoded path using a segment trie.
+  Match registered routes by method and encoded path using a compressed prefix tree.
 - **RouterMatch** _(type)_ - `type RouterMatch<T>`
   A method-specific route match or the reason dispatch must continue.
 - **isRegistrableMethod** _(function)_ - `isRegistrableMethod: (method: string) => boolean`
@@ -3389,7 +3389,7 @@ Every public export of every package and documented subpath - name, kind, signat
 - **RouteSchema** _(interface)_ - `interface RouteSchema`
   Per-route input schemas. Each is any Standard Schema (zod/valibot/arktype/…).
 - **Router** _(class)_ - `class Router<T>`
-  Match registered routes by method and encoded path using a segment trie.
+  Match registered routes by method and encoded path using a compressed prefix tree.
 - **RouterMatch** _(type)_ - `type RouterMatch<T>`
   A method-specific route match or the reason dispatch must continue.
 - **RunningServer** _(interface)_ - `interface RunningServer`
@@ -4904,18 +4904,6 @@ _No named exports (side-effect entrypoint)._
 
 ### `@nifrajs/kit/router`
 
-- **DYNAMIC_MATCH_CACHE_CHARS** _(const)_ - `DYNAMIC_MATCH_CACHE_CHARS: number`
-  Total character budget for dynamic cache keys.
-- **DYNAMIC_MATCH_CACHE_MAX** _(const)_ - `DYNAMIC_MATCH_CACHE_MAX: 2048`
-  Maximum number of admitted dynamic path matches per router.
-- **DYNAMIC_MATCH_PENDING_CHARS** _(const)_ - `DYNAMIC_MATCH_PENDING_CHARS: 512`
-  Longest path eligible for dynamic cache admission.
-- **DYNAMIC_MATCH_PENDING_MAX** _(const)_ - `DYNAMIC_MATCH_PENDING_MAX: 256`
-  Maximum number of distinct paths awaiting a repeat hit.
-- **DynamicMatchCacheEntry** _(interface)_ - `interface DynamicMatchCacheEntry<T>`
-  Terminal and raw captures reusable for one dynamic path.
-- **DynamicMatchCacheState** _(interface)_ - `interface DynamicMatchCacheState<T>`
-  Per-router admission window and bounded cache for repeated path matches.
 - **EMPTY_PARAMS** _(const)_ - `EMPTY_PARAMS: Record<string, string>`
   Shared immutable result for routes without captures.
 - **METHODS** _(const)_ - `METHODS: readonly ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "QUERY"]`
@@ -4925,23 +4913,23 @@ _No named exports (side-effect entrypoint)._
 - **RouteMethod** _(type)_ - `type RouteMethod = Method | (string & {})`
   A built-in or application-defined route method.
 - **RouteNode** _(interface)_ - `interface RouteNode<T>`
-  One trie position with separate branches for each segment kind.
+  One position in the compressed tree. Static text is stored in runs that may span segments; a parameter, mixed segment or wildcard only ever hangs off a run that ends in a separator.
 - **Router** _(class)_ - `class Router<T>`
-  Match registered routes by method and encoded path using a segment trie.
+  Match registered routes by method and encoded path using a compressed prefix tree.
 - **RouterMatch** _(type)_ - `type RouterMatch<T>`
   A method-specific route match or the reason dispatch must continue.
 - **SLASH** _(const)_ - `SLASH: 47`
-  ASCII path separator used during trie traversal.
+  ASCII path separator used during tree traversal.
 - **Terminal** _(interface)_ - `interface Terminal<T>`
   Registered method handlers sharing one path and capture order.
 - **buildParams** _(function)_ - `buildParams: (names: readonly string[], values: readonly string[]) => Record<string, string>`
   Pair captured values with a terminal's ordered names.
-- **createNode** _(function)_ - `createNode: <T>() => RouteNode<T>`
-  Allocate an empty trie position.
+- **createNode** _(function)_ - `createNode: <T>(text?: string) => RouteNode<T>`
+  Allocate an empty tree position.
 - **isRegistrableMethod** _(function)_ - `isRegistrableMethod: (method: string) => boolean`
   Check the route method grammar and exclude methods reserved by the transport.
-- **matchNode** _(function)_ - `matchNode: <T>(node: RouteNode<T>, path: string, start: number, len: number, paramValues: string[]) => Terminal<T> | undefined`
-  Descend a route trie with backtracking in segment specificity order.
+- **matchNode** _(function)_ - `matchNode: <T>(node: RouteNode<T>, path: string, at: number, len: number, paramValues: string[]) => Terminal<T> | undefined`
+  Match below a node whose own text ends at `at`, backtracking in segment specificity order: static text, mixed segments, a parameter, then a wildcard.
 - **resolve** _(function)_ - `resolve: <T>(terminal: Terminal<T>, method: string, params: Record<string, string>) => RouterMatch<T>`
   Resolve a method against the handlers registered at a terminal.
 - **sameNames** _(function)_ - `sameNames: (a: readonly string[], b: readonly string[]) => boolean`
@@ -10348,7 +10336,7 @@ _No named exports (side-effect entrypoint)._
 - **RouteSchema** _(interface)_ - `interface RouteSchema`
   Per-route input schemas. Each is any Standard Schema (zod/valibot/arktype/…).
 - **Router** _(class)_ - `class Router<T>`
-  Match registered routes by method and encoded path using a segment trie.
+  Match registered routes by method and encoded path using a compressed prefix tree.
 - **RouterMatch** _(type)_ - `type RouterMatch<T>`
   A method-specific route match or the reason dispatch must continue.
 - **RunningServer** _(interface)_ - `interface RunningServer`

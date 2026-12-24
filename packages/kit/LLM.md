@@ -29,7 +29,7 @@ Shared HTTP primitives for Nifra servers.
 - **browserPathSegment** _(function)_ - `browserPathSegment: (value: string) => string` · from `@nifrajs/kit/pattern`
 - **buildParams** _(function)_ - `buildParams: (names: readonly string[], values: readonly string[]) => Record<string, string>` · from `@nifrajs/kit/router`
 
-_…and 183 more - see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md#nifrajskit) for the complete list._
+_…and 177 more - see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md#nifrajskit) for the complete list._
 
 ## Footguns
 
