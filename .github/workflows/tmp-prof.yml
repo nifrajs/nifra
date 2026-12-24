@@ -29,7 +29,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -qy "linux-tools-$(uname -r)" || sudo apt-get install -qy linux-tools-azure
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-          sudo ln -sf "$(ls /usr/lib/linux-tools*/*/perf | head -1)" /usr/local/bin/perf
+          sudo ln -sf "$(find /usr/lib/linux*tools* -name perf -type f | head -1)" /usr/local/bin/perf
           perf --version
       - run: bun install --frozen-lockfile
       - run: bun run build
