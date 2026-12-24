@@ -144,17 +144,37 @@ function insertText<T>(node: RouteNode<T>, text: string): RouteNode<T> {
   }
   return insertText(child, text.slice(shared))
 }
+// The params of the match being built. A match is synchronous and only a successful branch writes,
+// so one slot serves every router and a dead end leaves nothing to undo.
+let captured: Record<string, string> = EMPTY_PARAMS
+let unfilled = 0
+
+/** Start the params of a matched route, with its keys already in declaration order. */
+function open<T>(terminal: Terminal<T>): Terminal<T> {
+  const names = terminal.paramNames
+  unfilled = names.length
+  captured = unfilled === 0 ? EMPTY_PARAMS : {}
+  // Values arrive last-first as the match returns; one key alone needs no placeholder.
+  if (unfilled > 1) for (let i = 0; i < unfilled; i++) captured[names[i]!] = ""
+  return terminal
+}
+/** Store the value of the last param still empty. */
+function fill<T>(terminal: Terminal<T>, value: string): void {
+  // Assigned, not a computed-key literal, which V8 makes several times slower once routes use
+  // different names. Assignment is safe because registration refuses `__proto__`.
+  captured[terminal.paramNames[--unfilled]!] = value
+}
+
 /** Match below a node whose own text ends at `at`, backtracking in segment specificity order:
  * static text, mixed segments, a parameter, then a wildcard. */
-export function matchNode<T>(
+function matchNode<T>(
   node: RouteNode<T>,
   path: string,
   at: number,
   len: number,
-  paramValues: string[],
 ): Terminal<T> | undefined {
   if (at === len) {
-    if (node.terminal !== undefined) return node.terminal
+    if (node.terminal !== undefined) return open(node.terminal)
   } else {
     const head = path.charCodeAt(at)
     const heads = node.heads
@@ -169,7 +189,7 @@ export function matchNode<T>(
         same = text.charCodeAt(k) === path.charCodeAt(at + k)
       }
       if (same) {
-        const found = matchNode(child, path, end, len, paramValues)
+        const found = matchNode(child, path, end, len)
         if (found !== undefined) return found
       }
       break
@@ -189,26 +209,28 @@ export function matchNode<T>(
     const seg = path.slice(at, end)
     if (mixedChildren !== undefined) {
       for (const child of mixedChildren) {
-        if (!matchMixedSegment(child.shape, seg, paramValues, child.checked)) continue
-        const found = matchNode(child.node, path, end, len, paramValues)
-        if (found !== undefined) return found
-        // Backtrack: a mixed segment pushed a value per parameter, not a single one, so unwind
-        // exactly that many or every later param reads a value of an abandoned branch.
-        for (let i = 1; i < child.shape.length; i++) paramValues.pop()
+        const values: string[] = []
+        if (!matchMixedSegment(child.shape, seg, values, child.checked)) continue
+        const found = matchNode(child.node, path, end, len)
+        if (found === undefined) continue
+        for (let i = values.length - 1; i >= 0; i--) fill(found, values[i]!)
+        return found
       }
     }
     if (paramChild !== undefined) {
-      paramValues.push(seg)
-      const found = matchNode(paramChild, path, end, len, paramValues)
-      if (found !== undefined) return found
-      paramValues.pop()
+      const found = matchNode(paramChild, path, end, len)
+      if (found !== undefined) {
+        fill(found, seg)
+        return found
+      }
     }
   }
 
   const wildcard = node.wildcardChild
   if (wildcard !== undefined && wildcard.terminal !== undefined) {
     // Capture the rest of the path verbatim from this segment's start.
-    paramValues.push(path.slice(at))
+    open(wildcard.terminal)
+    fill(wildcard.terminal, path.slice(at))
     return wildcard.terminal
   }
 
@@ -401,18 +423,16 @@ export class Router<T> {
       }
     }
 
-    // A new array each time: emptying a shared one drops its storage, which then grows again.
-    const paramValues: string[] = []
     const target = leading ? path : `/${path}`
-    const terminal = matchNode(this.root, target, 0, target.length, paramValues)
+    const terminal = matchNode(this.root, target, 0, target.length)
     // An empty path is not `/`: only a root wildcard, which captures nothing, answers it.
     if (terminal === undefined || (len === 0 && terminal.paramNames.length === 0)) {
       return { found: false, reason: "not-found" }
     }
     if (caching && terminal.paramNames.length > 0) {
-      this.maybeCacheDynamicMatch(path, terminal, paramValues)
+      this.maybeCacheDynamicMatch(path, terminal, captured)
     }
-    return resolve(terminal, method, buildParams(terminal.paramNames, paramValues))
+    return resolve(terminal, method, captured)
   }
 
   /** Rest the cache when it answered under half of the last sample, then sample again. */
@@ -427,7 +447,7 @@ export class Router<T> {
   private maybeCacheDynamicMatch(
     path: string,
     terminal: Terminal<T>,
-    values: readonly string[],
+    params: Record<string, string>,
   ): void {
     // Candidates are client-chosen, so only short ones are remembered: a hot route's path is short.
     if (path.length > DYNAMIC_MATCH_PENDING_CHARS) return
@@ -460,7 +480,7 @@ export class Router<T> {
     }
     cache.set(path, {
       terminal,
-      values: values.slice(0, terminal.paramNames.length),
+      values: terminal.paramNames.map((name) => params[name]!),
     })
     state.chars += path.length
   }
