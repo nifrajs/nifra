@@ -4904,6 +4904,18 @@ _No named exports (side-effect entrypoint)._
 
 ### `@nifrajs/kit/router`
 
+- **DYNAMIC_MATCH_CACHE_CHARS** _(const)_ - `DYNAMIC_MATCH_CACHE_CHARS: number`
+  Total character budget for dynamic cache keys.
+- **DYNAMIC_MATCH_CACHE_MAX** _(const)_ - `DYNAMIC_MATCH_CACHE_MAX: 2048`
+  Maximum number of admitted dynamic path matches per router.
+- **DYNAMIC_MATCH_PENDING_CHARS** _(const)_ - `DYNAMIC_MATCH_PENDING_CHARS: 512`
+  Longest path eligible for dynamic cache admission.
+- **DYNAMIC_MATCH_PENDING_MAX** _(const)_ - `DYNAMIC_MATCH_PENDING_MAX: 256`
+  Maximum number of distinct paths awaiting a repeat hit.
+- **DynamicMatchCacheEntry** _(interface)_ - `interface DynamicMatchCacheEntry<T>`
+  Terminal and raw captures reusable for one dynamic path.
+- **DynamicMatchCacheState** _(interface)_ - `interface DynamicMatchCacheState<T>`
+  Per-router admission window and bounded cache for repeated path matches.
 - **EMPTY_PARAMS** _(const)_ - `EMPTY_PARAMS: Record<string, string>`
   Shared immutable result for routes without captures.
 - **METHODS** _(const)_ - `METHODS: readonly ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "QUERY"]`

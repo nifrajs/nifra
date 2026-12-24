@@ -5342,6 +5342,34 @@
     "doc": "/** The cookie name nifra uses for draft/preview mode. */"
   },
   {
+    "name": "DYNAMIC_MATCH_CACHE_CHARS",
+    "kind": "const",
+    "package": "@nifrajs/kit",
+    "signature": "export declare const DYNAMIC_MATCH_CACHE_CHARS: number;",
+    "doc": "/** Total character budget for dynamic cache keys. */"
+  },
+  {
+    "name": "DYNAMIC_MATCH_CACHE_MAX",
+    "kind": "const",
+    "package": "@nifrajs/kit",
+    "signature": "export declare const DYNAMIC_MATCH_CACHE_MAX = 2048;",
+    "doc": "/** Maximum number of admitted dynamic path matches per router. */"
+  },
+  {
+    "name": "DYNAMIC_MATCH_PENDING_CHARS",
+    "kind": "const",
+    "package": "@nifrajs/kit",
+    "signature": "export declare const DYNAMIC_MATCH_PENDING_CHARS = 512;",
+    "doc": "/** Longest path eligible for dynamic cache admission. */"
+  },
+  {
+    "name": "DYNAMIC_MATCH_PENDING_MAX",
+    "kind": "const",
+    "package": "@nifrajs/kit",
+    "signature": "export declare const DYNAMIC_MATCH_PENDING_MAX = 256;",
+    "doc": "/** Maximum number of distinct paths awaiting a repeat hit. */"
+  },
+  {
     "name": "DataAccess",
     "kind": "type",
     "package": "@nifrajs/core",
@@ -6449,6 +6477,20 @@
     "package": "@nifrajs/web",
     "signature": "export interface DynamicBoundaryBatch {\n    readonly initial: BoundaryStates;\n    readonly pending: ReadonlyArray<PendingBoundary>;\n    /** Resolves to final per-boundary states for non-streaming consumers and tests. */\n    readonly complete: Promise<BoundaryStates>;\n}",
     "doc": "/** Runtime handles for a concurrent boundary batch. `initial` is renderable immediately. */"
+  },
+  {
+    "name": "DynamicMatchCacheEntry",
+    "kind": "interface",
+    "package": "@nifrajs/kit",
+    "signature": "export interface DynamicMatchCacheEntry<T> {\n    readonly terminal: Terminal<T>;\n    readonly values: readonly string[];\n}",
+    "doc": "/** Terminal and raw captures reusable for one dynamic path. */"
+  },
+  {
+    "name": "DynamicMatchCacheState",
+    "kind": "interface",
+    "package": "@nifrajs/kit",
+    "signature": "export interface DynamicMatchCacheState<T> {\n    cache: Map<string, DynamicMatchCacheEntry<T>> | undefined;\n    /** Total length of the cached paths. */\n    chars: number;\n    /** Bounded 2-hit admission window so interleaved hot dynamic paths still promote to cache. */\n    pending: Set<string> | undefined;\n}",
+    "doc": "/** Per-router admission window and bounded cache for repeated path matches. */"
   },
   {
     "name": "E2EApp",
@@ -16694,7 +16736,7 @@
     "name": "Router",
     "kind": "class",
     "package": "@nifrajs/kit",
-    "signature": "export declare class Router<T> {\n    private readonly root;\n    private readonly staticRoutes;\n    /** One bit per static path length, modulo 32. Looking a new string up means hashing it, and\n     * most parameterized paths have a length no static route has. */\n    private staticLengths;\n    add(method: string, pattern: string | CompiledRoutePattern, payload: T): void;\n    find(method: string, path: string): RouterMatch<T>;\n}",
+    "signature": "export declare class Router<T> {\n    private readonly root;\n    private readonly staticRoutes;\n    /** One bit per static path length, modulo 32. Looking a new string up means hashing it, and\n     * most parameterized paths have a length no static route has. */\n    private staticLengths;\n    private dynamicCache;\n    /** Lookups left to skip the cache, and the current sample of how often it answers. */\n    private cacheRest;\n    private cacheProbes;\n    private cacheHits;\n    add(method: string, pattern: string | CompiledRoutePattern, payload: T): void;\n    find(method: string, path: string): RouterMatch<T>;\n    /** Rest the cache when it answered under half of the last sample, then sample again. */\n    private sampleCache;\n    private maybeCacheDynamicMatch;\n}",
     "doc": "/** Match registered routes by method and encoded path using a compressed prefix tree. */"
   },
   {
