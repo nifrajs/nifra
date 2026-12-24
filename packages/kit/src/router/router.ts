@@ -36,6 +36,11 @@ export function isRegistrableMethod(method: string): boolean {
 export const SLASH = 47
 /** Shared immutable result for routes without captures. */
 export const EMPTY_PARAMS: Record<string, string> = Object.freeze({})
+/** Maximum number of admitted dynamic path matches per router. */
+export const DYNAMIC_MATCH_CACHE_MAX = 2048
+// The client picks every key, so their length is bounded too: 2048 paths of 8 KiB held 16 MiB.
+/** Total character budget for dynamic cache keys. */
+export const DYNAMIC_MATCH_CACHE_CHARS = 256 * 1024
 /** A method-specific route match or the reason dispatch must continue. */
 export type RouterMatch<T> =
   | { readonly found: true; readonly payload: T; readonly params: Record<string, string> }
@@ -46,6 +51,26 @@ export interface Terminal<T> {
   readonly handlers: Map<string, T>
   readonly paramNames: readonly string[]
   readonly staticMatches?: Map<string, RouterMatch<T>>
+}
+/** Terminal and raw captures reusable for one dynamic path. */
+export interface DynamicMatchCacheEntry<T> {
+  readonly terminal: Terminal<T>
+  readonly values: readonly string[]
+}
+/** Maximum number of distinct paths awaiting a repeat hit. */
+export const DYNAMIC_MATCH_PENDING_MAX = 256
+/** Longest path eligible for dynamic cache admission. */
+export const DYNAMIC_MATCH_PENDING_CHARS = 512
+/** Lookups the cache is judged over, and how many it sits out after failing. */
+const DYNAMIC_MATCH_SAMPLE = 1024
+const DYNAMIC_MATCH_REST = 15 * DYNAMIC_MATCH_SAMPLE
+/** Per-router admission window and bounded cache for repeated path matches. */
+export interface DynamicMatchCacheState<T> {
+  cache: Map<string, DynamicMatchCacheEntry<T>> | undefined
+  /** Total length of the cached paths. */
+  chars: number
+  /** Bounded 2-hit admission window so interleaved hot dynamic paths still promote to cache. */
+  pending: Set<string> | undefined
 }
 /** One position in the compressed tree. Static text is stored in runs that may span segments;
  * a parameter, mixed segment or wildcard only ever hangs off a run that ends in a separator. */
@@ -256,7 +281,14 @@ export class Router<T> {
    * most parameterized paths have a length no static route has. */
   private staticLengths = 0
 
+  private dynamicCache: DynamicMatchCacheState<T> | undefined
+  /** Lookups left to skip the cache, and the current sample of how often it answers. */
+  private cacheRest = 0
+  private cacheProbes = 0
+  private cacheHits = 0
+
   add(method: string, pattern: string | CompiledRoutePattern, payload: T): void {
+    this.dynamicCache = undefined
     const upper = method.toUpperCase()
     if (!isRegistrableMethod(upper)) {
       throw new RouteConfigError("INVALID_METHOD", `unsupported HTTP method "${method}"`)
@@ -354,6 +386,21 @@ export class Router<T> {
       }
     }
 
+    // Looking a new string up means hashing it, so paths that never repeat make the cache a cost.
+    let caching = leading
+    if (this.cacheRest > 0) {
+      this.cacheRest--
+      caching = false
+    }
+    if (caching) {
+      const cached = this.dynamicCache?.cache?.get(path)
+      this.sampleCache(cached !== undefined)
+      if (cached !== undefined) {
+        const names = cached.terminal.paramNames
+        return resolve(cached.terminal, method, buildParams(names, cached.values))
+      }
+    }
+
     // A new array each time: emptying a shared one drops its storage, which then grows again.
     const paramValues: string[] = []
     const target = leading ? path : `/${path}`
@@ -362,7 +409,60 @@ export class Router<T> {
     if (terminal === undefined || (len === 0 && terminal.paramNames.length === 0)) {
       return { found: false, reason: "not-found" }
     }
+    if (caching && terminal.paramNames.length > 0) {
+      this.maybeCacheDynamicMatch(path, terminal, paramValues)
+    }
     return resolve(terminal, method, buildParams(terminal.paramNames, paramValues))
+  }
+
+  /** Rest the cache when it answered under half of the last sample, then sample again. */
+  private sampleCache(hit: boolean): void {
+    if (hit) this.cacheHits++
+    if (++this.cacheProbes < DYNAMIC_MATCH_SAMPLE) return
+    if (this.cacheHits * 2 < DYNAMIC_MATCH_SAMPLE) this.cacheRest = DYNAMIC_MATCH_REST
+    this.cacheProbes = 0
+    this.cacheHits = 0
+  }
+
+  private maybeCacheDynamicMatch(
+    path: string,
+    terminal: Terminal<T>,
+    values: readonly string[],
+  ): void {
+    // Candidates are client-chosen, so only short ones are remembered: a hot route's path is short.
+    if (path.length > DYNAMIC_MATCH_PENDING_CHARS) return
+    this.dynamicCache ??= {
+      cache: undefined,
+      chars: 0,
+      pending: undefined,
+    }
+    const state = this.dynamicCache
+    state.pending ??= new Set<string>()
+    const pending = state.pending
+    if (!pending.delete(path)) {
+      if (pending.size >= DYNAMIC_MATCH_PENDING_MAX) pending.clear()
+      pending.add(path)
+      return
+    }
+    let cache = state.cache
+    if (cache === undefined) {
+      cache = new Map<string, DynamicMatchCacheEntry<T>>()
+      state.cache = cache
+    }
+    for (const oldest of cache.keys()) {
+      if (
+        cache.size < DYNAMIC_MATCH_CACHE_MAX &&
+        state.chars + path.length <= DYNAMIC_MATCH_CACHE_CHARS
+      )
+        break
+      cache.delete(oldest)
+      state.chars -= oldest.length
+    }
+    cache.set(path, {
+      terminal,
+      values: values.slice(0, terminal.paramNames.length),
+    })
+    state.chars += path.length
   }
 }
 
