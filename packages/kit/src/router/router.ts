@@ -73,6 +73,9 @@ export interface DynamicMatchCacheState<T> {
 export interface RouteNode<T> {
   /** Exact-segment children keyed by literal segment. */
   readonly staticChildren: Map<string, RouteNode<T>>
+  /** The same children by first character: matching compares text in place, so a path is never
+   * sliced or hashed to find them. */
+  staticEdges: Map<number, StaticEdge<T>[]> | undefined
   /** Single `:param` child, if any. */
   paramChild: RouteNode<T> | undefined
 
@@ -82,6 +85,13 @@ export interface RouteNode<T> {
   /** Set once this node terminates one or more routes. */
   terminal: Terminal<T> | undefined
 }
+interface StaticEdge<T> {
+  readonly segment: string
+  readonly node: RouteNode<T>
+}
+/** An empty segment has no first character; it files under the separator that ends it. */
+const edgeKey = (text: string, at: number): number =>
+  at < text.length ? text.charCodeAt(at) : SLASH
 interface MixedChild<T> {
   readonly shape: MixedSegmentShape
   /** Parsed parts used by the same total specificity comparator as the browser router. */
@@ -96,6 +106,7 @@ interface MixedChild<T> {
 export function createNode<T>(): RouteNode<T> {
   return {
     staticChildren: new Map(),
+    staticEdges: undefined,
     paramChild: undefined,
     mixedChildren: undefined,
     wildcardChild: undefined,
@@ -118,22 +129,28 @@ export function matchNode<T>(
   len: number,
   paramValues: string[],
 ): Terminal<T> | undefined {
+  const edges = node.staticEdges?.get(edgeKey(path, start))
+  if (edges !== undefined) {
+    for (let i = 0; i < edges.length; i++) {
+      const edge = edges[i]!
+      const stop = start + edge.segment.length
+      // The segment must end where the path's does, so `/user` never matches `/users`.
+      if (stop < len ? path.charCodeAt(stop) !== SLASH : stop !== len) continue
+      if (!path.startsWith(edge.segment, start)) continue
+      if (stop === len) {
+        if (edge.node.terminal !== undefined) return edge.node.terminal
+      } else {
+        const found = matchNode(edge.node, path, stop + 1, len, paramValues)
+        if (found !== undefined) return found
+      }
+      break
+    }
+  }
+
   const slash = path.indexOf("/", start)
   const isLast = slash === -1
   const end = isLast ? len : slash
   const seg = path.slice(start, end)
-
-  if (node.staticChildren.size > 0) {
-    const staticChild = node.staticChildren.get(seg)
-    if (staticChild !== undefined) {
-      if (isLast) {
-        if (staticChild.terminal !== undefined) return staticChild.terminal
-      } else {
-        const found = matchNode(staticChild, path, end + 1, len, paramValues)
-        if (found !== undefined) return found
-      }
-    }
-  }
 
   const mixedChildren = node.mixedChildren
   if (mixedChildren !== undefined && seg.length > 0) {
@@ -235,6 +252,8 @@ export class Router<T> {
   private readonly root: RouteNode<T>
 
   private readonly staticRoutes: Map<string, Terminal<T>>
+  /** V8 hashes a new string before it can miss a lookup; a length no static route has skips that. */
+  private readonly staticLengths = new Set<number>()
 
   private readonly paramValuesScratch: string[]
   private dynamicCache: DynamicMatchCacheState<T> | undefined
@@ -288,6 +307,12 @@ export class Router<T> {
         if (child === undefined) {
           child = createNode<T>()
           node.staticChildren.set(segment.value, child)
+          node.staticEdges ??= new Map()
+          const key = edgeKey(segment.value, 0)
+          const edges = node.staticEdges.get(key)
+          if (edges === undefined)
+            node.staticEdges.set(key, [{ segment: segment.value, node: child }])
+          else edges.push({ segment: segment.value, node: child })
         }
         node = child
       }
@@ -325,6 +350,7 @@ export class Router<T> {
     // Mirror fully-static routes into the fast-path map (same Terminal object).
     if (isStatic) {
       this.staticRoutes.set(path, terminal)
+      this.staticLengths.add(path.length)
     }
   }
 
@@ -333,7 +359,7 @@ export class Router<T> {
     const leading = len > 0 && path.charCodeAt(0) === SLASH
 
     // Fast path: a fully-static path resolves in one map lookup, no trie walk.
-    if (leading) {
+    if (leading && this.staticLengths.has(len)) {
       const staticTerminal = this.staticRoutes.get(path)
       if (staticTerminal !== undefined) {
         return resolve(staticTerminal, method, EMPTY_PARAMS)
