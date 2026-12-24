@@ -4,18 +4,19 @@ use super::callbacks::HttpUvCallbacks;
 use super::*;
 
 impl HttpUvCallbacks {
-    /// HTTP/1.1 request parsing and fast-route/batch dispatch loop.
-    pub(super) fn on_h1_data(
-        &self,
+    /// HTTP/1.1 request parsing and fast-route/batch dispatch loop with `st` already borrowed.
+    pub(super) fn on_h1_data_locked<'a>(
+        &'a self,
+        mut st: std::cell::RefMut<'a, UvHttpShared>,
         conn_id: u32,
         read_buf: &[u8],
         write_buf: &mut Vec<u8>,
         mut consumed: usize,
         mut resume: ChunkResume,
     ) -> ConnAction {
-        let mut st = self.shared.borrow_mut();
         let mut close_after = false;
         let limits = st.limits;
+        let cached_date = (!st.routes.is_empty()).then(nifra_http::date::now_cached);
 
         loop {
             if consumed >= read_buf.len() {
@@ -37,37 +38,42 @@ impl HttpUvCallbacks {
                     // 1) Try native fast-path routes (zero JS crossing).
                     let mut parked = false;
                     let mut over_held = false;
-                    let can_fast_get = !st.routes.is_empty()
-                        && req.method_idx == 0
-                        && !req.is_ws_upgrade
-                        && !req.over_max_body;
-                    let can_fast_post = !st.routes.is_empty()
-                        && req.method_idx == 1
-                        && !req.is_ws_upgrade
-                        && !req.over_max_body
-                        && req.body.is_empty()
-                        && !req.browser_origin;
-                    let fast_hit = if !can_fast_get && !can_fast_post {
-                        false
-                    } else if has_h1_pending {
-                        let mut frame = Vec::new();
-                        let matched = if can_fast_get {
-                            st.routes.try_match_get(req.path, &mut frame)
-                        } else {
-                            st.routes.try_match_post(req.path, &mut frame)
-                        };
-                        if matched {
-                            over_held =
-                                park_behind_pending(&mut st, conn_id, frame, req.keep_alive);
-                            parked = true;
-                            true
-                        } else {
+                    let fast_hit = if let Some((sec, ref date_text)) = cached_date {
+                        let can_fast_get =
+                            req.method_idx == 0 && !req.is_ws_upgrade && !req.over_max_body;
+                        let can_fast_post = req.method_idx == 1
+                            && !req.is_ws_upgrade
+                            && !req.over_max_body
+                            && req.body.is_empty()
+                            && !req.browser_origin;
+                        if !can_fast_get && !can_fast_post {
                             false
+                        } else if has_h1_pending {
+                            let mut frame = Vec::new();
+                            let matched = if can_fast_get {
+                                st.routes
+                                    .try_match_get_at(req.path, sec, date_text, &mut frame)
+                            } else {
+                                st.routes
+                                    .try_match_post_at(req.path, sec, date_text, &mut frame)
+                            };
+                            if matched {
+                                over_held =
+                                    park_behind_pending(&mut st, conn_id, frame, req.keep_alive);
+                                parked = true;
+                                true
+                            } else {
+                                false
+                            }
+                        } else if can_fast_get {
+                            st.routes
+                                .try_match_get_at(req.path, sec, date_text, write_buf)
+                        } else {
+                            st.routes
+                                .try_match_post_at(req.path, sec, date_text, write_buf)
                         }
-                    } else if can_fast_get {
-                        st.routes.try_match_get(req.path, write_buf)
                     } else {
-                        st.routes.try_match_post(req.path, write_buf)
+                        false
                     };
                     if over_held {
                         return ConnAction::CloseNow;

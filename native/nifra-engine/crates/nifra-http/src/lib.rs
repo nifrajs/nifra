@@ -110,10 +110,13 @@ fn trim_ows(mut bytes: &[u8]) -> &[u8] {
 /// `head`, `method` and `headers` are one complete `httparse` result, so a line feed can only be an
 /// empty line before the request line, the one ahead of a field name, or one of the last two. Those
 /// places are checked without scanning the head again.
+#[inline(always)]
 fn lines_end_in_crlf(head: &[u8], method: &str, headers: &[httparse::Header<'_>]) -> bool {
-    let offset = |part: &str| part.as_ptr() as usize - head.as_ptr() as usize;
+    let base = head.as_ptr() as usize;
+    let offset = |part: &str| part.as_ptr() as usize - base;
+    let m_off = offset(method);
     head.ends_with(b"\r\n\r\n")
-        && head[..offset(method)].chunks(2).all(|line| line == b"\r\n")
+        && (m_off == 0 || head[..m_off].chunks(2).all(|line| line == b"\r\n"))
         && headers
             .iter()
             .all(|header| head[..offset(header.name)].ends_with(b"\r\n"))
@@ -164,12 +167,13 @@ fn absolute_form_authority(target: &str) -> Option<&str> {
 }
 
 /// An origin-form or absolute-form target, authority-form for `CONNECT`, or `*` for `OPTIONS` (RFC 9112 §3.2).
+#[inline(always)]
 fn is_routable_target(method: &str, target: &str) -> bool {
+    if target.as_bytes().first() == Some(&b'/') {
+        return method != "CONNECT";
+    }
     if method == "CONNECT" {
         return is_authority_target(target);
-    }
-    if target.starts_with('/') {
-        return true;
     }
     if target == "*" {
         return method == "OPTIONS";
@@ -183,6 +187,7 @@ fn is_routable_target(method: &str, target: &str) -> bool {
 }
 
 /// Parse a request head, on the stack up to [`MAX_HEADERS`] fields and on the heap past that.
+#[inline(always)]
 fn parse_head<'h, 'b>(
     buf: &'b [u8],
     inline: &'h mut [MaybeUninit<httparse::Header<'b>>; MAX_HEADERS],

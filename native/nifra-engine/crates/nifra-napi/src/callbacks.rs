@@ -22,6 +22,11 @@ impl UvCallbacks for HttpUvCallbacks {
         self.on_data_body(conn_id, read_buf, write_buf)
     }
 
+    #[inline]
+    fn has_turn_work(&self) -> bool {
+        self.shared.borrow().batch_count > 0
+    }
+
     fn on_turn_end(&mut self) {
         invoke_on_batch_unlocked(&self.shared);
     }

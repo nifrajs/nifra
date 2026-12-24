@@ -843,3 +843,36 @@ fn preserves_empty_query_delimiter_flag_in_parse_and_batch() {
     assert!(packer2.push(2, &without_delim));
     assert_eq!(meta2[1] & abi::FLAG_HAS_QUERY, 0);
 }
+
+#[test]
+fn cached_fast_routes_frame_as_the_uncached_ones_do() {
+    let mut routes = FastRoutes::default();
+    for (path, status) in [("/a", 200), ("/bb", 204), ("/c", 205), ("/dddd", 304)] {
+        routes.add_static_get(path.into(), status, &[("x-a", "1")], b"body");
+        routes.add_static_post(path.into(), status, &[("x-a", "1")], b"post");
+    }
+    routes.add_static_get("/a".into(), 201, &[], b"replaced");
+    routes.add_param_get("/u/".into(), "/p".into(), 200, &[("x-b", "2")]);
+
+    let undated = |frame: &[u8]| {
+        let text = String::from_utf8(frame.to_vec()).unwrap();
+        let (head, tail) = text.split_once("date: ").expect("a date header");
+        format!("{head}{}", &tail[date::IMF_LEN + 2..])
+    };
+    let (sec, now) = date::now_cached();
+    for path in ["/a", "/bb", "/c", "/dddd", "/u/7/p"] {
+        for _ in 0..2 {
+            let (mut plain, mut cached) = (Vec::new(), Vec::new());
+            assert!(routes.try_match_get(path, &mut plain));
+            assert!(routes.try_match_get_at(path, sec, &now, &mut cached));
+            assert_eq!(undated(&cached), undated(&plain), "GET {path}");
+        }
+    }
+    for path in ["/a", "/bb", "/c", "/dddd"] {
+        let (mut plain, mut cached) = (Vec::new(), Vec::new());
+        assert!(routes.try_match_post(path, &mut plain));
+        assert!(routes.try_match_post_at(path, sec, &now, &mut cached));
+        assert_eq!(undated(&cached), undated(&plain), "POST {path}");
+    }
+    assert!(!routes.try_match_get_at("/missing", sec, &now, &mut Vec::new()));
+}

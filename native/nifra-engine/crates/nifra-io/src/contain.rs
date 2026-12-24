@@ -25,6 +25,9 @@ impl UvCallbacks for Contained {
             self.0.on_data(conn_id, read_buf, write_buf)
         })
     }
+    fn has_turn_work(&self) -> bool {
+        contain(true, || self.0.has_turn_work())
+    }
     fn on_turn_end(&mut self) {
         contain((), || self.0.on_turn_end());
     }

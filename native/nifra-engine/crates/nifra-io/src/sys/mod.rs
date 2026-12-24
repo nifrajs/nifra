@@ -537,8 +537,14 @@ impl ReactorCore {
         let out = self
             .deferred
             .drain_into_dispatch(action, &mut d.cleartext_write);
+        let needs_turn = d
+            .callbacks
+            .as_deref()
+            .is_none_or(UvCallbacks::has_turn_work);
         self.callbacks = d.callbacks.take();
-        self.turn_dirty = true;
+        if needs_turn {
+            self.turn_dirty = true;
+        }
         Some(out)
     }
 
