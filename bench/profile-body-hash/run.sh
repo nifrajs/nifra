@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-# What changes between two Node releases for the body-hash lanes: throughput, CPU profiles, perf.
+# Which harness condition slows the body-hash lane: NODE_ENV, the correctness probe, or idle time.
 set -euo pipefail
 out=${OUT:-profile-out}
-versions=${VERSIONS:-"26.15.0 26.15.1"}
-requests=${REQUESTS:-400000}
-rounds=${ROUNDS:-5}
+versions=${VERSIONS:-"26.13.0 26.15.1"}
+# The harness's sample sizes.
+requests=${REQUESTS:-100000}
+warm=$((requests / 5))
+rounds=${ROUNDS:-4}
+idle_start=${IDLE_START:-60}
+idle_gap=${IDLE_GAP:-20}
 here=bench/profile-body-hash
 pin_server=""
 pin_load=""
@@ -32,17 +36,32 @@ load() {
   echo "$json"
 }
 
-# serve <log> <node> <node args...>
+# clean is how the earlier runs measured; harness is every harness condition at once.
+conditions() {
+  env_mode=production probe=0 idle=0
+  case $1 in
+    noenv) env_mode=unset ;;
+    probe) probe=1 ;;
+    idle) idle=1 ;;
+    harness) env_mode=unset probe=1 idle=1 ;;
+  esac
+}
+
+# serve <node> <node args...>
 serve() {
-  local log=$1 node=$2
-  shift 2
-  NODE_ENV=production $pin_server "$node" --import "./$here/exit.mjs" "$@" >"$log" 2>&1 &
+  local node=$1
+  shift
+  local env_args=(NODE_ENV=production)
+  if [ $env_mode = unset ]; then env_args=(-u NODE_ENV); fi
+  env "${env_args[@]}" $pin_server "$node" --import "./$here/exit.mjs" "$@" >"$out/server.log" 2>&1 &
   server=$!
   for _ in $(seq 100); do
-    curl -s -o /dev/null http://127.0.0.1:3000/ && return 0
+    curl -sf -o /dev/null -H "authorization: Bearer abcdefghijklmnopqrstuvwxyz" \
+      -H "cookie: theme=dark" -H "origin: https://app.example.com" \
+      "http://127.0.0.1:3000/api/orders?limit=10" && return 0
     sleep 0.1
   done
-  cat "$log"
+  cat "$out/server.log"
   return 1
 }
 stop() {
@@ -50,52 +69,49 @@ stop() {
   wait "$server" || true
 }
 
-# micro-* is the response write alone, with no framework.
 server_args() {
   case $1 in
     nifra) args=("$out/nifra.mjs" 3000 body) ;;
     fastify) args=(bench/http-realworld/serve-node.ts fastify-body 3000) ;;
-    micro-*) args=("$here/micro.mjs" "${1#micro-}") ;;
   esac
 }
 
-printf 'round\tnode\tserver\trps\tcpu_us_per_req\n' >"$out/results.tsv"
-warm=$((requests / 4))
-for r in $(seq "$rounds"); do
-  for v in $versions; do
-    for s in nifra fastify micro-nifra micro-latin1 micro-fastify; do
+# prepare: what happens to a fresh server before its first measured round.
+prepare() {
+  if [ $probe = 1 ]; then bun "$here/probe.ts"; fi
+  if [ $idle = 1 ]; then sleep "$idle_start"; fi
+  load "$warm" >/dev/null
+}
+
+printf 'node\tserver\tcase\tround\trps\n' >"$out/results.tsv"
+for v in $versions; do
+  for c in clean noenv probe idle harness; do
+    for s in nifra fastify; do
+      conditions "$c"
       server_args "$s"
-      serve "$out/server.log" "$(node_for "$v")" "${args[@]}"
-      load "$warm" >/dev/null
-      rps=$(load "$requests" | jq '.summary.requestsPerSec | floor')
+      serve "$(node_for "$v")" "${args[@]}"
+      prepare
+      for r in $(seq "$rounds"); do
+        if [ $idle = 1 ]; then sleep "$idle_gap"; fi
+        rps=$(load "$requests" | jq '.summary.requestsPerSec | floor')
+        printf '%s\t%s\t%s\t%s\t%s\n' "$v" "$s" "$c" "$r" "$rps" | tee -a "$out/results.tsv"
+      done
       stop
-      cpu=$(awk '/CPUUS/{print $2}' "$out/server.log")
-      per=$(awk -v c="$cpu" -v n=$((warm + requests)) 'BEGIN{printf "%.2f", c / n}')
-      printf '%s\t%s\t%s\t%s\t%s\n' "$r" "$v" "$s" "$rps" "$per" | tee -a "$out/results.tsv"
     done
   done
 done
 
-# perf is best effort: it names the C++ and kernel time the JS profile lumps together.
-mkdir -p "$out/perf"
 for v in $versions; do
-  for s in nifra fastify micro-nifra; do
-    server_args "$s"
-    serve "$out/server.log" "$(node_for "$v")" --cpu-prof --cpu-prof-dir="$out/prof/$v-$s" "${args[@]}"
-    load "$requests" >/dev/null
-    stop
-    if command -v perf >/dev/null; then
-      serve "$out/server.log" "$(node_for "$v")" --perf-basic-prof "${args[@]}"
-      load "$warm" >/dev/null
-      sudo perf record -q -F 4999 -p "$server" -o "$out/perf.data" -- sleep 6 &
-      recorder=$!
+  for c in clean harness; do
+    conditions "$c"
+    server_args nifra
+    serve "$(node_for "$v")" --cpu-prof --cpu-prof-dir="$out/prof/$v-$c" "${args[@]}"
+    prepare
+    for _ in $(seq "$rounds"); do
+      if [ $idle = 1 ]; then sleep "$idle_gap"; fi
       load "$requests" >/dev/null
-      wait "$recorder" || true
-      sudo perf report -f -i "$out/perf.data" --no-children --sort dso,sym --percent-limit 0.3 \
-        >"$out/perf/$v-$s.txt" 2>/dev/null || true
-      sudo rm -f "$out/perf.data"
-      stop
-    fi
+    done
+    stop
   done
 done
 rm -rf "$out/node"
