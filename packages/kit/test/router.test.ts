@@ -14,6 +14,17 @@ import {
 } from "@nifrajs/kit/pattern"
 import { isRegistrableMethod, Router } from "@nifrajs/kit/router"
 
+test("matches stay right while the cache rests on new paths and comes back", () => {
+  const router = new Router<number>()
+  router.add("GET", "/users/:id", 1)
+  const check = (id: string) =>
+    expect(router.find("GET", `/users/${id}`)).toEqual({ found: true, payload: 1, params: { id } })
+  for (let i = 0; i < 3; i++) check("hot")
+  // Past one failed sample, through the whole rest, into the next sample.
+  for (let i = 0; i < 20_000; i++) check(String(i))
+  for (let i = 0; i < 40_000; i++) check(`again-${i % 4}`)
+})
+
 test("each param is an own property of a plain object, walked or cached", () => {
   expect(() => compileRoutePattern("/x/:__proto__")).toThrow(RouteConfigError)
   for (const name of ["id", "toString", "valueOf"]) {

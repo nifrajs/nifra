@@ -61,6 +61,9 @@ export interface DynamicMatchCacheEntry<T> {
 export const DYNAMIC_MATCH_PENDING_MAX = 256
 /** Longest path eligible for dynamic cache admission. */
 export const DYNAMIC_MATCH_PENDING_CHARS = 512
+/** Lookups the cache is judged over, and how many it sits out after failing. */
+const DYNAMIC_MATCH_SAMPLE = 1024
+const DYNAMIC_MATCH_REST = 15 * DYNAMIC_MATCH_SAMPLE
 /** Per-router admission window and bounded cache for repeated path matches. */
 export interface DynamicMatchCacheState<T> {
   cache: Map<string, DynamicMatchCacheEntry<T>> | undefined
@@ -257,6 +260,10 @@ export class Router<T> {
 
   private readonly paramValuesScratch: string[]
   private dynamicCache: DynamicMatchCacheState<T> | undefined
+  /** Lookups left to skip the cache, and the current sample of how often it answers. */
+  private cacheRest = 0
+  private cacheProbes = 0
+  private cacheHits = 0
 
   constructor() {
     this.root = createNode<T>()
@@ -370,8 +377,15 @@ export class Router<T> {
   }
 
   private findDynamic(method: string, path: string, leading: boolean, len: number): RouterMatch<T> {
-    if (leading) {
+    // Looking a new string up means hashing it, so paths that never repeat make the cache a cost.
+    let caching = leading
+    if (this.cacheRest > 0) {
+      this.cacheRest--
+      caching = false
+    }
+    if (caching) {
       const cached = this.dynamicCache?.cache?.get(path)
+      this.sampleCache(cached !== undefined)
       if (cached !== undefined) {
         return resolve(
           cached.terminal,
@@ -388,13 +402,22 @@ export class Router<T> {
       if (terminal === undefined) {
         return { found: false, reason: "not-found" }
       }
-      if (leading && terminal.paramNames.length > 0) {
+      if (caching && terminal.paramNames.length > 0) {
         this.maybeCacheDynamicMatch(path, terminal, paramValues)
       }
       return resolve(terminal, method, buildParams(terminal.paramNames, paramValues))
     } finally {
       paramValues.length = 0
     }
+  }
+
+  /** Rest the cache when it answered under half of the last sample, then sample again. */
+  private sampleCache(hit: boolean): void {
+    if (hit) this.cacheHits++
+    if (++this.cacheProbes < DYNAMIC_MATCH_SAMPLE) return
+    if (this.cacheHits * 2 < DYNAMIC_MATCH_SAMPLE) this.cacheRest = DYNAMIC_MATCH_REST
+    this.cacheProbes = 0
+    this.cacheHits = 0
   }
 
   private maybeCacheDynamicMatch(
