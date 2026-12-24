@@ -3,6 +3,7 @@ import FindUnused from "../node_modules/.bun/find-my-way@9.7.0/node_modules/find
 import { RegExpRouter } from "../node_modules/.bun/hono@4.13.26/node_modules/hono/dist/router/reg-exp-router/index.js"
 import memoiristModule from "../node_modules/.bun/memoirist@1.2.4/node_modules/memoirist/dist/index.mjs"
 import { Router as Before } from "../packages/kit/dist/router/router-base.js"
+import { Router as Walk } from "../packages/kit/dist/router/router-walk.js"
 import { Router as After } from "../packages/kit/dist/router/router.js"
 
 const Memoirist = memoiristModule.default ?? memoiristModule.Memoirist ?? memoiristModule
@@ -21,6 +22,7 @@ const nifra = (Router) => () => {
 }
 const make = {
   before: nifra(Before),
+  walk: nifra(Walk),
   after: nifra(After),
   memoirist: () => {
     const r = new Memoirist()
@@ -45,6 +47,8 @@ const shapes = {
     [`/users/${i % 10}`, `/posts/hello-${i % 10}`, `/orgs/7/members/${i % 10}`][i % 3],
   "three routes, new paths": (i) =>
     [`/users/${i}`, `/posts/hello-${i}`, `/orgs/7/members/${i}`][i % 3],
+  "30% repeated, 70% new": (i) => (i % 10 < 3 ? `/users/${i % 3}` : `/users/${i}`),
+  "70% repeated, 30% new": (i) => (i % 10 < 7 ? `/users/${i % 7}` : `/users/${i}`),
 }
 const count = scenario.includes("new") ? 100_000 : 30
 const urls = Array.from({ length: count }, (_, i) => `http://127.0.0.1:3000${shapes[scenario](i)}`)
