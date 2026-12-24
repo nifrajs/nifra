@@ -1,5 +1,6 @@
-/** Hooks {@link beforeHandler} marked; every server keeps them after guards registered later. */
-export const LAST_BEFORE_HANDLE = new WeakSet<object>()
+// A registered symbol: the middleware that marks and the server that orders may load separate kit
+// copies.
+const LAST = Symbol.for("nifra.lastBeforeHandle")
 
 /**
  * Mark a `beforeHandle` hook to run just before the handler: a guard registered after it in the same
@@ -7,15 +8,15 @@ export const LAST_BEFORE_HANDLE = new WeakSet<object>()
  * from stored state (an idempotency replay) needs this, or it would answer ahead of a later guard.
  */
 export function beforeHandler<H extends (context: never) => unknown>(hook: H): H {
-  LAST_BEFORE_HANDLE.add(hook)
-  return hook
+  // Throws on a frozen hook instead of leaving it unmarked, which would run it ahead of guards.
+  return Object.defineProperty(hook, LAST, { value: true })
 }
 
 /** Add `hook` to the before hooks, ahead of those marked to run last. */
 export function insertBeforeHandle<H extends object>(hooks: H[], hook: H): void {
   let at = hooks.length
-  if (!LAST_BEFORE_HANDLE.has(hook)) {
-    while (at > 0 && LAST_BEFORE_HANDLE.has(hooks[at - 1]!)) at--
+  if (!(LAST in hook)) {
+    while (at > 0 && LAST in hooks[at - 1]!) at--
   }
   hooks.splice(at, 0, hook)
 }

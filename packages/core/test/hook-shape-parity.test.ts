@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test"
+import { beforeHandler } from "@nifrajs/kit/server/before-handler"
 import { t } from "@nifrajs/schema"
 import { server, silentLogger, status } from "../src/index.ts"
 import { nodeDirect } from "../src/node-direct.ts"
-import { LAST_BEFORE_HANDLE } from "../src/server/before-handler.ts"
 import type { NodeServeOutcome } from "../src/server/node-outcome.ts"
 
 /**
@@ -364,8 +364,8 @@ function build(shape: Shape, plan: Plan, reference: boolean): { app: AppLike; ca
           return undefined
       }
     }
-    // What `beforeHandler(hook)` does, without its `Context` parameter type.
-    if (plan.guarded && k === plan.before.length - 1) LAST_BEFORE_HANDLE.add(hook)
+    // The kit marker: core's own also types `c` as `Context`.
+    if (plan.guarded && k === plan.before.length - 1) beforeHandler(hook)
     app = app.beforeHandle(hook)
   })
   plan.after.forEach((mode, k) => {

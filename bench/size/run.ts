@@ -449,7 +449,9 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // The same `listen()` disposal crossed the mcp and sse caps (41,496 B and 42,097 B on the first cut,
   // Bun 1.4.4). Each takes the next 0.1 KiB step.
   // Logging an Error's name and message through the sensitive-key rules (Bun 1.4.4): mcp 42,814 B.
-  "nifra-mcp": 42.8,
+  // Portable middleware on edge (request scope shared with capped copies, hook ordering in kit):
+  // mcp 43,845 B and typebox-t 74,265 B (Bun 1.5.0), each the next 0.1 KiB step.
+  "nifra-mcp": 42.9,
   // The kernel's idempotency gate dispatch: 36,758 -> 36,764 B, over a 3.6 B margin (Bun 1.4.3).
   // Logging an Error's name and message through the sensitive-key rules (Bun 1.4.4): sse 43,428 B.
   "nifra-sse": 43.4,
@@ -461,7 +463,7 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // The same `listen()` disposal: typebox-t 70,670 B (Bun 1.4.4).
   // Logging an Error's name and message through the sensitive-key rules (Bun 1.4.4): typebox-t 71,993 B.
   // Closure checks for runtimes that cannot run generated code at speed: typebox-t 73,735 B (Bun 1.5.0).
-  "nifra-typebox-t": 72.5,
+  "nifra-typebox-t": 72.6,
   // t.integer() bounded to the safe-integer range: typebox-form 68,734 -> 68,765 B (Bun 1.4.4).
   // A derive result that cannot be merged answered through the fused lanes' error path, and a JSON
   // body continuation run outside the parse guard: typebox-form 73,082 -> 73,119 B (Bun 1.4.4); only

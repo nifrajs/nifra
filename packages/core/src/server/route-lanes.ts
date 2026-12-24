@@ -1,10 +1,7 @@
 import type { RequestBudget } from "@nifrajs/kit/budget"
 import { EMPTY_PARAMS } from "@nifrajs/kit/router/router"
 import { emitRequestErrorLog } from "@nifrajs/kit/server/bare-error-lane"
-import {
-  LAST_BEFORE_HANDLE,
-  beforeHandler as markBeforeHandler,
-} from "@nifrajs/kit/server/before-handler"
+import { beforeHandler as markBeforeHandler } from "@nifrajs/kit/server/before-handler"
 import { clientBodyErrorCode, UNLIMITED_BODY_BYTES } from "@nifrajs/kit/server/body"
 import { pathnameOf, plainError } from "@nifrajs/kit/server/http"
 import {
@@ -38,8 +35,6 @@ export function responseSet(ctx: RawContext): CtxSet {
 export function beforeHandler<H extends (context: Context) => unknown>(hook: H): H {
   return markBeforeHandler(hook)
 }
-
-export { LAST_BEFORE_HANDLE }
 
 export function contextlessBareError<Ctx, T>(
   state: RunnerHost<Ctx>,
