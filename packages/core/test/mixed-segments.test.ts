@@ -142,7 +142,7 @@ test("a mixed-free route table allocates no mixed children", () => {
   const roots = (router as unknown as { root: { mixedChildren?: unknown } }).root
   const walk = (node: Record<string, unknown>): number => {
     let count = node.mixedChildren === undefined ? 0 : 1
-    for (const child of (node.staticChildren as Map<string, Record<string, unknown>>).values()) {
+    for (const child of node.children as Record<string, unknown>[]) {
       count += walk(child)
     }
     for (const key of ["paramChild", "wildcardChild"]) {
