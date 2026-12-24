@@ -20,6 +20,7 @@ impl HttpUvCallbacks {
 
         let special_action = {
             let mut st = self.shared.borrow_mut();
+            st.queued_write_at = None;
             let check_special = match st.conn_meta.get_mut(conn_id) {
                 Some(slot) => {
                     if slot.is_special_mode() || maybe_h2_preface {
@@ -142,6 +143,8 @@ impl HttpUvCallbacks {
             }
             SpecialDispatch::H2 => self.on_h2_data(conn_id, read_buf, write_buf),
             SpecialDispatch::H1BodyStream => {
+                // Delivering the body calls into JS before anything is written for this read.
+                self.shared.borrow_mut().queued_write_at = Some(write_buf.len());
                 match deliver_h1_body_stream(&self.shared, conn_id, read_buf) {
                     Ok((step_consumed, done)) => {
                         consumed += step_consumed;

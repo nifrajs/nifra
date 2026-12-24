@@ -281,9 +281,14 @@ impl DeferredBuf {
         &mut self,
         action: ConnAction,
         cleartext_write: &mut Vec<u8>,
+        at: Option<usize>,
     ) -> (ConnAction, bool) {
-        cleartext_write.extend_from_slice(&self.bytes);
-        self.bytes.clear();
+        match at {
+            Some(at) if at < cleartext_write.len() => {
+                cleartext_write.splice(at..at, self.bytes.drain(..));
+            }
+            _ => cleartext_write.append(&mut self.bytes),
+        }
         let close = std::mem::take(&mut self.close);
         let bp = std::mem::take(&mut self.backpressured);
         let action = match action {
@@ -534,9 +539,16 @@ impl ReactorCore {
             self.deferred.clear();
             return None;
         }
+        let queued_at = if self.deferred.bytes.is_empty() {
+            None
+        } else {
+            d.callbacks
+                .as_deref_mut()
+                .and_then(UvCallbacks::take_queued_write_at)
+        };
         let out = self
             .deferred
-            .drain_into_dispatch(action, &mut d.cleartext_write);
+            .drain_into_dispatch(action, &mut d.cleartext_write, queued_at);
         let needs_turn = d
             .callbacks
             .as_deref()

@@ -4,7 +4,8 @@
 # Usage:
 #   ./scripts/build-pgo.sh <workload-command>
 #
-# The workload must load the instrumented library built in step 1, or no profile is written.
+# The workload runs with NIFRA_RUST_ENGINE_PATH naming the instrumented addon. The addon under
+# target/ is replaced only after the whole run succeeds.
 #
 # Example (using a local server + wrk/oha/autocannon workload script):
 #   ./scripts/build-pgo.sh "node ../../bench/pgo-workload.mjs"
@@ -34,10 +35,19 @@ if [[ -z "${TARGET_CPU:-}" ]]; then
   fi
 fi
 
+# Passing --target keeps RUSTFLAGS off build scripts and proc macros, whose profiles would
+# otherwise pass for training data.
+HOST_TRIPLE="$(rustc -vV | awk '/^host:/ { print $2 }')"
+case "$(uname -s)" in
+  Darwin) LIBRARY="libnifra_napi.dylib" ;;
+  *) LIBRARY="libnifra_napi.so" ;;
+esac
+PROFILE_DIR="${CARGO_PROFILE}"
+[[ "${CARGO_PROFILE}" == "dev" ]] && PROFILE_DIR="debug"
+
 LLVM_PROFDATA="${LLVM_PROFDATA:-}"
 if [[ -z "${LLVM_PROFDATA}" ]]; then
   SYSROOT="$(rustc --print sysroot)"
-  HOST_TRIPLE="$(rustc -vV | awk '/^host:/ { print $2 }')"
   CANDIDATE="${SYSROOT}/lib/rustlib/${HOST_TRIPLE}/bin/llvm-profdata"
   if [[ -x "${CANDIDATE}" ]]; then
     LLVM_PROFDATA="${CANDIDATE}"
@@ -51,19 +61,24 @@ fi
 
 PGO_DIR="${PGO_DIR:-$(mktemp -d)}"
 mkdir -p "${PGO_DIR}"
+# The build and the workload run from ENGINE_DIR, so a relative path would name another directory.
+PGO_DIR="$(cd "${PGO_DIR}" && pwd)"
 rm -f "${PGO_DIR}"/*.profraw "${PGO_DIR}/merged.profdata"
 
 echo "==> [1/3] Building instrumented nifra-napi (target-cpu=${TARGET_CPU})"
 (
   cd "${ENGINE_DIR}"
   RUSTFLAGS="-C target-cpu=${TARGET_CPU} -C profile-generate=${PGO_DIR}" \
-    cargo build --profile "${CARGO_PROFILE}" -p nifra-napi
+    cargo build --locked --profile "${CARGO_PROFILE}" -p nifra-napi \
+      --target "${HOST_TRIPLE}" --target-dir "${PGO_DIR}/instrumented"
 )
+cp "${PGO_DIR}/instrumented/${HOST_TRIPLE}/${PROFILE_DIR}/${LIBRARY}" "${PGO_DIR}/nifra_napi.node"
 
 echo "==> [2/3] Running PGO training workload: ${WORKLOAD_CMD}"
 (
   cd "${ENGINE_DIR}"
-  LLVM_PROFILE_FILE="${PGO_DIR}/nifra-%p-%m.profraw" bash -lc "${WORKLOAD_CMD}"
+  NIFRA_RUST_ENGINE_PATH="${PGO_DIR}/nifra_napi.node" \
+    LLVM_PROFILE_FILE="${PGO_DIR}/nifra-%p-%m.profraw" bash -lc "${WORKLOAD_CMD}"
 )
 
 shopt -s nullglob
@@ -81,7 +96,14 @@ echo "==> [3/3] Building PGO-optimized nifra-napi (target-cpu=${TARGET_CPU})"
 (
   cd "${ENGINE_DIR}"
   RUSTFLAGS="-C target-cpu=${TARGET_CPU} -C profile-use=${MERGED_PROFDATA} -C llvm-args=-pgo-warn-missing-function" \
-    cargo build --profile "${CARGO_PROFILE}" -p nifra-napi
+    cargo build --locked --profile "${CARGO_PROFILE}" -p nifra-napi \
+      --target "${HOST_TRIPLE}" --target-dir "${ENGINE_DIR}/target/pgo"
 )
 
-echo "==> Done. PGO-optimized library is under ${ENGINE_DIR}/target/${CARGO_PROFILE}/"
+# Renamed into place, so a process that has the old library loaded keeps it intact.
+OUT_DIR="${ENGINE_DIR}/target/${PROFILE_DIR}"
+mkdir -p "${OUT_DIR}"
+cp "${ENGINE_DIR}/target/pgo/${HOST_TRIPLE}/${PROFILE_DIR}/${LIBRARY}" "${OUT_DIR}/${LIBRARY}.new"
+mv "${OUT_DIR}/${LIBRARY}.new" "${OUT_DIR}/${LIBRARY}"
+
+echo "==> Done. PGO-optimized library: ${OUT_DIR}/${LIBRARY}"

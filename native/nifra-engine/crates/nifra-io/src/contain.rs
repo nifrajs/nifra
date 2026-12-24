@@ -28,6 +28,9 @@ impl UvCallbacks for Contained {
     fn has_turn_work(&self) -> bool {
         contain(true, || self.0.has_turn_work())
     }
+    fn take_queued_write_at(&mut self) -> Option<usize> {
+        contain(None, || self.0.take_queued_write_at())
+    }
     fn on_turn_end(&mut self) {
         contain((), || self.0.on_turn_end());
     }

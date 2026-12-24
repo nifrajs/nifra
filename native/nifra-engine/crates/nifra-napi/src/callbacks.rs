@@ -27,6 +27,10 @@ impl UvCallbacks for HttpUvCallbacks {
         self.shared.borrow().batch_count > 0
     }
 
+    fn take_queued_write_at(&mut self) -> Option<usize> {
+        self.shared.borrow_mut().queued_write_at.take()
+    }
+
     fn on_turn_end(&mut self) {
         invoke_on_batch_unlocked(&self.shared);
     }

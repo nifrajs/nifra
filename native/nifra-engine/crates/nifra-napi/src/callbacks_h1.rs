@@ -38,7 +38,10 @@ impl HttpUvCallbacks {
                     // 1) Try native fast-path routes (zero JS crossing).
                     let mut parked = false;
                     let mut over_held = false;
-                    let fast_hit = if let Some((sec, ref date_text)) = cached_date {
+                    // A request behind a call into JS goes to JS too: a native reply written now could
+                    // leave ahead of one JS has queued.
+                    let fast_date = cached_date.filter(|_| st.queued_write_at.is_none());
+                    let fast_hit = if let Some((sec, ref date_text)) = fast_date {
                         let can_fast_get =
                             req.method_idx == 0 && !req.is_ws_upgrade && !req.over_max_body;
                         let can_fast_post = req.method_idx == 1
@@ -98,6 +101,7 @@ impl HttpUvCallbacks {
                         + req.host.filter(|h| h.is_ascii()).map_or(0, str::len)
                         + if inline_body { body_slice.len() } else { 0 };
                     if !has_batch_room(&st, needed) {
+                        st.queued_write_at.get_or_insert(write_buf.len());
                         drop(st);
                         invoke_on_batch_unlocked(&self.shared);
                         st = self.shared.borrow_mut();
@@ -217,6 +221,7 @@ impl HttpUvCallbacks {
                         + head.content_type.map_or(0, <[u8]>::len)
                         + head.host.filter(|h| h.is_ascii()).map_or(0, str::len);
                     if !has_batch_room(&st, needed) {
+                        st.queued_write_at.get_or_insert(write_buf.len());
                         drop(st);
                         invoke_on_batch_unlocked(&self.shared);
                         st = self.shared.borrow_mut();
@@ -286,6 +291,7 @@ impl HttpUvCallbacks {
                         last: !keep_alive,
                         started: std::time::Instant::now(),
                     });
+                    st.queued_write_at.get_or_insert(write_buf.len());
                     drop(st);
                     invoke_on_batch_unlocked(&self.shared);
                     match deliver_h1_body_stream(&self.shared, conn_id, &read_buf[consumed..]) {

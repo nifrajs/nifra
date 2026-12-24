@@ -51,6 +51,11 @@ pub trait UvCallbacks {
     fn has_turn_work(&self) -> bool {
         true
     }
+    /// Where in the last `on_data`'s write buffer the bytes queued through the server during that
+    /// call belong, when that is not its end.
+    fn take_queued_write_at(&mut self) -> Option<usize> {
+        None
+    }
     fn on_turn_end(&mut self);
     fn has_pending_requests(&self, conn_id: u32) -> bool;
     /// Drop from `ids` every connection that still owes a response. The idle sweep uses it so a
