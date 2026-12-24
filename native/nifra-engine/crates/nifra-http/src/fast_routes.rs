@@ -107,6 +107,15 @@ struct ParamRoute {
 }
 
 impl ParamRoute {
+    /// The one non-empty path segment between this route's prefix and suffix.
+    #[inline]
+    fn segment<'p>(&self, path: &'p [u8]) -> Option<&'p [u8]> {
+        let seg = path
+            .strip_prefix(&*self.prefix)?
+            .strip_suffix(&*self.suffix)?;
+        (!seg.is_empty() && !seg.contains(&b'/')).then_some(seg)
+    }
+
     #[inline]
     fn write_seg_at(
         &mut self,
@@ -209,14 +218,11 @@ impl FastRoutes {
             return true;
         }
         for route in &self.param_get {
-            if let Some(rest) = p.strip_prefix(route.prefix.as_ref()) {
-                if let Some(seg) = rest.strip_suffix(route.suffix.as_ref()) {
-                    if !seg.is_empty() && !seg.contains(&b'/') {
-                        out.extend_from_slice(&route.head_prefix);
-                        append_content_length_and_body(out, seg);
-                        return true;
-                    }
-                }
+            if let Some(seg) = route.segment(p) {
+                out.extend_from_slice(&route.head_prefix);
+                append_content_length_and_body(out, seg);
+
+                return true;
             }
         }
         false
@@ -238,13 +244,10 @@ impl FastRoutes {
             return true;
         }
         for route in &mut self.param_get {
-            if let Some(rest) = p.strip_prefix(route.prefix.as_ref()) {
-                if let Some(seg) = rest.strip_suffix(route.suffix.as_ref()) {
-                    if !seg.is_empty() && !seg.contains(&b'/') {
-                        route.write_seg_at(seg, sec, date_text, out);
-                        return true;
-                    }
-                }
+            if let Some(seg) = route.segment(p) {
+                route.write_seg_at(seg, sec, date_text, out);
+
+                return true;
             }
         }
         false
