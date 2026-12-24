@@ -49,7 +49,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: 26.13.0
+          node-version: 26.15.1
 
       - name: Install wrk
         run: sudo apt-get update && sudo apt-get install -y wrk
@@ -126,7 +126,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: 26.13.0
+          node-version: 26.15.1
 
       - name: Install h2load
         run: sudo apt-get update && sudo apt-get install -y nghttp2-client

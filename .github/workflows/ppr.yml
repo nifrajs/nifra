@@ -37,7 +37,7 @@ jobs:
           bun-version: 1.5.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: 26.13.0
+          node-version: 26.15.1
       - run: bun install --frozen-lockfile
       # The Node test loads the built packages, as an installed Node app does.
       - run: bun run build
