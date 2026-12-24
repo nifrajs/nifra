@@ -1,4 +1,4 @@
-import type { RenderHeadersView } from "@nifrajs/core/response-observer"
+import type { RenderHeadersView } from "@nifrajs/kit/response-observer"
 import { repeatedPrefixOf, withResponseObserver } from "@nifrajs/kit/response-observer"
 import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
 import { concatBytes } from "./_chunks.ts"

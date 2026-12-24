@@ -1,4 +1,4 @@
-import type { ResponseBodyReplacement } from "@nifrajs/core/server"
+import type { ResponseBodyReplacement } from "@nifrajs/kit/response-observer"
 import { withResponseObserver } from "@nifrajs/kit/response-observer"
 import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
 import { readBytesCapped } from "./_chunks.ts"

@@ -244,14 +244,21 @@
     "kind": "interface",
     "package": "@nifrajs/core",
     "signature": "export interface AdmissionController {\n    admit(req: Request): AdmissionDecision | Promise<AdmissionDecision>;\n}",
-    "doc": "/**\n * A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now -\n * bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an\n * implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as {@link ServerOptions.admission}.\n *\n * Enabling it trades the fused native-route lane for native matching + this gate (the gate cannot be a\n * per-request `onRequest` hook without disabling native routes entirely); when unset, the request path\n * is untouched.\n */"
+    "doc": "/**\n * A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now -\n * bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an\n * implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as `ServerOptions.admission`.\n *\n * Enabling it trades the fused native-route lane for native matching + this gate (the gate cannot be a\n * per-request `onRequest` hook without disabling native routes entirely); when unset, the request path\n * is untouched.\n */"
+  },
+  {
+    "name": "AdmissionController",
+    "kind": "interface",
+    "package": "@nifrajs/kit",
+    "signature": "export interface AdmissionController {\n    admit(req: Request): AdmissionDecision | Promise<AdmissionDecision>;\n}",
+    "doc": "/**\n * A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now -\n * bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an\n * implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as `ServerOptions.admission`.\n *\n * Enabling it trades the fused native-route lane for native matching + this gate (the gate cannot be a\n * per-request `onRequest` hook without disabling native routes entirely); when unset, the request path\n * is untouched.\n */"
   },
   {
     "name": "AdmissionController",
     "kind": "interface",
     "package": "nifra",
     "signature": "export interface AdmissionController {\n    admit(req: Request): AdmissionDecision | Promise<AdmissionDecision>;\n}",
-    "doc": "/**\n * A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now -\n * bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an\n * implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as {@link ServerOptions.admission}.\n *\n * Enabling it trades the fused native-route lane for native matching + this gate (the gate cannot be a\n * per-request `onRequest` hook without disabling native routes entirely); when unset, the request path\n * is untouched.\n */"
+    "doc": "/**\n * A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now -\n * bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an\n * implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as `ServerOptions.admission`.\n *\n * Enabling it trades the fused native-route lane for native matching + this gate (the gate cannot be a\n * per-request `onRequest` hook without disabling native routes entirely); when unset, the request path\n * is untouched.\n */"
   },
   {
     "name": "AdmissionControllerHandle",
@@ -263,6 +270,13 @@
     "name": "AdmissionDecision",
     "kind": "type",
     "package": "@nifrajs/core",
+    "signature": "export type AdmissionDecision = {\n    readonly admitted: true;\n    release(): void;\n} | {\n    readonly admitted: false;\n    readonly response: Response;\n};",
+    "doc": "/**\n * The outcome of a capacity-admission decision. `admitted` requests carry a `release` the server calls\n * exactly once when the response is finalized; a shed request carries a ready `429` Response.\n */"
+  },
+  {
+    "name": "AdmissionDecision",
+    "kind": "type",
+    "package": "@nifrajs/kit",
     "signature": "export type AdmissionDecision = {\n    readonly admitted: true;\n    release(): void;\n} | {\n    readonly admitted: false;\n    readonly response: Response;\n};",
     "doc": "/**\n * The outcome of a capacity-admission decision. `admitted` requests carry a `release` the server calls\n * exactly once when the response is finalized; a shed request carries a ready `429` Response.\n */"
   },
@@ -27939,14 +27953,14 @@
     "name": "routeTemplateOf",
     "kind": "function",
     "package": "@nifrajs/core",
-    "signature": "export declare function routeTemplateOf(app: {\n    routes(): ReadonlyArray<RouteDescriptor>;\n}): (method: string, path: string) => string | undefined;",
+    "signature": "export declare function routeTemplateOf(app: {\n    routes(): ReadonlyArray<{\n        readonly method: string;\n        readonly path: string;\n    }>;\n}): (method: string, path: string) => string | undefined;",
     "doc": "/**\n * A request's matched route template (`/users/:id`, never `/users/42`), or `undefined` when no route\n * serves it. The matcher is built on first use: by serving time every route is registered, so\n * `app.routes()` is complete, where building it when a plugin is applied would miss later routes.\n */"
   },
   {
     "name": "routeTemplateOf",
     "kind": "function",
     "package": "nifra",
-    "signature": "export declare function routeTemplateOf(app: {\n    routes(): ReadonlyArray<RouteDescriptor>;\n}): (method: string, path: string) => string | undefined;",
+    "signature": "export declare function routeTemplateOf(app: {\n    routes(): ReadonlyArray<{\n        readonly method: string;\n        readonly path: string;\n    }>;\n}): (method: string, path: string) => string | undefined;",
     "doc": "/**\n * A request's matched route template (`/users/:id`, never `/users/42`), or `undefined` when no route\n * serves it. The matcher is built on first use: by serving time every route is registered, so\n * `app.routes()` is complete, where building it when a plugin is applied would miss later routes.\n */"
   },
   {

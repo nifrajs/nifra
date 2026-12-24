@@ -1,30 +1,12 @@
 import type { ClientIpTrust } from "@nifrajs/kit/server/client-ip"
+import type { AdmissionController, AdmissionDecision } from "@nifrajs/kit/types"
 import type { CapabilityUseEvent } from "../../internal/capability-runtime.ts"
 import type { RouteSchema } from "../context.ts"
 import type { Logger } from "../logger.ts"
 import type { TopicAdapter } from "../websocket.ts"
 import type { StopOptions } from "./mount.ts"
 
-/**
- * The outcome of a capacity-admission decision. `admitted` requests carry a `release` the server calls
- * exactly once when the response is finalized; a shed request carries a ready `429` Response.
- */
-export type AdmissionDecision =
-  | { readonly admitted: true; release(): void }
-  | { readonly admitted: false; readonly response: Response }
-
-/**
- * A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now -
- * bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an
- * implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as {@link ServerOptions.admission}.
- *
- * Enabling it trades the fused native-route lane for native matching + this gate (the gate cannot be a
- * per-request `onRequest` hook without disabling native routes entirely); when unset, the request path
- * is untouched.
- */
-export interface AdmissionController {
-  admit(req: Request): AdmissionDecision | Promise<AdmissionDecision>
-}
+export type { AdmissionController, AdmissionDecision }
 
 export interface ServerOptions {
   /**

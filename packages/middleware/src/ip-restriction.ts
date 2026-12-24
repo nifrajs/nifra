@@ -1,6 +1,6 @@
-import type { Platform } from "@nifrajs/core/server"
 import { NIFRA_ASSURANCE, withRouteAssurance } from "@nifrajs/kit/assurance"
 import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
+import type { Platform } from "@nifrajs/kit/types"
 import { forwardedClient, type ParsedIp, parseIp } from "./_ip.ts"
 import { guardName, jsonError, type MaybePromise } from "./_utils.ts"
 

@@ -1,4 +1,4 @@
-import { routeTemplateOf } from "@nifrajs/core/server"
+import { routeTemplateOf } from "@nifrajs/kit/route-template"
 import { pathnameOf } from "@nifrajs/kit/server/http"
 import { requestLocal } from "@nifrajs/kit/server/request-local"
 import { defineIdentityPlugin, type IdentityPlugin } from "./_plugins.ts"

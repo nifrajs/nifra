@@ -1594,7 +1594,7 @@ Every public export of every package and documented subpath - name, kind, signat
 ### `@nifrajs/core`
 
 - **AdmissionController** _(interface)_ - `interface AdmissionController`
-  A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now - bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as {@link ServerOptions.admis…
+  A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now - bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as `ServerOptions.admission`.
 - **AdmissionDecision** _(type)_ - `type AdmissionDecision = | { readonly admitted: true; release(): void } | { readonly admitted: false; readonly response: Response }`
   The outcome of a capacity-admission decision. `admitted` requests carry a `release` the server calls exactly once when the response is finalized; a shed request carries a ready `429` Response.
 - **AnyServer** _(type)_ - `type AnyServer = Server<any, any, any>`
@@ -1844,7 +1844,7 @@ Every public export of every package and documented subpath - name, kind, signat
   Create a typed slot shared by related request copies.
 - **routePatternOverlap** _(function)_ - `routePatternOverlap: (left: string, right: string) => string | undefined`
   Return a deterministic path accepted by both patterns, or `undefined` when their path languages are disjoint. A pattern ending in optional params is every concrete path it serves, so `/users/:id?` overlaps `/users` as well as `/users/me`.
-- **routeTemplateOf** _(function)_ - `routeTemplateOf: (app: { routes(): ReadonlyArray<RouteDescriptor>; }) => (method: string, path: string) => string | undefined`
+- **routeTemplateOf** _(function)_ - `routeTemplateOf: (app: { routes(): ReadonlyArray<{ readonly method: string; readonly path: string; }>; }) => (method: string, path: string) => string | undefined`
   A request's matched route template (`/users/:id`, never `/users/42`), or `undefined` when no route serves it. The matcher is built on first use: by serving time every route is registered, so `app.routes()` is complete, where building it when a plugin is applied would miss later routes.
 - **serializeCookie** _(function)_ - `serializeCookie: (name: string, value: string, options?: CookieOptions) => string`
   Serialize a `Set-Cookie` header value. Pure - applies **no** security defaults (the caller, e.g. `c.set.cookie`, layers `HttpOnly`/`Secure`/`SameSite` on). Throws on an invalid cookie name, a header-injecting `Path`/`Domain`, a non-integer `maxAge`, a `__Secure-`/`__Host-` name whose attributes vio…
@@ -3237,7 +3237,7 @@ Every public export of every package and documented subpath - name, kind, signat
 ### `@nifrajs/core/server`
 
 - **AdmissionController** _(interface)_ - `interface AdmissionController`
-  A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now - bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as {@link ServerOptions.admis…
+  A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now - bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as `ServerOptions.admission`.
 - **AdmissionDecision** _(type)_ - `type AdmissionDecision = | { readonly admitted: true; release(): void } | { readonly admitted: false; readonly response: Response }`
   The outcome of a capacity-admission decision. `admitted` requests carry a `release` the server calls exactly once when the response is finalized; a shed request carries a ready `429` Response.
 - **AnyServer** _(type)_ - `type AnyServer = Server<any, any, any>`
@@ -3483,7 +3483,7 @@ Every public export of every package and documented subpath - name, kind, signat
   Create a typed slot shared by related request copies.
 - **routePatternOverlap** _(function)_ - `routePatternOverlap: (left: string, right: string) => string | undefined`
   Return a deterministic path accepted by both patterns, or `undefined` when their path languages are disjoint. A pattern ending in optional params is every concrete path it serves, so `/users/:id?` overlaps `/users` as well as `/users/me`.
-- **routeTemplateOf** _(function)_ - `routeTemplateOf: (app: { routes(): ReadonlyArray<RouteDescriptor>; }) => (method: string, path: string) => string | undefined`
+- **routeTemplateOf** _(function)_ - `routeTemplateOf: (app: { routes(): ReadonlyArray<{ readonly method: string; readonly path: string; }>; }) => (method: string, path: string) => string | undefined`
   A request's matched route template (`/users/:id`, never `/users/42`), or `undefined` when no route serves it. The matcher is built on first use: by serving time every route is registered, so `app.routes()` is complete, where building it when a plugin is applied would miss later routes.
 - **serializeCookie** _(function)_ - `serializeCookie: (name: string, value: string, options?: CookieOptions) => string`
   Serialize a `Set-Cookie` header value. Pure - applies **no** security defaults (the caller, e.g. `c.set.cookie`, layers `HttpOnly`/`Secure`/`SameSite` on). Throws on an invalid cookie name, a header-injecting `Path`/`Domain`, a non-integer `maxAge`, a `__Secure-`/`__Host-` name whose attributes vio…
@@ -4949,6 +4949,10 @@ _No named exports (side-effect entrypoint)._
 
 ### `@nifrajs/kit/types`
 
+- **AdmissionController** _(interface)_ - `interface AdmissionController`
+  A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now - bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as `ServerOptions.admission`.
+- **AdmissionDecision** _(type)_ - `type AdmissionDecision = | { readonly admitted: true; release(): void } | { readonly admitted: false; readonly response: Response }`
+  The outcome of a capacity-admission decision. `admitted` requests carry a `release` the server calls exactly once when the response is finalized; a shed request carries a ready `429` Response.
 - **CtxSet** _(interface)_ - `interface CtxSet`
   Lazy response fields observed by the renderer.
 - **Logger** _(interface)_ - `interface Logger`
@@ -10200,7 +10204,7 @@ _No named exports (side-effect entrypoint)._
 ## nifra
 
 - **AdmissionController** _(interface)_ - `interface AdmissionController`
-  A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now - bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as {@link ServerOptions.admis…
+  A capacity-admission gate. Decides, per request, whether the instance has capacity to run it now - bounding *concurrency*, which rate limits (frequency) and deadlines (duration) do not. Provide an implementation (see `@nifrajs/middleware`'s `createAdmissionController`) as `ServerOptions.admission`.
 - **AdmissionDecision** _(type)_ - `type AdmissionDecision = | { readonly admitted: true; release(): void } | { readonly admitted: false; readonly response: Response }`
   The outcome of a capacity-admission decision. `admitted` requests carry a `release` the server calls exactly once when the response is finalized; a shed request carries a ready `429` Response.
 - **AnyServer** _(type)_ - `type AnyServer = Server<any, any, any>`
@@ -10450,7 +10454,7 @@ _No named exports (side-effect entrypoint)._
   Create a typed slot shared by related request copies.
 - **routePatternOverlap** _(function)_ - `routePatternOverlap: (left: string, right: string) => string | undefined`
   Return a deterministic path accepted by both patterns, or `undefined` when their path languages are disjoint. A pattern ending in optional params is every concrete path it serves, so `/users/:id?` overlaps `/users` as well as `/users/me`.
-- **routeTemplateOf** _(function)_ - `routeTemplateOf: (app: { routes(): ReadonlyArray<RouteDescriptor>; }) => (method: string, path: string) => string | undefined`
+- **routeTemplateOf** _(function)_ - `routeTemplateOf: (app: { routes(): ReadonlyArray<{ readonly method: string; readonly path: string; }>; }) => (method: string, path: string) => string | undefined`
   A request's matched route template (`/users/:id`, never `/users/42`), or `undefined` when no route serves it. The matcher is built on first use: by serving time every route is registered, so `app.routes()` is complete, where building it when a plugin is applied would miss later routes.
 - **serializeCookie** _(function)_ - `serializeCookie: (name: string, value: string, options?: CookieOptions) => string`
   Serialize a `Set-Cookie` header value. Pure - applies **no** security defaults (the caller, e.g. `c.set.cookie`, layers `HttpOnly`/`Secure`/`SameSite` on). Throws on an invalid cookie name, a header-injecting `Path`/`Domain`, a non-integer `maxAge`, a `__Secure-`/`__Host-` name whose attributes vio…

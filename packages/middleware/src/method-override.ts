@@ -1,4 +1,4 @@
-import type { Method } from "@nifrajs/core/server"
+import type { Method } from "@nifrajs/kit/router"
 import { METHODS } from "@nifrajs/kit/router"
 import { carryRequestLocals } from "@nifrajs/kit/server/request-local"
 import { defineRouterPlugin, type IdentityPlugin } from "./_plugins.ts"
