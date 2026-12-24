@@ -14,6 +14,21 @@ import {
 } from "@nifrajs/kit/pattern"
 import { isRegistrableMethod, Router } from "@nifrajs/kit/router"
 
+test("each param is an own property of a plain object, walked or cached", () => {
+  expect(() => compileRoutePattern("/x/:__proto__")).toThrow(RouteConfigError)
+  for (const name of ["id", "toString", "valueOf"]) {
+    const router = new Router<number>()
+    router.add("GET", `/x/:${name}`, 1)
+    // Twice more than once: the third lookup is answered from the match cache.
+    for (let i = 0; i < 3; i++) {
+      const match = router.find("GET", "/x/value")
+      if (!match.found) throw new Error("no match")
+      expect(Object.entries(match.params)).toEqual([[name, "value"]])
+      expect(Object.getPrototypeOf(match.params)).toBe(Object.prototype)
+    }
+  }
+})
+
 test("compiled patterns round-trip through both the trie and standalone matcher", () => {
   for (const [path, params] of [
     ["/", {}],
