@@ -5,6 +5,22 @@ use super::*;
 /// Most unanswered pipelined requests one HTTP/1.1 connection may have in flight.
 pub(crate) const MAX_PIPELINED: usize = 1024;
 
+pub(crate) const CONTINUE: &[u8] = b"HTTP/1.1 100 Continue\r\n\r\n";
+
+/// Send the `100 Continue` request `req_id` is still owed, ahead of its first response bytes.
+#[inline]
+pub(crate) fn send_owed_continue(
+    server: &UvServer,
+    st: &mut UvHttpShared,
+    conn_id: u32,
+    req_id: u32,
+) {
+    if st.continue_owed == req_id {
+        st.continue_owed = 0;
+        let _ = server.write_to_conn(conn_id, CONTINUE, false);
+    }
+}
+
 /// Write to an HTTP/1.1 connection. While the connection is inside `on_data`, `write_to_conn` parks
 /// the bytes and appends them after what the handler already queued.
 #[inline]
@@ -45,6 +61,7 @@ pub(crate) fn h1_send_at(
     keep_alive: bool,
     now: Option<std::time::Instant>,
 ) -> WriteResult {
+    send_owed_continue(server, st, conn_id, req_id);
     let mut taken_order = {
         let Some(slot) = st.conn_meta.get_mut(conn_id) else {
             return server.write_to_conn_h1_at(conn_id, bytes, finish && !keep_alive, finish, now);

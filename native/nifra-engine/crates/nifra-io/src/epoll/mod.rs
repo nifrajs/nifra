@@ -31,9 +31,9 @@ use events::{on_epoll_check, on_epoll_event, on_epoll_handle_close, on_timer_eve
 
 const LISTENER_EVENT_ID: u64 = 0;
 const MAX_EPOLL_EVENTS: usize = 512;
-const DEFAULT_FLUSH_CHUNK: usize = 16;
+const DEFAULT_FLUSH_CHUNK: usize = 64;
 const DEFAULT_DRAIN_ROUNDS: usize = 4;
-const DEFAULT_CPU_FLUSH_MIN: usize = 1;
+const DEFAULT_CPU_FLUSH_MIN: usize = 16;
 const MAX_INCOMING_CPUS: u32 = 4096;
 
 #[derive(Clone, Copy)]
@@ -55,7 +55,7 @@ fn epoll_tuning() -> (usize, usize, bool, usize) {
         .and_then(|s| s.parse::<usize>().ok())
         .filter(|&v| v > 0)
         .unwrap_or(DEFAULT_DRAIN_ROUNDS);
-    let cpu_order = std::env::var("NIFRA_EPOLL_CPU_ORDER").ok().as_deref() != Some("0");
+    let cpu_order = std::env::var("NIFRA_EPOLL_CPU_ORDER").ok().as_deref() == Some("1");
     let cpu_flush_min = std::env::var("NIFRA_EPOLL_CPU_FLUSH")
         .ok()
         .and_then(|s| s.parse::<usize>().ok())

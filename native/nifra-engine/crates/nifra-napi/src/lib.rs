@@ -87,7 +87,8 @@ pub(crate) use env_refs::{
     EnvCleanupContext,
 };
 pub(crate) use h1_send::{
-    h1_send, h1_send_at, next_placeholder, park_behind_pending, refuse_request, MAX_PIPELINED,
+    h1_send, h1_send_at, next_placeholder, park_behind_pending, refuse_request, send_owed_continue,
+    CONTINUE, MAX_PIPELINED,
 };
 pub(crate) use pending::{
     field_separator, header_from_head, joined_validated_headers, validated_header, ConnMetaSlot,

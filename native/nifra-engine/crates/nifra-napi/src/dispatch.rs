@@ -41,6 +41,11 @@ pub(crate) type SharedHeaders = Rc<[(Box<str>, Box<str>)]>;
 
 pub(crate) struct UvHttpShared {
     pub(crate) raw_env: sys::napi_env,
+    /// Set when this read has called into JS: the write buffer's length at that first call. Replies
+    /// JS queued on the connection go there, ahead of anything written natively afterwards.
+    pub(crate) queued_write_at: Option<usize>,
+    /// The request whose `100 Continue` waits for its dispatch in this read; 0 for none.
+    pub(crate) continue_owed: u32,
     pub(crate) on_batch_ref: sys::napi_ref,
     pub(crate) on_writable_ref: sys::napi_ref,
     pub(crate) on_aborted_ref: sys::napi_ref,
@@ -399,6 +404,10 @@ pub(crate) fn deliver_h1_body_stream(
                     .pending
                     .get(req_id)
                     .is_some_and(|p| p.stream_token == token);
+            if deliver {
+                // An earlier call in this read already set it. Otherwise nothing is written yet.
+                st.queued_write_at.get_or_insert(0);
+            }
             (raw_env, body_ref, req_id, chunk, done, advanced, deliver)
         };
         let (raw_env, body_ref, req_id, chunk, done, advanced, deliver) = step_out;

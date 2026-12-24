@@ -4,18 +4,19 @@ use super::callbacks::HttpUvCallbacks;
 use super::*;
 
 impl HttpUvCallbacks {
-    /// HTTP/1.1 request parsing and fast-route/batch dispatch loop.
-    pub(super) fn on_h1_data(
-        &self,
+    /// HTTP/1.1 request parsing and fast-route/batch dispatch loop with `st` already borrowed.
+    pub(super) fn on_h1_data_locked<'a>(
+        &'a self,
+        mut st: std::cell::RefMut<'a, UvHttpShared>,
         conn_id: u32,
         read_buf: &[u8],
         write_buf: &mut Vec<u8>,
         mut consumed: usize,
         mut resume: ChunkResume,
     ) -> ConnAction {
-        let mut st = self.shared.borrow_mut();
         let mut close_after = false;
         let limits = st.limits;
+        let mut cached_date = None;
 
         loop {
             if consumed >= read_buf.len() {
@@ -37,37 +38,48 @@ impl HttpUvCallbacks {
                     // 1) Try native fast-path routes (zero JS crossing).
                     let mut parked = false;
                     let mut over_held = false;
-                    let can_fast_get = !st.routes.is_empty()
-                        && req.method_idx == 0
-                        && !req.is_ws_upgrade
-                        && !req.over_max_body;
-                    let can_fast_post = !st.routes.is_empty()
-                        && req.method_idx == 1
-                        && !req.is_ws_upgrade
-                        && !req.over_max_body
-                        && req.body.is_empty()
-                        && !req.browser_origin;
-                    let fast_hit = if !can_fast_get && !can_fast_post {
-                        false
-                    } else if has_h1_pending {
-                        let mut frame = Vec::new();
-                        let matched = if can_fast_get {
-                            st.routes.try_match_get(req.path, &mut frame)
-                        } else {
-                            st.routes.try_match_post(req.path, &mut frame)
-                        };
-                        if matched {
-                            over_held =
-                                park_behind_pending(&mut st, conn_id, frame, req.keep_alive);
-                            parked = true;
-                            true
-                        } else {
+                    // Behind a call into JS, a native reply written now could leave ahead of one JS has
+                    // queued, so the request goes to JS. A parked reply keeps its place.
+                    // That call can register the first route, so the table is asked on every request.
+                    let fast_date = (!st.routes.is_empty()
+                        && (has_h1_pending || st.queued_write_at.is_none()))
+                    .then(|| *cached_date.get_or_insert_with(nifra_http::date::now_cached));
+                    let fast_hit = if let Some((sec, ref date_text)) = fast_date {
+                        let can_fast_get =
+                            req.method_idx == 0 && !req.is_ws_upgrade && !req.over_max_body;
+                        let can_fast_post = req.method_idx == 1
+                            && !req.is_ws_upgrade
+                            && !req.over_max_body
+                            && req.body.is_empty()
+                            && !req.browser_origin;
+                        if !can_fast_get && !can_fast_post {
                             false
+                        } else if has_h1_pending {
+                            let mut frame = Vec::new();
+                            let matched = if can_fast_get {
+                                st.routes
+                                    .try_match_get_at(req.path, sec, date_text, &mut frame)
+                            } else {
+                                st.routes
+                                    .try_match_post_at(req.path, sec, date_text, &mut frame)
+                            };
+                            if matched {
+                                over_held =
+                                    park_behind_pending(&mut st, conn_id, frame, req.keep_alive);
+                                parked = true;
+                                true
+                            } else {
+                                false
+                            }
+                        } else if can_fast_get {
+                            st.routes
+                                .try_match_get_at(req.path, sec, date_text, write_buf)
+                        } else {
+                            st.routes
+                                .try_match_post_at(req.path, sec, date_text, write_buf)
                         }
-                    } else if can_fast_get {
-                        st.routes.try_match_get(req.path, write_buf)
                     } else {
-                        st.routes.try_match_post(req.path, write_buf)
+                        false
                     };
                     if over_held {
                         return ConnAction::CloseNow;
@@ -92,8 +104,10 @@ impl HttpUvCallbacks {
                         + req.host.filter(|h| h.is_ascii()).map_or(0, str::len)
                         + if inline_body { body_slice.len() } else { 0 };
                     if !has_batch_room(&st, needed) {
+                        st.queued_write_at.get_or_insert(write_buf.len());
                         drop(st);
                         invoke_on_batch_unlocked(&self.shared);
+                        cached_date = None;
                         st = self.shared.borrow_mut();
                     }
 
@@ -211,6 +225,7 @@ impl HttpUvCallbacks {
                         + head.content_type.map_or(0, <[u8]>::len)
                         + head.host.filter(|h| h.is_ascii()).map_or(0, str::len);
                     if !has_batch_room(&st, needed) {
+                        st.queued_write_at.get_or_insert(write_buf.len());
                         drop(st);
                         invoke_on_batch_unlocked(&self.shared);
                         st = self.shared.borrow_mut();
@@ -254,15 +269,19 @@ impl HttpUvCallbacks {
                     }
                     if read_buf.len() == consumed {
                         if let Some(true) = awaits_continue(req_head) {
-                            const CONTINUE: &[u8] = b"HTTP/1.1 100 Continue\r\n\r\n";
+                            let js_ran = st.queued_write_at.is_some();
                             let slot = st.conn_meta.ensure(conn_id);
                             slot.continue_checked = true;
-                            if !slot.has_h1_pending() {
+                            if slot.has_h1_pending() {
+                                if park_behind_pending(&mut st, conn_id, CONTINUE.to_vec(), true) {
+                                    st.remove_pending(req_id);
+                                    return ConnAction::CloseNow;
+                                }
+                            } else if js_ran {
+                                // Written here it would leave ahead of the replies JS has queued.
+                                st.continue_owed = req_id;
+                            } else {
                                 write_buf.extend_from_slice(CONTINUE);
-                            } else if park_behind_pending(&mut st, conn_id, CONTINUE.to_vec(), true)
-                            {
-                                st.remove_pending(req_id);
-                                return ConnAction::CloseNow;
                             }
                         }
                     }
@@ -280,12 +299,18 @@ impl HttpUvCallbacks {
                         last: !keep_alive,
                         started: std::time::Instant::now(),
                     });
+                    st.queued_write_at.get_or_insert(write_buf.len());
                     drop(st);
                     invoke_on_batch_unlocked(&self.shared);
+                    cached_date = None;
                     match deliver_h1_body_stream(&self.shared, conn_id, &read_buf[consumed..]) {
                         Ok((step_consumed, done)) => {
                             consumed += step_consumed;
                             st = self.shared.borrow_mut();
+                            // Still owed: nothing of the response has left.
+                            if std::mem::take(&mut st.continue_owed) != 0 {
+                                write_buf.extend_from_slice(CONTINUE);
+                            }
                             if !done {
                                 break;
                             }
