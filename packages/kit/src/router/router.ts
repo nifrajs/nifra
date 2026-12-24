@@ -236,6 +236,15 @@ function matchNode<T>(
 
   return undefined
 }
+/** An empty path is not `/`: only a root wildcard, which captures nothing, answers it. */
+function matchEmpty<T>(root: RouteNode<T>): Terminal<T> | undefined {
+  const slash = root.children[root.heads.indexOf(SLASH)]
+  const terminal = slash?.text === "/" ? slash.wildcardChild?.terminal : undefined
+  if (terminal === undefined) return undefined
+  open(terminal)
+  fill(terminal, "")
+  return terminal
+}
 /** Pair captured values with a terminal's ordered names. */
 export function buildParams(
   names: readonly string[],
@@ -424,11 +433,9 @@ export class Router<T> {
     }
 
     const target = leading ? path : `/${path}`
-    const terminal = matchNode(this.root, target, 0, target.length)
-    // An empty path is not `/`: only a root wildcard, which captures nothing, answers it.
-    if (terminal === undefined || (len === 0 && terminal.paramNames.length === 0)) {
-      return { found: false, reason: "not-found" }
-    }
+    const terminal =
+      len === 0 ? matchEmpty(this.root) : matchNode(this.root, target, 0, target.length)
+    if (terminal === undefined) return { found: false, reason: "not-found" }
     if (caching && terminal.paramNames.length > 0) {
       this.maybeCacheDynamicMatch(path, terminal, captured)
     }

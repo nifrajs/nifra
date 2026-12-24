@@ -411,6 +411,8 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // The router's compressed prefix tree beside its match cache (Bun 1.5.0): bare 43,936 B,
   // idempotency 48,577, effect-ledger 45,814, sse 44,767, mcp 44,178, valibot 44,922, typebox-t
   // 74,550, typebox-form 79,521, web-client 29,163. Each takes the next 0.1 KiB step.
+  // An empty path reaching a root wildcard beside `/`: valibot 44,985 B, typebox-form 79,581,
+  // web-client 29,220.
   "nifra-bare": 43,
   // Owned request-body cancellation and the gate's error boundary: 40,086 -> 40,337 B (Bun 1.4.3).
   // Resident-text single-use guard: measured 40,868 / 36,694 / 37,287 B for idempotency / MCP / SSE.
@@ -458,7 +460,7 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   "nifra-sse": 43.8,
   // Suppressing custom error names in production brings this row to 43,113 B (Bun 1.4.4).
   // Spelling out the request-target path characters: valibot 44,340 B (Bun 1.4.5).
-  "nifra-valibot": 43.9,
+  "nifra-valibot": 44,
   // Merged ordinary-input and own-only TypeBox validation: 69,894 B measured for typebox-t (Bun 1.4.4).
   // The WebSocket topic adapter adds 0.3 KiB to the TypeBox body-schema variant.
   // The same `listen()` disposal: typebox-t 70,670 B (Bun 1.4.4).
@@ -472,7 +474,7 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // Merged ordinary-input and own-only validation measured 74,897 B for TypeBox-form (Bun 1.4.4).
   // The WebSocket topic adapter adds 0.3 KiB to the TypeBox-form variant.
   // The same closure checks: typebox-form 78,670 B (Bun 1.5.0).
-  "nifra-typebox-form": 77.7,
+  "nifra-typebox-form": 77.8,
   "nifra-agent-review": 5.2,
   // An intercept boundary keeps the page and its target apart (reloads, cache, actions, form owner,
   // closeBoundary): 16,559 -> 17,437 B; a revalidation's terminal status renders its status route:
@@ -540,7 +542,7 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // 28,921 -> 28,999 B gzip on Bun 1.4.4.
   // `head.constantScript` concatenates in the client's shared `mergeHeads`: 28,999 -> 29,040 B gzip
   // on Linux CI (Bun 1.4.4 and 1.4.5 agree; macOS measures 11 B less).
-  "nifra-web-client": 28.5,
+  "nifra-web-client": 28.6,
   "nifra-i18n": 4.3,
 }
 

@@ -400,6 +400,18 @@ describe("Router.add - boot-time rejection (L2)", () => {
   })
 })
 
+describe("empty path", () => {
+  test("only a root wildcard answers it, with or without a `/` route", () => {
+    const r = router()
+    expect(r.find("GET", "")).toEqual({ found: false, reason: "not-found" })
+    r.add("GET", "/", "home")
+    expect(r.find("GET", "")).toEqual({ found: false, reason: "not-found" })
+    r.add("GET", "/*rest", "all")
+    expect(r.find("GET", "")).toEqual({ found: true, payload: "all", params: { rest: "" } })
+    expect(r.find("GET", "/")).toEqual({ found: true, payload: "home", params: {} })
+  })
+})
+
 describe("repeated lookups", () => {
   test("interleaved hot paths, a flood of one-off paths and an oversize path all match correctly", () => {
     const r = router()
